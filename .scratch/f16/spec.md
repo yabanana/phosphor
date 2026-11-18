@@ -144,9 +144,10 @@ Scenes that use none of this render exactly as before and pay nothing.
 3. Opaque colour pyramid (only while a surface uses the raster transport).
 4. Particle simulation kernels (only while the scene has an emitter); they read
    the final opaque depth of the frame.
-5. Transparency pass: blended surfaces and raster-transport surfaces in
-   scene-store slot order per cull class, then particles in pool order; each
-   fragment carries the fog of its own distance; resolve over the opaque image.
+5. Transparency pass: blended surfaces and raster-transport surfaces back to
+   front by instance, then particles in pool order (back to front); each
+   fragment carries the fog of its own distance; then the Transparency
+   composite over the opaque image.
 6. Reconstruction (native spatial, MetalFX temporal, MetalFX temporal
    denoised), then post.
 
@@ -158,53 +159,75 @@ transmittance (decision 05).
 ### The Transparency pass
 
 - A raster pass with its own tile size, never fused with another pass
-  (standalone). Colour target: a new HDR texture at the size of the scene
-  depth, viewport and scissor on the active region; depth attachment: the
-  scene depth, loaded, compare greater-or-equal (reverse-Z), no depth write, no
-  store. An initial full-region step copies the incoming HDR into the colour
-  target and clears the blending array; a final step resolves the array over
-  the colour. The pass therefore always records work.
-- The pass, its pipelines and its buffers exist only while the scene has a
-  blended material, a raster-transport material or an emitter (decision 11).
-- Blended and raster-transport meshes are excluded from the visibility passes
-  and from Hi-Z by a third material pass of the meshlet object stage (code
-  behind the reserved constant `TRANSPARENCY`); in the Transparency pass their
-  candidates are tested once against the final Hi-Z of the frame.
-- Indexed overflow: the opaque overflow fallback skips blended instances; the
-  Transparency pass draws them indexed in that frame. The forced-overflow image
-  equals the meshlet image (gate).
+  (standalone). Colour target: "Transparent accumulation", RGBA16F, at the size
+  of the scene depth, cleared to (0, 0, 0, 1), viewport and scissor on the
+  active region; depth attachment: the scene depth, loaded, compare
+  greater-or-equal (reverse-Z), no depth write, no store. An initial tile
+  kernel clears the blending array; a final step resolves it into the colour
+  target as (premultiplied transparent colour, total transmittance). The pass
+  therefore always records work.
+- "Transparency composite", a compute pass, writes the next HDR version at the
+  incoming HDR's size and format: `incoming · T_total + transparent colour`.
+  Where nothing transparent covers a pixel, `T_total` is exactly 1 and the
+  colour exactly 0, so the pixel is bit-identical to the incoming HDR. The
+  composite also raises the reactive mask in the mode that needs it.
+  Rationale (F16-S2/S3): the pass's sample length is the explicit rows plus
+  every colour attachment; with the Float32 HDR as attachment, 48 bytes of
+  rows already reach the 64-byte limit with no room for a counter or a second
+  attachment; an RGBA16F accumulation target leaves 8 bytes and removes the
+  copy of the HDR into the pass. The accumulation target is also the
+  premultiplied overlay that the MetalFX denoised route needs.
+- The pass, the composite, their pipelines and buffers exist only while the
+  scene has a blended material, a raster-transport material or an emitter
+  (decision 11).
+- Blended and raster-transport instances are excluded where the opaque
+  meshlet candidate list is built (code behind the reserved constant
+  `TRANSPARENCY`) and get their own candidate list with its own capacity and
+  overflow word, built back to front by instance (decision 02); their
+  meshlets are tested once against the final Hi-Z of the frame. The visibility
+  object and mesh stages do not change.
+- Indexed overflow: when either candidate list overflows, the opaque overflow
+  fallback skips blended instances (vertex stage) and the Transparency pass
+  draws them indexed in that frame. The forced-overflow image equals the
+  meshlet image (gate).
 - Cull classes follow F5 (back, back mirrored, none); blended surfaces of
   double-sided materials draw both faces in one fragment stream.
 
 ### Blending array (imageblock contract)
 
-- Multi-layer alpha blending: K rows per pixel sorted front to back; a row is
-  premultiplied colour (signed, half float RGB), transmittance (half float) and
-  depth (float32, reverse-Z, 0 = empty); a per-pixel fragment counter (uint).
-  **[D01]** K = 4, block size 52 bytes, tile 16×16, as a single explicit
-  imageblock struct declared once in a header shared by C++ and MSL, with
-  `static_assert(sizeof == 52)` and one raster order group for all members.
+- Multi-layer alpha blending (R57): K = 4 rows per pixel sorted front to back;
+  a row is premultiplied colour and transmittance (`half4`, signed colour) and
+  depth (`float`, reverse-Z, 0 = empty). The struct is declared once in a
+  header shared by C++ and MSL as `half4 c[4]` + `float z[4]` (48 bytes,
+  `static_assert`), every member in raster order group 0. Tile size **[D01]**
+  32×16. Sample length of the pass = 48 + 8 (RGBA16F accumulation) = 56 of 64
+  bytes. Rejected by measurement: half-float depth (order dependent within K),
+  2 rows (errors from the third fragment), `rgb9e5` colour (unsigned, coarser).
 - Insertion: ordered insertion by depth (a fragment with a depth equal to a
   stored row goes in front of it); on overflow the two farthest rows merge:
   colour `A_i + A_{i+1}·T_i`, transmittance `T_i·T_{i+1}`, depth of the nearer
-  row (R57). The counter is incremented for every fragment.
-- Resolve: `opaque · ΠT + Σ A_j · Π_{i<j} T_i`; a pixel whose counter exceeds K
-  increments the frame's blending-array overflow counter (a device buffer
-  written by the resolve) and is reported.
-- Capacity: a portable predicate `imageblockFits(tile, explicit bytes,
-  attachments)` reproduces the measured limits (decision 01); the graph refuses
-  to compile a pass and the pipeline cache refuses a request that fails it
-  (hard error with the sizes in the message); the executor sets
-  `imageblockSampleLength` from the pipeline. The validation layer is not the
-  mechanism.
+  row. A merge sets the overflow mark of the pixel (the sign bit of the last
+  row's depth: depths are positive, so no extra byte is needed).
+- Resolve: colour `Σ A_j · Π_{i<j} T_i`, transmittance `ΠT`; a marked pixel
+  increments the frame's blending-array overflow counter (a device buffer) and
+  is reported.
+- A discarded fragment leaves the rows unchanged; fragments behind the opaque
+  depth are rejected by the depth test before they reach the rows (measured).
+- Capacity: a portable predicate `imageblockFits(tile, explicit bytes, colour
+  attachment bytes)` reproduces the measured limits: sample length = explicit
+  bytes + colour attachment bytes <= 64, and sample length × tile pixels <=
+  32 KiB (decision 01). The graph refuses to compile a pass and the pipeline
+  cache refuses a request that fails it (hard error with the sizes in the
+  message); the executor sets `imageblockSampleLength` from the pipeline. The
+  validation layer is not the mechanism: above the limit the GPU draws nothing
+  and reports nothing.
 - Ordering guarantee: the GPU runs overlapping fragments of the pass in
-  submission order (raster order group); the engine's submission order is
-  fixed (above). With at most K fragments per pixel the image is independent of
-  the submission order; beyond K it is deterministic for a given scene and
-  seed.
-- Partial render: **[D03]** (filled from F16-S4: either "contents survive, no
-  bound", or the bound on transparent triangles per pass with its counted
-  fallback).
+  submission order (raster order group; the attribute is mandatory and its
+  absence does not compile); the engine's submission order is fixed (decision
+  02). With at most 4 fragments per pixel the image is independent of the
+  submission order (bit-identical); beyond 4 it is deterministic for a given
+  scene, camera and seed, and weakly order dependent.
+- Partial render: **[D03]**.
 
 ### Lighting of transparent fragments (decision 06)
 
@@ -338,7 +361,9 @@ Budget: **[D13]**.
 | Opaque colour pyramid | compute | incoming HDR (Dispatch) | pyramid mips | raster transport in the scene |
 | Particle update / compaction / spawn / order / lighting | compute | emitter table, final Hi-Z, normal guide, DDGI atlas, TLAS (Dispatch) | pool, lit records, draw arguments, counters | an emitter in the scene |
 | Decal tile mask | compute | decal table (Dispatch) | tile masks | a decal in the scene |
-| Transparency | raster, standalone, tile size [D01] | incoming HDR, pyramid, fog buffers, DDGI atlas, light list (Fragment); TLAS and intersection table (Fragment); candidate lists, final Hi-Z, pool, draw arguments (Object, Mesh) | transparent HDR (colour), overflow counter, reactive mask (when the mode needs it) | blended or raster-transport material or emitter |
+| Transparent candidates | compute | visible instance list, instances, materials (Dispatch) | transparent candidate list, ranges, draw arguments, overflow word | blended or raster-transport material |
+| Transparency | raster, standalone, tile 32×16 | pyramid, fog buffers, DDGI atlas, light list (Fragment); TLAS and intersection table (Fragment); transparent candidates, final Hi-Z, pool, draw arguments (Object, Mesh) | transparent accumulation (colour), overflow counter | blended or raster-transport material or emitter |
+| Transparency composite | compute | incoming HDR, transparent accumulation (Dispatch) | next HDR version, reactive mask (when the mode needs it) | same as Transparency |
 
 Rules that apply: mesh indirect arguments and object-stage reads of compute
 data are ordered at Object|Mesh; a consumer at Fragment of a queue barrier is
