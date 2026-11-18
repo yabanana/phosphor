@@ -1,0 +1,144 @@
+# 32: Particle depth ordering
+Roadmap: F16.3   Blocked by: 31 — the pool, the alive count and the readback check it extends   Blocks: 33
+Status: ready — not started. Owner item E3 (ordering on by default) is assumed as recommended.
+
+Objective: every frame the GPU produces the particle draw order, a list of `alive` pool indices sorted back to front
+by view-depth slice and stable inside a slice (pool order), and `--debug-particles N` proves it equals the portable
+CPU reference exactly; `--particle-sort off` gives the identity order with no ordering kernels in the graph.
+
+The pool itself is not permuted: the order is a separate index list. The spec says "particles in pool order (back to
+front)" (`spec.md:148`) while decision 08 sorts "the alive list"; a permuted pool would make PAR-1 depend on the
+camera (finding F10). The Transparency pass draws `pool[order[i]]`.
+
+Order contract (normative, portable, integer only after the depth is computed):
+1. `d_i = −(view row 2 · (x_i, 1))` evaluated by `particleViewDepth` in `particle_math.h` (three products and three
+   sums in a fixed order, contraction and reassociation off); `d_i` is clamped below to the camera near plane
+   (`Camera::getNear()`, 0.05 at `src/app/engine.cpp:432`), uploaded with the per-step constants.
+2. key bits `b_i` = the IEEE-754 bit pattern of `d_i` as `u32` (monotonic for positive floats).
+3. `b_min`, `b_max` = minimum and maximum over the alive particles; `shift` = the smallest value with
+   `(b_max − b_min) >> shift < PARTICLE_DEPTH_SLICES` (= 1024); slice `s_i = (b_i − b_min) >> shift`.
+4. output position of particle `i` = number of particles with a larger slice + number of particles `j < i` with
+   the same slice. Larger slice = farther = drawn first.
+No division and no logarithm: the slices are uniform in float bit space (finer near the camera), and both sides
+compute them with integer operations, so the order is exact by construction.
+
+Contracts touched:
+- `src/renderer/particle_math.h` (ticket 30): add `particleViewDepth`, `particleSliceShift`, `particleSlice`,
+  `PARTICLE_DEPTH_SLICES`; consumers: the kernels below, the reference, ticket 33's Python twin (same rule
+  written from this ticket's text).
+- new `src/renderer/particle_order_reference.{h,cpp}` (follows `src/renderer/cull_reference.cpp`,
+  `CMakeLists.txt:71`): `particleOrderReference(pool, alive, view, out)`; doctests in new
+  `tests/test_particle_order.cpp` (`tests/CMakeLists.txt` next to `:16`).
+- `shaders/particles.metal` (ticket 31), four kernels with bounded loops:
+  `particle_order_keys` (one thread per pool index `< capacity`, indices `>= alive` skipped: writes `b_i`; SIMD-group minimum and maximum, then
+  `atomic_fetch_min/max` on two words: exact whatever the thread order),
+  `particle_order_count` (1024-thread groups, `SCENE_CULL_GROUP`: per-group histogram `hist[g][s]` in a device
+  buffer, each thread adds 1 to its slice with an atomic; the thread's rank among earlier threads of its group
+  with the same slice is counted by a loop over the group's keys in threadgroup memory, at most 1023
+  iterations, and stored in `rank[i]`),
+  `particle_order_scan` (one thread per slice: running sum of `hist[g][s]` over the groups, at most
+  `capacity / 1024` iterations, turning it into group offsets; then the slice totals become exclusive prefixes
+  from the far end with the SIMD prefix pattern of `shaders/gpu_scene.metal:115-141`),
+  `particle_order_write` (`order[sliceBase[s] + hist[g][s] + rank[i]] = i`).
+- `src/platform/metal/particle_passes.cpp` (ticket 31): buffers through `context.memory()`: keys `u32[capacity]`,
+  rank `u32[capacity]`, order `u32[capacity]`, histogram `u32[(capacity / 1024) × 1024]`, bounds `u32[2]`
+  (0.25 + 0.25 + 0.25 + 0.25 MiB at 65 536; 4 + 4 + 4 + 4 MiB at 1 048 576). An identity list
+  `order[i] = i` written once at allocation serves `--particle-sort off` (the precedent is
+  `GpuSceneBuffers::identity()`, `src/platform/metal/gpu_scene_buffers.h:88`, bound at
+  `src/platform/metal/scene_renderer.cpp:350`).
+- pipelines: four compute descriptors without constants (`lighting::kernel`,
+  `src/platform/metal/lighting_dispatch.h:12-16`); targeted archive update as in ticket 31 with
+  `--function particle_order_keys --function particle_order_count --function particle_order_scan --function
+  particle_order_write`; +4 descriptors.
+- graph: compute pass "Particle order" after "Particle step", present only while an emitter exists and
+  `--particle-sort on`. Reads "Particle pool current" and "Particle counters" (`StageDispatch`); writes
+  "Particle order lists" (persistent import written by the graph, so its first access waits for the previous
+  frame, `src/rendergraph/barrier_plan.h:28-31`). Encoder barriers Dispatch → Dispatch between the four
+  dispatches (`barrier_plan.h:65-67`). `setSideEffect()` until ticket 33 reads the list. The view matrix is
+  `FrameConstants::view` (`src/renderer/gpu_types.h:477`), the same the raster uses.
+- graph key: `particles_->version()` (member added by 31) is bumped when `--particle-sort` or the capacity
+  changes; no new key member.
+- readback check (`src/renderer/particle_check.{h,cpp}`, `src/platform/metal/particle_check.{h,cpp}` of 31):
+  reads the order list and the bounds back and compares with `particleOrderReference` on the read-back pool:
+  `PARTICLES … | sort ok | …`. The dump of 31 gains `order-<frame>.bin`.
+- report `particles`: `sorted` (bool) and `slices` if ticket 03's schema has them (else listed below).
+- consumers of the order list: ticket 33 (mesh stage), 35 (none: lighting is per pool index).
+
+F16 path matrix:
+- meshlet: the checked run. indexed overflow: `--debug-meshlets 1 --debug-meshlets-corrupt count`: order dump
+  byte-identical. forced Apple9: `--force-family apple9`: PASS (SIMD-group functions and atomics of the F5/F6
+  kernels only). `--rt on/off`: `--rt on`: order dump byte-identical.
+- reconstruction and reactive mask: N/A — no image before ticket 33; the order depends only on
+  `FrameConstants::view`, which carries no jitter (the raster jitter is applied to the view-projection only,
+  `src/app/engine.cpp:1645-1646`).
+- fog / atmosphere / clouds: N/A — not read.
+- mirrored instances: N/A — particles are not instances.
+- runtime activation: key `particles-pool-late` of ticket 31 with the check on: `sort ok` from the first frame
+  with particles; toggling `--particle-sort` is a launch option, not a runtime switch.
+- partial render: N/A — no raster pass.
+- async-compute and graph-transients: the key with each flag: PASS.
+- scenes without the feature: pass absent, `visual_check` 0 px; with emitters and `--particle-sort off` the
+  graph dump shows no "Particle order" pass.
+
+Fixture: `particles-pool` of ticket 31 with a moving camera so that the order changes every frame:
+`--material-scenario particles-pool-orbit` = same rig, camera on a circle of radius 8 m at height 2 m around
+(0, 1, 0), 1 revolution in 600 frames (angle = 2π·frame/600, positions computed in double and cast), 1280×720,
+`--particle-capacity 4096`, `--fixed-timestep`, `--frames 600 --warmup 0 --debug-particles 60` (10 checks).
+Second run at capacity: `particles-budget` (ticket 33: 65 536 alive) with `--debug-particles 300`.
+
+Reference: `particleOrderReference` (C++, written from the order contract above, `std::stable_sort` on the slice
+with a descending comparison — a different algorithm from the GPU's counting sort), noise 0, no modelled
+approximation. Independent validation: doctest that the reference order is a permutation, is non-increasing in
+slice, and that particles of equal slice appear in ascending pool index.
+
+Gates: none of decision 12 is owned by this ticket — the ordering reaches a frozen gate only through the image
+(PAR-4 and its control "particles composited in pool order when depth ordering is on", ticket 33).
+Ticket acceptance (exact equalities, no threshold):
+- [ ] order list == reference on all 10 checks of `particles-pool-orbit` and on `particles-budget`.
+      Negative control `reference-front-to-back` (reference with the ascending comparison): the check must
+      report a mismatch on every checked frame with more than one occupied slice.
+- [ ] stability control: doctest with 2048 particles at one depth: order == identity.
+- [ ] `--particle-sort off`: order list == identity, no "Particle order" pass in `--dump-graph`.
+- [ ] two runs: `order-<frame>.bin` byte-identical; PAR-1 of ticket 31 still PASS on the same runs (the pool is
+      untouched by ordering).
+- [ ] `gpu_allocations == 0`, 0 validation messages, `fallbackDraws == 0`, `archive_check` and the
+      `pipelines script` test green.
+
+Feasibility: after `d_i` every step is integer arithmetic, atomics with commutative operations (min, max, add)
+and prefix sums, all independent of thread scheduling; `d_i` uses the strict-arithmetic mechanism that PAR-1
+proves. The intra-group rank loop is the only super-linear part: 65 536 × <= 1023 comparisons.
+
+Identity: no image in this ticket; scenes without emitters 0 px 8 bit. Order list: exact.
+Determinism: bit-reproducible with the same pool and view matrix.
+Cost: estimate 0.10–0.25 ms GPU at 65 536 alive (share of the frozen "simulation + ordering + lighting <= 0.8 ms"
+of decision 13; the running sum of tickets 31 + 32 is reported). The 1 048 576 case is measured and reported,
+not gated (decision 13); its rank loop is 16 times longer and may reach several ms: recorded in
+`docs/opt-log.md`. Memory +1 MiB at 65 536 (feature budget <= 12 MiB). D2 band: not triggered (no emitter in
+Sponza). Struct growth: none.
+Commands (GPU lock `/tmp/phosphor-gpu-verification.lock`, one process at a time, `--pipeline-sync` on every
+run; about 10 min of GPU time):
+```
+cmake --build build/release && ctest --test-dir build/release --output-on-failure -R "particle"
+uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --run --expect green \
+   --only particles-pool-orbit --out build/f16/t32                                   # ~15 s
+build/release/phosphor --scene procedural --bench 2 --material-scenario particles-budget --render-path visibility \
+   --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --post --upscaler native \
+   --resolution 1920x1080 --frames 384 --warmup 128 --fixed-timestep --no-ui --no-vsync --gpu-timing-serial \
+   --pipeline-sync --debug-particles 300 --report build/f16/t32/budget.json          # PASS; then --particles off twin
+tools/visual_check.sh build build/reference && tools/archive_check.sh build/release build/reference-release
+```
+Timebox and fallback: 1 day. Fallback if the cost at 65 536 breaks the shared budget: two passes of 8-bit digits
+(256 buckets, the same kernels run twice, 65 536 slices) with 256-thread groups; if still too slow the ticket is
+partial and the owner chooses between `--particle-sort off` by default (the declared overflow error of unsorted
+particles, decision 02) and a larger budget.
+Out of this ticket: the draw arguments and the mesh stage that consume the list (33); the image gate (33); the
+ordering of blended instances (11).
+
+Effect on existing checks: none without emitters (pass absent, 0 px, 0 ms): `tools/visual_check.sh` run above;
+F13/F14 corpus and `tools/f15_check.py` untouched (no shared shader or descriptor edited — `particles.metal`
+and four new descriptors only; the `jq` diff of `shaders/pipelines.mtl4-json` shows additions only).
+
+## Proposed additions (for the planner)
+- Report fields `particles.sorted` and `particles.slices` (schema 13, ticket 03).
+- A depth-tie rule for particle fixtures (see ticket 33): pixels covered by two particles of the same slice are
+  the particle equivalent of the depth-tie band of OIT-1; decision 12 does not name it for PAR-4.

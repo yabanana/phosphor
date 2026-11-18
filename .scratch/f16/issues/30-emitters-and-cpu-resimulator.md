@@ -1,0 +1,138 @@
+# 30: Emitter component, emitter table and CPU particle re-simulator (PAR-2)
+Roadmap: F16.3   Blocked by: 02 — `GPUParticle` (48 B) and `GPUEmitter` (208 B) are frozen there; this ticket needs two of its reserved words and one more block (listed under Contracts)   Blocks: 31, 32, 34
+Status: ready — not started. Portable code only (`phosphor_core`): no Metal header, no GPU process.
+
+Objective: an emitter placed in the ECS produces, every step, one deterministic emitter table (stable slots,
+generations, spawn counts, birth counters), and a portable CPU re-simulator advances a particle pool from that table
+with the step contract below; the re-simulator matches the closed-form ballistic trajectory inside the stated bound
+(PAR-2). Everything the GPU kernels of ticket 31 must reproduce bit for bit is defined here, once.
+
+Step contract (normative for 31, 32, 34). Particle arithmetic is restricted to `+ − ×`, comparisons, integer
+operations, exact `u32 → float` conversion and the correctly rounded square root (`PHOSPHOR_SQRT`,
+`src/renderer/cull_math.h:52,63`): no division, no `sin/cos/exp/pow`, no `normalize` on the particle path.
+1. update, pool index `i < alive` in order: the particle dies when its emitter slot is not `EMITTER_FLAG_VALID` or
+   its stored generation differs from the slot's; else `v = (v + g·gravityScale·dt) × k`, `k = max(0, 1 − drag·dt)`,
+   `x = x + v·dt`, `age = age + dt` (semi-implicit Euler, each product and sum in this order), and it dies when
+   `age >= lifetime`. A dead particle gets `PARTICLE_FLAG_DEAD`.
+2. stable compaction: survivors keep their relative order at `[0, alive')`.
+3. spawn, emitters in ascending slot order: emitter `e` appends `spawnCount_e` particles; particle `j` has
+   `birthIndex = firstBirthIndex_e + j` and pool index `alive' + spawnFirst_e + j`; an index `>= capacity` is
+   dropped and counted in `dropped_e` (a dropped particle still consumes its birth index). A newborn has `age = 0`
+   and is not integrated in its birth step.
+4. random numbers: `u(c) = float(hash(seed_e, birthIndex, c) >> 8) × 2^-24`, `hash` an integer-only counter-based
+   mix. Position by `shape`: POINT the origin; BOX `shapeExtent ⊙ (2u − 1)`; SPHERE and DISC by rejection in the
+   cube / square (at most 8 tries, each with fresh channels; all rejected → the origin), radius `shapeExtent[0]`;
+   then `localToWorld`. Velocity (emitter space): `(velocity.x, velocity.y, 0) + s·d`, speed `s = velocity.z ×
+   (1 + speedJitter·(2u − 1))`, direction `d = (a·sinSpread, b·sinSpread, sqrt(1 − (a² + b²)·sinSpread²))` with
+   `(a, b)` uniform in the unit disc by the same rejection: a unit vector in the cone of half angle `spreadAngle`
+   around the emitter's local +Z, without trigonometry on the particle path; then the 3×3 part of `localToWorld`.
+   `lifetime = lifetimeMin + (lifetimeMax − lifetimeMin)·u`; `size = sizeStart × (1 + sizeJitter·(2u − 1))`.
+   This reading of `velocity` / `spreadAngle` is this ticket's (ticket 02 freezes the fields, not their sampling).
+5. spawn count: the table keeps `emitTime_e` (double, `+= double(dt)`); `spawnCount_e = floor(rate_e × emitTime_e)
+   − emitted_e`. `dt = 0` (pause) gives 0 spawns and an unchanged pool.
+
+Contracts touched:
+- `src/scene/components.h:95` (after `LightComponent`, `:87-95`): new `ParticleEmitterComponent` with the authored
+  parameters of `GPUEmitter` plus `rate`; the transform comes from `TransformComponent` (`:11-22`).
+- needed from ticket 02 (its draft, `02-frozen-gpu-layouts-flags-constants.md:43`, keeps `u32 reserved[2]` at
+  offset 200 for this): `u32 spawnFirst` (prefix of `spawnCount`) and `float sinSpread` (computed on the CPU with
+  `std::sin`, so the GPU never evaluates it) in the two reserved words, size unchanged; and a per-step block
+  `GPUParticleParams` (dt, gravity[3], capacity, emitter count, total spawn, corruption word, near plane, view
+  row) that is not in 02's list. Without them this ticket stops and goes back to 02; it does not add structs.
+  `capacityShare` is written 0 (decision 08 names it, nothing defines it: finding F7).
+- new `src/renderer/particle_math.h` (shared C++/MSL, follows `src/renderer/transform_math.h:27-49`: every function
+  starts with `PHOSPHOR_FP_STRICT`; MSL side `METAL fp contract(off)` + `clang fp reassociate(off)` as
+  `cull_math.h:51`, C++ side `clang fp contract(off)` as `cull_math.h:62`): `particleHash`, `particleUnit`,
+  `particleSpawn`, `particleIntegrate`, accessors for `GPUParticle::emitter` (bits 0–15 index, 16–31
+  generation). Picked up by the shader dependency glob `cmake/App.cmake:71-75`.
+- new `src/renderer/emitter_table.{h,cpp}` (const ECS access as `extractLights`,
+  `src/renderer/scene_extract.cpp:40-76`; registered in `CMakeLists.txt` next to `:106`): `EmitterTable::sync(const
+  ECS&, float dt)` → `std::span<const GPUEmitter>` in slot order and `totalSpawn`. Unlike lights (rebuilt from the
+  dense array, whose order changes on removal: `src/scene/ecs.h:108-139`), emitters keep a slot per entity; the
+  generation is bumped when the slot's entity or its incarnation changes (`ecs.h:279`; ids are recycled,
+  `ecs.h:287`). Read through the const array view (`ecs.h:230-239`), which registers and marks nothing; removals
+  from `ComponentChanges::removed` (`ecs.h:31-39`). At most 65 536 slots (16-bit index of `GPUParticle::emitter`).
+- new `src/renderer/particle_resim.{h,cpp}` (follows `src/renderer/cull_reference.cpp`, `CMakeLists.txt:71`):
+  `ParticleResim{capacity}` with `step(table, params)`, `pool()`, `alive()`, `dropped(e)`; a `PlaneCollider` hook
+  left empty for ticket 34.
+- consumers: ticket 31 (kernels; the table is uploaded through the frame ring like the lights,
+  `src/platform/metal/scene_renderer.cpp:217-223,236-240`; `sync` is called beside `extractLights` at
+  `src/app/engine.cpp:1515`, before `ecs_->endFrame()` at `:1523`), 32, 33, 34, 35, the bench of ticket 04.
+- function constants, pipelines, archive, graph passes, barriers, graph key: none (portable code).
+- tests: new `tests/test_particle_math.cpp`, `tests/test_emitter_table.cpp`, `tests/test_particle_resim.cpp` in
+  `tests/CMakeLists.txt` next to `test_cull_math.cpp` (`:16`); style of `tests/test_transform_math.cpp:1-40`.
+
+F16 path matrix:
+- meshlet / indexed overflow / forced Apple9 / `--rt` on-off / reconstruction and reactive mask / fog,
+  atmosphere, clouds / partial render / async-compute and graph-transients: N/A — no GPU code, pass or image.
+- mirrored instances: doctest "emitter with a negative-determinant transform": positions and velocities are the
+  mirrored ones (the 3×3 part is applied as is; particles have no winding).
+- runtime activation: doctest "emitter added at step 120, removed at 300, entity id reused at 301": the slot's
+  generation changes, every particle of the old emitter dies in step 301, `firstBirthIndex` restarts at 0.
+- scenes without the feature: doctest "empty ECS": `sync` returns an empty span and registers no component
+  array; the engine is not touched by this ticket, so no image can move.
+
+Fixture (doctests, CPU only, `dt = 1.0f / 60.0f` as `src/app/engine.cpp:627`, gravity (0, −9.81, 0)):
+- `ballistic` (PAR-2): one emitter at the origin, identity transform, shape POINT, rate 60 /s, lifetime 4–4 s,
+  `velocity = (2, 6, 0)`, `spreadAngle` 0, jitters 0, gravity scale 1, drag 0, seed 1, capacity 256; 240 steps;
+  every particle is compared at every step of its life.
+- `pool` (the PAR-1 rig, reused by ticket 31): capacity 4096; every emitter rotated −90° about X (local +Z = world
+  up). E0 at (−2, 1, 0): BOX extent (0.5, 0.5, 0.1), rate 600 /s, life 1–2 s, velocity (0, 0, 3), spread 0.35 rad,
+  speed jitter 0.2, size 0.05 jitter 0.5, seed 11. E1 at (0, 1, 0): SPHERE radius 0.3, rate 1200 /s, life 0.5–3 s,
+  velocity (1, 0, 2), spread 0.6 rad, drag 0.5, seed 12. E2 at (2, 1, 0): DISC radius 0.5, rate 900 /s, life
+  1–3 s, velocity (0, 0, 0.5), spread 1.2 rad, gravity scale 0.2, seed 13. Script: E1's entity destroyed at step
+  300 and a new emitter with the same parameters created at 301 (id reused). Demand about 4800 > 4096, so drops
+  occur from about step 110; 600 steps.
+
+Reference: closed form of drag-free motion in double precision, `x(t) = x0 + v0 t + g t²/2` at `t_n = n·dt`,
+evaluated by the doctest (no tool, noise 0). Modelled approximation: none (the reference is the continuous
+solution; the bound carries the scheme's error). Independent validation: the same doctest checks the discrete
+closed form of the scheme, `x_n = x0 + v0 n dt + g dt² n(n+1)/2`, which the re-simulator must match up to rounding.
+
+Gates (frozen, decision 12):
+- [ ] PAR-2 reference validity — reference: closed-form ballistic trajectory with drag-free gravity; metric:
+      position of the CPU re-simulation; threshold: within the analytic O(dt) bound stated in the ticket.
+      Bound of this ticket: `|x_n − x(t_n)| <= |g|·dt·t_n/2 + 1e-3 m` per component for every `n <= 240`
+      (0.328 m at 4 s). Negative control `gravity-sign-flipped` (reference with `+g`): the error at 4 s is
+      `|g|·t² = 157 m`, which must exceed the bound.
+Ticket acceptance:
+- [ ] discrete closed form: `|x_n − (x0 + v0 n dt + g dt² n(n+1)/2)| <= 1e-3 m`, `n <= 240`.
+- [ ] `pool` rig, 600 steps, two runs: pools byte-identical; alive never exceeds 4096; per emitter
+      `spawned − dropped − died == alive_e` at every step; survivors of one emitter are in birth order.
+- [ ] pause: a step with `dt = 0` leaves pool, alive and counters byte-identical and spawns 0.
+- [ ] sampling: every velocity direction is inside its cone (`d.z >= cos(spreadAngle) − 1e-6`) and
+      `|dot(d, d) − 1| <= 4e-7`; SPHERE and DISC positions inside their radius; 2^16 births × 8 channels of
+      `particleUnit` fall in 16 bins within 3 σ.
+- [ ] `particle_math.h` contains no `/`, `exp`, `pow`, `sin`, `cos`, `normalize`, `length` (a doctest reads the
+      header, as `tests/test_material_validation.cpp:184-198` reads a source file).
+- [ ] ctest green on macOS and in the Linux build; `metal_syntax_check` unaffected (no Metal host code).
+
+Feasibility: the scheme is linear in `g` and its discrete closed form is exact, so the PAR-2 error is exactly
+`g·dt·t/2` plus rounding (240 additions of magnitude below 32 m: below 240 × 2^-23 × 32 = 9e-4 m, hence the 1e-3
+term). What could break it: an FMA contraction by clang on arm64 (prevented by the function-scope pragma, as
+measured for `src/renderer/transform_math.h:10-17`) or a newborn integrated in its birth step (excluded by rule 3).
+
+Identity: N/A for images. Pools of two runs: 0 ULP (byte-identical). Resolve module: N/A.
+Determinism: bit-reproducible with the same seeds, emitter script and `dt` sequence.
+Cost: CPU only; `EmitterTable::sync` is O(emitters) per frame with no allocation once warm (O7). D2 band: N/A
+(Sponza has no emitter and the engine is not touched). Budget of decision 13: N/A. Struct growth: none (two
+reserved words of `GPUEmitter` get a meaning; `GPUMaterial`, `GPUDISurface`, `RtPayload`, `RtPayloadLite` untouched).
+Commands (no GPU, no lock, about 3 min in total):
+```
+cmake --build build/release && ctest --test-dir build/release --output-on-failure -R "particle|emitter"
+ctest --test-dir build/release --output-on-failure            # full suite, regression
+cmake --build build/linux --target metal_syntax_check          # Linux session only
+```
+Timebox and fallback: 1 day. If the `pool` rig is not byte-reproducible on the CPU the ticket is partial and 31
+does not start (PAR-1 would compare against a moving reference).
+Out of this ticket: GPU kernels and readback (31); depth ordering (32); collision maths beyond the empty hook
+(34); appearance, lighting, fog (33, 35); the bench scenarios (04, 31); a per-emitter capacity share.
+
+Effect on existing checks: `tools/visual_check.sh`, the F13/F14 corpus, `tools/f15_check.py`: untouched by
+construction — no engine, shader, option or descriptor change; proof = `git diff --stat` limited to the files
+above and the full ctest run (the `pipelines script` test stays green).
+
+## Proposed additions (for the planner)
+- Ticket 02: give the two reserved words of `GPUEmitter` the meanings `spawnFirst` and `sinSpread`, and add the
+  per-step block `GPUParticleParams`.
+- Confirm the sampling reading of rule 4 (cone around the emitter's local +Z; `velocity.xy` a constant drift).
