@@ -49,11 +49,13 @@ no texture, alphaMode OPAQUE.
   4.0) centred at (0.2, 1, 1.0), between the camera and the slab.
 - `ras-offscreen`: one slab (cube scaled (2.0, 1.6, 0.05)), centre (3.2, 1.0, -0.3), yaw -105 degrees (visible
   face normal (-0.966, 0, -0.259), incidence about 68 degrees), thicknessFactor 40 (2.0 m world), ior 1.5,
-  roughness 0, white. The reference must count at least 5 000 ROI pixels whose exit point is off screen and at
-  least 2 000 in the fade band, or the rig is changed before any engine comparison.
+  roughness 0, white; backdrop = the wide checker (cells of 0.8 m, x in [-9.6, 9.6], y in [-2.4, 10.4], radiance
+  2.0 / 1.0), so that the right screen edge never shows the environment (else the `edge-clamp` control would
+  pass). The reference must count at least 5 000 ROI pixels whose exit point is off screen and at least 2 000
+  in the fade band, or the rig is changed before any engine comparison.
 - `ras-budget-pane` (cost only, 1920x1080): one thin pane 4.11 x 4.62 m centred at (-2.055, 1, 0) (the left
-  half of the screen), white, t 1, ior 1.5, roughness 0.2; backdrop cells of 0.8 m over x in [-9.6, 9.6], y in
-  [-2.4, 10.4]; variant `@empty` without the pane (not visible, not a shadow caster).
+  half of the screen), white, t 1, ior 1.5, roughness 0.2; the wide checker of `ras-offscreen`; variant `@empty`
+  without the pane (not visible, not a shadow caster).
 
 Keys and gates (decision 12, verbatim; `e = |a - b| / max(b, 0.05 * mean_ROI(b))` on linear luminance; a
 gate is void when its ROI keeps less than 90 % of the fixture's pixels):

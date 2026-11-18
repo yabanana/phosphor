@@ -121,6 +121,7 @@ Estimate: one more texture sample and about 30 flops per covering decal with the
 Struct growth: none (`ShadingResult` unchanged: the emission is folded into `color`).
 
 ## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`)
+Runner key `dec-normal` (reserved by 04, pending until 40) is bound to `decal-normal-plane` + `decal-normal-sphere`.
 ```
 F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --out build/f16-check"
 ctest --test-dir build/release -R "decal" --output-on-failure

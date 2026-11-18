@@ -117,6 +117,7 @@ Estimate: two texture samples per covering decal per site (+ one in 40), about +
 grows by 40 B per frame. Struct growth: none on frozen structs other than the frame-block amendment.
 
 ## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`)
+Runner key `dec-texture` (reserved by 04, pending until 39) is bound to `decal-textured`; the other keys are registered here.
 ```
 F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --out build/f16-check"
 ctest --test-dir build/release -R "decal" --output-on-failure

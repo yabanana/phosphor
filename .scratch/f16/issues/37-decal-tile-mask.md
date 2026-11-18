@@ -64,7 +64,7 @@ header bit for bit and contain the exact coverage. Without decals the pass, its 
 - scenes without the feature: pass absent from the report's pass list on every bench of `visual_check` and on Sponza D2;
   `decals.count_last == 0`; 0 px.
 
-## Fixture (validation bench of ticket 04; scenario names frozen here)
+## Fixture (rigs added to `TransparencyValidation` of ticket 04, selected with `--bench 2 --material-scenario NAME`; names frozen here)
 Camera position (0, 2.5, 4.0), target (0, 0, 0), fovY 60 deg, near 0.1; `--fixed-timestep`, seed 1, 32 frames, no lights needed.
 - `decal-mask-64`: floor y = 0, x,z in [-4, 4]; 64 decals, k = 8 j + i (i, j = 0..7): centre ((i - 3.5) 0.9, 0, (j - 3.5) 0.9),
   size (0.6 + 0.05 (k mod 4), 0.6, 0.5), rotation R_y(5.625 deg x k) R_x(-90 deg), sort order k. 1280x720 and 1920x1080.

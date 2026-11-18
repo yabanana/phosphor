@@ -12,8 +12,9 @@ folded into `materialRevision` of the guide (outcome B: implemented and gated he
   structure of `tools/f15_clip_check.py` (`:729-738`), reusing unchanged `tools/temporal_light_metrics.py` (`analyse_clips`), the
   thresholds object `tools/f13_f14_check.py:28-29` (imported, never copied) and the control-noise-corrected judge
   `tools/f15_clip_bias.py`. Ticket 20 adds its groups to this file later (one owner per group).
-- Clip rig `decal-clip` in the validation bench (04) with a scripted decal (below) and the option that drives it (name frozen by
-  03 / 04; pattern `--transmission-motion`, `src/core/launch_options.h:511`).
+- Clip rig `decal-clip` in `TransparencyValidation` (04; `--bench 2 --material-scenario decal-clip`) with a scripted decal (below);
+  the script is part of the rig (pattern `--transmission-motion`, `src/core/launch_options.h:511`, if an option is needed: 03).
+  The key `clip-decal` that 04 reserves in `tools/f16_check.py` (pending until 42) reads the verdict of this runner's `--evaluate`.
 - Outcome A: no renderer change.
 - Outcome B (only if A fails), renderer changes:
   - `shaders/decal_apply.h`: the loop also returns `decalKey` = a 32-bit hash over (row index, the 32 words of the row) of every

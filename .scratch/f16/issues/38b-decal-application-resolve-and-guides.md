@@ -79,7 +79,7 @@ surface; gates DEC-1, DEC-2, DEC-3 on the meshlet path. An overflow frame stays 
 - async-compute and graph-transients: `decal-footprint` with each flag: self-check green, `guide-albedo` 0 ULP against the plain run.
 - scenes without the feature: see "Effect on existing checks".
 
-## Fixture (validation bench of 04; 1280x720, 128 frames, capture of frame 127, `--lighting-seed 1`, `--fixed-timestep`, `--pipeline-sync`)
+## Fixture (rigs added to `TransparencyValidation` of 04, `--bench 2 --material-scenario NAME`; 1280x720, 128 frames, capture of frame 127, `--lighting-seed 1`, `--fixed-timestep`, `--pipeline-sync`)
 Stage: floor y = 0, x,z in [-4, 4] (32 x 32 quads); wall z = -2, x in [-4, 4], y in [0, 4]; both base colour (0.5, 0.5, 0.5), roughness
 0.8, metallic 0, no texture. Camera (0, 2.5, 4.0) -> (0, 0.5, 0), fovY 60 deg, near 0.1. Sun: direction normalize(-0.4, -1.0, -0.3),
 colour 1, intensity 3. Point light: (1.5, 2.0, 1.0), colour (1.0, 0.9, 0.8), intensity 20, range 10. Declared environment 0.5.
@@ -154,6 +154,8 @@ main 06750122, <= 0.10 ms). Struct growth: `FrameConstants` 192 -> 200 B (amendm
 (shader only); none on `GPUMaterial`, `GPUDISurface`, `RtPayload`, `RtPayloadLite`.
 
 ## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`)
+Runner keys: 04 reserves `dec-equal`, `dec-footprint`, `dec-outside` (pending until 38); this ticket binds them to the rigs above,
+removes `pending`, and registers the per-mode and variant keys used below (same commit as their controls).
 ```
 F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --out build/f16-check"
 $F16 --run --expect green --only decal-equals-material-unlit --only decal-equals-material-legacy --only decal-equals-material-restir \

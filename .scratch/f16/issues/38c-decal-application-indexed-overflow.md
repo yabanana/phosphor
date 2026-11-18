@@ -36,6 +36,7 @@ guides (DEC-6), and a decal that appears at runtime causes no hitch.
   193-205`); the receivers write the MRTs that `di_receiver_pack` turns into `GPUDISurface` (`shaders/lighting_guides.metal:82-96`):
   normal + roughness (RGBA16F), albedo + metallic (RGBA16F), motion, occlusion (R16F), packed emission. Every reader listed in 38b
   then sees the decal; proof = DEC-6 on the `guide-*` captures (taken after the pack, 38a) and on the HDR.
+- Runner key `dec-overflow` (reserved by 04, pending until 38) = the verdict of the script below on `decal-footprint`.
 - New `tools/f16_decal_overflow_check.sh BINARY OUTDIR [RIG]` (pattern `tools/f15_lobe_guide_overflow_check.sh:13-21`: a normal run and
   a run with `--debug-meshlets 1 --debug-meshlets-corrupt count`, whose exit code 1 is by design), six captures per run.
 - Negative-control switch `--debug-decals-corrupt no-overflow` (host side: the two raster handles are served without `DECALS`).
