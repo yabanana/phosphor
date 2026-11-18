@@ -391,6 +391,38 @@ if(PHOSPHOR_DEBUGGABLE)
         COMMENT "Signing f9_spike with get-task-allow (leaks)")
 endif()
 
+# --- F16 spikes S1-S5 (measurement tool, not engine code) ---
+# The bench/soc harness and runner with the F16 transparency spikes (ids F16-Sn):
+# imageblock capacity and MLAB on the tile, raster order groups, partial render,
+# fragment-stage lighting lookups.  Their MSL lives in bench/f16_spike/shaders
+# (includes expanded from there, bench/f9_spike/shaders, src/, shaders/ and the
+# generated directory); the F9 helpers (BLAS/TLAS, CPU BVH) are linked in.
+# See bench/f16_spike/README.md.
+file(GLOB F16_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f16_spike/*.cpp)
+add_executable(f16_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
+    ${CMAKE_SOURCE_DIR}/bench/f9_spike/f9_common.cpp ${F16_SPIKE_SOURCES})
+target_include_directories(f16_spike PRIVATE ${CMAKE_SOURCE_DIR}/bench/soc ${CMAKE_SOURCE_DIR}/bench/f9_spike)
+target_link_libraries(f16_spike PRIVATE phosphor_core metal_cpp IOReport meshoptimizer
+    "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
+target_compile_features(f16_spike PRIVATE cxx_std_20)
+target_compile_options(f16_spike PRIVATE ${PHOSPHOR_WARNINGS})
+add_dependencies(f16_spike phosphor_shaders)
+target_compile_definitions(f16_spike PRIVATE
+    "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
+    "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+    "F9_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f9_spike/shaders\""
+    "F9_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
+    "F16_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f16_spike/shaders\""
+    "F16_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
+    "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f16-spike\""
+    "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
+if(PHOSPHOR_DEBUGGABLE)
+    add_custom_command(TARGET f16_spike POST_BUILD
+        COMMAND codesign --force --sign - --entitlements ${CMAKE_SOURCE_DIR}/cmake/debuggable.entitlements
+                $<TARGET_FILE:f16_spike>
+        COMMENT "Signing f16_spike with get-task-allow (leaks)")
+endif()
+
 # Test assets are looked up relative to the working directory.
 if(NOT EXISTS ${CMAKE_BINARY_DIR}/assets)
     file(CREATE_LINK ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets SYMBOLIC)
