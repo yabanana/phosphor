@@ -1,9 +1,10 @@
 # Code map 4: measurement, test tooling and documents (raw input)
 
-Status: raw subagent report, read-only sweep on the F15 tip (`00b68a1`..`e0f6ea0`),
-2026-11-16. Not yet verified line by line by the planner: every `file:line` is
-rechecked when it is cited in the audit, and again after the F15 merge.
-Nothing was built or run.
+Status: subagent sweep, every citation re-verified against origin/main 06750122 on 2026-11-18 (items that could not be verified are marked UNVERIFIED inline).
+
+Note: Originally written against the F15 tip (`00b68a1`..`e0f6ea0`), 2026-11-16. Nothing was
+built or run. Moved or rewritten facts are listed in the last section.
+`.scratch/f15/**` citations (untracked, gitignored files) were only checked for a plausible keyword on the cited line: UNVERIFIED beyond that.
 
 ## 1. `docs/APPLE_SOC_PLAYBOOK.md`: TBDR items, B-12..B-15, measured numbers
 
@@ -132,7 +133,7 @@ triangles, 0/4/8/16 float4 varyings (`:4-13`); knee rule `:15-20`, `findKnee`
   (F7.4 `--tile-resolve`).
 - `src/platform/metal/pipeline_cache.cpp:165-171`: `TileRenderPipelineDescriptor`.
 - `src/platform/metal/metal_graph_executor.cpp:403-405`: `setTileWidth/Height`.
-- `src/platform/metal/visibility_renderer.cpp:465-486`: `b.setTileSize`,
+- `src/platform/metal/visibility_renderer.cpp:471-492`: `b.setTileSize`,
   `dispatchThreadsPerTile`; `VISIBILITY_TILE = 16`
   (`src/renderer/visibility_layout.h:10`).
 - `src/rendergraph/render_graph.h:268-272`: `readColor`, `setTileSize`.
@@ -168,20 +169,20 @@ triangles, 0/4/8/16 float4 varyings (`:4-13`); knee rule `:15-20`, `findKnee`
 
 **`tools/f15_check.py`**: modes plan / `--run` / `--evaluate` (`:4-12`); exit codes
 `:189-198` (0 ok, 1 unexpected, 2 usage, 3 non-discriminating control, 4 GPU
-busy, 5 internal, 6 capture failed); `THRESHOLDS` `:209-255` (direct p99 0.01 /
+busy, 5 internal, 6 capture failed); `THRESHOLDS` `:209-256` (other keys: `floor_fraction`, `furnace_ms`, `furnace_transport`, `declared`, `transmissive_shadow`, `subsurface_backlit`, `subsurface_ambient`, `radius_sweep`; values below unchanged; direct p99 0.01 /
 max 0.03; environment mean 0.05; furnace max 1.005; transmission mean 0.05 / p95
 0.15; subsurface 0.10 / 0.25; equal 0.002); `FRAMES, RESOLUTION = 128,
-"1280x720"` (`:257`); `SCENARIOS` dict `:351` (kind, controls, terms, pending,
+"1280x720"` (`:258`); `SCENARIOS` dict `:351`, 287 entries when imported (the handoff says 287, 210 evaluated: `docs/F15_HANDOFF.md:139`) (kind, controls, terms, pending,
 scene, lighting, accumulate, pair, needs, capture_only, engine_args), generated
-additions `:1075`, `:1152`, `:1203`, `:1235`, `:1258`, `:1294`; control lists
-`:271-349`; `capture_command` `:1389-1413` (`--bench 2 --material-scenario <name>
+additions `:1075`, `:1152`, `:1203`, `:1235`, `:1287`, `:1332` (`MS_SCENARIOS` dict `:1293`; `EXACT_ALL_KEYS` post-pass `:1237-1265`); control lists
+`:271-349`; `capture_command` `:1427-1451` (`--bench 2 --material-scenario <name>
 --render-path visibility --geometry-path mesh … --frames 128 --fixed-timestep
 --pipeline-sync --capture-linear … --export-reference … --report`). GPU lock:
-`gpu_lock()` `:1299-1310` (`fcntl.flock(LOCK_EX|LOCK_NB)`), default
-`/tmp/phosphor-gpu-verification.lock` (`:2510`), `running_gpu_processes`
-`:1313-1322` with `GPU_PROCESS = ^(phosphor|soc_bench|f\d+_spike)$` (`:1260`)
-checked before every capture (`:2527-2531`). No battery options (only `pmset`
-recorded, `:1353`, `:1366`).
+`gpu_lock()` `:1337-1348` (`fcntl.flock(LOCK_EX|LOCK_NB)`), default
+`/tmp/phosphor-gpu-verification.lock` (`:2550`), `running_gpu_processes`
+`:1351-1360` with `GPU_PROCESS = ^(phosphor|soc_bench|f\d+_spike)$` (`:1289`)
+checked before every capture (`:2567-2571`). No battery options (only `pmset`
+recorded, `:1391`, `:1404`).
 
 **`tools/f13_f14_check.py`**: F13.6 `THRESHOLDS` `:28-29` (`linear_rmse_p95_max
 0.06, linear_rmse_max 0.15, residual_flicker_mean_max 0.02,
@@ -206,20 +207,19 @@ MTL_SHADER_VALIDATION=1`, `--warmup 30 --frames 1 --fixed-timestep
 `material_validation.cpp:22` (`std::array<std::string_view, 95> kScenarios`,
 mirrored by `f15_check.py SCENARIOS`); specs `:459`, `baseSpecs` `:636`,
 `addCombinations` `:267`, `addTextureScenarios` `:204`; CLI validation
-`src/core/launch_options.cpp:646-648`. Adding a scenario changes in step: the
+`src/core/launch_options.cpp:647-649` (that validation now also accepts the TransmissiveShadow, GlassReceiver, Chess and Terrain fixtures' `validScenario`). Adding a scenario changes in step: the
 `kScenarios` entry and size, a spec, the count in
-`tests/test_material_validation.cpp:24`, the runner/bench equality test
-`:183-213`, a runner key; a separate bench class needs its own `validScenario`
+`tests/test_material_validation.cpp:25`, the runner/bench equality test
+`:184-214`, a runner key; a separate bench class needs its own `validScenario`
 (e.g. `transmission_validation.cpp:342`) plus factory and launch_options lines.
 
-**Independent Python reference**: `tools/f15_reference.py` (3336 lines, written
+**Independent Python reference**: `tools/f15_reference.py` (3440 lines, written
 from the specification, Mitsuba only for pixel-centre ray casts, `:1-40`);
 siblings `f15_transmission_reference.py`, `f15_shadow_reference.py`,
 `f15_subsurface_reference.py`, `f15_layers.py`, `f15_ms.py`.
 
 **D2 A/B/A band**: `f15_d2_aba.sh` and `f15_d2_rotation.sh` are **not in the
-repo** (only referenced: `docs/F15_HANDOFF.md:120`, `docs/perf-log.md:1475`,
-`:1486`, `:1502`). Command recorded at `docs/perf-log.md:1475`: Sponza D2 1080p,
+repo** (only referenced: `docs/perf-log.md:1475`, `:1486`, `:1502`; the rewritten `docs/F15_HANDOFF.md` no longer names them, it judges the D2 band in its own "Measured cost" section, `:166-205`, and `:17-18`, `:181`, `:303`). Command recorded at `docs/perf-log.md:1475`: Sponza D2 1080p,
 every feature, 128 + 256 frames, `--gpu-timing-serial --no-vsync`, one process
 under the shared GPU lock. Band definition `docs/perf-log.md:1472`. In-repo
 relatives: `tools/f15_module_ab.py`, `tools/f15_costs.py`,
@@ -235,7 +235,7 @@ relatives: `tools/f15_module_ab.py`, `tools/f15_costs.py`,
   (`tools/f15_corpus_notes.json:13`,
   `docs/research/2026-11-14-f15-khronos-corpus-report.md:77`);
   DiffuseTransmissionTest material "textbehind" (`notes:195`, report `:343`).
-  Loader warning `src/scene/gltf_loader.cpp:525-526`.
+  Loader warning `src/scene/gltf_loader.cpp:531-532`.
 - Transmission / volume (`.scratch/f15/research/khronos-corpus.md:56-84`):
   TransmissionTest, TransmissionRoughnessTest, TransmissionThinwallTestGrid,
   AttenuationTest, IORTestGrid, IridescenceSuzanne, ABeautifulGame, ToyCar,
@@ -245,7 +245,7 @@ relatives: `tools/f15_module_ab.py`, `tools/f15_costs.py`,
 
 ## 7. `F16` mentions
 
-- `CLAUDE.md:26`; `docs/RENDERER.md:221`; `docs/F15_HANDOFF.md:127`;
+- `CLAUDE.md:26`; `docs/RENDERER.md:221`; `docs/F15_HANDOFF.md:360` (Next steps item 3; `:242` says caustics and dispersion are out of scope);
   `docs/F7_F8_HANDOFF.md:30` ("Alpha blending resta F16");
   `docs/RENDERING_F7_F8.md:52`.
 - `docs/ROADMAP.md:206`, `:458` (F8.7 "trasparenze (F16)"), `:716-722`, OPT-7.6
@@ -265,7 +265,21 @@ relatives: `tools/f15_module_ab.py`, `tools/f15_costs.py`,
   glass"); `issues/13-transmission-and-volume.md:234,241`;
   `research/realtime-transmission-sss.md:62,63,174`;
   `research/track-studio-audit.md:302`; `review-2026-11-13.md:9`.
-- `src/` and `shaders/`: only `src/scene/gltf_loader.cpp:526`.
+- `src/` and `shaders/`: only `src/scene/gltf_loader.cpp:532`.
+- New since the first sweep: `bench/f16_spike/README.md` (26 lines, F16 spike scaffolding, commit 4f9b8f5e on `phase/f16`).
+
+### F15_HANDOFF.md as merged
+
+`docs/F15_HANDOFF.md` (360 lines; rewritten after the first sweep: the map's old `:120` and `:127` cites no longer exist). Headings: title `:1`;
+status paragraph (round 5, 2026-11-17) `:9-22`; `## Owner decisions of round 2` `:24`; `## Owner decisions of rounds 3-5` `:37`;
+`## Delivered scope per roadmap ID` `:66` (`### F15.1` `:68`, `### F15.2` `:121`, `### F15.3` `:137`, `### F15.4` `:146`);
+`## Defects found during F15 outside F15 code` `:156`; `## Measured cost (perf-log entries of 2026-11-16 and 2026-11-17)` `:166`;
+`## Open and partial` `:206`; `## Closure verification (final binary phosphor 991b2f95...)` `:274`;
+`## Changes after the final battery (PR yabanana/phosphor#32)` `:321`; `## Next steps` `:354`.
+Facts relevant to F16 planning: no roadmap box F15.1-F15.4 is ticked (`:16`, `:206`); the round-5 timing window was flagged disturbed
+(`:166-176`), so D2 numbers hold only as an interleaved A/B (`:17-18`, `:181`); `f15_check.py` lists 287 scenarios, 210 evaluated (`:139`);
+caustics and dispersion are declared out of scope (`:242`); `--debug-material-module exact-all` is the layer-equal test flag (`:47-48`);
+the PR head builds phosphor 9f03723a, not the battery binary 991b2f95 (`:19-20`, `:323`); F16 starts only after F15 is on main (`:360`).
 
 ## 8. Plans
 
@@ -296,7 +310,7 @@ overflow, reactive mask or lobe guide.
 
 ## 11. Battery and orchestration rules
 
-- GPU lock `/tmp/phosphor-gpu-verification.lock`, default of `f15_check.py:2510`,
+- GPU lock `/tmp/phosphor-gpu-verification.lock`, default of `f15_check.py:2550`,
   `f13_f14_check.py:581`, `f15_costs.py:400`, `f15_module_ab.py:79`,
   `f15_transport_check.py:202`, `f15_permutations.py:52`,
   `f15_export_manifests.py:25`, `agx_link_stress.py:40`, `f15_clip_check.py:408`,
@@ -336,3 +350,15 @@ overflow, reactive mask or lobe guide.
   notes (ClearCoatTest label planes, DiffuseTransmissionTest "textbehind").
 - `f15_check.py` has no battery gating.
 - `GLOSSARY.md` has no transparency / visibility-buffer / reactive vocabulary.
+
+## Changes since 00b68a1
+
+- `tools/f15_check.py` grew by 52 lines (`:540-584` anisotropy controls `declared-aniso-rms-fit` / `-azimuth-ignored`, `:1177` layer-block pending removed, `:1237-1265` new `EXACT_ALL_ARGS` / `_force_exact_all_for_layer_equal` / `EXACT_ALL_KEYS` (78 keys get `--debug-material-module exact-all`), `:1304-1312` new `ms-probe-env` key, `:2300-2302` `min_metallic` filter). Every later line moved by +29 (after `:1237`) or +38 (after `:1304`) or +40 (after `:2300`): `capture_command` `:1389-1413` -> `:1427-1451`; `gpu_lock` `:1299-1310` -> `:1337-1348`; `running_gpu_processes` `:1313-1322` -> `:1351-1360`; `GPU_PROCESS` `:1260` -> `:1289`; default lock `:2510` -> `:2550`; lock use `:2527-2531` -> `:2567-2571`; `pmset` `:1353`/`:1366` -> `:1391`/`:1404`; `_product_keys` update `:1258` -> `:1287`, `MS_SCENARIOS` update `:1294` -> `:1332`. `THRESHOLDS` is `:209-256` (not `-255`), values identical; `FRAMES, RESOLUTION` is `:258` (the `:257` cite was off by one from the start). `SCENARIOS` has 287 entries.
+- `tools/f13_f14_check.py` unchanged: `THRESHOLDS` `:28-29` (`linear_rmse_p95_max 0.06`, `linear_rmse_max 0.15`, `residual_flicker_mean_max 0.02`, `support_ghost_fraction_max 0.25`, `recovery_frames_max 4`, `recovery_linear_rmse 0.06`), `COVERAGE` `:32`, `--gpu-lock` `:581`.
+- GPU lock path unchanged: `/tmp/phosphor-gpu-verification.lock`; more tools use it now (`f15_chess_check.py`, `f15_walk_clip_check.py`, `f15_shadowed_hit_check.py`, `f15_layers_timing.py`, `f15_corpus.py`, `f15_fixture_scene.py`, `f15_emissive_bound_check.py`, `f13_ao_temporal_check.py`, `metalfx_denoise_fixture_check.py`, `f15_layers_archive.py`, among others). `tools/gpulock.py`, `f15_d2_aba.sh`, `f15_d2_rotation.sh` and any other D2 band script are still NOT in the repo (`find` over the tree: no match); 19 tool files now mention `python3 "$H/gpulock.py" ...` (orchestrator-side helper).
+- `docs/F15_HANDOFF.md`: rewritten (see "F15_HANDOFF.md as merged"). The old `:120` (D2 scripts) cite is gone: the handoff no longer names `f15_d2_aba.sh`; the old `:127` F16 mention is now `:360`; `:242` newly states dispersion is out of scope.
+- `src/testbench/material_validation.cpp`: `kScenarios` still `std::array<std::string_view, 95>` (`:22`), `tests/test_material_validation.cpp` asserts 95 at `:25` (was `:24`); the bench-vs-runner equality test is `:184-214`. `launch_options.cpp:647-649` accepts scenarios from six fixture classes now.
+- `tools/f15_reference.py`: 3336 -> 3440 lines. `BENCH_REPORT_SCHEMA_VERSION` = 12 (`src/diagnostics/bench_report.h:219`; CLAUDE.md still says schema 8 for `hardware`).
+- `visibility_renderer.cpp` lines after `:214` moved +6: tile-resolve block `:465-486` -> `:471-492`. `gltf_loader.cpp` BLEND warning `:525-526` -> `:531-532` (`:526` -> `:532`).
+- New file `bench/f16_spike/README.md` and `cmake/App.cmake` additions (F16 spike scaffolding, commit 4f9b8f5e); `cmake/PipelineArchive.cmake` and `.github/workflows/ci.yml` changed by the archive CI fix 06750122. `docs/ROADMAP.md` `:708`, `:710`, `:712`, `:714` edited (the four F15.1-F15.4 status lines, now dated 2026-11-17 round 5), the cited ROADMAP lines (`:206`, `:351`, `:458`, `:716-722`, `:802`, `:807`) did not move. `docs/opt-log.md` (+54 lines at `:2555`) and `docs/perf-log.md` (+182 lines at `:1527`) only grew at the end of the cited ranges: all cited lines unchanged.
+- Still true and re-verified: no alpha-mode field or `KHR_materials_dispersion` parser (see map 1); B-12..B-15 results files and playbook lines unchanged; `SEQUENCING.md` has no F16/F15/F12 mention; `GLOSSARY.md` is 52 lines; `tools/khronos_corpus.json` has 24 models and no alphaMode data; `f15_check.py` still has no battery gating (only `pmset` recorded).
