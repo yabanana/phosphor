@@ -3,9 +3,10 @@ Roadmap: F16.3   Blocked by: 33a — the appearance contract, the reference and 
 accumulation target, the blending-array insertion function, the composite and the serving rule for deferred draws (through it 07:
 imageblock fields of the pipeline descriptor); 12 — `MeshRenderer::setParticleCapacity(u32)` and the static budget word this ticket feeds
 (directive R12), and the `oit-partial-render` geometry the `particles-cap` rig reuses; 32 — the draw-order list; 31a — pool, counters,
-readiness list and held-frame state; 02 — the particle-draw slots of the "Transparency arguments" table (two requested below, R1); 03 —
-option value `--debug-particles-corrupt skip-group`, report fields `particles.drawn_last`, `transparency.deferred_draws`; 01, 04 — GPU
-lock, baselines, runner   Blocks: 35a, 35b, 45
+readiness list and held-frame state; 02 — the particle-draw slots of the "Transparency arguments" table (`TF_PARTICLE_DRAW_RANGE`,
+`TF_PARTICLE_DRAWN`) and `GPUParticleDrawRange`; 03 —
+option value `--debug-particles-corrupt skip-group`, report fields `particles.drawn_last`, `transparency.deferred_draws`; 01a — GPU lock, band
+tool; 01b — baselines; 04 — runner   Blocks: 35a, 35b, 45
 Status: ready (round 2 corrected). Split of ticket 33 (directive N16): this part is the engine raster.
 
 Objective: particles of the pool are drawn by one indirect mesh draw into the Transparency pass, after the blended surfaces, in the draw
@@ -16,25 +17,27 @@ unlit, unfogged and without soft fade in this ticket (35a, 35b).
 
 Contracts touched:
 - NEW `shaders/particles_raster.metal` (glob `cmake/App.cmake:53`): `particle_mesh` — no object stage, `PARTICLE_GROUP` = 32 threads per
-  threadgroup (one SIMD-group), thread `t` emits the 4 vertices and 2 triangles of particle `order[range.first + group × 32 + t]`
+  threadgroup (one SIMD-group), thread `t` emits the 4 vertices and 2 triangles of particle `order[range.base + group × 32 + t]`
   (`metal::mesh<…, 128, 64, topology::triangle>`), `group = tg.y × grid.x + tg.x` from a 2D grid, as `meshlet_mesh_direct`
-  (`shaders/meshlet.metal:620-632`, which reads its `GPUMeshletDrawRange` at buffer 11); a thread whose index is outside `[0, range.count)`
+  (`shaders/meshlet.metal:620-632`, the 2D-grid group index); the range is 02's `GPUParticleDrawRange` at `TF_PARTICLE_DRAW_RANGE`; a thread
+  whose index is outside `[0, range.count)`
   or whose particle is near-culled emits a degenerate quad; `valid = in range && not near-culled`; one atomic add per threadgroup of
-  `simd_sum(valid)` to the drawn counter (only the quads actually emitted are counted, not `primitives / 2`); one thread sets the primitive
+  `simd_sum(valid)` to word 0 of `TF_PARTICLE_DRAWN` (only the quads actually emitted are counted, not `primitives / 2`); one thread sets the primitive
   count (the pattern of `meshlet.metal:610-613`). `particle_fs` — includes `renderer/oit_layout.h` and calls the insertion function that
   ticket 09b owns (never a copy of it); every imageblock member is in raster order group 0 by 09b's struct (A4). Corruption `skip-group`
   (through `GPUParticleParams::corrupt`, ticket 02): threadgroup 0 emits nothing and counts nothing.
 - Particle-draw slots (glass-particles review M3, directive R1). Frozen by 02 already: buffer 6 `GPUParticle[]` (current pool), 7
   `GPUParticleLit[]` (35a), 8 the `u32` draw-order list, 9 `GPUParticleParams`, 10 `GPUEmitter[]`; textures and slots 16–27 as the
-  Transparency fragments. Requested from 02 (R1), cited here by these names and never declared by this ticket: buffer 11 `MR_RANGE` rebinds
-  the particle range record — the existing 16-byte `GPUMeshletDrawRange` (`src/renderer/gpu_types.h:664-670`, no new layout) with `first =
-  0`, `count = n`, `cullClass = 0`, `phase = 0`; buffer 13 `TF_PARTICLE_COUNTERS` — `device atomic_uint[1]`, word 0 = particles drawn this
-  frame (written by `particle_mesh` only; per-frame-slot shared buffer zeroed by the CPU in `prepareFrame` once the slot's previous frame has
-  completed, read back after the frame's event like 31a's counters). Every other slot of the particle draw stays unbound.
-- `shaders/particles.metal`: kernel `particle_draw_args` (one thread): `n = alive`, `first = 0` (R12: no per-frame particle cap, no read of
+  Transparency fragments. Also frozen by 02 in round 2 (R1, review M3), cited here by name and never declared by this ticket: buffer 13
+  `TF_PARTICLE_DRAW_RANGE` binds the 16-byte `GPUParticleDrawRange` (`u32 base` (0), `u32 count` (4), `u32 alive` (8), `u32 reserved`
+  (12); under R12 `base = 0`, `count = alive`); buffer 14 `TF_PARTICLE_DRAWN` binds `device atomic_uint[4]`, word 0 = particles emitted
+  by the mesh stage this frame (`particles.drawn_last`), words 1–3 reserved (written by `particle_mesh` only; per-frame-slot shared buffer
+  zeroed by the CPU in `prepareFrame` once the slot's previous frame has completed, read back after the frame's event like 31a's
+  counters). Buffers 11 / 12 (`MR_RANGE`, `MR_LIST`) and every other slot of the particle draw stay unbound.
+- `shaders/particles.metal`: kernel `particle_draw_args` (one thread): `count = alive`, `base = 0`, `alive` copied (R12: no per-frame particle cap, no read of
   the surface triangle count S, which is not bound and is 0 in emitter-only scenes); `groups = ceil(n / 32)`, indirect arguments
   `{min(groups, 32768), ceil(groups / 32768), 1}` — the 2D-grid rule (`meshlet.metal:155-159`; CLAUDE.md "Mesh grids without an object
-  stage need 2D grids"); writes the range record. The grid formula lives in `particle_math.h` (`particleGridArgs`) with a doctest (`n = 0`
+  stage need 2D grids"); writes the `GPUParticleDrawRange` record. The grid formula lives in `particle_math.h` (`particleGridArgs`) with a doctest (`n = 0`
   → `{0, 0, 1}`, `n = 1 048 576` → `{32768, 1, 1}`, `n = 1 048 577` impossible: capacity maximum). The argument words and the range record
   live in "Particle draw arguments" inside the order-lists persistent import, zeroed at allocation through `stagingAllocate` /
   `enqueueUpload`, so a frame before the first step draws nothing.
@@ -188,12 +191,9 @@ specular-grid-env`, and the additions-only `jq` diff of `shaders/pipelines.mtl4-
 (`tools/f16_check.py --run --expect green` on the OIT keys): 0 ULP, since their scenes have no emitter.
 
 ## Proposed additions (for the planner)
-- Ticket 02 (R1, review M3): in the particle draw of the "Transparency arguments" table, buffer 11 `MR_RANGE` rebinds the particle range
-  (`GPUMeshletDrawRange`, `first` 0, `count` = particles to draw) and buffer 13 gets the name `TF_PARTICLE_COUNTERS` (`device
-  atomic_uint[1]`, word 0 = drawn particles; first user 33b); the `transparentTriangleBudget` row says "set by 33b's
-  `setParticleCapacity` call" instead of "until 33 lands".
-- Ticket 03 (review m3): `particles.drawn_last` first user 33b (not 33a); `transparency.deferred_draws` first users 22, 33b.
-- Ticket 12 (R12): "33a passes the capacity" becomes "33b calls `setParticleCapacity`"; "Blocks: 33a" becomes "Blocks: 33b".
+- (Answered in round 2 by the 02 / 03 owner: `GPUParticleDrawRange`, `TF_PARTICLE_DRAW_RANGE` (13), `TF_PARTICLE_DRAWN` (14), the
+  `transparentTriangleBudget` row naming 33b's `setParticleCapacity` call, `particles.drawn_last` and `transparency.deferred_draws` with
+  first user 33b; ticket 12 declares `setParticleCapacity`, called here.)
 - Ticket 20a: an additive emitter in the particle clip (`clip-particles-light`), so that the declared "additive particles: no reactive" is
   visible in the temporal metrics (M9); the `particles-image-sparse@temporal` item runs in whichever of 20a / 33b lands second.
 - An image bound for the forced-overflow run with particles is not in decision 12 (this ticket compares dumps exactly and applies PAR-4 to
@@ -210,8 +210,8 @@ ticket 12's cap, `particles-cap` exact check, 12 in the header), N17 (01, 03, 04
   particle (`n = alive`, no S, no `particleCapRange`); this ticket owns the `setParticleCapacity` call; `particles-cap` moved here and its
   expectations recomputed under the static rule (surfaces skipped by the suffix rule: `capped_triangles == 1 048 577`, `capped_instances ==
   2`, all particles drawn), with the `no-reservation` control.
-- Glass-particles review M3: the range record (existing `GPUMeshletDrawRange` at buffer 11, the `meshlet_mesh_direct` precedent) and the
-  drawn counter (buffer 13 `TF_PARTICLE_COUNTERS`) requested from 02 by name (R1); S is never read (0 in emitter-only scenes).
+- Glass-particles review M3: the range record (02's `GPUParticleDrawRange` at `TF_PARTICLE_DRAW_RANGE`, buffer 13) and the drawn counter
+  (`TF_PARTICLE_DRAWN`, buffer 14, word 0) are 02's frozen names (R1); S is never read (0 in emitter-only scenes).
 - Glass-particles review M4 / directive R13: `particles-image-late` compares by step index (dump vs CLI at `S` steps, PAR-4 on its own
   dump); the 0 ULP claim against a `--pipeline-sync` capture is withdrawn.
 - Glass-particles review m3: `transparency.deferred_draws`; `particles.drawn_last` filled here.

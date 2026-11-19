@@ -137,7 +137,8 @@ and the analytic product for planar panes.
 
 RAS-1 also carries feature-specific controls where the level-of-detail control
 does not exercise the feature: `no-offset` (volume slab), `no-foreground-test`
-(foreground rig), `edge-clamp` (off-screen rig).
+(foreground rig), `edge-clamp` (off-screen rig), `coverage-ignored` (blended pane:
+alpha ignored as coverage).
 
 Thick curved glass against ground truth is measured and published, not gated:
 the difference is the declared approximation.

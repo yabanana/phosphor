@@ -1,5 +1,5 @@
 # 25b: Raster-transport thin rigs, runner keys (red), physical-reference noise and the measured residual of the declared terms
-Roadmap: F16.2   Blocked by: 01 — GPU lock and baselines; 04 — the validation bench class (and its `environmentRadiance` hook, so a rig's
+Roadmap: F16.2   Blocked by: 01a — GPU lock; 01b — baselines; 04 — the validation bench class (and its `environmentRadiance` hook, so a rig's
 declared environment reaches the engine and the launcher rule) and `tools/f16_check.py`; 24 — `--transmission` is accepted and routes (the
 keys must run, and fail, before the model exists; the BLEND rig needs 24's routing of blended transmissive materials); 25 — the reference
 tool (steps 1-11, `coverage-ignored`)   Blocks: 26 (thin keys, residual), 27, 27b, 28, 29 (engine arguments, variant suffixes, backdrop)
@@ -68,8 +68,9 @@ Fixture (common unless stated): camera (0, 1, 4) → (0, 1, 0), fov_y 60 degrees
 - `ras-budget-pane` (cost only, 1920×1080): one thin pane 4.11 × 4.62 m centred at (-2.055, 1, 0) (the left half of the screen), white,
   t 1, ior 1.5, roughness 0.2, alphaMode OPAQUE; the wide checker; twin `ras-budget-pane/bg=1` without the pane (not visible, not a shadow
   caster): the A arm of decision 13's raster-glass budget (the `/bg` twin of decision 13 and directive R24; `--transparency off` cannot be
-  combined with `--transmission raster`). Variants for 27 / 28 / 29 cost checks: `/thickness=0.05`, `/liquid=1`, `/dispersion=1` (the pane
-  with that thickness factor, scene-thickness flag or dispersion; each with the same `/bg=1` twin).
+  combined with `--transmission raster`). Variants for 27 / 28 / 29 cost checks: `/thickness=0.05`, `/liquid=1` and `/thickness=0.05/dispersion=1`
+  (the pane with that thickness factor, the scene-thickness flag, or thickness plus dispersion 1: dispersion needs a volume; each with the
+  same `/bg=1` twin).
 - Rig parameter `/mirror=1` (every rig): the first glass instance's model matrix multiplied by scale (-1, 1, 1).
 
 Gates and keys (decision 12, verbatim; `e = |a - b| / max(b, 0.05 * mean_ROI(b))` on linear luminance; every ROI excludes its declared
@@ -184,3 +185,4 @@ fixture (it is part of the budget method of decision 13).
   are declared with the same twin.
 - R19: every command checked against `src/core/launch_options.cpp` (denoise custom with environment > 0; `--reflections rt` with `--rt
   on`; no temporal upscaler).
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).

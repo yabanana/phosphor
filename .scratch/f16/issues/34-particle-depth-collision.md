@@ -3,7 +3,7 @@ Roadmap: F16.3   Blocked by: 31a — the update kernel, the "Particle step" pass
 pool dump and the check line this ticket extends; 30 — the step contract and the empty `PlaneCollider` hook of `ParticleResim`; 23b — the
 opaque depth copy (sole owner, A8) this ticket reads, its consumer mask and its presence; 02 — `GPUParticleParams::inverseViewProjection`
 (256 B, N13), `GPUEmitter::collisionThickness` / `restitution` and the resting-tolerance constant requested below; 03 — report field
-`particles.collided_total`; 01, 04 — GPU lock, runner keys   Blocks: 45
+`particles.collided_total`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 45
 Status: ready (round 2 corrected)
 
 Objective: a particle of an emitter with depth collision bounces on the opaque surface the camera sees in the current frame, with the
@@ -193,9 +193,10 @@ read of the normal guide are declared, and the graph, the transient aliasing and
 
 ## Proposed additions (for the planner)
 - Ticket 02 (R1): constant `PARTICLE_REST_TOLERANCE = 0.001f` (m), shared C++/MSL, first user 34.
-- Ticket 03: support-entry text of `particles`: "resting-contact tolerance 1 mm; a particle within it behind the surface is put back on it"
-  (an extension of `collision_only_against_camera_visible_depth_thickness_window`, or a new id `resting_contact_tolerance_1mm`).
-- A second, ungated published measurement: bounce on a sphere of radius 1 m (declared approximation: tangent plane per pixel).
+- (Answered by 03 in round 2: the support ids `collision_resting_contact_tolerance_1mm_put_back_on_surface` and
+  `collision_against_tangent_plane_per_pixel` exist in 03's `particles` entry; this ticket verifies both.)
+- A second, ungated published measurement: bounce on a sphere of radius 1 m (the declared tangent-plane approximation,
+  `collision_against_tangent_plane_per_pixel`).
 
 ## Round 1 changes
 B1 / A8 (reads 23b's copy, consumer bit `ParticleCollision`; no direct depth read), M6 / N14 (contract keeps resting particles on the plane:
@@ -214,3 +215,5 @@ per-particle 4×4 inverse), m8 (collision maths in `particle_collide.h`, outside
 - Directives R18, R24: cost through a provisional band rotation of `particles-budget/collide=1` against `/bg=1`; the row is 45's.
 - R19: commands checked (`--lighting restir`, `--shadows rt` with `--rt on`; the temporal run has no lighting option; environment 0).
 - Dependencies (R5): 30 added (step contract, `PlaneCollider` hook); 31a, 31b, 23b, 02, 03, 01, 04 kept with reasons.
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).
+- Support ids aligned with 03's frozen names: `collision_resting_contact_tolerance_1mm_put_back_on_surface`, `collision_against_tangent_plane_per_pixel`.

@@ -3,7 +3,7 @@ Roadmap: F16.3   Blocked by: 35a — the lit `C` this ticket fogs, and the same 
 after 35a; 17 — the shared fog lookup header `shaders/fog_lookup.h`, the fog-buffer accessor, `--export-fog DIR` behaviour and the FOG-1
 argument set; 23b — the opaque depth copy (sole owner, A8) the soft fade reads, its consumer mask and its presence; 33a / 33b — the
 reference and the particle draw; 31a — the readiness list; 02 — `GPUEmitter::softDistance` and the Transparency slots `TF_FOG_PARAMS`,
-`TF_FOG_INTEGRATED`, `TF_FOG_CELLS` (23–25) and `TF_TEX_OPAQUE_DEPTH` (texture 8); 01, 04 — GPU lock, baselines, runner keys   Blocks: 45
+`TF_FOG_INTEGRATED`, `TF_FOG_CELLS` (23–25) and `TF_TEX_OPAQUE_DEPTH` (texture 8); 01a — GPU lock, band tool; 01b — baselines; 04 — runner keys   Blocks: 45
 Status: ready (round 2 corrected). Split of ticket 35 (directive N16). PAR-6 and PAR-7 are frozen gates of decision 12 (round 1, N27;
 directive R3): gated here, runner keys, thresholds verbatim.
 
@@ -168,3 +168,4 @@ with its own export).
 - Directive R20: the copy's presence joins the readiness list while a soft emitter exists; a soft draw never runs without the copy.
 - Directive R13: the late key compares by step index. Directive R18: no timing arm here; cost is 45's.
 - Dependencies (R5): 02 and 31a added with reasons (slots, `softDistance`; readiness list); 35a, 17, 23b, 33a / 33b, 01, 04 kept.
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).

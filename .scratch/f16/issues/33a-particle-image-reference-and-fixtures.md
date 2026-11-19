@@ -1,7 +1,7 @@
 # 33a: Particle appearance contract, image reference and fixtures (PAR-4, PAR-4b keys, red)
 Roadmap: F16.3   Blocked by: 31b — the pool dump (`--debug-particles-dump`, with `"step"`); 32 — the order dump and the slice rule the
 depth-tie band uses; 31a — `particle_resim_cli` and the `particles-budget` rig; 04 — bench class, `tools/f16_check.py`,
-`THRESHOLDS["PAR-4"]` / `["PAR-4b"]`; 01 — GPU lock   Blocks: 33b, 35a, 35b
+`THRESHOLDS["PAR-4"]` / `["PAR-4b"]`; 01a — GPU lock   Blocks: 33b, 35a, 35b
 Status: ready (round 2 corrected). Split of ticket 33 (directive N16): this part is the CPU reference, the normative appearance contract
 and the red keys; the engine raster is 33b.
 
@@ -132,3 +132,4 @@ culling", defined by the contract), m14 / A3 (particle triangles counted against
 - Review m3: `particles.drawn_last` is filled by 33b (03's first-user column must say 33b).
 - R19: fixture flags checked against `src/core/launch_options.cpp` (environment 0 stated).
 - Dependencies (R5): 31b, 32, 31a, 04, 01 with their reasons.
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).

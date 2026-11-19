@@ -1,1 +1,1 @@
-# 33: split (round 1, directive N16) — see `33a-particle-image-reference-and-fixtures.md` (appearance contract, reference, fixtures, red PAR-4 / PAR-4b keys) and `33b-particle-raster-mesh-shaders.md` (engine raster, PAR-4, PAR-4b).
+# 33: split (round 1, directive N16) — see `33a-particle-image-reference-and-fixtures.md` (appearance contract, reference, fixtures, red PAR-4 / PAR-4b keys) and `33b-particle-raster-mesh-shaders.md` (engine raster, PAR-4, PAR-4b, the `particles-cap` check and the `setParticleCapacity` call).

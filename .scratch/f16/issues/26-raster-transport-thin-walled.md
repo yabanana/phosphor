@@ -249,3 +249,4 @@ item 5b and the spec: applied, with the `ras-thin-overlap` acceptance item.
 - 24's identity pair `route-glass` / `route-twin-blend` stops holding once glass is shaded: retired in this commit and replaced by
   `route-glass@model` (reported).
 - R19: every command checked against `src/core/launch_options.cpp`.
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).

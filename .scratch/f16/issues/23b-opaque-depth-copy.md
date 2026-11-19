@@ -1,6 +1,6 @@
 # 23b: Opaque depth copy pass (single owner)
-Roadmap: F16.2 / F16.3   Blocked by: 01 — GPU lock, `build/reference-f16-base`, `build/f16-base/phosphor`, the band tool's rotation
-(captures and timing); 03 — option `--debug-opaque-depth N`, its corruption switch `--debug-opaque-depth-corrupt meshlet-depth`, the
+Roadmap: F16.2 / F16.3   Blocked by: 01a — GPU lock, the band tool's rotation (captures and timing); 01b — `build/reference-f16-base`,
+`build/f16-base/phosphor`; 03 — option `--debug-opaque-depth N`, its corruption switch `--debug-opaque-depth-corrupt meshlet-depth`, the
 capture-signal name `opaque-depth` and the report fields `transparency.opaque_depth_bytes` and
 `transparency.opaque_depth_deferred_frames_total`; 04 — `tools/f16_check.py` (the check runs below are its self-check keys
 `depth-copy`, `depth-copy@overflow`, `depth-copy@overflow-control`, `depth-copy@rt`, `depth-copy@temporal`, `depth-copy@f14`,
@@ -187,3 +187,4 @@ B1 (single owner: one pass, one kernel `opaque_depth_copy` in its own file, one 
 - R19: every command checked against `src/core/launch_options.cpp` (Sponza is not a material scenario; `--lighting restir` with `--rt
   on`; temporal upscaler without lighting options).
 - The previous "Proposed additions" (03 names) are now in 03's tables and are cited by name; the section is removed.
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).

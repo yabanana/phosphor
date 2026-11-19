@@ -1,7 +1,7 @@
 # 31b: Particle readback check, pool dump and corruption switches (PAR-1)
 Roadmap: F16.3   Blocked by: 31a — the pool, the counters, the step index, `particle_resim_cli`; 30 — `ParticleResim` and the step contract
 (rules 1, 5, 6: pause and step clock); 03 — options `--debug-particles`, `--debug-particles-corrupt order|seed|drop`,
-`--debug-particles-dump DIR` and the report fields `particles.checks`, `check_failures`; 04 — runner keys and `THRESHOLDS["PAR-1"]`; 01 —
+`--debug-particles-dump DIR` and the report fields `particles.checks`, `check_failures`; 04 — runner keys and `THRESHOLDS["PAR-1"]`; 01a —
 GPU lock   Blocks: 32, 33a, 34, 35a
 Status: ready (round 2 corrected). Split of ticket 31 (directive N16): this part is the self-check and the frozen gate PAR-1.
 
@@ -126,3 +126,4 @@ buffers created before measuring), m16 (the CPU re-simulation steps only in fram
 - Glass-particles review M4 / R13: dumps carry `"step"`; the CLI names dumps by step count; late keys compare by step index.
 - Directive R18: the check is never in a timing arm (stated).
 - Dependencies (R5): 31a, 30, 03, 04, 01 with reasons; Blocks gains 35a (it reads the dump format).
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (GPU lock).

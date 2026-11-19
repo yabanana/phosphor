@@ -1,5 +1,5 @@
 # 23: Opaque colour pyramid pass (PYR-1)
-Roadmap: F16.2   Blocked by: 01 — GPU lock, `build/reference-f16-base`, the band tool's rotation (budget timing); 02 —
+Roadmap: F16.2   Blocked by: 01a — GPU lock, the band tool's rotation (budget timing); 01b — `build/reference-f16-base`; 02 —
 `GPUOpaquePyramidParams` (32 B) is frozen in its table, including the corruption word this ticket reads (see Contracts; requested from
 02 in round 2); 03 — the capture-signal names `opaque` and `opaque-pyramid` (N12), the options `--debug-opaque-pyramid`,
 `--debug-opaque-pyramid-corrupt box`, `--capture-linear-level` and the report fields `transparency.pyramid_*` and
@@ -233,3 +233,4 @@ level 0; budget row of the pyramid only); PYR-1 control now has a numeric expect
 - R24 / R18: budget measured through the band tool's rotation with a flag-free A arm; no debug check in a timing arm.
 - R19: every command checked against `src/core/launch_options.cpp` (`--lighting restir` with `--rt on`; environment 0 with denoise off;
   temporal upscaler without any lighting option).
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).

@@ -1,7 +1,7 @@
 # 35a: Particle lighting (PAR-5)
 Roadmap: F16.3   Blocked by: 33b — the particle draw (`particle_mesh`) this ticket feeds; 33a — the reference it extends; 31a — pool,
 module, readiness list, `particles-budget` and `particle_resim_cli`; 31b — the dump; 02 — `GPUParticleLit` (16 B) and the
-`GPUParticleParams` sun / environment words; 01, 04 — GPU lock, baselines, runner keys   Blocks: 35b, 45
+`GPUParticleParams` sun / environment words; 01a — GPU lock, band tool; 01b — baselines; 04 — runner keys   Blocks: 35b, 45
 Status: ready (round 2 corrected). Split of ticket 35 (directive N16): this part is the lighting and PAR-5; fog and soft fade are 35b.
 
 Objective: a lit particle shows the sun (one lite shadow ray when RT is active, visibility 1 otherwise) and the DDGI field or the declared
@@ -174,3 +174,4 @@ N10 (no temporal run with lighting), N17 (01, 02, 04, 31b in the header).
 - Directives R18, R24: provisional band rotation of `particles-budget/lit=1` against `/bg=1` without debug flags; the row is 45's.
 - Stale support-id proposal replaced by 03's ids; atmosphere environment source cited (`engine.cpp:96`).
 - Dependencies (R5): 33b, 33a, 31a, 31b, 02, 01, 04 with reasons; no 16.
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).

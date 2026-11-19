@@ -1,8 +1,8 @@
 # 31a: Particle pool kernels and the "Particle step" pass
 Roadmap: F16.3   Blocked by: 30 — step contract (rules 1–6, incl. the step clock), `particle_math.h`, `EmitterTable`, `ParticleResim`; 02 —
 `GPUParticle`, `GPUEmitter`, `GPUParticleParams` (256 B) frozen; 03 — options `--particles`, `--particle-capacity`, report object
-`particles` (incl. the round-2 fields `deferred_frames_total`, `steps_total` requested below); 04 — bench class and `tools/f16_check.py`
-(scenarios `particles-pool`, `particles-pool-late`, `particles-budget`); 01 — GPU lock, baselines   Blocks: 31b, 32, 33a, 33b, 34, 35a
+`particles` (incl. the round-2 fields `deferred_frames_total`, `steps_total`, `first_step_frame`); 04 — bench class and `tools/f16_check.py`
+(scenarios `particles-pool`, `particles-pool-late`, `particles-budget`); 01a — GPU lock, band tool; 01b — baselines   Blocks: 31b, 32, 33a, 33b, 34, 35a
 Status: ready (round 2 corrected). Split of ticket 31 (directive N16): this part is the GPU module; the readback check and PAR-1 are 31b.
 
 Objective: with an emitter in the scene the GPU advances the particle pool every executed step (update → stable compaction → spawn with
@@ -68,8 +68,8 @@ Contracts touched:
 - Engine: construct beside the other modules (`engine.cpp:363-371`) when `--particles on` and the visibility path exists;
   `EmitterTable::sync` beside `extractLights` (`:1516`, before `ecs_->endFrame()` at `:1524`); `prepareFrame` beside `:1829`; `bindFrame`
   beside `:1945`.
-- Report: fills `particles.capacity`, `alive_last`, `spawned_total`, `dropped_total` and (requested from 03, R1) `deferred_frames_total`,
-  `steps_total` (schema 13) where `report.rendering` is filled (`engine.cpp:911`), from the per-slot counters read after the frame's event.
+- Report: fills `particles.capacity`, `alive_last`, `spawned_total`, `dropped_total` and (03's round-2 fields) `deferred_frames_total`,
+  `steps_total`, `first_step_frame` (schema 13) where `report.rendering` is filled (`engine.cpp:911`), from the per-slot counters read after the frame's event.
 - NEW target `particle_resim_cli` (portable, next to `soc_model`, `CMakeLists.txt:177`): runs `ParticleResim` (ticket 30) on a bench
   scenario's emitter script for N steps (`--steps N`, counted as the step index of rule 6) and prints, per step, alive / spawned / died /
   dropped per emitter, and optionally writes the pool in the dump format of ticket 31b (`pool-s<steps>.bin` + `.json`, named by the number of executed steps; the engine names its dumps by frame and records `"step"` = `steps_total` in the JSON, so dumps are paired by step count); 31b, 32, 33a,
@@ -182,9 +182,8 @@ emitter: module constructed, nothing allocated, pass absent, 0 px, 0 ms. Proof: 
 transients may still be counted at the first compile, so O7 is asserted only on runs whose warm-up covers the first compile (above).
 
 ## Proposed additions (for the planner)
-- Ticket 03 (R1): report fields `particles.deferred_frames_total` (frames with an emitter in which the particle passes were absent because a
-  pipeline of the readiness list, or the opaque depth copy a colliding / soft emitter needs, was not final; first user 31a) and
-  `particles.steps_total` (executed steps with `dt > 0`, the step index of ticket 30 rule 6; first user 31a).
+- (Answered by 03 in round 2: `particles.deferred_frames_total`, `particles.steps_total` and `particles.first_step_frame` are in 03's
+  report table with first user 31a; this ticket fills all three — `first_step_frame` = the frame index of the first executed step.)
 
 ## Round 1 changes
 Split of 31 into 31a / 31b (N16, review "(1) 1.5 days and two results"); m11 (late key warms up past the creation frame; O7 asserted where
@@ -194,7 +193,7 @@ frozen table.
 
 ## Round 2 changes
 - Directive R20 / decals-closure review M1 pattern: the pass is present only when every pipeline of the particle readiness list is final;
-  held frames are counted (`particles.deferred_frames_total`, requested from 03) and keep the last stepped state; later tickets (32, 34,
+  held frames are counted (`particles.deferred_frames_total`, 03) and keep the last stepped state; later tickets (32, 34,
   35a) extend the list.
 - Directive R13 / glass-particles review M4, M5: step clock from the first executed step (`stepIndex()`, `particles.steps_total`,
   requested), held frames do not advance it, late keys compare by step index (new `particles-pool-late@async-compile` key without
@@ -205,3 +204,4 @@ frozen table.
 - R19: every command checked against `src/core/launch_options.cpp` (no lighting option; environment 0, so :1391 does not apply).
 - Code lines re-verified (`engine.cpp:1500,1516,1524,2420`, `pipeline_cache.h:104`, `CMakeLists.txt:177`).
 - Dependencies (R5): 30, 02, 03, 04, 01, each with its reason; Blocks gains 33a (`particles-budget`, `particle_resim_cli`).
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).

@@ -1,7 +1,7 @@
 # 32: Particle depth ordering
 Roadmap: F16.3   Blocked by: 31a — the pool, the alive word, the readiness list and `particles-budget`; 31b — the readback check and the
 dump it extends; 30 — `particle_math.h`; 02 — `GPUParticleParams::viewRow` / `nearPlane` / `sortSlices` and the slice-count constant; 03 —
-report fields `particles.sorted`, `particles.slices` and option `--particle-sort`; 01, 04 — GPU lock, runner keys   Blocks: 33a, 33b
+report fields `particles.sorted`, `particles.slices` and option `--particle-sort`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 33a, 33b
 Status: ready (round 2 corrected). Owner item E3 answered: ordering on by default.
 
 Objective: every frame the GPU produces the particle draw order, a list of `alive` pool indices sorted back to front
@@ -186,3 +186,4 @@ decision 12's PAR-4 row (applied by 33b).
 - R19: every command checked (no lighting option); `gpu_lock` wrapper added to the direct run. Code lines re-verified
   (`engine.cpp:432,1644-1646`, `gpu_types.h:477`).
 - Dependencies (R5): 02 and 03 added with their reasons (layout words, report fields, option); 31a, 31b, 30, 01, 04 kept.
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).

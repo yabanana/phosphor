@@ -237,3 +237,4 @@ glass), bit 2 now frozen in 02.
   the unlit draws of this ticket.
 - R19: every command checked against `src/core/launch_options.cpp` (`--lighting restir` / `--shadows rt` with `--rt on`; denoise custom
   with environment > 0; no temporal upscaler with lighting options; the F15 keys keep their own `--rt` settings).
+- Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).
