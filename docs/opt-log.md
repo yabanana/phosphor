@@ -2606,3 +2606,63 @@ quietgate (java and the Virtualization VM, not ours); the decision does not depe
 0.492 / 0.503, blocks-1..4 1.265 / 1.286, 1.494 / 1.580, 1.608 / 1.683, 2.433 / 2.412 (the only gain, -0.9 %).  Chess: side-light +2.9 %
 (A-A noise 0.8 %), shadow rig +10.3 % (1.9 %), back-light +4.4 % (4.6 %).
 **Decision.** NOT adopted: union stays the default, binning stays opt-in (decision 05).
+
+## 2026-11-19 — F16 spikes S1–S5: on-tile blending array, fragment-stage lookups, partial render (RECORDED, inform decisions 01–03 and 06)
+
+**Trigger:** the F16 plan (`.scratch/f16/decisions/01`, `02`, `03`, `06`) needs
+measured answers before freezing the blending-array format, the tile size, the
+capacity check, the ordering contract and the lighting of transparent
+fragments. Tool: `bench/f16_spike` (`f16_spike --only F16-Sn`), results
+`bench/results/f16-spike/`. Commits f986b68a (S5), d9ed1073 (S2, S3), ec23c220
+(S1, S4). M5 Max 128 GB, macOS 27.x, one GPU process under the shared lock.
+Correctness runs on a shared machine; the timing spikes S3 and S5 were re-run
+on 2026-11-19 behind the quiet gate (load max 1.75 / 2.03, no busy process,
+not disturbed; `bench/results/f16-spike/quiet-20261119/`): every number below
+is from that run, and agrees with the shared-machine run to a few percent.
+
+**S1 — capacity next to real attachments (fragment functions).** 315 cases, every
+pixel verified. `sample = explicit + roundUp8(sum of colour attachment bytes)`;
+it fits iff `sample <= 64` and `tile pixels × sample <= 32768` (0 mismatches,
+hold-out sets included); depth costs nothing. Above the limit no error is
+reported and nothing runs (kernel and both fragments on 0 of 4 194 304
+pixels). A raster order group on a nested struct compiles but does not order
+draws; `T a [[raster_order_group(0)]] [K]` compiles, `T a[K] [[...]]` does not.
+`alias_implicit_imageblock_color` works and changes the capacity.
+
+**S2 — MLAB against a sorted CPU reference (512², 7 submission orders).** Rows
+`half4 + float depth`, K = 4: max abs error 0.0012–0.0022 (half floor 9.8e-4)
+and bit-identical across orders up to 4 fragments per pixel; 0.025 / 0.25 /
+0.37 at 6 / 8 / 16. Half depth is order dependent; 2 rows fail from the third
+fragment. Dense random quads (up to 22 per pixel): 0.28 in random order,
+0.004–0.006 sorted. Skewed fragment cost: bit-identical. Omitted group: compile
+error. Discard leaves the rows unchanged. Depth test with write off rejects
+fragments behind opaque depth; `early_fragment_tests` not required. Control
+(submission-order composite) differs by up to 0.47.
+
+**S3 — cost (1080p, colour loaded and stored), quiet run.** K = 4 at 32×16:
+fixed (clear + resolve) 0.045 ms, 0.066 / 0.086 / 0.130 / 0.218 ms for 1 / 2 /
+4 / 8 full-screen planes (0.022 ms per plane); fixed-function blending at
+32×32: 0.005 ms per plane. Formats whose sample length exceeds the limit drew
+nothing (detected by the sentinel, recorded as not measured).
+
+**S4 — partial render with a 48-byte explicit imageblock.** Every execution up to
+40 M triangles × 16 float4 varyings and 26 M × 28 reproduced the exact image
+(colour-only variant too); no timing knee, so no flush was demonstrated
+(B-12's 23.7 M knee is not reproduced here). 44 M / 48 M × 16 and 28 M × 28
+fail with `MTL4CommandQueueErrorDomain error 1` (hard failure). Do not re-run
+those sizes.
+
+**S5 — lookups in a Metal 4 fragment function (1080p, per full-screen layer, quiet
+run, procedural scene).** One lite shadow ray (engine `rtTrace` +
+`rt_alpha_lite`, linked through `setFragmentStaticLinkingDescriptor`, table
+from the render pipeline for `RenderStageFragment`): 0.20 ms; `giIrradiance`:
+0.32 ms; froxel fog prefix: 0.058 ms; all three 0.56 ms. Fragment results are
+bit-identical to compute (0 of 8 294 400 values differ); 0 of 518 400 rays
+disagree with the exact CPU BVH; Sponza ray cost about 2× (0.50 ms,
+shared-machine run). Hidden surface removal drops overdraw without side
+effects: per-layer costs need a side effect in every fragment.
+
+**Decision:** decisions 01 (eight named members, K = 4, 48 bytes, tile 32×16,
+RGBA16F accumulation, a-priori predicate), 02 (ordering contract), 03 (4 M
+transparent-triangle cap with a fixture), 06 (fragment-stage light set). Nothing
+adopted into the engine by these spikes.

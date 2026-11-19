@@ -1,8 +1,7 @@
 # 13: Cost budgets
 
 Type: prototype numbers + grilling (owner)
-Status: proposed to the owner in `00-owner-batch.md` (H1–H3); frozen by the
-owner's answer. A budget that a ticket misses makes the ticket partial and
+Status: FROZEN by the owner on 2026-11-19 (`00-owner-batch.md` H1–H3). A budget that a ticket misses makes the ticket partial and
 goes back to the owner; it is never widened after the measurement.
 Blocked by: 01, 06
 

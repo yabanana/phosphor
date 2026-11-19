@@ -1,0 +1,22 @@
+{
+ "cmd": [
+  "python3",
+  "/private/tmp/claude-501/-Users-danielsan-Documents-phosphor/6685c9f0-2278-4b73-a0ce-bb6bcec71310/scratchpad/gpulock.py",
+  "--",
+  "./build/release/f16_spike",
+  "--only",
+  "F16-S3",
+  "--runs",
+  "3",
+  "--out",
+  "/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/bench/results/f16-spike/quiet-20261119/F16-S3.json"
+ ],
+ "ran": true,
+ "waited_s": 31,
+ "load_before": 1.7265625,
+ "exit": 0,
+ "load_after": 1.71923828125,
+ "load_max": 1.748046875,
+ "busy_seen": [],
+ "disturbed": false
+}

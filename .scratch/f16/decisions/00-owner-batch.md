@@ -1,7 +1,7 @@
 # 00: Owner decision batch (F16)
 
 Type: grilling (owner)
-Status: open — asked on 2026-11-18 in one question; answers recorded at the end
+Status: resolved — asked on 2026-11-19 in one AskUserQuestion call (four blocks); every block answered "as recommended"
 Blocked by: 01..13 (facts)
 
 Every item has a recommendation (first) and the alternative(s). Items the
@@ -149,4 +149,14 @@ K4. Back-to-front instance ordering of blended surfaces (A4): 1 day; fallback:
 
 ## Answers
 
-(recorded here verbatim when the owner answers)
+2026-11-19, owner (AskUserQuestion, four blocks):
+- "F16 – trasparenze (A, G)": "Sì, come raccomandato (Recommended)".
+- "F16 – vetro e liquidi (C, D4)": "Sì, come raccomandato (Recommended)".
+- "F16 – particelle e decal (E, F, D1–D3)": "Sì, come raccomandato (Recommended)".
+- "F16 – scope e costi (B3, H, J, K, F16.5)": "Sì, come raccomandato (Recommended)".
+
+Consequences for the ticket graph: ticket 21 (MetalFX denoised overlay) is
+out of F16 (B3: declared exclusion); ticket 44 is in (J2); tickets 28
+(liquids) and 29 (dispersion) are in (C2, C3); decision 13 budgets are frozen
+(H1–H3); defaults: `--transparency on`, `--particles on`, `--decals on`,
+`--transmission auto`.
