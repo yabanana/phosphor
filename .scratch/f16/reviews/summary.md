@@ -5,6 +5,8 @@
 | 0 (writers) | 2026-11-19 | 46 (first drafts) | 9 / 9 | ~45 / ~45 | ~55 / ~55 | owner batch asked | — |
 | 1 | 2026-11-19 | 59 | 9 / 9 | 35 / 35 | 52 / 52 (via directives N1–N29 and lane corrections) | 0 (all answered as recommended) | 240 / 360 / 590 |
 | 2 | 2026-11-19 | 63 | 3 / 3 | 21 / 21 | 51 / 51 (via directives R1–R35 and lane corrections) | 0 | 250 / 380 / 630 |
+| 3 | 2026-11-19 | 64 | 2 / 2 | 14 / 14 | 48 / 48 (directives S1–S14) | 0 | 260 / 390 / 650 |
+| 4 (targeted, final) | 2026-11-19 | 64 | 0 / 0 | 2 / 2 (fixed by the planner, not re-reviewed) | 7 / 7 | 0 | 260 / 390 / 650 |
 
 Notes on round 1:
 - Active tickets: 59 (68 files minus the index, the template, three pointer
@@ -29,3 +31,19 @@ Notes on round 2:
   the run-time BLEND gate (R7, R29, R30), mesh-shader raster order (R9) and
   the presence-when-final rule (R20).
 - Estimate grows with the ticket count (63) and the added rigs.
+
+Notes on rounds 3 and 4:
+- Round 3 (full, three lanes): no design change; two gates frozen in round 2
+  with an unreachable configuration (DEC-7 in an RGBA16F mode, PAR-5's DDGI
+  furnace) fixed by configuration before any measurement, thresholds
+  unchanged; controls made able to fail; clip ownership; 39 gate ids pinned.
+- Round 4 (owner decision 2026-11-19: last round, targeted on the tickets the
+  round-3 findings touched): all 16 round-3 blockers and majors verified
+  RESOLVED with evidence; 2 new majors (26b clip fixture still in its round-2
+  form, 45 row 6 measured on a rig without a consumer) and 7 minors, all
+  corrected by the planner in 144e749f. Convergence statement: the tickets
+  reviewed in round 4 converged; the rest of the plan's last full review is
+  round 3. The new majors were corrected without a further review round, by
+  the owner's decision to stop at round 4.
+- Final graph: 64 active tickets (65 rows with ticket 21 OUT), 535 edges,
+  acyclic, critical path 17 tickets.
