@@ -57,7 +57,7 @@ no texture, alphaMode OPAQUE.
   half of the screen), white, t 1, ior 1.5, roughness 0.2; the wide checker of `ras-offscreen`; variant `@empty`
   without the pane (not visible, not a shadow caster).
 
-Keys and gates (decision 12, verbatim; `e = |a - b| / max(b, 0.05 * mean_ROI(b))` on linear luminance; a
+Gates and keys (decision 12, verbatim; `e = |a - b| / max(b, 0.05 * mean_ROI(b))` on linear luminance; a
 gate is void when its ROI keeps less than 90 % of the fixture's pixels):
 - [ ] RAS-1 model — reference: independent Python implementation of the declared model applied to the
       engine's opaque capture and its own pyramid; `e` over the glass mask minus a 2-pixel band; mean <= 0.5 %,

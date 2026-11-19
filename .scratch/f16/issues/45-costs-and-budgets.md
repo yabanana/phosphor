@@ -28,7 +28,7 @@ placed as in ticket 04; `/bg=1` omits the feature's primitives):
 | rig | content |
 |---|---|
 | `cost-quad64` | one blended quad on pixels (928, 508)–(992, 572) at 3.0 m |
-| `cost-layer-1`, `cost-layer-2` | one / two full-screen blended panes at 3.0 m and 3.5 m |
+| `cost-pane-1`, `cost-pane-2` | one / two full-screen blended panes at 3.0 m and 3.5 m |
 | `cost-four-panes` | four panes at 3.0, 3.2, 3.4, 3.6 m covering the left half, the right half, the top half, the bottom half: every pixel has exactly two fragments |
 | `cost-glass-pane` | one thin-walled transmissive pane (transmission 1, ior 1.5, roughness 0.2) on the left half at 3.0 m, `--transmission raster` |
 | `cost-particles` | 16 lit, alpha-blended box emitters in a 4 × 4 grid, lifetime 4 s, rate = capacity / 4 s, radius 10.7 mm (4 px at 5 m); 65 536 alive after 240 fixed steps; `/n=1048576` with `--particle-capacity 1048576` |
@@ -47,7 +47,7 @@ Budget rows (numbers copied from decision 13):
 |---|---|---|---|---|---|
 | 1 | Sponza D2 band | base binary 06750122 | final binary | `tools/f16_band.py`: median of three GPU p95 deltas; absolute GPU p95; allocations | <= 0.10 ms; <= 16.67 ms; 0 |
 | 2 | pass present, negligible coverage | `cost-quad64/bg=1` | `cost-quad64` | GPU p50 delta; engine bytes delta | <= 0.40 ms; <= 20 MiB |
-| 3 | lit blended coverage per full-screen layer | `cost-layer-1` | `cost-layer-2` | GPU p50 delta | <= 1.2 ms |
+| 3 | lit blended coverage per full-screen pane (decision 13: "per full-screen-equivalent layer") | `cost-pane-1` | `cost-pane-2` | GPU p50 delta | <= 1.2 ms |
 | 4 | four panes | `cost-four-panes/bg=1` | `cost-four-panes` | GPU p50 delta | <= 2.8 ms |
 | 5 | opaque colour pyramid at 1080p | — | `cost-glass-pane` | p50 of the pass "Opaque colour pyramid"; bytes of the pyramid resource (`--dump-graph`) | <= 0.50 ms; <= 24 MiB |
 | 6 | raster glass, one pane on 50 % | `cost-glass-pane/bg=1` | `cost-glass-pane` | GPU p50 delta | <= 1.6 ms |
@@ -83,7 +83,7 @@ Gates:
 - [ ] Row 10: the four sizes — negative control: ticket 02's `layout-canary`.
 - [ ] Row 7 at 1 048 576 and the other reported values are published with their window state.
 
-Feasibility: rows 2 and 3 rest on measurements (clear + resolve 0.04–0.08 ms, F16-S3; lookups 0.55–0.79 ms per layer, F16-S5); rows 4–8
+Feasibility: rows 2 and 3 rest on measurements (clear + resolve 0.04–0.08 ms, F16-S3; lookups 0.55–0.79 ms per full-screen pane, F16-S5); rows 4–8
 are estimates of decision 13 ("each ticket replaces its estimate with a measurement"): the feature tickets report their own cost
 first, so a miss is known before this ticket. Row 5 memory is arithmetic: 1920 × 1080 × 8 B = 15.8 MiB plus one third for the chain =
 21.1 MiB. Row 9: +8 % of 2663 is 213 descriptors; at 0.4975 GB per slice the last offset reaches 3.8e9 B at +9.1 %.
@@ -114,7 +114,8 @@ an F16 budget); physical Apple9 / T0 timing (`EXTERNAL_VALIDATION_PENDING`); cos
    "blended minus opaque rendering of the surfaces", not the cost of the pass over the scene without them. Rows 2, 4 and 6 use the
    `/bg=1` twin as A and report the `--transparency off` delta next to it.
 2. "Lit blended coverage, per full-screen-equivalent layer" has no measurement rule in decision 13: this ticket uses the difference
-   between two layers and one layer (fixed cost cancelled).
+   between two full-screen panes and one (fixed cost cancelled). Decision 13 also uses "layer" for a pane of blended coverage, a word
+   the glossary reserves for layer stacks.
 3. Memory "from the per-category accounting" is not in the report JSON (`docs/F15_HANDOFF.md:246-247`); the totals
    (`engine_resource_bytes_last`) are used, and the transient heap can alias a new transient into existing space (delta 0).
 4. The budgets are still "proposed" (decision 13 status line): no row is frozen until the owner answers H1–H3.
@@ -122,7 +123,7 @@ an F16 budget); physical Apple9 / T0 timing (`EXTERNAL_VALIDATION_PENDING`); cos
 
 ## Proposed additions (for the planner)
 
-- Confirm the A arms (finding 1), the per-layer rule (finding 2) and the validity rule "A/A below one third of the budget".
+- Confirm the A arms (finding 1), the per-pane rule (finding 2) and the validity rule "A/A below one third of the budget".
 - A `memory` object by category in report schema 13 (ticket 03), or a rule for transients (graph dump) for rows 2, 5, 7, 8.
 - Textured decals (checker base colour and a normal map) as a second, reported arm of row 8.
 - The sun and room of the cost rigs come from the corpus rig; no decision names them.

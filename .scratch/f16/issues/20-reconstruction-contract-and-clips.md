@@ -24,7 +24,7 @@ Contracts touched:
   transparents" (R8Unorm, backing size, active region = render size) **only while** `post_` reports the temporal scaler in use
   (`PostProcessor::temporalReady`, `post_processor.cpp:296-298`) or the MetalFX denoised route asks for it (ticket 21).
   `VisibilityRenderer` gains `replaceReactive(ref)` beside `replaceColor` (`visibility_renderer.h:103-104`). Consumers of the new
-  version: `PostProcessor::addToGraph` (`post_processor.cpp:513`) -> `setReactiveMaskTexture` (`:444`) and the isolated worker's
+  version: `PostProcessor::addToGraph` (`post_processor.cpp:514`) -> `setReactiveMaskTexture` (`:442`) and the isolated worker's
   transfer (`:515-518`); `MetalfxDenoise::Inputs::reactiveMask` (`src/app/engine.cpp:2428`). Reads and writes at StageDispatch.
   `reactiveLimit`: constant `kTransparencyReactiveLimit = 0.9f` in `src/renderer/oit_layout.h` (ticket 02) copied into
   `GPUTransparencyParams`.
@@ -71,8 +71,8 @@ Fixtures (seed 1, fixed timestep 1/60):
   native --reference-scale 4`; spatial control `--upscaler temporal --render-scale .75 --debug-upscaler-reset`.
 
 Reference: 20a: analytic. For the static camera `1 − ΠT` per pixel is 0.5 (A only), 0.8 (B only), 0.9 (A over B: 1 − 0.5 · 0.2) and
-0 elsewhere; the expected mask is `max(existing, min(·, 0.9))` with `existing` = the reactive capture of the same scene with
-`--transparency off` is **not** usable (the panes would be opaque): `existing` is the capture of the rig without panes. 20b native:
+0 elsewhere; the expected mask is `max(existing, min(·, 0.9))`, with `existing` = the reactive capture of the same rig without the
+panes (`reactive-pane-bg`; `--transparency off` is not usable for it: the panes would be opaque surfaces). 20b native:
 the converged control of the same configuration (decision 04 item 5; the judge of F15 ticket 13); its own noise is bounded by the
 self-test (at most one third of each gate, else exit 5 "control not converged"). 20b temporal: the 4× supersampled native clip, as
 every F8.7 clip. Band: 2 pixels around pane edges in every case.
@@ -87,7 +87,9 @@ Gates (decision 12 "Temporal", frozen; values of `tools/f13_f14_check.py:28-29`)
 Ticket acceptance:
 - [ ] `reactive-pane`: |captured − expected| <= 1/255 (one R8Unorm step) on every pixel outside the 2-pixel band — negative
       control: `--debug-transparency-corrupt reactive-off` (mask not raised): pane pixels read 0 instead of 0.5 / 0.8 / 0.9.
-- [ ] depth and motion captures of `reactive-pane` (`--capture-linear-signal` of the rig with and without panes): 0 ULP (no write).
+- [ ] no depth and no motion write: in the `--dump-graph` of `reactive-pane` the Transparency pass binds "Depth" as
+      `Usage::DepthRead` (`src/rendergraph/render_graph.h:116`) and neither it nor the composite writes "Depth" or "Motion pixels"
+      (no capture signal exists for depth or motion: `launch_options.cpp:749`).
 - [ ] `clip-pane-temporal` with the mask not raised, and with `reactiveLimit` 1.0: measured and reported beside the gated run
       (decision 04: the value is validated by the clip, not assumed). If the gated run fails, the ticket is partial and item B2 goes
       back to the owner; no threshold moves.
@@ -116,7 +118,7 @@ Commands (GPU lock `/tmp/phosphor-gpu-verification.lock`; captures with `--pipel
   --control-seeds 8 --out build/f16-clip` (8 × 240 frames, about 15 min GPU), then `… --run --group pane --out build/f16-clip`
   (candidate + negative, about 4 min), `… --evaluate --out build/f16-clip` (CPU)
 - `python3 tools/f7_f8_check.py --quality-only --out build/f7f8-f16` (three benches × 5 clips of 480 frames, about 25 min GPU)
-- `python3 tools/f15_reactive_check.py` (regression of the 0.75 rule, 2 min); `tools/visual_check.sh build build/reference`.
+- `python3 tools/f15_reactive_check.py --run` (regression of the 0.75 rule, 2 min); `tools/visual_check.sh build build/reference`.
 Timebox and fallback: 20b temporal clip: one day including the variants. Fallback if no `reactiveLimit` in {0.9, 1.0} passes: the
 result is recorded, the MetalFX temporal mode is declared "blended surfaces may ghost under camera motion" only by an owner
 decision (item B2), never by this ticket.

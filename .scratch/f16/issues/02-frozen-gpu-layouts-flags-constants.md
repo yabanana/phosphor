@@ -1,7 +1,8 @@
 # 02: Frozen GPU layouts, flags and function-constant budget
 Roadmap: F16.1–F16.4   Blocked by: —   Blocks: 06, 07, 23, 30, 36 (each reads a layout or a constant frozen here) and through them every later ticket
 Status: ready — nothing written yet. One contract owner; later tickets only READ these layouts (a ticket that needs another field stops and
-comes back here: the reserved words below exist for that).
+comes back here: the reserved words below exist for that). Amended once already, before any code, with the requests of the consumer
+tickets 20, 23, 24, 30, 31, 37 and the planner's dispositions P-F7, P-F8, D-B2, D-m2, D-m11 of `reviews/writer-findings.md` (marked ◆).
 
 Objective: one reviewed change in which every F16 GPU layout, material flag, shared constant and reserved function constant exists with its
 `static_assert` and doctest, a pipeline descriptor accepts 12 function constants and a 13th is a hard error, and no existing image, pipeline
@@ -14,6 +15,12 @@ Contracts touched:
 - `src/renderer/gpu_types.h` end of file (before the namespace closes): section "F16" with the five structs below, each with
   `PHOSPHOR_STATIC_ASSERT(sizeof…)` (`:18-24`; the macro is empty in MSL, so the C++ side is the check and scalars keep both sides equal),
   and the constants below as `PHOSPHOR_GPU_CONSTANT`.
+- ◆ `src/renderer/gpu_types.h:475-515` (`FrameConstants`, assert at `:515`): one GPU address `decalFrame` appended, 192 → 200 B (struct
+  growth, flagged under Cost). CPU copies that follow by `sizeof`: `src/app/engine.cpp:1648-1660`,
+  `src/platform/metal/shadow_passes.h:20`, `visibility_renderer.h:150`, `acceleration_structures.h:33`, `rt_visibility_check.h:83`.
+- ◆ `shaders/material_shading.h:36-52` (`SurfaceInput`, MSL only): three members with defaults, as `volumeScale` and `vertexColor` have
+  (`:47,50`), so that the 8 construction sites compile unchanged: `uint2 pixel = uint2(0)`, `uint instanceSlot = ~0u`,
+  `float3 geometricNormal = float3(0.0f)`. Read only behind `kDecals`.
 - New `src/renderer/oit_layout.h` (shared C++/MSL, includes `gpu_types.h` only): blending-array struct, constants, `imageblockFits`.
 - `shaders/rt_common.h:54-59`: `static_assert(sizeof(RtPayloadLite) == 16, …)` after the struct, as `:47` does for `RtPayload` (MSL
   `static_assert` works there). The spec puts this assert in this ticket; the stale "124-byte" comments of D03 stay in ticket 44.
@@ -32,7 +39,8 @@ Contracts touched:
 - Tests: new `tests/test_f16_layouts.cpp` (pattern of `tests/test_material_extension_pack.cpp:22-63`: sizes and every offset below);
   `tests/test_pipeline_key.cpp:126-135` gains the 12 / 13 constant cases; `tests/test_forward_variants.cpp:151-152` pattern for the two indices.
 - Future consumers: 06 (`MATERIAL_FLAG_BLEND`), 28 (`MATERIAL_FLAG_SCENE_THICKNESS`), 07 and 09 (`oit_layout.h`, `GPUTransparencyParams`),
-  08 / 09 / 24 (`TRANSPARENCY`), 30 / 31 / 33 (`GPUEmitter`, `GPUParticle`), 35 (`GPUParticleLit`), 36–41 (`GPUDecal`), 38 (`DECALS`).
+  08 / 09 / 24 (`TRANSPARENCY`), 30 / 31 / 33 (`GPUEmitter`, `GPUParticle`, `GPUParticleParams`), 35 (`GPUParticleLit`), 36–41 (`GPUDecal`),
+  37 / 38 / 39 (`GPUDecalFrame`, `FrameConstants::decalFrame`, the `SurfaceInput` members), 23 (`GPUOpaquePyramidParams`), 38 (`DECALS`).
 
 Frozen layouts (scalars only; offsets in bytes; reserved words are written 0):
 
@@ -40,19 +48,24 @@ Frozen layouts (scalars only; offsets in bytes; reserved words are written 0):
 |---|---|---|
 | `GPUParticle` | 48 | `float position[3]` (0) world m; `float age` (12) s; `float velocity[3]` (16) world m/s; `float lifetime` (28) s, dead when age >= lifetime; `u32 birthIndex` (32) per-emitter birth counter, the random key with the emitter seed; `u32 emitter` (36) bits 0–15 emitter table index, bits 16–31 emitter generation (low 16 bits); `float size` (40) radius at birth, m; `u32 flags` (44) `PARTICLE_FLAG_DEAD = 1` (set by update, consumed by compaction), `PARTICLE_FLAG_BOUNCED = 2` |
 | `GPUParticleLit` | 16 | `float light[3]` (0) incident light of the particle as radiance per unit albedo (written by the lighting kernel of ticket 35); `float sunVisibility` (12) in [0, 1] |
-| `GPUEmitter` | 208 | `float localToWorld[16]` (0) column-major, as `GPUInstance::modelMatrix`; `float shapeExtent[3]` (64); `u32 shape` (76) `EMITTER_SHAPE_POINT 0 / SPHERE 1 / BOX 2 / DISC 3`; `float velocity[3]` (80) emitter space m/s; `float spreadAngle` (92) rad; `float lifetimeMin` (96); `float lifetimeMax` (100); `float gravityScale` (104); `float drag` (108) 1/s; `float sizeStart` (112); `float sizeEnd` (116); `float restitution` (120); `float collisionThickness` (124) m; `float colorStart[4]` (128) linear colour, opacity; `float colorEnd[4]` (144); `float emissiveStrength` (160); `float speedJitter` (164); `float sizeJitter` (168); `float softDistance` (172) m, 0 = no soft fade; `u32 seed` (176); `u32 generation` (180); `u32 flags` (184) `EMITTER_FLAG_ADDITIVE 1 / COLLIDE_DEPTH 2 / LIT 4 / VALID 8`; `u32 spawnCount` (188) particles appended this step (CPU); `u32 firstBirthIndex` (192); `u32 capacityShare` (196) 0 = none; `u32 reserved[2]` (200) |
-| `GPUDecal` | 128 | `float worldToDecal[12]` (0) three rows of the affine matrix, row r at words 4r..4r+3: `decal_r = dot(row_r.xyz, P) + row_r.w`, box = [−0.5, 0.5]³, uv = decal.xy + 0.5, projector axis = decal z; `float baseColor[4]` (48); `float emissive[3]` (64); `float opacity` (76); `float normalScale` (80); `float roughness` (84); `float metallic` (88); `float occlusion` (92); `float angleFadeStart` (96) cosine; `float angleFadeEnd` (100) cosine; `u32 baseColorTex` (104); `u32 normalTex` (108); `u32 ormTex` (112) occlusion R, roughness G, metallic B; `u32 emissiveTex` (116); `u32 flags` (120) `DECAL_CHANNEL_BASE_COLOR 1 / NORMAL 2 / ROUGHNESS 4 / METALLIC 8 / OCCLUSION 16 / EMISSION 32`, `DECAL_FLAG_ATTACHED 256`; `u32 instanceSlot` (124) scene-store slot when attached, else `0xFFFFFFFF` |
+| `GPUEmitter` | 208 | `float localToWorld[16]` (0) column-major, as `GPUInstance::modelMatrix`; `float shapeExtent[3]` (64); `u32 shape` (76) `EMITTER_SHAPE_POINT 0 / SPHERE 1 / BOX 2 / DISC 3`; `float velocity[3]` (80) emitter space m/s; `float spreadAngle` (92) rad; `float lifetimeMin` (96); `float lifetimeMax` (100); `float gravityScale` (104); `float drag` (108) 1/s; `float sizeStart` (112); `float sizeEnd` (116); `float restitution` (120); `float collisionThickness` (124) m; `float colorStart[4]` (128) linear colour, opacity; `float colorEnd[4]` (144); `float emissiveStrength` (160); `float speedJitter` (164); `float sizeJitter` (168); `float softDistance` (172) m, 0 = no soft fade; `u32 seed` (176); `u32 generation` (180); `u32 flags` (184) `EMITTER_FLAG_ADDITIVE 1 / COLLIDE_DEPTH 2 / LIT 4 / VALID 8`; `u32 spawnCount` (188) particles appended this step (CPU); `u32 firstBirthIndex` (192); `u32 reserved0` (196) (◆ the "capacity share" of decision 08 is removed); ◆ `u32 spawnFirst` (200) sum of `spawnCount` over the lower emitter slots; ◆ `float sinSpread` (204) sine of `spreadAngle`, computed on the CPU (no trigonometry on the GPU) |
+| `GPUDecal` | 128 | `float worldToDecal[12]` (0) three rows of the affine matrix, row r at words 4r..4r+3: `decal_r = dot(row_r.xyz, P) + row_r.w`, box = [−0.5, 0.5]³, uv = decal.xy + 0.5, projector axis = decal z; `float baseColor[4]` (48); `float emissive[3]` (64); `float opacity` (76); `float normalScale` (80); `float roughness` (84); `float metallic` (88); `float occlusion` (92); ◆ `u32 reserved[2]` (96) (angle fade removed from F16); `u32 baseColorTex` (104); `u32 normalTex` (108); `u32 ormTex` (112) occlusion R, roughness G, metallic B; `u32 emissiveTex` (116); `u32 flags` (120) `DECAL_CHANNEL_BASE_COLOR 1 / NORMAL 2 / ROUGHNESS 4 / METALLIC 8 / OCCLUSION 16 / EMISSION 32`, `DECAL_FLAG_ATTACHED 256`; `u32 instanceSlot` (124) scene-store slot when attached, else `0xFFFFFFFF` |
 | `GPUTransparencyParams` | 144 | `float inverseViewProjection[16]` (0); `u32 width` (64), `u32 height` (68) accumulation target = scene depth size; `u32 regionWidth` (72), `u32 regionHeight` (76) active region; `u32 flags` (80) `TRANSPARENCY_PARAM_SUN_RT 1 / SUN_CSM 2 / GI 4 / FOG 8 / REACTIVE 16 / INDEXED 32 / PARTICLE_SORT 64`; `u32 lightLimit` (84); `u32 sunIndex` (88) `0xFFFFFFFF` = none; `u32 debugMode` (92) 0 off, 1 rows, 2 overflow; `float environment[3]` (96); `float reactiveLimit` (108); `u32 pyramidLevels` (112) 0 = absent; `u32 candidateCapacity` (116); `u32 particleCapacity` (120); `u32 rows` (124); `u32 reserved[4]` (128) |
+| ◆ `GPUParticleParams` | 192 | per simulation step: `float viewProjection[16]` (0) for the depth collision; `float viewRow[4]` (64) view depth = dot(viewRow.xyz, P) + viewRow.w; `float gravity[3]` (80); `float dt` (92) 0 = paused; `float sunDirection[3]` (96); `float nearPlane` (108); `float sunIrradiance[3]` (112); `float time` (124); `float environment[3]` (128); `u32 capacity` (140); `u32 emitterCount` (144); `u32 totalSpawn` (148); `u32 aliveSource` (152) index of the ping-pong buffer read this step; `u32 flags` (156) `PARTICLE_PARAM_SORT 1 / COLLIDE 2 / SUN_RT 4 / GI 8`; `u32 depthWidth` (160); `u32 depthHeight` (164); `u32 sortSlices` (168); `u32 corrupt` (172) 0 = none, else the `--debug-particles-corrupt` kind; `float sortNear` (176); `float sortFar` (180); `u32 frameIndex` (184); `u32 reserved` (188) |
+| ◆ `GPUDecalFrame` | 80 | `decals` (0) and `tileMasks` (8): GPU addresses (`u64` on the CPU, typed `const device` pointers in MSL, the pattern of `gpu_types.h:1373-1382`); `u32 count` (16); `u32 tilesX` (20); `u32 tilesY` (24); `u32 flags` (28); `float rayDx[3]` (32) and `float rayDy[3]` (48): change of the unnormalised camera ray per pixel in x and y; `float mipScale` (44); `u32 width` (60); `float ray00[3]` (64) ray of pixel centre (0, 0); `u32 height` (76) |
+| ◆ `GPUOpaquePyramidParams` | 32 | `u32 srcSize[2]` (0); `u32 dstSize[2]` (8); `u32 dstLevel` (16); `u32 levels` (20); `u32 pad[2]` (24) (ticket 23) |
+| ◆ `FrameConstants` | 192 → 200 | existing fields unchanged; appended `decalFrame` (192): GPU address of the frame's `GPUDecalFrame`, 0 without decals |
 | `OitBlendingArray` (`oit_layout.h`) | 48 | MSL: `half4 c [[raster_order_group(0)]] [OIT_ROWS]` (0), `float z [[raster_order_group(0)]] [OIT_ROWS]` (32), attribute placement as the spike compiles it (`bench/f16_spike/shaders/s23_mlab.h:24,46-49`), `static_assert(sizeof == 48)` on the MSL side too; C++ mirror for size and offsets only: `u16 c[OIT_ROWS][4]`, `float z[OIT_ROWS]` |
 
 Constants. `oit_layout.h`: `OIT_ROWS = 4`, `OIT_TILE_WIDTH = 32`, `OIT_TILE_HEIGHT = 16`, `OIT_EXPLICIT_BYTES = 48`, `OIT_ACCUMULATION_BYTES = 8`
 (RGBA16F), `OIT_SAMPLE_BYTES = 56`, `IMAGEBLOCK_SAMPLE_LIMIT = 64`, `IMAGEBLOCK_TILE_MEMORY_LIMIT = 32768`;
 `imageblockFits(tileWidth, tileHeight, explicitBytes, colourBytes)` = tile is 32×32, 32×16 or 16×16 AND `explicit + colour <= 64` AND
 `(explicit + colour) × tileWidth × tileHeight <= 32768`, `explicitBytes` being the `sizeof` of the struct (alignment included).
-`gpu_types.h`: `TRANSPARENCY_BLEND = 1`, `TRANSPARENCY_RASTER_TRANSPORT = 2` (bits of the constant `TRANSPARENCY`); `DECAL_TILE = 16`,
+`gpu_types.h`: `TRANSPARENCY_BLEND = 1`, `TRANSPARENCY_RASTER_TRANSPORT = 2`, ◆ `TRANSPARENCY_ROUTE_TRANSMISSIVE = 4` (bits of the
+constant `TRANSPARENCY`; the third is ticket 24's request: set with bit 1 when `--transmission raster` routes every transmissive material); `DECAL_TILE = 16`,
 `DECAL_MASK_WORDS = 2`, `PARTICLE_GROUP = 32` (decisions 08, 09). Owner-batch values, constants only, never part of a layout:
 `DECAL_MAX = 64` (F1), `PARTICLE_CAPACITY_DEFAULT = 65536`, `PARTICLE_CAPACITY_MAX = 1048576` (E1), `TRANSPARENT_LIGHT_LIMIT = 8`
-(decision 06), `REACTIVE_LIMIT = 0.9f` (B2).
+(decision 06), `TRANSPARENCY_REACTIVE_LIMIT = 0.9f` (B2; ticket 20 calls it `kTransparencyReactiveLimit`: one name, this one).
 
 F16 path matrix: meshlet, indexed overflow, forced Apple9, `--rt on/off`, reconstruction, fog/atmosphere/clouds, mirrored instances, runtime
 activation, partial render — N/A: no code path reads the new symbols in this ticket (proof: `rg` of each new name finds only declarations
@@ -70,6 +83,8 @@ Gates (no decision-12 id applies; these are contract checks):
 - [ ] Every size and offset of the table is asserted (`static_assert` for sizes, doctest `offsetof` for every field) — negative control
       `layout-canary` (run once, recorded, not committed): a `u32` inserted before `GPUParticle::lifetime` must fail the build at the size
       assert; `GPUDecal::roughness` and `metallic` swapped must fail the doctest (the size assert alone passes).
+- [ ] ◆ `sizeof(FrameConstants) == 200`, `offsetof(decalFrame) == 192`, every earlier offset unchanged (doctest lists them all); the
+      default-constructed `SurfaceInput` members are never read without `kDecals` (`rg` of the three names in `shaders/`).
 - [ ] `GPUMaterial` 80 B, `GPUDISurface` 96 B, `RtPayload` 128 B, `RtPayloadLite` 16 B unchanged (decision 13) — negative control: a word
       added to `RtPayloadLite` must fail the shader build at the new assert (macOS only: MSL is not compiled elsewhere).
 - [ ] The six material flags are distinct single bits below bit 8 — negative control: `MATERIAL_FLAG_BLEND` set to `1u << 3` must fail
@@ -91,8 +106,9 @@ unchanged; (3) `tools/visual_check.sh build/release build/reference-f16-base` 0 
 D2 `PIPELINES` line has the same request and hit counts as the base, 0 misses. The metallib bytes change (the generated MSL header gains two
 unused constants), so the archive is rebuilt from the unchanged script.
 Determinism: bit-reproducible (compile-time layouts and pure functions).
-Cost: no GPU cost; `PipelineDesc` grows by 4 × 8 B on the CPU (`FunctionConstant`, `pipeline_desc.h:31-36`); no growth of an existing GPU
-struct or payload. D2 band A/B/A with `tools/f16_band.py` (metallib rebuilt): median of three GPU p95 deltas <= 0.10 ms, 0 allocations.
+Cost: `PipelineDesc` grows by 4 × 8 B on the CPU (`FunctionConstant`, `pipeline_desc.h:31-36`). ◆ STRUCT GROWTH FLAGGED: `FrameConstants`
+192 → 200 B (8 bytes more in each per-pass upload; no shader reads them without `DECALS`). No growth of `GPUMaterial`, `GPUDISurface` or
+an RT payload. D2 band A/B/A with `tools/f16_band.py` (metallib rebuilt): median of three GPU p95 deltas <= 0.10 ms, 0 allocations.
 Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (2 min);
 `cmake --build build/linux --target metal_syntax_check` on a non-Apple host (CI); the six identity steps above, each through
 `python3 tools/gpu_lock.py` (visual_check 3 × 3 min, exactness 2 min, archive_check and hitch_check 10 min); `python3 -I tools/f16_band.py
@@ -123,4 +139,6 @@ attachment-format table (07); material description version 2 (06); options and r
 - Maximum number of emitters (the per-emitter drop counter needs a size): the layout allows 65 536; a constant such as
   `PARTICLE_EMITTER_MAX = 256` is not in any decision.
 - Meaning of `GPUParticleLit::light` for a particle without a normal (which direction the DDGI lookup uses): decision 08 does not say.
-- `GPUEmitter::capacityShare`: decision 08 names it; how a per-emitter share is enforced on the GPU is not specified.
+- Argument-table slots of the Transparency pass (ticket 14 proposes buffers 17–25 and textures 1–6): frozen here or in ticket 09?
+- `GPUDecalFrame` and `GPUParticleParams` are designed here from the field lists of tickets 30, 31, 37 and 39; their writers should
+  confirm the fields before round 1 closes.

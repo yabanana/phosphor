@@ -63,7 +63,7 @@ Contracts touched:
   clamp to edge), the linear capture, `tools/f16_raster_reference.py` (ticket 25).
 
 Fixture: `pyr-checker` (rig of the validation bench of ticket 04; until 04 lands the same content is the
-F15 scenario `transmission-factor-tint`, `src/testbench/transmission_validation.cpp:77-108`, run with
+F15 scenario `transmission-factor-tint`, `src/testbench/transmission_validation.cpp:74-106`, run with
 `--debug-opaque-pyramid`): no transparent surface needed. Backdrop = emissive quads on a black base at
 z = -3 m, radiance `L(x, y) = 2.0 if (floor((x + 4.8) / 0.4) + floor((y + 1.2) / 0.4)) even, else 1.0`,
 x in [-4.8, 4.8], y in [-1.2, 5.2]; declared environment 0.5; no analytic light. Camera (0, 1, 4) -> (0, 1, 0),
