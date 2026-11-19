@@ -71,7 +71,7 @@ Residue audit (rule 1), each line with its evidence or reported partial and left
    explained.
 7. Thresholds: `THRESHOLDS` of `tools/f16_check.py` equals decision 12 byte for byte; any gate fixed or changed after a measurement is
    listed with its date and owner decision (F15 lesson, audit R34).
-8. Declared approximations: the 31 ids of ticket 03 (plus those of tickets 21 and 29 if they exist) are in the support table, in the
+8. Declared approximations: the 33 ids of ticket 03 (plus those of tickets 21 and 29 if they exist) are in the support table, in the
    report of a scene that uses the feature, and in the handoff, word for word. The spec's nine: (1) blending array exact to 4 fragments,
    merge beyond, overflow counted; (2) reduced light set, one unfiltered shadow ray, lite rays see glass as opaque; (3) no aerial
    perspective, none inside or above the clouds; (4) raster-transport model; (5) liquids by one scene-depth lookup; (6) particle collision

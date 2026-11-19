@@ -29,7 +29,7 @@ Contracts touched:
   so `sample()` inside the fragment's loop needs no explicit level.
 - Reset and first frame: `params.reset` (`gi_passes.cpp:110`) is ignored with `currentAtlas = true`, as in `ddgi_resolve`; probes of
   another generation, inactive or of age 0 are skipped (`gi_common.h:64`), so the first frame after a reset returns 0 in both paths.
-- Parameter block: bit 2 of ticket 14's `GPUResolveLightingParams` copy = GI evaluated, set when `gi_` exists
+- Parameters: `GPUTransparencyParams::flags` bit `TRANSPARENCY_PARAM_GI` (4, ticket 02) = GI evaluated, set when `gi_` exists
   (`src/app/engine.cpp:367`). No new pipeline descriptor (runtime flag in the two fragments of 14 / 15); no archive change.
 - Proposed slots: buffers 21 `GPUProbeGridParams`, 22 `GPUProbeState[]`; textures 1 irradiance, 2 moments.
 - Graph key: unchanged (`gi_->version()` is already in it, `src/app/engine.h:309`).

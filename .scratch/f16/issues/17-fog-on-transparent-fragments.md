@@ -29,7 +29,7 @@ Contracts touched:
   (`atmosphere_passes.h:14-21`) gains the two buffer refs, the two per-slot `MTL::Buffer*` and the parameter address; filled in
   `readResources()`. The Transparency pass reads both buffers at StageFragment after "Froxel exponential front-to-back integration"
   (`:421`); consumer-side Fragment of a queue barrier is legal. With fog off: 16-byte dummies, flag clear.
-- Parameter block: one flag "fog evaluated" in `GPUTransparencyParams` (ticket 02). No new pipeline descriptor, no archive change
+- Parameters: `GPUTransparencyParams::flags` bit `TRANSPARENCY_PARAM_FOG` (8, ticket 02). No new pipeline descriptor, no archive change
   (the kernels `fog_apply`, `fog_inject*` keep their names and descriptors; their code must stay byte-stable).
 - Proposed slots: buffers 23 `GPUFogParams`, 24 `GPUFogIntegrated[]`, 25 `GPUFogCell[]` (filtered).
 - New option (Proposed additions 1): `--export-fog DIR` writes, for the capture frame, the two buffers and `GPUFogParams` (blit to a

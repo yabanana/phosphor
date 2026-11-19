@@ -46,8 +46,8 @@ Contracts touched:
   `transparency_lit_fs` / `_rt_fs` (runtime flag). Inputs: `ShadowPasses::readResources()` (`shadow_passes.h:26-31`: `maps[4]`,
   `params`), the pattern of the CSM fog (`src/platform/metal/atmosphere_passes.cpp:343`, `:354`): four `depth2d` reads at
   StageFragment plus `GPUShadowParams`; 1×1 depth dummies when the mode is not CSM. No transmittance map is read (decision 06).
-- Parameter block (ticket 14's copy of `GPUResolveLightingParams`): bit 0 = visibility evaluated; sun mode (ray / CSM) is a new field
-  of `GPUTransparencyParams` (ticket 02).
+- Parameters: `GPUTransparencyParams::flags` (ticket 02) `TRANSPARENCY_PARAM_SUN_RT` (1) or `TRANSPARENCY_PARAM_SUN_CSM` (2), neither
+  = visibility 1; `sunIndex` remapped by ticket 14.
 - Proposed slots: buffers 18 TLAS, 19 intersection function table, 20 `GPUShadowParams`; textures 3–6 cascades.
 - Mode rule: shadows off -> 1; else RT active (`rt_ && rt_->active()`) -> ray; else CSM lookup. With `--rt on --shadows csm` the
   transparent fragment traces a ray while the opaque path filters the CSM: declared mixed mode, not gated (open question).

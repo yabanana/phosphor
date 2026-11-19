@@ -26,8 +26,8 @@ Contracts touched:
   `VisibilityRenderer` gains `replaceReactive(ref)` beside `replaceColor` (`visibility_renderer.h:103-104`). Consumers of the new
   version: `PostProcessor::addToGraph` (`post_processor.cpp:514`) -> `setReactiveMaskTexture` (`:442`) and the isolated worker's
   transfer (`:515-518`); `MetalfxDenoise::Inputs::reactiveMask` (`src/app/engine.cpp:2428`). Reads and writes at StageDispatch.
-  `reactiveLimit`: constant `kTransparencyReactiveLimit = 0.9f` in `src/renderer/oit_layout.h` (ticket 02) copied into
-  `GPUTransparencyParams`.
+  `reactiveLimit`: the frozen field `GPUTransparencyParams::reactiveLimit` (offset 108, ticket 02), 0.9 from the owner batch; the
+  write is enabled by flag `TRANSPARENCY_PARAM_REACTIVE` (16).
 - Graph key: the presence of the extra write depends on the upscaler mode, which is a launch constant, and on the presence bit of
   ticket 22: nothing new.
 - No depth and no motion write: the pass binds the depth attachment read-only (spec); asserted by the capture check below.
@@ -129,4 +129,4 @@ Proposed additions (for the planner):
 1. A negative control for decision 04's clip 1 (it names controls for the particle and decal clips only): the one-frame lag above.
 2. The F8.7 suite's thresholds file also gates `mean_psnr_srgb_min_db` 25.0 (`tools/testdata/temporal_thresholds.json:5`), which
    decision 12 does not list: say whether it applies to `clip-pane-temporal`.
-3. `reactiveLimit` as a field of `GPUTransparencyParams` (ticket 02) so that the 1.0 variant needs no rebuild.
+3. A debug option to set `reactiveLimit` to 1.0 for the measured variant (the field exists in ticket 02; no option sets it).

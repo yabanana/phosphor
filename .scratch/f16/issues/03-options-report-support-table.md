@@ -44,12 +44,18 @@ Options (spec, "GPU layouts, constants, options"):
 | `--oit-debug` | rows, overflow | (absent) | without `--render-path visibility` or with `--transparency off` |
 | `--debug-particles` | N frames | 0 | with `--particles off`; without `--frames` and `--fixed-timestep` |
 | `--debug-particles-corrupt` | order, seed, drop | (absent) | without `--debug-particles N` |
+| `--debug-particles-dump` | DIR (pool export at check frames; P-F13, ticket 31) | (absent) | without `--debug-particles N` |
+| `--debug-decals` | N frames (readback self-check, tickets 37, 41) | 0 | with `--decals off` |
+| `--debug-decals-corrupt` | after-guides, no-overflow, order, attach, quad-derivatives (tickets 38b, 38c, 41, 39, 42) | (absent) | without `--decals on`; `quad-derivatives` without a decal scene |
+| `--debug-transparency-corrupt` | sun, visibility, gi-normal, fog-opaque-depth, cull-mirrored, lag, reactive-off, always-present (tickets 14–22) | (absent) | with `--transparency off` |
 
 Report objects (schema 13; every counter is a last-frame value or a total named as such; all zero until its ticket fills it):
 - `transparency`: `requested`, `effective`, `reason`, `transmission_requested`, `transmission_effective`, `pass_present`, `rows` (4),
   `tile_width` (32), `tile_height` (16), `covered_pixels_last`, `overflow_pixels_last`, `overflow_pixels_max`, `deferred_draws_total`.
-- `particles`: `requested`, `effective`, `sort`, `capacity`, `alive_last`, `spawned_total`, `dropped_total`, `checks`, `check_failures`.
-- `decals`: `requested`, `effective`, `count_last`, `tiles_touched_last`.
+- `particles`: `requested`, `effective`, `sort`, `sorted`, `slices` (ticket 32), `capacity`, `alive_last`, `spawned_total`, `dropped_total`,
+  `checks`, `check_failures`.
+- `decals`: `requested`, `effective`, `count_last`, `tiles_touched_last`, `rejected_last` (ticket 41), `deferred_frames_total` (tickets
+  38b, 38c), `checks`, `check_failures`.
 The three objects are present on the visibility path even when the scene has no feature (`pass_present: false`, zeros): the zero-cost
 proofs of tickets 09, 22, 31, 37 read them.
 
@@ -62,10 +68,13 @@ Support-table entries (frozen ids, `;`-separated as today; each id appears in ex
 - `rasterTransport` (Approximated): `one_refraction_at_entry_exit_from_thickness_hint; one_pyramid_sample_roughness_lod;
   no_transparents_in_the_refraction; scalar_transmittance_for_what_is_behind; offscreen_exit_uses_declared_environment_with_edge_fade;
   liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer`.
+- (amended with the planner's dispositions D-m1, D-m3, D-m9, D-m10 of `reviews/writer-findings.md`: decals refused with `--tile-resolve`
+  and `--adaptive-shading` (two more rows of the refusal table, ticket 38b), and the decal entry below gains
+  `ddgi_irradiance_ignores_decal_normal; no_reactive_rule_for_moving_decals_metalfx_temporal`.)
 - `particles` (Approximated): `collision_only_against_camera_visible_depth; no_shadows_cast; not_in_tlas_reflections_or_gi;
   not_light_sources; no_local_light_di; no_decals_on_particles; no_motion_vectors`.
 - `decals` (Approximated): `opaque_and_alpha_tested_receivers_only; absent_at_secondary_rt_hits; absent_on_legacy_forward_path;
-  emissive_decal_not_a_light`.
+  emissive_decal_not_a_light; ddgi_irradiance_ignores_decal_normal; no_reactive_rule_for_moving_decals_metalfx_temporal`.
 `particles` and `decals` are not material features: they are reported in the new `"systems"` array of the materials JSON and repeated as
 `support` / `approximation` in their own report objects.
 
@@ -86,7 +95,7 @@ Gates (contract checks; no decision-12 id):
       `--transmission raster --transparency off` must fail to parse (the test is written first and fails before the check exists).
 - [ ] `schema_version == 13`; the three objects exist with every key above when `present`, are absent otherwise; every pre-existing key
       of schema 12 is still there — negative control: a report built with `transparency.present = false` must not contain the key.
-- [ ] Support-table completeness: 31 ids, each in exactly one entry — negative control `missing-id`: the test's own copy of the table
+- [ ] Support-table completeness: 33 ids, each in exactly one entry — negative control `missing-id`: the test's own copy of the table
       with `no_shadows_cast` removed must fail the completeness check.
 
 Feasibility: parsing and serialisation only; every check is a doctest.

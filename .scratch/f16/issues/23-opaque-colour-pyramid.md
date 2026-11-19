@@ -135,9 +135,9 @@ Commands (one GPU process at a time under `/tmp/phosphor-gpu-verification.lock`;
 - `cmake --build build/linux && ctest --test-dir build/linux -R "opaque_pyramid|render_graph"`;
   `cmake --build build/linux --target metal_syntax_check` (2 min, no GPU).
 - capture, per level N in 0..10 (about 5 s each):
-  `python3 tools/gpu_lock.py build/release/phosphor $SCN pyr-checker --render-path visibility --geometry-path
+  `python3 tools/gpu_lock.py build/release/phosphor --scene procedural --bench 2 --material-scenario pyr-checker --render-path visibility --geometry-path
   mesh --rt off --shadows off --lighting legacy --gi off --reflections ssr --ao off --post --upscaler native
-  --resolution 1280x720` (`$SCN` = the scenario selector of ticket 04, as in ticket 14) `
+  --resolution 1280x720
   --frames 4 --warmup 0 --fixed-timestep --no-ui --no-vsync --pipeline-sync --debug-opaque-pyramid
   --capture-linear build/f16/pyr/level$N.pfm --capture-linear-frame 3 --capture-linear-signal opaque-pyramid
   --capture-linear-level $N --report build/f16/pyr/report$N.json`; once more with `--capture-linear-signal opaque`.

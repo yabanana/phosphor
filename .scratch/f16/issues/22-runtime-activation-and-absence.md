@@ -25,7 +25,7 @@ Contracts touched:
   composite" and replaces the colour (`VisibilityRenderer::replaceColor`, `visibility_renderer.h:103`). Absent, never empty: an empty
   encoder is dropped by Metal and the next timed unit loses its timestamp (CLAUDE.md, mesh path rules).
 - Serving rule (decision 11): the pass draws a transparent draw only when `PipelineCache::isFinal(handle)`; otherwise it skips the
-  draw and adds its candidate count to `transparency.deferred_draws` (report schema 13, ticket 03). It never uses
+  draw and adds its candidate count to `transparency.deferred_draws_total` (report schema 13, ticket 03). It never uses
   `cache.available()` objects and never calls `noteFallbackUse()` — the F15 rule of `src/platform/metal/feature_pipelines.h:49-57`
   is **not** copied (a base pipeline would shade a KHR_materials_unlit surface with a specular lobe, see ticket 14).
   `pipelines.measured.fallbackDraws` (`src/pipeline/pipeline_registry.cpp:52-55`) stays 0. While deferred, the pass still runs its
@@ -93,7 +93,7 @@ Ticket acceptance:
 - [ ] `ctest -R pipelines`: the "pipelines script" test is green with an unchanged `shaders/pipelines.mtl4-json` for featureless
       scenes (descriptors byte-identical).
 - [ ] activation: exactly one frame with `FrameGraphCompile` per toggle in the frame trace; `fallbackDraws == 0`;
-      `transparency.deferred_draws > 0` on a cold compiler cache and 0 from the first frame after the pipelines are final; the pane
+      `transparency.deferred_draws_total` grows on a cold compiler cache and stops growing from the first frame after the pipelines are final; the pane
       never appears opaque or unlit in a frame of a 60-frame capture sequence around a toggle (`--capture-sequence`): each frame
       equals either the "pane absent" or the "pane composited" capture, 0 px.
 - [ ] `GPU allocations` during measured frames: 0 in steady frames; allocations at toggles are listed with their frame index.

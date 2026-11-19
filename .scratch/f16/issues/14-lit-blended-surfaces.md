@@ -58,7 +58,9 @@ Contracts touched:
 - Graph: no new pass. The Transparency pass additionally reads, at StageFragment: materials, texture table, lights, frame constants,
   DFG and sheen tables (`scene.dataRef()`), all written before the pass by compute or uploads; consumer-side Fragment of a queue barrier
   is legal (F2.3). Graph key: unchanged by this ticket (presence is ticket 22).
-- Proposed slots of the Transparency argument table: buffer 17 = `GPUResolveLightingParams` copy (flags: bit 4 only in this ticket).
+- Parameters: the frozen `GPUTransparencyParams` (ticket 02, 144 B): `lightLimit`, `sunIndex` (remapped, `0xFFFFFFFF` = none),
+  `environment[3]`; `physicalGI` (resolve bit 16) and `sunAngularRadius` have no field there: they take `reserved[0]` (bit 0) and
+  `reserved[1]` (float bits) — the freeze must name them (finding F21, Proposed additions 3).
 
 F16 path matrix:
 - meshlet: gated fixtures below. indexed overflow: `transparencyShade` is the body ticket 13's indexed fragment calls; test = forced
@@ -165,6 +167,7 @@ Proposed additions (for the planner):
    decision 12; `lit-textured` is only reported.
 2. `--debug-transparency-corrupt <name>` in the option list of ticket 03 (values used by 14–22: sun, visibility, gi-normal,
    fog-opaque-depth, cull-mirrored, lag, reactive-off, always-present).
-3. Freeze the Transparency argument-table slots for tickets 14–17 (buffers 17–25, textures 1–6 are proposed here) in ticket 02 or 09.
+3. Freeze the Transparency argument-table slots for tickets 14–17 (buffers 17–25, textures 1–6 are proposed here) in ticket 02 or 09,
+   and add `physicalGI` and `sunAngularRadius` to the frozen `GPUTransparencyParams` (two of its `reserved` words).
 4. An equality gate for the forced indexed overflow of blended instances (the spec says "(gate)"; decision 12 has DEC-6 only).
 5. "Nearest first": nearest to the camera position, directional lights outside the limit (decision 06 does not say).
