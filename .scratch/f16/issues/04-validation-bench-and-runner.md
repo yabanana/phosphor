@@ -5,7 +5,8 @@ Status: ready (round 2 corrected) — nothing written yet. One agent-day: data, 
 Objective: `--bench 2 --material-scenario oit-*` loads ten frozen blending-array rigs; `tools/f16_check.py` (plan / `--run` /
 `--evaluate`) lists **every one of the 35 gate ids of decision 12** with its frozen threshold, its negative control and the ticket it is
 pending until (directive R2); `tools/f16_clip_check.py` (plan / `--run` / `--evaluate`) exists with the F13.6 judge and no clip group yet
-(directive N4); `tools/f16_activation_check.sh` exists with its fixed signature (directive R26); on the tree of this ticket `f16_check
+(directive N4); `tools/f16_activation_check.sh`, the bench toggle event and the `--material-toggle-every` acceptance of the four F16
+toggle rigs exist (directive R26, extended by the planner in round 2); on the tree of this ticket `f16_check
 --expect red` exits 0 (every key pending or failing) and `--expect green` exits 1.
 
 Contracts touched:
@@ -46,17 +47,27 @@ Contracts touched:
   linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02, ghost fraction <= 0.25, recovery <= 4 frames); per-frame converged
   control of the same configuration (the control-noise-corrected judge of F15 ticket 13); a registry `CLIP_GROUPS: dict[str, ClipGroup]`
   (cases, ROI config, control kind, negative control) that is empty here; exit codes as `f16_check`.
-- New `tools/f16_activation_check.sh BUILD FRAMES [app args…]` (directive R26; the signature of ticket 22, cited verbatim by 22, 24, 27b
-  and 38c, directive R15): the logic of `tools/hitch_check.sh:21-49` (runs `BUILD/phosphor --frames FRAMES --warmup 120 --no-vsync --no-ui
+- New `tools/f16_activation_check.sh BUILD FRAMES [app args…]` (directive R26; the signature cited verbatim by 22, 24, 27b and 38c,
+  directive R15): the logic of `tools/hitch_check.sh:21-49` (runs `BUILD/phosphor --frames FRAMES --warmup 120 --no-vsync --no-ui
   --frame-trace BUILD/activation-trace.csv` plus the app arguments, prints and parses the `SWITCH n=… hitches …` line, exit 1 when hitches
-  > 0, exit 1 with "no SWITCH line" when the run produced no switch record) **without** `--switch-every` and **without** `--pipeline-sync`
-  (decision 11's stated exception: with it the compiles run on the render thread by definition); a caller that needs the control passes
-  `--pipeline-sync` among the app arguments. The switch records come from the scenario's own toggles through 22's toggle event; this
-  ticket owns only the script.
+  > 0) **without** `--switch-every` and **without** `--pipeline-sync` (decision 11's stated exception: with it the compiles run on the
+  render thread by definition); a caller that needs the control passes `--pipeline-sync` among the app arguments. With `--frame-trace`
+  the app always prints the `SWITCH` line (`src/app/engine.cpp:1110-1111`), so `SWITCH n=0` means "no switch record" and exits 1 with
+  that message (planner decision, round 2), as does a missing line.
+- **Toggle event and toggle-rig acceptance (planner extension of R26, round 2: moved from 22 to this ticket, so 24, 27b and 38c depend
+  on 04 only).** `src/testbench/testbench.h` (`TestBench`): `virtual bool takeToggleEvent() { return false; }`; the engine polls it after
+  the bench update and records each event as a `SwitchRecord` with `fromBench == toBench` (`src/diagnostics/frame_trace.h:52`; the
+  pending-switch pattern `src/app/engine.cpp:779-786`, `:1296-1306`) so `analyzeHitches` applies unchanged; `trace_.reserve`
+  (`engine.cpp:764`) also counts `frames / materialToggleEvery`. `TransparencyValidation::toggleTarget(scenario)` (empty for the ten OIT
+  rigs) and the launch rule `src/core/launch_options.cpp:1385` extended to accept `--material-toggle-every` for a transparency-bench
+  scenario in the literal list `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle` (ticket 03's option row) whose
+  spec declares a toggle target; the rigs themselves, their `update()` flips and their targets (entity or library material) are added by
+  22, 24, 27b, 38c, each of which only fills its row. MaterialValidation's specular-grid toggle keeps its behaviour and also raises the
+  event (so the script's negative control below exists on this tree).
 - Tests registered in ctest by this ticket (directive R27): `tools/test_f16_check.py` and `tools/test_f16_clip_check.py` (numpy) in the uv
   block of `tests/CMakeLists.txt:150-160` as a second `foreach` next to the F15 list (`:152`); `tools/test_f16_activation_check.py` (stdlib:
   a fake `phosphor` in a temporary build directory that echoes its argv and prints a scripted `SWITCH` line) in the `PYTHON3_EXECUTABLE`
-  block (`:161-168`).
+  block (`:161-168`); launch-option doctests of the toggle rule (`tests/test_launch_options.cpp`).
 - No shader, pipeline descriptor, graph pass or GPU layout. Consumers: 05, 06, 08–20b, 22 (OIT, OVF, LIT, SHD, FOG keys), 23 (PYR), 25–29
   (RAS), 30–35b (PAR), 36–42 (DEC), 20b / 35b / 42 (clip groups), 22 / 24 / 27b / 38c (activation script), 45 (cost rigs), 46.
 
@@ -143,6 +154,11 @@ a ticket that adds its keys moves its row from pending to active in the same com
 | DEC-1…DEC-6 | keys of 38b1 (DEC-1…3), 40 (DEC-4), 39 (DEC-5), 38c (DEC-6; 39 and 40 add theirs) | decision 12 rows | decision 12 rows (DEC-1 in the HDR-only modes U, C, R: the `--decals off` arm, directive R21) | 38b1, 40, 39, 38c |
 | temporal | clip groups of `tools/f16_clip_check.py` | F13.6 values imported from `tools/f13_f14_check.py:28-29` | decision 04 item 5 (pane lag, particle reseed, stale decal) | 20b, 35b, 42 |
 
+Keys registered now as `pending` rows so the lane tickets only activate them (planner decision 4, round 2): `lit-grid-half/bg=1` (14a's
+background twin), `vc-unlit-blend/bg=1` (14b), `fog-pane@csm` (17), `cull-lit/normal-tex=1` (19), `activation-sequence` (22, kind
+`self-check`: the image-sequence verdict of 22's script). Key kind `gltf-scene`: a key whose capture uses `--scene <glTF path>` (an asset
+written by the key's ticket under `build/f16-assets/`, e.g. the COLOR_0 `vc-*` rigs of 14b) instead of `--material-scenario`, with the
+same capture flags otherwise; its `scene` field names the generator command and the file's sha256 is recorded in the manifest.
 Key names other than the OIT keys are owned by the tickets that add them (the bench class and the runner are shared files: a ticket adds
 its rows, scenes and evaluation kind in the same commit as its gate). A key may also carry `"gated": False` (the report-only class:
 captured, evaluated and published, never asserted, never able to turn the run red or green; selected with `--report-only`): the textured
@@ -184,9 +200,14 @@ Gates (contract checks; no decision-12 id is evaluated here):
       sequence against itself passes every F13.6 gate; the same sequence lagged by one frame (`stale_clip` pattern, delay 1) must exceed
       the ghost-fraction bound — negative control: that lagged case; `THRESHOLDS` is the object of `f13_f14_check` (identity check, not a copy).
 - [ ] Activation skeleton (no GPU): `tools/test_f16_activation_check.py`: a fake app printing `SWITCH n=3 … hitches 0` gives exit 0, `hitches
-      2` gives exit 1, no `SWITCH` line gives exit 1 with "no SWITCH line"; the recorded argv contains `--frame-trace` and `--warmup 120` and
-      neither `--switch-every` nor `--pipeline-sync` unless the caller passed it — negative control: the test's copy of the script with
-      `--switch-every 20` added must fail the argv check.
+      2` gives exit 1, `SWITCH n=0 …` and a missing line give exit 1 with "no switch record"; the recorded argv contains `--frame-trace`
+      and `--warmup 120` and neither `--switch-every` nor `--pipeline-sync` unless the caller passed it — negative control: the test's copy
+      of the script with `--switch-every 20` added must fail the argv check.
+- [ ] Toggle event (GPU, seconds): `python3 tools/gpu_lock.py tools/f16_activation_check.sh build/release 300 --scene procedural --bench 2
+      --material-scenario <an existing specular-grid scenario> --material-toggle-every 20 --render-path visibility --rt on --lighting
+      clustered --reflections ssr --lighting-denoise custom` reports `SWITCH n=` > 0 (one record per toggle) — negative control: the same
+      without `--material-toggle-every` exits 1 ("no switch record"); doctests: `--material-toggle-every 20 --material-scenario
+      oit-planes-4` is refused (no toggle target).
 - [ ] GPU: `--run --only` on the 23 OIT captures (backdrop, six plane rigs, three quad orders, three absorber orders, occluded and its
       `/bg=1`, six extra `--debug-oit-order` values, `/dup=1`, one `--transparency off` twin) exits 0 in red mode with 0 fallback draws;
       the same set under API + shader validation shows 0 messages — negative control: `oit-planes-4` captured now equals its
@@ -211,7 +232,7 @@ and the ticket records that unlit surfaces are unaffected (capture equality with
 becomes RGBA32Float and N10's temporal runs use the plain set.
 Out of this ticket: the blending-array reference and OIT evaluation functions (05); the switch of the rigs to `alphaMode blend` (06); the
 LIT / FOG / RAS / PYR / PAR / DEC / SHD rigs and keys (their tickets, in this class and this runner); clip groups (20b, 35b, 42); the
-toggle event and the toggle rigs (22, 24, 27b, 38c); cost rigs (45).
+toggle rigs themselves (22, 24, 27b, 38c); cost rigs (45).
 
 ## Findings recorded while writing
 
@@ -241,8 +262,11 @@ toggle event and the toggle rigs (22, 24, 27b, 38c); cost rigs (45).
   PAR-7 rows gated. Directive R16: `ras-blended-pane` in the RAS-1 row.
 - Directive R5 / OIT review m3: the edge 04 ← 06 is removed: the rigs set `MATERIAL_FLAG_BLEND` (02) on their lowered library materials;
   06 switches them to `alphaMode blend` and carries the blend-dependent acceptance. Blocked by 02 added (the flag), 06 removed.
-- Directive R26 / decals review (27b ← 22, 38c ← 22 edges): `tools/f16_activation_check.sh BUILD FRAMES [app args…]` owned here with a
-  ctest-registered unit test; 22 adds the toggle event, 22 / 24 / 27b / 38c call it.
+- Directive R26 / decals review (27b ← 22, 38c ← 22 edges) and the planner's round-2 extension: `tools/f16_activation_check.sh BUILD
+  FRAMES [app args…]` owned here with a ctest-registered unit test (`SWITCH n=0` = no switch record, fail); the bench toggle event and the
+  `--material-toggle-every` acceptance list of the four F16 toggle rigs also move here from 22, so 24, 27b and 38c depend on 04 only.
+- Planner decision 4: runner keys `lit-grid-half/bg=1`, `vc-unlit-blend/bg=1`, `fog-pane@csm`, `cull-lit/normal-tex=1`,
+  `activation-sequence` and the glTF-scene key kind for the `vc-*` rigs registered in the table (pending until their tickets).
 - Glass review B1 / directive R11: the F16 class joins `MaterialValidation::environmentRadiance`; rigs with an environment run with
   `--lighting-denoise custom` under `--reflections off`; launch-option doctests with a control.
 - Directive R27: the three Python tests registered in ctest by this ticket.

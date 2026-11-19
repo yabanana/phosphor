@@ -24,8 +24,9 @@ Contracts touched:
     requests its descriptor with `c28:u=1` (bits 0–2 only: these are NOT Transparency-pass pipelines, so bit 3 `TRANSPARENCY_FRAGMENT` is
     never set on them, directive N6; the raster-transport edit of `shadeSurface` keyed on bit 3 therefore never reaches them) while the
     transparent list is enabled (08's condition), requested **with `loading = true`** at scene load when the scene declares a blended
-    material (prewarm; archive hit expected from the targeted update) and non-blocking on the first frame with a held BLEND edit (06's
-    `heldBlendMaterialCount() > 0`). Accessors (directives R7, R20; names as 22 requests them): each owner — `VisibilityRenderer`
+    material (prewarm; archive hit expected from the targeted update) and non-blocking on the first later frame that meets the same rule:
+    transparency effective and DECLARED or HELD blended materials (06's `blendMaterialCount() + heldBlendMaterialCount() > 0`; planner
+    decision 2: never on applied instances, which would deadlock the R7 gate). Accessors (directives R7, R20; names as 22 requests them): each owner — `VisibilityRenderer`
     (fallback), `ShadowPasses` (receiver prepass), `DirectLightingPasses` (DI receivers) — exposes `void requestTransparentOverflow(bool
     loading)` and `bool transparentOverflowReady() const` (its `c28` handle `isFinal`; true when the module does not exist); ticket 22
     calls the requests and ANDs the three readiness values into the condition that opens 06's BLEND gate. Since the gate applies a BLEND edit only when they
@@ -125,3 +126,5 @@ Out of this ticket: the transparent indexed draw and OVF-1 (13b); lit indexed fr
   --ao off --lighting-denoise off`, signals `shadow-position` and `direct`) is accepted: `--lighting clustered` with `--rt on`
   (`src/core/launch_options.cpp:1371-1373`), environment 0 at `:1391`, signal 4 with a lighting producer (`:1408`), signal 2 with
   `--lighting` not legacy (`:1406`).
+- Planner decision 2 (round 2): `requestTransparentOverflow(bool loading)` / `transparentOverflowReady()` on the three modules; requests
+  on declared or held blended materials (06's counts), never on applied instances.

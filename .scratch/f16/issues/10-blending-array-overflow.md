@@ -20,7 +20,8 @@ Contracts touched:
   exactly 1.0 / 0.0 values, countable in the PFM).
 - `src/platform/metal/transparency_passes.{h,cpp}`: one persistent 16-byte device buffer "Transparency counters" (zero at creation,
   through `context.memory()`, allocated with the module: O7) and per frame slot a 16-byte shared "Transparency counters readback". The
-  resolve accumulates into the persistent buffer; thread (0, 0) of "Transparency composite" copies it to the slot's readback buffer and
+  resolve accumulates into the persistent buffer; thread (0, 0) of "Transparency composite" (which binds it at `TF_COUNTERS` and the
+  readback at `TF_COUNTERS_READBACK` of ticket 02's composite table) copies it to the slot's readback buffer and
   zeroes it, so the next frame starts from 0 without a clear pass (a fragment-stage clear inside the encoder would be a fragment producer;
   a separate fill pass would add an encoder; writer finding C-m12). Graph: the persistent buffer is an import without `ImportPerFrame`
   (its first access waits for the previous frame, CLAUDE.md render-graph rules), written `ShaderWrite` at `StageFragment` by
@@ -129,3 +130,4 @@ the indexed path (13b).
 - Blocked by adds 02 (slot and field) and is split into 01a / 01b (R6). Directive R19: every capture is 04's capture command plus
   `--oit-debug overflow`, `--rt on`, `--force-family apple9` or a graph debug flag, accepted on the environment-0 unlit rig (`--oit-debug`
   needs the visibility path and transparency on, both given).
+- Planner decision 4 (round 2): the counter readback is bound at 02's composite-table slot `TF_COUNTERS_READBACK`.

@@ -25,7 +25,8 @@ Contracts touched:
   '%s': alphaMode BLEND", name)`; `:555` adds `(base.alphaMode == MaterialAlphaMode::Blend ? MATERIAL_FLAG_BLEND : 0u)`. The "rendered
   opaque" warning moves to the engine, once per loaded scene, only when referenced blended instances will be drawn opaque (legacy forward
   path or `--transparency off`, reason in the text): new helper in `src/app/engine.cpp` next to the scene-load log, reading
-  `SceneStore::blendedInstanceCount()` and `transparency.effective/reason` of ticket 03.
+  `SceneStore::blendedInstanceCount() + heldBlendInstanceCount()` (with the gate closed the instances are held, not applied) and
+  `transparency.effective/reason` of ticket 03.
 - `src/scene/components.h:59-79` `MaterialComponent`: `bool blend = false;` after `alphaCutoff` (`:71`) with the comment "glTF alphaMode
   BLEND: composited by the Transparency pass (F16)"; `src/renderer/scene_extract.cpp:13-37` `toGPUMaterial`: `gm.flags |= mat.blend ?
   MATERIAL_FLAG_BLEND : 0u` (`:32`) and, OIT review m14, `gm.alphaCutoff = mat.blend ? 0.0f : mat.alphaCutoff` (`:31`): blend wins, as
@@ -55,8 +56,14 @@ Contracts touched:
   stored and uploaded with bit 4 CLEARED, `heldBlend_[idx] = 1` (the edit is pending); the `sameBytes` early return (`:342`) compares the
   gated record, so a held edit re-applied every sync stays a no-op. An edit that removes BLEND, or any edit of a material that already has
   the bit applied, is never held. `setBlendGate(true)` re-applies every held material with the bit in the same sync (`markMat`, counts
-  updated), clears `heldBlend_`. Materials present at `build()` (`:842`) are never held (load-time declarations prewarm their pipelines
-  and never defer, R7). Queries next to `hasEmissive()` (`scene_store.h:163`): `[[nodiscard]] u32 heldBlendMaterialCount() const` and
+  updated), clears `heldBlend_`. Materials present at `build()` (`:842`) follow the gate state AT BUILD (planner decision 1, round 2):
+  with the gate open they are applied (load-time declarations prewarm their pipelines and never defer, R7); with the gate closed they are
+  held like edits. Engine line owned by THIS ticket (`src/app/engine.cpp:1264-1265`, before the load `store_->sync` of the bench switch):
+  `store_->setBlendGate(visibility && options_.transparency)` — closed for the whole run with `--transparency off` and on the legacy
+  forward path (nothing ever opens it there), open otherwise until 22 replaces the open case by its per-frame readiness wiring. So bit 4 never
+  reaches the GPU there: 18a's TLAS / shadow-ray rules and 18b's CSM caster rule never act, and `--transparency off` reproduces F15 for
+  the four corpus models with blended materials (spec identity criterion). A material applied at `build()` is never held by a later
+  closing of the gate. Queries next to `hasEmissive()` (`scene_store.h:163`): `[[nodiscard]] u32 heldBlendMaterialCount() const` and
   `[[nodiscard]] u32 heldBlendInstanceCount() const` (instances referencing a held material, from `materialUses_`). Every count of this
   ticket (`blendCount_`, `blendedInstances_`) counts the APPLIED bit, so a held edit flips no presence, no TLAS option, no CSM caster scan,
   no light-list skip and no candidate-kernel split (the five readers named by OIT review B1). Who closes and opens the gate (readiness of
@@ -120,12 +127,21 @@ Gates (no decision-12 id applies: contract checks):
 - [ ] BLEND gate (R7 hook): fixture (2) with the gate closed before the step "E2 reassigned to L1" and an edit "L0 → blend": L0's GPU
       record keeps bit 4 clear, `blendedInstanceCount()` stays at its pre-edit value, `heldBlendMaterialCount() == 1`; editing L0 back to
       opaque while held gives 0 held and no change of the record; `setBlendGate(true)` after a second blend edit applies bit 4 to L0 in
-      one sync and the counts equal the brute force; a material blended at `build()` with the gate closed afterwards is never held —
+      one sync and the counts equal the brute force; a material blended at `build()` with the gate closed afterwards is never held; with
+      the gate closed BEFORE `build()` the build-time BLEND materials are held (GPU records without bit 4, `heldBlendInstanceCount() ==
+      3` on fixture (2)) —
       negative control (local patch, recorded, not committed): `setMaterial` without the gate test sets bit 4 while the gate is closed
       and the doctest fails.
 - [ ] Bench rigs (R5): the GPU material buffer of every OIT rig is byte-identical before and after the switch to `alphaMode blend`
       (doctest over the ten rigs' `GpuScene` materials) — negative control: a rig description that also sets `doubleSided = false`
       differs in bit 0.
+- [ ] `--transparency off` identity of BLEND scenes (planner decision 1): the four corpus models with blended materials (ClearCoatTest,
+      DiffuseTransmissionTest, IridescenceDielectricSpheres, IridescenceMetallicSpheres) captured by `tools/f15_corpus.py` with
+      `--transparency off` (and on the legacy forward path) are 0 ULP against `build/f16-baseline/corpus` (01b); with `--transparency off`
+      on the visibility path their reports show `transparency.blended_instances_last == 0` and `held_blend_materials_last > 0` (bit 4 held,
+      never uploaded; the SceneStore doctest above proves the record bytes) — negative control (local patch, recorded): the gate left open
+      at build with `--transparency off` reports `blended_instances_last > 0`. In this ticket nothing reads bit 4 yet, so the image half of the gate is re-run by 18a and
+      18b, which add the first readers (directive R5: the later ticket re-runs it).
 Ticket acceptance:
 - [ ] Identity below (0 px, descriptors byte-identical, PFM `cmp`).
 - [ ] The engine warning appears once with `--transparency off` and once on the forward path for ClearCoatTest, and not on the visibility
@@ -178,6 +194,9 @@ entry itself (03).
 - Directive R5 / OIT review m3: the 04 ← 06 edge is reversed into a real 06 ← 04 dependency: this ticket switches 04's rigs to
   `alphaMode blend` (byte-identical GPU records) and carries the rig presence acceptance moved from 04.
 - OIT review m14: an ECS blended material is written with cutoff 0 (blend wins), doctested; 09b keeps every material in pass 3.
+- Planner decision 1 (round 2): build-time BLEND materials follow the gate state at build; the gate is closed for the whole run with
+  `--transparency off` and on the legacy forward path, so bit 4 is never uploaded there; gate added: the four BLEND corpus models with
+  `--transparency off` are 0 ULP against main (re-run by 18a / 18b); the engine warning reads applied + held instances.
 - Report field `held_blend_materials_last` (03). Blocks line adds 13a and 28 (readers of the flag / the gate) and names the split
   tickets; Blocked by split into 01a / 01b (R6).
 - Directive R19: the warning and rig commands checked (no lighting flag; 04's capture command).

@@ -17,9 +17,10 @@ Contracts touched:
 - **Requests, readiness and presence (directives R7, R20; OIT reviews B1, m10).** Construction does not request anything.
   `requestAll(bool loading)` requests the module's request list: this ticket's three pipelines below, plus the fragment pipelines that
   09b, 13b and 14a register in the list in their own tickets. The engine calls it (wiring and timing are ticket 22's): at scene load with
-  `loading = true` when the scene declares a blended material (`SceneStore::blendMaterialCount() > 0` after `build()`: prewarm, final
-  before the first frame, decision 11 / R7 "declared scenes never defer"), and with `loading = false` on the first frame that has a held
-  BLEND edit (06). A featureless scene therefore requests nothing: `pipelines.requests` equals main's (22's absence check).
+  `loading = true` when transparency is effective and the scene declares a blended material (`SceneStore::blendMaterialCount() > 0` after
+  `build()`: prewarm, final before the first frame, decision 11 / R7 "declared scenes never defer"), and with `loading = false` on the
+  first later frame with DECLARED or HELD blended materials (06's `blendMaterialCount() + heldBlendMaterialCount() > 0`; planner decision
+  2: never on applied instances, which cannot exist before the gate opens). A featureless scene therefore requests nothing: `pipelines.requests` equals main's (22's absence check).
   `passReady()` = the clear, resolve and composite handles are all `PipelineCache::isFinal` (precedent
   `src/platform/metal/visibility_renderer.cpp:220`). `present()` = `options.transparency` effective AND `blendedInstanceCount() > 0` (06:
   applied bits only) AND `passReady()`. When content exists but `passReady()` is false, the passes are absent this frame (no pass ever
@@ -75,8 +76,9 @@ Contracts touched:
   and presence". Targeted archive update: 3 descriptors.
 - Parameters: `GPUTransparencyParams` (ticket 02, 144 B) uploaded per frame through `context.frameUploads()`: `width/height`
   (accumulation), `regionWidth/Height`, `debugMode`, `rows = 4`, `corrupt` (ticket 03 index, 0 here). Argument table "Transparency
-  arguments" created with ticket 02's bind counts (`TF_BUFFER_BIND_COUNT` 28, `TF_TEXTURE_BIND_COUNT` 10); the composite's compute table
-  binds `TF_PARAMS` at the same slot. No new GPU struct.
+  arguments" created with ticket 02's bind counts (`TF_BUFFER_BIND_COUNT` 28, `TF_TEXTURE_BIND_COUNT` 10); the composite's compute table is
+  ticket 02's "Transparency composite arguments" (`TF_COMPOSITE_HDR` 0, `TF_COMPOSITE_ACC` 1, `TF_PARAMS` 17; 10, 17 and 20a bind their
+  slots of the same table). No new GPU struct.
 - Report (ticket 03 fields): `transparency.requested/effective/reason`, `pass_present`, `deferred_frames_total`, `rows`, `tile_width`,
   `tile_height`.
 
@@ -173,3 +175,5 @@ temporal denoised reactive-1 rule (20a); the BLEND gate (06), its driver, the to
 - Blocks renamed for the split tickets (20a); Blocked by split into 01a / 01b (R6). Directive R19: the matrix runs (`--rt on`,
   `--upscaler temporal`, `--lighting-denoise metalfx`, `--atmosphere on --fog on --clouds on` on the environment-0 OIT rig) are accepted by
   `src/core/launch_options.cpp:1332-1373,1391`.
+- Planner decisions 2 and 4 (round 2): `requestAll` fires on declared or held blended materials; the composite uses 02's
+  "Transparency composite arguments" table.

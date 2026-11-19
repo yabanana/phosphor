@@ -6,8 +6,8 @@ measurement of F16 code. They can only tighten (owner rule). Clarifications
 of 2026-11-19 (writers' findings, `reviews/writer-findings.md`) fix wording,
 configurations and ROIs that made a gate unevaluable or impossible by
 construction; no numeric threshold was raised, and none was measured yet.
-Gates added before any measurement (round 1): SHD-1..3, OVF-1, PAR-4b,
-PAR-6, PAR-7, RAS-6, PYR-1, each with a threshold equal to an existing one.
+Gates added before any measurement (rounds 1–2): SHD-1..3, OVF-1, PAR-4b,
+PAR-6, PAR-7, RAS-6, PYR-1, PR-1, each with a threshold equal to an existing one.
 Blocked by: 01, 05, 07, 08, 09
 
 ## Question
@@ -74,6 +74,14 @@ reference. Spike F16-S2 numbers are appended below.
 | gate | metric and ROI | threshold | negative control |
 |---|---|---|---|
 | OVF-1 forced overflow = meshlet | capture with `--debug-meshlets 1 --debug-meshlets-corrupt count` forcing the indexed path vs the meshlet capture, same rig (blended alpha 0.5 so the control can fail) | unlit blended rigs: 0 ULP (same fragment function, same rows, same order for tied sort keys); lit rigs: mean abs <= 2e-3 (the F15 overflow rule) | blended instances left in the opaque overflow passes (must differ) |
+
+Clarifications (round 2): the OIT-1 negative control (submission-order
+composite) is evaluated only on rigs with at least two fragments per pixel
+(with one fragment both composites are equal). Partial render (decision 03):
+
+| gate | metric and ROI | threshold | negative control |
+|---|---|---|---|
+| PR-1 at the cap | the Transparency pass at the 4 M-triangle cap (16-varying burst between two planes) vs the CPU result of the two planes | 0 ULP | the store draw skipped (every pixel must differ) |
 
 ## Lighting of blended surfaces
 

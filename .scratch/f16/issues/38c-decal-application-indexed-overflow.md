@@ -2,9 +2,9 @@
 Roadmap: F16.4   Split from index ticket 38 (38a capture seam, 38b1 / 38b2 compute sites, 38c indexed-overflow sites).
 Blocked by: 01a — GPU lock, `tools/f16_exact.sh`; 01b — `build/reference-f16-base`, `build/f16-baseline/exact`, base binary; 03 —
 `--debug-decals-corrupt no-overflow`, the `decals` report fields (`deferred_frames_total`, `unapplied_overflow_frames_total`) and the
-`--material-toggle-every` row that accepts a toggle rig of the Transparency bench; 04 — bench class (rigs `decal-toggle`,
-`decal-footprint-vc`), the runner key `dec-overflow` and the generic activation machinery (`tools/f16_activation_check.sh` and the
-toggle -> `SwitchRecord` hook, directive R26); 38a — the `guide-*` captures the gate reads; 38b1 — the hook, `DECALS`,
+`--material-toggle-every` option row; 04 — bench class (rigs `decal-toggle`, `decal-footprint-vc`), the runner key `dec-overflow` and
+the generic activation machinery (`tools/f16_activation_check.sh`, the toggle event -> `SwitchRecord` and the `--material-toggle-every`
+acceptance list, directive R26 and its planner extension); 38a — the `guide-*` captures the gate reads; 38b1 — the hook, `DECALS`,
 `decalsReady`, the decal stage and rigs; 38b2 — the targeted archive already holds the resolve / guides `DECALS` descriptors (the
 activation run must miss nothing but this ticket's pipelines, which it adds) and the lobe-guide rig `decal-features-restir`; 44c —
 D07: the lit overflow fragment passes a zero sun angular radius (`shaders/forward_surface.inc:190`), so the lit HDR comparison of this
@@ -80,8 +80,9 @@ appears and disappears at runtime causes no hitch. One agent-day.
   shaders/pipelines.mtl4-json`.
 - Runtime activation: the generic machinery is 04's (directive R26, as 22 states it: `tools/f16_activation_check.sh BUILD FRAMES [app
   args…]`, `TestBench::takeToggleEvent()`, the toggle-event `SwitchRecord`s, `src/diagnostics/frame_trace.h:52`, so `analyzeHitches`
-  applies unchanged, and `TransparencyValidation::toggleTarget(name)`); 03 implements the `--material-toggle-every` predicate on it
-  (03's row: accepted for `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle`; directive R15, list kept by 22).
+  applies unchanged, `TransparencyValidation::toggleTarget(name)` and, by the planner's extension of R26 (round 2), the
+  `--material-toggle-every` acceptance list `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle`); 03 keeps the
+  option row and its refusal text. 38c therefore depends on 04, not on 22, for its activation runs.
   This ticket only adds the rig `decal-toggle` to 04's bench with its toggle target (decal entities): the three decal entities of
   `decal-footprint` are created at the first toggle and destroyed at the next, every N frames (bench parameter path
   `src/app/engine.cpp:1242`).
@@ -263,8 +264,8 @@ Textured decals under overflow (DEC-6 textured form: 39). Normals and emission u
 
 ## Proposed additions (for the planner)
 - A hitch gate id for the first decal of a scene (user story 25 implies it; today it is ticket acceptance reusing the generic rule).
-- None besides the hitch gate id above. (Directives R15 / R26: 22's round-2 text places the script, the toggle hook and
-  `toggleTarget` in 04 and the predicate in 03, so 38c needs neither 22 nor its code.)
+- None besides the hitch gate id above. (Planner note, round 2: the toggle event and the `--material-toggle-every` acceptance list
+  move from 22 to 04, extending R26, so 38c needs neither 22 nor its code.)
 
 ## Round 1 changes
 - B1: `decal-footprint` runs the R guide mode; HDR acceptance moved to the U twin; no `-legacy` arm; modes per N1.
@@ -286,8 +287,8 @@ Textured decals under overflow (DEC-6 textured form: 39). Normals and emission u
   diff and the pipelines script test.
 - Review round 2 m8: descriptors listed per harvested rig (9), the phase budget is the gate; the all-lobes twins are harvested through
   `requestBoth` only for decal masks.
-- Directive R26: the activation script, the toggle hook and `toggleTarget` are 04's, the predicate 03's (as 22 states); the 38c ← 22
-  edge is removed; the activation command now carries `--material-toggle-every 20` (it was missing).
+- Directive R26 and its planner extension: the activation script, the toggle event, `toggleTarget` and the `--material-toggle-every`
+  acceptance list are 04's; the 38c ← 22 edge is removed; the activation command now carries `--material-toggle-every 20` (it was missing).
 - Directive R28: 38c closes the interim overflow limitation of 38b1 (`decals.unapplied_overflow_frames_total == 0` under forced
   overflow). Directive R20: the raster handles join `decalsReady` through `FeaturePipelines::request` + `isFinal`.
 - Directive R4 / R6: Blocked by 01a and 01b. R19: every command checked against `src/core/launch_options.cpp` (`:1360`, `:1371-1372`,

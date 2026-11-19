@@ -7,7 +7,7 @@ field; a name missing here is added here first. Numeric encodings of debug kinds
 
 Objective: the F16 command-line surface of the table below exists, parses, validates and refuses the declared combinations; the report
 JSON is schema 13 with the objects `transparency`, `particles`, `decals` and `memory` (requested / effective state, every field at zero
-until its ticket fills it); the support table holds the 76 ids below, one entry each; the capture-signal ids 13–20 parse; nothing renders
+until its ticket fills it); the support table holds the 77 ids below, one entry each; the capture-signal ids 13–20 parse; nothing renders
 differently.
 
 Contracts touched:
@@ -75,7 +75,7 @@ Contracts touched:
 | `--debug-opaque-depth-corrupt` | `meshlet-depth` (the copy reads the depth before the receiver prepass and the overflow fallback) | (absent) | without `--debug-opaque-depth N` | 23b |
 | `--capture-linear-level` | N mip level | 0 | without `--capture-linear-signal opaque-pyramid` | 23 |
 | `--debug-transmission-route` | on, off (`off`: `routeAll` forced false) | on | `off` without `--transmission raster` | 24 |
-| `--material-toggle-every` (existing) | N | 0 | today refused outside specular grids (`:1385`); **directive R15**: also accepted with the F16 toggle rigs of the transparency bench (04's class) `activation-toggle` (22), `route-toggle` (24), `ras-volume-toggle` (27b), `decal-toggle` (38c), each declaring its toggle target; refused for every other scenario | 22 (rule and toggle event), 24, 27b, 38c (rigs) |
+| `--material-toggle-every` (existing) | N | 0 | today refused outside specular grids (`:1385`); **directive R15**: also accepted with the F16 toggle rigs of the transparency bench (04's class) `activation-toggle` (22), `route-toggle` (24), `ras-volume-toggle` (27b), `decal-toggle` (38c), each declaring its toggle target; refused for every other scenario | 04 (rule and toggle event; planner extension of R26), 22, 24, 27b, 38c (rigs) |
 
 Not an option (directive A11): `--debug-meshlet-capacity` does not exist; forced overflow is `--debug-meshlets 1
 --debug-meshlets-corrupt count` (the F15 overflow checks, `tools/f15_transport_overflow_check.sh:4-5`).
@@ -135,17 +135,17 @@ its branch to the selection at `src/app/engine.cpp:2435-2441`.
 The `transparency`, `particles` and `decals` objects are present on the visibility path even when the scene has no feature
 (`pass_present: false`, zeros); the zero-cost proofs of 09a, 22, 31a, 37 read them. `memory` is present in every report.
 
-## Support table (frozen ids, `;`-separated as today; each id in exactly one entry; 76 ids)
+## Support table (frozen ids, `;`-separated as today; each id in exactly one entry; 77 ids)
 
 | entry (level) | ids, each with the ticket that implements or first verifies it |
 |---|---|
-| `alphaBlend` (Approximated; listed per blended material by 06; 26 ids) | `blending_array_exact_up_to_4_fragments_per_pixel` (09b); `beyond_4_farthest_rows_merged_weakly_order_dependent_counted` (10); `transparent_geometry_capped_at_4m_triangles_per_pass_excess_not_drawn_counted` (12); `partial_render_flush_not_reproducible` (12); `indexed_overflow_frames_not_sorted_back_to_front` (13b); `lighting_sun_one_unfiltered_shadow_ray` (15a); `local_lights_unshadowed_at_most_8_nearest` (14a); `no_restir_rt_reflections_probes_or_emissive_triangle_lights` (14a); `lite_shadow_rays_see_glass_opaque` (15a); `textured_surfaces_use_raster_derivatives` (14a); **`transparent_fragments_use_fast_resolve_module`** (14b; OIT review m7); **`no_csm_shadow_from_blended_casters_on_transparent_fragments`** (15b; m7); **`thin_subsurface_back_lobe_uses_own_front_irradiance`** (16; m7); `no_aerial_perspective` (17); `excluded_inside_or_above_cloud_layer` (17); `invisible_to_reflection_gi_ao_fog_rays` (18a); `coverage_shadows_only_by_transmitted_shadow_rays_and_csm_transmittance_map` (18a); `blended_transmissive_casts_coverage_only` (18a); `blended_emissive_mesh_not_a_light` (18a); **`csm_coverage_of_blended_casters_ignores_color0_alpha`** (18b; m7); `no_decals_on_blended_surfaces` (38b1); `no_depth_or_motion_written` (09a); `lit_blended_surfaces_not_under_metalfx_temporal` (20a, N10); `metalfx_temporal_denoised_composited_with_reactive_1` (20a, A6); **`runtime_blend_edit_held_until_pipelines_final_counted`** (22, directive R7; m7); `legacy_forward_path_renders_opaque` (06) |
+| `alphaBlend` (Approximated; listed per blended material by 06; 27 ids) | `blending_array_exact_up_to_4_fragments_per_pixel` (09b); `beyond_4_farthest_rows_merged_weakly_order_dependent_counted` (10); `transparent_geometry_capped_at_4m_triangles_per_pass_excess_not_drawn_counted` (12); `partial_render_flush_not_reproducible` (12); `indexed_overflow_frames_not_sorted_back_to_front` (13b); `lighting_sun_one_unfiltered_shadow_ray` (15a); `local_lights_unshadowed_at_most_8_nearest` (14a); `no_restir_rt_reflections_probes_or_emissive_triangle_lights` (14a); `lite_shadow_rays_see_glass_opaque` (15a); **`rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers`** (15a; planner decision, round 2); `textured_surfaces_use_raster_derivatives` (14a); **`transparent_fragments_use_fast_resolve_module`** (14b; OIT review m7); **`no_csm_shadow_from_blended_casters_on_transparent_fragments`** (15b; m7); **`thin_subsurface_back_lobe_uses_own_front_irradiance`** (16; m7); `no_aerial_perspective` (17); `excluded_inside_or_above_cloud_layer` (17); `invisible_to_reflection_gi_ao_fog_rays` (18a); `coverage_shadows_only_by_transmitted_shadow_rays_and_csm_transmittance_map` (18a); `blended_transmissive_casts_coverage_only` (18a); `blended_emissive_mesh_not_a_light` (18a); **`csm_coverage_of_blended_casters_ignores_color0_alpha`** (18b; m7); `no_decals_on_blended_surfaces` (38b1); `no_depth_or_motion_written` (09a); `lit_blended_surfaces_not_under_metalfx_temporal` (20a, N10); `metalfx_temporal_denoised_composited_with_reactive_1` (20a, A6); **`runtime_blend_edit_held_until_pipelines_final_counted`** (22, directive R7; m7); `legacy_forward_path_renders_opaque` (06) |
 | `rasterTransport` (Approximated; listed per routed material by 24; 16 ids) | `one_refraction_at_entry_exit_from_thickness_hint_times_instance_scale` (27); `one_pyramid_sample_roughness_lod` (26); `no_transparents_in_the_refraction` (26); `scalar_transmittance_for_what_is_behind` (26); `refraction_samples_fogged_opaque_image_layer_adds_own_in_scatter` (26, decision 05); `thin_walled_closed_meshes_refract_on_both_faces` (26); `composite_clamped_at_zero` (26); **`blend_alpha_is_coverage_on_raster_transport`** (26, directive R16); `back_faces_of_volume_boundaries_discarded` (27); **`foreground_test_relative_view_depth_margin_0_001`** (27b; renamed from `foreground_test_view_depth_margin_0_001`, directive R17: the margin is 1e-3 of the fragment's view depth); **`offscreen_exit_uses_declared_environment_edge_fade_0_05_inside_screen`** (27b; renamed from `…_edge_fade_0_05_of_screen`, R17: the band lies inside the screen); `liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer` (28); **`liquid_depth_lookup_at_own_pixel_not_refracted_texel`** (28, R17 declared deviation); `glass_opaque_to_ao_gi_fog_reflection_rays` (24, owner D4); `refused_with_metalfx_temporal_denoised` (03, A6); `not_validated_under_metalfx_temporal` (20a, N10) |
 | `dispersion` (Approximated; listed per material with dispersion by 29; 3 ids) | `three_pyramid_taps_per_channel_ior` (29); `green_channel_decides_path_foreground_and_fade` (29); `ignored_on_rt_transport_and_probes` (29) |
 | `particles` (system, Approximated; 15 ids) | `collision_only_against_camera_visible_depth_thickness_window` (34); **`collision_resting_contact_tolerance_1mm_put_back_on_surface`** (34); **`collision_against_tangent_plane_per_pixel`** (34); `no_shadows_cast` (31a); `not_in_tlas_reflections_or_gi` (31a); `not_light_sources` (31a); `no_local_light_di` (35a); `lighting_isotropic_no_normal` (35a); `sun_visibility_1_without_rt` (35a); `additive_particles_add_no_in_scatter` (35b); `additive_particles_do_not_raise_reactive_mask` (20a, N10); `no_decals_on_particles` (31a); `no_motion_vectors` (33b); `not_drawn_on_legacy_forward_path` (31a); `full_pool_drops_counted` (31a) |
 | `decals` (system, Approximated; 16 ids) | `opaque_and_alpha_tested_receivers_only` (38b1); `absent_at_secondary_rt_hits` (38b1); `absent_on_legacy_forward_path` (38b1); **`feature_lobes_not_modified_by_decals`** (38b1; decals review m5); **`volumetric_subsurface_walk_ignores_decal_base_color`** (38b1; m5: the walk recomputes colour from `materials[]`, `shaders/material_shading.h:1262-1264`); `inactive_with_tile_resolve_or_adaptive_shading` (38b1, N3); `class_pipelines_compile_on_demand_with_material_binning` (38b2); `at_most_64_excess_dropped_counted` (37); `free_decals_under_hierarchy_or_motion_rejected_counted` (36); `overflow_fragments_plane_from_triangle_derivatives` (38c); **`decal_textures_isotropic_trilinear`** (39; m5); `emissive_decal_not_a_light` (40); **`decal_emission_not_attenuated_by_coat`** (40; m5); **`decal_normal_not_applied_to_clearcoat_or_anisotropy_direction`** (40; m5); `ddgi_irradiance_ignores_decal_normal` (40); `no_reactive_rule_for_moving_decals_metalfx_temporal` (42) |
 
-Fallback-only ids (not in the 76; each is added to its entry, and to the literal list of the test, in the same commit as the fallback,
+Fallback-only ids (not in the 77; each is added to its entry, and to the literal list of the test, in the same commit as the fallback,
 never otherwise): `transparent_draws_indexed_every_frame` (`alphaBlend`, 13b: directive R9's fixed fallback if mesh-shader raster order
 fails), `attached_decal_local_transform_change_not_a_history_revision` (`decals`, 42 outcome B only, decals review m5).
 
@@ -176,7 +176,7 @@ F16 path matrix: meshlet, indexed overflow, mirrored instances, partial render, 
 denoised: the `--transmission raster` refusal of A6 is this ticket's and is doctested), fog/atmosphere/clouds — N/A: no rendering code
 reads the options in this ticket. Forced Apple9 — `--force-family apple9` with every new option parses and reports the same requested /
 effective values (doctest). `--rt on/off` — the `--transmission rt` refusal without RT and the `probes` refusal with RT (doctests).
-Runtime activation — N/A (22; the `--material-toggle-every` rule extension is 22's). Async-compute and graph-transients — `visual_check`
+Runtime activation — N/A (22; the `--material-toggle-every` rule extension and the toggle event are 04's). Async-compute and graph-transients — `visual_check`
 with each flag, 0 px. Scenes without the feature — every existing scene: `pass_present: false`, zeros, images 0 px.
 
 Reference: the spec's lists ("Declared approximations" 1–11, the per-subsystem "Declared exclusions", the option list of "GPU layouts,
@@ -202,7 +202,7 @@ Gates (contract checks; no decision-12 id):
       `oit-planes-4` (no toggle target) — negative control: the unchanged `:1385` rule refuses `activation-toggle`.
 - [ ] `schema_version == 13`; the four objects exist with every key of the report table when `present`, are absent otherwise; every key
       of schema 12 is still there — negative control: a report built with `transparency.present = false` must not contain the key.
-- [ ] Support-table completeness: 76 ids, each in exactly one entry, the spec-coverage map above checked by the test, the two fallback-only
+- [ ] Support-table completeness: 77 ids, each in exactly one entry, the spec-coverage map above checked by the test, the two fallback-only
       ids absent, the edited `transmission` entry checked by 44b's test — negative control `missing-id`: the test's own copy with
       `no_shadows_cast` removed must fail the completeness check.
 
@@ -226,7 +226,7 @@ before the GPU block.
 Timebox and fallback: N/A (no risk beyond a day).
 Out of this ticket: every behaviour behind the options (first-user column); per-material attachment of the entries and the transport
 named per material (06, 24, 29: user story 21); `transparentLightLimit` and `reactiveLimit` as options (constants of ticket 02); the
-toggle-event mechanism behind `--material-toggle-every` (22).
+toggle-event mechanism behind `--material-toggle-every` (04).
 
 ## Findings recorded while writing
 
@@ -254,7 +254,9 @@ toggle-event mechanism behind `--material-toggle-every` (22).
 - OIT review m7 / decals review m5 / glass reviews m1, m3: support ids added for 14b, 15b, 16, 18b, 22, 26 (R16), 28 (R17), 34, 38b1 (two),
   39, 40 (two); renamed for R17 (27b's foreground margin and edge band); 35a's three spellings replaced by the existing ids
   (`lighting_isotropic_no_normal`, `additive_particles_add_no_in_scatter`, `additive_particles_do_not_raise_reactive_mask`); fallback-only
-  ids listed; 44b's edits of the F15 `transmission` entry recorded; 62 → 76 ids; ticket numbers of the split tickets.
+  ids listed; 44b's edits of the F15 `transmission` entry recorded; ticket numbers of the split tickets; planner decision 4 adds
+  `rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers` (15a); 62 → 77 ids.
+- Planner extension of R26: the `--material-toggle-every` rule and the toggle event are ticket 04's (first-user column).
 - Glass review m3: `transparency.deferred_draws` is the one name (22, 33b rename `deferred_draws_total`); `particles.drawn_last` is filled
   by 33b.
 - Glass review m16: `--debug-opaque-pyramid` refused with `--lighting-denoise metalfx`.

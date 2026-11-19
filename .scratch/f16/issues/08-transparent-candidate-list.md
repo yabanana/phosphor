@@ -52,8 +52,11 @@ Contracts touched:
   material BLEND reaches the GPU only through ticket 06's SceneStore BLEND gate, which ticket 22 opens when these kernels (and the
   Transparency pipelines) are final; until then the material is uploaded with bit 4 cleared and `blendedInstanceCount()` does not count it
   (R7). This ticket exposes `MeshRenderer::transparentKernelsReady()` (the three `c28` handles `isFinal`, and 11's once it lands) and
-  `MeshRenderer::requestTransparentKernels(bool loading)` (the load-time prewarm above with `loading = true`; the engine calls it with
-  `false` on the first frame with a held BLEND edit, 22's wiring). Invariant, asserted every frame in debug
+  `MeshRenderer::requestTransparentKernels(bool loading)`. Request rule (planner decision 2, round 2: no R7 deadlock): the kernels are
+  requested whenever transparency is effective (`visibility && options.transparency`) and the scene has DECLARED or HELD blended
+  materials (06's `blendMaterialCount() + heldBlendMaterialCount() > 0`) — never on applied instances, which cannot exist before the
+  gate opens: at load with `loading = true` (the prewarm above), later with `loading = false` on the first frame that meets the rule (22's
+  wiring calls it). Invariant, asserted every frame in debug
   builds: the transparent list is enabled only when `transparentKernelsReady()` (R20: no non-final compute pipeline is bound); since the
   enable condition counts applied bits only, a blended surface is never drawn opaque by the visibility path.
 - Enable condition (engine, `src/app/engine.cpp:1710`, before `mesh_->prepareFrame`): `visibility && options.transparency &&
@@ -166,3 +169,5 @@ counting (22).
 - Directive R8: the order is produced inside "Meshlet candidates" (11); no "Transparent order" pass exists.
 - Blocked by split into 01a / 01b (R6); Blocks adds 22. Directive R19: the capture and overflow commands are 04's capture command plus
   `--debug-meshlets 1 [--debug-meshlets-corrupt count|tcount]`, accepted on the mesh path (`src/core/launch_options.cpp:1492-1497`).
+- Planner decision 2 (round 2): `requestTransparentKernels(bool loading)` requests on declared or held blended materials (06's counts),
+  never on applied instances (no R7 deadlock).

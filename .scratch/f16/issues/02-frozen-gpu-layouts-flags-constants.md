@@ -131,6 +131,14 @@ entries of 26 / 27) takes the one stage-out struct of `transparency_mesh` / `tra
 frontFacing [[front_facing]]`, `OitBlendingArray ib [[imageblock_data]]` and only the slots above; the meshlet and indexed tables agree
 on every slot a fragment reads (0, 3, 4, 5, 16–27, textures 1–9).
 
+"Transparency composite arguments" (the compute table of the composite kernel of 09a, `StageDispatch`; same header, same
+`static_assert` pattern; planner decision 4, round 2): buffers — 15 `TF_COUNTERS_READBACK` (the frame slot's 16-byte shared readback
+that thread (0, 0) fills, ticket 10), 16 `TF_COUNTERS` (the persistent blending-array counters, copied and zeroed, 10), 17 `TF_PARAMS`,
+23–25 `TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS` (17); textures — 0 `TF_COMPOSITE_HDR` (the HDR, `read_write`, 09a), 1
+`TF_COMPOSITE_ACC` (the transparent accumulation, read, 09a), 2 `TF_COMPOSITE_DEPTH` (scene depth, read, 17), 3
+`TF_COMPOSITE_REACTIVE_IN` (incoming reactive mask, read, 20a), 4 `TF_COMPOSITE_REACTIVE_OUT` (reactive mask with transparents, write,
+20a); `TF_COMPOSITE_TEXTURE_BIND_COUNT = 5`, buffers created with `TF_BUFFER_BIND_COUNT`; every other slot unbound.
+
 Constants:
 - `oit_layout.h`: `OIT_ROWS = 4`, `OIT_TILE_WIDTH = 32`, `OIT_TILE_HEIGHT = 16`, `OIT_EXPLICIT_BYTES = 48`, `OIT_ACCUMULATION_BYTES = 8`
   (RGBA16F), `OIT_SAMPLE_BYTES = 56`, `IMAGEBLOCK_SAMPLE_LIMIT = 64`, `IMAGEBLOCK_TILE_MEMORY_LIMIT = 32768`.
@@ -209,7 +217,8 @@ Gates (no decision-12 id applies; these are contract checks):
       silently, `pipeline_desc.cpp:14`) — negative control `thirteenth-constant`: `CHECK_THROWS_AS(desc.constant(…), std::logic_error)`.
 - [ ] `gen::kTransparencyConstantIndex == 28`, `gen::kDecalsConstantIndex == 29`; a descriptor that sets neither keeps its canonical
       string (literals of `tests/test_pipeline_key.cpp:141,149,163` unchanged) — negative control: a descriptor with `c28:u=1` has another key.
-- [ ] Argument-table doctest: the constants of `transparency_bindings.h` equal the table above, no two names of one table share a slot,
+- [ ] Argument-table doctest: the constants of `transparency_bindings.h` equal the two tables and the composite table above, no two
+      names of one table share a slot,
       every fragment-visible slot is equal in both tables, the bind counts cover every slot — negative control: the doctest's copy with
       `TF_PARAMS` also assigned to slot 23 (`TF_FOG_PARAMS`) must fail.
 
@@ -277,7 +286,8 @@ Out of this ticket: who sets the flags and writes the words (06, 28, 29, 33b); t
   `DECALS_DEBUG_EMISSION_GUIDE` (38b1, 39, 40) and `FEATURE_UNION_DECALS` (38b1); `PARTICLE_DEPTH_SLICES` (32); the candidate-kernel slots
   `MB_T_*`, `MB_T_BIND_COUNT`, `TRANSPARENT_SORT_MAX` and the `MB_GROUP_SUMS` layout (OIT review m5: 12's `tAdmitted` gets
   `MB_T_ADMITTED`, 11's slot channel is stated); the particle draw slots `TF_PARTICLE_DRAW_RANGE`, `TF_PARTICLE_DRAWN` and the struct
-  `GPUParticleDrawRange` (glass review M3); the debug-kind index constants `TRANSPARENCY_CORRUPT_*`, `PARTICLE_CORRUPT_*` matching 03; every
+  `GPUParticleDrawRange` (glass review M3); the composite compute table (`TF_COUNTERS_READBACK`, `TF_COMPOSITE_HDR`,
+  `TF_COMPOSITE_ACC`, `TF_COMPOSITE_DEPTH` for 17, `TF_COMPOSITE_REACTIVE_IN` / `_OUT` for 20a; planner decision 4); the debug-kind index constants `TRANSPARENCY_CORRUPT_*`, `PARTICLE_CORRUPT_*` matching 03; every
   flag written with its full name.
 - Directive R12 / glass review B2: `transparentTriangleBudget` is the one particle cap contract; the capacity is passed by 33b (not 33a);
   `GPUParticleDrawRange` draws every alive particle.
