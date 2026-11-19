@@ -84,3 +84,38 @@ R19. Launcher-accepted modes only: every command line in a ticket must be
     accepted by `src/core/launch_options.cpp` (e.g. `--lighting brute`
     requires `--rt on`); the corrector checks each command against the
     refusal rules.
+
+## From the decals and closure lane
+
+R20. General presence rule: every optional F16 pass (Transparency, composite,
+    depth copy, pyramid, particle kernels, decal rows, decal tile mask) enters
+    the graph only when all its pipelines are final; until then the feature is
+    inactive for that frame and counted (`*.deferred_frames`). No pass ever
+    binds a non-final compute pipeline (`src/platform/metal/feature_pipelines.h:50`,
+    the `isFinal` precedent of `src/platform/metal/visibility_renderer.cpp:220`).
+R21. DEC-1 in the HDR-only modes (U, C, R): the negative control is the
+    `--decals off` arm (the decal absent must differ); "after the guides"
+    stays the control in the guide modes.
+R22. Guide captures (`guide-*`) only in modes that create the direct-lighting
+    module; unlit acceptance items read HDR only (38c, 40).
+R23. Decal tile mask correctness: the GPU mask must be a superset of the exact
+    per-pixel coverage (conservative) and equal to the CPU twin outside a
+    one-tile margin band at rectangle borders; no bit-equality across the
+    projection's division (`src/renderer/cull_math.h:31-42` rule).
+R24. Every budget row of ticket 45 uses a `/bg` twin as A arm (decision 13);
+    per-ticket budget measurements use the band tool's rotation, never runner
+    keys or single runs.
+R25. Ticket 46 runs every decision-12 id through the runner (R2), including
+    PYR-1 as a runner key, and keeps the F15 archive build-time row (budget
+    status reported as F15 left it).
+R26. Ticket 04 owns the generic activation script
+    (`tools/f16_activation_check.sh`); 22, 27b, 38c use it, which removes the
+    27b ← 22 and 38c ← 22 edges.
+R27. Decal declarations get support ids in ticket 03; `inactive_reason` strings
+    are 03's verbatim; Python tests added by a ticket are registered in ctest
+    by that ticket; 38c's receiver-lambda change keeps every existing receiver
+    pipeline descriptor byte-identical (F15 texture-transform and vertex-colour
+    receivers included).
+R28. Before 38c, decals are absent in natural overflow frames: declared, and
+    counted from the existing GPU overflow counter read back one frame late;
+    no claim that such frames are "never wrong".
