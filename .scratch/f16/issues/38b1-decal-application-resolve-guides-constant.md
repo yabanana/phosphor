@@ -1,0 +1,279 @@
+# 38b1: Decal application in the base-module resolve and the guides kernel: constant decals (DEC-1, DEC-2, DEC-3)
+Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs
+(fast module); 38b2 = exact-module copies, material-binning classes, the targeted archive update.
+Blocked by: 01 — GPU lock, `build/reference-f16-base`, `tools/f16_exact.sh`, `build/f16-baseline/exact`, `tools/f16_band.py`;
+02 — `DECALS` = 29, the limit of 12 constants, `GPUDecal`, `GPUDecalFrame`, `FrameConstants::decalFrame`, the `SurfaceInput` members
+`pixel`, `instanceSlot`, `geometricNormal`; 03 — `--decals`, `--debug-decals-corrupt after-guides`, report fields
+`decals.deferred_frames_total`, `decals.inactive_reason`; 04 — bench class `TransparencyValidation` (rigs) and `tools/f16_check.py`
+(keys `dec-equal`, `dec-footprint`, `dec-outside`); 37 — tile mask pass, `masksRef()`, the frame block written by
+`DecalPasses::prepareFrame`; 38a — the `guide-*` / `resolve-normal` captures that DEC-1..3 read.
+Blocks: 38b2, 38c, 39, 40, 41, 42
+Status: ready (round 1 corrected)
+
+Objective: with decals active, `applyDecals` inside `shadeSurface` modifies base colour, roughness, metallic and occlusion in the
+base-module resolve kernels (`visibility_resolve`, `visibility_lit_resolve`, generic dispatch) and in `material_lighting_guides`, so
+the image and every guide reader see one surface; DEC-1, DEC-2, DEC-3 hold on the meshlet path on featureless rigs (fast module).
+Not here: exact-module copies, material-binning classes and the archive (38b2); overflow fragments (38c); textures (39); normals and
+emission (40); attachment (41). Until 38b2 / 38c land, a frame whose resolve is served by a class pipeline or that takes the indexed
+overflow path is not decorated and is counted (readiness rule below): never a wrong image.
+
+## Contracts touched
+- `shaders/variants.def:69` (reserved block, rule `:22-26`): `reserved DECALS uint 29` is added by 02; this ticket fixes its values:
+  undefined => `kDecals == 0` => no decal code (generator `tools/variant_gen/variant_gen.cpp:274-280`); 1 = apply; bits 8, 9 and 10 are
+  reserved here for the debug variants of 40 (`normal-lerp`, bit 8), 39 (`quad-derivatives`, bit 9) and 40 (`emission-guide`,
+  bit 10), compiled only for their negative controls, never archived or served in product runs.
+- `src/renderer/gpu_types.h:94-100` (host-only markers next to `FEATURE_UNION_TEXTURE_TRANSFORM` `:98` and
+  `FEATURE_UNION_VERTEX_COLOR` `:100`): `FEATURE_UNION_DECALS = 1u << 29`, outside `MATERIAL_FEATURES_ALL` (`:94`, bits 0-8); `rg
+  "1u << 29" src shaders` finds no other use.
+- `src/pipeline/forward_variants.h/.cpp`: `withDecals(desc)` = constant 29 = 1 (pattern `withTextureTransform`,
+  `forward_variants.cpp:118-128`). `withMaterialFeatures(desc, 0)` returns the base-module descriptor unchanged (`:102-104`), so a
+  featureless decal scene gets the base-module kernel + `DECALS`.
+- `src/platform/metal/feature_pipelines.h:80-82` (`handleFor`): `if (mask & FEATURE_UNION_DECALS) desc = withDecals(desc)`. The
+  forwarding of the marker by `serve` `:41` (all-lobes fallback) and `requestBoth` `:63-68` is 38b2's (feature scenes only).
+- `src/platform/metal/visibility_renderer.cpp`: `shadeMask` (`:209`) is NOT changed (it also serves classes, tile and fallback);
+  a separate `decalShade = shadeMask | (decalsActive ? FEATURE_UNION_DECALS : 0u)` is passed to `servedGeneric_` (`:239-240`, the
+  generic dispatch of the featureless lighting and unlit paths). Legacy class handles `servedResolve_` (`:221-230`) and class bins
+  (`binPipeline`, `:100-123`): 38b2. Tile (`:248-253`) and adaptive (`:239`, `visibility_adaptive`): never with decals (N3, below).
+  Fallback (`:254-255`): 38c.
+- `src/platform/metal/direct_lighting_passes.cpp:127-128`: `shadeUnion | FEATURE_UNION_DECALS` for `guideServed` (slot 200) while
+  decals are active; the receiver (slot 201, `:129`) is 38c's.
+- `shaders/material_shading.h` (inside the exact-maths region `:35` .. `:1415`): new `shaders/decal_apply.h` included before
+  `shadeSurface` (`:713`), `decal_math.h` (36) included between `exact_pragma_on.h` / `exact_pragma_off.h` like `layer_blend.h`
+  (`:4-7`). The hook sits after the base parameters (`:757-759`) and the layer block (`:765-805`), before the feature blocks
+  (`:807`): `if (kDecals != 0u && in.instanceSlot != ~0u) applyDecals(in, frame, textures, baseColor, roughness, metallic,
+  occlusion);`. The `SurfaceInput` members are 02's (`pixel = uint2(0)`, `instanceSlot = ~0u`, `geometricNormal = float3(0)`, review
+  m18); `instanceSlot == ~0u` means "site did not fill the decal inputs" (the plain forward shader, any site before 38c), so the hook
+  is a no-op there. Inputs of the hook: the frame block at `FrameConstants::decalFrame` (precedent `materialExtensions`,
+  `vertexColors`, `src/renderer/gpu_types.h:487-513`; the resolve's argument table is full, 18 buffers,
+  `visibility_renderer.cpp:91`), the `DECAL_MASK_WORDS` words of tile `pixel / DECAL_TILE`, rows in ascending bit order (bounded by
+  `DECAL_MAX`), `decalInside(decalLocal(row, worldPos))`, channels from `GPUDecal::flags` (`DECAL_CHANNEL_*`).
+  Blend per enabled channel, in table order: `p = p * (1 - w) + d * w`, `w = opacity x baseColor.a` (texture alpha: 39). Never `mix`
+  (`x + (y - x) a`, not exact at a = 1). A pixel that no decal covers executes no assignment. Roughness is re-clamped to [0.04, 1] and
+  metallic saturated as at `:757-758`. Feature lobes (coat, sheen, ...) are not modified (declared).
+- `shaders/visibility_resolve.metal`: `resolveVisibilityPixel` fills the three members after `:181`, before `shadeSurface` `:183`,
+  under `if (kDecals != 0u)` so that a pipeline without `DECALS` compiles no new statement (the F15 codegen precedent,
+  `material_shading.h:104-105, 728-732`): `pixel`, `candidate.slot` (`:126-127`), `cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz)` (the
+  product already formed at `:182`). `material_lighting_guides` the same after `:505` (`pixel`, `candidate.slot` `:456-457`, cross at
+  `:506`). `visibility_adaptive` (`:289-353`) and `visibility_tile` (`:376-430`): untouched (N3).
+- Exact module: no second copy of the source. `shaders/material_passes_exact.metal:10-12` re-includes the whole file in `phx_exact`;
+  serving those pipelines with `DECALS` is 38b2.
+- Legacy forward path: `shaders/forward_plain.inc:63-68` also calls `shadeSurface`; its `SurfaceInput` keeps `instanceSlot = ~0u` and
+  its pipelines never receive `DECALS` (declared exclusion, byte-stable).
+- N3 (review M1), tile and adaptive resolve: when the scene has a decal row and `--tile-resolve` or `--adaptive-shading` is set,
+  decals are NOT applied: `DecalPasses` is not present (37's presence rule gains this condition), no pipeline gets the marker,
+  report `decals.effective = false`, `decals.inactive_reason = "tile resolve"` / `"adaptive shading"` (03's values). No launch refusal (the
+  `--decals` default is on and `tools/f7_f8_check.py:79`, `tools/f15_clip_check.py:352`, `tools/f15_vertex_color_check.py:189` pass
+  those flags on scenes without decals: nothing changes for them). The launcher already refuses both flags with any lighting flag
+  (`src/core/launch_options.cpp:1334`), so only the unlit path can meet the rule. The adaptive edit of the earlier draft is removed.
+- Readiness, all or nothing (decision 11: "decals are not applied; nothing falls back to a wrong image silently"): decals are applied
+  in a frame only when every site handle of the frame carries `DECALS` and is final (`PipelineCache::isFinal`): the served generic
+  resolve handle and, when `DirectLightingPasses` exists, `guideServed`; from 38b2 also class handles, from 38c the two raster
+  handles. Otherwise every site is served with the marker-free mask and `decals.deferred_frames_total` counts the frame. In this
+  ticket a frame served by class pipelines (`--material-binning on`) or taking the indexed overflow path is therefore counted, not
+  decorated (removed by 38b2 / 38c).
+- Graph: "Material resolve" (`visibility_renderer.cpp:556-557`) and "Pre-resolve material lighting guides"
+  (`direct_lighting_passes.cpp:256`) add `b.read(decals.masksRef(), Usage::ShaderRead, StageDispatch)` while active (queue-order
+  Dispatch barrier after "Decal tile mask"). Graph key: `decalResources` (37) also flips with the active state.
+- Pipeline descriptors added (existing descriptor + constant 29 = 1): `visibility_resolve` and `visibility_lit_resolve` (base
+  module, generic), `material_lighting_guides` (base module). Archive: NOT updated here; all `DECALS` descriptors enter the archive in
+  38b2 (until then they compile under `--pipeline-sync` in every capture of this ticket; no archive or hitch check of this ticket
+  touches a decal scene).
+- `tools/f16_reference.py`: subcommand `decal` (self-contained code, no use of the blending-array reference of 05, directive N17). If
+  05 has not landed, this ticket creates the file with the argparse shell and the `decal` subcommand only; 05 adds its own
+  subcommand to the same shell later (no shared function). Unit test `tools/test_f16_reference_decal.py` (stdlib `unittest`).
+- Consumers of the changed data, and the proof that each sees the decal:
+  | data | readers | proof |
+  |---|---|---|
+  | resolve outputs (HDR, normal + roughness, diffuse and specular albedo; `visibility_resolve.metal:186-194`) | reflection composite, atmosphere / cloud / fog, post; MetalFX denoised guides (`src/app/engine.cpp:2425-2428`) | DEC-1 HDR (U, C, R); `resolve-normal` capture |
+  | `GPUDISurface` albedo / roughness / metallic / occlusion (`visibility_resolve.metal:508-517`) | `restir_common.h`, `restir_di.metal`, `light_cluster.metal`, `reflections.metal`, `reflection_probes.metal`, `reflection_composite.metal`, `ao.metal`, `denoise.metal`, `reflection_lobe.h`, `lighting_checks.metal` | DEC-1 guides + `direct` in D and X; `guide-*` captures 0 px on both sides |
+  | motion, reactive mask, depth | reconstruction | not written by the hook (DEC-3 on `reactive`) |
+
+## F16 path matrix
+- meshlet: every gate below. indexed overflow: 38c (until then an overflow frame is undecorated and counted in
+  `deferred_frames_total`; checked once: `decal-footprint` with `--debug-meshlets 1 --debug-meshlets-corrupt count` reports
+  `deferred_frames_total == frames`, `guide-albedo` 0 ULP against `decal-footprint-away` under the same switch).
+- forced Apple9 (N2): `decal-equals-material-restir` pair, `decal-footprint` and `decal-equals-material-unlit` pair with
+  `--force-family apple9 --pipeline-sync`: DEC-1 and DEC-2 verdicts re-evaluated on the Apple9 runs (same verdicts);
+  `guide-albedo` / `guide-material` of `decal-footprint` 0 ULP native vs Apple9 (the guides kernel has no preset); unlit HDR of
+  the pair 0 px native vs Apple9 (no preset-dependent pass in U); restir HDR is not compared across families (ReSTIR presets,
+  `direct_lighting_passes.cpp:95,174`); `fallbackDraws == 0`, `hardware.effective_capabilities == apple9`.
+- `--rt on/off`: U runs `--rt off`; C, R, D, X run `--rt on` (`--lighting clustered/restir` require it,
+  `src/core/launch_options.cpp:1371-1373`, review m4).
+- reconstruction: native in every gate. MetalFX temporal (N10: U + `--post --upscaler temporal`): `decal-equals-material-unlit`
+  pair 0 px; `reactive` capture of `decal-footprint-unlit` 0 ULP against `decal-footprint-away-unlit` (a static decal raises
+  nothing; moving decals: 42). MetalFX denoised: not run (excluded from F16, owner B3; the scaler encodes only under
+  `--metalfx-native-diagnostic`, `src/platform/metal/metalfx_denoise.cpp:324-334`).
+- fog / atmosphere / clouds: `decal-equals-material-restir` pair with `--atmosphere on --fog on --clouds on`: HDR 0 px between A and
+  B (identical inputs to those passes).
+- mirrored instances: `decal-footprint-mirrored` (floor instance scaled (-1, 1, 1)): DEC-2 unchanged.
+- runtime activation: `decal-appear` with `--pipeline-sync`: frame 59 `guide-albedo` 0 ULP against `decal-footprint-away`, frame 60
+  0 ULP against `decal-footprint` (`--capture-linear-frame`); without `--pipeline-sync`, frames 60-75: the footprint appears in
+  `guide-albedo` and in the HDR of the same frame (all-or-nothing rule), `decals.deferred_frames_total` reported. The hitch gate is 38c's.
+- partial render: N/A — compute kernels submit no geometry.
+- async-compute and graph-transients: `decal-footprint` with each flag: `guide-albedo` 0 ULP against the plain run.
+- tile / adaptive (N3): `decal-footprint-unlit` with `--tile-resolve`, and with `--adaptive-shading`: `decals.inactive_reason` set,
+  HDR 0 px against the same run with `--decals off`.
+- scenes without the feature: "Effect on existing checks".
+
+## Fixture (rigs added to `TransparencyValidation` of 04; base command, modes and stage of the lane conventions)
+Base command: `--scene procedural --bench 2 --material-scenario <rig> --render-path visibility --geometry-path mesh --resolution
+1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --pipeline-sync`, capture of
+frame 127. Modes (N1): `-unlit` U = `--rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise
+off` (no lighting module: `src/app/engine.cpp:269-272`, `:363-368`; the resolve is `visibility_resolve`); `-clustered` C = `--rt on
+--shadows rt --lighting clustered --gi off --reflections off --ao off --lighting-denoise off`; `-restir` R = the same with
+`--lighting restir` (THE guide mode: a rig without suffix runs R); `-ddgi` D = R + `--gi ddgi`; `-rtrefl` X = R + `--reflections rt
+--ao rtao --lighting-denoise custom`. The `-legacy` arm is dropped: with every lighting flag off `--lighting legacy` is the
+configuration U (review B1).
+Decal stage (frozen here, referenced as "the decal stage of 38b1"): floor y = 0, x,z in [-4, 4] (32 x 32 quads); wall z = -2,
+x in [-4, 4], y in [0, 4]; base colour (0.5, 0.5, 0.5), roughness 0.8, metallic 0, no texture; camera (0, 2.5, 4.0) -> (0, 0.5, 0),
+fovY 60 deg, near 0.1; sun direction normalize(-0.4, -1.0, -0.3), colour 1, intensity 3; no local light; environment 0 (the launcher
+refuses a `--material-scenario` with `--reflections off --lighting-denoise off` and an environment > 0,
+`src/core/launch_options.cpp:1391`; 04 applies the rule unchanged).
+- `decal-equals-material-<mode>` (A) / `decal-equals-material-<mode>-ref` (B), modes unlit, clustered, restir, ddgi, rtrefl: sphere
+  radius 0.5 at (0, 1.2, 0), 128 x 64 segments. A: sphere material = stage grey; one decal, centre (0, 1.2, 0), size (1.1, 1.1, 1.1),
+  rotation R = R_y(30 deg) R_x(20 deg) applied to column vectors (local vectors are rotated about X first, then about Y), colour
+  (0.8, 0.2, 0.1, alpha 1), roughness 0.35, metallic 0, occlusion 1, channels colour | roughness | metallic | occlusion, opacity 1.
+  Box extent check (review m3): R_y does not change y, so the lowest corner is at y = 1.2 - 0.55 (cos 20 deg + sin 20 deg) =
+  1.2 - 0.7049 = 0.495 m (the floor at y = 0 is untouched); the farthest corner is 0.55 sqrt(3) = 0.953 m from the centre, so the wall
+  at z = -2 is untouched; the box contains the whole sphere (inscribed radius 0.55 > 0.5). B: sphere material = those parameters
+  (factor (0.8, 0.2, 0.1, 1), roughness 0.35, metallic 0, no texture, occlusion strength 1); the same decal entity displaced to
+  (0, -50, 0), so the table still has one row and both sides run the SAME pipelines. In `-ddgi` and `-rtrefl` only, the rig also has
+  one point light at (1.5, 2.0, 1.0), colour (1.0, 0.9, 0.8), intensity 20, range 10, so that the gated `direct` signal and the
+  guide readers are non-trivial there (N1 forbids local lights only in the HDR modes U, C, R).
+- `decal-footprint` (R): three decals, opacity 1: D1 centre (0.3, 0, 0.4), size (1.5, 1.0, 0.6), R_y(25 deg) R_x(-90 deg), colour
+  (0.1, 0.6, 0.9), roughness 0.2, metallic 1, occlusion 0.5, channels colour | roughness | metallic | occlusion; D2 on the wall,
+  centre (-1.5, 1.5, -2.0), size (1.0, 1.0, 0.4), identity, colour (0.9, 0.8, 0.1), colour channel only; D3 across the floor-wall
+  corner, centre (2.0, 0.2, -1.9), size (1, 1, 1), R_x(-45 deg), colour (0.7, 0.1, 0.7), colour channel only. Variants: `-half`
+  (every opacity 0.5), `-mirrored` (floor instance scale (-1, 1, 1)), `-away` (the three decals displaced by (0, -50, 0)),
+  `decal-footprint-unlit` and `decal-footprint-away-unlit` (the same in U). 3 decals.
+- `decal-appear`: `decal-footprint` whose decal entities are created at frame 60 (frames 0-59: no decal, pass absent).
+
+## Reference
+DEC-1: the engine itself (rig B). DEC-2: `tools/f16_reference.py decal`: pixel-centre rays from the camera of the `--export-reference`
+snapshot of the same run, double precision, the floor and wall as analytic planes, decal rows built from the rig constants (not from
+the engine table), blend in table order; outputs expected albedo / roughness / metallic / occlusion and the band mask (pixels within
+1 pixel of a footprint boundary or of a plane boundary). No noise. Modelled approximations: none (constant decals on planes).
+Independent validation: (a) on `-away` the reference must equal the engine's `guide-albedo` (0.5 grey) on 100 % of the ROI; (b) the
+pixel count of each footprint must match the closed-form projected area of the footprint polygon within 0.5 %; (c) the unit test
+recomputes two footprint corners by hand (in the test file, not with the tool's code). DEC-3: rig `-away`.
+
+## Gates (frozen before measurement; rows copied verbatim from decisions/12)
+- [ ] DEC-1 decal = material | the same object with the decal's parameters as its material; both sides carry a decal (the reference
+      side's decal is parked out of view) so both run `DECALS` pipelines; occlusion 1 | HDR in unlit (no lighting module), clustered DI
+      and ReSTIR DI modes (each with GI, reflections, AO and denoise off, no local lights); guides and the `direct` signal in DDGI and
+      RT-reflection modes (secondary hits do not see decals: declared, the HDR difference is published) | 0 px — negative control:
+      decal applied after the guides (`--debug-decals-corrupt after-guides`: the guides kernel served without `DECALS`).
+      Realised as: keys `dec-equal` = HDR of the pairs U, C, R (0 px); `dec-equal-ddgi`, `dec-equal-rtrefl` = `guide-albedo`,
+      `guide-normal`, `guide-material`, `guide-emission` and `direct` of the pairs D and X (0 px; the 8-bit image of each PFM, the
+      runner's `image_diff` form), HDR of D and X published. The C and R pairs also capture the four `guide-*` signals (0 px).
+      Where the control is evaluated (it must make A differ from B): the `guide-*` captures of C, R, D, X and `direct` and the HDR of
+      D and X (expected: `guide-albedo` of A = stage grey 0.5 against B's (0.8, 0.2, 0.1) inside the sphere: > 0 px). It cannot change
+      the HDR of U, C, R: in U no guides kernel exists, and in C and R without local lights the sun is shaded by the resolve from the
+      resolve's own surface (`shaders/material_shading.h:1046` skips only non-directional lights under `replaceLocal`, `:1146` adds the
+      DI term, which is zero without local lights), so no HDR reader of the guides runs. Supplementary discrimination of the U HDR
+      pair: see "Proposed additions".
+- [ ] DEC-2 footprint | analytic projection of the box on planes, constant decal | albedo guide (`--capture-linear-signal
+      guide-albedo`) inside the footprint minus a 1-pixel band | max abs <= 2^-10 — negative control: box scaled by 1.05 in the
+      reference; expected max abs >= 0.3 (decal colour against grey 0.5 in the 5 % rim). Rig `decal-footprint` (R).
+- [ ] DEC-3 outside | capture with the decal parked out of view | guides outside the footprint plus a 1-pixel band, every mode; HDR
+      only in legacy mode (spatial reuse, denoisers and SSR legitimately change it elsewhere) | 0 ULP — negative control: none
+      (identity). Realised as: `guide-albedo`, `guide-normal`, `guide-material`, `guide-emission`, `resolve-normal` and `reactive` of
+      `decal-footprint` vs `decal-footprint-away` in R, C, D and X; `hdr` and `reactive` of `decal-footprint-unlit` vs
+      `decal-footprint-away-unlit` (decision 12's "legacy mode" is the configuration U, review B1).
+Ticket acceptance:
+- [ ] DEC-2's metric and threshold also on `guide-material` (roughness, metallic, occlusion) of `decal-footprint`, and on
+      `decal-footprint-half` and `decal-footprint-mirrored`.
+- [ ] N3: `decal-footprint-unlit` with `--tile-resolve` and with `--adaptive-shading`: `decals.inactive_reason` = `tile-resolve` /
+      `adaptive-shading`, "Decal tile mask" absent from `passes[]`, HDR 0 px against the same run with `--decals off`.
+- [ ] API + shader validation clean on `decal-footprint`; `GPU allocations` 0 in measured frames; report `decals.count_last == 3`,
+      `deferred_frames_total == 0` under `--pipeline-sync` on the meshlet path.
+- [ ] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` (rig frozen by 37) at 1920x1080: p50 of
+      "Material resolve" + "Pre-resolve material lighting guides", B `cost-decals` minus A `cost-decals/bg=1`, 45's common command,
+      `tools/f16_band.py` rotation (5 replicas). Constant decals only here (textures: 39, 40 re-measure).
+- [ ] `tools/test_f16_reference_decal.py` green; its control (a reference with the box half extent 0.5 x 1.05) fails validation (b).
+
+## Feasibility
+DEC-1: rigs A and B run byte-identical pipelines (both have one table row) and identical scene buffers except the sphere material and
+the tile mask. On a covered pixel A computes `base * 0 + decal * 1` per channel: `1 - w` is exactly 0, the products are exact, the sum
+is the decal value bit for bit, also under contraction (`fma(base, 0, decal)`); B computes `factor x texel(1.0)`, the same float. The
+clamp of roughness and the saturate of metallic receive equal inputs. From that statement on both sides execute the same machine code
+on equal inputs, so guides and image are bit-equal. What prevents it: (1) occlusion — a material expresses occlusion only as `mix(1,
+texel, strength)` (`material_shading.h:759`), not exact for a texel != 1, so DEC-1 runs with occlusion 1 and the occlusion channel is
+gated through DEC-2 on `guide-material`; (2) a reference without any decal would run a pipeline with `DECALS` undefined: two
+specialisations of one source are not bit-equal under fast maths (`shaders/materials/exact_math_begin.h:4-11`,
+`material_shading.h:104-105, 728-732`) — hence rig B keeps a displaced decal; (3) DDGI and RT reflections shade secondary hits from
+`materials[]` without decals (decision 10): the grey sphere of A and the red sphere of B differ in every bounce and reflection, so only
+guides and `direct` are gated in D and X (decision 12). In D and X the point light makes `direct` non-zero; DI reads only
+`GPUDISurface`, which is bit-equal on both sides.
+DEC-2: guide albedo is float32, opacity 1 is exact, opacity 0.5 rounds once (<= 6e-8); the band absorbs the float32 / double
+disagreement at boundaries. DEC-3: an uncovered pixel executes no decal assignment in the same pipeline.
+
+## Identity
+0 px (DEC-1) and 0 ULP (DEC-3), each within one resolve module: fast (base) module for every rig of this ticket (featureless).
+
+## Determinism
+Bit-reproducible with the same seed: ascending bit order, no atomics, no race (each pixel writes its own outputs).
+
+## Cost
+Estimate: per pixel one 8-byte mask read; per set bit a 48-byte row read and a box test; per covered pixel four blends. 0.15-0.35 ms
+for resolve + guides on `cost-decals` at 1080p (estimate; budget 0.6 ms). D2 band: applicable — `material_shading.h` and
+`visibility_resolve.metal` are compiled into Sponza's pipelines; expected 0 (descriptors unchanged, new statements behind
+`kDecals`), measured with `tools/f16_band.py` (ticket 01 defaults: 5-replica paired rotation, median of the per-replica GPU p95
+deltas <= 0.10 ms, absolute <= 16.67 ms, quiet gate). Struct growth: none here (`FrameConstants` 192 -> 200 B and the `SurfaceInput`
+members are 02's); none on `GPUMaterial`, `GPUDISurface`, `RtPayload`, `RtPayloadLite`.
+
+## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`)
+Runner keys: 04 reserves `dec-equal`, `dec-footprint`, `dec-outside` (pending until this ticket); this ticket binds them to the rigs
+above, removes `pending`, registers `dec-equal-ddgi`, `dec-equal-rtrefl` and the variant keys below (same commit as their controls).
+```
+F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --out build/f16-check"
+python3 -I tools/test_f16_reference_decal.py                                                        # seconds, no GPU
+$F16 --run --expect green --only dec-equal --only dec-equal-ddgi --only dec-equal-rtrefl              # 5 pairs, ~40 captures, ~8 min
+$F16 --run --expect red   --only dec-equal-after-guides                                               # control on C, R, D, X: must differ
+$F16 --run --expect green --only dec-footprint --only decal-footprint-half --only decal-footprint-mirrored --only dec-outside   # ~50 captures, ~10 min
+$F16 --run --expect red   --only dec-footprint-scaled                                                 # DEC-2 control (reference x 1.05)
+$F16 --run --expect green --only decal-tile-inactive --only decal-adaptive-inactive --only decal-appear --only decal-footprint-overflow-deferred
+$F16 --run --expect green --family apple9 --only dec-equal-restir --only dec-equal-unlit --only dec-footprint          # ~5 min
+$F16 --run --expect green --only decal-cost-resolve       # quiet machine, 1920x1080, 5-replica rotation of cost-decals/bg=1 vs cost-decals, ~12 min
+python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base   # 0 px, ~3 min; again with EXTRA_ARGS=--debug-async-compute and --debug-graph-transients
+python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact-38b1 && for f in build/f16-exact-38b1/*.pfm; do cmp "$f" build/f16-baseline/exact/$(basename "$f"); done   # 5 PFM, 0 ULP
+python3 tools/gpu_lock.py tools/variant_check.sh build/release; python3 tools/gpu_lock.py tools/archive_check.sh build/release build/reference-f16-base
+python3 -I tools/f16_band.py run --out build/f16-band/t38b1 --arm base=build/f16-base/phosphor --arm new=build/release/phosphor   # ~10 min, quiet window
+uv run --offline --no-project --python 3.13 --with numpy python -I tools/f15_check.py --run --expect green --binary build/release/phosphor --out build/f16-regress/f15-38b1   # 33 min; states equal to 01b
+python3 tools/battery_pause.py --rest 120 --low 40 --high 60    # between blocks
+```
+GPU total about 1 h 40 min (f15_check included); battery pacing between blocks.
+
+## Timebox and fallback
+One day. If any capture of a scene without decals moves by one ULP after the site / hook edit (precedent `material_shading.h:104-105`):
+restructure (decal inputs set only under `kDecals`, hook as a guarded block, no shared temporaries) until 0 ULP; never a new
+baseline. If DEC-1 fails in a mode where it is argued: diagnose with `--debug-material-module exact-all`, no threshold change.
+
+## Effect on existing checks
+`visual_check` (8 benches, each graph debug flag), the F13/F14 corpus, `f15_check` (287 keys), Sponza D2: no pipeline carries constant
+29 without a decal row, descriptors byte-identical (`git diff --exit-code 06750122 -- shaders/pipelines.mtl4-json`: unchanged in this
+ticket), 0 px. Proof: `tests/test_pipeline_script` green; `tools/f16_exact.sh` five PFM byte-identical to `build/f16-baseline/exact`;
+`f15_check` states equal to the 01b table; D2 band. The runners that pass `--tile-resolve` / `--adaptive-shading` run scenes without
+decals: unaffected (N3).
+
+## Out of this ticket
+Exact module, binning classes, archive: 38b2. Overflow fragments and DI receivers, activation hitch: 38c. Textures, alpha, gradients:
+39. Normals, emission: 40. Attachment, order: 41. Temporal: 42.
+
+## Proposed additions (for the planner)
+- DEC-1 in the unlit mode (and the HDR of C and R) has no discriminating control: the decision-12 control "decal applied after the
+  guides" cannot change an HDR that no guide reader feeds (no guides kernel in U; no local lights in C and R by N1). Proposed
+  supplementary check, not a new threshold: rig A with `--decals off` must differ from rig B (> 0 px), which proves the comparison of
+  the pair can fail; registered as `dec-equal-decals-off` with `--expect red`.
+- N1 forbids local lights in the HDR modes; with them, the `direct` signal of D and X would be identically zero and their DEC-1
+  gate trivial. This ticket adds one point light to the D and X rigs only (allowed by N1's wording); the planner should confirm.
+
+## Round 1 changes
+B1 (modes U / C / R / D / X with environment 0 and no local light in U / C / R; `-legacy` dropped; DEC-3 HDR in U with the B1
+argument; guide gates in R), B3 (band through `tools/f16_band.py` defaults, 5 replicas), M1 + N3 (adaptive edit removed; decals
+inactive with `decals.inactive_reason` under `--tile-resolve` / `--adaptive-shading`, no launch refusal, acceptance 0 px vs
+`--decals off`), M2 (DEC-1 row verbatim; `dec-equal-ddgi`, `dec-equal-rtrefl` gated on guides + `direct`, HDR published), M4 + N17
+(Blocked by 01, 02, 03, 04, 37, 38a; not 05: the `decal` subcommand is self-contained), M15 + N16 (split: exact module, classes and
+archive moved to 38b2), m3 (box corner recomputed: 0.495 m with R = R_y(30) R_x(20)), m4 (C needs `--rt on`), m5 (budget on
+`cost-decals` with the `/bg=1` A arm), m18 (02's `SurfaceInput` member names; this ticket only fills them under `kDecals`), N2
+(forced Apple9 per signal), N10 (MetalFX temporal on U only), N12 (capture names of 03), N15 (option and field names of 03), A1.

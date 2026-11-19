@@ -1,138 +1,247 @@
-# 41: Decals attached to instances and overlap order
-Roadmap: F16.4   Blocked by: 38b — hook and rigs; 37 — the pass that gains the row-resolve step; 38c — only for the indexed-overflow
-column   Blocks: 45, 46
-Status: ready once 38b lands — "follows its transform" needs a GPU step that the spec does not list (finding F7)
+# 41: Decals attached to instances ("Decal rows" pass) and overlap order
+Roadmap: F16.4
+Blocked by: 01 — GPU lock, `build/reference-f16-base`, `tools/f16_exact.sh` (identity proofs); 04 — bench class `TransparencyValidation`
+(the rigs below) and `tools/f16_check.py` (keys); 36 — `DecalComponent`, `extractDecals` and `decal_math.h`, which this ticket edits;
+37 — `DecalPasses`, the frame block and "Decal tile mask", which read the resolved rows; 38b1 — the hook, the decal stage, the guide
+gates and `tools/f16_reference.py decal`; 38c — the overflow hook and `tools/f16_decal_overflow_check.sh` (DEC-6 on the attached rig is
+a gate here)
+Blocks: 42 (case `decal-attached`, information), 45, 46
+Status: ready (round 1 corrected)
 
-Objective: a decal with `attachedTo` follows the CURRENT transform of that instance, including transforms that exist only on the GPU,
-and modifies only pixels of that instance; overlapping decals apply in (sort order, entity id) order whatever the creation order.
-Verified with DEC-2's metric on a moving receiver and with order-permutation captures.
+Objective: a decal with `attachedTo` follows the CURRENT world transform of that instance, including transforms that exist only on
+the GPU (motion roots, hierarchy children), and modifies only pixels of that instance's slot; overlapping decals apply in (sort order,
+entity id) order whatever the creation order. Verified with DEC-2 / DEC-3 on a moving receiver whose decal box contains pixels of a
+foreign slot, and with creation-order permutation captures. One agent-day: one CPU rule, one compute pass, one hook line, two rig
+families.
 
 ## Contracts touched
-- `src/scene/components.h`: `DecalComponent::attachedTo` (36) becomes live: the decal's `TransformComponent` is then LOCAL to the
-  attached instance (the convention of `HierarchyComponent`, `:24-30`).
-- `src/renderer/decal_scene.cpp` (36): an attached decal gets `flags |= DECAL_FLAG_ATTACHED`, `instanceSlot =
-  store.slotOf(attachedTo)` (`src/renderer/scene_store.h:185`; `~0u` -> the decal is counted in `rejected`, never uploaded), and
-  `worldToDecal` = the inverse of its LOCAL matrix (instance space -> decal space). Stale slots cannot occur: the slot is read from
-  the same frame's store and the layout has no generation word (02).
+- `src/scene/components.h` (`DecalComponent` of 36): `attachedTo` (EntityID) becomes live and a CPU-only `u32 attachedIncarnation`
+  is added (no GPU layout change). With `attachedTo` set, the decal's `TransformComponent` is LOCAL to the attached instance (the
+  convention of `HierarchyComponent`, `src/scene/components.h:23-30`).
+- EntityID recycling (review m15): `ECS::createEntity` reuses destroyed ids LIFO (`src/scene/ecs.cpp:9-14`) but gives every entity a
+  globally unique incarnation (`src/scene/ecs.cpp:21`, accessor `ECS::incarnation`, `src/scene/ecs.h:279`, 0 for a dead id). The
+  attaching code stores `attachedIncarnation = ecs.incarnation(attachedTo)`; `extractDecals` rejects (counts in `rejected`, never
+  uploads) a decal whose `ecs.incarnation(attachedTo) != attachedIncarnation`, so a recycled id never inherits the decal. Tested by
+  `decal-attached-orphan-reuse` below.
+- `src/renderer/decal_scene.cpp` (36): an attached decal gets `flags |= DECAL_FLAG_ATTACHED` (256, ticket 02), `instanceSlot =
+  store.slotOf(attachedTo)` (`src/renderer/scene_store.h:185`; `~0u` -> rejected), `worldToDecal` = the inverse of its LOCAL matrix
+  (instance space -> decal space). The slot and the incarnation are read from the same frame's store and ECS.
 - Why the CPU cannot finish the row: the world matrix of a hierarchy child or of a `MotionComponent` root is computed on the GPU by
-  "Scene transforms" (`components.h:24-43`; pass at `src/platform/metal/scene_renderer.cpp:407`); `GPUInstance::modelMatrix` in the
-  instance buffer is the only current value.
-- `shaders/decals.metal` (37): new first dispatch `decal_rows_resolve` (<= `DECAL_MAX` threads) in the "Decal tile mask" pass: for an
-  attached row, `worldToDecal = localRows x inverseAffine(instances[instanceSlot].modelMatrix)` (`decalInverseAffine` in
-  `decal_math.h`, contraction off; a singular or invalid instance (`INSTANCE_FLAG_VALID` clear) clears the row's channel bits and
-  adds to a counter); free rows are copied. Output: "Decal rows (resolved)", a device buffer of 64 x 128 B per frame slot. The
-  rectangle and mask dispatches then read the resolved rows. Three dispatches chained by Dispatch -> Dispatch encoder barriers.
-- `src/platform/metal/decal_passes.cpp`: the frame block's row address points at the resolved buffer; the pass reads
-  `scene_.dataRef()` (instances) at `StageDispatch`, which orders it after "Scene transforms" (already declared after the scene
-  passes, 37) and writes the resolved rows (`ImportPerFrame`).
-- Consumers of the resolved rows: the hook at every site (no shader change: same address field). Graph: "Material resolve",
-  "Pre-resolve material lighting guides" (`StageDispatch`), "Visibility overflow fallback", "Indexed overflow material receivers"
-  (`StageFragment`) declare a read of the resolved rows next to the masks (38b, 38c).
-- `shaders/decal_apply.h`: `if ((row.flags & DECAL_FLAG_ATTACHED) != 0u && row.instanceSlot != in.decalSlot) continue;` — the slot
-  is `candidate.slot` in the resolve and guides kernels (`shaders/visibility_resolve.metal:126-127`, `:456-457`) and the flat
-  `instanceSlot` interpolant in the overflow fragments (`shaders/forward_surface.inc:16`, `:53`) (set by 38b / 38c).
-- Order: the table order of 36 = ascending (sortOrder, entity id); the hook iterates ascending bits, so a higher sort order is applied
-  later, i.e. on top; ties by entity id (deterministic within a run; entity ids are recycled: declared).
-- Structs: `GPUDecal` unchanged (02: `DECAL_FLAG_ATTACHED = 256`, `instanceSlot` at 124). Function constants: none new.
-  Pipeline descriptors: +1 compute (`decal_rows_resolve`), targeted archive update by function name as in 37. Graph key: unchanged
-  (the pass exists whenever decals do).
-- Negative-control switches: `--debug-decals-corrupt order` (table left in creation order), `attach` (slot test skipped).
-- Self-check: `--debug-decals N` (37) also reads back the resolved rows and compares them with the CPU twin of the instance
-  transform (`renderer/transform_math.h`, the F5 reference) within 1e-5 relative.
+  "Scene transforms" (`src/scene/components.h:23-43`; world = translate(orbit(t)) * rotateY(a(t)) * transform.worldMatrix; pass
+  `PASS_SCENE_TRANSFORMS`, `src/renderer/gpu_scene_layout.h:138`, added at `src/platform/metal/scene_renderer.cpp:407-408`);
+  `GPUInstance::modelMatrix` (`src/renderer/gpu_types.h:37-43`) in the instance buffer is the only current value.
+- New graph pass "Decal rows" (review m16: the spec's pass table, `spec.md:450`, is followed: a separate compute pass, present only
+  while the frame's table has at least one attached row): kernel `decal_rows_resolve` in `shaders/decals.metal` (37), <= `DECAL_MAX`
+  threads, one dispatch: for an attached row `worldToDecal = localRows x decalInverseAffine(instances[instanceSlot].modelMatrix)`
+  (`decalInverseAffine` added to `src/renderer/decal_math.h`, contraction off like the rest of the header); a row whose instance has
+  `INSTANCE_FLAG_VALID` clear (`gpu_types.h:53`) or a singular matrix (|det| < 1e-12) gets its channel bits cleared and adds 1 to a
+  counter word; free rows are copied unchanged. Reads the upload rows (frame ring) and `scene_.dataRef()` (instances,
+  `src/platform/metal/scene_renderer.h:94`) at `StageDispatch`, which orders it after "Scene transforms"; writes "Decal rows (resolved)"
+  (64 x 128 B buffer per frame slot through `context.memory()`, `ImportPerFrame`) at `StageDispatch`.
+- `src/platform/metal/decal_passes.cpp` (37): declared in `declareFrameGraph` right after the scene passes
+  (`src/app/engine.cpp:2399-2404`), before "Decal tile mask"; when present, "Decal tile mask" reads "Decal rows (resolved)" at
+  `StageDispatch` (queue-order Dispatch barrier) instead of the upload rows, and the frame block's `decals` address
+  (`GPUDecalFrame::decals`, offset 0, ticket 02) points at the resolved buffer. `DecalPasses::version()` also flips with the presence
+  of an attached row (graph key member `decalResources` of 37): one graph compile when the first attached decal appears or the last one
+  goes.
+- Readers of the resolved rows (graph reads declared next to the masks): "Material resolve" and "Pre-resolve material lighting guides"
+  at `StageDispatch` (38b1), "Visibility overflow fallback" and "Indexed overflow material receivers" at `StageFragment` (38c; a Fragment
+  consumer of a queue barrier is legal, nothing in those encoders produces the rows).
+- `shaders/decal_apply.h` (38b1), one statement in the row loop: `if ((row.flags & DECAL_FLAG_ATTACHED) != 0u && row.instanceSlot !=
+  in.instanceSlot) continue;` — `SurfaceInput::instanceSlot` (02) is `candidate.slot` in the resolve and the guides kernel
+  (`shaders/visibility_resolve.metal:126-127`, `:456-457`) and the flat `instanceSlot` interpolant in the overflow fragments
+  (`shaders/forward_surface.inc:16`, written at `:53`), set by 38b1 / 38c.
+- Order: the table order of 36 = ascending (sortOrder, entity id); the hook iterates set bits in ascending order, so a higher sort order
+  is applied later (on top); ties by entity id (deterministic for a given creation script; with recycled ids the tie order follows the
+  recycled id: declared, support id `decals` of 03 needs no new entry because order is a contract, not an approximation).
+- Readiness (38b1's all-or-nothing rule): with an attached row, `decal_rows_resolve` is one of the pipelines that must be final before
+  decals are applied; until then `decals.deferred_frames_total` counts the frame.
+- Structs: `GPUDecal` unchanged (02; `reserved[2]` stays 0, A10). Function constants: none new. Pipeline descriptors: +1 compute
+  (`decal_rows_resolve`, no constants), requested at the first attached decal; targeted archive update by function name as in 37
+  (harvest `decal-attached`, `tools/filter_pipeline_harvest.py --function decal_rows_resolve` (the option 37 adds), merge, `jq -S`):
+  +1 descriptor.
+- Negative-control switches (03, N15): `--debug-decals-corrupt order` (table left in creation order) and `attach` (the slot test
+  skipped).
+- Self-check `--debug-decals N` (37): also reads back "Decal rows (resolved)" and compares each attached row with the CPU twin
+  (`motionWorld` / hierarchy composition of `src/renderer/transform_math.h:52-58`, the F5 reference, evaluated from the uploaded motion
+  table) within 1e-5 relative; line `DECALS check frame F | PASS|FAIL`.
+- Consumers of the changed data: the hook at every site (same address field, no other shader change); the report (`decals.rejected_last`).
 
 ## F16 path matrix
-- meshlet: all items. indexed overflow: `tools/f16_decal_overflow_check.sh` on `decal-attached` and `decal-order`: DEC-6's metric.
-- forced Apple9: `decal-attached` with `--force-family apple9`: same verdict, `fallbackDraws == 0`.
-- `--rt on/off`: guide-level gates with `--rt off`; `decal-attached` with `--rt on --lighting restir`: `guide-albedo` 0 ULP against
-  the `--rt off` run at the same frame.
-- reconstruction: native. MetalFX temporal / history: an attached decal moves with its receiver, so motion vectors describe it; the
-  clip evidence belongs to 42 (case `attached`). MetalFX denoised: N/A (same guides).
-- fog / atmosphere / clouds: N/A — guides only.
-- mirrored instances: `decal-attached-mirrored`: the receiver instance has scale (-1, 1, 1): DEC-2's metric with the same reference.
-- runtime activation: an attached decal whose instance is destroyed at frame 60 (`decal-attached-orphan`): from frame 60 the decal
-  is absent everywhere (`decals.rejected_last` + 1), no stale slot is decorated (guide capture of frame 61 equals `-away`).
-- partial render: N/A — compute only.
-- async-compute and graph-transients: `decal-attached` with each flag and `--debug-decals 1`: self-checks green.
-- scenes without the feature: unchanged (0 px).
+- meshlet: every gate below.
+- indexed overflow: DEC-6 (constant form) on `decal-attached` and `decal-order` through `tools/f16_decal_overflow_check.sh` of 38c
+  (forced overflow `--debug-meshlets 1 --debug-meshlets-corrupt count`, A11): the overflow fragments test the slot through the flat
+  interpolant.
+- forced Apple9 (N2): `decal-attached` with `--force-family apple9 --pipeline-sync`: `guide-albedo` and `guide-material` 0 ULP against
+  the native run (guides are written before every preset-dependent pass; "Scene transforms" and "Decal rows" do not depend on the
+  family), DEC-2 / DEC-3 verdicts re-evaluated on the Apple9 run, `fallbackDraws == 0`, `hardware.effective_capabilities == apple9`.
+  The HDR is not compared (ReSTIR presets, `src/platform/metal/direct_lighting_passes.cpp:95,174`). `decal-attached-unlit`: HDR 0 px
+  native vs Apple9 (no preset-dependent pass in U).
+- `--rt on/off`: guide gates in mode R (`--rt on`); `decal-attached-unlit` (U, `--rt off`): HDR outside the footprint 0 ULP against
+  `decal-attached-away-unlit` (DEC-3 HDR form) and the post pixels of the box unchanged in the HDR.
+- reconstruction: native in every gate. MetalFX temporal (N10, U + `--post --upscaler temporal`): `decal-attached-unlit` 128 frames,
+  reported only (an attached decal moves with its receiver, so the motion vectors of the receiver describe it; no reactive rule for
+  decals, declared `no_reactive_rule_for_moving_decals_metalfx_temporal`); clip evidence belongs to 42 (case `decal-attached`,
+  information). MetalFX denoised: N/A (excluded from F16, owner B3).
+- fog / atmosphere / clouds: N/A — the gates read guides, written before them.
+- mirrored instances: `decal-attached-mirrored` (panel instance with scale (-1, 1, 1)): DEC-2 and DEC-3 with the same reference.
+- runtime activation: `decal-attached-orphan` (panel destroyed at frame 60) and `-orphan-reuse` (frame 61 creates a quad that reuses
+  the panel's EntityID): from frame 60 the decal is absent everywhere, `decals.rejected_last == 1`, the guide capture of frame 70 equals
+  `decal-attached-away` on every pixel outside the panel's former area. The "Decal rows" pass leaves the graph at frame 60 (one graph
+  compile, report pass list).
+- partial render: N/A — compute only, no geometry.
+- async-compute and graph-transients: `decal-attached` with each flag and `--debug-decals 1`: self-check green, `guide-albedo` 0 ULP
+  against the plain run. Split encoding: N/A (acts only on the indexed Forward pass).
+- scenes without the feature: scenes without attached decals have no "Decal rows" pass (pass list) and run the 38b1-40 code unchanged;
+  scenes without decals unchanged (0 px, no descriptor).
 
-## Fixture (stage, camera, lights of 38b; 1280x720, 128 frames, capture of frame 127, seed 1, legacy lighting, `--pipeline-sync`)
-- `decal-attached`: a panel (quad 1.5 x 1.5 m, 8 x 8 quads, stage grey) as a `MotionComponent` root: centre (0, 1.0, 0), radius 0.8,
-  phase 0, height 0, speed class 1, base rotation R_x(-60 deg); one decal attached to it, local centre (0, 0, 0), local size (0.8,
-  0.8, 0.4), identity local rotation, colour (0.1, 0.8, 0.2), colour channel, opacity 1. The box's depth (0.4) reaches below the
-  panel; at frame 127 the panel passes 0.15 m above the floor patch under it, so the box contains floor pixels: they must stay grey.
-  Variants: `-hier` (the panel is a hierarchy child of a rotating parent instead), `-mirrored`, `-orphan`, `-away`.
+## Fixture (rigs of `TransparencyValidation` (04), `--bench 2 --material-scenario NAME`; the decal stage of 38b1: floor, wall, sun,
+## camera (0, 2.5, 4.0) -> (0, 0.5, 0), fovY 60 deg, no local light, environment 0; mode R unless suffixed; 1280x720, 128 frames,
+## capture of frame 127, `--fixed-timestep`, `--lighting-seed 1`, `--pipeline-sync`)
+- `decal-attached`:
+  - post (foreign slot): static root, box 0.2 x 1.0 x 0.2 m centred (0, 0.5, 0), stage grey, no motion.
+  - panel: quad 1.0 x 1.0 m (8 x 8 quads), stage grey, double sided, base rotation R_x(-90 deg) (local +Z -> world +Y, local +Y ->
+    world -Z), `MotionComponent` root: centre (0, 0.3, 0), radius 0.2, phase 0, height 0, speed class 40. The post pierces the panel.
+  - decal attached to the panel: local centre (0, 0, 0), local size (0.8, 0.8, 0.5), identity local rotation (projects along the panel
+    normal = world Y), colour (0.1, 0.8, 0.2), colour channel only, opacity 1, sort order 0. 1 decal.
+  - Motion at the captured frame (computed): `sceneTime_` is advanced before the motion table is filled (`src/app/engine.cpp:1506`,
+    `:1668`), so frame 127 has t = 128/60 = 2.13333 s; class 40 has speed 0.05 + 1.5 x 40/63 = 1.002381 rad/s, even = forward
+    (`src/renderer/transform_math.h:79-82`, `SCENE_MOTION_CLASSES = 64`, `gpu_types.h:526`); a = 2.13841 rad (122.5 deg); panel centre
+    (0.2 cos a, 0.3, 0.2 sin a) = (-0.1075, 0.3, 0.1686). The panel moves 3.3 mm and turns 0.96 deg per frame.
+  - Foreign-slot overlap (review M8, N19), at every frame and at frame 127: in the panel's frame the decal box spans +-0.4 m along both
+    in-plane axes and world y in [0.3 - 0.25, 0.3 + 0.25] = [0.05, 0.55]; the post centre is 0.2 m from the panel centre and its corners
+    are at most 0.2 + 0.1 sqrt(2) = 0.341 m < 0.4 m from it along any panel axis, for every angle a. So the post segment y in [0.05,
+    0.55] lies inside the box; the part above the panel, y in [0.3, 0.55], is visible from the camera (above the panel plane, nothing
+    in front of it). Its +z face (x in [-0.1, 0.1], z = 0.1) at about 4.42 m from the camera covers 0.2 x 623.5 / 4.42 = 28 px by
+    0.25 x cos(28.0 deg) x 623.5 / 4.42 = 31 px: about 870 pixels of slot "post" inside the attached box (focal length 360 /
+    tan 30 deg = 623.5 px). The floor (y = 0) is outside the box (y >= 0.05): the post is the only foreign surface inside it.
+  - Variants: `-hier` (the post is a `MotionComponent` root, centre (0, 0.5, 0), radius 0, speed class 40, and the panel a
+    `HierarchyComponent` child of it with local position (0.2, -0.2, 0) and rotation R_x(-90 deg): the relative geometry, hence the
+    overlap argument, is the same), `-mirrored` (panel scale (-1, 1, 1)), `-away` (the decal's local centre displaced to (0, 0, -50)),
+    `-unlit` / `-away-unlit` (mode U), `-orphan` (panel entity destroyed at frame 60, capture of frame 70), `-orphan-reuse` (as
+    `-orphan`, plus at frame 61 a new quad entity 0.5 x 0.5 m at (2.0, 0.01, 1.0), facing up, which reuses the panel's EntityID through
+    the LIFO free list; capture of frame 70).
 - `decal-order`: floor; decal A centre (-0.2, 0, 0.4), size (1.2, 1.2, 0.6), R_x(-90 deg), colour (0.9, 0.1, 0.1), sort 0; decal B
-  centre (0.3, 0, 0.6), same size and rotation, colour (0.1, 0.1, 0.9), sort 1; decal C centre (0.0, 0, 0.9), colour (0.1, 0.9, 0.1),
-  sort 1, opacity 0.5 (tie with B, resolved by entity id). Variants: `-o0`..`-o6` = seven creation orders (forward, reversed, five
-  shuffles, seeds 1..5); `-swapped` (sort orders of A and B exchanged). 3 decals.
+  centre (0.3, 0, 0.6), same size and rotation, colour (0.1, 0.1, 0.9), sort 1; decal C centre (0.0, 0, 0.9), same size and rotation,
+  colour (0.1, 0.9, 0.1), sort 1, opacity 0.5 (tie with B, resolved by entity id). Variants: `-o0`..`-o6` = seven creation orders
+  (forward, reversed, five shuffles with std::mt19937 seeds 1..5); `-swapped` (sort orders of A and B exchanged); `-away`. 3 decals.
+- Budget variant `cost-decals/attached=1` (the `cost-decals` rig of 37 with its 64 decals attached to the back-wall instance; A arm
+  `cost-decals/bg=1`): makes "Decal rows" present.
 
 ## Reference
-`tools/f16_reference.py decal` (38b) extended with attachment (the instance matrix at the captured frame) and order. The instance
-matrix comes from the engine's exported snapshot if it carries GPU-evaluated matrices (to be confirmed at the start of the ticket),
-otherwise from the Python twin of `transform_math.h` evaluated at the frame time of the report; the panel and floor are analytic
-planes. No noise. Independent validation: the panel's silhouette in the reference against the engine's `shadow-position` capture
-(the reference's instance matrix is right when the planes coincide: max distance <= 1e-4 m on panel pixels).
+`tools/f16_reference.py decal` (38b1) extended with attachment and order. Instance matrices (review checklist item 4, decided now): the
+`--export-reference DIR --export-reference-frame 127` snapshot, whose `instances[].world` are the WORLD matrices copied from the GPU
+instance buffer after the scene producers of the same frame (`src/platform/metal/reference_snapshot.h:7`, copy at
+`src/platform/metal/reference_snapshot.cpp:41`, JSON at `src/renderer/offline_reference.cpp:251-254`, with slot and generation); the
+reference takes the panel's and the post's matrices from it by slot (the report lists the slots). The Python twin of
+`transform_math.h` is NOT used for the reference (it is the independent check below). Geometry: panel and floor are analytic planes,
+the post an analytic box (occluder and foreign receiver); pixel-centre rays in double precision; rows from the rig constants composed
+with the exported instance matrix (not from the engine's resolved rows); the slot rule applied by surface identity. No noise.
+Independent validation: (a) the panel matrix of the snapshot against the closed-form motion of the fixture (a = 2.13841 rad, centre
+above): max element difference <= 1e-5; (b) the panel plane of the reference against the engine's `--capture-linear-signal
+shadow-position` capture (allowed in mode R: `src/core/launch_options.cpp:1408` needs a lighting producer): max distance <= 1e-4 m on
+panel pixels.
 
-## Gates (frozen before measurement; ids from decisions/12)
-No decision-12 gate names attachment or order (proposed addition). The existing gates are applied to the new rigs, unchanged:
-- [ ] DEC-2 footprint | analytic projection of the box on planes, constant decal | albedo guide inside the footprint minus a
-      1-pixel band | max abs <= 2^-10 — on `decal-attached`, `-hier`, `-mirrored`, `decal-order`; negative control: box scaled by
-      1.05 in the reference (must exceed).
-- [ ] DEC-3 outside | capture without the decal | pixels outside the footprint plus a 1-pixel band | 0 ULP — on `decal-attached`:
-      the floor pixels inside the box belong to another slot and count as "outside"; negative control for this use:
-      `--debug-decals-corrupt attach` (slot test skipped): those floor pixels must differ.
-Ticket acceptance:
+## Gates (frozen before measurement; ids and thresholds verbatim from decisions/12)
+- [ ] DEC-2 footprint | analytic projection of the box on planes, constant decal | albedo guide (`guide-albedo`) inside the footprint
+      minus a 1-pixel band | max abs <= 2^-10 | negative control: box scaled by 1.05 in the reference (expected max abs >= 0.3 on the
+      enlarged rim: decal green against stage grey) — on `decal-attached`, `-hier`, `-mirrored`, `decal-order` (each decal's visible
+      part, the overlaps with the order rule applied).
+- [ ] DEC-3 outside | capture with the decal parked out of view (`-away`) | guides outside the footprint plus a 1-pixel band, every mode;
+      HDR only in legacy mode (realised by mode U, conventions) | 0 ULP | none (identity) — on `decal-attached` (signals `guide-albedo`,
+      `guide-normal`, `guide-material`, `guide-emission`, `resolve-normal`) and `decal-attached-unlit` (HDR). The ~870 post pixels inside
+      the box belong to another slot and count as "outside".
+- [ ] DEC-6 overflow | meshlet capture vs forced indexed overflow capture | constant decals: max abs on the albedo / roughness guides
+      minus a 1-pixel footprint band | <= 2e-3 | decal hook removed from the overflow fragment (`--debug-decals-corrupt no-overflow`;
+      expected max abs >= 0.3 inside the footprint) — on `decal-attached` and `decal-order`.
+Ticket acceptance (no decision-12 id names the slot restriction or the order: see Proposed additions):
+- [ ] Slot restriction: with `--debug-decals-corrupt attach` on `decal-attached`, the post pixels inside the box differ from `-away` in
+      `guide-albedo` (expected about 870 pixels with |delta R| = 0.4); the gate above must FAIL in that run (runner exit 3 if it passes).
 - [ ] Order independence of creation: `guide-albedo` of `decal-order-o0`..`-o6` 0 ULP between any two — negative control:
-      `--debug-decals-corrupt order` on `-o1` (reversed): must differ from `-o0`.
-- [ ] `-swapped`: in A∩B the albedo is A's colour (and B's in the unswapped rig); in B∩C: `B x 0.5 + C x 0.5` when C has the higher
-      entity id (reference decides from the report's entity ids).
-- [ ] `--debug-decals 1`: resolved rows match the CPU twin on `decal-attached` and `-hier` every frame.
-- [ ] `-orphan`: frame 61 guide captures 0 ULP against `-away`.
-- [ ] API + shader validation clean; `GPU allocations` 0 in measured frames; "Decal tile mask" still within "tile mask <= 0.05 ms"
-      on `decal-cost-64` (three dispatches).
+      `--debug-decals-corrupt order` on `-o1` (reversed creation): must differ from `-o0` in A∩B (B over A vs A over B, delta >= 0.8).
+- [ ] `-swapped`: in A∩B minus C the albedo is A's colour (B's in the unswapped rig); in B∩C: B x 0.5 + C x 0.5 when C has the higher
+      entity id (the reference decides from the entity ids in the report).
+- [ ] `--debug-decals 1`: resolved rows match the CPU twin on `decal-attached` and `-hier` every frame; `--debug-decals-corrupt mask`
+      still fails (37's control unaffected).
+- [ ] `-orphan` and `-orphan-reuse`: frame-70 guide captures equal `decal-attached-away` outside the panel's former area (0 ULP) and the
+      reused-id quad is not decorated; `decals.rejected_last == 1`.
+- [ ] API + shader validation clean on `decal-attached`; `GPU allocations` 0 in measured frames; earlier decal gates unchanged
+      (DEC-1/2/3 of 38b1 re-run: free rows are copies).
+- [ ] Budget (decision 13, verbatim row "Decals, 64 decals covering 25 % of the screen | resolve + guides delta <= 0.6 ms; tile mask
+      <= 0.05 ms; <= 1 MiB") re-measured on `cost-decals` and on `cost-decals/attached=1`; the "Decal rows" p50 is reported next to it.
 
 ## Feasibility
-DEC-2 on the attached rig: the engine inverts a float32 instance matrix on the GPU and the reference uses double precision; the
-resulting box boundary moves by about 1e-6 m, inside the 1-pixel band (5 mm at this distance); inside the footprint the albedo is
-the constant colour, exact. The slot test is an integer compare. Order: one table, one iteration order; creation order cannot
-reach the GPU.
+DEC-2 on the moving receiver: the engine inverts a float32 instance matrix on the GPU, the reference composes double-precision rows
+with the same float32 matrix from the snapshot; the box boundary moves by about 1e-6 m, inside the 1-pixel band (about 7 mm at
+4.4 m); inside the footprint the albedo is the constant colour (opacity 1: `base x 0 + decal x 1`, exact). The slot test is an integer
+compare, so DEC-3 on the post pixels is exact and the `attach` control changes about 870 pixels by 0.4: discriminating by construction
+(computed above, at every frame). Order: one table, one iteration order; creation order cannot reach the GPU except through the `order`
+switch. The recycled-id test is a CPU integer compare.
 
 ## Identity
-0 ULP between creation orders; 0 ULP outside footprints; the declared DEC-2 bound inside. Module: fast (featureless rigs).
+0 ULP between creation orders; 0 ULP outside footprints (guides; HDR in U); the declared DEC-2 / DEC-6 bounds inside. Module: fast
+(featureless rigs).
 
 ## Determinism
-Bit-reproducible with the fixed timestep (the motion angle is a function of the frame time); entity-id ties are deterministic for a
-given creation script and are declared content-order dependent.
+Bit-reproducible with the fixed timestep (the motion angle is a function of the frame time, the sin/cos table is computed in double and
+cast once, `transform_math.h:84-93`); entity-id ties are deterministic for a given creation script (declared content-order dependent).
 
 ## Cost
-Estimate: +64 affine inverses per frame (< 5 us of GPU time) and one more dispatch in the mask pass; 8 KiB per frame slot. Budget
-(decision 13): "tile mask <= 0.05 ms; <= 1 MiB" re-measured. D2 band: N/A (pass absent on Sponza). Struct growth: none.
+Estimate: "Decal rows" = one dispatch of <= 64 threads with one affine inverse each (< 5 us of GPU time, but a separate small encoder:
+the measured bimodal cost of small encoders applies, compare per-round minima); 8 KiB per frame slot. Budget (decision 13): "tile mask
+<= 0.05 ms; <= 1 MiB" unchanged in meaning ("Decal rows" is not part of the tile-mask row: reported). D2 band: N/A (no decal pass on
+Sponza; `decal_apply.h`'s new statement is behind `kDecals`, and 38b1's band covers the shared source). Struct growth: none (the
+`attachedIncarnation` is CPU-only).
 
-## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`)
+## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`; battery pacing between blocks)
 ```
 F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --out build/f16-check"
-ctest --test-dir build/release -R "decal" --output-on-failure
-$F16 --run --expect green --only decal-attached --only decal-attached-hier --only decal-attached-mirrored --only decal-attached-orphan   # ~4 min
-$F16 --run --expect green --only decal-order --only decal-order-swapped       # 9 captures, ~3 min
-$F16 --run --expect red   --only decal-attached-noslot --only decal-order-unsorted                    # controls: must FAIL
-python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/phosphor build/f16-decal-overflow/attached decal-attached
-$F16 --run --expect green --only decal-cost-64-mask      # quiet machine
-python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base
+cmake --build build/release -j 8 && ctest --test-dir build/release -R "decal" --output-on-failure            # ~3 min CPU
+$F16 --run --expect green --only decal-attached --only decal-attached-hier --only decal-attached-mirrored \
+     --only decal-attached-unlit --only decal-attached-orphan --only decal-attached-orphan-reuse              # ~14 captures, ~6 min GPU
+$F16 --run --expect green --only decal-order --only decal-order-swapped                                     # 9 captures, ~3 min
+$F16 --run --expect red   --only decal-attached-attach-control --only decal-order-order-control              # controls: must FAIL (exit 3 otherwise)
+$F16 --run --expect green --only decal-attached-apple9 --only decal-attached-async --only decal-attached-transients   # ~3 min
+python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/phosphor build/f16-decal-overflow/attached decal-attached   # ~2 min
+python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/phosphor build/f16-decal-overflow/order decal-order
+$F16 --run --expect green --only cost-decals-budget --only cost-decals-attached-budget    # quiet machine, 1920x1080, ~4 min
+python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base   # 0 px, ~3 min; again with EXTRA_ARGS=--debug-async-compute and --debug-graph-transients
+python3 tools/gpu_lock.py tools/archive_check.sh build/release build/reference-f16-base   # ~5 min
+python3 tools/battery_pause.py --rest 120 --low 40 --high 60                               # between blocks
 ```
+Total about 45 min of GPU.
 
 ## Timebox and fallback
-One day. Fallback if the GPU row resolve cannot be finished in the timebox: attachment is limited to instances whose world matrix
-the CPU owns (roots without `MotionComponent`), the others are counted in `rejected`, and the support table declares it — an owner
-item (F3 of the batch says dynamic objects are in).
+One day. Fallback if the GPU row resolve cannot be finished in the timebox: attachment is limited to instances whose world matrix the
+CPU owns (roots without `MotionComponent` or `HierarchyComponent`), the others are counted in `rejected`, and the support table
+declares it — an owner item (F3 of the batch says dynamic objects are in), so the ticket closes partial, not "done".
 
 ## Effect on existing checks
-Scenes without decals: unchanged. Scenes with free decals only (38b-40 rigs): the resolved rows are copies, so every earlier decal
-gate must give the same numbers (re-run DEC-1/2/3). `visual_check`, the F13/F14 corpus, `f15_check`: 0 px.
+Scenes without decals: unchanged (no pass, no descriptor). Scenes with free decals only (38b1-40 rigs): no "Decal rows" pass, the hook's
+new statement is skipped for unattached rows, so every earlier decal gate gives the same numbers (re-run DEC-1/2/3). `visual_check`,
+the F13/F14 corpus, `f15_check`: 0 px (no constant-29 descriptor changes; `decal_rows_resolve` is requested only with an attached decal).
+Proof: the archive diff shows only the added `decal_rows_resolve` descriptor; `tools/f16_exact.sh` 5 PFM byte-identical.
 
 ## Out of this ticket
 Decals that follow skinned or deformed geometry (no such geometry in the engine). Which 64 decals survive when the scene has more
-(36 keeps the smallest keys: open question). Temporal behaviour of attached decals: 42.
+(36 keeps the smallest keys). Temporal behaviour of attached decals: 42 (information case).
 
 ## Proposed additions (for the planner)
-- Gate ids for attachment (footprint on a moving instance, slot restriction) and for overlap order, with their controls.
-- The spec's pass table must list the row-resolve step and the instance read of "Decal tile mask" (`spec.md:363`).
+- Gate ids for attachment (footprint on a moving instance is covered by DEC-2 as written; the slot restriction has no id) and for
+  overlap order (creation-order independence and the sort rule), with the controls `attach` and `order` used above.
+- A decision-13 row (or a "reported" note) for the "Decal rows" pass cost.
+
+## Round 1 changes
+- M8, N19: fixture redesigned: a foreign-slot post inside the attached box at every frame, overlap computed (about 870 px); the
+  `attach` control is discriminating by construction.
+- Checklist item 4: instance matrices taken from the `--export-reference` snapshot (GPU world matrices of the frame, verified in code);
+  the Python twin is the independent check.
+- m15: recycled EntityIDs handled by a CPU-only `attachedIncarnation` checked against `ECS::incarnation`; fixture `-orphan-reuse`.
+- m16: "Decal rows" is a separate compute pass present only with an attached decal (spec pass table), not a dispatch of "Decal tile mask".
+- B1, N1: guide gates in mode R; `-legacy` dropped; HDR identity in mode U; environment 0, no local light (decal stage of 38b1).
+- M4, N17: Blocked by 01, 04, 36, 37, 38b1, 38c (DEC-6 on the attached rig is a gate) with reasons.
+- M3, N15: `order`, `attach` (and `no-overflow`, `mask`) kinds from 03.
+- M14 / DEC-6 (constant form) gated on the attached and order rigs.
+- N2: forced Apple9 compared on guides (0 ULP) and U HDR, verdicts re-evaluated; no native-vs-Apple9 HDR comparison under ReSTIR.
+- m5: budget re-measured on the single rig `cost-decals` (37), plus `attached=1`.
+- A10: no angle fade; N10: MetalFX temporal on the unlit path only, reported.

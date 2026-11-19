@@ -1,65 +1,157 @@
-# 23b: Opaque depth copy pass
-Roadmap: F16.2 / F16.3   Blocked by: 02 — reserves the pass name in the module list and the report memory category   Blocks: 27b (foreground test), 28 (liquid thickness), 34 (collision), 35b (soft fade)
-Status: ready
+# 23b: Opaque depth copy pass (single owner)
+Roadmap: F16.2 / F16.3   Blocked by: 01 — GPU lock, `build/reference-f16-base`, `build/f16-base/phosphor` (captures and timing); 02 —
+nothing in its table is read, but `gpu_types.h` is the frozen file this ticket must not touch (no new struct: the extent is a raw
+`uint2` upload); 04 — `tools/f16_check.py` (the check runs below are its keys `depth-copy`, `depth-copy@overflow`,
+`depth-copy@overflow-control`, `depth-copy@rt`, `depth-copy@temporal`, `depth-copy@f14`, `depth-copy@async`, `depth-copy@transients`,
+`depth-copy@apple9`, each "expect PASS line" or "expect FAIL line"); 03 — option `--debug-opaque-depth`, its corruption switch, the capture-signal name `opaque-depth` and the report
+field `transparency.opaque_depth_bytes` (Proposed additions)   Blocks: 27b (foreground test), 28 (liquid thickness), 34 (collision),
+35b (soft fade), 45 (memory row of decision 13)
+Status: ready (round 1 corrected)
 
-Objective: a compute pass "Opaque depth copy" writes the scene depth, after the indexed overflow fallback
-has written it, into an R32F texture at the depth's allocation size, present in the graph only while a
-consumer is present; the copy is bit-identical to the depth texture.
+Objective: one compute pass "Opaque depth copy" writes the final scene depth of the frame (after the indexed overflow fallback and
+the shadow receiver prepass have written it) into an R32Float texture of the depth allocation's size, present in the graph only while
+a consumer bit is set; a blit readback check proves it bit-identical to the depth. This ticket is the ONLY owner of that pass, its
+kernel and its texture (directive A8): consumers declare a read and set their bit, they never create a copy.
 
 Contracts touched:
-- `src/app/engine.cpp:2418-2420` — the copy is declared after `visibility_->addResolve` (the overflow fallback
-  writes depth inside it, `src/platform/metal/visibility_renderer.cpp:615-621`) and after the atmosphere
-  composites, before the Transparency pass; it reads `visibility_->depth()`
-  (`src/platform/metal/visibility_renderer.h:110`).
-- New `src/platform/metal/transparency_passes.{h,cpp}` (owned by ticket 09; this ticket adds only the
-  `addDepthCopy(graph, depth)` function and its consumer mask) — if ticket 09 has not landed, a stand-alone
-  `src/platform/metal/opaque_depth_copy.{h,cpp}` with the same interface, merged into the module by 09.
-- New kernel `opaque_depth_copy` in `shaders/transparency.metal` (texture2d<float, read> depth → texture2d<float,
-  write> R32F), one thread per pixel of the active region, no loop.
-- Pipeline: one compute descriptor through `PipelineCache::request` (no function constants); targeted archive
-  update of that one descriptor (`tools/filter_pipeline_harvest.py`, `tools/merge_pipeline_harvests.py`).
-- Graph: Compute pass, read depth at StageDispatch (a depth written by a raster pass and read by compute:
-  queue barrier with Dispatch on the consumer side, the existing rule for Hi-Z and the atmosphere passes);
-  writes "Opaque depth copy" (transient, R32Float, size = depth descriptor). Consumers read it at Dispatch
-  (particles, compute) or Fragment (Transparency pass): legal consumer stages (`src/rendergraph/barrier_plan.cpp:65-75`).
-- Graph key: the module `version()` changes when the consumer mask (raster transport present, liquid present,
-  soft emitter present, colliding emitter present) changes from empty to non-empty or back.
-- Report: `memory.categories` gains the transient (ticket 03 field).
+- NEW `src/platform/metal/opaque_depth_copy.{h,cpp}` (`OpaqueDepthCopy`, modelled on `src/platform/metal/hiz_builder.cpp:81-170`;
+  registered in `cmake/App.cmake` next to `hiz_builder.cpp`): `enum Consumer : u32 { RasterVolume = 1, Liquid = 2, SoftParticles = 4,
+  ParticleCollision = 8, Debug = 16 }`; `setConsumers(u32 mask)` (called every frame before the graph key is built; the mask comes from
+  the consumer tickets: 27b sets `RasterVolume`, 28 `Liquid`, 35b `SoftParticles`, 34 `ParticleCollision`; this ticket sets `Debug`
+  from `--debug-opaque-depth`); `present()` (mask != 0); `ready()` (pipeline final); `addToGraph(graph, depth, width, height) ->
+  TextureRef` (invalid ref while absent or not ready); `texture()` (the ref of this frame, read by the consumers); `version()`
+  (incremented when `present()` flips: the graph-key member below); `bytes()` (= width × height × 4 while present, else 0).
+- NEW `shaders/opaque_depth_copy.metal` (compiled by the glob `cmake/App.cmake:53`): `kernel void opaque_depth_copy(constant uint2&
+  size [[buffer(0)]], depth2d<float, access::read> depth [[texture(0)]], texture2d<float, access::write> copy [[texture(1)]], uint2 gid
+  [[thread_position_in_grid]])`: `if (any(gid >= size)) return; copy.write(float4(depth.read(gid)), gid);` — 16×16 threadgroups, no loop.
+  Depth binding as every compute reader of the scene depth (`depth2d<float, access::read>`: `shaders/hiz.metal:36`,
+  `shaders/subsurface.metal:48`). The extent is a per-frame upload (`context.frameUploads()`, the `uint2` pattern of
+  `src/platform/metal/linear_capture.cpp:112-115`).
+- Size: the depth allocation, `renderBackingWidth_` × `renderBackingHeight_` (`src/app/engine.cpp:1608-1609`; the depth is created by
+  `mesh_->addRasterPasses(..., renderBackingWidth_, renderBackingHeight_)`, `:2410`): the whole allocation is copied, so the copy is
+  bit-identical to the depth everywhere and no texel of the transient is left undefined. Consumers address it with integer pixel
+  coordinates inside the active region `[0, logicalWidth) × [0, logicalHeight)` (`GraphKey::logicalWidth/Height`, `src/app/engine.h:310`;
+  the integer-pixel rule of `shaders/reflection_common.h:249-250`), the same grid as the depth attachment of the Transparency pass.
+- Graph: one `PassType::Compute` pass "Opaque depth copy": `b.read(depth, Usage::ShaderRead, StageDispatch)`;
+  `copy = b.createTexture("Opaque depth copy", {Format::R32Float, width, height})`; `copy = b.write(copy, Usage::ShaderWrite,
+  StageDispatch)`. A raster depth producer followed by a compute consumer is a queue barrier generated from the declared stages (the
+  rule Hi-Z final relies on, `src/platform/metal/mesh_renderer.cpp:564-568`). Consumers read the texture at `StageDispatch` (34, a
+  compute pass) or `StageFragment` (Transparency pass: 27b, 28, 35b; a compute producer read at Fragment on the consumer side of a queue
+  barrier is legal, `src/rendergraph/barrier_plan.cpp:65-75`, `afterPromoteTo = StageFragment`).
+- Insertion: `src/app/engine.cpp:2421`, right after `if(atmosphere_) visibility_->replaceColor(atmosphere_->addToGraph(...))` and before
+  the MetalFX denoised block (`:2424`), FIRST in the F16 block, so that the pyramid of ticket 23, the particle passes of tickets 31–35
+  and the Transparency passes of ticket 09a are declared after it. It reads `visibility_->depth()`
+  (`src/platform/metal/visibility_renderer.h:110`): the last depth version, written by "Visibility overflow fallback"
+  (`src/platform/metal/visibility_renderer.cpp:615-621`, `b.writeDepth(depth_, LoadIntent::Preserve)` at `:621`) after the receiver
+  prepass (`shadows_->depth()`, `src/platform/metal/shadow_passes.h:49`, consumed by `addResolve` at `engine.cpp:2418`).
+- Graph key: `GraphKey` (`src/app/engine.h:293-316`) gains `u64 depthCopyResources = depthCopy_->version()`, filled where the key is
+  built (`src/app/engine.cpp:1885-1905`); a flip takes the existing recompile path. Construction next to the other modules
+  (`engine.cpp:363-371`) whenever the visibility path exists (no allocation: the texture is a graph transient).
+- Pipeline: one compute descriptor `opaque_depth_copy` through `PipelineCache::request` (no function constant), requested at the first
+  frame with `present()`; the pass is not declared until the pipeline is final (`ready()`), so no frame encodes an empty or fallback
+  dispatch (consumers treat an invalid `texture()` as "absent" and skip their read: each consumer ticket states its interim rule).
+  Targeted archive update of that one descriptor: `--harvest-pipelines RAW`, `python3 tools/filter_pipeline_harvest.py RAW --function
+  opaque_depth_copy --skip-present shaders/pipelines.mtl4-json --output KEPT` (`--function`: `tools/filter_pipeline_harvest.py:108`),
+  `python3 tools/merge_pipeline_harvests.py --output MERGED shaders/pipelines.mtl4-json KEPT`, `jq -S . MERGED >
+  shaders/pipelines.mtl4-json`; +1 descriptor of the archive budget (decision 13: 2663 → <= 2876).
+- Readback self-check (`--debug-opaque-depth N`, the `--debug-gpu-scene` pattern, `src/app/engine.cpp:1510,1986`): on check frames a
+  blit pass "Opaque depth copy check" copies the depth and the copy into two shared readback buffers (`copyFromTexture` texture → buffer
+  as `src/platform/metal/memory_stress.cpp:177-181`; graph `Usage::CopySrc` at `StageBlit` on both, buffers imported
+  `ImportPerFrame | ImportOutput` as `linear_capture.cpp:122-123`; created through `context.memory()`, `MemoryCategory::Other`, before
+  the measured frames); the CPU compares the two images word by word once the frame's event has signalled. stdout: `DEPTHCOPY frame
+  N | texels W x H | mismatches M | PASS` (or `FAIL`); exit 1 on FAIL. The check pass exists only with the flag (graph key: `capture`
+  pattern). `--debug-opaque-depth-corrupt meshlet-depth`: the copy reads the depth version returned by `mesh_->addRasterPasses`
+  (`engine.cpp:2410`), i.e. before the receiver prepass and the overflow fallback; in a forced-overflow frame every opaque surface is
+  drawn by the fallback, so the check must FAIL.
+- Capture seam: `--capture-linear-signal opaque-depth` (name owned by ticket 03, N12) selects `depthCopy_->texture()` in the capture
+  chain (`src/app/engine.cpp:2432-2438`); captured through the scalar path of `LinearCapture` (R32Float accepted,
+  `src/platform/metal/linear_capture.cpp:135-137`): the PFM holds the raw reverse-Z depth in its three channels (not view depth:
+  ticket 25 converts with `z_view = near / depth`). Refused when the copy is absent.
+- Report: `transparency.opaque_depth_bytes` = `bytes()` (field of ticket 03's schema 13, Proposed additions); the transient is also
+  counted in `memory.categories` (ticket 03) by the transient-heap accounting.
+- Consumers of the new texture: 27b (foreground test, Fragment), 28 (liquid path, Fragment), 34 (collision, Dispatch), 35b (soft fade,
+  Fragment), the capture, ticket 25's optional depth cross-check. Consumers of the changed data: none (the depth is only read).
+
+Fixture: Sponza (`--scene assets/sponza/Sponza.gltf --bench 4 --render-path visibility --geometry-path mesh --rt off --shadows off
+--lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native`), 1280×720, `--frames 8
+--warmup 0 --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --debug-opaque-depth 4` (checks at frames 3 and 7). Sponza
+has depth discontinuities at every scale, alpha-tested foliage and the far plane (depth 0 texels in the sky region of the camera
+script), so the copy is exercised on every value class. No new rig is needed.
 
 F16 path matrix:
-- meshlet: test `depth-copy-meshlet` (copy vs depth readback, 0 ULP).
-- indexed overflow: test `depth-copy-overflow` with `--debug-meshlet-capacity 1` forcing the fallback; the copy
-  must contain the overflow geometry (0 ULP vs depth; negative control: a copy declared before the fallback
-  must differ).
-- forced Apple9: same test with `--force-family apple9 --pipeline-sync`, 0 ULP.
-- `--rt on/off`: no dependency (depth only); both runs of the meshlet test.
-- reconstruction mode: N/A — the copy is at render resolution before the upscale and is not read by post.
-- fog / atmosphere / clouds: run with `--atmosphere on --fog on --clouds on`; depth is not modified by them (test).
-- mirrored instances: N/A — depth is rasterised with the F5 rules, the copy does not interpret it.
-- runtime activation: toggling a consumer adds / removes the pass with one graph compile (hitch test of ticket 22).
-- partial render: N/A — compute pass.
-- async compute and graph transients: `visual_check` with `--debug-async-compute` and `--debug-graph-transients`
-  on a fixture with a consumer; 0 px against the run without the flag.
-- split encoding: N/A (acts only on the indexed Forward pass, `src/app/engine.cpp:2475`).
-- scenes without a consumer: pass absent (`--dump-graph` has no "Opaque depth copy"), `visual_check` 0 px,
-  Sponza D2 descriptors byte-identical.
+- meshlet: the fixture: `DEPTHCOPY … mismatches 0 | PASS` on both checks.
+- indexed overflow: fixture + `--debug-meshlets 1 --debug-meshlets-corrupt count` (the F15 forcing,
+  `tools/f15_transport_overflow_check.sh:4-5`; the meshlet check itself exits 1 by design, so the evidence is the `DEPTHCOPY` line):
+  PASS. Negative control: the same run with `--debug-opaque-depth-corrupt meshlet-depth` must print FAIL with `mismatches` > 0 (every
+  pixel covered by geometry differs from the version before the fallback).
+- forced Apple9: fixture + `--force-family apple9`: PASS (a self-check: no comparison with the native run, N2 does not apply; no
+  Apple10 feature is used).
+- `--rt on/off`: fixture at `--rt off`; once with `--rt on --shadows rt --lighting restir`: PASS (the receiver prepass writes depth
+  in that configuration: proves the copy reads the last version).
+- reconstruction: native (fixture); MetalFX temporal on the unlit path (`--post --upscaler temporal`, no lighting option, N10):
+  PASS, render size smaller than the backing (proves the whole-allocation size); the reactive mask is not touched (no write).
+  MetalFX denoised: N/A — the mode is excluded from F16 (owner B3); the copy is a depth-only pass upstream of reconstruction.
+- fog / atmosphere / clouds: fixture + `--atmosphere on --fog on --clouds on` (lighting options: legal with the visibility path):
+  PASS (no medium pass writes depth).
+- mirrored instances: N/A — the copy does not interpret the depth; winding rules act before it.
+- runtime activation: N/A here — the only requester of this ticket is a launch flag; the consumer tickets (27b, 28, 34, 35b) test the
+  appearance of the pass with ticket 22's activation script (`tools/f16_activation_check.sh`).
+- partial render: N/A — compute pass, no parameter buffer.
+- async-compute and graph-transients: fixture + `--debug-async-compute`, then `--debug-graph-transients`: PASS (the transient aliases
+  under the second flag; the check reads it in the same frame).
+- split encoding: N/A (acts only on the indexed Forward pass, `src/app/engine.cpp:2476`).
+- scenes without a consumer: no flag → pass and pipeline absent: `--dump-graph` has no "Opaque depth copy", `PIPELINES requests`
+  unchanged, `opaque_depth_bytes == 0`, `tools/visual_check.sh` 0 px.
 
-Reference: the depth texture itself, read back with the existing capture of the depth signal (the copy must be
-bit-identical); independent check: the reverse-Z value of a full-screen plane at known depth computed on the CPU.
-Gates (frozen before measurement):
-- [ ] copy == depth, 0 ULP over the active region, meshlet and forced overflow — negative control: copy
-      declared before the overflow fallback (the overflow geometry's pixels must differ).
-- [ ] absent without consumers (graph dump), 0 px on `visual_check` (8 benches) — negative control: pass forced
-      present by `--debug-transparency-corrupt always-present` (graph dump must show it).
-- [ ] 0 GPU allocations in measured frames; validation layers clean (API + shader validation).
-Feasibility: a texel copy from Depth32Float read as float into R32Float is exact (same 32-bit float).
-Identity: 0 ULP (copy vs depth); scenes without consumers unchanged at 0 px and descriptor identity.
+Reference: the scene depth itself, read back by the blit engine (a path independent of the compute kernel); the comparison is a
+word-by-word equality on the CPU. Independent validation of the check: the corruption switch above must fail; and the `opaque-depth`
+capture of the fixture's frame 7 converted to view depth (`near / depth`, near 0.05, `src/app/engine.cpp:432`) is compared on the CPU
+with the camera distance of three hand-picked Sponza pixels (floor, column, arch) measured from the scene file: within 1e-4 relative
+(printed, a sanity check of the conversion that ticket 25 uses, not a gate).
+
+Gates (no decision-12 id applies: a contract identity of directive A8):
+- [ ] copy == depth: `mismatches 0` on every check of the meshlet, forced-overflow, `--rt on`, MetalFX temporal, F14 and graph-flag
+      runs — negative control `meshlet-depth` (forced overflow): `mismatches` > 0, FAIL, exit 1.
+- [ ] absence: without the flag, no pass, no pipeline request, `opaque_depth_bytes == 0`, `tools/visual_check.sh` 8 benches 0 px —
+      negative control: the same scene with `--debug-opaque-depth 1000` must show the pass in `--dump-graph` (the absence check can fail).
+- [ ] budget of decision 13 "Opaque depth copy at 1080p (R32F) <= 0.05 ms, <= 8 MiB": the pass's own `passes[]` GPU p50 on Sponza
+      1920×1080 (`--debug-opaque-depth 1000`, i.e. present and never checked) and `opaque_depth_bytes` = 8 294 400 B = 7.91 MiB.
+- [ ] validation layers silent (API + shader validation) on the fixture; `GPU allocations 0` in the measured frames of the timing run.
+Feasibility: `depth.read` of a Depth32Float texel returns the stored 32-bit float and `write` of an R32Float texel stores it unchanged
+(no conversion, no filtering): equality is exact by construction; the risk is only a wrong version (the control proves the check sees
+it). Cost: one read and one write per texel, 2.07 M texels at 1080p, about 16 MiB of traffic: estimate 0.02–0.04 ms.
+Identity: 0 ULP (copy vs depth); scenes without a consumer: 0 px 8 bit, descriptors byte-identical, both resolve modules (no shading
+code changes).
 Determinism: bit-reproducible.
-Cost: estimate 0.03 ms at 1080p (one read + one write of 7.9 MiB); budget 0.05 ms and 8 MiB (decision 13);
-      D2 band: not applicable (absent in Sponza D2: no consumer). No struct growth.
-Commands (each GPU run under `python3 tools/gpu_lock.py --` from ticket 01):
-- `cmake --build build/release -j 4` (about 3 min); `ctest --test-dir build/release` (about 2 min).
-- `python3 tools/f16_check.py --run --only depth-copy --expect green` (about 1 min, 4 captures, low GPU cost).
-- `tools/visual_check.sh build/release build/reference-f16-base` (about 3 min).
-Timebox and fallback: N/A (low risk).
-Out of this ticket: the consumers (27b, 28, 34, 35b) and their gates.
+Cost: estimate 0.02–0.04 ms and 7.91 MiB at 1080p while present; budget 0.05 ms / 8 MiB (decision 13). D2 band: not triggered — the
+pass is absent on Sponza D2 (no consumer) and no shader Sponza runs changes; proof: `--dump-graph` of the D2 command identical to the
+base and the D2 `PIPELINES` line with the same request and hit counts. No struct or payload growth; `GraphKey` +8 bytes (host).
+Commands (each GPU run under `python3 tools/gpu_lock.py`; battery pacing `tools/battery_pause.py --rest 120 --low 40 --high 60`
+between blocks):
+- `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (about 5 min, no GPU);
+  `cmake --build build/linux --target metal_syntax_check` (CI).
+- `python3 -I tools/f16_check.py --run --out build/f16/t23b` with one `--only` per key listed in the header (the nine check runs of
+  the matrix plus the control, about 20 s each, low GPU cost).
+- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (about 6 min).
+- timing: Sponza 1920×1080 `--debug-opaque-depth 1000 --frames 256 --warmup 128 --gpu-timing-serial --no-vsync --report
+  build/f16/t23b/time.json` inside one `tools/quiet_gate.py` window (about 1 min of GPU), display on, AC power.
+- archive: the targeted update above, then `tools/archive_check.sh build/release build/reference-release`, `tools/hitch_check.sh
+  build/release` (about 10 min).
+Timebox and fallback: N/A (low risk; the only fallback would be a render-pass copy, not needed: compute reads of the scene depth exist).
+Out of this ticket: every consumer and its gate (27b, 28, 34, 35b); the per-feature cost table (45). The Hi-Z is not a substitute
+(spec "Opaque depth copy").
+
+Effect on existing checks: `tools/visual_check.sh` (also with each graph debug flag), the F13/F14 corpus, `tools/f15_check.py` and
+Sponza D2 never set the flag and have no consumer: pass absent, 0 px, 0 ms, pipeline script entries unchanged except the one added
+descriptor (additions-only `jq` diff).
+
+## Proposed additions (for the planner)
+- Ticket 03's option table: `--debug-opaque-depth N` (presence of the copy plus the readback check every N frames; refused without
+  `--render-path visibility`) and `--debug-opaque-depth-corrupt meshlet-depth` (refused without `--debug-opaque-depth`); the capture
+  name `opaque-depth` (N12); the report field `transparency.opaque_depth_bytes`.
+
+## Round 1 changes
+B1 (single owner: one pass, one kernel `opaque_depth_copy` in its own file, one size, consumer mask with the four consumer bits;
+27b, 28, 34, 35b consume), m1 (`--debug-meshlets 1 --debug-meshlets-corrupt count`, A11), m2 (`depth2d<float, access::read>`), m3
+(reference = blit readback of the depth; fixture specified: Sponza), m4 ("Blocks" lists real tickets; 01 and 03 added per N17), N12
+(capture name `opaque-depth`), A8.

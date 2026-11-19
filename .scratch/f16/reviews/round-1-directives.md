@@ -116,3 +116,26 @@ N18. Ticket 46's battery reproduces every row of the F15 closure battery
     (R01–R37, D01–D07) and the spec's eleven declared approximations.
 N19. Ticket 41's attached-decal box must overlap a foreign instance slot so
     the `attach` control can fail.
+
+## Added after the lane corrections (input of round 2)
+
+N20. Run-time edit of a material to BLEND (activation window, round-1 M5c):
+    the edit takes effect when the Transparency pipelines and the
+    `TRANSPARENCY` candidate kernels are final; until then the material keeps
+    its previous (opaque) state and the frames are counted as deferred
+    (`transparency.deferred_draws`). Scenes that declare a blended material at
+    load request the pipelines at load (prewarm) and never draw a blended
+    surface opaque. This is edit latency, not a wrong image (decision 11).
+N21. MetalFX temporal: the launcher refuses the temporal scaler only with the
+    F10+ lighting flags (`src/core/launch_options.cpp:1332-1333,1360`); the
+    plain analytic-light visibility path accepts it. F16 still tests the
+    reactive mask on unlit rigs only and declares lit blended surfaces and
+    raster glass under MetalFX temporal as untested.
+N22. Decision 12's OVF-1 command is `--debug-meshlets 1 --debug-meshlets-corrupt
+    count` (A11); OVF-1 rigs use alpha 0.5 so the control can fail.
+N23. A blended caster is out of the CSM depth maps whether or not the
+    transmittance map is active (decision 10); ticket 18b adds
+    `shadowCasterCoverage` at the depth and transmit stages.
+N24. The Transparency pass sets counter-clockwise front faces explicitly
+    (Metal defaults to clockwise) and restores the default when its encoder
+    ends (fused-pass rule of CLAUDE.md does not apply: standalone).

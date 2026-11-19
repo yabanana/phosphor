@@ -1,0 +1,87 @@
+# 18b: CSM rules of blended casters: out of the depth maps, coverage in the transmittance map (SHD-2)
+Roadmap: F16.1   Blocked by: 18a — the `coverage` caster kind, the `coverage-shadow` scenario and the F15 runner keys; 06 — `MATERIAL_FLAG_BLEND`; 08, 09b — `blend-ghost` in its CSM set needs the pane out of the visibility buffer and drawn by the Transparency pass; 03 — `--debug-transparency-corrupt caster-opaque`; 01 — GPU lock, baselines, band tool   Blocks: 44 (D01 edits the same caster sites), 45
+Status: ready (round 1 corrected). Second of two files split from ticket 18; about one agent-day.
+
+Objective: a blended caster is never in the CSM depth maps and, while the transmittance map is active, attenuates it by coverage
+`1 − a`; SHD-2 holds on the coverage-shadow rig at `@csm`, glass keeps its F15 rule, and a scene without blended casters is unchanged.
+
+Contracts touched:
+- `src/renderer/shadow_math.h:77-80`: new `shadowCasterCoverage(u32 materialFlags)` (BLEND bit) next to `shadowCasterTransmissive`;
+  doctest in `tests/test_shadows.cpp`. Consumers: `shaders/shadows.metal:149-153` `shadowTransmitCaster` returns false while the map is
+  inactive (`:150`), so the depth-caster stages (`:164`, `:184`, `:234`, `:250`) test `shadowCasterCoverage(m.flags) ||
+  shadowTransmitCaster(...)` (blended casters out in every case) and the transmit stages (`:309`, `:326`) test map active and
+  (`shadowCasterCoverage` or transmissive);
+  `shaders/shadow_cache.metal:38-42` (and its two call sites), `src/platform/metal/shadow_passes.cpp:256-263` (the scan that sets
+  `hasTransmissive`), `shaders/shadow_receiver_own.h:18` (unchanged: a blended surface is never a guide receiver).
+  Rule of decision 10: a blended caster is **always** out of the depth maps, also while the map is inactive (it then casts no CSM
+  shadow); glass keeps today's rule (opaque in the depth maps until the map is active, `shadow_passes.cpp:287-289`).
+- `shaders/shadows.metal:344-372` `shadow_transmit_fragment`: a BLEND branch **before** the extension read at `:355-356` (a plain BLEND
+  material has no extension group, `extensionIndex == MATERIAL_EXTENSION_INVALID`): return `float4(float3(log(max(1 − a, 1e-6))),
+  in.position.z)` with `a` = base alpha × base-colour texture alpha at level 0 with the slot transform (the arithmetic of 18a's
+  `rtCoverageAlpha()` on the raster side); the additive / max blend of the map is unchanged (`src/platform/metal/pipeline_cache.cpp:149-157`).
+  COLOR_0 alpha is not available in the transmit stages: declared (support table).
+- `shadow_passes.cpp:287-289`: the map passes exist while a transmissive **or blended** caster exists in Cascaded mode (graph version
+  bump as today); pipelines `requestTransmitPipelines` (`:306-313`), descriptors unchanged.
+- Control `caster-opaque` (03's switch, shared with 18a): `GPUShadowParams::corruption` (values `SHADOW_CORRUPT_*`,
+  `src/renderer/gpu_types.h:832-834`) gains `SHADOW_CORRUPT_BLEND_DEPTH = 3`: blended casters stay in the depth maps and skip the
+  transmittance map.
+- The fog's CSM lookup (`shaders/fog.metal:13-20`) and 15b read the depth maps only: blended casters shadow neither (decision 10).
+
+F16 path matrix:
+- meshlet / indexed overflow: N/A for the camera; the CSM caster stages have indexed and mesh variants (`shaders/shadows.metal:154-200`),
+  both covered by `coverage-shadow@csm` and by the static-cache run.
+- forced Apple9: `coverage-shadow@csm` with `--force-family apple9 --pipeline-sync` against the analytic truth (N2: no comparison with
+  the native run).
+- `--rt on/off`: this ticket is the CSM half (`--rt off`); 18a the RT half.
+- reconstruction: N/A — no reconstruction input changes.
+- fog / atmosphere / clouds: `blend-ghost` CSM set with `--atmosphere on --fog on` (CSM froxel source).
+- mirrored instances: the checker pane with scale (−1, 1, 1): coverage does not depend on facing.
+- runtime activation: a material switched to BLEND changes the caster sets on the next scan and the map passes (graph version) on the
+  next frame; 22's `activation-toggle` with `--shadows csm`.
+- partial render: N/A. async-compute and graph-transients: `coverage-shadow@csm` with each flag, 0 ULP against plain.
+- scenes without the feature: the new branches never taken; the 8 transmissive-shadow keys (4 at `@csm`) and `visual_check` unchanged;
+  D2 band.
+
+Fixtures (1280×720, 128 frames, mean of the last 8 frames as in F15, fixed timestep, seed 1, static):
+- `coverage-shadow-panes-sun@csm`: 18a's rig with `--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off
+  --lighting-denoise off`, defaults (map 2048, divisor 2), and once with `--shadow-cache on`.
+- `blend-ghost` / `blend-ghost-none` CSM set (18a's rig): `--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off
+  --lighting-denoise off --atmosphere on --atmo-freeze-clock --fog on --clouds off`, 64 frames, capture frame 63.
+
+Reference: the analytic product for planar panes (decision 12), as 18a, with the `csm` envelope 0.08 m and the ratio evaluator
+(`tools/f15_check.py:231-238`); `blend-ghost`: `-none` (identity).
+
+Gates (decision 12, frozen, copied verbatim):
+- [ ] SHD-2 CSM coverage shadow (transmittance map active) — as SHD-1: per caster region, received light ratio vs reference: mean
+      error <= 5 %, p95 <= 15 %, on `coverage-shadow-panes-sun@csm` (and the `--shadow-cache on` run) — negative control: blended
+      caster left in the depth maps (`--debug-transparency-corrupt caster-opaque`); expected T = 0 under every pane, errors of 100 %
+      on the alpha 0.25 / 0.5 / 0.75 panes; must exceed mean 5 %.
+Ticket acceptance:
+- [ ] `blend-ghost` == `blend-ghost-none` in the CSM set, 0 ULP (`ln(1 − 0) = 0` in the map, the pane out of the depth maps) — control:
+      `caster-opaque` must differ (the alpha-0 pane shadows the back wall).
+- [ ] Alpha 1.0 pane: shadow region within SHD-2's bounds against T = 0 (the map's `log(1e-6)` floor gives T = 1e-6).
+- [ ] The F15 keys `transmissive-shadow-*@csm` unchanged (glass rule untouched).
+
+Feasibility: one additive texel per layer, receiver behind the nearest depth: exact for one pane; the F15 CSM keys pass the same bounds
+through the same evaluator and map; PCSS acts inside the 0.08 m envelope the evaluator excludes. The cache run composes the opaque
+casters only and the map is redrawn every frame (`shadow_passes.cpp:284` comment), so the blended pane is in no cached depth.
+Identity: scenes without blended materials 0 px; `--transparency off` reproduces F15. Module: N/A.
+Determinism: bit-reproducible (static CSM, additive map).
+Cost: the transmittance map (64.25 / 16.06 / 4.2 MiB per cascade at 2048², `src/core/launch_options.h:470-473`) only with a blended or
+transmissive caster in CSM mode; no cost otherwise. No payload or struct growth. D2 band A/B/A required (5-replica paired rotation,
+A1): `shadows.metal` and `shadow_cache.metal` are compiled into kernels Sponza's metallib holds (D2 runs `--shadows rt`; the band
+confirms nothing moved).
+Commands (GPU lock; every capture `--pipeline-sync`):
+- `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (5 min CPU)
+- `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --only
+  coverage-shadow-panes-sun@csm --expect green` (3 min GPU, plus the cache run), then the 4 `transmissive-shadow-*@csm` keys (8 min)
+- `python3 -I tools/f16_check.py --run --expect green --only blend-ghost@csm --out build/f16-check/t18b` (3 captures, 1 min)
+- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (+ graph flags); D2 band `python3 -I
+  tools/f16_band.py run --out build/f16-band/t18b --arm base=build/f16-base/phosphor --arm new=build/release/phosphor` (10 min, quiet,
+  AC).
+Timebox and fallback: N/A (the F15 map path with a scalar factor).
+Out of this ticket: D01 (CSM vs RT on transmissive + alpha-masked casters: ticket 44, same sites); the rays (18a); transparent receivers
+of CSM shadows (15b).
+
+Round 1 changes: M3/A5 (SHD-2 gated verbatim with decision 12's control), split from 18 (CSM part), N2, N17 (01; 08 and 09b for
+`blend-ghost`).

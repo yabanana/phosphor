@@ -15,7 +15,7 @@ owner in the decision batch), **off-topic** (outside F16, with the reason).
 | ID | Residue | Evidence | Disposition |
 |---|---|---|---|
 | R01 | glTF `alphaMode BLEND` is rendered opaque; the mode is lost at parse time (only `alphaCutoff` survives) | `src/scene/gltf_loader.cpp:525-527`, `src/scene/gltf_material_extensions.cpp:184` | ticket (blend mode end to end) |
-| R02 | Khronos corpus models with BLEND rendered opaque: ClearCoatTest label planes, DiffuseTransmissionTest "textbehind" | `tools/f15_corpus_notes.json:13,195` | ticket (corpus re-run); owner (new baselines for these two models) |
+| R02 | Khronos corpus models with BLEND rendered opaque: ClearCoatTest label planes, DiffuseTransmissionTest "textbehind", and (not in the notes) the BLEND "Guides Material" of IridescenceDielectricSpheres and IridescenceMetallicSpheres | `tools/f15_corpus_notes.json:13,195`, `:151-168` | ticket 43 (corpus re-run; new baselines for the four models decided by the owner, G1) |
 | R03 | The corpus test fixture and the notes quote the warning text | `tools/test_f15_corpus.py:14,33`, `tools/f15_corpus_notes.json` | ticket (same commit as R01) |
 | R04 | "Future translucent rendering (F16) follows both phases" of the two-phase culling | `docs/RENDERING_F7_F8.md:52` | ticket (transparent candidates follow phase A and B; contract in the spec) |
 | R05 | F8.7 motion-quality suite must be extended "quando arrivano ... trasparenze (F16)" | `docs/ROADMAP.md:458` | ticket (temporal clips for transparency, particles, decals) |
@@ -28,15 +28,15 @@ owner in the decision batch), **off-topic** (outside F16, with the reason).
 
 | ID | Residue | Evidence | Disposition |
 |---|---|---|---|
-| R10 | Blended transparency, OIT, the opaque colour pyramid, liquids and dispersion "belong to F16" | `docs/adr/0004-transmission-rt-in-f15-raster-in-f16.md:10-11` | ticket (pyramid, raster refraction, liquids); owner (dispersion) |
-| R11 | Without `--rt on` transmitted radiance comes from probes or the environment (declared approximation) | `shaders/reflection_common.h:225-242`, `src/renderer/material_support.cpp:130-159` | ticket (raster refraction from the opaque colour pyramid); owner (does it replace the `--rt off` model by default: new baselines) |
+| R10 | Blended transparency, OIT, the opaque colour pyramid, liquids and dispersion "belong to F16" | `docs/adr/0004-transmission-rt-in-f15-raster-in-f16.md:10-11` | ticket 23–29 (pyramid, raster refraction, liquids, dispersion; owner C2, C3: liquids and dispersion in) |
+| R11 | Without `--rt on` transmitted radiance comes from probes or the environment (declared approximation) | `shaders/reflection_common.h:225-242`, `src/renderer/material_support.cpp:130-159` | ticket 24–27 (raster refraction from the opaque colour pyramid as `--transmission raster`; owner C1: `auto` keeps the F15 `--rt off` model, no new baselines) |
 | R12 | The shallow-water case was left out of F15 | `.scratch/f15/review-2026-11-13.md:9`, decision 11 amendments | ticket (liquid fixture with a declared reference) |
 | R13 | Dispersion: `KHR_materials_dispersion` is not parsed and a required one refuses the asset; "candidate for F16.2" | `src/scene/gltf_material_extensions.cpp:32-35,398-419`, `.scratch/f15/decisions/01-khr-material-extensions.md:44`, `tests/test_gltf_loader.cpp:534-546` | owner (in or out) |
 | R14 | Rough-glass temporal ROIs (roughness <= 0.3) are out of the F13.6 gate by owner decision; named fix: a sub-pixel, gradient-aware history | `docs/F15_HANDOFF.md:34,233`, `.scratch/f15/issues/13-transmission-and-volume.md` status line | owner (in F16 or not; it belongs to the RT transport and its denoiser, not to raster transparency) |
 | R15 | Virtual-image reprojection (EDGE/F16) | `docs/opt-log.md` ("virtual-image reprojection (EDGE/F16)"), ticket 13 | owner, together with R14 (the endpoint-matched history already closed the smooth case: p95 0.0230 / 0.0234 / 0.0307 vs 0.06, `docs/F15_HANDOFF.md:94,300`) |
 | R16 | Exclusion (a): AO, froxel fog, ReSTIR reconnection and sky rays see glass as opaque | `docs/F15_HANDOFF.md:32-33,238`, `src/renderer/material_support.cpp:141-142,155` | owner (kept as is for F15 glass; the same rule proposed for blended surfaces) |
 | R17 | Exclusion (b): secondary RT hits are shaded with the base reduction | `docs/F15_HANDOFF.md:33,238` | owner (decals and blended surfaces at secondary hits: proposed exclusion) |
-| R18 | Transmission cost: +12.24 ms frame p50 on the chess back-light rig (`Local clustered RT shading` +9.24) | `docs/F15_HANDOFF.md:182,197` | off-topic as an optimisation (F15 follow-up); owner (whether raster refraction is offered as a cheaper selectable mode with `--rt on`) |
+| R18 | Transmission cost: +12.24 ms frame p50 on the chess back-light rig (`Local clustered RT shading` +9.24) | `docs/F15_HANDOFF.md:182,197` | off-topic (the cost of the F15 RT transport is an F15 follow-up; owner C1: the raster transport is selectable with `--rt on` through `--transmission raster`, ticket 24, without a cost claim) |
 | R19 | CSM transmittance map: single layer, fog with CSM sees glass as opaque | `docs/F15_HANDOFF.md:239`, `src/renderer/shadow_math.h:68-79` | owner (blended casters in the map: inside or excluded) |
 | R20 | One Fresnel-chosen transmission sample per pixel, <= 4 crossings | `docs/F15_HANDOFF.md:237` | off-topic (F15 contract, unchanged) |
 | R21 | Transmission, volume and volumetric subsurface are not blendable in layer stacks | `docs/F15_HANDOFF.md:241-242` | off-topic (F15.4) |
@@ -46,7 +46,7 @@ owner in the decision batch), **off-topic** (outside F16, with the reason).
 | ID | Residue | Evidence | Disposition |
 |---|---|---|---|
 | R22 | F14.5 weather "remains unactivated pending real particle/material consumers"; `docs/plans/F14.md:16` "Particelle del meteo integrate quando disponibili" | `docs/implementation/F13-F14-INCREMENTAL-HANDOFF.md:69`, `docs/F10_F14_HANDOFF.md:36` | off-topic (F14.5 stays a candidate that the owner has not activated; F16.3 only has to leave an emitter contract weather could use) |
-| R23 | Roadmap says particles are lit "dalla radiance cache"; the F12 radiance cache is a sparse hash of outgoing surface radiance, and the world-point lookup is `giIrradiance` on the DDGI atlas, called only from compute kernels | `shaders/gi_cache_common.h:33-47`, `shaders/gi_common.h:51-79` | ticket (particle lighting from the DDGI irradiance field); owner (reading of "radiance cache" confirmed) |
+| R23 | Roadmap says particles are lit "dalla radiance cache"; the F12 radiance cache is a sparse hash of outgoing surface radiance, and the world-point lookup is `giIrradiance` on the DDGI atlas, called only from compute kernels | `shaders/gi_cache_common.h:33-47`, `shaders/gi_common.h:51-79` | ticket 35a (particle lighting from the DDGI irradiance field; owner E7: "radiance cache" read as the DDGI field) |
 | R24 | GI is off by default and needs `--rt on` and a non-legacy lighting mode | `src/core/launch_options.h:463`, `src/core/launch_options.cpp:1370,1423` | ticket (declared ambient when GI is off: particles and blended surfaces use the declared environment) |
 | R25 | An unbounded emissive mesh once hung clustered DI (fix: 128 lights per pixel, stratified) | `docs/implementation/F13-F14-CLOSURE-2026-11-12.md:125` | owner (emissive particles as lights: proposed exclusion; particles never enter `LocalLightScene`) |
 
@@ -55,7 +55,7 @@ owner in the decision batch), **off-topic** (outside F16, with the reason).
 | ID | Residue | Evidence | Disposition |
 |---|---|---|---|
 | R26 | Material albedo / normal / roughness are computed at three independent sites (guides kernel, resolve, indexed-overflow fragments); the F13.1 overflow-emission defect and review M5 are the precedent | `shaders/visibility_resolve.metal:432-525`, `:105-218`, `shaders/forward_surface.inc:128,165,226,258` | ticket (one decal function shared by the three sites, forced-overflow equality gate) |
-| R27 | Analytic derivatives exist in the resolve; forward pipelines diverge between generic and specialised variants in texture filtering (OPT-2.0) | `src/renderer/visibility_math.h:37-71`, `CLAUDE.md` (post-F8 review) | ticket (decal gradients are analytic at all three sites, never raster derivatives) |
+| R27 | Analytic derivatives exist in the resolve; forward pipelines diverge between generic and specialised variants in texture filtering (OPT-2.0) | `src/renderer/visibility_math.h:37-71`, `CLAUDE.md` (post-F8 review) | ticket 39 (decal UV gradients analytic at every site from the pixel ray differential and the geometric plane; deviation recorded by 38c: the overflow fragments take the plane normal from the per-triangle `cross(dfdx(worldPos), dfdy(worldPos))` — no 2×2 block across a depth discontinuity, but not decision 09's "no raster derivative"; support id `overflow_fragments_plane_from_triangle_derivatives`) |
 | R28 | Secondary RT hits read `materials[]` directly | code map 2, section 4 | owner (decals at secondary hits: proposed exclusion, same as R17) |
 
 ### 1.5 Method, tooling and budgets inherited from F15
@@ -64,7 +64,7 @@ owner in the decision batch), **off-topic** (outside F16, with the reason).
 |---|---|---|---|
 | R29 | Every roadmap box F15.1–F15.4 is unticked; open items by owner decision (`combo-all-lobes-env`, chess subsurface bound, `aniso-narrow-sun`, archive build time, spot falloff on secondary paths) | `docs/F15_HANDOFF.md:206-233` | off-topic (F15 follow-ups, none touches transparency, particles or decals); F16 must keep their state unchanged (`f15_check` RED only by the two declared keys) |
 | R30 | The exact resolve module is the default for every scene with material features; identity is stated within one resolve module | `docs/F15_HANDOFF.md:124-135,152-154` | ticket (identity criterion of every F16 ticket names the module) |
-| R31 | Archive: 2663 pipeline descriptors, 495.9 MB; the all-architecture archive exceeded the 4 GiB fat limit and CI now builds 8 Apple9+ slices (3.98 GB, last slice offset 3.48 GB); the F15.2 archive build-time budget is not demonstrably met | `docs/F15_HANDOFF.md:190,224-225`, commit 06750122 | ticket (archive budget for F16 pipelines, measured before and after); owner (accepted growth) |
+| R31 | Archive: 2663 pipeline descriptors, 495.9 MB; the all-architecture archive exceeded the 4 GiB fat limit and CI now builds 8 Apple9+ slices (3.98 GB, last slice offset 3.48 GB); the F15.2 archive build-time budget is not demonstrably met | `docs/F15_HANDOFF.md:190,224-225`, commit 06750122 | ticket 01 and 45 (archive measured before and after; owner H3: at most +8 % descriptors, last slice offset < 3.8 GB) |
 | R32 | The forced-Apple9 battery step ran without `--pipeline-sync` and compared compile-timing artefacts | `docs/F15_HANDOFF.md:307-319` | ticket (every F16 capture uses `--pipeline-sync` and checks `fallbackDraws == 0`) |
 | R33 | The round-5 timing window was flagged disturbed; `f15_d2_aba.sh`, `f15_d2_rotation.sh`, `gpulock.py` and the quiet gate are not versioned in the repository | `docs/F15_HANDOFF.md:168-177`, code map 4 section 5 | ticket (versioned D2 band tool with the quiet gate, first in the graph) |
 | R34 | Two thresholds were fixed after the first measurement in F15 and the owner rejected two post-hoc fixture changes | `docs/F15_HANDOFF.md:231-232` | ticket (method: thresholds frozen in the spec; lesson 4) |
@@ -76,21 +76,31 @@ owner in the decision batch), **off-topic** (outside F16, with the reason).
 
 | ID | Finding | Evidence | Disposition |
 |---|---|---|---|
-| D01 | RT and CSM disagree on a transmissive AND alpha-masked caster: RT accumulates the transmittance of kept texels (ticket 14 closure), CSM keeps it an opaque-masked caster; the comment in `shadow_math.h` and the unit test `tests/test_shadows.cpp:320` still assert the old rule | `shaders/rt_intersections.metal:152-161`, `src/renderer/shadow_math.h:69-80` | ticket 44 (owner J2: fixed; the RT fixture `masked` run with CSM must fail before the fix) |
-| D02 | The support table still declares `csm_static_cache_keeps_casters_opaque` although the static cache renders the transmittance map since round 2 | `src/renderer/material_support.cpp:149,156`, `src/platform/metal/shadow_passes.cpp:281-287,618` | ticket 44 (owner J2) |
-| D03 | `RtPayloadLite` has no `static_assert`; comments still say "124-byte" payload while the pin is 128 | `shaders/rt_common.h:54-59`, `shaders/reflections.metal:416`, `shaders/shadows.metal:516` | ticket 02 (assert) and ticket 44 (comments); F16 must not grow either payload |
-| D04 | The subsurface walk's shadow rays see glass as opaque, which is not in the declared exclusion list (a) | `shaders/subsurface_walk.metal:185` (to be re-read: round 3 added a transmitted exit shadow ray, cf21330) | off-topic unless confirmed on 06750122; recheck in the code map verification |
+| D01 | RT and CSM disagree on a transmissive AND alpha-masked caster: RT accumulates the transmittance of kept texels (ticket 14 closure), CSM keeps it an opaque-masked caster; the comment in `shadow_math.h` and the unit test `tests/test_shadows.cpp:320` still assert the old rule | `shaders/rt_intersections.metal:152-161`, `src/renderer/shadow_math.h:69-80` | ticket 44a (owner J2: fixed; the RT fixture `masked` run with CSM must fail before the fix) |
+| D02 | The support table still declares `csm_static_cache_keeps_casters_opaque` although the static cache renders the transmittance map since round 2 | `src/renderer/material_support.cpp:149,156`, `src/platform/metal/shadow_passes.cpp:281-287,618` | ticket 44b (owner J2) |
+| D03 | `RtPayloadLite` has no `static_assert`; comments still say "124-byte" payload while the pin is 128 | `shaders/rt_common.h:54-59`, `shaders/reflections.metal:416`, `shaders/shadows.metal:516` | ticket 02 (assert) and ticket 44b (comments, `rg -n "124-byte" shaders src` incl. `src/platform/metal/feature_pipelines.h:91`); F16 must not grow either payload |
+| D04 | The subsurface walk's shadow rays see glass as opaque, which is not in the declared exclusion list (a) | `shaders/subsurface_walk.metal:32-35` on 06750122: the glass variant `subsurface_walk_glass` (served while the scene's feature union has transmission) traces a transmitted exit shadow ray (`RT_PROBE_SHADOW_TRANSMITTED`, full `RtPayload`); the plain variant's opaque shadow ray is exact without glass | off-topic (not reproduced on 06750122: closed by the re-read of round 1; ticket 46 quotes it in the residue audit) |
 | D05 | `docs/plans/SEQUENCING.md` does not mention F16; its dependencies (F8, F12, F15) live only in `docs/plans/dependencies.json:200-207` | code map 4, section 8 | ticket (A8: the rewritten plan states them) |
-| D07 | The indexed-overflow lit fragments pass a black declared environment and a zero sun angular radius to `shadeSurface`, while the resolve passes the declared values | `shaders/forward_surface.inc:190` vs `shaders/visibility_resolve.metal:285` | ticket 44 (owner J2: fixed in F16 with a fixture that fails first) |
+| D07 | The indexed-overflow lit fragments pass a black declared environment and a zero sun angular radius to `shadeSurface`, while the resolve passes the declared values | `shaders/forward_surface.inc:190` vs `shaders/visibility_resolve.metal:285` | ticket 44c (owner J2: fixed in F16 with a fixture that fails first, `tools/f16_overflow_environment_check.sh`) |
 | D06 | `GLOSSARY.md` has no term for transparency, visibility buffer, overflow, reactive mask | code map 4, section 9 | ticket (glossary entries with the spec) |
 
 ## 2. Code map
 
-(Filled after the re-verification of `research/code-map/01..04` against
-06750122: load-bearing facts with `file:line`, structs, buffers, pipelines,
-graph passes, barriers and consumers touched by F16.)
+The re-verification against 06750122 is carried by the tickets: every
+`Contracts touched` section names its `file:line` and consumers and was
+re-checked against the code in refinement round 1 (reviews `reviews/round-1-*.md`).
+Facts of the code maps that changed a disposition above: D04 (re-read,
+`shaders/subsurface_walk.metal:32-35`, off-topic); D07 (confirmed,
+`shaders/forward_surface.inc:190` vs `shaders/visibility_resolve.metal:285`).
 
 ## 3. Known defects reproduced as fixtures
 
-(Filled with the decision batch: only the defects the owner puts inside F16
-become fixtures that fail before the fix.)
+Owner J2 (2026-11-19) puts D01, D02, D03 and D07 inside F16, each with a
+fixture that fails first, in separate commits:
+
+| defect | ticket | fixture that fails before the fix |
+|---|---|---|
+| D01 | 44a | `tools/f15_transport_check.py masked` with the CSM arm (right half T ≈ 0 against the tint) and the inverted `tests/test_shadows.cpp:320` |
+| D02 | 44b | doctest: the transmission entry of `currentSupportTable()` without `csm_static_cache_keeps_casters_opaque` |
+| D03 | 02 (assert), 44b (comments) | `static_assert(sizeof(RtPayloadLite) == 16)`; `rg -n "124-byte" shaders src` empty |
+| D07 | 44c | `tools/f16_overflow_environment_check.sh`: forced-overflow vs meshlet HDR on a lit rig with a declared environment |

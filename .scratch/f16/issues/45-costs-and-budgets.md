@@ -1,129 +1,193 @@
 # 45: Costs: budgets per feature, D2 band, archive, memory
-Roadmap: F16.1–F16.4 (decision 13)   Blocked by: 01 — band tool, quiet gate, archive metrics, base binary; 11–22, 26–29, 31–35, 38–42 — the code whose cost is measured (index); 43 — no archive miss left on real content   Blocks: 46
-Status: ready after its blockers — nothing measured. The budgets are those of decision 13, "proposed … frozen by the owner's answer"
-(owner items H1–H3): the ticket does not start before the answer is recorded. A missed budget makes the ticket partial and goes back to
-the owner; no budget is widened after its measurement.
+Roadmap: F16.1–F16.4 (decision 13)
+Blocked by: 01 — `tools/f16_band.py` (5-replica paired rotation), `tools/quiet_gate.py`, `tools/gpu_lock.py`,
+`tools/f16_archive_metrics.py`, the frozen base binary `build/f16-base/phosphor` and the known-cost control; 03 — `memory.categories`
+(per-category bytes, the MiB budgets are read from it) and `transparency.opaque_depth_bytes`; 04 — bench class `TransparencyValidation`
+(the cost rigs below are added to it) and the `cost-` exclusion of its bench-versus-runner test; 23b — the "Opaque depth copy" pass and
+its texture (row 6, review M13, directive N17); 37 — the rig `cost-decals` (frozen there, review m5); and every ticket that changes engine
+code or shaders, because row 1 is the Sponza D2 band of record of the final tree and rows 2–11 measure the final feature code: 06, 07, 08,
+09a, 09b, 10–13, 14a, 14b, 15a, 15b, 16–20, 22, 23, 24, 26, 27, 27b, 28, 29, 30, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 36, 38a, 38b1,
+38b2, 38c, 39, 40, 41, 42, 44a, 44b, 44c; 43 — no archive miss left on real content before the archive row is measured.
+Blocks: 46
+Status: ready (round 1 corrected) — nothing measured. Budgets FROZEN by the owner (H1–H3, decision 13): a missed budget makes the
+ticket partial and goes back to the owner; no budget is widened after its measurement.
 
-Objective: every row of the budget table of decision 13 is measured once on the final tree, each with its named fixture, its command
-and its A arm, in quiet-gated windows, and compared with the frozen number; the result is one table (measured, budget, verdict, window
-state) in `docs/perf-log.md` and in the handoff.
+Objective: every row of the budget table of decision 13 (eleven rows, including the opaque depth copy) is measured once on the final
+tree, each with its named fixture, its command and a valid A arm (the `/bg` twin of decision 13), in quiet-gated windows, and compared
+with the frozen number; the result is one table (measured, budget, verdict, window state, binary sha256) in `docs/perf-log.md` and in
+the handoff.
 
-Contracts touched:
-- New `tools/f16_costs.py` (`plan | run | summarize`) on the model of `tools/f15_costs.py` (items `:59-150`, `command` `:154-179`,
-  A/B schedule `:182-191`, report reading `:207-224`, lock and resume `:429-462`), using `tools/quiet_gate.py`, `tools/gpu_lock.py`
-  and the report fields of ticket 01 (`gpu_ms.p50`, `passes[].gpu_ms.p50`, `gpu_allocations`, `pipelines.measured.fallbackDraws`), plus
-  `rendering.engine_resource_bytes_last` (`src/diagnostics/bench_report.cpp:340`) for memory. New `tools/test_f16_costs.py`.
-- `src/testbench/transparency_validation.cpp` (ticket 04): the cost rigs below; `tests/test_transparency_validation.cpp` (names, pixel
-  coverage of each rig computed on the CPU).
+## Contracts touched
+- New `tools/f16_costs.py` (`plan | run | summarize`) on the model of `tools/f15_costs.py` (items `:59-150`, `command` `:154-179`, A/B
+  schedule `:182-191`, report reading `:207-224`, lock and resume `:429-462`), importing the rotation of `tools/f16_band.py` (01: 5
+  replicas, order reversed every replica, 20 s rest), `tools/quiet_gate.py` and `tools/gpu_lock.py`; reads the report fields
+  `gpu_ms.p50`, `passes[].gpu_ms.p50`, `gpu_allocations`, `pipelines.measured.fallbackDraws`, `memory.categories.<name>.bytes_max` and
+  `transparency.opaque_depth_bytes` (03). New `tools/test_f16_costs.py` (stdlib `unittest`, no GPU), registered in
+  `tests/CMakeLists.txt` next to the `f16_band` test of 01.
+- `src/testbench/transparency_validation.cpp` (04): the cost rigs below and their `/bg=1` twins (a scenario argument that omits the
+  feature's primitives, decision 13); `tests/test_transparency_validation.cpp`: names and the CPU pixel coverage of each rig. The rig
+  `cost-decals` is NOT redefined here: it is frozen by 37 and used as is.
 - `tools/f16_check.py`: nothing (cost rigs are not gate keys; the bench-versus-runner test excludes the `cost-` prefix, as
   `tests/test_material_validation.cpp:184-214` excludes the F15 cost twins).
 - `docs/perf-log.md` (one entry), `docs/opt-log.md` only if a measured fix is adopted. No shader, layout, constant or pipeline here.
-- Consumers: 46 (battery row and handoff table).
+- Consumers: 46 (row 19 of its battery and the handoff table).
 
-Cost rigs (1920×1080; camera (0, 1, 5) looking at (0, 1, 0); room = lit floor y = 0 and walls at z = −3, x = ±6, albedo 0.5,
-roughness 0.5; sun towards (−0.45, 0.55, 0.70) normalised, 3 W/m², environment 0.5: the corpus rig values, `tools/f15_corpus.py:8-9`,
-`tools/f15_transport_check.py:401`; every blended pane lit, base colour (0.8, 0.8, 0.8), alpha 0.5, roughness 0.5; pixel rectangles
-placed as in ticket 04; `/bg=1` omits the feature's primitives):
+## Cost rigs (1920×1080)
+Common scene: camera (0, 1, 5) looking at (0, 1, 0), fovY 60°, near 0.1; room = lit floor y = 0 and walls at z = −3, x = ±6,
+albedo 0.5, roughness 0.5; sun towards normalize(−0.45, 0.55, 0.70), 3 W/m², declared environment 0.5 (the corpus rig values,
+`tools/f15_corpus.py:8-9`, `tools/f15_transport_check.py:401`; accepted by the launcher with `--lighting-denoise custom`,
+`src/core/launch_options.cpp:1391`); every blended pane lit, base colour (0.8, 0.8, 0.8), alpha 0.5, roughness 0.5, featureless;
+pixel rectangles placed as in ticket 04 (screen-space placement at the stated depth); `/bg=1` omits the feature's primitives and
+keeps everything else (decision 13's A arm: a `--transparency off` arm would draw the same surfaces opaque).
 
 | rig | content |
 |---|---|
-| `cost-quad64` | one blended quad on pixels (928, 508)–(992, 572) at 3.0 m |
+| `cost-quad64` | one blended quad on pixels (928, 508)–(992, 572) at 3.0 m (the 64×64 px quad of decision 13) |
 | `cost-pane-1`, `cost-pane-2` | one / two full-screen blended panes at 3.0 m and 3.5 m |
-| `cost-four-panes` | four panes at 3.0, 3.2, 3.4, 3.6 m covering the left half, the right half, the top half, the bottom half: every pixel has exactly two fragments |
-| `cost-glass-pane` | one thin-walled transmissive pane (transmission 1, ior 1.5, roughness 0.2) on the left half at 3.0 m, `--transmission raster` |
-| `cost-particles` | 16 lit, alpha-blended box emitters in a 4 × 4 grid, lifetime 4 s, rate = capacity / 4 s, radius 10.7 mm (4 px at 5 m); 65 536 alive after 240 fixed steps; `/n=1048576` with `--particle-capacity 1048576` |
-| `cost-decals` | 64 decals with constant parameters and all six channels, an 8 × 8 grid of 90 × 90 px footprints on the back wall (518 400 px = 25 % of the screen) |
+| `cost-four-panes` | four panes at 3.0, 3.2, 3.4, 3.6 m covering the left half, the right half, the top half, the bottom half: every pixel has exactly two fragments, each pane 50 % of the screen (decision 13: "4 lit blended panes, each 50 % of the screen") |
+| `cost-glass-pane` | one thin-walled transmissive pane (transmission 1, ior 1.5, roughness 0.2) on the left half at 3.0 m, `--transmission raster`; its volume flag is off but the raster transport's foreground test (27b) is a consumer of the opaque depth copy, so the copy and the pyramid are both present |
+| `cost-particles` | 16 lit, alpha-blended box emitters in a 4 × 4 grid, lifetime 4 s, rate = capacity / 4 s, radius 10.7 mm (4 px at 5 m), depth ordering on, no collision, no soft fade; 65 536 alive after 240 fixed steps; variant `/n=1048576` with `--particle-capacity 1048576` (reported) |
+| `cost-decals` | frozen by 37: 64 constant decals, all six channels, 120 × 67.5 px footprints on the back wall = 518 400 px = 25.0 % of the screen |
 
-Common command (A and B differ only as the table below says): `<binary> --scene procedural --bench 2 --material-scenario <rig>
+Common command (A and B differ only as the table says): `<binary> --scene procedural --bench 2 --material-scenario <rig>
 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi --gi-grid 16x8x16 --gi-rays 64
---reflections off --ao off --lighting-denoise custom --fog on --post --upscaler native --resolution 1920x1080 --frames 256 --warmup 384
---fixed-timestep --offscreen --no-ui --no-vsync --gpu-timing-serial --pipeline-sync --report <run>.json` (RT sun, DDGI and fog as the
-budget row names them; 384 warm-up frames cover the 240 steps of the particle rig). Schedule: the paired rotation of ticket 01, 3
-replicas, one quiet-gate window per row.
+--reflections off --ao off --lighting-denoise custom --fog on --post --upscaler native --resolution 1920x1080 --frames 256
+--warmup 384 --fixed-timestep --offscreen --no-ui --no-vsync --gpu-timing-serial --pipeline-sync --report <run>.json` (RT sun, DDGI
+and fog as decision 13's lit-pane row names them; 384 warm-up frames cover the 240 steps of the particle rig). Schedule: the paired
+rotation of 01 with its defaults (5 replicas, order reversed every replica), one quiet-gate window per row; the row's statistic is the
+median over the 5 replicas of the per-replica GPU p50 delta (decision 13: "same rotation, GPU p50 delta"); per-pass rows take the
+median over replicas of the pass p50.
 
-Budget rows (numbers copied from decision 13):
+## Budget rows (every row of decision 13, numbers copied verbatim)
 
-| # | item | A arm | B arm | measure | budget |
+| # | decision-13 item | A arm | B arm | measure | budget |
 |---|---|---|---|---|---|
-| 1 | Sponza D2 band | base binary 06750122 | final binary | `tools/f16_band.py`: median of three GPU p95 deltas; absolute GPU p95; allocations | <= 0.10 ms; <= 16.67 ms; 0 |
-| 2 | pass present, negligible coverage | `cost-quad64/bg=1` | `cost-quad64` | GPU p50 delta; engine bytes delta | <= 0.40 ms; <= 20 MiB |
-| 3 | lit blended coverage per full-screen pane (decision 13: "per full-screen-equivalent layer") | `cost-pane-1` | `cost-pane-2` | GPU p50 delta | <= 1.2 ms |
-| 4 | four panes | `cost-four-panes/bg=1` | `cost-four-panes` | GPU p50 delta | <= 2.8 ms |
-| 5 | opaque colour pyramid at 1080p | — | `cost-glass-pane` | p50 of the pass "Opaque colour pyramid"; bytes of the pyramid resource (`--dump-graph`) | <= 0.50 ms; <= 24 MiB |
-| 6 | raster glass, one pane on 50 % | `cost-glass-pane/bg=1` | `cost-glass-pane` | GPU p50 delta | <= 1.6 ms |
-| 7 | particles, 65 536 alive, 4 × 4 px, lit, ordered | `cost-particles` + `--particles off` | `cost-particles` | sum of the p50 of the particle compute passes; p50 of "Transparency" + "Transparency composite"; engine bytes delta | <= 0.8 ms; <= 1.5 ms; <= 12 MiB |
-| 8 | decals, 64 on 25 % | `cost-decals` + `--decals off` | `cost-decals` | p50 delta of "Material resolve" + the guides pass; p50 of "Decal tile mask"; engine bytes delta | <= 0.6 ms; <= 0.05 ms; <= 1 MiB |
-| 9 | pipeline archive | — | final tree | `tools/f16_archive_metrics.py`: descriptors; last slice offset of the floor archive | <= 2876; < 3.8 GB (3.8e9 B) |
-| 10 | struct and payload growth | — | final tree | `sizeof` asserts (ticket 02) | `GPUMaterial` 80, `GPUDISurface` 96, `RtPayload` 128, `RtPayloadLite` 16 |
+| 1 | Sponza D2 regression band | base binary 06750122 (`build/f16-base/phosphor`) | final binary | `tools/f16_band.py` with its defaults: 5-replica paired rotation, median of the per-replica GPU p95 deltas; absolute GPU p95 of the final arm; GPU allocations in measured frames | <= 0.10 ms; <= 16.67 ms; 0 |
+| 2 | Transparency pass present, negligible coverage (one 64×64 px blended quad) | `cost-quad64/bg=1` | `cost-quad64` | GPU p50 delta; `memory.categories` bytes delta (sum over categories, `bytes_max`) | <= 0.40 ms; <= 20 MiB |
+| 3 | Lit blended coverage, per full-screen-equivalent pane at 1080p (RT sun, DDGI, fog) | `cost-pane-1` | `cost-pane-2` | GPU p50 delta (one more full-screen pane; the fixed cost of the pass cancels) | <= 1.2 ms |
+| 4 | Fixture "four panes" (4 lit blended panes, each 50 % of the screen) | `cost-four-panes/bg=1` | `cost-four-panes` | GPU p50 delta | <= 2.8 ms |
+| 5 | Opaque colour pyramid at 1080p | — (pass absent in the A arm by construction) | `cost-glass-pane` | p50 of the pass "Opaque colour pyramid"; `memory.categories` bytes of the pyramid (transient category) cross-checked with `--dump-graph` | <= 0.50 ms; <= 24 MiB |
+| 6 | Opaque depth copy at 1080p (R32F) | — (pass absent in the A arm) | `cost-glass-pane` | p50 of the pass "Opaque depth copy" (23b); `transparency.opaque_depth_bytes` (03, 23b) cross-checked with `--dump-graph` | <= 0.05 ms; <= 8 MiB |
+| 7 | Raster glass fixture (one pane, 50 % of the screen, with pyramid) | `cost-glass-pane/bg=1` | `cost-glass-pane` | GPU p50 delta | <= 1.6 ms |
+| 8 | Particles, 65 536 alive, mean 4×4 px, lit, ordered | `cost-particles/bg=1` | `cost-particles` | (a) sum of the p50 of the particle compute passes (update, compaction, spawn, order, lighting); (b) p50 of "Transparency" + "Transparency composite" in B minus the same passes in A (in `/bg=1` the pass is absent: (b) = their p50 in B); (c) `memory.categories` bytes delta | (a) <= 0.8 ms; (b) <= 1.5 ms; (c) <= 12 MiB |
+| 9 | Decals, 64 decals covering 25 % of the screen | `cost-decals/bg=1` | `cost-decals` | (a) p50 delta of "Material resolve" + "Pre-resolve material lighting guides"; (b) p50 of "Decal tile mask"; (c) `memory.categories` bytes delta | (a) <= 0.6 ms; (b) <= 0.05 ms; (c) <= 1 MiB |
+| 10 | Pipeline archive | — | final tree | `tools/f16_archive_metrics.py`: descriptors of `shaders/pipelines.mtl4-json`; last slice offset of the floor (8 Apple9+ slices) archive | <= +8 % (2663 → <= 2876); < 3.8 GB (3.8e9 B) |
+| 11 | Struct and payload growth | — | final tree | `sizeof` asserts (ticket 02) and `tests/test_f16_layouts.cpp` | none on `GPUMaterial` (80), `GPUDISurface` (96), `RtPayload` (128), `RtPayloadLite` (16) |
 
-Reported, not gated (decision 13): `cost-particles/n=1048576`; rows 2, 4, 6 also with `--transparency off` as the A arm (finding 1);
-per-pass p50 of every F16 pass on every rig; the D2 report's pass list (no F16 pass may appear in it).
+A arm validity (decision 13 names the `/bg` twin; findings 1 and 4 of round 0 and review m19 are settled by it): an A arm must not
+contain the measured feature — the tool checks that the A report's `passes[]` contains none of the F16 passes of the row (Transparency,
+Transparency composite, Opaque colour pyramid, Opaque depth copy, particle passes, Decal rows, Decal tile mask) and that its
+`decals.count_last`, `particles.alive_last`, `transparency.pass_present` are 0 / false; otherwise the run is invalid (exit 6).
 
-F16 path matrix: meshlet — every run (`--geometry-path mesh`); indexed overflow — N/A: a forced-overflow frame is a correctness path
-(13, 38), its cost is reported once on `cost-four-panes`, not budgeted; forced Apple9 — N/A: a forced path on the M5 is not an Apple9
-measurement (`docs/plans/HARDWARE_VALIDATION.md`, "Percorsi Apple9 sul M5"); `--rt on/off` — on (the budget rows name RT sun); the
-`--rt off` cost of rows 2–4 (CSM lookup) is reported; reconstruction — native (the D2 product path); the reactive-mask write of the
-MetalFX temporal mode is reported on `cost-quad64` with the unlit path if ticket 20 enabled it; fog/atmosphere/clouds — fog on in the
-rigs, all three on in D2; mirrored instances — N/A (no cost path); runtime activation — the hitch bound belongs to 22; partial render —
-N/A (12 reports its own cost); async-compute and graph-transients — N/A for timing (`--gpu-timing-serial`); scenes without the feature —
-row 1 and every `/bg=1` or `off` arm: the F16 passes must be absent from `passes[]` (checked by the tool; a run whose A arm contains an
-F16 pass is invalid).
+Reported, not gated (decision 13): `cost-particles/n=1048576`; rows 2, 4, 7 also with `--transparency off` as an informative second
+A arm (the opaque-drawn surfaces; not the budget arm); a textured `cost-decals/tex=1` (39's variant) and `cost-decals/attached=1`
+(41's variant); the cost of "Decal rows" on the attached variant; per-pass p50 of every F16 pass on every rig; the forced-overflow frame
+cost on `cost-four-panes` (one run with `--debug-meshlets 1 --debug-meshlets-corrupt count`); the `--rt off` cost of rows 2–4 (CSM
+lookup); the D2 report's pass list (no F16 pass may appear in it).
 
-Reference: the frozen base binary of ticket 01 for row 1; for rows 2–8 the A arm of the same binary in the same window. Noise: for each
-row an A/A pair (the A arm twice) is measured in the same window; a verdict is valid only when the A/A |delta| is below one third of
-the row's budget (checklist rule on measured noise), otherwise the row is re-run. Independent validation: the known-cost arm of ticket 01,
-re-run in the window of row 1.
+## F16 path matrix
+- meshlet: every run (`--geometry-path mesh`). Indexed overflow: N/A for budgets — a forced-overflow frame is a correctness path
+  (13, 38c); its cost is reported once on `cost-four-panes`.
+- forced Apple9: N/A — a forced path on the M5 is not an Apple9 measurement (`docs/plans/HARDWARE_VALIDATION.md`, "Percorsi Apple9
+  sul M5"; CLAUDE.md "never present a forced Apple9 path ... as M3/Base measurements").
+- `--rt on/off`: on (the budget rows name the RT sun); the `--rt off` cost of rows 2–4 is reported.
+- reconstruction: native (the D2 product path). MetalFX temporal: the reactive-mask write is reported on `cost-quad64` with the
+  unlit path (`--rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --fog off --post
+  --upscaler temporal`, N10), not budgeted; MetalFX denoised: N/A (excluded, owner B3).
+- fog / atmosphere / clouds: fog on in the rigs; all three on in D2 (row 1).
+- mirrored instances: N/A (no cost path of its own).
+- runtime activation: N/A here — the hitch bound belongs to 22 and 38c.
+- partial render: N/A (12 reports the cost at the cap).
+- async-compute and graph-transients: N/A for timing (`--gpu-timing-serial` serialises the queues); split encoding N/A.
+- scenes without the feature: row 1 and every `/bg=1` arm: the F16 passes must be absent from `passes[]` (checked by the tool).
 
-Gates:
-- [ ] Rows 1–8: measured <= budget, 0 GPU allocations and 0 fallback draws in every run, window not disturbed — negative controls: row 1
-      `known-cost` (must be outside the band); rows 2–8 `a-arm-clean` (the A arm's `passes[]` contains no F16 pass; a deliberately wrong
-      A arm, B run twice, must give a delta inside the A/A noise and is rejected by the tool as "no feature difference").
-- [ ] Row 9: descriptors <= 2876 and last slice offset < 3.8e9 B — negative control: the unit tests of ticket 01 (a script with 2877
+## Reference
+The frozen base binary of 01 for row 1; for rows 2–9 the `/bg=1` arm of the same binary in the same window. Noise: for each row an
+A/A rotation (the A arm against itself, same schedule) is measured in the same window; a verdict is valid only when the A/A |median
+delta| is below one third of the row's budget (checklist rule on measured noise), otherwise the row is re-run in a new window. For the
+per-pass rows (5, 6, 8a, 9b) the A/A rule is applied to the pass p50 across replicas (spread of the 5 replica values below one third of
+the budget). Independent validation: the known-cost arm of 01 (`--debug-gpu-cost N`) re-run in the window of row 1 must be reported
+outside the band.
+
+## Gates (frozen before measurement: decision 13, owner H1–H3)
+- [ ] Row 1: median of the five per-replica GPU p95 deltas <= 0.10 ms against main 06750122, absolute GPU p95 <= 16.67 ms, 0 GPU
+      allocations, window not disturbed — negative control: `known-cost` (01) in the same window must be reported outside the band.
+- [ ] Rows 2–9: each measured value <= its budget, 0 GPU allocations and 0 fallback draws in every run, window not disturbed, A/A
+      noise below one third of the budget — negative controls: `a-arm-clean` (the A arm containing an F16 pass is rejected, exit 6);
+      `no-difference` (B run against itself as if it were A: the tool must report "no feature difference" for the pass rows and a
+      delta inside the A/A noise for the frame rows, and refuse the verdict).
+- [ ] Row 10: descriptors <= 2876 and last slice offset < 3.8e9 B — negative control: the unit tests of 01 (a script with 2877
       descriptors, a fat header with a last offset of 3.9e9 B) fail.
-- [ ] Row 10: the four sizes — negative control: ticket 02's `layout-canary`.
-- [ ] Row 7 at 1 048 576 and the other reported values are published with their window state.
+- [ ] Row 11: the four sizes — negative control: ticket 02's `layout-canary`.
+- [ ] The reported values (above) are published with their window state.
 
-Feasibility: rows 2 and 3 rest on measurements (clear + resolve 0.04–0.08 ms, F16-S3; lookups 0.55–0.79 ms per full-screen pane, F16-S5); rows 4–8
-are estimates of decision 13 ("each ticket replaces its estimate with a measurement"): the feature tickets report their own cost
-first, so a miss is known before this ticket. Row 5 memory is arithmetic: 1920 × 1080 × 8 B = 15.8 MiB plus one third for the chain =
-21.1 MiB. Row 9: +8 % of 2663 is 213 descriptors; at 0.4975 GB per slice the last offset reaches 3.8e9 B at +9.1 %.
-Identity: N/A (measurement); the tool refuses a binary whose sha256 differs from the one recorded for the final battery.
-Determinism: declared statistical; the rigs and commands are deterministic, each window records load, busy processes and battery state.
-Cost: GPU time about 7 rows × (6 runs + 4 A/A runs) × 25 s ≈ 30 min, D2 5 min, the 1 048 576 run 2 min, floor archive build 435 s of
-CPU at full load (outside every timing window). No engine change, so no band of its own.
-Commands:
-- `python3 -I tools/test_f16_costs.py` (seconds); `python3 -I tools/f16_costs.py plan` (prints every command).
-- `python3 -I tools/f16_band.py run --out build/f16-costs/d2 --arm base=build/f16-base/phosphor --arm final=build/release/phosphor` and
-  the known-cost run of ticket 01 with `--control cost` (10 min, one quiet window).
-- `python3 -I tools/f16_costs.py run --out build/f16-costs/final --replicas 3` (takes the GPU lock itself; one quiet-gate window per
-  row; resumes); `python3 -I tools/f16_costs.py summarize --out build/f16-costs/final`.
-- `python3 -I tools/f16_archive_metrics.py --script shaders/pipelines.mtl4-json --archive build/release/shaders/phosphor-archive.metallib`;
-  `cmake -S . -B build/archive-floor -G Ninja -DCMAKE_BUILD_TYPE=Release -DPHOSPHOR_ARCHIVE_ARCHS=floor -DPHOSPHOR_SHADER_DEBUG_INFO=OFF &&
-  cmake --build build/archive-floor --target phosphor_archive -j 8 && python3 -I tools/f16_archive_metrics.py --fat
-  build/archive-floor/shaders/phosphor-archive.metallib`.
-- Battery: `python3 tools/battery_pause.py --status` before; `--rest 120 --low 40 --high 60` between rows; never start below 40 %.
-Timebox and fallback: one day. A row whose window is disturbed three times is recorded VOID and the ticket is partial. A row over budget
-is not optimised here: it is reported with its per-pass breakdown, and a targeted measured fix is a new ticket (CLAUDE.md, owner update
-2026-10-08: demonstrate the bottleneck, timebox one experiment, adopt only a measured benefit).
-Out of this ticket: the hitch bound of runtime activation (22); archive build TIME (an open F15 item, `docs/F15_HANDOFF.md:224-225`, not
-an F16 budget); physical Apple9 / T0 timing (`EXTERNAL_VALIDATION_PENDING`); costs of the F15 RT transport (unchanged).
+## Feasibility
+Rows 2 and 3 rest on measurements (clear + resolve 0.04–0.08 ms, F16-S3; lookups 0.56–0.79 ms per full-screen pane, F16-S5, quiet
+run); rows 4, 5, 7, 8, 9 are estimates of decision 13 ("each ticket replaces its estimate with a measurement and compares it with the
+budget frozen here"): 22, 23, 23b, 26, 33a/33b, 35a, 37–41 report their own numbers on the same rigs first, so a miss is known before
+this ticket. Row 5 memory: 1920 × 1080 × 8 B = 15.8 MiB plus one third for the chain = 21.1 MiB. Row 6: 1920 × 1080 × 4 B = 7.9 MiB;
+the copy is one read and one write per pixel (16 MiB of traffic, about 0.02–0.04 ms at the measured bandwidth; at risk from the bimodal
+cost of small compute encoders: compare per-replica minima, as recorded in the SoC findings). Row 10: +8 % of 2663 is 213
+descriptors; at 0.4975 GB per slice the last offset reaches 3.8e9 B at about +9.1 %.
 
-## Findings recorded while writing
+## Identity
+N/A (measurement). The tool refuses a binary whose sha256 differs from the one recorded for the final battery of 46 (one binary of
+record).
 
-1. Decision 13 defines the A arm of a feature fixture as `--transparency off`: with it the same surfaces are drawn OPAQUE, so B − A is
-   "blended minus opaque rendering of the surfaces", not the cost of the pass over the scene without them. Rows 2, 4 and 6 use the
-   `/bg=1` twin as A and report the `--transparency off` delta next to it.
-2. "Lit blended coverage, per full-screen-equivalent layer" has no measurement rule in decision 13: this ticket uses the difference
-   between two full-screen panes and one (fixed cost cancelled). Decision 13 also uses "layer" for a pane of blended coverage, a word
-   the glossary reserves for layer stacks.
-3. Memory "from the per-category accounting" is not in the report JSON (`docs/F15_HANDOFF.md:246-247`); the totals
-   (`engine_resource_bytes_last`) are used, and the transient heap can alias a new transient into existing space (delta 0).
-4. The budgets are still "proposed" (decision 13 status line): no row is frozen until the owner answers H1–H3.
-5. Decision 13 does not say whether the 64 decals of row 8 are textured; constant parameters are used.
+## Determinism
+Declared statistical; the rigs and commands are deterministic, each window records load, busy processes and battery state.
+
+## Cost
+No engine change, so no band of its own. GPU time: 8 timing rows × (10 rotation runs + 10 A/A runs) × about 25 s ≈ 70 min, D2 row
+(5 replicas × 2 arms + known-cost) ≈ 15 min, the 1 048 576 run 2 min, reported extras ≈ 15 min; floor archive build ≈ 435 s of CPU at
+full load (outside every timing window). Struct growth: none (this ticket only reads the asserts).
+
+## Commands (each tool takes the GPU lock itself; one GPU process at a time; quiet machine)
+- `python3 -I tools/test_f16_costs.py` (seconds, no GPU); `python3 -I tools/f16_costs.py plan --out build/f16-costs/final` (prints
+  every command, no GPU).
+- Row 1: `python3 -I tools/f16_band.py run --out build/f16-costs/d2 --arm base=build/f16-base/phosphor --arm
+  final=build/release/phosphor` and the known-cost run of 01 in the same window: `python3 -I tools/f16_band.py run --out
+  build/f16-costs/d2-known --arm base=build/f16-base/phosphor --arm cost=build/f16-base/phosphor,--debug-gpu-cost,<N of 01> --control
+  cost` (about 15 min, one quiet window).
+- Rows 2–9: `python3 -I tools/f16_costs.py run --out build/f16-costs/final` (5 replicas by default; one quiet-gate window per row;
+  resumes; about 70 min); `python3 -I tools/f16_costs.py summarize --out build/f16-costs/final`.
+- Row 10: `python3 -I tools/f16_archive_metrics.py --script shaders/pipelines.mtl4-json --archive
+  build/release/shaders/phosphor-archive.metallib`; `cmake -S . -B build/archive-floor -G Ninja -DCMAKE_BUILD_TYPE=Release
+  -DPHOSPHOR_ARCHIVE_ARCHS=floor -DPHOSPHOR_SHADER_DEBUG_INFO=OFF && cmake --build build/archive-floor --target phosphor_archive -j 8 &&
+  python3 -I tools/f16_archive_metrics.py --fat build/archive-floor/shaders/phosphor-archive.metallib` (never inside a timing window).
+- Row 11: `ctest --test-dir build/release -R "f16_layouts|pipeline" --output-on-failure`.
+- Battery: `python3 tools/battery_pause.py --status` before; `python3 tools/battery_pause.py --rest 120 --low 40 --high 60` between
+  rows; never start a timing row below 40 %.
+
+## Timebox and fallback
+One day of agent time (plus waits for quiet windows). A row whose window is disturbed three times is recorded VOID and the ticket is
+partial. A row over budget is not optimised here: it is reported with its per-pass breakdown, and a targeted measured fix is a new
+ticket (CLAUDE.md, owner update 2026-10-08: demonstrate the bottleneck, timebox one experiment, adopt only a measured benefit).
+
+## Effect on existing checks
+None (measurement only; no source change outside the bench rigs and the new tool). The rigs are new scenarios of the bench class; the
+bench-versus-runner test excludes `cost-`; `MaterialValidation` and every existing scenario list are unchanged.
+
+## Out of this ticket
+The hitch bound of runtime activation (22, 38c); archive build TIME (an open F15 item, `docs/F15_HANDOFF.md:224-225`, not an F16
+budget); physical Apple9 / T0 timing (`EXTERNAL_VALIDATION_PENDING`); costs of the F15 RT transport (unchanged).
 
 ## Proposed additions (for the planner)
+- Decision 13's per-pane row has no measurement rule: this ticket uses `cost-pane-2` minus `cost-pane-1` (fixed cost cancelled).
+- Decision 13 does not name a budget for "Decal rows" (attached decals, 41): reported, not gated.
+- The validity rule "A/A noise below one third of the budget" is the checklist's measured-noise rule applied to budgets; the
+  owner may confirm it.
+- The room, sun and environment of the cost rigs come from the corpus rig; no decision names them.
 
-- Confirm the A arms (finding 1), the per-pane rule (finding 2) and the validity rule "A/A below one third of the budget".
-- A `memory` object by category in report schema 13 (ticket 03), or a rule for transients (graph dump) for rows 2, 5, 7, 8.
-- Textured decals (checker base colour and a normal map) as a second, reported arm of row 8.
-- The sun and room of the cost rigs come from the corpus rig; no decision names them.
+## Round 1 changes
+- B3 / A1 / H1: row 1 and every feature row use the 5-replica paired rotation of 01 ("median of the five per-replica GPU p95
+  deltas"); the feature rows use the same rotation with the GPU p50 delta (decision 13).
+- M13 / N17: new row 6 "Opaque depth copy at 1080p (R32F) <= 0.05 ms, <= 8 MiB" on `cost-glass-pane` (pass p50 and
+  `transparency.opaque_depth_bytes`); blocked by 23b.
+- m5: the decal row uses the single rig `cost-decals` frozen by 37 (the geometry first written here did not fit the visible wall;
+  37 froze 120 × 67.5 px footprints with the same 25.0 % coverage).
+- m19: round-0 findings 1, 2, 4 removed (decision 13 is frozen, says "pane", names the `/bg` twin); every A arm is now a `/bg=1`
+  twin, including particles and decals (no `--particles off` / `--decals off` arms).
+- Memory from `memory.categories` (03, N15) instead of the engine total; transient aliasing no longer hides a delta.
+- Index row: blocked by 01, 03, 04, 23b, 37, 43 and every code ticket (with the split names), no longer by the removed ticket 21.
+- Rows renumbered to follow decision 13's table one to one (eleven rows).

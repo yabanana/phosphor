@@ -71,7 +71,7 @@ reference. Spike F16-S2 numbers are appended below.
 
 | gate | metric and ROI | threshold | negative control |
 |---|---|---|---|
-| OVF-1 forced overflow = meshlet | capture with `--debug-meshlet-capacity` forcing the indexed path vs the meshlet capture, same rig | unlit blended rigs: 0 ULP (same fragment function, same rows, same order for tied sort keys); lit rigs: mean abs <= 2e-3 (the F15 overflow rule) | blended instances left in the opaque overflow passes (must differ) |
+| OVF-1 forced overflow = meshlet | capture with `--debug-meshlets 1 --debug-meshlets-corrupt count` forcing the indexed path vs the meshlet capture, same rig (blended alpha 0.5 so the control can fail) | unlit blended rigs: 0 ULP (same fragment function, same rows, same order for tied sort keys); lit rigs: mean abs <= 2e-3 (the F15 overflow rule) | blended instances left in the opaque overflow passes (must differ) |
 
 ## Lighting of blended surfaces
 

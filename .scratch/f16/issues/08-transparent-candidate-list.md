@@ -1,118 +1,146 @@
-# 08: Transparent candidate list (blended instances leave the opaque list)
-Roadmap: F16.1   Blocked by: 06 — the candidate kernels test `MATERIAL_FLAG_BLEND` and the enable condition is `SceneStore::blendCount() > 0`   Blocks: 09b (draws the list), 11 (orders it), 13 (joint overflow gate)
-Status: ready — nothing written yet.
+# 08: Transparent candidate list (blended instances leave the opaque list; one transparent stream)
+Roadmap: F16.1   Blocked by: 06 — the kernels test `MATERIAL_FLAG_BLEND` and the enable condition is `SceneStore::blendedInstanceCount() > 0`; 02 — `GPUTransparentCounters`, the constant `TRANSPARENCY`; 03 — `--transparency` and the `tcount` corruption value; 04 — the OIT rigs and the runner the gates run through; 01 — lock and base references   Blocks: 09b (draws the list), 11 (orders it), 12 (counts its triangles), 13a / 13b (joint overflow gate), 24 (extends the predicate to raster-transport instances)
+Status: ready (round 1 corrected) — nothing written yet. One agent-day.
 
-Objective: with `--transparency on` on the visibility path and a blended material in the scene, the "Meshlet candidates" pass writes
-blended instances' meshlets into a second, transparent list with its own per-class ranges, indirect arguments and counters, removes them
-from the opaque list, and raises one joint overflow gate when either list overflows; `--debug-meshlets N` checks both lists against an
-extended CPU reference. Scenes without a blended material run the unchanged kernels (descriptors byte-identical).
+Objective: with `--transparency on` on the visibility path and a referenced blended instance in the scene, the "Meshlet candidates" pass
+writes the blended instances' meshlets into **one** transparent candidate list (one range, one set of indirect arguments for ONE draw:
+the spec's single transparent stream, directive A2), removes them from the opaque list, and raises one joint overflow gate when either
+list overflows; `--debug-meshlets N` checks both lists against an extended CPU reference. Scenes without a referenced blended instance run
+the unchanged kernels (descriptors byte-identical).
 
-Design (answers the planner's question "can the builder exclude blended instances cheaply and build a second list?"): yes, inside the
-existing kernels. `slotWeight` (`shaders/meshlet.metal:54-63`) already loads the material record for the class (`slotClass`, `:48-51`);
-behind `kTransparency & TRANSPARENCY_BLEND` it returns the weight on a second channel set when the material has `MATERIAL_FLAG_BLEND`.
-The count kernel then produces 6 sums per slot group instead of 3, the scan scans both triples and decides both overflows, the write
-kernel scatters each slot to its list. The second list is in (class, slot, meshlet) order — the same stable order as the opaque one;
-back-to-front order is **not** cheap here (it needs a per-instance key and a sort): ticket 11.
+Design: inside the existing kernels. `slotWeight` (`shaders/meshlet.metal:54-63`) already loads the material record for the class
+(`slotClass`, `:48-51`); behind `kTransparency & TRANSPARENCY_BLEND` a new predicate `slotTransparent(material)` (ticket 24 extends it
+with the raster-transport bits) routes the slot's weight to a fourth, class-agnostic channel. The count kernel produces 3 opaque sums per
+slot group (unchanged layout) plus 1 transparent sum in a separate array; the scan scans the opaque triples as today and the transparent
+singles with the same chunked pattern, decides both overflows; the write kernel scatters each slot to its list. The transparent list is in
+(slot, meshlet) order; back-to-front order needs a per-instance key and a sort: ticket 11. No per-class transparent regions: culling is off
+for the transparent draw and back faces of single-sided materials are discarded in the fragment (spec "One transparent draw stream", 09b).
 
 Contracts touched:
-- `shaders/meshlet.metal:54-63` `slotWeight` gains `thread bool& blended` (set only when `kTransparency & TRANSPARENCY_BLEND`, ticket 02's
-  constant; undefined ⇒ 0 ⇒ the code is absent, `shaders/variants.def:22-26`); `meshlet_cand_count` (`:66-87`) writes `groupSums[gid*3+c]`
-  for opaque and, with the constant, `groupSums[groups*3 + gid*3 + c]` for transparent; `meshlet_cand_scan` (`:137-169`) calls
-  `scanTriples` (`:92-123`) a second time on the transparent triples, writes the transparent ranges and arguments (same `writeArgs`
-  pattern, `:125-129`, and the 2D direct mesh-grid arguments `:157-159`), sets `overflow = opaqueSum > cap || transparentSum > cap`, and
-  on overflow zeroes **both** lists' counts and sets `gate[0] = 1` (`:165`) — the joint gate (spec "when either candidate list
-  overflows"); `meshlet_cand_write` (`:173-209`) writes a blended slot's meshlets to the transparent list (`ranges` of the transparent
-  block + its group offset), bounds-checked as `:199`. The phase-B kernels (`:222-288`) never see transparent candidates.
-- `src/renderer/meshlet_layout.h`: new kernel slots `MB_T_RANGES = 14`, `MB_T_ARGS = 15`, `MB_T_CANDIDATES = 16`, `MB_T_COUNTERS = 17`
-  (after `MB_B_LIST = 13`, `:101`; the static_assert at `meshlet.metal:32-35` grows); transparent block constants: ranges
-  `GPUMeshletDrawRange[SCENE_CULL_CLASSES]` (phase field `MESHLET_PHASE_A`), arguments `MESHLET_T_ARGS_WORDS = 3·3 + 3·3` (object-grid
-  then direct 2D mesh-grid, the opaque layout of `:55-59` for one phase), counters `{candidates, overflow}`. `GPUMeshletCullParams`
-  (`src/renderer/gpu_types.h:700-716`, 272 B) unchanged: the transparent list uses `candidateCapacity` (same upper bound).
-  `GPUMeshletCounters` unchanged (the transparent counters live in their own 2-word block).
-- `src/platform/metal/mesh_renderer.cpp:241-279` `ensureCapacity`: `FrameSet` (`mesh_renderer.h:125-137`) gains `tCandidates`
-  (cap × 8 B), `tRanges` (48 B), `tArgs` (72 B), `tCounters` (8 B), allocated through `context.memory()` only while the transparent list
-  is enabled (structure change, logged, outside measured frames: O7); `groupSums` doubles (`:264`). `:441-451` `addCandidatePass`: the
-  import size (`:440`) accounts for the transparent list; the profile string names the same three kernels. `:632-667`
-  `encodeCandidates`: binds the four new slots, clears `tCounters` with the existing fill (`:655`). New `MeshRenderer::Options` field /
-  setter `transparentList(bool)` and getters `transparentFrame(slot)`; the kernels `kCandCount_/kCandScan_/kCandWrite_` are requested a
-  second time with constant 28 = `TRANSPARENCY_BLEND` and served only when final (until then the base kernels run and the Transparency
-  pass is deferred — ticket 22's rule).
+- `shaders/meshlet.metal` (behind `kTransparency & TRANSPARENCY_BLEND`, ticket 02's constant; undefined ⇒ 0 ⇒ the code is absent,
+  `shaders/variants.def:22-26`):
+  - `slotWeight` (`:54-63`) gains `thread bool& transparent` (always false without the constant).
+  - `meshlet_cand_count` (`:66-87`): opaque `groupSums[gid*3 + c]` unchanged and excluding transparent slots; transparent `groupSums[groups*3
+    + gid]`.
+  - `meshlet_cand_scan` (`:137-169`): `scanTriples` (`:92-123`) as today, then `scanSingles` (same chunked carry pattern, one channel) on
+    `groupSums + groups*3`; `overflow = opaqueSum > cap || transparentSum > cap` (the joint gate, spec "either candidate list overflows →
+    the frame takes the indexed path"); on overflow both lists' counts are 0 and `gate[0] = 1` (`:165`); writes the transparent range
+    `{0, count, 2u, MESHLET_PHASE_A}` (the class word is informational: the object stage of 09b derives the class of each candidate from
+    its instance and material, `slotClass`), the object-grid arguments (`writeArgs` pattern `:125-129`) and the direct 2D mesh-grid
+    arguments (`:157-159` pattern, x <= 32768) of the ONE transparent draw, and `GPUTransparentCounters::candidates` / `overflow`.
+  - `meshlet_cand_write` (`:173-209`): a transparent slot writes its meshlets at `tGroupOffsets[gid] + intra-group prefix`, bounds-checked
+    as `:199`. The id corruption test `p.corruptId != 0u && pos == 0u` (`:205`) becomes `p.corruptId == 1u && …`; `p.corruptId == 2u` is
+    the new `tcount` corruption (ticket 03): the scan treats the transparent capacity as 0.
+  - The phase-B kernels (`:222-288`) never see transparent candidates.
+- `src/renderer/meshlet_layout.h:88-101`: kernel slots `MB_T_RANGE = 14` (one `GPUMeshletDrawRange`), `MB_T_ARGS = 15` (`u32[6]`: object
+  grid, then direct 2D mesh grid), `MB_T_CANDIDATES = 16` (`GPUMeshletCandidate[capacity]`), `MB_T_COUNTERS = 17`
+  (`GPUTransparentCounters`, ticket 02), `MB_BIND_COUNT` 14 → 18; the static_assert at `meshlet.metal:32-35` grows. `GPUMeshletCullParams`
+  unchanged by this ticket (the transparent list shares `candidateCapacity`; the triangle budget word of ticket 02 is written by 12).
+- `src/platform/metal/mesh_renderer.cpp:241-279` `ensureCapacity`: `FrameSet` (`mesh_renderer.h:125-137`) gains `tCandidates` (cap × 8 B),
+  `tRange` (16 B), `tArgs` (24 B), `tCounters` (32 B), allocated through `context.memory()` only while the transparent list is enabled
+  (structure change, logged, outside measured frames: O7); `groupSums` grows by `groups × 4 B` (`:264`). `:339-342`: `tcount` sets
+  `p.corruptId = 2`. `:440` the "Meshlet frame lists" import size grows by `cap × 8 + 72` B (the transparent buffers belong to the same
+  logical resource, bound by address); `:441-451` the pass keeps its accesses and profile string. `:632-667` `encodeCandidates`: binds the
+  four new slots and clears `tCounters` with the existing fill (`:655`). New `MeshRenderer::Options` field `transparentList(bool)`,
+  getters `transparentFrame(slot)` and `transparentCounters(slot)` (readback as `counters(u32 slot)`, `mesh_renderer.h:139`).
+- Activation without a wrong image (review M5c; decision 11 "nothing falls back to a wrong image silently"): the three kernels are
+  requested a second time with constant 28 = `TRANSPARENCY_BLEND` **with `loading = true`** (`PipelineCache::request`,
+  `src/platform/metal/pipeline_cache.h:89-91`: the caller waits for the final object, no flexible fallback) at the moment the transparent
+  list becomes enabled — scene load or the first frame whose presence flips. With the targeted archive update below the request is an
+  archive hit (no compile); a miss is a render-thread compile that ticket 22's activation script reports. So the list split never runs
+  on the base kernels while blended instances exist, and blended surfaces are never drawn opaque by the visibility path during activation.
 - Enable condition (engine, `src/app/engine.cpp:1710`, before `mesh_->prepareFrame`): `visibility && options.transparency &&
-  store.blendCount() > 0`. Legacy and mesh-forward paths never set it: blended materials stay opaque there (owner G3).
-- CPU reference: `src/renderer/meshlet_cull_reference.h:69-86` `buildCandidatesReference` gains `bool splitBlend` and returns a second
-  `MeshletListRef transparent`; `src/renderer/meshlet_check.cpp:110-121` compares the transparent ranges and list like the opaque ones
-  (message prefix "transparent"), and the joint gate (`counters.overflow` / transparent overflow word).
-- Consumers of the changed lists: visibility IDs index the opaque list only (`shaders/visibility_resolve.metal:18-22`), unchanged;
-  `Draw build` reads the gate (`shaders/gpu_scene.metal:178-185`, pass declared at `scene_renderer.cpp:427-430` after the candidate hook) — joint semantics, see ticket 13; the report
-  `MESHLET`/`SCENE` counters exclude blended meshlets (expected change for blended scenes only); `--debug-view meshlets|cull` no longer
-  shows blended meshlets (declared); ticket 09b's object stage reads `tRanges`/`tCandidates`; ticket 11 replaces the transparent write.
+  store.blendedInstanceCount() > 0` (presence = referenced blended instances, spec `:194-195`, review M5b). Legacy and mesh-forward paths
+  never set it: blended materials stay opaque there (owner G3).
+- CPU reference: `src/renderer/meshlet_cull_reference.h:69-86` `buildCandidatesReference` gains `bool splitTransparent` and returns a
+  second `MeshletListRef transparent` (one region, slot order); `src/renderer/meshlet_check.cpp:110-121` compares the transparent range and
+  list like the opaque ones (message prefix "transparent") and the joint gate.
+- Consumers of the changed lists: visibility IDs index the opaque list only (`shaders/visibility_resolve.metal:18-22`), unchanged; "Draw
+  build" reads the gate (`shaders/gpu_scene.metal:178-185`; pass declared at `scene_renderer.cpp:427-430` after the candidate hook) with
+  joint semantics (13a / 13b); the report `MESHLET` / `SCENE` counters exclude blended meshlets (expected change for blended scenes only);
+  `--debug-view meshlets|cull` no longer shows blended meshlets (declared); 09b's object stage reads `tRange` / `tCandidates`; 11 replaces
+  the transparent write with the sorted one; 12 adds the triangle counting.
 - Pipeline descriptors added (Compute): `meshlet_cand_count`, `meshlet_cand_scan`, `meshlet_cand_write`, each with `c28:u=1`. Targeted
   archive update (`tools/filter_pipeline_harvest.py RAW --constant 28 --skip-present shaders/pipelines.mtl4-json --output KEPT`,
-  `tools/merge_pipeline_harvests.py`, `jq -S`): 3 descriptors.
-- Graph: no new pass; "Meshlet candidates" keeps its accesses (`mesh_renderer.cpp:441-449`, Dispatch). Graph key: unchanged in this
-  ticket (the candidate pass exists in every mesh frame); the transparent buffers are bound by address.
+  `tools/merge_pipeline_harvests.py`, `jq -S`): 3 descriptors (2663 → 2666 of the 2876 allowed).
+- Graph: no new pass; "Meshlet candidates" keeps its accesses (Dispatch). Graph key unchanged (the candidate pass exists in every mesh frame).
 
 F16 path matrix:
 - meshlet: `--debug-meshlets 1` exit 0 on `oit-planes-4`, `oit-quads`, `oit-occluded` and on `oit-backdrop` (no blend: base kernels).
-- indexed overflow: `--debug-meshlets 1 --debug-meshlets-corrupt count` on `oit-quads`: joint gate 1, both counts 0, self-check FAIL by
-  design (exit 1) with the reason "overflow"; blended drawn by the opaque fallback until ticket 13 (declared interim).
-- forced Apple9: `oit-quads` with `--force-family apple9 --pipeline-sync --debug-meshlets 1`: exit 0.
+- indexed overflow: `--debug-meshlets 1 --debug-meshlets-corrupt count` on `oit-quads` (both capacities 0) and `--debug-meshlets-corrupt
+  tcount` (transparent capacity 0 only): joint gate 1, both counts 0, self-check FAIL by design (exit 1) with the reason "overflow";
+  blended surfaces drawn by the opaque fallback until 13a / 13b (declared interim, never merged to main alone).
+- forced Apple9: `oit-quads` with `--force-family apple9 --pipeline-sync --debug-meshlets 1`: exit 0 (lists are integer data, identical).
 - `--rt on/off`: N/A — the candidate list does not depend on RT; the TLAS reads instances (ticket 18).
-- reconstruction, fog/atmosphere/clouds: N/A (list building only).
-- mirrored instances: doctest — a mirrored blended instance lands in class 1 of the transparent list.
-- runtime activation: N/A here (22); `blendCount` flip only requests the kernels.
-- partial render: N/A (12). async-compute and graph-transients: `oit-quads` self-check green with each flag.
+- reconstruction (native, MetalFX temporal; MetalFX denoised excluded by owner B3), fog/atmosphere/clouds: N/A (list building only).
+- mirrored instances: doctest — a mirrored blended instance and a double-sided one land in the same single transparent list.
+- runtime activation: doctest of the enable rule; the `loading` request is exercised by 22's toggle (hitch reported, no opaque frame).
+- partial render: N/A (12). async-compute and graph-transients: `oit-quads` self-check green with each flag; split encoding N/A (it acts
+  only on the indexed Forward pass).
 - scenes without the feature: `visual_check` 0 px; `MESHLET` counters of the 8 benches identical to the base log.
 
-Fixtures: ticket 04's rigs `oit-backdrop`, `oit-planes-4`, `oit-quads`, `oit-occluded` and their `/bg=1` twins (1280×720, 8 frames,
-seed 1, capture command of ticket 04 with `--debug-meshlets 1` added). Doctest fixture: 6 slots (one invalid, one culled, one mirrored
-blended, two blended double-sided, one opaque) with meshes of 1, 3 and 2 meshlets.
+Fixtures: ticket 04's rigs `oit-backdrop`, `oit-planes-4`, `oit-quads`, `oit-occluded` and their `/bg=1` twins (1280×720, 8 frames, frame
+7, seed 1, ticket 04's capture command with `--debug-meshlets 1` added). Doctest fixture: 6 slots (one invalid, one culled, one mirrored
+blended single-sided, two blended double-sided, one opaque) with meshes of 1, 3 and 2 meshlets: expected transparent list = the slots in
+slot order (one region), opaque list = the one opaque slot.
 
 Reference: `buildCandidatesReference` (portable, `meshlet_cull_reference.cpp:80-112`) extended from the spec text ("excluded where the
-opaque list is built … own candidate list with its own capacity and overflow word"); independent check: the image — with this ticket
-and no Transparency pass yet, a blended instance is drawn by nothing, so the `oit-planes-4` capture must equal its `/bg=1` capture.
+opaque list is built … own candidate list … one joint overflow gate"); independent check: the image — with this ticket and no Transparency
+pass yet, a blended instance is drawn by nothing, so the `oit-planes-4` capture must equal its `/bg=1` capture.
 
 Gates (no decision-12 id applies; contract checks):
-- [ ] `--debug-meshlets 1` exit 0, 8 checked frames, on the four rigs — negative control: `--debug-meshlets-corrupt id` must FAIL on
-      `oit-quads` (exit 1, "candidate" mismatch), and a reference built with `splitBlend = false` (doctest) must mismatch the GPU list.
-- [ ] `oit-planes-4` linear capture == `oit-planes-4/bg=1` capture, 0 ULP (`cmp`) — negative control: the same pair with
-      `--transparency off` must differ (the planes are drawn opaque).
-- [ ] Forced overflow: joint gate = 1 and both transparent counts are 0 on every frame (report and self-check log).
-- [ ] Doctest: the six-slot fixture gives the expected two lists (literal), and a 7th slot index beyond `slotCount` is ignored.
+- [ ] `--debug-meshlets 1` exit 0, 8 checked frames, on the four rigs — negative controls: `--debug-meshlets-corrupt id` must FAIL on
+      `oit-quads` (exit 1, "candidate" mismatch); a reference built with `splitTransparent = false` (doctest) must mismatch the GPU list.
+- [ ] `oit-planes-4` linear capture == `oit-planes-4/bg=1` capture, 0 ULP (`cmp`) — negative control: the same pair with `--transparency
+      off` must differ (the planes are drawn opaque).
+- [ ] Joint gate: with `count` and with `tcount`, gate = 1 and both counts 0 on every checked frame (report and self-check log) —
+      negative control: a doctest scan with the transparent overflow excluded from the gate (opaque-only rule) must leave the gate at 0
+      for `tcount`.
+- [ ] Doctest: the six-slot fixture gives the expected two lists (literal), a 7th slot index beyond `slotCount` is ignored.
 
-Feasibility: one more material-flag test per slot in kernels already reading the record; the scan grows by one `scanTriples` call
-(one threadgroup); measured cost is reported by the candidate pass timing on `oit-quads` (expected < 0.01 ms, 64 slots).
+Feasibility: one more material-flag test per slot in kernels already reading the record; the scan grows by one single-channel pass (one
+threadgroup); measured cost reported by the candidate pass timing on `oit-quads` (expected < 0.01 ms, 64 slots).
 Identity: scenes without blended materials: 0 px and 0 ULP, both resolve modules (base kernels, descriptors byte-identical: `ctest -R
 pipelines`, `git diff --exit-code 06750122 -- shaders/pipelines.mtl4-json` before the targeted update and only `c28` entries after);
-`visual_check` 8 benches + the two graph debug flags; `tools/f16_exact.sh`; F13/F14 corpus subsets and `f15_check` states unchanged (no
-blended material). Blended scenes change by design (blended surfaces disappear until 09b; interim, never merged to main alone).
+`visual_check` 8 benches + the two graph debug flags; `tools/f16_exact.sh` against `build/f16-baseline/exact` (and the forced-Apple9
+baseline, N2); F13/F14 corpus subsets and `f15_check` states unchanged (no blended material there except the four corpus models, whose
+captures change by design only once 09b draws them; here they lose their blended surfaces: interim, never merged alone).
 Determinism: bit-reproducible (stable scans; the lists are a pure function of slots and flags).
-Cost: featureless scenes 0 (base kernels); blended scenes +1 scan pass inside the existing dispatch, + cap × 8 B × frames in flight
-(`oit-quads`: < 1 MiB). D2 band A/B/A once (the candidate kernels' source changed): `tools/f16_band.py`, median of three GPU p95 deltas
-<= 0.10 ms. No GPU struct growth.
+Cost: featureless scenes 0 (base kernels); blended scenes +1 single-channel scan inside the existing dispatch, + cap × 8 B per frame slot
+(`oit-quads`: < 1 MiB). D2 band once (the candidate kernels' source text changed): `tools/f16_band.py` defaults (5-replica paired
+rotation, median of the per-replica GPU p95 deltas <= 0.10 ms, absolute <= 16.67 ms, quiet gate). No GPU struct growth here.
 Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (≈3 min); `python3 -I
-tools/f16_check.py --run --expect red --out build/f16-check/t08 --only oit-backdrop --only oit-planes-4 --only oit-quads --only
-oit-occluded --extra=--debug-meshlets --extra=1` (≈1 min GPU, the runner holds `/tmp/phosphor-gpu-verification.lock` and passes
-`--pipeline-sync`); the overflow run directly (exit 1 expected by design, which the runner would reject): `python3 tools/gpu_lock.py build/release/phosphor
-<oit-quads capture args of ticket 04> --debug-meshlets 1 --debug-meshlets-corrupt count --report build/f16-check/t08/ovf.json` (seconds); harvest: `python3 tools/gpu_lock.py build/release/phosphor <oit-quads capture args> --harvest-pipelines
-build/f16-harvest/t08.raw.json` then the three archive steps; `tools/archive_check.sh build/release build/reference-f16-base` and
-`tools/hitch_check.sh build/release` through `gpu_lock.py` (≈10 min); `visual_check` ×3 (≈9 min); D2 band (≈12 min, quiet, AC).
-Battery: `python3 tools/battery_pause.py --rest 120 --low 40 --high 60` between blocks.
-Timebox and fallback: one day. If the specialised kernels cannot be served when final (compute pipelines have no fallback object,
-`pipeline_cache.h:103-105`), the transparent list is built by three separate kernels in the same pass (same layout), declared.
-Out of this ticket: drawing the list (09b), the object-stage test against the final Hi-Z (09b), back-to-front order (11), the indexed
-fallback for blended instances (13), cull-class handling of the draws (19), activation (22).
+tools/f16_check.py --run --expect red --out build/f16-check/t08 --only oit-backdrop --only oit-planes-4 --only oit-planes-4/bg=1 --only
+oit-quads --only oit-occluded --extra=--debug-meshlets --extra=1` (≈1 min GPU; the runner holds the lock and passes `--pipeline-sync`);
+the two overflow runs directly (exit 1 expected by design, which the runner would reject): `python3 tools/gpu_lock.py build/release/phosphor
+<oit-quads capture command of ticket 04> --debug-meshlets 1 --debug-meshlets-corrupt count --report build/f16-check/t08/ovf.json` and
+the same with `tcount` (seconds each); harvest: `python3 tools/gpu_lock.py build/release/phosphor <oit-quads capture command>
+--harvest-pipelines build/f16-harvest/t08.raw.json`, then the three archive steps; `tools/archive_check.sh build/release
+build/reference-f16-base` and `tools/hitch_check.sh build/release` through `gpu_lock.py` (≈10 min); `visual_check` ×3 (≈9 min); D2 band
+(≈25 min, quiet, AC). Battery: `python3 tools/battery_pause.py --rest 120 --low 40 --high 60` between blocks.
+Timebox and fallback: one day. If the specialised kernels cannot be served as `loading` requests (compute pipelines have no fallback
+object, `pipeline_cache.h:103-107`), the transparent list is built by three separate always-requested `c28` kernels in the same pass (same
+layout, requested at scene load when the scene has a blended material), declared.
+Out of this ticket: drawing the list (09b), the object-stage test against the final Hi-Z (09b), back-to-front order (11), the triangle cap
+(12), the indexed fallback for blended instances (13a / 13b), raster-transport instances (24), facing verification (19), activation
+counting (22).
 
 ## Findings recorded while writing
 
-1. **Major — the spec's separate "Transparent candidates" pass (graph table) cannot honour "either list overflows → indexed".** The
-   F5 draw build reads the gate right after "Meshlet candidates" (`scene_renderer.cpp:427-430`, gate `mesh_renderer.cpp:350-351`) and the
-   opaque raster passes consume the opaque arguments; a transparent list built later (ticket 22 declares it after the atmosphere block,
-   `engine.cpp:2420`) cannot change either. The transparent list is therefore built inside "Meshlet candidates". Spec table, decision 11
-   and ticket 22 ("Transparent candidates" pass) need the correction.
-2. **Major — class-major submission** (also ticket 19, finding F10): one range per cull class, drawn as three draws, means back to front
-   only within a class.
-3. Minor — the visibility path clamps the capacity to `VISIBILITY_CLUSTER_LIMIT / 2` (`mesh_renderer.cpp:242-244`); the transparent list
-   is not in the visibility IDs and could use the unclamped bound, but shares the clamp for one capacity value in `GPUMeshletCullParams`.
-4. Minor — after this ticket alone, blended instances are drawn by nothing on the visibility path (and opaque in forced-overflow frames)
-   until 09b and 13: the phase branch must not be released between them.
+1. The spec's first-draft "Transparent candidates" pass cannot honour "either list overflows → indexed": "Draw build" reads the gate right
+   after "Meshlet candidates" (`scene_renderer.cpp:427-430`, gate `mesh_renderer.cpp:350-351`). The list is built inside "Meshlet
+   candidates" (the spec now says so; directive A7).
+2. The visibility path clamps the capacity to `VISIBILITY_CLUSTER_LIMIT / 2` (`mesh_renderer.cpp:242-244`); the transparent list is not in
+   the visibility IDs and could use the unclamped bound, but shares the clamp for one capacity value in `GPUMeshletCullParams` (declared,
+   writer finding C-m19).
+3. After this ticket alone, blended instances are drawn by nothing on the visibility path (and opaque in forced-overflow frames) until 09b
+   and 13a / 13b: the phase branch must not be released between them.
+
+## Round 1 changes
+
+- OIT lane: B1 / A2 (one transparent range and one draw's arguments, no per-class regions), M5a / A7 (list inside "Meshlet candidates",
+  no extra pass), M5b (enable on referenced blended instances), M5c (kernels requested as `loading`, so activation never draws blended
+  surfaces opaque), B3 / A1 (band text).
+- New `tcount` control for the transparent half of the joint gate (03's value; 13's proposed addition adopted); `GPUTransparentCounters`
+  from 02.
+- Dependencies (N17): blocked by 01, 02, 03, 04, 06.

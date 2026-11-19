@@ -1,13 +1,13 @@
 # 30: Emitter component, emitter table and CPU particle re-simulator (PAR-2)
-Roadmap: F16.3   Blocked by: 02 — `GPUParticle` (48 B) and `GPUEmitter` (208 B) are frozen there; this ticket needs two of its reserved words and one more block (listed under Contracts)   Blocks: 31, 32, 34
-Status: ready — not started. Portable code only (`phosphor_core`): no Metal header, no GPU process.
+Roadmap: F16.3   Blocked by: 02 — `GPUParticle` (48 B), `GPUEmitter` (208 B, with `spawnFirst` at 200 and `sinSpread` at 204) and `GPUParticleParams` (256 B) are frozen there   Blocks: 31a, 31b, 32, 34
+Status: ready (round 1 corrected). Portable code only (`phosphor_core`): no Metal header, no GPU process (so not blocked by 01 / 04).
 
 Objective: an emitter placed in the ECS produces, every step, one deterministic emitter table (stable slots,
 generations, spawn counts, birth counters), and a portable CPU re-simulator advances a particle pool from that table
 with the step contract below; the re-simulator matches the closed-form ballistic trajectory inside the stated bound
-(PAR-2). Everything the GPU kernels of ticket 31 must reproduce bit for bit is defined here, once.
+(PAR-2). Everything the GPU kernels of ticket 31a must reproduce bit for bit is defined here, once.
 
-Step contract (normative for 31, 32, 34). Particle arithmetic is restricted to `+ − ×`, comparisons, integer
+Step contract (normative for 31a, 31b, 32, 34). Particle arithmetic is restricted to `+ − ×`, comparisons, integer
 operations, exact `u32 → float` conversion and the correctly rounded square root (`PHOSPHOR_SQRT`,
 `src/renderer/cull_math.h:52,63`): no division, no `sin/cos/exp/pow`, no `normalize` on the particle path.
 1. update, pool index `i < alive` in order: the particle dies when its emitter slot is not `EMITTER_FLAG_VALID` or
@@ -34,12 +34,12 @@ operations, exact `u32 → float` conversion and the correctly rounded square ro
 Contracts touched:
 - `src/scene/components.h:95` (after `LightComponent`, `:87-95`): new `ParticleEmitterComponent` with the authored
   parameters of `GPUEmitter` plus `rate`; the transform comes from `TransformComponent` (`:11-22`).
-- needed from ticket 02 (its draft, `02-frozen-gpu-layouts-flags-constants.md:43`, keeps `u32 reserved[2]` at
-  offset 200 for this): `u32 spawnFirst` (prefix of `spawnCount`) and `float sinSpread` (computed on the CPU with
-  `std::sin`, so the GPU never evaluates it) in the two reserved words, size unchanged; and a per-step block
-  `GPUParticleParams` (dt, gravity[3], capacity, emitter count, total spawn, corruption word, near plane, view
-  row) that is not in 02's list. Without them this ticket stops and goes back to 02; it does not add structs.
-  `capacityShare` is written 0 (decision 08 names it, nothing defines it: finding F7).
+- read from ticket 02's frozen table (◆ rows): `GPUEmitter::spawnFirst` (offset 200, prefix of `spawnCount` over the
+  lower slots) and `GPUEmitter::sinSpread` (204, computed on the CPU with `std::sin`, so the GPU never evaluates
+  it); `GPUEmitter::reserved0` (196) is written 0 (the former "capacity share" was removed, P-F7); the per-step block
+  `GPUParticleParams` (256 B: `dt`, `gravity[3]`, `capacity`, `emitterCount`, `totalSpawn`, `corrupt`, `nearPlane`,
+  `viewRow`, `viewProjection`, `inverseViewProjection` (N13), …), whose CPU fill is `ParticleResim::Params` here (the
+  same fields, used by the re-simulator) and is uploaded by ticket 31a. This ticket adds no struct.
 - new `src/renderer/particle_math.h` (shared C++/MSL, follows `src/renderer/transform_math.h:27-49`: every function
   starts with `PHOSPHOR_FP_STRICT`; MSL side `METAL fp contract(off)` + `clang fp reassociate(off)` as
   `cull_math.h:51`, C++ side `clang fp contract(off)` as `cull_math.h:62`): `particleHash`, `particleUnit`,
@@ -54,8 +54,9 @@ Contracts touched:
   from `ComponentChanges::removed` (`ecs.h:31-39`). At most 65 536 slots (16-bit index of `GPUParticle::emitter`).
 - new `src/renderer/particle_resim.{h,cpp}` (follows `src/renderer/cull_reference.cpp`, `CMakeLists.txt:71`):
   `ParticleResim{capacity}` with `step(table, params)`, `pool()`, `alive()`, `dropped(e)`; a `PlaneCollider` hook
-  left empty for ticket 34.
-- consumers: ticket 31 (kernels; the table is uploaded through the frame ring like the lights,
+  left empty for ticket 34 (34 puts the collision maths in its own header `src/renderer/particle_collide.h`, which
+  is allowed one division; `particle_math.h` stays division-free).
+- consumers: ticket 31a (kernels; the table is uploaded through the frame ring like the lights,
   `src/platform/metal/scene_renderer.cpp:217-223,236-240`; `sync` is called beside `extractLights` at
   `src/app/engine.cpp:1515`, before `ecs_->endFrame()` at `:1523`), 32, 33, 34, 35, the bench of ticket 04.
 - function constants, pipelines, archive, graph passes, barriers, graph key: none (portable code).
@@ -76,7 +77,7 @@ Fixture (doctests, CPU only, `dt = 1.0f / 60.0f` as `src/app/engine.cpp:627`, gr
 - `ballistic` (PAR-2): one emitter at the origin, identity transform, shape POINT, rate 60 /s, lifetime 4–4 s,
   `velocity = (2, 6, 0)`, `spreadAngle` 0, jitters 0, gravity scale 1, drag 0, seed 1, capacity 256; 240 steps;
   every particle is compared at every step of its life.
-- `pool` (the PAR-1 rig, reused by ticket 31): capacity 4096; every emitter rotated −90° about X (local +Z = world
+- `pool` (the PAR-1 rig, reused by ticket 31b): capacity 4096; every emitter rotated −90° about X (local +Z = world
   up). E0 at (−2, 1, 0): BOX extent (0.5, 0.5, 0.1), rate 600 /s, life 1–2 s, velocity (0, 0, 3), spread 0.35 rad,
   speed jitter 0.2, size 0.05 jitter 0.5, seed 11. E1 at (0, 1, 0): SPHERE radius 0.3, rate 1200 /s, life 0.5–3 s,
   velocity (1, 0, 2), spread 0.6 rad, drag 0.5, seed 12. E2 at (2, 1, 0): DISC radius 0.5, rate 900 /s, life
@@ -103,8 +104,12 @@ Ticket acceptance:
 - [ ] sampling: every velocity direction is inside its cone (`d.z >= cos(spreadAngle) − 1e-6`) and
       `|dot(d, d) − 1| <= 4e-7`; SPHERE and DISC positions inside their radius; 2^16 births × 8 channels of
       `particleUnit` fall in 16 bins within 3 σ.
-- [ ] `particle_math.h` contains no `/`, `exp`, `pow`, `sin`, `cos`, `normalize`, `length` (a doctest reads the
-      header, as `tests/test_material_validation.cpp:184-198` reads a source file).
+- [ ] `particle_math.h` contains no `/`, `exp`, `pow`, `sin`, `cos`, `normalize`, `length` in its CODE: a doctest reads
+      the header (as `tests/test_material_validation.cpp:184-198` reads a source file), strips `//` line comments and
+      `/* */` block comments first, then searches the tokens (`/` as an operator, the names as identifiers followed by
+      `(`) — negative control `division-canary` (run once, recorded): a line `x = x / 2.0f;` added to the header makes the
+      doctest fail, while a comment containing `a/b` does not. `particle_collide.h` (ticket 34) is outside this scan by
+      design (one division, documented there).
 - [ ] ctest green on macOS and in the Linux build; `metal_syntax_check` unaffected (no Metal host code).
 
 Feasibility: the scheme is linear in `g` and its discrete closed form is exact, so the PAR-2 error is exactly
@@ -123,16 +128,20 @@ cmake --build build/release && ctest --test-dir build/release --output-on-failur
 ctest --test-dir build/release --output-on-failure            # full suite, regression
 cmake --build build/linux --target metal_syntax_check          # Linux session only
 ```
-Timebox and fallback: 1 day. If the `pool` rig is not byte-reproducible on the CPU the ticket is partial and 31
+Timebox and fallback: 1 day. If the `pool` rig is not byte-reproducible on the CPU the ticket is partial and 31a
 does not start (PAR-1 would compare against a moving reference).
-Out of this ticket: GPU kernels and readback (31); depth ordering (32); collision maths beyond the empty hook
-(34); appearance, lighting, fog (33, 35); the bench scenarios (04, 31); a per-emitter capacity share.
+Out of this ticket: GPU kernels (31a) and readback (31b); depth ordering (32); collision maths beyond the empty hook
+(34); appearance, lighting, fog (33a, 33b, 35a, 35b); the bench scenarios (04, 31b); a per-emitter capacity share.
 
 Effect on existing checks: `tools/visual_check.sh`, the F13/F14 corpus, `tools/f15_check.py`: untouched by
 construction — no engine, shader, option or descriptor change; proof = `git diff --stat` limited to the files
 above and the full ctest run (the `pipelines script` test stays green).
 
 ## Proposed additions (for the planner)
-- Ticket 02: give the two reserved words of `GPUEmitter` the meanings `spawnFirst` and `sinSpread`, and add the
-  per-step block `GPUParticleParams`.
-- Confirm the sampling reading of rule 4 (cone around the emitter's local +Z; `velocity.xy` a constant drift).
+- Confirm the sampling reading of rule 4 (cone around the emitter's local +Z; `velocity.xy` a constant drift): decision 08 and
+  the spec state the cone around local +Z and the CPU `sinSpread`, not the drift.
+
+## Round 1 changes
+m8 (the "no division" doctest strips comments and has a negative control; the collision division lives in ticket 34's own
+header), ticket 02's frozen `spawnFirst` / `sinSpread` / `reserved0` and `GPUParticleParams` (256 B, N13) read instead of
+requested, Blocks updated for the 31a / 31b split (N16). The review's verdict "pass (with m8)" otherwise stands.
