@@ -137,3 +137,9 @@ touched (the published F15 runs use `--engine-arg` and leave the default plan un
   applied to the raster row, a group `glass` in `tools/f16_clip_check.py`, row 20 of 46 requested). Review M3 / directive S12: the fogged
   raster glass is measured and reported on 25b's `@fog` suffix with R11 arguments the launcher accepts; no gate. The budget run and the
   published F15 raster runs moved here from 26.
+
+## Round 3 late additions (planner)
+
+- Camera: 26b's glass clip uses 20b's clip camera script verbatim (orbit centred on the back wall at (0, 1.2, −3), radius 7.5 m,
+  12°·sin(2πt / 2 s)); the raster pane carries the checker texture so the `lag` control moves its interior by up to about 4.6 px per frame
+  (20b's computed expectation applies; 20b's argument, not the round-2 "about 3 px").

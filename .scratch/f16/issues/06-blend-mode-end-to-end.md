@@ -221,3 +221,8 @@ entry itself (03).
   corpus arm is dropped (its lighting flags are refused there; the warning acceptance covers that path); the exact command is written
   for 18a and 18b, which must add it to their Gates and Commands (flagged to the planner: outside this lane).
 - Directive S13: Blocks regenerated (09a, 45, 46 added; 09a and 13a now name 06 in their Blocked-by lines).
+
+## Round 3 late additions (planner)
+
+- Corpus baseline path: `tools/f15_corpus.py` writes `captures/<model>/` (`tools/f15_corpus.py:304`, `:383`); the 01b baseline and the
+  `--transparency off` gate read `build/f16-baseline/corpus/captures/<model>/engine.png` (18a / 18b use the same path).

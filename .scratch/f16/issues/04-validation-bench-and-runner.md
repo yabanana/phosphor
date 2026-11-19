@@ -356,3 +356,12 @@ their tickets); the toggle rigs themselves (22, 24, 27b, 38c); cost rigs (45).
 - The toggle-event GPU check names its scenario (`specular-grid-env`).
 - Directive S11 / glass review M1, M2: the clip registry names its group owners 20b (blended pane), 26b (raster-glass half of the orbit
   clip; 26 split per S14), 35b (particles, `reseed` control) and 42 (decals).
+
+## Round 3 late additions (planner)
+
+- Runner keys added for 22 (S9): `absence` (kind `absence`: scene sets (a) Sponza D2, (b) the five `f16_exact.sh` cases, (d) the F15
+  material keys `base-grid-sun`, `specular-grid-sun`, `specular-grid-env@rt`, `transmission-thin-volume`, (e) `oit-backdrop`, run on the
+  base and the candidate binary, compared by `--dump-graph` pass lists, request counts and images; set (c) the F13/F14 cases `mirror-ssr`,
+  `probe-box-t0`, `fog-homogeneous-oracle`, `fog-slicing`, `atmo-night` read from `f13_f14_check.py`'s `renderer.json`).
+- Clip variants and groups added for 20b: `clip-blend-orbit/lag=1`, clip group `blend-fog`; ROIs are fixed rectangles computed by the plan
+  step (the metric accepts rectangles only, `tools/temporal_light_metrics.py:69-81`).

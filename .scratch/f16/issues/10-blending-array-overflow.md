@@ -140,3 +140,9 @@ the indexed path (13b).
 - OIT review m11: the counter and readback buffers are created at the module's first `requestAll` (declaration or first activation, 09a /
   22's allocation rule), not with the module, so featureless runs allocate nothing for transparency.
 - Directive S13: Blocks regenerated as the reverse of the Blocked-by lines (43, 46 added).
+
+## Round 3 late additions (planner)
+
+- Allocation timing (22's allocation check): the covered / overflow counters and their readback are allocated at the first presence or
+  declaration of a blended material (with 09a's `requestAll`), never at module construction; a scene without blended materials allocates
+  nothing (`memory.categories` equal to a `--transparency off` run).

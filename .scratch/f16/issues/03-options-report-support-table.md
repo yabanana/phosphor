@@ -288,3 +288,8 @@ toggle-event mechanism behind `--material-toggle-every` (04).
 - Directive S7 / OIT review M5: new option `--debug-transparency-indexed` (13b's switch of the always-built every-frame ICB).
 - Glass review m15 (asked of 24; the materials JSON schema is 03's): per-material keys added later are emitted only when non-empty.
 - Directive S13: Blocks regenerated as the reverse of the Blocked-by lines.
+
+## Round 3 late additions (planner)
+
+- Support id `csm_lookup_on_transparent_fragments_single_cascade_no_blend` (15b): the CSM lookup on transparent receivers uses one cascade
+  chosen by view depth (the opaque receiver's rule) without the cross-cascade blend; declared, no gate depends on it.
