@@ -202,9 +202,17 @@ transmittance; an additive fragment contributes `a·C·T(0,d)` (decision 05).
   draws are skipped and counted (`transparency.deferred_draws`); the base
   fallback of `FeaturePipelines` would draw a wrong image (e.g. a specular lobe
   on an unlit material).
-- Indexed overflow: when either candidate list overflows, the opaque overflow
-  fallback skips blended instances (vertex stage) and the Transparency pass
-  draws them indexed in that frame. The forced-overflow image equals the
+- Stages: the Transparency pass has its own mesh stage `transparency_mesh`
+  (twin of `meshlet_mesh` that also outputs the instance volume scale) and its
+  own indexed vertex stage `transparency_vs` with the same output struct, so
+  every transparent fragment function has one input layout; it encodes its
+  indexed draws itself with its own argument table (the lit overflow path's
+  `SceneRenderer::encodeOverlay` table cannot carry the transparency
+  bindings).
+- Indexed overflow: when either candidate list overflows, the three opaque
+  overflow passes (visibility fallback, shadow receiver prepass, DI receivers)
+  skip blended instances (vertex stage) and the Transparency pass draws them
+  indexed in that frame. The forced-overflow image equals the
   meshlet image (gate).
 - Transparent geometry per pass is capped at 4 M triangles (blended and
   raster-transport triangles drawn plus two per drawn particle); the excess is
@@ -293,7 +301,9 @@ sample with the level of detail `log2(width) · r' · clamp(2·ior − 2, 0, 1)`
 `r' = (roughness − 0.04)/0.96`, `c^(x/d)` absorption, foreground test with a
 1e-3 view-depth margin, environment fallback over a 0.05 edge band).
 `shadeSurface` returns `transmittedWeight` and omits its own
-environment-along-refraction term behind the constant. The fragment
+environment-along-refraction term behind bit 3 of the constant
+(`TRANSPARENCY_FRAGMENT`, set only on Transparency-pass pipelines; opaque
+overflow pipelines carry bits 0–2 only). The fragment
 contributes the reflection and the signed refraction term to one row with a
 scalar transmittance. Glass on the raster transport stays an opaque hit for
 AO, GI, fog and reflection rays (F15 exclusion (a), owner D4). Dispersion
@@ -306,8 +316,11 @@ precedent), built by compute from the fogged opaque image.
 ### Reconstruction (decision 04)
 
 Transparents are composed before the upscale in every mode and write neither
-depth nor motion. Native spatial: nothing else. MetalFX temporal (unlit path):
-the composite raises the reactive mask to `max(existing, min(1 − ΠT, 0.9))`.
+depth nor motion. Native spatial: nothing else. MetalFX temporal (unlit visibility path only: the launcher refuses the
+temporal upscaler with any lighting option): the composite raises the reactive
+mask to `max(existing, min(1 − ΠT, 0.9))`; additive particles do not raise it
+(declared); lit blended surfaces and raster glass are never under MetalFX
+temporal.
 MetalFX temporal denoised: excluded (above).
 
 ### Particles (decision 08)
@@ -372,8 +385,9 @@ MetalFX temporal denoised: excluded (above).
   geometric plane, blends colour / roughness / metallic / occlusion linearly
   per enabled channel and normals as accumulated surface gradients, adds
   emission to the colour at the resolve and the overflow fragments (never to
-  the guide's DI-integrated emission). Decals are refused with
-  `--tile-resolve` and `--adaptive-shading`.
+  the guide's DI-integrated emission). With `--tile-resolve` or
+  `--adaptive-shading` decals are not applied and the report says why
+  (`decals.inactive_reason`); no launch refusal.
 - A decal attached to an instance applies only to pixels of that instance slot.
 - Declared exclusions: not on blended surfaces, raster-transport surfaces or
   particles; not at secondary RT hits; not in the legacy forward path; DDGI is
@@ -393,7 +407,8 @@ are not in the TLAS. Neither RT payload changes size.
 
 - `src/renderer/gpu_types.h`: `MATERIAL_FLAG_BLEND` (bit 4),
   `MATERIAL_FLAG_SCENE_THICKNESS` (bit 5); `GPUParticle` (48 B),
-  `GPUParticleLit` (16 B), `GPUEmitter` (208 B), `GPUParticleParams` (192 B),
+  `GPUParticleLit` (16 B), `GPUEmitter` (208 B), `GPUParticleParams` (256 B,
+  with the inverse view-projection),
   `GPUDecal` (128 B), `GPUDecalFrame` (80 B), `GPUTransparencyParams` (144 B),
   `GPUOpaquePyramidParams` (32 B), each with a size `static_assert`;
   `FrameConstants` 192 → 200 B; no change to `GPUMaterial` (80 B),
@@ -402,7 +417,8 @@ are not in the TLAS. Neither RT payload changes size.
 - `src/renderer/oit_layout.h` (new, shared C++/MSL): the blending-array struct,
   K, the tile size, `imageblockFits`.
 - Function constants (reserved, undefined = 0 = absent): `TRANSPARENCY` = 28
-  (bit 0 blended surfaces, bit 1 raster transport, bit 2 route transmissive),
+  (bit 0 blended surfaces, bit 1 raster transport, bit 2 route transmissive,
+  bit 3 Transparency-pass fragment),
   `DECALS` = 29. Index 30 stays free. `MAX_FUNCTION_CONSTANTS` 8 → 12;
   exceeding it is a hard error.
 - Material description version 1 → 2: `alphaMode` (opaque | mask | blend) in
