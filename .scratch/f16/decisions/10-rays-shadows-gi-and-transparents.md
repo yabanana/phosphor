@@ -1,7 +1,7 @@
 # 10: Blended surfaces, particles and decals in ray tracing, shadows and GI
 
 Type: research
-Status: resolved (owner items in `00-owner-batch.md`)
+Status: resolved (owner 2026-11-19: D1–D4 as recommended)
 Blocked by: none
 
 ## Question
@@ -48,6 +48,16 @@ opaque wall would be worse than its absence, and the transmitted shadow path
 already exists and is validated (F15 ticket 14). The rule is one branch in the
 single intersection function, keyed by the new blend flag; no mask bit, no
 payload growth, no new BLAS.
+
+Serving consequence: the sun kernel is `shadow_sun_rt_lite` unless the feature
+union has transmission (`src/platform/metal/shadow_passes.cpp:123,437`); with
+blended casters present the full-payload kernel is served so the transmitted
+ray can accumulate coverage. A blended AND transmissive material casts
+coverage only. Glass drawn by the raster transport keeps the F15 exclusion
+(a): an opaque hit for AO, GI, fog and reflection rays (owner D4).
+`shadow_transmit_fragment` reads the extension record unconditionally
+(`shaders/shadows.metal:355`): the blended branch comes first (a plain BLEND
+material has no extension group). Gates SHD-1..3 (decision 12).
 
 ## Comments
 

@@ -37,9 +37,10 @@ keys of Sponza D2 do not change (F15 precedent: "keep the generated code of
 featureless pipelines byte-stable").
 
 **Constant budget.** Free indices: 3–20 and 28–30. A pipeline carries at most
-8 constants (`src/pipeline/pipeline_desc.h:38`) and forward pipelines already
-carry 8 (three axes, salt, 22, 25, 26, 27); a ninth is dropped silently in
-release builds (`src/pipeline/pipeline_desc.cpp:12-17`). The first contract
+8 constants (`src/pipeline/pipeline_desc.h:38`); the committed archive script
+peaks at 6 per pipeline (`0, 1, 2, 22, 25, 26`), 8 is reachable with a
+non-zero salt plus 22, 25, 26, 27; a ninth is dropped silently in release
+builds (`src/pipeline/pipeline_desc.cpp:12-17`). F16 adds 28 and 29. The first contract
 ticket raises the limit to 12 and makes the overflow a hard error; the key
 string changes only for pipelines that use the new slots.
 
@@ -49,7 +50,9 @@ While they compile: blended surfaces and particles are not drawn (counted in
 the report as deferred draws), decals are not applied; nothing falls back to a
 wrong image silently. Pools and tables are allocated when the scene declares
 the feature or at first activation, as a counted structure change outside the
-measured frames (O7). A hitch test toggles each feature.
+measured frames (O7). A hitch test toggles each feature, without `--pipeline-sync` (with it the
+compiles run on the render thread by definition); every other F16 capture
+uses `--pipeline-sync`.
 
 **Archive.** F15 left 2663 descriptors and 495.9 MB per architecture; the CI
 archive of 8 Apple9+ slices is 3.98 GB with its last slice at 3.48 GB against

@@ -1,7 +1,7 @@
 # 09: Deferred decals on the visibility buffer
 
 Type: research
-Status: resolved (owner items in `00-owner-batch.md`)
+Status: resolved (owner 2026-11-19: F1–F4 and D3 as recommended)
 Blocked by: 11
 
 ## Question
@@ -51,12 +51,29 @@ pipelines of scenes without decals are byte-identical (decision 11).
 
 **Data.** A new ECS component `DecalComponent` (box from the entity transform,
 texture slots base colour + alpha, normal, occlusion-roughness-metallic,
-emissive; factors; per-channel enable; opacity; angle fade; sort order;
-optional attached instance). The CPU builds a per-frame table of 80-byte
+emissive; factors; per-channel enable; opacity; sort order; optional attached
+instance). Angle fade is not part of F16. The CPU builds a per-frame table of 128-byte
 `GPUDecal` records sorted by (sort order, entity id), with the world-to-decal
 matrix; a decal attached to an instance uses that instance's current transform
 and applies only to pixels of that instance slot (the visibility ID gives the
 slot at all three sites). Owner: maximum count (recommended 64).
+
+**Binding.** `shadeSurface` receives frame constants, materials, lights and
+textures (`shaders/material_shading.h:713-720`), and the resolve argument
+table is full (`src/platform/metal/visibility_renderer.cpp:91`). The decal
+data reaches every site through a `GPUDecalFrame` block whose GPU address is
+appended to `FrameConstants` (192 → 200 bytes: flagged struct growth, no
+per-pixel cost); `SurfaceInput` gains the pixel, the instance slot and the
+geometric normal, read only behind `kDecals`. Attached decals whose instance
+matrix exists only on the GPU (hierarchy children, motion roots,
+`src/scene/components.h:24-43`) get their rows resolved by a compute pass
+"Decal rows" after "Scene transforms".
+
+**Sites.** One code path, many entry points: the four resolve kernels (the
+exact-module copies of the two lit ones included), the guides kernel, the
+overflow fragments and DI receivers with their `_vc` twins. Decals are refused
+with `--tile-resolve` and `--adaptive-shading` (the adaptive path reuses a 2×2
+shading result); the plain forward shader never defines `DECALS`.
 
 **Culling.** A compute pass builds one 64-bit mask per screen tile from the
 projected boxes (conservative: the screen bounding rectangle of the eight
@@ -77,8 +94,14 @@ the decal's tangent-space normal becomes a volume gradient in world space
 through the projector axes; gradients accumulate over the decals of the pixel
 (scaled by alpha) and are projected on the surface once, added to the
 material's own surface gradient, then resolved (Mikkelsen 2020, the convention
-of `layer_blend.h`). Emission: added in the resolve only; an emissive decal is
-not a light source (declared).
+of `layer_blend.h`); the decal step comes after the tangent-frame block
+(`shaders/material_shading.h:947,993`). Emission: added to the colour at the
+resolve and at the overflow fragments, never to `ShadingResult::emission` /
+the guide's packed emission, which means "emission integrated by DI" and is
+subtracted from the SSR source (`shaders/visibility_resolve.metal:516`,
+`shaders/reflection_composite.metal:112`); an emissive decal is not a light
+source (declared). DDGI irradiance is read at the geometric normal, so decal
+normals do not bend it (declared, as for normal maps).
 
 **Scope limits (owner).** Decals apply to opaque and alpha-tested surfaces of
 the visibility buffer; not to blended surfaces, raster glass or particles; not
@@ -87,9 +110,10 @@ declared); the legacy forward path ignores decals (declared).
 
 **Consistency gate.** A decal with opacity 1 covering a whole object with
 constant parameters must give the same image as the object with those
-parameters as its material (0 px at 8 bit, same seed), in every lighting mode
-(legacy, ReSTIR, clustered, DDGI, RT reflections), and the forced-overflow
-capture must equal the meshlet capture. Negative control: the decal applied
+parameters as its material (0 px at 8 bit, same seed) in the modes without
+secondary-hit shading (unlit, legacy, ReSTIR DI, clustered DI), and in the
+guides in every mode; the forced-overflow capture must equal the meshlet
+capture (DEC-6). Negative control: the decal applied
 after the guides are written must fail the equality.
 
 **Temporal.** A moving decal changes the guides without changing slot or
