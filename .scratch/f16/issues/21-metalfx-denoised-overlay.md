@@ -1,7 +1,7 @@
 # 21: MetalFX denoised overlay route (owner, timebox)
 Roadmap: F16.1   Blocked by: 20 — the reactive-mask rule in the composite, the clip `clip-pane-orbit`, its converged control and
 runner   Blocks: 26 (whether the raster transport is declared unavailable in this mode), 46
-Status: **owner-conditional and timeboxed** — the ticket exists only if the owner keeps items B3 / K1 of
+Status: **OUT of F16** (owner B3, 2026-11-19: MetalFX temporal denoised excluded; the scaler runs only under `--metalfx-native-diagnostic`). The declared exclusion (reactive 1, raster transport refused with `--lighting-denoise metalfx`) is implemented by tickets 03 and 20. Text kept as the candidate's record; the remainder of this line is historical: the ticket existed only if the owner kept items B3 / K1 of
 `decisions/00-owner-batch.md` (the batch is open; the alternative there excludes the mode from F16); timebox **one day**, fallback
 fixed in advance by decision 04 item 4. Not started. See finding F12 before scheduling: the mode is a diagnostic today.
 
