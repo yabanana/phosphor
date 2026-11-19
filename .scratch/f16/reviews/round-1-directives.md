@@ -139,3 +139,14 @@ N23. A blended caster is out of the CSM depth maps whether or not the
 N24. The Transparency pass sets counter-clockwise front faces explicitly
     (Metal defaults to clockwise) and restores the default when its encoder
     ends (fused-pass rule of CLAUDE.md does not apply: standalone).
+N25. Ambient source: the Transparency fragment uses exactly the ambient source
+    the resolve uses in the same configuration (declared environment only when
+    resolve flag 16 / `physicalGI` is set, which requires a lighting module;
+    otherwise the legacy hemisphere), passed in `GPUTransparencyParams`
+    (`TRANSPARENCY_PARAM_PHYSICAL_GI`, `sunAngularRadius`). LIT fixtures name
+    their configuration; a constant-environment reference needs a lighting
+    module (e.g. `--shadows csm` with no light).
+N26. The opaque depth copy covers the whole depth allocation (backing size,
+    `src/app/engine.cpp:1608-1609`).
+N27. Gates PYR-1, RAS-6, PAR-6, PAR-7 and the RAS-1 feature controls are frozen
+    in decision 12 (thresholds equal to existing gates).

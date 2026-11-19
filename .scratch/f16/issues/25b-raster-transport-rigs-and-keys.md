@@ -28,11 +28,16 @@ else 1.0`, x in [-4.8, 4.8], y in [-1.2, 5.2]. The backdrop covers every ray thr
 no-geometry background (`src/app/engine.cpp:1717`: the declared environment only while the reflection module is ready, otherwise
 (0.02, 0.025, 0.035)); the runner asserts it from the reference's ray cast (zero ROI pixels whose refracted ray misses the backdrop,
 except the off-screen class of `ras-offscreen`, which uses its wide backdrop).
-Engine arguments (M2, M4): `--render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections
+Engine arguments (M2, M4): `--render-path visibility --geometry-path mesh --rt off --shadows csm --lighting legacy --gi off --reflections
 off --ao off --lighting-denoise off --specular-ms on --post --upscaler native --transmission raster --pipeline-sync`. `--reflections off`
-(not `ssr`): the LIT configuration of decision 12 (a reflection composite would own the ambient terms) and no lighting option, so the
-launcher does not refuse anything here; `--specular-ms on` is the default (`src/core/launch_options.h:556`), pinned explicitly so the
-reference's `--specular-ms` argument can never disagree with the run. Glass materials: metallic 0, transmission block + volume block + ior
+(not `ssr`): the configuration of decision 12's lighting gates (a reflection composite would own the ambient terms; `ssr` is also a lighting
+option the temporal upscaler refuses, M2). `--shadows csm` with no directional light contributes no light; it makes the lighting module
+exist (`src/app/engine.cpp:363-364`), so that `prepareLighting` runs (`:1800`, `:1830-1835`) and the resolve evaluates the declared
+environment as the constant `L_env` (flag 16 for a material scenario without the reflection composite, `:1832-1834`, i.e. `physicalGI`);
+without any lighting module the resolve's transmitted and ambient terms fall back to the legacy `hemisphere(direction)`
+(`shaders/material_shading.h:435,1279`) and the reference's constant `L_env` would not hold. `--specular-ms on` is the default
+(`src/core/launch_options.h:556`), pinned explicitly so the reference's `--specular-ms` argument can never disagree with the run. If the
+launcher or the CSM pass refuses a scene without a directional light, a directional light of intensity 0 is added to every rig (recorded). Glass materials: metallic 0, transmission block + volume block + ior
 in the specular block, no texture, alphaMode OPAQUE.
 - `ras-thin-smooth`: four panes (unit plane 1.0 × 1.0 m, facing +Z, double-sided, thickness 0, roughness 0) at (-0.65, 1.65, 0),
   (0.65, 1.65, 0), (-0.65, 0.35, 0), (0.65, 0.35, 0): P0 white, t 1, ior 1.5; P1 base (0.9, 0.55, 0.25), t 1, ior 1.5; P2 same base,
@@ -87,14 +92,13 @@ Ticket-specific acceptance:
 - [ ] the F15 RT capture of `ras-thin-smooth` meets the F15 transmission gate against Mitsuba (mean <= 5 %, p95 <= 15 %: the existing
       gate of `tools/f15_check.py:228`), so the two references agree before they judge.
 - [ ] measured residual of the declared terms (N8), key `ras-thin-smooth@declared-residual` and `ras-thin-rough@declared-residual`
-      (recorded, not gated): the engine draws the rig's glass through the F15 declared model in the resolve (`--transmission auto --rt
-      off`, plus `--shadows csm` so that the lighting module exists and the resolve evaluates the declared environment as a constant,
-      resolve flag 16 for a material scenario without the reflection composite, `src/app/engine.cpp:1800,1832-1834`; no directional
-      light, so CSM contributes nothing; exact module); the tool renders the same snapshot with `--control background-env` (its image =
+      (recorded, not gated): the engine draws the rig's glass through the F15 declared model in the resolve (the rig's own engine
+      arguments with `--transmission auto` instead of `raster`: the resolve evaluates the F15 declared model with the constant `L_env`,
+      exact module; recorded once more with `--debug-material-module fast`, the module the Transparency fragments run, so that ticket 26
+      sees both); the tool renders the same snapshot with `--control background-env` (its image =
       `R + T_rgb L_env`, equal to `declared_pixel` by self-test S9 of ticket 25). Recorded: mean, p99 and max of `e` over the glass ROI per
       pane. This is the only number ticket 26 may cite for the reflection and weight terms; if it is >= 0.5 % mean or >= 2 % p99 (the RAS-1
-      bounds) the reference is corrected before ticket 26 starts (never the threshold). If the launcher or the CSM pass refuses a scene
-      without a directional light, a directional light of intensity 0 is added to the variant (recorded).
+      bounds) the reference is corrected before ticket 26 starts (never the threshold).
 - [ ] ROI bookkeeping printed per key: mask pixels, band pixels, kept fraction (>= 90 %), pixels dropped for a second counted surface.
 
 F16 path matrix (the rigs are content; each column is exercised by the implementing ticket):
@@ -151,7 +155,7 @@ the F15 scenario count (`tests/test_material_validation.cpp:25`) is untouched be
   ticket 25); each must exceed the RAS-1 bound.
 
 ## Round 1 changes
-M2 (engine arguments `--reflections off`; the no-geometry background rechecked: no glass pixel sees it, asserted by the runner; no
+M2 (engine arguments `--reflections off`, plus `--shadows csm` so that the declared environment is the resolve's constant; the no-geometry background rechecked: no glass pixel sees it, asserted by the runner; no
 MetalFX-temporal variant, N10), M4 / N8 (`--specular-ms on` pinned; the residual of the declared terms measured here as
 `@declared-residual`, the number 26 cites), N17 (01 added), A3 / A6 wording; the `@empty` variant moved from the proposals into the
 fixture (it is part of the budget method of decision 13).

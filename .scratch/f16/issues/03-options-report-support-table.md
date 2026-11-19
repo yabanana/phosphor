@@ -56,6 +56,7 @@ Contracts touched:
 | `--oit-debug` | rows, overflow | (absent) | without `--render-path visibility`; with `--transparency off` | 09a (rows), 10 (overflow) |
 | `--debug-oit-order` | forward, reversed, shuffle:N (N = 1 … 2³²−1, the Fisher–Yates seed) | forward | without a `--material-scenario` of the transparency bench (04): the bench creates its blended instances in this order, which (one shared mesh, one bucket) is the slot order and the tie order of 11's sort (decision 12 OIT-2) | 04, 09b |
 | `--debug-oit-skew` | N dummy iterations, 1 … 100 000 | 0 | with `--transparency off`; without `--render-path visibility` | 09b |
+| `--debug-oit-burst` | flag: the unlit transparent pipeline is replaced by the 16-float4-varying burst pipeline of decision 03's fixture | off | with `--transparency off`; without `--render-path visibility` | 12 |
 | `--debug-imageblock` | N explicit bytes, 4 … 128, multiple of 4 | 0 | without `--render-path visibility`; without `--frames` | 07 |
 | `--export-fog` | DIR | (absent) | without `--fog on`; without `--frames` | 17 |
 | `--debug-transparency-corrupt` | `unsorted` (11), `overflow-opaque` (13a), `sun` (14), `visibility` (15), `gi-normal` (16), `fog-opaque-depth` (17), `shadow-opaque` (18, SHD-1: transmitted shadow rays treat blended hits as opaque), `csm-caster` (18, SHD-2: blended casters left in the depth maps), `tlas-opaque` (18, SHD-3: blended instances keep the opaque TLAS flag), `cull-mirrored` (19: facing test without the mirrored flip), `lag` (20: one-frame lag of the composite), `reactive-off` (20), `always-present` (22, 23b: presence forced on in a scene without the feature) | (absent) | with `--transparency off` or without `--render-path visibility`; `visibility` without `--shadows rt\|csm`; `gi-normal` without `--gi`; `fog-opaque-depth` without `--fog on`; `shadow-opaque`, `tlas-opaque` without `--rt on`; `csm-caster` without `--shadows csm`; `reactive-off` without `--upscaler temporal` | per value |
@@ -198,7 +199,7 @@ named per material (06, 24, 29: user story 21); `transparentLightLimit` and `rea
 
 - OIT lane: M2 (refusal of `--transmission raster` with `--lighting-denoise metalfx`, support ids
   `metalfx_temporal_denoised_composited_with_reactive_1` and `refused_with_metalfx_temporal_denoised`), M7 (every option, report field and
-  support id the gates need: `--debug-oit-order`, `--debug-imageblock`, `--debug-oit-skew`, `--export-fog`, `unsorted`,
+  support id the gates need: `--debug-oit-order`, `--debug-imageblock`, `--debug-oit-skew`, `--debug-oit-burst` (12), `--export-fog`, `unsorted`,
   `overflow-opaque`, `--material-toggle-every` on the transparency bench, `memory.categories`, `capped_triangles`,
   `unsorted_frames_total`, approximations 3, 9, 10, 11 and the unsorted overflow frames), B2 support (`capped_triangles`), M3 support
   (SHD-1..3 controls `shadow-opaque`, `csm-caster`, `tlas-opaque`), M4 (`unsorted` owned here), M5 (`blended_instances_last`), m4 (stale

@@ -6,6 +6,8 @@ measurement of F16 code. They can only tighten (owner rule). Clarifications
 of 2026-11-19 (writers' findings, `reviews/writer-findings.md`) fix wording,
 configurations and ROIs that made a gate unevaluable or impossible by
 construction; no numeric threshold was raised, and none was measured yet.
+Gates added before any measurement (round 1): SHD-1..3, OVF-1, PAR-4b,
+PAR-6, PAR-7, RAS-6, PYR-1, each with a threshold equal to an existing one.
 Blocked by: 01, 05, 07, 08, 09
 
 ## Question
@@ -122,6 +124,13 @@ and the analytic product for planar panes.
 | RAS-4 liquid, flat bed | exact refraction and path length of a plane-parallel layer over a procedurally textured bed | `e` over the water mask minus a 2-pixel band | mean <= 2 %, p95 <= 5 % | thickness taken from the hint instead of the scene |
 | RAS-5 missing background | the declared fallback (environment along the refracted direction, edge fade) | `e` over pixels whose exit point is off screen | p99 <= 2 % | fallback replaced by edge clamping |
 
+| RAS-6 dispersion | ticket 25's tool with per-channel ior | RAS-1 error per colour channel (maximum over RGB) over the glass mask minus a 2-pixel band | mean <= 0.5 %, p99 <= 2 % (RAS-1's) | `single-ior` (the three taps collapse to the green one) |
+| PYR-1 pyramid | an independent twin of the {1,3,3,1}/8 filter applied to the engine's own previous level | level 0 vs the clamped source rounded to half; level l >= 1 vs the twin | level 0: 0 ULP; levels >= 1: relative <= 2^-10 with absolute floor 2^-14 | 2×2 box reduce (`--debug-opaque-pyramid-corrupt box`) |
+
+RAS-1 also carries feature-specific controls where the level-of-detail control
+does not exercise the feature: `no-offset` (volume slab), `no-foreground-test`
+(foreground rig), `edge-clamp` (off-screen rig).
+
 Thick curved glass against ground truth is measured and published, not gated:
 the difference is the declared approximation.
 
@@ -134,6 +143,8 @@ the difference is the declared approximation.
 | PAR-3 collision | the declared integration scheme (semi-implicit Euler at the fixed step, the declared response) run against the analytic plane (discrete reference; the difference to the continuous-time solution is published, not gated) | max position error over the run | <= 1 % of the fall height | restitution set to 1 |
 | PAR-4 image | CPU raster of the read-back pool (`--debug-particles-dump`, analytic disc alpha at pixel centres) composited in the engine's draw order | `e` over covered pixels minus a 1-pixel band and a depth-tie band (two particles of one depth slice), on fixtures with particle radii >= 32 px | p99 <= 1 % | particles composited in pool order when depth ordering is on |
 | PAR-4b small particles | drawn-particle count of the budget fixture (radii of a few pixels have no ROI) | equal to the alive count after culling (exact) | one particle group skipped |
+| PAR-6 fog on particles | the closed form from the exported fog buffers at the particle centres (FOG-1's method) | `e` over covered pixels minus a 1-pixel band and the depth-tie band | p99 <= 1 % (FOG-1's) | fog applied at the opaque depth instead of the particle's |
+| PAR-7 soft fade | the analytic scene depth of the fixture's planes | PAR-4's metric | p99 <= 1 % (PAR-4's) | soft fade off |
 | PAR-5 lighting | a particle sheet under a known sun and a DDGI furnace, against the declared isotropic model (sun irradiance × visibility / 4π + mean of six axis irradiances / π) | mean of `e` | <= 5 % | lit record forced to the unlit colour |
 
 ## Decals (F16.4)

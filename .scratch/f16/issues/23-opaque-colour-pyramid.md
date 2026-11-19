@@ -140,7 +140,7 @@ Commands (one GPU process at a time under `python3 tools/gpu_lock.py`; every cap
 - the matrix variants through `tools/f16_check.py --run --only pyr-checker --only pyr-checker@overflow --only pyr-checker@apple9 --only
   pyr-checker@rt --only pyr-checker@temporal --only pyr-checker@f14 --out build/f16/t23` (about 3 min GPU).
 - archive: run once with `--harvest-pipelines build/f16/pyr/raw.json`, normalise with `jq -S '.libraries |= map(.path =
-  "@PHOSPHOR_METALLIB@")'`, then `python3 tools/filter_pipeline_harvest.py RAW --function opaque_pyramid_level0 --function
+  "@PHOSPHOR_METALLIB@")'`, then `python3 tools/filter_pipeline_harvest.py RAW --constant 28 --function opaque_pyramid_level0 --function
   opaque_pyramid_reduce --skip-present shaders/pipelines.mtl4-json --output KEPT`, `python3 tools/merge_pipeline_harvests.py --output
   MERGED shaders/pipelines.mtl4-json KEPT`, `jq -S . MERGED > shaders/pipelines.mtl4-json`; `tools/archive_check.sh build/release
   build/reference-release`, `tools/hitch_check.sh build/release`.

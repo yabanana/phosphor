@@ -18,7 +18,8 @@ Contracts touched:
 - `shaders/meshlet.metal` (behind `kTransparency & TRANSPARENCY_BLEND`, i.e. code absent without blended materials):
   - `meshlet_cand_count` / `meshlet_cand_scan` / `meshlet_cand_write` (`:66-209`, extended by 08): one more single channel per slot group
     — visible transparent **slots** — so the write kernel compacts `(key, slot)` pairs into a new buffer `tOrder` (stable by slot) instead
-    of writing transparent meshlets directly. Key: `w = cullWorldSphere(in.modelMatrix, meshes[in.meshIndex].boundingSphere)`
+    of writing transparent meshlets directly; the compaction (and the sort below) runs in every frame, overflow frames included — only the
+    meshlet scatter is skipped when the gate is set (12 computes the cap admission from this list in overflow frames too). Key: `w = cullWorldSphere(in.modelMatrix, meshes[in.meshIndex].boundingSphere)`
     (`src/renderer/cull_math.h:120`, contraction off), view depth `d = dot(row3(viewProj), (w.xyz, 1))` (`GPUMeshletCullParams::viewProj`,
     `src/renderer/gpu_types.h:700-701`; the clip w of the reverse-Z infinite projection is the view depth), `key = ~orderedBits(d)` (IEEE
     bits mapped to a monotone u32, inverted so that the farthest sorts first).

@@ -79,7 +79,7 @@ read these slots, they never re-declare them; every slot not listed is unbound a
 | buffer 1, 2, 3 | `MR_VERTICES`, `MR_INSTANCES`, `MR_MATERIALS` | `GPUVertex[]`, `GPUInstance[]`, `GPUMaterial[]` | same (the `forward_vs` slots, `forward_plain.inc:18-49`) | 09b |
 | buffer 4, 5 | `MR_LIGHTS`, `MR_TEXTURES` | `GPULight[]` (frame list or 14a's selected list), `TextureHandle[]` | same | 09b / 14a |
 | buffer 6 | `MR_MESHLETS` | `GPUMeshlet[]`; the particle draw rebinds `GPUParticle[]` (current state) | `u32 visible[]` (the `forward_vs` slot) | 09b / 33a |
-| buffer 7, 8, 9 | `MR_MESHLET_VERTICES`, `MR_MESHLET_TRIANGLES`, `MR_BOUNDS` | meshlet vertices, meshlet triangles, `GPUMeshletBounds[]`; the particle draw rebinds `GPUParticleLit[]`, `u32` draw-order list, `GPUParticleParams` | 7: previous `GPUInstance[]` as the forward pass binds it; 8, 9 unbound | 09b / 33a |
+| buffer 7, 8, 9 | `MR_MESHLET_VERTICES`, `MR_MESHLET_TRIANGLES`, `MR_BOUNDS` | meshlet vertices, meshlet triangles, `GPUMeshletBounds[]`; the particle draw rebinds `GPUParticleLit[]`, `u32` draw-order list, `GPUParticleParams` | 7: previous `GPUInstance[]` as the forward pass binds it; 8 `TF_INDEXED_ADMITTED`: `u32 tAdmitted[]` (per scene-store slot, 0 = skipped by the 4 M cap, read by `transparency_vs`); 9 unbound | 09b / 33a; 12 (slot 8) |
 | buffer 10 | `MR_PARAMS` | `GPUMeshletCullParams`; the particle draw rebinds `GPUEmitter[]` | unbound | 09b / 33a |
 | buffer 11, 12 | `MR_RANGE`, `MR_LIST` | transparent `GPUMeshletDrawRange`, transparent candidate list (08 / 11) | unbound | 09b |
 | buffer 13–15 | — | unbound (the transparent object stage writes no B flags, counters or decisions) | unbound | — |

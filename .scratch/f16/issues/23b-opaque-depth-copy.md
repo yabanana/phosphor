@@ -50,7 +50,7 @@ Contracts touched:
 - Pipeline: one compute descriptor `opaque_depth_copy` through `PipelineCache::request` (no function constant), requested at the first
   frame with `present()`; the pass is not declared until the pipeline is final (`ready()`), so no frame encodes an empty or fallback
   dispatch (consumers treat an invalid `texture()` as "absent" and skip their read: each consumer ticket states its interim rule).
-  Targeted archive update of that one descriptor: `--harvest-pipelines RAW`, `python3 tools/filter_pipeline_harvest.py RAW --function
+  Targeted archive update of that one descriptor: `--harvest-pipelines RAW`, `python3 tools/filter_pipeline_harvest.py RAW --constant 28 --function
   opaque_depth_copy --skip-present shaders/pipelines.mtl4-json --output KEPT` (`--function`: `tools/filter_pipeline_harvest.py:108`),
   `python3 tools/merge_pipeline_harvests.py --output MERGED shaders/pipelines.mtl4-json KEPT`, `jq -S . MERGED >
   shaders/pipelines.mtl4-json`; +1 descriptor of the archive budget (decision 13: 2663 → <= 2876).

@@ -31,7 +31,7 @@ Contracts touched:
   final); until then `EmitterTable::sync` is called with `dt = 0` (the pause rule of ticket 30: no spawn, unchanged pool), so the pool is a
   function of the executed steps only (m16: bit-reproducibility run to run holds under `--pipeline-sync`, which every capture uses —
   without it the first executed step depends on compile timing; declared). Targeted archive update from the fixture: `--harvest-pipelines
-  RAW`, `python3 tools/filter_pipeline_harvest.py RAW --function particle_update --function particle_compact_scan --function
+  RAW`, `python3 tools/filter_pipeline_harvest.py RAW --constant 28 --function particle_update --function particle_compact_scan --function
   particle_compact_write --function particle_spawn --skip-present shaders/pipelines.mtl4-json --output KEPT` (`--function`:
   `tools/filter_pipeline_harvest.py:108`), `python3 tools/merge_pipeline_harvests.py --output MERGED shaders/pipelines.mtl4-json KEPT`,
   `jq -S . MERGED`. +4 descriptors of the archive budget (2663 → <= 2876).
