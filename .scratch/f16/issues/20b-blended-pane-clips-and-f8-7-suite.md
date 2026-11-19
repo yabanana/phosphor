@@ -1,5 +1,5 @@
 # 20b: Reconstruction contract (part b): the blended-pane clips and the F8.7 suite (temporal gates)
-Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 04 — `tools/f16_clip_check.py` (plan / run / evaluate, GPU lock, converged control, N4), to which this ticket adds its group; 14a — a lit blended pane for the native clip; 20a — the reactive rule the MetalFX temporal clip judges; 09a — the composite (the `lag` control acts in it); 03 — `--debug-transparency-corrupt lag`, `reactive-off` and `reactive-limit-1` (03's round-2 value, index 12; refused without `--upscaler temporal`); 02 — `GPUTransparencyParams::reactiveLimit`, `TRANSPARENCY_PARAM_REACTIVE`, `TRANSPARENCY_REACTIVE_LIMIT` (R1); 01 — GPU lock, baselines   Blocks: 26 (adds the raster-glass ROI to `clip-blend-orbit`), 46
+Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 04 — `tools/f16_clip_check.py` (plan / run / evaluate, GPU lock, converged control, N4), to which this ticket adds its group; 14a — a lit blended pane for the native clip; 20a — the reactive rule the MetalFX temporal clip judges; 09a — the composite (the `lag` control acts in it); 03 — `--debug-transparency-corrupt lag`, `reactive-off` and `reactive-limit-1` (03's round-2 value, index 12; refused without `--upscaler temporal`); 02 — `GPUTransparencyParams::reactiveLimit`, `TRANSPARENCY_PARAM_REACTIVE`, `TRANSPARENCY_REACTIVE_LIMIT` (R1); 01a — GPU lock; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines)   Blocks: 26 (adds the raster-glass ROI to `clip-blend-orbit`), 46
 Status: ready (round 2 corrected). Second of two files split from ticket 20; about one agent-day, most of it GPU time.
 
 Objective: a blended pane passes the F13.6 thresholds under a camera orbit in the native lit path (`clip-blend-orbit`, decision 04
@@ -19,7 +19,7 @@ Contracts touched:
 - Negative control of decision 04 for the pane clip: `--debug-transparency-corrupt lag` (03): the composite reads the previous frame's
   accumulation target (a one-frame lag of the transparent composite): the module keeps the target of frame n − 1 (one persistent
   RGBA16F target at the render size, allocated only with the switch, through `context.memory()`), graph import without
-  `ImportPerFrame` (its first access waits for the previous frame), bound at the composite's accumulation slot in place of the current
+  `ImportPerFrame` (its first access waits for the previous frame), bound at 02's `TF_COMPOSITE_ACC` in place of the current
   target (no new slot).
 - Measured variants of B2 (decision 04: the value is validated by the clip, not assumed): `--debug-transparency-corrupt reactive-off`
   (mask not raised) and `reactive-limit-1` (`reactiveLimit` 1.0 instead of `TRANSPARENCY_REACTIVE_LIMIT`); both are 03's values
@@ -101,7 +101,7 @@ Note: ticket 04's reserved key `clip-blend-orbit` is used as named; the F8.7 ent
 Round 1 changes: N4 / closure M6 (the clip tool is 04's; this ticket only adds its group: the 20 <-> 42 cycle is gone, "Blocks 21, 35,
 42" removed), m4 (the pane clip's negative control is decision 04's one-frame lag; the former proposed addition 1 is removed), N10
 (the MetalFX temporal clip uses unlit panes), M2/A6 (no reference to ticket 21), the PSNR question resolved as the suite's existing
-rule (reported), N2 (no forced-Apple9 converged control: N/A with the reason), split from 20 (part b), N17 (01, 04).
+rule (reported), N2 (no forced-Apple9 converged control: N/A with the reason), split from 20 (part b), N17 (01a/01b, 04).
 
 ## Round 2 changes
 

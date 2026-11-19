@@ -1,5 +1,5 @@
 # 16: DDGI irradiance on transparent fragments (LIT-3)
-Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_PROBE_GRID`, `TF_PROBE_STATES`, `TF_TEX_IRRADIANCE`, `TF_TEX_MOMENTS`) and the host module it extends; 02 — slots 21 `TF_PROBE_GRID`, 22 `TF_PROBE_STATES`, textures 1 `TF_TEX_IRRADIANCE`, 2 `TF_TEX_MOMENTS`, the `GPUTransparencyParams` flag `TRANSPARENCY_PARAM_GI`, the field `corrupt` (132) and the constant `TRANSPARENCY_CORRUPT_GI_NORMAL` (= 5, 02's round-2 encoding of 03's `gi-normal`) (R1: cited, not declared here); 03 — `--debug-transparency-corrupt gi-normal` and the support id `thin_subsurface_back_lobe_uses_own_front_irradiance` (03's round-2 name); 04 — bench rig, room helper and runner keys; 01 — GPU lock, baselines, band tool (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `gi-room/alpha=0.5`, R5), 43 (35a computes its own particle lookup in compute and is not blocked by this ticket)
+Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_PROBE_GRID`, `TF_PROBE_STATES`, `TF_TEX_IRRADIANCE`, `TF_TEX_MOMENTS`) and the host module it extends; 02 — slots 21 `TF_PROBE_GRID`, 22 `TF_PROBE_STATES`, textures 1 `TF_TEX_IRRADIANCE`, 2 `TF_TEX_MOMENTS`, the `GPUTransparencyParams` flag `TRANSPARENCY_PARAM_GI`, the field `corrupt` (132) and the constant `TRANSPARENCY_CORRUPT_GI_NORMAL` (= 5, 02's round-2 encoding of 03's `gi-normal`) (R1: cited, not declared here); 03 — `--debug-transparency-corrupt gi-normal` and the support id `thin_subsurface_back_lobe_uses_own_front_irradiance` (03's round-2 name); 04 — bench rig, room helper and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `gi-room/alpha=0.5`, R5), 43 (35a computes its own particle lookup in compute and is not blocked by this ticket)
 Status: ready (round 2 corrected); about one agent-day.
 
 Objective: with a GI mode on, the diffuse indirect term of a transparent fragment is `giIrradiance` of the probe atlas of the current
@@ -116,7 +116,7 @@ Round 1 changes: M8 (slots 21–22 and textures 1–2 reserved by 14a; no signat
 02), M3 (OVF-1 lit form with a control that can fail; D07 dependency), M2/A6 (MetalFX denoised column no longer points at 21), M9
 (room geometry shared with 18a through one helper), m4 (proposed addition 1 removed: decision 12 now names `--lighting clustered`;
 proposed addition 2 removed: decision 06 states geometric normal and current atlas), N2 (forced Apple9 compared on the forced pair),
-N10, A11, N17 (01, 04).
+N10, A11, N17 (01a/01b, 04).
 
 ## Round 2 changes
 

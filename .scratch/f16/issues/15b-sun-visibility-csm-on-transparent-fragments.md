@@ -1,5 +1,5 @@
 # 15b: Sun visibility on transparent fragments (part b): CSM cascade lookup without RT (LIT-2 @csm)
-Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_SHADOW` and `TF_TEX_CASCADE0..3`), the light list and the remapped `sunIndex`; 02 — slot 20 `TF_SHADOW`, textures 3–6 `TF_TEX_CASCADE0..3` and the flag `TRANSPARENCY_PARAM_SUN_CSM` (R1: cited, not declared here); 03 — `--debug-transparency-corrupt visibility` and the support id `no_csm_shadow_from_blended_casters_on_transparent_fragments` (03's round-2 name); 04 — bench rig and runner keys; 01 — GPU lock, baselines, band tool (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `lit-shadow/alpha=0.5@csm`, R5), 43
+Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_SHADOW` and `TF_TEX_CASCADE0..3`), the light list and the remapped `sunIndex`; 02 — slot 20 `TF_SHADOW`, textures 3–6 `TF_TEX_CASCADE0..3` and the flag `TRANSPARENCY_PARAM_SUN_CSM` (R1: cited, not declared here); 03 — `--debug-transparency-corrupt visibility` and the support id `no_csm_shadow_from_blended_casters_on_transparent_fragments` (03's round-2 name); 04 — bench rig and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `lit-shadow/alpha=0.5@csm`, R5), 43
 Status: ready (round 2 corrected). Second of two files split from ticket 15; independent of 15a; about half an agent-day.
 
 Objective: when `--shadows csm` runs without RT, the sun term of a transparent fragment is multiplied by the hard comparison against
@@ -87,7 +87,7 @@ Out of this ticket: the lit OVF-1 gate on this rig (19, R5); the RT ray (15a); b
 receivers (declared limits of decision 06).
 
 Round 1 changes: split from 15 (CSM part); B4/N11 (opaque casters), M8 (slots from 14a, no signature change), M3 (OVF-1 lit form; D07
-dependency), M2/A6, N10, A11, N17 (01, 04).
+dependency), M2/A6, N10, A11, N17 (01a/01b, 04).
 
 ## Round 2 changes
 

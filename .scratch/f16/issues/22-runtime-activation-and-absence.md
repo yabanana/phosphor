@@ -1,8 +1,8 @@
 # 22: Runtime activation and absence (blend gate, presence, deferred edits and draws, hitch, zero cost)
-Roadmap: F16.1   Blocked by: 06 — `blendedInstanceCount()` (presence, A7), `blendMaterialCount()` (declaration) and the blend gate hook in `SceneStore` that directive R7 assigns to 06 (`setBlendGate(bool open)`, `heldBlendMaterialCount()`, `heldBlendInstanceCount()`, 06's round-2 names; one requirement added below); 08 — the `TRANSPARENCY` candidate kernels (11's kernels are prewarmed with them, 11 §Pipeline descriptors), their request entry and `MeshRenderer::transparentKernelsReady()`; 09a — `TransparencyPasses`, the pass, its composite and the clear / resolve / composite pipelines whose finality gates presence, the graph-key member `transparency_->version()`; 09b — the transparent meshlet draws (skipped and counted while not final); 13a — the `c28` opaque overflow pipelines of the three overflow passes (part of the readiness set); 13b — the indexed transparent draw (skipped and counted the same way); 03 — the report keys and option values listed below; 04 — bench rigs, runner and `tools/f16_activation_check.sh` (R26, 04's script with the signature fixed here); 01 — GPU lock, baselines (`build/reference-f16-base`, main 06750122 reports), band tool   Blocks: 45, 46 (24, 27b and 38c run 04's script on their own toggle rigs; the toggle event and the `--material-toggle-every` rule they need are written here, see Proposed addition 3 on R26)
-Status: ready (round 2 corrected); about one agent-day (the store mechanism is 06's hook and the script is 04's; this ticket wires the
-gate, the readiness, the counters, presence, the toggle event and the `--material-toggle-every` rule, and runs the activation and
-absence checks). It covers the
+Roadmap: F16.1   Blocked by: 06 — `blendedInstanceCount()` (presence, A7), `blendMaterialCount()` (declaration) and the blend gate hook in `SceneStore` that directive R7 assigns to 06 (`setBlendGate(bool open)`, `heldBlendMaterialCount()`, `heldBlendInstanceCount()`, 06's round-2 names; one requirement added below); 08 — the `TRANSPARENCY` candidate kernels (11's kernels are prewarmed with them, 11 §Pipeline descriptors), `MeshRenderer::requestTransparentKernels(bool loading)` and `transparentKernelsReady()`; 09a — `TransparencyPasses` with `requestAll(bool loading)`, `passReady()` and `present()`, the pass, its composite and the graph-key member `transparency_->version()`; 09b — the transparent meshlet draws (skipped and counted while not final); 13a — the `c28` opaque overflow pipelines of the three overflow passes, `requestTransparentOverflow(bool loading)` / `transparentOverflowReady()` (part of the readiness set); 13b — the indexed transparent draw (skipped and counted the same way); 03 — the report keys and option values listed below; 04 — bench rigs, runner, `tools/f16_activation_check.sh`, the bench toggle event (`TestBench::takeToggleEvent()` and its `SwitchRecord`), `TransparencyValidation::toggleTarget()` and the `--material-toggle-every` acceptance list (R26; moved from 22 to 04 in round 2); 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, main 06750122 reports, forced-Apple9 baselines)   Blocks: 45, 46 (24, 27b and 38c depend on 04 only for their toggle runs: no edge, R26)
+Status: ready (round 2 corrected); about one agent-day (the store mechanism is 06's hook; `requestAll`, `passReady()` and `present()` are
+09a's; the script, the toggle event and the toggle acceptance are 04's; this ticket wires the gate, composes the readiness, counts the
+held frames, writes the `activation-toggle` rig's flips, and runs the activation and absence checks). It covers the
 presence bit "blended material"; the bits "raster transport", "emitter" and "decal" are added by 24, 30 and 36 through the mechanism
 delivered here (R20).
 
@@ -23,29 +23,28 @@ Contracts touched:
   held. Engine wiring (`src/app/engine.cpp`): immediately before the per-frame `store_->sync` (`:1514`, after `pipelines_->beginFrame()`
   at `:1415` made this frame's compiles visible): `store_->setBlendGate(transparency_ && transparency_->transparencyReady())`; before
   the load sync in `switchTestBench` (`:1265`): `setBlendGate(transparency_ != nullptr)` (a scene with blended materials at load is a
-  declared scene: its materials are applied at `build()` and prewarmed below). Requirement added to 06's hook (Proposed addition 1):
+  declared scene: its materials are applied at `build()` and prewarmed below). Requirement implemented by 06 (directive R29, 06 acceptance line 131):
   with the gate closed **at `build()`** the build-time BLEND materials are held too — without a `TransparencyPasses` (forward path,
   `--transparency off`) the gate is closed before the load sync and stays closed for the whole run, so bit 4 never reaches the GPU,
   18a / 18b's ray and CSM rules never act and `--transparency off` reproduces F15 for the four corpus models (spec identity
   criterion); with 06's text as written ("materials present at `build()` are never held") bit 4 would be uploaded there and change the
   RT and CSM shadows of those models.
-- Readiness (R7): `bool TransparencyPasses::transparencyReady() const` = every pipeline of the module's current request set is
-  `PipelineCache::isFinal` — 09a's clear (`transparency_clear_rows`), resolve and composite; the fragment pipelines of the scene's
+- Readiness (R7; composed here from 09a's `passReady()`): `bool TransparencyPasses::transparencyReady() const` = 09a's `passReady()`
+  (clear `transparency_clear_rows`, resolve and composite final) AND every other pipeline of 09a's request list final — the fragment pipelines of the scene's
   current feature union, applied or held (09b, and 14a / 14b / 15a once they land: they join the set through 09a's request list,
   no change here), meshlet and indexed (13b) — and `MeshRenderer::transparentKernelsReady()` (08's `TRANSPARENCY` candidate kernels,
-  11's ordering kernels included) and 13a's three overflow modules report their `c28` variants final (accessors requested from 13a:
+  11's ordering kernels included) and 13a's three overflow modules report their `c28` variants final (13a's accessors:
   `VisibilityRenderer`, `ShadowPasses`, `DirectLightingPasses` `::transparentOverflowReady()`, true when the module does not exist),
   and, with RT shadows / CSM, 18a's `ShadowPasses::coverageSunReady()` and 18b's `coverageMapReady()` (round-2 OIT review B1's list;
   true until those tickets land).
-- Requests (activation): `void TransparencyPasses::requestAll(bool loading)` requests the module's pipelines and asks 08
-  (`MeshRenderer`), 13a's three modules and, through the engine predicate of 18a / 18b, `ShadowPasses` to request their `c28` /
-  coverage variants (accessor names requested from 08 and 13a: `requestTransparentKernels(bool loading)`,
-  `requestTransparentOverflow(bool loading)`). Called (a) at scene load in `switchTestBench`, after the load sync, when
-  `blendMaterialCount() > 0` (declaration, decision 11; build-time materials are applied, not held), with `loading = true` and `PipelineCache::waitReady` on each handle
+- Requests (activation; the engine wiring is this ticket's): 09a's `requestAll(bool loading)` (the module's request list) together with
+  08's `MeshRenderer::requestTransparentKernels(bool loading)`, 13a's `requestTransparentOverflow(bool loading)` on its three modules
+  and, through the engine predicate of 18a / 18b, `ShadowPasses`' coverage variants. Called (a) at scene load in `switchTestBench`, after the load sync, when
+  transparency is effective and `blendMaterialCount() > 0` (declaration, decision 11; build-time materials are applied, not held), with `loading = true` and `PipelineCache::waitReady` on each handle
   (`src/platform/metal/pipeline_cache.h:89-94`: no flexible fallback, the caller waits for the final object, outside measured frames;
   archive hits with the targeted updates of 08, 09a, 09b, 13a, 13b, 14a); the first frame's `beginFrame()` then makes them final and the
-  gate opens before that frame's sync: 0 deferred frames; (b) on the first frame after a sync with `heldBlendMaterialCount() > 0` and
-  no request issued yet (run-time edit in a scene that declared none), with `loading = false` (utility-QoS workers, visible at a later
+  gate opens before that frame's sync: 0 deferred frames; (b) on the first frame after a sync with `blendMaterialCount() + heldBlendMaterialCount() > 0` (09a / 08 / 13a's request rule:
+  declared or held, never applied-only) and no request issued yet (run-time edit in a scene that declared none), with `loading = false` (utility-QoS workers, visible at a later
   `beginFrame()`; the linked ray pipelines of 15a compile at run time by policy, `src/platform/metal/pipeline_cache.cpp:523-529`).
   Nothing is requested in a scene that neither declares nor edits a blended material (absence: `pipelines.requests` equal to main's;
   09a requests only on presence or declaration, round-2 review m10).
@@ -57,8 +56,8 @@ Contracts touched:
   which the scene has applied blended content but the pass is absent because one of its pipelines is not final; with the gate this
   stays 0 on every activation (the bit is applied only when the pipelines are final), so it is the observable of the sequence
   check's control.
-- Presence (R7, R20): `TransparencyPasses::present()` = transparency effective && `blendedInstanceCount() > 0` && 09a's clear,
-  resolve and composite pipelines final (plus the bits of 24, 30, 36 later, each with its own final-pipeline condition). With the gate
+- Presence (R7, R20): 09a's `present()` = transparency effective && `blendedInstanceCount() > 0` && `passReady()` (plus the bits of
+  24, 30, 36 later, each with its own final-pipeline condition); this ticket relies on it, it does not redefine it. With the gate
   the second term implies the third at the frame the bit is applied; the third is kept explicitly (a pipeline generation change on
   hot reload must not put a pass with a non-final pipeline in the graph, the `isFinal` precedent of
   `src/platform/metal/visibility_renderer.cpp:220`; no compute pipeline is ever bound non-final, `feature_pipelines.h:50`). The module
@@ -85,35 +84,27 @@ Contracts touched:
   (`src/renderer/gpu_scene.cpp:172-187`) picked up by the library re-derivation of SceneStore without a rebuild
   (`scene_store.cpp:1122-1135`; only a double-sided flip rebuilds, `:1114-1118`). Both reach `setMaterial` (`scene_store.cpp:341-353`),
   where 06's gate acts. `--material-overrides` acts at load only (`src/testbench/scene_viewer.cpp:59-79`).
-- `--material-toggle-every` acceptance (R15; owned here: the list, the rule at `src/core/launch_options.cpp:1385` and the bench field,
-  as 03's option row states "22 (rule and toggle event)"): the option is accepted with a MaterialValidation specular grid (today's rule, `src/core/launch_options.cpp:1385`) or with a
-  TransparencyValidation scenario whose `TransparencyValidation::toggleTarget(name)` (a field this ticket adds to 04's bench spec) is
-  not `None`. The F16 rigs that
-  declare a target are exactly: `activation-toggle` (this ticket: the pane's **entity** material, OPAQUE ↔ BLEND), `route-toggle` (24:
-  an entity material, OPAQUE ↔ BLEND transmissive), `ras-volume-toggle` (27b: an entity material, slab 0, OPAQUE ↔ BLEND transmissive),
-  `decal-toggle` (38c: decal entities created / destroyed). Material toggles always edit **entity** materials through mutable ECS
-  access (`getComponent<MaterialComponent>`, the pattern of `src/testbench/material_validation.cpp:1182-1199`), never library
-  materials (a library edit reaches every instance that references it). doctest (this ticket, `tests/test_launch_options.cpp`): the
-  set of bench names with a toggle target equals this literal list (names a later ticket has not added yet are skipped until their
-  rig exists) and each declares the target kind named here; any other `--material-scenario` with the option is refused naming both
-  options.
+- `--material-toggle-every` acceptance and toggle event (R15 / R26; 04's, cited): 04 extends `src/core/launch_options.cpp:1385` to the
+  literal list `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle` (03's option row) whose
+  `TransparencyValidation::toggleTarget(scenario)` is declared, adds `virtual bool TestBench::takeToggleEvent()`, records each event as a
+  `SwitchRecord` with `fromBench == toBench` (`src/diagnostics/frame_trace.h:52`, the pending-switch pattern `engine.cpp:779-786`,
+  `:1296-1306`) and counts `frames / materialToggleEvery` in `trace_.reserve` (`engine.cpp:764`). This ticket declares the target of its
+  own rig: `activation-toggle` edits the pane's **entity** material (mutable `MaterialComponent`, the pattern of
+  `src/testbench/material_validation.cpp:1182-1199`), OPAQUE ↔ BLEND.
 - Activation script (owned and written by ticket 04, R26; signature fixed here, R15, cited verbatim by 04, 24, 27b, 38c):
   `tools/f16_activation_check.sh BUILD FRAMES [app args…]` — runs `BUILD/phosphor --frames FRAMES --warmup 120 --no-vsync --no-ui
   --frame-trace BUILD/activation-trace.csv [app args…]` with `MTL_DEBUG_LAYER` / `MTL_SHADER_VALIDATION` unset, **without**
   `--switch-every` and **without** `--pipeline-sync` unless the caller passes it (decision 11's stated exception: with it the compiles
   run on the render thread by definition), prints the app's `SWITCH` and `PIPELINES` lines; exit 1 when the app fails, when the `SWITCH`
   line reports `hitches N` with N > 0, or when the run produced no switch record. Because `--frame-trace` is always passed, the app
-  prints the `SWITCH` line even without records (`src/app/engine.cpp:1110-1111`: `SWITCH n=0 hitches 0`), so "no switch record" must
-  be detected as `n=0`, not as a missing line (04's text tests a missing line: Proposed addition 2). The records come from this
-  ticket's toggle events (`TestBench::takeToggleEvent()` polled after the bench update, recorded as a `SwitchRecord` with `fromBench ==
-  toBench`, `src/diagnostics/frame_trace.h:52`, the pending-switch pattern `engine.cpp:779-786`, `:1295-1306`; `trace_.reserve`,
-  `engine.cpp:764`, also counts `frames / materialToggleEvery`); this ticket adds one record on every frame where
+  prints the `SWITCH` line even without records (`src/app/engine.cpp:1110-1111`: `SWITCH n=0 hitches 0`), so "no switch record" is
+  detected as `n=0` (04's rule). The records come from 04's toggle events (above); this ticket adds one record on every frame where
   `transparency_->version()` changes without a toggle event in that frame (the frame the gate applies a held edit), so the window of
   `analyzeHitches` covers the apply frame too.
 - Bench rig `activation-toggle` (TransparencyValidation, 04's class; this ticket writes its `update()`): flips the pane's entity
   material OPAQUE ↔ BLEND every N frames (`TestBenchParams::materialToggleEvery`, passed where the params are built,
-  `src/app/engine.cpp:1242`, and by 04's factory branch, `src/testbench/testbench.cpp:62-68`), and reports each flip through
-  `takeToggleEvent()`.
+  `src/app/engine.cpp:1242`, and by 04's factory branch, `src/testbench/testbench.cpp:62-68`), and reports each flip through 04's
+  `takeToggleEvent()`; its `toggleTarget` is the entity material.
 - No pipeline descriptor added by this ticket; archive: the fixtures' pipelines are those of 08, 09a, 09b, 13a, 13b and 14a.
 
 F16 path matrix:
@@ -152,7 +143,7 @@ Fixtures (bench of 04, environment 0, featureless materials, no F10+ lighting fl
   transparent object; a `--transparency off` arm would draw it opaque); `--frames 256 --warmup 128 --gpu-timing-serial --no-vsync`.
 - absence: the 8 `visual_check` benches and the Sponza D2 command of decision 13, unmodified.
 
-Reference: main 06750122 for absence (images, pipeline request counts, pass lists, D2 band; captured by ticket 01); for activation, the
+Reference: main 06750122 for absence (images, pipeline request counts, pass lists, D2 band; captured by ticket 01b); for activation, the
 frame trace's own steady-state statistics (`analyzeHitches`) and the three static state captures. Noise: timing only on a quiet machine
 through the band tool (a disturbed window is void).
 
@@ -189,7 +180,7 @@ Ticket acceptance:
       or opaque frames while the bit is applied) are counted and reported.
 - [ ] `GPU allocations` during measured frames: 0 on `declared=1`; on the run-time case only at the first activation, listed with their
       frame index.
-- [ ] The `--material-toggle-every` doctest above; `tools/f16_activation_check.sh` exits 1 on `activation-toggle` with
+- [ ] 04's `--material-toggle-every` acceptance on `activation-toggle`; `tools/f16_activation_check.sh` exits 1 on `activation-toggle` with
       `--material-toggle-every 0` (`SWITCH n=0`: no record) — control: the same run with `--material-toggle-every 20` exits 0.
 - [ ] The RT matrix row (`--rt on --shadows rt --lighting restir --gi ddgi`): `fallbackDraws == 0` and no frame with an applied blended
       instance before `coverageSunReady()` (reported with the frame trace).
@@ -209,8 +200,8 @@ Cost: absent 0 ms / 0 MiB; present with negligible coverage <= 0.40 ms and <= 20
 F16-S3; accumulation target RGBA16F at 1080p = 16 MiB). No struct growth; CPU: one predicate per frame and one gate call per sync. GPU
 time of the ticket: about 45 min including two band rotations and the two sequence runs.
 Commands (GPU lock `/tmp/phosphor-gpu-verification.lock`, one GPU process; captures with `--pipeline-sync` except the hitch and
-sequence runs; every command line checked against `src/core/launch_options.cpp`, R19: `--material-toggle-every` needs this ticket's
-list (`:1385` as extended by 03), `--material-scenario` needs `--bench 2` (`:1386`), the environment-0 rig is accepted without a
+sequence runs; every command line checked against `src/core/launch_options.cpp`, R19: `--material-toggle-every` needs 04's
+list (`:1385` as extended by 04), `--material-scenario` needs `--bench 2` (`:1386`), the environment-0 rig is accepted without a
 reflection transport (`:1391`), `--upscaler temporal` only without F10+ flags (`:1360`), `--lighting restir --gi ddgi` need `--rt on`
 (`:1371-1372`, `:1424-1425`), the forced overflow needs the mesh path (visibility forces it, `:1326`)):
 - `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (5 min CPU)
@@ -231,26 +222,11 @@ Timebox and fallback: half a day for the hitch at a run-time edit. Fallback: the
 there unchanged); for a material edited in at run time the measured worst frame and the held window are reported as a declared limit
 until the owner decides (user story 25 is not weakened here). The R7 behaviour itself has no fallback (an edit is never applied with a
 non-final pipeline).
-Out of this ticket: the store side of the gate (06's hook); the script and its unit test (04, R26); the presence bits of raster transport (24), emitters (30) and decals (36), each following
+Out of this ticket: the store side of the gate (06's hook); `requestAll`, `passReady()`, `present()` (09a); the script, the toggle
+event, `toggleTarget()` and the toggle acceptance list (04, R26); the presence bits of raster transport (24), emitters (30) and decals (36), each following
 R20; archive growth and per-feature budgets (45); the corpus baselines with `--transparency on` (43).
 
-Proposed additions (for the planner):
-1. Ticket 06: with the gate closed **at `build()`** (the engine closes it before the load sync when no `TransparencyPasses` exists:
-   forward path, `--transparency off`), build-time BLEND materials must be held as run-time edits are; 06's text says "materials
-   present at `build()` are never held", which would upload bit 4 there and let 18a / 18b change the RT and CSM shadows of the four
-   corpus models under `--transparency off` (spec identity criterion). 06's opaque-drawing warning then reads
-   `blendedInstanceCount() + heldBlendInstanceCount()`.
-2. Ticket 04: the activation script must treat `SWITCH n=0` as "no switch record" (exit 1): with `--frame-trace` the app always
-   prints the line (`src/app/engine.cpp:1110-1111`), so 04's "no SWITCH line" test cannot fail on a run without toggles.
-3. Ticket 08: `MeshRenderer::requestTransparentKernels(bool loading)` next to `transparentKernelsReady()`; ticket 13a:
-   `requestTransparentOverflow(bool loading)` / `transparentOverflowReady()` on its three modules; both request when
-   `blendMaterialCount() + heldBlendMaterialCount() > 0` (declared or held) and keep using their `c28` variants only on applied
-   instances (08's enable condition), or the gate could never open (13a's round-1 text requests "while the transparent list is
-   enabled", i.e. on applied instances only).
-4. R26 vs R15: the toggle event and the `--material-toggle-every` rule are this ticket's code (03's option row, 04's script text), so
-   the activation runs of 24, 27b and 38c still need this ticket's toggle part; either that part lands early (it touches no
-   transparency code: `TestBench::takeToggleEvent()`, the `SwitchRecord`, the reserve term, the launcher rule and `toggleTarget`), or
-   the planner moves it to 04 with the script.
+Proposed additions (for the planner): none open (the former item on 06's build-time hold is implemented by 06, directive R29).
 
 Round 1 changes: M5a/A7 (no "Transparent candidates" pass), M5b/A7 (presence = blended instances; declaration = blended materials), M5c
 (activation window), M7/N15 (report and option keys owned by 03), closure M4/M5 (generic activation script), A1/B3 (5-replica band),
@@ -274,12 +250,12 @@ decision 13 / F-M12 (`tiny-quad` A arm = `/bg=1`), M2/A6, N2, A11, N17.
   (03's round-2 name).
 - m11: stale "13" references renamed (13a, 13b).
 - m15: no second graph-key member: 09a's `transparency_->version()` is used.
-- R15: the `--material-toggle-every` acceptance list (four rigs, entity materials / decal entities) and the script signature are fixed
-  here and cited verbatim by 04, 24, 27b, 38c (glass-lane review M7).
-- R26: the script is 04's (signature fixed here; "Blocks: 38c" removed); the toggle event and the launcher rule stay here, as 03 and 04
-  state them; the residual dependency of 24 / 27b / 38c's activation runs on that part is Proposed addition 4.
-- 04's script cannot detect a run without toggle records as written (the `SWITCH` line is always printed with `--frame-trace`,
-  `engine.cpp:1110-1111`): Proposed addition 2.
+- R15: the script signature is cited verbatim from 04; the `--material-toggle-every` acceptance list and the toggle event are 04's
+  (follow-up of round 2); this ticket declares only its own rig's target (entity material).
+- R26: the script, the toggle event and the toggle acceptance are 04's; "Blocks: 38c" removed; 24 / 27b / 38c depend on 04 only.
+- Follow-up: `requestAll(bool loading)`, `passReady()` and `present()` are 09a's (cited); 22 composes `transparencyReady()` from
+  `passReady()` and wires the calls; 08's `requestTransparentKernels` and 13a's `requestTransparentOverflow` / `transparentOverflowReady`
+  cited by their tickets' names; 04's `n=0` rule cited.
 - R20: presence and every later presence bit follow the final-pipeline rule.
 - R24: the `tiny-quad` budget uses the band tool's rotation with the `/bg=1` twin as A arm.
 - R19: command lines checked against the launcher.

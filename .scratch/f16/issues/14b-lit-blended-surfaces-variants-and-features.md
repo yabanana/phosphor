@@ -1,5 +1,5 @@
 # 14b: Lit blended surfaces (part b): COLOR_0 and texture-transform variants, feature and textured measurements
-Roadmap: F16.1   Blocked by: 14a — the fragment `transparency_lit_fs`, its signature `TRANSPARENCY_FRAGMENT_ARGS` and pipelines that this ticket specialises; 09b — the stages `transparency_mesh` / `transparency_vs` whose `_vc` twins this ticket adds (N7); 03 — the support ids `textured_surfaces_use_raster_derivatives` and `transparent_fragments_use_fast_resolve_module` (03's round-2 name); 04 — bench rigs, runner keys and the report-only key class (`"gated": False`); 01 — GPU lock, baselines, band tool   Blocks: 19 (runs the unlit OVF-1 gate on this ticket's `vc-unlit-blend` rig, R5), 43 (the corpus models use COLOR_0 / texture transforms only through these variants), 45
+Roadmap: F16.1   Blocked by: 14a — the fragment `transparency_lit_fs`, its signature `TRANSPARENCY_FRAGMENT_ARGS` and pipelines that this ticket specialises; 09b — the stages `transparency_mesh` / `transparency_vs` whose `_vc` twins this ticket adds (N7); 03 — the support ids `textured_surfaces_use_raster_derivatives` and `transparent_fragments_use_fast_resolve_module` (03's round-2 name); 04 — bench rigs, runner keys and the report-only key class (`"gated": False`); 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines)   Blocks: 19 (runs the unlit OVF-1 gate on this ticket's `vc-unlit-blend` rig, R5), 43 (the corpus models use COLOR_0 / texture transforms only through these variants), 45
 Status: ready (round 2 corrected). Second of two files split from ticket 14 (about one agent-day).
 
 Objective: the Transparency pipelines are specialised exactly like the scene's opaque pipelines — `TEXTURE_TRANSFORM` (26) when a live
@@ -113,7 +113,7 @@ Proposed additions (for the planner):
 Round 1 changes: split from 14 (part b); the exact-module fragment of the former 14b is removed (spec "Lighting of transparent
 fragments", decision 06 "Module"; O-M6); `lit-features` and `lit-textured` reported, not gated (decision 12, O-M5); LIT-1 gated on a
 featureless COLOR_0 rig; OVF-1 unlit form with a control that can fail (M3); M2/A6 and N10 in the path matrix; N7 stage twins;
-N17 dependencies (01, 04).
+N17 dependencies (01a/01b, 04).
 
 ## Round 2 changes
 

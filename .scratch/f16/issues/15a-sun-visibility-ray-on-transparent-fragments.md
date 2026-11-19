@@ -1,5 +1,5 @@
 # 15a: Sun visibility on transparent fragments (part a): one lite shadow ray in the fragment (LIT-2 @rt)
-Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS`, the light list and the remapped `sunIndex`; 02 — the slots 18 `TF_TLAS`, 19 `TF_IFT`, 20 `TF_SHADOW` of `src/renderer/transparency_bindings.h` and the `GPUTransparencyParams` flag `TRANSPARENCY_PARAM_SUN_RT` (R1: cited, not declared here); 13b — `SceneRenderer::encodeIcb` and the indexed table: the declared fallback of the timebox draws every blended instance of RT scenes through it (a real dependency of the fallback, not only of a gate); 03 — `--debug-transparency-corrupt visibility` and the support id `rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers` (requested in round 2); 04 — bench rig and runner keys; 01 — GPU lock, baselines, band tool (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `lit-shadow/alpha=0.5@rt`, R5), 26 (the raster transport traces the same ray), 43
+Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS`, the light list and the remapped `sunIndex`; 02 — the slots 18 `TF_TLAS`, 19 `TF_IFT`, 20 `TF_SHADOW` of `src/renderer/transparency_bindings.h` and the `GPUTransparencyParams` flag `TRANSPARENCY_PARAM_SUN_RT` (R1: cited, not declared here); 13b — `SceneRenderer::encodeIcb` and the indexed table: the declared fallback of the timebox draws every blended instance of RT scenes through it (a real dependency of the fallback, not only of a gate); 03 — `--debug-transparency-corrupt visibility` and the support id `rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers` (requested in round 2); 04 — bench rig and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `lit-shadow/alpha=0.5@rt`, R5), 26 (the raster transport traces the same ray), 43
 Status: ready (round 2 corrected). First of two files split from ticket 15 (15a ray, 15b CSM; 15b does not depend on 15a); one
 agent-day with the timebox below.
 
@@ -145,7 +145,7 @@ fog (17); soft shadows on transparent fragments and the transmittance map on tra
 
 Round 1 changes: B4/N11 (the sphere is an opaque caster; geometry doctest; rerun after 18a), m4 (the fallback is fixed by the spec and
 decision 06; the former proposed addition is removed), M8 (slots 18–20 and the signature come from 14a), M3 (OVF-1 lit form with a
-control that can fail; D07 dependency), M2/A6 (no column points at ticket 21), N10, A11, N17 (01, 04), split into 15a / 15b.
+control that can fail; D07 dependency), M2/A6 (no column points at ticket 21), N10, A11, N17 (01a/01b, 04), split into 15a / 15b.
 
 ## Round 2 changes
 

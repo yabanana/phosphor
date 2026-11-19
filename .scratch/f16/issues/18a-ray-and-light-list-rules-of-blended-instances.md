@@ -1,5 +1,5 @@
 # 18a: Ray and light-list rules of blended instances (SHD-1, SHD-3)
-Roadmap: F16.1   Blocked by: 06 — `MATERIAL_FLAG_BLEND` on the GPU material, the scene's blended counts and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name); 02 — the debug constants `RT_CORRUPT_BLEND_OPAQUE` (4) and `RT_TRANSMITTANCE_BLEND_OPAQUE` (`1u << 2`) and the option indices `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) / `_TLAS_OPAQUE` (8) (02's round-2 names, R1); 08 — blended instances out of the visibility buffer (`blend-ghost` needs the pane drawn by nothing opaque); 09b — the pane drawn by the Transparency pass and the identity composite of 09a; 04 — the bench room helper and `tools/f16_check.py` (`blend-ghost` keys); 03 — `--debug-transparency-corrupt caster-opaque` (SHD-1 and, through 18b, SHD-2) and `tlas-opaque` (SHD-3), 03's names; 01 — GPU lock, baselines, band tool   Blocks: 18b (the `coverage` caster kind and the F15 runner keys written here), 44a, 45
+Roadmap: F16.1   Blocked by: 06 — `MATERIAL_FLAG_BLEND` on the GPU material, the scene's blended counts and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name); 02 — the debug constants `RT_CORRUPT_BLEND_OPAQUE` (4) and `RT_TRANSMITTANCE_BLEND_OPAQUE` (`1u << 2`) and the option indices `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) / `_TLAS_OPAQUE` (8) (02's round-2 names, R1); 08 — blended instances out of the visibility buffer (`blend-ghost` needs the pane drawn by nothing opaque); 09b — the pane drawn by the Transparency pass and the identity composite of 09a; 04 — the bench room helper and `tools/f16_check.py` (`blend-ghost` keys); 03 — `--debug-transparency-corrupt caster-opaque` (SHD-1 and, through 18b, SHD-2) and `tlas-opaque` (SHD-3), 03's names; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines)   Blocks: 18b (the `coverage` caster kind and the F15 runner keys written here), 44a, 45
 Status: ready (round 2 corrected). First of two files split from ticket 18 (18a rays, light list, RT proxy, CPU check; 18b CSM);
 about one agent-day.
 
@@ -151,7 +151,7 @@ Out of this ticket: the CSM depth maps and transmittance map (18b); the ray of t
 (45).
 
 Round 1 changes: M3/A5 (SHD-1 and SHD-3 gated verbatim with decision 12's controls; the former "no gate" status and proposed additions
-1 and 3 are removed), M9/N17 (blocked by 04, 08, 09b and 01; the room geometry defined here and shared with 16 through one helper),
+1 and 3 are removed), M9/N17 (blocked by 04, 08, 09b and 01a/01b; the room geometry defined here and shared with 16 through one helper),
 SHD-3 "in every RT mode" made explicit (three modes), N2 (forced Apple9 against a forced twin), split into 18a / 18b.
 
 ## Round 2 changes

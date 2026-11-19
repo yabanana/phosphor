@@ -1,8 +1,8 @@
 # 24: Transmission routing and the raster-transport draw path
-Roadmap: F16.2   Blocked by: 01 — GPU lock, baselines, band tool; 02 — `TRANSPARENCY_RASTER_TRANSPORT` (bit 1) and
+Roadmap: F16.2   Blocked by: 01a — GPU lock, band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-base/phosphor`); 02 — `TRANSPARENCY_RASTER_TRANSPORT` (bit 1) and
 `TRANSPARENCY_ROUTE_TRANSMISSIVE` (bit 2) of the reserved constant 28; 03 — `--transmission` (parse, refusals, `effectiveTransmission`),
 `--debug-transmission-route`, the report fields `transparency.transmission_*` / `raster_transport_*` and the support entry
-`rasterTransport`; 04 — the bench class (rigs `route-*`, the `toggleTarget` field of its spec) and `tools/f16_check.py`; 06 —
+`rasterTransport`; 04 — the bench class (rigs `route-*`, the `toggleTarget` field of its spec, the toggle event and the `--material-toggle-every` acceptance list, and `tools/f16_activation_check.sh`) and `tools/f16_check.py`; 06 —
 `MATERIAL_FLAG_BLEND`, alphaMode on the GPU and the per-instance presence mechanism (A7) that this ticket extends; 08 — the one
 exclusion predicate of the candidate kernels inside "Meshlet candidates" (A7) that this ticket extends; 09a — the `TransparencyPasses`
 presence set that gains "raster-transport instance"; 09b — the Transparency pass and its unlit fragment draw the routed instances; 13a —
@@ -96,7 +96,7 @@ background (`:1717`). `route-glass`: transmission 1, ior 1.5, roughness 0, base 
 0 / 1.0 (mesh-local, 0.2 m world) / 0.8. `route-twin-blend`: the same base colour, alphaMode BLEND, alpha 1, no transmission block.
 `route-mixed`: `route-glass` plus one pane with alphaMode BLEND, alpha 0.5 and transmission 1 at (0, 2.3, 0), for the auto row of decision
 07's table. `route-toggle`: `route-glass` whose pane material is an **entity** material (ECS `MaterialComponent`, mutable access, the
-toggle target 22 lists: "an entity material, OPAQUE ↔ BLEND transmissive", directive R15) flipping OPAQUE ↔ BLEND every 20 frames through
+toggle target named in the accepted list owned by 04: "an entity material, OPAQUE ↔ BLEND transmissive", directive R15) flipping OPAQUE ↔ BLEND every 20 frames through
 `--material-toggle-every 20`, with `--transmission auto` (a BLEND transmissive material is routed in every mode, so the pyramid and the
 Transparency pass appear and disappear). Variant `/mirror=1`: the slab scaled (-1, 1, 1).
 
@@ -122,12 +122,11 @@ F16 path matrix:
 - fog/atmosphere/clouds: N/A in this ticket — the unlit fragment carries no fog before ticket 17; routing is independent of the media
   (the predicate reads material flags only).
 - mirrored instances: `route-glass/mirror=1 --transmission raster` vs `route-twin-blend/mirror=1`: routed (report count 3), 0 ULP.
-- runtime activation: `route-toggle` through 04's `tools/f16_activation_check.sh BUILD FRAMES [app args…]` (R26; signature fixed in 22,
-  R15): one graph compile per applied flip (the Transparency pass and, once its pipelines are final, the pyramid appear and disappear),
+- runtime activation: `route-toggle` through 04's `tools/f16_activation_check.sh BUILD FRAMES [app args…]` (R26; signature cited
+  verbatim, R15): one graph compile per applied flip (the Transparency pass and, once its pipelines are final, the pyramid appear and disappear),
   `hitches 0`, held BLEND edits counted (`transparency.deferred_draws`, `held_blend_materials_last`), `pyramid_bytes` alternates between 0
-  and its value, `pyramid_deferred_frames_total` reported. This is also the runtime-activation test of ticket 23's pass. It needs 22's
-  toggle event and BLEND-edit gate: run by whichever of 22 and 24 lands second (R5: no edge; the rig is defined here, its name is in 22's
-  accepted list).
+  and its value, `pyramid_deferred_frames_total` reported. This is also the runtime-activation test of ticket 23's pass. It needs 04's
+  toggle event and acceptance list and 06's BLEND-edit gate (R7), both blockers of this ticket: run here (no edge to 22).
 - partial render: N/A — no new raster work beyond tickets 09b / 12 (routed triangles are counted by 12's cap like blended ones).
 - async-compute and graph-transients: `route-glass --transmission raster` with each flag (`@async`, `@transients`): 0 ULP against the
   run without it. Split encoding: N/A.
@@ -182,8 +181,7 @@ Commands (every capture `--pipeline-sync`, report `fallbackDraws == 0`; the runn
   --only route-glass@transients --out build/f16-check/t24` (about 3 min GPU), then `--evaluate`.
 - `python3 tools/gpu_lock.py tools/f16_activation_check.sh build/release 600 --scene procedural --bench 2 --material-scenario route-toggle
   --material-toggle-every 20 --render-path visibility --geometry-path mesh --resolution 1280x720 --rt off --shadows off --lighting legacy
-  --gi off --reflections off --ao off --lighting-denoise custom --post --upscaler native --transmission auto` (about 1 min; once 22 is
-  merged, R5).
+  --gi off --reflections off --ao off --lighting-denoise custom --post --upscaler native --transmission auto` (about 1 min).
 - `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --only
   transmission-rtoff --only transmission-factor-tint --only transmission-glass-behind-glass --expect green --out build/f15-material-f16-24`
   on the ticket binary and on the baseline binary (about 10 min of GPU, RT), then `cmp` of the `engine.pfm` pairs; `... tools/f15_check.py
@@ -227,11 +225,12 @@ glass), bit 2 now frozen in 02.
   environment 0.5, which `launch_options.cpp:1391` refuses with `--lighting-denoise off`); the fixture is what it says.
 - Glass review M6 / directive R14: `tools/f15_check.py --engine-arg ARG` (repeatable) is owned here, additive, manifest and plan stable
   when unused, four unit tests in `tools/test_f15_check.py`; the F15 shadow re-runs use it.
-- Glass review M7 / directives R15, R26: `route-toggle` declares an entity-material toggle target (in 22's accepted list); the call uses
-  04's script with the fixed signature `BUILD FRAMES [app args…]`; the run needs 22 and is executed by whichever of 22 / 24 lands second.
+- Glass review M7 / directives R15, R26: `route-toggle` declares an entity-material toggle target (in the accepted list, owned by 04 with
+  the toggle event); the call uses 04's script with the fixed signature `BUILD FRAMES [app args…]`; blocked by 04, not 22 (coordinator's
+  binding ruling of round 2); the run is executed here.
 - Glass review m5 / decals review M7 (index edges): header names 09a, 09b, 13a (the vertex-stage skip is 13a's) instead of "09" and "13";
-  03 and 02 added (options, report fields, support entry; constant bits); 13b and 22 are not edges (R5): the indexed-drawn overflow check
-  and the activation run are executed by whichever ticket lands second.
+  03 and 02 added (options, report fields, support entry; constant bits); 13b is not an edge (R5): the indexed-drawn overflow check runs in
+  whichever of 13b / 24 lands second; 22 is not an edge (the toggle machinery is 04's).
 - Glass review m14: size kept at one day by moving the F15-selection cost measurement to 45 (proposal) and the full F15 groups to 46's
   battery; the support attachment stays here because 03's entry says "listed per routed material by 24".
 - Directive R7: the routed count follows the GPU-applied BLEND flag of 06's gate; R20: the pyramid's deferral is 23's and does not affect

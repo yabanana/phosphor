@@ -1,5 +1,5 @@
 # 18b: CSM rules of blended casters: out of the depth maps, coverage in the transmittance map (SHD-2)
-Roadmap: F16.1   Blocked by: 18a — the `coverage` caster kind, the `coverage-shadow` scenario, the F15 runner keys and the engine predicate of requested blended casters; 06 — `MATERIAL_FLAG_BLEND` and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name); 02 — the debug constant `SHADOW_CORRUPT_BLEND_DEPTH` (02's round-2 value 5: 3 is taken by `SHADOW_CORRUPT_HISTORY`, `src/renderer/gpu_types.h:835`) and the option index `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) (R1); 08, 09b — `blend-ghost` in its CSM set needs the pane out of the visibility buffer and drawn by the Transparency pass; 03 — `--debug-transparency-corrupt caster-opaque` (03's one name for the SHD-1 / SHD-2 controls) and the support id `csm_coverage_of_blended_casters_ignores_color0_alpha` (03's round-2 name); 04 — the runner key `blend-ghost@csm`; 01 — GPU lock, baselines, band tool   Blocks: 44a (D01 edits the same caster sites), 45
+Roadmap: F16.1   Blocked by: 18a — the `coverage` caster kind, the `coverage-shadow` scenario, the F15 runner keys and the engine predicate of requested blended casters; 06 — `MATERIAL_FLAG_BLEND` and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name); 02 — the debug constant `SHADOW_CORRUPT_BLEND_DEPTH` (02's round-2 value 5: 3 is taken by `SHADOW_CORRUPT_HISTORY`, `src/renderer/gpu_types.h:835`) and the option index `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) (R1); 08, 09b — `blend-ghost` in its CSM set needs the pane out of the visibility buffer and drawn by the Transparency pass; 03 — `--debug-transparency-corrupt caster-opaque` (03's one name for the SHD-1 / SHD-2 controls) and the support id `csm_coverage_of_blended_casters_ignores_color0_alpha` (03's round-2 name); 04 — the runner key `blend-ghost@csm`; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines)   Blocks: 44a (D01 edits the same caster sites), 45
 Status: ready (round 2 corrected). Second of two files split from ticket 18; about one agent-day.
 
 Objective: a blended caster is never in the CSM depth maps and, while the transmittance map is active, attenuates it by coverage
@@ -92,7 +92,7 @@ Timebox and fallback: N/A (the F15 map path with a scalar factor).
 Out of this ticket: D01 (CSM vs RT on transmissive + alpha-masked casters: ticket 44a, same sites); the rays (18a); transparent receivers
 of CSM shadows (15b).
 
-Round 1 changes: M3/A5 (SHD-2 gated verbatim with decision 12's control), split from 18 (CSM part), N2, N17 (01; 08 and 09b for
+Round 1 changes: M3/A5 (SHD-2 gated verbatim with decision 12's control), split from 18 (CSM part), N2, N17 (01a/01b; 08 and 09b for
 `blend-ghost`).
 
 ## Round 2 changes

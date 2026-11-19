@@ -1,5 +1,5 @@
 # 17: Fog on transparent fragments (FOG-1, FOG-2)
-Roadmap: F16.1   Blocked by: 14a — the transparent fragment (the single fragment of the pass), its frozen signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS`) and the shared header `shaders/transparency_shading.h`; 02 — slots 23–25, the flag `TRANSPARENCY_PARAM_FOG`, the field `corrupt` (132), the constant `TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH` (= 6, 02's round-2 encoding) and the composite-table texture slot `TF_COMPOSITE_DEPTH` (requested from 02 in round 2) (R1: cited, not declared here); 05 — `tools/f16_reference.py`, whose fog closed form this ticket adds; 03 — `--export-fog DIR` and `--debug-transparency-corrupt fog-opaque-depth`; 04 — bench rigs and runner keys; 01 — GPU lock, baselines, band tool (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `fog-pane`, R5), 35b (per-particle fog uses this ticket's lookup header), 43; ticket 26 calls this ticket's `transparencyFog` with its `transmittedWeight` once both have landed (26's own line does not list 17: no edge)
+Roadmap: F16.1   Blocked by: 14a — the transparent fragment (the single fragment of the pass), its frozen signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS`) and the shared header `shaders/transparency_shading.h`; 02 — slots 23–25, the flag `TRANSPARENCY_PARAM_FOG`, the field `corrupt` (132), the constant `TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH` (= 6, 02's round-2 encoding) and the "Transparency composite arguments" slots `TF_COMPOSITE_HDR`, `TF_COMPOSITE_ACC`, `TF_COMPOSITE_DEPTH` (02's composite table) (R1: cited, not declared here); 05 — `tools/f16_reference.py`, whose fog closed form this ticket adds; 03 — `--export-fog DIR` and `--debug-transparency-corrupt fog-opaque-depth`; 04 — bench rigs and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `fog-pane`, R5), 35b (per-particle fog uses this ticket's lookup header), 43; ticket 26 calls this ticket's `transparencyFog` with its `transmittedWeight` once both have landed (26's own line does not list 17: no edge)
 Status: ready (round 2 corrected); about one agent-day.
 
 Objective: with `--fog on`, every fragment of the Transparency pass inserts the row `(a · (C · T(0, d) + I(0, d)), 1 − a)` of decision
@@ -36,8 +36,9 @@ Contracts touched:
   TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH`, 02's constant and field): the fragments insert unfogged rows `(a·C, 1 − a)` and the
   composite of 09a fogs the transparent colour at the **opaque** depth:
   `colour' = colour · T(0, d_o) + (1 − T_total) · I(0, d_o)`, `d_o` from the scene depth at the pixel (the wrong order of decision 12).
-  The composite reads the scene depth (composite-table texture slot `TF_COMPOSITE_DEPTH`, requested from 02) and the fog buffers
-  (`TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS` in the composite's compute table) at StageDispatch only when the switch is
+  The composite (02's "Transparency composite arguments": `TF_COMPOSITE_HDR` read-write, `TF_COMPOSITE_ACC` read) additionally reads
+  the scene depth at `TF_COMPOSITE_DEPTH` (texture 2) and the fog buffers `TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS`
+  (buffers 23–25 of the same table) at StageDispatch only when the switch is
   set (a launch constant: the graph key does not change at run time).
 - `--export-fog DIR` (option owned by 03, N15): for the capture frame, the integrated buffer, the filtered cells and `GPUFogParams` are
   copied to shared buffers after the frame's shared-event value (blit, the pattern of `src/platform/metal/reference_snapshot.cpp:41`)
@@ -147,7 +148,7 @@ Round 1 changes: M8 (14a owns the fragment and slots 23–25; "whichever lands s
 and `fog-opaque-depth` owned by 03; the former proposed additions are removed), M3 (OVF-1 lit form; D07 dependency), m5 (no longer
 blocked by "09"), M2/A6 (MetalFX denoised column), the resolve-module equality of `fog-pane`, `-bg` and `-black` (parked unlit quad:
 unlit panes make the scene a feature scene), the FOG-1 control implemented in the composite (the fragment cannot read the opaque
-depth), N2, N10, A11, N17 (01, 04).
+depth), N2, N10, A11, N17 (01a/01b, 04).
 
 ## Round 2 changes
 
@@ -157,6 +158,6 @@ depth), N2, N10, A11, N17 (01, 04).
   is blocked by 13b and 44c; the gate-only edge 17 ← 44c is removed.
 - m11: stale "13" references renamed; "44 (D07)" renamed 44c; "35" renamed 35b.
 - R1 / review M2: the control reads `p.corrupt == TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH` and the composite reads the depth at
-  `TF_COMPOSITE_DEPTH` (the constant is 02's round-2 encoding, the slot is requested from 02); slots 23–25 cited from 02 by name.
+  `TF_COMPOSITE_DEPTH` (02's round-2 encoding and composite-table slot); slots 23–25 cited from 02 by name.
 - Glass-lane review m6: `transparencyFog` takes `transmittedWeight` (0 for blended surfaces), the signature 26 needs; review m5: the
   Blocks line no longer names 26 (26 lists no edge to 17).

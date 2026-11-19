@@ -1,5 +1,5 @@
 # 20a: Reconstruction contract (part a): reactive-mask rules of the Transparency composite
-Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 09a — the Transparency composite and the accumulation target; 09b — blended draws in the pass; 02 — `GPUTransparencyParams::reactiveLimit` (offset 108), `TRANSPARENCY_PARAM_REACTIVE` (16), `TRANSPARENCY_REACTIVE_LIMIT` = 0.9 and the composite-table texture slots `TF_COMPOSITE_REACTIVE_IN` / `TF_COMPOSITE_REACTIVE_OUT` (requested from 02 in round 2, R1); 03 — `--debug-transparency-corrupt reactive-off` with its refusal widened to "without `--upscaler temporal` or `--lighting-denoise metalfx`" (03's round-2 rule: with the round-1 rule the launcher refused the denoised control, R19) and the support ids `lit_blended_surfaces_not_under_metalfx_temporal`, `metalfx_temporal_denoised_composited_with_reactive_1`, `not_validated_under_metalfx_temporal`, `additive_particles_do_not_raise_reactive_mask` (03's names, first verified here); 04 — bench rigs and runner keys; 01 — GPU lock, baselines   Blocks: 20b (the MetalFX temporal clip judges this rule), 46
+Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 09a — the Transparency composite and the accumulation target; 09b — blended draws in the pass; 02 — `GPUTransparencyParams::reactiveLimit` (offset 108), `TRANSPARENCY_PARAM_REACTIVE` (16), `TRANSPARENCY_REACTIVE_LIMIT` = 0.9 and 02's "Transparency composite arguments" (`TF_COUNTERS_READBACK`, `TF_COUNTERS`, `TF_PARAMS`, textures `TF_COMPOSITE_HDR`, `TF_COMPOSITE_ACC`, `TF_COMPOSITE_REACTIVE_IN`, `TF_COMPOSITE_REACTIVE_OUT`; R1); 03 — `--debug-transparency-corrupt reactive-off` with its refusal widened to "without `--upscaler temporal` or `--lighting-denoise metalfx`" (03's round-2 rule: with the round-1 rule the launcher refused the denoised control, R19) and the support ids `lit_blended_surfaces_not_under_metalfx_temporal`, `metalfx_temporal_denoised_composited_with_reactive_1`, `not_validated_under_metalfx_temporal`, `additive_particles_do_not_raise_reactive_mask` (03's names, first verified here); 04 — bench rigs and runner keys; 01a — GPU lock; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines)   Blocks: 20b (the MetalFX temporal clip judges this rule), 46
 Status: ready (round 2 corrected). First of two files split from ticket 20; about half an agent-day.
 
 Objective: decision 04 and owner items B2 / B3 hold for blended surfaces and are documented: the Transparency composite writes nothing
@@ -18,8 +18,9 @@ Contracts touched:
   valid history and on the background, 0.75 for alpha-tested or transmissive materials, 0 otherwise
   (`shaders/visibility_resolve.metal:211-217`); the same rule in the indexed overflow fragments (`shaders/forward_surface.inc:160`,
   `:203`).
-- Composite (compute, 09a's kernel): reads the incoming mask (`TF_COMPOSITE_REACTIVE_IN`) and the accumulation target and writes a new
-  transient "Reactive mask with transparents" (`TF_COMPOSITE_REACTIVE_OUT`; both composite-table slots requested from 02, R1) (R8Unorm, backing size; the composite's dispatch covers the active region = render size, the rest is copied
+- Composite (compute, 09a's kernel, 02's composite table: HDR at `TF_COMPOSITE_HDR`, accumulation at `TF_COMPOSITE_ACC`, the 10's
+  counter copy at `TF_COUNTERS_READBACK` untouched here): reads the incoming mask (`TF_COMPOSITE_REACTIVE_IN`, texture 3) and writes a
+  new transient "Reactive mask with transparents" (`TF_COMPOSITE_REACTIVE_OUT`, texture 4) (R8Unorm, backing size; the composite's dispatch covers the active region = render size, the rest is copied
   unchanged) when (a) the MetalFX temporal scaler is requested (`options.temporalUpscale`, a launch constant: writing while the scaler
   is not ready yet is harmless, the native fallback does not read the mask) — flag `TRANSPARENCY_PARAM_REACTIVE` (16) with
   `reactiveLimit` = `TRANSPARENCY_REACTIVE_LIMIT` (0.9, ticket 02) — or (b) `denoised_ && denoised_->ready()` — the same flag with
@@ -112,7 +113,7 @@ motion vectors for transparents (declared: none); the rough-glass history of F15
 
 Round 1 changes: M2/A6 (the B3 exclusion implemented here: reactive 1 under coverage with the denoised scaler, tested as
 `reactive-pane-denoised`; no reference to ticket 21 left), N10 (unlit panes; additive rows declared), the extra write keyed on launch
-constants and on `denoised_->ready()` (no new graph-key member), split from 20 (part a), N2, A11, N17 (01, 04).
+constants and on `denoised_->ready()` (no new graph-key member), split from 20 (part a), N2, A11, N17 (01a/01b, 04).
 
 ## Round 2 changes
 
@@ -120,7 +121,8 @@ constants and on `denoised_->ready()` (no new graph-key member), split from 20 (
   which 03's round-1 refusal ("`reactive-off` without `--upscaler temporal`") rejects; 03's round-2 refusal is "without
   `--upscaler temporal` or `--lighting-denoise metalfx`", so the control can fail by measurement.
 - R1: the composite's reactive input / output bindings are 02's composite-table slots `TF_COMPOSITE_REACTIVE_IN` /
-  `TF_COMPOSITE_REACTIVE_OUT` (requested from 02); every other field is cited from 02.
+  `TF_COMPOSITE_REACTIVE_OUT` (with `TF_COMPOSITE_HDR`, `TF_COMPOSITE_ACC`, `TF_COUNTERS_READBACK` of the same table); every other
+  field is cited from 02.
 - m7 / R27: the reactive support ids are named with their 03 spelling and first verified here (03 to rename "20" to 20a in its table).
 - R7 / R20: presence (and with it the extra reactive write) follows 22's final-pipeline rule.
 - R19: command lines checked against the launcher.
