@@ -1,5 +1,5 @@
 # 40: Decal normals by surface gradients, and emission (DEC-4, DEC-6 normals)
-Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base
+Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 references `build/reference-f16-base`, `build/f16-baseline/exact`; 03 — `--debug-decals-corrupt normal-lerp |
 emission-guide` and the `decals` support ids cited below; 04 — bench class (rigs below), the runner key `dec-normal`, the DEC-6 key
 `dec-overflow-normal` (defined by 04, directive S3) and the DEC-7 entry of its runner table (directive S2); 38b1 — hook, decal stage,
@@ -275,3 +275,7 @@ Decal normals on the clearcoat layer; emissive decals as light sources; decals a
 - Checklist re-run: (2) `material_shading.h:938-1000,1297-1305`, `visibility_resolve.metal:186,516`, `forward_surface.inc:152,195,224`,
   `forward.metal:41-42,60-61`, `visibility_renderer.cpp:31-37` re-verified; (5)/(7) DEC-7 reachable in R by construction; (11) commands
   accepted (`src/core/launch_options.cpp:1364,1371-1372,1391`; R19); (13) Blocked by 01a, 01b, 03, 04, 38b1, 38c, 39, 44c.
+
+## Round 4 changes (planner, targeted review)
+
+- Round 4 m4: E4 (`dec-emission-overflow`) runs 38c's backend once per rig (`/rig=decal-emission` and `/rig=decal-emission-away`, each with `--variant overflow`) and 40's comparison reads the two backend outputs (HDR pair); the backend's own meshlet-vs-overflow comparison is reported, not part of E4.

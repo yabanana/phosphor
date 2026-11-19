@@ -1,5 +1,5 @@
 # 34: Depth collision (PAR-3)
-Roadmap: F16.3   Blocked by: 31a — the update kernel, the "Particle step" pass, its readiness list and `particle_resim_cli`; 31b — the
+Roadmap: F16.3   Blocked by: 31a — the update kernel, the "Particle step" pass, its readiness list and `particle_resim_cli`; 31b — the   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 pool dump and the check line this ticket extends; 30 — the step contract and the empty `PlaneCollider` hook of `ParticleResim`; 23b — the
 opaque depth copy (sole owner, A8) this ticket reads, its consumer mask and its presence; 02 — `GPUParticleParams::inverseViewProjection`
 (256 B, N13), `GPUEmitter::collisionThickness` / `restitution` and the resting-tolerance constant requested below; 03 — report field

@@ -1,5 +1,5 @@
 # 30: Emitter component, emitter table and CPU particle re-simulator (PAR-2)
-Roadmap: F16.3   Blocked by: 02 — `GPUParticle` (48 B), `GPUEmitter` (208 B, with `spawnFirst` at 200 and `sinSpread` at 204) and `GPUParticleParams` (256 B) are frozen there   Blocks: 31a, 31b, 32, 34
+Roadmap: F16.3   Blocked by: 02 — `GPUParticle` (48 B), `GPUEmitter` (208 B, with `spawnFirst` at 200 and `sinSpread` at 204) and `GPUParticleParams` (256 B) are frozen there   Blocks: 31a, 31b, 32, 34, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Status: ready (round 3 corrected). Portable code only (`phosphor_core`): no Metal header, no GPU process (so not blocked by 01 / 04).
 
 Objective: an emitter placed in the ECS produces, every step, one deterministic emitter table (stable slots,

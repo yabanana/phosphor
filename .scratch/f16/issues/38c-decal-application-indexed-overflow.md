@@ -1,5 +1,5 @@
 # 38c: Decal application in the indexed overflow fallback and the DI receivers (DEC-6, constant decals), runtime activation
-Roadmap: F16.4   Split from index ticket 38 (38a capture seam, 38b1 / 38b2 compute sites, 38c indexed-overflow sites).
+Roadmap: F16.4   Split from index ticket 38 (38a capture seam, 38b1 / 38b2 compute sites, 38c indexed-overflow sites).   Blocks: 39, 40, 41, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Blocked by: 01a — GPU lock, `tools/f16_exact.sh`; 01b — `build/reference-f16-base`, `build/f16-baseline/exact`, base binary; 03 —
 `--debug-decals-corrupt no-overflow`, the `decals` report fields (`deferred_frames_total`, `unapplied_overflow_frames_total`) and the
 `--material-toggle-every` option row; 04 — bench class (rigs `decal-toggle`, `decal-footprint-vc`), the DEC-6 runner keys `dec-overflow`

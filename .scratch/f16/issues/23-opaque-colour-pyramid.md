@@ -1,5 +1,5 @@
 # 23: Opaque colour pyramid pass (PYR-1)
-Roadmap: F16.2   Blocked by: 01a — GPU lock, the band tool's rotation (budget timing); 01b — `build/reference-f16-base`; 02 —
+Roadmap: F16.2   Blocked by: 01a — GPU lock, the band tool's rotation (budget timing); 01b — `build/reference-f16-base`; 02 —   Blocks: 24, 26, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 `GPUOpaquePyramidParams` (32 B) is frozen in its table, including the corruption word this ticket reads (see Contracts; requested from
 02 in round 2); 03 — the capture-signal names `opaque` and `opaque-pyramid` (N12), the options `--debug-opaque-pyramid`,
 `--debug-opaque-pyramid-corrupt box`, `--capture-linear-level` and the report fields `transparency.pyramid_*` and

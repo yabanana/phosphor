@@ -1,5 +1,5 @@
 # 41: Decals attached to instances ("Decal rows" pass) and overlap order
-Roadmap: F16.4
+Roadmap: F16.4   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — `build/reference-f16-base`,
 `build/f16-baseline/exact` (identity proofs); 03 — `--debug-decals-corrupt order | attach`, `decals.rejected_last`,
 `decals.deferred_frames_total`; 04 — bench class `TransparencyValidation`

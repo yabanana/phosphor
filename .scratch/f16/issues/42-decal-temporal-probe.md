@@ -1,5 +1,5 @@
 # 42: Decal temporal probe (early, timebox)
-Roadmap: F16.4 / F8.7 (the decal clip joins the motion-quality suite, `docs/ROADMAP.md:458`)
+Roadmap: F16.4 / F8.7 (the decal clip joins the motion-quality suite, `docs/ROADMAP.md:458`)   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Blocked by: 04 — `tools/f16_clip_check.py` (plan / run / evaluate, GPU lock, `tools/temporal_light_metrics.py`, the F13.6 thresholds)
 and the bench class `TransparencyValidation` that holds the clip rig (directive N4); 38b1 — the decal function at the resolve and
 guides sites (the code under test); 03 — `--debug-decals-corrupt stale | after-guides`. Ticket 01a (GPU lock) is reached through 04

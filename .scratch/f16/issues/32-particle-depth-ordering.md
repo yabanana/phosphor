@@ -1,5 +1,5 @@
 # 32: Particle depth ordering
-Roadmap: F16.3   Blocked by: 31a — the pool, the alive word, the readiness list and `particles-budget`; 31b — the readback check and the
+Roadmap: F16.3   Blocked by: 31a — the pool, the alive word, the readiness list and `particles-budget`; 31b — the readback check and the   Blocks: 33a, 33b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 dump it extends; 30 — `particle_math.h`; 02 — `GPUParticleParams::viewRow` / `nearPlane` / `sortSlices` and the slice-count constant; 03 —
 report fields `particles.sorted`, `particles.slices` and option `--particle-sort`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 33a, 33b
 Status: ready (round 3 corrected). Owner item E3 answered: ordering on by default.

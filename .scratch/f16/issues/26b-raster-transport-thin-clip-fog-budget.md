@@ -1,5 +1,5 @@
 # 26b: Raster transport, thin-walled: orbit clip, fog measurement, budget run and published F15 runs
-Roadmap: F16.2 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 26 — the shaded raster glass (the `shadeSurface` edit, the raster row and
+Roadmap: F16.2 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 26 — the shaded raster glass (the `shadeSurface` edit, the raster row and   Blocks: 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 its fog call, the pyramid serving rule) whose temporal behaviour, fogged image and cost are measured here; 20b — the `lag` control
 (`--debug-transparency-corrupt lag`: the composite reads the previous frame's accumulation target, which also holds the raster-glass rows)
 implemented there, and the `blend` clip group whose configuration and judge this group copies; 04 — `tools/f16_clip_check.py` (plan / run /
@@ -32,14 +32,17 @@ Fixtures:
   back wall z = −3, 16×6 m, roughness 0.8 — here with a 0.25 m albedo checker 0.3 / 0.7 so that the refracted image has edges every
   ~24 px; sun irradiance 3.0 towards normalize(0.4, 0.7, 0.6); point light (−2, 2.5, 2), intensity 20, range 12) plus one thin glass pane
   G: unit plane 2 × 1.5 m centred (0, 1.2, 0) facing +z (pane A's placement), double-sided, thickness 0, transmission 1, ior 1.5, roughness
-  0.2 (level of detail 1.72, so the pyramid filter is in the clip), base (0.9, 0.55, 0.25), metallic 0, alphaMode OPAQUE (routed by
-  `--transmission raster`). Camera, frames and flags of `clip-blend-orbit` (20b): circle of radius 4.5 m at height 1.6 m about (0, 1.2,
-  0), azimuth 12° · sin(2π t / 4 s), 240 frames, 1280×720, fixed timestep 1/60, seed 1; `--rt on --shadows rt --lighting restir --gi ddgi
+  0.2 (level of detail 1.72, so the pyramid filter is in the clip), base colour texture = 20b's pane-A checker literal (cells of about 17 px
+  at the clip's mean distance), metallic 0, alphaMode OPAQUE (routed by `--transmission raster`). Camera, frames and flags of
+  `clip-blend-orbit` (20b): 20b's clip camera script verbatim (orbit centred on the back wall at (0, 1.2, −3), radius 7.5 m, azimuth
+  12° · sin(2π t / 2 s)), 240 frames, 1280×720, fixed timestep 1/60, seed 1; `--rt on --shadows rt --lighting restir --gi ddgi
   --gi-grid 16x8x16 --gi-rays 64 --reflections rt --ao rtao --lighting-denoise custom --post --upscaler native --transmission raster`;
   candidate `--lighting-seed 1`; control: per-frame mean of N seeds 1000 + k with the A / B self-test (one third of each gate, else exit 5
-  "control not converged"). ROI declared before any run: the projection of pane G per frame minus a 2-pixel band.
+  "control not converged"). ROI declared before any run: one fixed rectangle per ROI for the whole clip (the metric accepts rectangles only,
+  `tools/temporal_light_metrics.py:69-77`), computed by the runner's plan step as the intersection of pane G's projections over the 240
+  frames minus a 2-pixel band (interior included).
 - `ras-thin-smooth@fog` (report-only): 25b's `ras-thin-smooth` with 25b's common (R11) arguments plus 25b's `@fog` suffix `--atmosphere on
-  --atmo-freeze-clock --start-hour 12 --fog on --clouds off --fog-homogeneous --volume-oracle <dir>/oracle.json --debug-lighting 1`.
+  --atmo-freeze-clock --start-hour 12 --fog on --clouds off --fog-homogeneous --volume-oracle <dir> --debug-lighting 1`.
 - budget: 25b's `ras-budget-pane` and `ras-budget-pane/bg=1` (1920×1080).
 
 F16 path matrix:
@@ -70,8 +73,9 @@ Gates (decision 12 "Temporal", frozen, copied verbatim: F13.6 thresholds unchang
       recovery <= 4 frames — negative control (decision 04 item 5, applied to the raster row): a one-frame lag of the transparent composite
       (`--debug-transparency-corrupt lag`); expected: ghost fraction above 0.25 while the camera moves (the composite shows the glass row of
       the previous frame: its silhouette and its signed refraction term `T_rgb · bgR − t_l · bg0` of frame n − 1 over the image of frame n,
-      i.e. the back-wall checker seen through the glass displaced by the per-frame camera motion, about 3 px at the peak angular rate, 20b's
-      numbers, against 24 px cells); must exceed the ghost bound. If it does not, the rig is redesigned (finer checker behind the glass)
+      i.e. the pane's own checker and the back-wall checker seen through it displaced by the per-frame motion, up to about 4.6 px per frame
+      with 20b's camera, against 17 px cells); must exceed the ghost bound; the expected ghost value is computed first on a synthetic
+      sequence in `tools/test_f16_clip_check.py` (20b's method), before any GPU run. If it does not, the rig is redesigned (finer checker behind the glass)
       before the candidate is judged, never the threshold.
 Ticket acceptance:
 - [ ] `ras-thin-smooth@fog` measured and published (report-only, never asserted): HDR and 8-bit images; per-pane mean and p99 of the HDR
@@ -143,3 +147,7 @@ touched (the published F15 runs use `--engine-arg` and leave the default plan un
 - Camera: 26b's glass clip uses 20b's clip camera script verbatim (orbit centred on the back wall at (0, 1.2, −3), radius 7.5 m,
   12°·sin(2πt / 2 s)); the raster pane carries the checker texture so the `lag` control moves its interior by up to about 4.6 px per frame
   (20b's computed expectation applies; 20b's argument, not the round-2 "about 3 px").
+
+## Round 4 changes (planner, targeted review)
+
+- M1: fixture and gate rewritten from 20b's camera and pane-A checker; fixed-rectangle ROI; synthetic lag expectation. m7: `--volume-oracle` takes an output directory (`src/core/launch_options.cpp:721`).

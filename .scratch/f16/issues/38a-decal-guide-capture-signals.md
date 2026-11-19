@@ -1,5 +1,5 @@
 # 38a: Linear capture of the lighting guides (albedo, shading normal, material, emission) and of the resolve normal
-Roadmap: F16.4 (verification seam of DEC-1 guides, DEC-2, DEC-3, DEC-4, DEC-6)   Split from index ticket 38 (38a capture seam,
+Roadmap: F16.4 (verification seam of DEC-1 guides, DEC-2, DEC-3, DEC-4, DEC-6)   Split from index ticket 38 (38a capture seam,   Blocks: 38b1, 38c, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 38b1 / 38b2 compute sites, 38c indexed-overflow sites).
 Blocked by: 03 — owner of the option table and of the capture-signal names, ids and refusals (N12: `guide-albedo`, `guide-normal`,
 `guide-material`, `guide-emission`, `resolve-normal`); 01a — `tools/gpu_lock.py`; 01b — the base references `build/reference-f16-base`

@@ -1,5 +1,5 @@
 # 38b2: Decal application in the exact-module resolve and the material-binning classes; targeted archive update of every DECALS pipeline
-Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs;
+Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs;   Blocks: 38c, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 38b2 = exact-module copies, binning classes, archive.
 Blocked by: 38b1 — the hook, the `FEATURE_UNION_DECALS` marker, the readiness rule, the decal stage, rigs and keys; 01a — GPU lock,
 `tools/f16_archive_metrics.py` (descriptor count and slice offsets), `tools/f16_exact.sh`; 01b — `build/reference-f16-base`,

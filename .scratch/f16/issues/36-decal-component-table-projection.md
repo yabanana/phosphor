@@ -1,5 +1,5 @@
 # 36: Decal component, decal table and portable projection maths
-Roadmap: F16.4   Blocked by: 02 — `GPUDecal` (128 B, `reserved[2]` at 96), `DECAL_MAX`, `DECAL_TILE`, `DECAL_MASK_WORDS`,
+Roadmap: F16.4   Blocked by: 02 — `GPUDecal` (128 B, `reserved[2]` at 96), `DECAL_MAX`, `DECAL_TILE`, `DECAL_MASK_WORDS`,   Blocks: 37, 41, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 `DECAL_CHANNEL_*`, `DECAL_FLAG_ATTACHED` are frozen there; this ticket fills the rows, it does not lay them out.
 (No dependency on 01, 03 or 04: no option, no bench rig, no GPU capture, no timing.)
 Blocks: 37, 41, 45, 46 (exactly the tickets whose own Blocked-by line names 36, directive S13: 37 uploads this table and runs this

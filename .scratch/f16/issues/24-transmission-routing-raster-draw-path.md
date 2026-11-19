@@ -1,5 +1,5 @@
 # 24: Transmission routing and the raster-transport draw path
-Roadmap: F16.2   Blocked by: 01a — GPU lock, band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-base/phosphor`); 02 — `TRANSPARENCY_RASTER_TRANSPORT` (bit 1) and
+Roadmap: F16.2   Blocked by: 01a — GPU lock, band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-base/phosphor`); 02 — `TRANSPARENCY_RASTER_TRANSPORT` (bit 1) and   Blocks: 25b, 26, 26b, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 `TRANSPARENCY_ROUTE_TRANSMISSIVE` (bit 2) of the reserved constant 28; 03 — `--transmission` (parse, refusals, `effectiveTransmission`),
 `--debug-transmission-route`, the report fields `transparency.transmission_*` / `raster_transport_*` and the support entry
 `rasterTransport`; 04 — the bench class (rigs `route-*`, the `toggleTarget` field of its spec, the toggle event and the `--material-toggle-every` acceptance list, and `tools/f16_activation_check.sh`) and `tools/f16_check.py`; 06 —

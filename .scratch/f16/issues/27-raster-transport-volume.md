@@ -1,5 +1,5 @@
 # 27: Raster transport, volume: exit point and absorption (RAS-1, RAS-3)
-Roadmap: F16.2   Blocked by: 26 — the thin-walled path, `transmittedWeight`, the raster branch of `transparencyRow` and the pyramid
+Roadmap: F16.2   Blocked by: 26 — the thin-walled path, `transmittedWeight`, the raster branch of `transparencyRow` and the pyramid   Blocks: 27b, 28, 29, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 binding this ticket extends; 09b — the Transparency stages `transparency_mesh` and `transparency_vs` that output the instance volume scale
 (directive N7); 25 / 25b — the reference (steps 4, 8, controls `no-offset`, `attenuation-distance-doubled`) and the common engine
 arguments, backdrop and variant suffixes of the raster keys; 04 — bench class and runner; 01a — GPU lock, band tool; 01b — baselines

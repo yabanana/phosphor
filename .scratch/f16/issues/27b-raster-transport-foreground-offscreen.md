@@ -1,5 +1,5 @@
 # 27b: Raster transport: foreground test and off-screen fallback (RAS-1, RAS-5)
-Roadmap: F16.2   Blocked by: 27 — the exit point whose projection is tested here and the rig `ras-volume-slab` the toggle rig is built on;
+Roadmap: F16.2   Blocked by: 27 — the exit point whose projection is tested here and the rig `ras-volume-slab` the toggle rig is built on;   Blocks: 28, 29, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 23b — the opaque depth copy this ticket reads (the only owner, A8) and its consumer mask; 25 / 25b — the reference (steps 5, 7; controls
 `no-foreground-test`, `edge-clamp`, `lod-zero`), the common engine arguments, the `wide checker` backdrop and the variant suffixes; 04 —
 bench class, runner, `tools/f16_activation_check.sh` with the toggle event and the `--material-toggle-every` acceptance list (directive

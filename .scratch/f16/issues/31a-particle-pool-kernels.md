@@ -1,5 +1,5 @@
 # 31a: Particle pool kernels and the "Particle step" pass
-Roadmap: F16.3   Blocked by: 30 — step contract (rules 1–6, incl. the step clock), `particle_math.h`, `EmitterTable`, `ParticleResim`; 02 —
+Roadmap: F16.3   Blocked by: 30 — step contract (rules 1–6, incl. the step clock), `particle_math.h`, `EmitterTable`, `ParticleResim`; 02 —   Blocks: 31b, 32, 33a, 33b, 34, 35a, 35b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 `GPUParticle`, `GPUEmitter`, `GPUParticleParams` (256 B) frozen; 03 — options `--particles`, `--particle-capacity`, report object
 `particles` (incl. the round-2 fields `deferred_frames_total`, `steps_total`, `first_step_frame`); 04 — bench class and `tools/f16_check.py`
 (scenarios `particles-pool`, `particles-pool-late`, `particles-budget`; the `--variant overflow` switch, directive S5); 01a — GPU lock,

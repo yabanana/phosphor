@@ -1,5 +1,5 @@
 # 33b: Particle raster with mesh shaders into the Transparency pass (PAR-4, PAR-4b)
-Roadmap: F16.3   Blocked by: 33a — the appearance contract, the reference and the red keys; 09a / 09b — the Transparency pass, its
+Roadmap: F16.3   Blocked by: 33a — the appearance contract, the reference and the red keys; 09a / 09b — the Transparency pass, its   Blocks: 35a, 35b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 accumulation target, the blending-array insertion function, the composite and the serving rule for deferred draws (through it 07:
 imageblock fields of the pipeline descriptor); 12 — `MeshRenderer::setParticleCapacity(u32)` and the static budget word this ticket feeds
 (directive R12), and the `oit-partial-render` geometry the `particles-cap` rig reuses; 32 — the draw-order list; 31a — pool, counters,

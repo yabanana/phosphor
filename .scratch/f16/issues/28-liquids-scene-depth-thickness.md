@@ -1,5 +1,5 @@
 # 28: Liquids: scene-depth thickness (RAS-4)
-Roadmap: F16.2   Blocked by: 27 — exit point and absorption on the raster transport, and the back-face discard keyed on the volume
+Roadmap: F16.2   Blocked by: 27 — exit point and absorption on the raster transport, and the back-face discard keyed on the volume   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 feature bit; 27b — the foreground test and the edge fade it reuses; 23b — the opaque depth copy that gives the path length (sole owner,
 A8) and its consumer mask; 06 — material description version 2 (the version bump this field joins); 02 — `MATERIAL_FLAG_SCENE_THICKNESS`
 (bit 5); 03 — the support ids of the liquid; 25 / 25b — the declared terms (steps 8-9) the closed-form reference reuses, the common

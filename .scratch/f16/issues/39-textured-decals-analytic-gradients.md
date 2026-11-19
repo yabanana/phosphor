@@ -1,5 +1,5 @@
 # 39: Textured decals with analytic gradients (DEC-5, DEC-6 textured)
-Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base
+Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base   Blocks: 40, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 references `build/reference-f16-base`, `build/f16-baseline/exact`; 02 — `GPUDecalFrame::ray00 / rayDx / rayDy /
 mipScale` (frozen there; this ticket reads them); 03 — `--debug-decals-corrupt quad-derivatives` and the `decals` support id
 `decal_textures_isotropic_trilinear`; 04 — bench class (rigs below), the runner key `dec-texture` and the DEC-6 key

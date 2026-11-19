@@ -1,5 +1,5 @@
 # 23b: Opaque depth copy pass (single owner)
-Roadmap: F16.2 / F16.3   Blocked by: 01a — GPU lock, the band tool's rotation (captures and timing); 01b — `build/reference-f16-base`,
+Roadmap: F16.2 / F16.3   Blocked by: 01a — GPU lock, the band tool's rotation (captures and timing); 01b — `build/reference-f16-base`,   Blocks: 27b, 28, 34, 35b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 `build/f16-base/phosphor`; 03 — option `--debug-opaque-depth N`, its corruption switch `--debug-opaque-depth-corrupt meshlet-depth`, the
 capture-signal name `opaque-depth` and the report fields `transparency.opaque_depth_bytes` and
 `transparency.opaque_depth_deferred_frames_total`; 04 — `tools/f16_check.py` (the check runs below are its self-check keys

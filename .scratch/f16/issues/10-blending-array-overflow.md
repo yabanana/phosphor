@@ -1,5 +1,5 @@
 # 10: Blending-array overflow: mark, counters, debug view, report (OIT-3, OIT-4, OIT-5)
-Roadmap: F16.1   Blocked by: 09b — the insertion with the merge rule (`shaders/oit_rows.h`) and the resolve; 05 — the reference's counts and controls; 03 — `--oit-debug overflow` and the report fields; 02 — `TF_COUNTERS`, `GPUTransparencyParams::debugMode`; 04 — rigs and runner; 01a — lock; 01b — base references   Blocks: 13b (reruns OIT-3 / OIT-4 on the indexed path with this counter), 43 (overflow merge of blended rows changes corpus images), 45, 46
+Roadmap: F16.1   Blocked by: 09b — the insertion with the merge rule (`shaders/oit_rows.h`) and the resolve; 05 — the reference's counts and controls; 03 — `--oit-debug overflow` and the report fields; 02 — `TF_COUNTERS`, `GPUTransparencyParams::debugMode`; 04 — rigs and runner; 01a — lock; 01b — base references   Blocks: 13b, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Status: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: a pixel whose rows were merged at least once carries the overflow mark (sign bit of `z3`, the last row's depth) to the resolve,

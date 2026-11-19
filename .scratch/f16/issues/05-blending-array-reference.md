@@ -1,5 +1,5 @@
 # 05: Independent blending-array reference
-Roadmap: F16.1   Blocked by: 04 — the rigs, their snapshots, the runner hooks (`tools/f16_check.py`, which holds the GPU lock) and the coverage numbers it pins; 01a — `tools/gpu_lock.py`, imported by the runner for the five validation captures   Blocks: 09b (OIT-1, OIT-2), 10 (OIT-3, OIT-4, OIT-5), 11 (OIT-5 on the generated order), 12 (PR-1: the CPU result of the two planes), 13b (OIT-1…4 on the indexed path), 17 (adds the `fog` subcommand), 19 (`submission-order` on the cube and the exact composite), 46
+Roadmap: F16.1   Blocked by: 04 — the rigs, their snapshots, the runner hooks (`tools/f16_check.py`, which holds the GPU lock) and the coverage numbers it pins; 01a — `tools/gpu_lock.py`, imported by the runner for the five validation captures   Blocks: 09b, 10, 11, 12, 13b, 17, 19, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Status: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: `tools/f16_reference.py blend` computes, from a rig's exported snapshot and the engine's capture of the opaque scene, the

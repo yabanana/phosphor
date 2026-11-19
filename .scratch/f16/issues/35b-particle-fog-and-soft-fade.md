@@ -1,5 +1,5 @@
 # 35b: Particle fog, soft fade and the particle clip (PAR-6, PAR-7, decision 04 particle clip)
-Roadmap: F16.3   Blocked by: 35a — the lit `C` this ticket fogs, and the same `particle_mesh` / `particle_fs` and reference tool it edits
+Roadmap: F16.3   Blocked by: 35a — the lit `C` this ticket fogs, and the same `particle_mesh` / `particle_fs` and reference tool it edits   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 after 35a; 17 — the shared fog lookup header `shaders/fog_lookup.h`, the fog-buffer accessor, `--export-fog DIR` behaviour and the FOG-1
 argument set; 23b — the opaque depth copy (sole owner, A8) the soft fade reads, its consumer mask and its presence; 33a / 33b — the
 reference and the particle draw; 31a — the readiness list; 02 — `GPUEmitter::softDistance` and the Transparency slots `TF_FOG_PARAMS`,
@@ -250,3 +250,6 @@ with its own export).
 - Review 33b proposal (additive emitter in the particle clip) applied here.
 - Directive S9: absence checked on the visibility path.
 
+## Round 4 changes (planner, targeted review)
+
+- Round 4 m3: the clip ROIs are fixed rectangles for the whole clip (the metric accepts rectangles only, `tools/temporal_light_metrics.py:69-77`), computed by the plan step as the intersection of the emitter's projected bounds over the clip.

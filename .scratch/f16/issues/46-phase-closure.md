@@ -1,5 +1,5 @@
 # 46: Phase closure: residue audit, final battery, handoff
-Roadmap: F16.1–F16.4
+Roadmap: F16.1–F16.4   Blocks: — (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Blocked by: every other ticket of the index — 01a, 01b, 02, 03, 04, 05, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a,
 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 25, 25b, 26, 26b, 27, 27b, 28, 29, 30, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 36, 37,
 38a, 38b1, 38b2, 38c, 39, 40, 41, 42, 43, 44a, 44b, 44c, 45 — the battery runs on the final binary and the audit reads every final

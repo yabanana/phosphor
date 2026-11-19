@@ -1,5 +1,5 @@
 # 33a: Particle appearance contract, image reference and fixtures (PAR-4, PAR-4b keys, red)
-Roadmap: F16.3   Blocked by: 31b — the pool dump (`--debug-particles-dump`, with `"step"`); 32 — the order dump and the slice rule the
+Roadmap: F16.3   Blocked by: 31b — the pool dump (`--debug-particles-dump`, with `"step"`); 32 — the order dump and the slice rule the   Blocks: 33b, 35a, 35b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 depth-tie band uses; 31a — `particle_resim_cli` and the `particles-budget` rig; 04 — bench class, `tools/f16_check.py`,
 `THRESHOLDS["PAR-4"]` / `["PAR-4b"]`; 01a — GPU lock   Blocks: 33b, 35a, 35b
 Status: ready (round 3 corrected). Split of ticket 33 (directive N16): this part is the CPU reference, the normative appearance contract

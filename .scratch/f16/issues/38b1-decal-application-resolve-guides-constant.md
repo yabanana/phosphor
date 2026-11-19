@@ -1,5 +1,5 @@
 # 38b1: Decal application in the base-module resolve and the guides kernel: constant decals (DEC-1, DEC-2, DEC-3)
-Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs
+Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs   Blocks: 38b2, 38c, 39, 40, 41, 42, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 (fast module); 38b2 = exact-module copies, material-binning classes, the targeted archive update.
 Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation), `tools/quiet_gate.py`;
 01b — `build/reference-f16-base`, `build/f16-baseline/exact`, the forced-Apple9 baselines and the `f15_check` state table; 02 — `DECALS` = 29, the limit of 12 constants, `GPUDecal`, `GPUDecalFrame`, `FrameConstants::decalFrame`, the `SurfaceInput` members

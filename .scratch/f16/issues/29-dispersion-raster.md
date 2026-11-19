@@ -1,5 +1,5 @@
 # 29: Dispersion on the raster transport (owner C3: in) (RAS-6)
-Roadmap: F16.2   Blocked by: 27 — the exit point this ticket evaluates once per colour channel; 27b — the foreground test and edge fade it
+Roadmap: F16.2   Blocked by: 27 — the exit point this ticket evaluates once per colour channel; 27b — the foreground test and edge fade it   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 reuses (green channel); 02 — `GPUMaterialExt1::dispersion` at offset 68 (replaces `pad[0]`; directive R1, glass review M2); 03 — the
 `dispersion` support entry and its three ids; 25 / 25b — the reference (per-channel flag, control `single-ior`), the common engine
 arguments, backdrop and variant suffixes; 04 — bench class and runner; 01a — GPU lock, band tool; 01b — baselines

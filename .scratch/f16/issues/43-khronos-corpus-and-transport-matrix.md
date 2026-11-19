@@ -1,5 +1,5 @@
 # 43: Khronos corpus with transparency and the transport matrix
-Roadmap: F16.1, F16.2
+Roadmap: F16.1, F16.2   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Blocked by: 01a — GPU lock; 01b — frozen base binary `build/f16-base/phosphor`, baselines `build/f16-baseline/corpus` and
 `build/f16-baseline/corpus-apple9`; and every ticket that changes an image of the four owner baselines or of the transport columns, so
 that the baselines are frozen once (directive N5; a re-baseline needs the owner): 10 — overflow merge of blended rows (Guides Material

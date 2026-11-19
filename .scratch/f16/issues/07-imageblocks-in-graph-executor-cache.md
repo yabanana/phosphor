@@ -1,5 +1,5 @@
 # 07: Explicit imageblocks in the graph, executor and pipeline cache, with the capacity predicate
-Roadmap: F16.1   Blocked by: 02 — `src/renderer/oit_layout.h` (`imageblockFits`, `OitBlendingArray`, `OIT_*` constants); 03 — the probe option `--debug-imageblock N`; 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/syntax_check_macos.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 09a, 09b, 12, 13b (each declares or checks the explicit imageblock through this API: pass declaration, `imageblockSampleLength` on the pipeline descriptor), 45, 46 (33b reaches it through 09a / 09b, not by its own line)
+Roadmap: F16.1   Blocked by: 02 — `src/renderer/oit_layout.h` (`imageblockFits`, `OitBlendingArray`, `OIT_*` constants); 03 — the probe option `--debug-imageblock N`; 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/syntax_check_macos.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 09a, 09b, 12, 13b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Status: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: a raster pass can declare an explicit imageblock of N bytes per sample; the graph compiler refuses (hard error with every size

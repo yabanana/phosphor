@@ -1,5 +1,5 @@
 # 31b: Particle readback check, pool dump and corruption switches (PAR-1)
-Roadmap: F16.3   Blocked by: 31a — the pool, the counters, the step index, `particle_resim_cli`; 30 — `ParticleResim` and the step contract
+Roadmap: F16.3   Blocked by: 31a — the pool, the counters, the step index, `particle_resim_cli`; 30 — `ParticleResim` and the step contract   Blocks: 32, 33a, 34, 35a, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 (rules 1, 5, 6: pause and step clock); 03 — options `--debug-particles`, `--debug-particles-corrupt order|seed|drop`,
 `--debug-particles-dump DIR` and the report fields `particles.checks`, `check_failures`; 04 — runner keys and `THRESHOLDS["PAR-1"]`; 01a —
 GPU lock   Blocks: 32, 33a, 34, 35a

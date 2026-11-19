@@ -1,5 +1,5 @@
 # 37: Decal tile mask pass
-Roadmap: F16.4   Blocked by: 36 — decal table (`extractDecals`) and `decal_math.h` (`decalTileRect`); 02 — `GPUDecal`, `GPUDecalFrame`
+Roadmap: F16.4   Blocked by: 36 — decal table (`extractDecals`) and `decal_math.h` (`decalTileRect`); 02 — `GPUDecal`, `GPUDecalFrame`   Blocks: 38b1, 39, 41, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 (80 B), `FrameConstants::decalFrame` (192 -> 200 B), `DECAL_TILE`, `DECAL_MASK_WORDS`, `DECAL_MAX`; 03 — `--decals`, `--debug-decals N`,
 `--debug-decals-corrupt mask`, report object `decals` (`count_last`, `tiles_touched_last`, `dropped_last`, `rejected_last`,
 `deferred_frames_total`, `checks`, `check_failures`) and `memory.categories`; 04 — bench class `TransparencyValidation` (the rigs below

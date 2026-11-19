@@ -1,5 +1,5 @@
 # 45: Costs: budgets per feature, D2 band, archive, memory
-Roadmap: F16.1–F16.4 (decision 13)
+Roadmap: F16.1–F16.4 (decision 13)   Blocks: 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Blocked by: 01a — `tools/f16_band.py` (5-replica paired rotation; `--scene-args`, `--statistic p50`, `--budget-ms`, `--forbid-pass`,
 `--pass`),
 `tools/quiet_gate.py`, `tools/gpu_lock.py`,
@@ -74,7 +74,7 @@ median over replicas of the pass p50.
 | 3 | Lit blended coverage, per full-screen-equivalent pane at 1080p (RT sun, DDGI, fog) | `cost-pane-1/bg=1` (and, for the fixed cost, `cost-quad64/bg=1`) | `cost-pane-1` (and `cost-quad64`) | per pane = [GPU p50 delta of `cost-pane-1` vs its `/bg=1`] − [GPU p50 delta of row 2: `cost-quad64` vs its `/bg=1`], both deltas measured in the SAME quiet window with the same rotation (the fixed cost of the pass — clear, resolve, composite, encoder — cancels; the 64×64 px quad's own coverage is 0.2 % of a pane and is not subtracted); both A arms are valid `/bg` twins (review round 2 M5) | <= 1.2 ms |
 | 4 | Fixture "four panes" (4 lit blended panes, each 50 % of the screen) | `cost-four-panes/bg=1` | `cost-four-panes` | GPU p50 delta | <= 2.8 ms |
 | 5 | Opaque colour pyramid at 1080p | `cost-glass-pane/bg=1` (no glass: the pyramid has no consumer and is absent, `--forbid-pass bg="Opaque colour pyramid"`; review round 3 m6) | `cost-glass-pane` | `--pass "Opaque colour pyramid"`: median over the replicas of the pass p50 (absent in A, so the pass p50 is the delta); `memory.categories` bytes of the pyramid (transient category) cross-checked with `--dump-graph` | <= 0.50 ms; <= 24 MiB |
-| 6 | Opaque depth copy at 1080p (R32F) | `cost-glass-pane/bg=1` (no consumer of the copy: absent, `--forbid-pass bg="Opaque depth copy"`; review round 3 m6) | `cost-glass-pane` | `--pass "Opaque depth copy"` (23b): median over the replicas of the pass p50; `transparency.opaque_depth_bytes` (03, 23b) cross-checked with `--dump-graph` | <= 0.05 ms; <= 8 MiB |
+| 6 | Opaque depth copy at 1080p (R32F) | `cost-glass-pane/bg=1` (no consumer of the copy: absent, `--forbid-pass bg="Opaque depth copy"`; review round 3 m6) | `cost-glass-pane/volume=1` (the same pane as a volume slab, thickness 0.05 m: 27b's `RasterVolume` consumer bit sets the copy) | `--pass "Opaque depth copy"` (23b): median over the replicas of the pass p50; `transparency.opaque_depth_bytes` (03, 23b) cross-checked with `--dump-graph` | <= 0.05 ms; <= 8 MiB |
 | 7 | Raster glass fixture (one pane, 50 % of the screen, with pyramid) | `cost-glass-pane/bg=1` | `cost-glass-pane` | GPU p50 delta | <= 1.6 ms |
 | 8 | Particles, 65 536 alive, mean 4×4 px, lit, ordered | `cost-particles/bg=1` | `cost-particles` | (a) sum of the p50 of the particle compute passes `--pass "Particle step"` (31a: update, compaction and spawn are dispatches of that one pass), `--pass "Particle order"` (32), `--pass "Particle lighting"` (35a) (review round 3 m6: the exact graph pass names); (b) p50 of "Transparency" + "Transparency composite" in B minus the same passes in A (in `/bg=1` the pass is absent: (b) = their p50 in B); (c) `memory.categories` bytes delta | (a) <= 0.8 ms; (b) <= 1.5 ms; (c) <= 12 MiB |
 | 9 | Decals, 64 decals covering 25 % of the screen | `cost-decals/bg=1` | `cost-decals` | (a) p50 delta of "Material resolve" + "Pre-resolve material lighting guides"; (b) p50 of "Decal tile mask"; (c) `memory.categories` bytes delta | (a) <= 0.6 ms; (b) <= 0.05 ms; (c) <= 1 MiB |
@@ -240,3 +240,7 @@ The hitch bound of runtime activation (22, 38c); archive build TIME (audit R31 s
   `tools/f15_costs.py:59-150,154-179,207-224,429-462` unchanged; (5) every row has a named A arm; (7) no row can be voided by the
   encoder state alone; (11) commands unchanged and accepted (`src/core/launch_options.cpp:1360,1371-1372,1391,1424-1425`; R19); (13)
   Blocked by unchanged.
+
+## Round 4 changes (planner, targeted review)
+
+- Round 4 M2: row 6's B arm is `cost-glass-pane/volume=1` (a volume pane is the copy's consumer, 27b); the thin `cost-glass-pane` has no consumer and asserts `opaque_depth_bytes == 0`.

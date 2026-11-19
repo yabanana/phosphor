@@ -1,5 +1,5 @@
 # 25b: Raster-transport thin rigs, runner keys (red), physical-reference noise and the measured residual of the declared terms
-Roadmap: F16.2   Blocked by: 01a — GPU lock; 01b — baselines; 04 — the validation bench class (and its `environmentRadiance` hook, so a rig's
+Roadmap: F16.2   Blocked by: 01a — GPU lock; 01b — baselines; 04 — the validation bench class (and its `environmentRadiance` hook, so a rig's   Blocks: 26, 26b, 27, 27b, 28, 29, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 declared environment reaches the engine and the launcher rule) and `tools/f16_check.py`; 24 — `--transmission` is accepted and routes (the
 keys must run, and fail, before the model exists; the BLEND rig needs 24's routing of blended transmissive materials); 25 — the reference
 tool (steps 1-11, `coverage-ignored`)   Blocks: 26 (thin keys, residual), 26b (`@fog` suffix, budget rig), 27, 27b, 28, 29 (engine
@@ -28,7 +28,7 @@ Contracts touched:
   no state (`@overflow` = `--debug-meshlets 1 --debug-meshlets-corrupt count`, A11; `@apple9` = `--force-family apple9`; `@async` =
   `--debug-async-compute`; `@transients` = `--debug-graph-transients`; `@mirrored` = the rig's `/mirror=1` parameter; `@rt` per ticket;
   `@fog` = the common arguments below plus `--atmosphere on --atmo-freeze-clock --start-hour 12 --fog on --clouds off --fog-homogeneous
-  --volume-oracle <dir>/oracle.json --debug-lighting 1` (directive S12: ticket 17's media flags on the R11 arguments; its `--rt on --shadows
+  --volume-oracle <dir> --debug-lighting 1` (directive S12: ticket 17's media flags on the R11 arguments; its `--rt on --shadows
   rt --lighting brute ... --lighting-denoise off` part is NOT used, since `--lighting-denoise off` with the rigs' environment 0.5 is refused
   by `src/core/launch_options.cpp:1391`; accepted: `--fog-homogeneous` with `--fog on` and `--volume-oracle` `:1342`, the oracle with F14
   and `--debug-lighting` `:1341`, `--debug-lighting` with a lighting option `:1433`, `--atmo-freeze-clock` with F14 `:1344`); every `@fog`

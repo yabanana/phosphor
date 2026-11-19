@@ -1,5 +1,5 @@
 # 44c: Inherited defect D07 — indexed-overflow lit fragments receive a black declared environment and a zero sun angular radius
-Roadmap: F15 residue carried into F16 (audit D07; owner J2, 2026-11-19: fixed in F16 with a fixture that fails first, separate commit)
+Roadmap: F15 residue carried into F16 (audit D07; owner J2, 2026-11-19: fixed in F16 with a fixture that fails first, separate commit)   Blocks: 19, 38c, 40, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools/f16_band.py`; 01b — frozen base binary
 `build/f16-base/phosphor` (the pre-fix control), `build/f16-baseline/exact`, `build/reference-f16-base`. Nothing else: the fix is one MSL call site and the
 fixture is a versioned script on an existing `MaterialValidation` scenario (no bench rig, no `f16_check` key, so 04 is not needed).
