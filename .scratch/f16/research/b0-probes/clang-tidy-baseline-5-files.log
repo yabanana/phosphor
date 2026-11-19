@@ -1,0 +1,1556 @@
+[1/5] Processing file /Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.cpp.
+[2/5] Processing file /Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/barrier_plan.cpp.
+[3/5] Processing file /Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp.
+[4/5] Processing file /Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp.
+[5/5] Processing file /Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp.
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:24:35: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+   24 |     const char* end = text.data() + text.size();
+      |                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:25:43: warning: result of a `data()` call may not be null terminated, provide size information to the callee to prevent potential issues [bugprone-suspicious-stringview-data-usage]
+   25 |     auto [ptr, ec] = std::from_chars(text.data(), end, value);
+      |                                      ~~~~~^~~~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:131:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  131 |         const std::string_view arg = argv[i];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:140:37: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  140 |             return std::string_view(argv[++i]);
+      |                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:158:53: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  158 |             if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(f)) {
+      |                                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:295:53: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  295 |             if (text.empty() || end != text.c_str() + text.size() || !(ms > 0.0f)) {
+      |                                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:343:53: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  343 |             if (text.empty() || end != text.c_str() + text.size() || !(work > 0.0f) || work > 64.0f) {
+      |                                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:635:52: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  635 |             for(u32 i=0;i<3;++i){char* end=nullptr;out.giAnchor[i]=std::strtof(next,&end);if(end==next||!std::isfinite(out.giAnchor[i])||(i<2?*end!=',':*end!=0)){error="--gi-probe-anchor: expected finite X,Y,Z";return false;}next=end+1;}
+      |                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:635:120: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  635 |             for(u32 i=0;i<3;++i){char* end=nullptr;out.giAnchor[i]=std::strtof(next,&end);if(end==next||!std::isfinite(out.giAnchor[i])||(i<2?*end!=',':*end!=0)){error="--gi-probe-anchor: expected finite X,Y,Z";return false;}next=end+1;}
+      |                                                                                                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:635:234: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  635 |             for(u32 i=0;i<3;++i){char* end=nullptr;out.giAnchor[i]=std::strtof(next,&end);if(end==next||!std::isfinite(out.giAnchor[i])||(i<2?*end!=',':*end!=0)){error="--gi-probe-anchor: expected finite X,Y,Z";return false;}next=end+1;}
+      |                                                                                                                                                                                                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:642:35: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  642 |                 if(!parseU32(text,out.giGrid[i])||out.giGrid[i]<2||out.giGrid[i]>32||(i<2?end==std::string_view::npos:end!=std::string_view::npos)){error="--gi-grid: expected 2..32 x 2..32 x 2..32";return false;}start=end+1;}
+      |                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:642:51: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  642 |                 if(!parseU32(text,out.giGrid[i])||out.giGrid[i]<2||out.giGrid[i]>32||(i<2?end==std::string_view::npos:end!=std::string_view::npos)){error="--gi-grid: expected 2..32 x 2..32 x 2..32";return false;}start=end+1;}
+      |                                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:642:68: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  642 |                 if(!parseU32(text,out.giGrid[i])||out.giGrid[i]<2||out.giGrid[i]>32||(i<2?end==std::string_view::npos:end!=std::string_view::npos)){error="--gi-grid: expected 2..32 x 2..32 x 2..32";return false;}start=end+1;}
+      |                                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:709:16: warning: 'sscanf' used to convert a string to an unsigned integer value, but function will not report conversion errors; consider using 'strtoul' instead [bugprone-unchecked-string-to-number-conversion]
+  709 |             if(std::sscanf(std::string(*v).c_str(),"%u%c%u%c%u%c",&x,&a,&y,&b,&z,&tail)!=5||a!='x'||b!='x'||x<2||y<2||z<2||x>256||y>256||z>128){
+      |                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:860:72: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  860 |             if (comma == std::string_view::npos || end != text.c_str() + comma) {
+      |                                                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:864:58: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  864 |             const float pitch = std::strtof(text.c_str() + comma + 1, &end);
+      |                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:864:66: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  864 |             const float pitch = std::strtof(text.c_str() + comma + 1, &end);
+      |                                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.cpp:1397:28: warning: narrowing conversion from 'float' to 'bool' [bugprone-narrowing-conversions]
+ 1397 |     if((out.giProbeAnchor||out.giSpacing||out.giGrid[0])&&out.gi==GiMode::Off){error="GI volume controls require --gi";return false;}
+      |                            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.h:297:8: warning: Excessive padding in 'struct phosphor::LaunchOptions' (125 padding bytes, where 5 is optimal). Optimal fields order: capturePath, reportPath, reportFramesPath, dumpGraphPath, pipelineArchivePath, harvestPipelinesPath, frameTracePath, shaderDir, debugHotReloadPath, gpuCaptureDir, graphRemat, graphOrder, graphPlanPath, rtProxyManifestPath, terrainTexturesPath, materialOverridesPath, volumeOracle, denoisedFixture, denoisedFixtureOutput, reflectionProbePath, debugLobeGuideDump, exportReference, captureLinear, captureLinearSequence, lightingScene, reflectionScene, materialScene, scenePath, exportClassManifest, captureSequence, frames, warmup, switchEvery, resizeEvery, memoryStress, pipelineSalt, debugPipelineXpcFail, debugMode, debugGpuCost, gpuCaptureOverMs, gpuCaptureMax, scenarioWidth, scenarioHeight, scenarioWork, scenarioViews, graphRematCost, sceneInstances, sceneMeshes, dynamicCpuPercent, churn, cullDistance, cullMinPixels, debugGpuScene, debugMeshlets, debugHiZLevel, meshletMaxVertices, meshletMaxTriangles, subsurfaceSamples, subsurfaceHistory, subsurfaceSteps, subsurfaceWalkShadows, rtTlasRebuildEvery, corpusYaw, corpusPitch, debugRt, atmoDayLength, atmoStartHour, planetCameraHeight, atmoScatteringScale, atmoOzoneScale, atmoMieG, atmoGroundAlbedo, reflectionRegularizationScale, specularAtrousIterations, aoAtrousIterations, specularMaxHistory, reflectionBoostSamples, reflectionBoostFrames, reflectionBoostRoughness, ssrRoughSteps, aoRays, timeJumpEveryN, debugVolumeCorrupt, fogDensity, fogHeightFalloff, fogFar, fogFixtureFalloff, fogLocalSamples, cameraClimb, cameraPitch, cameraYawRate, cameraAimSun, cloudMarchSteps, denoisedFixturePrewarmMs, aoRadius, reflectionSamples, debugReflectionCorrupt, reflectionBounces, localLightCount, shadowMapResolution, lightingSeed, shadowTransmittanceDivisor, lightingCandidates, lightingSpatialSamples, giRays, debugLighting, debugLightingCorrupt, debugGiCorrupt, debugLobeGuide, captureLinearAccumulate, materialToggleEvery, giSpacing, exportReferenceFrame, captureLinearFrame, captureLinearSignal, debugClassDropLobes, debugClassBudget, metalfxResizeSettleFrames, debugMetalFXWorkerCrash, debugMetalFXWorkerDelayMs, debugFrameDelayMs, captureEvery, referenceScale, settledReference, framesInFlight, feedbackDelayMs, feedbackFailFrame, jitterVariant, tonemap, temporalViews, resolutionScript, displayOutput, renderScale, drsBudget, sharpening, toneWhite, debugMotionScale, resolutionWidth, resolutionHeight, historyResetEvery, meshletMinPixels, bench, forceVariant, gpuCaptureFrame, graphScenario, fogGrid, giAnchor, giGrid, vsync, ui, fixedTimestep, simulatePressure, transientTest, debugGraphTransients, injectInput, debugSplitEncoding, debugAsyncCompute, noPipelineArchive, pipelineSync, compileQosInteractive, debugCompileStorm, debugPipelineFallback, debugMaterialModuleFast, debugMaterialModuleAll, debugFlexiblePipelines, gpuTiming, gpuTimingUnfused, gpuTimingSerial, gpuCapture, overlay, scenarioWide, scenarioAsync, graphNoAlias, graphOpt, gpuDriven, debugGpuSceneCorrupt, geometryPath, meshletCull, hizPath, forceApple9, debugMeshletsCorrupt, debugView, meshletSpatial, rtEnabled, subsurfaceMode, subsurfaceAccumulate, debugSubsurfaceDiDiffuse, debugSubsurfaceWalkLights, rtProxyManifest, corpusRig, debugRtDeform, debugRtProxyTransition, debugRtCorrupt, rtProbe, atmosphere, fog, clouds, cloudFullRate, ddgiDenoise, fogHistory, fogHomogeneous, atmoFreezeClock, metalfxNativeDiagnostic, debugProbeNoParallax, legacyEnvironment, denoisedFixturePreExposed, denoisedFixtureAutoExposure, denoisedFixtureManualExposureControl, reflections, ao, lightingDenoise, lightingDenoiseEnergy, reflectionCaptureProbe, shadows, directLighting, gi, contactShadows, shadowCache, reducedLighting, areaLights, stationaryLights, debugLobeGuideCorrupt, debugLobeGuideNoRog, debugLobeGuideDelay, debugTransmissionBothBranches, debugGiNoVisibility, debugTransmittanceDedup, debugTransmittanceInject, debugTransmittanceMap, debugReceiverOwn, debugGlassTintCameraOnly, materialMotion, debugSubsurfaceHistoryNoReject, transmissionMotion, giProbeAnchor, visibility, materialBinning, resolveFeaturesAll, tileResolve, adaptiveShading, debugAdaptiveNoHistory, post, temporalUpscale, autoExposure, dynamicResolution, isolatedMetalFX, debugVisibility, debugMotionCorrupt, debugExposureCorrupt, debugUpscalerReset, debugGuideCorrupt, debugHistoryCorrupt, debugPostCurves, debugPostCurvesCorrupt, debugNeutralMipBias, offscreen, temporalScript, exposureScript, cullingScript, meshletObjectStage, meshletTriangleCull, specularMs, thinGiBack, consider reordering the fields or adding explicit padding members [clang-analyzer-optin.performance.Padding]
+  297 | struct LaunchOptions {
+      | ~~~~~~~^~~~~~~~~~~~~~~
+  298 |     std::optional<int> bench;  // 0-based TestBenchType index
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  299 |     u32         frames = 0;    // 0 = interactive
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  300 |     u32         warmup = 120;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~
+  301 |     bool        vsync  = true;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~
+  302 |     bool        ui     = true;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~
+  303 |     bool        fixedTimestep = false;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  304 |     u32         switchEvery   = 0; // 0 = never
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  305 |     u32         resizeEvery   = 0; // 0 = never
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  306 |     bool        simulatePressure = false;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  307 |     u32         memoryStress  = 0; // cycles; 0 = off
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  308 |     bool        transientTest = false;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  309 |     bool        debugGraphTransients = false; // F2.2 aliasing self-test on the GPU
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  310 |     bool        injectInput   = false; // test: synthetic keys/mouse every frame
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  311 |     std::string capturePath;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~
+  312 |     std::string reportPath;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/core/launch_options.h:297:8: note: Excessive padding in 'struct phosphor::LaunchOptions' (125 padding bytes, where 5 is optimal). Optimal fields order: capturePath, reportPath, reportFramesPath, dumpGraphPath, pipelineArchivePath, harvestPipelinesPath, frameTracePath, shaderDir, debugHotReloadPath, gpuCaptureDir, graphRemat, graphOrder, graphPlanPath, rtProxyManifestPath, terrainTexturesPath, materialOverridesPath, volumeOracle, denoisedFixture, denoisedFixtureOutput, reflectionProbePath, debugLobeGuideDump, exportReference, captureLinear, captureLinearSequence, lightingScene, reflectionScene, materialScene, scenePath, exportClassManifest, captureSequence, frames, warmup, switchEvery, resizeEvery, memoryStress, pipelineSalt, debugPipelineXpcFail, debugMode, debugGpuCost, gpuCaptureOverMs, gpuCaptureMax, scenarioWidth, scenarioHeight, scenarioWork, scenarioViews, graphRematCost, sceneInstances, sceneMeshes, dynamicCpuPercent, churn, cullDistance, cullMinPixels, debugGpuScene, debugMeshlets, debugHiZLevel, meshletMaxVertices, meshletMaxTriangles, subsurfaceSamples, subsurfaceHistory, subsurfaceSteps, subsurfaceWalkShadows, rtTlasRebuildEvery, corpusYaw, corpusPitch, debugRt, atmoDayLength, atmoStartHour, planetCameraHeight, atmoScatteringScale, atmoOzoneScale, atmoMieG, atmoGroundAlbedo, reflectionRegularizationScale, specularAtrousIterations, aoAtrousIterations, specularMaxHistory, reflectionBoostSamples, reflectionBoostFrames, reflectionBoostRoughness, ssrRoughSteps, aoRays, timeJumpEveryN, debugVolumeCorrupt, fogDensity, fogHeightFalloff, fogFar, fogFixtureFalloff, fogLocalSamples, cameraClimb, cameraPitch, cameraYawRate, cameraAimSun, cloudMarchSteps, denoisedFixturePrewarmMs, aoRadius, reflectionSamples, debugReflectionCorrupt, reflectionBounces, localLightCount, shadowMapResolution, lightingSeed, shadowTransmittanceDivisor, lightingCandidates, lightingSpatialSamples, giRays, debugLighting, debugLightingCorrupt, debugGiCorrupt, debugLobeGuide, captureLinearAccumulate, materialToggleEvery, giSpacing, exportReferenceFrame, captureLinearFrame, captureLinearSignal, debugClassDropLobes, debugClassBudget, metalfxResizeSettleFrames, debugMetalFXWorkerCrash, debugMetalFXWorkerDelayMs, debugFrameDelayMs, captureEvery, referenceScale, settledReference, framesInFlight, feedbackDelayMs, feedbackFailFrame, jitterVariant, tonemap, temporalViews, resolutionScript, displayOutput, renderScale, drsBudget, sharpening, toneWhite, debugMotionScale, resolutionWidth, resolutionHeight, historyResetEvery, meshletMinPixels, bench, forceVariant, gpuCaptureFrame, graphScenario, fogGrid, giAnchor, giGrid, vsync, ui, fixedTimestep, simulatePressure, transientTest, debugGraphTransients, injectInput, debugSplitEncoding, debugAsyncCompute, noPipelineArchive, pipelineSync, compileQosInteractive, debugCompileStorm, debugPipelineFallback, debugMaterialModuleFast, debugMaterialModuleAll, debugFlexiblePipelines, gpuTiming, gpuTimingUnfused, gpuTimingSerial, gpuCapture, overlay, scenarioWide, scenarioAsync, graphNoAlias, graphOpt, gpuDriven, debugGpuSceneCorrupt, geometryPath, meshletCull, hizPath, forceApple9, debugMeshletsCorrupt, debugView, meshletSpatial, rtEnabled, subsurfaceMode, subsurfaceAccumulate, debugSubsurfaceDiDiffuse, debugSubsurfaceWalkLights, rtProxyManifest, corpusRig, debugRtDeform, debugRtProxyTransition, debugRtCorrupt, rtProbe, atmosphere, fog, clouds, cloudFullRate, ddgiDenoise, fogHistory, fogHomogeneous, atmoFreezeClock, metalfxNativeDiagnostic, debugProbeNoParallax, legacyEnvironment, denoisedFixturePreExposed, denoisedFixtureAutoExposure, denoisedFixtureManualExposureControl, reflections, ao, lightingDenoise, lightingDenoiseEnergy, reflectionCaptureProbe, shadows, directLighting, gi, contactShadows, shadowCache, reducedLighting, areaLights, stationaryLights, debugLobeGuideCorrupt, debugLobeGuideNoRog, debugLobeGuideDelay, debugTransmissionBothBranches, debugGiNoVisibility, debugTransmittanceDedup, debugTransmittanceInject, debugTransmittanceMap, debugReceiverOwn, debugGlassTintCameraOnly, materialMotion, debugSubsurfaceHistoryNoReject, transmissionMotion, giProbeAnchor, visibility, materialBinning, resolveFeaturesAll, tileResolve, adaptiveShading, debugAdaptiveNoHistory, post, temporalUpscale, autoExposure, dynamicResolution, isolatedMetalFX, debugVisibility, debugMotionCorrupt, debugExposureCorrupt, debugUpscalerReset, debugGuideCorrupt, debugHistoryCorrupt, debugPostCurves, debugPostCurvesCorrupt, debugNeutralMipBias, offscreen, temporalScript, exposureScript, cullingScript, meshletObjectStage, meshletTriangleCull, specularMs, thinGiBack, consider reordering the fields or adding explicit padding members
+  297 | struct LaunchOptions {
+      | ~~~~~~~^~~~~~~~~~~~~~~
+  298 |     std::optional<int> bench;  // 0-based TestBenchType index
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  299 |     u32         frames = 0;    // 0 = interactive
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  300 |     u32         warmup = 120;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~
+  301 |     bool        vsync  = true;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~
+  302 |     bool        ui     = true;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~
+  303 |     bool        fixedTimestep = false;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  304 |     u32         switchEvery   = 0; // 0 = never
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  305 |     u32         resizeEvery   = 0; // 0 = never
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  306 |     bool        simulatePressure = false;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  307 |     u32         memoryStress  = 0; // cycles; 0 = off
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  308 |     bool        transientTest = false;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  309 |     bool        debugGraphTransients = false; // F2.2 aliasing self-test on the GPU
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  310 |     bool        injectInput   = false; // test: synthetic keys/mouse every frame
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  311 |     std::string capturePath;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~
+  312 |     std::string reportPath;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:106:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  106 |     const float s0  = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:106:30: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  106 |     const float s0  = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:106:37: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  106 |     const float s0  = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:106:44: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  106 |     const float s0  = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                                            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:106:51: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  106 |     const float s0  = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:106:58: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  106 |     const float s0  = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:107:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  107 |     const float s1  = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:107:30: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  107 |     const float s1  = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:107:37: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  107 |     const float s1  = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:107:44: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  107 |     const float s1  = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                                            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:107:51: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  107 |     const float s1  = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:107:58: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  107 |     const float s1  = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:108:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  108 |     const float s2  = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:108:30: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  108 |     const float s2  = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:108:37: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  108 |     const float s2  = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:108:44: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  108 |     const float s2  = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                                            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:108:51: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  108 |     const float s2  = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:108:59: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  108 |     const float s2  = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:109:36: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     const float g01 = PHOSPHOR_ABS(m[0] * m[4] + m[1] * m[5] + m[2] * m[6]);
+      |                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:109:43: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     const float g01 = PHOSPHOR_ABS(m[0] * m[4] + m[1] * m[5] + m[2] * m[6]);
+      |                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:109:50: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     const float g01 = PHOSPHOR_ABS(m[0] * m[4] + m[1] * m[5] + m[2] * m[6]);
+      |                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:109:57: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     const float g01 = PHOSPHOR_ABS(m[0] * m[4] + m[1] * m[5] + m[2] * m[6]);
+      |                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:109:64: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     const float g01 = PHOSPHOR_ABS(m[0] * m[4] + m[1] * m[5] + m[2] * m[6]);
+      |                                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:109:71: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     const float g01 = PHOSPHOR_ABS(m[0] * m[4] + m[1] * m[5] + m[2] * m[6]);
+      |                                                                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:110:36: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     const float g02 = PHOSPHOR_ABS(m[0] * m[8] + m[1] * m[9] + m[2] * m[10]);
+      |                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:110:43: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     const float g02 = PHOSPHOR_ABS(m[0] * m[8] + m[1] * m[9] + m[2] * m[10]);
+      |                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:110:50: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     const float g02 = PHOSPHOR_ABS(m[0] * m[8] + m[1] * m[9] + m[2] * m[10]);
+      |                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:110:57: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     const float g02 = PHOSPHOR_ABS(m[0] * m[8] + m[1] * m[9] + m[2] * m[10]);
+      |                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:110:64: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     const float g02 = PHOSPHOR_ABS(m[0] * m[8] + m[1] * m[9] + m[2] * m[10]);
+      |                                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:110:71: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     const float g02 = PHOSPHOR_ABS(m[0] * m[8] + m[1] * m[9] + m[2] * m[10]);
+      |                                                                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:111:36: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     const float g12 = PHOSPHOR_ABS(m[4] * m[8] + m[5] * m[9] + m[6] * m[10]);
+      |                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:111:43: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     const float g12 = PHOSPHOR_ABS(m[4] * m[8] + m[5] * m[9] + m[6] * m[10]);
+      |                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:111:50: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     const float g12 = PHOSPHOR_ABS(m[4] * m[8] + m[5] * m[9] + m[6] * m[10]);
+      |                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:111:57: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     const float g12 = PHOSPHOR_ABS(m[4] * m[8] + m[5] * m[9] + m[6] * m[10]);
+      |                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:111:64: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     const float g12 = PHOSPHOR_ABS(m[4] * m[8] + m[5] * m[9] + m[6] * m[10]);
+      |                                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:111:71: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     const float g12 = PHOSPHOR_ABS(m[4] * m[8] + m[5] * m[9] + m[6] * m[10]);
+      |                                                                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:122:22: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  122 |     const float cx = sphere[0], cy = sphere[1], cz = sphere[2];
+      |                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:122:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  122 |     const float cx = sphere[0], cy = sphere[1], cz = sphere[2];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:122:54: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  122 |     const float cx = sphere[0], cy = sphere[1], cz = sphere[2];
+      |                                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:124:11: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  124 |     w.x = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
+      |           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:124:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  124 |     w.x = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:124:35: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  124 |     w.x = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
+      |                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:124:47: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  124 |     w.x = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
+      |                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:125:11: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  125 |     w.y = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+      |           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:125:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  125 |     w.y = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:125:35: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  125 |     w.y = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+      |                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:125:47: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  125 |     w.y = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+      |                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:126:11: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  126 |     w.z = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
+      |           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:126:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  126 |     w.z = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:126:35: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  126 |     w.z = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
+      |                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:126:48: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  126 |     w.z = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
+      |                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:127:11: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  127 |     w.r = sphere[3] * cullScaleBound(m);
+      |           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:137:32: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  137 |             const float dist = p.planes[i * 4u + 0u] * cx + p.planes[i * 4u + 1u] * cy + p.planes[i * 4u + 2u] * cz + p.planes[i * 4u + 3u];
+      |                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:137:61: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  137 |             const float dist = p.planes[i * 4u + 0u] * cx + p.planes[i * 4u + 1u] * cy + p.planes[i * 4u + 2u] * cz + p.planes[i * 4u + 3u];
+      |                                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:137:90: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  137 |             const float dist = p.planes[i * 4u + 0u] * cx + p.planes[i * 4u + 1u] * cy + p.planes[i * 4u + 2u] * cz + p.planes[i * 4u + 3u];
+      |                                                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:137:119: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  137 |             const float dist = p.planes[i * 4u + 0u] * cx + p.planes[i * 4u + 1u] * cy + p.planes[i * 4u + 2u] * cz + p.planes[i * 4u + 3u];
+      |                                                                                                                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:183:32: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  183 |             const float dist = p.planes[i * 4u + 0u] * cx + p.planes[i * 4u + 1u] * cy + p.planes[i * 4u + 2u] * cz + p.planes[i * 4u + 3u];
+      |                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:183:61: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  183 |             const float dist = p.planes[i * 4u + 0u] * cx + p.planes[i * 4u + 1u] * cy + p.planes[i * 4u + 2u] * cz + p.planes[i * 4u + 3u];
+      |                                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:183:90: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  183 |             const float dist = p.planes[i * 4u + 0u] * cx + p.planes[i * 4u + 1u] * cy + p.planes[i * 4u + 2u] * cz + p.planes[i * 4u + 3u];
+      |                                                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:183:119: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  183 |             const float dist = p.planes[i * 4u + 0u] * cx + p.planes[i * 4u + 1u] * cy + p.planes[i * 4u + 2u] * cz + p.planes[i * 4u + 3u];
+      |                                                                                                                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:208:13: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  208 |         if (group[k] < 0.0f) {
+      |             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:210:35: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  210 |             e.margin = -std::fabs(group[k]);
+      |                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:211:73: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  211 |             for (u32 j = 0; j < k; ++j) e.margin = -std::min(-e.margin, group[j]);
+      |                                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/cull_math.h:214:39: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  214 |         e.margin = std::min(e.margin, group[k]);
+      |                                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:50:58: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   50 | PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_MIRRORED = 1u << 3;
+      |                                                       ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:53:55: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   53 | PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_VALID = 1u << 4;
+      |                                                    ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:60:62: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   60 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FLAG_DOUBLE_SIDED = 1u << 0;
+      |                                                           ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:63:67: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   63 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FLAG_TEXTURE_TRANSFORM = 1u << 1;
+      |                                                                ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:67:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   67 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FLAG_LAYER_TRANSFORM = 1u << 3; // bit 3: bit 2 is MATERIAL_FLAG_UNLIT
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:70:55: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   70 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FLAG_UNLIT = 1u << 2;
+      |                                                    ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:84:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   84 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_SPECULAR_IOR = 1u << 0;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:85:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   85 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_CLEARCOAT    = 1u << 1;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:86:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   86 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_SHEEN        = 1u << 2;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:87:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   87 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_ANISOTROPY   = 1u << 3;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:88:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   88 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_IRIDESCENCE  = 1u << 4;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:89:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   89 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_TRANSMISSION = 1u << 5;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:90:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   90 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_VOLUME       = 1u << 6;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:91:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   91 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_SUBSURFACE   = 1u << 7;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:92:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   92 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_LAYERS       = 1u << 8;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:94:66: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   94 | PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURES_ALL         = (1u << 9) - 1u;
+      |                                                               ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:98:67: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   98 | PHOSPHOR_GPU_CONSTANT u32 FEATURE_UNION_TEXTURE_TRANSFORM = 1u << 31;
+      |                                                                ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:100:62: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  100 | PHOSPHOR_GPU_CONSTANT u32 FEATURE_UNION_VERTEX_COLOR = 1u << 30;
+      |                                                           ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:300:73: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  300 | PHOSPHOR_GPU_CONSTANT u32 LOBE_GUIDE_FLAG_SUBSURFACE_VOLUMETRIC = 1u << 16; // GPUMaterialExt2::mode == 1
+      |                                                                      ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:401:61: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  401 | PHOSPHOR_GPU_CONSTANT u32 RT_TRANSMITTANCE_NO_DEDUP = 1u << 0; // negative control: no per-primitive duplicate filter (--debug-transmittance-dedup off)
+      |                                                          ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:402:69: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  402 | PHOSPHOR_GPU_CONSTANT u32 RT_TRANSMITTANCE_INJECT_DUPLICATE = 1u << 1; // spike control: every transmissive triangle invokes the accumulation twice (--debug-transmittance-inject)
+      |                                                                  ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:583:54: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  583 | PHOSPHOR_GPU_CONSTANT u32 CULL_FLAG_FRUSTUM  = 1u << 0;
+      |                                                   ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:584:54: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  584 | PHOSPHOR_GPU_CONSTANT u32 CULL_FLAG_DISTANCE = 1u << 1;
+      |                                                   ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:585:54: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  585 | PHOSPHOR_GPU_CONSTANT u32 CULL_FLAG_SIZE     = 1u << 2;
+      |                                                   ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:676:62: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  676 | PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_FRUSTUM       = 1u << 0; // sphere vs the 5 planes
+      |                                                           ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:677:53: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  677 | PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_CONE = 1u << 1; // normal cone in mesh space (invertible affine transforms)
+      |                                                  ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:678:62: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  678 | PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_OCCLUSION     = 1u << 2; // two-phase Hi-Z test
+      |                                                           ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:679:62: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  679 | PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_HISTORY_VALID = 1u << 3; // phase A may use the history pyramid
+      |                                                           ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:680:62: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  680 | PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_DEBUG_ALL     = 1u << 4; // debug view: emit every candidate, coloured by decision
+      |                                                           ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:681:62: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  681 | PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_SIZE          = 1u << 5; // APPROXIMATE: projected bound smaller than minPixels
+      |                                                           ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:682:62: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  682 | PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_RECORD        = 1u << 6; // self-check frame: record every decision (MR_DECISIONS)
+      |                                                           ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:817:51: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  817 | PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_CSM = 1u << 0;
+      |                                                ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:818:50: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  818 | PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_RT = 1u << 1;
+      |                                               ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:819:61: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  819 | PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_HISTORY_VALID = 1u << 2;
+      |                                                          ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:820:55: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  820 | PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_CONTACT = 1u << 3;
+      |                                                    ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:821:59: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  821 | PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_LIGHT_VALID = 1u << 4;
+      |                                                        ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:824:65: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  824 | PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_TRANSMITTANCE_MAP = 1u << 5;
+      |                                                              ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:826:69: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  826 | PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_TRANSMITTANCE_IGNORED = 1u << 6;
+      |                                                                  ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:828:68: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  828 | PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_RECEIVER_OWN_IGNORED = 1u << 7;
+      |                                                                 ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:831:67: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  831 | PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_RECEIVER_PLANE_BIAS = 1u << 8;
+      |                                                                ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:915:58: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  915 | PHOSPHOR_GPU_CONSTANT u32 RESOLVE_EXTERNAL_DIFFUSE = 1u<<5;
+      |                                                        ~~^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:917:49: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  917 | PHOSPHOR_GPU_CONSTANT u32 RESOLVE_GI_BACK = 1u<<6;
+      |                                               ~~^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:1178:69: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+ 1178 | PHOSPHOR_GPU_CONSTANT u32 REFLECTION_DEBUG_TINT_CAMERA_ONLY = 1u << 14; // bit 14: bits 12-13 are REFLECTION_BOUNCE_*
+      |                                                                  ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:1469:55: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+ 1469 | PHOSPHOR_GPU_CONSTANT u32 SPECULAR_SAMPLE_ERROR = 1u<<31;
+      |                                                     ~~^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:1480:64: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+ 1480 | PHOSPHOR_GPU_CONSTANT u32 SPECULAR_SAMPLE_AXIS_REFRACT = 1u << 10;
+      |                                                             ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:1481:66: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+ 1481 | PHOSPHOR_GPU_CONSTANT u32 SPECULAR_SAMPLE_LOBE_KEY_MASK = (3u << 8) | (1u << 10);
+      |                                                               ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:1481:78: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+ 1481 | PHOSPHOR_GPU_CONSTANT u32 SPECULAR_SAMPLE_LOBE_KEY_MASK = (3u << 8) | (1u << 10);
+      |                                                                           ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_types.h:1484:60: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+ 1484 | PHOSPHOR_GPU_CONSTANT u32 SPECULAR_SAMPLE_ENDPOINT = 1u << 11;
+      |                                                         ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:66:21: warning: comparing object representation of type 'float' which does not have a unique object representation; consider comparing the values manually [bugprone-suspicious-memory-comparison]
+   66 |                 if (std::memcmp(&m, &p.level[l][size_t(y) * w + x], 4) != 0) {
+      |                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:91:42: warning: narrowing conversion from 'size_t' (aka 'unsigned long') to signed type 'difference_type' (aka 'long') is implementation-defined [bugprone-narrowing-conversions]
+   91 |         p.level[l].assign(data.begin() + offset, data.begin() + offset + n);
+      |                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:91:65: warning: narrowing conversion from 'size_t' (aka 'unsigned long') to signed type 'difference_type' (aka 'long') is implementation-defined [bugprone-narrowing-conversions]
+   91 |         p.level[l].assign(data.begin() + offset, data.begin() + offset + n);
+      |                                                                 ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:91:74: warning: narrowing conversion from 'size_t' (aka 'unsigned long') to signed type 'difference_type' (aka 'long') is implementation-defined [bugprone-narrowing-conversions]
+   91 |         p.level[l].assign(data.begin() + offset, data.begin() + offset + n);
+      |                                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:114:40: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  114 |         const GPUMeshletDrawRange& g = in.ranges[c];
+      |                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:115:24: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  115 |         if (g.first != cand.ranges[c].first || g.count != cand.ranges[c].count || g.cullClass != c ||
+      |                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:115:59: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  115 |         if (g.first != cand.ranges[c].first || g.count != cand.ranges[c].count || g.cullClass != c ||
+      |                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:118:93: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  118 |                                        std::to_string(g.count) + "} CPU {" + std::to_string(cand.ranges[c].first) + "," +
+      |                                                                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:119:55: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  119 |                                        std::to_string(cand.ranges[c].count) + "}");
+      |                                                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:121:29: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  121 |         const u32 groups = (cand.ranges[c].count + MESHLET_OBJECT_GROUP - 1) / MESHLET_OBJECT_GROUP;
+      |                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:122:13: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  122 |         if (in.args[c * 3] != groups || in.args[c * 3 + 1] != 1 || in.args[c * 3 + 2] != 1) {
+      |             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:122:13: warning: result of multiplication in type 'u32' (aka 'unsigned int') is used as a pointer offset after an implicit widening conversion to type 'size_t' [bugprone-implicit-widening-of-multiplication-result]
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:122:21: note: make conversion explicit to silence this warning
+    6 |         if (in.args[c * 3] != groups || in.args[c * 3 + 1] != 1 || in.args[c * 3 + 2] != 1) {
+      |                     ^~~~~
+      |                     static_cast<size_t>( )
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:122:21: note: perform multiplication in a wider type
+  122 |         if (in.args[c * 3] != groups || in.args[c * 3 + 1] != 1 || in.args[c * 3 + 2] != 1) {
+      |                     ^    
+      |                     static_cast<size_t>( )
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:122:41: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  122 |         if (in.args[c * 3] != groups || in.args[c * 3 + 1] != 1 || in.args[c * 3 + 2] != 1) {
+      |                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:122:68: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  122 |         if (in.args[c * 3] != groups || in.args[c * 3 + 1] != 1 || in.args[c * 3 + 2] != 1) {
+      |                                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:123:93: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  123 |             fail.add("candidates", "class " + std::to_string(c) + " args " + std::to_string(in.args[c * 3]) + " expected " +
+      |                                                                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:123:93: warning: result of multiplication in type 'u32' (aka 'unsigned int') is used as a pointer offset after an implicit widening conversion to type 'size_t' [bugprone-implicit-widening-of-multiplication-result]
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:123:101: note: make conversion explicit to silence this warning
+  123 |             fail.add("candidates", "class " + std::to_string(c) + " args " + std::to_string(in.args[c * 3]) + " expected " +
+      |                                                                                                     ^~~~~
+      |                                                                                                     static_cast<size_t>( )
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:123:101: note: perform multiplication in a wider type
+  123 |             fail.add("candidates", "class " + std::to_string(c) + " args " + std::to_string(in.args[c * 3]) + " expected " +
+      |                                                                                                     ^    
+      |                                                                                                     static_cast<size_t>( )
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:146:22: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  146 |         if (g < 7) ++nA[g];
+      |                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:178:40: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  178 |         const GPUMeshletDrawRange& g = in.ranges[3 + c];
+      |                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:179:24: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  179 |         if (g.first != bref.ranges[c].first || g.count != bref.ranges[c].count || g.phase != MESHLET_PHASE_B) {
+      |                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:179:59: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  179 |         if (g.first != bref.ranges[c].first || g.count != bref.ranges[c].count || g.phase != MESHLET_PHASE_B) {
+      |                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:181:88: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  181 |                                   std::to_string(g.count) + "} CPU {" + std::to_string(bref.ranges[c].first) + "," +
+      |                                                                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:182:50: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  182 |                                   std::to_string(bref.ranges[c].count) + "}");
+      |                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:184:29: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  184 |         const u32 groups = (bref.ranges[c].count + MESHLET_OBJECT_GROUP - 1) / MESHLET_OBJECT_GROUP;
+      |                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:185:13: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  185 |         if (in.args[(3 + c) * 3] != groups) fail.add("blist", "class " + std::to_string(c) + " B args");
+      |             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:185:13: warning: result of multiplication in type 'u32' (aka 'unsigned int') is used as a pointer offset after an implicit widening conversion to type 'size_t' [bugprone-implicit-widening-of-multiplication-result]
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:185:21: note: make conversion explicit to silence this warning
+  185 |         if (in.args[(3 + c) * 3] != groups) fail.add("blist", "class " + std::to_string(c) + " B args");
+      |                     ^~~~~~~~~~~
+      |                     static_cast<size_t>( )
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:185:21: note: perform multiplication in a wider type
+  185 |         if (in.args[(3 + c) * 3] != groups) fail.add("blist", "class " + std::to_string(c) + " B args");
+      |                     ^~~~~~     
+      |                      static_cast<size_t>( )
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:215:25: warning: comparing object representation of type 'value_type' (aka 'float') which does not have a unique object representation; consider comparing the values manually [bugprone-suspicious-memory-comparison]
+  215 |                     if (std::memcmp(&next.level[l][t], &finalRef.level[l][t], 4) != 0) {
+      |                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_check.cpp:243:22: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  243 |         if (g < 7) ++nB[g];
+      |                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:109:11: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     w.x = m[0] * b.center[0] + m[4] * b.center[1] + m[8] * b.center[2] + m[12];
+      |           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:109:32: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     w.x = m[0] * b.center[0] + m[4] * b.center[1] + m[8] * b.center[2] + m[12];
+      |                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:109:53: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     w.x = m[0] * b.center[0] + m[4] * b.center[1] + m[8] * b.center[2] + m[12];
+      |                                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:109:74: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  109 |     w.x = m[0] * b.center[0] + m[4] * b.center[1] + m[8] * b.center[2] + m[12];
+      |                                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:110:11: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     w.y = m[1] * b.center[0] + m[5] * b.center[1] + m[9] * b.center[2] + m[13];
+      |           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:110:32: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     w.y = m[1] * b.center[0] + m[5] * b.center[1] + m[9] * b.center[2] + m[13];
+      |                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:110:53: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     w.y = m[1] * b.center[0] + m[5] * b.center[1] + m[9] * b.center[2] + m[13];
+      |                                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:110:74: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  110 |     w.y = m[1] * b.center[0] + m[5] * b.center[1] + m[9] * b.center[2] + m[13];
+      |                                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:111:11: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     w.z = m[2] * b.center[0] + m[6] * b.center[1] + m[10] * b.center[2] + m[14];
+      |           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:111:32: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     w.z = m[2] * b.center[0] + m[6] * b.center[1] + m[10] * b.center[2] + m[14];
+      |                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:111:53: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     w.z = m[2] * b.center[0] + m[6] * b.center[1] + m[10] * b.center[2] + m[14];
+      |                                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:111:75: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  111 |     w.z = m[2] * b.center[0] + m[6] * b.center[1] + m[10] * b.center[2] + m[14];
+      |                                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:120:28: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  120 |         const float dist = p.planes[i * 4u + 0u] * w.x + p.planes[i * 4u + 1u] * w.y + p.planes[i * 4u + 2u] * w.z +
+      |                            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:120:58: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  120 |         const float dist = p.planes[i * 4u + 0u] * w.x + p.planes[i * 4u + 1u] * w.y + p.planes[i * 4u + 2u] * w.z +
+      |                                                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:120:88: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  120 |         const float dist = p.planes[i * 4u + 0u] * w.x + p.planes[i * 4u + 1u] * w.y + p.planes[i * 4u + 2u] * w.z +
+      |                                                                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:121:28: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  121 |                            p.planes[i * 4u + 3u];
+      |                            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:131:24: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  131 |     const float s0   = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:131:31: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  131 |     const float s0   = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:131:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  131 |     const float s0   = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:131:45: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  131 |     const float s0   = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:131:52: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  131 |     const float s0   = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:131:59: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  131 |     const float s0   = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+      |                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:132:24: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  132 |     const float s1   = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:132:31: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  132 |     const float s1   = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:132:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  132 |     const float s1   = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:132:45: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  132 |     const float s1   = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:132:52: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  132 |     const float s1   = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:132:59: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  132 |     const float s1   = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+      |                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:133:24: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  133 |     const float s2   = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:133:31: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  133 |     const float s2   = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:133:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  133 |     const float s2   = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:133:45: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  133 |     const float s2   = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:133:52: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  133 |     const float s2   = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:133:60: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  133 |     const float s2   = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+      |                                                            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:134:24: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  134 |     const float g01  = m[0] * m[4] + m[1] * m[5] + m[2] * m[6];
+      |                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:134:31: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  134 |     const float g01  = m[0] * m[4] + m[1] * m[5] + m[2] * m[6];
+      |                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:134:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  134 |     const float g01  = m[0] * m[4] + m[1] * m[5] + m[2] * m[6];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:134:45: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  134 |     const float g01  = m[0] * m[4] + m[1] * m[5] + m[2] * m[6];
+      |                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:134:52: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  134 |     const float g01  = m[0] * m[4] + m[1] * m[5] + m[2] * m[6];
+      |                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:134:59: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  134 |     const float g01  = m[0] * m[4] + m[1] * m[5] + m[2] * m[6];
+      |                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:135:24: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  135 |     const float g02  = m[0] * m[8] + m[1] * m[9] + m[2] * m[10];
+      |                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:135:31: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  135 |     const float g02  = m[0] * m[8] + m[1] * m[9] + m[2] * m[10];
+      |                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:135:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  135 |     const float g02  = m[0] * m[8] + m[1] * m[9] + m[2] * m[10];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:135:45: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  135 |     const float g02  = m[0] * m[8] + m[1] * m[9] + m[2] * m[10];
+      |                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:135:52: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  135 |     const float g02  = m[0] * m[8] + m[1] * m[9] + m[2] * m[10];
+      |                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:135:59: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  135 |     const float g02  = m[0] * m[8] + m[1] * m[9] + m[2] * m[10];
+      |                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:136:24: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  136 |     const float g12  = m[4] * m[8] + m[5] * m[9] + m[6] * m[10];
+      |                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:136:31: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  136 |     const float g12  = m[4] * m[8] + m[5] * m[9] + m[6] * m[10];
+      |                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:136:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  136 |     const float g12  = m[4] * m[8] + m[5] * m[9] + m[6] * m[10];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:136:45: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  136 |     const float g12  = m[4] * m[8] + m[5] * m[9] + m[6] * m[10];
+      |                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:136:52: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  136 |     const float g12  = m[4] * m[8] + m[5] * m[9] + m[6] * m[10];
+      |                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:136:59: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  136 |     const float g12  = m[4] * m[8] + m[5] * m[9] + m[6] * m[10];
+      |                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:30: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:45: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:57: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:64: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:71: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                                                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:78: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                                                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:91: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:98: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                                                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:105: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                                                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:163:112: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  163 |     const float r0x = m[5] * m[10] - m[6] * m[9], r0y = m[6] * m[8] - m[4] * m[10], r0z = m[4] * m[9] - m[5] * m[8];
+      |                                                                                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:30: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:37: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:45: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:57: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:65: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                                                 ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:72: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:79: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:91: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:98: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                                                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:105: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                                                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:164:112: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  164 |     const float r1x = m[9] * m[2] - m[10] * m[1], r1y = m[10] * m[0] - m[8] * m[2], r1z = m[8] * m[1] - m[9] * m[0];
+      |                                                                                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:30: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:37: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:44: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:56: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:63: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:70: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:77: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:89: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:96: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                                                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:103: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                                                                                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:165:110: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  165 |     const float r2x = m[1] * m[6] - m[2] * m[5], r2y = m[2] * m[4] - m[0] * m[6], r2z = m[0] * m[5] - m[1] * m[4];
+      |                                                                                                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:166:23: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  166 |     const float det = m[0] * r0x + m[1] * r0y + m[2] * r0z;
+      |                       ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:166:36: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  166 |     const float det = m[0] * r0x + m[1] * r0y + m[2] * r0z;
+      |                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:166:49: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  166 |     const float det = m[0] * r0x + m[1] * r0y + m[2] * r0z;
+      |                                                 ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:167:40: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  167 |     const float l0  = PHOSPHOR_MC_SQRT(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+      |                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:167:47: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  167 |     const float l0  = PHOSPHOR_MC_SQRT(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+      |                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:167:54: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  167 |     const float l0  = PHOSPHOR_MC_SQRT(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+      |                                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:167:61: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  167 |     const float l0  = PHOSPHOR_MC_SQRT(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+      |                                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:167:68: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  167 |     const float l0  = PHOSPHOR_MC_SQRT(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+      |                                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:167:75: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  167 |     const float l0  = PHOSPHOR_MC_SQRT(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+      |                                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:168:40: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  168 |     const float l1  = PHOSPHOR_MC_SQRT(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+      |                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:168:47: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  168 |     const float l1  = PHOSPHOR_MC_SQRT(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+      |                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:168:54: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  168 |     const float l1  = PHOSPHOR_MC_SQRT(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+      |                                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:168:61: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  168 |     const float l1  = PHOSPHOR_MC_SQRT(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+      |                                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:168:68: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  168 |     const float l1  = PHOSPHOR_MC_SQRT(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+      |                                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:168:75: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  168 |     const float l1  = PHOSPHOR_MC_SQRT(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+      |                                                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:169:40: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  169 |     const float l2  = PHOSPHOR_MC_SQRT(m[8] * m[8] + m[9] * m[9] + m[10] * m[10]);
+      |                                        ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:169:47: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  169 |     const float l2  = PHOSPHOR_MC_SQRT(m[8] * m[8] + m[9] * m[9] + m[10] * m[10]);
+      |                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:169:54: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  169 |     const float l2  = PHOSPHOR_MC_SQRT(m[8] * m[8] + m[9] * m[9] + m[10] * m[10]);
+      |                                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:169:61: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  169 |     const float l2  = PHOSPHOR_MC_SQRT(m[8] * m[8] + m[9] * m[9] + m[10] * m[10]);
+      |                                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:169:68: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  169 |     const float l2  = PHOSPHOR_MC_SQRT(m[8] * m[8] + m[9] * m[9] + m[10] * m[10]);
+      |                                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:169:76: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  169 |     const float l2  = PHOSPHOR_MC_SQRT(m[8] * m[8] + m[9] * m[9] + m[10] * m[10]);
+      |                                                                            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:171:22: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  171 |     const float px = cam[0] - m[12], py = cam[1] - m[13], pz = cam[2] - m[14];
+      |                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:171:31: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  171 |     const float px = cam[0] - m[12], py = cam[1] - m[13], pz = cam[2] - m[14];
+      |                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:171:43: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  171 |     const float px = cam[0] - m[12], py = cam[1] - m[13], pz = cam[2] - m[14];
+      |                                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:171:52: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  171 |     const float px = cam[0] - m[12], py = cam[1] - m[13], pz = cam[2] - m[14];
+      |                                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:171:64: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  171 |     const float px = cam[0] - m[12], py = cam[1] - m[13], pz = cam[2] - m[14];
+      |                                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:171:73: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  171 |     const float px = cam[0] - m[12], py = cam[1] - m[13], pz = cam[2] - m[14];
+      |                                                                         ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:211:26: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  211 |         const float cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+      |                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:211:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  211 |         const float cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:211:50: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  211 |         const float cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+      |                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:211:62: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  211 |         const float cx = vp[0] * x + vp[4] * y + vp[8] * z + vp[12];
+      |                                                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:212:26: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  212 |         const float cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+      |                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:212:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  212 |         const float cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:212:50: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  212 |         const float cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+      |                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:212:62: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  212 |         const float cy = vp[1] * x + vp[5] * y + vp[9] * z + vp[13];
+      |                                                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:213:26: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  213 |         const float cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+      |                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:213:38: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  213 |         const float cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+      |                                      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:213:50: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  213 |         const float cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+      |                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_cull_math.h:213:63: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+  213 |         const float cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+      |                                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:24:37: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   24 | constexpr u32 MAX_ENTITY_ID = 1u << 26; // sanity bound for hierarchy parents (the id indexes a vector)
+      |                                  ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:26:88: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   26 | [[nodiscard]] u64 makeKey(CullClass c, u32 mesh) { return (u64(static_cast<u32>(c)) << 32) | mesh; }
+      |                                                                                     ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:32:63: warning: comparing object representation of type 'phosphor::GPUInstance' which does not have a unique object representation; consider comparing the members of the object manually [bugprone-suspicious-memory-comparison]
+   32 | [[nodiscard]] bool sameBytes(const T& a, const T& b) { return std::memcmp(&a, &b, sizeof(T)) == 0; }
+      |                                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:32:63: warning: comparing object representation of type 'phosphor::GPUMaterial' which does not have a unique object representation; consider comparing the members of the object manually [bugprone-suspicious-memory-comparison]
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:32:63: warning: comparing object representation of type 'phosphor::GPUMotion' which does not have a unique object representation; consider comparing the members of the object manually [bugprone-suspicious-memory-comparison]
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:32:63: warning: comparing object representation of type 'phosphor::GPUTransformNode' which does not have a unique object representation; consider comparing the members of the object manually [bugprone-suspicious-memory-comparison]
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:36:12: warning: comparing object representation of type 'phosphor::GPUInstance' which does not have a unique object representation; consider comparing the members of the object manually [bugprone-suspicious-memory-comparison]
+   36 |     return std::memcmp(&a, &z, sizeof(T)) == 0;
+      |            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:36:12: warning: comparing object representation of type 'phosphor::GPUMaterial' which does not have a unique object representation; consider comparing the members of the object manually [bugprone-suspicious-memory-comparison]
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:36:12: warning: comparing object representation of type 'phosphor::GPUMotion' which does not have a unique object representation; consider comparing the members of the object manually [bugprone-suspicious-memory-comparison]
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:36:12: warning: comparing object representation of type 'phosphor::GPUTransformNode' which does not have a unique object representation; consider comparing the members of the object manually [bugprone-suspicious-memory-comparison]
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:41:5: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+   41 |     m[0] = m[5] = m[10] = m[15] = 1.0f;
+      |     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:41:12: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+   41 |     m[0] = m[5] = m[10] = m[15] = 1.0f;
+      |            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:41:19: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+   41 |     m[0] = m[5] = m[10] = m[15] = 1.0f;
+      |                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:41:27: warning: do not use pointer arithmetic [cppcoreguidelines-pro-bounds-pointer-arithmetic]
+   41 |     m[0] = m[5] = m[10] = m[15] = 1.0f;
+      |                           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:53:13: warning: variable 'ap' is not initialized [cppcoreguidelines-init-variables]
+   53 |     va_list ap;
+      |             ^ 
+      |                = nullptr
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:80:37: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+   80 |         for (int r = 0; r < 3; ++r) g.base[c * 3 + r] = xf.worldMatrix[c][r];
+      |                                     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:338:35: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  338 |             if (bits & (1u << f)) featureCount_[f] = u32(int(featureCount_[f]) + delta);
+      |                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:338:62: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  338 |             if (bits & (1u << f)) featureCount_[f] = u32(int(featureCount_[f]) + delta);
+      |                                                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:369:68: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  369 |             if (dropped != 0 && warnedLayers_.emplace((u64(idx) << 32) | dropped, 1).second)
+      |                                                                 ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:379:78: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  379 |             for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(group + k, recs[k]);
+      |                                                                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:390:77: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  390 |             for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(block + k, recs[k]);
+      |                                                                             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:563:14: warning: variable 'doubleSided' is not initialized [cppcoreguidelines-init-variables]
+  563 |         bool doubleSided;
+      |              ^          
+      |                          = false
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:594:53: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  594 |         b.cull      = static_cast<CullClass>(key >> 32);
+      |                                                  ~~ ^~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:661:13: warning: variable 'slot' is not initialized [cppcoreguidelines-init-variables]
+  661 |         u32 slot;
+      |             ^   
+      |                  = 0
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:687:11: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  687 |         ++depthCount_[en.d.depth];
+      |           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:709:11: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  709 |         --depthCount_[en.d.depth];
+      |           ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:739:36: warning: comparing object representation of type 'float' which does not have a unique object representation; consider comparing the values manually [bugprone-suspicious-memory-comparison]
+  739 |         const bool matrixChanged = std::memcmp(cur.modelMatrix, gi.modelMatrix, sizeof(gi.modelMatrix)) != 0;
+      |                                    ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:751:13: warning: variable 'matIdx' is not initialized [cppcoreguidelines-init-variables]
+  751 |         u32 matIdx;
+      |             ^     
+      |                    = 0
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:806:15: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  806 |             --depthCount_[od.depth];
+      |               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:807:15: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  807 |             ++depthCount_[nd.depth];
+      |               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:856:97: warning: unchecked access to optional value [bugprone-unchecked-optional-access]
+  856 |                 extended += (featureMask(desc[i]) != 0 || (desc[i].layers && layerFeatureUnion(*desc[i].layers, desc) != 0)) ? 1u : 0u;
+      |                                                                                                 ^~~~~~~~~~~~~~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:965:13: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  965 |             classRanges_[c].firstCommand = cmd;
+      |             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:984:13: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  984 |             classRanges_[c].commandCount = cmd - classRanges_[c].firstCommand;
+      |             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:984:50: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  984 |             classRanges_[c].commandCount = cmd - classRanges_[c].firstCommand;
+      |                                                  ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1189:51: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1189 |                     if (!sameBytes(ext_[blk + k], want[k])) return fmt("material %u: transform record %u differs", idx, k);
+      |                                                   ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1209:47: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1209 |                 if (!sameBytes(ext_[got + k], want[k])) return fmt("material %u: extension record %u differs", idx, k);
+      |                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1244:14: warning: variable 'neg' is not initialized [cppcoreguidelines-init-variables]
+ 1244 |         bool neg;
+      |              ^  
+      |                  = false
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1260:14: warning: variable 'ds' is not initialized [cppcoreguidelines-init-variables]
+ 1260 |         bool ds;
+      |              ^ 
+      |                 = false
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1291:17: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1291 |             if (classRanges_[c].firstCommand != cmds.size()) return fmt("class %u range start wrong", c);
+      |                 ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1297:17: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1297 |             if (classRanges_[c].commandCount != cmds.size() - classRanges_[c].firstCommand) return fmt("class %u range size wrong", c);
+      |                 ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1297:63: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1297 |             if (classRanges_[c].commandCount != cmds.size() - classRanges_[c].firstCommand) return fmt("class %u range size wrong", c);
+      |                                                               ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1355:13: warning: variable 'matIdx' is not initialized [cppcoreguidelines-init-variables]
+ 1355 |         u32 matIdx;
+      |             ^     
+      |                    = 0
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1374:26: warning: comparing object representation of type 'float' which does not have a unique object representation; consider comparing the values manually [bugprone-suspicious-memory-comparison]
+ 1374 |         if (!computed && std::memcmp(gi.modelMatrix, &t.worldMatrix[0][0], sizeof(gi.modelMatrix)) != 0) {
+      |                          ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1425:62: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1425 |             for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f) counts[f] += (bits >> f) & 1u;
+      |                                                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1428:17: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1428 |             if (counts[f] != featureCount_[f]) return fmt("feature %u count differs", f);
+      |                 ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1428:30: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1428 |             if (counts[f] != featureCount_[f]) return fmt("feature %u count differs", f);
+      |                              ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1449:13: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1449 |         if (depthCount_[d] > 0) maxDepth = d;
+      |             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1490:13: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1490 |         if (impl_->depthCount_[i] > 0) d = i;
+      |             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/scene_store.cpp:1500:13: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+ 1500 |         if (impl_->featureCount_[f] > 0) u |= 1u << f;
+      |             ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/barrier_plan.cpp:222:5: warning: sorting pointers is nondeterministic [bugprone-nondeterministic-pointer-iteration-order]
+  222 |     std::stable_sort(byFirstUse.begin(), byFirstUse.end(), [&](const Placement* x, const Placement* y) {
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  223 |         return compiled.lifetimes[x->resource].first < compiled.lifetimes[y->resource].first;
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  224 |     });
+      |     ~~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.cpp:19:5: warning: switch has 3 consecutive identical branches [bugprone-branch-clone]
+   19 |     case Format::RG8Unorm:             return 2;
+      |     ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.cpp:21:48: note: last of these clones ends here
+   21 |     case Format::Depth16Unorm:         return 2;
+      |                                                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:33:6: warning: enum 'Stage' uses a larger base type ('Stages' (aka 'unsigned int'), size: 4 bytes) than necessary for its value set, consider using 'std::uint16_t' (2 bytes) as the base type to reduce its size [performance-enum-size]
+   33 | enum Stage : Stages {
+      |      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:35:25: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   35 |     StageVertex = 1u << 0,
+      |                      ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:36:27: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   36 |     StageFragment = 1u << 1,
+      |                        ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:37:23: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   37 |     StageTile = 1u << 2,
+      |                    ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:38:25: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   38 |     StageObject = 1u << 3,
+      |                      ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:39:23: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   39 |     StageMesh = 1u << 4,
+      |                    ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:40:27: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   40 |     StageDispatch = 1u << 5, // compute kernels
+      |                        ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:41:23: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   41 |     StageBlit = 1u << 6,     // copies, fills, mipmap generation
+      |                    ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:42:40: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   42 |     StageAccelerationStructure = 1u << 7,
+      |                                     ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:43:34: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   43 |     StageMachineLearning = 1u << 8,
+      |                               ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:68:12: warning: enum 'Format' uses a larger base type ('u16' (aka 'unsigned short'), size: 2 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   68 | enum class Format : u16 {
+      |            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:164:6: warning: enum 'ImportFlags' uses a larger base type ('u32' (aka 'unsigned int'), size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+  164 | enum ImportFlags : u32 {
+      |      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:169:35: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  169 |     ImportContentsDefined = 1u << 0,
+      |                                ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:172:26: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  172 |     ImportOutput = 1u << 1,
+      |                       ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:178:28: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  178 |     ImportPerFrame = 1u << 2,
+      |                         ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:217:6: warning: enum 'PassHint' uses a larger base type ('u32' (aka 'unsigned int'), size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+  217 | enum PassHint : u32 {
+      |      ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:219:31: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  219 |     HintGeometryHeavy = 1u << 0,
+      |                            ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/rendergraph/render_graph.h:220:31: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  220 |     HintFragmentHeavy = 1u << 1,
+      |                            ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:50:72: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   50 |     [[nodiscard]] bool isVisible()      const { return (flags & (1u << 0)) != 0; }
+      |                                                                     ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:51:72: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   51 |     [[nodiscard]] bool castsShadows()   const { return (flags & (1u << 1)) != 0; }
+      |                                                                     ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:52:72: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   52 |     [[nodiscard]] bool isStatic()       const { return (flags & (1u << 2)) != 0; }
+      |                                                                     ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:54:55: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   54 |     void setVisible(bool v)    { v ? (flags |= (1u << 0)) : (flags &= ~(1u << 0)); }
+      |                                                    ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:54:79: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   54 |     void setVisible(bool v)    { v ? (flags |= (1u << 0)) : (flags &= ~(1u << 0)); }
+      |                                                                            ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:55:56: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   55 |     void setCastsShadows(bool v){ v ? (flags |= (1u << 1)) : (flags &= ~(1u << 1)); }
+      |                                                     ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:55:80: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   55 |     void setCastsShadows(bool v){ v ? (flags |= (1u << 1)) : (flags &= ~(1u << 1)); }
+      |                                                                             ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:56:55: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   56 |     void setStatic(bool v)     { v ? (flags |= (1u << 2)) : (flags &= ~(1u << 2)); }
+      |                                                    ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:56:79: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   56 |     void setStatic(bool v)     { v ? (flags |= (1u << 2)) : (flags &= ~(1u << 2)); }
+      |                                                                            ~~ ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/components.h:81:12: warning: enum 'LightType' uses a larger base type ('u32' (aka 'unsigned int'), size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   81 | enum class LightType : u32 {
+      |            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/scene/ecs.h:243:42: warning: forwarding reference passed to std::move(), which may unexpectedly cause lvalues to be moved; use std::forward() instead [bugprone-move-forwarding-reference]
+  243 |         return getArray<T>().add(entity, std::move(component));
+      |                                          ^~~~~~~~~
+      |                                          std::forward<T>
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/chess_fixture.h:38:16: warning: enum 'Rig' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   38 |     enum class Rig { Backlight, Sidelight, Shadow };
+      |                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/chess_fixture.h:39:16: warning: enum 'Tops' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   39 |     enum class Tops { AsAuthored, Opaque, Hidden };
+      |                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/material_validation.h:29:8: warning: Excessive padding in 'struct phosphor::MaterialScenarioSpec' (34 padding bytes, where 2 is optimal). Optimal fields order: name, roughness, metallic, ior, specularFactor, specularColor, pointLights, clearcoatFactor, clearcoatRoughness, baseIor, sheenColor, sheenRoughness, anisotropyStrength, anisotropyRotation, mirroredColumn, tangentHandedness, iridescenceFactor, iridescenceIor, iridescenceThickness, subsurfaceWeight, subsurfaceColor, volumetricWeight, volumetricRadius, volumetricColor, volumetricRadiusScale, volumetricAnisotropy, combo, layerTiltDegrees, textureCells, sunIrradiance, environment, carrierYawDegrees, carrierRollDegrees, cameraDistance, giWallAlbedo, baseColor, towardSun, sun, strongEdit, quadCarriers, combedCarriers, giBackWall, textureFixture, consider reordering the fields or adding explicit padding members [clang-analyzer-optin.performance.Padding]
+   29 | struct MaterialScenarioSpec {
+      | ~~~~~~~^~~~~~~~~~~~~~~~~~~~~~
+   30 |     std::string_view name;
+      |     ~~~~~~~~~~~~~~~~~~~~~~
+   31 |     std::vector<float> roughness; // one grid column each (left to right)
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   32 |     std::vector<float> metallic;  // one grid row each (bottom to top)
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   33 |     glm::vec3 baseColor{1.0f};    // linear albedo
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   34 |     bool sun = false;             // one directional light (disk of angular radius NominalSunAngularRadius)
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   35 |     float sunIrradiance = 0.0f;   // W/m^2 on a surface facing the sun (colour is white)
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   36 |     glm::vec3 towardSun{0, 1, 0}; // unit vector from the surface towards the sun
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   37 |     float environment = 0.0f;     // constant isotropic radiance of the declared environment
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   38 |     // F15.1 (ticket 05) specular grids: KHR_materials_ior per column and KHR_materials_specular per row
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   39 |     // (all three empty = no extension, the base scenarios).  Rows keep `metallic`, columns `roughness`.
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   40 |     std::vector<float>     ior;            // per column; 0 is the permanent "Fresnel = 1" mode
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   41 |     std::vector<float>     specularFactor; // per row, [0, 1]
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   42 |     std::vector<glm::vec3> specularColor;  // per row, may exceed 1
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   43 |     // F15.1 (ticket 07): local point lights (DI lights with --lighting restir|clustered, resolve lights with legacy).
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   44 |     std::vector<MaterialPointLight> pointLights;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/material_validation.h:29:8: note: Excessive padding in 'struct phosphor::MaterialScenarioSpec' (34 padding bytes, where 2 is optimal). Optimal fields order: name, roughness, metallic, ior, specularFactor, specularColor, pointLights, clearcoatFactor, clearcoatRoughness, baseIor, sheenColor, sheenRoughness, anisotropyStrength, anisotropyRotation, mirroredColumn, tangentHandedness, iridescenceFactor, iridescenceIor, iridescenceThickness, subsurfaceWeight, subsurfaceColor, volumetricWeight, volumetricRadius, volumetricColor, volumetricRadiusScale, volumetricAnisotropy, combo, layerTiltDegrees, textureCells, sunIrradiance, environment, carrierYawDegrees, carrierRollDegrees, cameraDistance, giWallAlbedo, baseColor, towardSun, sun, strongEdit, quadCarriers, combedCarriers, giBackWall, textureFixture, consider reordering the fields or adding explicit padding members
+   29 | struct MaterialScenarioSpec {
+      | ~~~~~~~^~~~~~~~~~~~~~~~~~~~~~
+   30 |     std::string_view name;
+      |     ~~~~~~~~~~~~~~~~~~~~~~
+   31 |     std::vector<float> roughness; // one grid column each (left to right)
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   32 |     std::vector<float> metallic;  // one grid row each (bottom to top)
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   33 |     glm::vec3 baseColor{1.0f};    // linear albedo
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   34 |     bool sun = false;             // one directional light (disk of angular radius NominalSunAngularRadius)
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   35 |     float sunIrradiance = 0.0f;   // W/m^2 on a surface facing the sun (colour is white)
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   36 |     glm::vec3 towardSun{0, 1, 0}; // unit vector from the surface towards the sun
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   37 |     float environment = 0.0f;     // constant isotropic radiance of the declared environment
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   38 |     // F15.1 (ticket 05) specular grids: KHR_materials_ior per column and KHR_materials_specular per row
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   39 |     // (all three empty = no extension, the base scenarios).  Rows keep `metallic`, columns `roughness`.
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   40 |     std::vector<float>     ior;            // per column; 0 is the permanent "Fresnel = 1" mode
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   41 |     std::vector<float>     specularFactor; // per row, [0, 1]
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   42 |     std::vector<glm::vec3> specularColor;  // per row, may exceed 1
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   43 |     // F15.1 (ticket 07): local point lights (DI lights with --lighting restir|clustered, resolve lights with legacy).
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   44 |     std::vector<MaterialPointLight> pointLights;
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.h:55:16: warning: enum 'Coat' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   55 |     enum class Coat { Off, On, Zero, Spec, Union };
+      |                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.h:57:16: warning: enum 'Block' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   57 |     enum class Block { None, Coat, Sheen, Aniso, Irid, Spec, Emissive, Thin, All };
+      |                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.h:58:16: warning: enum 'Ramp' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   58 |     enum class Ramp { None, Forward, Reverse };
+      |                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/testbench.h:19:12: warning: enum 'TestBenchType' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   19 | enum class TestBenchType : int {
+      |            ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/transmission_validation.h:23:16: warning: enum 'Shape' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   23 |     enum class Shape { Sphere, Cube, Pane };
+      |                ^
+/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/transmission_validation.h:48:16: warning: enum 'Backdrop' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   48 |     enum class Backdrop { None, Checker, Panels };
+      |                ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat2x3.inl:223:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  223 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat2x3.inl:230:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  230 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat2x4.inl:225:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  225 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat2x4.inl:232:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  232 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat3x2.inl:242:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  242 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat3x2.inl:249:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  249 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat3x3.inl:244:10: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  244 |                 return this->value[i];
+      |                        ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat3x3.inl:244:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  244 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat3x3.inl:251:10: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  251 |                 return this->value[i];
+      |                        ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat3x3.inl:251:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  251 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat3x4.inl:248:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  248 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat3x4.inl:255:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  255 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat4x2.inl:261:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  261 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat4x2.inl:268:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  268 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat4x3.inl:261:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  261 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat4x3.inl:268:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  268 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat4x4.inl:292:10: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  292 |                 return this->value[i];
+      |                        ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat4x4.inl:292:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  292 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat4x4.inl:299:10: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  299 |                 return this->value[i];
+      |                        ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/.././ext/../detail/type_mat4x4.inl:299:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  299 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/../detail/../detail/../detail/func_common.inl:36:17: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   36 |                 int const y = x >> (sizeof(int) * 8 - 1);
+      |                               ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/../detail/../detail/../detail/func_common.inl:37:11: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   37 |                 return (x ^ y) - y;
+      |                         ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/type_mat2x2.inl:223:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  223 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../detail/type_mat2x2.inl:230:16: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]
+  230 |                 return this->value[i];
+      |                              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_int_sized.hpp:37:8: warning: enum 'test' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::int8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   37 |                 enum test {value = ~0};
+      |                      ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_int_sized.hpp:37:23: warning: use of a signed integer operand with a unary bitwise operator [bugprone-signed-bitwise]
+   37 |                 enum test {value = ~0};
+      |                                    ~^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_int_sized.hpp:43:8: warning: enum 'test' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::int8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   43 |                 enum test {value = ~0};
+      |                      ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_int_sized.hpp:43:23: warning: use of a signed integer operand with a unary bitwise operator [bugprone-signed-bitwise]
+   43 |                 enum test {value = ~0};
+      |                                    ~^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_int_sized.hpp:49:8: warning: enum 'test' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::int8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   49 |                 enum test {value = ~0};
+      |                      ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_int_sized.hpp:49:23: warning: use of a signed integer operand with a unary bitwise operator [bugprone-signed-bitwise]
+   49 |                 enum test {value = ~0};
+      |                                    ~^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_uint_sized.hpp:37:8: warning: enum 'test' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::int8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   37 |                 enum test {value = ~0};
+      |                      ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_uint_sized.hpp:37:23: warning: use of a signed integer operand with a unary bitwise operator [bugprone-signed-bitwise]
+   37 |                 enum test {value = ~0};
+      |                                    ~^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_uint_sized.hpp:43:8: warning: enum 'test' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::int8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   43 |                 enum test {value = ~0};
+      |                      ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_uint_sized.hpp:43:23: warning: use of a signed integer operand with a unary bitwise operator [bugprone-signed-bitwise]
+   43 |                 enum test {value = ~0};
+      |                                    ~^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_uint_sized.hpp:49:8: warning: enum 'test' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::int8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+   49 |                 enum test {value = ~0};
+      |                      ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/./ext/../ext/scalar_uint_sized.hpp:49:23: warning: use of a signed integer operand with a unary bitwise operator [bugprone-signed-bitwise]
+   49 |                 enum test {value = ~0};
+      |                                    ~^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/func_integer.inl:202:30: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  202 |                         return static_cast<uint>((static_cast<detail::int64>(1) << static_cast<detail::int64>(32)) + (static_cast<detail::int64>(y) - static_cast<detail::int64>(x)));
+      |                                                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/func_integer.inl:210:47: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  210 |                 vec<L, uint, Q> const XgeY(vec<L, uint, Q>((static_cast<detail::int64>(1) << static_cast<detail::int64>(32)) + (vec<L, detail::int64, Q>(y) - vec<L, detail::int64, Q>(x))));
+      |                                                             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/func_integer.inl:234:26: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  234 |                 msb = static_cast<int>(Value64 >> static_cast<detail::int64>(32));
+      |                                        ^~~~~~~ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/qualifier.hpp:8:7: warning: enum 'qualifier' uses a larger base type ('unsigned int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+    8 |         enum qualifier
+      |              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/qualifier.hpp:189:7: warning: enum 'genTypeEnum' uses a larger base type ('unsigned int', size: 4 bytes) than necessary for its value set, consider using 'std::uint8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+  189 |         enum genTypeEnum
+      |              ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/setup.hpp:682:8: warning: enum 'test' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::int8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+  682 |                 enum test {value = ~0};
+      |                      ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/setup.hpp:682:23: warning: use of a signed integer operand with a unary bitwise operator [bugprone-signed-bitwise]
+  682 |                 enum test {value = ~0};
+      |                                    ~^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/setup.hpp:688:8: warning: enum 'test' uses a larger base type ('int', size: 4 bytes) than necessary for its value set, consider using 'std::int8_t' (1 byte) as the base type to reduce its size [performance-enum-size]
+  688 |                 enum test {value = ~0};
+      |                      ^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/setup.hpp:688:23: warning: use of a signed integer operand with a unary bitwise operator [bugprone-signed-bitwise]
+  688 |                 enum test {value = ~0};
+      |                                    ~^
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:33:11: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   33 |                 int s = (value >> 15) & 0x00000001;
+      |                         ^~~~~~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:33:12: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   33 |                 int s = (value >> 15) & 0x00000001;
+      |                          ^~~~~ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:34:11: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   34 |                 int e = (value >> 10) & 0x0000001f;
+      |                         ^~~~~~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:34:12: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   34 |                 int e = (value >> 10) & 0x0000001f;
+      |                          ^~~~~ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:35:12: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   35 |                 int m =  value        & 0x000003ff;
+      |                          ^~~~~        ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:46:42: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   46 |                                 result.i = static_cast<unsigned int>(s << 31);
+      |                                                                      ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:55:13: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   55 |                                 while(!(m & 0x00000400))
+      |                                         ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:57:6: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   57 |                                         m <<= 1;
+      |                                         ^ ~~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:62:5: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   62 |                                 m &= ~0x00000400;
+      |                                 ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:62:11: warning: use of a signed integer operand with a unary bitwise operator [bugprone-signed-bitwise]
+   62 |                                 m &= ~0x00000400;
+      |                                      ~^~~~~~~~~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:74:42: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   74 |                                 result.i = static_cast<unsigned int>((s << 31) | 0x7f800000);
+      |                                                                      ^~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:74:43: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   74 |                                 result.i = static_cast<unsigned int>((s << 31) | 0x7f800000);
+      |                                                                       ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:84:42: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   84 |                                 result.i = static_cast<unsigned int>((s << 31) | 0x7f800000 | (m << 13));
+      |                                                                      ^~~~~~~~~~~~~~~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:84:43: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   84 |                                 result.i = static_cast<unsigned int>((s << 31) | 0x7f800000 | (m << 13));
+      |                                                                       ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:84:68: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   84 |                                 result.i = static_cast<unsigned int>((s << 31) | 0x7f800000 | (m << 13));
+      |                                                                                                ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:94:7: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   94 |                 m = m << 13;
+      |                     ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:101:40: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  101 |                 Result.i = static_cast<unsigned int>((s << 31) | (e << 23) | m);
+      |                                                      ^~~~~~~~~~~~~~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:101:41: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  101 |                 Result.i = static_cast<unsigned int>((s << 31) | (e << 23) | m);
+      |                                                       ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:101:53: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  101 |                 Result.i = static_cast<unsigned int>((s << 31) | (e << 23) | m);
+      |                                                                   ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:121:12: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  121 |                 int s =  (i >> 16) & 0x00008000;
+      |                          ^~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:121:13: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  121 |                 int s =  (i >> 16) & 0x00008000;
+      |                           ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:122:12: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  122 |                 int e = ((i >> 23) & 0x000000ff) - (127 - 15);
+      |                          ^~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:122:13: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  122 |                 int e = ((i >> 23) & 0x000000ff) - (127 - 15);
+      |                           ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:123:13: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  123 |                 int m =   i        & 0x007fffff;
+      |                           ^        ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:151:8: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  151 |                         m = (m | 0x00800000) >> (1 - e);
+      |                             ^~~~~~~~~~~~~~~~ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:151:9: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  151 |                         m = (m | 0x00800000) >> (1 - e);
+      |                              ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:162:7: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  162 |                         if(m & 0x00001000)
+      |                            ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:169:17: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  169 |                         return hdata(s | (m >> 13));
+      |                                      ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:169:22: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  169 |                         return hdata(s | (m >> 13));
+      |                                           ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:180:18: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  180 |                                 return hdata(s | 0x7c00);
+      |                                              ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:193:5: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  193 |                                 m >>= 13;
+      |                                 ^ ~~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:195:18: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  195 |                                 return hdata(s | 0x7c00 | m | (m == 0));
+      |                                              ^~~~~~~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:209:7: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  209 |                         if(m &  0x00001000)
+      |                            ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:213:8: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  213 |                                 if(m & 0x00800000)
+      |                                    ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:228:18: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  228 |                                 return hdata(s | 0x7c00);
+      |                                              ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:236:17: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  236 |                         return hdata(s | (e << 10) | (m >> 13));
+      |                                      ^~~~~~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:236:22: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  236 |                         return hdata(s | (e << 10) | (m >> 13));
+      |                                           ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/detail/type_half.inl:236:34: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+  236 |                         return hdata(s | (e << 10) | (m >> 13));
+      |                                                       ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:34:52: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   34 |                 GLM_CONSTEXPR int_type mantissa() const { return i & ((1 << 23) - 1); }
+      |                                                                  ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:34:58: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   34 |                 GLM_CONSTEXPR int_type mantissa() const { return i & ((1 << 23) - 1); }
+      |                                                                        ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:35:52: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   35 |                 GLM_CONSTEXPR int_type exponent() const { return (i >> 23) & ((1 << 8) - 1); }
+      |                                                                  ^~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:35:53: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   35 |                 GLM_CONSTEXPR int_type exponent() const { return (i >> 23) & ((1 << 8) - 1); }
+      |                                                                   ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:35:66: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   35 |                 GLM_CONSTEXPR int_type exponent() const { return (i >> 23) & ((1 << 8) - 1); }
+      |                                                                                ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:57:52: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   57 |                 GLM_CONSTEXPR int_type mantissa() const { return i & ((int_type(1) << 52) - 1); }
+      |                                                                  ^ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:57:58: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   57 |                 GLM_CONSTEXPR int_type mantissa() const { return i & ((int_type(1) << 52) - 1); }
+      |                                                                        ^~~~~~~~~~~ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:58:52: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   58 |                 GLM_CONSTEXPR int_type exponent() const { return (i >> 52) & ((int_type(1) << 11) - 1); }
+      |                                                                  ^~~~~~~~~ ~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:58:53: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   58 |                 GLM_CONSTEXPR int_type exponent() const { return (i >> 52) & ((int_type(1) << 11) - 1); }
+      |                                                                   ^ ~~
+/Users/danielsan/Documents/phosphor/build/release/_deps/glm-src/glm/gtc/../ext/../detail/type_float.hpp:58:66: warning: use of a signed integer operand with a binary bitwise operator [bugprone-signed-bitwise]
+   58 |                 GLM_CONSTEXPR int_type exponent() const { return (i >> 52) & ((int_type(1) << 11) - 1); }
+      |                                                                                ^~~~~~~~~~~ ~~
+real 52.75
+user 51.70
+sys 0.69

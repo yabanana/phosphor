@@ -105,3 +105,5 @@ fixture that fails first, in separate commits:
 | D02 | 44b | doctest: the transmission entry of `currentSupportTable()` without `csm_static_cache_keeps_casters_opaque` |
 | D03 | 02 (assert), 44b (comments) | `static_assert(sizeof(RtPayloadLite) == 16)`; `rg -n "124-byte" shaders src` empty |
 | D07 | 44c | `tools/f16_overflow_environment_check.sh`: forced-overflow vs meshlet HDR on a lit rig with a declared environment |
+| D08 (found by the B0 probes, 2026-11-19) | B0 (the ASan preset cannot be green without it) | the ASan run of `terrain fixture: the stack's feature class…`: heap-use-after-free at `tests/test_terrain_fixture.cpp:152` (range-for over `Built(…).store.materials()`, a member of a temporary), `research/b0-probes/asan-d08-report.txt` |
+| B0-T1 (third-party, recorded only) | none: excluded by the project-only sanitizer option | UBSan shift by 32 at `mikktspace.c:1667` (`QuickSortEdges`), `research/b0-probes/ubsan-mikktspace-report.txt` |

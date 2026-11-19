@@ -1,0 +1,54 @@
+rules:
+  - id: gpu-resource-outside-gpumemory
+    languages: [cpp]
+    severity: ERROR
+    message: GPU buffers/textures must be created through context.memory() (GpuMemory), never device->newBuffer/newTexture
+    patterns:
+      - pattern-either:
+          - pattern: $D->newBuffer(...)
+          - pattern: $D->newTexture(...)
+    paths:
+      exclude: ["src/platform/metal/gpu_memory.cpp", "bench/**"]
+  - id: write-timestamp-into-heap
+    languages: [cpp]
+    severity: ERROR
+    message: writeTimestampIntoHeap leaks driver bookkeeping on reused command buffers (F4); use end timestamps of an anchor encoder
+    pattern: $X->writeTimestampIntoHeap(...)
+  - id: invalidate-counter-range
+    languages: [cpp]
+    severity: WARNING
+    message: invalidateCounterRange wipes later writes while frames are in flight (F4); justify with nosemgrep
+    pattern: $X->invalidateCounterRange(...)
+  - id: compiler-outside-pipeline-cache
+    languages: [cpp]
+    severity: ERROR
+    message: create pipelines only through PipelineCache::request (F3)
+    pattern: $D->newCompiler(...)
+    paths:
+      exclude: ["src/platform/metal/pipeline_cache*.cpp", "bench/**"]
+  - id: execute-commands-in-buffer
+    languages: [cpp]
+    severity: WARNING
+    message: executeCommandsInBuffer must never run in a render encoder resumed in another command buffer (F5); justify with nosemgrep
+    pattern: $E->executeCommandsInBuffer(...)
+  - id: msl-unbounded-loop
+    languages: [regex]
+    severity: ERROR
+    message: every kernel loop needs a hard bound (GPU safety rule)
+    pattern-regex: '\bwhile\s*\(\s*(true|1)\s*\)|\bfor\s*\(\s*;\s*;\s*\)'
+    paths:
+      include: ["*.metal", "shaders/**/*.h", "shaders/**/*.inc"]
+  - id: msl-program-scope-constant-array
+    languages: [regex]
+    severity: WARNING
+    message: program-scope constant arrays read in fragment functions are corrupted under MTL_SHADER_VALIDATION; prefer a buffer, or justify
+    pattern-regex: '(?m)^constant\s+[A-Za-z_][\w:<>]*\s+[A-Za-z_]\w*\s*\[[^\]]*\]\s*='
+    paths:
+      include: ["*.metal", "shaders/**/*.h", "shaders/**/*.inc"]
+  - id: shared-struct-vector-member
+    languages: [regex]
+    severity: ERROR
+    message: structs shared with MSL use scalars only (MSL float3 is 16-byte aligned)
+    pattern-regex: '\b(glm::)?(vec3|float3|packed_float3)\s+\w+\s*;'
+    paths:
+      include: ["src/renderer/gpu_types.h"]
