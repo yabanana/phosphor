@@ -1,6 +1,6 @@
 # 01a: Sponza D2 band tool, quiet gate, GPU lock, archive metrics and the versioned F15 helpers
-Roadmap: method (F16.1–F16.4)   Blocked by: — (tools only; no engine change; the frozen base is main 06750122)   Blocks: 01b (it runs `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/f16_apple9.sh`, `tools/f16_corpus_freeze.sh`); every ticket that measures a cost or holds the GPU lock (02–46, directive N17); 45 and 46 use the band tool directly
-Status: ready (round 2 corrected) — nothing built or measured yet. Split from ticket 01 (directive R6): this file is the tools half
+Roadmap: method (F16.1–F16.4)   Blocked by: — (tools only; no engine change; the frozen base is main 06750122)   Blocks: 01b, 02, 03, 04, 05, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 25b, 26, 26b, 27, 27b, 28, 29, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 37, 38a, 38b1, 38b2, 38c, 39, 40, 41, 43, 44a, 44b, 44c, 45, 46 (the reverse of their Blocked-by lines: 01b runs `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/f16_apple9.sh`, `tools/f16_corpus_freeze.sh`; every other one measures a cost or holds the GPU lock, directive N17; 25, 30, 36 run no GPU process and 42 reaches it through 04 and 38b1)
+Status: ready (round 3 corrected) — nothing built or measured yet. Split from ticket 01 (directive R6): this file is the tools half
 (about one agent-day), 01b the baselines half. The two land and are verified separately.
 
 Objective: `tools/f16_band.py` measures the Sponza D2 band of owner H1 / decision 13 — **paired rotation of 5 replicas, order reversed every
@@ -42,7 +42,11 @@ Contracts touched (no file under `src/`, `shaders/`, `cmake/` changes):
 - Versioned F15 helpers (writer finding F-M16; preserved in `.scratch/f16/research/f15-battery-scripts/`), paths parametrised (no
   absolute worktree or scratchpad path; the Sponza path from `--sponza`, the clips from `--clips`, defaults in the main checkout as below):
   - `tools/f16_exact.sh BUILD OUTDIR` = `f15_exact.sh` (five cases `sponza-d2`, `cornell-restir`, `cornell-clustered-ssr`,
-    `manylights-restir`, `grid-sky`, API validation only, `EXTRA` appended to every case; case flags in 01b step 2);
+    `manylights-restir`, `grid-sky`, API validation only, `EXTRA` appended to every case; case flags in 01b step 2), **plus `--report
+    OUTDIR/<case>.json` on every case** (OIT review m1: the preserved script writes none, `f15_exact.sh:18`; the reports carry
+    `hardware.effective_capabilities`, `pipelines.measured.fallbackDraws` and, from schema 13, `transparency.pass_present` for the
+    forced-Apple9 gate of 01b and the absence checks of 09a / 22); the PFM and PNG outputs are unchanged by the extra flag (a report is
+    written after the frame);
   - `tools/f16_apple9.sh BINARY OUTDIR [--corpus CORPUS]` = `a9_sync.sh` (the six F15 forced-Apple9 scenarios, native and apple9, each
     with `--pipeline-sync`, `fallbackDraws`, validation lines and effective family logged, 8-bit diff native vs apple9), plus with
     `--corpus` the 24 corpus-rig captures of `tools/f15_corpus.py capture_command` (`:151`) with `--force-family apple9 --pipeline-sync`;
@@ -53,6 +57,11 @@ Contracts touched (no file under `src/`, `shaders/`, `cmake/` changes):
   - `tools/syntax_check_macos.sh` = `syntax_check.sh` (macOS emulation of `metal_syntax_check`; dependency paths from the build tree).
 - Tests (directive R27: registered in ctest by this ticket): new `tools/test_f16_band.py` and `tools/test_f16_archive_metrics.py`
   (stdlib `unittest`, no GPU), both added next to `f15_corpus_python` in the `PYTHON3_EXECUTABLE` block of `tests/CMakeLists.txt:161-168`.
+- **Per-pass statistic `tools/f16_band.py --pass NAME` (repeatable; directive R34, defined by THIS ticket — the tickets that use it cite it,
+  they do not request it, decals review m7):** the band statistic is computed on the named pass's `passes[].gpu_ms` (p50 or p95 per
+  `--statistic`) instead of the frame GPU time, with the same rotation, quiet gate and replica rule; used by the per-pass budget rows of
+  decision 13 (37, 38b1, 39, 40, 41, 45 rows 5, 6, 8a, 9). Self-test: a known-cost pass (`--debug-gpu-cost N`) is found in its own row and
+  not in another pass's row (unit test on synthetic reports; negative control: a report without the pass makes `--pass` exit 6).
 - `docs/perf-log.md`: one entry (format of code map 4, section 10) with the A/A, known-cost and absolute numbers.
 - Consumers: 01b (lock, exact, apple9, corpus freeze), tickets 02–46 (`Cost:` and timing lines), `tools/f16_check.py` (04, imports
   `gpu_lock`), 45 (budget rows with `--scene-args`, `--statistic p50`, `--forbid-pass`), 46.
@@ -126,6 +135,8 @@ Commands (every GPU command through `python3 tools/gpu_lock.py …` unless the t
 tools/battery_pause.py --status` before each block and `python3 tools/battery_pause.py --rest 120 --low 40 --high 60` between blocks,
 options at `tools/battery_pause.py:84-89`; builds with `-j 8`; one heavy job at a time; timing on AC power with the display on):
 - `python3 -I tools/test_f16_band.py` and `python3 -I tools/test_f16_archive_metrics.py` (seconds, no GPU; also through `ctest -R f16_`);
+- `zsh tools/f16_exact.sh build/f16-base build/f16-exact/t01a` once (≈ 2 min, through `python3 tools/gpu_lock.py`): five reports written,
+  PFM byte-identical to a run of the preserved script (the `--report` flag changes no image);
 - `python3 -I tools/f16_band.py run --out build/f16-band/aa --arm base=build/f16-base/phosphor --arm base2=build/f16-base/phosphor`;
 - `python3 -I tools/f16_band.py run --out build/f16-band/known --arm base=build/f16-base/phosphor --arm cost=build/f16-base/phosphor,--debug-gpu-cost,<N> --control cost`;
 - `python3 -I tools/f16_archive_metrics.py --script shaders/pipelines.mtl4-json --archive build/f16-base/shaders/phosphor-archive.metallib`;
@@ -170,9 +181,17 @@ references of decision 12 (04, 05, 25, 30, 36); the final battery (46); any chan
 - Directive R19: the D2 command checked against the launcher's refusal rules (cited lines).
 
 
-## Round 2 late addition (planner)
+## Round 2 late addition (planner) — moved into Contracts in round 3
 
 - `tools/f16_band.py --pass NAME` (repeatable): the band statistic is computed on the named pass's `passes[].gpu_ms` (p50 or p95 per
   `--statistic`) instead of the frame GPU time, with the same rotation, quiet gate and replica rule; used by the per-pass budget rows of
   decision 13 (37, 38b1, 39, 40, 41, 45 rows 5, 6, 8a, 9). Self-test: a known-cost pass (`--debug-gpu-cost N`) is found in its own row
   and not in another pass's row.
+
+## Round 3 changes
+
+- OIT review m1: `tools/f16_exact.sh` writes `--report OUTDIR/<case>.json` per case, so 01b's forced-Apple9 record gate and the
+  visibility-path absence checks (09a, 22; directive S9) can read it; one run proves the PFM unchanged by the flag.
+- Decals review m7: the `--pass NAME` statistic (directive R34) is part of this ticket's contract (moved from the late-addition note into
+  Contracts, with its self-test and a negative control); the tickets that use it cite it.
+- Directive S13: Blocks written out as the reverse of the Blocked-by lines.

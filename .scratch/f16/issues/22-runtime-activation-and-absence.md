@@ -1,13 +1,18 @@
 # 22: Runtime activation and absence (blend gate, presence, deferred edits and draws, hitch, zero cost)
-Roadmap: F16.1   Blocked by: 06 — `blendedInstanceCount()` (presence, A7), `blendMaterialCount()` (declaration) and the blend gate hook in `SceneStore` that directive R7 assigns to 06 (`setBlendGate(bool open)`, `heldBlendMaterialCount()`, `heldBlendInstanceCount()`, 06's round-2 names; one requirement added below); 08 — the `TRANSPARENCY` candidate kernels (11's kernels are prewarmed with them, 11 §Pipeline descriptors), `MeshRenderer::requestTransparentKernels(bool loading)` and `transparentKernelsReady()`; 09a — `TransparencyPasses` with `requestAll(bool loading)`, `passReady()` and `present()`, the pass, its composite and the graph-key member `transparency_->version()`; 09b — the transparent meshlet draws (skipped and counted while not final); 13a — the `c28` opaque overflow pipelines of the three overflow passes, `requestTransparentOverflow(bool loading)` / `transparentOverflowReady()` (part of the readiness set); 13b — the indexed transparent draw (skipped and counted the same way); 03 — the report keys and option values listed below; 04 — bench rigs, runner, `tools/f16_activation_check.sh`, the bench toggle event (`TestBench::takeToggleEvent()` and its `SwitchRecord`), `TransparencyValidation::toggleTarget()` and the `--material-toggle-every` acceptance list (R26; moved from 22 to 04 in round 2); 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, main 06750122 reports, forced-Apple9 baselines)   Blocks: 45, 46 (24, 27b and 38c depend on 04 only for their toggle runs: no edge, R26)
-Status: ready (round 2 corrected); about one agent-day (the store mechanism is 06's hook; `requestAll`, `passReady()` and `present()` are
-09a's; the script, the toggle event and the toggle acceptance are 04's; this ticket wires the gate, composes the readiness, counts the
-held frames, writes the `activation-toggle` rig's flips, and runs the activation and absence checks). It covers the
+Roadmap: F16.1   Blocked by: 06 — `blendedInstanceCount()` (presence, A7), `blendMaterialCount()` (declaration) and the blend gate hook in `SceneStore` that directive R7 assigns to 06 (`setBlendGate(bool open)`, `heldBlendMaterialCount()`, `heldBlendInstanceCount()`, 06's round-2 names; one requirement added below); 08 — the `TRANSPARENCY` candidate kernels (11's kernels are prewarmed with them, 11 §Pipeline descriptors), `MeshRenderer::requestTransparentKernels(bool loading)` and `transparentKernelsReady()`; 09a — `TransparencyPasses` with `requestAll(bool loading)`, `passReady()` and `present()`, the pass, its composite and the graph-key member `transparency_->version()`; 09b — the transparent meshlet draws (skipped and counted while not final); 13a — the `c28` opaque overflow pipelines of the three overflow passes, `requestTransparentOverflow(bool loading)` / `transparentOverflowReady()` (part of the readiness set); 13b — the indexed transparent draw (skipped and counted the same way); 03 — the report keys and option values listed below; 04 — bench rigs, runner, `tools/f16_activation_check.sh`, the bench toggle event (`TestBench::takeToggleEvent()` and its `SwitchRecord`), `TransparencyValidation::toggleTarget()` and the `--material-toggle-every` acceptance list (R26; moved from 22 to 04 in round 2); 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact` and `exact-apple9`, the `f15_check` and F13/F14 corpus reports of main 06750122 under `build/f16-baseline/`, the base binary `build/f16-base/phosphor`, forced-Apple9 baselines)   Blocks: 45, 46 (24, 27b and 38c depend on 04 only for their toggle runs: no edge, R26)
+Status: ready (round 3 corrected); about one agent-day, at its upper edge — argued exception (directive S14): the store mechanism is
+06's hook; `requestAll`, `passReady()` and `present()` are 09a's; the script, the toggle event and the toggle acceptance are 04's;
+this ticket wires the gate, composes the readiness, counts the held frames, writes the `activation-toggle` rig's flips, and runs the
+activation and absence checks. **Split point if it overruns:** 22a = the gate wiring, readiness, deferred counting, the
+`activation-toggle` rig and its sequence / hitch / matrix checks; 22b = the absence key on the visibility path, the `tiny-quad` budget
+and the D2 band (22b blocked by 22a only; 45 and 46 then depend on 22b). It covers the
 presence bit "blended material"; the bits "raster transport", "emitter" and "decal" are added by 24, 30 and 36 through the mechanism
 delivered here (R20).
 
 Objective: (1) absence — a scene without blended instances has no Transparency pass, no composite, no transparency pipeline request
-and no transparency allocation: 0 px, D2 inside the band; (2) activation (directive R7) — a run-time edit that makes a material BLEND
+and no transparency allocation (its `memory.categories` equal those of the same run with `--transparency off`, where no module
+exists), checked on the visibility path (directive S9: Sponza D2, `tools/f16_exact.sh`, an F13/F14 corpus subset, F15 material
+scenarios): 0 px, D2 inside the band; (2) activation (directive R7) — a run-time edit that makes a material BLEND
 reaches the GPU only on the frame on which `TransparencyPasses::transparencyReady()` is true; until then the material is uploaded with
 the blend bit cleared (drawn opaque, the previous state), the edit is held and each held frame is counted in
 `transparency.deferred_draws`; the pass enters the graph only when its pipelines are final (never an empty encoder); scenes that
@@ -19,16 +24,15 @@ Contracts touched:
   open)` (default open); while closed, `setMaterial` (`src/renderer/scene_store.cpp:341-353`) stores and uploads a record that newly
   sets `MATERIAL_FLAG_BLEND` with the bit cleared and marks it held (`heldBlend_`); `setBlendGate(true)` re-applies every held
   material with the bit in the same sync (`markMat`); an edit that removes BLEND is never held and cancels a held request; every count
-  of 06 counts the applied bit; queries `heldBlendMaterialCount()`, `heldBlendInstanceCount()`; materials present at `build()` are not
-  held. Engine wiring (`src/app/engine.cpp`): immediately before the per-frame `store_->sync` (`:1514`, after `pipelines_->beginFrame()`
+  of 06 counts the applied bit; queries `heldBlendMaterialCount()`, `heldBlendInstanceCount()`; whether a build-time BLEND material is
+  held depends only on the gate's state at `build()` (06's planner decision 1, directive R29; below). Engine wiring (`src/app/engine.cpp`): immediately before the per-frame `store_->sync` (`:1514`, after `pipelines_->beginFrame()`
   at `:1415` made this frame's compiles visible): `store_->setBlendGate(transparency_ && transparency_->transparencyReady())`; before
-  the load sync in `switchTestBench` (`:1265`): `setBlendGate(transparency_ != nullptr)` (a scene with blended materials at load is a
-  declared scene: its materials are applied at `build()` and prewarmed below). Requirement implemented by 06 (directive R29, 06 acceptance line 131):
-  with the gate closed **at `build()`** the build-time BLEND materials are held too — without a `TransparencyPasses` (forward path,
-  `--transparency off`) the gate is closed before the load sync and stays closed for the whole run, so bit 4 never reaches the GPU,
-  18a / 18b's ray and CSM rules never act and `--transparency off` reproduces F15 for the four corpus models (spec identity
-  criterion); with 06's text as written ("materials present at `build()` are never held") bit 4 would be uploaded there and change the
-  RT and CSM shadows of those models.
+  the load sync in `switchTestBench` (`:1265`): `setBlendGate(transparency_ != nullptr)`: with a `TransparencyPasses` the gate is open at `build()`,
+  so a scene with blended materials at load is a declared scene whose materials are applied at `build()` and prewarmed below; without
+  one (forward path, `--transparency off`) the gate is closed before the load sync and stays closed for the whole run, so the
+  build-time BLEND materials are held too (06's planner decision 1, directive R29), bit 4 never reaches the GPU, 18a / 18b's ray and
+  CSM rules never act and `--transparency off` reproduces F15 for the four corpus models (spec identity criterion; 18a / 18b re-run
+  that image check).
 - Readiness (R7; composed here from 09a's `passReady()`): `bool TransparencyPasses::transparencyReady() const` = 09a's `passReady()`
   (clear `transparency_clear_rows`, resolve and composite final) AND every other pipeline of 09a's request list final — the fragment pipelines of the scene's
   current feature union, applied or held (09b, and 14a / 14b / 15a once they land: they join the set through 09a's request list,
@@ -75,10 +79,14 @@ Contracts touched:
   otherwise it is skipped and counted (above). The pass never uses `cache.available()` objects and never calls `noteFallbackUse()`
   (the F15 rule of `src/platform/metal/feature_pipelines.h:49-57` is not copied); `pipelines.measured.fallbackDraws`
   (`src/pipeline/pipeline_registry.cpp:52-55`) stays 0.
-- Allocation: the accumulation target is a graph transient; the persistent buffers (candidate list of 08, counters of 10) are allocated
-  at declaration (load) or at the first activation through `context.memory()`, kept while the scene lives (a deactivation removes the
-  passes, not the buffers: later toggles allocate nothing) and reported as a structure change with their frame index; steady frames keep
-  `GPU allocations` 0 (rule O7).
+- Allocation (round-3 review m11): the accumulation target is a graph transient (present frames only); every persistent transparency
+  buffer — 08's candidate-list buffers ("only while the transparent list is enabled"), 10's counters and readback copies, 14a's dummy
+  buffer and 1×1 textures, 13b's every-frame ICB (only with `indexedEveryFrame`), 20b's `lag` targets (debug only) — is allocated through
+  `context.memory()` at declaration (load) or at the first request / activation, never at module construction, kept while the scene
+  lives (a deactivation removes the passes, not the buffers: later toggles allocate nothing) and reported as a structure change with
+  its frame index; steady frames keep `GPU allocations` 0 (rule O7). 10's text allocates its counters "with the module"
+  (`10-blending-array-overflow.md:21-22`); this ticket's absence check requires them at first presence (named for 10, Proposed
+  addition 1) and fails until then — the check, not a threshold, decides.
 - Run-time edit paths that request BLEND: entity materials through mutable ECS access (`applyMaterial`; 06 maps the description's
   `alphaMode` and `MaterialComponent::blend` to the flag), library materials through `GpuScene::setMaterialDescription`
   (`src/renderer/gpu_scene.cpp:172-187`) picked up by the library re-derivation of SceneStore without a rebuild
@@ -111,8 +119,9 @@ F16 path matrix:
 - meshlet: `activation-toggle`. indexed overflow: `activation-toggle` with `--debug-meshlets 1 --debug-meshlets-corrupt count` (A11),
   120 frames: no validation message; the edit waits for 13a's overflow pipelines (readiness) and 13b's indexed transparent draw is
   skipped and counted until final.
-- forced Apple9: `activation-toggle` with `--force-family apple9`: same hitch rule; absence on the 8 benches compared with the forced
-  baseline of 01b (N2).
+- forced Apple9: `activation-toggle` with `--force-family apple9`: same hitch rule; absence (structural and images) on the five
+  `tools/f16_exact.sh` cases with `EXTRA="--force-family apple9 --pipeline-sync"` against 01b's `build/f16-baseline/exact-apple9`
+  (N2; visibility path, S9).
 - `--rt on/off`: the toggle with `--rt on --shadows rt --lighting restir --gi ddgi` (the TLAS option, the sun-kernel choice of 18a and
   the light list change in the same frame as the applied bit; the readiness includes 18a's `coverageSunReady()` and 15a's linked
   pipelines, so no blended caster is traced by the lite fallback) and with `--rt off --shadows csm` (18b's `coverageMapReady()`).
@@ -122,7 +131,9 @@ F16 path matrix:
 - mirrored instances: N/A. partial render: N/A.
 - async-compute and graph-transients: `activation-toggle` with `--debug-async-compute` and with `--debug-graph-transients`, 240 frames,
   exit code 0, self-checks green (the recompile exercises both).
-- scenes without the feature: the absence checks below, on the 8 benches of `visual_check` and on Sponza D2.
+- scenes without the feature: the absence checks below, on the visibility path (directive S9): Sponza D2, the five `tools/f16_exact.sh`
+  cases, the F13/F14 corpus subset and the F15 material scenarios named under Fixtures; `visual_check` ×4 stays the forward-path
+  regression of decision 12 (it runs no transparency code, so it proves no absence; round-3 review M8).
 
 Fixtures (bench of 04, environment 0, featureless materials, no F10+ lighting flag unless the matrix says so):
 - `activation-toggle`: 5×4 grid of OPAQUE spheres (radius 0.4, spacing 1.0, base 0.7, roughness 0.5) at z = −2; one pane 2×1.5 m
@@ -138,10 +149,19 @@ Fixtures (bench of 04, environment 0, featureless materials, no F10+ lighting fl
   240 → OPAQUE, 360 → BLEND, the last uncaptured), `--capture-sequence DIR` every frame (8-bit PNG; only the last frame waits for final
   pipelines, `engine.cpp:1665`, `:1915`), no `--pipeline-sync`; the state references captured at the same resolution through the same
   path. If a cold window exceeds 120 frames the run is repeated with a larger N (reported), never judged on a cut cycle.
-- `tiny-quad` / `tiny-quad/bg=1` (decision 13 budget): the same spheres, one lit BLEND quad 0.342×0.342 m at (0, 1.5, 0) facing the
-  camera (64×64 px at 1920×1080, 5 m, 60°), alpha 0.5; `/bg=1` without the quad (decision 13: the A arm is the rig without the
+- `tiny-quad` / `tiny-quad/bg=1` (decision 13 budget): the same spheres, one **unlit** (KHR_materials_unlit) BLEND quad 0.342×0.342 m
+  at (0, 1.5, 0) facing the camera (64×64 px at 1920×1080, 5 m, 60°), colour (0.2, 0.5, 0.9), alpha 0.5 (round-3 review m17: this
+  ticket is not blocked by 14a, so it measures decision 13's "pass present, negligible coverage" row with 09b's fragment; the row is
+  measured again with the final fragment by 45 row 2 on `cost-quad64`); `/bg=1` without the quad (decision 13: the A arm is the rig without the
   transparent object; a `--transparency off` arm would draw it opaque); `--frames 256 --warmup 128 --gpu-timing-serial --no-vsync`.
-- absence: the 8 `visual_check` benches and the Sponza D2 command of decision 13, unmodified.
+- absence set (directive S9, round-3 review M8; all on the visibility path): (a) Sponza D2 = decision 13's command with `--frames 8
+  --warmup 0` in place of its frame counts; (b) the five `tools/f16_exact.sh` cases (`sponza-d2`, `cornell-restir`,
+  `cornell-clustered-ssr`, `manylights-restir`, `grid-sky`; 01a); (c) the F13/F14 corpus subset `mirror-ssr`, `probe-box-t0`,
+  `fog-homogeneous-oracle`, `fog-slicing`, `atmo-night` (`tools/f13_f14_check.py:212`, `:231`, `:307`, `:327`, `:421`); (d) the F15
+  material scenarios `base-grid-sun`, `specular-grid-sun`, `specular-grid-env@rt`, `transmission-thin-volume` (`tools/f15_check.py`
+  `SCENARIOS`, commands from its `capture_command`, `:1427-1451`); (e) 04's `oit-backdrop` (the transparency bench without blended
+  instances). (a), (b), (d), (e) are launched by the runner key `absence` on both binaries with `--report X --dump-graph Y` appended;
+  (c) reads the `renderer.json` reports of `tools/f13_f14_check.py --run --only …` (new binary) against those of 01b's F13/F14 run.
 
 Reference: main 06750122 for absence (images, pipeline request counts, pass lists, D2 band; captured by ticket 01b); for activation, the
 frame trace's own steady-state statistics (`analyzeHitches`) and the three static state captures. Noise: timing only on a quiet machine

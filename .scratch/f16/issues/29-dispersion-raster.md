@@ -4,7 +4,7 @@ reuses (green channel); 02 — `GPUMaterialExt1::dispersion` at offset 68 (repla
 `dispersion` support entry and its three ids; 25 / 25b — the reference (per-channel flag, control `single-ior`), the common engine
 arguments, backdrop and variant suffixes; 04 — bench class and runner; 01a — GPU lock, band tool; 01b — baselines
 (`build/reference-f16-base`, `build/f16-base/phosphor`)   Blocks: 43 (corpus transport matrix), 45
-Status: ready (round 2 corrected). Owner item C3 answered "in, raster transport only" (2026-11-19). Not on the critical path.
+Status: ready (round 3 corrected). Owner item C3 answered "in, raster transport only" (2026-11-19). Not on the critical path.
 
 Objective: `KHR_materials_dispersion` is parsed, stored and rendered on the raster transport by three pyramid taps with a per-channel
 index of refraction, and RAS-6 of decision 12 holds on `ras-dispersion`; on the RT transport and with probes the parameter is ignored and
@@ -60,8 +60,8 @@ directive R11).
 
 F16 path matrix:
 - meshlet: RAS-6 on `ras-dispersion@model`.
-- indexed overflow: `ras-dispersion@overflow`: RAS-6 against that run's `opaque` capture; needs 13b's indexed transparent draw:
-  `pending: "13b"`, run by whichever of 13b / 29 lands second (R5).
+- indexed overflow: `ras-dispersion@overflow` (04's `--variant overflow` switch, directive S5): RAS-6 against that run's `opaque` capture;
+  needs 13b's indexed TRANSPARENT draw: `pending: "13b"`, run by whichever of 13b / 29 lands second (R5).
 - forced Apple9: `ras-dispersion@apple9` (`--force-family apple9 --pipeline-sync`): RAS-6 against the reference fed with the Apple9 run's
   own capture (custom denoiser preset-dependent, N2: no native identity asserted).
 - `--rt on/off`: raster transport as above at `--rt off` and once with `--rt on` (`ras-dispersion@rt`, RAS-6 on that run's capture). RT
@@ -70,11 +70,15 @@ F16 path matrix:
   accepted: reflections on, so `launch_options.cpp:1391` does not apply) likewise.
 - reconstruction: native. MetalFX temporal: N/A — raster glass is not tested under MetalFX temporal (directive N10). MetalFX denoised:
   N/A — `--transmission raster` refused there (A6).
-- fog/atmosphere/clouds: N/A — no new interaction (the three taps read the same fogged pyramid).
-- mirrored instances: `/mirror=1` (slab 0 mirrored in its local X): 0 px against the rig.
+- fog/atmosphere/clouds: N/A — no new interaction (the three taps read the same fogged pyramid; raster glass under fog is published by
+  26b / 27 / 28, report-only, directive S12).
+- mirrored instances: `/mirror=1` (25b's local mirror `M · S`: slab 0 mirrored in its local X, world position kept; review m16): 0 px
+  against the rig.
 - runtime activation: N/A — no presence bit, no new pipeline. partial render: N/A.
 - async-compute and graph-transients: the rig with each flag (`@async`, `@transients`), 0 ULP.
-- scenes without the feature: every `ras-*` rig (dispersion 0): 0 ULP against the previous ticket.
+- scenes without the feature: every `ras-*` rig (dispersion 0): 0 ULP against the previous ticket; on the visibility path (directive S9):
+  the Sponza D2 command, `tools/f15_check.py --run --expect green --only transmission-rtoff` and `tools/f13_f14_check.py --run --only
+  fog-slicing --only fog-homogeneous-oracle`: no Transparency or pyramid pass, 0 px against 01b.
 
 Reference: ticket 25's tool with `--dispersion` (deterministic; the same declared approximations plus the three listed in the support
 entry). Independent validation: its S3 self-test per channel (three closed-form slab solutions) and the doctest table of the ior helper.
@@ -157,3 +161,9 @@ amendment asked), support entry routed to 03.
   `--reflections probes`, accepted by `:1391`.
 - 03 (support ids) and 25 / 25b added to "Blocked by"; "01" split into 01a / 01b. R24: cost through the band tool with the `/bg=1` twin.
   R19: every command checked against `src/core/launch_options.cpp`.
+
+## Round 3 changes
+- Review round 3 found no defect in this ticket ("pass"). Consistency edits only: the mirror is 25b's local `M · S` (review m16, as 25b now
+  states); directive S5 (`@overflow` from 04's switch, `pending: "13b"` for the indexed transparent draw); directive S12 (fog column
+  points to the report-only `@fog` keys); directive S9 (absence on the visibility path).
+

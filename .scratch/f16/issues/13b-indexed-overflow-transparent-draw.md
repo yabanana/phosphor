@@ -1,6 +1,7 @@
 # 13b: Indexed overflow, part b: the Transparency pass draws transparent instances indexed (OVF-1)
-Roadmap: F16.1   Blocked by: 13a — the opaque overflow passes must leave transparent instances out; 09b — `transparency_vs`, `transparency_unlit_fs`, `shaders/oit_rows.h` and the encoder's winding state; 10 — the overflow counter and mark that OIT-3 reads on the indexed path; 05 — the blending-array reference; 02 — the "Transparency indexed arguments" table; 03 — options and the `overflow-opaque` control; 04 — rigs, runner, `--variant overflow`; 01a — lock; 01b — base references   Blocks: 12 (binds slot 8 of this ticket's table and gates the at-cap fixture on the indexed path), 17, 19, 22 (the indexed pipeline in the readiness), 24, 27, 38c (decal overflow follows the pattern), 45
-Status: ready (round 2 corrected) — split from ticket 13 (review m9). Nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 13a — the opaque overflow passes must leave transparent instances out; 09b — `transparency_vs`, `transparency_unlit_fs`, `shaders/oit_rows.h` and the encoder's winding state; 10 — the overflow counter and mark that OIT-3 reads on the indexed path; 05 — the blending-array reference; 09a — the request list (`requestAll`) and `passReady()` the indexed pipeline joins; 07 — the pipeline-descriptor field `imageblockSampleLength` and the cache's sample-length check; 02 — the "Transparency indexed arguments" table; 03 — options, the `overflow-opaque` control and `--debug-transparency-indexed` (the switch of the always-built every-frame ICB, directive S7); 04 — rigs, runner and its `--variant overflow` switch (implemented by 04, directive S5); 01a — lock; 01b — base references   Blocks: 12 (binds slot 8 of this ticket's table and gates the at-cap fixture on the indexed path), 15a (its timebox fallback is this ticket's every-frame ICB, directive S7), 19 (every OVF-1 rerun), 20a (forced-overflow mask check, directive S6), 22 (the indexed pipeline in the readiness), 45, 46 (17, 24, 27 and 38c use the indexed draw or follow its pattern but are not blocked by this ticket)
+Status: ready (round 3 corrected) — split from ticket 13 (review m9). Nothing written yet. One agent-day (the every-frame ICB of directive
+S7 reuses "Draw build" and `encodeIcb` unchanged: one extra dispatch, one buffer, one switch).
 
 Objective: in a frame where either candidate list overflowed, the Transparency pass draws the transparent instances through the F5 ICB
 with `transparency_vs` (which keeps only transparent instances) and 09b's fragment, encoding the draw itself with its own argument table
@@ -23,7 +24,7 @@ Contracts touched:
   greaterEqualNoWrite, indexedTable, activeRegionViewport)`; `indexedTable` = ticket 02's "Transparency indexed arguments": vertex slots
   0–7 as the forward pass binds them (the ICB inherits buffers, `src/platform/metal/gpu_scene_buffers.cpp:123`; `visible` at 6), slot 8
   `TF_INDEXED_ADMITTED` left unbound (ticket 12, which lands after this one, binds it and adds its read to `transparency_vs`), fragment slots 0, 3,
-  4, 5, 16–27 and textures 1–9 identical to the meshlet table. The ICB commands are reset unless the gate is set
+  4, 5, 17–27 and textures 1–9 identical to the meshlet table (slot 16 `TF_COUNTERS` is read by the resolve only and stays unbound here, ticket 02). The ICB commands are reset unless the gate is set
   (`shaders/gpu_scene.metal:185-197`), so normal frames execute empty commands (precedent: "Visibility overflow fallback" runs every frame).
 - Pipeline descriptor: kind `Render`, `{transparency_vs, transparency_unlit_fs}` (09b), `indirectCommandBuffers = true`, `output(0,
   RGBA16Float)`, `c28:u=9` (`TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT`, N6), `imageblockSampleLength 56` (ticket 07), final-only,
@@ -35,9 +36,24 @@ Contracts touched:
   compute-written ICB / arguments: a queue barrier at Vertex (legal, F5-S5).
 - Parameters: `GPUTransparencyParams::flags` bit `TRANSPARENCY_PARAM_INDEXED` (ticket 02) set on frames whose gate the CPU reads late —
   informational only (the GPU gate decides).
-- `tools/f16_check.py` (ticket 04): the switch `--variant overflow` (refused until this ticket) is enabled: it appends `--debug-meshlets 1
-  --debug-meshlets-corrupt count` (directive A11) and accepts exit code 1 with the self-check reason "overflow" only
-  (`tools/f15_transport_overflow_check.sh:20-21`); evaluation kind `ovf-pair` (meshlet vs overflow capture of the same rig and binary).
+- `tools/f16_check.py` (ticket 04): the switch `--variant overflow` is 04's (directive S5: appends `--debug-meshlets 1
+  --debug-meshlets-corrupt count`, expects exit 1 with the reason "overflow" only); this ticket adds only the evaluation kind `ovf-pair`
+  (meshlet vs overflow capture of the same rig and binary, 0 ULP or the lit mean-abs rule).
+- **Always-built every-frame transparent ICB (directive S7; OIT review M5).** The "indexed draw in every frame" path that the fallbacks
+  of 09b (mesh-path raster order), of this ticket (R9 mesh-order gate) and of 15a (timebox) select is delivered HERE, unconditionally,
+  as an owned contract: `GpuSceneBuffers` (`src/platform/metal/gpu_scene_buffers.cpp`, next to the opaque ICB of `:123`) gains a second
+  per-slot ICB "Transparent ICB" with the same command layout; "Draw build" (`shaders/gpu_scene.metal:178-197`) is dispatched a second
+  time into it with its gate forced to 1: `scene_draw_build` is unchanged and the second dispatch binds its own ICB container (buffer 4),
+  its own draw-argument and counter buffers (6, 7: the opaque ones keep feeding the host self-check) and, at the gate slot 8, a persistent
+  4-byte word holding 1 instead of the meshlet gate (`shaders/gpu_scene.metal:178-185`, `enabled = gate[0] != 0u`); the opaque dispatch is
+  unchanged, so the three opaque overflow passes keep their overflow-only commands, and `encodeIcb` executes it with this ticket's pipeline and
+  `indexedTable` in place of the overflow ICB (`transparency_vs` keeps only transparent instances; 12's `tAdmitted` read applies
+  unchanged). Selection: one host switch `TransparencyPasses::indexedEveryFrame`, set by `--debug-transparency-indexed` (ticket 03) or
+  by a fallback when a ticket takes it (then also the support id `transparent_draws_indexed_every_frame`, 03's fallback-only id); when
+  set, the Transparency pass encodes no meshlet transparent draw and the second ICB is allocated through `context.memory()` at scene
+  build (structure time, outside measured frames: O7); when clear (the product default), nothing is allocated or dispatched (cost 0).
+  The graph declares the extra dispatch inside "Draw build" (same pass, Dispatch → Dispatch encoder barrier) and the ICB read at the
+  Vertex stage (F5 rule), exactly like the overflow ICB.
 - Targeted archive update: 1 descriptor (the transparent indexed pipeline).
 - Consumers: 12 (slot 8 and the at-cap indexed check), 14a (`transparency_lit_fs` on the same indexed draw and table; the lit OVF-1 form is
   gated by the lit tickets that land after this one — directive R5 removed the 14a ← 13b edge), 17 (FOG-1 rerun on the indexed path), 19
@@ -91,7 +107,18 @@ Gates (decision 12, frozen; copied verbatim; directive A11 replaces decision 12'
       negative control: `oit-quads` as generated with `--variant overflow` (ICB order = creation order, not sorted) against the meshlet
       `oit-quads/order=sorted` capture must differ on the overflow pixels (F16-S2: 0.28 vs 0.004–0.006). If the gate fails, the fixed
       fallback below applies.
+- [ ] Every-frame ICB (directive S7; a contract gate, no decision-12 id): with `--debug-transparency-indexed` (the always-built path
+      selected, no meshlet transparent draw), `oit-planes-1…4` and `oit-occluded` == their meshlet captures, 0 ULP, and the 7
+      `oit-planes-4` orders are 0 ULP between any two (same fragment and rows, at most 4 fragments per pixel: order independent, the OVF-1
+      argument); `oit-quads/order=sorted` with the switch == its `--variant overflow` capture, 0 ULP (both draw the same sorted creation
+      order through an ICB) — negative control (local patch, recorded, not committed): the second dispatch bound to the meshlet gate
+      instead of the forced word resets its commands in normal frames, so the switched `oit-planes-4` capture equals `oit-planes-4/bg=1`
+      and differs from the meshlet capture on every plane pixel.
 Ticket acceptance:
+- [ ] Every-frame ICB cost and memory: `oit-quads` with the switch, GPU time of the Transparency unit reported next to the meshlet draw
+      (the cost a fallback would declare); 0 GPU allocations in measured frames with the switch; without it no "Transparent ICB"
+      allocation and no second "Draw build" dispatch (report `memory.categories` and `passes[]` of `oit-planes-4` equal to the run with the
+      path compiled out, local patch).
 - [ ] `oit-quads` (beyond K: ICB order vs back-to-front order): `e` against the reference reported; OIT-5 does not apply to overflow frames
       (not sorted; declared, support id `indexed_overflow_frames_not_sorted_back_to_front`, ticket 03).
 - [ ] `fallbackDraws == 0`, API + shader validation 0 messages on `oit-planes-4 --variant overflow`; 0 GPU allocations in measured frames.
@@ -112,18 +139,17 @@ Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --
 --only oit-planes-4@orders --only oit-quads@count --only oit-absorbers --only oit-quads --only oit-quads/order=sorted --only
 oit-planes-4/bg=1 --only oit-occluded/bg=1 --only oit-backdrop --out build/f16-check/t13b` (≈3 min GPU; lock and `--pipeline-sync` by
 the runner); the same set without `--variant` for the pairs (≈2 min); the OVF-1 control rerun with
-`--extra=--debug-transparency-corrupt --extra=overflow-opaque` (≈30 s); `--family apple9` rerun of `oit-planes-4`; harvest + targeted
+`--extra=--debug-transparency-corrupt --extra=overflow-opaque` (≈30 s); the every-frame ICB runs: the OIT-1 / OIT-2 set and
+`oit-quads/order=sorted` with `--extra=--debug-transparency-indexed` (≈ 2 min); `--family apple9` rerun of `oit-planes-4`; harvest + targeted
 archive update, `archive_check`, `hitch_check`, `variant_check` (≈15 min); `visual_check` ×4 (plain and `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min); battery pause between blocks.
 Timebox and fallback: one day. If OVF-1's 0 ULP fails on a rows-not-exceeded rig, the differing pixels are localised (coverage, depth or
 order) and reported to the owner; the threshold is frozen and is not changed. **Fixed fallback of the mesh-order gate (directive R9):**
-if `oit-quads/order=sorted` meshlet ≠ overflow, the transparent draw goes through the indexed path in every frame: the Transparency pass
-encodes no meshlet draw; "Draw build" (`shaders/gpu_scene.metal:178-197`) is dispatched a second time into a second per-slot ICB owned by
-`GpuSceneBuffers` with its gate word forced to 1 (the opaque ICB keeps its overflow-only commands, so the three opaque overflow passes are
-unchanged), and `encodeIcb` executes that ICB with this ticket's pipeline and table (`transparency_vs` keeps only transparent
-instances); declared with support id `transparent_draws_indexed_every_frame` (ticket 03's fallback-only id), cost measured on
+if `oit-quads/order=sorted` meshlet ≠ overflow, the transparent draw goes through the indexed path in every frame: the always-built
+every-frame ICB above (directive S7) becomes the product setting (`TransparencyPasses::indexedEveryFrame` set whenever the Transparency
+pass is present; its gate above has already proven it); declared with support id `transparent_draws_indexed_every_frame` (ticket 03's fallback-only id), cost measured on
 `oit-quads` and reported; OIT-1…5 re-run on that path; the support entry `indexed_overflow_frames_not_sorted_back_to_front` then applies
 to every frame (ICB order), so OIT-5 is reported, not gated, and the owner is told (decision 02 answer 4 not met).
-Out of this ticket: the opaque skip (13a); lit indexed fragments (14a serves `transparency_lit_fs` through this draw; their OVF-1 keys are
+Out of this ticket: the opaque skip (13a); the decision to take a fallback that selects the every-frame ICB (09b, 15a, this ticket's R9 gate — each states it); lit indexed fragments (14a serves `transparency_lit_fs` through this draw; their OVF-1 keys are
 the lit tickets'); `_vc` twins (14b); decal overflow (38c); facing verification in overflow frames (19); activation and the BLEND gate
 (06, 22); the cap admission word and slot 8 (12).
 
@@ -157,3 +183,15 @@ the lit tickets'); `_vc` twins (14b); decal overflow (38c); facing verification 
 - Blocked by split into 01a / 01b (R6). Directive R19: every run is 04's capture command plus `--variant overflow` (`--debug-meshlets 1
   --debug-meshlets-corrupt count`, mesh path, `src/core/launch_options.cpp:1492-1497`), `--rt on`, `--force-family apple9`,
   `--debug-transparency-corrupt overflow-opaque` or a graph debug flag.
+
+## Round 3 changes
+
+- Directive S7 / OIT review M5: the "indexed draw in every frame" path is delivered unconditionally by this ticket as an owned contract —
+  a second per-slot "Transparent ICB" in `GpuSceneBuffers`, a second "Draw build" dispatch with the gate forced to 1 (own container,
+  draw-argument and counter buffers), executed by `encodeIcb`, selected by `TransparencyPasses::indexedEveryFrame` through 03's
+  `--debug-transparency-indexed` or by a fallback; allocated only when selected (O7); gated here (0 ULP against the meshlet captures,
+  orders, sorted pair) with a negative control; 09b and 15a cite it for their fallbacks. The R9 fallback now selects it.
+- Directive S5 / OIT review M3: `--variant overflow` is 04's switch; this ticket adds only `ovf-pair`.
+- OIT review m12 / directive S13: Blocks regenerated (15a and 20a added; 17, 24, 27, 38c removed: their Blocked-by lines do not name
+  13b; 46 added). Blocked by adds 09a (request list) and 07 (`imageblockSampleLength`), both already transitive (no schedule change).
+- OIT review m4 (02's slot equality): the indexed table's fragment slots are 0, 3, 4, 5, 17–27 (16 is resolve-only).

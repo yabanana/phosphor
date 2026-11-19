@@ -1,6 +1,6 @@
 # 30: Emitter component, emitter table and CPU particle re-simulator (PAR-2)
 Roadmap: F16.3   Blocked by: 02 — `GPUParticle` (48 B), `GPUEmitter` (208 B, with `spawnFirst` at 200 and `sinSpread` at 204) and `GPUParticleParams` (256 B) are frozen there   Blocks: 31a, 31b, 32, 34
-Status: ready (round 2 corrected). Portable code only (`phosphor_core`): no Metal header, no GPU process (so not blocked by 01 / 04).
+Status: ready (round 3 corrected). Portable code only (`phosphor_core`): no Metal header, no GPU process (so not blocked by 01 / 04).
 
 Objective: an emitter placed in the ECS produces, every step, one deterministic emitter table (stable slots,
 generations, spawn counts, birth counters), and a portable CPU re-simulator advances a particle pool from that table
@@ -98,19 +98,22 @@ Fixture (doctests, CPU only, `dt = 1.0f / 60.0f` as `src/app/engine.cpp:627`, gr
 - `pause` (doctest, the CPU twin of ticket 31b's `particles-pool-pause`): the `pool` rig with 30 steps of `dt = 0`
   inserted after step `n = 400`, and a second run in which E2's entity is removed during those paused steps.
 
-Reference: closed form of drag-free motion in double precision, `x(t) = x0 + v0 t + g t²/2` at `t_n = n·dt`,
-evaluated by the doctest (no tool, noise 0). Modelled approximation: none (the reference is the continuous
+Reference: closed form of drag-free motion in double precision, `x(t) = x0 + v0 t + g t²/2` at `t_n = n·dt` with `dt =
+double(1.0f / 60.0f)` (the float step value, exact in double, so the reference carries no dt rounding of its own), evaluated by the
+doctest (no tool, noise 0). Modelled approximation: none (the reference is the continuous
 solution; the bound carries the scheme's error). Independent validation: the same doctest checks the discrete
 closed form of the scheme, `x_n = x0 + v0 n dt + g dt² n(n+1)/2`, which the re-simulator must match up to rounding.
 
 Gates (frozen, decision 12):
 - [ ] PAR-2 reference validity — reference: closed-form ballistic trajectory with drag-free gravity; metric:
       position of the CPU re-simulation; threshold: within the analytic O(dt) bound stated in the ticket.
-      Bound of this ticket: `|x_n − x(t_n)| <= |g|·dt·t_n/2 + 1e-3 m` per component for every `n <= 240`
-      (0.328 m at 4 s). Negative control `gravity-sign-flipped` (reference with `+g`): the error at 4 s is
-      `|g|·t² = 157 m`, which must exceed the bound.
+      Bound of this ticket (stated before any measurement; review m6 corrected the rounding term from the real
+      magnitudes): `|x_n − x(t_n)| <= |g|·dt·t_n/2 + 4e-3 m` per component for every `n <= 240` (0.331 m at 4 s).
+      Negative control `gravity-sign-flipped` (reference with `+g`): the error at 4 s is `|g|·t² = 157 m`, which must
+      exceed the bound.
 Ticket acceptance:
-- [ ] discrete closed form: `|x_n − (x0 + v0 n dt + g dt² n(n+1)/2)| <= 1e-3 m`, `n <= 240`.
+- [ ] discrete closed form: `|x_n − (x0 + v0 n dt + g dt² n(n+1)/2)| <= 4e-3 m`, `n <= 240` (the same rounding term as
+      PAR-2; the measured maximum is reported next to it, expected far below the worst case).
 - [ ] `pool` rig, 600 steps, two runs: pools byte-identical; alive never exceeds 4096; per emitter
       `spawned − dropped − died == alive_e` at every step; survivors of one emitter are in birth order.
 - [ ] pause (`pause` fixture): every `dt = 0` step leaves pool, alive, counters, emit clocks and `n` byte-identical and
@@ -136,9 +139,19 @@ Ticket acceptance:
 - [ ] ctest green on macOS and in the Linux build; `metal_syntax_check` unaffected (no Metal host code).
 
 Feasibility: the scheme is linear in `g` and its discrete closed form is exact, so the PAR-2 error is exactly
-`g·dt·t/2` plus rounding (240 additions of magnitude below 32 m: below 240 × 2^-23 × 32 = 9e-4 m, hence the 1e-3
-term). What could break it: an FMA contraction by clang on arm64 (prevented by the function-scope pragma, as
-measured for `src/renderer/transform_math.h:10-17`) or a newborn integrated in its birth step (excluded by rule 3).
+`g·dt·t/2` plus rounding. Rounding term (review m6: the round-2 figure assumed magnitudes below 32 m), worst case, one
+ulp (2^-23 relative, a bound valid for any rounding) per float operation, errors added linearly, magnitudes of the
+`ballistic` particle at its oldest (age 4 s: `y = 6·4 − 9.81·16/2 = −54.48 m`, `v_y = 6 − 9.81·4 = −33.24 m/s`; the x
+component, `x = 8 m`, `v_x = 2 m/s`, is smaller on every term):
+- position additions `x + v·dt`: 240 × 2^-23 × 54.48 m = 1.56e-3 m;
+- velocity additions `v + g·dt`, each error carried into every later position step: Σ_{k=1}^{240} (241 − k) ·
+  2^-23 · 33.24 m/s · dt <= 28 920 × 2^-23 × 33.24 / 60 = 1.91e-3 m;
+- products `v·dt`: 240 × 2^-23 × 33.24 / 60 = 1.6e-5 m; the constant product `g·dt` (one rounding, repeated
+  identically every step): 2^-23 × 9.81 × 4² / 2 = 9.4e-6 m; `k = 1` (drag 0) multiplies exactly;
+- sum 3.49e-3 m, hence the 4e-3 m term (a random-walk estimate would be about √240 smaller; the bound keeps the worst
+  case). Against the control: 157 m ≫ 0.331 m. What could break it: an FMA contraction by clang on arm64
+  (prevented by the function-scope pragma, as measured for `src/renderer/transform_math.h:10-17`) or a newborn
+  integrated in its birth step (excluded by rule 3).
 
 Identity: N/A for images. Pools of two runs: 0 ULP (byte-identical). Resolve module: N/A.
 Determinism: bit-reproducible with the same seeds, emitter script and `dt` sequence.
@@ -177,3 +190,10 @@ requested, Blocks updated for the 31a / 31b split (N16). The review's verdict "p
   script is keyed on `n`; new `pause` doctest fixture, `pause-kills` and negative-zero controls, held-frame doctest.
 - Code lines re-verified: `extractLights` at `src/app/engine.cpp:1516`, `ecs_->endFrame()` at `:1524`, `dt` at `:627`.
 - Dependencies (R5): unchanged, 02 only (portable code, no GPU process).
+
+## Round 3 changes
+- Review m6 / directive S13: PAR-2's rounding term restated from the real magnitudes of the `ballistic` particle (|y| up to 54.48 m,
+  |v| up to 33.24 m/s): worst case 3.49e-3 m (position additions 1.56e-3, propagated velocity additions 1.91e-3, products 2.6e-5), so the
+  ticket's bound is `|g|·dt·t_n/2 + 4e-3 m` (0.331 m at 4 s), stated before any measurement; the discrete-closed-form acceptance uses the
+  same term; the reference uses the float step value `double(1.0f / 60.0f)`.
+

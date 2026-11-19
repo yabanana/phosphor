@@ -1,12 +1,15 @@
 # 35a: Particle lighting (PAR-5)
 Roadmap: F16.3   Blocked by: 33b — the particle draw (`particle_mesh`) this ticket feeds; 33a — the reference it extends; 31a — pool,
 module, readiness list, `particles-budget` and `particle_resim_cli`; 31b — the dump; 02 — `GPUParticleLit` (16 B) and the
-`GPUParticleParams` sun / environment words; 01a — GPU lock, band tool; 01b — baselines; 04 — runner keys   Blocks: 35b, 45
-Status: ready (round 2 corrected). Split of ticket 35 (directive N16): this part is the lighting and PAR-5; fog and soft fade are 35b.
+`GPUParticleParams` sun / environment words; 03 — the support ids of the `particles` entry this ticket verifies
+(`lighting_isotropic_no_normal`, `sun_visibility_1_without_rt`, `no_local_light_di`; review m7); 01a — GPU lock, band tool; 01b —
+baselines; 04 — runner keys   Blocks: 35b, 45
+Status: ready (round 3 corrected). Split of ticket 35 (directive N16): this part is the lighting and PAR-5; fog, soft fade and the particle
+clip are 35b.
 
 Objective: a lit particle shows the sun (one lite shadow ray when RT is active, visibility 1 otherwise) and the DDGI field or the declared
 environment, computed once per particle in compute by the owner's isotropic model and stored in its lit record; PAR-5 holds on a particle
-sheet under a known sun and in a DDGI furnace; the unlit fixtures of ticket 33b stay at 0 ULP.
+sheet under a known sun and in an open DDGI furnace (directive S10); the unlit fixtures of ticket 33b stay at 0 ULP.
 
 Declared model (owner E5, `decisions/00-owner-batch.md:77-81`; decision 08; spec approximation 11 — normative, the reference implements it):
 - a particle is an isotropic scatterer (the froxel-fog model with anisotropy 0, `src/renderer/fog_gi.h:7-17`): `light = E_sun·V/(4π) +
@@ -58,16 +61,38 @@ Fixtures (`--scene procedural --bench 2 --material-scenario <name>`, 1280×720, 
   environment 0; emitter centre (0, 1, 0), BOX extent (2, 0, 1), rate 12 /s (24 particles at frame 119), radius 0.4 m, colour 0.9, opacity
   0.8, lit, seed 51; camera (0, 3.5, 5) → (0, 1, 0); `--rt on --shadows rt --lighting restir --gi off --reflections off --ao off
   --lighting-denoise custom`, 120 frames. Expected `C = 0.9·10/(4π) = 0.716` in the sun, 0 in the blocker's shadow.
-- `particles-lit-gi` (the DDGI furnace): closed box 6×4×6 m (x, z in [−3, 3], y in [0, 4]), inner faces base colour 0, emitted radiance 2.0;
-  no directional light; emitter centre (0, 2, 0), BOX extent (1.2, 0.8, 0), rate 3 /s (12 particles at frame 255), radius 0.3 m, colour 0.9,
-  opacity 0.8, lit, seed 52; camera (0, 2, 2.5) → (0, 2, 0); `--rt on --shadows off --lighting restir --gi ddgi --gi-grid 8x4x8 --gi-rays 64
-  --gi-probe-anchor 0,2,0 --gi-spacing 0.6` (m13: the probes span x, z in [−2.4, 1.8], y in [0.8, 2.6], at least 0.6 m inside every wall —
-  the automatic grid would start 0.25 m outside the scene bounds, `src/platform/metal/gi_passes.cpp:75`, and classify its outer probes from
-  the walls' back faces), 256 frames. Expected `Lbar = 2.0`, `C = 1.8`.
+- `particles-lit-gi` (the OPEN DDGI furnace, directive S10, decision 12 PAR-5 row; replaces the round-2 closed emissive box, which failed
+  by construction: the probe trace removes the first hit's emission before it writes the atlas, `shaders/ddgi.metal:57-59`, band rule
+  `shaders/gi_common.h:93`, so emissive walls of albedo 0 give an atlas of 0, and part of the old sheet lay outside the grid, where
+  `giIrradiance` returns 0, `shaders/gi_common.h:57-58`):
+  - declared environment `L = 0.5` (material-scenario environment, `MaterialValidation::environmentRadiance`, through 04's hook): with GI
+    on it is the escape radiance of every probe ray that misses (`giEscapeRadiance` returns `p.skyRadiance`, `shaders/gi_common.h:94-96`;
+    `ddgi_trace` uses it on a miss, `shaders/ddgi.metal:36`; all-miss probes classify ACTIVE, `:81-90`) — the F15 constant-environment
+    furnace precedent (`furnace-base`, `tools/f15_check.py:356-357`, radiance 1, albedo 1);
+  - walls of albedo 1 WITHOUT emission: two opaque boxes 0.1 × 1.2 × 2.4 m (x, y, z), base colour 1, metallic 0, roughness 1, emission 0,
+    centred at (−1.8, 1.8, 0) and (1.8, 1.8, 0) (a corridor open in ±y and ±z, so the environment reaches every point); no floor, no
+    other geometry; no light (no directional light: `E_sun = 0`);
+  - explicit probe grid (`gi_passes.cpp:77`: origin = anchor − (counts / 2) · spacing): `--gi-grid 8x4x8 --gi-probe-anchor 0.3,2.1,0.3
+    --gi-spacing 0.6` → origin (−2.1, 0.9, −2.1), probes at x, z ∈ {−2.1, −1.5, …, 2.1}, y ∈ {0.9, 1.5, 2.1, 2.7}. Every wall face lies
+    strictly inside the grid (wall x ∈ [−1.85, −1.75] and [1.75, 1.85], y ∈ [1.2, 2.4], z ∈ [−1.2, 1.2]; the face lookups biased by
+    `normalBias` 0.02 m, `src/renderer/probe_grid.h:16`, stay inside), and no probe lies inside a wall (the walls sit 0.25 m from the probe
+    columns x = ±1.5 and ±2.1);
+  - emitter centre (0, 1.8, 0), BOX extent (0.9, 0.45, 0) → particle centres x ∈ [−0.9, 0.9], y ∈ [1.35, 2.25], z = 0, i.e. at least
+    0.43 m inside the grid in y and 1.2 m in x, z; all six axis lookups (centre ± 0.02 m) are inside the grid; rate 3 /s (12 particles at
+    frame 255), radius 0.3 m (62 px at 3 m), colour 0.9, opacity 0.8, lit, static (33a's rule), seed 52; the particles stay 0.25 m away from
+    the walls (x + radius <= 1.2 < 1.75);
+  - camera (0, 1.8, 3) → (0, 1.8, 0); `--rt on --shadows off --lighting restir --gi ddgi --gi-grid 8x4x8 --gi-rays 64 --gi-probe-anchor
+    0.3,2.1,0.3 --gi-spacing 0.6 --reflections off --ao off --lighting-denoise custom` (directive R11 / R19: environment > 0 with
+    `--reflections off` needs `--lighting-denoise custom`, `src/core/launch_options.cpp:1391`; GI needs `--rt on`, `:1371-1373`; GI volume
+    controls need `--gi`, `:1397`), 256 frames. With the reflection module the no-geometry background shows `L` (`src/app/engine.cpp:1717`).
+  - Expected (decision 12 model; constant environment `L` with albedo-1, non-emissive walls gives a converged field of radiance `L`
+    everywhere, so every axis irradiance is `E = π·L`): `Lbar = ΣE/(6π) = L = 0.5`, `light = 0.5`, `C = 0.9 · 0.5 = 0.45`.
 
 F16 path matrix:
 - meshlet: the gated captures.
-- indexed overflow: `particles-lit-sun` + `--debug-meshlets 1 --debug-meshlets-corrupt count`: lit dump byte-identical to the meshlet run.
+- indexed overflow: `particles-lit-sun@overflow` (04's runner switch `--variant overflow` = `--debug-meshlets 1 --debug-meshlets-corrupt
+  count`, accepted exit 1 with the reason "overflow"; directive S5: the switch is 04's and particles are not meshlet instances, so no 13b
+  edge): lit dump byte-identical to the meshlet run.
 - forced Apple9: `particles-lit-sun` and `particles-lit-gi` + `--force-family apple9` (the DDGI rays preset changes, `gi_passes.cpp:57`;
   the explicit grid is kept): PAR-5 evaluated against the model (a model comparison; N2: no comparison with the native run), `fallbackDraws
   == 0`.
@@ -89,37 +114,58 @@ F16 path matrix:
 - partial render: N/A — no geometry added to 33b's draw.
 - async-compute and graph-transients: `particles-lit-sun` with each flag: 0 px.
 - scenes without the feature: no lit emitter → no "Particle lighting" pass; the three unlit fixtures of 33a: 0 ULP before / after; scenes
-  without emitters 0 px.
+  without emitters, on the visibility path (directive S9): the Sponza D2 command (decision 13, `--render-path visibility`),
+  `tools/f15_check.py --run --expect green --only base-grid-sun --only specular-grid-env` and `tools/f13_f14_check.py --run --only
+  fog-slicing --only fog-homogeneous-oracle`: no particle pass in `--dump-graph` / report `passes`, `particles.effective == false`, 0 px
+  against 01b (`visual_check` stays the forward-path regression, not the absence proof).
 
 Reference: `tools/f16_particles_reference.py` (33a) with `--light`; deterministic (noise 0: one unjittered shadow ray per particle, tested
 against the analytic blocker; the backgrounds are the engine's own `--particles off` captures of the same frame and seed). Modelled
-approximations: the declared model above, lighting at the particle centre, hard shadow. Independent validation: unit tests of the tool — the
-sun term of an unshadowed particle equals `E/(4π)`; a constant field `E = π·L` gives `Lbar = L`.
+approximations: the declared model above, lighting at the particle centre, hard shadow; for the furnace, the model input is the declared
+environment `L` (the converged field of an open albedo-1, emission-free furnace is `L` everywhere, decision 12 / S10: `E = π·L` on every
+axis), so the reference needs no DDGI twin. Independent validation: unit tests of the tool — the sun term of an unshadowed particle equals
+`E/(4π)`; a constant field `E = π·L` gives `Lbar = L`; with `E_sun = 0` (no directional light) the sun term is exactly 0.
 
 Gates (frozen, decision 12, verbatim; review m13: evaluated twice, both must pass — a tightening, never a widening):
-- [ ] PAR-5 lighting — reference: a particle sheet under a known sun and a DDGI furnace, against the declared isotropic model (sun irradiance
-      × visibility / 4π + mean of six axis irradiances / π); metric: mean of `e`; threshold: <= 5 % — negative control: lit record forced
-      to the unlit colour.
+- [ ] PAR-5 lighting — reference: a particle sheet under a known sun and an open DDGI furnace (declared environment as escape radiance,
+      walls of albedo 1 without emission, emitter inside the probe grid), against the declared isotropic model (sun irradiance × visibility
+      / 4π + mean of six axis irradiances / π); metric: mean of `e`; threshold: <= 5 % — negative control: lit record forced to the unlit
+      colour.
       (a) On the lit records (`lit-dump`, the evaluation that is not diluted by the composite, m13): `e` per particle on the luminance of
       `GPUParticleLit::light` against the model, floor `0.05 · mean` of the model over the fixture's particles (decision 12 common rule),
-      mean over the particles (sun fixture: minus the particles whose centre is within 0.05 m of the shadow edge); control: `light` replaced by 1 (the unlit colour factor): 40 % on the sun fixture's lit particles (1 vs
-      0.716), 0.05-floored errors of about 28 on the shadowed ones, 50 % on the furnace (1 vs 2.0) — must exceed 5 %.
+      mean over the particles (sun fixture: minus the particles whose centre is within 0.05 m of the shadow edge); control: `light`
+      replaced by 1 (the unlit colour factor): 26 % on the sun fixture's lit particles (1 vs `E/(4π)` = 10/(4π) = 0.796; the round-2 text
+      compared `C` = 0.716 instead of `light`), on the shadowed ones `|1 − 0| / (0.05 · mean model)` >= 25 (the mean model is at most
+      0.796), 100 % on the furnace (1 vs 0.5) — must exceed 5 %.
       (b) On the composite: covered pixels of `particles-lit-sun` minus the 1-pixel rim band and minus particles whose centre is within
       0.05 m of the blocker's shadow edge (ROI >= 90 % or void) and of `particles-lit-gi` minus the rim band; control `--light unlit` in the
-      reference: about 16 % on the sun fixture's lit particles with the dark floor, far above 100 % on the shadowed ones, about 13 % on the
-      furnace — must exceed 5 %.
+      reference: about 16 % on the sun fixture's lit particles with the dark floor, far above 100 % on the shadowed ones; on the furnace,
+      over the open background `bg = L = 0.5`: engine `(1 − a)·0.5 + a·0.45`, control `(1 − a)·0.5 + a·0.9`, `e = 0.45·a / (0.5 − 0.05·a)`,
+      78 % at a disc centre (a = 0.8) and about 24 % averaged over the disc (mean `a` = 0.8 · 1/3) — must exceed 5 %.
 Ticket acceptance:
 - [ ] `particles-image-sparse`, `-dense`, `particles-budget`: captures 0 ULP against ticket 33b's.
 - [ ] lit dump (`lit-dump`, CPU): every record finite; shadowed particles of the sun fixture have `light == 0` exactly, lit ones `E/(4π)`
-      within 1e-6 relative; furnace records reported per particle (their mean is gate (a)).
+      within 1e-6 relative; furnace records reported per particle (their mean is gate (a)) with `sunVisibility` irrelevant (`E_sun = 0`).
+- [ ] furnace pre-check (before PAR-5 is read, reported, not a gate): the dump's `GPUParticleParams::environment` equals `L = 0.5` and
+      `sunIrradiance == 0`; the reference asserts that every particle centre ± 0.02 m lies inside the grid and that no probe lies inside a
+      wall (both from the fixture's numbers); the `hdr` capture of the two albedo-1 walls is published next to `L` (a Lambertian albedo-1
+      wall in the converged field shows `L` plus its small dielectric specular term): a field visibly away from `L` is a fixture or GI defect,
+      diagnosed before the ticket is declared partial (never a threshold change).
 - [ ] two runs: captures and lit dumps byte-identical; `fallbackDraws == 0`; 0 validation messages on `particles-lit-sun`;
       `archive_check`, `hitch_check`, `pipelines script` green.
 
 Feasibility: the sun term is closed form and the ray is exact against the box (F16-S5: 0 of 518 400 lite rays disagreed with the CPU BVH),
-so the sun fixture's error is the PAR-4 raster error (<= 1 %). The furnace is a constant field: constant radiance `L` gives `E = πL` in every
-direction, any probe weighting of `giIrradiance` returns it, and `ΣE/(6π) = L` (`fog_gi.h:10`); the remaining error is DDGI convergence after
-256 frames and the octahedral filtering, the sources LIT-3 bounds at 5 %, here further diluted by the composite (a particle covers at most
-80 % of a pixel). The probes keep 0.6 m from the walls (explicit anchor and spacing) and `currentAtlas = true` avoids `p.reset`.
+so the sun fixture's error is the PAR-4 raster error (<= 1 %). The open furnace converges to a constant field by construction: a probe ray
+that escapes returns `L` (`ddgi.metal:36`); a ray that hits an albedo-1 wall returns the wall's reflected radiance `albedo · E_wall / π`
+from the previous atlas (`giSecondaryRadiance` returns `emissive + diffuse · E / π`, `shaders/gi_common.h:174-224`, with `diffuse = base · (1 − metallic)` = 1 for these walls, `:146`; no emission to remove, so the first-hit `L − Le` of
+`ddgi.metal:57-59` changes nothing), which converges to `L` because the walls' own lookups lie inside the grid (no 0 from
+`gi_common.h:57-58`); constant radiance gives `E = πL` on every axis, every probe weighting of `giIrradiance` (trilinear, wrap, Chebyshev
+visibility, inactive probes skipped and renormalised, `:59-75`) returns it, and `ΣE/(6π) = L` (`fog_gi.h:10`). The particle lookups are
+all inside the grid (fixture numbers). Remaining error: DDGI convergence after 256 frames (hysteresis 0.95, `probe_grid.h:16`: 0.95^256 ≈
+2e-6 for a converged input; the wall bounce converges one feedback level per frame) and the DDGI near-wall bias of the walls' own lookups,
+which only affects the directions that see a wall: the +x / −x axes of the outermost particles see a wall over about half their
+hemisphere, so a 10 % short wall radiance costs about 5 % on one axis and below 2 % on `Lbar`; well under 5 %, further diluted in gate (b)
+by the composite. `currentAtlas = true` avoids `p.reset`.
 
 Identity: fixtures without lit emitters: 0 ULP against 33b; scenes without emitters 0 px 8 bit; resolve module untouched.
 Determinism: bit-reproducible with the same seeds, camera and timestep (under `--pipeline-sync`).
@@ -144,8 +190,9 @@ tools/archive_check.sh build/release build/reference-release && tools/hitch_chec
 ```
 plus `python3 -I tools/f16_band.py run --out build/f16-band/t35a --arm bg=<particles-budget/bg=1 timing arm> --arm
 on=<particles-budget/lit=1 timing arm>` (both with the lighting options above; provisional, ~25 min, quiet machine, AC, display on).
-Timebox and fallback: 1 day. If the furnace misses 5 % because of the probe field, the ticket is partial with the measured table (no
-threshold change).
+Timebox and fallback: 1 day. If the furnace misses 5 %, the furnace pre-check above is read first: a fixture defect (a lookup outside the
+grid, a probe inside a wall) is fixed before measurement; a measured DDGI field away from `L` with a correct fixture makes the ticket partial
+with the measured table and the wall capture (no threshold change).
 Out of this ticket: fog and soft fade (35b); local-light DI, shadows cast by particles, particles in reflections or GI (declared exclusions,
 decision 08); CSM visibility for particles (declared `V = 1`); aerial perspective; cost closure (45).
 
@@ -175,3 +222,15 @@ N10 (no temporal run with lighting), N17 (01, 02, 04, 31b in the header).
 - Stale support-id proposal replaced by 03's ids; atmosphere environment source cited (`engine.cpp:96`).
 - Dependencies (R5): 33b, 33a, 31a, 31b, 02, 01, 04 with reasons; no 16.
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).
+
+## Round 3 changes
+- Glass-particles review B1 / directive S10: `particles-lit-gi` is now an OPEN DDGI furnace (declared environment 0.5 as escape radiance,
+  two albedo-1 walls without emission, no light), with an explicit grid anchored at (0.3, 2.1, 0.3) so the walls and the whole emitter box
+  (x ∈ [−0.9, 0.9], y ∈ [1.35, 2.25]) lie inside it and no probe lies inside a wall; `--lighting-denoise custom` added (R11 / R19:
+  environment > 0 with reflections off, `launch_options.cpp:1391`); expected values (`Lbar = 0.5`, `C = 0.45`) and both control magnitudes
+  recomputed; the gate text copies decision 12's updated PAR-5 row verbatim; feasibility argued from the escape and bounce rules
+  (`ddgi.metal:36,57-59`, `gi_common.h:57-58,174-182`); a furnace pre-check precedes the partial fallback.
+- Gate (a) control on the sun fixture corrected: `light` = 0.796 against 1 (26 %), not `C` = 0.716.
+- Review m7: 03 added to "Blocked by" (the `particles` support ids this ticket verifies).
+- Directive S5: the `@overflow` key uses 04's switch, no 13b edge. Directive S9: absence checked on the visibility path.
+

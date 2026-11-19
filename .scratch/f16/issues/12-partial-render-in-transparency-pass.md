@@ -1,7 +1,7 @@
 # 12: Partial render in the Transparency pass: the counted 4 M triangle cap and the fixture at the cap
-Roadmap: F16.1   Blocked by: 11 — the cap is applied in `transparent_order_prefix`, the one-threadgroup prefix over the transparent list in submission order (a contiguous admitted tail needs a global prefix; see Timebox for 11's fallback); 13b — this ticket binds `TF_INDEXED_ADMITTED` in 13b's indexed table, makes `transparency_vs` read it and gates the at-cap fixture on the indexed path; 09b — the pass with real transparent draws, `transparency_vs` and the explicit imageblock; 07 — the sample-length declaration; 02 — `TRANSPARENT_TRIANGLE_CAP`, `PARTICLE_TRIANGLES_PER_PARTICLE`, `GPUMeshletCullParams::transparentTriangleBudget`, `GPUTransparentCounters`, `MB_T_ADMITTED`; 03 — `transparency.capped_triangles` and companions, `--debug-oit-burst`; 04 — rigs and runner; 05 — the N = 0 reference; 01a — lock; 01b — base references   Blocks: 33b (calls `MeshRenderer::setParticleCapacity`, the particle term of the one cap contract), 45, 46 (the fixture is part of the final battery)
-Status: ready (round 2 corrected) — rewritten to decision 03 and owner K3 (directive A3) in round 1, cap contract unified in round 2
-(directive R12); nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 11 — the cap is applied in `transparent_order_prefix`, the one-threadgroup prefix over the transparent list in submission order (a contiguous admitted tail needs a global prefix; see Timebox for 11's fallback); 13b — this ticket binds `TF_INDEXED_ADMITTED` in 13b's indexed table, makes `transparency_vs` read it and gates the at-cap fixture on the indexed path; 09b — the pass with real transparent draws, `transparency_vs` and the explicit imageblock; 09a — the burst pipeline replaces the unlit one in 09a's request list (`requestAll`, `passReady()`); 08 — `MeshRenderer::transparentCounters`, the `FrameSet` buffers `tAdmitted` is allocated with and the transparent-list enable condition; 07 — the sample-length declaration; 02 — `TRANSPARENT_TRIANGLE_CAP`, `PARTICLE_TRIANGLES_PER_PARTICLE`, `GPUMeshletCullParams::transparentTriangleBudget`, `GPUTransparentCounters`, `MB_T_ADMITTED`; 03 — `transparency.capped_triangles` and companions, `--debug-oit-burst`; 04 — rigs and runner; 05 — the N = 0 reference; 01a — lock; 01b — base references   Blocks: 33b (calls `MeshRenderer::setParticleCapacity`, the particle term of the one cap contract), 45, 46 (the fixture is part of the final battery)
+Status: ready (round 3 corrected) — rewritten to decision 03 and owner K3 (directive A3) in round 1, cap contract unified in round 2
+(directive R12), owner of the frozen gate PR-1 since round 3 (directive S2); nothing written yet. One agent-day.
 
 Decision 03 (verbatim in substance, `decisions/03-partial-render.md`): no loss of imageblock contents was observed in any executed case of
 F16-S4 (up to 40 M triangles × 16 float4 varyings, 26 M × 28; 44 M × 16 and 28 M × 28 fail with `MTL4CommandQueueErrorDomain error 1`);
@@ -15,7 +15,7 @@ negative control: the same with the store draw skipped.
 Objective: every frame, "Meshlet candidates" counts the triangles of the visible transparent instances in submission order, admits the
 contiguous tail whose triangle total fits the per-scene budget (`TRANSPARENT_TRIANGLE_CAP` = 4 194 304 minus 2 × the particle capacity),
 skips and counts the rest (also in indexed-overflow frames); `report.transparency.capped_triangles` publishes it; the fixture at the cap
-renders exactly the CPU result, and its over-cap twin drops exactly the expected instances.
+renders exactly the CPU result of the two planes (decision 12 PR-1, 0 ULP), and its over-cap twin drops exactly the expected instances.
 
 Contracts touched:
 - `shaders/meshlet.metal` (11's kernels, behind `kTransparency`): `transparent_order_prefix` reads each listed slot's triangle count
@@ -48,7 +48,7 @@ Contracts touched:
   drawn (`GPUParticleDrawRange{base = 0, count = alive}`, ticket 02), so `particle_draw_args` reads no surface count S; (2) the surface
   instances absorb the cap through the suffix rule above; (3) in a scene with emitters and no blended or raster-transport instance the
   transparent list is disabled, S = 0, `triangles_last == capped_triangles == 0`; (4) recomputed expectation of the `particles-cap`
-  fixture for 33a / 33b: this ticket's at-cap list (P_far, burst 0…3, P_near = 4 194 304 surface triangles) plus one emitter of capacity
+  fixture for 33b (its owner; 33a writes no rig): this ticket's at-cap list (P_far, burst 0…3, P_near = 4 194 304 surface triangles) plus one emitter of capacity
   C = 65 536: budget = 4 194 304 − 131 072 = 4 063 232; suffix from the nearest: P_near 2, + burst 3 = 1 048 577, + burst 2 = 2 097 152,
   + burst 1 = 3 145 727, + burst 0 = 4 194 302 > budget ⇒ burst 0 and P_far skipped: `capped_triangles == 1 048 577`, `capped_instances ==
   2`, and `particles.drawn_last == particles.alive_last` (65 536 once the pool is full). The former "n = (cap − S) / 2 nearest particles"
@@ -76,8 +76,15 @@ Variants: `/bursts=0` (N = 0: P_far and P_near only), `/no-far` (P_far omitted: 
 burst instance: 5 242 879 triangles; by the suffix rule P_far and burst 0 are skipped — `capped_triangles = 1 048 577`, `capped_instances =
 2` — and the image equals the `/no-far` image).
 
-Reference: the N = 0 capture (exact, same binary) and ticket 05's `blend` reference for N = 0 (two planes over the backdrop; alpha-0
-fragments contribute exactly nothing: `0·c + 1·C = C`).
+Reference (PR-1, "the CPU result of the two planes"): `tools/f16_reference.py blend` (ticket 05) run on the snapshot of
+`oit-partial-render/bursts=0` (P_far and P_near only: same camera and planes; the burst contributes exactly nothing, alpha-0 fragments
+are discarded and `0·c + 1·C = C`, and a 4 M-triangle snapshot would be outside the tool's CPU budget) over the engine's
+`oit-partial-render/bg=1` capture (backdrop only), float64, written as float32 PFM. Every value of the fixture is a short dyadic, exact in
+half and float32: e.g. red over the 0.75 checker cell, far plane then near plane, `0.5·2 + 0.5·0.75 = 1.375`, `0.25·0.25 + 0.75·1.375 =
+1.09375`; the engine computes the same value as `in·T + C` with `C = 0.0625 + 0.75·1 = 0.8125`, `T = 0.375`: `0.75·0.375 + 0.8125 =
+1.09375` (every intermediate representable in half); likewise green 0.65625 and blue 0.890625 / 1.21875 on the two cells. The reference
+is validated independently by 05's `alpha-one` check; it is deterministic (no noise). The N = 0 engine capture (same binary) is the
+second, acceptance-level reference.
 
 F16 path matrix:
 - meshlet: the fixture. indexed overflow: gated here (13b has landed: directive R5): `oit-partial-render --variant overflow` — the ICB draws
@@ -93,10 +100,16 @@ F16 path matrix:
 - scenes without the feature: no transparent list, no count; `capped_triangles == 0` on every OIT rig below the cap (doctest of the rule
   on a 3-instance list as well).
 
-Gates (no decision-12 id covers partial render; decision 03 fixes the fixture; ticket acceptance only, see Proposed additions):
-- [ ] At the cap (`oit-partial-render`): `triangles_last == 4 194 304`, `capped_triangles == 0`, and the capture == the `/bursts=0` capture,
-      0 ULP (`cmp`) — negative control `/no-far` (store draw skipped): must differ from `/bursts=0` on every active-region pixel.
-- [ ] `/bursts=0` meets OIT-1 against ticket 05's reference (p99 <= 0.3 %, max <= 0.5 %; decision 12, rows not exceeded: 2 fragments).
+Gates (decision 12, frozen; copied verbatim; directive S2: this ticket owns PR-1):
+- [ ] PR-1 at the cap — the Transparency pass at the 4 M-triangle cap (16-varying burst between two planes) vs the CPU result of the two
+      planes: 0 ULP — key `oit-partial-render` (ticket 04's row, evaluation kind `pr-exact` added here: the float32 pixel words of the
+      engine PFM and of the reference PFM above compared bit for bit after parsing both headers — 0 ULP; the tool writes the engine's PFM
+      header, `src/renderer/offline_reference.h:76-78`, so `cmp` of the two files holds too — plus `triangles_last == 4 194 304` and `capped_triangles == 0` in the key's report) — negative control:
+      the store draw skipped (`oit-partial-render/no-far`, P_far omitted): every pixel must differ from the reference (P_far's colour
+      (2, 0.5, 0.25) at alpha 0.5 changes every channel of both checker colours).
+Ticket acceptance:
+- [ ] At the cap, the capture == the `/bursts=0` capture, 0 ULP (`cmp`; the N = 0 engine equality of decision 03), and `/bursts=0` == the
+      reference, 0 ULP.
 - [ ] Over the cap (`/over=1`): `capped_triangles == 1 048 577`, `capped_instances == 2`, `capped_frames_total` == frames, and the capture
       == the `/no-far` capture, 0 ULP — negative control: a doctest of the admission rule with the prefix taken from the front (keeping
       the farthest) must give a different admitted set on the same list.
@@ -113,7 +126,7 @@ Gates (no decision-12 id covers partial render; decision 03 fixes the fixture; t
 
 Feasibility: S4 kept the explicit contents intact up to 40 M triangles at 16 varyings in every variant, 10× the cap; the count is integer
 arithmetic on one threadgroup; the fixture's triangle numbers are exact by construction.
-Identity: the fixture's own images (0 ULP at the cap and over it against their twins); scenes below the cap unchanged (`capped_* == 0`);
+Identity: PR-1 (0 ULP against the CPU result) and the fixture's own images (0 ULP at the cap and over it against their twins); scenes below the cap unchanged (`capped_* == 0`);
 scenes without blended materials: 0 px, descriptors byte-identical.
 Determinism: bit-reproducible (discarded fragments, fixed order, integer counts).
 Cost: per frame, one more channel in the transparent scan and one suffix pass in `transparent_order_prefix` (< 0.01 ms for 64 instances,
@@ -121,27 +134,30 @@ measured with 11's timing); + 4 B per transparent slot of capacity per frame slo
 measurement). Memory: the grid mesh ≈ 25 MB vertices + 12.6 MB indices + meshlets. D2 band not required (Sponza: base kernels, pass absent;
 `PIPELINES` counts equal the base).
 Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (≈3 min); captures, one process per
-variant (4 runs + 2 graph-flag reruns, ≈ 15 s each): `python3 -I tools/f16_check.py --run --expect green --only oit-partial-render --only
-oit-partial-render/bursts=0 --only oit-partial-render/no-far --only oit-partial-render/over=1 --out build/f16-check/t12`; the timing run
+variant (5 runs + 2 graph-flag reruns, ≈ 15 s each): `python3 -I tools/f16_check.py --run --expect green --only oit-partial-render --only
+oit-partial-render/bursts=0 --only oit-partial-render/bg=1 --only oit-partial-render/no-far --only oit-partial-render/over=1 --out
+build/f16-check/t12` (the `pr-exact` evaluation runs the reference itself: `uv run --offline --no-project --python 3.13 --with numpy
+python -I tools/f16_reference.py blend build/f16-check/t12/oit-partial-render/bursts=0/snapshot --background
+build/f16-check/t12/oit-partial-render/bg=1/engine.pfm --out build/f16-check/t12/pr1-reference`, under 30 s of CPU), then the indexed pair
+with `--variant overflow` on `oit-partial-render` and `/over=1` (≈ 30 s); the timing run
 `python3 tools/gpu_lock.py build/release/phosphor <at-cap capture command> --frames 40 --warmup 25 --gpu-timing-serial --no-vsync
---report build/f16-check/t12/time.json` (≈ 1 min). Heavy GPU load: `python3 tools/battery_pause.py --status` before, `--rest 120 --low 40
+--report build/f16-check/t12/time.json` (≈ 1 min); identity of scenes without blended materials: `python3 tools/gpu_lock.py
+tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph debug flag:
+`--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈ 12 min) and `python3
+tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t12` (≈ 2 min, `cmp` against `build/f16-baseline/exact`). Heavy GPU load: `python3 tools/battery_pause.py --status` before, `--rest 120 --low 40
 --high 60` after; AC power, display on.
 Timebox and fallback: one day. If 11 lands with its timebox fallback (slot order, no order kernels), this ticket adds
 `transparent_order_prefix` and `transparent_order_write` without the sort (11's compaction minus the bitonic step), so the cap still has
-its prefix. If the at-cap fixture differs from N = 0 (contents lost), decision 03's fallback applies: a lower cap, decided by the owner
+its prefix. If PR-1 fails (the at-cap capture differs from the reference while `/bursts=0` equals it: contents lost), decision 03's fallback applies: a lower cap, decided by the owner
 from the measured N; the ticket is reported partial with the numbers. No timing detection is added.
-Out of this ticket: the call of `setParticleCapacity` and the particle draw (33b); the `particles-cap` rig itself (33a, with the numbers
-above); MetalFX / fog interplay (none: the burst is invisible).
+Out of this ticket: the call of `setParticleCapacity` and the particle draw (33b); the `particles-cap` rig itself (33b, which owns it, with the numbers
+above; S13, glass review m2); MetalFX / fog interplay (none: the burst is invisible).
 
 ## Findings recorded while writing
 
 1. S4 found a hard per-pass limit (≈ 0.7 G float4 varying-vertices, command-queue error) that no document mentioned: it applies to every
    raster pass, not only to transparency; the opaque visibility passes have no cap today (recorded for the planner, outside F16 scope).
 
-## Proposed additions (for the planner)
-
-- A partial-render gate id in decision 12 (for example "PR-1: capture at the cap == capture at N = 0, 0 ULP; over-cap drops exactly the
-  counted instances; control: store draw skipped"); until then this ticket's checks are acceptance, as decision 03 states.
 
 ## Round 1 changes
 
@@ -166,3 +182,15 @@ above); MetalFX / fog interplay (none: the burst is invisible).
 - Blocked by split into 01a / 01b (R6). Directive R19: the fixture command is 04's capture command plus `--meshlet-cull frustum` and
   `--debug-oit-burst` (visibility path, transparency on), accepted by the launcher; the timing run adds `--gpu-timing-serial --no-vsync`
   and no debug check (R18).
+
+## Round 3 changes
+
+- Directive S2 / OIT review M1 / decals review M1: PR-1 is gated here verbatim from decision 12 (0 ULP at the cap against
+  `tools/f16_reference.py blend` of the two planes over the `/bg=1` capture, `cmp` of the PFM, key `oit-partial-render` of 04's table,
+  evaluation kind `pr-exact`; control `/no-far`, every pixel must differ); the 0 ULP feasibility is argued from the dyadic fixture values;
+  the `/bursts=0` equality is kept as acceptance; the stale "no decision-12 id" text and its proposed addition are deleted.
+- Directive S13 / glass review m2: the `particles-cap` rig is 33b's (33a writes no rig).
+- Precision item 13 (glass review m7 rule "every real dependency with its reason"): Blocked by adds 09a (request list) and 08
+  (`transparentCounters`, `FrameSet` buffers), both already reached transitively (no schedule change).
+- OIT review m14 (one `visual_check` rule): the identity commands now run `visual_check` four times and `tools/f16_exact.sh`; the
+  `/bg=1` capture and the indexed pair are in the command list.

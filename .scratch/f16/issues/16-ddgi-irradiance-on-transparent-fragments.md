@@ -1,6 +1,6 @@
 # 16: DDGI irradiance on transparent fragments (LIT-3)
-Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_PROBE_GRID`, `TF_PROBE_STATES`, `TF_TEX_IRRADIANCE`, `TF_TEX_MOMENTS`) and the host module it extends; 02 — slots 21 `TF_PROBE_GRID`, 22 `TF_PROBE_STATES`, textures 1 `TF_TEX_IRRADIANCE`, 2 `TF_TEX_MOMENTS`, the `GPUTransparencyParams` flag `TRANSPARENCY_PARAM_GI`, the field `corrupt` (132) and the constant `TRANSPARENCY_CORRUPT_GI_NORMAL` (= 5, 02's round-2 encoding of 03's `gi-normal`) (R1: cited, not declared here); 03 — `--debug-transparency-corrupt gi-normal` and the support id `thin_subsurface_back_lobe_uses_own_front_irradiance` (03's round-2 name); 04 — bench rig, room helper and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `gi-room/alpha=0.5`, R5), 43 (35a computes its own particle lookup in compute and is not blocked by this ticket)
-Status: ready (round 2 corrected); about one agent-day.
+Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_PROBE_GRID`, `TF_PROBE_STATES`, `TF_TEX_IRRADIANCE`, `TF_TEX_MOMENTS`) and the host module it extends; 02 — slots 21 `TF_PROBE_GRID`, 22 `TF_PROBE_STATES`, textures 1 `TF_TEX_IRRADIANCE`, 2 `TF_TEX_MOMENTS`, the `GPUTransparencyParams` flag `TRANSPARENCY_PARAM_GI`, the field `corrupt` (132) and the constant `TRANSPARENCY_CORRUPT_GI_NORMAL` (= 5, 02's round-2 encoding of 03's `gi-normal`) (R1: cited, not declared here); 03 — `--debug-transparency-corrupt gi-normal` and the support id `thin_subsurface_back_lobe_uses_own_front_irradiance` (03's round-2 name); 04 — bench rig, room helper and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `gi-room/alpha=0.5`, R5), 43, 45, 46 (35a computes its own particle lookup in compute and is not blocked by this ticket)
+Status: ready (round 3 corrected); about one agent-day.
 
 Objective: with a GI mode on, the diffuse indirect term of a transparent fragment is `giIrradiance` of the probe atlas of the current
 frame at the fragment's world position and **geometric** normal, passed to `shadeSurface` as `useGI = true`; with GI off nothing
@@ -47,7 +47,9 @@ F16 path matrix:
 - runtime activation: no pipeline of its own (22's readiness set holds 14a's / 15a's pipelines). partial render: N/A — no imageblock
   change.
 - async-compute and graph-transients: `gi-room-alpha1` with each flag == plain capture, 0 ULP.
-- scenes without the feature: nothing bound, nothing requested; `visual_check` 0 px.
+- scenes without the feature (directive S9: on the visibility path): nothing bound, nothing requested; `tools/f16_exact.sh` (five
+  visibility-path cases; Sponza D2 and `cornell-restir` run DDGI) PFM `cmp`-identical to `build/f16-baseline/exact`; the `--gi ddgi`
+  cases of `tools/f13_f14_check.py` keep their states. `visual_check` ×4 is the forward regression only.
 
 Fixture `gi-room-opaque` / `gi-room-alpha1` (and, for 19's OVF-1, `gi-room/alpha=0.5` with its `/bg=1` twin) (bench of 04; 1280×720, 256 frames, capture frame 255, fixed
 timestep, seed 1, static, environment 0, every material featureless and untextured):
@@ -103,8 +105,10 @@ Commands (runner takes the lock; every capture `--pipeline-sync`; command lines 
   --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 256 --warmup 0 --fixed-timestep
   --no-ui --no-vsync --no-gpu-timing --lighting-seed 1 --pipeline-sync --capture-linear build/f16-check/t16/gi-room-alpha1/engine.pfm
   --capture-linear-frame 255 --capture-linear-signal hdr --report build/f16-check/t16/gi-room-alpha1/report.json`
-- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (+ the two graph flags);
-  `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --only
+- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph
+  debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
+  `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t16` and `cmp` against `build/f16-baseline/exact`
+  (≈2 min); `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --only
   base-grid-sun --expect green`; the `--gi ddgi` cases of `tools/f13_f14_check.py` (about 15 min GPU in total); D2 band `python3 -I
   tools/f16_band.py run --out build/f16-band/t16 --arm base=build/f16-base/phosphor --arm new=build/release/phosphor` at closure
   (10 min, quiet, AC).
@@ -129,3 +133,14 @@ N10, A11, N17 (01a/01b, 04).
   encoding of 03's `gi-normal`); slots 21, 22 and textures 1, 2 cited from 02 by name.
 - Glass-lane review m5: "Blocks: 35" removed (35a computes its particle irradiance in compute and does not use this ticket).
 - R19: command lines checked against the launcher.
+
+## Round 3 changes
+
+- OIT review m14: `visual_check` runs four times (plain and each of the three graph debug flags, decision 12 "Regression").
+- Directive S9: "scenes without the feature" on the visibility path (`tools/f16_exact.sh`, five cases incl. Sponza D2 and
+  `cornell-restir` with DDGI; the `--gi ddgi` F13/F14 cases).
+- Directive S13: Blocks line regenerated (45, 46 added).
+- Directive S10 (the PAR-5 DDGI furnace) concerns 35a's particle lookup, not this ticket: LIT-3's opaque-vs-transparent comparison
+  uses the same atlas on both sides, so the first-hit emission stripping S10 corrects does not enter LIT-3 (no emitter in the room);
+  grid coverage of the patches stays a precondition listed under "What breaks it" (`gi_common.h:57` returns 0 outside the grid on
+  both sides, and then the `gi-normal` control could not fail, so the control's required failure also proves the coverage).

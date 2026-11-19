@@ -16,7 +16,7 @@ Not blocked by: 04 (the corpus runner is `tools/f16_corpus.py`, not the bench cl
 overflows: `meshlets.overflow_frames == 0` is asserted per capture); 29 (no corpus model uses `KHR_materials_dispersion`); 12, 20a,
 20b, 22 (no image of this matrix depends on them). 44c IS a blocker (above; review round 2 m10).
 Blocks: 45, 46
-Status: ready (round 2 corrected) — nothing run yet. The spec, decision 12 "Regression" and owner item G1 now name the four models.
+Status: ready (round 3 corrected) — about one agent-day (one corpus run with its columns, comparisons and notes), one owner; nothing run yet. The spec, decision 12 "Regression" and owner item G1 now name the four models.
 
 Objective: the 24-model corpus (commit 8f49239, `tools/khronos_corpus.json:3`) is rendered again and gives three results: with
 `--transparency off` every model is byte-identical to the main baseline; with the defaults only the four models that contain a blended
@@ -190,3 +190,9 @@ approved); the F13/F14 corpus (46); the D01 fix itself and its fixture (44a).
   (`src/core/launch_options.cpp:1364,1371-1372`); `--transmission raster` is refused only with `--transparency off`, outside the
   visibility path or with `--lighting-denoise metalfx` (03's row), none of which the columns set; the `--material-scenario` environment
   rule (`:1391`) does not apply to bench 4.
+
+## Round 3 changes
+- No round-3 review item concerns this ticket (precision checklist all met, review round 3). Directive S13: the Blocks line (45, 46)
+  equals the reverse of the Blocked-by lines (checked by script over every ticket). Checklist re-run: (11) the base and RT-off rigs are
+  unchanged and accepted (`tools/f15_corpus.py:151-165`, `src/core/launch_options.cpp:1364,1371-1372`; R19); (13) Blocked by
+  unchanged (01a, 01b and the image-changing tickets of N5, 44a and 44c included).

@@ -1,6 +1,6 @@
 # 06: Blend mode end to end (description, loader, GPU flag, referenced-instance count, the SceneStore BLEND gate, the bench rigs)
-Roadmap: F16.1   Blocked by: 02 — `MATERIAL_FLAG_BLEND` (bit 4) and its disjointness assert; 03 — `--transparency`, its effective state (`transparency.effective/reason`), the fields `blended_instances_last` / `held_blend_materials_last` and the `alphaBlend` support entry this ticket attaches per material; 04 — the OIT rigs, whose blended materials this ticket switches from the direct GPU flag to `alphaMode blend` (directive R5: the blend-dependent rig acceptance lives here); 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 08 (candidate kernels read the flag; the presence fact), 13a, 18a, 18b, 22 (drives the BLEND gate, directive R7), 24, 28
-Status: ready (round 2 corrected) — nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 02 — `MATERIAL_FLAG_BLEND` (bit 4) and its disjointness assert; 03 — `--transparency`, its effective state (`transparency.effective/reason`), the fields `blended_instances_last` / `held_blend_materials_last` and the `alphaBlend` support entry this ticket attaches per material; 04 — the OIT rigs, whose blended materials this ticket switches from the direct GPU flag to `alphaMode blend` (directive R5: the blend-dependent rig acceptance lives here); 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 08 (candidate kernels read the flag; the presence fact), 09a (presence and request counts), 13a (request counts of the `c28` overflow pipelines), 18a, 18b (first readers of bit 4; they re-run the `--transparency off` corpus identity), 22 (drives the BLEND gate, directive R7), 24, 28, 45, 46
+Status: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: glTF `alphaMode BLEND`, a material description `alphaMode: "blend"` and an ECS `MaterialComponent::blend` all reach the GPU
 as `MATERIAL_FLAG_BLEND`; `SceneStore::blendedInstanceCount()` counts the live instance slots whose material is blended exactly (also
@@ -75,7 +75,7 @@ Contracts touched:
   material is replaced by `desc.base.alphaMode = MaterialAlphaMode::Blend` before `GpuScene::addMaterial(gpu, desc, …)` (the description
   route of `gpu_scene.cpp:172-201`); the GPU records must not change by one byte.
 - `src/renderer/material_support.cpp:232` `buildSupportReport`: a material with `alphaMode == Blend` lists the `alphaBlend` entry of
-  ticket 03 (its 21 ids) in its report; `currentSupportTable()` is ticket 03's.
+  ticket 03 (its 27 ids, OIT review m7) in its report; `currentSupportTable()` is ticket 03's.
 - Consumers of the flag, none of which reads it in this ticket: candidate kernels (08), RT / CSM rules (18), activation (22), routing
   (24), the reference snapshot `flags` field (`src/renderer/offline_reference.cpp:237-242`, read by ticket 05 as bit 4). Consumers of the
   presence fact: 08 (enable condition), 09a / 22 (pass presence), 12 (budget). Consumers of the gate: 22 only. The legacy forward path
@@ -83,6 +83,11 @@ Contracts touched:
 - Consumers of the warning text: `tools/test_f15_corpus.py:14,33` holds a literal log fixture (unchanged, it does not run the binary);
   `tools/f15_corpus.py:177` classifies `[WARN]` lines of `gltf_loader` as loader messages and `scan_log` (`:180-197`) treats an engine
   `[WARN]` as "other", which fails only on `[ERROR]` (`:293`); `tools/f15_corpus_notes.json:13,195` (prose, updated by 43).
+- `tools/f15_corpus.py` (OIT review m8: the `--transparency off` corpus identity needs a launch argument the corpus runner does not pass
+  today): new repeatable `--engine-arg ARG` (`parser`, `:396-406`), appended to `capture_command` (`:151-165`) before `--capture`, recorded
+  in the run's manifest; `tools/test_f15_corpus.py` (registered as `f15_corpus_python`, `tests/CMakeLists.txt:167-168`) gains the case
+  "the argv of `capture_command` with `--engine-arg=--transparency --engine-arg=off` ends with them before `--capture`, and without the
+  option is byte-identical to today's". 18a and 18b re-run the comparison with the same command (below).
 - Tests: `tests/test_material_description.cpp:19-21` (constant 2, default version 2, default mode Opaque);
   `tests/test_material_description_io.cpp:148-150` (version 2 now loads: the refusal case moves to version 3), new cases: v1 round-trip
   (mode derived), `alphaMode` read/write, illegal value, `alphaMode: mask` with cutoff 0 refused; `tests/test_gltf_materials.cpp` (BLEND →
@@ -136,12 +141,15 @@ Gates (no decision-12 id applies: contract checks):
       (doctest over the ten rigs' `GpuScene` materials) — negative control: a rig description that also sets `doubleSided = false`
       differs in bit 0.
 - [ ] `--transparency off` identity of BLEND scenes (planner decision 1): the four corpus models with blended materials (ClearCoatTest,
-      DiffuseTransmissionTest, IridescenceDielectricSpheres, IridescenceMetallicSpheres) captured by `tools/f15_corpus.py` with
-      `--transparency off` (and on the legacy forward path) are 0 ULP against `build/f16-baseline/corpus` (01b); with `--transparency off`
+      DiffuseTransmissionTest, IridescenceDielectricSpheres, IridescenceMetallicSpheres) captured by `tools/f15_corpus.py
+      --engine-arg=--transparency --engine-arg=off` (the corpus rig is a visibility-path RT capture, `tools/f15_corpus.py:151-162`; the legacy forward
+      path cannot run its lighting flags, `src/core/launch_options.cpp:1334-1336`, and is covered by the warning acceptance below) are 0 px
+      (`image_diff` on the 8-bit `engine.png`: the corpus runner writes no PFM) against `build/f16-baseline/corpus` (01b); with `--transparency off`
       on the visibility path their reports show `transparency.blended_instances_last == 0` and `held_blend_materials_last > 0` (bit 4 held,
       never uploaded; the SceneStore doctest above proves the record bytes) — negative control (local patch, recorded): the gate left open
       at build with `--transparency off` reports `blended_instances_last > 0`. In this ticket nothing reads bit 4 yet, so the image half of the gate is re-run by 18a and
-      18b, which add the first readers (directive R5: the later ticket re-runs it).
+      18b, which add the first readers (directive R5: the later ticket re-runs it) — each with the corpus command of Commands below and
+      `image_diff` against `build/f16-baseline/corpus` in its own Gates and Commands (OIT review m8: requested from the 14–22 lane).
 Ticket acceptance:
 - [ ] Identity below (0 px, descriptors byte-identical, PFM `cmp`).
 - [ ] The engine warning appears once with `--transparency off` and once on the forward path for ClearCoatTest, and not on the visibility
@@ -163,7 +171,11 @@ Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --
 -I tools/f16_check.py --run --expect red --out build/f16-check/t06 --only oit-* ` (≈2 min GPU, the runner holds the lock; the keys stay
 red, the reports are read with `jq '.transparency.blended_instances_last'`); identity: `python3
 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and each graph debug flag, ≈12 min GPU); `python3 tools/gpu_lock.py zsh
-tools/f16_exact.sh build/release build/f16-exact/t06` (≈2 min); warning check: `python3 tools/gpu_lock.py build/release/phosphor --scene
+tools/f16_exact.sh build/release build/f16-exact/t06` (≈2 min); `--transparency off` corpus identity: `python3 -I tools/f15_corpus.py --run
+--binary build/release/phosphor --corpus <approved corpus copy> --out build/f16-corpus/t06-off --only ClearCoatTest --only
+DiffuseTransmissionTest --only IridescenceDielectricSpheres --only IridescenceMetallicSpheres --engine-arg=--transparency
+--engine-arg=off` (the tool holds the GPU lock itself, ≈ 2 min) and `build/release/image_diff` of each `engine.png` against
+`build/f16-baseline/corpus/<model>/engine.png` (0 px); warning check: `python3 tools/gpu_lock.py build/release/phosphor --scene
 <approved corpus copy>/ClearCoatTest/glTF/ClearCoatTest.gltf --render-path visibility --frames 4 --offscreen --no-ui --pipeline-sync
 --transparency off --report build/t06-off.json` (and the two other variants: without `--transparency off`, and without `--render-path
 visibility`; seconds; no lighting flag, accepted by the launcher). Battery: `python3 tools/battery_pause.py --status` before.
@@ -200,3 +212,12 @@ entry itself (03).
 - Report field `held_blend_materials_last` (03). Blocks line adds 13a and 28 (readers of the flag / the gate) and names the split
   tickets; Blocked by split into 01a / 01b (R6).
 - Directive R19: the warning and rig commands checked (no lighting flag; 04's capture command).
+
+## Round 3 changes
+
+- OIT review m7: the `alphaBlend` entry has 27 ids (03's count).
+- OIT review m8: the `--transparency off` corpus gate is runnable — `tools/f15_corpus.py` gains `--engine-arg ARG` (owned here, tested in
+  `tools/test_f15_corpus.py`), the identity form is 0 px on the corpus runner's 8-bit captures (it writes no PFM), the legacy-forward
+  corpus arm is dropped (its lighting flags are refused there; the warning acceptance covers that path); the exact command is written
+  for 18a and 18b, which must add it to their Gates and Commands (flagged to the planner: outside this lane).
+- Directive S13: Blocks regenerated (09a, 45, 46 added; 09a and 13a now name 06 in their Blocked-by lines).

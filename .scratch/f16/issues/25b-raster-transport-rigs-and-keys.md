@@ -2,8 +2,9 @@
 Roadmap: F16.2   Blocked by: 01a — GPU lock; 01b — baselines; 04 — the validation bench class (and its `environmentRadiance` hook, so a rig's
 declared environment reaches the engine and the launcher rule) and `tools/f16_check.py`; 24 — `--transmission` is accepted and routes (the
 keys must run, and fail, before the model exists; the BLEND rig needs 24's routing of blended transmissive materials); 25 — the reference
-tool (steps 1-11, `coverage-ignored`)   Blocks: 26 (thin keys, residual), 27, 27b, 28, 29 (engine arguments, variant suffixes, backdrop)
-Status: ready (round 2 corrected). Split out of ticket 25; reduced in round 2 (glass review m14): the volume rigs moved to 27 and the
+tool (steps 1-11, `coverage-ignored`)   Blocks: 26 (thin keys, residual), 26b (`@fog` suffix, budget rig), 27, 27b, 28, 29 (engine
+arguments, variant suffixes, backdrop)
+Status: ready (round 3 corrected). Split out of ticket 25; reduced in round 2 (glass review m14): the volume rigs moved to 27 and the
 foreground / off-screen rigs to 27b, so each rig is created in the same commit as its gate (04's rule) and this ticket stays about one
 agent-day.
 
@@ -25,8 +26,15 @@ Contracts touched:
   --seed S --controls transmission-not-tinted` unchanged (thin-walled `gltf_thin`, `tools/f15_transmission_reference.py:20-25`). The key
   variants `@overflow`, `@apple9`, `@rt`, `@mirrored`, `@async`, `@transients`, `@fog` are declared here as engine-argument suffixes with
   no state (`@overflow` = `--debug-meshlets 1 --debug-meshlets-corrupt count`, A11; `@apple9` = `--force-family apple9`; `@async` =
-  `--debug-async-compute`; `@transients` = `--debug-graph-transients`; `@mirrored` = the rig's `/mirror=1` parameter; `@rt` and `@fog`
-  per ticket); tickets 26, 27, 27b, 28, 29 run and gate them.
+  `--debug-async-compute`; `@transients` = `--debug-graph-transients`; `@mirrored` = the rig's `/mirror=1` parameter; `@rt` per ticket;
+  `@fog` = the common arguments below plus `--atmosphere on --atmo-freeze-clock --start-hour 12 --fog on --clouds off --fog-homogeneous
+  --volume-oracle <dir>/oracle.json --debug-lighting 1` (directive S12: ticket 17's media flags on the R11 arguments; its `--rt on --shadows
+  rt --lighting brute ... --lighting-denoise off` part is NOT used, since `--lighting-denoise off` with the rigs' environment 0.5 is refused
+  by `src/core/launch_options.cpp:1391`; accepted: `--fog-homogeneous` with `--fog on` and `--volume-oracle` `:1342`, the oracle with F14
+  and `--debug-lighting` `:1341`, `--debug-lighting` with a lighting option `:1433`, `--atmo-freeze-clock` with F14 `:1344`); every `@fog`
+  key is of the report-only class (`"gated": False`, 04): measured and published, never asserted, because no reference models a raster row
+  with fog (a `--fog on` run has the atmosphere's physical sun and environment, `src/app/engine.cpp:96,370-371,1516-1520`, which ticket 25's
+  tool refuses); tickets 26 / 26b, 27, 27b, 28, 29 run them (gated variants) or publish them (`@fog`).
 - No shader, struct, constant, pipeline or graph change. Report and support table: none.
 
 Common engine arguments of every raster-transport key (directive R11, glass review B1): `--render-path visibility --geometry-path mesh
@@ -71,7 +79,11 @@ Fixture (common unless stated): camera (0, 1, 4) → (0, 1, 0), fov_y 60 degrees
   combined with `--transmission raster`). Variants for 27 / 28 / 29 cost checks: `/thickness=0.05`, `/liquid=1` and `/thickness=0.05/dispersion=1`
   (the pane with that thickness factor, the scene-thickness flag, or thickness plus dispersion 1: dispersion needs a volume; each with the
   same `/bg=1` twin).
-- Rig parameter `/mirror=1` (every rig): the first glass instance's model matrix multiplied by scale (-1, 1, 1).
+- Rig parameter `/mirror=1` (every rig; review m16): the first glass instance's model matrix becomes `M · S` with `S = scale(-1, 1, 1)`,
+  i.e. the mirror is applied in the instance's LOCAL space, before its own scale, rotation and translation (the instance keeps its world
+  position; a world-space `S · M` would move an instance at x ≠ 0 to −x, e.g. 27's slab 0 at x = −0.75 onto slab 1's place). The 0 px claims
+  of the `@mirrored` keys (26, 27, 27b, 28, 29) hold for `M · S` only: a local mirror of a plane, a box or a slab symmetric in its local X
+  is the same surface with reversed winding (`INSTANCE_FLAG_MIRRORED`, ticket 19's rule).
 
 Gates and keys (decision 12, verbatim; `e = |a - b| / max(b, 0.05 * mean_ROI(b))` on linear luminance; every ROI excludes its declared
 band and a gate is void when its ROI keeps less than 90 % of the fixture's pixels):
@@ -114,7 +126,8 @@ Ticket-specific acceptance:
 
 F16 path matrix (the rigs are content; each column is exercised by the implementing ticket):
 - meshlet: the keys above. indexed overflow | forced Apple9 | `--rt on` | fog | mirrored | async-compute / graph-transients: N/A here —
-  the variants are declared by this ticket and run and gated by tickets 26, 27, 27b, 28, 29. Forced Apple9 on these rigs is evaluated
+  the variants are declared by this ticket and run and gated by tickets 26, 27, 27b, 28, 29 (`@fog`: published by 26b, 27, 28, report-only,
+  directive S12; `@overflow`: 04's `--variant overflow` switch, directive S5, run once 13b's indexed transparent draw exists). Forced Apple9 on these rigs is evaluated
   against the reference fed with the Apple9 run's own `opaque` capture (the custom denoiser's preset may differ under Apple9, N2: no
   native-vs-Apple9 image identity is asserted for raster keys).
 - reconstruction: native only. MetalFX temporal: N/A — raster glass is not tested under MetalFX temporal (directive N10; the common
@@ -122,7 +135,8 @@ F16 path matrix (the rigs are content; each column is exercised by the implement
   `--transmission raster` is refused there (A6, ticket 03), and a BLEND transmissive material composites with reactive 1 (20a).
 - runtime activation: N/A — rigs only (ticket 24 owns the activation test of the routed path).
 - partial render: N/A — no rig approaches the 4 M transparent-triangle cap (a few thousand triangles; A3).
-- scenes without the feature: `ras-budget-pane/bg=1` reports `pyramid_bytes == 0` and no Transparency pass.
+- scenes without the feature: `ras-budget-pane/bg=1` reports `pyramid_bytes == 0` and no Transparency pass (a visibility-path scene,
+  directive S9; the full absence set of S9 is run by the implementing tickets).
 
 Reference: RAS-1: ticket 25 (deterministic; coverage term for `ras-blended-pane`). RAS-2: Mitsuba 3.9.1, pixel-centre rays, 1024 spp,
 `max_depth` 64, glTF thin-walled interface and Schlick Fresnel (`tools/f15_transmission_reference.py:20-25,49-56`) and the engine's own RT
@@ -186,3 +200,12 @@ fixture (it is part of the budget method of decision 13).
 - R19: every command checked against `src/core/launch_options.cpp` (denoise custom with environment > 0; `--reflections rt` with `--rt
   on`; no temporal upscaler).
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).
+
+## Round 3 changes
+- Review m16: `/mirror=1` is defined as the local mirror `M · S` (instance position kept), the only form for which the `@mirrored` 0 px
+  claims of 26, 27, 27b, 28, 29 hold.
+- Review M3 / directive S12: the `@fog` suffix is fixed here — R11 arguments plus ticket 17's media flags (no `--lighting-denoise off`,
+  refused at `launch_options.cpp:1391`), every launcher rule cited — and every `@fog` key is report-only (no reference models a raster row
+  with fog). Blocks gains 26b (the split of 26 that runs the thin `@fog` key and the budget rig).
+- Directives S5 / S9 stated in the matrix (`@overflow` from 04; absence on the visibility path).
+

@@ -3,7 +3,7 @@ Roadmap: F16.3   Blocked by: 31a — the pool, the counters, the step index, `pa
 (rules 1, 5, 6: pause and step clock); 03 — options `--debug-particles`, `--debug-particles-corrupt order|seed|drop`,
 `--debug-particles-dump DIR` and the report fields `particles.checks`, `check_failures`; 04 — runner keys and `THRESHOLDS["PAR-1"]`; 01a —
 GPU lock   Blocks: 32, 33a, 34, 35a
-Status: ready (round 2 corrected). Split of ticket 31 (directive N16): this part is the self-check and the frozen gate PAR-1.
+Status: ready (round 3 corrected). Split of ticket 31 (directive N16): this part is the self-check and the frozen gate PAR-1.
 
 Objective: `--debug-particles N` proves, every N frames, that the read-back pool equals the CPU re-simulation of ticket 30 at the same step
 index bit for bit (count, order, drops for every emitter; state for non-colliding emitters) and exits 1 otherwise; each corruption switch
@@ -50,7 +50,10 @@ Fixtures (all with 31a's flag set: `--scene procedural --bench 2`, environment 0
 
 F16 path matrix:
 - meshlet: the gated run (mesh path, `--render-path visibility --geometry-path mesh`).
-- indexed overflow: same key + `--debug-meshlets 1 --debug-meshlets-corrupt count`: PARTICLES PASS, dump byte-identical to the meshlet run.
+- indexed overflow: `particles-pool@overflow` = 04's `--variant overflow` switch (`--debug-meshlets 1 --debug-meshlets-corrupt count`;
+  the meshlet self-check's exit 1 is accepted with the reason "overflow", the evidence is the `PARTICLES` line): PARTICLES PASS, dump
+  byte-identical to the meshlet run. Directive S5 / review m4: nothing of 13b is needed (the simulation is independent of the transparent
+  indexed draw).
 - forced Apple9: + `--force-family apple9`: PASS (no preset-dependent pass, N2).
 - `--rt on/off`: + `--rt on`: dump byte-identical (no ray in this ticket).
 - reconstruction and reactive mask: N/A — no image contribution before ticket 33b.
@@ -61,7 +64,9 @@ F16 path matrix:
 - partial render: N/A — no raster pass.
 - async-compute and graph-transients: same key + `--debug-async-compute`, then `--debug-graph-transients`: PASS.
 - scenes without the feature: `--debug-particles` on a scene without an emitter prints no PARTICLES line and exits 0 (`checks == 0`);
-  `tools/visual_check.sh` 0 px.
+  absence on the visibility path (directive S9) is 31a's set (Sponza D2, F15 material scenarios, F13/F14 fog cases), unchanged by this
+  ticket's debug-only code; `tools/visual_check.sh` 0 px. With `--transparency off` the check has nothing to check (31a's rule, review m10):
+  03 is asked to refuse `--debug-particles` there.
 
 Reference: `ParticleResim` (ticket 30) inside the engine, same `particle_math.h`, noise 0, no modelled approximation. Independent
 validation: PAR-2 and the discrete closed form in ticket 30; the meshlet dump is also compared offline with `particle_resim_cli`'s dump of
@@ -127,3 +132,9 @@ buffers created before measuring), m16 (the CPU re-simulation steps only in fram
 - Directive R18: the check is never in a timing arm (stated).
 - Dependencies (R5): 31a, 30, 03, 04, 01 with reasons; Blocks gains 35a (it reads the dump format).
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (GPU lock).
+
+## Round 3 changes
+- Review round 3 rated this ticket "pass"; consistency edits: directive S5 / review m4 (the `@overflow` key is 04's switch, no 13b edge);
+  review m10 (with `--transparency off` there is no particle module, 31a's rule; 03 asked to refuse `--debug-particles` there); directive
+  S9 (absence on the visibility path is 31a's set).
+

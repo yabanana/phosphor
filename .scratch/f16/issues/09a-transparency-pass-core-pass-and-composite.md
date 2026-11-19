@@ -1,6 +1,6 @@
 # 09a: Transparency pass core (part a): the pass, the blending-array clear and resolve, the composite
-Roadmap: F16.1   Blocked by: 07 — the pass declares its explicit imageblock through `PassBuilder::setExplicitImageblock` and the cache checks the sample length; 08 — blended instances must have left the opaque list, or the identity below cannot hold; 03 — `--transparency`, `--oit-debug` and the `transparency` report object (`pass_present`, `deferred_frames_total`); 04 — the rigs and the runner; 01a — lock, band tool, `tools/f16_exact.sh`; 01b — base references   Blocks: 09b, 10, 12, 13b, 20a, 22, 23b
-Status: ready (round 2 corrected) — nothing written yet. Ticket 09 is split in two parts of about one agent-day each (09a here, 09b draws
+Roadmap: F16.1   Blocked by: 07 — the pass declares its explicit imageblock through `PassBuilder::setExplicitImageblock` and the cache checks the sample length; 08 — blended instances must have left the opaque list, or the identity below cannot hold; 03 — `--transparency`, `--oit-debug` and the `transparency` report object (`pass_present`, `deferred_frames_total`); 04 — the rigs and the runner; 02 — `OitBlendingArray` / `oit_layout.h`, `GPUTransparencyParams`, `TRANSPARENCY_FRAGMENT` and the argument tables of `src/renderer/transparency_bindings.h` (already reached through 07 and 08); 06 — `SceneStore::blendedInstanceCount()` (presence) and `blendMaterialCount()` / `heldBlendMaterialCount()` (request rule) (already reached through 08); 01a — lock, band tool, `tools/f16_exact.sh`; 01b — base references   Blocks: 09b, 12, 13b, 20a, 20b, 22, 24, 33b, 45, 46 (10 and 23b use the module through 09b / their own lines and are not blocked by this ticket directly)
+Status: ready (round 3 corrected) — nothing written yet. Ticket 09 is split in two parts of about one agent-day each (09a here, 09b draws
 and OIT-1 / OIT-2); 09b starts when 09a is green.
 
 Objective: on the visibility path, a scene with a referenced blended instance gets the standalone raster pass "Transparency" (tile 32×16,
@@ -15,7 +15,11 @@ Contracts touched:
   `requestAll(bool loading)`, `passReady()`, `present()`, `fillReport(TransparencyReport&)`. Source list `cmake/App.cmake:217` (next to `atmosphere_passes.cpp`); shaders
   are globbed (`cmake/App.cmake:53`): new `shaders/transparency.metal`.
 - **Requests, readiness and presence (directives R7, R20; OIT reviews B1, m10).** Construction does not request anything.
-  `requestAll(bool loading)` requests the module's request list: this ticket's three pipelines below, plus the fragment pipelines that
+  **Construction allocates no GPU buffer or texture** (OIT review m11, 22's Allocation rule "at declaration or first activation"): the
+  module's persistent buffers (ticket 10's counters and readbacks) are created by the first `requestAll` call, i.e. at scene load for a
+  declared scene (outside measured frames) or at the first held / declared blended material; per-frame data go through
+  `context.frameUploads()` and the accumulation target is a graph transient, so a featureless visibility run allocates nothing for
+  transparency. `requestAll(bool loading)` requests the module's request list: this ticket's three pipelines below, plus the fragment pipelines that
   09b, 13b and 14a register in the list in their own tickets. The engine calls it (wiring and timing are ticket 22's): at scene load with
   `loading = true` when transparency is effective and the scene declares a blended material (`SceneStore::blendMaterialCount() > 0` after
   `build()`: prewarm, final before the first frame, decision 11 / R7 "declared scenes never defer"), and with `loading = false` on the
@@ -100,8 +104,12 @@ F16 path matrix:
   hitch are 22's. partial render: N/A (12, no geometry).
 - async-compute and graph-transients: identity with each flag (the accumulation target is a transient); split encoding N/A (it acts only
   on the indexed Forward pass, decision 11).
-- scenes without the feature: `oit-backdrop`, the 8 `visual_check` benches, Sponza D2: no "Transparency" in `--dump-graph`,
-  `report.transparency.pass_present == false`, 0 px.
+- scenes without the feature (directive S9: absence is checked on the visibility path, where the module exists; `visual_check` runs
+  the forward path, `tools/visual_check.sh:46-47`, so it is an identity check only): `oit-backdrop`, the five `tools/f16_exact.sh` cases
+  (all `--render-path visibility`: Sponza D2, `cornell-restir`, `cornell-clustered-ssr`, `manylights-restir`, `grid-sky`; their reports,
+  01a) and the F15 material scenario `specular-grid-env` (the command of `tools/f15_transport_overflow_check.sh:13` with `--report`): no
+  "Transparency" in `--dump-graph` (D2 and `oit-backdrop`), `report.transparency.pass_present == false`, `pipelines.requests` equal to
+  the base binary's, 0 px / byte-identical PFM.
 
 Fixtures: ticket 04's rigs `oit-planes-4`, `oit-quads`, `oit-backdrop` and their `/bg=1` twins, capture command of ticket 04 (1280×720,
 8 frames, frame 7, seed 1, `--pipeline-sync`, no lighting flag, RGBA16F chain); cost: `oit-planes-4` at `--resolution 1920x1080 --frames
@@ -112,12 +120,14 @@ Reference: the engine's own `/bg=1` capture (no blended instance at all) — the
 Gates (no decision-12 id applies: OIT-1 / OIT-2 are 09b's):
 - [ ] `oit-planes-4` and `oit-quads` captures == their `/bg=1` captures, 0 ULP (`cmp` of the PFM), plain and with each matrix column above
       — negative control `--oit-debug rows`: the same capture must differ on every pixel of the active region (rows 0 → C 0, T 0 → black).
-- [ ] Featureless scenes: pass absent, 0 px, pipeline descriptors byte-identical — negative control: `oit-planes-4` has the two passes in
+- [ ] Featureless scenes on the visibility path (S9; the scenes of the path-matrix line above): pass absent, `pass_present == false`,
+      0 px / `cmp`-identical PFM, pipeline descriptors byte-identical — negative control: `oit-planes-4` has the two passes in
       `--dump-graph` and `pass_present: true`.
 - [ ] API + shader validation (`MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`) on `oit-planes-4`: 0 messages, `fallbackDraws == 0`, `GPU
       allocations 0` in measured frames (O7).
-- [ ] Requests and readiness (R20, m10): `oit-backdrop` and the 8 `visual_check` benches request no Transparency pipeline (the report's
-      `pipelines.requests` equals the base binary's); `oit-planes-4` declared at load with `--pipeline-sync` has `deferred_frames_total ==
+- [ ] Requests and readiness (R20, m10): `oit-backdrop`, the five `f16_exact.sh` cases and `specular-grid-env` (visibility path, S9)
+      request no Transparency pipeline and allocate nothing for it (the report's `pipelines.requests` and `memory.categories` equal the
+      base binary's); `oit-planes-4` declared at load with `--pipeline-sync` has `deferred_frames_total ==
       0` and the passes from frame 0 — negative control: the same declared run with the prewarm replaced by a non-blocking request and
       `--no-pipeline-archive` (local patch, recorded) reports `deferred_frames_total > 0` and still 0 validation messages (the passes are
       absent, never empty).
@@ -140,7 +150,9 @@ Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --
 oit-backdrop` (≈1 min GPU; the runner holds the lock and passes `--pipeline-sync`), then `--extra=…` reruns for each matrix column (≈6
 min); validation run with `--validate` (≈3 min); harvest + targeted archive update (`--harvest-pipelines`, `tools/filter_pipeline_harvest.py
 RAW --constant 28 --skip-present shaders/pipelines.mtl4-json`, `tools/merge_pipeline_harvests.py`, `jq -S`), `tools/archive_check.sh
-build/release build/reference-f16-base`, `tools/hitch_check.sh build/release` via `python3 tools/gpu_lock.py` (≈10 min); `visual_check` ×4 (plain and each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`;
+build/release build/reference-f16-base`, `tools/hitch_check.sh build/release` via `python3 tools/gpu_lock.py` (≈10 min); absence: `python3 tools/gpu_lock.py zsh
+tools/f16_exact.sh build/release build/f16-exact/t09a` (reports per case, 01a; `cmp` against `build/f16-baseline/exact`, ≈ 2 min) and
+the `specular-grid-env` run with `--report` and `--dump-graph` (seconds); `visual_check` ×4 (plain and each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`;
 ≈12 min); `python3 -I tools/f16_band.py run --out build/f16-band/t09a --arm base=build/f16-base/phosphor --arm new=build/release/phosphor`
 (≈25 min, quiet, AC); battery pause between blocks (`tools/battery_pause.py --rest 120 --low 40 --high 60`).
 Timebox and fallback: one day. If the graph refuses the in-place read-modify-write of the HDR, or `access::read_write` on the RGBA32Float
@@ -177,3 +189,13 @@ temporal denoised reactive-1 rule (20a); the BLEND gate (06), its driver, the to
   `src/core/launch_options.cpp:1332-1373,1391`.
 - Planner decisions 2 and 4 (round 2): `requestAll` fires on declared or held blended materials; the composite uses 02's
   "Transparency composite arguments" table.
+
+## Round 3 changes
+
+- OIT review m10 / M8 / directive S9: the featureless-scene gate and the request check run on the visibility path (`oit-backdrop`, the
+  five `f16_exact.sh` cases including Sponza D2, the F15 material scenario `specular-grid-env`); `visual_check` stays an identity check
+  (forward path, no transparency code).
+- OIT review m11: construction allocates nothing; the module's persistent buffers are created at the first `requestAll` (declaration or
+  first activation), matching 22's allocation rule; the request check also compares `memory.categories`.
+- OIT review m12 / directive S13: Blocks regenerated (12, 20b, 24, 33b, 45, 46 named; 10 and 23b removed: their lines do not name 09a).
+  Blocked by adds 02 and 06 (names used directly, both transitive).

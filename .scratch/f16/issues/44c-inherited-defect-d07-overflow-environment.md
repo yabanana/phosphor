@@ -3,10 +3,10 @@ Roadmap: F15 residue carried into F16 (audit D07; owner J2, 2026-11-19: fixed in
 Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools/f16_band.py`; 01b — frozen base binary
 `build/f16-base/phosphor` (the pre-fix control), `build/f16-baseline/exact`, `build/reference-f16-base`. Nothing else: the fix is one MSL call site and the
 fixture is a versioned script on an existing `MaterialValidation` scenario (no bench rig, no `f16_check` key, so 04 is not needed).
-Blocks: 38c (its lit HDR acceptance compares exactly the two paths D07 makes diverge), 19 (it runs the lit OVF-1 gates of the rigs of
+Blocks: 38c (its lit HDR acceptance compares exactly the two paths D07 makes diverge), 40 (DEC-7's forced-overflow HDR pair in mode R is valid only after this fix, decision 12, directive S1), 19 (it runs the lit OVF-1 gates of the rigs of
 14a, 15a, 15b, 16, 17, same reason: review B2; directive R5 moved those gates there), 43 (N5: the J2 image list closes before the
 baselines freeze), 45, 46 — exactly the tickets whose own Blocked-by line names 44c (review round 2 m12)
-Status: ready (round 2 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
+Status: ready (round 3 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
 in no ticket); about half an agent-day.
 
 Objective: a frame drawn through the indexed overflow fallback passes the same declared environment and sun angular radius to
@@ -149,3 +149,9 @@ The lit overflow paths of blended surfaces (13, 14) and decals (38c), which inhe
   (`--rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise custom --reflection-samples 8
   --debug-lighting 1`) is accepted: environment 0.3 with reflections off needs `--lighting-denoise custom` (`src/core/launch_options.cpp:
   1391`), no RT feature without `--rt on` (`:1371-1372`); the `--rt on --shadows rt --lighting restir` arm satisfies `:1371-1372`.
+
+## Round 3 changes
+- Directive S1: 40 now depends on this ticket (DEC-7's overflow arm runs on the R-mode forced-overflow pair, valid after D07's fix);
+  the Blocks line names 40 and equals the reverse of the Blocked-by lines (directive S13).
+- No other round-3 item concerns this ticket (`forward_surface.inc:190` vs `visibility_resolve.metal:285`, bit 16 at
+  `engine.cpp:1830-1834` verified by the review). Checklist re-run: (13) Blocked by 01a, 01b only, with reasons.

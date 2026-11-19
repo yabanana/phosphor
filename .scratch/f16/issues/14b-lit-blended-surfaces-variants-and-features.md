@@ -1,6 +1,6 @@
 # 14b: Lit blended surfaces (part b): COLOR_0 and texture-transform variants, feature and textured measurements
-Roadmap: F16.1   Blocked by: 14a — the fragment `transparency_lit_fs`, its signature `TRANSPARENCY_FRAGMENT_ARGS` and pipelines that this ticket specialises; 09b — the stages `transparency_mesh` / `transparency_vs` whose `_vc` twins this ticket adds (N7); 03 — the support ids `textured_surfaces_use_raster_derivatives` and `transparent_fragments_use_fast_resolve_module` (03's round-2 name); 04 — bench rigs, runner keys and the report-only key class (`"gated": False`); 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines)   Blocks: 19 (runs the unlit OVF-1 gate on this ticket's `vc-unlit-blend` rig, R5), 43 (the corpus models use COLOR_0 / texture transforms only through these variants), 45
-Status: ready (round 2 corrected). Second of two files split from ticket 14 (about one agent-day).
+Roadmap: F16.1   Blocked by: 14a — the fragment `transparency_lit_fs`, its signature `TRANSPARENCY_FRAGMENT_ARGS` and pipelines that this ticket specialises; 09b — the stages `transparency_mesh` / `transparency_vs` whose `_vc` twins this ticket adds (N7); 03 — the support ids `textured_surfaces_use_raster_derivatives` and `transparent_fragments_use_fast_resolve_module` (03's round-2 name); 04 — bench rigs, runner keys and the report-only key class (`"gated": False`); 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, forced-Apple9 baselines)   Blocks: 19 (runs the unlit OVF-1 gate on this ticket's `vc-unlit-blend` rig, R5), 43 (the corpus models use COLOR_0 / texture transforms only through these variants), 45, 46
+Status: ready (round 3 corrected). Second of two files split from ticket 14 (about one agent-day).
 
 Objective: the Transparency pipelines are specialised exactly like the scene's opaque pipelines — `TEXTURE_TRANSFORM` (26) when a live
 material carries per-slot KHR_texture_transform, `VERTEX_COLOR` (27) with the `_vc` stage twins when the scene has COLOR_0 — so that a
@@ -42,7 +42,10 @@ F16 path matrix:
   only when they are final, R7).
 - partial render: N/A — no imageblock change.
 - async-compute and graph-transients: `vc-lit-blend-alpha1` with each flag == plain capture, 0 ULP.
-- scenes without the feature: descriptors of featureless scenes byte-identical (`ctest -R pipelines`), `visual_check` 0 px.
+- scenes without the feature (directive S9: on the visibility path): `tools/f16_exact.sh` (five visibility-path cases, Sponza D2 among
+  them) PFM `cmp`-identical to `build/f16-baseline/exact`; the F15 COLOR_0 check `tools/f15_vertex_color_check.py` (opaque, visibility
+  path) unchanged; descriptors of featureless scenes byte-identical (`ctest -R pipelines`). `visual_check` ×4 is the forward regression
+  of decision 12 only.
 
 Fixtures (1280×720, 128 frames, capture frame 127, fixed timestep, seed 1, static, `--pipeline-sync`):
 - `vc-lit-blend-opaque` / `vc-lit-blend-alpha1` / `vc-lit-blend-nocolor`: the generated COLOR_0 plane of `tools/f15_vertex_color_check.py`
@@ -100,8 +103,11 @@ Commands (runner takes the lock; `--pipeline-sync` by the runner; command lines 
 - `python3 -I tools/f16_check.py --run --expect green --only vc-lit-blend --only vc-unlit-blend --only lit-textured-tt --out
   build/f16-check/t14b` (8 captures + 3 controls, 3 min GPU); `--report-only --only lit-features --only lit-textured` (4 captures,
   2 min); `--family apple9 --only vc-lit-blend`; `--validate`
-- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (3 min); `tools/archive_check.sh
-  build/release build/reference-release`, `tools/variant_check.sh build/release` (15 min); `python3 -I tools/f15_vertex_color_check.py
+- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph
+  debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
+  `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t14b` and `cmp` against `build/f16-baseline/exact`
+  (≈2 min); `tools/archive_check.sh build/release build/reference-f16-base` (01b's Release references), `tools/variant_check.sh
+  build/release` (15 min); `python3 -I tools/f15_vertex_color_check.py
   --run` (regression, 3 min).
 Timebox and fallback: N/A (existing variant mechanisms).
 Out of this ticket: the unlit OVF-1 gate on `vc-unlit-blend/alpha=0.5` (19, R5); the RT fragment twin's `_vc` form (15a); fog (17);
@@ -124,3 +130,11 @@ N17 dependencies (01a/01b, 04).
 - m11: stale "13" references renamed (13b).
 - R1: no slot is declared here; Proposed addition 1 about the report-only key class removed (04 has it).
 - R19: commands checked (`--corpus-rig` rule).
+
+## Round 3 changes
+
+- OIT review m13: `archive_check` uses `build/reference-f16-base` (01b, Release); `build/reference-release` is produced by no ticket.
+- OIT review m14: `visual_check` runs four times (plain and each of the three graph debug flags, decision 12 "Regression").
+- Directive S9: "scenes without the feature" runs on the visibility path (`tools/f16_exact.sh` five cases incl. Sponza D2, the F15
+  COLOR_0 check); `visual_check` is kept as the forward regression only.
+- Directive S13: Blocks line regenerated (46 added; 19, 43, 45 are the tickets whose Blocked-by lines name 14b).

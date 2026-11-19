@@ -4,7 +4,7 @@ pool dump and the check line this ticket extends; 30 — the step contract and t
 opaque depth copy (sole owner, A8) this ticket reads, its consumer mask and its presence; 02 — `GPUParticleParams::inverseViewProjection`
 (256 B, N13), `GPUEmitter::collisionThickness` / `restitution` and the resting-tolerance constant requested below; 03 — report field
 `particles.collided_total`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 45
-Status: ready (round 2 corrected)
+Status: ready (round 3 corrected)
 
 Objective: a particle of an emitter with depth collision bounces on the opaque surface the camera sees in the current frame, with the
 emitter's restitution, and a particle at rest never falls through that surface; on a planar floor the read-back positions of every step
@@ -77,8 +77,9 @@ Contracts touched:
 
 F16 path matrix:
 - meshlet: the gated runs.
-- indexed overflow: `particles-bounce` + `--debug-meshlets 1 --debug-meshlets-corrupt count`: PAR-3 passes (the floor is in the copy only
-  after the fallback; this is the case the final Hi-Z would fail).
+- indexed overflow: `particles-bounce@overflow` (04's `--variant overflow` switch = `--debug-meshlets 1 --debug-meshlets-corrupt count`;
+  directive S5 / review m4: the floor is opaque and the collision reads 23b's copy, so nothing of 13b is needed): PAR-3 passes (the floor is
+  in the copy only after the fallback; this is the case the final Hi-Z would fail).
 - forced Apple9: `particles-bounce` + `--force-family apple9`: PAR-3 passes (a reference comparison, not a native comparison: N2 does not
   bite). One run with `--meshlet-cull frustum` (no Hi-Z at all): PAR-3 passes.
 - `--rt on/off`: `particles-bounce` is `--rt off` (depth-tap normal), `particles-bounce-lit` is `--rt on` (guide normal): both gated.
@@ -96,7 +97,10 @@ F16 path matrix:
 - partial render: N/A — compute only; it reads the copy after the raster passes completed.
 - async-compute and graph-transients: `particles-bounce-lit` with each flag: dumps byte-identical.
 - scenes without the feature: scenes with emitters that do not collide keep `particle_update`, set no consumer bit and declare no copy read
-  (graph dump identical to ticket 31a's); scenes without emitters: pass absent, 0 px.
+  (graph dump identical to ticket 31a's); scenes without emitters: 31a's visibility-path absence set (directive S9: Sponza D2, F15
+  material scenarios, F13/F14 fog cases), pass and copy absent, 0 px. `--transparency off` (review m10, 31a's rule): no particle module, so
+  a colliding emitter sets no `ParticleCollision` bit and requests no copy (consistent with 03 refusing `--debug-opaque-depth` there);
+  `particles-bounce --transparency off`: no "Particle step", no "Opaque depth copy" in `--dump-graph`, `particles.effective == false`.
 
 Fixtures (`--scene procedural --bench 2 --material-scenario <name>`, 1280×720, fovY 60°, `--fixed-timestep`, `--particle-capacity 4096`,
 `--frames 248 --warmup 0 --pipeline-sync`, `--debug-particles 1 --debug-particles-dump DIR`):
@@ -107,8 +111,12 @@ Fixtures (`--scene procedural --bench 2 --material-scenario <name>`, 1280×720, 
   on screen and more than 5 m from the floor's rim. Evaluated particles: the first 8 (birth steps 0–7), every step of their whole life (240
   steps each, the run's 248 frames cover them): about 75 steps of resting contact per particle. `--rt off --shadows off --lighting legacy
   --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native`.
-- `particles-bounce-lit`: same scene with a lit floor, `--rt on --shadows rt --lighting restir --gi off --lighting-denoise custom`
-  (guide normal).
+- `particles-bounce-lit` (review m11: every light and the environment named): same geometry, camera, emitter and frames; the floor lit
+  (base colour 0.5, roughness 1, metallic 0, OPAQUE, not unlit); one directional light, colour 1, intensity 3, direction normalize(0.3, −1,
+  0.2); no other light; declared environment 0; particles unlit; `--rt on --shadows rt --lighting restir --gi off --reflections off --ao
+  off --lighting-denoise custom` (guide normal from the shadow module; accepted: `--lighting restir` / `--shadows rt` with `--rt on`,
+  `src/core/launch_options.cpp:1371-1373`; environment 0, so `:1391` does not apply). The light does not enter the collision (the guide
+  is geometric); it only makes the configuration a realistic lit one.
 - `particles-bounce-offscreen` (review m11): the floor quad enlarged to 100×100 m centred on the origin (so it exists under the emitter),
   same camera, the emitter at (30, 4, 0). Off screen by construction: the vector from the camera to the emitter (30, −2, −8) has a
   forward component 7.7 m along the view direction normalize(0, −5.5, −8) and a lateral component 30 m, ratio 3.9 > tan(45.7°) = 1.03 (the
@@ -217,3 +225,10 @@ per-particle 4×4 inverse), m8 (collision maths in `particle_collide.h`, outside
 - Dependencies (R5): 30 added (step contract, `PlaneCollider` hook); 31a, 31b, 23b, 02, 03, 01, 04 kept with reasons.
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).
 - Support ids aligned with 03's frozen names: `collision_resting_contact_tolerance_1mm_put_back_on_surface`, `collision_against_tangent_plane_per_pixel`.
+
+## Round 3 changes
+- Review m11: `particles-bounce-lit` names its light (one directional light, intensity 3), its environment (0), the floor material and the
+  complete flag set, checked against the launcher.
+- Review m10: `--transparency off` behaviour stated (31a's rule: no module, no consumer bit, no copy).
+- Review m4 / directive S5: `@overflow` from 04's switch, no 13b edge. Directive S9: absence on 31a's visibility-path set.
+

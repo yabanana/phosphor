@@ -1,16 +1,20 @@
 # 40: Decal normals by surface gradients, and emission (DEC-4, DEC-6 normals)
 Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base
 references `build/reference-f16-base`, `build/f16-baseline/exact`; 03 — `--debug-decals-corrupt normal-lerp |
-emission-guide` and the `decals` support ids cited below; 04 — bench class (rigs below) and the runner key `dec-normal`; 38b1 — hook, decal stage, guide-capture rigs, decal
-reference; 38c — overflow statements and `tools/f16_decal_overflow_check.sh` (DEC-6 normals, E4); 39 — the normal texture is sampled
-with its gradients and `kDecalSampler`
-Blocks: 45, 46
-Status: ready (round 2 corrected)
+emission-guide` and the `decals` support ids cited below; 04 — bench class (rigs below), the runner key `dec-normal`, the DEC-6 key
+`dec-overflow-normal` (defined by 04, directive S3) and the DEC-7 entry of its runner table (directive S2); 38b1 — hook, decal stage,
+guide-capture rigs, decal reference; 38c — overflow statements and the DEC-6 backend `tools/f16_decal_overflow.py` (DEC-6 normals,
+DEC-7 overflow arm); 39 — the normal texture is sampled with its gradients and `kDecalSampler`; 44c — DEC-7's forced-overflow HDR pair
+in mode R is valid only once the lit overflow fragment receives the declared environment and sun angular radius (D07; decision 12
+DEC-7, directive S1)
+Blocks: 45, 46 (exactly the tickets whose own Blocked-by line names 40, directive S13)
+Status: ready (round 3 corrected) — one agent-day (the two channels share one edit of `shadeSurface` and one rig family), one owner of
+DEC-4, DEC-6 normal form and DEC-7 (directive S2). Nothing built yet.
 
 Objective: a decal's tangent-space normal bends the shading normal of its receiver as an accumulated volume gradient projected once on
 the surface and added to the receiver's own relief (correct on tilted and curved receivers: DEC-4; the forced-overflow guide normal
 matches the meshlet one: DEC-6 normals), and a decal's emission is added to the colour of the pixel at every colour-writing site
-without becoming a light or a DI-emission guide value. One agent-day: the two channels share one edit of `shadeSurface` and one rig family.
+without becoming a light or a DI-emission guide value (DEC-7).
 
 ## Contracts touched
 - `src/renderer/decal_math.h`: `decalNormalGradient(tn, normalScale, row0, row1)`: g = (tn.x, tn.y) / max(tn.z, 1e-3) x normalScale (the
@@ -57,18 +61,19 @@ without becoming a light or a DI-emission guide value. One agent-day: the two ch
 - Consumers of the emission: the HDR chain only (and the SSR source, which sees it as ordinary radiance: E3).
 
 ## F16 path matrix
-- meshlet: DEC-4 and the emission items. indexed overflow: DEC-6 normal form on `decal-normal-plane` and `decal-normal-sphere` (mode R:
-  the overflow tool plans the six lit signals), E4 on `decal-emission-unlit` through `tools/f16_decal_overflow_check.sh` (mode U: the
-  tool plans no guide signal, directive R22; E4 reads the HDR pair only).
+- meshlet: DEC-4 and DEC-7. indexed overflow: DEC-6 normal form on `decal-normal-plane` and `decal-normal-sphere` through the runner
+  key `dec-overflow-normal` (mode R: 38c's backend plans the six lit signals); DEC-7's overflow arm on the forced-overflow HDR pair of
+  `decal-emission-restir` / `-away` in mode R (runner key `dec-emission-overflow`, same backend; valid after 44c, directive S1). The
+  unlit overflow site (`forward_surface_fs`) is exercised by the reported arm `decal-emission-unlit` (below), not gated.
 - forced Apple9 (N2): `decal-normal-sphere` with `--force-family apple9 --pipeline-sync`: DEC-4 verdict re-evaluated; `guide-normal`
   0 ULP against native (guides read no preset); `fallbackDraws == 0`.
 - `--rt on/off`: DEC-4 runs the R mode (`--rt on`, guide captures); `decal-normal-plane-rtrefl` (X mode: `--reflections rt --ao rtao
-  --lighting-denoise custom`): `guide-normal` 0 ULP against the R run (the hook does not depend on lighting), validation clean. E1 runs
-  the U mode (`--rt off`) and the R mode.
+  --lighting-denoise custom`): `guide-normal` 0 ULP against the R run (the hook does not depend on lighting), validation clean. DEC-7
+  runs the R mode (`--rt on`, float32 HDR); the reported unlit arm runs U (`--rt off`).
 - reconstruction: native. MetalFX temporal: N/A (a static decal has no temporal behaviour; moving decals: 42). MetalFX denoised: excluded
   (owner B3).
-- fog / atmosphere / clouds: E1 repeated in R with `--atmosphere on --fog on --clouds on`: the difference image inside the footprint
-  equals emission x the fog transmittance of the opaque pixel (reported; no gate id).
+- fog / atmosphere / clouds: DEC-7's R arm repeated with `--atmosphere on --fog on --clouds on`: the difference image inside the
+  footprint equals emission x the fog transmittance of the opaque pixel (reported; decision 12 gates DEC-7 without fog).
 - mirrored instances: `decal-normal-plane-mirrored` (floor instance scaled (−1, 1, 1)): DEC-4 with the same reference (the decal's axes
   are world space; the receiver's handedness only affects the material's own gradient, tested on the normal-mapped patches).
 - runtime activation / partial render: N/A — no new pass, pipeline or geometry.
@@ -87,8 +92,13 @@ bytes). Emissive texture: none (factor only).
 - `decal-normal-sphere`: sphere radius 1 at (0, 1.2, 0), 256 x 128 segments, no normal map; decal centre (0, 1.2, 0), size (2.2, 2.2, 2.2),
   identity rotation (projects along world Z), same TN; `-away`.
 - `decal-emission-<mode>`: `decal-footprint` of 38b1 with D1 given channels emission only, emissive (2.0, 1.0, 0.5), opacity 1; `-away`
-  twin per mode. Modes: `-unlit` (U), `-restir` (R), `-restir-ssr` (R + `--reflections ssr --lighting-denoise custom`, where the wall
-  shows D1's reflection).
+  twin per mode = the same rig with D1 ALONE displaced by (0, −50, 0) (D2 and D3, colour channel, stay on both sides, so the two sides
+  have the same table, pipelines and albedo everywhere and differ only by D1's emission: the precondition of "0 ULP outside every
+  footprint" under ReSTIR's spatial reuse; precision added in round 3). Modes: `-restir` (R: float32 HDR target, `resolveFormat(0, lighting) = RGBA32Float`,
+  `src/platform/metal/visibility_renderer.cpp:34-37`; DEC-7's gated arm and, under forced overflow, its overflow arm: the lit overflow
+  fragment writes `float4` colour, `shaders/forward.metal:60-61`), `-restir-ssr` (R + `--reflections ssr --lighting-denoise custom`,
+  where the wall shows D1's reflection; DEC-7's SSR arm), `-unlit` (U: the RGBA16F HDR target, `kFormats[0]`, and the `half4` output of
+  `forward_surface_fs`, `shaders/forward.metal:41-42`; reported only, directive S1).
 1 decal per normal rig, 3 in `decal-emission`.
 
 ## Reference
@@ -113,19 +123,30 @@ Emission: the `-away` capture plus the constant, in float.
       control: decal hook removed from the overflow fragment (`--debug-decals-corrupt no-overflow`); expected angle >= 10 deg inside the
       sphere footprint. Signal `guide-normal`, valid pixels of both captures inside the footprints minus a 1-pixel band; rigs
       `decal-normal-plane`, `decal-normal-sphere`.
-Ticket acceptance (no decision-12 id exists for emission: proposed addition):
+- [ ] DEC-7 emission | the decal's emission colour over the parked-decal twin | HDR − HDR(twin) inside the footprint minus a 1-pixel
+      band in the float32-HDR modes only (ReSTIR mode R, and the forced-overflow HDR pair in mode R; the unlit mode's RGBA16F target
+      rounds at about 1e-3); `guide-emission` vs twin; with SSR the same difference | max abs <= 1e-5 (mode R, overflow in mode R),
+      <= 1e-4 (with SSR); 0 ULP outside every footprint; `guide-emission` 0 ULP — negative control: `--debug-decals-corrupt
+      emission-guide` (E2 must fail). (Copied verbatim from decision 12; the arms E1–E4 below realise it.)
+      - E1 (runner key `dec-emission`): `decal-emission-restir` vs `-away`: HDR difference inside D1's footprint minus a 1-pixel band
+        = (2.0, 1.0, 0.5), max abs <= 1e-5; 0 ULP outside every footprint. The decal changes no guide and no lighting input (emission
+        channel only: albedo, normal, roughness untouched; E2), so the lighting terms are bit-identical and only the added term differs.
+      - E2 (runner key `dec-emission-guide`): `guide-emission` 0 ULP against `-away` in `-restir` and `-restir-ssr` (the decal's
+        emission is not a DI-emission guide value) — the decision-12 control: `--debug-decals-corrupt emission-guide` (red key
+        `dec-emission-guide-control`) must fail E2.
+      - E3 (runner key `dec-emission-ssr`): `-restir-ssr`: inside the footprint the same difference, max abs <= 1e-4; the reflected
+        footprint on the wall is brighter than `-away` (mean difference > 0.05, reported with the control's value, where it must be
+        lower: the composite then subtracts it). The "0 ULP outside every footprint" clause is evaluated on E1 and E4 only: in the SSR
+        arm the reflection of the footprint lies outside it by design (see Proposed additions).
+      - E4 (runner key `dec-emission-overflow`, 38c's backend): E1's metric on the forced-overflow HDR pair `decal-emission-restir` /
+        `-away` in mode R (lit overflow fragment, `float4` output, valid after 44c).
+Ticket acceptance:
 - [ ] DEC-4's metric on `resolve-normal` (half float) and `guide-normal` vs `resolve-normal` max abs <= 2^-10.
 - [ ] DEC-3 re-run on the three rigs: outside the footprints `guide-normal`, `resolve-normal` 0 ULP against `-away`; inside a footprint of
       a decal WITHOUT the normal channel (`decal-footprint` of 38b1) `guide-normal` 0 ULP against `-away`.
-- [ ] E1 `decal-emission-unlit` and `-restir`: HDR − HDR(`-away`) inside D1's footprint minus a 1-pixel band = (2.0, 1.0, 0.5), max abs
-      <= 1e-5; 0 ULP outside every footprint. In both modes the decal changes no guide and no lighting input (emission channel only:
-      albedo, normal, roughness untouched; E2), so the lighting terms are bit-identical and only the added term differs.
-- [ ] E2 `guide-emission` 0 ULP against `-away` in `-restir` and `-restir-ssr` (the decal's emission is not a DI-emission guide value) —
-      negative control: `--debug-decals-corrupt emission-guide` must fail E2.
-- [ ] E3 `-restir-ssr`: inside the footprint the same difference, max abs <= 1e-4; the reflected footprint on the wall is brighter than
-      `-away` (mean difference > 0.05, reported with the control's value, where it must be lower: the composite then subtracts it).
-- [ ] E4 forced overflow: E1 holds on the overflow HDR capture of `decal-emission-unlit` against the overflow HDR capture of
-      `decal-emission-unlit-away` (`forward_surface_fs` path; HDR only, R22: the unlit mode has no guides).
+- [ ] Reported (not gated, directive S1): `decal-emission-unlit` vs `-away` (U, meshlet and forced overflow): the HDR difference inside
+      D1's footprint next to the half-float expectation (spacing 2^-9 at values in [2, 4): deviations up to about 1e-3 expected), and
+      0 ULP outside every footprint — the unlit resolve and the `forward_surface_fs` overflow site carry the emission term.
 - [ ] Doctests of `decal_math.h`; `tools/f16_exact.sh` 5 PFM byte-identical; API + shader validation clean; `GPU allocations` 0; DEC-1/2/3
       of 38b1 and DEC-5 of 39 still hold.
 - [ ] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` re-measured with the band tool's rotation
@@ -140,8 +161,13 @@ DEC-4: `guide-normal` is float32 (error about 1e-5 deg); the half-float resolve 
 material gradient to float rounding because (T', B') are orthogonal to N0 to rounding (`material_shading.h:941`, `:948-949`,
 `texture_transform.h:44-50`). The remaining difference is float32 against double in one normalize: far below 0.2 deg. The identity cases
 are exact by construction: `Gsum == 0` skips the statement. DEC-6 normals: half-float receiver normal (<= 0.03 deg) plus the plane-normal
-and world-position differences of the two paths, which change no texel of a constant TN. E1: one float32 addition per channel (rounding
-<= 2.4e-7 at these magnitudes). E2 / E3 follow from the F13.1 single-count contract cited above.
+and world-position differences of the two paths, which change no texel of a constant TN. DEC-7 (review round 3 B1, directive S1): in
+mode R the HDR target is RGBA32Float (`visibility_renderer.cpp:34-37`) and the lit overflow fragment writes `float4`
+(`forward.metal:60-61`), so E1 / E4 are one float32 addition per channel at magnitudes below 4 (rounding <= half an ulp = 2^-23 = 1.2e-7)
+plus at most one more rounding per later float32 accumulation into the same target (each <= 1.2e-7 at these magnitudes; the
+comparator subtracts in double): far below 1e-5; the twin's lighting terms are bit-identical (no lighting input changes). The unlit mode was dropped because its RGBA16F target and
+`half4` overflow output round `0.43 + 2.0` with a spacing of 2^-9 (about 1e-3 deviation, review round 3 B1). E2 / E3 follow from the
+F13.1 single-count contract cited above.
 What is NOT claimed: "decal emission = emissive material". An emissive material becomes DI lights (`src/renderer/local_light_scene.cpp:13-35`),
 a decal does not: no DEC-1 analogue exists for emission (declared, decision 10).
 
@@ -160,20 +186,22 @@ F13/F14 corpus: evidence of record in 46 rows 8-9 (not re-run here). Struct grow
 folded into `color`).
 
 ## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`)
-Runner key `dec-normal` (reserved by 04) is bound to `decal-normal-plane` + `decal-normal-sphere`; the other keys are registered here.
+Runner key `dec-normal` (reserved by 04) is bound to `decal-normal-plane` + `decal-normal-sphere`, `dec-overflow-normal` (04, S3) to the
+same two rigs; the DEC-7 keys `dec-emission`, `dec-emission-guide`, `dec-emission-ssr`, `dec-emission-overflow` and the red control
+`dec-emission-guide-control` are registered here for 04's DEC-7 entry (directive S2), with the other keys.
 ```
 F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --out build/f16-check"
 ctest --test-dir build/release -R "decal" --output-on-failure
 $F16 --run --expect green --only decal-normal-plane --only decal-normal-plane-half --only decal-normal-plane-mirrored \
      --only decal-normal-plane-rtrefl --only decal-normal-sphere --only decal-normal-sphere-apple9                # ~5 min
-$F16 --run --expect red   --only decal-normal-sphere-lerp --only decal-emission-guide-control       # controls: must FAIL
-$F16 --run --expect green --only decal-emission-unlit --only decal-emission-restir --only decal-emission-restir-ssr   # ~3 min
+$F16 --run --expect red   --only decal-normal-sphere-lerp --only dec-emission-guide-control          # controls: must FAIL
+$F16 --run --expect green --only dec-emission --only dec-emission-guide --only dec-emission-ssr       # DEC-7, ~3 min
+$F16 --run --expect green --only dec-emission-overflow                 # DEC-7 overflow arm (mode R, after 44c), ~1 min
+$F16 --run --expect green --only decal-emission-unlit                  # reported arm (U), ~1 min
 $F16 --run --expect green --only decal-normal-plane-async --only decal-normal-plane-transients
+$F16 --run --expect green --only dec-overflow-normal                   # DEC-6 normal form through 38c's backend, ~4 min
+$F16 --run --expect red   --only dec-overflow-normal-no-overflow       # control: must FAIL (runner exit 3 if it passes)
 G="python3 tools/gpu_lock.py"; B=build/release/phosphor
-$G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/normal-plane decal-normal-plane
-$G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/normal-sphere decal-normal-sphere
-$G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/normal-control decal-normal-sphere --control no-overflow   # must FAIL
-$G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/emission decal-emission-unlit
 $G zsh tools/f13_overflow_emission_check.sh $B build/f16-regress/f13-emission       # F13.1 single-count contract still holds
 $G zsh tools/f16_exact.sh build/release build/f16-exact-40                          # cmp against build/f16-baseline/exact
 $G tools/visual_check.sh build/release build/reference-f16-base
@@ -208,7 +236,9 @@ Decal normals on the clearcoat layer; emissive decals as light sources; decals a
   `decals` entry), next to `emissive_decal_not_a_light` and `ddgi_irradiance_ignores_decal_normal`.
 
 ## Proposed additions (for the planner)
-- An emission gate id in decision 12 for E1-E4 (today ticket acceptance with bounds argued here).
+- Decision 12 DEC-7 says "0 ULP outside every footprint" next to the SSR arm; with SSR the reflection of the footprint lies outside
+  it by design (E3 measures it), so the clause is evaluated on E1 and E4 only. The planner may make the wording explicit (no threshold
+  changes).
 - Additive versus replacing normal blend at opacity 1 (research note F.2 calls the replace rule unverified): owner question, unchanged.
 
 ## Round 1 changes
@@ -229,3 +259,19 @@ Decal normals on the clearcoat layer; emissive decals as light sources; decals a
 - Review round 2 m4 / directive R24, m9: budget re-measured with the band tool's rotation; the D2 band is run by this ticket;
   `f15_check` / F13-F14 corpus evidence stated as 46 rows 8-9.
 - Directive R4 / R6: Blocked by 01a / 01b. R19: commands checked against `src/core/launch_options.cpp` (`:1364`, `:1371-1372`, `:1391`).
+
+## Round 3 changes
+- Review round 3 B1 / directive S1: DEC-7's HDR arms run only where the HDR chain is float32: E1 on `decal-emission-restir` (mode R,
+  RGBA32Float target), E4 on the forced-overflow pair in mode R (lit overflow fragment, `float4`; valid after 44c, which is now a
+  real dependency); the unlit arm is dropped from the gate and kept as a reported arm; feasibility recomputed with the target format.
+- Review round 3 M1 / directive S2: DEC-7 is cited verbatim from decision 12 as this ticket's gate (keys `dec-emission`,
+  `dec-emission-guide`, `dec-emission-ssr`, `dec-emission-overflow`, control `dec-emission-guide-control`); the stale "no decision-12 id
+  exists for emission" text and proposed addition are removed.
+- Review round 3 M2 / directive S3: DEC-6 normals run through the runner key `dec-overflow-normal` (control
+  `dec-overflow-normal-no-overflow`) on 38c's backend; no shell call is evidence.
+- The "0 ULP outside every footprint" clause of DEC-7 is applied to E1 / E4; its SSR arm is put to the planner (Proposed additions).
+  The `-away` twin of the emission rigs displaces D1 alone (D2 / D3 stay), so nothing but D1's emission differs between the sides.
+- Review round 3 m8 / directive S13: Blocks = 45, 46. Blocked by gains 44c (S1), with its reason.
+- Checklist re-run: (2) `material_shading.h:938-1000,1297-1305`, `visibility_resolve.metal:186,516`, `forward_surface.inc:152,195,224`,
+  `forward.metal:41-42,60-61`, `visibility_renderer.cpp:31-37` re-verified; (5)/(7) DEC-7 reachable in R by construction; (11) commands
+  accepted (`src/core/launch_options.cpp:1364,1371-1372,1391`; R19); (13) Blocked by 01a, 01b, 03, 04, 38b1, 38c, 39, 44c.

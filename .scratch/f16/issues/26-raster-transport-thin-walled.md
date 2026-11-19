@@ -1,12 +1,15 @@
 # 26: Raster transport, thin-walled, and blended glass coverage (RAS-1, RAS-2)
-Roadmap: F16.2   Blocked by: 01a — GPU lock, band tool, `tools/f16_exact.sh`; 01b — baselines (`build/reference-f16-base`, `build/f16-base/phosphor`); 04 — runner and `tools/f16_activation_check.sh`; 14a — `transparency_lit_fs` and the row helper
+Roadmap: F16.2   Blocked by: 01a — GPU lock, band tool, `tools/f16_exact.sh`; 01b — baselines (`build/reference-f16-base`, `build/f16-base/phosphor`); 02 — `GPUTransparencyParams::pyramidLevels` (offset 112) and `regionWidth` (72) this ticket writes / reads, the slot `TF_TEX_PYRAMID` (texture 7) it binds and the bits `TRANSPARENCY_RASTER_TRANSPORT` / `TRANSPARENCY_FRAGMENT` its edit keys on (review m7); 03 — the `rasterTransport` support ids this ticket first verifies and the report field `transparency.deferred_draws` it fills for pyramid deferrals (review m7); 04 — runner and `tools/f16_activation_check.sh`; 14a — `transparency_lit_fs` and the row helper
 `transparencyRow` of `shaders/transparency_shading.h` call `shadeSurface` in the fragment stage with `TRANSPARENCY_FRAGMENT` (bit 3,
 set by 09b on Transparency pipelines) and the frozen signature `TRANSPARENCY_FRAGMENT_ARGS` (which declares `TF_TEX_PYRAMID`); 23 —
 `OpaquePyramid::levels()` / `present()` (this ticket copies the level count into `GPUTransparencyParams::pyramidLevels`); 24 — routed
 transmissive instances are drawn by the Transparency pass, the pyramid is requested, the rigs `route-glass` / `route-mixed` exist;
 25 / 25b — the reference (coverage term included), the thin rigs, the BLEND rig, the red keys and the measured residual of the declared
-terms   Blocks: 27, 43, 45
-Status: ready (round 2 corrected)
+terms   Blocks: 26b, 27, 43, 45
+Status: ready (round 3 corrected). Split (directive S14, review m12): this ticket keeps the `shadeSurface` edit, the math and shader headers,
+the serving rule, the RAS-1 / RAS-2 gates with their matrix variants, the identity proofs (incl. M1) and the D2 band — about one agent-day
+(one shared-code edit behind bit 3, two small headers, keys that 25b already wrote red); 26b takes the raster-glass orbit clip (directive
+S11), the `@fog` measurement (directive S12), the decision-13 budget run and the published F15 raster runs.
 
 Objective: a thin-walled transmissive surface on the raster transport shows `reflection + T_rgb * background` where the background is
 one sample of the opaque colour pyramid at its own pixel with the roughness level of detail, and a BLEND transmissive surface shows that
@@ -64,8 +67,11 @@ Contracts touched:
   (transmittedWeight * bgR - t_l * bg0)`. Derivation (decision 05 with the per-channel transmittance `T_rgb` in place of `1 − a`): the
   exact single-layer result at zero refraction offset is `T_rgb · bg_fogged + R · T + (1 − T_rgb) · I`; the scalar `(1 − t_l) · I` replaces
   `(1 − T_rgb) · I` (exact for neutral tint; declared within support id
-  `refraction_samples_fogged_opaque_image_layer_adds_own_in_scatter`). The fog column needs 17's bindings; it is delivered by whichever
-  of 17 and 26 lands second (directive R5: no edge; key `ras-thin-smooth@fog` carries `pending: "17"` until 17 is merged).
+  `refraction_samples_fogged_opaque_image_layer_adds_own_in_scatter`). The fog row code needs 17's bindings; it is written by whichever of
+  17 and 26 lands second (directive R5: no edge). Directive S12: raster glass under fog is measured and reported, NOT gated (no reference
+  models a raster row with fog: a `--fog on` run creates the atmosphere module, `src/app/engine.cpp:370-371`, which inserts the physical
+  sun, `:1516-1520`, and owns the declared environment, `:96`, while ticket 25's tool refuses fog and analytic lights); the report-only key
+  `ras-thin-smooth@fog` is ticket 26b's.
 - Report: none new. Support table: ids of 03's `rasterTransport` entry verified by this ticket: `one_pyramid_sample_roughness_lod`,
   `no_transparents_in_the_refraction`, `scalar_transmittance_for_what_is_behind`,
   `refraction_samples_fogged_opaque_image_layer_adds_own_in_scatter`, `thin_walled_closed_meshes_refract_on_both_faces`,
@@ -82,9 +88,10 @@ custom --specular-ms on --post --upscaler native --transmission raster --pipelin
 
 F16 path matrix:
 - meshlet: RAS-1 on `ras-thin-rough@model` and `ras-blended-pane@model`, RAS-2 on `ras-thin-smooth@physics-*`.
-- indexed overflow: `ras-thin-rough@overflow` and `ras-blended-pane@overflow` (`--debug-meshlets 1 --debug-meshlets-corrupt count`):
-  RAS-1 against the reference fed with that run's own `opaque` capture; these keys need 13b's indexed transparent draw and are run by
-  whichever of 13b and 26 lands second (R5; `pending: "13b"` until then). M1 check (forced overflow, opaque side; needs 13a only, which
+- indexed overflow: `ras-thin-rough@overflow` and `ras-blended-pane@overflow` (04's `--variant overflow` switch = `--debug-meshlets 1
+  --debug-meshlets-corrupt count`; directive S5: the switch itself waits for nothing): RAS-1 against the reference fed with that run's own
+  `opaque` capture; these keys need 13b's indexed TRANSPARENT draw (without it the routed glass is not drawn in an overflow frame) and are
+  run by whichever of 13b and 26 lands second (R5; `pending: "13b"` until then). M1 check (forced overflow, opaque side; needs 13a only, which
   24 already requires): `route-mixed --transmission auto` + the forcing, compared with `route-glass --transmission auto` + the forcing on
   the ROI of the three opaque-alpha F15 glass objects not covered by the blended pane: 0 ULP expected (their fragment code is identical:
   bit 3 is 0 and the edit is dead code); if the A/A pair of the two specialisations is not 0 ULP, the OVF-1 lit rule (mean abs <= 2e-3)
@@ -99,18 +106,24 @@ F16 path matrix:
   thresholds against the reference fed with that run's `opaque` capture (the opaque image is then stochastic; the transparent term must stay
   a deterministic function of it); `ras-blended-pane@rt` (25b): the panes stay routed with `--transmission auto` under RT, RAS-1 on that
   run's capture.
-- reconstruction: native = gates. MetalFX temporal: N/A — raster glass is not tested under MetalFX temporal (directive N10; declared,
+- reconstruction: native = gates; the temporal gate of the raster glass (decision 04's orbit clip, directive S11) is ticket 26b's
+  `clip-glass-orbit`. MetalFX temporal: N/A — raster glass is not tested under MetalFX temporal (directive N10; declared,
   support id `not_validated_under_metalfx_temporal`). MetalFX denoised: N/A — `--transmission raster` refused there (A6); a BLEND
   transmissive material composites with reactive 1 (20a).
-- fog/atmosphere/clouds: `ras-thin-smooth@fog` (`--fog on`, homogeneous, ticket 17's FOG-1 arguments, which run with `--rt on --shadows rt
-  --lighting brute`, `issues/17:78-80`): the fog row above against ticket 17's reference with the scalar `t_l`; run by whichever of 17 /
-  26 lands second (R5). Atmosphere and clouds: the pyramid holds them (ticket 23); no aerial perspective on the fragment (declared, G4).
+- fog/atmosphere/clouds: measured and reported, not gated (directive S12): `ras-thin-smooth@fog` (25b's `@fog` suffix on 25b's R11
+  arguments, report-only key `"gated": False`) is run by ticket 26b; the round-2 command with ticket 17's FOG-1 arguments is withdrawn (its
+  `--lighting-denoise off` with the rig's environment 0.5 is refused by `src/core/launch_options.cpp:1391`, review M3). Atmosphere and
+  clouds: the pyramid holds them (ticket 23); no aerial perspective on the fragment (declared, G4).
 - mirrored instances: `ras-thin-smooth@mirrored` (`/mirror=1`: pane P0 with scale (-1, 1, 1)): 0 px against the rig.
 - runtime activation: 24's `route-toggle` through 04's `tools/f16_activation_check.sh` (R26), re-run with this ticket's binary: deferred draws counted (including the frames whose pyramid was not yet final), no frame shows glass shaded by a fallback
   pipeline or sampling a missing pyramid, `hitches 0`.
 - partial render: N/A — no change to the imageblock or to the geometry volume (ticket 12's cap counts routed triangles).
 - async-compute and graph-transients: `ras-thin-rough@async`, `@transients`: 0 ULP against the plain capture.
-- scenes without the feature: identity block below; `pyramid_bytes == 0`.
+- scenes without the feature (directive S9, on the visibility path): the Sponza D2 command (decision 13, `--render-path visibility`),
+  `tools/f15_check.py --run --expect green --only transmission-rtoff --only transmission-factor-tint --only transmission-glass-behind-glass`
+  (F15 material scenarios, default `--transmission auto`) and `tools/f13_f14_check.py --run --only fog-slicing --only
+  fog-homogeneous-oracle`: no Transparency or pyramid pass in `--dump-graph` / report `passes`, `pyramid_bytes == 0`, 0 px (0 ULP for the
+  three F15 captures, identity block below).
 
 Reference: RAS-1: `tools/f16_raster_reference.py render` (ticket 25), deterministic, fed with the `opaque` capture of the same frame;
 models steps 1-3, 6, 8-11 with `--specular-ms on` (step 10 coverage for `ras-blended-pane`). RAS-2: Mitsuba 3.9.1 through
@@ -140,14 +153,7 @@ Ticket-specific acceptance:
 - [ ] the routed rigs of 24 change as expected: `route-glass --transmission raster` no longer equals `route-twin-blend` (shaded glass vs
       unlit twin); the keys `route-glass` / `route-twin-blend` identity pair of 24 is retired from `--expect green` in this commit and
       replaced by `route-glass@model` (RAS-1 on 24's rig, reported).
-- [ ] the budget of decision 13 "Raster glass fixture (one pane, 50 % of the screen, with pyramid) <= 1.6 ms": GPU p50 of
-      `ras-budget-pane` against `ras-budget-pane/bg=1` at 1920×1080 in the rotation of `tools/f16_band.py` (arm extra arguments; R24: the
-      `/bg` twin as A arm, no debug check in either arm), measured here with legacy lighting and re-measured by ticket 45 in the full
-      lighting configuration (provisional per-ticket measurement).
-- [ ] published, not gated: the F15 keys `transmission-thin-volume`, `transmission-thin-rough`, `transmission-roughness-ior`,
-      `transmission-glass-behind-glass` run with `--engine-arg=--transmission --engine-arg=raster` (R14, 24's option) in their own RT
-      configuration (`--rt on --reflections rt`, `tools/f15_check.py:764-808`; adding `--rt off` would be refused, `launch_options.cpp:1364`)
-      against their Mitsuba references: per-object mean and p95 in the handoff.
+(The decision-13 budget run on `ras-budget-pane` and the published F15 raster runs moved to ticket 26b, split S14.)
 
 Feasibility:
 - RAS-1: the engine and the reference evaluate the same closed form on the same half-float pyramid. The reflection and weight terms are
@@ -176,7 +182,8 @@ absent from pipelines without constant 28; the M1 forced-overflow check above fo
 opaque side of the rigs (material features), both modules for the identity runs; the transparent fragments run the fast module.
 Determinism: bit-reproducible with `--rt off`; with RT on, a deterministic function of the stochastic opaque image (same seed, same image).
 Cost: estimate per full-screen-equivalent of thin glass at 1080p: lit layer of ticket 14a (0.15–0.55 ms) + one trilinear tap + one read
-(about 0.05 ms) + pyramid 0.15–0.30 ms; budget <= 1.6 ms on `ras-budget-pane` (decision 13). D2 band required (`shadeSurface` is
+(about 0.05 ms) + pyramid 0.15–0.30 ms; budget <= 1.6 ms on `ras-budget-pane` (decision 13; the provisional run is ticket 26b's, the row
+45's). D2 band required (`shadeSurface` is
 Sponza's shading code): `tools/f16_band.py` at its default (owner H1: 5-replica paired rotation, median of the per-replica GPU p95 deltas
 <= 0.10 ms against main 06750122, absolute <= 16.67 ms, quiet gate). No GPU struct or payload growth; `ShadingResult` (shader-internal)
 gains 12 bytes.
@@ -189,25 +196,21 @@ Commands (every capture `--pipeline-sync`, report `fallbackDraws == 0`; the runn
   --only ras-thin-rough@model --only ras-blended-pane@model --only ras-thin-smooth@model --only ras-thin-smooth@physics-rt --only
   ras-thin-smooth@physics-mitsuba --out build/f16-check/t26` (5 raster captures and 2 RT accumulations: about 3 min GPU; Mitsuba cached from
   25b), then the variants `ras-thin-rough@apple9 @mirrored @async @transients`, `ras-thin-smooth@rt`, `ras-blended-pane@rt`,
-  `ras-thin-overlap`, `route-glass@model` (and `@overflow` / `@fog` when 13b / 17 are merged).
+  `ras-thin-overlap`, `route-glass@model` (and `@overflow` when 13b is merged).
 - M1: `uv run ... python -I tools/f16_check.py --run --only route-mixed@overflow --only route-glass@overflow --out build/f16-check/t26`
   and the ROI comparison (`--evaluate`); the control patch once, recorded.
 - `uv run ... python -I tools/f15_check.py --run --expect green --only transmission-rtoff --only transmission-factor-tint --only
-  transmission-glass-behind-glass --out build/f15-material-f16-26` and `cmp` with the baseline captures; published keys: `uv run ... python
-  -I tools/f15_check.py --run --only transmission-thin-volume --only transmission-thin-rough --only transmission-roughness-ior --only
-  transmission-glass-behind-glass --engine-arg=--transmission --engine-arg=raster --out build/f15-raster-t26` (about 10 min GPU, Mitsuba
-  references reused from the F15 cache).
+  transmission-glass-behind-glass --out build/f15-material-f16-26` and `cmp` with the baseline captures (about 5 min GPU); the absence set
+  of directive S9 above (Sponza D2 command with `--dump-graph`, `tools/f13_f14_check.py --run --only fog-slicing --only
+  fog-homogeneous-oracle --out build/f13f14-t26`, about 5 min).
 - `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t26` (2 min); `python3 tools/gpu_lock.py
   tools/visual_check.sh build/release build/reference-f16-base` (plain, async-compute, graph-transients); `tools/archive_check.sh`,
   `tools/hitch_check.sh`, `tools/variant_check.sh build/release`.
 - `python3 tools/gpu_lock.py tools/f16_activation_check.sh build/release 600 --scene procedural --bench 2 --material-scenario route-toggle
   --material-toggle-every 20 --render-path visibility --geometry-path mesh --resolution 1280x720 --rt off --shadows off --lighting legacy
   --gi off --reflections off --ao off --lighting-denoise custom --post --upscaler native --transmission auto` (1 min).
-- budget: `python3 -I tools/f16_band.py run --out build/f16-band/t26-glass --arm a=build/release/phosphor --arm b=build/release/phosphor`
-  with 01a's arm extra arguments (A: `ras-budget-pane/bg=1`, B: `ras-budget-pane`, both 1920×1080 `--frames 256 --warmup 128
-  --gpu-timing-serial --no-vsync`, no capture, no debug flag); D2 band: `python3 -I tools/f16_band.py run --out build/f16-band/t26 --arm
-  base=build/f16-base/phosphor --arm new=build/release/phosphor` (quiet window, AC power, display on). Battery pacing
-  `tools/battery_pause.py --rest 120 --low 40 --high 60`.
+- D2 band: `python3 -I tools/f16_band.py run --out build/f16-band/t26 --arm base=build/f16-base/phosphor --arm new=build/release/phosphor`
+  (quiet window, AC power, display on). Battery pacing `tools/battery_pause.py --rest 120 --low 40 --high 60`.
 
 Timebox and fallback: 1 day. If the edit of `shadeSurface` cannot be made invisible to the other pipelines (any 0 ULP proof fails),
 fallback fixed now: `shadeSurface` is left untouched, the fragment calls it and subtracts `environment * transWeight` after recomputing
@@ -217,7 +220,8 @@ mixed in the shader.
 
 Out of this ticket: exit point, absorption and volume materials (27); foreground test and off-screen fallback (27b); liquids (28);
 dispersion (29); sun visibility, DDGI and fog bindings on the fragment (15a, 15b, 16, 17); drawing both faces and cull rules (19); reactive
-mask and clips (20a, 20b); corpus transport matrix (43); final budgets (45).
+mask (20a); the blended-pane clip (20b); the raster-glass orbit clip, the `@fog` measurement, the provisional budget run and the published
+F15 raster runs (26b); corpus transport matrix (43); final budgets (45).
 
 Effect on existing checks: the only shared code changed is `shadeSurface`, behind bit 3 of constant 28. Scenes of `tools/visual_check.sh`,
 the F13/F14 corpus, `tools/f15_check.py` (default `--transmission auto`) and Sponza D2 never define the constant: descriptors
@@ -250,3 +254,16 @@ item 5b and the spec: applied, with the `ras-thin-overlap` acceptance item.
   `route-glass@model` (reported).
 - R19: every command checked against `src/core/launch_options.cpp`.
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).
+
+## Round 3 changes
+- Review m12 / directive S14: split into 26 (this file: shading edit, headers, serving rule, RAS-1 / RAS-2, identity, D2 band) and 26b
+  (orbit clip, `@fog` report, budget run, published F15 raster runs); Status argues the size; Blocks gains 26b.
+- Review M1 / directive S11: the raster-glass half of decision 04's orbit clip is owned by 26b (`clip-glass-orbit`); the reconstruction
+  column and "Out of this ticket" point there.
+- Review M3 / directive S12: the fog column is measured and reported, not gated, by 26b on 25b's `@fog` suffix (R11 arguments plus fog);
+  the refused FOG-1 command (`launch_options.cpp:1391`) is withdrawn; the fog row code stays here (written by whichever of 17 / 26 lands
+  second).
+- Review m7: 02 (pyramid word, `TF_TEX_PYRAMID`, bits) and 03 (support ids, `deferred_draws`) added to "Blocked by" with reasons.
+- Directive S5: the `@overflow` keys use 04's switch; their `pending: "13b"` is for 13b's indexed transparent draw, not for the switch.
+- Directive S9: absence checked on the visibility path (Sponza D2, F15 transmission captures, F13/F14 fog cases).
+

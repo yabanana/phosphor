@@ -3,12 +3,18 @@ Roadmap: F16.4
 Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — `build/reference-f16-base`,
 `build/f16-baseline/exact` (identity proofs); 03 — `--debug-decals-corrupt order | attach`, `decals.rejected_last`,
 `decals.deferred_frames_total`; 04 — bench class `TransparencyValidation`
-(the rigs below) and `tools/f16_check.py` (keys); 36 — `DecalComponent`, `extractDecals` and `decal_math.h`, which this ticket edits;
+(the rigs below), `tools/f16_check.py` with the DEC-8 / DEC-9 entries of its runner table (directive S2) and the DEC-6 key
+`dec-overflow` (directive S3); 36 — `DecalComponent`, `extractDecals` and `decal_math.h`, which this ticket edits;
 37 — `DecalPasses`, the frame block and "Decal tile mask", which read the resolved rows; 38b1 — the hook, the decal stage, the guide
-gates and `tools/f16_reference.py decal`; 38c — the overflow hook and `tools/f16_decal_overflow_check.sh` (DEC-6 on the attached rig is
-a gate here)
-Blocks: 42 (case `decal-attached`, information), 45, 46
-Status: ready (round 2 corrected) — about 1.5 agent-days (review round 2 m16; not split in this round)
+gates and `tools/f16_reference.py decal`; 38c — the overflow hook (the flat `instanceSlot` statement) and the DEC-6 backend
+`tools/f16_decal_overflow.py` (DEC-6 on the attached and order rigs is a gate here)
+Blocks: 45, 46 (exactly the tickets whose own Blocked-by line names 41, directive S13; 42's `decal-attached` clip case is information
+run only if 41 has landed, without an edge)
+Status: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the attachment
+contract (incarnation rule, "Decal rows" pass with readiness, slot test) is one result that DEC-2 / DEC-8 can only verify together.
+Named split point if the day is exceeded: 41a = attachment, "Decal rows", the slot test, the `decal-attached` family with DEC-2, DEC-3,
+DEC-6, DEC-8 and the readiness case; 41b = the `decal-order` family (DEC-9, `-swapped`, DEC-6 on it), the budget rotation and the D2
+band. Owner of DEC-8 and DEC-9 (directive S2). Nothing built yet.
 
 Objective: a decal with `attachedTo` follows the CURRENT world transform of that instance, including transforms that exist only on
 the GPU (motion roots, hierarchy children), and modifies only pixels of that instance's slot; overlapping decals apply in (sort order,
@@ -80,9 +86,9 @@ families.
 
 ## F16 path matrix
 - meshlet: every gate below.
-- indexed overflow: DEC-6 (constant form) on `decal-attached` and `decal-order` through `tools/f16_decal_overflow_check.sh` of 38c
-  (forced overflow `--debug-meshlets 1 --debug-meshlets-corrupt count`, A11): the overflow fragments test the slot through the flat
-  interpolant.
+- indexed overflow: DEC-6 (constant form) on `decal-attached` and `decal-order` through the runner key `dec-overflow` (directive S3:
+  this ticket adds the two rigs to the key's rig list; 38c's backend, forced overflow `--debug-meshlets 1 --debug-meshlets-corrupt
+  count`, A11): the overflow fragments test the slot through the flat interpolant.
 - forced Apple9 (N2): `decal-attached` with `--force-family apple9 --pipeline-sync`: `guide-albedo` and `guide-material` 0 ULP against
   the native run (guides are written before every preset-dependent pass; "Scene transforms" and "Decal rows" do not depend on the
   family), DEC-2 / DEC-3 verdicts re-evaluated on the Apple9 run, `fallbackDraws == 0`, `hardware.effective_capabilities == apple9`.
@@ -166,12 +172,20 @@ panel pixels.
       the box belong to another slot and count as "outside".
 - [ ] DEC-6 overflow | meshlet capture vs forced indexed overflow capture | constant decals: max abs on the albedo / roughness guides
       minus a 1-pixel footprint band | <= 2e-3 | decal hook removed from the overflow fragment (`--debug-decals-corrupt no-overflow`;
-      expected max abs >= 0.3 inside the footprint) — on `decal-attached` and `decal-order`.
-Ticket acceptance (no decision-12 id names the slot restriction or the order: see Proposed additions):
-- [ ] Slot restriction: with `--debug-decals-corrupt attach` on `decal-attached`, the post pixels inside the box differ from `-away` in
-      `guide-albedo` (expected about 870 pixels with |delta R| = 0.4); the gate above must FAIL in that run (runner exit 3 if it passes).
-- [ ] Order independence of creation: `guide-albedo` of `decal-order-o0`..`-o6` 0 ULP between any two — negative control:
-      `--debug-decals-corrupt order` on `-o1` (reversed creation): must differ from `-o0` in A∩B (B over A vs A over B, delta >= 0.8).
+      expected max abs >= 0.3 inside the footprint) — on `decal-attached` and `decal-order` (runner key `dec-overflow`, red control
+      `dec-overflow-no-overflow` of 38c).
+- [ ] DEC-8 attachment slot | the parked-decal twin | `guide-albedo` on pixels of a foreign instance slot inside an attached decal's
+      box | 0 ULP | negative control: `--debug-decals-corrupt attach` (about 870 pixels must change). (Copied verbatim from decision
+      12.) Realised as: runner key `dec-attach` = `guide-albedo` of `decal-attached` (and `-hier`, `-mirrored`) against `-away` on the
+      pixels of slot "post" inside the attached box (the mask comes from the reference's surface identity, ~870 pixels at frame 127):
+      0 ULP; red key `dec-attach-control` = the same with `--debug-decals-corrupt attach`: expected about 870 pixels with |delta R| =
+      0.4 (decal green 0.1 against grey 0.5), runner exit 3 if it does not differ.
+- [ ] DEC-9 creation-order independence | captures of the same decals created in 7 orders | `guide-albedo` between any two | 0 ULP |
+      negative control: `--debug-decals-corrupt order` (reversed tie order must differ in the overlap). (Copied verbatim from decision
+      12.) Realised as: runner key `dec-order` = `guide-albedo` of `decal-order-o0`..`-o6`, 0 ULP between any two (21 pairs); red key
+      `dec-order-control` = `--debug-decals-corrupt order` on `-o1` (reversed creation, table left in creation order): must differ from
+      `-o0` in A∩B (A over B instead of B over A, delta >= 0.8) and in B∩C (the B / C tie reversed).
+Ticket acceptance:
 - [ ] `-swapped`: in A∩B minus C the albedo is A's colour (B's in the unswapped rig); in B∩C: B x 0.5 + C x 0.5 when C has the higher
       entity id (the reference decides from the entity ids in the report).
 - [ ] `--debug-decals 1`: resolved rows match the CPU twin on `decal-attached` and `-hier` every frame; `--debug-decals-corrupt mask`
@@ -217,17 +231,16 @@ F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f1
 cmake --build build/release -j 8 && ctest --test-dir build/release -R "decal" --output-on-failure            # ~3 min CPU
 $F16 --run --expect green --only decal-attached --only decal-attached-hier --only decal-attached-mirrored \
      --only decal-attached-unlit --only decal-attached-orphan --only decal-attached-orphan-reuse              # ~14 captures, ~6 min GPU
-$F16 --run --expect green --only decal-order --only decal-order-swapped                                     # 9 captures, ~3 min
-$F16 --run --expect red   --only decal-attached-attach-control --only decal-order-order-control              # controls: must FAIL (exit 3 otherwise)
+$F16 --run --expect green --only dec-attach --only dec-order --only decal-order-swapped                      # DEC-8, DEC-9: ~12 captures, ~4 min
+$F16 --run --expect red   --only dec-attach-control --only dec-order-control                                  # controls: must FAIL (exit 3 otherwise)
 $F16 --run --expect green --only decal-attached-apple9 --only decal-attached-async --only decal-attached-transients   # ~3 min
-python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/phosphor build/f16-decal-overflow/attached decal-attached   # ~2 min
-python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/phosphor build/f16-decal-overflow/order decal-order
+$F16 --run --expect green --only dec-overflow          # DEC-6 constant form, now with decal-attached and decal-order in its rig list, ~10 min
 # readiness without --pipeline-sync (M1; not a runner key), ~20 s
 MTL_DEBUG_LAYER=1 python3 tools/gpu_lock.py build/release/phosphor --scene procedural --bench 2 --material-scenario decal-attached \
   --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off \
   --lighting-denoise off --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync \
   --no-pipeline-archive --debug-decals 1 --report build/f16-t41/attached-nosync.json
-# budget (R24) and D2 band, quiet window, ~45 min; the args file of 37 and 01a's `--scene-args` / `--statistic p50` (pass statistic: `--pass`, requested from 01a in 37)
+# budget (R24) and D2 band, quiet window, ~45 min; the args file of 37 and 01a's `--scene-args` / `--statistic p50` / `--pass` (all defined by 01a)
 python3 -I tools/f16_band.py run --out build/f16-band/t41-cost --scene-args build/f16-args/cost-decals.args --statistic p50 \
   --pass "Material resolve" --pass "Pre-resolve material lighting guides" --pass "Decal tile mask" --pass "Decal rows" \
   --arm bg=build/release/phosphor,--material-scenario,cost-decals/bg=1 --arm decals=build/release/phosphor,--material-scenario,cost-decals \
@@ -259,10 +272,6 @@ Decals that follow skinned or deformed geometry (no such geometry in the engine)
 (36 keeps the smallest keys). Temporal behaviour of attached decals: 42 (information case).
 
 ## Proposed additions (for the planner)
-- Size: 41 may be split into "Decal rows" + attachment and the order rig (`decal-order`, `order` control) if the planner wants
-  one-day tickets; no directive names that split, so it is not done here.
-- Gate ids for attachment (footprint on a moving instance is covered by DEC-2 as written; the slot restriction has no id) and for
-  overlap order (creation-order independence and the sort rule), with the controls `attach` and `order` used above.
 - A decision-13 row (or a "reported" note) for the "Decal rows" pass cost.
 
 ## Round 1 changes
@@ -290,3 +299,19 @@ Decals that follow skinned or deformed geometry (no such geometry in the engine)
 - Review round 2 m16: re-estimated at 1.5 agent-days; a possible split proposed to the planner.
 - Directive R4 / R6: Blocked by 01a / 01b, and 03 (control kinds, report fields). R19: commands checked against
   `src/core/launch_options.cpp` (`:1360`, `:1371-1372`, `:1391`, `:1408`).
+
+## Round 3 changes
+- Review round 3 M1 / directive S2: DEC-8 (attachment slot) and DEC-9 (creation-order independence) are cited verbatim from decision
+  12 as this ticket's gates (keys `dec-attach`, `dec-order`; red controls `dec-attach-control`, `dec-order-control`, replacing the
+  former acceptance keys `decal-attached-attach-control` / `decal-order-order-control`); the stale "no decision-12 id" text and the
+  gate-id proposal are removed.
+- Review round 3 M2 / directive S3: DEC-6 on the attached and order rigs runs through the runner key `dec-overflow` (this ticket adds
+  the two rigs to its rig list; 38c's backend).
+- Review round 3 m8 / directive S13: Blocks = 45, 46 (42 is not blocked by 41; its attached clip case is information).
+- Review round 3 m7: `--pass` is 01a's option. Review round 3 m13: the rejection reasons this ticket adds to `decals.rejected_last`
+  (dead or recycled attached instance, no slot) are reported to 03 with 36's (36, "Names cited from 03").
+- Directive S14: the 1.5-day size is argued in the Status line with the split point 41a / 41b named; the size proposal is removed.
+- Checklist re-run: (2) `ecs.cpp:9-14,21`, `ecs.h:279`, `scene_store.h:185`, `transform_math.h:52-58,79-93`,
+  `reference_snapshot.cpp:41`, `offline_reference.cpp:251-254`, `engine.cpp:1506,1668,2399-2404` re-verified; (5) DEC-8 / DEC-9 by id
+  with their decision-12 controls; (11) commands accepted (`src/core/launch_options.cpp:1360,1371-1372,1391,1408`; R19); (13) Blocked
+  by unchanged in ids (01a, 01b, 03, 04, 36, 37, 38b1, 38c).

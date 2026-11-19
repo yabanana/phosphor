@@ -6,7 +6,7 @@ scan of `shadow_passes.cpp`) for blended casters: one owner at a time on those l
 masked rule is added next to it (decision 10, comment).
 Blocks: 43 (C3 compares TransmissionTest under the RT-off rig with the image recorded here), 44b (rewords the support-table sentence
 this fix makes stale), 45, 46
-Status: ready (round 2 corrected). Split from the former ticket 44 (44a D01, 44b D02 + D03 comments, 44c D07); about one agent-day.
+Status: ready (round 3 corrected). Split from the former ticket 44 (44a D01, 44b D02 + D03 comments, 44c D07); about one agent-day.
 
 Objective: a transmissive AND alpha-masked caster gives the same sun shadow with `--shadows csm` as with `--shadows rt`: no shadow
 where the texel is cut out, the tint where it is kept (the RT rule since F15 ticket 14). The existing fixture `masked` gains CSM arms;
@@ -160,3 +160,8 @@ shadow ray); D05, D06 (documents: 46 and the spec commits).
   RT-off CSM shadow, directive N29).
 - Directive R4 / R6: Blocked by 01a (lock, exactness, band tools) and 01b (base binary, base references); 18b stays (same CSM caster
   lines, an edit-order dependency, not a gate-only edge, R5). R19: every arm checked against the launcher (above).
+
+## Round 3 changes
+- No round-3 review item concerns this ticket (`shadow_math.h:77-80`, `test_shadows.cpp:320` and the four callers verified by the
+  review). Directive S13: the Blocks line (43, 44b, 45, 46) equals the reverse of the Blocked-by lines. Checklist re-run: (13) Blocked
+  by 01a, 01b, 18b with reasons; nothing else changed.

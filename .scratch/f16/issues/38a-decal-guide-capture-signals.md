@@ -5,8 +5,9 @@ Blocked by: 03 — owner of the option table and of the capture-signal names, id
 `guide-material`, `guide-emission`, `resolve-normal`); 01a — `tools/gpu_lock.py`; 01b — the base references `build/reference-f16-base`
 and `build/f16-baseline/exact` of the identity proof; 04 — `tools/f16_check.py`, whose capture-command builder passes these signals
 for the decal keys of 38b1-41 and in which this ticket registers the key `guide-capture` (verdict of the script below)
-Blocks: 38b1, 38c, 39, 40, 41 (and 42 outcome B, which adds a debug signal to the same pass)
-Status: ready (round 2 corrected)
+Blocks: 38b1, 38c, 45, 46 (exactly the tickets whose own Blocked-by line names 38a, directive S13; 39, 40, 41 read the captures
+through 38b1 / 38c, and 42's outcome B may add a debug signal to the same pass without an edge)
+Status: ready (round 3 corrected) — half an agent-day, one result (the five capture signals and their readback proof), one owner.
 
 Objective: `--capture-linear-signal guide-albedo | guide-normal | guide-material | guide-emission | resolve-normal` export, as linear
 PFM, the per-pixel values the lighting consumed: the `GPUDISurface` record after the indexed-overflow pack, and the resolve's
@@ -176,3 +177,11 @@ signal for `materialRevision` to this pass.
   custom`) creates the module (`src/app/engine.cpp:365`) and is accepted (no RT feature without `--rt on`, `src/core/launch_options.cpp:
   1371-1372`; SSR needs no RT, `:1364`); the `--rt on --shadows rt --lighting restir` arm satisfies `:1371-1372`.
 - Checklist unchanged otherwise (half a day; reference = `FILE.surfaces` blit readback; control `pre-pack`).
+
+## Round 3 changes
+- Review round 3 m8 / directive S13: the Blocks line equals the reverse of the Blocked-by lines (38b1, 38c, 45, 46); 39, 40, 41 are
+  reached through 38b1 / 38c.
+- No other round-3 item concerns this ticket (precision checklist all met in the review). Checklist re-run: (2) citations unchanged
+  (`launch_options.cpp:737-749,1332,1355-1412,1408`, `engine.cpp:363-366,1904,2435-2441`, `lighting_guides.metal:82-96`,
+  `direct_lighting_passes.cpp:250,260,331-337,344-348`); (11) the fixture command creates the module (`src/app/engine.cpp:365`) and is
+  accepted (`src/core/launch_options.cpp:1364,1371-1372`, R19); (13) Blocked by 03, 01a, 01b, 04 with reasons.

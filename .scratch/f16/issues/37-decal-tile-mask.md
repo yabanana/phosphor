@@ -6,8 +6,12 @@ Roadmap: F16.4   Blocked by: 36 — decal table (`extractDecals`) and `decal_mat
 are added to it) and `tools/f16_check.py` (keys and runner); 01a — `tools/gpu_lock.py`, `tools/quiet_gate.py` and the rotation of
 `tools/f16_band.py` used by the budget measurement; 01b — the base references `build/reference-f16-base` and
 `build/f16-baseline/exact` used by the identity proof
-Blocks: 38b1, 38c (consumers of the mask), 41 (adds the separate "Decal rows" pass that this pass then reads), 45 (row 9, rig `cost-decals`)
-Status: ready (round 2 corrected)
+Blocks: 38b1, 39, 41, 45, 46 (exactly the tickets whose own Blocked-by line names 37, directive S13: 38b1 consumes the mask, 39 pins
+the ray basis written here, 41 adds "Decal rows" in front of this pass, 45 row 9 uses `cost-decals`; 38c reaches the mask through 38b1)
+Status: ready (round 3 corrected) — one to one and a half agent-days, argued exception to the one-day rule (directive S14): one
+contract (the mask pass and its frame block) whose presence rule, self-check and rigs cannot be verified apart. Named split point if the
+day is exceeded: 37a = shader, pass class, presence / readiness, frame block, rigs and the `--debug-decals` self-check (every acceptance
+item except the budget); 37b = the budget rotation on `cost-decals` and the targeted archive update (+2 descriptors). Nothing built yet.
 
 Objective: while the scene has at least one decal row, `--decals on`, neither `--tile-resolve` nor `--adaptive-shading`, AND both
 pipelines of the pass are final, a compute pass "Decal tile mask" writes one 64-bit mask per 16x16 tile of the render area, bit i set
@@ -43,10 +47,17 @@ buffers' consumers and its readback are absent from the graph (directive R20); n
 - `GPUDecalFrame` (02, field names and offsets as frozen there; nothing added here): `decals` (0) = GPU address of this frame's rows
   (upload ring; from ticket 41 the output of "Decal rows" when that pass is present), `tileMasks` (8) = this slot's mask buffer,
   `count` (16), `tilesX` (20), `tilesY` (24), `flags` (28) (bit 0 = corrupt-mask control), `rayDx` (32), `mipScale` (44), `rayDy` (48),
-  `width` (60), `ray00` (64) = the unnormalised camera ray of pixel centre (0, 0), `height` (76). This ticket writes every field:
-  the ray basis from the inverse of `FrameConstants::viewProjection` at the render size (`ray(x, y) = ray00 + x rayDx + y rayDy` for
-  pixel indices x, y: pixel centres, no further half pixel), `mipScale` = `exp2(mipBias)` of the frame (1 without temporal upscale);
-  ticket 39 is the first reader of the ray basis and `mipScale`.
+  `width` (60), `ray00` (64) = the unnormalised camera ray of pixel centre (0, 0), `height` (76). This ticket is the ONE writer of every
+  field (review round 3 m1, directive S13): the ray basis comes from the portable pure function `decalRayBasis(invViewProjection,
+  width, height)` added by this ticket to `src/renderer/decal_scene.h` (36's header, `phosphor_core`): the centre (x + 0.5, y + 0.5) of
+  pixel (x, y) of the render target (y down) maps to NDC x_ndc = 2 (x + 0.5) / width − 1, y_ndc = 1 − 2 (y + 0.5) / height (NDC y up),
+  and d(x, y) = xyz of `invViewProjection · (x_ndc, y_ndc, 0, 1)`; with the reverse-Z infinite projection NDC depth 0 is the plane at
+  infinity, so d is a world-space direction (w = 0) LINEAR in x and y, and `ray00` = d(0, 0), `rayDx` = d(1, 0) − d(0, 0), `rayDy` =
+  d(0, 1) − d(0, 0) give `ray(x, y) = ray00 + x rayDx + y rayDy` up to float rounding (02's convention: pixel centres, no further half
+  pixel). `invViewProjection` = the inverse of `FrameConstants::viewProjection` at the render size, computed once per frame in double
+  and cast; `mipScale` = `exp2(mipBias)` of the frame (1 without temporal upscale). `DecalPasses::prepareFrame` calls it. Ticket 39 is
+  the first reader of the ray basis and `mipScale` and pins `decalRayBasis` by its doctest (the pixel (17, 9) case); 39 writes none of
+  these fields.
 - `FrameConstants::decalFrame` (02, `src/renderer/gpu_types.h:515` assert becomes 200): the frame block's GPU address while the pass
   is present, else 0, set in the `FrameConstants` built at `src/app/engine.cpp:1648-1660` and copied by `SceneRenderer::prepareFrame`
   (`scene_renderer.cpp:231-235`). The view-projection is `FrameConstants::viewProjection`, the jittered matrix that rasterised the
@@ -65,7 +76,8 @@ buffers' consumers and its readback are absent from the graph (directive R20); n
   ceil(backingHeight / 16)` words, the backing being `renderBackingWidth_ x renderBackingHeight_` (`engine.cpp:1608`), the largest render
   area of the drawable size. A drawable resize changes `GraphKey::width/height` (graph recompile); `DecalPasses` then re-sizes its
   buffers only if the capacity grows (counted structure change, `version()` flips); a render size inside the capacity reuses them.
-  `decalMaskWords` lives in `decal_passes.h` as a pure function with a doctest (`tests/test_decal_scene.cpp`: 1280x720 -> 7200 words,
+  `decalMaskWords` lives next to `decalRayBasis` in the portable `src/renderer/decal_scene.h` (so the doctest builds on Linux; the
+  Metal-side `decal_passes.h` only calls it) as a pure function with a doctest (`tests/test_decal_scene.cpp`: 1280x720 -> 7200 words,
   1920x1080 -> 16320, 1x1 -> 2, 1281x721 -> 81 x 46 x 2 = 7452).
 - Function constant: none (`DECALS` belongs to the consumers; this pass is absent, not specialised).
 - Pipeline descriptors: 2 compute, `decal_rects` and `decal_tile_mask`, no constants. Targeted archive update: run `decal-mask-64`
@@ -156,8 +168,9 @@ environment 0 (accepted with every lighting flag off: `src/core/launch_options.c
   texture: flat), emissive (0.1, 0.1, 0.1), opacity 1, sort order k. Coverage 64 x 8100 = 518 400 px = 25.0 % of the screen; every box
   lies on the wall above the floor (lowest box edge y = 0.276 m, highest 5.344 m < 5.62 m, the top of the visible wall; |x| <= 5.003 m
   < 6) and touches no other surface. A arm `cost-decals/bg=1` = the same rig without the 64 decal entities (decision 13's `/bg` twin).
-  Cost arguments (ticket 45's common command without the binary, `--material-scenario` and `--report`, which each arm and the band tool
-  append), written one per line into `build/f16-args/cost-decals.args` for 01a's `--scene-args FILE`: `<binary> --scene procedural --bench 2 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir
+  Cost arguments (ticket 45's common command without the binary, `--material-scenario` and `--report`, which each arm (`--arm
+  NAME=BINARY[,ARG…]`) and the band tool append; review round 3 m7: the file holds no binary), written one per line into
+  `build/f16-args/cost-decals.args` for 01a's `--scene-args FILE`: `--scene procedural --bench 2 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir
   --gi ddgi --gi-grid 16x8x16 --gi-rays 64 --reflections off --ao off --lighting-denoise custom --fog on --post --upscaler native
   --resolution 1920x1080 --frames 256 --warmup 384 --fixed-timestep --offscreen --no-ui --no-vsync --gpu-timing-serial --pipeline-sync`
   (launcher check, R19: `--lighting restir` and `--gi ddgi` with `--rt on` (`:1371-1372`), GI with a non-legacy lighting mode (`:1424-1425`),
@@ -232,7 +245,7 @@ MTL_DEBUG_LAYER=1 python3 tools/gpu_lock.py build/release/phosphor --scene proce
   --lighting-denoise off --resolution 1280x720 --warmup 64 --frames 64 --fixed-timestep --no-ui --no-vsync --no-pipeline-archive \
   --debug-decals 1 --report build/f16-t37/appear-nosync.json
 jq '.decals.deferred_frames_total, .decals.check_failures, [.passes[].name] | index("Decal tile mask")' build/f16-t37/appear-nosync.json
-# budget (R24): the band tool's rotation on the cost rig (01a's --scene-args / --statistic p50; --pass requested, Proposed additions), ~12 min, quiet window
+# budget (R24): the band tool's rotation on the cost rig (01a's --scene-args / --statistic p50 / --pass, all defined by 01a), ~12 min, quiet window
 python3 -I tools/f16_band.py run --out build/f16-band/t37-cost --scene-args build/f16-args/cost-decals.args --statistic p50 --pass "Decal tile mask" \
   --arm bg=build/release/phosphor,--material-scenario,cost-decals/bg=1 --arm decals=build/release/phosphor,--material-scenario,cost-decals
 MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 python3 tools/gpu_lock.py build/release/phosphor <decal-mask-64 command of the runner plan> --no-pipeline-archive   # ~20 s
@@ -264,12 +277,8 @@ corpus and `f15_check` are not re-run by this ticket (no shader they run changes
 Consumers and `DECALS`: 38b1, 38c. "Decal rows" for attached decals: 41. D2 band and phase budgets: 45. Runtime-activation hitch: 38c.
 
 ## Proposed additions (for the planner)
-- 01a: `tools/f16_band.py` has the fixture mode (`--scene-args FILE`, `--statistic p50`, `--budget-ms`, two or more arms,
-  `--forbid-pass`), but no PASS-level statistic, which every decal budget item needs ("tile mask", "resolve + guides delta", "Decal
-  rows"; also 45 rows 5, 6, 8a, 9): requested `--pass NAME` (repeatable: the per-replica delta of the listed passes' summed p50 instead
-  of the frame statistic, each pass also printed alone, the per-replica minimum printed next to it; `--budget-ms` then judges the pass
-  statistic). Until it exists, the same rotation's reports are summarised by hand from `passes[].gpu_ms.p50` (no other method). Names reported to the lane of 01; the command above uses them.
-- Size: the planner may split 37 into the pass (presence, rigs, self-check) and the budget / archive items if the day is exceeded.
+- None. (The pass-level statistic `--pass NAME` is 01a's, "Round 2 late addition"; the split point is named in the Status line,
+  directive S14.)
 
 ## Round 1 changes
 - m1: the stale "not in 02 / amendment of 02" text removed; `GPUDecalFrame` (80 B) and `FrameConstants::decalFrame` are 02's, with
@@ -301,3 +310,18 @@ Consumers and `DECALS`: 38b1, 38c. "Decal rows" for attached decals: 41. D2 band
 - Directive R4 / R6: Blocked by names 01a (lock, quiet gate, band rotation) and 01b (base references) separately.
 - Directive R19: every command checked against `src/core/launch_options.cpp` (`:1360`, `:1371-1372`, `:1391`, `:1424-1425`); `inactive_reason`
   values are 03's (`"tile resolve"`, `"adaptive shading"`, R27). Directive R26: activation hitch through 04's generic script (38c).
+
+## Round 3 changes
+- Review round 3 m1 / directive S13 (one ray-basis writer): this ticket writes `ray00`, `rayDx`, `rayDy` and `mipScale` through the new
+  portable `decalRayBasis` (`src/renderer/decal_scene.h`; NDC depth 0 is the plane at infinity of the reverse-Z infinite projection,
+  so the basis is linear in the pixel indices); 39 only reads the fields and pins the function by doctest. `decalMaskWords` moves to
+  the same portable header so its doctest builds on Linux.
+- Review round 3 m7: the cost-argument file holds no binary (the `<binary>` token is removed; each arm carries it); `--pass` is cited as
+  01a's option (its round-2 late addition), and the stale request under Proposed additions is removed.
+- Review round 3 m8 / directive S13: Blocks = the reverse of the Blocked-by lines (38b1, 39, 41, 45, 46); 38c reaches the mask through
+  38b1.
+- Directive S14: the 1–1.5-day size is argued in the Status line, split point 37a / 37b named.
+- Checklist re-run: (2) file:line re-verified (`feature_pipelines.h:50`, `visibility_renderer.cpp:220`, `pipeline_cache.cpp:467-478,
+  788-790`, `engine.cpp:1515,1577,1608,1648-1660,1753,1873,2372,2398-2406,2476`, `render_graph.cpp:423-448`,
+  `direct_lighting_passes.cpp:265`); (11) every command re-checked against `src/core/launch_options.cpp` (`:1360`, `:1371-1372`,
+  `:1391`, `:1424-1425`; R19); (13) Blocked by unchanged (36, 02, 03, 04, 01a, 01b, each with its reason).

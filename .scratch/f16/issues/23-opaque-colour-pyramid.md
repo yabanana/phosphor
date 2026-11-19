@@ -4,10 +4,16 @@ Roadmap: F16.2   Blocked by: 01a — GPU lock, the band tool's rotation (budget 
 02 in round 2); 03 — the capture-signal names `opaque` and `opaque-pyramid` (N12), the options `--debug-opaque-pyramid`,
 `--debug-opaque-pyramid-corrupt box`, `--capture-linear-level` and the report fields `transparency.pyramid_*` and
 `transparency.pyramid_deferred_frames_total`; 04 — the bench class (rig `pyr-checker`), `tools/f16_check.py` (the PYR-1 key, its
-`--variant overflow` / `--family apple9` switches); 25 — the independent pyramid twin `tools/f16_raster_reference.py pyramid` that PYR-1
+`--variant overflow` / `--family apple9` switches; directive S5: `--variant overflow` is 04's own and waits for nothing of 13b, and
+`pyr-checker` has no transparent instance, so 13b is not an edge); 25 — the independent pyramid twin `tools/f16_raster_reference.py pyramid` that PYR-1
 compares against (decision 12: "an independent twin of the {1,3,3,1}/8 filter")   Blocks: 24 (presence request), 26 (first consumer:
 fills `GPUTransparencyParams::pyramidLevels`, samples the pyramid)
-Status: ready (round 2 corrected)
+Status: ready (round 3 corrected). Size (directive S14, review m12; exception argued, split point named): one portable header, two
+compute kernels of a few lines each (the Hi-Z reduce pattern), one module modelled on `hiz_builder`, one capture kernel and its size
+rule, one graph doctest; the PYR-1 key and its seven variants are runner invocations of one key kind (about 6 min GPU), the presence run
+is 20 s — about one agent-day. Split point if it overruns: the variants other than `@overflow` / `@apple9`, the presence run and the budget
+rotation move to a "23c: pyramid matrix, presence and budget" ticket; the pass, the capture path and PYR-1 on `pyr-checker@levels` stay
+here.
 
 Objective: a compute pass "Opaque colour pyramid" builds, from the lit and fogged opaque image of the frame, an RGBA16F mip chain with
 the declared {1, 3, 3, 1}/8 filter; it enters the graph only while something requests it AND both its pipelines are final (directive
@@ -23,15 +29,17 @@ Contracts touched:
 - `GPUOpaquePyramidParams` (`src/renderer/gpu_types.h`, F16 section of ticket 02: `u32 srcSize[2]` (0), `dstSize[2]` (8), `dstLevel`
   (16), `levels` (20), then the corruption word, `static_assert(sizeof == 32)`): written here, layout owned by 02 (R1). The
   `--debug-opaque-pyramid-corrupt box` switch is read from a NAMED word, never from a pad: requested from 02 in round 2 as `u32 corrupt`
-  (24) replacing `pad[0]` (`OPAQUE_PYRAMID_CORRUPT_NONE = 0`, `OPAQUE_PYRAMID_CORRUPT_BOX = 1`), `u32 pad` (28) — this ticket does not
-  start before the name is in 02's table.
+  (24) replacing `pad[0]` (`OPAQUE_PYRAMID_CORRUPT_NONE = 0`, `OPAQUE_PYRAMID_CORRUPT_BOX = 1`), `u32 pad` (28) — now in 02's table
+  (02:88, :302).
 - Consumers read the level count from `OpaquePyramid::levels()`; the copy into `GPUTransparencyParams::pyramidLevels` (offset 112) is
   done by ticket 26, the first consumer, through the Transparency module's parameter upload (glass review m4: this ticket does not touch
   `TransparencyPasses`, so it does not depend on 09a).
 - NEW `shaders/opaque_pyramid.metal`, two kernels, 16×16 threadgroups, every loop bounded:
   - `opaque_pyramid_level0`: for each pixel of the logical render size reads the incoming HDR with integer coordinates (never normalised
     against the backing size, rule of `shaders/reflection_common.h:249-250`) and writes level 0: `min(max(rgb, 0), 65504)`, non-finite
-    → 0, alpha 1.
+    → 0, alpha 1. The non-finite test is an integer test on the bit pattern (`(as_type<uint>(x) & 0x7f800000u) == 0x7f800000u`), never
+    `isfinite` / `isnan`, because the library is built in fast math (`cmake/App.cmake:91-92`), where the compiler may fold float
+    classification away (review m13).
   - `opaque_pyramid_reduce`: destination texel `(x, y)` of level `l` = `sum_{r,c in -1..2} w[r+1] w[c+1] * src(clamp(2x+c, 0, sw-1),
     clamp(2y+r, 0, sh-1))` read from level `l-1` with `read(coord, level)` (precedent `shaders/hiz.metal:53-61`), `w = {1,3,3,1}/8`,
     rows summed first, float32 arithmetic, one write per texel (the hardware rounds to half). With `corrupt == OPAQUE_PYRAMID_CORRUPT_BOX`
@@ -67,11 +75,29 @@ Contracts touched:
   key: `GraphKey` (`src/app/engine.h:293-316`) gains `u64 pyramidResources = OpaquePyramid::version()` (filled at
   `engine.cpp:1885-1904`; a change takes the existing recompile path `:1905-1910`).
 - Capture seam: `--capture-linear-signal opaque` (the pass's source HDR) and `opaque-pyramid` with `--capture-linear-level N` (names
-  owned by ticket 03, N12; selection added to the capture chain `src/app/engine.cpp:2432-2438`; the level capture binds a texture view of
-  level N, `MTL::Texture::newTextureView`, created once per capture). A capture frame on which the pass is absent (not requested, or not
-  yet final without `--pipeline-sync`) exits 1 naming the signal (03's run-time rule: never a black capture).
-- Pipelines and archive: 2 compute descriptors (`opaque_pyramid_level0`, `opaque_pyramid_reduce`); targeted update with `--function`
-  (Commands); +2 descriptors of the archive budget (decision 13: 2663 → <= 2876).
+  owned by ticket 03, N12; selection added to the capture chain `src/app/engine.cpp:2432-2438`). Level capture path (review m3, directive
+  S13: owned by this ticket): today the slot is sized at the render size (`linearCapture_->prepareFrame(…, renderWidth, renderHeight, …)`,
+  `src/app/engine.cpp:1873`; `slot.width = width`, `src/platform/metal/linear_capture.cpp:108`) and a source narrower than the slot throws
+  (`linear_capture.cpp:135-138`), so a level-N capture (N >= 1) could never pass. Changes, all in this ticket:
+  - `src/app/engine.cpp:1873`: with signal `opaque-pyramid`, `prepareFrame` receives the level-N size `opaquePyramidLevelSize(renderWidth,
+    N)` × `opaquePyramidLevelSize(renderHeight, N)` (the portable header above; level 0 is the logical render size, so N = 0 is unchanged).
+  - `src/platform/metal/linear_capture.{h,cpp}`: `LinearCapture::Config` gains `u32 level` (from `--capture-linear-level`, 0 otherwise);
+    with signal `opaque-pyramid` the constructor (`linear_capture.cpp:51-58`) requests a second compute descriptor `capture_linear_hdr_level`
+    (no function constant) instead of `capture_linear_hdr`, whose descriptor and use stay byte-identical for every other signal; the
+    graph source stays the WHOLE mip chain (`addToGraph(graph, pyramidRef)`, one `TextureRef`, read at `StageDispatch`, no per-level graph
+    access) and the level is chosen inside the kernel; the size check of `:135-138` compares the slot with the level's size
+    `max(source->width() >> level, 1)` × `max(source->height() >> level, 1)`; the per-frame extent upload (`:112-115`) writes four words
+    `{width, height, level, 0}` for the level kernel (two words, unchanged, for the existing one).
+  - `shaders/linear_capture.metal`: NEW `kernel void capture_linear_hdr_level(constant uint4& extentLevel [[buffer(0)]], device float4*
+    output [[buffer(1)]], texture2d<float, access::read> source [[texture(0)]], uint2 pixel [[thread_position_in_grid]])`: `if (any(pixel
+    >= extentLevel.xy)) return; output[pixel.y * extentLevel.x + pixel.x] = source.read(pixel, extentLevel.z);` — a level read by mip index
+    (precedent `shaders/hiz.metal:60-63`), no texture view and no new allocation; `capture_linear_hdr` is not edited.
+  - A capture frame on which the pass is absent (not requested, or not yet final without `--pipeline-sync`) exits 1 naming the signal
+    (03's run-time rule: never a black capture); a level N >= `levels` exits 1 too (refused at run time, the level count depends on the
+    render size).
+- Pipelines and archive: 3 compute descriptors (`opaque_pyramid_level0`, `opaque_pyramid_reduce`, and the capture kernel
+  `capture_linear_hdr_level`, requested only with `--capture-linear-signal opaque-pyramid`); targeted update with `--function` (Commands);
+  +3 descriptors of the archive budget (decision 13: 2663 → <= 2876).
 - Report (schema 13, object `transparency`, fields owned by ticket 03): `pyramid_levels`, `pyramid_width`, `pyramid_height`,
   `pyramid_bytes` (0 when absent), `pyramid_deferred_frames_total`.
 - Runner (04's `tools/f16_check.py`, decals review M6, directive R25): key `pyr-checker@levels` of kind "pyramid" — eleven `opaque-pyramid`
@@ -80,7 +106,9 @@ Contracts touched:
   `--debug-opaque-pyramid-corrupt box`, which must fail PYR-1. Variants `@overflow`, `@apple9`, `@rt`, `@temporal`, `@f14`, `@async`,
   `@transients` (engine-argument suffixes, Commands).
 - Consumers of the pyramid: the Transparency fragment (tickets 26–29, `StageFragment`, trilinear sampler, clamp to edge), the linear
-  capture, `tools/f16_raster_reference.py` (ticket 25).
+  capture (level path above), `tools/f16_raster_reference.py` (ticket 25). Consumers of the changed capture code: every
+  `--capture-linear` user keeps `capture_linear_hdr` and its two-word extent (byte-identical descriptor; proved by `archive_check` "full"
+  and the unchanged `hdr` captures of the identity runs).
 
 Fixture: `pyr-checker` (rig of the validation bench of ticket 04, added by this ticket): no transparent surface. Backdrop = UNLIT
 (`MATERIAL_FLAG_UNLIT`, library material, 04's convention) quads at z = -3 m, colour `L(x, y) = 2.0 if (floor((x + 4.8) / 0.4) +
@@ -95,8 +123,9 @@ the pyramid needs no environment; with 0 the launcher rule `src/core/launch_opti
 
 F16 path matrix:
 - meshlet: `pyr-checker@levels` (PYR-1).
-- indexed overflow: `pyr-checker@overflow` (`--debug-meshlets 1 --debug-meshlets-corrupt count`; the meshlet check exits 1 by design,
-  `tools/f15_transport_overflow_check.sh:4-5`, accepted by the runner's overflow rule): the pass reads the HDR after the overflow fallback
+- indexed overflow: `pyr-checker@overflow` (04's `--variant overflow` switch = `--debug-meshlets 1 --debug-meshlets-corrupt count`; the
+  meshlet check exits 1 by design, `tools/f15_transport_overflow_check.sh:4-5`, accepted by the runner's overflow rule; directive S5 /
+  review m4: no transparent instance in the rig, nothing of 13b is needed): the pass reads the HDR after the overflow fallback
   (`visibility_renderer.cpp:615`); PYR-1 on that run's own `opaque` capture.
 - forced Apple9: `pyr-checker@apple9` (`--force-family apple9 --pipeline-sync`): PYR-1 on its own captures, and every level 0 ULP against
   the native run (no preset-dependent pass in this configuration, N2; no Apple10 feature used).
@@ -118,8 +147,11 @@ F16 path matrix:
 - async-compute and graph-transients: `pyr-checker@async` (`--debug-async-compute`) and `@transients` (`--debug-graph-transients`):
   validation silent, levels 0 ULP against the plain run.
 - split encoding: N/A (acts only on the indexed Forward pass).
-- scenes without the feature: every existing check without the flag: pass name absent from `--dump-graph` and from report `passes`,
-  `pyramid_bytes` 0, `pyramid_deferred_frames_total` 0, 0 px.
+- scenes without the feature (directive S9, on the visibility path): the Sponza D2 command (decision 13, `--render-path visibility`),
+  `tools/f15_check.py --run --expect green --only base-grid-sun --only specular-grid-env --only transmission-rtoff` (F15 material
+  scenarios) and `tools/f13_f14_check.py --run --only fog-slicing --only fog-homogeneous-oracle` (F13/F14 corpus subset): pass name absent
+  from `--dump-graph` and from report `passes`, `pyramid_bytes` 0, `pyramid_deferred_frames_total` 0, no pyramid descriptor requested,
+  0 px against 01b; `tools/visual_check.sh` 0 px stays the forward-path regression, not the absence proof.
 
 Reference: `tools/f16_raster_reference.py pyramid` (ticket 25: numpy float32 twin of the two kernels, written from decision 12 and this
 text, never from the MSL, applied to the engine's own previous level as PYR-1 states; deterministic, no noise). Independent validation of
@@ -140,13 +172,24 @@ Ticket-specific acceptance:
       report's `passes`), `pyramid_deferred_frames_total` > 0 and equal to the number of frames without the pass, exactly one extra
       `FrameGraphCompile` when the pipelines become final — negative control: the same run with `--pipeline-sync` reports
       `pyramid_deferred_frames_total == 0`.
-- [ ] absence: `tools/visual_check.sh` 8 benches 0 px; graph dump of Sponza D2 has no pyramid pass; descriptor count of scenes without
-      the flag unchanged (`archive_check` "full": no miss, no new compile; `PIPELINES requests` of those runs unchanged).
+- [ ] absence (directive S9): the visibility-path set of the matrix — Sponza D2 graph dump without a pyramid pass, the F15 and F13/F14
+      runs' reports with `pyramid_bytes == 0` and unchanged `PIPELINES requests`; descriptor count of scenes without the flag unchanged
+      (`archive_check` "full": no miss, no new compile); `tools/visual_check.sh` 8 benches 0 px (regression) — negative control: the same
+      Sponza command with `--debug-opaque-pyramid` must show the pass in `--dump-graph` (the absence check can fail).
+- [ ] level capture path (review m3): `pyr-checker@levels` captures every level 0..10 at its own size (1280×720 → 640×360 → … → 1×1;
+      1920×1080 → … → 1×1, the odd sizes 45 → 22 and 135 → 67 included) without the size exception; the `hdr` capture of `pyr-checker`
+      is byte-identical before / after this ticket (the existing kernel untouched) — negative control: the level-1 capture with the slot
+      left at the render size (the pre-change rule, local patch, recorded, not committed) must throw `invalid_argument` and exit 1.
 - [ ] validation layers silent with the flag (API + shader validation; `tools/visual_check.sh` with `EXTRA_ARGS`).
 - [ ] budget of decision 13: "Opaque colour pyramid at 1080p <= 0.50 ms, <= 24 MiB" — GPU p50 of the pass's own `passes[]` entry in the
       B arm of the band tool's rotation (pyramid only: the depth copy is 23b's row) and `pyramid_bytes`.
 
-Feasibility: PYR-1 level 0 is a clamp and one half rounding on both sides (exact); a level >= 1 texel is a float32 sum of 16 products of
+Feasibility: PYR-1 level 0 is a clamp and one half rounding on both sides — exact UNDER TWO PRECONDITIONS (review m13), checked on the
+first capture of `pyr-checker@rt` and `@f14` (the RGBA32F sources; on the RGBA16F unlit chain level 0 is a copy): (i) the GPU's float →
+half conversion on the texture write rounds to nearest even, as the twin's numpy `astype(float16)` does (MSL's default conversion
+rounding; not measured yet); (ii) the non-finite → 0 rule survives the fast-math build (guaranteed by the bit-pattern test above, not by
+`isfinite`). The check: level 0 against the twin at 0 ULP on those two captures before any other level is evaluated; a mismatch stops the
+ticket for a rounding analysis (the precondition is a fact to establish, never a reason to relax PYR-1). A level >= 1 texel is a float32 sum of 16 products of
 half inputs rounded once to half (relative 2^-11) on the engine side and evaluated in float32 by the twin: the difference is one half
 rounding plus float32 summation order (below 2^-20), inside 2^-10 with the 2^-14 floor for near-zero texels. Memory: 1920×1080 RGBA16F is
 15.82 MiB, the full chain 21.09 MiB (ratio 4/3) plus heap alignment: under 24 MiB (the depth copy has its own row, decision 13). Work: 2.07 M
@@ -166,7 +209,11 @@ only forces presence). D2 band: the pass is absent on Sponza D2 and no shader Sp
 Commands (one GPU process at a time; captures with `--pipeline-sync` except the presence run, the report must show `fallbackDraws == 0`;
 the runner takes the GPU lock itself and is never wrapped in `gpu_lock.py`):
 - `cmake --build build/linux && ctest --test-dir build/linux -R "opaque_pyramid|render_graph"`;
-  `cmake --build build/linux --target metal_syntax_check` (2 min, no GPU).
+  `cmake --build build/linux --target metal_syntax_check` (2 min, no GPU; covers `linear_capture.cpp`).
+- absence (S9): `python3 tools/gpu_lock.py build/release/phosphor <Sponza D2 arguments> --frames 8 --dump-graph build/f16-check/t23/d2.dot
+  --report build/f16-check/t23/d2.json`; `uv run ... python -I tools/f15_check.py --run --expect green --only base-grid-sun --only
+  specular-grid-env --only transmission-rtoff --out build/f15-t23`; `python3 -I tools/f13_f14_check.py --run --only fog-slicing --only
+  fog-homogeneous-oracle --out build/f13f14-t23` (about 8 min GPU).
 - PYR-1 and its control: `uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --run --expect green
   --only pyr-checker@levels --out build/f16-check/t23` (12 captures + 12 control captures of about 5 s each, 2 min GPU); the per-capture
   command the runner prints is `build/release/phosphor --scene procedural --bench 2 --material-scenario pyr-checker --render-path
@@ -181,8 +228,8 @@ the runner takes the GPU lock itself and is never wrapped in `gpu_lock.py`):
   capture> --frames 60 --no-pipeline-archive --report build/f16-check/t23/presence.json` (20 s), then its `--pipeline-sync` twin.
 - archive: run once with `--harvest-pipelines build/f16/pyr/raw.json`, normalise with `jq -S '.libraries |= map(.path =
   "@PHOSPHOR_METALLIB@")'`, then `python3 tools/filter_pipeline_harvest.py RAW --constant 28 --function opaque_pyramid_level0 --function
-  opaque_pyramid_reduce --skip-present shaders/pipelines.mtl4-json --output KEPT` (`--constant` is a required argument of the tool,
-  `tools/filter_pipeline_harvest.py:107`; `--function` keeps the two constant-free kernels, `:108`), `python3
+  opaque_pyramid_reduce --function capture_linear_hdr_level --skip-present shaders/pipelines.mtl4-json --output KEPT` (`--constant` is a
+  required argument of the tool, `tools/filter_pipeline_harvest.py:107`; `--function` keeps the three constant-free kernels, `:108`), `python3
   tools/merge_pipeline_harvests.py --output MERGED shaders/pipelines.mtl4-json KEPT`, `jq -S . MERGED > shaders/pipelines.mtl4-json`;
   `tools/archive_check.sh build/release build/reference-release`, `tools/hitch_check.sh build/release`.
 - `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (also with `EXTRA_ARGS=--debug-async-compute`
@@ -209,8 +256,8 @@ in each report), 0 px, 0 ms; the two new pipelines are requested only when the p
 is unchanged.
 
 ## Proposed additions (for the planner)
-- Ticket 02 (R1): name the corruption word of `GPUOpaquePyramidParams`: `u32 corrupt` (24) replacing `pad[0]`, constants
-  `OPAQUE_PYRAMID_CORRUPT_NONE = 0` / `OPAQUE_PYRAMID_CORRUPT_BOX = 1`, `u32 pad` (28), with its `offsetof` doctest.
+- None. (The round-2 request is applied: 02's table has `GPUOpaquePyramidParams::corrupt` at 24 and the `OPAQUE_PYRAMID_CORRUPT_*`
+  constants; the Contracts text above cites them.)
 
 ## Round 1 changes
 M2 (fixture and temporal variant run with `--reflections off`, unlit path, N10), M5 / N12 (capture names only, no ids), M10 / A1
@@ -234,3 +281,15 @@ level 0; budget row of the pyramid only); PYR-1 control now has a numeric expect
 - R19: every command checked against `src/core/launch_options.cpp` (`--lighting restir` with `--rt on`; environment 0 with denoise off;
   temporal upscaler without any lighting option).
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).
+
+## Round 3 changes
+- Review m3 / directive S13: the level capture path is owned here and named in Contracts — slot sized at the level (`engine.cpp:1873`),
+  level-aware size check (`linear_capture.cpp:135-138`), a new `capture_linear_hdr_level` kernel reading the whole mip chain by mip index
+  (no texture view), the existing capture kernel and descriptor byte-identical; acceptance with a failing control; +1 descriptor.
+- Review m13: PYR-1 level 0's "0 ULP" rests on two preconditions (RNE float → half on the texture write; non-finite → 0 under fast math,
+  now a bit-pattern test), checked on the first `@rt` / `@f14` capture before anything else.
+- Review m4 / directive S5: `--variant overflow` is 04's own; `pyr-checker` has no transparent instance; 13b is not an edge.
+- Review m12 / directive S14: size exception argued in the Status line, split point (23c) named.
+- Directive S9: absence on the visibility path (Sponza D2, F15 material scenarios, F13/F14 fog cases) with a failing control; the stale
+  02 proposal is removed (applied).
+

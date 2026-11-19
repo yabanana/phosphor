@@ -8,7 +8,7 @@ exclusion predicate of the candidate kernels inside "Meshlet candidates" (A7) th
 presence set that gains "raster-transport instance"; 09b — the Transparency pass and its unlit fragment draw the routed instances; 13a —
 the vertex-stage skip of the three opaque overflow passes (`forward_surface_vs`) whose predicate this ticket extends; 23 —
 `OpaquePyramid::setRequested`, the pyramid this ticket requests   Blocks: 25b (`--transmission` routes), 26, 43
-Status: ready (round 2 corrected)
+Status: ready (round 3 corrected)
 
 Objective: `--transmission rt|probes|raster|auto` selects, per material, the transport of its specular transmission. A transmissive
 surface routed to the raster transport is absent from the visibility buffer and is drawn by the Transparency pass (with the unlit
@@ -25,10 +25,22 @@ Contracts touched:
     MATERIAL_FLAG_SCENE_THICKNESS) || routeAll)`; `routeAll` = effective transport Raster. Host side: the enum `TransmissionTransport
     { Auto, Rt, Probes, Raster }` and `effectiveTransmission(requested, rtActive)` (Auto → Rt when RT is active, else Probes) are ticket
     03's (`src/core/launch_options.h`); this ticket consumes them and fills the report field `transmission_effective`.
-- GPU carrier of `routeAll`: bit 2 of the reserved constant `TRANSPARENCY` (index 28), `TRANSPARENCY_ROUTE_TRANSMISSIVE = 4`, frozen by
-  ticket 02, set together with bit 1 (`TRANSPARENCY_RASTER_TRANSPORT = 2`) only when the effective transport is Raster and at least one
-  live instance references a transmissive material. Undefined = 0 = no routing code. Bit 3 (`TRANSPARENCY_FRAGMENT = 8`, N6) is set by
-  ticket 09b on Transparency-pass pipelines only.
+- GPU carriers (bits of the reserved constant `TRANSPARENCY`, index 28, frozen by ticket 02; review m8 / directive S13, the rule written
+  here once):
+  - bit 1 `TRANSPARENCY_RASTER_TRANSPORT = 2` is set while `rasterTransportInstances() > 0`, i.e. while at least one live instance
+    references a material for which `rasterTransportMaterial(flags, extensionIndex, routeAll)` is true — in EVERY transport mode: a BLEND
+    transmissive material or a liquid (`MATERIAL_FLAG_SCENE_THICKNESS`, 28) is routed under `auto`, `rt` and `probes` too (decision 07's
+    table). It compiles the routing code (the predicate's BLEND / scene-thickness clauses) and the raster branches that consumers key on
+    (26's pyramid serving rule).
+  - bit 2 `TRANSPARENCY_ROUTE_TRANSMISSIVE = 4` (the GPU carrier of `routeAll`) is set only when, in addition, the effective transport is
+    Raster (`--transmission raster`) and at least one live instance references a transmissive material; bit 2 is never set without bit 1.
+  - Hence the opaque-side values 2 / 3 (bit 1 without bit 2: blended transmissive or liquid instances under `auto` / `rt` / `probes`, with or
+    without bit 0's blended surfaces) and 6 / 7 (both bits, `--transmission raster`), and the Transparency-pass values 10 / 11 and 14 / 15
+    (bit 3 added by 09b). Undefined = 0 = no routing code. Bit 3 (`TRANSPARENCY_FRAGMENT = 8`, N6) is set by ticket 09b on
+    Transparency-pass pipelines only.
+  - Doctest (in `tests/test_transmission_route.cpp`): the constant computed from (mode, RT, routed-instance kinds) for the 40 table rows
+    never has bit 2 without bit 1, and has bit 1 exactly when the routed count is non-zero — negative control: the same doctest with bit 1
+    derived from `routeAll` alone must fail on the `auto` + BLEND-transmissive row.
 - `src/core/launch_options.cpp`: ticket 03 parses the option and refuses `rt` without `--rt on`, `probes` with `--rt on`, `raster` with
   `--transparency off`, without the visibility path and with `--lighting-denoise metalfx` (A6). Nothing is added here. A blended
   transmissive material or a liquid with `--transparency off` keeps the F15 routing (identity criterion).
@@ -68,8 +80,11 @@ Contracts touched:
 - Support report (user story 21; 03's entry `rasterTransport`, "listed per routed material by 24"): `FeatureSupport`
   (`src/renderer/material_support.h:63-69`) gains `std::string transport` ("rt" | "probes" | "raster", empty for other features), filled
   for the transmission feature by `buildSupportReport` (`:84-86`, new argument: the effective transport and the material's routing) and
-  written by `supportToJson`; a material on the raster transport lists the `rasterTransport` ids instead of the RT-only ids of
-  `material_support.cpp:151-154`.
+  written by `supportToJson` ONLY when non-empty (review m15: the key `"transport"` is omitted for an empty value, so every existing
+  materials-JSON entry of a non-transmission feature is byte-identical; unit test next to the existing `supportToJson` cases of `tests/test_gltf_materials.cpp:691,802`: a report without a
+  transmissive material serialises to the same string as before the change, and a transmissive one gains exactly one `"transport"` key —
+  negative control: writing `""` for empty values must fail the first assertion); a material on the raster transport lists the
+  `rasterTransport` ids instead of the RT-only ids of `material_support.cpp:151-154`.
 - Report `transparency` (schema 13, fields owned by ticket 03): this ticket fills `transmission_effective`,
   `raster_transport_materials` (referenced materials) and `raster_transport_instances`.
 - `tools/f15_check.py` (directive R14, glass review M6; the F15 tools stay unedited otherwise): new repeatable option `--engine-arg ARG`
@@ -102,7 +117,8 @@ Transparency pass appear and disappear). Variant `/mirror=1`: the slab scaled (-
 
 F16 path matrix:
 - meshlet: `route-glass --transmission raster` equals `route-twin-blend` (both drawn by ticket 09b's unlit fragment): 0 ULP.
-- indexed overflow: both rigs + `--debug-meshlets 1 --debug-meshlets-corrupt count` (`@overflow`): the pair equal at 0 ULP and
+- indexed overflow: both rigs + 04's `--variant overflow` switch (`--debug-meshlets 1 --debug-meshlets-corrupt count`, `@overflow`;
+  directive S5: the switch waits for nothing): the pair equal at 0 ULP and
   `raster_transport_instances` identical to the meshlet run — holds with 13a alone (both rigs' transparent instances take the same path
   and are skipped by the opaque overflow passes); the stronger check that the routed instances are DRAWN indexed (`route-glass@overflow`
   == the meshlet `route-glass` capture, OVF-1's unlit criterion, 0 ULP) needs 13b's indexed transparent draw and is run by whichever of
@@ -130,7 +146,10 @@ F16 path matrix:
 - partial render: N/A — no new raster work beyond tickets 09b / 12 (routed triangles are counted by 12's cap like blended ones).
 - async-compute and graph-transients: `route-glass --transmission raster` with each flag (`@async`, `@transients`): 0 ULP against the
   run without it. Split encoding: N/A.
-- scenes without the feature: every F15 transmission and transmissive-shadow key with the default auto (below).
+- scenes without the feature (directive S9, on the visibility path): every F15 transmission and transmissive-shadow key named below with
+  the default auto (F15 material scenarios), the Sponza D2 command and `tools/f13_f14_check.py --run --only fog-slicing --only
+  fog-homogeneous-oracle`: constant 28 undefined, no Transparency or pyramid pass in `--dump-graph`, `raster_transport_instances == 0`,
+  0 px (0 ULP for the three named F15 captures).
 
 Reference: none external. The twin rig is the reference (same code path downstream of the routing); the routing table is checked by
 the doctest against decision 07's table transcribed by hand in the test.
@@ -173,7 +192,7 @@ struct or payload growth; two constant bits (frozen by 02).
 
 Commands (every capture `--pipeline-sync`, report `fallbackDraws == 0`; the runners take the GPU lock themselves, every other GPU run under
 `python3 tools/gpu_lock.py`):
-- `cmake --build build/linux && ctest --test-dir build/linux -R "transmission_route|launch_options|material_support|scene_store|f15"`;
+- `cmake --build build/linux && ctest --test-dir build/linux -R "transmission_route|launch_options|gltf_materials|scene_store|f15"`;
   `cmake --build build/linux --target metal_syntax_check`.
 - `uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --run --expect green --only route-glass --only
   route-twin-blend --only route-mixed --only route-glass@overflow --only route-twin-blend@overflow --only route-glass@apple9 --only
@@ -238,3 +257,11 @@ glass), bit 2 now frozen in 02.
 - R19: every command checked against `src/core/launch_options.cpp` (`--lighting restir` / `--shadows rt` with `--rt on`; denoise custom
   with environment > 0; no temporal upscaler with lighting options; the F15 keys keep their own `--rt` settings).
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).
+
+## Round 3 changes
+- Review m8 / directive S13: the bit rule is written once — bit 1 while `rasterTransportInstances() > 0` (every mode), bit 2 only with
+  the effective Raster transport and a transmissive instance, never without bit 1 — with the resulting constant values (2 / 3, 6 / 7; 10 /
+  11, 14 / 15) and a doctest with a failing control.
+- Review m15: `supportToJson` omits an empty `transport` (existing materials JSON byte-identical), with a unit test and control.
+- Directive S5: `@overflow` from 04's switch. Directive S9: absence on the visibility path.
+

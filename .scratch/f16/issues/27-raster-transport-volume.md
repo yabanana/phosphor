@@ -4,7 +4,7 @@ binding this ticket extends; 09b — the Transparency stages `transparency_mesh`
 (directive N7); 25 / 25b — the reference (steps 4, 8, controls `no-offset`, `attenuation-distance-doubled`) and the common engine
 arguments, backdrop and variant suffixes of the raster keys; 04 — bench class and runner; 01a — GPU lock, band tool; 01b — baselines
 (`build/reference-f16-base`, `build/f16-base/phosphor`)   Blocks: 27b, 28, 29, 43, 45
-Status: ready (round 2 corrected). Split already made: the foreground test and the off-screen fallback (RAS-5) are ticket 27b; the opaque
+Status: ready (round 3 corrected). Split already made: the foreground test and the off-screen fallback (RAS-5) are ticket 27b; the opaque
 depth they read is ticket 23b's.
 
 Objective: a transmissive surface with a volume on the raster transport samples the pyramid at the projection of its exit point `P +
@@ -68,24 +68,31 @@ F16 path matrix:
 - indexed overflow: `ras-volume-slab@overflow` and `ras-absorption@overflow` (`--debug-meshlets 1 --debug-meshlets-corrupt count`):
   same thresholds, reference fed with that run's `opaque` capture; proves that `transparency_vs` and `transparency_mesh` give the same
   world thickness (with a mesh-local thickness the 0.2 m / 0.1 m slabs would refract and absorb over 1.0 m and both gates would fail).
-  These keys need 13b's indexed transparent draw: registered here with `pending: "13b"` and run by whichever of 13b and 27 lands second
-  (directive R5; decals review: 27 → 13b was a gate-only edge).
+  These keys use 04's `--variant overflow` switch (directive S5) and need 13b's indexed TRANSPARENT draw: registered here with `pending:
+  "13b"` and run by whichever of 13b and 27 lands second (directive R5; decals review: 27 → 13b was a gate-only edge).
 - forced Apple9: `ras-volume-slab@apple9` (`--force-family apple9 --pipeline-sync`): RAS-1 against the reference fed with the Apple9 run's
   own `opaque` capture (the custom denoiser is preset-dependent, N2: no native identity asserted), `fallbackDraws == 0`.
 - `--rt on/off`: gates at `--rt off`; `ras-volume-slab@rt` (`--rt on --shadows rt --lighting restir --reflections rt`, accepted with
   `--rt on`, `launch_options.cpp:1364,1371-1373`): RAS-1 thresholds with that run's `opaque` capture.
 - reconstruction: native = gates. MetalFX temporal: N/A — raster glass is not tested under MetalFX temporal (directive N10). MetalFX
   denoised: N/A — `--transmission raster` refused there (A6).
-- fog/atmosphere/clouds: `ras-volume-slab@fog`: declared, not exact (decision 05: exact only when the offset is zero); measured against
-  ticket 17's reference and reported, no gate; it needs 17's bindings and runs in whichever of 17 / 27 lands second (R5).
-- mirrored instances: `ras-volume-slab@mirrored` (`/mirror=1`: slab 0 with scale (-1, 1, 1) × its own scale): 0 px against the rig (a
-  yawed box mirrored in its local X is the same solid; `volumeScale` uses column norms, sign-free; the front face follows the mirrored
-  rule).
+- fog/atmosphere/clouds: `ras-volume-slab@fog` (directive S12, review M3): 25b's `@fog` suffix on 25b's R11 arguments, a report-only key
+  (`"gated": False`): measured and published — HDR and 8-bit images, per-slab mean and p99 of the HDR glass pixels next to the unfogged
+  `ras-volume-slab@model` capture, 0 validation messages, `fallbackDraws == 0`, no non-finite or negative pixel — never compared with a
+  reference (none models a raster row with fog: the `@fog` run has the atmosphere's sun and environment, which ticket 25's tool refuses,
+  and ticket 17's reference models unlit constant panes; decision 05 is exact only at zero offset anyway). It needs 17's bindings and runs
+  in whichever of 17 / 27 lands second (R5: `pending: "17"`).
+- mirrored instances: `ras-volume-slab@mirrored` (25b's `/mirror=1`: slab 0's model matrix `M · S`, `S = scale(-1, 1, 1)` applied in its
+  local space, review m16; the slab keeps its world position x = −0.75): 0 px against the rig (a yawed box mirrored in its local X is the
+  same solid; `volumeScale` uses column norms, sign-free; the front face follows the mirrored rule). A world-space `S · M` would move slab
+  0 onto slab 1's place and is not what the rig does.
 - runtime activation: covered by 24's `route-toggle` (same pipelines, re-run by 26) and by 27b's `ras-volume-toggle` (built on this
   ticket's rig); N/A here.
 - partial render: N/A — as ticket 26.
 - async-compute and graph-transients: `ras-volume-slab@async`, `@transients`: 0 ULP against the plain capture.
-- scenes without the feature: identity block.
+- scenes without the feature (directive S9, on the visibility path): the Sponza D2 command, `tools/f15_check.py --run --expect green --only
+  transmission-rtoff --only transmission-attenuation` and `tools/f13_f14_check.py --run --only fog-slicing --only fog-homogeneous-oracle`:
+  no Transparency or pyramid pass, `pyramid_bytes == 0`, 0 px against 01b; identity block.
 
 Reference: RAS-1: `tools/f16_raster_reference.py render` (ticket 25, steps 1-4, 6, 8-11, the mask counting front faces only, N8, with the
 control flags `lod-zero` and `no-offset`), deterministic. RAS-3: closed form: `b = capture(ras-absorption/clear=1) * c^(0.1 / d)` per
@@ -140,7 +147,7 @@ Commands (every capture `--pipeline-sync`, report `fallbackDraws == 0`; the runn
 - `uv run ... python -I tools/f16_check.py --run --expect green --only ras-volume-slab@model --only ras-absorption --only
   ras-thin-rough@model --only ras-thin-smooth@model --only ras-blended-pane@model --out build/f16-check/t27` (about 2 min GPU), then
   `ras-volume-slab@apple9 @rt @mirrored @async @transients`, `ras-volume-slab/double-sided=1` (and the `@overflow` keys when 13b is
-  merged, `@fog` when 17 is).
+  merged; `--report-only --only ras-volume-slab@fog` when 17 is); the S9 absence set above (about 10 min GPU).
 - published keys: `uv run ... python -I tools/f15_check.py --run --only transmission-roughness-ior --only transmission-attenuation --only
   transmission-single-sided --engine-arg=--transmission --engine-arg=raster --out build/f15-raster-t27` (about 3 min GPU, Mitsuba
   references reused from the F15 cache).
@@ -178,3 +185,11 @@ boundaries discarded: no longer a proposal), N17 (01, 04 added).
   by whichever of 13b / 27 lands second; 25 / 25b listed explicitly (reference and arguments); "01" split into 01a / 01b.
 - R24: the cost check uses the band tool's rotation with the `/bg=1` twin. R19: every command checked against
   `src/core/launch_options.cpp`.
+
+## Round 3 changes
+- Review M3 / directive S12: `ras-volume-slab@fog` is a report-only key on 25b's `@fog` suffix (R11 arguments plus fog, accepted by the
+  launcher), measured and published, no reference comparison; the round-2 "against ticket 17's reference" wording is withdrawn.
+- Review m16: the mirror is 25b's local `M · S` (slab 0 keeps x = −0.75), stated with the reason the 0 px claim needs it.
+- Directive S5: the `@overflow` keys use 04's switch; `pending: "13b"` is for the indexed transparent draw. Directive S9: absence checked on
+  the visibility path.
+

@@ -1,6 +1,6 @@
 # 15a: Sun visibility on transparent fragments (part a): one lite shadow ray in the fragment (LIT-2 @rt)
-Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS`, the light list and the remapped `sunIndex`; 02 — the slots 18 `TF_TLAS`, 19 `TF_IFT`, 20 `TF_SHADOW` of `src/renderer/transparency_bindings.h` and the `GPUTransparencyParams` flag `TRANSPARENCY_PARAM_SUN_RT` (R1: cited, not declared here); 13b — `SceneRenderer::encodeIcb` and the indexed table: the declared fallback of the timebox draws every blended instance of RT scenes through it (a real dependency of the fallback, not only of a gate); 03 — `--debug-transparency-corrupt visibility` and the support id `rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers` (requested in round 2); 04 — bench rig and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `lit-shadow/alpha=0.5@rt`, R5), 26 (the raster transport traces the same ray), 43
-Status: ready (round 2 corrected). First of two files split from ticket 15 (15a ray, 15b CSM; 15b does not depend on 15a); one
+Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS`, the light list and the remapped `sunIndex`; 02 — the slots 18 `TF_TLAS`, 19 `TF_IFT`, 20 `TF_SHADOW` of `src/renderer/transparency_bindings.h` and the `GPUTransparencyParams` flag `TRANSPARENCY_PARAM_SUN_RT` (R1: cited, not declared here); 03 — `--debug-transparency-corrupt visibility` and the support id `rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers` (requested in round 2); 04 — bench rig and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig). Conditional, not an index edge (directive S7): 13b — only if the timebox fallback below is taken, its branch draws through 13b's always-built every-frame "Transparent ICB" (switch `TransparencyPasses::indexedEveryFrame`) and waits for 13b; the normal path and every gate of this ticket need no 13b (the forced-overflow validation of the indexed linked pipeline moved to 19, R5)   Blocks: 19 (runs the lit OVF-1 gate on `lit-shadow/alpha=0.5@rt` and the forced-overflow validation of this ticket's indexed linked pipeline, R5), 43, 45, 46 (26 traces the same ray but its Blocked-by line names no 15a: no edge)
+Status: ready (round 3 corrected). First of two files split from ticket 15 (15a ray, 15b CSM; 15b does not depend on 15a); one
 agent-day with the timebox below.
 
 Objective: when RT is active and `--shadows` is not off, the sun term of a transparent fragment is multiplied by the visibility of one
@@ -50,9 +50,11 @@ Contracts touched:
   `rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers`, 03), measured and reported, not gated.
 
 F16 path matrix:
-- meshlet: LIT-2 @rt below. indexed overflow: this ticket's linked render pipeline `{transparency_vs, transparency_lit_rt_fs}` is
-  validated here (acceptance: API + shader validation with forced overflow); the lit OVF-1 gate on `lit-shadow/alpha=0.5@rt` needs
-  44c's D07 fix and is run by ticket 19 (R5).
+- meshlet: LIT-2 @rt below. indexed overflow: this ticket creates the linked render pipeline `{transparency_vs, transparency_lit_rt_fs}`
+  (requested and compiled here: `--no-pipeline-archive` validation of its compile below) and whichever of 13b / 15a lands second puts
+  it into 13b's indexed draw (14a's rule); the forced-overflow run that makes it draw needs 13b's draw and is ticket 19's (R5,
+  round-3 review M5: API + shader validation with `--variant overflow` on `lit-shadow-alpha1@rt`), and so is the lit OVF-1 gate on
+  `lit-shadow/alpha=0.5@rt`, which also needs 44c's D07 fix.
 - forced Apple9: `lit-shadow@rt` pair with `--force-family apple9 --pipeline-sync`, same gate on the pair (both forced; the opaque sun
   mask kernel is not preset-dependent, N2), `fallbackDraws == 0`.
 - `--rt on/off`: this ticket is the RT half; `--rt off` is 15b.
@@ -66,8 +68,10 @@ F16 path matrix:
   hitch.
 - partial render: N/A — no imageblock change.
 - async-compute and graph-transients: `lit-shadow-alpha1@rt` with each flag == plain capture, 0 ULP.
-- scenes without the feature: no transparent pipeline, no table: `pipelines.measured.requests` and the RT memory category equal to
-  main on D2; `visual_check` 0 px.
+- scenes without the feature (directive S9: on the visibility path): no transparent pipeline, no table: `pipelines.requests` equal to
+  main on Sponza D2 (decision 13's command, both binaries) and `tools/f16_exact.sh` PFM `cmp`-identical to `build/f16-baseline/exact`;
+  the `f15_check` keys `transmissive-shadow-pane-sun@rt` (which exercise `declareTraceReads`' default stage) keep their states.
+  `visual_check` ×4 is the forward regression only.
 
 Fixture `lit-shadow-opaque` / `lit-shadow-alpha1` (bench of 04; 1280×720, 128 frames, capture frame 127, fixed timestep, seed 1,
 static, environment 0; N11: the casters are opaque, only the receiver pane is blended):
@@ -101,8 +105,8 @@ Ticket acceptance:
       move: recorded).
 - [ ] RT counters of the fragment rays: `opaqueAlphaTests` contribution 0 (the casters are opaque instances); API + shader validation
       0 messages on `lit-shadow-alpha1@rt` with `--no-pipeline-archive`.
-- [ ] Forced overflow (`--debug-meshlets 1 --debug-meshlets-corrupt count`) on `lit-shadow-alpha1@rt`: the indexed linked pipeline
-      draws (exit code 1 only with the self-check reason "overflow"), API + shader validation 0 messages, `fallbackDraws == 0`.
+- [ ] The indexed linked pipeline `{transparency_vs, transparency_lit_rt_fs}` compiles with `--no-pipeline-archive` (PIPELINES failures
+      0, `pipelines.measured.compilerCalls` counts it) on `lit-shadow-alpha1@rt`; its forced-overflow draw is validated by 19 (R5).
 - [ ] `declareTraceReads` default-stage callers unchanged: `tools/f15_check.py` transmissive-shadow keys `@rt` green.
 
 Feasibility: outside the bands the visibility is 0 or 1 in both paths, so LIT-2 reduces to LIT-1 (14a). Penumbra of the opaque path:
@@ -124,22 +128,31 @@ environment is 0, so `--reflections off --lighting-denoise off` is accepted with
 - `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (5 min CPU; `tests/test_pipeline_key.cpp`
   gains a linked mesh descriptor case)
 - `python3 -I tools/f16_check.py --run --expect green --only lit-shadow@rt --out build/f16-check/t15a` (opaque seeds 1 and 2, alpha1,
-  control: 4 captures, 2 min GPU); `--variant overflow --validate --only lit-shadow-alpha1@rt` (1 capture, 1 min); `--family apple9 --only
-  lit-shadow@rt` (1 min)
+  control: 4 captures, 2 min GPU); `--family apple9 --only lit-shadow@rt` (1 min)
 - `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 python3 tools/gpu_lock.py build/release/phosphor --scene procedural --bench 2
   --material-scenario lit-shadow-alpha1 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting legacy --gi off
   --reflections off --ao off --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 8
   --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive` (validation, 20 s)
-- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (+ the two graph debug flags, 9 min);
+- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph
+  debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
+  `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t15a` and `cmp` against `build/f16-baseline/exact`
+  (≈2 min); the D2 `PIPELINES` request count of both binaries (decision 13's D2 command with `--frames 8 --warmup 0` in place of its frame counts, plus `--report`; two runs, 1 min);
   `tools/hitch_check.sh build/release`; `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I
   tools/f15_check.py --run --only transmissive-shadow-pane-sun@rt --expect green` (3 min); D2 band `python3 -I tools/f16_band.py run
   --out build/f16-band/t15a --arm base=build/f16-base/phosphor --arm new=build/release/phosphor` (10 min, quiet, AC).
 Timebox and fallback: one day for the combination F16-S5 did not cover: a statically linked intersection function in a **mesh**
 pipeline whose fragment also writes an explicit imageblock (F16-S5 used a vertex + fragment pipeline without imageblock,
 `bench/f16_spike/s5_fragment_lookups.cpp:510-528`). Fallback fixed in advance (spec "Lighting of transparent fragments", decision 06
-"Linking"): blended instances of RT scenes are drawn by the indexed vertex + fragment pipeline `{transparency_vs,
-transparency_lit_rt_fs}` inside the Transparency pass in every frame (13b's `encodeIcb`; no object-stage culling: declared cost, measured
-on `lit-shadow` and on "four panes"); the same gates apply.
+"Linking"; directive S7): blended instances of RT scenes are drawn by the indexed vertex + fragment pipeline `{transparency_vs,
+transparency_lit_rt_fs}` inside the Transparency pass in every frame through **13b's always-built every-frame "Transparent ICB"**
+(a second per-slot ICB of `GpuSceneBuffers` filled by a second "Draw build" dispatch whose gate word is a persistent 1, executed by
+`SceneRenderer::encodeIcb` with 13b's `indexedTable`; selected by 13b's host switch `TransparencyPasses::indexedEveryFrame`, which
+this fallback sets whenever RT is active and `--shadows` is not off, so no meshlet transparent draw is encoded there; 13b's
+`--debug-transparency-indexed` exercises the same path). The overflow ICB is
+not usable: `scene_draw_build` resets its commands in every non-overflow frame (`shaders/gpu_scene.metal:184-197`). No object-stage
+culling: declared cost, measured on `lit-shadow` and on "four panes"; the same gates apply; the fallback branch waits for 13b (the
+conditional dependency of the Blocked-by line). Support id: `transparent_draws_indexed_every_frame` (03's fallback-only id) with the
+scope "RT scenes" recorded in its reason.
 Out of this ticket: the lit OVF-1 gate on this rig (19, R5); the CSM lookup (15b); blended casters and the lite-ray rule (18a); particles' shadow ray (35a, compute); DDGI (16);
 fog (17); soft shadows on transparent fragments and the transmittance map on transparent receivers (declared limits of decision 06).
 
@@ -161,3 +174,16 @@ control that can fail; D07 dependency), M2/A6 (no column points at ticket 21), N
 - R7: the linked pipelines are in 22's readiness set; a run-time BLEND edit in an RT scene waits for them.
 - Key naming made consistent: `lit-shadow/alpha=0.5@rt` (was also written `lit-shadow-half@rt`); its `/bg=1` twin named.
 - R19: command lines checked against the launcher.
+
+## Round 3 changes
+
+- OIT review M5 / directive S7: the timebox fallback draws through 13b's always-built every-frame "Transparent ICB" (second per-slot
+  ICB, gate word a persistent 1, switch `TransparencyPasses::indexedEveryFrame`; 13b's names), not through the overflow ICB, whose commands `scene_draw_build` resets in every
+  non-overflow frame (`shaders/gpu_scene.metal:184-197`); the 15a ← 13b edge is no longer an index edge: it is conditional on the
+  fallback branch and stated as such in the Blocked-by line.
+- R5 (consequence of the removed edge): the forced-overflow validation of the indexed linked pipeline needs 13b's draw and moves to
+  ticket 19, which lands after 13b and 15a; this ticket keeps the `--no-pipeline-archive` compile of that pipeline.
+- OIT review m14: `visual_check` runs four times (plain and each of the three graph debug flags).
+- Directive S9: "scenes without the feature" runs on the visibility path (Sponza D2 request count, `tools/f16_exact.sh`, the F15
+  transmissive-shadow keys).
+- Directive S13: Blocks line = the reverse of the Blocked-by lines (19, 43, 45, 46); 26 removed (its line names no 15a).

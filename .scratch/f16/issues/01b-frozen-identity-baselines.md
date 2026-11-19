@@ -1,6 +1,6 @@
 # 01b: Frozen native and forced-Apple9 identity baselines of main 06750122
-Roadmap: method (F16.1–F16.4)   Blocked by: 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/f16_apple9.sh`, `tools/f16_corpus_freeze.sh` run every step below   Blocks: every ticket that states "0 px", "0 ULP", "state unchanged" or a forced-Apple9 identity against main (02–46, directives N2, N17)
-Status: ready (round 2 corrected) — nothing built or captured yet. Split from ticket 01 (directive R6): the baselines half, about one
+Roadmap: method (F16.1–F16.4)   Blocked by: 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/f16_apple9.sh`, `tools/f16_corpus_freeze.sh` run every step below   Blocks: 02, 03, 04, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 25b, 26, 26b, 27, 27b, 28, 29, 31a, 33b, 35a, 35b, 37, 38a, 38b1, 38b2, 38c, 39, 40, 41, 43, 44a, 44b, 44c, 45, 46 (the reverse of their Blocked-by lines: every ticket that states "0 px", "0 ULP", "state unchanged" or a forced-Apple9 identity against main, directives N2, N17; 05, 25, 30, 31b, 32, 33a, 34, 36, 42 state why they need no baseline)
+Status: ready (round 3 corrected) — nothing built or captured yet. Split from ticket 01 (directive R6): the baselines half, about one
 agent-day of wall time (≈ 5 h of GPU).
 
 Objective: a frozen clone of main 06750122 (`build/f16-base/`, sha256 of phosphor, metallib and archive in
@@ -28,8 +28,14 @@ Gates (no decision-12 id: reproduction of a recorded state):
       `--pipeline-sync`, 0 fallback draws, 0 validation lines (`build/a9-sync` of F15) — negative control: the same six without
       `--pipeline-sync` show fallback draws on the native side (the F15 battery limit, `docs/F15_HANDOFF.md:307-319`), proving the
       comparison is sensitive to compile timing.
-- [ ] Every forced-Apple9 record carries `hardware.effective_capabilities` = apple9 and `fallbackDraws == 0` — negative control: the
-      `--force-family` flag removed from one `f16_exact.sh` case (local run, not kept) must give `effective_capabilities` = apple10.
+- [ ] Every forced-Apple9 record carries the effective family apple9 and 0 fallback draws, read per suite (OIT review m1): `f16_exact.sh`
+      and `f16_apple9.sh` (six scenarios and corpus rig) from their per-case reports (`hardware.effective_capabilities`,
+      `src/diagnostics/bench_report.cpp:290`; `pipelines.measured.fallbackDraws`) — `f16_exact.sh` writes `--report <OUTDIR>/<case>.json`
+      per case since 01a (round 3); `visual_check` writes no report (`tools/visual_check.sh:46-47`), so its eight logs are read instead:
+      the line `GPU family: physical …, effective apple9 (--force-family apple9 …)` (`src/app/engine.cpp:204-205`) and the `PIPELINES …
+      fallbacks 0 (draws 0)` summary line — negative control: the `--force-family` flag removed from one `f16_exact.sh` case (local run,
+      not kept) must give `effective_capabilities` = apple10 in its report, and the same removal on one `visual_check` bench must print
+      `effective apple10` in its log.
 - [ ] The manifest verifies (`shasum -a 256 -c`) after the last step — negative control: one byte changed in a copy of one PFM fails it.
 
 Identity: 0 px by construction (no engine source changed); resolve module N/A.
@@ -44,7 +50,8 @@ Commands (base binary only; every GPU command through `python3 tools/gpu_lock.py
    shaders/phosphor-archive.metallib > build/f16-base/binaries.sha256` (≈ 15 min CPU).
 1. `BENCH8_ARGS="--instances 100000" python3 tools/gpu_lock.py tools/visual_check.sh <base build dir> build/reference-f16-base --update`
    (Release; captures are comparable only in the same mode, CLAUDE.md F5 note), about 3 min.
-2. `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/f16-base build/f16-baseline/exact`, about 2 min, API validation only. Cases
+2. `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/f16-base build/f16-baseline/exact`, about 2 min, API validation only; each
+   case also writes `<case>.json` (01a's `--report`, read by the forced-Apple9 gate and by later absence checks). Cases
    (all with `--fixed-timestep --offscreen --no-ui --no-vsync --no-gpu-timing --render-path visibility --warmup 48 --frames 1 --capture
    X.png --capture-linear X.pfm`): `sponza-d2` = the D2 scene flags of 01a at `--resolution 1280x720 --day-length 64`; `cornell-restir` =
    `--bench 6 --rt on --shadows rt --lighting restir --gi ddgi --reflections rt --ao rtao --lighting-denoise custom --resolution 960x540`;
@@ -97,3 +104,10 @@ Out of this ticket: the tools (01a); every F16 comparison against these baseline
   three commands it runs); step 0 (the frozen clone) made explicit; the forced-Apple9 effective-family check and the manifest check
   added as gates with controls.
 - Directive R19: the five exactness cases are the F15 command lines that ran on 06750122 (accepted by the launcher).
+
+## Round 3 changes
+
+- OIT review m1: the forced-Apple9 record gate is readable for every suite — `f16_exact.sh` cases write reports (01a adds `--report`),
+  `f16_apple9.sh` already writes them, `visual_check` is read from its log (`GPU family: physical …, effective …`, `engine.cpp:204-205`, and
+  the `PIPELINES` line); the negative control covers both forms.
+- Directive S13: Blocks written out as the reverse of the Blocked-by lines (round-2 index; S6 adds no 01b edge).

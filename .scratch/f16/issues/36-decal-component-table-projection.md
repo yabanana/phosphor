@@ -2,8 +2,9 @@
 Roadmap: F16.4   Blocked by: 02 — `GPUDecal` (128 B, `reserved[2]` at 96), `DECAL_MAX`, `DECAL_TILE`, `DECAL_MASK_WORDS`,
 `DECAL_CHANNEL_*`, `DECAL_FLAG_ATTACHED` are frozen there; this ticket fills the rows, it does not lay them out.
 (No dependency on 01, 03 or 04: no option, no bench rig, no GPU capture, no timing.)
-Blocks: 37 (the pass uploads this table and runs this maths), 38b1, 38c, 39, 40, 41 (the hook and the references use the same header)
-Status: ready (round 2 corrected)
+Blocks: 37, 41, 45, 46 (exactly the tickets whose own Blocked-by line names 36, directive S13: 37 uploads this table and runs this
+maths, 41 edits `extractDecals` and `decal_math.h`; 38b1, 38c, 39, 40 include the header through 37 / 38b1, transitively)
+Status: ready (round 3 corrected) — half an agent-day, one result (portable table + header), one owner; nothing built yet.
 
 Objective: a `DecalComponent` on a root entity becomes, on the CPU, one row of a per-frame table of `GPUDecal` records sorted by
 (sort order, entity id), at most 64 rows with the excess counted; a header shared by C++ and MSL holds the projection, the box test
@@ -157,3 +158,18 @@ Normals: 40. Attachment and the meaning of `attachedTo`: 41. A file-level author
 - Checklist re-run: (1) half a day, one result (portable table + header), one owner; (2) file:line unchanged and re-verified
   (`components.h:15,17-21,24-30,32-43,87-95`, `scene_extract.cpp:40-76`, `cull_math.h:31-42`, `layer_blend.h:43-47`); (13) Blocked by
   02 only (no capture, no measurement: no 01a / 01b / 04 edge). No command line touches the launcher (doctests only, R19 N/A).
+
+## Names cited from 03 (directive R1)
+- `decals.rejected_last` (published by 37 from `DecalTable::rejected`): this ticket counts in it a singular box matrix (|det| < 1e-12),
+  a free decal whose entity carries a `HierarchyComponent` or `MotionComponent`, and a set `attachedTo` before 41 (41 replaces the last
+  rule by its incarnation / slot rules). 03's row 129 says only "free decals under a hierarchy or motion component" (review round 3
+  m13): reported to the 01–13 lane so 03's definition names every rejection reason of 36 and 41; this ticket follows 03's text.
+
+## Round 3 changes
+- Review round 3 m8 / directive S13: the Blocks line equals the reverse of the Blocked-by lines (37, 41, 45, 46); 38b1, 38c, 39, 40
+  reach the header through 37 / 38b1 and are no longer listed.
+- Review round 3 m13: the rejection reasons counted in `decals.rejected_last` are listed and reported to 03 (owner of the field's
+  definition); no rule changes here.
+- Checklist re-run: (1) half a day, one owner; (2) file:line unchanged (`components.h:15,17-21,24-30,32-43,87-95`,
+  `scene_extract.cpp:40-76`, `cull_math.h:31-42`, `layer_blend.h:43-47`, `CMakeLists.txt:106`, `tests/CMakeLists.txt:28`); (3)–(7)
+  doctests 1–8 with controls 6 and 7; (11) commands unchanged (no launcher command); (13) Blocked by 02 only. Status updated.

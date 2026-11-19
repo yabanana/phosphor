@@ -2,7 +2,7 @@
 Roadmap: F16.3   Blocked by: 31b — the pool dump (`--debug-particles-dump`, with `"step"`); 32 — the order dump and the slice rule the
 depth-tie band uses; 31a — `particle_resim_cli` and the `particles-budget` rig; 04 — bench class, `tools/f16_check.py`,
 `THRESHOLDS["PAR-4"]` / `["PAR-4b"]`; 01a — GPU lock   Blocks: 33b, 35a, 35b
-Status: ready (round 2 corrected). Split of ticket 33 (directive N16): this part is the CPU reference, the normative appearance contract
+Status: ready (round 3 corrected). Split of ticket 33 (directive N16): this part is the CPU reference, the normative appearance contract
 and the red keys; the engine raster is 33b.
 
 Objective: `tools/f16_particles_reference.py`, written from the appearance contract below and never from the MSL, renders the read-back pool
@@ -65,11 +65,27 @@ static particles: velocity 0, spread 0, jitters 0, gravity scale 0, drag 0, life
   --pipeline-sync --debug-particles 300 --debug-particles-dump DIR` (the check, the dump and `particles.drawn_last` all at frame 299, step
   300). Expected count: the dump's alive count (all in front of the near plane).
 
-F16 path matrix: the tool is CPU-only; the columns apply to the fixtures as inputs; each is run and gated by 33b (variants `@overflow`,
-`@apple9`, `@rt`, `@async`, `@transients`, `@temporal`, `@sort-off` declared here as engine-argument suffixes).
+F16 path matrix (review m14: every column filled; this ticket changes no engine code, so each column says what the TOOL accepts or does
+and which ticket gates the engine run; the variants `@overflow`, `@apple9`, `@rt`, `@async`, `@transients`, `@temporal`, `@sort-off` are
+declared here as engine-argument suffixes and run by 33b):
+- meshlet: the red keys of this ticket run on the mesh path (`--geometry-path mesh`, the runner's capture command); the tool reads the
+  dump, not the geometry path.
+- indexed overflow: N/A for the tool (the dump and the `--particles off` background are path-independent inputs); `@overflow` = 04's
+  `--variant overflow` switch (directive S5, no 13b edge), run by 33b on the sparse key.
+- forced Apple9: N/A for the tool (no device code); `@apple9` declared, run by 33b (0 px against native: no preset-dependent pass).
+- `--rt on/off`: N/A for the tool (unlit particles, the background is the engine's own capture); `@rt` declared, run by 33b.
 - reconstruction: the `@temporal` variant (unlit path, `--post --upscaler temporal`, N10) is declared for the reactive check of 33b;
-  jittered snapshots are accepted (the reference applies `jitterPixels` to the projection).
-- scenes without the feature: a dump without particles returns the background unchanged (self-test).
+  jittered snapshots are accepted (the reference applies `jitterPixels` to the projection; self-test: a snapshot with a 0.5-pixel jitter
+  moves the disc centres by exactly 0.5 px). MetalFX denoised: N/A — excluded from F16 (B3).
+- fog / atmosphere / clouds: N/A here — the fixtures run without media (the unlit, unfogged appearance contract); the fog term of the
+  reference is 35b's `--fog DIR`, the lighting term 35a's `--light`.
+- mirrored instances: N/A — particles are not instances.
+- runtime activation: N/A for the tool; the late image key `particles-image-late` (33b) is evaluated by this tool on that run's own dump
+  and background (step-index pairing, R13).
+- partial render: the PAR-4b count is independent of the surface triangle count (self-test (e), R12); the `particles-cap` rig is 33b's.
+- async-compute and graph-transients: N/A for the tool; `@async` / `@transients` declared, run by 33b (0 px against the plain capture).
+- scenes without the feature: a dump without particles returns the background unchanged (self-test); engine absence is 31a's visibility-
+  path set (directive S9).
 
 Reference (of the reference): deterministic, noise 0, Python 3.13 + numpy. Modelled approximations: none beyond the appearance contract
 (the reference composites every fragment in exact order; the blending-array merge is the engine's declared approximation). Independent
@@ -133,3 +149,11 @@ culling", defined by the contract), m14 / A3 (particle triangles counted against
 - R19: fixture flags checked against `src/core/launch_options.cpp` (environment 0 stated).
 - Dependencies (R5): 31b, 32, 31a, 04, 01 with their reasons.
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).
+
+## Round 3 changes
+- Review m14: the path matrix fills every column (test of the tool, or N/A with the reason and the ticket that runs the engine variant);
+  self-test of the jitter added to the reconstruction column.
+- Review m2: this ticket already hands `particles-cap` to 33b (directive S13: 33b owns it); ticket 12's stale sentence "the
+  `particles-cap` rig itself (33a, …)" (`issues/12-…:133`) is reported to the 01–13 lane.
+- Directives S5 (`@overflow` from 04) and S9 (absence on the visibility path) stated.
+

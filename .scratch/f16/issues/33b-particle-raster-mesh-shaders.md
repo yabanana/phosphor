@@ -7,7 +7,12 @@ readiness list and held-frame state; 02 — the particle-draw slots of the "Tran
 `TF_PARTICLE_DRAWN`) and `GPUParticleDrawRange`; 03 —
 option value `--debug-particles-corrupt skip-group`, report fields `particles.drawn_last`, `transparency.deferred_draws`; 01a — GPU lock, band
 tool; 01b — baselines; 04 — runner   Blocks: 35a, 35b, 45
-Status: ready (round 2 corrected). Split of ticket 33 (directive N16): this part is the engine raster.
+Status: ready (round 3 corrected). Split of ticket 33 (directive N16): this part is the engine raster. Size (directive S14, review m12;
+exception argued, split point named): one mesh function (four vertices per thread, the 2D-grid pattern of `meshlet_mesh_direct`), one
+fragment that calls 09b's insertion function, a one-thread argument kernel, one reservation call, all against keys and a reference that 33a
+already wrote red; the ten keys are runner invocations (about 6 min GPU) — about one agent-day. Split point if it overruns: the
+`particles-cap` rig with its `no-reservation` control, the `@temporal` reactive item and the late key `particles-image-late` move to a
+"33c: particle cap and activation checks" ticket; the raster, PAR-4 and PAR-4b on `particles-budget@count` stay here.
 
 Objective: particles of the pool are drawn by one indirect mesh draw into the Transparency pass, after the blended surfaces, in the draw
 order of ticket 32, as view-plane-aligned quads with the analytic soft disc, alpha-blended (blending-array insertion) or additive (a row with
@@ -90,9 +95,12 @@ Fixtures: those of ticket 33a (`particles-image-sparse`, `particles-image-dense`
 
 F16 path matrix:
 - meshlet: the gated captures.
-- indexed overflow: sparse key + `--debug-meshlets 1 --debug-meshlets-corrupt count`: pool, order and draw-argument dumps byte-identical
-  to the meshlet run, PAR-4 evaluated against the reference with that run's own `--particles off` background; `particles-cap@overflow`:
-  the same counts as the meshlet run (12's admission is computed in overflow frames too).
+- indexed overflow: `particles-image-sparse@overflow` (04's `--variant overflow` switch = `--debug-meshlets 1 --debug-meshlets-corrupt
+  count`; directive S5 / review m4: the particle draw is one mesh draw of the Transparency pass in every frame, independent of 13b's indexed
+  draw of transparent INSTANCES, so the key waits for nothing of 13b): pool, order and draw-argument dumps byte-identical to the meshlet run,
+  PAR-4 evaluated against the reference with that run's own `--particles off` background; `particles-cap@overflow`: the same counts as the
+  meshlet run (12's admission is computed in overflow frames too; this key's surface bursts are transparent instances, so it needs 12's
+  indexed admission, which 12 delivers on 13b: it runs once 12 is merged, a real edge already listed).
 - forced Apple9: sparse key + `--force-family apple9`: `fallbackDraws == 0`, PAR-4 passes, 0 px (8 bit) against the default-family
   capture (no preset-dependent pass, N2).
 - `--rt on/off`: sparse key + `--rt on`: 0 px against `--rt off` (unlit particles, unlit backdrop).
@@ -116,9 +124,13 @@ F16 path matrix:
 - partial render: `particles-cap@count` (counts above, exact); `particles-budget@count` (131 072 particle triangles reserved, S = 0) and
   `particles-budget/n=1048576@count` (2 097 152 reserved) run twice each: captures byte-identical run to run.
 - async-compute and graph-transients: sparse key with each flag: 0 px against the plain capture.
-- scenes without the feature: `tools/visual_check.sh` 0 px; a scene with a blended material and no emitter: capture 0 ULP before / after
-  this ticket and `transparentTriangleBudget` = the whole cap; `--particles off` on the sparse key: 0 ULP against the same scene without
-  emitters.
+- scenes without the feature: on the visibility path (directive S9): the Sponza D2 command, `tools/f15_check.py --run --expect green
+  --only base-grid-sun --only specular-grid-env` and `tools/f13_f14_check.py --run --only fog-slicing --only fog-homogeneous-oracle`: no
+  particle draw, no Transparency pass, 0 px against 01b; `tools/visual_check.sh` 0 px (forward regression); a scene with a blended material
+  and no emitter: capture 0 ULP before / after this ticket and `transparentTriangleBudget` = the whole cap; `--particles off` on the sparse
+  key: 0 ULP against the same scene without emitters; `--transparency off` on the sparse key (review m10, 31a's rule): no particle module,
+  no reservation (`setParticleCapacity` is never called), `particles.effective == false` with the inactive reason, the image equals the
+  scene without emitters (0 ULP).
 
 Reference: `tools/f16_particles_reference.py` (ticket 33a), deterministic (noise 0); PAR-4b count from the same tool (`count`); the
 `particles-cap` surface counts from ticket 12's portable suffix-rule twin (doctest) fed with the rig's triangle list and the budget above.
@@ -194,8 +206,9 @@ specular-grid-env`, and the additions-only `jq` diff of `shaders/pipelines.mtl4-
 - (Answered in round 2 by the 02 / 03 owner: `GPUParticleDrawRange`, `TF_PARTICLE_DRAW_RANGE` (13), `TF_PARTICLE_DRAWN` (14), the
   `transparentTriangleBudget` row naming 33b's `setParticleCapacity` call, `particles.drawn_last` and `transparency.deferred_draws` with
   first user 33b; ticket 12 declares `setParticleCapacity`, called here.)
-- Ticket 20a: an additive emitter in the particle clip (`clip-particles-light`), so that the declared "additive particles: no reactive" is
-  visible in the temporal metrics (M9); the `particles-image-sparse@temporal` item runs in whichever of 20a / 33b lands second.
+- (Round 3: the particle clip is 35b's, directive S11; 35b's `clip-particles-light` contains an additive emitter as proposed here. The
+  clip is native, so the "additive particles do not raise the reactive mask" declaration stays tested by this ticket's
+  `particles-image-sparse@temporal` item, which runs in whichever of 20a / 33b lands second.)
 - An image bound for the forced-overflow run with particles is not in decision 12 (this ticket compares dumps exactly and applies PAR-4 to
   that run).
 
@@ -222,3 +235,12 @@ ticket 12's cap, `particles-cap` exact check, 12 in the header), N17 (01, 03, 04
 - Directive R20: the particle draw is encoded only with final pipelines (deferred draws counted); held frames show the last stepped pool.
 - Directive R10: no redundant state (culling off is the stream's, only 09b's winding is set).
 - Dependencies (R5): 02 added (slots), 12's reason restated (the reservation call and the cap rig); 33a, 09a / 09b, 32, 31a, 03, 01, 04 kept.
+
+## Round 3 changes
+- Review m12 / directive S14: the size exception is argued in the Status line with the split point (33c) named.
+- Review m10: `--transparency off` behaviour stated (31a's rule: no module, no reservation, image of the scene without emitters).
+- Review m4 / directive S5: `@overflow` from 04's switch; the particle overflow key needs no 13b edge; `particles-cap@overflow` depends on
+  12 (already an edge).
+- Review m2 / directive S13: `particles-cap` is owned here (12's stale sentence reported to its lane). The clip proposal is redirected to
+  35b (directive S11). Directive S9: absence on the visibility path.
+

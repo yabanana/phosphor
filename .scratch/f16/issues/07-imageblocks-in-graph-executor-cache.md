@@ -1,6 +1,6 @@
 # 07: Explicit imageblocks in the graph, executor and pipeline cache, with the capacity predicate
-Roadmap: F16.1   Blocked by: 02 — `src/renderer/oit_layout.h` (`imageblockFits`, `OitBlendingArray`, `OIT_*` constants); 03 — the probe option `--debug-imageblock N`; 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/syntax_check_macos.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 09a, 09b (the Transparency pass declares its explicit imageblock through this API), 12, 33b
-Status: ready (round 2 corrected) — nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 02 — `src/renderer/oit_layout.h` (`imageblockFits`, `OitBlendingArray`, `OIT_*` constants); 03 — the probe option `--debug-imageblock N`; 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/syntax_check_macos.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 09a, 09b, 12, 13b (each declares or checks the explicit imageblock through this API: pass declaration, `imageblockSampleLength` on the pipeline descriptor), 45, 46 (33b reaches it through 09a / 09b, not by its own line)
+Status: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: a raster pass can declare an explicit imageblock of N bytes per sample; the graph compiler refuses (hard error with every size
 in the message) a render group whose tile size, explicit bytes and colour attachments fail `imageblockFits`, or whose colour formats are
@@ -132,3 +132,9 @@ struct, including decision 01's nested-struct negative control (09b); partial re
   re-checked (`render_graph.h:228-252`, `tbdr_passes.cpp:114,180`, `metal_graph_executor.cpp:399-406`, `engine.cpp:2393`).
 - Directive R19: the probe command (`--debug-imageblock` with `--frames` on the visibility path) is accepted by 03's rule and has no
   lighting flag.
+
+## Round 3 changes
+
+- No round-3 review item targets this ticket (OIT review: every precision item satisfied).
+- Directive S13: Blocks regenerated as the reverse of the Blocked-by lines (09b and 13b now name 07 for `imageblockSampleLength`; 45, 46
+  added; 33b removed: its line reaches 07 only through 09a / 09b).

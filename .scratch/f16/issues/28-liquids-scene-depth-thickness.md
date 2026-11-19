@@ -4,9 +4,9 @@ feature bit; 27b — the foreground test and the edge fade it reuses; 23b — th
 A8) and its consumer mask; 06 — material description version 2 (the version bump this field joins); 02 — `MATERIAL_FLAG_SCENE_THICKNESS`
 (bit 5); 03 — the support ids of the liquid; 25 / 25b — the declared terms (steps 8-9) the closed-form reference reuses, the common
 engine arguments and variant suffixes; 04 — bench class and runner; 01a — GPU lock, band tool; 01b — baselines
-(`build/reference-f16-base`, `build/f16-base/phosphor`)   Blocks: 43, 45 (and 29 only for the dispersive-liquid branch, see below: no
-edge)
-Status: ready (round 2 corrected). Owner item C2 answered "in" (2026-11-19).
+(`build/reference-f16-base`, `build/f16-base/phosphor`)   Blocks: 43, 45
+Status: ready (round 3 corrected). Owner item C2 answered "in" (2026-11-19). (The dispersive-liquid branch is shared with 29 without an
+edge: written by whichever of 28 / 29 lands second, see Contracts.)
 
 Objective: a transmission + volume material whose thickness source is the scene depth (a liquid) always uses the raster transport and
 takes its path length from one lookup of the opaque depth copy at the fragment's own pixel (decision 07 as ratified by directive R17);
@@ -90,8 +90,8 @@ expected path is the base rig's.
 F16 path matrix:
 - meshlet: RAS-4 on `ras-liquid-flat-bed` and `ras-liquid-flat-bed/hint=0`.
 - indexed overflow: both rigs + `--debug-meshlets 1 --debug-meshlets-corrupt count` (`@overflow`): same thresholds (the copy holds the bed
-  drawn by the overflow fallback; with the Hi-Z it would be empty). They need 13b's indexed transparent draw: `pending: "13b"`, run by
-  whichever of 13b / 28 lands second (R5).
+  drawn by the overflow fallback; with the Hi-Z it would be empty). They use 04's `--variant overflow` switch (directive S5) and need 13b's
+  indexed TRANSPARENT draw: `pending: "13b"`, run by whichever of 13b / 28 lands second (R5).
 - forced Apple9: `ras-liquid-flat-bed@apple9` (`--force-family apple9 --pipeline-sync`): RAS-4 against the closed form (the reference
   does not read the opaque capture: the bed is unlit and the closed form is absolute), `fallbackDraws == 0`; no native identity asserted
   (custom denoiser preset-dependent, N2).
@@ -101,14 +101,20 @@ F16 path matrix:
 - reconstruction: native = gate. MetalFX temporal: N/A — raster glass, liquids included, is not tested under MetalFX temporal (directive
   N10). MetalFX denoised: N/A — a liquid is always on the raster transport, which is unavailable there (A6, declared by 03: a liquid then
   composites with reactive 1 like any blended material, ticket 20a).
-- fog/atmosphere/clouds: N/A for the gate (the exact reference has no medium above the water); `@fog` variant measured against ticket
-  17's reference and reported, run by whichever of 17 / 28 lands second (R5).
-- mirrored instances: `/mirror=1` (the water plane with scale (-4.8, 1, 4.5)): 0 px against the rig.
+- fog/atmosphere/clouds: N/A for the gate (the exact reference has no medium above the water); `ras-liquid-flat-bed@fog` (directive S12,
+  review M3): 25b's `@fog` suffix on 25b's R11 arguments with `--transmission auto`, a report-only key (`"gated": False`): HDR and 8-bit
+  images, mean and p99 of the HDR water pixels next to the unfogged capture, 0 validation messages, `fallbackDraws == 0`, no non-finite or
+  negative pixel; no reference comparison (none models a raster row with fog; the round-2 "against ticket 17's reference" is withdrawn);
+  run by whichever of 17 / 28 lands second (R5: `pending: "17"`).
+- mirrored instances: `/mirror=1` (25b's local mirror `M · S`, `S = scale(-1, 1, 1)`: the water plane's matrix becomes scale (-4.8, 1, 4.5)
+  about its own centre (0, 0, -1.75), which it keeps; review m16): 0 px against the rig.
 - runtime activation: N/A here — the thickness source has no run-time edit path in F16 (`--material-overrides` acts at load only,
   `src/testbench/scene_viewer.cpp:59-79`); the appearance of the routed path and of the copy is tested by tickets 24 (`route-toggle`) and
   27b (`ras-volume-toggle`).
 - partial render: N/A. async-compute and graph-transients: the rig with each flag (`@async`, `@transients`), 0 ULP.
-- scenes without the feature: no material has the field: flags, feature bits and descriptors unchanged.
+- scenes without the feature: no material has the field: flags, feature bits and descriptors unchanged; on the visibility path (directive
+  S9): the Sponza D2 command, `tools/f15_check.py --run --expect green --only transmissive-shadow-water-sun@rt --only transmission-rtoff`
+  and `tools/f13_f14_check.py --run --only fog-slicing --only fog-homogeneous-oracle`: no copy, no pyramid, no Transparency pass, 0 px.
 
 Reference: `tools/f16_raster_reference.py liquid` (new subcommand, closed form only, no pyramid and no depth image): per ROI pixel `P` on
 the plane y = 0, `r = refract(-V, +Y, 1 / 1.33)`, `x = H / |r.y|`, `Q = P + r x`, `b = R + T_rgb(x) f(Q.x, Q.z)` with `R` and `T_rgb`
@@ -164,7 +170,7 @@ Commands (every capture `--pipeline-sync`, `fallbackDraws == 0`; the runners tak
 - red first: `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_check.py --run --expect
   red --only ras-liquid-flat-bed --only ras-liquid-flat-bed/hint=0 --out build/f16-check/t28-red` on the tree before the shader change,
   then `--expect green` with the same keys after it (under 1 min GPU); variants `@apple9 @rt @mirrored @async @transients` (and `@overflow`
-  when 13b is merged, `@fog` when 17 is).
+  when 13b is merged; `--report-only --only ras-liquid-flat-bed@fog` when 17 is).
 - regression of the earlier rigs: `... tools/f16_check.py --run --expect green --only ras-thin-rough@model --only ras-blended-pane@model
   --only ras-volume-slab@model --only ras-absorption --only ras-offscreen@fallback --only ras-foreground@model --out build/f16-check/t28`.
 - `uv run ... python -I tools/f15_check.py --run --expect green --only transmissive-shadow-water-sun@rt --only transmission-rtoff --out
@@ -206,3 +212,11 @@ proposals.
   blocks 29. The `@overflow` keys are `pending: "13b"` (R5). 02, 03, 25 / 25b listed explicitly; "01" split into 01a / 01b.
 - Directive R20: liquid draws wait for the copy and the pyramid. R24: cost check through the band tool with the `/bg=1` twin. R19:
   every command checked against `src/core/launch_options.cpp`.
+
+## Round 3 changes
+- Review M3 / directive S12: `ras-liquid-flat-bed@fog` is a report-only key on 25b's `@fog` suffix, measured and published without a
+  reference.
+- Review m16: `/mirror=1` is 25b's local `M · S` (the plane keeps its centre).
+- Directive S13: the Blocks line lists only real reverse edges (43, 45); the 28 / 29 dispersive branch, which is not an edge, moved to the
+  Status note. Directive S5: `@overflow` from 04's switch. Directive S9: absence on the visibility path.
+

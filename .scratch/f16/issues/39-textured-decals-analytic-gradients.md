@@ -1,16 +1,20 @@
 # 39: Textured decals with analytic gradients (DEC-5, DEC-6 textured)
 Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base
 references `build/reference-f16-base`, `build/f16-baseline/exact`; 02 — `GPUDecalFrame::ray00 / rayDx / rayDy /
-mipScale` (frozen there; this ticket fills them); 03 — `--debug-decals-corrupt quad-derivatives`; 04 — bench class (rigs below) and
-the runner key `dec-texture`, and the `decals` support id `decal_textures_isotropic_trilinear`; 38b1 — hook, `decal_apply.h`, decal stage, `tools/f16_reference.py decal`, guide-capture rigs; 38c — the
-overflow statements and `tools/f16_decal_overflow_check.sh` (DEC-6 textured form)
-Blocks: 40 (the normal texture uses these gradients and the sampler), 45, 46
-Status: ready (round 2 corrected)
+mipScale` (frozen there; this ticket reads them); 03 — `--debug-decals-corrupt quad-derivatives` and the `decals` support id
+`decal_textures_isotropic_trilinear`; 04 — bench class (rigs below), the runner key `dec-texture` and the DEC-6 key
+`dec-overflow-textured` (defined by 04, directive S3); 37 — `decalRayBasis` and `DecalPasses::prepareFrame`, the one writer of the ray
+basis and `mipScale` (directive S13), which this ticket's doctest pins; 38b1 — hook, `decal_apply.h`, decal stage, `tools/f16_reference.py
+decal`, guide-capture rigs; 38c — the overflow statements and the DEC-6 backend `tools/f16_decal_overflow.py` (textured form)
+Blocks: 40, 45, 46 (exactly the tickets whose own Blocked-by line names 39, directive S13; 40's normal texture uses these gradients and
+the sampler)
+Status: ready (round 3 corrected) — one agent-day, risky (timebox and fallback below), one result (textured decals with analytic
+gradients at every site), one owner. Nothing built yet.
 
 Objective: a decal samples its base-colour + alpha and occlusion-roughness-metallic textures at uv = decal.xy + 0.5 with explicit
 gradients computed analytically from the pixel's ray differential and the plane of the geometric normal, identically at every site; the
 textured result matches a trilinear reference (DEC-5) including at a depth discontinuity inside the footprint, and the forced-overflow
-capture matches the meshlet capture (DEC-6, textured form). One agent-day, risky: timebox and fallback below.
+capture matches the meshlet capture (DEC-6, textured form).
 
 ## Contracts touched
 - `src/renderer/decal_math.h` (36): `decalPositionGradients(P, Ng, pixel, eye, ray00, rayDx, rayDy)` -> dP/dx, dP/dy per pixel.
@@ -23,13 +27,16 @@ capture matches the meshlet capture (DEC-6, textured form). One agent-day, risky
   fragments `uint2(in.position.xy)` (38c). Doctests (`tests/test_decal_math.cpp`): against central finite differences (± 0.5 pixel) of
   the exact ray-plane intersection in double precision, 10 000 random planes / pixels / cameras, relative error <= 1e-3 away from the
   grazing clamp; the pixel-centre convention is pinned by a case that projects a known world point to pixel (17, 9) and checks
-  `ray00 + 17 rayDx + 9 rayDy` passes through it within 1e-6 relative — negative control: gradients without the plane term (`s rayDx`
-  only) must fail the 1e-3 bound on tilted planes.
-- `src/platform/metal/decal_passes.cpp` (37, `DecalPasses::prepareFrame`): fills `ray00`, `rayDx`, `rayDy` from the inverse of
-  `FrameConstants::viewProjection` (the matrix that rasterised the visibility buffer and that the resolve uses, `visibility_resolve.metal:146`,
-  so jitter is included) at render size, and `mipScale = exp2(mipBias)` of the frame. Reason: the resolve scales its UV gradients by
-  `exp2(p.mipBias)` (`visibility_resolve.metal:169-171`), the fragments by `exp2(temporal.mipBias)` (`shaders/forward_surface.inc:138-139`);
-  the hook sees neither parameter block, only `FrameConstants` and the frame block.
+  `ray00 + 17 rayDx + 9 rayDy` passes through it within 1e-6 relative, with `ray00`, `rayDx`, `rayDy` produced by 37's
+  `decalRayBasis` (`src/renderer/decal_scene.h`) from the inverse of the same view-projection (the doctest pins the WRITER, review round
+  3 m1) — negative controls: gradients without the plane term (`s rayDx` only) must fail the 1e-3 bound on tilted planes, and a basis
+  built at pixel corners (`x_ndc = 2 x / width − 1`) must fail the (17, 9) case.
+- Ray basis and `mipScale`: READ only (review round 3 m1, directive S13). Their one writer is 37 (`DecalPasses::prepareFrame` through
+  `decalRayBasis`, from the inverse of `FrameConstants::viewProjection`, the matrix that rasterised the visibility buffer and that the
+  resolve uses, `visibility_resolve.metal:146`, so jitter is included; `mipScale = exp2(mipBias)` of the frame). Why the hook needs
+  them: the resolve scales its UV gradients by `exp2(p.mipBias)` (`visibility_resolve.metal:169-171`), the fragments by
+  `exp2(temporal.mipBias)` (`shaders/forward_surface.inc:138-139`); the hook sees neither parameter block, only `FrameConstants` and the
+  frame block. This ticket changes nothing in `decal_passes.cpp`.
 - `shaders/decal_apply.h` (38b1): `constexpr sampler kDecalSampler(filter::linear, mip_filter::linear, address::clamp_to_edge)` — no
   anisotropy (the reference's rule), clamp (no wrap at the box border); `textures[index].tex.sample(kDecalSampler, uv, gradient2d(dx, dy))`
   through the bindless table every site already binds (`TextureHandle`, `shaders/material_shading.h:32-34`; precedent `sampleOr`, `:89-94`).
@@ -75,8 +82,12 @@ Texture T1, 256 x 256 RGBA8, procedural at load (no file): with u, v = (texel + 
 c = 0.5 + 0.25 s(u) s(v): R = c, G = 1 − c, B = 0.5 (stored sRGB-encoded), A = 1 − smoothstep(0.42, 0.48, |(u, v) − 0.5|) (linear).
 Texture T2 (ORM), 256 x 256, linear: R = 0.5 + 0.5 u, G = 0.2 + 0.6 v, B = step(0.5, u). Mips: the engine's `generateMipmaps`
 (`src/platform/metal/metal_texture_manager.cpp:96`).
-- `decal-textured`: D1 floor, centre (0, 0, 0.5), size (2.0, 2.0, 0.6), R_y(20 deg) R_x(−90 deg) (LOD about 0..1); D2 floor far,
-  centre (−1.5, 0, −1.2), size (3.0, 3.0, 0.6), R_x(−90 deg) (LOD about 1..2.5); D0 magnified, centre (1.2, 0, 1.8), size (0.3, 0.3, 0.6),
+- `decal-textured`: D1 floor, centre (0, 0, 0.5), size (2.0, 2.0, 0.6), R_y(20 deg) R_x(−90 deg) (LOD about 0..1); D2 far, centre
+  (−1.5, 0, −1.2), size (3.0, 3.0, 0.6), R_x(−90 deg): its box spans x in [−3, 0], z in [−2.7, 0.3], y in [−0.3, 0.3], so it covers
+  the far floor (LOD about 1..2.5) AND the foot of the wall z = −2 (x in [−3, 0], y in [0, 0.3]); on that wall strip the projection runs
+  along the wall plane (decal +Z = world +Y under R_x(−90 deg); decal +Y = world −Z), so on the wall v = (2.0 − 1.2) / 3 + 0.5 = 0.767
+  is constant and u = (x + 1.5) / 3 + 0.5 varies with x: a horizontally varying, vertically stretched footprint whose v gradient is 0 (review round 3 m12; the reference has the wall plane, so DEC-5 covers the
+  strip: it is part of the ROI, an intended grazing-projection case, not an accident); D0 magnified, centre (1.2, 0, 1.8), size (0.3, 0.3, 0.6),
   R_x(−90 deg) (LOD < 0); D3 over a step: receiver box 1.0 x 0.5 x 1.0 (stage grey) centred (2.2, 0.25, 0.3), decal centre
   (2.2, 0.3, 0.5), size (1.6, 1.6, 1.4), R_x(−90 deg): its footprint holds the box top, the floor around it and the depth edge between
   them. All four: T1 + T2, factors 1, opacity 1, channels colour | roughness | metallic | occlusion. 4 decals, applied in table order
@@ -113,7 +124,9 @@ depth (the 0.5 m step at about 4 m gives ~12 %; adjacent floor pixels differ by 
 - [ ] DEC-6 overflow (textured form) | meshlet capture vs forced indexed overflow capture | textured decals: mean abs (the F15 overflow
       rule) | <= 2e-3 — negative control: decal hook removed from the overflow fragment (`--debug-decals-corrupt no-overflow`); expected
       mean abs inside the footprints >= 0.1. Signals: `guide-albedo` (rgb) and `guide-material` (roughness, metallic, occlusion), each
-      channel separately, over the footprints of `decal-textured` (valid pixels of both captures).
+      channel separately, over the footprints of `decal-textured` (valid pixels of both captures). Realised as the runner key
+      `dec-overflow-textured` (defined by 04, bound here to `decal-textured`, directive S3) with the red control key
+      `dec-overflow-textured-no-overflow`; backend = 38c's `tools/f16_decal_overflow.py` (textured column of its comparator table).
 Ticket acceptance:
 - [ ] DEC-5's metric and threshold also on `guide-material` (roughness, metallic, occlusion from T2) and on ROI_edge alone (reported
       with the control's value next to it).
@@ -161,7 +174,8 @@ evidence of record is 46 rows 8-9 (not re-run here: no descriptor they use chang
 fields). Struct growth: none.
 
 ## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`)
-Runner key `dec-texture` (reserved by 04) is bound to `decal-textured`; the other keys are registered here with their controls.
+Runner key `dec-texture` (reserved by 04) is bound to `decal-textured`, the DEC-6 key `dec-overflow-textured` (04, S3) likewise; the
+other keys are registered here with their controls.
 ```
 F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --out build/f16-check"
 ctest --test-dir build/release -R "decal" --output-on-failure                                                     # seconds
@@ -169,13 +183,13 @@ $F16 --run --expect green --only decal-textured --only decal-textured-mirrored -
      --only decal-textured-1x1-unlit --only decal-textured-1x1-restir                                            # ~5 min
 $F16 --run --expect red   --only decal-textured-quad-derivatives      # control: must exceed on ROI_edge (runner exit 3 if it does not)
 $F16 --run --expect green --only decal-textured-apple9 --only decal-textured-async --only decal-textured-transients   # ~3 min
-python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/phosphor build/f16-decal-overflow/textured decal-textured
-python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/phosphor build/f16-decal-overflow/textured-control decal-textured --control no-overflow   # must FAIL
+$F16 --run --expect green --only dec-overflow-textured                 # DEC-6 textured form through 38c's backend, ~3 min
+$F16 --run --expect red   --only dec-overflow-textured-no-overflow     # control: must FAIL (runner exit 3 if it passes)
 python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact-39      # cmp against build/f16-baseline/exact, 5 cases
 python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base   # ~3 min
 ```
 Budget and band (directive R24: the band tool's rotation, never single runs or runner keys; the args file of 37 and 01a's `--scene-args`
-/ `--statistic p50`; `--pass` requested from 01a in 37), quiet machine, about 35 min:
+/ `--statistic p50` / `--pass`, all defined by 01a), quiet machine, about 35 min:
 ```
 python3 -I tools/f16_band.py run --out build/f16-band/t39-cost --scene-args build/f16-args/cost-decals.args --statistic p50 \
   --pass "Material resolve" --pass "Pre-resolve material lighting guides" --arm bg=build/release/phosphor,--material-scenario,cost-decals/bg=1 \
@@ -229,3 +243,19 @@ Normal texture and emission: 40. Anisotropic filtering of decals: not planned (d
   `f15_check` / F13-F14 corpus evidence is 46 rows 8-9, stated.
 - Directive R22: the unlit variant reads HDR only (no guide capture in U). R4 / R6: Blocked by 01a / 01b. R19: commands checked
   against `src/core/launch_options.cpp` (`:1360`, `:1371-1372`, `:1391`, `:1408`).
+
+## Round 3 changes
+- Review round 3 m1 / directive S13 (one ray-basis writer): this ticket no longer fills `ray00`, `rayDx`, `rayDy`, `mipScale`; 37 writes
+  them through `decalRayBasis`, and this ticket's (17, 9) doctest calls that function (pinning the writer), with a second control (a
+  basis built at pixel corners must fail). Blocked by gains 37 (the writer it pins); the edge is transitive through 38b1 already, so
+  no path length changes.
+- Review round 3 M2 / directive S3: DEC-6 textured runs through the runner key `dec-overflow-textured` (control
+  `dec-overflow-textured-no-overflow`), with 38c's backend; the shell wrapper is no longer the evidence.
+- Review round 3 m12 / directive S13 (39's D2 footprint): D2's box also decorates the wall foot (x in [−3, 0], y in [0, 0.3] at
+  z = −2) with a vertically stretched projection (v constant); the fixture text says so and the strip stays in DEC-5's ROI (the
+  reference has the wall plane).
+- Review round 3 m7: `--pass` is 01a's option. Review round 3 m8 / directive S13: Blocks = 40, 45, 46.
+- Checklist re-run: (2) `visibility_resolve.metal:122,146,151-152,169-171,182,440,506,508-517`, `forward_surface.inc:138-139`,
+  `material_shading.h:32-34,89-94`, `metal_texture_manager.cpp:67-88,96` re-verified; (3) fixture text corrected; (11) commands
+  accepted (`src/core/launch_options.cpp:1360,1371-1372,1391,1408`; R19); (13) Blocked by 01a, 01b, 02, 03, 04, 37, 38b1, 38c, each
+  with its reason.

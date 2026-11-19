@@ -8,8 +8,12 @@ Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band
 listed under 38b1 in 03's table; 04 — bench class `TransparencyValidation` (rigs) and `tools/f16_check.py`
 (keys `dec-equal-*`, `dec-footprint`, `dec-outside`); 37 — tile mask pass, `masksRef()`, the frame block written by
 `DecalPasses::prepareFrame`; 38a — the `guide-*` / `resolve-normal` captures that DEC-1..3 read.
-Blocks: 38b2, 38c, 39, 40, 41, 42
-Status: ready (round 2 corrected) — about 1.5 agent-days (review round 2 m16; not split in this round)
+Blocks: 38b2, 38c, 39, 40, 41, 42, 45, 46 (exactly the tickets whose own Blocked-by line names 38b1, directive S13)
+Status: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the hook, the four
+site statements and the readiness rule are one contract that DEC-1 can only verify together (a site without the hook, or the hook
+without readiness, gives a wrong image). Named split point if the day is exceeded: 38b1a = hook, sites, readiness, rigs, DEC-1 in U /
+C / R, DEC-2, DEC-3 and the reference tool; 38b1b = the D / X guide pairs, forced Apple9, MetalFX temporal, tile / adaptive inactivity,
+the interim-overflow key, the budget rotation and the D2 band. Nothing built yet.
 
 Objective: with decals active, `applyDecals` inside `shadeSurface` modifies base colour, roughness, metallic and occlusion in the
 base-module resolve kernels (`visibility_resolve`, `visibility_lit_resolve`, generic dispatch) and in `material_lighting_guides`, so
@@ -32,11 +36,13 @@ and 38c). No claim is made that such frames are "never wrong".
 - `src/pipeline/forward_variants.h/.cpp`: `withDecals(desc)` = constant 29 = 1 (pattern `withTextureTransform`,
   `forward_variants.cpp:118-128`). `withMaterialFeatures(desc, 0)` returns the base-module descriptor unchanged (`:102-104`), so a
   featureless decal scene gets the base-module kernel + `DECALS`.
-- `src/platform/metal/feature_pipelines.h:80-82` (`handleFor`): `if (mask & FEATURE_UNION_DECALS) desc = withDecals(desc)`. The
-  forwarding of the marker by `serve` `:41` (all-lobes fallback) and `requestBoth` `:63-68` is 38b2's (feature scenes only).
+- `src/platform/metal/feature_pipelines.h:80-82` (`handleFor`): `if (mask & FEATURE_UNION_DECALS) desc = withDecals(desc)`. No
+  all-lobes `DECALS` twin exists (review round 3 M3, directive S4): under the readiness rule below the marker reaches `serve` only once
+  the specialised handle is final, so `serve` returns it at `:43` and never asks for the all-lobes handle (`:44-47`); the marker
+  filter `tt` of `serve` (`:41`) and `requestBoth` (`:63-68`) are changed by no decal ticket.
 - `src/platform/metal/visibility_renderer.cpp`: `shadeMask` (`:209`) is NOT changed (it also serves classes, tile and fallback);
   a separate `decalShade = shadeMask | (decalsActive ? FEATURE_UNION_DECALS : 0u)` is passed to `servedGeneric_` (`:239-240`, the
-  generic dispatch of the featureless lighting and unlit paths). Legacy class handles `servedResolve_` (`:221-230`) and class bins
+  generic dispatch of the featureless lighting and unlit paths). Legacy class handles `servedResolve_` (`:228-237`) and class bins
   (`binPipeline`, `:100-123`): 38b2. Tile (`:248-253`) and adaptive (`:239`, `visibility_adaptive`): never with decals (N3, below).
   Fallback (`:254-255`): 38c.
 - `src/platform/metal/direct_lighting_passes.cpp:127-128`: `shadeUnion | FEATURE_UNION_DECALS` for `guideServed` (slot 200) while
@@ -294,7 +300,7 @@ MTL_DEBUG_LAYER=1 python3 tools/gpu_lock.py build/release/phosphor --scene proce
   --lighting-denoise off --resolution 1280x720 --frames 80 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync \
   --no-pipeline-archive --capture-linear-sequence build/f16-t38b1/appear-guide --capture-linear-signal guide-albedo \
   --report build/f16-t38b1/appear-guide.json                                    # and the same with --capture-linear-signal hdr
-# budget (R24), quiet window, ~12 min; the args file of 37 and 01a's `--scene-args` / `--statistic p50` (pass statistic: `--pass`, requested from 01a in 37)
+# budget (R24), quiet window, ~12 min; the args file of 37 and 01a's `--scene-args` / `--statistic p50` / `--pass` (all defined by 01a)
 python3 -I tools/f16_band.py run --out build/f16-band/t38b1-cost --scene-args build/f16-args/cost-decals.args --statistic p50 \
   --pass "Material resolve" --pass "Pre-resolve material lighting guides" \
   --arm bg=build/release/phosphor,--material-scenario,cost-decals/bg=1 --arm decals=build/release/phosphor,--material-scenario,cost-decals
@@ -363,3 +369,14 @@ archive moved to 38b2), m3 (box corner recomputed: 0.495 m with R = R_y(30) R_x(
 - Review round 2 m16: re-estimated at 1.5 agent-days.
 - N28: the D / X point light is confirmed by the directive (proposal removed). R4 / R6: Blocked by 01a and 01b. R19: every command
   checked against `src/core/launch_options.cpp` (`:1334-1335`, `:1360`, `:1364`, `:1371-1372`, `:1391`, `:1424-1425`).
+
+## Round 3 changes
+- Review round 3 M3 / directive S4: the readiness rule makes the all-lobes `DECALS` twin unreachable (`serve` returns the final
+  specialised handle at `feature_pipelines.h:43`); the former hand-over of the `:41` / `:63-68` edits to 38b2 is removed (38b2 drops
+  them too).
+- Review round 3 m7: `--pass` is cited as 01a's option (round-2 late addition of 01a), not "requested".
+- Review round 3 m8 / directive S13: Blocks = the reverse of the Blocked-by lines (38b2, 38c, 39, 40, 41, 42, 45, 46).
+- Directive S14: the 1.5-day size is argued in the Status line with the split point 38b1a / 38b1b named.
+- Checklist re-run: (2) hook points `material_shading.h:742-807, 993, 1299-1305`, sites `visibility_resolve.metal:158-184, 482-507`,
+  serve slots 110 + so (`visibility_renderer.cpp:239-240`) and 200 (`direct_lighting_passes.cpp:127-128`) re-verified; (11) commands
+  unchanged and accepted (`src/core/launch_options.cpp:1334-1335,1360,1364,1371-1372,1391,1424-1425`); (13) Blocked by unchanged.

@@ -1,10 +1,16 @@
 # 04: Transparency validation bench, `f16_check` runner (red), `f16_clip_check` and `f16_activation_check` skeletons
-Roadmap: F16.1   Blocked by: 01a — `tools/gpu_lock.py` (imported by the runners); 01b — `build/reference-f16-base` (identity proof) and the forced-Apple9 baselines the runner's `--family apple9` compares against; 02 — the rigs mark their blended library materials with `MATERIAL_FLAG_BLEND` directly (until 06 routes the flag through the description); 03 — the runner passes `--transparency`, `--debug-oit-order`, `--oit-debug` and reads `report.transparency`   Blocks: 05 (rigs and snapshots), 06 (switches the rigs to `alphaMode blend`), 08–20b, 22, 23, 23b, 24, 25, 25b, 26–29, 31a–35b, 37–42, 45, 46 (every ticket that adds a gate key, a clip group or an activation run)
-Status: ready (round 2 corrected) — nothing written yet. One agent-day: data, runner mechanics copied from F15, two runner skeletons.
+Roadmap: F16.1   Blocked by: 01a — `tools/gpu_lock.py` (imported by the runners); 01b — `build/reference-f16-base` (identity proof) and the forced-Apple9 baselines the runner's `--family apple9` compares against; 02 — the rigs mark their blended library materials with `MATERIAL_FLAG_BLEND` directly (until 06 routes the flag through the description); 03 — the runner passes `--transparency`, `--debug-oit-order`, `--oit-debug` and reads `report.transparency`   Blocks: 05, 06, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 25b, 26, 26b, 27, 27b, 28, 29, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 37, 38a, 38b1, 38b2, 38c, 39, 40, 41, 42, 45, 46 (the reverse of their Blocked-by lines: every ticket that adds a gate key, a clip group or an activation run; 25 is a CPU tool and is not blocked by 04)
+Status: ready (round 3 corrected) — nothing written yet. **About 1.5 agent-days, argued exception (directive S14):** the four
+deliverables share one class and one runner and are mostly copied F15 mechanics (`f15_check.py`, `f15_clip_check.py`,
+`hitch_check.sh`); splitting them would add an index edge to some fifty tickets for no schedule gain. **Split point if it overruns:**
+04a = the bench class (rigs, `/light=1`, doctests) and `tools/f16_check.py` (39 ids, `--variant overflow`, key kinds); 04b = the
+`tools/f16_clip_check.py` skeleton, `tools/f16_activation_check.sh` and the toggle event — no ticket before 20b / 22 / 24 / 27b / 38c /
+42 needs 04b, so 05–13b would depend on 04a only.
 
-Objective: `--bench 2 --material-scenario oit-*` loads ten frozen blending-array rigs; `tools/f16_check.py` (plan / `--run` /
-`--evaluate`) lists **every one of the 35 gate ids of decision 12** with its frozen threshold, its negative control and the ticket it is
-pending until (directive R2); `tools/f16_clip_check.py` (plan / `--run` / `--evaluate`) exists with the F13.6 judge and no clip group yet
+Objective: `--bench 2 --material-scenario oit-*` loads ten frozen blending-array rigs (plus the lit `/light=1` variant of directive S5);
+`tools/f16_check.py` (plan / `--run` / `--evaluate`, with the forced-overflow switch `--variant overflow`) lists **every one of the 39
+gate ids of decision 12** with its frozen threshold, its negative control and the ticket it is pending until (directives R2, S2);
+`tools/f16_clip_check.py` (plan / `--run` / `--evaluate`) exists with the F13.6 judge and no clip group yet
 (directive N4); `tools/f16_activation_check.sh`, the bench toggle event and the `--material-toggle-every` acceptance of the four F16
 toggle rigs exist (directive R26, extended by the planner in round 2); on the tree of this ticket `f16_check
 --expect red` exits 0 (every key pending or failing) and `--expect green` exits 1.
@@ -39,8 +45,23 @@ Contracts touched:
   `gpu_lock` `:1337-1348` (imports `tools/gpu_lock.py` of 01a), `running_gpu_processes` `:1351-1360`, manifest `:1389-1406`,
   `capture_command` `:1427-1451`, `expectation` (`pending` keys are asserted to fail) `:1920-1939`, `control_verdicts` `:1941-1947`,
   `run_captures` with the fallback-draw refusal `:2559-2582`, parser `:2540-2556`. Key kinds besides captures: `ctest` (a named ctest
-  run, no GPU: PAR-2) and `self-check` (an engine run whose exit status and self-check line are the verdict: PAR-1, the `--debug-*` checks).
-- New `tools/f16_clip_check.py` (directive N4; skeleton only, groups added by 20b, 35b and 42): on the model of `tools/f15_clip_check.py`
+  run, no GPU: PAR-2), `self-check` (an engine run whose exit status and self-check line are the verdict: PAR-1, the `--debug-*` checks)
+  and **`script`** (directive S3: a versioned check script is the key's backend; the runner calls it inside the lock it already holds,
+  as `zsh <script> <binary> <key out dir> <rig> [--control <name>]`, and reads its exit status — 0 = gate met, 1 = gate failed, any
+  other code = invalid run — plus the summary JSON the script writes in the key's directory; the script itself takes no lock and runs one
+  `phosphor` process at a time). First `script` keys: the DEC-6 keys `dec-overflow`, `dec-overflow-textured`, `dec-overflow-normal`, whose
+  backend is `tools/f16_decal_overflow_check.sh` of 38c (table below).
+- **Forced-overflow switch `--variant overflow` (directive S5; implemented HERE, nothing waits for 13b):** appends `--debug-meshlets 1
+  --debug-meshlets-corrupt count` (directive A11) to the capture command of every selected key and changes the expected exit code to
+  **1**: with `count` every frame overflows (`src/platform/metal/mesh_renderer.cpp:340-342`) and the meshlet self-check fails by design
+  (`src/renderer/meshlet_check.cpp:102-104`, reason "overflow"; `MESHLETS checks N | failures N | FAIL`, `src/app/engine.cpp:1107`; the
+  F15 rule, `tools/f15_transport_overflow_check.sh:20-21`). A key run under the variant is valid only when the exit code is 1, the report
+  shows `meshlets.overflow_frames` equal to the measured frame count (`src/diagnostics/bench_report.cpp:302`), every failure line of the
+  meshlet check names "overflow", and every OTHER self-check line of the log (`GPU-SCENE`, `LIGHTING`, `RT checks`, …) says PASS; exit 0
+  ("overflow not forced"), exit >= 2, or a FAIL line of another check makes the key invalid (exit 6), whichever ticket owns the key (this
+  also covers a lighting self-check carried by a lit key, OIT review m15). Key directories get the suffix `@overflow`; evaluation kinds
+  that compare a meshlet capture with its overflow twin (`ovf-pair`) are added by the tickets that gate them (13b).
+- New `tools/f16_clip_check.py` (directive N4; skeleton only, groups added by 20b (blended pane), 26b (raster glass, the split part of 26), 35b (particles) and 42 (decals), directive S11): on the model of `tools/f15_clip_check.py`
   (`case_table` `:322`, `gpu_lock` `:383`, `run_cases` `:400`, `fallback_draws` `:428`, `control_state` / `write_control` `:282-301`,
   `stale_clip` `:465`, `evaluate_clips` `:492`, parser `:727-733`); metrics from `tools/temporal_light_metrics.py` (`analyse_paths` `:231`,
   `clip_files` `:219`, `validate_config` `:108`); thresholds IMPORTED from `tools/f13_f14_check.py:28-29` (`THRESHOLDS`, never copied:
@@ -69,7 +90,7 @@ Contracts touched:
   a fake `phosphor` in a temporary build directory that echoes its argv and prints a scripted `SWITCH` line) in the `PYTHON3_EXECUTABLE`
   block (`:161-168`); launch-option doctests of the toggle rule (`tests/test_launch_options.cpp`).
 - No shader, pipeline descriptor, graph pass or GPU layout. Consumers: 05, 06, 08–20b, 22 (OIT, OVF, LIT, SHD, FOG keys), 23 (PYR), 25–29
-  (RAS), 30–35b (PAR), 36–42 (DEC), 20b / 35b / 42 (clip groups), 22 / 24 / 27b / 38c (activation script), 45 (cost rigs), 46.
+  (RAS), 30–35b (PAR), 36–42 (DEC), 20b / 26b / 35b / 42 (clip groups), 22 / 24 / 27b / 38c (activation script), 45 (cost rigs), 46.
 
 Fixtures (frozen; 1280×720; camera position (0, 1, 5), target (0, 1, 0), vertical field of view 60° (`src/app/engine.cpp:432`, exported
 in the snapshot, `:1841`); no lights; environment 0; every material unlit (`MATERIAL_FLAG_UNLIT`) and double sided; colours and alphas
@@ -109,6 +130,26 @@ dyadic, exact in float32 and half; the snapshot prints floats with `max_digits10
   the slot order, i.e. the order of 08's transparent list and the tie order of 11's sort. Parameters: `oit-quads/order=sorted` and
   `oit-absorbers/order=sorted` (created back to front), `/order=front` (front to back), default as generated; `/dup=1` creates P0
   twice; `/bg=1` omits every blended primitive.
+- **Lit variant `/light=1` (directive S5, OIT review M2; first user 13a's lit check, accepted on `oit-planes-1…4` and their `/bg=1`
+  twins only):** every material is lit (no `MATERIAL_FLAG_UNLIT`; roughness 1, metallic 0, double sided, no emission): the backdrop keeps
+  its two checker colours as base colour, every plane takes its table colour divided by 4 as base colour (all channels <= 1) and keeps
+  its alpha; the planes' half extent is **2 m** instead of 20 m; one white point light of the `MaterialPointLight` model
+  (`src/testbench/material_validation.h:23-27`) at **(0, 1, −1.5)**, intensity 20 W/sr, range 100 m, created after every instance (the
+  pattern of `src/testbench/material_validation.cpp:1166-1172`; a light entity takes no SceneStore slot, so the slot order of the planes is
+  unchanged). Computed for this ticket (pixel centres, double precision): the four planes of `oit-planes-4/light=1` cover **308 408 px**
+  (24 944 / 70 684 / 53 748 / 159 032 px with 1 / 2 / 3 / 4 fragments); every plane point has z >= −0.845 m (P0 / P1: 2·sin 25°;
+  P2 / P3: 2·sin 20° = 0.684), so no segment from the light (z = −1.5) to a backdrop point (z = −3) crosses a plane: the blended planes,
+  which are opaque TLAS instances until 18a, shadow no visible backdrop pixel, and the backdrop faces the light everywhere (direct
+  lighting > 0 on every backdrop pixel). The light lies behind the camera-facing side of every plane (N·L < 0 on every plane point for the
+  viewer-facing normal), so a plane drawn opaque as a DI receiver gets `direct` = 0 where the backdrop has a positive value. Environment
+  0 (the lit rig runs with `--reflections off --lighting-denoise off`, `src/core/launch_options.cpp:1391`). The doctest pins these
+  numbers. Keys with `/light=1` carry the per-key lighting fields `--rt on --shadows rt --lighting clustered` in place of the capture
+  command's `--rt off --shadows off --lighting legacy` (accepted: `--lighting clustered` with `--rt on`, `:1371-1373`; signals 2 and 4
+  need `--lighting` and a lighting producer, `:1406`, `:1408`).
+- Runner capture options shared by every key: `--signal NAME` replaces `--capture-linear-signal hdr` for the selected keys (key directory
+  suffix `@<signal>`; the name must be one `src/core/launch_options.cpp:737-749` or ticket 03 accepts); an `--extra=ARG` naming an option
+  already present in the capture command replaces that option's value instead of appending a duplicate (e.g. `--extra=--transparency
+  --extra=off`, ticket 05).
 - Capture (one process per key, 8 frames, frame 7 captured, seed 1): `build/release/phosphor --scene procedural --bench 2
   --material-scenario <rig> --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections
   off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 8 --warmup 0 --fixed-timestep --no-ui
@@ -121,8 +162,9 @@ dyadic, exact in float32 and half; the snapshot prints floats with `max_digits10
   (`:31-38`), the chain that MetalFX temporal accepts (directive N10: the same rig commands run with `--upscaler temporal` in 20a).
 
 Runner keys (thresholds copied from decision 12, never edited here; `floor_fraction` 0.05, tie band 1e-5 relative, ROI at least 90 %).
-**The 35 ids (directive R2):** OIT-1…5 (5), OVF-1 (1), LIT-1…3 (3), SHD-1…3 (3), FOG-1…2 (2), RAS-1…6 (6), PYR-1 (1), PAR-1…7 with PAR-4b
-(8: PAR-1, 2, 3, 4, 4b, 5, 6, 7), DEC-1…6 (6). A key without a bench scene or evaluation yet carries `"scene": None, "pending": "ticket NN"`:
+**The 39 ids (directives R2, S2):** OIT-1…5 (5), OVF-1 (1), PR-1 (1), LIT-1…3 (3), SHD-1…3 (3), FOG-1…2 (2), RAS-1…6 (6), PYR-1 (1),
+PAR-1…7 with PAR-4b (8: PAR-1, 2, 3, 4, 4b, 5, 6, 7), DEC-1…9 (9) = 39, the count of decision 12 (`decisions/12-…md:10`: PR-1 and
+DEC-7…9 were added before any measurement). A key without a bench scene or evaluation yet carries `"scene": None, "pending": "ticket NN"`:
 listed in `plan.json`, never captured, and making `--expect green` exit 1. The table is the one place the runner reads ticket owners from;
 a ticket that adds its keys moves its row from pending to active in the same commit as its gate.
 
@@ -133,7 +175,8 @@ a ticket that adds its keys moves its row from pending to active in the same com
 | OIT-3 | `oit-quads@count` | engine count == reference count | `rows-minus-one` | 10 |
 | OIT-4 | `oit-absorbers`, `oit-absorbers/order=sorted`, `oit-absorbers/order=front` | max <= 0.5 % | `absorber-skipped` | 10 |
 | OIT-5 | `oit-quads/order=sorted` (10), generated `oit-quads` (11) | p99 <= 0.5 % on overflow pixels | unsorted submission reported next to it: the generated order while 11 has not landed, `--debug-transparency-corrupt unsorted` once it has | 10, 11 |
-| OVF-1 | `--variant overflow` of the OIT rigs (unlit: 0 ULP; 13b); the lit `@overflow` keys added by the lit tickets (14b–17; directive R5 moved 14a's lit form out of 14a) | decision 12 row (unlit 0 ULP; lit mean abs <= 2e-3) | blended instances left in the opaque overflow passes (`--debug-transparency-corrupt overflow-opaque`) | 13b; 14b–17 |
+| OVF-1 | `--variant overflow` of the OIT rigs (unlit: 0 ULP; 13b, evaluation kind `ovf-pair`); the lit `@overflow` keys run by 19 on the rigs of 14a–17 (directive R5) | decision 12 row (unlit 0 ULP; lit mean abs <= 2e-3) | blended instances left in the opaque overflow passes (`--debug-transparency-corrupt overflow-opaque`) | 13b; 19 |
+| PR-1 | `oit-partial-render` (12; the at-cap capture against `tools/f16_reference.py blend` of the two planes over the `/bg=1` capture, evaluation kind `pr-exact`, `cmp` of the PFM) | 0 ULP | the store draw skipped (`oit-partial-render/no-far`: every pixel must differ) | 12 |
 | LIT-1, LIT-2, LIT-3 | keys of 14a (LIT-1), 15a / 15b (LIT-2), 16 (LIT-3) | decision 12 rows | decision 12 rows (`sun`, `visibility`, `gi-normal`) | 14a, 15a, 16 |
 | SHD-1, SHD-2, SHD-3 | keys of 18a (SHD-1, SHD-3), 18b (SHD-2) | decision 12 rows | `caster-opaque` (SHD-1 with RT shadows, SHD-2 with CSM), `tlas-opaque` (SHD-3) | 18a, 18b |
 | FOG-1, FOG-2 | keys of 17 | decision 12 rows | `fog-opaque-depth` (FOG-1), extinction doubled in the reference (FOG-2) | 17 |
@@ -151,8 +194,12 @@ a ticket that adds its keys moves its row from pending to active in the same com
 | PAR-5 | keys of 35a | mean <= 5 % | lit record forced to the unlit colour | 35a |
 | PAR-6 | `particles-fog` (35b, directive R3) | p99 <= 1 % | fog applied at the opaque depth instead of the particle's | 35b |
 | PAR-7 | `particles-soft` (35b, directive R3) | p99 <= 1 % (PAR-4's metric) | soft fade off | 35b |
-| DEC-1…DEC-6 | keys of 38b1 (DEC-1…3), 40 (DEC-4), 39 (DEC-5), 38c (DEC-6; 39 and 40 add theirs) | decision 12 rows | decision 12 rows (DEC-1 in the HDR-only modes U, C, R: the `--decals off` arm, directive R21) | 38b1, 40, 39, 38c |
-| temporal | clip groups of `tools/f16_clip_check.py` | F13.6 values imported from `tools/f13_f14_check.py:28-29` | decision 04 item 5 (pane lag, particle reseed, stale decal) | 20b, 35b, 42 |
+| DEC-1…DEC-5 | keys of 38b1 (DEC-1…3), 40 (DEC-4), 39 (DEC-5) | decision 12 rows | decision 12 rows (DEC-1 in the HDR-only modes U, C, R: the `--decals off` arm, directive R21) | 38b1, 40, 39 |
+| DEC-6 | kind `script` (directive S3), backend `tools/f16_decal_overflow_check.sh BINARY OUTDIR RIG [--control no-overflow]` (38c): `dec-overflow` (constant form, 38c), `dec-overflow-textured` (textured form, 39), `dec-overflow-normal` (normals, 40); each key takes `/rig=NAME` (default: its owner's rig), so 41 runs `dec-overflow/rig=decal-attached` and `dec-overflow/rig=decal-order` through the runner | constant decals: max abs <= 2e-3 on the albedo / roughness guides minus a 1-pixel footprint band; textured: mean abs <= 2e-3; normals <= 0.2 degrees | decal hook removed from the overflow fragment (`--debug-decals-corrupt no-overflow`, the backend's `--control no-overflow`: must fail) | 38c, 39, 40 (41 adds its two rig instances) |
+| DEC-7 | keys of 40 (float32-HDR modes only: mode R and the forced-overflow HDR pair in mode R, directive S1) | max abs <= 1e-5 (mode R, overflow in mode R), <= 1e-4 (with SSR); 0 ULP outside every footprint; `guide-emission` 0 ULP | `--debug-decals-corrupt emission-guide` (E2 must fail) | 40 |
+| DEC-8 | keys of 41 (`guide-albedo` on the foreign-slot pixels inside the attached box vs the parked-decal twin) | 0 ULP | `--debug-decals-corrupt attach` (about 870 pixels must change) | 41 |
+| DEC-9 | keys of 41 (`guide-albedo` of 7 creation orders, between any two) | 0 ULP | `--debug-decals-corrupt order` (reversed tie order must differ in the overlap) | 41 |
+| temporal | clip groups of `tools/f16_clip_check.py` | F13.6 values imported from `tools/f13_f14_check.py:28-29` | decision 04 item 5 (pane lag on the blended pane and on the raster glass, particle reseed, stale decal) | 20b, 26b, 35b, 42 (directive S11; 26b is the clip part of 26) |
 
 Keys registered now as `pending` rows so the lane tickets only activate them (planner decision 4, round 2): `lit-grid-half/bg=1` (14a's
 background twin), `vc-unlit-blend/bg=1` (14b), `fog-pane@csm` (17), `cull-lit/normal-tex=1` (19), `activation-sequence` (22, kind
@@ -166,9 +213,10 @@ and feature measurements that decision 12 reports without a gate (requested by 1
 that does not exceed its bound exits 3.
 
 F16 path matrix (what the bench and the runners provide for later tickets; nothing is rendered differently here): meshlet — every capture
-uses `--geometry-path mesh`; indexed overflow — runner switch `--variant overflow` appends `--debug-meshlets 1 --debug-meshlets-corrupt
-count` (directive A11) and accepts exit 1 only with the self-check reason "overflow" (the F15 rule, `tools/f15_transport_overflow_check.sh:20-21`);
-refused until 13b; forced Apple9 — `--family apple9` appends `--force-family apple9`, keeps `--pipeline-sync`, checks
+uses `--geometry-path mesh`; indexed overflow — runner switch `--variant overflow` implemented here (directive S5, Contracts above:
+appends `--debug-meshlets 1 --debug-meshlets-corrupt count`, expects exit 1 with the self-check reason "overflow" only and
+`meshlets.overflow_frames` = frames; the F15 rule, `tools/f15_transport_overflow_check.sh:20-21`), usable on any key from this ticket on
+(no refusal: 13a, 23, 23b, 31a, 31b, 32, 34 use it before 13b exists; glass review m4); forced Apple9 — `--family apple9` appends `--force-family apple9`, keeps `--pipeline-sync`, checks
 `hardware.effective_capabilities` (`docs/F15_HANDOFF.md:307-319`) and compares against the 01b forced-Apple9 baseline where a
 preset-dependent pass runs (directive N2; the unlit OIT rigs have none, so native vs apple9 0 ULP is kept for them); `--rt on/off` — per key
 (`"rt"` field), OIT keys are `off`; reconstruction — per key (`"upscaler"`), native here, MetalFX temporal possible on the unlit rigs
@@ -188,10 +236,23 @@ Gates (contract checks; no decision-12 id is evaluated here):
       buckets break creation order).
 - [ ] Environment rule (R11): the launch-option cases above — negative control: the same test with the `TransparencyValidation` line
       removed from `environmentRadiance` must accept the environment-0.5 rig with `--lighting-denoise off` (it fails the test).
-- [ ] Runner table (R2): `THRESHOLDS` equals a second literal copy of decision 12 in `tools/test_f16_check.py`; the 35 ids above each
-      have at least one key and one negative control, and the temporal row has at least one key; `--expect green` exits 1 while any of
-      the 35 is pending — negative controls `threshold-edit` (the test with `oit1.p99` changed to 0.004 fails) and `id-missing` (the
-      test's copy with the PYR-1 row removed must fail the id check).
+- [ ] Runner table (R2, S2): `THRESHOLDS` equals a second literal copy of decision 12 in `tools/test_f16_check.py` (39 ids, PR-1 and
+      DEC-7…9 included); the id test asserts the literal list of the 39 ids above and the count 39; each id has at least one key and one
+      negative control, and the temporal row has at least one key; `--expect green` exits 1 while any of the 39 is pending — negative
+      controls `threshold-edit` (the test with `oit1.p99` changed to 0.004 fails) and `id-missing` (the test's copy with the PYR-1 row
+      removed, and a second copy with the PR-1 row removed, must each fail the id check).
+- [ ] Forced-overflow switch (S5, unit tests with a fake `capture`): a run printing `MESHLETS checks 8 | failures 8 | FAIL` with every
+      failure reason "overflow", exit 1 and `meshlets.overflow_frames == 8` is accepted; exit 0, exit 2, `overflow_frames == 7`, or an
+      extra `LIGHTING … FAIL` line are each invalid (exit 6); the recorded argv ends with `--debug-meshlets 1 --debug-meshlets-corrupt
+      count` — negative control: the test's copy of the acceptance rule that ignores the exit code must accept the exit-0 case (it fails
+      the test). GPU: `oit-backdrop --variant overflow` is a valid capture (exit 1 accepted, `overflow_frames` = 8).
+- [ ] `script` key kind (S3, unit test): a fake backend exiting 0 makes `dec-overflow` (forced active in the test) green, exit 1 red, exit
+      3 invalid; the runner passes `<binary> <dir> <rig>` and, for the control, `--control no-overflow`; `/rig=decal-attached` reaches the
+      backend's third argument — negative control: a backend that exits 0 for the control run must make the runner exit 3.
+- [ ] Lit variant (S5): doctest — `oit-planes-4/light=1` has 308 408 covered pixel centres with the 1 / 2 / 3 / 4-fragment split above,
+      one point light at (0, 1, −1.5), lit materials, unchanged slot order; the segment test (light to every backdrop pixel centre against
+      the four plane quads) finds no crossing — negative control: the same doctest with the planes' half extent left at 20 m finds
+      crossings (P0 / P1 pass in front of the backdrop near x = ±6.4 m).
 - [ ] Red state: `f16_check.py --evaluate --expect red` exits 0 and `--expect green` exits 1 on the same folder — negative control: a
       unit test in which a `pending` key passes its gate must exit 1 (an unexpected green is an error, `f15_check.py:1923-1924`).
 - [ ] A control that passes its gate exits 3; a held lock exits 4; a capture whose log reports fallback draws exits 6 (unit tests with a
@@ -204,7 +265,7 @@ Gates (contract checks; no decision-12 id is evaluated here):
       and `--warmup 120` and neither `--switch-every` nor `--pipeline-sync` unless the caller passed it — negative control: the test's copy
       of the script with `--switch-every 20` added must fail the argv check.
 - [ ] Toggle event (GPU, seconds): `python3 tools/gpu_lock.py tools/f16_activation_check.sh build/release 300 --scene procedural --bench 2
-      --material-scenario <an existing specular-grid scenario> --material-toggle-every 20 --render-path visibility --rt on --lighting
+      --material-scenario specular-grid-env --material-toggle-every 20 --render-path visibility --rt on --lighting
       clustered --reflections ssr --lighting-denoise custom` reports `SWITCH n=` > 0 (one record per toggle) — negative control: the same
       without `--material-toggle-every` exits 1 ("no switch record"); doctests: `--material-toggle-every 20 --material-scenario
       oit-planes-4` is refused (no toggle target).
@@ -220,19 +281,21 @@ against `build/reference-f16-base` (plain, async-compute, graph-transients, spli
 build/f15-plan-t04` (plan mode, no GPU) gives a `plan.json` whose commands equal those of the base tree (the environment chain returns
 the same value for every F15 scenario); `MaterialValidation::scenarios().size() == 95`.
 Determinism: bit-reproducible (integer generator, fixed order, `--fixed-timestep`); the runners' plans are deterministic.
-Cost: none for existing scenes; 23 captures of about 5 s. No struct or payload growth; D2 band not required (no shader change: the
+Cost: none for existing scenes; 23 captures of about 5 s, plus one `--variant overflow` capture. No struct or payload growth; D2 band not required (no shader change: the
 metallib hash equals the parent commit's).
 Commands: `ctest --test-dir build/release --output-on-failure` (2 min; runs the three new Python tests); `python3 -I
 tools/f16_check.py --out build/f16-check/t04` (plan); `python3 -I tools/f16_check.py --run --expect red --out build/f16-check/t04 --only
-oit-backdrop --only oit-planes-4 …` (2 min of GPU; the runner takes the lock itself: never wrapped in `gpu_lock.py`); the validation pass
+oit-backdrop --only oit-planes-4 …` (2 min of GPU; the runner takes the lock itself: never wrapped in `gpu_lock.py`) and `python3 -I
+tools/f16_check.py --run --expect red --variant overflow --out build/f16-check/t04-ovf --only oit-backdrop` (10 s); the validation pass
 with `--validate` (5 min); `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` four times (plain and
 each graph debug flag, ≈12 min). Battery: `tools/battery_pause.py --status` before, `--rest 120 --low 40 --high 60` after.
-Timebox and fallback: one day. If the snapshot export refuses the flag set, the OIT keys add `--reflections ssr` (`f15_check.py:1433`)
+Timebox and fallback: 1.5 days (Status: split point 04a / 04b). If the snapshot export refuses the flag set, the OIT keys add `--reflections ssr` (`f15_check.py:1433`)
 and the ticket records that unlit surfaces are unaffected (capture equality with and without it on `oit-backdrop`); the HDR format then
 becomes RGBA32Float and N10's temporal runs use the plain set.
 Out of this ticket: the blending-array reference and OIT evaluation functions (05); the switch of the rigs to `alphaMode blend` (06); the
-LIT / FOG / RAS / PYR / PAR / DEC / SHD rigs and keys (their tickets, in this class and this runner); clip groups (20b, 35b, 42); the
-toggle rigs themselves (22, 24, 27b, 38c); cost rigs (45).
+LIT / FOG / RAS / PYR / PAR / DEC / SHD rigs and keys (their tickets, in this class and this runner); the evaluation kinds `ovf-pair`
+(13b) and `pr-exact` (12); the DEC-6 backend script `tools/f16_decal_overflow_check.sh` (38c); clip groups (20b, 26b, 35b, 42, per
+their tickets); the toggle rigs themselves (22, 24, 27b, 38c); cost rigs (45).
 
 ## Findings recorded while writing
 
@@ -273,3 +336,23 @@ toggle rigs themselves (22, 24, 27b, 38c); cost rigs (45).
 - Directive R1 / OIT review M2: SHD controls use 03's `caster-opaque` / `tlas-opaque`.
 - Directive R19: the capture command checked against `src/core/launch_options.cpp` (cited lines).
 - Blocked by split into 01a / 01b (R6).
+
+## Round 3 changes
+
+- Directive S2 / OIT review M1 / decals review M1: the runner pins all **39** decision-12 ids — PR-1 (key `oit-partial-render`, kind
+  `pr-exact`, owner 12, control `/no-far`), DEC-7 (40, control `emission-guide`, float32-HDR arms only per S1), DEC-8 and DEC-9 (41,
+  controls `attach`, `order`) added; the id test asserts the literal list and the count 39 (`id-missing` also with PR-1 removed).
+- Directive S3 / decals review M2: DEC-6 runner keys `dec-overflow`, `dec-overflow-textured`, `dec-overflow-normal` defined here (key kind
+  `script`, backend `tools/f16_decal_overflow_check.sh` of 38c, `/rig=` parameter for 41's rigs), with a unit test and control.
+- Directive S5 / OIT review M3 / glass review m4: `--variant overflow` is implemented by this ticket (appends `--debug-meshlets 1
+  --debug-meshlets-corrupt count`, expected exit 1 with reason "overflow" and `overflow_frames` = frames; any other FAIL line voids the key,
+  which also answers OIT review m15 for the lit keys); no refusal until 13b; unit tests with a control.
+- Directive S5 / OIT review M2: lit variant `/light=1` (lit materials, planes of half extent 2 m, one point light at (0, 1, −1.5)) with
+  computed coverage (308 408 px) and the no-shadow segment test, doctested with a control; first user 13a.
+- OVF-1 lit keys are run by 19 (index: lit OVF-1 gates moved to 19), not by 14b–17.
+- Directive S13: Blocks line regenerated as the reverse of the Blocked-by lines (round-2 index plus the S6 edges).
+- Directive S14 / OIT review checklist item 1 ("four deliverables in one day is tight"): exception argued in Status (about 1.5 days) with
+  the split point 04a / 04b named.
+- The toggle-event GPU check names its scenario (`specular-grid-env`).
+- Directive S11 / glass review M1, M2: the clip registry names its group owners 20b (blended pane), 26b (raster-glass half of the orbit
+  clip; 26 split per S14), 35b (particles, `reseed` control) and 42 (decals).

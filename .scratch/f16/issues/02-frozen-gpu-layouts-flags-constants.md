@@ -1,6 +1,11 @@
 # 02: Frozen GPU layouts, flags, argument tables and function-constant budget
-Roadmap: F16.1–F16.4   Blocked by: 01a — the D2 band through `tools/f16_band.py`, `tools/gpu_lock.py` and `tools/f16_exact.sh`; 01b — the identity proof compares against `build/reference-f16-base`, `build/f16-baseline/exact` and `exact-apple9`   Blocks: 03, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 23, 23b, 24, 26–29, 30, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 36–41 (each reads a layout, a slot or a constant frozen here)
-Status: ready (round 2 corrected) — nothing written yet. Single owner (directive R1, no exceptions) of every F16 GPU layout, material
+Roadmap: F16.1–F16.4   Blocked by: 01a — the D2 band through `tools/f16_band.py`, `tools/gpu_lock.py` and `tools/f16_exact.sh`; 01b — the identity proof compares against `build/reference-f16-base`, `build/f16-baseline/exact` and `exact-apple9`   Blocks: 03, 04, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 23, 24, 26, 27b, 28, 29, 30, 31a, 32, 33b, 34, 35a, 35b, 36, 37, 38b1, 39, 46 (the reverse of their Blocked-by lines: each reads a layout, a slot or a constant frozen here; tickets that read one only through another ticket, e.g. 14b, 23b, 27, 31b, 33a, 38b2–38c, 40, 41, reach it transitively)
+Status: ready (round 3 corrected) — nothing written yet. **About 1.5 agent-days, argued exception (directive S14):** one reviewed
+change by directive R1 (every layout, slot and constant has one owner, so the declarations cannot be spread over the readers); the code
+is declarations, `static_assert`s and doctests on a fixed pattern. **Split point if it overruns:** 02a = `gpu_types.h` structs, flags,
+constants, `oit_layout.h`, `variants.def`, the 12-constant limit and their tests; 02b = `transparency_bindings.h`, the `MB_T_*` slots,
+`transparency_bindings_check.metal` and the argument-table doctest (first readers 08, 09a, 09b; 02b would then block only them).
+Single owner (directive R1, no exceptions) of every F16 GPU layout, material
 flag, shared constant, debug-kind index constant, reserved function constant and its bits, argument-table slot (the Transparency tables
 in `src/renderer/transparency_bindings.h`, the candidate-kernel slots `MB_T_*`) and of `GPUMaterialExt1::pad[0]` = dispersion; later
 tickets only READ them (a ticket that needs another field stops and comes back here). Option values, report fields, support ids and
@@ -34,14 +39,19 @@ Contracts touched:
   `src/renderer/meshlet_check.h:45`; portable readers `src/renderer/meshlet_cull_math.h:117,197`, `meshlet_cull_reference.h:63,66` read
   named fields only.
 - ◆ `src/renderer/gpu_types.h:475-515` (`FrameConstants`, assert `:515`): one GPU address `decalFrame` appended, 192 → 200 B (STRUCT
-  GROWTH, flagged). CPU copies that follow by `sizeof` or by value (OIT review m15: `scene_renderer.cpp:232` added):
+  GROWTH, flagged; MSL type `const device GPUDecalFrame*` through the forward declaration below, C++ `u64`). CPU copies that follow by `sizeof` or by value (OIT review m15: `scene_renderer.cpp:232` added):
   `src/app/engine.cpp:1648-1660`, `src/platform/metal/scene_renderer.cpp:232`, `src/platform/metal/shadow_passes.h:20`,
   `visibility_renderer.h:150`, `acceleration_structures.h:33`, `rt_visibility_check.h:83`; ticket 14a's second `FrameConstants` (200 B).
 - `src/renderer/gpu_types.h` end of file (before the namespace closes): section "F16" with the structs of the layout table below, each
   with `PHOSPHOR_STATIC_ASSERT(sizeof…)` (`:18-24`; empty in MSL, so the C++ side is the check and scalars keep both sides equal), and the
-  constants below as `PHOSPHOR_GPU_CONSTANT`.
+  constants below as `PHOSPHOR_GPU_CONSTANT`. **Forward declaration (decals review m4, directive S13):** `FrameConstants::decalFrame` is a
+  typed `const device GPUDecalFrame*` in MSL (the pattern of `materialExtensions`, `gpu_types.h:495-499`, whose pointee `GPUMaterialExtRecord` is declared earlier, at
+  `:260`), but `GPUDecalFrame` is defined in the end-of-file section, after `FrameConstants` (`:475-515`): the line `struct
+  GPUDecalFrame;` is added immediately before `struct FrameConstants` under `#if defined(__METAL_VERSION__)` (the C++ member is a `u64`
+  and needs none), so the MSL member `const device GPUDecalFrame* decalFrame;` compiles; it is checked only on macOS (`metal_syntax_check` emulates the headers, the metallib build is the proof).
 - ◆ `shaders/material_shading.h:36-52` (`SurfaceInput`, MSL only): three members with defaults, as `volumeScale` and `vertexColor` have
-  (`:47,50`), so the 8 construction sites compile unchanged: `uint2 pixel = uint2(0)`, `uint instanceSlot = ~0u`, `float3 geometricNormal =
+  (`:47,50`), so the **6** construction sites compile unchanged (decals review m4: `shaders/forward_plain.inc:63`,
+  `shaders/forward_surface.inc:134,173,212`, `shaders/visibility_resolve.metal:158,482`): `uint2 pixel = uint2(0)`, `uint instanceSlot = ~0u`, `float3 geometricNormal =
   float3(0.0f)`. Read only behind `kDecals` (38b1). This ticket is their single owner: 38b1 fills them, it never re-declares them.
 - `src/renderer/meshlet_layout.h:87-102` (candidate / phase-B kernel slots; directive R1 moves the `MB_T_*` slots here, OIT review m5):
   `MB_T_RANGE = 14` (one `GPUMeshletDrawRange`), `MB_T_ARGS = 15` (`u32[6]`: object grid, then direct 2D mesh grid), `MB_T_CANDIDATES =
@@ -81,7 +91,7 @@ which holds `u64` addresses and is a multiple of 8 B, 200 B — review m20):
 | `GPUParticle` | 48 | `float position[3]` (0) world m; `float age` (12) s; `float velocity[3]` (16) world m/s; `float lifetime` (28) s, dead when age >= lifetime; `u32 birthIndex` (32) per-emitter birth counter, the random key with the emitter seed; `u32 emitter` (36) bits 0–15 emitter slot (at most `PARTICLE_EMITTER_SLOTS` = 65 536 slots, ticket 30), bits 16–31 emitter generation (low 16 bits); `float size` (40) radius at birth, m; `u32 flags` (44) `PARTICLE_FLAG_DEAD = 1` (set by update, consumed by compaction), `PARTICLE_FLAG_BOUNCED = 2` | 30 |
 | `GPUParticleLit` | 16 | `float light[3]` (0) incident light of the particle per unit albedo, the isotropic model of owner E5 / decision 06: sun irradiance × `sunVisibility` / 4π + the mean of the six axis DDGI irradiances / π, or the declared environment without GI (written by 35a); `float sunVisibility` (12) in [0, 1] (1 without RT, declared) | 35a |
 | `GPUEmitter` | 208 | `float localToWorld[16]` (0) column-major, as `GPUInstance::modelMatrix`; `float shapeExtent[3]` (64); `u32 shape` (76) `EMITTER_SHAPE_POINT = 0`, `EMITTER_SHAPE_SPHERE = 1`, `EMITTER_SHAPE_BOX = 2`, `EMITTER_SHAPE_DISC = 3`; `float velocity[3]` (80) emitter space m/s; `float spreadAngle` (92) rad; `float lifetimeMin` (96); `float lifetimeMax` (100); `float gravityScale` (104); `float drag` (108) 1/s; `float sizeStart` (112); `float sizeEnd` (116); `float restitution` (120); `float collisionThickness` (124) m; `float colorStart[4]` (128) linear colour, opacity; `float colorEnd[4]` (144); `float emissiveStrength` (160); `float speedJitter` (164); `float sizeJitter` (168); `float softDistance` (172) m, 0 = no soft fade; `u32 seed` (176); `u32 generation` (180); `u32 flags` (184) `EMITTER_FLAG_ADDITIVE = 1`, `EMITTER_FLAG_COLLIDE_DEPTH = 2`, `EMITTER_FLAG_LIT = 4`, `EMITTER_FLAG_VALID = 8`; `u32 spawnCount` (188) particles appended this step (CPU); `u32 firstBirthIndex` (192); `u32 reserved0` (196) written 0; `u32 spawnFirst` (200) sum of `spawnCount` over the lower emitter slots; `float sinSpread` (204) sine of `spreadAngle`, computed on the CPU (no trigonometry on the GPU) | 30 |
-| `GPUParticleParams` | 256 | per simulation step: `float viewProjection[16]` (0); `float viewRow[4]` (64) view depth = dot(viewRow.xyz, P) + viewRow.w; `float gravity[3]` (80); `float dt` (92) 0 = paused; `float sunDirection[3]` (96); `float nearPlane` (108); `float sunIrradiance[3]` (112); `float time` (124); `float environment[3]` (128); `u32 capacity` (140); `u32 emitterCount` (144); `u32 totalSpawn` (148); `u32 aliveSource` (152) ping-pong buffer read this step; `u32 flags` (156) `PARTICLE_PARAM_SORT = 1`, `PARTICLE_PARAM_COLLIDE = 2`, `PARTICLE_PARAM_SUN_RT = 4`, `PARTICLE_PARAM_GI = 8`; `u32 depthWidth` (160); `u32 depthHeight` (164); `u32 sortSlices` (168) <= `PARTICLE_DEPTH_SLICES`; `u32 corrupt` (172) `PARTICLE_CORRUPT_*` below, 0 = none; `float sortNear` (176); `float sortFar` (180); `u32 frameIndex` (184); `u32 reserved` (188); **N13** `float inverseViewProjection[16]` (192) column-major inverse of `viewProjection` (the depth-collision reconstruction of ticket 34; computed on the CPU, no division on the GPU) | 31a |
+| `GPUParticleParams` | 256 | per simulation step: `float viewProjection[16]` (0); `float viewRow[4]` (64) view depth = dot(viewRow.xyz, P) + viewRow.w; `float gravity[3]` (80); `float dt` (92) 0 = paused; `float sunDirection[3]` (96); `float nearPlane` (108); `float sunIrradiance[3]` (112); `float time` (124); `float environment[3]` (128); `u32 capacity` (140); `u32 emitterCount` (144); `u32 totalSpawn` (148); `u32 aliveSource` (152) ping-pong buffer read this step; `u32 flags` (156) `PARTICLE_PARAM_SORT = 1`, `PARTICLE_PARAM_COLLIDE = 2`, `PARTICLE_PARAM_SUN_RT = 4`, `PARTICLE_PARAM_GI = 8`; `u32 depthWidth` (160); `u32 depthHeight` (164); `u32 sortSlices` (168) <= `PARTICLE_SORT_SLICES`; `u32 corrupt` (172) `PARTICLE_CORRUPT_*` below, 0 = none; `float sortNear` (176); `float sortFar` (180); `u32 frameIndex` (184); `u32 reserved` (188); **N13** `float inverseViewProjection[16]` (192) column-major inverse of `viewProjection` (the depth-collision reconstruction of ticket 34; computed on the CPU, no division on the GPU) | 31a |
 | `GPUParticleDrawRange` | 16 | glass review M3: written by `particle_draw_args` (33b), read by `particle_mesh` (33b) at `TF_PARTICLE_DRAW_RANGE`: `u32 base` (0) first draw-order entry drawn; `u32 count` (4) entries drawn; `u32 alive` (8) alive particles this step; `u32 reserved` (12). Under the one cap contract of directive R12 (ticket 12's static reservation of 2 × particle capacity) `base = 0` and `count = alive`: particles are never capped in the draw | 33b |
 | `GPUDecal` | 128 | `float worldToDecal[12]` (0) three rows of the affine matrix, row r at words 4r..4r+3: `decal_r = dot(row_r.xyz, P) + row_r.w`, box = [−0.5, 0.5]³, uv = decal.xy + 0.5, projector axis = decal z; `float baseColor[4]` (48); `float emissive[3]` (64); `float opacity` (76); `float normalScale` (80); `float roughness` (84); `float metallic` (88); `float occlusion` (92); `u32 reserved[2]` (96) **A10: angle fade is out of F16, both words written 0** (doctest); `u32 baseColorTex` (104); `u32 normalTex` (108); `u32 ormTex` (112) occlusion R, roughness G, metallic B; `u32 emissiveTex` (116); `u32 flags` (120) `DECAL_CHANNEL_BASE_COLOR = 1`, `DECAL_CHANNEL_NORMAL = 2`, `DECAL_CHANNEL_ROUGHNESS = 4`, `DECAL_CHANNEL_METALLIC = 8`, `DECAL_CHANNEL_OCCLUSION = 16`, `DECAL_CHANNEL_EMISSION = 32`, `DECAL_FLAG_ATTACHED = 256`; `u32 instanceSlot` (124) scene-store slot when attached, else `0xFFFFFFFF` | 36 |
 | `GPUDecalFrame` | 80 | `decals` (0) and `tileMasks` (8): GPU addresses (`u64` on the CPU, typed `const device` pointers in MSL, pattern `gpu_types.h:1371-1382`); `u32 count` (16); `u32 tilesX` (20); `u32 tilesY` (24); `u32 flags` (28); `float rayDx[3]` (32); `float mipScale` (44); `float rayDy[3]` (48); `u32 width` (60); `float ray00[3]` (64); `u32 height` (76). **Ray convention:** world space, unnormalised, origin the camera position; for the integer pixel (x, y) of the render target (y down) the ray through its CENTRE is `r(x, y) = ray00 + x·rayDx + y·rayDy` (so `ray00` is the ray through the centre (0.5, 0.5) of pixel (0, 0); no further half-pixel term is added) | 37 |
@@ -94,8 +104,10 @@ which holds `u64` addresses and is a multiple of 8 B, 200 B — review m20):
 | `OitBlendingArray` (`oit_layout.h`) | 48 | **A4 / decision 01: eight named members**, each `[[raster_order_group(0)]]`, no arrays, no nested struct: `half4 c0` (0), `half4 c1` (8), `half4 c2` (16), `half4 c3` (24) premultiplied signed colour (rgb) and transmittance (a), row 0 nearest; `float z0` (32), `float z1` (36), `float z2` (40), `float z3` (44) reverse-Z depth, +0 = empty row, sign bit of `z3` = overflow mark (10). MSL `static_assert(sizeof(OitBlendingArray) == 48)`; C++ mirror for size and offsets only: `u16 c0[4], c1[4], c2[4], c3[4]; float z0, z1, z2, z3;` | 09a |
 
 Transparency pass argument tables (frozen here before 14a–17 start; declared as `PHOSPHOR_GPU_CONSTANT` in the new portable header
-`src/renderer/transparency_bindings.h` created by THIS ticket, included by `shaders/transparency.metal` with a `static_assert` of every
-value, the pattern of `shaders/meshlet.metal:36-40`; later tickets bind and read these slots, they never re-declare them (OIT review
+`src/renderer/transparency_bindings.h` created by THIS ticket; OIT review m3: the MSL-side `static_assert` of every value, the pattern of
+`shaders/meshlet.metal:36-40`, lives in a new `shaders/transparency_bindings_check.metal` created by THIS ticket (globbed into the
+metallib, `cmake/App.cmake:53`; it holds only the include and the asserts), because `shaders/transparency.metal` does not exist before
+09a, which includes the header; later tickets bind and read these slots, they never re-declare them (OIT review
 M1: 14a references this header and these tables and keeps only its `TRANSPARENCY_FRAGMENT_ARGS` macro); every slot not listed is unbound
 and never read):
 
@@ -129,7 +141,8 @@ Both tables: `TF_BUFFER_BIND_COUNT = 28`, `TF_TEXTURE_BIND_COUNT = 10` (within t
 Transparency fragment entry (`transparency_unlit_fs` 09b, `transparency_lit_fs` / `transparency_lit_rt_fs` 14a / 15a, the raster-transport
 entries of 26 / 27) takes the one stage-out struct of `transparency_mesh` / `transparency_vs` (owned by 09b, directive N7), `bool
 frontFacing [[front_facing]]`, `OitBlendingArray ib [[imageblock_data]]` and only the slots above; the meshlet and indexed tables agree
-on every slot a fragment reads (0, 3, 4, 5, 16–27, textures 1–9).
+on every slot a transparent-surface fragment reads (0, 3, 4, 5, 17–27, textures 1–9; OIT review m4: buffer 16 `TF_COUNTERS` is read by
+the resolve fragment only and is unbound in the indexed table, and 13 / 14 belong to the particle draw).
 
 "Transparency composite arguments" (the compute table of the composite kernel of 09a, `StageDispatch`; same header, same
 `static_assert` pattern; planner decision 4, round 2): buffers — 15 `TF_COUNTERS_READBACK` (the frame slot's 16-byte shared readback
@@ -150,7 +163,10 @@ Constants:
   set D). The table of formats accepted for an explicit-imageblock pass (decision 01 answer 3) is ticket 07's.
 - `gpu_types.h`, bits of the reserved constant `TRANSPARENCY` (28; undefined ⇒ 0 ⇒ code absent): `TRANSPARENCY_BLEND = 1` (blended
   surfaces: candidate split, opaque overflow skip), `TRANSPARENCY_RASTER_TRANSPORT = 2` (raster-transport surfaces),
-  `TRANSPARENCY_ROUTE_TRANSMISSIVE = 4` (set with bit 1 when `--transmission raster` routes every transmissive material, ticket 24),
+  `TRANSPARENCY_ROUTE_TRANSMISSIVE = 4` (set with bit 1 when `--transmission raster` routes every transmissive material, ticket 24; glass
+  review m8: bit 2 implies bit 1, bit 1 may be set without bit 2 — raster-transport instances without the routing of every transmissive
+  material, e.g. liquids under `auto`, values 2, 3, 10, 11 — and the rule that sets bit 1, "while `rasterTransportInstances() > 0`", is
+  24's),
   **N6: `TRANSPARENCY_FRAGMENT = 8`** — set ONLY on Transparency-pass pipelines (meshlet, indexed, particles); the opaque overflow pipelines
   (visibility fallback, receiver prepass, DI receivers) and the candidate kernels carry bits 0–2 only. `shadeSurface`'s raster-transport
   edit (omit the environment-along-refraction term, return `transmittedWeight`, ticket 26) is keyed on bit 3, never on bit 1.
@@ -164,8 +180,9 @@ Constants:
   8`, `_CULL_MIRRORED = 9`, `_LAG = 10`, `_REACTIVE_OFF = 11`, `_REACTIVE_LIMIT_1 = 12`, `_ALWAYS_PRESENT = 13`, `_BLEND_GATE_OFF = 14`
   (written to `GPUTransparencyParams::corrupt` and read by the host switches); `PARTICLE_CORRUPT_NONE = 0`, `_ORDER = 1`, `_SEED = 2`,
   `_DROP = 3`, `_SKIP_GROUP = 4`, `_RESEED = 5` (`GPUParticleParams::corrupt`).
-- `gpu_types.h`, others: `DECAL_TILE = 16`, `DECAL_MASK_WORDS = 2`, `PARTICLE_GROUP = 32` (decisions 08, 09); `PARTICLE_DEPTH_SLICES =
-  1024` (the slice bound of ticket 32's counting sort: `(b_max − b_min) >> shift < PARTICLE_DEPTH_SLICES`); `TRANSPARENT_TRIANGLE_CAP =
+- `gpu_types.h`, others: `DECAL_TILE = 16`, `DECAL_MASK_WORDS = 2`, `PARTICLE_GROUP = 32` (decisions 08, 09); `PARTICLE_SORT_SLICES =
+  1024u` (the ONE slice-count constant, glass review m1 / directive S13: the slice bound of ticket 32's counting sort, `(b_max − b_min) >>
+  shift < PARTICLE_SORT_SLICES`, first user 32; the round-2 name `PARTICLE_DEPTH_SLICES` is withdrawn); `TRANSPARENT_TRIANGLE_CAP =
   4194304` (decision 03, owner K3), `PARTICLE_TRIANGLES_PER_PARTICLE = 2`. Owner-batch values, constants only, never part of a layout:
   `DECAL_MAX = 64` (F1), `PARTICLE_CAPACITY_DEFAULT = 65536`, `PARTICLE_CAPACITY_MAX = 1048576` (E1), `PARTICLE_EMITTER_SLOTS = 65536`
   (16-bit slot index of `GPUParticle::emitter`, ticket 30), `TRANSPARENT_LIGHT_LIMIT = 8` (decision 06), `TRANSPARENCY_REACTIVE_LIMIT =
@@ -197,7 +214,12 @@ Gates (no decision-12 id applies; these are contract checks):
       (the size assert alone passes).
 - [ ] `sizeof(FrameConstants) == 200`, `offsetof(decalFrame) == 192`, `sizeof(GPUMeshletCullParams) == 288`,
       `offsetof(transparentTriangleBudget) == 272`, every earlier offset of both unchanged (doctest lists them all); the three
-      `SurfaceInput` members are never read without `kDecals` (`rg` of the three names in `shaders/`).
+      `SurfaceInput` members are read by nothing in this ticket (OIT review m2: the names `pixel`, `instanceSlot`, `geometricNormal` occur
+      throughout `shaders/`, e.g. `forward_surface.inc:51`, so a bare `rg` cannot decide it): `git diff 06750122 -- shaders/` adds the
+      three members in the `SurfaceInput` declaration (`material_shading.h:36-52`) and no other added line contains `.pixel`,
+      `.instanceSlot` or `.geometricNormal` on a `SurfaceInput` value (the six construction sites are untouched) — negative control: a
+      local patch adding `surface.instanceSlot` to `forward_surface.inc:134`'s initialiser is reported by the diff check. The rule "read
+      only behind `kDecals`" is enforced by 38b1, whose added reads are each inside an `if (kDecals …)` block (its review rule).
 - [ ] `GPUMaterial` 80 B, `GPUDISurface` 96 B, `RtPayload` 128 B, `RtPayloadLite` 16 B, `GPUMaterialExt1` 80 B unchanged (decision 13) —
       negative control: a word added to `RtPayloadLite` must fail the shader build at the new assert (macOS only: MSL is compiled only there).
 - [ ] The six material flags are distinct single bits below bit 8; the four `TRANSPARENCY_*` bits are distinct single bits below 16; the
@@ -218,8 +240,9 @@ Gates (no decision-12 id applies; these are contract checks):
 - [ ] `gen::kTransparencyConstantIndex == 28`, `gen::kDecalsConstantIndex == 29`; a descriptor that sets neither keeps its canonical
       string (literals of `tests/test_pipeline_key.cpp:141,149,163` unchanged) — negative control: a descriptor with `c28:u=1` has another key.
 - [ ] Argument-table doctest: the constants of `transparency_bindings.h` equal the two tables and the composite table above, no two
-      names of one table share a slot,
-      every fragment-visible slot is equal in both tables, the bind counts cover every slot — negative control: the doctest's copy with
+      names of one table share a slot, every slot a transparent-surface fragment reads (0, 3, 4, 5, 17–27, textures 1–9; not 16, which
+      the indexed table leaves unbound) has the same content in both tables, the bind counts cover every slot; the same values are
+      asserted on the MSL side by `shaders/transparency_bindings_check.metal` (metallib build, macOS) — negative control: the doctest's copy with
       `TF_PARAMS` also assigned to slot 23 (`TF_FOG_PARAMS`) must fail.
 
 Feasibility: sizes are sums of 4-byte scalars and multiples of 16 (8 for `FrameConstants`); the constant budget after F16 is at most 3
@@ -300,6 +323,24 @@ Out of this ticket: who sets the flags and writes the words (06, 28, 29, 33b); t
 ## Round 2 late additions (planner, from the 23–35 lane)
 
 - `OPAQUE_PYRAMID_CORRUPT_NONE = 0`, `OPAQUE_PYRAMID_CORRUPT_BOX = 1` (ticket 23), in `GPUOpaquePyramidParams::corrupt` at offset 24.
-- `PARTICLE_SORT_SLICES = 1024u` (first user 32), `PARTICLE_REST_TOLERANCE = 0.001f` (34), shared C++/MSL constants.
+- `PARTICLE_SORT_SLICES = 1024u` (first user 32; round 3: the only slice-count name, listed in Constants), `PARTICLE_REST_TOLERANCE =
+  0.001f` (34), shared C++/MSL constants.
 - `GPUParticleParams::sortNear` / `sortFar` are written 0 by F16 (reserved for a later range-adaptive slicing; the slices come from the
   float bit pattern of the view depth, ticket 32).
+
+## Round 3 changes
+
+- Directive S13 / glass review m1: one slice-count name, `PARTICLE_SORT_SLICES = 1024u` (32's), in Constants and in the
+  `GPUParticleParams::sortSlices` row; `PARTICLE_DEPTH_SLICES` withdrawn.
+- Directive S13 / decals review m4: `struct GPUDecalFrame;` forward-declared before `FrameConstants` for the MSL typed pointer;
+  `SurfaceInput` has 6 construction sites (listed), not 8.
+- OIT review m2: the `SurfaceInput` read rule is checked by the shader diff of this ticket (no added access), with a negative control;
+  "read only behind `kDecals`" is 38b1's review rule.
+- OIT review m3: the MSL `static_assert`s of `transparency_bindings.h` live in a new `shaders/transparency_bindings_check.metal` created
+  here (09a's `transparency.metal` does not exist yet).
+- OIT review m4: the slot-equality list and its doctest exclude buffer 16 (resolve only, unbound in the indexed table): 0, 3, 4, 5,
+  17–27, textures 1–9.
+- Glass review m8 (asked of 24; the bit meaning is 02's): bit 2 implies bit 1, bit 1 may be set alone; the setting rule is 24's.
+- Directive S14: exception argued in Status (about 1.5 days) with the split point 02a / 02b named.
+- Directive S13: Blocks regenerated as the reverse of the Blocked-by lines (04, 19, 20a, 20b, 46 added; 26 and 27b name 02 since this round's
+  glass corrections; 14b, 23b, 27, 31b, 33a, 38a–38c, 40, 41 removed: their lines do not name 02).

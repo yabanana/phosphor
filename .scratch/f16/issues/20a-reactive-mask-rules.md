@@ -1,6 +1,6 @@
 # 20a: Reconstruction contract (part a): reactive-mask rules of the Transparency composite
-Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 09a — the Transparency composite and the accumulation target; 09b — blended draws in the pass; 02 — `GPUTransparencyParams::reactiveLimit` (offset 108), `TRANSPARENCY_PARAM_REACTIVE` (16), `TRANSPARENCY_REACTIVE_LIMIT` = 0.9 and 02's "Transparency composite arguments" (`TF_COUNTERS_READBACK`, `TF_COUNTERS`, `TF_PARAMS`, textures `TF_COMPOSITE_HDR`, `TF_COMPOSITE_ACC`, `TF_COMPOSITE_REACTIVE_IN`, `TF_COMPOSITE_REACTIVE_OUT`; R1); 03 — `--debug-transparency-corrupt reactive-off` with its refusal widened to "without `--upscaler temporal` or `--lighting-denoise metalfx`" (03's round-2 rule: with the round-1 rule the launcher refused the denoised control, R19) and the support ids `lit_blended_surfaces_not_under_metalfx_temporal`, `metalfx_temporal_denoised_composited_with_reactive_1`, `not_validated_under_metalfx_temporal`, `additive_particles_do_not_raise_reactive_mask` (03's names, first verified here); 04 — bench rigs and runner keys; 01a — GPU lock; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines)   Blocks: 20b (the MetalFX temporal clip judges this rule), 46
-Status: ready (round 2 corrected). First of two files split from ticket 20; about half an agent-day.
+Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 09a — the Transparency composite and the accumulation target; 09b — blended draws in the pass; 13a, 13b — the `reactive-pane` forced-overflow check: before 13a the three opaque overflow passes draw the blended panes opaque (08's declared interim), before 13b nothing draws them in overflow frames, so the mask could not equal the meshlet one (directive S6, round-3 OIT review M4); 02 — `GPUTransparencyParams::reactiveLimit` (offset 108), `TRANSPARENCY_PARAM_REACTIVE` (16), `TRANSPARENCY_REACTIVE_LIMIT` = 0.9 and 02's "Transparency composite arguments" (`TF_COUNTERS_READBACK`, `TF_COUNTERS`, `TF_PARAMS`, textures `TF_COMPOSITE_HDR`, `TF_COMPOSITE_ACC`, `TF_COMPOSITE_REACTIVE_IN`, `TF_COMPOSITE_REACTIVE_OUT`; R1); 03 — `--debug-transparency-corrupt reactive-off` with its refusal widened to "without `--upscaler temporal` or `--lighting-denoise metalfx`" (03's round-2 rule: with the round-1 rule the launcher refused the denoised control, R19) and the support ids `lit_blended_surfaces_not_under_metalfx_temporal`, `metalfx_temporal_denoised_composited_with_reactive_1`, `not_validated_under_metalfx_temporal`, `additive_particles_do_not_raise_reactive_mask` (03's names, first verified here); 04 — bench rigs and runner keys; 01a — GPU lock; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, forced-Apple9 baselines)   Blocks: 20b (the MetalFX temporal clip judges this rule), 45, 46
+Status: ready (round 3 corrected). First of two files split from ticket 20; about half an agent-day.
 
 Objective: decision 04 and owner items B2 / B3 hold for blended surfaces and are documented: the Transparency composite writes nothing
 for reconstruction but the reactive mask, and only (1) with the MetalFX temporal scaler (unlit visibility path, N10):
@@ -42,8 +42,9 @@ Contracts touched:
   change.
 
 F16 path matrix:
-- meshlet: `reactive-pane`. indexed overflow: N/A — the rule is in the composite, after either geometry path; `reactive-pane` with
-  forced overflow (`--debug-meshlets 1 --debug-meshlets-corrupt count`, A11) must give the same mask, 0 px.
+- meshlet: `reactive-pane`. indexed overflow: the rule is in the composite, after either geometry path; `reactive-pane` with 04's
+  `--variant overflow` (`--debug-meshlets 1 --debug-meshlets-corrupt count`, A11, directive S5) must give the same mask, 0 px (13a and
+  13b are blockers: the panes are then drawn only by 13b's indexed transparent draw in overflow frames).
 - forced Apple9: `reactive-pane` with `--force-family apple9 --pipeline-sync` against its own forced `/bg=1` twin (N2).
 - `--rt on/off`: the temporal case runs `--rt off` (no lighting flag); the denoised case `--rt on`.
 - reconstruction: native — mask not rewritten (acceptance); MetalFX temporal + reactive mask — `reactive-pane`; MetalFX denoised
@@ -52,8 +53,9 @@ F16 path matrix:
 - mirrored instances: N/A. runtime activation: 22 (the extra write appears and disappears with the pass,
   which is present only when its pipelines are final, R7 / R20).
 - partial render: N/A — no imageblock change. async-compute and graph-transients: `reactive-pane` with each flag, 0 ULP.
-- scenes without the feature: no composite, the mask is the resolve's: `tools/f15_reactive_check.py` and `tools/f7_f8_check.py
-  --quality` states unchanged, `visual_check` 0 px.
+- scenes without the feature (directive S9: on the visibility path): no composite, the mask is the resolve's:
+  `tools/f15_reactive_check.py` (visibility path, F15 material scenarios) and `tools/f7_f8_check.py --quality` states unchanged;
+  `tools/f16_exact.sh` PFM `cmp`-identical to `build/f16-baseline/exact`. `visual_check` ×4 is the forward regression only.
 
 Fixtures (bench of 04; seed 1, fixed timestep 1/60, 1280×720, 16 frames, `--capture-linear-signal reactive` at frame 15
 (`src/core/launch_options.cpp:737-749`), static camera (0, 1.6, 4.5) -> (0, 1.2, 0), fovY 60°, environment 0):
@@ -105,7 +107,10 @@ the `reactive-off` control in the denoised mode is accepted by 03's round-2 refu
   (rigs, `/bg=1` twins, 2 controls, native and overflow variants: 9 captures of 16 frames, 1 min GPU); `--family apple9 --only
   reactive-pane`
 - `python3 tools/gpu_lock.py python3 tools/f15_reactive_check.py --run` (regression of the 0.75 rule, 2 min);
-  `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (3 min).
+  `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph
+  debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
+  `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t20a` and `cmp` against `build/f16-baseline/exact`
+  (≈2 min).
 Timebox and fallback: N/A.
 Out of this ticket: the clips and the F8.7 suite (20b); the MetalFX denoised overlay route (out of F16, owner B3; ticket 21 is OUT);
 motion vectors for transparents (declared: none); the rough-glass history of F15 (owner C4); the raster transport refusal with
@@ -126,3 +131,12 @@ constants and on `denoised_->ready()` (no new graph-key member), split from 20 (
 - m7 / R27: the reactive support ids are named with their 03 spelling and first verified here (03 to rename "20" to 20a in its table).
 - R7 / R20: presence (and with it the extra reactive write) follows 22's final-pipeline rule.
 - R19: command lines checked against the launcher.
+
+## Round 3 changes
+
+- OIT review M4 / directive S6: blocked by 13a and 13b, the real dependencies of the `reactive-pane` forced-overflow check (the opaque
+  overflow passes must leave the panes out and the indexed transparent draw must draw them); the overflow arguments are 04's
+  `--variant overflow` (directive S5).
+- OIT review m14: `visual_check` runs four times.
+- Directive S9: "scenes without the feature" on the visibility path (`tools/f15_reactive_check.py`, `tools/f16_exact.sh`).
+- Directive S13: Blocks line = 20b, 45, 46.

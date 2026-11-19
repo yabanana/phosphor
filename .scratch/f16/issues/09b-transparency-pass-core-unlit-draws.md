@@ -1,6 +1,6 @@
 # 09b: Transparency pass core (part b): the transparent stream, the Transparency stages, row insertion, unlit blended surfaces (OIT-1, OIT-2)
-Roadmap: F16.1   Blocked by: 09a — the pass, the clear, the resolve, the composite, `requestAll` and `passReady()`; 08 — the transparent list, range and arguments; 05 — the blending-array reference of OIT-1 / OIT-2; 02 — the Transparency argument tables (`transparency_bindings.h`) and `TRANSPARENCY_FRAGMENT`; 03 — `--debug-oit-skew`, `--debug-oit-order`; 04 — rigs and runner; 01a — lock, band tool; 01b — base references   Blocks: 10, 11, 12, 13b, 14a, 17, 19, 22, 24, 27, 33b
-Status: ready (round 2 corrected) — nothing written yet. Second half of ticket 09 (split: 09a + 09b, about one agent-day each).
+Roadmap: F16.1   Blocked by: 09a — the pass, the clear, the resolve, the composite, `requestAll` and `passReady()`; 08 — the transparent list, range and arguments; 05 — the blending-array reference of OIT-1 / OIT-2; 02 — the Transparency argument tables (`transparency_bindings.h`) and `TRANSPARENCY_FRAGMENT`; 03 — `--debug-oit-skew`, `--debug-oit-order`; 04 — rigs and runner; 07 — the pipeline-descriptor field `imageblockSampleLength` and the cache's sample-length check (already reached through 09a); 01a — lock, band tool; 01b — base references (no edge to 13b: the fallback branch only, see Timebox; 13b depends on this ticket)   Blocks: 10, 11, 12, 13b, 14a, 14b, 18a, 18b, 19, 20a, 22, 24, 27, 33b, 45, 46 (17 uses the fragment through 14a and is not blocked by this ticket directly)
+Status: ready (round 3 corrected) — nothing written yet. Second half of ticket 09 (split: 09a + 09b, about one agent-day each).
 
 Objective: the "Transparency" pass draws the transparent candidate list as **one indirect mesh draw with culling off** (spec "One
 transparent draw stream", directive A2) through a new object stage that tests every meshlet once (frustum, cone for single-sided
@@ -49,8 +49,12 @@ Contracts touched:
   the candidate's class is not None (derived per candidate by `slotClass(in, materials)`, `:48-51`, because the single transparent range
   carries no class; the opaque passes keep `range.cullClass`, `:337`), size, and — when `MESHLET_CULL_OCCLUSION` is set — the occlusion test of phase B against
   the **final** pyramid under the current view (`:353-354` logic, texture = the Hi-Z history after "Hi-Z final"); no B flags, no
-  decisions, no counters (`Pass != 2u` guards become `Pass < 2u`). New entry `[[object]] void transparency_object(…)` with the slots of
-  `meshlet_object` (`:408-419`). Instances 0–2 compile unchanged.
+  decisions, no counters (`Pass != 2u` guards become `Pass < 2u`). New entry `[[object]] void transparency_object(…)` that declares
+  ONLY the slots it reads (OIT review m9): buffers 2 `MR_INSTANCES`, 3 `MR_MATERIALS`, 6 `MR_MESHLETS`, 9 `MR_BOUNDS`, 10 `MR_PARAMS`, 11
+  `MR_RANGE`, 12 `MR_LIST` and texture 0 `MR_TEX_HIZ` of ticket 02's table — never 13, 14 (the particle-draw slots `TF_PARTICLE_DRAW_RANGE`,
+  `TF_PARTICLE_DRAWN`, unbound in surface draws) or 15 (unbound) — and passes `nullptr` for the template's `bFlags`, `counters` and
+  `decisions` pointers, which `Pass == 3u` never dereferences (every access is behind `Pass < 2u`); `meshlet_object` (`:408-419`) keeps
+  its signature. Instances 0–2 compile unchanged.
 - `src/platform/metal/transparency_passes.cpp` (09a's module): ONE draw. Render state tracked from Metal's defaults as `encodeForward`
   does (`src/platform/metal/scene_renderer.cpp:661-675`, reset at `:721`; directive R10, OIT review m1 — the validation layer rejects
   redundant state): before the first transparent draw `setFrontFacingWinding(CounterClockwise)` (the glTF convention, so `frontFacing`
@@ -146,9 +150,13 @@ the runner's `--extra=--debug-oit-skew --extra=2000` (≈20 s); the nested-struc
 targeted archive update, `archive_check`, `hitch_check`, `variant_check build/release` (≈15 min); `visual_check` ×4 (plain and `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min); D2 band (≈25
 min, quiet, AC); battery pause between blocks.
 Timebox and fallback: one day. If an explicit imageblock in a **mesh** pipeline's fragment misbehaves, or the mesh-path raster-order gate
-above fails (S2 / S3 used vertex pipelines only), the pass draws blended instances through `transparency_vs` and the ICB of 13b in every
-frame (the spikes' pipeline shape; the same fixed fallback as 13b's R9 gate), declared with its cost and the support id
-`transparent_draws_indexed_every_frame` (03's fallback-only id); owner item A5 (weighted blended OIT for the pass, declared) applies only
+above fails (S2 / S3 used vertex pipelines only), the pass draws blended instances through `transparency_vs` in every frame (the spikes' pipeline
+shape; the same fixed fallback as 13b's R9 gate) using **13b's always-built every-frame ICB** (directive S7: the second "Draw build"
+dispatch into the per-slot "Transparent ICB" with its gate forced to 1, executed by `encodeIcb`, selected by
+`TransparencyPasses::indexedEveryFrame`), declared with its cost (measured by 13b on `oit-quads`) and the support id
+`transparent_draws_indexed_every_frame` (03's fallback-only id). Taking this fallback makes this ticket depend on 13b for that branch
+only (S7: no Blocked-by edge — 13b is blocked by this ticket; this ticket then stays `partial` until 13b's every-frame ICB gate is green
+and OIT-1 / OIT-2 are re-run on it); owner item A5 (weighted blended OIT for the pass, declared) applies only
 if that indexed path also fails a blending-array gate — a mesh-order failure never routes to A5. No threshold changes.
 Out of this ticket: overflow mark, counters, debug overflow view, OIT-3…5 (10); instance order (11); partial render (12); indexed
 overflow (13a, 13b); lighting (14a–16); fog (17); facing verification (19); reactive mask (20); activation and deferred draws (22).
@@ -184,3 +192,12 @@ overflow (13a, 13b); lighting (14a–16); fog (17); facing verification (19); re
 - Consumers renamed for the splits (33b); Blocked by adds 02 (the tables) and is split into 01a / 01b (R6). Directive R19: every capture is
   04's capture command plus `--debug-oit-order`, `--debug-oit-skew`, `--rt on`, `--upscaler temporal` or `--force-family apple9`, each
   accepted on the environment-0 unlit rig.
+
+## Round 3 changes
+
+- Directive S7 / OIT review M5: the mesh-order fallback cites 13b's always-built every-frame ICB (second per-slot ICB, forced gate,
+  `indexedEveryFrame` switch) and depends on 13b for that branch only, stated in Timebox (no edge: it would be a cycle).
+- OIT review m9: `transparency_object` declares only buffers 2, 3, 6, 9, 10, 11, 12 and texture 0; the template receives `nullptr` for
+  the unused pointers (no declared-but-unbound object-stage buffer).
+- OIT review m12 / directive S13: Blocks regenerated as the reverse of the Blocked-by lines (14b, 18a, 18b, 20a, 45, 46 added; 17 removed).
+  Blocked by adds 07 (`imageblockSampleLength`, transitive through 09a).

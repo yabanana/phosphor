@@ -1,6 +1,6 @@
 # 05: Independent blending-array reference
-Roadmap: F16.1   Blocked by: 04 — the rigs, their snapshots, the runner hooks (`tools/f16_check.py`, which holds the GPU lock) and the coverage numbers it pins; 01a — `tools/gpu_lock.py`, imported by the runner for the five validation captures   Blocks: 09b (OIT-1, OIT-2), 10 (OIT-3, OIT-4, OIT-5), 11 (OIT-5 on the generated order), 12 (N = 0 check), 13b (OIT-1…4 on the indexed path)
-Status: ready (round 2 corrected) — nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 04 — the rigs, their snapshots, the runner hooks (`tools/f16_check.py`, which holds the GPU lock) and the coverage numbers it pins; 01a — `tools/gpu_lock.py`, imported by the runner for the five validation captures   Blocks: 09b (OIT-1, OIT-2), 10 (OIT-3, OIT-4, OIT-5), 11 (OIT-5 on the generated order), 12 (PR-1: the CPU result of the two planes), 13b (OIT-1…4 on the indexed path), 17 (adds the `fog` subcommand), 19 (`submission-order` on the cube and the exact composite), 46
+Status: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: `tools/f16_reference.py blend` computes, from a rig's exported snapshot and the engine's capture of the opaque scene, the
 exactly sorted composite of the blended primitives per pixel centre in double precision, the fragment count per pixel, the tie and
@@ -44,8 +44,10 @@ Model (decision 12 "Blending array"; spec "Blending array" and "Composition orde
 5. Composite: sort far to near; `C = background`; for each fragment `C = alpha·colour + (1 − alpha)·C`. Background = the engine's linear
    capture of the `/bg=1` twin. Result as float32 PFM; also `count.npy` (fragments per pixel), `tie.npy`, `exact_tie.npy`,
    `summary.json` (covered pixels, pixels with 1…K fragments, pixels with more than K, K = `--rows`, default 4; excluded fraction).
-6. Named controls (each a separate output): `submission-order` (composite in instance slot order instead of depth order: OIT-1 on rigs
-   with two or more interpenetrating planes), `not-premultiplied` (`C = colour + (1 − alpha)·C`: OIT-1 on `oit-planes-1`, where
+6. Named controls (each a separate output): `submission-order` (composite in submission order instead of depth order: OIT-1 on rigs
+   with two or more interpenetrating planes; OIT review m6: **submission order = (instance slot, authored triangle index)** — instances
+   in slot order and, within one instance, triangles in the order of its index buffer (the PLY face order, `read_ply`), so two fragments
+   of ONE instance, e.g. two faces of 19's cube, also have a defined submission order), `not-premultiplied` (`C = colour + (1 − alpha)·C`: OIT-1 on `oit-planes-1`, where
    submission order equals depth order, review M4), `rows-minus-one` (overflow count with K − 1: OIT-3), `absorber-skipped` (the first
    absorber by slot removed: OIT-4), `alpha-one` (every alpha 1: the validation below), `farthest-wins` (alpha 1, farthest fragment kept:
    the control of the validation).
@@ -70,7 +72,10 @@ Gates:
       overlapping pixel-aligned rectangles give the analytic areas of the 1-, 2-, 3-fragment regions; an opaque rectangle removes the
       fragments behind it; a shuffled instance list gives a bit-identical output; PFM rows round-trip bottom to top — negative controls:
       `submission-order` for two planes listed nearest first must differ from the sorted composite by more than 0.5 % on the overlap;
-      `not-premultiplied` for one plane of colour 4, alpha 0.25 over background 0.125 must differ by more than 0.5 %.
+      `not-premultiplied` for one plane of colour 4, alpha 0.25 over background 0.125 must differ by more than 0.5 %; intra-instance
+      tie (m6): a closed box of one instance whose far face comes LATER in the index buffer than its near face gives a
+      `submission-order` composite that differs from the sorted one by more than 0.5 % on the overlap, and the same box with the face
+      order swapped gives the sorted composite exactly.
 - [ ] Reference validity (decision 12, verbatim: "with every alpha set to 1 its image must equal the engine's opaque render of the same
       primitives: 0 ULP outside the depth-tie band, ROI rule as above") on `oit-planes-4`, `oit-quads`, `oit-occluded`: `alpha-one` over
       the `/bg=1` capture against the capture of the same rig with `--transparency off` (blended materials drawn opaque as in F15), ROI at
@@ -138,3 +143,10 @@ Out of this ticket: fog on transparents (17), lit surfaces (14–16), the raster
   `--transparency off`, a value 03 accepts on the visibility path.
 - Consumers named for the split tickets (13b uses this reference on the indexed path; 11 for the generated-order OIT-5; 19 reads the
   exact composite, never a merge model — OIT review m4 is 19's fix).
+
+## Round 3 changes
+
+- OIT review m6: the `submission-order` control defines the intra-instance order (authored triangle index within the instance's index
+  buffer, after the slot order), so it is defined on 19's single-instance cube; unit test added with both face orders.
+- PR-1 (directive S2) uses this tool on 12's `/bursts=0` snapshot: listed among the consumers (12's line names 05 already).
+- Directive S13: Blocks regenerated as the reverse of the Blocked-by lines (17, 19, 46 added).

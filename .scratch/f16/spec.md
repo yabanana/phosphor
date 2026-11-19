@@ -518,8 +518,8 @@ mask is consumed by compute kernels (Dispatch) and by the overflow fragments
   (2026-11-19), each listed with its fixture: TransmissionTest RT-off CSM
   shadow (44a, D01), lit indexed-overflow captures with an environment (44c,
   D07).
-- Within F16: the identities of decision 12 (OIT-2, DEC-1, DEC-3, PAR-1,
-  SHD-3), each stated within one resolve module.
+- Within F16: the identities of decision 12 (OIT-2, DEC-1, DEC-3, DEC-8,
+  DEC-9, PAR-1, PR-1, SHD-3), each stated within one resolve module.
 
 ## Budgets
 

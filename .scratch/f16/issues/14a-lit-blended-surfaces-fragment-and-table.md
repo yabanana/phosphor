@@ -1,6 +1,6 @@
 # 14a: Lit blended surfaces (part a): `shadeSurface` in the Transparency fragment, transparent light list, fragment signature (LIT-1)
-Roadmap: F16.1   Blocked by: 09b — the transparent meshlet draw, the stage `transparency_mesh` and its stage-out struct (N7), `shaders/oit_rows.h` and the unlit fragment this ticket replaces; 02 — the Transparency argument tables of `src/renderer/transparency_bindings.h` (slots cited below), the `GPUTransparencyParams` fields `lightLimit` (84), `sunIndex` (88), `environment[3]` (96), `flags` bit `TRANSPARENCY_PARAM_PHYSICAL_GI` (128), `sunAngularRadius` (128), `TRANSPARENCY_FRAGMENT` (bit 3 of constant 28, N6), `TRANSPARENT_LIGHT_LIMIT`, `FrameConstants` 200 B; 03 — `--debug-transparency-corrupt sun` and the report keys; 04 — the bench class, the `/key=value` rig parameters and `tools/f16_check.py`; 01a — GPU lock (`tools/gpu_lock.py`) and `tools/f16_band.py`; 01b — `build/reference-f16-base`   Blocks: 14b, 15a, 15b, 16, 17, 19 (which also runs this ticket's lit OVF-1 gate, R5), 20b, 26, 43
-Status: ready (round 2 corrected). First of two files (14a, 14b) split from ticket 14 (each about one agent-day); 14b starts when
+Roadmap: F16.1   Blocked by: 09b — the transparent meshlet draw, the stage `transparency_mesh` and its stage-out struct (N7), `shaders/oit_rows.h` and the unlit fragment this ticket replaces; 02 — the Transparency argument tables of `src/renderer/transparency_bindings.h` (slots cited below), the `GPUTransparencyParams` fields `lightLimit` (84), `sunIndex` (88), `environment[3]` (96), `flags` bit `TRANSPARENCY_PARAM_PHYSICAL_GI` (128), `sunAngularRadius` (128), `TRANSPARENCY_FRAGMENT` (bit 3 of constant 28, N6), `TRANSPARENT_LIGHT_LIMIT`, `FrameConstants` 200 B; 03 — `--debug-transparency-corrupt sun` and the report keys; 04 — the bench class, the `/key=value` rig parameters and `tools/f16_check.py`; 01a — GPU lock (`tools/gpu_lock.py`) and `tools/f16_band.py`; 01b — `build/reference-f16-base`, `build/f16-baseline/exact`   Blocks: 14b, 15a, 15b, 16, 17, 19 (which also runs this ticket's lit OVF-1 gate, R5), 20b, 26, 43, 45, 46
+Status: ready (round 3 corrected). First of two files (14a, 14b) split from ticket 14 (each about one agent-day); 14b starts when
 14a is green.
 
 Objective: every blended surface is shaded in the Transparency pass by one fragment function, `transparency_lit_fs`, that calls
@@ -29,8 +29,11 @@ Contracts touched:
   each with the `[[buffer(…)]]` / `[[texture(…)]]` attribute of 02's constant (the header is included by `transparency.metal` with 02's
   `static_assert`s). The dummies bound by this ticket in `TransparencyPasses`: one 1 KiB zero buffer for 20–25 (`sizeof(GPUShadowParams)`,
   `GPUProbeGridParams` (184 B, `src/renderer/gpu_types.h:1083`) and `GPUFogParams` fit), one 1×1 RGBA16F and one 1×1 Depth32Float
-  texture, all through `context.memory()`, allocated with the module, so that 15b, 16 and 17 change only bodies and host bindings,
-  never the signature. The RT twin `transparency_lit_rt_fs` (15a) is `TRANSPARENCY_FRAGMENT_ARGS` plus `TF_TLAS` and `TF_IFT` (the
+  texture, all through `context.memory()`, allocated on the module's first request (09a's `requestAll`: at load when the scene
+  declares a blended material, or on the first held BLEND edit; 22's wiring), never in a scene that neither declares nor edits a
+  blended material (22's absence objective: no transparency allocation; round-3 review m11), so that 15b, 16 and 17 change only bodies
+  and host bindings, never the signature. A draw is never encoded before its pipeline is final (22), and the pipelines are requested
+  in the same call, so the dummies always exist when a transparent draw binds them. The RT twin `transparency_lit_rt_fs` (15a) is `TRANSPARENCY_FRAGMENT_ARGS` plus `TF_TLAS` and `TF_IFT` (the
   payload type is part of the signature, as `shaders/shadows.metal:549-564`).
 - Facing (A2, decided by 09b's single stream with culling off): the first statement of `transparency_lit_fs` is the back-face discard
   of 09b's unlit fragment — a material without `MATERIAL_FLAG_DOUBLE_SIDED` discards when `!(frontFacing != (in.mirrored != 0))`
@@ -106,7 +109,11 @@ F16 path matrix:
   uses `--pipeline-sync`.
 - partial render: N/A — the imageblock contract does not change; 12's fixture is rerun with this fragment (acceptance).
 - async-compute and graph-transients: `lit-grid-alpha1` with each flag == the plain capture, 0 ULP.
-- scenes without the feature: pass absent, `ctest -R pipelines` (descriptors byte-identical), `visual_check` 0 px, D2 band.
+- scenes without the feature (directive S9: on the visibility path): `tools/f16_exact.sh` (five visibility-path cases, Sponza D2
+  among them) PFM `cmp`-identical to `build/f16-baseline/exact`; the F15 material scenarios `base-grid-sun` and `specular-grid-sun`
+  keep their `f15_check` states; no dummy allocated there (the module is never asked to request); `ctest -R pipelines` (descriptors
+  byte-identical); D2 band. `visual_check` ×4 is the forward-path regression of decision 12, not an absence proof (it runs no
+  transparency code).
 
 Fixtures (bench of ticket 04, every material featureless and untextured, environment 0, opaque materials lit by the plain resolve;
 1280×720, 128 frames, capture frame 127, `--fixed-timestep`, `--lighting-seed 1`, static, `--upscaler native`):
@@ -168,8 +175,8 @@ fast on both sides of LIT-1 (featureless). `--transparency off`: every existing 
 Determinism: bit-reproducible (no stochastic term; the light selection is a stable sort by (distance, index)).
 Cost: estimate 0.15–0.55 ms per full-screen-equivalent of lit blended coverage at 1080p (compute resolve 0.095–0.49 ms per 1080p
 frame, `docs/F15_HANDOFF.md:150`, plus row insertion 0.022 ms, F16-S3); inside "lit blended coverage <= 1.2 ms" of decision 13,
-measured on "four panes" by ticket 45. Memory: dummies 1 KiB + two 1×1 textures persistent, per-frame uploads 200 B + 64 B per
-selected light. No struct or payload growth (every field written is already in 02's 144-B `GPUTransparencyParams`).
+measured on "four panes" by ticket 45. Memory: dummies 1 KiB + two 1×1 textures, persistent from the module's first request (none in
+scenes without blended materials), per-frame uploads 200 B + 64 B per selected light. No struct or payload growth (every field written is already in 02's 144-B `GPUTransparencyParams`).
 D2: Sponza has no blended material (pass absent); band required once because `pipeline_cache.cpp` changes: 5-replica paired rotation,
 median of the per-replica GPU p95 deltas <= 0.10 ms, absolute <= 16.67 ms, quiet gate (A1).
 Commands (one GPU process at a time; the runner takes the lock `/tmp/phosphor-gpu-verification.lock` itself, other GPU commands go
@@ -186,9 +193,11 @@ is accepted for an environment-0 rig, `:1391`):
   --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --lighting-seed 1
   --pipeline-sync --capture-linear build/f16-check/t14a/lit-grid-alpha1/engine.pfm --capture-linear-frame 127
   --capture-linear-signal hdr --report build/f16-check/t14a/lit-grid-alpha1/report.json`
-- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base`, again with
-  `EXTRA_ARGS=--debug-async-compute` and `EXTRA_ARGS=--debug-graph-transients` (9 min); `tools/archive_check.sh build/release
-  build/reference-release`, `tools/hitch_check.sh build/release`, `tools/variant_check.sh build/release` (15 min);
+- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph
+  debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
+  `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t14a` and `cmp` of the five PFM against
+  `build/f16-baseline/exact` (≈2 min); `tools/archive_check.sh build/release build/reference-f16-base` (Release references of 01b
+  step 1), `tools/hitch_check.sh build/release`, `tools/variant_check.sh build/release` (15 min);
   `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --only
   base-grid-sun --only specular-grid-sun --expect green` (4 min)
 - D2 band: `python3 -I tools/f16_band.py run --out build/f16-band/t14a --arm base=build/f16-base/phosphor --arm
@@ -223,3 +232,16 @@ into 14a / 14b.
 - R7 / R20: the pipelines of this ticket are part of 22's readiness set (no presence or deferral rule here).
 - R19: the capture command lines were checked against the launcher's refusal rules (no F10+ flag, environment-0 rig).
 - D07 is ticket 44c (was "44").
+
+## Round 3 changes
+
+- OIT review m11: the 1 KiB dummy buffer and the two 1×1 textures are allocated on the module's first request (declaration at load or
+  first held BLEND edit), not at module construction, so a featureless visibility run allocates nothing for transparency (22's
+  absence objective, which 22 now checks against a `--transparency off` run).
+- OIT review m13: `archive_check` uses `build/reference-f16-base` (01b's Release references); `build/reference-release` is produced by
+  no ticket.
+- OIT review m14: `visual_check` runs four times (plain and each of the three graph debug flags, decision 12 "Regression").
+- Directive S9: the "scenes without the feature" column runs on the visibility path (`tools/f16_exact.sh`, five cases including Sponza
+  D2, and the `f15_check` material scenarios); `visual_check` is kept as the forward regression only.
+- Directive S13: Blocks line regenerated from the Blocked-by lines of the other tickets (45 and 46 added); 01b also provides
+  `build/f16-baseline/exact`.

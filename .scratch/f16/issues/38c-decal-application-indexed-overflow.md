@@ -2,20 +2,27 @@
 Roadmap: F16.4   Split from index ticket 38 (38a capture seam, 38b1 / 38b2 compute sites, 38c indexed-overflow sites).
 Blocked by: 01a — GPU lock, `tools/f16_exact.sh`; 01b — `build/reference-f16-base`, `build/f16-baseline/exact`, base binary; 03 —
 `--debug-decals-corrupt no-overflow`, the `decals` report fields (`deferred_frames_total`, `unapplied_overflow_frames_total`) and the
-`--material-toggle-every` option row; 04 — bench class (rigs `decal-toggle`, `decal-footprint-vc`), the runner key `dec-overflow` and
-the generic activation machinery (`tools/f16_activation_check.sh`, the toggle event -> `SwitchRecord` and the `--material-toggle-every`
+`--material-toggle-every` option row; 04 — bench class (rigs `decal-toggle`, `decal-footprint-vc`), the DEC-6 runner keys `dec-overflow`
+(constant form, bound here), `dec-overflow-textured` and `dec-overflow-normal` that 04 defines (directive S3: this ticket supplies
+their backend, the comparator of `tools/f16_decal_overflow.py`), and the generic activation machinery (`tools/f16_activation_check.sh`, the toggle event -> `SwitchRecord` and the `--material-toggle-every`
 acceptance list, directive R26 and its planner extension); 38a — the `guide-*` captures the gate reads; 38b1 — the hook, `DECALS`,
 `decalsReady`, the decal stage and rigs; 38b2 — the targeted archive already holds the resolve / guides `DECALS` descriptors (the
 activation run must miss nothing but this ticket's pipelines, which it adds) and the lobe-guide rig `decal-features-restir`; 44c —
 D07: the lit overflow fragment passes a zero sun angular radius (`shaders/forward_surface.inc:190`), so the lit HDR comparison of this
 ticket would measure D07, not decals. (No edge to 22: directive R26 moves the activation script to 04.)
-Blocks: the indexed-overflow column (DEC-6 textured / normals) of 39, 40, 41; 45, 46
-Status: ready (round 2 corrected)
+Blocks: 39, 40, 41, 45, 46 (exactly the tickets whose own Blocked-by line names 38c, directive S13: the overflow statements and the
+DEC-6 backend carry 39's textured form, 40's normal form and DEC-7 overflow arm, 41's attached rigs)
+Status: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14, review round 3 m11): the
+four overflow sites, the two serving rules and the receiver lambda are one contract (DEC-6 cannot pass with a subset: an overflow frame
+mixes the colour fragments and the receivers), and the DEC-6 backend is what every later decal ticket calls. Named split point if the
+day is exceeded: 38c-i = shader sites, serving and readiness, receiver lambda, `tools/f16_decal_overflow.py` with its unit test, DEC-6
+and the overflow acceptance items; 38c-ii = the `decal-toggle` rig, the activation / hitch check and the targeted archive update of the
+raster `DECALS` descriptors. Nothing built yet.
 
 Objective: a frame drawn through the indexed overflow fallback applies the same decals as the meshlet path: `applyDecals` runs in the
 overflow colour fragments and in the DI receiver fragments (and their `_vc` twins); the forced-overflow guides match the meshlet guides
 under DEC-6 (constant decals); the interim limitation of 38b1 (overflow-drawn pixels undecorated, R28) disappears; a decal that
-appears and disappears at runtime causes no hitch. One agent-day.
+appears and disappears at runtime causes no hitch.
 
 ## Contracts touched
 - `shaders/forward_surface.inc` (instantiated twice by `shaders/forward.metal:79-89`, `SFV_VC` 0 / 1, so the `_vc` entry points get the
@@ -52,27 +59,30 @@ appears and disappears at runtime causes no hitch. One agent-day.
   `guideValid` at `:142`). Until both are final, decals are not applied anywhere in the frame and `decals.deferred_frames_total` counts
   it. From this ticket on, `decals.unapplied_overflow_frames_total` (38b1, R28) stays 0: an overflow frame with `decalsReady` is
   decorated on every path.
-- Harvest (archive of the all-lobes twins): while harvesting (`pipelines_.harvesting()`, the block at `visibility_renderer.cpp:241-247`)
-  and only when the served mask carries `FEATURE_UNION_DECALS`, `requestBoth` is also called for the fallback slot (112 + so) and the
-  receiver slot (201), so that a feature decal scene finds its all-lobes `DECALS` fallback and receiver in the archive at activation
-  (`serve` asks for them while the specialised ones compile, `feature_pipelines.h:44-47`). No request changes for masks without the
-  marker.
+- No all-lobes `DECALS` twin (review round 3 M3, directive S4): the fallback and receiver handles join `decalsReady`, so the marker
+  reaches their `serve` calls only once the specialised handle is final, and `serve` returns it (`feature_pipelines.h:43`) without
+  asking for an all-lobes handle (`:44-47`). No harvest-only request is added (the block at `visibility_renderer.cpp:241-247` and
+  `requestBoth`, `feature_pipelines.h:63-68`, are unchanged); the archive holds what the product runs below request.
 - Graph: "Visibility overflow fallback" (`visibility_renderer.cpp:616-626`) and "Indexed overflow material receivers"
   (`direct_lighting_passes.cpp:258`) add `b.read(decals.masksRef(), Usage::ShaderRead, StageFragment)` while `decalsReady` (the rows
   and frame block are upload-ring memory, 37): a Fragment consumer of a queue barrier is legal; nothing in the encoder produces the
   mask. No new pass; graph key unchanged (37 / 38b1's `decalResources`).
 - Function constant: `DECALS` (29) on the descriptors below; with 02's limit of 12 the overflow fragment carries at most 3 axes + salt +
-  22, 23, 25, 26, 27, 29 (10).
-- Pipeline descriptors added (existing descriptor + constant 29 = 1), per harvested rig (review round 2 m8; the phase budget is the
-  gate, not a per-ticket count):
-  | rig (mode) | descriptors | n |
-  |---|---|---|
-  | `decal-footprint-unlit` (U) | "Visibility indexed overflow fallback" `forward_vs` / `forward_surface_fs` | 1 |
-  | `decal-footprint` (R) | fallback `forward_surface_vs` / `forward_surface_lit_fs`; "Indexed overflow DI guides" `forward_di_receiver_fs` | 2 |
-  | `decal-footprint-vc` (R, COLOR_0) | the `_vc` twins of the two above (vertex-colour marker + `DECALS`) | 2 |
-  | `decal-features-restir` (R, clearcoat) | fallback lit and `forward_di_receiver_guide_fs`, each with constant 22 = 2 and = `MATERIAL_FEATURES_ALL` (`requestBoth`) | 4 |
-  Total 9. Not archived (compiled on demand; their first use is counted in `deferred_frames_total`, off the render thread): the `_vc`
-  twin of `forward_surface_fs` (unlit COLOR_0 decal scenes) and feature unions other than the rig's. Targeted archive update of this
+  22, 23, 25, 26, 27, 28, 29 = 11 (02's figure, review round 3 m3: `TRANSPARENCY` (28) is set by 13a on the same overflow pipelines when
+  the scene has declared or held blended materials, so a scene with blended materials and decals carries both), <= 12.
+- Pipeline descriptors added (existing descriptor + constant 29 = 1): the archive receives THE HARVESTED SET of the product runs below
+  (directive S4: the count is the harvest's result; the phase budget is the gate, 45 row 10). Expected descriptors per harvested rig,
+  derived from `fallbackDesc` (`visibility_renderer.cpp:124-136`: vertex stage `forward_surface_vs` in both modes, fragment
+  `forward_surface_fs` / `forward_surface_lit_fs`), `receiverDesc` (`direct_lighting_passes.cpp:67-70`: `forward_surface_vs` + the
+  lambda's fragment) and the `_vc` renaming of `applyVertexColorTwins` (`src/pipeline/forward_variants.cpp:134-160`):
+  | rig (mode) | expected descriptors (review round 3 m2) |
+  |---|---|
+  | `decal-footprint-unlit` (U) | "Visibility indexed overflow fallback" `forward_surface_vs` / `forward_surface_fs` (no receiver: no module in U) |
+  | `decal-footprint` (R) | fallback `forward_surface_vs` / `forward_surface_lit_fs`; "Indexed overflow DI guides" `forward_surface_vs` / `forward_di_receiver_fs` (the decal-only mask, lambda rule above) |
+  | `decal-footprint-vc` (R, COLOR_0) | fallback `forward_surface_vs_vc` / `forward_surface_lit_fs_vc`; receiver `forward_surface_vs_vc` / `forward_di_receiver_guide_fs_vc` (the mask carries the vertex-colour marker, so the lambda keeps today's guide receiver, `direct_lighting_passes.cpp:129`) |
+  | `decal-features-restir` (R, clearcoat) | fallback lit and receiver `forward_di_receiver_guide_fs`, each specialised with constant 22 = 2 (no all-lobes twin) |
+  Not archived (compiled on demand; their first use is counted in `deferred_frames_total`, off the render thread): the `_vc` twin of
+  `forward_surface_fs` (unlit COLOR_0 decal scenes, no rig) and feature unions other than the rig's. Targeted archive update of this
   ticket (38b2 owns the resolve / guides ones): `build/release/phosphor <each rig above> --harvest-pipelines build/t38c/raw-<rig>.json`,
   normalised as `tools/harvest_pipelines.sh`, `python3 -I tools/filter_pipeline_harvest.py build/t38c/raw-<rig>.json --constant 29
   --skip-present shaders/pipelines.mtl4-json --output build/t38c/kept-<rig>.json`, `python3 -I tools/merge_pipeline_harvests.py
@@ -91,9 +101,15 @@ appears and disappears at runtime causes no hitch. One agent-day.
   normal + roughness (RGBA16F), albedo + metallic (RGBA16F), motion, occlusion (R16F), packed emission (`forward_surface.inc:221-225`).
   Every `GPUDISurface` reader listed in 38b1 then sees the decal; proof = DEC-6 on the `guide-*` captures (taken after the pack, 38a)
   and the HDR acceptance below.
-- Overflow comparison tool (review round 2 M3, directive R22): new `tools/f16_decal_overflow.py` (plan + compare; the command builder
-  and the comparator table of 38c, 39 and 40) and the thin wrapper `tools/f16_decal_overflow_check.sh BINARY OUTDIR RIG [--control
-  no-overflow]` (pattern `tools/f15_lobe_guide_overflow_check.sh:13-21`: a normal run and a run with `--debug-meshlets 1
+- Overflow comparison backend (review round 2 M3 and round 3 M2, directives R22, S3): new `tools/f16_decal_overflow.py` (plan +
+  compare; the command builder and the comparator table of 38c, 39, 40 and 41). `tools/f16_check.py` (04) calls it for the DEC-6 keys
+  `dec-overflow`, `dec-overflow-textured`, `dec-overflow-normal` (defined by 04, directive S3) and for the overflow acceptance keys
+  registered here: each key's plan is the builder's pair of commands, its verdict the comparator's form for that key; the runner adds
+  `--pipeline-sync` and checks `fallbackDraws == 0` as for every key. This ticket binds `dec-overflow` (constant form) to the rigs
+  `decal-footprint`, `decal-footprint-half`, `decal-footprint-mirrored`, `decal-equals-material-restir` and removes its `pending`; 39
+  binds `dec-overflow-textured`, 40 `dec-overflow-normal`, 41 adds its rigs to `dec-overflow`. The thin wrapper
+  `tools/f16_decal_overflow_check.sh BINARY OUTDIR RIG [--control no-overflow]` stays as the backend's manual entry point (one rig,
+  same builder and comparator; never the evidence of record) (pattern `tools/f15_lobe_guide_overflow_check.sh:13-21`: a normal run and a run with `--debug-meshlets 1
   --debug-meshlets-corrupt count`, whose exit code 1 is by design; `pgrep -x phosphor` guard; `EXIT` marker checked; extra app arguments
   through `$EXTRA_ARGS`, as `tools/hitch_check.sh` takes them). The builder takes the mode from the rig's suffix (38b1 conventions:
   `-unlit` U, `-clustered` C, no suffix or `-restir` R, `-ddgi` D, `-rtrefl` X) and chooses the signal set from the mode, one capture
@@ -120,6 +136,12 @@ appears and disappears at runtime causes no hitch. One agent-day.
   literal copy of the U / R mode strings of 38b1 written in the test (whose launcher acceptance 38b1 checked, R19); the comparator on synthetic arrays returns the forms of the table — negative
   control: a planner that ignores the mode (six signals for U) must fail the test.
 - Negative-control switch `--debug-decals-corrupt no-overflow` (03's table): the host serves the two raster handles without the marker.
+  Registered as the red key `dec-overflow-no-overflow` (rig `decal-footprint`) in the same commit as `dec-overflow`.
+- Runner keys registered by this ticket (acceptance, not decision-12 ids; all through the backend above): `decal-overflow-hdr-unlit`
+  (U HDR on `decal-footprint-unlit`), `decal-overflow-hdr-restir` (R HDR on `decal-footprint`, valid after 44c),
+  `decal-overflow-material` (metallic / occlusion channels), `decal-overflow-vc`, `decal-overflow-features` (with the lobe-guide check),
+  `decal-overflow-equal-unlit`, `decal-overflow-equal-restir` (the DEC-1 pairs under forced overflow), `decal-overflow-away` (the
+  reference validation), and the path-matrix variants `decal-overflow-apple9`, `-fog`, `-async`, `-transients`, `-temporal`.
 
 ## F16 path matrix
 - meshlet: 38b1. indexed overflow: this ticket (DEC-6 on `decal-footprint`, `-half`, `-mirrored`, `decal-equals-material-restir`).
@@ -169,7 +191,8 @@ passes without decals), and the existing `tools/f15_lobe_guide_overflow_check.sh
       (`--debug-decals-corrupt no-overflow`); expected max abs on `guide-albedo` >= 0.3 inside the footprints (decal colour against
       grey 0.5). Rigs: `decal-footprint`, `-half`, `-mirrored`, `decal-equals-material-restir` (all lit: the guides exist, R22).
       Signals: `guide-albedo` (rgb) and the roughness channel of `guide-material`. ROI as the comparator table; the count of pixels
-      valid in only one capture is reported.
+      valid in only one capture is reported. Realised as the runner key `dec-overflow` (directive S3) with the red control key
+      `dec-overflow-no-overflow`.
 Ticket acceptance (no decision-12 id; bounds of the F15 overflow rule, not new thresholds):
 - [ ] Metallic and occlusion channels of `guide-material`: max abs <= 2e-3 on the same ROI (reported per channel).
 - [ ] HDR: mean |overflow − meshlet| <= 2e-3 over the frame and inside each footprint, on `decal-footprint-unlit` (U: HDR only, R22;
@@ -212,19 +235,15 @@ and `tools/f16_exact.sh` 5 PFM byte-identical. Struct growth: none beyond 38b1.
 ## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync` except the activation run)
 ```
 G="python3 tools/gpu_lock.py"; B=build/release/phosphor
+F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --out build/f16-check"
 uv run --offline --no-project --python 3.13 --with numpy python -I tools/test_f16_decal_overflow.py                 # seconds, no GPU
-$G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/footprint decal-footprint                  # 2 x 6 captures, ~2 min
-for R in decal-footprint-half decal-footprint-mirrored decal-footprint-away decal-footprint-unlit decal-footprint-vc \
-         decal-equals-material-restir decal-equals-material-restir-ref decal-equals-material-unlit decal-equals-material-unlit-ref \
-         decal-features-restir; do
-  $G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/$R $R; done                             # ~18 min
-$G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/control decal-footprint --control no-overflow   # must FAIL (exit 1)
-EXTRA_ARGS="--force-family apple9" $G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/apple9 decal-footprint
-EXTRA_ARGS="--atmosphere on --fog on --clouds on" $G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/fog decal-footprint
-for F in --debug-async-compute --debug-graph-transients; do
-  EXTRA_ARGS=$F $G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/${F#--} decal-footprint; done   # ~6 min
-EXTRA_ARGS="--post --upscaler temporal" $G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/temporal decal-equals-material-unlit
-EXTRA_ARGS="--post --upscaler temporal" $G zsh tools/f16_decal_overflow_check.sh $B build/f16-decal-overflow/temporal-ref decal-equals-material-unlit-ref
+$F16 --run --expect green --only dec-overflow                       # DEC-6 constant form, 4 rigs x 2 runs x 6 signals, ~8 min
+$F16 --run --expect red   --only dec-overflow-no-overflow           # control: must FAIL (runner exit 3 if it passes)
+$F16 --run --expect green --only decal-overflow-hdr-unlit --only decal-overflow-hdr-restir --only decal-overflow-material \
+     --only decal-overflow-vc --only decal-overflow-features --only decal-overflow-equal-unlit --only decal-overflow-equal-restir \
+     --only decal-overflow-away                                     # ~14 min
+$F16 --run --expect green --only decal-overflow-apple9 --only decal-overflow-fog --only decal-overflow-async \
+     --only decal-overflow-transients --only decal-overflow-temporal   # ~10 min (apple9: the runner appends --force-family apple9)
 $G tools/f16_activation_check.sh build/release 600 --scene procedural --bench 2 --material-scenario decal-toggle --material-toggle-every 20 \
    --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off \
    --lighting-denoise off --resolution 1920x1080                                                                  # 20 s
@@ -264,8 +283,8 @@ Textured decals under overflow (DEC-6 textured form: 39). Normals and emission u
 
 ## Proposed additions (for the planner)
 - A hitch gate id for the first decal of a scene (user story 25 implies it; today it is ticket acceptance reusing the generic rule).
-- None besides the hitch gate id above. (Planner note, round 2: the toggle event and the `--material-toggle-every` acceptance list
-  move from 22 to 04, extending R26, so 38c needs neither 22 nor its code.)
+- 04 (lane 01–13): define the three DEC-6 keys `dec-overflow`, `dec-overflow-textured`, `dec-overflow-normal` as pending entries whose
+  evaluation calls `tools/f16_decal_overflow.py` (directive S3), so this ticket only binds rigs and removes `pending`.
 
 ## Round 1 changes
 - B1: `decal-footprint` runs the R guide mode; HDR acceptance moved to the U twin; no `-legacy` arm; modes per N1.
@@ -294,3 +313,22 @@ Textured decals under overflow (DEC-6 textured form: 39). Normals and emission u
 - Directive R4 / R6: Blocked by 01a and 01b. R19: every command checked against `src/core/launch_options.cpp` (`:1360`, `:1371-1372`,
   `:1385`, `:1391`).
 - The decision-09 sentence on raster derivatives is amended in this round (audit R27 and decision 09 now agree with this deviation).
+
+## Round 3 changes
+- Review round 3 M2 / directive S3: DEC-6 is evaluated through the runner keys `dec-overflow` (bound here; control
+  `dec-overflow-no-overflow`), `dec-overflow-textured` (39) and `dec-overflow-normal` (40), defined by 04; `tools/f16_decal_overflow.py`
+  is the runner's backend and the shell wrapper its manual entry point; every overflow command of this ticket is a runner key; the
+  Blocked-by line cites 04 for keys 04 defines.
+- Review round 3 M3 / directive S4: the harvest-only `requestBoth` of the fallback and receiver slots and the all-lobes `DECALS` rows of
+  `decal-features-restir` are dropped (the marker reaches `serve` only when the specialised handle is final, `feature_pipelines.h:43`);
+  the archive receives the harvested set of the product runs.
+- Review round 3 m2: the descriptor table follows the code: the U fallback's vertex stage is `forward_surface_vs`
+  (`visibility_renderer.cpp:127`), and with the vertex-colour marker the receiver stays `forward_di_receiver_guide_fs_vc` (the lambda
+  keeps today's choice for any mask other than the decal-only one).
+- Review round 3 m3: constant count 11 with `TRANSPARENCY` (28), 02's figure.
+- Review round 3 m11 / directive S14: the size is argued in the Status line (about 1.5 days, split point 38c-i / 38c-ii named).
+- Review round 3 m8 / directive S13: Blocks = the reverse of the Blocked-by lines (39, 40, 41, 45, 46).
+- Checklist re-run: (2) `forward_surface.inc:128,134-143,165,173-182,209,212-213,226,257,269`, `visibility_renderer.cpp:124-136,
+  241-247,254-255`, `direct_lighting_passes.cpp:67-70,78,127-129`, `forward_variants.cpp:134-160` re-verified; (5) DEC-6 has a runner
+  key; (11) commands accepted (`src/core/launch_options.cpp:1360,1371-1372,1385,1391`; R19); (13) Blocked by unchanged in ids
+  (01a, 01b, 03, 04, 38a, 38b1, 38b2, 44c), 04's reason updated.

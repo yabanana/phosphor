@@ -1,6 +1,6 @@
 # 10: Blending-array overflow: mark, counters, debug view, report (OIT-3, OIT-4, OIT-5)
-Roadmap: F16.1   Blocked by: 09b — the insertion with the merge rule (`shaders/oit_rows.h`) and the resolve; 05 — the reference's counts and controls; 03 — `--oit-debug overflow` and the report fields; 02 — `TF_COUNTERS`, `GPUTransparencyParams::debugMode`; 04 — rigs and runner; 01a — lock; 01b — base references   Blocks: 13b (reruns OIT-3 / OIT-4 on the indexed path with this counter), 45
-Status: ready (round 2 corrected) — nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 09b — the insertion with the merge rule (`shaders/oit_rows.h`) and the resolve; 05 — the reference's counts and controls; 03 — `--oit-debug overflow` and the report fields; 02 — `TF_COUNTERS`, `GPUTransparencyParams::debugMode`; 04 — rigs and runner; 01a — lock; 01b — base references   Blocks: 13b (reruns OIT-3 / OIT-4 on the indexed path with this counter), 43 (overflow merge of blended rows changes corpus images), 45, 46
+Status: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: a pixel whose rows were merged at least once carries the overflow mark (sign bit of `z3`, the last row's depth) to the resolve,
 which counts covered and overflow pixels into a per-frame device counter that reaches `report.transparency.covered_pixels_last`,
@@ -19,7 +19,10 @@ Contracts touched:
   overflow`): output `(1, 0, 1, 0)` on marked pixels and `(0, 0, 0, 0)` elsewhere (with the composite of 09a the HDR becomes the mask:
   exactly 1.0 / 0.0 values, countable in the PFM).
 - `src/platform/metal/transparency_passes.{h,cpp}`: one persistent 16-byte device buffer "Transparency counters" (zero at creation,
-  through `context.memory()`, allocated with the module: O7) and per frame slot a 16-byte shared "Transparency counters readback". The
+  through `context.memory()`) and per frame slot a 16-byte shared "Transparency counters readback", both created by the module's first
+  `requestAll` (09a's allocation rule, OIT review m11: at declaration — scene load, outside measured frames — or at the first activation;
+  never at module construction, so a featureless visibility run allocates nothing for transparency, as 22's absence check requires; O7:
+  no allocation in a measured frame of a declared scene). The
   resolve accumulates into the persistent buffer; thread (0, 0) of "Transparency composite" (which binds it at `TF_COUNTERS` and the
   readback at `TF_COUNTERS_READBACK` of ticket 02's composite table) copies it to the slot's readback buffer and
   zeroes it, so the next frame starts from 0 without a clear pass (a fragment-stage clear inside the encoder would be a fragment producer;
@@ -131,3 +134,9 @@ the indexed path (13b).
   `--oit-debug overflow`, `--rt on`, `--force-family apple9` or a graph debug flag, accepted on the environment-0 unlit rig (`--oit-debug`
   needs the visibility path and transparency on, both given).
 - Planner decision 4 (round 2): the counter readback is bound at 02's composite-table slot `TF_COUNTERS_READBACK`.
+
+## Round 3 changes
+
+- OIT review m11: the counter and readback buffers are created at the module's first `requestAll` (declaration or first activation, 09a /
+  22's allocation rule), not with the module, so featureless runs allocate nothing for transparency.
+- Directive S13: Blocks regenerated as the reverse of the Blocked-by lines (43, 46 added).

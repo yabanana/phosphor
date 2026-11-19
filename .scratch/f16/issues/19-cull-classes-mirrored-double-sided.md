@@ -1,6 +1,6 @@
 # 19: One transparent draw stream: culling off, back faces discarded, mirrored instances, double-sided; the OVF-1 reruns of 14a–17
-Roadmap: F16.1   Blocked by: 09b — the single transparent draw (culling at Metal's default, none) and the back-face discard of the unlit fragment (A2); 14a — the same discard in the lit fragment and the rig `lit-grid-half` (lit OVF-1, R5); 14b — the `_vc` stages and the rig `vc-unlit-blend` with its `/bg=1` twin (unlit OVF-1, R5); 15a, 15b, 16, 17 — the rigs `lit-shadow/alpha=0.5@rt`, `@csm`, `gi-room/alpha=0.5`, `fog-pane` and the fragments whose lit OVF-1 gates this ticket runs (R5); 11 — back-to-front ordering (OIT-5 on `cull-mixed-overflow`); 13b — the indexed draw of overflow frames and the runner's `--variant overflow` (every OVF-1 gate here); 44c — the D07 fix the lit OVF-1 gates of the lighting-module rigs (15a, 15b, 16, 17) need; 05 — `tools/f16_reference.py`; 02 — `GPUTransparencyParams::corrupt` and the constant `TRANSPARENCY_CORRUPT_CULL_MIRRORED` (= 9, 02's round-2 encoding of 03's value); 03 — `--debug-transparency-corrupt cull-mirrored`, `sun`, `unsorted`, `overflow-opaque`; 04 — bench rigs and runner keys; 01a — GPU lock; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines)   Blocks: 43
-Status: ready (round 2 corrected). About one agent-day of code and fixtures (the negative-control branch, the `cull-*` rigs) plus
+Roadmap: F16.1   Blocked by: 09b — the single transparent draw (culling at Metal's default, none) and the back-face discard of the unlit fragment (A2); 14a — the same discard in the lit fragment and the rig `lit-grid-half` (lit OVF-1, R5); 14b — the `_vc` stages and the rig `vc-unlit-blend` with its `/bg=1` twin (unlit OVF-1, R5); 15a, 15b, 16, 17 — the rigs `lit-shadow/alpha=0.5@rt`, `@csm`, `gi-room/alpha=0.5`, `fog-pane` and the fragments whose lit OVF-1 gates this ticket runs (R5), and 15a's indexed linked pipeline `{transparency_vs, transparency_lit_rt_fs}`, whose forced-overflow validation moved here (R5, round-3 OIT review M5); 11 — back-to-front ordering (OIT-5 on `cull-mixed-overflow`); 13b — the indexed draw of overflow frames and the evaluation kind `ovf-pair` (every OVF-1 gate here; the runner switch `--variant overflow` itself is 04's, directive S5); 44c — the D07 fix the lit OVF-1 gates of the lighting-module rigs (15a, 15b, 16, 17) need; 05 — `tools/f16_reference.py`; 02 — `GPUTransparencyParams::corrupt` and the constant `TRANSPARENCY_CORRUPT_CULL_MIRRORED` (= 9, 02's round-2 encoding of 03's value); 03 — `--debug-transparency-corrupt cull-mirrored`, `sun`, `unsorted`, `overflow-opaque`; 04 — bench rigs and runner keys; 01a — GPU lock; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, forced-Apple9 baselines)   Blocks: 43, 45, 46
+Status: ready (round 3 corrected). About one agent-day of code and fixtures (the negative-control branch, the `cull-*` rigs) plus
 about 35 min of GPU for the OVF-1 reruns of 14a–17 (runner keys only, no code; R5).
 
 Objective: the one transparent draw stream of the spec (culling off, A2) shows the right faces and shades them on the right side for
@@ -31,8 +31,14 @@ Contracts touched:
 - Indexed overflow: 13b executes the overflow ICB with the same fragments and the same single render state (winding only), so the
   discard applies there too.
 - RT twin (18a): double-sided -> instance option 1 (`shaders/rt_scene.metal:69`); nothing to add here.
-- OVF-1 reruns (R5): no code; the runner keys below use 13b's `--variant overflow` (`--debug-meshlets 1 --debug-meshlets-corrupt
-  count`, A11) and evaluation kind `ovf-pair` on the rigs the earlier tickets defined.
+- OVF-1 reruns (R5): no code; the runner keys below use 04's `--variant overflow` (`--debug-meshlets 1 --debug-meshlets-corrupt
+  count`, A11, directive S5) and 13b's evaluation kind `ovf-pair` on the rigs the earlier tickets defined. Self-check lines of the
+  pair (round-3 OIT review m15): `fog-pane` carries `--debug-lighting 1`, which the launcher requires (`--fog-homogeneous` needs
+  `--volume-oracle`, which needs `--debug-lighting N`, `src/core/launch_options.cpp:1341-1342`), and `gi-room`'s flag set enables the
+  GI invariant checker only with it; the flag is kept, and the pair is valid only when every `LIGHTING check … PASS` / volume-oracle
+  line of both captures reports PASS and the forced capture's only failing line is the meshlet self-check with the reason "overflow"
+  (04's rule: exit 1 accepted only for that reason). A lighting or volume check failing in overflow frames is a finding against the
+  overflow receivers (13a) or D07 (44c), reported, never a pass.
 - No new pipeline descriptor, no archive change, no graph change, nothing in the graph key.
 
 F16 path matrix:
@@ -52,7 +58,9 @@ F16 path matrix:
   `src/testbench/material_validation.cpp:1182-1199`) must show Q5 appear and disappear without a validation message (22 judges hitches;
   the rig is internal to the bench's `update()` and needs no `--material-toggle-every`).
 - partial render: N/A — no imageblock change. async-compute and graph-transients: `cull-classes` with each flag == plain, 0 ULP.
-- scenes without the feature: nothing changes (no code outside the pass): `visual_check` 0 px.
+- scenes without the feature (directive S9: on the visibility path): nothing changes (no code outside the pass): `tools/f16_exact.sh`
+  (five visibility-path cases, Sponza D2 among them) PFM `cmp`-identical to `build/f16-baseline/exact`. `visual_check` ×4 is the
+  forward regression only.
 
 Fixtures (bench of 04; 1280×720, 128 frames, capture frame 127, fixed timestep, seed 1, static, `--upscaler native`, environment 0):
 - `cull-classes` (unlit; every material KHR_materials_unlit, so that the `/bg=1` twin and the rig run the same opaque resolve module;
@@ -62,9 +70,14 @@ Fixtures (bench of 04; 1280×720, 128 frames, capture frame 127, fixed timestep,
   single-sided, normal −z, scale (−1, 1, 1); Q5 x = 2.25 double-sided, normal −z; Q6 x = 3.75 double-sided, normal +z. Colours
   (0.9, 0.2, 0.1), (0.1, 0.9, 0.2), (0.1, 0.3, 0.9), (0.9, 0.8, 0.1), (0.8, 0.1, 0.8), (0.1, 0.8, 0.8). Plus a closed unit cube
   (`generateCube`, face order +X, −X, +Y, −Y, +Z, −Z: `src/scene/procedural.cpp:169-200`), double-sided, colour (0.6, 0.6, 0.6), alpha
-  0.5, centred (0, 2.8, 0), rotated yaw 30° pitch 20° (two fragments per pixel, front and back faces, in one instance). Camera
-  (0, 1.8, 7) -> (0, 1.8, 0), fovY 60°. Expected visible quads: Q1, Q3, Q5, Q6; at most 2 fragments per pixel. `/bg=1` without the
-  blended primitives.
+  0.5, centred (0, 2.8, 0), rotated yaw 30° pitch 20° (two fragments per pixel, front and back faces, in one instance). Plus the
+  multi-instance pair for the submission-order control (directive S13, round-3 OIT review m6): Q7 1×1 m centred (−2.5, 4.2, 0.5)
+  and Q8 1×1 m centred (−2.2, 4.2, −0.5), both single-sided facing +z, BLEND alpha 0.5, unlit, colours (0.9, 0.9, 0.1) and
+  (0.1, 0.1, 0.9), sharing the quad mesh of Q1–Q6, created consecutively Q7 then Q8 (front first, so slot order is the reverse of the
+  depth order; a doctest of the rig asserts `slot(Q7) < slot(Q8)` from the store and that the pair overlaps no other primitive);
+  their screen overlap is about 32 × 59 px at 1280×720 (x ∈ [−0.36, −0.31], y ∈ [0.29, 0.39] in tangent units at depths 6.5 m and
+  7.5 m). Camera (0, 1.8, 7) -> (0, 1.8, 0), fovY 60°. Expected visible quads: Q1, Q3, Q5, Q6, Q7, Q8; at most 2 fragments per pixel.
+  `/bg=1` without the blended primitives.
 - `cull-lit-opaque` / `cull-lit-alpha1` (14a's LIT-1 configuration, featureless and **untextured**, decision 12): opaque floor and
   wall as above with base 0.5 / 0.4, roughness 1; three quads 1.5×1.5 m at y = 1.2, z = 0, base 0.8, roughness 0.5, metallic 0, no
   texture: L1 x = −2 single-sided facing +z; L2 x = 0 the same with scale (−1, 1, 1); L3 x = 2 double-sided facing −z (seen from the
@@ -92,10 +105,12 @@ binary. Noise: none. Bands: depth-tie band 1e-5 relative (OIT), 1-pixel silhouet
 
 Gates (decision 12, frozen, copied verbatim):
 - [ ] OIT-1 rows not exceeded — `e` over pixels with 1..K fragments, depth-tie band excluded: p99 <= 0.3 %, max <= 0.5 %, on
-      `cull-classes` — negative controls: reference composited in submission order (decision 12), evaluated on the cube's pixels, where
-      it can fail (M4): the cube's −Z face (a back face after the rotation) is submitted after its +Z face (front), so the submission
-      composite puts the back face on top, `e` of tens of percent; and `cull-mirrored`: Q3 disappears and Q4 appears, `e` ≈ 100 % on
-      both; each must exceed max 0.5 %.
+      `cull-classes` — negative controls: reference composited in submission order (decision 12; 05's `submission-order` = instance
+      slot order), evaluated on the overlap of the multi-instance pair Q7 / Q8, where slot order is the reverse of depth order
+      (directive S13, round-3 review m6: two faces of the one cube instance have no slot order): Q8 composited over Q7 gives red
+      0.5·0.1 + 0.25·0.9 = 0.275 instead of 0.5·0.9 + 0.25·0.1 = 0.475 (background term equal), `e` of tens of percent; and
+      `cull-mirrored`: Q3 disappears and Q4 appears, `e` ≈ 100 % on both; each must exceed max 0.5 %. The cube keeps its role for the
+      facing of a double-sided closed mesh (both faces present, OIT-1 on its pixels).
 - [ ] OIT-5 overflow error — `e` over overflow pixels, coherent submission (sorted): p99 <= 0.5 %, on `cull-mixed-overflow` — decision
       12's control: unsorted submission of the same fixture (`--debug-transparency-corrupt unsorted`, ticket 11's switch) reported next
       to it (declared, not gated); failing control: `cull-mirrored` (the mirrored single-sided quad at z = −0.2 is discarded: 5 instead
@@ -122,6 +137,9 @@ Ticket acceptance:
       against `cull-classes` or against its single-sided twin); 0 validation messages.
 - [ ] API + shader validation on `cull-classes` (`--frames 8 --no-pipeline-archive`) and on `cull-classes` with `--variant overflow`:
       0 messages (the layer rejects redundant state, R10); `fallbackDraws == 0`.
+- [ ] Moved from 15a (R5, round-3 OIT review M5): `lit-shadow-alpha1@rt` with `--variant overflow --no-pipeline-archive` under API +
+      shader validation: 15a's indexed linked pipeline `{transparency_vs, transparency_lit_rt_fs}` draws (exit code 1 only with the
+      self-check reason "overflow"), 0 validation messages, `fallbackDraws == 0`, RT counters `opaqueAlphaTests` contribution 0.
 
 Feasibility: face selection is a function of `[[front_facing]]`, the winding the pass sets and the instance flag, already validated on
 the opaque path through the same expression (`material_shading.h:938`); unlit quads are constant colour: OIT-1's bound was met by the
@@ -150,13 +168,17 @@ flag sets; `--variant overflow` appends `--debug-meshlets 1 --debug-meshlets-cor
 - OVF-1: `python3 -I tools/f16_check.py --run --expect green --variant overflow --only cull-classes --only vc-unlit-blend --only
   lit-grid-half --only lit-shadow/alpha=0.5@rt --only lit-shadow/alpha=0.5@csm --only gi-room/alpha=0.5 --only fog-pane --out
   build/f16-check/t19-ovf` (7 rigs × (meshlet, forced, control) + 2 background preconditions: about 23 captures, about 30 min GPU
-  with the 256-frame `gi-room`; battery pause between the unlit and lit blocks)
+  with the 256-frame `gi-room`; battery pause between the unlit and lit blocks); `--variant overflow --validate --only
+  lit-shadow-alpha1@rt` with `--extra=--no-pipeline-archive` (the check moved from 15a, 1 capture, 1 min)
 - one capture: `build/release/phosphor --scene procedural --bench 2 --material-scenario cull-classes --render-path visibility
   --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post
   --upscaler native --transparency on --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing
   --pipeline-sync --capture-linear build/f16-check/t19/cull-classes/engine.pfm --capture-linear-frame 127 --capture-linear-signal hdr
   --report build/f16-check/t19/cull-classes/report.json`
-- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (+ the two graph debug flags, 9 min).
+- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph
+  debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
+  `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t19` and `cmp` against `build/f16-baseline/exact`
+  (≈2 min).
 Timebox and fallback: N/A for facing (fixed-function facing and one fragment branch). An OIT-5 failure on `cull-mixed-overflow` is
 first tested against 13b's mesh-order gate (R9, round-2 review M6: `oit-quads/order=sorted` meshlet == forced overflow, 0 ULP): a
 mesh-order failure takes R9's fixed fallback (transparent draws through the indexed path every frame), not A5. An OVF-1 rerun that fails is reported against
@@ -187,3 +209,16 @@ module as its `/bg=1` twin), M2/A6, N2, A11, N17 (01a/01b, 04).
 - R1: the control reads `p.corrupt == TRANSPARENCY_CORRUPT_CULL_MIRRORED` (02's round-2 constant, 9).
 - R19: command lines checked against the launcher.
 - R9 / review M6: an OIT-5 failure here is first checked against 13b's mesh-order gate and routed to R9's indexed-path fallback.
+
+## Round 3 changes
+
+- OIT review m6 / directive S13: OIT-1's submission-order control is evaluated on a multi-instance pair (Q7 created before Q8, Q7 in
+  front, overlap about 32 × 59 px) where 05's slot order is defined and wrong; the cube no longer carries it (its faces belong to one
+  instance), and keeps its facing role.
+- OIT review m15: the `fog-pane` OVF-1 pair keeps `--debug-lighting 1` (launcher rule `src/core/launch_options.cpp:1341-1342`); every
+  lighting / volume self-check line must be PASS in both captures, the only accepted failure is the meshlet overflow line (04's rule).
+- OIT review M5 (consequence in 15a): the forced-overflow validation of 15a's indexed linked pipeline moves here (R5: this ticket lands
+  after 13b and 15a); 15a's Blocked-by reason updated.
+- Directive S5: `--variant overflow` is 04's switch; 13b provides the indexed draw and `ovf-pair`.
+- OIT review m14: `visual_check` runs four times. Directive S9: "scenes without the feature" on the visibility path.
+- Directive S13: Blocks line = 43, 45, 46 (reverse of the Blocked-by lines).

@@ -1,6 +1,6 @@
 # 08: Transparent candidate list (blended instances leave the opaque list; one transparent stream)
-Roadmap: F16.1   Blocked by: 06 — the kernels test `MATERIAL_FLAG_BLEND`, the enable condition is `SceneStore::blendedInstanceCount() > 0` (applied bits only) and the run-time BLEND gate of R7 is 06's; 02 — `GPUTransparentCounters`, the constant `TRANSPARENCY`, the candidate-kernel slots `MB_T_*` / `MB_T_BIND_COUNT` and the `MB_GROUP_SUMS` layout; 03 — `--transparency` and the `tcount` corruption value; 04 — the OIT rigs and the runner the gates run through; 01a — `tools/gpu_lock.py`, `tools/f16_band.py`, `tools/f16_exact.sh`; 01b — base references   Blocks: 09b (draws the list), 11 (orders it), 12 (counts its triangles), 13a / 13b (joint overflow gate), 22 (`transparentKernelsReady()`), 24 (extends the predicate to raster-transport instances)
-Status: ready (round 2 corrected) — nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 06 — the kernels test `MATERIAL_FLAG_BLEND`, the enable condition is `SceneStore::blendedInstanceCount() > 0` (applied bits only) and the run-time BLEND gate of R7 is 06's; 02 — `GPUTransparentCounters`, the constant `TRANSPARENCY`, the candidate-kernel slots `MB_T_*` / `MB_T_BIND_COUNT` and the `MB_GROUP_SUMS` layout; 03 — `--transparency` and the `tcount` corruption value; 04 — the OIT rigs and the runner the gates run through; 01a — `tools/gpu_lock.py`, `tools/f16_band.py`, `tools/f16_exact.sh`; 01b — base references   Blocks: 09a (the identity needs blended instances out of the opaque list), 09b (draws the list), 11 (orders it), 12 (counts its triangles; `transparentCounters`), 13a (joint overflow gate, `slotTransparent`), 18a, 18b (`blend-ghost` needs the pane out of the visibility buffer), 22 (`transparentKernelsReady()`), 24 (extends the predicate to raster-transport instances), 45, 46 (13b relies on the joint gate through 13a and does not name this ticket)
+Status: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: with `--transparency on` on the visibility path and a referenced blended instance in the scene, the "Meshlet candidates" pass
 writes the blended instances' meshlets into **one** transparent candidate list (one range, one set of indirect arguments for ONE draw:
@@ -171,3 +171,9 @@ counting (22).
   `--debug-meshlets 1 [--debug-meshlets-corrupt count|tcount]`, accepted on the mesh path (`src/core/launch_options.cpp:1492-1497`).
 - Planner decision 2 (round 2): `requestTransparentKernels(bool loading)` requests on declared or held blended materials (06's counts),
   never on applied instances (no R7 deadlock).
+
+## Round 3 changes
+
+- No round-3 review item targets this ticket (OIT review: every precision item satisfied).
+- Directive S13: Blocks regenerated as the reverse of the Blocked-by lines (09a, 18a, 18b, 45, 46 added; 13b removed: its line does not
+  name 08).

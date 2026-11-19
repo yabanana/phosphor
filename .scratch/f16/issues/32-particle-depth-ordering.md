@@ -2,7 +2,7 @@
 Roadmap: F16.3   Blocked by: 31a — the pool, the alive word, the readiness list and `particles-budget`; 31b — the readback check and the
 dump it extends; 30 — `particle_math.h`; 02 — `GPUParticleParams::viewRow` / `nearPlane` / `sortSlices` and the slice-count constant; 03 —
 report fields `particles.sorted`, `particles.slices` and option `--particle-sort`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 33a, 33b
-Status: ready (round 2 corrected). Owner item E3 answered: ordering on by default.
+Status: ready (round 3 corrected). Owner item E3 answered: ordering on by default.
 
 Objective: every frame the GPU produces the particle draw order, a list of `alive` pool indices sorted back to front
 by view-depth slice and stable inside a slice (pool order), and `--debug-particles N` proves it equals the portable
@@ -22,8 +22,9 @@ Order contract (normative, portable, integer only after the depth is computed):
    bits.
 2. key bits `b_i` = the IEEE-754 bit pattern of `d_i` as `u32` (monotonic for positive floats).
 3. `b_min`, `b_max` = minimum and maximum over the alive particles; `shift` = the smallest value with
-   `(b_max − b_min) >> shift < sortSlices` (`GPUParticleParams::sortSlices`, offset 168, written from the constant
-   `PARTICLE_SORT_SLICES` = 1024 requested from ticket 02, R1); slice `s_i = (b_i − b_min) >> shift`.
+   `(b_max − b_min) >> shift < sortSlices` (`GPUParticleParams::sortSlices`, offset 168, written from 02's constant
+   `PARTICLE_SORT_SLICES` = 1024u — the ONE name of the slice count, directive S13 / review m1; 02's duplicate
+   `PARTICLE_DEPTH_SLICES` is removed by 02); slice `s_i = (b_i − b_min) >> shift`.
    `GPUParticleParams::sortNear` / `sortFar` (176 / 180) are not used by this contract (the range is the GPU min / max)
    and are written 0.
 4. output position of particle `i` = number of particles with a larger slice + number of particles `j < i` with
@@ -78,7 +79,8 @@ Contracts touched:
 - consumers of the order list: ticket 33b (mesh stage), 33a (reference: draw order of the dump), 35a (none: lighting is per pool index).
 
 F16 path matrix:
-- meshlet: the checked run. indexed overflow: `--debug-meshlets 1 --debug-meshlets-corrupt count`: order dump
+- meshlet: the checked run. indexed overflow: `particles-pool-orbit@overflow` (04's `--variant overflow` switch, `--debug-meshlets 1
+  --debug-meshlets-corrupt count`; directive S5: no 13b edge, the order kernels do not depend on the transparent indexed draw): order dump
   byte-identical. forced Apple9: `--force-family apple9`: PASS (SIMD-group functions and atomics of the F5/F6
   kernels only). `--rt on/off`: `--rt on`: order dump byte-identical.
 - reconstruction and reactive mask: N/A — no image before ticket 33b; the order depends only on `viewRow`, taken
@@ -92,8 +94,8 @@ F16 path matrix:
   `--particle-sort` is a launch option, not a runtime switch.
 - partial render: N/A — no raster pass.
 - async-compute and graph-transients: the key with each flag: PASS.
-- scenes without the feature: pass absent, `visual_check` 0 px; with emitters and `--particle-sort off` the
-  graph dump shows no "Particle order" pass.
+- scenes without the feature: pass absent on 31a's visibility-path absence set (directive S9: Sponza D2, F15 material scenarios, F13/F14
+  fog cases), `visual_check` 0 px; with emitters and `--particle-sort off` the graph dump shows no "Particle order" pass.
 
 Fixture: `particles-pool` of ticket 31a with a moving camera so that the order changes every frame:
 `--material-scenario particles-pool-orbit` = same rig, camera on a circle of radius 8 m at height 2 m around
@@ -166,8 +168,9 @@ F13/F14 corpus and `tools/f15_check.py` untouched (no shared shader or descripto
 and five new descriptors only; the `jq` diff of `shaders/pipelines.mtl4-json` shows additions only).
 
 ## Proposed additions (for the planner)
-- Ticket 02 (R1): constant `PARTICLE_SORT_SLICES = 1024` (written into `GPUParticleParams::sortSlices`); state in the layout table that
-  `sortNear` / `sortFar` are written 0 by this contract (or rename them `reserved`).
+- Ticket 02 (directive S13, review m1): keep the single name `PARTICLE_SORT_SLICES = 1024u` (already in 02's round-2 late additions);
+  delete `PARTICLE_DEPTH_SLICES` from 02's constants list and change the `GPUParticleParams::sortSlices` row to "<= `PARTICLE_SORT_SLICES`".
+  (`sortNear` / `sortFar` written 0: already stated by 02.)
 
 ## Round 1 changes
 m12 (per-frame reset: `particle_order_clear` dispatch, acceptance with a still camera and the `no-clear` control), N16 / N17
@@ -187,3 +190,9 @@ decision 12's PAR-4 row (applied by 33b).
   (`engine.cpp:432,1644-1646`, `gpu_types.h:477`).
 - Dependencies (R5): 02 and 03 added with their reasons (layout words, report fields, option); 31a, 31b, 30, 01, 04 kept.
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool) and / or 01b (baselines).
+
+## Round 3 changes
+- Review m1 / directive S13: one slice-count name, `PARTICLE_SORT_SLICES` (02's round-2 late addition); the duplicate
+  `PARTICLE_DEPTH_SLICES` and the `sortSlices` row wording are sent to 02; the stale proposal is replaced.
+- Directive S5: the `@overflow` key uses 04's switch, no 13b edge. Directive S9: absence on 31a's visibility-path set.
+

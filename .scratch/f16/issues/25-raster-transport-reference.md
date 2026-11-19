@@ -2,7 +2,7 @@
 Roadmap: F16.2   Blocked by: — (a CPU tool on the existing snapshot export of `--export-reference` and on PFM captures; no engine
 code, no GPU process, no runner key: it can start at once; the comparison with the engine's pyramid is ticket 23's PYR-1 gate, directive
 R5 / glass review m4)   Blocks: 23 (PYR-1 twin), 25b, 26, 27, 27b, 28, 29
-Status: ready (round 2 corrected). Split already made: the rigs, the red runner keys and the measured residual of the declared terms are
+Status: ready (round 3 corrected). Split already made: the rigs, the red runner keys and the measured residual of the declared terms are
 ticket 25b; this ticket is the CPU tool only (about one agent-day).
 
 Objective: `tools/f16_raster_reference.py`, written from this text and decision 07 / 12 and never from the MSL, evaluates the declared
@@ -58,15 +58,18 @@ The declared model, as the tool implements it (D = double precision unless state
    refract(-V, N, 1 / max(ior, 1))` (GLSL definition; zero vector → `-V`), `P_exit = P + normalize(d) * thickness_w`, `clip =
    viewProjection * (P_exit, 1)`, `uv_r = (clip.x / clip.w * 0.5 + 0.5, -clip.y / clip.w * 0.5 + 0.5)` (`shaders/reflection_common.h:248`).
    Liquids (path from the scene) are ticket 28's subcommand; per-channel ior is ticket 29's flag.
-5. Foreground test (decision 07 item 4 as ratified by directive R17: the margin is relative, 1e-3 of the fragment's view depth): `z_s` =
-   view depth of the nearest opaque hit of the pixel-centre ray of texel `floor(uv_r * (W0, H0))` (the tool's own ray cast; `depth.pfm`
-   is only a cross-check); when `z_s < z_f * (1 - 1e-3)` then `uv_r = uv_0`.
+5. Foreground test (decision 07 item 4 as ratified by directive R17: the margin is relative, 1e-3 of the fragment's view depth), made only
+   when the exit point is on screen (`clip.w > 1e-6` and `uv_r` in `[0, 1)²`): `z_s` = view depth of the nearest opaque hit of the
+   pixel-centre ray of texel `floor(uv_r * (W0, H0))` (the tool's own ray cast; `depth.pfm` is only a cross-check); when `z_s < z_f * (1 -
+   1e-3)` then `uv_r = uv_0` and the pixel is marked "unrefracted".
 6. Sample: trilinear, clamp to edge, texel centres at `(i + 0.5) / size`: bilinear in `floor(lod)` and `min(floor(lod) + 1, levels - 1)`,
    mixed by `lod - floor(lod)`; no emulation of fixed-point sampler weights.
-7. Missing background (decision 07 item 5 as ratified by R17: the 0.05 edge band lies inside the screen; never applied to thin-walled
-   pixels): `w = 0` when `clip.w <= 1e-6`; else `m = min(u, 1 - u, v, 1 - v)`, `w = clamp(m / 0.05, 0, 1)`; `L_t = w * sample(clamp(uv_r,
-   0, 1), lod) + (1 - w) * L_env`, `L_env` = the declared isotropic environment of the snapshot. On-screen samples within 0.05 of an edge
-   therefore blend towards the environment (linear ramp).
+7. Missing background (decision 07 item 5 as ratified by R17: the 0.05 edge band lies inside the screen): `w = 1` for a thin-walled pixel
+   and for a pixel marked "unrefracted" by step 5 (one rule with ticket 27b, review m9: the unrefracted sample is the fragment's own pixel,
+   which always exists, so the edge weight is not recomputed on `uv_0`); otherwise `w = 0` when `clip.w <= 1e-6`, else `m = min(u, 1 - u,
+   v, 1 - v)` of the refracted `uv_r`, `w = clamp(m / 0.05, 0, 1)`; `L_t = w * sample(clamp(uv_r, 0, 1), lod) + (1 - w) * L_env`, `L_env`
+   = the declared isotropic environment of the snapshot. Refracted on-screen samples within 0.05 of an edge therefore blend towards the
+   environment (linear ramp).
 8. Transmitted weight, modelling the multiple-scattering complement that the engine applies with `--specular-ms on` (default,
    `src/core/launch_options.h:556`; `shaders/material_shading.h:1179-1181` rewrites the diffuse weight before `transWeight` is formed at
    `:1187-1194`): `T_rgb = t * (1 - metallic) * max(1 - E - C_ms, 0) * tint * A`, with `E = clamp(f0 * A_dfg + B_dfg, 0, 1)` at the clamped
@@ -92,7 +95,7 @@ The declared model, as the tool implements it (D = double precision unless state
 F16 path matrix: the tool is CPU-only; the columns apply to it only as inputs it must accept.
 - meshlet | indexed overflow | forced Apple9 | `--rt on/off` | atmosphere/clouds: N/A — the tool reads whatever `opaque.pfm` holds;
   the tickets that use it choose the engine configuration. Fog on the transparent fragment itself is not modelled here (reference of
-  FOG-1, ticket 17): snapshots with fog are refused.
+  FOG-1, ticket 17): snapshots with fog are refused, which is why the raster `@fog` keys are report-only (directive S12).
 - reconstruction: N/A — captures are at render resolution before the upscale; no raster-transport key runs under MetalFX temporal (N10),
   so jittered snapshots are refused (exit code), and the denoised mode refuses the raster transport (A6).
 - mirrored instances: the ray cast returns world-space normals; self-test with a negative-scale instance (S10).
@@ -116,7 +119,8 @@ Fixture (self-tests, all synthetic, no GPU, seedless and deterministic):
   `tests/test_transmission_math.cpp` for the same inputs.
 - S5 edge fade: m in {-0.01, 0, 0.025, 0.05, 0.2} → w = {0, 0, 0.5, 1, 1}; behind the camera → 0.
 - S6 foreground: S3 plus a synthetic opaque occluder that covers a 40-pixel-wide column at half the slab's view depth: every pixel whose
-  `uv_r` falls in the column returns the unrefracted sample.
+  `uv_r` falls in the column returns the unrefracted sample; the same with the slab moved so that the column lies within 0.03 of the left
+  screen edge: those pixels return the unrefracted sample with weight 1 (no blend towards `L_env`, step 7, m9).
 - S7 negative controls: each control flag changes the S3/S5/S6/S8/S11 result by more than the self-test tolerance.
 - S8 closed slab (M3): a closed box (2 × 2 × 0.3 m, ior 1.5, thickness 0.3, front face as S3): 100 % of its front-face pixels are in the
   mask (none dropped for the back face); the same box marked thin-walled: its pixels are dropped as "second counted surface" (both faces
@@ -175,8 +179,7 @@ Effect on existing checks: none — no file used by `tools/visual_check.sh`, the
 `tests/CMakeLists.txt` gains one test entry.
 
 ## Proposed additions (for the planner)
-- Decision 12's list of RAS-1 feature controls (`no-offset`, `no-foreground-test`, `edge-clamp`) gains `coverage-ignored` on the
-  blended-glass rig of directive R16 (a control, not a threshold; 25b and 26 use it next to `lod-zero`).
+- None. (The round-2 proposal is applied: decision 12's RAS-1 feature controls now list `coverage-ignored`.)
 
 ## Round 1 changes
 M3 (mask counts the surfaces the engine draws, N8; S8 closed-slab self-test; refusal rule restated), M4 / N8 (steps 8-9 model the
@@ -197,3 +200,11 @@ denoised snapshots).
   the tool takes the opaque environment terms from the engine's capture and `L_env` from the snapshot.
 - Decals review m11 / directive R27: `tools/test_f16_raster_reference.py` is registered in ctest by this ticket.
 - Mirrored self-test S10 added (the matrix promised one); the snapshot fields read for coverage are named with their writer.
+
+## Round 3 changes
+- Review m9: one rule with ticket 27b — step 7 gives `w = 1` to a pixel whose sample step 5 replaced by the unrefracted one (as to a
+  thin-walled pixel); the edge weight applies only to refracted samples; the foreground test is made only for on-screen exit points; S6
+  gains the edge case.
+- Directive S12: the fog refusal is the reason the raster `@fog` keys are report-only (stated in the matrix); no other change (the tool
+  passed review round 3).
+

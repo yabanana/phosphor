@@ -1,6 +1,6 @@
 # 17: Fog on transparent fragments (FOG-1, FOG-2)
-Roadmap: F16.1   Blocked by: 14a — the transparent fragment (the single fragment of the pass), its frozen signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS`) and the shared header `shaders/transparency_shading.h`; 02 — slots 23–25, the flag `TRANSPARENCY_PARAM_FOG`, the field `corrupt` (132), the constant `TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH` (= 6, 02's round-2 encoding) and the "Transparency composite arguments" slots `TF_COMPOSITE_HDR`, `TF_COMPOSITE_ACC`, `TF_COMPOSITE_DEPTH` (02's composite table) (R1: cited, not declared here); 05 — `tools/f16_reference.py`, whose fog closed form this ticket adds; 03 — `--export-fog DIR` and `--debug-transparency-corrupt fog-opaque-depth`; 04 — bench rigs and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `fog-pane`, R5), 35b (per-particle fog uses this ticket's lookup header), 43; ticket 26 calls this ticket's `transparencyFog` with its `transmittedWeight` once both have landed (26's own line does not list 17: no edge)
-Status: ready (round 2 corrected); about one agent-day.
+Roadmap: F16.1   Blocked by: 14a — the transparent fragment (the single fragment of the pass), its frozen signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS`) and the shared header `shaders/transparency_shading.h`; 02 — slots 23–25, the flag `TRANSPARENCY_PARAM_FOG`, the field `corrupt` (132), the constant `TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH` (= 6, 02's round-2 encoding) and the "Transparency composite arguments" slots `TF_COMPOSITE_HDR`, `TF_COMPOSITE_ACC`, `TF_COMPOSITE_DEPTH` (02's composite table) (R1: cited, not declared here); 05 — `tools/f16_reference.py`, whose fog closed form this ticket adds; 03 — `--export-fog DIR` and `--debug-transparency-corrupt fog-opaque-depth`; 04 — bench rigs and runner keys; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, forced-Apple9 baselines) (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `fog-pane`, R5), 35b (per-particle fog uses this ticket's lookup header), 43, 45, 46; ticket 26 calls this ticket's `transparencyFog` with its `transmittedWeight` once both have landed (26's own line does not list 17: no edge)
+Status: ready (round 3 corrected); about one agent-day.
 
 Objective: with `--fog on`, every fragment of the Transparency pass inserts the row `(a · (C · T(0, d) + I(0, d)), 1 − a)` of decision
 05, where `(I, T)` is the four-column froxel prefix at the fragment's own view depth `d`; the opaque image keeps its fog and nothing is
@@ -49,7 +49,9 @@ Contracts touched:
 
 F16 path matrix:
 - meshlet: FOG-1 and FOG-2 below. indexed overflow: the lit OVF-1 gate on `fog-pane` (panes already of opacity 0.5) is run by ticket
-  19 (R5: it needs 13b's draw and 44c's D07 fix; 19 is blocked by both); `fog-pane-bg` is its background twin.
+  19 (R5: it needs 13b's draw and 44c's D07 fix; 19 is blocked by both); `fog-pane-bg` is its background twin. The rig's
+  `--debug-lighting 1` cannot be dropped (`--fog-homogeneous` requires `--volume-oracle`, which requires `--debug-lighting N`,
+  `src/core/launch_options.cpp:1341-1342`): 19 states how its self-check lines are judged in overflow frames (round-3 review m15).
 - forced Apple9: `fog-pane` with `--force-family apple9 --pipeline-sync`: FOG-1 against the forced run's own export (self-consistent);
   FOG-2 reported (the forced preset may change the froxel grid, N2), not compared with the native run.
 - `--rt on/off`: gate at `--rt on` (RT froxel source); rerun with `--rt off --shadows csm --lighting legacy` (CSM froxel source,
@@ -66,7 +68,9 @@ F16 path matrix:
   follow presence).
 - partial render: N/A — no imageblock change.
 - async-compute and graph-transients: `fog-pane` with each flag == plain capture, 0 ULP.
-- scenes without the feature: `tools/visual_check.sh` 0 px; fog kernels 0 ULP; D2 band (Sponza D2 runs `fog_apply`).
+- scenes without the feature (directive S9: on the visibility path): fog kernels 0 ULP on `fog-pane-bg` and the F14 fog cases
+  (acceptance); `tools/f16_exact.sh` (five visibility-path cases; Sponza D2 and `grid-sky` run `fog_apply`) PFM `cmp`-identical to
+  `build/f16-baseline/exact`; D2 band. `visual_check` ×4 is the forward regression only.
 
 Fixtures (bench of 04; 1280×720, 128 frames, capture frame 127, fixed timestep, seed 1, static, `--upscaler native`, environment 0):
 - `fog-pane`: ground plane y = 0, 400×400 m, base 0.5, roughness 1; back wall 200×60 m at z = −120, base 0.6, roughness 1; both OPAQUE.
@@ -135,7 +139,10 @@ Commands (runner takes the lock; every capture `--pipeline-sync`; command lines 
   build/f16-check/t17/fog-pane/engine.pfm --capture-linear-frame 127 --capture-linear-signal hdr --report
   build/f16-check/t17/fog-pane/report.json`
 - `python3 -I tools/f13_f14_check.py --run --only fog-slicing --only fog-slicing-height --only fog-homogeneous-oracle` (5 min GPU);
-  `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (+ the two graph flags); D2 band
+  `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph debug
+  flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
+  `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t17` and `cmp` against `build/f16-baseline/exact`
+  (≈2 min); D2 band
   `python3 -I tools/f16_band.py run --out build/f16-band/t17 --arm base=build/f16-base/phosphor --arm new=build/release/phosphor`
   (10 min, quiet, AC).
 Timebox and fallback: N/A for the lookup (measured by F16-S5). If moving the functions changes one bit of a fog kernel (fast-maths
@@ -161,3 +168,14 @@ depth), N2, N10, A11, N17 (01a/01b, 04).
   `TF_COMPOSITE_DEPTH` (02's round-2 encoding and composite-table slot); slots 23–25 cited from 02 by name.
 - Glass-lane review m6: `transparencyFog` takes `transmittedWeight` (0 for blended surfaces), the signature 26 needs; review m5: the
   Blocks line no longer names 26 (26 lists no edge to 17).
+
+## Round 3 changes
+
+- OIT review m14: `visual_check` runs four times (plain and each of the three graph debug flags, decision 12 "Regression").
+- Directive S9: "scenes without the feature" on the visibility path (`fog-pane-bg`, the F14 fog cases, `tools/f16_exact.sh` with Sponza
+  D2 and `grid-sky`).
+- Directive S12: FOG-1 and FOG-2 stay gated on the unlit blended panes of `fog-pane` (unchanged); raster glass under fog is measured
+  and reported by 26 / 27 / 28 (`@fog`), not gated here.
+- OIT review m15 (input to 19): the path matrix records why `--debug-lighting 1` is part of the rig (launcher rule `:1341-1342`); 19
+  judges the self-check lines of the OVF-1 pair.
+- Directive S13: Blocks line regenerated (45, 46 added).

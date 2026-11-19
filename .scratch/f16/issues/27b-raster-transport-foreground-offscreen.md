@@ -3,9 +3,10 @@ Roadmap: F16.2   Blocked by: 27 — the exit point whose projection is tested he
 23b — the opaque depth copy this ticket reads (the only owner, A8) and its consumer mask; 25 / 25b — the reference (steps 5, 7; controls
 `no-foreground-test`, `edge-clamp`, `lod-zero`), the common engine arguments, the `wide checker` backdrop and the variant suffixes; 04 —
 bench class, runner, `tools/f16_activation_check.sh` with the toggle event and the `--material-toggle-every` acceptance list (directive
-R26: the edge 27b ← 22 is removed); 01a — GPU lock, band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-base/phosphor`)
-Blocks: 28, 29, 43, 45
-Status: ready (round 2 corrected). Split out of ticket 27.
+R26: the edge 27b ← 22 is removed); 02 — the slot `TF_TEX_OPAQUE_DEPTH` (texture 8) this ticket binds and `GPUTransparencyParams::
+regionWidth` / `regionHeight` / `environment` it reads (review m7); 01a — GPU lock, band tool; 01b — baselines (`build/reference-f16-base`,
+`build/f16-base/phosphor`)   Blocks: 28, 29, 43, 45
+Status: ready (round 3 corrected). Split out of ticket 27.
 
 Objective: the raster transport of a volume surface uses the unrefracted sample when the refracted texel belongs to an opaque surface in
 front of the fragment (relative margin 1e-3 of the fragment's view depth), and the declared environment with an edge fade inside the
@@ -34,7 +35,10 @@ Contracts touched:
 - `shaders/raster_transport.h` and the raster branch of `transparencyRow` (volume fragments only; thin-walled fragments never enter): (1)
   `uv_r` from ticket 27; (2) on screen, `texel = uint2(uv_r * float2(regionWidth, regionHeight))` (integer pixels of the active region,
   `GPUTransparencyParams::regionWidth/Height`, the rule of `shaders/reflection_common.h:249-250`), and
-  `rasterTransportInFront(copy.read(texel).x, in.position.z)` → `uv_r = uv_0`, weight 1; (3) `w = rasterTransportEdgeWeight(...)`; `bgR =
+  `rasterTransportInFront(copy.read(texel).x, in.position.z)` → `uv_r = uv_0` and `w = 1` (ONE rule with ticket 25 step 7, review m9: the
+  unrefracted sample is the fragment's own pixel, which always exists, exactly as for a thin-walled fragment; the edge weight is NOT
+  recomputed on `uv_0`, so a foreground pixel within 0.05 of the screen edge keeps the pyramid sample); (3) otherwise (no foreground hit,
+  or the exit point off screen / behind the camera, where no foreground test is made) `w = rasterTransportEdgeWeight(uv_r, clip.w)`; `bgR =
   w * pyramid.sample(clamp(uv_r, 0, 1), lod) + (1 - w) * L_env`, with `L_env` the radiance `shadeSurface` uses for the same term
   (`physicalGI ? environment : hemisphere(direction)`, `shaders/material_shading.h:1279`), `direction` the refracted direction; the
   fragment receives `environment` and `physicalGI` as ticket 14a passes them (`GPUTransparencyParams::environment`, offset 96;
@@ -71,18 +75,21 @@ F16 path matrix:
 - meshlet: RAS-5 on `ras-offscreen@fallback`; RAS-1 on `ras-foreground@model` and `ras-offscreen@model`.
 - indexed overflow: `ras-offscreen@overflow`, `ras-foreground@overflow` (`--debug-meshlets 1 --debug-meshlets-corrupt count`): same
   thresholds. This is the column the depth copy exists for (with the Hi-Z the post would be missing from the depth in an overflow frame).
-  The keys need 13b's indexed transparent draw: registered with `pending: "13b"`, run by whichever of 13b / 27b lands second (R5).
+  The keys use 04's `--variant overflow` switch (directive S5) and need 13b's indexed TRANSPARENT draw: registered with `pending: "13b"`,
+  run by whichever of 13b / 27b lands second (R5).
 - forced Apple9: both rigs, `--force-family apple9 --pipeline-sync`: RAS-1 / RAS-5 against the reference fed with the Apple9 run's own
   `opaque` capture (custom denoiser preset-dependent, N2: no native identity asserted).
 - `--rt on/off`: gates at `--rt off`; `ras-foreground@rt` (`--rt on --shadows rt --lighting restir --reflections rt`, accepted with `--rt
   on`, `launch_options.cpp:1364,1371-1373`): RAS-1 thresholds with that run's `opaque` capture.
 - reconstruction: native = gates. MetalFX temporal: N/A — raster glass is not tested under MetalFX temporal (directive N10). MetalFX
   denoised: N/A — `--transmission raster` refused there (A6).
-- fog/atmosphere/clouds: `ras-offscreen@atmosphere` (`--atmosphere on`; accepted without RT): with an atmosphere the declared environment
+- fog/atmosphere/clouds: fog — N/A here (directive S12: raster glass under fog is published by 26b / 27 / 28, report-only; this ticket's
+  terms add nothing fog-specific). `ras-offscreen@atmosphere` (`--atmosphere on`; accepted without RT): with an atmosphere the declared environment
   IS the atmosphere's environment (`declaredEnvironment` returns `atmosphere->environment()`, `src/app/engine.cpp:96`), so `L_env` is the
   atmosphere's isotropic sky radiance while the pyramid holds the directional sky; the seam between sample and fallback is measured and
   published (declared: the fallback is the isotropic environment, not the sky image), no gate (glass review m2).
-- mirrored instances: `ras-foreground@mirrored` (`/mirror=1`): 0 px against the rig.
+- mirrored instances: `ras-foreground@mirrored` (25b's `/mirror=1`, the local mirror `M · S` of the slab, which keeps its world position;
+  review m16): 0 px against the rig.
 - runtime activation: `ras-volume-toggle` through 04's `tools/f16_activation_check.sh BUILD FRAMES [app args…]` (R26; signature cited
   verbatim, R15): one graph compile per applied flip, plus one when the copy's pipeline becomes final (R20), `hitches 0`, deferred draws and
   held BLEND edits counted (`transparency.deferred_draws`, `held_blend_materials_last`), `opaque_depth_bytes` alternates (the copy is a
@@ -90,7 +97,9 @@ F16 path matrix:
   here.
 - partial render: N/A. async-compute and graph-transients: both rigs with each flag (`@async`, `@transients`), 0 ULP.
 - scenes without the feature: `opaque_depth_bytes == 0` on thin-walled rigs; the thin-walled rigs of ticket 26 are 0 ULP against ticket
-  27 (no depth read, weight 1).
+  27 (no depth read, weight 1); scenes without raster transport, on the visibility path (directive S9): the Sponza D2 command,
+  `tools/f15_check.py --run --expect green --only transmission-rtoff` and `tools/f13_f14_check.py --run --only fog-slicing --only
+  fog-homogeneous-oracle`: no copy, no pyramid, no Transparency pass in `--dump-graph`, `opaque_depth_bytes == 0`, 0 px against 01b.
 
 Reference: `tools/f16_raster_reference.py render` (ticket 25, steps 4, 5 and 7; controls `no-foreground-test`, `edge-clamp`, `lod-zero`);
 the foreground depth of the reference comes from its own ray cast; the engine's `opaque-depth` capture (ticket 23b: raw reverse-Z,
@@ -188,3 +197,12 @@ MetalFX-temporal test), m4 (23b in the header, N17: 01, 04, 22 too), m5 (presenc
 - Directive R20: volume draws are encoded only while the copy and the pyramid are present; deferrals counted; a deferral acceptance run.
 - Decals review / R5: the `@overflow` keys are `pending: "13b"` and run by whichever of 13b / 27b lands second; 25 / 25b listed; "01"
   split into 01a / 01b. R19: every command checked against `src/core/launch_options.cpp`.
+
+## Round 3 changes
+- Review m9: one weight rule with ticket 25 step 7 — when the foreground test replaces `uv_r` by `uv_0`, `w = 1` and the edge weight is not
+  recomputed (the own pixel always exists, as for thin-walled fragments); otherwise `w` is the edge weight of the refracted `uv_r`.
+- Review m7: 02 added to "Blocked by" (`TF_TEX_OPAQUE_DEPTH`, region and environment words).
+- Review m16: `@mirrored` uses 25b's local mirror `M · S`.
+- Directive S5: the `@overflow` keys use 04's switch (`pending: "13b"` only for the indexed transparent draw); directive S12: fog column
+  stated; directive S9: absence on the visibility path.
+

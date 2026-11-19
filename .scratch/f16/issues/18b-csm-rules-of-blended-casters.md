@@ -1,6 +1,6 @@
 # 18b: CSM rules of blended casters: out of the depth maps, coverage in the transmittance map (SHD-2)
-Roadmap: F16.1   Blocked by: 18a — the `coverage` caster kind, the `coverage-shadow` scenario, the F15 runner keys and the engine predicate of requested blended casters; 06 — `MATERIAL_FLAG_BLEND` and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name); 02 — the debug constant `SHADOW_CORRUPT_BLEND_DEPTH` (02's round-2 value 5: 3 is taken by `SHADOW_CORRUPT_HISTORY`, `src/renderer/gpu_types.h:835`) and the option index `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) (R1); 08, 09b — `blend-ghost` in its CSM set needs the pane out of the visibility buffer and drawn by the Transparency pass; 03 — `--debug-transparency-corrupt caster-opaque` (03's one name for the SHD-1 / SHD-2 controls) and the support id `csm_coverage_of_blended_casters_ignores_color0_alpha` (03's round-2 name); 04 — the runner key `blend-ghost@csm`; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, forced-Apple9 baselines)   Blocks: 44a (D01 edits the same caster sites), 45
-Status: ready (round 2 corrected). Second of two files split from ticket 18; about one agent-day.
+Roadmap: F16.1   Blocked by: 18a — the `coverage` caster kind, the `coverage-shadow` scenario, the F15 runner keys and the engine predicate of requested blended casters; 06 — `MATERIAL_FLAG_BLEND` and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name); 02 — the debug constant `SHADOW_CORRUPT_BLEND_DEPTH` (02's round-2 value 5: 3 is taken by `SHADOW_CORRUPT_HISTORY`, `src/renderer/gpu_types.h:835`) and the option index `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) (R1); 08, 09b — `blend-ghost` in its CSM set needs the pane out of the visibility buffer and drawn by the Transparency pass; 03 — `--debug-transparency-corrupt caster-opaque` (03's one name for the SHD-1 / SHD-2 controls) and the support id `csm_coverage_of_blended_casters_ignores_color0_alpha` (03's round-2 name); 04 — the runner key `blend-ghost@csm`; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, `build/f16-baseline/corpus`, the base binary `build/f16-base/phosphor`, forced-Apple9 baselines)   Blocks: 15b (its CSM lookup relies on blended receivers being in no depth map, directive S6), 43, 44a (D01 edits the same caster sites), 45, 46
+Status: ready (round 3 corrected). Second of two files split from ticket 18; about one agent-day.
 
 Objective: a blended caster is never in the CSM depth maps and, while the transmittance map is active, attenuates it by coverage
 `1 − a`; SHD-2 holds on the coverage-shadow rig at `@csm`, glass keeps its F15 rule, and a scene without blended casters is unchanged.
@@ -46,8 +46,9 @@ F16 path matrix:
   caster sets change on the next scan and the map passes (graph version) on the same frame; 22's `activation-toggle` with
   `--rt off --shadows csm`.
 - partial render: N/A. async-compute and graph-transients: `coverage-shadow@csm` with each flag, 0 ULP against plain.
-- scenes without the feature: the new branches never taken; the 8 transmissive-shadow keys (4 at `@csm`) and `visual_check` unchanged;
-  D2 band.
+- scenes without the feature (directive S9: on the visibility path): the new branches never taken; `tools/f16_exact.sh` (five
+  visibility-path cases) PFM `cmp`-identical to `build/f16-baseline/exact`; the 8 transmissive-shadow keys (4 at `@csm`) unchanged;
+  D2 band. `visual_check` ×4 is the forward regression only.
 
 Fixtures (1280×720, 128 frames, mean of the last 8 frames as in F15, fixed timestep, seed 1, static):
 - `coverage-shadow-panes-sun@csm`: 18a's rig with `--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off
@@ -68,6 +69,14 @@ Ticket acceptance:
       `caster-opaque` must differ (the alpha-0 pane shadows the back wall).
 - [ ] Alpha 1.0 pane: shadow region within SHD-2's bounds against T = 0 (the map's `log(1e-6)` floor gives T = 1e-6).
 - [ ] The F15 keys `transmissive-shadow-*@csm` unchanged (glass rule untouched).
+- [ ] `--transparency off` identity of BLEND scenes, image half (delegated by 06 to the first readers of bit 4, directive R5 / S13,
+      round-3 OIT review m8): (a) the four corpus models with blended materials (ClearCoatTest, DiffuseTransmissionTest,
+      IridescenceDielectricSpheres, IridescenceMetallicSpheres) on `tools/f15_corpus.py`'s rig with `--transparency off` appended are
+      byte-identical PNG to `build/f16-baseline/corpus/captures/<model>/engine.png` (01b); (b) because that rig traces RT shadows and
+      this ticket changes the CSM caster stages, the same four with `--shadows csm` substituted are byte-identical between this build
+      with `--transparency off` and the base binary `build/f16-base/phosphor` without the flag (no stored CSM corpus baseline exists;
+      both captured in this ticket) — control: ClearCoatTest with `--shadows csm` and transparency on must differ from the base binary
+      (bit 4 applied: the blended casters leave the depth maps).
 
 Feasibility: one additive texel per layer, receiver behind the nearest depth: exact for one pane; the F15 CSM keys pass the same bounds
 through the same evaluator and map; PCSS acts inside the 0.08 m envelope the evaluator excludes. The cache run composes the opaque
@@ -85,7 +94,17 @@ on` requires `--shadows csm`, `:1415`; `--atmo-freeze-clock` requires F14; `--de
 - `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --only
   coverage-shadow-panes-sun@csm --expect green` (3 min GPU, plus the cache run), then the 4 `transmissive-shadow-*@csm` keys (8 min)
 - `python3 -I tools/f16_check.py --run --expect green --only blend-ghost@csm --out build/f16-check/t18b` (3 captures, 1 min)
-- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (+ graph flags); D2 band `python3 -I
+- `--transparency off` corpus identity (about 5 min GPU; `f15_corpus.py` takes the lock itself): (a) the wrapper of 18a's command
+  with `--out build/f16-check/t18b/corpus-off`; (b) the same wrapper whose lambda also substitutes the shadow mode, `lambda *a, **k:
+  (lambda c2: c2[:c2.index('--shadows') + 1] + ['csm'] + c2[c2.index('--shadows') + 2:])(f(*a, **k)) + EXTRA`, run twice: with
+  `EXTRA = ['--transparency', 'off']`, `--binary build/release/phosphor --out build/f16-check/t18b/corpus-csm-off`, and with `EXTRA =
+  []`, `--binary build/f16-base/phosphor --out build/f16-check/t18b/corpus-csm-base`; `cmp` per model; control: `EXTRA = []` with
+  `build/release/phosphor --only ClearCoatTest --out build/f16-check/t18b/corpus-csm-on` (launcher: `--shadows csm` with `--rt on
+  --lighting restir` is accepted, `src/core/launch_options.cpp:1364`, `:1371-1372`)
+- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph
+  debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
+  `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t18b` and `cmp` against `build/f16-baseline/exact`
+  (≈2 min); D2 band `python3 -I
   tools/f16_band.py run --out build/f16-band/t18b --arm base=build/f16-base/phosphor --arm new=build/release/phosphor` (10 min, quiet,
   AC).
 Timebox and fallback: N/A (the F15 map path with a scalar factor).
@@ -106,3 +125,12 @@ Round 1 changes: M3/A5 (SHD-2 gated verbatim with decision 12's control), split 
   set; a held edit never shows a blended caster without its CSM coverage shadow.
 - N17 / R5: 04 added as a real blocker (the `blend-ghost@csm` runner key); Blocks "44" renamed 44a.
 - R19: command lines checked against the launcher.
+
+## Round 3 changes
+
+- OIT review m8 / directive S13: the image half of 06's `--transparency off` corpus gate is re-run here, on the corpus rig (RT shadows,
+  against 01b's baseline) and, because this ticket changes the CSM caster stages, with `--shadows csm` substituted against the base
+  binary run in the same ticket; control and exact commands given.
+- OIT review m14: `visual_check` runs four times.
+- Directive S9: "scenes without the feature" on the visibility path (`tools/f16_exact.sh`).
+- Directive S6 / S13: Blocks gains 15b (15b ← 18b) and 43, 46 (reverse of the Blocked-by lines).

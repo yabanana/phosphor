@@ -1,6 +1,7 @@
 # 45: Costs: budgets per feature, D2 band, archive, memory
 Roadmap: F16.1–F16.4 (decision 13)
-Blocked by: 01a — `tools/f16_band.py` (5-replica paired rotation; `--scene-args`, `--statistic p50`, `--budget-ms`, `--forbid-pass`),
+Blocked by: 01a — `tools/f16_band.py` (5-replica paired rotation; `--scene-args`, `--statistic p50`, `--budget-ms`, `--forbid-pass`,
+`--pass`),
 `tools/quiet_gate.py`, `tools/gpu_lock.py`,
 `tools/f16_archive_metrics.py` and the known-cost control; 01b — the frozen base binary `build/f16-base/phosphor` (row 1's A arm); 03 — `memory.categories`
 (per-category bytes, the MiB budgets are read from it) and `transparency.opaque_depth_bytes`; 04 — bench class `TransparencyValidation`
@@ -10,8 +11,9 @@ code or shaders, because row 1 is the Sponza D2 band of record of the final tree
 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 24, 26, 27, 27b, 28, 29, 30, 31a, 31b, 32,
 33a, 33b, 34, 35a, 35b, 36, 38a, 38b1, 38b2, 38c, 39, 40, 41, 42, 44a, 44b, 44c; 43 — no archive miss left on real content before the
 archive row is measured.
-Blocks: 46
-Status: ready (round 2 corrected) — nothing measured. Budgets FROZEN by the owner (H1–H3, decision 13): a missed budget makes the
+Blocks: 46 (exactly the tickets whose own Blocked-by line names 45, directive S13)
+Status: ready (round 3 corrected) — one agent-day plus waits for quiet windows, one result (the decision-13 table measured on the final
+tree), one owner; nothing measured. Budgets FROZEN by the owner (H1–H3, decision 13): a missed budget makes the
 ticket partial and goes back to the owner; no budget is widened after its measurement.
 
 Objective: every row of the budget table of decision 13 (eleven rows, including the opaque depth copy) is measured once on the final
@@ -24,7 +26,8 @@ the handoff.
   report reading `:207-224`, lock and resume `:429-462`): a row driver over the ONE method of directive R24 — for every row it writes the
   row's `--scene-args` file and invokes `tools/f16_band.py run` (01a: 5 replicas, order reversed every replica, 20 s rest, one quiet-gate
   window, `--statistic p50`, `--budget-ms <row budget>`, `--forbid-pass A=<each F16 pass of the row>` = the A-arm validity rule below,
-  and, for the pass rows 5, 6, 8a, 9a, 9b, the pass statistic `--pass NAME` requested from 01a by 37); then reads the report fields
+  and, for the pass rows 5, 6, 8a, 9a, 9b, the pass statistic `--pass NAME` of 01a with the exact pass names of the table); then reads
+  the report fields
   `gpu_ms.p50`, `passes[].gpu_ms.p50`, `gpu_allocations`, `pipelines.measured.fallbackDraws`, `memory.categories.<name>.bytes_max` and
   `transparency.opaque_depth_bytes` (03) for the table. New `tools/test_f16_costs.py` (stdlib `unittest`, no GPU), registered in ctest by
   this ticket (directive R27) next to `f15_corpus_python` (`tests/CMakeLists.txt:167-168`), as 01a registers `tools/test_f16_band.py`.
@@ -70,10 +73,10 @@ median over replicas of the pass p50.
 | 2 | Transparency pass present, negligible coverage (one 64×64 px blended quad) | `cost-quad64/bg=1` | `cost-quad64` | GPU p50 delta; `memory.categories` bytes delta (sum over categories, `bytes_max`) | <= 0.40 ms; <= 20 MiB |
 | 3 | Lit blended coverage, per full-screen-equivalent pane at 1080p (RT sun, DDGI, fog) | `cost-pane-1/bg=1` (and, for the fixed cost, `cost-quad64/bg=1`) | `cost-pane-1` (and `cost-quad64`) | per pane = [GPU p50 delta of `cost-pane-1` vs its `/bg=1`] − [GPU p50 delta of row 2: `cost-quad64` vs its `/bg=1`], both deltas measured in the SAME quiet window with the same rotation (the fixed cost of the pass — clear, resolve, composite, encoder — cancels; the 64×64 px quad's own coverage is 0.2 % of a pane and is not subtracted); both A arms are valid `/bg` twins (review round 2 M5) | <= 1.2 ms |
 | 4 | Fixture "four panes" (4 lit blended panes, each 50 % of the screen) | `cost-four-panes/bg=1` | `cost-four-panes` | GPU p50 delta | <= 2.8 ms |
-| 5 | Opaque colour pyramid at 1080p | — (pass absent in the A arm by construction) | `cost-glass-pane` | p50 of the pass "Opaque colour pyramid"; `memory.categories` bytes of the pyramid (transient category) cross-checked with `--dump-graph` | <= 0.50 ms; <= 24 MiB |
-| 6 | Opaque depth copy at 1080p (R32F) | — (pass absent in the A arm) | `cost-glass-pane` | p50 of the pass "Opaque depth copy" (23b); `transparency.opaque_depth_bytes` (03, 23b) cross-checked with `--dump-graph` | <= 0.05 ms; <= 8 MiB |
+| 5 | Opaque colour pyramid at 1080p | `cost-glass-pane/bg=1` (no glass: the pyramid has no consumer and is absent, `--forbid-pass bg="Opaque colour pyramid"`; review round 3 m6) | `cost-glass-pane` | `--pass "Opaque colour pyramid"`: median over the replicas of the pass p50 (absent in A, so the pass p50 is the delta); `memory.categories` bytes of the pyramid (transient category) cross-checked with `--dump-graph` | <= 0.50 ms; <= 24 MiB |
+| 6 | Opaque depth copy at 1080p (R32F) | `cost-glass-pane/bg=1` (no consumer of the copy: absent, `--forbid-pass bg="Opaque depth copy"`; review round 3 m6) | `cost-glass-pane` | `--pass "Opaque depth copy"` (23b): median over the replicas of the pass p50; `transparency.opaque_depth_bytes` (03, 23b) cross-checked with `--dump-graph` | <= 0.05 ms; <= 8 MiB |
 | 7 | Raster glass fixture (one pane, 50 % of the screen, with pyramid) | `cost-glass-pane/bg=1` | `cost-glass-pane` | GPU p50 delta | <= 1.6 ms |
-| 8 | Particles, 65 536 alive, mean 4×4 px, lit, ordered | `cost-particles/bg=1` | `cost-particles` | (a) sum of the p50 of the particle compute passes (update, compaction, spawn, order, lighting); (b) p50 of "Transparency" + "Transparency composite" in B minus the same passes in A (in `/bg=1` the pass is absent: (b) = their p50 in B); (c) `memory.categories` bytes delta | (a) <= 0.8 ms; (b) <= 1.5 ms; (c) <= 12 MiB |
+| 8 | Particles, 65 536 alive, mean 4×4 px, lit, ordered | `cost-particles/bg=1` | `cost-particles` | (a) sum of the p50 of the particle compute passes `--pass "Particle step"` (31a: update, compaction and spawn are dispatches of that one pass), `--pass "Particle order"` (32), `--pass "Particle lighting"` (35a) (review round 3 m6: the exact graph pass names); (b) p50 of "Transparency" + "Transparency composite" in B minus the same passes in A (in `/bg=1` the pass is absent: (b) = their p50 in B); (c) `memory.categories` bytes delta | (a) <= 0.8 ms; (b) <= 1.5 ms; (c) <= 12 MiB |
 | 9 | Decals, 64 decals covering 25 % of the screen | `cost-decals/bg=1` | `cost-decals` | (a) p50 delta of "Material resolve" + "Pre-resolve material lighting guides"; (b) p50 of "Decal tile mask"; (c) `memory.categories` bytes delta | (a) <= 0.6 ms; (b) <= 0.05 ms; (c) <= 1 MiB |
 | 10 | Pipeline archive | — | final tree | `tools/f16_archive_metrics.py`: descriptors of `shaders/pipelines.mtl4-json`; last slice offset of the floor (8 Apple9+ slices) archive | <= +8 % (2663 → <= 2876); < 3.8 GB (3.8e9 B) |
 | 11 | Struct and payload growth | — | final tree | `sizeof` asserts (ticket 02) and `tests/test_f16_layouts.cpp` | none on `GPUMaterial` (80), `GPUDISurface` (96), `RtPayload` (128), `RtPayloadLite` (16) |
@@ -113,18 +116,24 @@ accepts with `--lighting-denoise custom` and environment 0.5, `src/core/launch_o
 
 ## Reference
 The frozen base binary of 01b for row 1; for rows 2–9 the `/bg=1` arm of the same binary in the same window (row 3: two `/bg=1`
-arms, its own and row 2's, in one window). Noise: for each row an
-A/A rotation (the A arm against itself, same schedule) is measured in the same window; a verdict is valid only when the A/A |median
-delta| is below one third of the row's budget (checklist rule on measured noise), otherwise the row is re-run in a new window. For the
-per-pass rows (5, 6, 8a, 9b) the A/A rule is applied to the pass p50 across replicas (spread of the 5 replica values below one third of
-the budget). Independent validation: the known-cost arm of 01 (`--debug-gpu-cost N`) re-run in the window of row 1 must be reported
-outside the band.
+arms, its own and row 2's, in one window). Validity of a window: decision 13's method (quiet gate; a disturbed window is void and
+re-run) and the A-arm validity rule below — nothing else voids a row. Noise (review round 3 m6): for each row an A/A rotation (the A arm
+against itself, same schedule) is measured in the same window and REPORTED next to the verdict; it voids nothing until the owner
+confirms the proposed noise rule (Proposed additions), because a rule that can void a frozen budget needs the owner's word. The
+proposed rule is tolerant of the documented bimodal cost of small compute encoders (about 6–15 µs or about 60 µs per encoder, CLAUDE.md
+OPT-0 traps; 37's Feasibility): frame rows (2, 3, 4, 7, 8b, 9a): A/A |median delta| < budget / 3; pass rows (5, 6, 8a, 9b, absent in
+A): no A/A on the pass itself (the A arm has no such pass), the statistic is the median over five replicas (robust to two replicas in
+the other encoder state), and the per-replica pass p50, the per-replica minima and the state of each replica (fast below 30 µs, slow
+otherwise, for the single-encoder passes 6 and 9b) are published; a pass row whose median falls in the slow state and misses the
+budget goes to the owner with the minima (37's fallback), never re-measured with a changed statistic. Independent validation: the
+known-cost arm of 01 (`--debug-gpu-cost N`) re-run in the window of row 1 must be reported outside the band.
 
 ## Gates (frozen before measurement: decision 13, owner H1–H3)
 - [ ] Row 1: median of the five per-replica GPU p95 deltas <= 0.10 ms against main 06750122, absolute GPU p95 <= 16.67 ms, 0 GPU
       allocations, window not disturbed — negative control: `known-cost` (01) in the same window must be reported outside the band.
-- [ ] Rows 2–9 (row 3 with rows 2 and 3 in one window, its two `/bg=1` A arms): each measured value <= its budget, 0 GPU allocations and 0 fallback draws in every run, window not disturbed, A/A
-      noise below one third of the budget — negative controls: `a-arm-clean` (the A arm containing an F16 pass is rejected, exit 6);
+- [ ] Rows 2–9 (row 3 with rows 2 and 3 in one window, its two `/bg=1` A arms; rows 5 and 6 with the A arm `cost-glass-pane/bg=1`):
+      each measured value <= its budget, 0 GPU allocations and 0 fallback draws in every run, window not disturbed, A/A noise reported
+      (the noise rule applies only once the owner confirms it, Reference) — negative controls: `a-arm-clean` (the A arm containing an F16 pass is rejected, exit 6);
       `no-difference` (B run against itself as if it were A: the tool must report "no feature difference" for the pass rows and a
       delta inside the A/A noise for the frame rows, and refuse the verdict).
 - [ ] Row 10: descriptors <= 2876 and last slice offset < 3.8e9 B — negative control: the unit tests of 01 (a script with 2877
@@ -190,8 +199,10 @@ The hitch bound of runtime activation (22, 38c); archive build TIME (audit R31 s
   cost before the measurement (it changes no threshold; without it the raw delta is compared with 1.2 ms and the fixed cost counts
   against the pane).
 - Decision 13 does not name a budget for "Decal rows" (attached decals, 41): reported, not gated.
-- The validity rule "A/A noise below one third of the budget" is the checklist's measured-noise rule applied to budgets; the
-  owner may confirm it.
+- The noise rule of Reference (frame rows: A/A |median delta| < budget / 3; pass rows: median of five replicas with the per-replica
+  minima and encoder states published, no A/A spread rule, so the bimodal small-encoder cost cannot void rows 6 and 9b by
+  construction) is the checklist's measured-noise rule applied to budgets; until the owner confirms it, A/A results are reported and
+  void nothing (review round 3 m6).
 - The room, sun and environment of the cost rigs come from the corpus rig; no decision names them.
 
 ## Round 1 changes
@@ -218,3 +229,14 @@ The hitch bound of runtime activation (22, 38c); archive build TIME (audit R31 s
   command is the common command, accepted (`:1371-1372`, `:1391`, `:1424-1425`).
 - Directive R4 / R6: Blocked by 01a (tools) and 01b (base binary); the code-ticket list uses the split names (13a, 13b, 18a, 18b, 20a,
   20b).
+
+## Round 3 changes
+- Review round 3 m6 / directive S13: rows 5 and 6 name their A arm, `cost-glass-pane/bg=1` (pyramid and depth copy absent there,
+  enforced with `--forbid-pass`); row 8(a) names the graph passes "Particle step" (31a), "Particle order" (32), "Particle lighting"
+  (35a); the A/A noise rule is a proposal that voids nothing before the owner's word and, as proposed, tolerates the bimodal
+  small-encoder timing (pass rows judged on the median of five replicas with minima and encoder states published, no spread rule).
+- `--pass` is cited as 01a's option (review round 3 m7 pattern). Directive S13: Blocks = 46.
+- Checklist re-run: (2) report fields `bench_report.cpp:216,230-232,302,355-356` (through 01a), `tests/CMakeLists.txt:167-168`,
+  `tools/f15_costs.py:59-150,154-179,207-224,429-462` unchanged; (5) every row has a named A arm; (7) no row can be voided by the
+  encoder state alone; (11) commands unchanged and accepted (`src/core/launch_options.cpp:1360,1371-1372,1391,1424-1425`; R19); (13)
+  Blocked by unchanged.

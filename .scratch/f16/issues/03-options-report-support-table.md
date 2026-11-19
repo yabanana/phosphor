@@ -1,6 +1,6 @@
 # 03: Options, report schema 13, support-table entries and capture-signal ids
-Roadmap: F16.1–F16.4   Blocked by: 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh` of the identity proof; 01b — `build/reference-f16-base` / `build/f16-baseline/exact`; 02 — the defaults and limits are 02's constants (`PARTICLE_CAPACITY_DEFAULT/MAX`, `DECAL_MAX`, `TRANSPARENT_TRIANGLE_CAP`) and the parser writes 02's debug-kind index constants (`TRANSPARENCY_CORRUPT_*`, `PARTICLE_CORRUPT_*`)   Blocks: 04 (the runner passes these options and reads these fields), 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a–20b, 22–24, 29, 31a–35b, 37, 38a, 38b1, 38c, 39–42, 44b, 45, 46 (each fills a field, uses an option value or a support id named here)
-Status: ready (round 2 corrected) — nothing written yet. Single owner (directives N12, N15, R1, R27) of every F16 option, option value,
+Roadmap: F16.1–F16.4   Blocked by: 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh` of the identity proof; 01b — `build/reference-f16-base` / `build/f16-baseline/exact`; 02 — the defaults and limits are 02's constants (`PARTICLE_CAPACITY_DEFAULT/MAX`, `DECAL_MAX`, `TRANSPARENT_TRIANGLE_CAP`) and the parser writes 02's debug-kind index constants (`TRANSPARENCY_CORRUPT_*`, `PARTICLE_CORRUPT_*`)   Blocks: 04 (the runner passes these options and reads these fields), 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 26, 28, 29, 31a, 31b, 32, 33b, 34, 35a, 35b, 37, 38a, 38b1, 38b2, 38c, 39, 40, 41, 42, 45, 46 (the reverse of their Blocked-by lines: each fills a field, uses an option value or a support id named here; 27, 27b, 33a, 44b reach this ticket transitively)
+Status: ready (round 3 corrected) — nothing written yet. Single owner (directives N12, N15, R1, R27) of every F16 option, option value,
 report field, support id and capture-signal id: a feature ticket only implements the behaviour behind a name listed here and fills the
 field; a name missing here is added here first. Numeric encodings of debug kinds are ticket 02's constants. Defaults are the owner's
 (batch 2026-11-19, G1/G2/C1/E1/E3). One agent-day: parsing, serialisation and literal tables, every check a doctest.
@@ -25,8 +25,8 @@ Contracts touched:
   switch needs its check); the corruption parsers write the index constants of ticket 02 (`TRANSPARENCY_CORRUPT_*`,
   `PARTICLE_CORRUPT_*`); `--capture-linear-signal` (`:737-749`) gains the eight names and its error text lists them; the
   `--debug-meshlets-corrupt` branch (`:462-469`) gains `tcount`; refusals in the validation block (`:1332-1498`), each message naming
-  both options; `--material-toggle-every` rule (`:1385`) extended to the four F16 toggle rigs (behaviour and the bench hook: ticket 22,
-  directive R15).
+  both options; `--material-toggle-every` rule (`:1385`) extended to the four F16 toggle rigs (rule and bench toggle event: ticket 04, the planner's
+  extension of R26 in round 2 — OIT review m5; the rigs' flips: 22, 24, 27b, 38c, directive R15).
 - `src/testbench/testbench.h:88-100` `TestBenchParams`: `OitOrder oitOrder` (the bench of ticket 04 creates its blended instances in that
   order), filled where `materialToggleEvery` is (`src/app/engine.cpp:1242` builds the params).
 - `src/diagnostics/bench_report.h:219` `BENCH_REPORT_SCHEMA_VERSION` 12 → 13 (one-line history comment), four structs on the model of
@@ -37,7 +37,8 @@ Contracts touched:
   measured frame next to the meshlet counter accumulation (`src/app/engine.cpp:2245`).
 - `src/renderer/material_support.h:37-46` (`MaterialSupportTable`: new entries `alphaBlend`, `rasterTransport`, `dispersion`, and a
   `systems` pair `particles`, `decals`), `src/renderer/material_support.cpp:22-162` (`currentSupportTable()`), `:361-398`
-  (`supportToJson`: root gains `"systems"`; the schema string at `:363` becomes `phosphor.materials.v3`). The existing `transmission`
+  (`supportToJson`: root gains `"systems"`; the schema string at `:363` becomes `phosphor.materials.v3`; per-material keys that later
+  tickets add, e.g. 24's `transport`, are emitted only when non-empty, so every existing entry keeps its v2 keys — glass review m15). The existing `transmission`
   entry's string (`:156`) is edited by 44b only (row "Edits of an existing entry" below).
 - Tests: `tests/test_bench_report.cpp:159-169` (the schema-12 pin becomes 13 with the four objects), `tests/test_launch_options.cpp:1635`
   (pattern of the `--specular-ms` case) for every option, value and refusal of the table, `tests/test_gltf_materials.cpp:693`
@@ -52,7 +53,7 @@ Contracts touched:
 |---|---|---|---|---|
 | `--transparency` | on, off | on | never; on the legacy forward path accepted and reported `effective: false, reason: "forward path"` (spec approximation 9) | 06, 08, 09a |
 | `--transmission` | rt, probes, raster, auto | auto | `rt` without `--rt on`; `probes` with `--rt on` (writer G-M8, decision 07); `raster` with `--transparency off` or without `--render-path visibility`; **`raster` with `--lighting-denoise metalfx` (A6, owner B3)** | 24 |
-| `--particles` | on, off | on | never | 31a |
+| `--particles` | on, off | on | never; **with `--transparency off` (glass review m10) emitters are neither simulated nor drawn: no particle kernel and no opaque-depth-copy request, `particles.effective: false, reason: "transparency off"`** (F15 had no particles, owner G1's `--transparency off` = F15); on the legacy forward path `reason: "forward path"` (`not_drawn_on_legacy_forward_path`) | 31a |
 | `--particle-capacity` | 1 … 1 048 576 | 65 536 | outside the range; with `--particles off` | 31a |
 | `--particle-sort` | on, off | on | `off`/`on` given with `--particles off` | 32 |
 | `--decals` | on, off | on | never; with `--tile-resolve` or `--adaptive-shading` decals are not applied and `decals.inactive_reason` says why (directive N3: existing tools pass those flags with `--decals` on by default) | 37, 38b1 |
@@ -63,10 +64,11 @@ Contracts touched:
 | `--debug-imageblock` | N explicit bytes, 4 … 128, multiple of 4 | 0 | without `--render-path visibility`; without `--frames` | 07 |
 | `--export-fog` | DIR | (absent) | without `--fog on`; without `--frames` | 17 |
 | `--debug-transparency-corrupt` | (index = 02's `TRANSPARENCY_CORRUPT_*`) `unsorted` 1 (11), `overflow-opaque` 2 (13a), `sun` 3 (14a), `visibility` 4 (15a, 15b), `gi-normal` 5 (16), `fog-opaque-depth` 6 (17), **`caster-opaque` 7** (18a, 18b: SHD-1 and SHD-2 control — with RT shadows the transmitted shadow rays treat blended hits as opaque, `RT_TRANSMITTANCE_BLEND_OPAQUE`; with CSM the blended casters stay in the depth maps, `SHADOW_CORRUPT_BLEND_DEPTH`), `tlas-opaque` 8 (18a, SHD-3: blended instances keep the opaque TLAS flag, `RT_CORRUPT_BLEND_OPAQUE`), `cull-mirrored` 9 (19: facing test without the mirrored flip), `lag` 10 (20b: one-frame lag of the composite), `reactive-off` 11 (20a), **`reactive-limit-1` 12** (20b: the reactive limit forced to 1, the measured B2 variant), `always-present` 13 (22, 23b: presence forced on in a scene without the feature), **`blend-gate-off` 14** (22: the SceneStore BLEND gate of 06 forced open, a run-time BLEND edit applied at once — the negative control of directive R7) | (absent) | with `--transparency off` or without `--render-path visibility`; `visibility` without `--shadows rt\|csm`; `gi-normal` without `--gi`; `fog-opaque-depth` without `--fog on`; `caster-opaque` without `--shadows rt\|csm`; `tlas-opaque` without `--rt on`; **`reactive-off` without `--upscaler temporal` or `--lighting-denoise metalfx`** (20a's denoised gate runs `--lighting-denoise metalfx`, OIT review M2); `reactive-limit-1` without `--upscaler temporal` | per value |
+| `--debug-transparency-indexed` | flag: the Transparency pass draws every transparent instance through 13b's always-built every-frame ICB (second "Draw build" dispatch with the gate forced to 1, `TransparencyPasses::indexedEveryFrame`) instead of the meshlet draw — directive S7; the product selects the same path only through a fallback ticket | off | with `--transparency off`; without `--render-path visibility` | 13b |
 | `--debug-meshlets-corrupt` (existing) | adds `tcount`: the transparent list capacity forced to 0 (the transparent half of the joint gate) | — | as the existing values (`--geometry-path mesh`, `:1492-1497`) | 08 |
-| `--debug-particles` | N frames | 0 | with `--particles off`; without `--frames` and `--fixed-timestep` | 31b |
-| `--debug-particles-corrupt` | (index = 02's `PARTICLE_CORRUPT_*`) `order` 1 (unstable compaction), `seed` 2 (seed + 1), `drop` 3 (drops not counted), `skip-group` 4 (one particle group not drawn: PAR-4b control), `reseed` 5 (seed re-randomised every frame: the particle clip control of decision 04) | (absent) | `order`, `seed`, `drop` without `--debug-particles N`; `skip-group`, `reseed` with `--particles off` | 31b; 33b; 35b |
-| `--debug-particles-dump` | DIR (pool export at every check frame) | (absent) | without `--debug-particles N` | 31b |
+| `--debug-particles` | N frames | 0 | with `--particles off` or `--transparency off` (no particles exist then, glass review m10); without `--frames` and `--fixed-timestep` | 31b |
+| `--debug-particles-corrupt` | (index = 02's `PARTICLE_CORRUPT_*`) `order` 1 (unstable compaction), `seed` 2 (seed + 1), `drop` 3 (drops not counted), `skip-group` 4 (one particle group not drawn: PAR-4b control), `reseed` 5 (seed re-randomised every frame: the particle clip control of decision 04) | (absent) | `order`, `seed`, `drop` without `--debug-particles N`; `skip-group`, `reseed` with `--particles off` or `--transparency off` | 31b; 33b; 35b |
+| `--debug-particles-dump` | DIR (pool export at every check frame) | (absent) | without `--debug-particles N` (hence also with `--transparency off`) | 31b |
 | `--debug-decals` | N frames (mask readback self-check) | 0 | with `--decals off` | 37 |
 | `--debug-decals-corrupt` | `mask` (37), `after-guides` (38b1, DEC-1), `no-overflow` (38c, DEC-6), `quad-derivatives` (39, DEC-5; `DECALS_DEBUG_QUAD_DERIVATIVES`), `normal-lerp` (40, DEC-4; `DECALS_DEBUG_NORMAL_LERP`), `emission-guide` (40; `DECALS_DEBUG_EMISSION_GUIDE`), `order` (41), `attach` (41), `stale` (42: the previous frame's decal rows applied, decision 04 / N4) | (absent) | with `--decals off`; `mask` without `--debug-decals N` | per value |
 | `--debug-opaque-pyramid` | flag (pyramid pass forced without a raster-transport material) | off | with `--transparency off`; without `--render-path visibility`; **with `--lighting-denoise metalfx`** (the raster transport is refused there, A6; glass review m16) | 23 |
@@ -116,7 +118,7 @@ its branch to the selection at `src/app/engine.cpp:2435-2441`.
 | `transparency.opaque_depth_bytes` | opaque depth copy (0 when absent; single owner 23b, directive A8) | 23b |
 | `transparency.opaque_depth_deferred_frames_total` | frames that needed the depth copy while its pipeline was not final (pass absent, R20) | 23b |
 | `transparency.raster_transport_materials`, `raster_transport_instances` | referenced raster-transport materials / instances (liquids included) | 24 |
-| `particles.present` / `requested` / `effective` / `reason`, `sort`, `capacity` | object state | 03, 31a |
+| `particles.present` / `requested` / `effective` / `reason`, `sort`, `capacity` | object state; `reason` is exactly one of `""`, `"forward path"`, `"off"`, `"transparency off"` (glass review m10; these strings verbatim) | 03, 31a |
 | `particles.alive_last`, `spawned_total`, `dropped_total` | pool counters | 31a |
 | `particles.steps_total`, `first_step_frame` | simulation steps executed, counted from the first executed step, and the frame index of that step (directive R13: a run whose particle pipelines become final later reaches the same pool at the same step index) | 31a |
 | `particles.deferred_frames_total` | frames with an emitter whose particle kernels were not final (kernels absent, R20) | 31a |
@@ -126,7 +128,7 @@ its branch to the selection at `src/app/engine.cpp:2435-2441`.
 | `particles.collided_total` | collisions | 34 |
 | `decals.present` / `requested` / `effective` / `inactive_reason` | object state; `inactive_reason` is exactly one of `""`, `"tile resolve"`, `"adaptive shading"`, `"forward path"`, `"off"` (N3; these strings verbatim, directive R27 — no hyphenated spelling) | 03, 38b1 |
 | `decals.count_last`, `tiles_touched_last`, `dropped_last` | decals in the table; tiles with a set bit; decals beyond 64 | 37 |
-| `decals.rejected_last` | free decals under a hierarchy or motion component | 36 (count), 41 |
+| `decals.rejected_last` | decal entities of the last frame that `extractDecals` did not upload, every reason counted (decals review m13): a singular box matrix (\|det\| < 1e-12), a FREE decal under a `HierarchyComponent` or `MotionComponent`, a set `attachedTo` before ticket 41 (36); after 41, an attached decal whose target incarnation differs from `attachedIncarnation` or whose target has no live slot (41). Decals beyond 64 are `dropped_last`, not rejected | 36 (count), 41 |
 | `decals.deferred_frames_total` | frames whose decal pipelines (resolve / guides of 38b1, `decal_rects` / `decal_tile_mask` of 37, `decal_rows_resolve` of 41) were not final: decals not applied, passes absent (R20) | 37, 38b1, 38c, 41 |
 | `decals.unapplied_overflow_frames_total` | frames that took the natural indexed-overflow path while decals were present and the overflow fragments did not apply them (before 38c), counted from the existing meshlet overflow counter read back one frame late (directive R28; 0 by construction once 38c lands) | 38b1 |
 | `decals.checks`, `check_failures` | `--debug-decals` self-check | 37 |
@@ -189,7 +191,11 @@ Gates (contract checks; no decision-12 id):
       negative control: an illegal value returns the error text with the value (as `launch_options.cpp:1226`).
 - [ ] Every row of "refused when" is refused with a message naming both options — negative controls (tests written first, failing
       before the checks exist): `raster-without-transparency` (`--transmission raster --transparency off`), `raster-with-metalfx`
-      (`--transmission raster --lighting-denoise metalfx`), `probes-with-rt` (`--transmission probes --rt on`).
+      (`--transmission raster --lighting-denoise metalfx`), `probes-with-rt` (`--transmission probes --rt on`),
+      `particles-check-without-transparency` (`--debug-particles 8 --transparency off --frames 8 --fixed-timestep`).
+- [ ] Particles with `--transparency off` (glass review m10): a report built with `--transparency off` and an emitter scene state has
+      `particles.effective == false`, `reason == "transparency off"` (doctest on the report assembly) — negative control: the doctest's
+      copy with the rule removed reports `effective: true`.
 - [ ] `--debug-transparency-corrupt reactive-off --upscaler native --lighting-denoise metalfx` (with `--render-path visibility`)
       PARSES (OIT review M2: 20a's denoised gate control) — negative control: the same with `--lighting-denoise off` and no `--upscaler
       temporal` is refused.
@@ -269,3 +275,16 @@ toggle-event mechanism behind `--material-toggle-every` (04).
   rows, tile mask and resolve pipelines. Directive R28: `decals.unapplied_overflow_frames_total`.
 - Blocked by split into 01a / 01b (R6); file:line references re-checked (`engine.cpp:1242`, `:910-916`, `launch_options.cpp:737-749`,
   validation block `:1332-1498`).
+
+## Round 3 changes
+
+- OIT review m5 / directive S13: the `--material-toggle-every` contracts line names ticket 04 (rule and toggle event), consistent with
+  the option row; 22, 24, 27b, 38c own only their rigs' flips.
+- Decals review m13 / directive S13: `decals.rejected_last` counts every rejection reason of 36 (singular matrix, free decal under a
+  hierarchy or motion component, `attachedTo` before 41) and of 41 (incarnation mismatch, no live slot).
+- Glass review m10: rule for emitters with `--transparency off` — not simulated, not drawn, no depth-copy request, `particles.reason
+  "transparency off"` (reason strings frozen verbatim); the particle self-check options are refused with `--transparency off`; doctests
+  with controls. 31a's corrector cites this rule (name request outside this lane: none, the names are here).
+- Directive S7 / OIT review M5: new option `--debug-transparency-indexed` (13b's switch of the always-built every-frame ICB).
+- Glass review m15 (asked of 24; the materials JSON schema is 03's): per-material keys added later are emitted only when non-empty.
+- Directive S13: Blocks regenerated as the reverse of the Blocked-by lines.

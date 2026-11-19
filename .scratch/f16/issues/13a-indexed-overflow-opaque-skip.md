@@ -1,6 +1,6 @@
 # 13a: Indexed overflow, part a: the three opaque overflow passes skip transparent instances
-Roadmap: F16.1   Blocked by: 08 — the joint overflow gate and the `slotTransparent` predicate; 02 — `MAX_FUNCTION_CONSTANTS` 12 (the lit overflow fragment pipelines carry up to 11 constants with `TRANSPARENCY`) and the bit rule of N6; 03 — `--debug-transparency-corrupt overflow-opaque`; 04 — rigs, runner and `--variant overflow`; 01a — lock, band tool, `tools/f16_exact.sh`; 01b — base references   Blocks: 13b (the transparent indexed draw needs the opaque passes to leave blended instances out), 22 (reads this ticket's readiness before opening 06's BLEND gate), 24 (extends the predicate to raster-transport instances), 38c (decal overflow follows the same pattern), 45
-Status: ready (round 2 corrected) — split from ticket 13 (review m9: one agent-day each; 13b draws the transparent instances indexed and
+Roadmap: F16.1   Blocked by: 08 — the joint overflow gate and the `slotTransparent` predicate; 02 — `MAX_FUNCTION_CONSTANTS` 12 (the lit overflow fragment pipelines carry up to 11 constants with `TRANSPARENCY`) and the bit rule of N6; 03 — `--debug-transparency-corrupt overflow-opaque`; 04 — rigs (incl. the lit variant `/light=1`), runner and its `--variant overflow` switch (implemented by 04, directive S5); 06 — `blendMaterialCount()` / `heldBlendMaterialCount()`, the counts on which the `c28` overflow pipelines are requested (planner decision 2; already reached through 08); 01a — lock, band tool, `tools/f16_exact.sh`; 01b — base references   Blocks: 13b (the transparent indexed draw needs the opaque passes to leave blended instances out), 18a (its overflow line, directive S6), 20a (forced-overflow mask check, S6), 22 (reads this ticket's readiness before opening 06's BLEND gate), 24 (extends the predicate to raster-transport instances), 45, 46 (38c follows the same pattern but is not blocked by this ticket)
+Status: ready (round 3 corrected) — split from ticket 13 (review m9: one agent-day each; 13b draws the transparent instances indexed and
 gates OVF-1). Nothing written yet.
 
 Objective: in a frame where either candidate list overflowed (08's joint gate), the three opaque indexed-overflow passes — "Visibility
@@ -44,7 +44,7 @@ F16 path matrix:
 - meshlet: unchanged (the skip runs only in the overflow passes' vertex stage). indexed overflow: this ticket.
 - forced Apple9: `oit-planes-4 --variant overflow` with `--force-family apple9 --pipeline-sync` equals its `/bg=1` overflow capture (unlit
   rig: no preset-dependent pass, directive N2).
-- `--rt on/off`: unlit rigs at `--rt off`; the lit check below runs `--rt on --shadows rt --lighting clustered`.
+- `--rt on/off`: unlit rigs at `--rt off`; the lit check below runs `--rt on --shadows rt --lighting clustered` on `oit-planes-4/light=1`.
 - reconstruction (native, MetalFX temporal; MetalFX denoised excluded by owner B3): N/A — overflow passes precede reconstruction.
 - fog/atmosphere/clouds: N/A (17 reruns FOG-1 with `--variant overflow` after 13b).
 - mirrored instances: N/A — the skip is per instance, independent of facing (19 runs its rigs with `--variant overflow`).
@@ -57,10 +57,15 @@ F16 path matrix:
 
 Fixtures: ticket 04's rigs `oit-planes-4`, `oit-quads` and their `/bg=1` twins with `--variant overflow` (`--debug-meshlets 1
 --debug-meshlets-corrupt count`, directive A11: every frame overflows because the capacity is 0, `mesh_renderer.cpp:340-342`; 1280×720, 8
-frames, frame 7, seed 1, `--pipeline-sync`); lit check: `oit-planes-4` with `--rt on --shadows rt --lighting clustered --gi off
---reflections off --ao off --lighting-denoise off` (environment 0 is accepted with lighting off, 04), captured with
-`--capture-linear-signal shadow-position` (signal 4, a receiver guide: needs a lighting producer, satisfied) and `direct` (signal 2), in
-meshlet and overflow modes.
+frames, frame 7, seed 1, `--pipeline-sync`); **lit check (directive S5, OIT review M2): ticket 04's lit variant
+`oit-planes-4/light=1` and its `/bg=1` twin** — lit materials (backdrop checker, planes at a quarter of their table colour, alphas
+unchanged), planes of half extent 2 m covering 308 408 px, one point light at (0, 1, −1.5) of 20 W/sr, range 100 m, environment 0; by
+04's computed geometry no plane lies between the light and any backdrop point, so the planes (opaque TLAS instances until 18a) cast no
+visible shadow and `direct` is positive on every backdrop pixel; command = 04's capture command with `--rt on --shadows rt --lighting
+clustered --gi off --reflections off --ao off --lighting-denoise off` (environment 0: `src/core/launch_options.cpp:1391` does not apply;
+`--lighting clustered` with `--rt on`, `:1371-1373`), captured with `--capture-linear-signal shadow-position` (signal 4,
+`shadows_->worldPosition()`, `src/app/engine.cpp:2437`; needs a lighting producer, `:1408`) and `direct` (signal 2,
+`directLighting_->direct()`, `engine.cpp:2436`; needs `--lighting` not legacy, `:1406`), in meshlet and overflow modes.
 
 Reference: the engine's own `/bg=1` overflow capture (no blended instance at all) and the meshlet captures of the same rig.
 
@@ -68,9 +73,13 @@ Gates (no decision-12 id applies to the skip alone; OVF-1 needs the transparent 
 - [ ] `oit-planes-4 --variant overflow` and `oit-quads --variant overflow` == their `/bg=1 --variant overflow` captures, 0 ULP — negative
       control `overflow-opaque`: the same capture must differ from `/bg=1` on every pixel covered by a plane (the planes are drawn opaque
       and occlude the backdrop).
-- [ ] Lit check: the overflow `shadow-position` and `direct` captures of `oit-planes-4` equal those of its `/bg=1` twin in overflow mode,
-      0 ULP (the planes are neither receivers nor DI surfaces) — negative control `overflow-opaque`: both captures differ on every pixel
-      covered by a plane.
+- [ ] Lit check (S5): the overflow `shadow-position` and `direct` captures of `oit-planes-4/light=1` equal those of its `/bg=1` twin in
+      overflow mode, 0 ULP, and the meshlet captures equal the meshlet `/bg=1` captures, 0 ULP (the planes are neither shadow receivers
+      nor DI receivers; they shadow nothing visible, 04's segment test) — negative control `overflow-opaque` (planes drawn opaque by the
+      three overflow passes): on the 308 408 plane pixels minus a 1-pixel silhouette band, `shadow-position` shows the plane's position
+      (z in [−0.845, 0.845] m instead of the backdrop's −3 m: every pixel differs) and `direct` shows the plane's DI receiver value,
+      expected 0 (the light lies behind every plane's camera-facing side, N·L < 0) where the `/bg=1` value is positive: every pixel must
+      differ; a control pixel equal to its `/bg=1` value is reported (the control must fail on 100 % of the ROI).
 - [ ] Readiness (R7, R20): host check that `transparentOverflowReady()` is false until the `c28` handle is final and that
       the served overflow pipeline is the `c28` one on every frame with an applied blended instance (debug assertion, exercised by the
       captures above with `--pipeline-sync`) — negative control: a run with `--debug-transparency-corrupt overflow-opaque` (the base
@@ -91,8 +100,11 @@ instance (rare, F5 overflow only). D2: the skip is compiled out without `TRANSPA
 Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (≈3 min); `python3 -I tools/f16_check.py
 --run --expect red --variant overflow --only oit-planes-4 --only oit-planes-4/bg=1 --only oit-quads --only oit-quads/bg=1 --out
 build/f16-check/t13a` (≈1 min GPU; lock and `--pipeline-sync` by the runner) and the control rerun with
-`--extra=--debug-transparency-corrupt --extra=overflow-opaque`; the lit check, four captures through `python3 tools/gpu_lock.py
-build/release/phosphor …` (≈1 min); the three F15 overflow scripts through `python3 tools/gpu_lock.py zsh tools/f15_<name>_overflow_check.sh
+`--extra=--debug-transparency-corrupt --extra=overflow-opaque`; the lit check through the runner: `python3 -I tools/f16_check.py --run
+--expect red --only oit-planes-4/light=1 --only oit-planes-4/light=1/bg=1 --signal shadow-position --out build/f16-check/t13a-lit`, the
+same with `--signal direct`, each with and without `--variant overflow`, and the overflow pair again with
+`--extra=--debug-transparency-corrupt --extra=overflow-opaque` (8 + 4 captures, ≈ 2 min; the `/light=1` keys carry `--rt on --shadows rt
+--lighting clustered`, 04); the three F15 overflow scripts through `python3 tools/gpu_lock.py zsh tools/f15_<name>_overflow_check.sh
 build/release/phosphor build/f15-ovf/t13a-<name>` (≈3 min); harvest + targeted archive update, `archive_check`, `hitch_check`,
 `variant_check` (≈15 min); `visual_check` ×4 (plain and `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min); D2 band (≈25 min, quiet, AC); battery pause between blocks.
 Timebox and fallback: one day. If the vertex-stage reject interacts with the receiver passes' depth (`Preserve` depth written by the
@@ -128,3 +140,13 @@ Out of this ticket: the transparent indexed draw and OVF-1 (13b); lit indexed fr
   `--lighting` not legacy (`:1406`).
 - Planner decision 2 (round 2): `requestTransparentOverflow(bool loading)` / `transparentOverflowReady()` on the three modules; requests
   on declared or held blended materials (06's counts), never on applied instances.
+
+## Round 3 changes
+
+- Directive S5 / OIT review M2: the lit check runs on 04's `oit-planes-4/light=1` (lit materials, one point light at (0, 1, −1.5), planes
+  of half extent 2 m that shadow no visible backdrop pixel), so `direct` is non-zero and the DI-receiver skip is visible; the control's
+  expected values are stated (`shadow-position` z of the plane, `direct` 0 where `/bg=1` is positive) and must fail on 100 % of the ROI.
+- Directive S5 / OIT review M3: `--variant overflow` is 04's switch, implemented there; this ticket no longer waits for 13b.
+- Directive S6 / S13: Blocks line regenerated (18a and 20a added by S6; 38c removed: not in its Blocked-by line; 46 added); Blocked by
+  adds 06 (the request counts, already transitive through 08).
+- OIT review m12 class (Blocks reverse of Blocked-by) applied to this ticket as well.

@@ -4,8 +4,9 @@ Blocked by: 04 — `tools/f16_clip_check.py` (plan / run / evaluate, GPU lock, `
 and the bench class `TransparencyValidation` that holds the clip rig (directive N4); 38b1 — the decal function at the resolve and
 guides sites (the code under test); 03 — `--debug-decals-corrupt stale | after-guides`. Ticket 01a (GPU lock) is reached through 04
 and 38b1 (transitive, no separate edge).
-Blocks: 45, 46
-Status: ready (round 2 corrected)
+Blocks: 45, 46 (exactly the tickets whose own Blocked-by line names 42, directive S13)
+Status: ready (round 3 corrected) — one agent-day (owner item K2, timeboxed), one result (the A / B decision backed by a clip), one
+owner. Nothing run yet.
 
 Objective: one decision, backed by a clip: do the lighting histories recover within the F13.6 gates when a decal appears, moves and
 disappears, with the product code of 38b1 (outcome A: nothing to add), or only with the fixed fallback, a per-pixel decal revision
@@ -94,9 +95,11 @@ Decal script: frames 0-59 no decal; frame 60 one decal appears, centre (-1.0, 0,
 frame along x (to (1.0, 0, 0.6): about 3 pixels per frame); frame 180 the entity is destroyed; frames 180-239 nothing. 1 decal.
 Events for the recovery gate: 60 (appear), 180 (disappear). ROIs, declared now (frozen before any run), each with
 `"ghost_metric": "error-change"` (the F13.6 D4 metric, as the F15 clip ROIs, `tools/f15_clip_check.py:159`): R_path = pixels the
-footprint ever covers (from the analytic projection of the swept box) plus 4 pixels; R_wall = the wall strip x in [-2.0, 2.0], y in
-[0.0, 1.0] at z = -2 (it reflects the path through RT reflections); R_far = the sphere's pixels minus a 2-pixel silhouette band (must
-be unaffected).
+footprint ever covers (from the analytic projection of the swept box) plus 4 pixels; R_far = the sphere's pixels minus a 2-pixel
+silhouette band (must be unaffected); R_wall = the wall strip x in [-2.0, 2.0], y in [0.0, 1.0] at z = -2, a STABILITY ROI only
+(review round 3 m10, directive S13): decals are absent at secondary RT hits and in DDGI (owner D3 / F4, decision 10, support id
+`absent_at_secondary_rt_hits`), so the RT reflection of the path on the wall shows no decal change; R_wall carries no decal evidence and
+is not part of the gate (it is reported with R_far as a surface the decal must not disturb).
 Cases: `decal-raw` (1 spp, `--lighting-denoise off`), `decal-custom` (the product configuration; gated), `decal-stale`
 (`decal-custom` + `--debug-decals-corrupt stale`; the negative control), `decal-after-guides` (`decal-custom` +
 `--debug-decals-corrupt after-guides`; information only), `decal-control` (per-frame mean of N independent runs with
@@ -113,12 +116,13 @@ the control's mean with only sampling noise (`tools/f15_clip_bias.py`).
 
 ## Gates (frozen before measurement; verbatim from decisions/12 "Temporal" and decisions/04 item 5)
 - [ ] F13.6 thresholds unchanged (`tools/f13_f14_check.py:28-29`): linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02,
-      ghost fraction <= 0.25, recovery <= 4 frames — on R_path and R_wall of `decal-custom`, for "a decal that appears, moves and
+      ghost fraction <= 0.25, recovery <= 4 frames — on R_path of `decal-custom`, for "a decal that appears, moves and
       disappears (history recovery <= 4 frames, residual flicker <= 0.02)" — negative control (decision 04): "a stale decal (the previous
       frame's decal row applied) (ghost fraction must exceed)": `decal-stale`, error-change ghost fraction on R_path must exceed 0.25
       (expected about 1: a one-frame delay gives 1, `tools/temporal_light_metrics.py:155-160`); runner exit 3 if it does not.
 Ticket acceptance:
-- [ ] R_far: the same metrics hold on `decal-custom` (the decal must not disturb a surface it does not touch).
+- [ ] R_far and R_wall: the same metrics hold on `decal-custom` (the decal must not disturb a surface it does not touch; R_wall sees no
+      decal through RT reflections, so it is a stability check, not decal evidence).
 - [ ] `decal-after-guides` reported (information, review M7: a steady bias, which the error-change ghost cancels by design,
       `temporal_light_metrics.py:155-158`; not a control).
 - [ ] The decision is recorded in `docs/opt-log.md` (entry "F16 ticket 42: decal histories", ADOPTED or DISCARDED for the fallback) with
@@ -224,3 +228,13 @@ is already a history key). A reactive-mask rule for the MetalFX temporal path (d
   reflections and RTAO with `--rt on`, `src/core/launch_options.cpp:1364,1371-1372`; `--debug-lighting 1` with a lighting path; GI with
   ReSTIR, `:1424-1425`) and the control arm (`--lighting-denoise off` with `--reflections rt`: no environment rule applies, `:1391`
   concerns reflections off only) are accepted.
+
+## Round 3 changes
+- Review round 3 m10 / directive S13: R_wall is removed from the gated ROIs: decals are absent at secondary RT hits and in DDGI, so the
+  wall's RT reflection of the path never shows the decal; R_wall stays a reported stability ROI next to R_far (acceptance), and the
+  gate is R_path with its stale-decal control. No threshold changes.
+- Review round 3 m8 / directive S13: Blocks = 45, 46; 41 no longer lists 42 (the `decal-attached` case is information).
+- Checklist re-run: (2) citations unchanged (`temporal_light_metrics.py:127,146-160`, `f13_f14_check.py:28-29`,
+  `f15_clip_check.py:55,159,240-242`, `denoise.metal:121-131,214,514`, `restir_common.h:447-450`, `visibility_resolve.metal:515`,
+  `lighting_guides.metal:82-95`); (5)/(6) R_path gate with the `stale` control; (11) the clip configuration is accepted
+  (`src/core/launch_options.cpp:1364,1371-1372,1391,1424-1425`; R19); (13) Blocked by 04, 38b1, 03.
