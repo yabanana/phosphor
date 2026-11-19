@@ -129,3 +129,28 @@ decals on receivers with material features (base parameters only).
 |---|---|---|---|
 | S-1 | major | a raster order group on a nested struct compiles but does not order draws | decision 01: eight named members, negative control |
 | S-2 | major | the partial-render flush could not be provoked; 44 M × 16 varyings fails with a command-queue error | decision 03: a counted transparent-triangle cap of 4 M and an engine fixture at the cap |
+
+## OIT core (tickets 06–13; 09 split into 09a / 09b)
+
+| id | sev | finding | evidence | disposition |
+|---|---|---|---|---|
+| C-B1 | blocker | the transparent list cannot be a late pass: the joint overflow decision must precede "Draw build" and the opaque raster arguments | `src/platform/metal/scene_renderer.cpp:427-430`, `src/platform/metal/mesh_renderer.cpp:350-351`, `shaders/meshlet.metal:137-169` | spec: the transparent list is built inside "Meshlet candidates" (one joint overflow gate); the Hi-Z test of transparent meshlets happens in the Transparency pass object stage |
+| C-M2 | major | "executor sets imageblockSampleLength from the pipeline" cannot work: pass descriptors are built at graph compile, pipelines appear asynchronously | `src/platform/metal/metal_graph_executor.cpp:399`, `src/pipeline/pipeline_cache.h:89-91` | spec: the graph declares the explicit length; the cache refuses a pipeline whose reported length differs |
+| C-M3 | major | per-class draws make submission class-major | `src/platform/metal/mesh_renderer.cpp:722-749` | already disposed (O-M8): one stream with culling off |
+| C-M4 | major | raster order group syntax: arrays verified only by S2 | `bench/f16_spike/shaders/s1_capacity.metal:4-6` | decision 01: eight named members; 09b skewed-cost fixture |
+| C-M5 | major | three opaque overflow passes need the skip, not one | `src/platform/metal/visibility_renderer.cpp:615-633`, `src/platform/metal/shadow_passes.cpp:594-597`, `src/platform/metal/direct_lighting_passes.cpp:258` | ticket 13 covers the three |
+| C-M6 | major | no gate for "forced-overflow image equals meshlet image" | decision 12 | decision 12 gains OVF-1 (0 ULP on unlit blended rigs: same fragment function, same rows; mean <= 2e-3 on lit rigs, the F15 overflow rule) |
+| C-M7 | major | S4 inconclusive; a hard per-pass limit exists for every raster pass | F16-S4 | decision 03 written; the 4 M cap; ticket 12 fixture at the cap |
+| C-M8 | major | unlit rigs are feature scenes (`lowerUnlit` sets SpecularIor); the ECS path cannot set the unlit flag | `src/renderer/material_description.cpp:30-33,66-69`, `src/renderer/scene_extract.cpp:31-34` | tickets 04/05: library materials; the module of each rig is named |
+| C-M9 | major | no switch disables the instance sort: OIT-5 and K4 have no discriminating control | — | `--debug-transparency-corrupt unsorted` (ticket 03) |
+| C-m10 | minor | the depth attachment is stored (read by post and MetalFX later) | `src/rendergraph/tbdr_passes.cpp:255-273` | spec: "loaded and stored" |
+| C-m11 | minor | refusing unmeasured formats is superseded by the S1 rounding rule | F16-S1 | spec keeps the rule, refusal limited to formats whose byte size the predicate does not know |
+| C-m12 | minor | the overflow counter has no clear rule | — | composite copies and zeroes it (ticket 10) |
+| C-m13 | minor | the equal-depth rule is invisible to the gates | — | doctest pins it |
+| C-m14 | minor | overflow frames submit in ICB order, not back to front | — | declared |
+| C-m15 | minor | OIT-2 orders vary only with bit-equal sort keys | — | decision 12 rig note |
+| C-m16 | minor | `blendCount` counts unused library materials | — | presence counts referenced materials (instances) |
+| C-m17 | minor | `--debug-split-encoding` line is `engine.cpp:2476` | — | citations updated |
+| C-m18 | minor | candidate kernels with `TRANSPARENCY` have no fallback object; blended surfaces must be counted as deferred until final | — | ticket 22 |
+| C-m19 | minor | the transparent list shares the candidate capacity clamp | — | declared in ticket 08 |
+| C-m20 | minor | no `access::read_write` precedent | — | ticket 09a fallback |

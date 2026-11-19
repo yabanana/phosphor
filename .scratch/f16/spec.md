@@ -165,7 +165,8 @@ transmittance; an additive fragment contributes `a·C·T(0,d)` (decision 05).
   (standalone). Colour target: "Transparent accumulation", RGBA16F, at the size
   of the scene depth, cleared to (0, 0, 0, 1), viewport and scissor on the
   active region; depth attachment: the scene depth, loaded, compare
-  greater-or-equal (reverse-Z), no depth write, no store. An initial tile
+  greater-or-equal (reverse-Z), no depth write, stored (post and MetalFX read it
+  later). An initial tile
   kernel clears the blending array; a final step resolves it into the colour
   target as (premultiplied transparent colour, total transmittance). The pass
   therefore always records work.
@@ -183,12 +184,15 @@ transmittance; an additive fragment contributes `a·C·T(0,d)` (decision 05).
   scene has a blended material, a raster-transport material or an emitter
   (decision 11).
 - Blended and raster-transport instances are excluded where the opaque
-  meshlet candidate list is built (code behind the reserved constant
-  `TRANSPARENCY`) and get their own candidate list with its own capacity and
-  overflow word, built back to front by instance (decision 02); their
-  meshlets are tested once against the final Hi-Z of the frame (conservative:
-  in an overflow frame the Hi-Z holds no meshlet depth and culls nothing). The
-  visibility object and mesh stages do not change.
+  meshlet candidate list is built, inside the existing "Meshlet candidates"
+  pass (code behind the reserved constant `TRANSPARENCY`), and get their own
+  candidate list there, with one joint overflow gate read by "Draw build"
+  (either list overflows → the frame takes the indexed path); the list is put
+  back to front by instance (decision 02). The Transparency pass object stage
+  tests each transparent meshlet once against the final Hi-Z (conservative:
+  in an overflow frame the Hi-Z holds no meshlet depth and culls nothing).
+  Presence counts referenced blended materials (instances), not library
+  entries. The opaque visibility object and mesh stages do not change.
 - One transparent draw stream with culling off: back faces of single-sided
   materials are discarded in the fragment (the mirrored-instance rule of F5
   decides which face is the back face); three per-class draws would force a
@@ -242,8 +246,10 @@ geometry writes depth).
   `tileW · tileH · sample <= 32768` (0 mismatches in 315 measured cases,
   decision 01). The graph refuses to compile a pass and the pipeline cache
   refuses a request that fails it (hard error with the sizes in the message);
-  colour formats outside the measured set are refused; the executor sets
-  `imageblockSampleLength` to the maximum over the pass's pipelines. The
+  the graph declares the pass's explicit length (pass descriptors are built at
+  graph compile, pipelines appear asynchronously) and the executor sets
+  `imageblockSampleLength` from it; the pipeline cache refuses a pipeline whose
+  reported sample length differs from the declaration. The
   validation layer is not the mechanism: above the limit the GPU draws nothing
   and reports nothing.
 - Ordering guarantee: the GPU runs overlapping fragments of the pass in
@@ -430,8 +436,9 @@ slice offset below 3.8 GB.
 | Opaque depth copy | compute | scene depth after the overflow fallback (Dispatch) | R32F depth copy | a consumer (raster transport, liquid, soft or colliding emitter) |
 | Opaque colour pyramid | compute | incoming HDR (Dispatch) | pyramid mips | raster transport in the scene |
 | Particle update / compaction / spawn / order / lighting | compute | emitter table, depth copy, normal guide, DDGI atlas, TLAS (Dispatch) | pool, draw-order list, lit records, draw arguments, counters | an emitter |
-| Transparent candidates | compute | visible instance list, instances, materials, final Hi-Z (Dispatch) | transparent candidate list, ranges, draw arguments, overflow word, triangle count | blended or raster-transport material |
-| Transparency | raster, standalone, tile 32×16 | pyramid, depth copy, fog buffers, DDGI atlas, light list, TLAS and intersection table (Fragment); transparent candidates, pool, draw-order list, draw arguments (Object, Mesh) | transparent accumulation (colour), overflow counter | blended or raster-transport material or emitter |
+| Meshlet candidates (existing, extended) | compute | visible instance list, instances, materials (Dispatch) | opaque and transparent candidate lists, ranges, draw arguments, joint overflow gate, transparent triangle count | always (the transparent part only behind `TRANSPARENCY`) |
+| Transparent order | compute | transparent candidate list, instances (Dispatch) | sorted transparent list | blended or raster-transport material |
+| Transparency | raster, standalone, tile 32×16 | pyramid, depth copy, fog buffers, DDGI atlas, light list, TLAS and intersection table (Fragment); sorted transparent list, final Hi-Z, pool, draw-order list, draw arguments (Object, Mesh) | transparent accumulation (colour), overflow counter | blended or raster-transport material or emitter |
 | Transparency composite | compute | incoming HDR, transparent accumulation (Dispatch) | next HDR version, reactive mask (when the mode needs it) | same as Transparency |
 
 Rules that apply: mesh indirect arguments and object-stage reads of compute

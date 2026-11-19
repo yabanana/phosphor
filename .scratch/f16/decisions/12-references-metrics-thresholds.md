@@ -67,6 +67,12 @@ background weight and on the colour sum; depths are float32 and the tie band
 removes ordering ambiguity between the float rasteriser depth and the
 reference. Spike F16-S2 numbers are appended below.
 
+## Indexed overflow of transparent surfaces
+
+| gate | metric and ROI | threshold | negative control |
+|---|---|---|---|
+| OVF-1 forced overflow = meshlet | capture with `--debug-meshlet-capacity` forcing the indexed path vs the meshlet capture, same rig | unlit blended rigs: 0 ULP (same fragment function, same rows, same order for tied sort keys); lit rigs: mean abs <= 2e-3 (the F15 overflow rule) | blended instances left in the opaque overflow passes (must differ) |
+
 ## Lighting of blended surfaces
 
 Reference: the engine's own opaque path. A blended surface with alpha 1 must
