@@ -4,6 +4,7 @@
 |---|---|---|---|---|---|---|---|
 | 0 (writers) | 2026-11-19 | 46 (first drafts) | 9 / 9 | ~45 / ~45 | ~55 / ~55 | owner batch asked | — |
 | 1 | 2026-11-19 | 59 | 9 / 9 | 35 / 35 | 52 / 52 (via directives N1–N29 and lane corrections) | 0 (all answered as recommended) | 240 / 360 / 590 |
+| 2 | 2026-11-19 | 63 | 3 / 3 | 21 / 21 | 51 / 51 (via directives R1–R35 and lane corrections) | 0 | 250 / 380 / 630 |
 
 Notes on round 1:
 - Active tickets: 59 (68 files minus the index, the template, three pointer
@@ -16,3 +17,15 @@ Notes on round 1:
   GPU verification of its gates), 10 h (worst: one redesign); closure 46 counts
   two days; the serial GPU lock and quiet-machine timing windows add wall time
   not counted here.
+
+
+Notes on round 2:
+- Active tickets: 63 (01 split into 01a / 01b; 13 into 13a / 13b in round 1).
+- Index rebuilt from the tickets' own lines: acyclic, 508 edges, critical
+  path 17 tickets (01a → 01b → 02 → 03 → 04 → 06 → 08 → 09a → 09b → 24 → 25b
+  → 26 → 27 → 27b → 28 → 45 → 46); the decal lane has slack 4.
+- The character of the findings moved from design to cross-ticket
+  consistency (names, ownership, dependency edges); new design items were
+  the run-time BLEND gate (R7, R29, R30), mesh-shader raster order (R9) and
+  the presence-when-final rule (R20).
+- Estimate grows with the ticket count (63) and the added rigs.
