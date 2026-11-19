@@ -31,11 +31,13 @@ B1. Transparents **before the upscale** in every mode; no depth or motion
     written.
 B2. MetalFX temporal (unlit path): **reactive mask = min(1 − total
     transmittance, 0.9)**, validated by the clip.
-B3. MetalFX temporal denoised: **timeboxed ticket (1 day) for the
-    `transparencyOverlayTexture` route; fallback fixed now: composite into the
-    input with reactive 1, raster transport declared unavailable in this
-    mode.** Alternative: exclude the mode from F16 (blended materials opaque
-    there, declared).
+B3. MetalFX temporal denoised: **excluded from F16** (declared: blended
+    materials composite with reactive 1 there, raster transport unavailable).
+    Reason found by the ticket writers: the scaler runs only under
+    `--metalfx-native-diagnostic`; in every product configuration the engine
+    falls back to the custom denoiser + native upscale
+    (`src/platform/metal/metalfx_denoise.cpp:324-334`). Alternative: the
+    timeboxed overlay ticket 21 as diagnostic evidence only.
 
 ## C. Glass and liquids (F16.2) [07]
 
@@ -57,7 +59,12 @@ D1. Blended surfaces: **coverage shadows through transmitted shadow rays and
     not in the light list.**
 D2. Particles: **not in the TLAS, no shadows cast, not light sources.**
 D3. Decals: **inside every guide (DI, GI, reflections of the primary surface,
-    denoiser); absent at secondary RT hits.**
+    denoiser); absent at secondary RT hits.** Consequence: "decal = material"
+    is exact (0 px) only in the modes without secondary-hit shading; in DDGI /
+    RT reflection modes the HDR difference is the declared exclusion.
+D4. Glass drawn by the raster transport keeps the F15 exclusion (a): an
+    opaque hit for AO, GI, fog and reflection rays (recommended); alternative:
+    invisible to them like blended surfaces.
 
 ## E. Particles (F16.3) [08]
 
@@ -67,8 +74,11 @@ E2. Determinism: **bit-reproducible** (same seed, camera script and fixed
     timestep give the same pool and image).
 E3. Depth ordering: **on** (stable counting sort, back to front).
 E4. Soft particles: **in** (fade against the opaque depth).
-E5. Lighting: **sun with one shadow ray + DDGI irradiance (or declared
-    environment), per particle; no local-light DI.**
+E5. Lighting: **isotropic per particle: sun irradiance × shadow-ray
+    visibility / 4π + the mean of six axis DDGI irradiances / π (the froxel-fog
+    precedent), or the declared environment; no local-light DI.** A particle
+    has no normal; this model is about 4× darker than a Lambert card of the
+    same albedo facing the sun.
 E6. Shadows on particles from the sun: in (E5); shadows from particles: **out**.
 E7. "Luce dalla radiance cache" of the roadmap is read as **the DDGI
     irradiance field** (the F12 radiance cache is a surface hash, not a field).
@@ -84,10 +94,11 @@ F4. Secondary RT hits: **out** (declared).
 ## G. Defaults and identity [11, 12]
 
 G1. `--transparency`: **on** in the visibility path (blended materials are
-    composited). Consequence: new baselines for the two corpus models with
-    blended materials (ClearCoatTest, DiffuseTransmissionTest); every other
-    existing image stays at 0 px; `--transparency off` reproduces F15 exactly.
-    Alternative: off by default.
+    composited). Consequence: new baselines for the FOUR corpus models with
+    blended materials (ClearCoatTest, DiffuseTransmissionTest,
+    IridescenceDielectricSpheres, IridescenceMetallicSpheres: the last two use
+    a blended "Guides Material"); every other existing image stays at 0 px;
+    `--transparency off` reproduces F15 exactly. Alternative: off by default.
 G2. `--particles`, `--decals`: **on** (they act only when the scene has
     emitters or decals).
 G3. Legacy indexed forward path: **blended materials stay opaque there**
@@ -98,9 +109,11 @@ G4. No aerial perspective on transparent fragments; transparents excluded when
 
 ## H. Cost [13]
 
-H1. Sponza D2 band: **median of three A/B/A GPU p95 deltas <= 0.10 ms against
-    main 06750122, absolute <= 16.67 ms**, measured by a versioned tool with
-    the quiet gate (a disturbed window is void and re-run).
+H1. Sponza D2 band: **paired rotation of 5 replicas (order reversed every
+    replica), median of the per-replica GPU p95 deltas <= 0.10 ms against main
+    06750122, absolute <= 16.67 ms**, measured by a versioned tool with the
+    quiet gate (a disturbed window is void and re-run). Three replicas left a
+    run-to-run spread of ~0.08 ms in F15.
 H2. Per-feature budgets on named fixtures: the table of decision 13.
 H3. Archive: **at most +8 % descriptors and the last CI slice below 3.8 GB**;
     above it the phase stops and asks.
@@ -115,10 +128,12 @@ I1. **None.** Particle sprites, decal textures and every fixture are
 
 J1. F16.5 (simulated volumetric smoke and fire): **stays a candidate.**
 J2. Inherited defects found by the audit (D01 CSM vs RT on transmissive +
-    alpha-masked casters, D02 stale support-table declaration, D03 missing
-    `static_assert` on the lite payload and stale comments): **fixed in F16,
-    each with a fixture that fails first, in separate commits.** Alternative:
-    recorded only.
+    alpha-masked casters, pinned by a unit test that asserts the defective
+    rule; D02 stale support-table declaration; D03 missing `static_assert` on
+    the lite payload and stale comments; D07 indexed-overflow lit fragments
+    receive a black declared environment, `shaders/forward_surface.inc:190`):
+    **fixed in F16, each with a fixture that fails first, in separate
+    commits.** Alternative: recorded only.
 J3. Track Studio: **out** (ADR-0001).
 
 ## K. Timeboxed experiments and their fallbacks
@@ -126,7 +141,9 @@ J3. Track Studio: **out** (ADR-0001).
 K1. MetalFX denoised overlay (B3): 1 day, fallback above.
 K2. Decal temporal probe: 1 day; fallback: a per-pixel decal revision that
     resets the lighting histories where a decal changed.
-K3. Partial render handling: per decision 03.
+K3. Partial render: no loss observed, flush not reproducible; **a counted cap
+    of 4 M transparent triangles per pass** with a fixture at the cap
+    (decision 03).
 K4. Back-to-front instance ordering of blended surfaces (A4): 1 day; fallback:
     slot order with the larger declared overflow error.
 
