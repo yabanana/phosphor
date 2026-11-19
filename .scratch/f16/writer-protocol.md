@@ -22,9 +22,10 @@ Opus sets up the guardrails before any ticket is written. Each guardrail has a n
 attempted in a scratch worktree), recorded in `docs/opt-log.md` with the B0 entry. B0 is a process step, not a ticket; its files land in
 one commit `F16: writer guardrails (B0)`.
 
-1. **Hooks**: in the frontmatter of two writer agents bound to two persistent slots; Bash is an allowlist; a process guard
-   (`PHOSPHOR_NO_GPU_RUN`) in writer builds; guardrails run from sha256-stamped canonical copies the writer cannot edit; PostToolUse
-   syntax check under a try-lock; an instant SubagentStop check (b0-spec §3).
+1. **Writer guardrails without Claude Code hooks** (owner, 2026-11-19: rules in the brief only): prevention in the build
+   (`PHOSPHOR_NO_GPU_RUN` in writer builds, offline dependency cache, no archive), the brief's Bash and file rules, and Opus's binding
+   checks run from `phase/f16` plus automatic violation detection (GPU-process watch, writer audit: no push, no change outside the
+   slot, correct base) (b0-spec §3).
 2. **Sanitizer build** `f16-writer-asan`: ASan + UBSan + libc++ hardening on project targets only (b0-spec §4.1; measured on the
    current tree: one real use-after-free found, D08, and one third-party UB, B0-T1).
 3. **Warnings and static analysis**: warnings on new files, failing only on added lines; clang-tidy through `clang-tidy-diff.py` with
@@ -58,7 +59,7 @@ Steps, in order (one commit per step, message "<id>: …"):
   1. red: add the tests / runner keys listed below; show they fail for the stated reason
   2. code: …
   3. green: the same tests pass; ready script green
-Allowed files (machine-readable, read by the hooks):
+Allowed files (machine-readable, read by the binding ready check and the writer audit):
   allow: src/…/foo.cpp, src/…/foo.h, shaders/…, tests/test_….cpp, tools/…
   allow-section: src/core/launch_options.cpp "F16 transparency options" (between the markers of 03)
 Forbidden: everything else; thresholds, references, decisions, other tickets' sections.
@@ -73,7 +74,8 @@ Stop and report (do not improvise) if: the spec is silent or contradicts the cod
 
 ## 4. Rules for writers
 
-Enforced by the hooks (section 2) where they can be, stated in the brief where they cannot:
+Stated in the brief; enforced by the build guard where possible and checked by Opus's binding ready check and writer audit
+(b0-spec §3):
 - TDD order: test red first, then code; a test, key, threshold or reference is never weakened, skipped, disabled or deleted to get
   green; `#if 0`, `[[maybe_unused]]` on a test body, `DOCTEST_SKIP`, early returns in tests are failures of the ready script.
 - No GPU process, no timing, no capture; no push, no merge, no bare stash, no kill by name.

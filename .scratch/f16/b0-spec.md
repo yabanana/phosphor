@@ -6,7 +6,8 @@ load on the machine. This file is the specification of step B0 of `writer-protoc
 §5 (ready script) and the writer count and merge rhythm of §1 / §7** where they differ. It is built only after the owner's
 "Sì, implementa". The 64 tickets, their gates and thresholds do not change; the layout rules of §6.2 change only where code is placed.
 
-v2 applies review B0-1 (`reviews/b0-round-1.md`: 3 blockers, 15 majors, 17 minors, all dispositioned in §11).
+v2 applies review B0-1 (`reviews/b0-round-1.md`: 3 blockers, 15 majors, 17 minors, all dispositioned in §11); v2.1 applies the
+owner's B0 answers of 2026-11-19 (§10: no Claude Code hooks, so §3 is rules + prevention + detection).
 
 Claim labels: **MEASURED** (run here on 2026-11-19, command in `research/b0-probes/`), **DOC** (Claude Code documentation read by
 subagents on 2026-11-19), **HEADER** (metal-cpp line), **SPIKE** (decided in the B0 window, §8, with a negative control).
@@ -23,8 +24,7 @@ subagents on 2026-11-19), **HEADER** (metal-cpp line), **SPIKE** (decided in the
 | File overlap | 110 file × wave overlaps; `engine.cpp` in 29 tickets, `launch_options.cpp` 21, `f16_check.py` 20, `gpu_types.h` 19, `material_shading.h` 18 | MEASURED (from tickets) |
 | Crash reports and log | `.ips` in `~/Library/Logs/DiagnosticReports` (JSON header line + JSON body: `exception`, `faultingThread`, `threads[].frames`, `usedImages`); `log show --style ndjson` works without root | MEASURED |
 | Metal 4 diagnostics | `CommitOptions::addFeedbackHandler`, `CommitFeedback::error()` (used, `metal_context.cpp:356,379-390`); `Device::newLogState` (`MTLDevice.hpp:474`), `LogState::addLogHandler` (`MTLLogState.hpp:51-52`), `CommandBufferOptions::setLogState` (`MTL4CommandBuffer.hpp:59`); `PipelineOptions::setShaderValidation` (`MTL4PipelineState.hpp:69`; values `MTLPipeline.hpp:39-41`) | HEADER; behaviour SPIKE D1, D2 |
-| Claude Code | hooks fire for subagent tool calls; input carries `agent_id`, `agent_type`; deny by exit 2 or `permissionDecision: "deny"`; an exit-2 hook block wins over allow rules; PostToolUse `additionalContext`; SubagentStop `decision: "block"` + `reason`; subagent frontmatter `hooks:` are scoped to that subagent; `permissions.deny` applies to every session and subagent; Bash rules match text only; desktop worktree sessions read settings and agents from the main checkout; built-in subagent worktrees are `.claude/worktrees/agent-<hex>` on branch `worktree-agent-<hex>` cut from `worktree.baseRef` (fresh = origin/HEAD, head = the main checkout's HEAD, which is `main`) | DOC + MEASURED (`git worktree list`) |
-| Claude Code, unsettled | `stop_hook_active` and a continuation cap (the two doc readings disagree), `onFailure: "block"` on PreToolUse, a `WorktreeCreate` hook, a subagent's `cwd` in its worktree, MultiEdit schema | SPIKE D6 |
+| Claude Code | hooks fire for subagent tool calls; input carries `agent_id`, `agent_type`; deny by exit 2 or `permissionDecision: "deny"`; an exit-2 hook block wins over allow rules; PostToolUse `additionalContext`; SubagentStop `decision: "block"` + `reason`; subagent frontmatter `hooks:` are scoped to that subagent; `permissions.deny` applies to every session and subagent; Bash rules match text only; desktop worktree sessions read settings and agents from the main checkout; built-in subagent worktrees are `.claude/worktrees/agent-<hex>` on branch `worktree-agent-<hex>` cut from `worktree.baseRef` (fresh = origin/HEAD, head = the main checkout's HEAD, which is `main`) | DOC + MEASURED (`git worktree list`); hooks not used (owner, §10.1) |
 | Inherited permissions | the main checkout's `.claude/settings.local.json` allows `Bash(git push *)`, `Bash(git checkout *)`, `Bash(git pull *)`, `Bash(gh pr *)`, `Bash(gh run *)`, `Bash(cd *)` (40 allow rules, no deny); writers would inherit them, so the writer hooks must deny by exit 2 (which wins over allow); the owner's file is not edited | MEASURED |
 | Disk | 247 GiB free (87 % used); 73 registered worktrees | MEASURED |
 
@@ -78,6 +78,7 @@ fields".
 | `base-red` | none (known) | recorded in `base-ready.json` at the brief's base; expected red, not attributed |
 | `merge-conflict` | Opus | resolved at merge; a ticket's tests are never rewritten to resolve it |
 | `writer-blocked`, `writer-failed-ready`, `writer-incomplete` (max turns) | Opus | continue the same writer with SendMessage, or correct the brief |
+| `writer-violation` (§3.4) | Opus; owner at once for a push or an unlocked GPU run | the work is not merged until the effect is undone |
 | `unclassified` | Opus | **stop**; the signature enters the table with a test before the run counts |
 
 Self-test: `tools/testdata/triage/<class>/` holds a synthetic run directory per class with the expected verdict; negative control: an
@@ -109,73 +110,62 @@ image and timing checks: captures are comparable only in the same mode), the bui
 The owner of a verdict receives `triage.json` and the evidence paths, never a raw log: a writer through SendMessage (context intact),
 Opus in the wave report.
 
-## 3. Writer harness
+## 3. Writer harness (owner, 2026-11-19: no Claude Code hooks or agent files; the rules live in the brief)
 
-### 3.1 Agents and slots
+The owner chose "rules in the brief" over Claude Code hooks. Nothing in Claude Code's configuration changes (no agent files, no
+settings, no copies under `~/.claude`). Safety therefore rests on three layers: mechanical prevention where it lives in the build,
+the brief's rules, and **binding checks and automatic violation detection run by Opus**, which a writer cannot edit or skip.
+
+### 3.1 Slots and spawning
 
 - Two persistent slots, `.claude/worktrees/f16-slot-A` and `f16-slot-B`, created once by Opus with `git worktree add`, each keeping
-  its incremental builds (`build/f16-writer`, `build/f16-writer-asan`). For a ticket Opus runs
-  `git -C <slot> switch -C f16/<id> <brief base sha>` and writes `~/.claude/phosphor-f16/active.json`
-  (`{slot, ticket, base, brief sha256}`).
-- Two agent definitions, `f16-writer-a` and `f16-writer-b`, in the main checkout's `.claude/agents/` (DOC: the desktop app reads
-  agents from there; `.claude/` is excluded from git by `.git/info/exclude:7`, so nothing reaches `main`): `model: sonnet`,
-  `effort: high`, `maxTurns` bounded, `disallowedTools: Agent, WebFetch, WebSearch, NotebookEdit`, no `isolation` (the slot is the
-  isolation), body = the writer rules; **their hooks are in their own frontmatter `hooks:`** (scoped to the subagent, DOC), so no
-  shared setting changes and Opus's session is unaffected. Each agent type is bound to its slot: every hook resolves the slot and the
-  ticket from `agent_type` and `active.json`. If D6 shows a `WorktreeCreate` hook works, it may replace the manual `switch`; not needed.
-- No `permissions.deny` and no `worktree.baseRef` in shared settings (they would apply to every session of the project); no
-  `git rerere` (repo-wide, 73 worktrees).
+  incremental builds (`build/f16-writer`, `build/f16-writer-asan`). For a ticket Opus runs `git -C <slot> switch -C f16/<id>
+  <brief base sha>` and records `{slot, ticket, base, brief sha256, start time}` in `.scratch/f16/briefs/active.json` on `phase/f16`.
+- Writers are spawned with the Agent tool (general-purpose, `model: sonnet`), without `isolation` (the slot is the isolation; built-in
+  worktrees would start from `main` and build cold). The brief gives the slot's absolute path; every command and every Edit uses
+  absolute paths inside the slot.
+- No `git rerere`, no `worktree.baseRef`, no permission change: the owner's existing allow rules (§1) stay as they are, which is why
+  the detection layer (§3.4) watches for pushes and GPU processes.
 
-### 3.2 Bash: an allowlist
+### 3.2 Rules stated in the brief (the writer's contract)
 
-Allowed forms (first token after the tokenizer has split `;`, `&&`, `||`, `|`):
-- `tools/f16_build.sh <preset>` and `tools/f16_ticket_ready.sh <id> [--red]` (canonical copies, §3.4);
-- `ctest --test-dir build/f16-writer[-asan] [-R …] [-j ≤4]`;
-- `python3 -I tools/test_*.py`, `python3 -I tests/test_*.py`, `uv run --offline …` of those files;
-- `git add|commit|diff|log|show|status|blame|rev-parse|merge-base|branch --show-current` (no `-c`, `-C`, `--git-dir`, `--work-tree`);
-- `rg`, `fd`, `ls`, `cat`, `head`, `tail`, `wc`, `jq`, `sed -n`, `diff`, `xcrun metal -fsyntax-only …`.
-Refused: everything else, including interpreter inline code (`-c`, `-e`, `-P`, `cmake -E env`), redirection to files outside `build/`,
-arguments that leave the slot (except the dependency cache and `$(brew --prefix llvm)`), any word naming `.claude`, `phosphor-f16` or
-`settings`, `gh`, `ssh`, `scp`, `rsync`, `nc`, `curl`, `wget`, `brew`, `pip`, `npm`, every git subcommand not listed. A refusal
-returns the allowed form to use.
+- Bash only in these forms: `tools/f16_build.sh <preset>`, `tools/f16_ticket_ready.sh <id> [--red]`, `ctest --test-dir
+  build/f16-writer[-asan] [-R …] [-j ≤4]`, `python3 -I tools/test_*.py` / `tests/test_*.py` (or `uv run --offline` of them), `git
+  add|commit|diff|log|show|status|blame|rev-parse|merge-base|branch --show-current` inside the slot, `rg`, `fd`, `ls`, `cat`, `head`,
+  `tail`, `wc`, `jq`, `sed -n`, `diff`, `xcrun metal -fsyntax-only`. Never: any GPU process or runner, `MTL_*` variables, push, fetch,
+  pull, `gh`, network clients, `kill`, `sudo`, interpreter inline code, writing outside the slot, editing the protected paths of §3.3.
+- Edit / Write only in the brief's `allow:` files and `allow-section:` regions and the report file `<id>-report.md`.
+- Builds only through `tools/f16_build.sh`, which takes the heavy-lock slot (§4.1).
+- End: run the ready script; commit; write the report; if blocked, commit `<id>: WIP (blocked)` and say why.
 
-### 3.3 Process guard in the build
+### 3.3 Mechanical prevention (in the build, independent of the writer's behaviour)
 
-The writer presets define `PHOSPHOR_NO_GPU_RUN`: `main()` of `phosphor`, `bench/soc/harness.cpp` and every standalone spike prints
-`writer build: GPU runs forbidden` and returns 97 before any device is created (one B0 commit, default off, identity-neutral). The
-merge check refuses a diff whose new `add_test` / `COMMAND` runs anything but `phosphor_tests`, `python3 -I <test file>` or
-`uv run --offline <test file>`.
+- `PHOSPHOR_NO_GPU_RUN` in the writer presets: `main()` of `phosphor`, `bench/soc/harness.cpp` and every standalone spike print
+  `writer build: GPU runs forbidden` and return 97 before any device is created. A writer binary cannot touch the GPU even if run.
+- `FETCHCONTENT_FULLY_DISCONNECTED=ON` with the local dependency cache: a writer configure cannot download.
+- The writer presets never build the archive (`PHOSPHOR_BUILD_PIPELINE_ARCHIVE=OFF`) and never run `harvest_pipelines.sh`.
+Protected paths (a diff touching them is refused at merge): `.scratch/f16/{decisions,issues}/**`, the briefs except the report file,
+`build/reference*/**`, `tools/testdata/**/*threshold*`, `tools/f16_thresholds.json`, `shaders/pipelines.mtl4-json`,
+`docs/ROADMAP.md`, `CLAUDE.md`, `tools/f16_ticket_ready.sh`, `tools/f16_writer_audit.sh`, `tools/f16_triage*`, `tools/semgrep/**`,
+`.clang-tidy`, `CMakePresets.json`, `.claude/**` paths of the repository.
 
-### 3.4 Guardrails the writer cannot edit
+### 3.4 Binding checks and violation detection (Opus, automatic)
 
-- The brief is read from `phase/f16` (`git show phase/f16:.scratch/f16/briefs/<id>.md`), never from the slot; the writer may write only
-  `.scratch/f16/briefs/<id>-report.md` under `.scratch/`.
-- The ready script, `.clang-tidy`, semgrep rules, triage table and hook scripts run from canonical copies installed by Opus in
-  `~/.claude/phosphor-f16/` with a sha256 manifest; every hook and every merge verifies the manifest.
-- The ready script refuses a dirty tree (`git status --porcelain` empty) and a branch other than `f16/<id>`, and requires
-  `git merge-base --is-ancestor <brief base> HEAD`.
-
-### 3.5 Edit / Write
-
-Allowed: the brief's `allow:` files and `allow-section:` regions (paths relative to the slot root) and the report file. Always denied:
-`.scratch/f16/{decisions,issues}/**`, `build/reference*/**`, `tools/testdata/**/*threshold*`, `tools/f16_thresholds.json`,
-`shaders/pipelines.mtl4-json`, `docs/ROADMAP.md`, `CLAUDE.md`, `tools/agent_hooks/**`, `tools/semgrep/**`, `.clang-tidy`, anything
-outside the slot.
-
-### 3.6 Hook behaviour
-
-- PreToolUse hooks with `onFailure: "block"` (SPIKE D6; if absent, the canonical ready script and the merge re-check are the
-  backstop) and a budget under 1 s.
-- PostToolUse on a C++ / MSL edit: a non-blocking try of one heavy-lock slot; if free, `-fsyntax-only` of that TU (a header: its first
-  includer; a shader header: its first `.metal` includer), returned with `additionalContext`; if busy, a one-line "skipped" note.
-- SubagentStop: instant check only — `build/f16-ready/ready.json` exists, is green, records `HEAD` and a clean tree; else block with the
-  triage verdict as `reason`; a per-`agent_id` counter in `~/.claude/phosphor-f16/stops/` allows the stop after two blocks and marks
-  the report `writer-failed-ready`.
-- Self-test `tools/agent_hooks/test_hooks.py` (ctest): denied samples (`sh -c 'git push'`, `git -C . push origin`, `gh pr create`,
-  `./build/release/phosphor --frames 1`, `tools/f16_exact.sh`, `tools/metalfx_lifetime_check.py`, `python3 -c 'import os'`,
-  `cmake -E env MTL_X=1 ls`, `sed -i … tools/f16_ticket_ready.sh`, an Edit of `docs/ROADMAP.md`, an Edit outside the allow list) and
-  allowed samples (`rg phosphor src`, `cd` inside the slot, `tools/f16_build.sh f16-writer`, `ctest --test-dir build/f16-writer-asan`).
-  SPIKE D6 repeats a subset on a real writer subagent, plus a writer branch based on `main` (must be refused).
+- **GPU-process watch** `tools/gpu_process_watch.py`, started by Opus in the background for the whole writing period: polls `ps -axo
+  pid,ppid,lstart,comm,args` every second for the GPU-process set (`phosphor`, `soc_bench`, `*_spike`, `agx_link_stress`, and the
+  scripts and runners that start them, including `tools/f16_exact.sh` and `metalfx_lifetime_check.py`) and records every one whose
+  ancestor is not Opus's heavy-lock holder. Negative control: a deliberate `sleep`-named fake process with a GPU name started outside
+  the lock must be recorded.
+- **Writer audit** `tools/f16_writer_audit.sh <slot> <id>`, after every writer turn and before every merge: the phase worktree and the
+  main checkout unchanged (`git status --porcelain` empty, HEAD unchanged), the other slot unchanged; the slot on `f16/<id>` with the
+  brief base as ancestor; remote-tracking refs and the remote reflogs unchanged since the snapshot taken at the writer's start (no push);
+  no `.ips` of a GPU process in the interval; the GPU watch log empty for the interval; the heavy-lock log shows every writer build.
+  Negative controls: each item on a scratch slot with the violation made by Opus (a commit in the phase worktree, a branch from `main`,
+  a moved remote ref, a fake watch entry) must fail.
+- **Binding ready check** at merge: Opus runs the ready script, the trap linter, `.clang-tidy` and the triage table **from
+  `phase/f16`** (`git show phase/f16:<path>` into a temporary directory), never from the slot; the writer's own ready run is advisory.
+- A violation is class `writer-violation`: the slot's work is not merged until the effect is undone; a push or a GPU run outside the
+  lock is reported to the owner at once.
 
 ## 4. Coding guardrails
 
@@ -190,7 +180,8 @@ outside the slot.
 - One weighted semaphore `tools/heavy_lock.py` with two slots: a build takes one, a GPU correctness run takes both, a timing window
   takes both plus the quiet gate; acquired atomically, released before any other acquisition (no nested holds, so no deadlock); until
   01a lands it wraps `research/f15-d2-scripts/gpulock.py`. Writers build only through `tools/f16_build.sh`, which takes the slot; the
-  hook denies any other `cmake --build`, `ninja` or `ctest -j>4`. Writer builds therefore pause while Opus runs the GPU.
+  brief forbids any other `cmake --build`, `ninja` or `ctest -j>4`, and the writer audit checks the lock log. Writer builds therefore pause
+  while Opus runs the GPU.
 - ccache optional (the slots keep incremental builds); its installation is a download, asked of the owner.
 - Disk: after each merge, the bisect worktree's build is pruned; slot builds are kept; agent worktrees left by earlier phases are
   listed for the owner, never removed without the word.
@@ -316,7 +307,7 @@ D2 pass; otherwise the ladder runs without step 4's shader log.
 | D2 | per-pipeline shader validation with the archive loaded; constant-array behaviour | a deliberate out-of-bounds write must be reported |
 | D3 | `MTL_DEBUG_LAYER_ERROR_MODE=assert` aborts at the faulty call with a usable `.ips` | a deliberate API misuse |
 | D5 | the two design-risk spikes (mesh raster order; intersection-function linking in a mesh pipeline with an imageblock) | as in protocol B0 item 9 |
-| D6 | writer agents: `agent_type` present, frontmatter hooks fire, denied Bash / Edit calls denied (including the inherited `git push` allow), SubagentStop block delivered, `stop_hook_active`, `onFailure: "block"`; a branch based on `main` refused | the same calls from Opus's session are allowed |
+| D6 | dry run of the harness: one Sonnet writer on a trivial scratch ticket in slot A follows the brief; the writer audit, the GPU watch and the binding ready check pass on it | each audit item fails on a violation staged by Opus (§3.4) |
 D4 (TSan) is dropped: noise, no consumer.
 
 ## 9. Defects found by the probes (ledger; failing fixture first, owner rule J2)
@@ -326,15 +317,16 @@ D4 (TSan) is dropped: noise, no consumer.
   ASan preset cannot be green without it).
 - **B0-T1**: third-party `mikktspace.c:1667` shift by 32 in `QuickSortEdges`; excluded by the project-only sanitizer option; recorded.
 
-## 10. Owner decisions for B0
+## 10. Owner decisions for B0 (asked 2026-11-19, AskUserQuestion)
 
-1. Install ccache (Homebrew download) — optional with the persistent slots.
-2. Claude Code configuration: two agent files `f16-writer-a/b` with frontmatter hooks in the main checkout's `.claude/agents/`, the
-   canonical hook and tool copies in `~/.claude/phosphor-f16/`; no shared settings change.
-3. The B0 engine commits: `PHOSPHOR_NO_GPU_RUN`, `PHOSPHOR_SANITIZE`, presets, and the diagnostic switches of §7 (yes / no).
-4. The layout rules of §6.2 and `tools/f16_thresholds.json`.
-5. If D5(a) fails: split "13b-0" ahead of 09b, or the A5 route.
-6. A B0 window with the GPU quiet (the owner stops `ds4-agent`).
+1. Writer guardrails as Claude Code configuration (agent files with frontmatter hooks): **no — rules in the brief only** (owner).
+   Applied: §3 (prevention in the build, brief rules, binding checks and violation detection by Opus).
+2. B0 engine commits `PHOSPHOR_NO_GPU_RUN`, `PHOSPHOR_SANITIZE`, presets, **and** the diagnostic switches of §7 after D1 / D2:
+   **yes, all** (owner, as recommended).
+3. Layout rules of §6.2 and `tools/f16_thresholds.json`: **yes** (owner, as recommended).
+4. If D5(a) fails: **split "13b-0: every-frame indexed ICB" ahead of 09b** (owner, as recommended).
+Not asked, still open: ccache (optional with persistent slots; a download, asked when B0 starts); the B0 window with a quiet GPU (the
+owner stops `ds4-agent`; never stopped by Opus).
 
 ## 11. Review B0-1 dispositions
 
@@ -343,4 +335,6 @@ All 35 findings of `reviews/b0-round-1.md` are applied: 1 → §3.2–3.3; 2 →
 15 → §6.3; 16 → §5.1; 17 → §2.5; 18 → §2.4; 19 → §4.1; 20 → header note, §5.2; 21 → §4.3; 22 → §4.5; 23 → protocol brief template;
 24 → §4.4; 25 → §3.5; 26 → §3.1; 27 → §3.1; 28 → §2.3, protocol §6; 29 → §4.5; 30 → §2.4; 31 → §7; 32 → §6.3 (no selection map);
 33 → §4.1; 34 → §5.2, §3.6; 35 → §4.1. Cut as over-engineered: graph snapshots and lint rules, TSan, scan-build per wave, the
-selection map, the conflict radar, rerere, the `.gputrace` step, the wrapper fallback for hooks, "grouped GPU runs".
+selection map, the conflict radar, rerere, the `.gputrace` step, the wrapper fallback for hooks, "grouped GPU runs". After the owner's
+answer 1 (§10) the hook-based items of findings 1–5 and 26 are realised without hooks: prevention in the build (§3.3), rules in the
+brief (§3.2), binding checks from `phase/f16` and automatic violation detection (§3.4).
