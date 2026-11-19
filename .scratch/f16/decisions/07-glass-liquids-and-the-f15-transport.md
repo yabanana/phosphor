@@ -1,7 +1,7 @@
 # 07: Raster glass and liquids, and the boundary with the F15 transport
 
 Type: research
-Status: resolved (owner items in `00-owner-batch.md`)
+Status: resolved (owner 2026-11-19: C1–C4 and D4 as recommended)
 Blocked by: none
 
 ## Question
@@ -36,20 +36,38 @@ can still be used along with transmission", research note
 with transmission is a partly absent refractive surface: it always takes the
 raster transport, because it is not in the visibility buffer.
 
+**GPU carrier.** `--transmission raster` reaches the candidate kernels and the
+overflow vertex stage as bit 2 of the reserved constant `TRANSPARENCY`
+(`TRANSPARENCY_ROUTE_TRANSMISSIVE`); `shadeSurface` hands the transmitted
+weight back in `ShadingResult::transmittedWeight` and omits its own
+environment-along-refraction term behind the same constant
+(`shaders/material_shading.h:1187-1193,1279`). `--transmission probes` with
+`--rt on` is refused (the RT lobe kernel always traces the refraction,
+`shaders/reflections.metal:456-463`).
+
 **The raster model (declared approximation, modelled by the reference).**
 1. The surface is forward shaded by `shadeSurface` (decision 06): reflective
    lobes from the analytic lights and the ambient specular.
 2. Transmitted radiance = one sample of the opaque colour pyramid at the
    projection of the exit point `P + refract(-V, N, 1/ior) · thickness · scale`
    (thin-walled: thickness 0, no offset), at a level of detail
-   `log2(width) · roughness · clamp(2·ior − 2, 0, 1)` on a pyramid built by a
-   declared downsampling filter; one refraction at entry, none at exit.
+   `log2(width) · r' · clamp(2·ior − 2, 0, 1)` with `r' = (roughness − 0.04) /
+   0.96` (the engine clamps roughness to 0.04, `shaders/material_shading.h:757`),
+   on a pyramid built by the separable {1, 3, 3, 1}/8 filter; one refraction at
+   entry, none at exit; the instance scale reaches the fragment through a twin
+   mesh stage (the meshlet `VertexOut` has no volume scale,
+   `shaders/meshlet.metal:451-459`).
 3. Absorption `c^(x/d)` over the thickness hint; tint by the base colour with
    the F15 tint rule (once on entering a solid, at every thin-walled surface).
-4. Foreground test: when the sampled texel is nearer to the camera than the
-   refracting fragment, the unrefracted sample is used.
+4. Foreground test: when the opaque depth copy at the sampled texel is nearer
+   to the camera than the refracting fragment by more than 1e-3 in view
+   depth, the unrefracted sample is used.
 5. Off-screen or behind-camera exit points use the F15 declared environment
-   along the refracted direction, with a declared edge fade.
+   along the refracted direction, blended in over an edge band of 0.05 of the
+   screen dimension.
+5b. Thin-walled closed meshes refract on both faces; back faces of volume
+   boundaries are discarded; the composite clamps the result at 0 (two tinted
+   rows on one pixel can make the signed term negative).
 6. Other transparent layers are not visible in the refraction (the pyramid
    holds the opaque image after fog): each refractive layer refracts the
    opaque background; layers still occlude each other through the OIT.
@@ -67,7 +85,10 @@ layer colour format therefore must be signed (half float).
 
 **Liquids.** A liquid is a transmission + volume material whose thickness is
 taken from the scene: the distance between the fragment and the opaque depth
-at the refracted texel (one lookup, declared). It is a field of the Phosphor
+copy at the refracted texel (one lookup, declared; path bounded by a cosine
+floor of 0.1 and 1e4 m). With this source the volume feature is active even
+when the thickness hint is 0 (today `featureActive(Volume)` requires
+thickness > 0, `src/renderer/material_description.cpp:44`). It is a field of the Phosphor
 description (`VolumeBlock` thickness source: hint | scene depth), absent from
 glTF; owner item. Fixture: the shallow-water case left out of F15
 (`.scratch/f15/review-2026-11-13.md:9`), with an analytic flat-bed reference.

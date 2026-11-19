@@ -53,15 +53,32 @@ the fragment function of the Transparency pass with this declared light set:
 | term | source | declared limit |
 |---|---|---|
 | sun | analytic light × visibility: one lite shadow ray per fragment when RT is active; the CSM cascade lookup (hard comparison, no transmittance map) when the shadow mode is CSM without RT; 1 with shadows off | unfiltered single ray (no penumbra filter); lite rays see glass as opaque and ignore blended casters (decision 10) |
-| analytic local lights | the `lights[]` loop, unshadowed, at most `transparentLightLimit` lights (owner, recommended 8, nearest first by the CPU extraction) | no shadows from local lights, no emissive-triangle lights, no ReSTIR |
-| diffuse indirect | `giIrradiance` at the fragment when GI is on; the declared environment otherwise | DDGI probe resolution; unfiltered |
+| analytic local lights | the `lights[]` loop, unshadowed; every directional light, plus at most `transparentLightLimit` = 8 local lights nearest to the camera, selected by a new CPU step (`extractLights` keeps ECS order and has no camera, `src/renderer/scene_extract.cpp:40-76`) | no shadows from local lights, no emissive-triangle lights, no ReSTIR |
+| diffuse indirect | `giIrradiance` at the fragment with the geometric normal and the current atlas (as the opaque path, `src/platform/metal/gi_passes.cpp:144`) when GI is on; the declared environment otherwise | DDGI probe resolution; unfiltered |
 | specular indirect | the resolve-owned ambient specular of `shadeSurface` (declared environment) | no RT reflections, no SSR, no reflection probes on transparent fragments |
 | emission | material emission | not a light source |
 | fog | decision 05 | |
 
-**Particles** are lit once per particle in the simulation kernels (compute):
-DDGI irradiance at the particle and one lite shadow ray to the sun, stored in a
-16-byte lit record; the mesh stage only reads it. No graphics-stage lookup is
+**Linking.** `PipelineDesc::linkedFunctions`, the intersection function
+table and the trace reads are compute-only today
+(`src/platform/metal/pipeline_cache.cpp:182-230`,
+`src/platform/metal/gpu_memory.cpp:234-246`,
+`src/platform/metal/acceleration_structures.cpp:1045-1054`); F16-S5 proved
+linking in a vertex + fragment pipeline without an imageblock. The sun-ray
+ticket extends them to the Transparency pipelines with a 1-day timebox;
+fallback fixed in advance: blended instances of RT scenes are drawn by the
+indexed vertex + fragment pipeline inside the Transparency pass.
+
+**Module.** Transparent fragments run the fast resolve module (the exact
+module covers only the two resolve kernels,
+`src/pipeline/forward_variants.cpp:86-89`); `runsShadeSurface` lists the new
+fragments so `SPECULAR_MS` is defined (`src/platform/metal/pipeline_cache.cpp:422-425`).
+
+**Particles** are lit once per particle in the simulation kernels (compute)
+with the isotropic model approved by the owner (E5): sun irradiance × lite
+shadow-ray visibility / 4π + the mean of six axis DDGI irradiances / π (the
+froxel-fog precedent, `shaders/fog.metal:31-40`), or the declared environment
+without GI, stored in a 16-byte lit record; the mesh stage only reads it. No graphics-stage lookup is
 needed for particles.
 
 **Equality with the opaque path** is the reference (decision 12, LIT-1..3): a

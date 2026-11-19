@@ -1,7 +1,7 @@
 # 04: Transparents and the reconstruction modes (upscale, reactive mask, history)
 
 Type: research + early engine probe (ticket)
-Status: resolved for the native path; the MetalFX denoised mode is an owner item
+Status: resolved (owner 2026-11-19: MetalFX temporal denoised excluded from F16)
 Blocked by: none
 
 ## Question
@@ -55,29 +55,31 @@ mask, overlay), and which temporal gates apply?
    maximum that the owner batch fixes (recommended 0.9; Apple gives no rule and
    warns against masks tuned for other upscalers, so the value is validated by
    the clip, not assumed).
-4. **MetalFX temporal denoised scaler.** Two candidate routes: (a) the
-   Transparency resolve writes a separate RGBA16F overlay (premultiplied
-   colour, opacity) passed as `transparencyOverlayTexture`, the noisy colour
-   stays opaque-only; (b) composite into the input colour with reactive 1.
-   Raster refraction would resample a not-yet-denoised image in this mode
-   (declared limit). Because the overlay's semantics are undocumented, this is
-   a timeboxed ticket with the fallback fixed in advance by the owner:
-   recommended fallback (b), and "refraction from the pyramid is unavailable
-   with `--metalfx-denoise`" declared in the support table.
+4. **MetalFX temporal denoised scaler: excluded from F16 (owner, B3).** The
+   scaler encodes only under `--metalfx-native-diagnostic`; in every product
+   configuration the engine falls back to the custom denoiser and the native
+   upscale (`src/platform/metal/metalfx_denoise.cpp:324-334`,
+   `src/app/engine.cpp:1824-1827`). Declared: with `--lighting-denoise
+   metalfx` transparents composite into the input with reactive 1 and the
+   raster transport is refused; the overlay route stays a candidate.
 5. **Gates (F13.6 thresholds, unchanged:** `tools/f13_f14_check.py:28-29`**).**
    Three clips, each against a per-frame converged control of the same
    configuration (the control-noise-corrected judge of F15 ticket 13):
    a blended pane and a raster glass under a camera orbit; an emitter under a
    moving light; a decal that appears, moves and disappears (history recovery
-   <= 4 frames, residual flicker <= 0.02). Negative controls: a frozen
-   particle seed per frame offset (flicker must exceed the bound); decal
-   applied after the guides instead of before (ghost fraction must exceed the
-   bound).
+   <= 4 frames, residual flicker <= 0.02). Negative controls: the pane clip
+   with a one-frame lag of the transparent composite (ghost fraction must
+   exceed the bound); a particle seed re-randomised every frame (flicker must
+   exceed); a stale decal (the previous frame's decal row applied) (ghost
+   fraction must exceed).
 6. **Early probe.** The decal clip is the only place where a new signal meets
    existing lighting histories; it runs as soon as the decal function exists,
    before the decal tickets that depend on its outcome. Fallback fixed in
-   advance: a per-pixel "decal revision" folded into `materialRevision` of the
-   guide so that the denoisers reset where a decal changed.
+   advance (owner K2): a per-pixel hash of the applied decal rows folded into
+   the guide's `materialRevision` (today a global epoch,
+   `shaders/visibility_resolve.metal:515`), recomputed in the overflow pack
+   from the world position (the pack has no free channel), so the denoisers
+   reset where a decal changed.
 
 ## Comments
 

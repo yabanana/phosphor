@@ -32,6 +32,9 @@ transparent layers without counting the fog of the opaque background twice?
   and `bg_fogged = bg · T(0, d_o) + I(0, d_t) + T(0, d_t) · I(d_t, d_o)`, hence
   `(1 − a) · bg_fogged + a · (C · T(0, d_t) + I(0, d_t))`. By induction it
   holds for any number of sorted layers. No term is counted twice.
+- An additive fragment (transmittance 1, e.g. an additive particle) contributes
+  `a · C · T(0, d_t)` without the in-scatter term: the in-scattered light of
+  the segment is already in the background it does not occlude.
 - The lookup moves to a shared header (the fog kernels keep using it, images
   unchanged at 0 px) and the two buffers are bound to the fragment stage of the
   Transparency pass; particles evaluate it once per particle in the mesh stage.
