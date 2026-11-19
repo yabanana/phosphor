@@ -62,3 +62,70 @@ Writer's open questions for the owner batch: which decals survive beyond the
 limit; whether a decal normal at opacity 1 adds to or replaces the receiver's
 relief; whether F16 needs an authoring file format for decals and emitters;
 decals on receivers with material features (base parameters only).
+
+## Glass and liquids (tickets 23–29; 25b and 27b split out)
+
+| id | sev | finding | evidence | disposition |
+|---|---|---|---|---|
+| G-B1 | blocker | the foreground test and liquid thickness need the opaque depth at another pixel; the final Hi-Z is half resolution, farthest-of-2×2, built before the overflow geometry writes depth | `shaders/hiz.metal:36-50`, `src/platform/metal/mesh_renderer.cpp:564-575,744`, `src/platform/metal/shadow_passes.cpp:594`, `src/platform/metal/visibility_renderer.cpp:615` | one owner of an "Opaque depth copy" (R32F, full resolution, compute copy of `visibility_->depth()` after the overflow fallback), present when the raster transport, liquids, soft particles or collision need it; ticket 27b owns it (same as P-F1) |
+| G-B2 | blocker | no GPU carrier for `--transmission raster` (FrameConstants full, constant 28 has two bits) | `src/renderer/gpu_types.h:475-515` | ticket 02: `TRANSPARENCY_ROUTE_TRANSMISSIVE = 4` (bit 2 of constant 28) |
+| G-M3 | major | scaled instances: the meshlet `VertexOut` has no volume scale, so the thickness would stay mesh-local | `shaders/meshlet.metal:451-459`, `shaders/material_shading.h:48` | ticket 27 adds a twin mesh stage with the scale |
+| G-M4 | major | `shadeSurface` adds `environment · transWeight` whenever it owns the ambient specular | `shaders/material_shading.h:1187-1193,1279` | ticket 26: `ShadingResult::transmittedWeight`, the term suppressed behind constant 28 |
+| G-M5 | major | a liquid with thickness 0 gets no volume bit (`featureActive(Volume)` = thickness > 0) | `src/renderer/material_description.cpp:44` | ticket 28 changes the rule for the scene-depth source |
+| G-M6 | major | removing transmissive instances from the visibility buffer keeps the F15 pipelines and the lobe guide selected (3 × 158.2 MiB at 1080p) | `docs/F15_HANDOFF.md:189`, `src/platform/metal/feature_pipelines.h:97-112` | ticket 24 measures it; cost declared |
+| G-M7 | major | routed glass is still an opaque hit for AO, GI and reflection rays | `shaders/rt_intersections.metal:148-150,184-188` | owner item (same exclusion (a) as F15 glass, recommended kept) |
+| G-M8 | major | `--transmission probes` cannot be honoured with `--rt on` (the RT lobe kernel always traces) | `shaders/reflections.metal:456-463` | refused by ticket 03 |
+| G-M9 | major | the LOD formula needs a remap because roughness is clamped to 0.04 | `shaders/material_shading.h:757` | decision 07 and reference: `(r − 0.04) / 0.96` |
+| G-M10 | major | pyramid 21.1 MiB + depth copy 7.9 MiB = 29.0 MiB > the 24 MiB row | decision 13 | decision 13: separate depth-copy row (8 MiB) |
+| G-M11 | major | the F15 tests assert the dispersion refusal; the dispersion value needs a spare word | `tests/test_gltf_loader.cpp:534-546`, `src/renderer/gpu_types.h:159-177` | ticket 29 (owner-conditional), ticket 02 reserves `GPUMaterialExt1::pad[0]` |
+| G-m12 | minor | transient mip chains are supported but written per level with in-pass barriers | `src/rendergraph/render_graph.h:100`, `src/platform/metal/hiz_builder.cpp:158-167` | ticket 23 follows the Hi-Z precedent |
+| G-m13 | minor | the background is the environment only while reflections are ready | `src/app/engine.cpp:1717` | rigs use an emissive backdrop |
+| G-m14 | minor | the signed refraction term can make a composite negative with two tinted rows | spec | composite clamps at 0; acceptance check with two tinted panes |
+| G-m15 | minor | model numbers left open (edge fade, foreground margin, closed thin-walled meshes, double-sided volumes) | decision 07 | decision 07 fixes them: edge fade 0.05 of the screen dimension, foreground margin 1e-3 in view depth, thin-walled closed meshes refract on both faces, back faces of volume boundaries discarded |
+
+## Foundations, corpus, defects, cost, closure (tickets 01–05, 43–46)
+
+| id | sev | finding | evidence | disposition |
+|---|---|---|---|---|
+| F-B1 | blocker | four corpus models have BLEND materials, not two: IridescenceDielectricSpheres and IridescenceMetallicSpheres use a BLEND "Guides Material" | `jq` audit of the approved copy; `tools/f15_corpus_notes.json:151-168` | spec, decision 12 and owner item G1 restated for four models |
+| F-B2 | blocker | decisions 01 and 03, the S1/S4 results and the "F16 — Spike" opt-log record were missing | — | written (b5aa9167, ec23c220); opt-log record with the quiet-machine re-run |
+| F-B3 | blocker | budgets, defaults and J2 have no owner answer | `decisions/00-owner-batch.md` | owner batch asked |
+| F-M4 | major | decision 13 describes the estimator two ways; the preserved script is a paired rotation | `research/f15-d2-scripts/f15_d2_rotation.sh:11-13`, `rot_summary.py:25-28` | decision 13: paired rotation, order reversed every replica, median of the per-replica GPU p95 deltas |
+| F-M5 | major | with 3 replicas the band is barely resolvable (spread ~0.08 ms vs 0.10 ms) | `docs/perf-log.md:1543-1546` | decision 13: 5 replicas |
+| F-M6 | major | decision 09 said `GPUDecal` 80 B, the spec 128 B | — | 128 B (ticket 02) |
+| F-M7 | major | forward pipelines carry at most 6 constants in the committed script, 8 only with salt + 22 + 25 + 26 + 27 | `shaders/pipelines.mtl4-json` | audit R35 and decision 11 corrected; raise to 12 kept |
+| F-M8 | major | the attachment bytes of the predicate are measured only for a few formats | F16-S1 | decision 01: other formats refused until measured |
+| F-M9 | major | OIT-2 asks for 7 submission orders but the engine sorts blended instances | decision 02 | OIT-2 rigs: planes with equal sort keys (same bounding-sphere centre), plus `--debug-oit-order` for the runner |
+| F-M10 | major | OIT-4 "any fragment count" fails beyond ~10 fragments (half-float n·2^-11); OIT-3 cannot use full-screen planes | decision 12 | decision 12 corrected before measurement: OIT-4 up to 8 fragments; OIT-3 on the quad rig |
+| F-M11 | major | the reference validity "must equal" has no metric | decision 12 | 0 ULP outside the tie band, 90 % ROI rule |
+| F-M12 | major | the A arm `--transparency off` draws the surfaces opaque, so B − A is not the pass cost | decision 13 | A arm = the same rig without the blended objects (`/bg` twin) |
+| F-M13 | major | memory by category is not in the report JSON | `src/diagnostics/bench_report.cpp:340` | ticket 03 adds `memory.categories` |
+| F-M14 | major | D01 is pinned by a unit test that asserts the defective rule | `tests/test_shadows.cpp:320` | ticket 44a rewrites it (owner J2) |
+| F-M15 | major | 43 also needs 27 | — | index corrected |
+| F-M16 | major | F15 battery helpers unversioned | — | preserved in `research/f15-battery-scripts/`; ticket 01 versions them |
+| F-M17 | major | `--transparency on` changes nothing on the default (forward) path | `src/core/launch_options.h:519` | report carries the effective state and the reason |
+| F-m18..21 | minor | `RtPayloadLite` assert taken unconditionally; `[D01]` placeholders vs defect D01 naming clash; `docs/plans/F16.md` mentions capsule collision and a grazing-angle glass case; "layer" used for a pane in decision 13 | — | placeholders renamed; capsule collision declared out, grazing-angle case added to ticket 27 rigs; "pane" |
+
+## OIT lighting, rays, reconstruction, activation (tickets 14–22)
+
+| id | sev | finding | evidence | disposition |
+|---|---|---|---|---|
+| O-B1 | blocker | LIT-3's configuration (`--lighting legacy` with DDGI) is refused | `src/core/launch_options.cpp:1424-1425` | decision 12: `--lighting clustered` with no local lights and no emitters |
+| O-B2 | blocker | no gate exists for coverage shadows | decision 12 | decision 12 gains SHD-1 / SHD-2 (F15 transmissive-shadow bounds, frozen now) |
+| O-M3 | major | the MetalFX denoised scaler never runs in the product configuration (unqualified radiometric domain; only under `--metalfx-native-diagnostic`) | `src/platform/metal/metalfx_denoise.h:38`, `metalfx_denoise.cpp:324-334`, `src/app/engine.cpp:1824-1827` | owner item B3 restated: exclude the mode from F16 (recommended) |
+| O-M4 | major | `linkedFunctions` honoured only for compute pipelines; intersection tables and trace reads are compute-only | `src/platform/metal/pipeline_cache.cpp:182-230`, `gpu_memory.cpp:234-246`, `acceleration_structures.cpp:1045-1054` | ticket 15 extends them, timeboxed; fallback fixed now: blended instances of RT scenes are drawn through the indexed vertex + fragment pipeline (the combination F16-S5 proved) |
+| O-M5 | major | fragment `shadeSurface` uses raster derivatives, the resolve analytic ones: textured surfaces can differ | `shaders/forward_surface.inc:138-139`, `shaders/visibility_resolve.metal:169-171` | LIT-1 gated on untextured fixtures; textured case reported (declared) |
+| O-M6 | major | the exact module covers only the resolve kernels | `src/pipeline/forward_variants.cpp:86-89` | transparent fragments run the fast module; LIT references use featureless materials (fast module both sides) |
+| O-M7 | major | unlit blended surfaces need the feature-union pipeline; the base fallback would draw a wrong image | `src/renderer/material_description.cpp:51-79`, `src/platform/metal/feature_pipelines.h:54-57` | transparent draws wait for final pipelines and are counted as deferred |
+| O-M8 | major | three per-class draws force class-major submission, contradicting back-to-front by instance | `src/platform/metal/mesh_renderer.cpp:722-726` | spec: one transparent draw with culling off; back faces of single-sided materials (mirroring included) discarded in the fragment |
+| O-M9 | major | the lite sun kernel cannot accumulate coverage; serving keys on the transmission feature | `src/platform/metal/shadow_passes.cpp:123,437` | ticket 18: serve the full kernel when blended casters exist |
+| O-M10 | major | `--ao` or `--lighting-denoise` also create the reflection passes and move the ambient terms to the composite | `src/app/engine.cpp:368-369,1831` | LIT configurations require all of them off |
+| O-M11 | major | latent: `forward_surface_lit_fs` passes a black declared environment to overflow pixels | `shaders/forward_surface.inc:190` vs `shaders/visibility_resolve.metal:285` | audit D07; owner J2 (fixture first) |
+| O-m12..22 | minor | no nearest-first light order; no option for the sun angular radius; DDGI lookup must use the geometric normal and the current atlas; `runsShadeSurface` must list the new fragments; option name `--lighting-denoise metalfx`; no fog-buffer export, `fog_apply` reads the filtered injection; `shadow_transmit_fragment` reads the extension record unconditionally; hitch runs must not use `--pipeline-sync`; `GPUTransparencyParams` lacks `physicalGI` and `sunAngularRadius`; clip 1 lacks a negative control; tool restrictions | see the writer's report in ticket notes | absorbed in tickets 14–22 and 02 / 03; decision 06 states geometric normal + current atlas |
+
+## Spikes S1 and S4
+
+| id | sev | finding | disposition |
+|---|---|---|---|
+| S-1 | major | a raster order group on a nested struct compiles but does not order draws | decision 01: eight named members, negative control |
+| S-2 | major | the partial-render flush could not be provoked; 44 M × 16 varyings fails with a command-queue error | decision 03: a counted transparent-triangle cap of 4 M and an engine fixture at the cap |
