@@ -168,3 +168,11 @@ references of decision 12 (04, 05, 25, 30, 36); the final battery (46); any chan
 - Directive R27: `test_f16_band.py` and `test_f16_archive_metrics.py` registered in ctest by this ticket.
 - OIT review m8 (01b step 6 elided): `tools/f16_corpus_freeze.sh` versioned here so 01b's F13/F14 step has an exact command.
 - Directive R19: the D2 command checked against the launcher's refusal rules (cited lines).
+
+
+## Round 2 late addition (planner)
+
+- `tools/f16_band.py --pass NAME` (repeatable): the band statistic is computed on the named pass's `passes[].gpu_ms` (p50 or p95 per
+  `--statistic`) instead of the frame GPU time, with the same rotation, quiet gate and replica rule; used by the per-pass budget rows of
+  decision 13 (37, 38b1, 39, 40, 41, 45 rows 5, 6, 8a, 9). Self-test: a known-cost pass (`--debug-gpu-cost N`) is found in its own row
+  and not in another pass's row.

@@ -132,3 +132,13 @@ R30. Transparent kernels (08) and overflow pipelines (13a) are requested when
 R31. Ticket 04 owns the toggle event and the `--material-toggle-every`
     acceptance list besides the activation script (extension of R26); a
     `SWITCH n=0` trace line means "no switch" and fails the activation check.
+R32. Decal gates DEC-7 (emission), DEC-8 (attachment slot), DEC-9 (creation
+    order) are frozen in decision 12 with the bounds argued by tickets 40 and
+    41. The decal normal at opacity 1 is additive (accumulated surface
+    gradients, decision 09): no owner question.
+R33. Ticket 45 row 3 (per pane) uses the subtraction of two `/bg` pairs in one
+    window: (cost-pane-1 − its /bg) − (cost-quad64 − its /bg).
+R34. `tools/f16_band.py --pass NAME` (ticket 01a) provides the per-pass
+    statistic for the per-pass budget rows.
+R35. The spec's decal application wording names the two hook points and the
+    two resolve kernels that apply decals.

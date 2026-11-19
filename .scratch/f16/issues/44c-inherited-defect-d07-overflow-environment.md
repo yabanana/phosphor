@@ -3,8 +3,9 @@ Roadmap: F15 residue carried into F16 (audit D07; owner J2, 2026-11-19: fixed in
 Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools/f16_band.py`; 01b — frozen base binary
 `build/f16-base/phosphor` (the pre-fix control), `build/f16-baseline/exact`, `build/reference-f16-base`. Nothing else: the fix is one MSL call site and the
 fixture is a versioned script on an existing `MaterialValidation` scenario (no bench rig, no `f16_check` key, so 04 is not needed).
-Blocks: 38c (its lit HDR acceptance compares exactly the two paths D07 makes diverge), 13 and 14 (their lit-rig OVF-1 comparisons, same
-reason: review B2), 46
+Blocks: 38c (its lit HDR acceptance compares exactly the two paths D07 makes diverge), 19 (it runs the lit OVF-1 gates of the rigs of
+14a, 15a, 15b, 16, 17, same reason: review B2; directive R5 moved those gates there), 43 (N5: the J2 image list closes before the
+baselines freeze), 45, 46 — exactly the tickets whose own Blocked-by line names 44c (review round 2 m12)
 Status: ready (round 2 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
 in no ticket); about half an agent-day.
 

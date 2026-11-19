@@ -383,11 +383,15 @@ MetalFX temporal denoised: excluded (above).
   take the current instance matrix on the GPU. "Decal tile mask" (compute):
   one 64-bit mask per 16×16 screen tile from the conservative projection of
   each box. Both present only with decals.
-- Application: `applyDecals` inside `shadeSurface` after material sampling and
-  the tangent-frame block, before the BSDF, behind the reserved constant
-  `DECALS`; it runs at every lit-path entry point (four resolve kernels and the
-  exact-module copies, the guides kernel, the overflow fragments and DI
-  receivers with their `_vc` twins), reads the tile mask at the pixel,
+- Application: two hook points inside `shadeSurface`, both behind the reserved
+  constant `DECALS`: (1) base parameters (colour, roughness, metallic,
+  occlusion) after material sampling and the layer block, before the feature
+  blocks; (2) the normal step after the tangent-frame and coat-normal block,
+  and the emission term before the final colour. They run at the lit-path
+  entry points `visibility_resolve` and `visibility_lit_resolve` (and their
+  exact-module copies), the guides kernel, the overflow fragments and DI
+  receivers with their `_vc` twins (tile and adaptive resolve kernels: decals
+  inactive, N3); reads the tile mask at the pixel,
   iterates set bits in ascending order, tests the world position against the
   box, uses analytic UV gradients from the pixel's ray differential and the
   geometric plane, blends colour / roughness / metallic / occlusion linearly

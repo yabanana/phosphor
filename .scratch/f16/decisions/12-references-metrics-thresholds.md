@@ -7,7 +7,7 @@ of 2026-11-19 (writers' findings, `reviews/writer-findings.md`) fix wording,
 configurations and ROIs that made a gate unevaluable or impossible by
 construction; no numeric threshold was raised, and none was measured yet.
 Gates added before any measurement (rounds 1–2): SHD-1..3, OVF-1, PAR-4b,
-PAR-6, PAR-7, RAS-6, PYR-1, PR-1, each with a threshold equal to an existing one.
+PAR-6, PAR-7, RAS-6, PYR-1, PR-1, DEC-7..9, each with a threshold equal to an existing one.
 Blocked by: 01, 05, 07, 08, 09
 
 ## Question
@@ -176,6 +176,14 @@ mode that creates the lighting producer (`--lighting clustered` or
 Forced-Apple9 evidence compares against a forced-Apple9 baseline captured on
 main 06750122 with `--pipeline-sync` (ticket 01b), not against the native run,
 wherever Apple9 changes presets (denoiser, ReSTIR, DDGI grid, fog).
+
+Decal gates added in round 2 (before any measurement):
+
+| gate | reference | metric | threshold | negative control |
+|---|---|---|---|---|
+| DEC-7 emission | the decal's emission colour over the parked-decal twin | HDR − HDR(twin) inside the footprint minus a 1-pixel band (unlit and ReSTIR modes, and the forced-overflow HDR pair); `guide-emission` vs twin; with SSR the same difference | max abs <= 1e-5 (unlit, ReSTIR, overflow), <= 1e-4 (with SSR); 0 ULP outside every footprint; `guide-emission` 0 ULP | `--debug-decals-corrupt emission-guide` (E2 must fail) |
+| DEC-8 attachment slot | the parked-decal twin | `guide-albedo` on pixels of a foreign instance slot inside an attached decal's box | 0 ULP | `--debug-decals-corrupt attach` (about 870 pixels must change) |
+| DEC-9 creation-order independence | captures of the same decals created in 7 orders | `guide-albedo` between any two | 0 ULP | `--debug-decals-corrupt order` (reversed tie order must differ in the overlap) |
 
 ## Temporal
 
