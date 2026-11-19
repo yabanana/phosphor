@@ -1,10 +1,10 @@
 # 44b: Inherited defects D02 and D03 (rest) — stale support-table declaration and "124-byte" comments
 Roadmap: F15 residue carried into F16 (audit D02, D03; owner J2, 2026-11-19: fixed in F16 with a test that fails first, separate commit)
 Blocked by: 44a — the support-table transmission sentence "opaque and alpha-masked casters stop the ray"
-(`src/renderer/material_support.cpp:147`) becomes false only once 44a lands, and 44a's declared COLOR_0 id is added here; 01 — GPU lock,
-`build/reference-f16-base`, `tools/f16_exact.sh` for the identity proof
+(`src/renderer/material_support.cpp:147`) becomes false only once 44a lands, and 44a's declared COLOR_0 id is added here; 01a — GPU lock,
+`tools/f16_exact.sh`; 01b — `build/reference-f16-base`, `build/f16-baseline/exact` for the identity proof
 Blocks: 46
-Status: ready (round 1 corrected). Split from the former ticket 44; about two hours. The `static_assert` half of D03 is in ticket 02
+Status: ready (round 2 corrected). Split from the former ticket 44; about two hours. The `static_assert` half of D03 is in ticket 02
 (the spec freezes it there unconditionally).
 
 Objective: the support table no longer declares `csm_static_cache_keeps_casters_opaque` and its transmission text matches the code after
@@ -78,3 +78,8 @@ The behaviour change of D01 (44a); the `RtPayloadLite` `static_assert` (02); D07
 - B2 / A9: split from the former 44; owner J2 recorded as answered.
 - m9: the D03 gate covers `src/platform/metal/feature_pipelines.h:91` (`rg -n "124-byte" shaders src`).
 - N17: Blocked by 44a (the reworded sentence and the COLOR_0 id follow 44a's result) and 01 (identity tools).
+
+## Round 2 changes
+- Directive R4 / R6: Blocked by 01a (lock, exactness script) and 01b (base references) instead of 01. No other review item concerns
+  this ticket (review round 2 checklist: all columns met). The commands use no new launcher flag (R19: `visual_check`,
+  `f16_exact.sh` and `f15_glass_receiver_check.py` in their F15 forms).

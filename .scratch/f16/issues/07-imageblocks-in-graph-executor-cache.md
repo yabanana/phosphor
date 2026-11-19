@@ -1,6 +1,6 @@
 # 07: Explicit imageblocks in the graph, executor and pipeline cache, with the capacity predicate
-Roadmap: F16.1   Blocked by: 02 — `src/renderer/oit_layout.h` (`imageblockFits`, `OitBlendingArray`, `OIT_*` constants); 03 — the probe option `--debug-imageblock N`; 01 — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact` and `tools/gpu_lock.py`   Blocks: 09a, 09b (the Transparency pass declares its explicit imageblock through this API), 12, 33a
-Status: ready (round 1 corrected) — nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 02 — `src/renderer/oit_layout.h` (`imageblockFits`, `OitBlendingArray`, `OIT_*` constants); 03 — the probe option `--debug-imageblock N`; 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/syntax_check_macos.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 09a, 09b (the Transparency pass declares its explicit imageblock through this API), 12, 33b
+Status: ready (round 2 corrected) — nothing written yet. One agent-day.
 
 Objective: a raster pass can declare an explicit imageblock of N bytes per sample; the graph compiler refuses (hard error with every size
 in the message) a render group whose tile size, explicit bytes and colour attachments fail `imageblockFits`, or whose colour formats are
@@ -45,11 +45,14 @@ Contracts touched:
   `--debug-imageblock N` (ticket 03) a standalone 32×16 raster pass "Imageblock probe" (one RGBA16F transient colour attachment at the
   drawable size, explicit imageblock declared as N bytes) whose tile kernel `imageblock_probe_fill` writes a pattern into an
   `OitBlendingArray` (48 B) and whose full-screen fragment `imageblock_probe_fold` folds it into the colour; its two pipelines declare
-  `imageblockSampleLength = N + 8`. New `shaders/imageblock_probe.metal` (includes `renderer/oit_layout.h`). A CPU check reads the colour
-  back (shared readback buffer, pattern of the known-cost pass) and logs `IMAGEBLOCK probe | PASS|FAIL`, exit 1 on FAIL.
+  `imageblockSampleLength = N + 8`. New `shaders/imageblock_probe.metal` (includes `renderer/oit_layout.h`). Directive R20: the probe pass
+  enters the graph only on frames where both its pipelines are final (`PipelineCache::isFinal`, the precedent of
+  `src/platform/metal/visibility_renderer.cpp:220`; never a non-final or failed pipeline bound, `feature_pipelines.h:50`); a frame
+  without it is counted. A CPU check reads the colour back (shared readback buffer, pattern of the known-cost pass) and logs `IMAGEBLOCK
+  probe | PASS|FAIL`, exit 1 on FAIL (also FAIL when the pass was never present by the last frame: the refused-pipeline case).
 - Tests: `tests/test_tbdr_passes.cpp` after `:545` — new cases; `tests/test_pipeline_key.cpp:126-135` — `ib56` changes the key, 0 keeps
   it; new `tests/test_imageblock_capacity.cpp` (ticket 02's 16 rows through the graph, the S1 rows below, the format table).
-- Consumers: 09a / 09b (Transparency pass: 48 B explicit + RGBA16F accumulation = 56), 12 (partial-render fixture), 33a (particles in the
+- Consumers: 09a / 09b (Transparency pass: 48 B explicit + RGBA16F accumulation = 56), 12 (partial-render fixture), 33b (particles in the
   same pass, same declaration). No GPU layout, function constant or graph-key change; no existing pass declares an imageblock.
 
 F16 path matrix: meshlet, indexed overflow, `--rt on/off`, reconstruction (native, MetalFX temporal; MetalFX denoised excluded by owner
@@ -82,8 +85,8 @@ Gates (no decision-12 id applies: contract checks):
 - [ ] Probe N = 48: declared 56 == `imageblockSampleLength()` of the tile and fragment pipelines; every pixel correct (`IMAGEBLOCK probe |
       PASS`) — negative control N = 60: the graph refuses to compile (exit 1 with the message), the GPU is never asked to run a silently
       failing pass.
-- [ ] Probe N = 52: the cache refuses both pipelines (log shows declared 60 and reported 56), the probe pass draws nothing and the run
-      exits 1 with FAIL — negative control: N = 48 is served (gate above).
+- [ ] Probe N = 52: the cache refuses both pipelines (log shows declared 60 and reported 56), the probe pass is never present (R20: no
+      failed pipeline is bound, no empty encoder) and the run exits 1 with FAIL — negative control: N = 48 is served (gate above).
 
 Feasibility: the rule is the measured one (S1, 315 cases, 0 mismatches); the descriptor value equals what S1 set per pass (the max over the
 pipelines, identical for kernel and fragment).
@@ -119,3 +122,13 @@ struct, including decision 01's nested-struct negative control (09b); partial re
   of the first draft removed (decision 01 freezes eight named members; the format list is kept, superseding the old finding 2).
 - Probe redesigned so that the cache refusal is testable without a second shader (N = 52).
 - Dependencies (N17): blocked by 01, 02, 03.
+
+## Round 2 changes
+
+- OIT review: 07 passed the precision checklist. Status updated.
+- Directive R20: the probe pass is present only on frames where both pipelines are final (the `isFinal` precedent); the N = 52 case is a
+  pass that never appears, not an encoder that binds a refused pipeline.
+- Consumer renamed for the split (33b draws the particles in the pass). Blocked by split into 01a / 01b (R6); file:line references
+  re-checked (`render_graph.h:228-252`, `tbdr_passes.cpp:114,180`, `metal_graph_executor.cpp:399-406`, `engine.cpp:2393`).
+- Directive R19: the probe command (`--debug-imageblock` with `--frames` on the visibility path) is accepted by 03's rule and has no
+  lighting flag.

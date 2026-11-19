@@ -1,12 +1,14 @@
-# 06: Blend mode end to end (description, loader, GPU flag, referenced-instance count)
-Roadmap: F16.1   Blocked by: 02 — `MATERIAL_FLAG_BLEND` (bit 4) and its disjointness assert; 03 — `--transparency`, its effective state (`transparency.effective/reason`) and the `alphaBlend` support entry this ticket attaches per material (review m6); 01 — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact` and `tools/gpu_lock.py`   Blocks: 04 (rigs authored with alphaMode blend), 08 (candidate kernels read the flag; the presence fact), 18, 22, 24
-Status: ready (round 1 corrected) — nothing written yet. One agent-day.
+# 06: Blend mode end to end (description, loader, GPU flag, referenced-instance count, the SceneStore BLEND gate, the bench rigs)
+Roadmap: F16.1   Blocked by: 02 — `MATERIAL_FLAG_BLEND` (bit 4) and its disjointness assert; 03 — `--transparency`, its effective state (`transparency.effective/reason`), the fields `blended_instances_last` / `held_blend_materials_last` and the `alphaBlend` support entry this ticket attaches per material; 04 — the OIT rigs, whose blended materials this ticket switches from the direct GPU flag to `alphaMode blend` (directive R5: the blend-dependent rig acceptance lives here); 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 08 (candidate kernels read the flag; the presence fact), 13a, 18a, 18b, 22 (drives the BLEND gate, directive R7), 24, 28
+Status: ready (round 2 corrected) — nothing written yet. One agent-day.
 
 Objective: glTF `alphaMode BLEND`, a material description `alphaMode: "blend"` and an ECS `MaterialComponent::blend` all reach the GPU
 as `MATERIAL_FLAG_BLEND`; `SceneStore::blendedInstanceCount()` counts the live instance slots whose material is blended exactly (also
 across runtime library edits, entity material edits and instance add / remove) — **the presence fact of the spec: "Presence counts
 referenced blended materials (instances), not library entries"** (`spec.md:194-195`); description files are version 2 and version-1
-files load unchanged; no image, pipeline descriptor or archive key changes (nothing reads the flag yet).
+files load unchanged; `SceneStore` holds a run-time edit that sets BLEND while its BLEND gate is closed (directive R7: the hook that
+ticket 22 drives); the OIT rigs of 04 author their blended materials with `alphaMode blend`; no image, pipeline descriptor or archive key
+changes (nothing reads the flag yet).
 
 Contracts touched:
 - `src/renderer/material_description.h:28` `MATERIAL_DESCRIPTION_VERSION` 1 → 2; new `enum class MaterialAlphaMode : u8 { Opaque, Mask,
@@ -26,7 +28,9 @@ Contracts touched:
   `SceneStore::blendedInstanceCount()` and `transparency.effective/reason` of ticket 03.
 - `src/scene/components.h:59-79` `MaterialComponent`: `bool blend = false;` after `alphaCutoff` (`:71`) with the comment "glTF alphaMode
   BLEND: composited by the Transparency pass (F16)"; `src/renderer/scene_extract.cpp:13-37` `toGPUMaterial`: `gm.flags |= mat.blend ?
-  MATERIAL_FLAG_BLEND : 0u` (`:31`).
+  MATERIAL_FLAG_BLEND : 0u` (`:32`) and, OIT review m14, `gm.alphaCutoff = mat.blend ? 0.0f : mat.alphaCutoff` (`:31`): blend wins, as
+  glTF and `validate()` state (cutoff only for MASK), so no blended GPU material carries a cutoff on the ECS path either (09b also keeps
+  every material in its transparent object pass).
 - `src/renderer/gpu_scene.cpp:172-201` `GpuScene::setMaterialDescription`: the BLEND bit follows `b.alphaMode` like the double-sided and
   unlit bits (`:186-187`).
 - `src/renderer/scene_store.cpp` (review M5b, writer finding C-m16):
@@ -45,14 +49,30 @@ Contracts touched:
     do not depend on it (`makeKey(cls, mesh)`, `:574-575`; the double-sided test `:1114-1118` stays the only rebuild trigger); the library
     re-derivation (`:1122-1135`) carries the new flag through `applyLibraryMaterial` → `applyMaterial` → `setMaterial`, which keeps the
     non-feature bits of `lib[i]` (`:390-392`).
-- Report: `transparency.blended_instances_last` (ticket 03 field) = `blendedInstanceCount()`, filled where `report.rendering` is
-  (`src/app/engine.cpp:911-916`).
+- **BLEND gate (directive R7; the hook of 06, driven by 22; OIT review B1):** `SceneStore` gains `void setBlendGate(bool open)` (default
+  open, so every test and tool that never calls it behaves as today) and `std::vector<u8> heldBlend_` (per material). In `setMaterial`
+  (`:341-353`): when the incoming record sets `MATERIAL_FLAG_BLEND`, the current record does not, and the gate is closed, the record is
+  stored and uploaded with bit 4 CLEARED, `heldBlend_[idx] = 1` (the edit is pending); the `sameBytes` early return (`:342`) compares the
+  gated record, so a held edit re-applied every sync stays a no-op. An edit that removes BLEND, or any edit of a material that already has
+  the bit applied, is never held. `setBlendGate(true)` re-applies every held material with the bit in the same sync (`markMat`, counts
+  updated), clears `heldBlend_`. Materials present at `build()` (`:842`) are never held (load-time declarations prewarm their pipelines
+  and never defer, R7). Queries next to `hasEmissive()` (`scene_store.h:163`): `[[nodiscard]] u32 heldBlendMaterialCount() const` and
+  `[[nodiscard]] u32 heldBlendInstanceCount() const` (instances referencing a held material, from `materialUses_`). Every count of this
+  ticket (`blendCount_`, `blendedInstances_`) counts the APPLIED bit, so a held edit flips no presence, no TLAS option, no CSM caster scan,
+  no light-list skip and no candidate-kernel split (the five readers named by OIT review B1). Who closes and opens the gate (readiness of
+  the Transparency pipelines and of the `TRANSPARENCY` candidate kernels), the frame counting into `transparency.deferred_draws`, the
+  `blend-gate-off` control (03) and the sequence acceptance are 22's.
+- Report: `transparency.blended_instances_last` (ticket 03 field) = `blendedInstanceCount()`, `transparency.held_blend_materials_last` =
+  `heldBlendMaterialCount()`, filled where `report.rendering` is (`src/app/engine.cpp:910-916`).
+- Bench rigs (directive R5): `src/testbench/transparency_validation.cpp` (04): the line that sets `MATERIAL_FLAG_BLEND` on a lowered rig
+  material is replaced by `desc.base.alphaMode = MaterialAlphaMode::Blend` before `GpuScene::addMaterial(gpu, desc, …)` (the description
+  route of `gpu_scene.cpp:172-201`); the GPU records must not change by one byte.
 - `src/renderer/material_support.cpp:232` `buildSupportReport`: a material with `alphaMode == Blend` lists the `alphaBlend` entry of
   ticket 03 (its 21 ids) in its report; `currentSupportTable()` is ticket 03's.
 - Consumers of the flag, none of which reads it in this ticket: candidate kernels (08), RT / CSM rules (18), activation (22), routing
   (24), the reference snapshot `flags` field (`src/renderer/offline_reference.cpp:237-242`, read by ticket 05 as bit 4). Consumers of the
-  presence fact: 08 (enable condition), 09a / 22 (pass presence), 12 (budget). The legacy forward path never reads bit 4: blended
-  materials stay opaque there (owner G3).
+  presence fact: 08 (enable condition), 09a / 22 (pass presence), 12 (budget). Consumers of the gate: 22 only. The legacy forward path
+  never reads bit 4: blended materials stay opaque there (owner G3).
 - Consumers of the warning text: `tools/test_f15_corpus.py:14,33` holds a literal log fixture (unchanged, it does not run the binary);
   `tools/f15_corpus.py:177` classifies `[WARN]` lines of `gltf_loader` as loader messages and `scan_log` (`:180-197`) treats an engine
   `[WARN]` as "other", which fails only on `[ERROR]` (`:293`); `tools/f15_corpus_notes.json:13,195` (prose, updated by 43).
@@ -60,14 +80,17 @@ Contracts touched:
   `tests/test_material_description_io.cpp:148-150` (version 2 now loads: the refusal case moves to version 3), new cases: v1 round-trip
   (mode derived), `alphaMode` read/write, illegal value, `alphaMode: mask` with cutoff 0 refused; `tests/test_gltf_materials.cpp` (BLEND →
   flag; MASK, OPAQUE → no flag); `tests/test_scene_store.cpp` (both counts through add, remove, entity material edit, library edit
-  without rebuild, an unreferenced blended library material, `verify()`); doctest for `toGPUMaterial`.
+  without rebuild, an unreferenced blended library material, `verify()`, the BLEND gate cases below); doctest for `toGPUMaterial` (flag,
+  cutoff 0 when blended); `tests/test_transparency_validation.cpp` (04) gains the byte-equality case of the rig materials.
 - No GPU layout, function constant, pipeline descriptor, graph pass or archive change.
 
 F16 path matrix: meshlet, indexed overflow, forced Apple9, `--rt on/off`, reconstruction (native, MetalFX temporal; MetalFX denoised
 excluded by owner B3), fog/atmosphere/clouds, mirrored instances, partial render — N/A: no shader reads the flag (proof: `rg
 MATERIAL_FLAG_BLEND shaders src/platform` finds only `gpu_types.h`). Runtime activation — doctest: a library edit OPAQUE → BLEND → OPAQUE
 of a material referenced by two instances changes `blendedInstanceCount()` 0 → 2 → 0 without a structure change (`structureVersion()`
-unchanged); an unreferenced BLEND library material leaves it at 0. Async-compute and graph-transients — `visual_check` with each flag,
+unchanged); an unreferenced BLEND library material leaves it at 0; with the gate closed the same OPAQUE → BLEND edit is held
+(`blendedInstanceCount()` 0, `heldBlendInstanceCount()` 2, GPU record without bit 4), and `setBlendGate(true)` applies it in one sync
+(2, 0, bit 4 set, the material marked dirty); the engine-side window is 22's. Async-compute and graph-transients — `visual_check` with each flag,
 0 px. Scenes without the feature — every existing scene: `blendedInstanceCount() == 0` (doctest on Sponza's materials: 3 MASK, 0 BLEND in
 `assets/sponza/Sponza.gltf`).
 
@@ -92,11 +115,24 @@ Gates (no decision-12 id applies: contract checks):
       "blended instance count differs"; `setMaterial` without the counter update returns "blend count differs".
 - [ ] Version 1 and 2 load; version 3 is refused with the version in the message — negative control: the old exact-version test
       (`test_material_description_io.cpp:148`) rewritten for version 2 must fail before `parseDocument` changes.
-- [ ] `alphaMode: "mask"` with `alphaCutoff: 0` and `alphaMode: "opaque"` with `alphaCutoff: 0.5` are refused by `validate()`.
+- [ ] `alphaMode: "mask"` with `alphaCutoff: 0` and `alphaMode: "opaque"` with `alphaCutoff: 0.5` are refused by `validate()`; an ECS
+      `MaterialComponent{blend = true, alphaCutoff = 0.5}` reaches the GPU with bit 4 and cutoff 0 (OIT review m14).
+- [ ] BLEND gate (R7 hook): fixture (2) with the gate closed before the step "E2 reassigned to L1" and an edit "L0 → blend": L0's GPU
+      record keeps bit 4 clear, `blendedInstanceCount()` stays at its pre-edit value, `heldBlendMaterialCount() == 1`; editing L0 back to
+      opaque while held gives 0 held and no change of the record; `setBlendGate(true)` after a second blend edit applies bit 4 to L0 in
+      one sync and the counts equal the brute force; a material blended at `build()` with the gate closed afterwards is never held —
+      negative control (local patch, recorded, not committed): `setMaterial` without the gate test sets bit 4 while the gate is closed
+      and the doctest fails.
+- [ ] Bench rigs (R5): the GPU material buffer of every OIT rig is byte-identical before and after the switch to `alphaMode blend`
+      (doctest over the ten rigs' `GpuScene` materials) — negative control: a rig description that also sets `doubleSided = false`
+      differs in bit 0.
 Ticket acceptance:
 - [ ] Identity below (0 px, descriptors byte-identical, PFM `cmp`).
 - [ ] The engine warning appears once with `--transparency off` and once on the forward path for ClearCoatTest, and not on the visibility
       path with transparency on (log grep, 3 runs of 4 frames); `transparency.blended_instances_last` > 0 there and 0 on Sponza.
+- [ ] Rig presence (R5, moved from 04): `transparency.blended_instances_last` = 1, 2, 3, 4, 6, 8 on `oit-planes-1…8`, 64 on `oit-quads`,
+      32 on `oit-absorbers`, 4 on `oit-occluded`, 0 on `oit-backdrop` and every `/bg=1` twin; `held_blend_materials_last` 0 everywhere
+      (04's capture command, 8 frames, through the runner) — negative control: `oit-planes-4/dup=1` reports 5.
 
 Feasibility: data plumbing on existing patterns (`unlit` bit, `ttCount_`, the slot write path); no shader or pipeline is touched, so no
 image can change.
@@ -107,14 +143,18 @@ blended corpus models (bit 4 is unread here). The GPU material buffer of a blend
 Determinism: bit-reproducible (pure data).
 Cost: none at run time (one integer per material and per slot write); no GPU struct growth (`GPUMaterial` 80 B); D2 band not required
 (Sponza has no BLEND material, no shader changes: metallib `shasum` equal to the parent commit's).
-Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (≈3 min, CPU); identity: `python3
+Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (≈3 min, CPU); rig presence: `python3
+-I tools/f16_check.py --run --expect red --out build/f16-check/t06 --only oit-* ` (≈2 min GPU, the runner holds the lock; the keys stay
+red, the reports are read with `jq '.transparency.blended_instances_last'`); identity: `python3
 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and each graph debug flag, ≈12 min GPU); `python3 tools/gpu_lock.py zsh
 tools/f16_exact.sh build/release build/f16-exact/t06` (≈2 min); warning check: `python3 tools/gpu_lock.py build/release/phosphor --scene
 <approved corpus copy>/ClearCoatTest/glTF/ClearCoatTest.gltf --render-path visibility --frames 4 --offscreen --no-ui --pipeline-sync
---transparency off --report build/t06-off.json` (and the two other variants; seconds). Battery: `python3 tools/battery_pause.py --status` before.
+--transparency off --report build/t06-off.json` (and the two other variants: without `--transparency off`, and without `--render-path
+visibility`; seconds; no lighting flag, accepted by the launcher). Battery: `python3 tools/battery_pause.py --status` before.
 Timebox and fallback: N/A (one day, no GPU risk).
-Out of this ticket: who reads the flag (08, 13a, 13b, 18, 22, 24); `MATERIAL_FLAG_SCENE_THICKNESS` (28); option defaults and report
-schema (03); corpus baselines and notes (43); the `alphaBlend` table entry itself (03).
+Out of this ticket: who reads the flag (08, 13a, 13b, 18a, 18b, 22, 24); who drives the BLEND gate and counts the held frames (22);
+`MATERIAL_FLAG_SCENE_THICKNESS` (28); option defaults and report schema (03); corpus baselines and notes (43); the `alphaBlend` table
+entry itself (03).
 
 ## Findings recorded while writing
 
@@ -129,3 +169,15 @@ schema (03); corpus baselines and notes (43); the `alphaBlend` table entry itsel
   2 reversed), m6 (blocked by 03), m4-style status update.
 - Glass lane m5 (same presence rule, which 24 / 27b reuse for raster-transport instances), writer finding C-m16.
 - Dependencies (N17): blocked by 01, 02, 03.
+
+## Round 2 changes
+
+- Directive R7 / OIT review B1: the SceneStore BLEND gate (`setBlendGate`, held records with bit 4 cleared, `heldBlendMaterialCount`,
+  `heldBlendInstanceCount`) with its doctest and negative control; every count counts the applied bit, so a held edit reaches none of the
+  five same-frame readers. Ticket 22 drives it.
+- Directive R5 / OIT review m3: the 04 ← 06 edge is reversed into a real 06 ← 04 dependency: this ticket switches 04's rigs to
+  `alphaMode blend` (byte-identical GPU records) and carries the rig presence acceptance moved from 04.
+- OIT review m14: an ECS blended material is written with cutoff 0 (blend wins), doctested; 09b keeps every material in pass 3.
+- Report field `held_blend_materials_last` (03). Blocks line adds 13a and 28 (readers of the flag / the gate) and names the split
+  tickets; Blocked by split into 01a / 01b (R6).
+- Directive R19: the warning and rig commands checked (no lighting flag; 04's capture command).

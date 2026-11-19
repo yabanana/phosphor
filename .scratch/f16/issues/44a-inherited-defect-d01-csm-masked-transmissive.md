@@ -1,12 +1,12 @@
 # 44a: Inherited defect D01 — CSM shadow of a transmissive AND alpha-masked caster
 Roadmap: F15 residue carried into F16 (audit D01; owner J2, 2026-11-19: fixed in F16 with a fixture that fails first, separate commit)
-Blocked by: 01 — GPU lock (`tools/gpu_lock.py`), frozen base binary `build/f16-base/phosphor` (the control binary), `tools/f16_exact.sh`,
-`build/reference-f16-base`, `tools/f16_band.py`; 18b — it edits the same CSM caster test (`shadowCasterTransmissive` and the caster
+Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools/f16_band.py`; 01b — frozen base binary
+`build/f16-base/phosphor` (the control binary), `build/reference-f16-base`, `build/f16-baseline/exact`; 18b — it edits the same CSM caster test (`shadowCasterTransmissive` and the caster
 scan of `shadow_passes.cpp`) for blended casters: one owner at a time on those lines, and 18's blended rule must exist before the
 masked rule is added next to it (decision 10, comment).
 Blocks: 43 (C3 compares TransmissionTest under the RT-off rig with the image recorded here), 44b (rewords the support-table sentence
 this fix makes stale), 45, 46
-Status: ready (round 1 corrected). Split from the former ticket 44 (44a D01, 44b D02 + D03 comments, 44c D07); about one agent-day.
+Status: ready (round 2 corrected). Split from the former ticket 44 (44a D01, 44b D02 + D03 comments, 44c D07); about one agent-day.
 
 Objective: a transmissive AND alpha-masked caster gives the same sun shadow with `--shadows csm` as with `--shadows rt`: no shadow
 where the texel is cut out, the tint where it is kept (the RT rule since F15 ticket 14). The existing fixture `masked` gains CSM arms;
@@ -38,7 +38,9 @@ the CSM arm fails on the unfixed tree and passes after the fix.
   `csm` (`--shadows csm --shadow-map-size 8192 --rt on`, the map size of the F15 CSM rigs, `tools/f15_costs.py:46`), `csm-cache`
   (+ `--shadow-cache on`), `csm-indexed` (+ `--geometry-path indexed`: `shadow_transmit_vertex`), `csm-mirrored` (the pane node scaled
   (-1, 1, 1) by `masked_scene`), `csm-apple9` (+ `--force-family apple9`), `csm-legacy` (`--rt off --lighting legacy --shadows csm`);
-  each arm has its opaque-pane twin O. The RT arm is kept and re-run.
+  each arm has its opaque-pane twin O. The RT arm is kept and re-run. Every arm keeps `run_masked`'s `--reflections off`
+  (`tools/f15_transport_check.py:472`) and the corpus rig's `--lighting-denoise custom --gi off --ao off`: the `--rt off` arm then uses
+  no RT feature and is accepted by `src/core/launch_options.cpp:1364,1371-1372` (directive R19).
 - Tests: `tests/test_shadows.cpp:320` inverted (a masked transmissive material IS a transmittance caster); `:317` unchanged (a masked
   material without transmission stays out). `tools/test_f15_transport_check.py` gains the arm list.
 - Consumers of the changed data: every scene with a transmissive alpha-masked caster under CSM (static cache included); the receiver
@@ -144,8 +146,6 @@ shadow ray); D05, D06 (documents: 46 and the spec commits).
 ## Proposed additions (for the planner)
 - The CSM map size of the arms (8192) and the CSM-versus-RT agreement bound (5 %, the fixture's own bound) are taken from F15 precedents
   (`tools/f15_costs.py:46`, `tools/f15_transport_check.py:53`), not from a decision of F16.
-- Directive N5 accepts the TransmissionTest RT-off image under J2; the spec's identity criterion and decision 12 "Regression" do not list
-  it yet (owner list: four corpus models).
 
 ## Round 1 changes
 - B2 / A9: former ticket 44 split; D07 moved to its own ticket 44c; owner J2 recorded as answered (status line).
@@ -154,3 +154,9 @@ shadow ray); D05, D06 (documents: 46 and the spec commits).
 - N2: forced Apple9 judged by the verdict (CSM caster plan and ReSTIR preset change), not 0 px against native.
 - N17: Blocked by 01 (lock, base binary, exactness, band) and 18 (same caster code); 04 is not needed (no `f16_check` key, no bench rig).
 - Citations re-verified (`shadows.metal:202-212`, `:344-346`; `shadow_passes.cpp:282-289`; `tools/f15_costs.py:46` instead of `:47`).
+
+## Round 2 changes
+- Review round 2 m14: the stale proposal removed (the spec's identity criterion and decision 12 "Regression" list the TransmissionTest
+  RT-off CSM shadow, directive N29).
+- Directive R4 / R6: Blocked by 01a (lock, exactness, band tools) and 01b (base binary, base references); 18b stays (same CSM caster
+  lines, an edit-order dependency, not a gate-only edge, R5). R19: every arm checked against the launcher (above).

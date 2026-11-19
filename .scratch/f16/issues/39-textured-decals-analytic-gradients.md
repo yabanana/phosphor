@@ -1,10 +1,11 @@
 # 39: Textured decals with analytic gradients (DEC-5, DEC-6 textured)
-Roadmap: F16.4   Blocked by: 01 — GPU lock, base references, `tools/f16_exact.sh`; 02 — `GPUDecalFrame::ray00 / rayDx / rayDy /
+Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base
+references `build/reference-f16-base`, `build/f16-baseline/exact`; 02 — `GPUDecalFrame::ray00 / rayDx / rayDy /
 mipScale` (frozen there; this ticket fills them); 03 — `--debug-decals-corrupt quad-derivatives`; 04 — bench class (rigs below) and
-the runner key `dec-texture`; 38b1 — hook, `decal_apply.h`, decal stage, `tools/f16_reference.py decal`, guide-capture rigs; 38c — the
+the runner key `dec-texture`, and the `decals` support id `decal_textures_isotropic_trilinear`; 38b1 — hook, `decal_apply.h`, decal stage, `tools/f16_reference.py decal`, guide-capture rigs; 38c — the
 overflow statements and `tools/f16_decal_overflow_check.sh` (DEC-6 textured form)
 Blocks: 40 (the normal texture uses these gradients and the sampler), 45, 46
-Status: ready (round 1 corrected)
+Status: ready (round 2 corrected)
 
 Objective: a decal samples its base-colour + alpha and occlusion-roughness-metallic textures at uv = decal.xy + 0.5 with explicit
 gradients computed analytically from the pixel's ray differential and the plane of the geometric normal, identically at every site; the
@@ -124,7 +125,11 @@ Ticket acceptance:
       block compiled in (review m7: the guarded block moves no product code).
 - [ ] API + shader validation clean; `GPU allocations` 0 in measured frames.
 - [ ] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` (37, constant decals) re-measured after this
-      ticket; the variant `cost-decals/tex=1` (registered here: the same 64 decals with T1 and T2 bound) is reported next to it.
+      ticket with the band tool's rotation (directive R24; A `cost-decals/bg=1`); the variant `cost-decals/tex=1` (registered here: the
+      same 64 decals with T1 and T2 bound) is measured in the same window against the same A arm and reported next to it.
+- [ ] D2 band (review round 2 m9): `tools/f16_band.py` defaults (5-replica paired rotation, order reversed every replica, median of the
+      per-replica GPU p95 deltas <= 0.10 ms against main 06750122, absolute <= 16.67 ms, 0 allocations, quiet gate): this ticket adds
+      statements to `shadeSurface` behind `kDecals`, the codegen situation of `material_shading.h:104-105`.
 
 ## Feasibility
 The gradients are exact derivatives of the surface the pixel shows, so nothing changes at the depth edge: ROI_edge behaves like the
@@ -149,9 +154,11 @@ Bit-reproducible (same seed and order); the reference is deterministic.
 
 ## Cost
 Estimate: two texture samples per covering decal per site (+ one in 40), about +0.1 ms on `cost-decals/tex=1` at 1080p; budget (decision
-13) resolve + guides delta <= 0.6 ms. D2 band: not run — no code in Sponza's pipelines changes (the new statements are behind `kDecals`
-and the debug bit); proof: `tools/f16_exact.sh` 5 PFM byte-identical, archive script unchanged by this ticket. The frame block grows by
-nothing (02 froze the fields). Struct growth: none.
+13) resolve + guides delta <= 0.6 ms. D2 band: run (review round 2 m9): the new statements are behind `kDecals` and the debug bit, so
+Sponza's descriptors do not change, but they sit inside `shadeSurface`, whose generated code moved once in F15 for guarded statements
+(`material_shading.h:104-105`); evidence = `tools/f16_exact.sh` 5 PFM byte-identical AND the band. The `f15_check` and F13/F14 corpus
+evidence of record is 46 rows 8-9 (not re-run here: no descriptor they use changes). The frame block grows by nothing (02 froze the
+fields). Struct growth: none.
 
 ## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`)
 Runner key `dec-texture` (reserved by 04) is bound to `decal-textured`; the other keys are registered here with their controls.
@@ -167,10 +174,18 @@ python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/ph
 python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact-39      # cmp against build/f16-baseline/exact, 5 cases
 python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base   # ~3 min
 ```
-Budget, quiet machine, 45's common command by hand (`tools/f16_costs.py` does not exist yet): arms `cost-decals/bg=1`, `cost-decals`,
-`cost-decals/tex=1` in the paired order A B C, C B A, each through `python3 tools/gpu_lock.py` inside one `tools/quiet_gate.py` window
-(01), p50 of "Material resolve" + "Pre-resolve material lighting guides" from the reports (about 6 runs x 45 s). Battery:
-`python3 tools/battery_pause.py --rest 120 --low 40 --high 60` between blocks.
+Budget and band (directive R24: the band tool's rotation, never single runs or runner keys; the args file of 37 and 01a's `--scene-args`
+/ `--statistic p50`; `--pass` requested from 01a in 37), quiet machine, about 35 min:
+```
+python3 -I tools/f16_band.py run --out build/f16-band/t39-cost --scene-args build/f16-args/cost-decals.args --statistic p50 \
+  --pass "Material resolve" --pass "Pre-resolve material lighting guides" --arm bg=build/release/phosphor,--material-scenario,cost-decals/bg=1 \
+  --arm decals=build/release/phosphor,--material-scenario,cost-decals --arm tex=build/release/phosphor,--material-scenario,cost-decals/tex=1
+python3 -I tools/f16_band.py run --out build/f16-band/t39 --arm base=build/f16-base/phosphor --arm new=build/release/phosphor   # D2 band
+```
+(three arms in one rotation, every delta against the first arm `bg`: 01a's band tool accepts two or more arms.) Launcher
+check (R19): mode R (`--rt on`, `src/core/launch_options.cpp:1371-1372`) for the guide rigs and the `shadow-position` capture (`:1408`
+needs a lighting producer); `-unlit` (U) with `--post --upscaler temporal` (no lighting flag, `:1360`); environment 0 everywhere
+(`:1391`). Battery: `python3 tools/battery_pause.py --rest 120 --low 40 --high 60` between blocks.
 
 ## Timebox and fallback
 One day. If the GPU's `gradient2d` LOD disagrees with the reference rule beyond the gate on interior pixels (validation (a) passing):
@@ -191,8 +206,8 @@ this ticket adds. Whichever lands second rebases its edit of `decal_apply.h`; no
 Normal texture and emission: 40. Anisotropic filtering of decals: not planned (declared: isotropic). A texture atlas: not needed
 (bindless handles). Angle fade: out of F16 (A10; `GPUDecal::reserved[2]` stays zero).
 
-## Proposed additions (for the planner)
-- Support id `decal_textures_isotropic_trilinear` in the `decals` entry of 03 (the declared sampler).
+## Names cited from 03 (directive R1; review round 2 m5)
+- Support id `decal_textures_isotropic_trilinear` in 03's `decals` entry (the declared sampler: no anisotropic filtering of decals).
 
 ## Round 1 changes
 - B1: the rig runs the R guide mode (the `shadow-position` reference input and the guides need a lighting producer); no legacy mode.
@@ -205,3 +220,12 @@ Normal texture and emission: 40. Anisotropic filtering of decals: not planned (d
 - N17: blockers 01, 02, 03, 04, 38b1, 38c with reasons; the "amendment of 02" is gone (02 froze the frame block, review m1).
 - m5: budget on the single rig `cost-decals` (+ reported `/tex=1`). m17: answered (no dependency on 42's outcome).
 - Checklist (1): one-day risk stated, timebox and fallback kept.
+
+## Round 2 changes
+- Review round 2 m4 / directive R24: the budget re-measurement uses the band tool's rotation with the `/bg=1` A arm (the hand-run
+  A B C / C B A pair is removed).
+- Review round 2 m5: the isotropic-sampler support id is 03's `decal_textures_isotropic_trilinear` (proposal removed).
+- Review round 2 m9: the D2 band is run by this ticket (guarded statements inside `shadeSurface`), next to `tools/f16_exact.sh`; the
+  `f15_check` / F13-F14 corpus evidence is 46 rows 8-9, stated.
+- Directive R22: the unlit variant reads HDR only (no guide capture in U). R4 / R6: Blocked by 01a / 01b. R19: commands checked
+  against `src/core/launch_options.cpp` (`:1360`, `:1371-1372`, `:1391`, `:1408`).

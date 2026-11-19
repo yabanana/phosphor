@@ -1,6 +1,6 @@
 # 20a: Reconstruction contract (part a): reactive-mask rules of the Transparency composite
-Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 09a — the Transparency composite and the accumulation target; 09b — blended draws in the pass; 02 — `GPUTransparencyParams::reactiveLimit` (offset 108), `TRANSPARENCY_PARAM_REACTIVE` (16), `TRANSPARENCY_REACTIVE_LIMIT` = 0.9; 03 — `--debug-transparency-corrupt reactive-off`; 04 — bench rigs and runner keys; 01 — GPU lock, baselines   Blocks: 20b (the MetalFX temporal clip judges this rule), 46
-Status: ready (round 1 corrected). First of two files split from ticket 20; about half an agent-day.
+Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 09a — the Transparency composite and the accumulation target; 09b — blended draws in the pass; 02 — `GPUTransparencyParams::reactiveLimit` (offset 108), `TRANSPARENCY_PARAM_REACTIVE` (16), `TRANSPARENCY_REACTIVE_LIMIT` = 0.9 and the composite-table texture slots `TF_COMPOSITE_REACTIVE_IN` / `TF_COMPOSITE_REACTIVE_OUT` (requested from 02 in round 2, R1); 03 — `--debug-transparency-corrupt reactive-off` with its refusal widened to "without `--upscaler temporal` or `--lighting-denoise metalfx`" (03's round-2 rule: with the round-1 rule the launcher refused the denoised control, R19) and the support ids `lit_blended_surfaces_not_under_metalfx_temporal`, `metalfx_temporal_denoised_composited_with_reactive_1`, `not_validated_under_metalfx_temporal`, `additive_particles_do_not_raise_reactive_mask` (03's names, first verified here); 04 — bench rigs and runner keys; 01 — GPU lock, baselines   Blocks: 20b (the MetalFX temporal clip judges this rule), 46
+Status: ready (round 2 corrected). First of two files split from ticket 20; about half an agent-day.
 
 Objective: decision 04 and owner items B2 / B3 hold for blended surfaces and are documented: the Transparency composite writes nothing
 for reconstruction but the reactive mask, and only (1) with the MetalFX temporal scaler (unlit visibility path, N10):
@@ -18,13 +18,13 @@ Contracts touched:
   valid history and on the background, 0.75 for alpha-tested or transmissive materials, 0 otherwise
   (`shaders/visibility_resolve.metal:211-217`); the same rule in the indexed overflow fragments (`shaders/forward_surface.inc:160`,
   `:203`).
-- Composite (compute, 09a's kernel): reads the incoming mask and the accumulation target and writes a new transient "Reactive mask with
-  transparents" (R8Unorm, backing size; the composite's dispatch covers the active region = render size, the rest is copied
+- Composite (compute, 09a's kernel): reads the incoming mask (`TF_COMPOSITE_REACTIVE_IN`) and the accumulation target and writes a new
+  transient "Reactive mask with transparents" (`TF_COMPOSITE_REACTIVE_OUT`; both composite-table slots requested from 02, R1) (R8Unorm, backing size; the composite's dispatch covers the active region = render size, the rest is copied
   unchanged) when (a) the MetalFX temporal scaler is requested (`options.temporalUpscale`, a launch constant: writing while the scaler
   is not ready yet is harmless, the native fallback does not read the mask) — flag `TRANSPARENCY_PARAM_REACTIVE` (16) with
   `reactiveLimit` = `TRANSPARENCY_REACTIVE_LIMIT` (0.9, ticket 02) — or (b) `denoised_ && denoised_->ready()` — the same flag with
   `reactiveLimit` = 1 and the coverage rule `1 − ΠT > 0 ? 1 : existing`. `--debug-transparency-corrupt reactive-off` (03) clears the
-  flag. `VisibilityRenderer` gains `replaceReactive(ref)` beside `replaceColor` (`visibility_renderer.h:103`) and `reactiveMask()`
+  flag (accepted by 03's round-2 launcher rule in both modes). `VisibilityRenderer` gains `replaceReactive(ref)` beside `replaceColor` (`visibility_renderer.h:103`) and `reactiveMask()`
   (`:109`) returns the replaced version. Consumers of the new version: `PostProcessor::addToGraph` (`reactive_ = scene.reactiveMask()`,
   `post_processor.cpp:514`) -> `setReactiveMaskTexture` (`:442`) and the isolated worker's transfer (`:515-518`);
   `MetalfxDenoise::Inputs::reactiveMask` (`src/app/engine.cpp:2428`); the linear capture `--capture-linear-signal reactive`
@@ -48,7 +48,8 @@ F16 path matrix:
 - reconstruction: native — mask not rewritten (acceptance); MetalFX temporal + reactive mask — `reactive-pane`; MetalFX denoised
   (excluded, B3) — `reactive-pane-denoised` under `--metalfx-native-diagnostic`.
 - fog / atmosphere / clouds: N/A — none can run with the temporal scaler; the denoised case needs pre-exposure 1 (all three off).
-- mirrored instances: N/A. runtime activation: 22 (the extra write appears and disappears with the pass).
+- mirrored instances: N/A. runtime activation: 22 (the extra write appears and disappears with the pass,
+  which is present only when its pipelines are final, R7 / R20).
 - partial render: N/A — no imageblock change. async-compute and graph-transients: `reactive-pane` with each flag, 0 ULP.
 - scenes without the feature: no composite, the mask is the resolve's: `tools/f15_reactive_check.py` and `tools/f7_f8_check.py
   --quality` states unchanged, `visual_check` 0 px.
@@ -93,7 +94,11 @@ Determinism: bit-reproducible.
 Cost: one R8Unorm texture at backing size (2 MiB at 1080p) and one extra read / write in the composite, only in the two MetalFX modes:
 estimate below 0.02 ms; inside "Transparency pass present" (<= 0.40 ms, <= 20 MiB, decision 13). D2: not affected (native upscaler, no
 blended material); band not required (no code Sponza runs changes).
-Commands (runner takes the lock; captures `--pipeline-sync`):
+Commands (runner takes the lock; captures `--pipeline-sync`; command lines checked against `src/core/launch_options.cpp`, R19:
+`--upscaler temporal` is accepted only without any F10+ lighting, atmosphere, fog or cloud flag, `:1360`; `--metalfx-native-diagnostic`
+requires `--lighting-denoise metalfx` and `--frames`, `:1366-1367`, and excludes `--upscaler temporal`, `:1365`; `--lighting clustered`
+requires `--rt on`, `:1371-1372`; `--reflections off` with `--lighting-denoise metalfx` is outside the environment rule, `:1391`;
+the `reactive-off` control in the denoised mode is accepted by 03's round-2 refusal):
 - `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (5 min CPU)
 - `python3 -I tools/f16_check.py --run --expect green --only reactive-pane --only reactive-pane-denoised --out build/f16-check/t20a`
   (rigs, `/bg=1` twins, 2 controls, native and overflow variants: 9 captures of 16 frames, 1 min GPU); `--family apple9 --only
@@ -108,3 +113,14 @@ motion vectors for transparents (declared: none); the rough-glass history of F15
 Round 1 changes: M2/A6 (the B3 exclusion implemented here: reactive 1 under coverage with the denoised scaler, tested as
 `reactive-pane-denoised`; no reference to ticket 21 left), N10 (unlit panes; additive rows declared), the extra write keyed on launch
 constants and on `denoised_->ready()` (no new graph-key member), split from 20 (part a), N2, A11, N17 (01, 04).
+
+## Round 2 changes
+
+- M2 / R19: the negative control `reactive-off` of `reactive-pane-denoised` runs with `--lighting-denoise metalfx --upscaler native`,
+  which 03's round-1 refusal ("`reactive-off` without `--upscaler temporal`") rejects; 03's round-2 refusal is "without
+  `--upscaler temporal` or `--lighting-denoise metalfx`", so the control can fail by measurement.
+- R1: the composite's reactive input / output bindings are 02's composite-table slots `TF_COMPOSITE_REACTIVE_IN` /
+  `TF_COMPOSITE_REACTIVE_OUT` (requested from 02); every other field is cited from 02.
+- m7 / R27: the reactive support ids are named with their 03 spelling and first verified here (03 to rename "20" to 20a in its table).
+- R7 / R20: presence (and with it the extra reactive write) follows 22's final-pipeline rule.
+- R19: command lines checked against the launcher.

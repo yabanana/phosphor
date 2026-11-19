@@ -1,6 +1,6 @@
 # 09a: Transparency pass core (part a): the pass, the blending-array clear and resolve, the composite
-Roadmap: F16.1   Blocked by: 07 — the pass declares its explicit imageblock through `PassBuilder::setExplicitImageblock` and the cache checks the sample length; 08 — blended instances must have left the opaque list, or the identity below cannot hold; 03 — `--transparency`, `--oit-debug` and the `transparency` report object; 04 — the rigs and the runner; 01 — lock, base references, band tool   Blocks: 09b, 10, 12, 13b, 20, 22, 23b
-Status: ready (round 1 corrected) — nothing written yet. Ticket 09 is split in two parts of about one agent-day each (09a here, 09b draws
+Roadmap: F16.1   Blocked by: 07 — the pass declares its explicit imageblock through `PassBuilder::setExplicitImageblock` and the cache checks the sample length; 08 — blended instances must have left the opaque list, or the identity below cannot hold; 03 — `--transparency`, `--oit-debug` and the `transparency` report object (`pass_present`, `deferred_frames_total`); 04 — the rigs and the runner; 01a — lock, band tool, `tools/f16_exact.sh`; 01b — base references   Blocks: 09b, 10, 12, 13b, 20a, 22, 23b
+Status: ready (round 2 corrected) — nothing written yet. Ticket 09 is split in two parts of about one agent-day each (09a here, 09b draws
 and OIT-1 / OIT-2); 09b starts when 09a is green.
 
 Objective: on the visibility path, a scene with a referenced blended instance gets the standalone raster pass "Transparency" (tile 32×16,
@@ -12,15 +12,30 @@ without the blended instances, and a scene without blended instances has neither
 Contracts touched:
 - New module `src/platform/metal/transparency_passes.{h,cpp}` (`TransparencyPasses`), pattern of `AtmospherePasses`
   (`atmosphere_passes.h:32-35`: `prepareFrame`, `addToGraph(graph, hdr, depth) -> TextureRef`, `bindFrame`, `version()`), plus
-  `present()`, `fillReport(TransparencyReport&)`. Source list `cmake/App.cmake:217` (next to `atmosphere_passes.cpp`); shaders are
-  globbed (`cmake/App.cmake:53`): new `shaders/transparency.metal`.
+  `requestAll(bool loading)`, `passReady()`, `present()`, `fillReport(TransparencyReport&)`. Source list `cmake/App.cmake:217` (next to `atmosphere_passes.cpp`); shaders
+  are globbed (`cmake/App.cmake:53`): new `shaders/transparency.metal`.
+- **Requests, readiness and presence (directives R7, R20; OIT reviews B1, m10).** Construction does not request anything.
+  `requestAll(bool loading)` requests the module's request list: this ticket's three pipelines below, plus the fragment pipelines that
+  09b, 13b and 14a register in the list in their own tickets. The engine calls it (wiring and timing are ticket 22's): at scene load with
+  `loading = true` when the scene declares a blended material (`SceneStore::blendMaterialCount() > 0` after `build()`: prewarm, final
+  before the first frame, decision 11 / R7 "declared scenes never defer"), and with `loading = false` on the first frame that has a held
+  BLEND edit (06). A featureless scene therefore requests nothing: `pipelines.requests` equals main's (22's absence check).
+  `passReady()` = the clear, resolve and composite handles are all `PipelineCache::isFinal` (precedent
+  `src/platform/metal/visibility_renderer.cpp:220`). `present()` = `options.transparency` effective AND `blendedInstanceCount() > 0` (06:
+  applied bits only) AND `passReady()`. When content exists but `passReady()` is false, the passes are absent this frame (no pass ever
+  binds a non-final pipeline, `feature_pipelines.h:50`; no empty encoder: the clear and the resolve always record) and
+  `transparency.deferred_frames_total` counts the frame. A transparent draw whose own pipeline is not final is skipped and counted
+  (`transparency.deferred_draws`, 22): with 06's gate, which 22 opens only when its `transparencyReady()` (`passReady()` AND every
+  fragment pipeline of the request list AND 08's / 13a's / 18a's / 18b's readiness) holds, this happens only after a run-time feature
+  change of an already applied material.
 - `src/app/engine.cpp`: construction after the atmosphere module (`:370-371`) when `visibility && options_.transparency`; `prepareFrame`
   next to `:1829` with `store.blendedInstanceCount()` (ticket 06; presence = referenced instances), render and backing sizes
   (`:1608-1609`); declaration after the atmosphere line (`:2420`) and before the MetalFX denoised block (`:2424`): `if (transparency_ &&
   transparency_->present()) visibility_->replaceColor(transparency_->addToGraph(frameGraph_, visibility_->color(),
   visibility_->depth()));` (`VisibilityRenderer::replaceColor/color/depth`, `visibility_renderer.h:103-110`); `bindFrame` next to `:1945`;
-  the graph key gains `transparency_->version()` (`engine.h:293-316`, built at `engine.cpp:1885-1905`) — static presence here, run-time
-  flips are ticket 22.
+  the graph key gains `transparency_->version()` (`engine.h:293-316`, built at `engine.cpp:1885-1905`), which changes whenever `present()`
+  flips (the only graph-key member of the Transparency module: 22 adds none, OIT review m15) — run-time flips and their hitch gate are
+  ticket 22's.
 - Graph (spec "Graph passes and barriers"; rules of `barrier_plan.h:9-85`):
   - "Transparency", `PassType::Raster`, `setTileSize(32, 16)`, `setStandalone()` (`render_graph.cpp:129-147`),
     `setExplicitImageblock(sizeof(OitBlendingArray) = 48)` (ticket 07; group sample length 48 + 8 = 56): `createTexture("Transparent
@@ -56,12 +71,14 @@ Contracts touched:
   transparent kinds; the targeted archive filter selects `--constant 28`), all final-only):
   `{transparency_clear_rows}` kind `Tile`, `output(0, RGBA16Float)`, `imageblockSampleLength 56`; `{transparency_fullscreen_vs,
   transparency_resolve_fs}` kind `Render`, `output(0, RGBA16Float)`, `imageblockSampleLength 56`; `{transparency_composite}` kind
-  `Compute` (one variant: the HDR is a `read_write` texture of `float` for both formats). Targeted archive update: 3 descriptors.
+  `Compute` (one variant: the HDR is a `read_write` texture of `float` for both formats). Requested as stated under "Requests, readiness
+  and presence". Targeted archive update: 3 descriptors.
 - Parameters: `GPUTransparencyParams` (ticket 02, 144 B) uploaded per frame through `context.frameUploads()`: `width/height`
   (accumulation), `regionWidth/Height`, `debugMode`, `rows = 4`, `corrupt` (ticket 03 index, 0 here). Argument table "Transparency
   arguments" created with ticket 02's bind counts (`TF_BUFFER_BIND_COUNT` 28, `TF_TEXTURE_BIND_COUNT` 10); the composite's compute table
   binds `TF_PARAMS` at the same slot. No new GPU struct.
-- Report (ticket 03 fields): `transparency.requested/effective/reason`, `pass_present`, `rows`, `tile_width`, `tile_height`.
+- Report (ticket 03 fields): `transparency.requested/effective/reason`, `pass_present`, `deferred_frames_total`, `rows`, `tile_width`,
+  `tile_height`.
 
 F16 path matrix:
 - meshlet: `oit-planes-4`, `oit-quads` identity gate below. indexed overflow: N/A until 13b (the pass draws nothing in either path here).
@@ -75,7 +92,10 @@ F16 path matrix:
   custom denoiser and native upscale (`metalfx_denoise.cpp:324-334`): identity on `oit-planes-4` with that option; the reactive-1 rule of
   directive A6 and its test are ticket 20's.
 - fog/atmosphere/clouds: identity with `--atmosphere on --fog on --clouds on` (render-size HDR: the composite runs at the incoming size).
-- mirrored instances: N/A (no draws). runtime activation: N/A (22). partial render: N/A (12, no geometry).
+- mirrored instances: N/A (no draws). runtime activation: a declared scene never defers — `oit-planes-4` without `--pipeline-sync` and
+  with `--no-pipeline-archive` (cold compiles) still has the passes from frame 0 (prewarm with `loading = true`) and
+  `deferred_frames_total == 0`; the not-ready branch is exercised by the local patch of the gate below; run-time edits, the gate and the
+  hitch are 22's. partial render: N/A (12, no geometry).
 - async-compute and graph-transients: identity with each flag (the accumulation target is a transient); split encoding N/A (it acts only
   on the indexed Forward pass, decision 11).
 - scenes without the feature: `oit-backdrop`, the 8 `visual_check` benches, Sponza D2: no "Transparency" in `--dump-graph`,
@@ -94,6 +114,11 @@ Gates (no decision-12 id applies: OIT-1 / OIT-2 are 09b's):
       `--dump-graph` and `pass_present: true`.
 - [ ] API + shader validation (`MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`) on `oit-planes-4`: 0 messages, `fallbackDraws == 0`, `GPU
       allocations 0` in measured frames (O7).
+- [ ] Requests and readiness (R20, m10): `oit-backdrop` and the 8 `visual_check` benches request no Transparency pipeline (the report's
+      `pipelines.requests` equals the base binary's); `oit-planes-4` declared at load with `--pipeline-sync` has `deferred_frames_total ==
+      0` and the passes from frame 0 — negative control: the same declared run with the prewarm replaced by a non-blocking request and
+      `--no-pipeline-archive` (local patch, recorded) reports `deferred_frames_total > 0` and still 0 validation messages (the passes are
+      absent, never empty).
 Ticket acceptance:
 - [ ] The cache logs no sample-length refusal (ticket 07): declared 56 == `imageblockSampleLength()` of the tile and resolve pipelines.
 - [ ] Cost of "Transparency" + "Transparency composite" with no draw at 1920×1080 measured and recorded in `docs/perf-log.md`, compared with
@@ -120,7 +145,7 @@ Timebox and fallback: one day. If the graph refuses the in-place read-modify-wri
 HDR (no precedent in `shaders/`: `rg access::read_write shaders` finds nothing) fails validation, the composite writes a new texture
 "Transparency composed HDR" with the incoming descriptor (pattern `reflection_passes.cpp:476-479`), declared cost +0.15 ms at 1080p.
 Out of this ticket: transparent draws, row insertion, OIT-1 / OIT-2 (09b); overflow mark and counters (10); reactive mask and the MetalFX
-denoised reactive-1 rule (20); runtime activation and deferred draws (22); lighting (14); fog (17).
+temporal denoised reactive-1 rule (20a); the BLEND gate (06), its driver, the toggle and deferred draws (22); lighting (14a); fog (17).
 
 ## Findings recorded while writing
 
@@ -135,3 +160,16 @@ denoised reactive-1 rule (20); runtime activation and deferred draws (22); light
   reactive-1 rule is 20's), M5b (presence from `blendedInstanceCount()`), B3 / A1 (band text), M1 (resolve written on the eight named
   members); the composite clamps at 0 (spec, decision 07 5b); pipelines carry `TRANSPARENCY_FRAGMENT` (N6).
 - Dependencies (N17): blocked by 01, 03, 04, 07, 08.
+
+## Round 2 changes
+
+- OIT review B1 / directives R7, R20: `passReady()` (clear, resolve, composite final) and `present()` = effective ∧ applied blended
+  instances ∧ passReady; content without readiness makes the passes absent and is counted in `transparency.deferred_frames_total`; 22
+  composes `transparencyReady()` from it to open 06's gate; `requestAll(bool loading)` is the request entry 22 calls. The empty-encoder
+  case of B1 cannot occur.
+- OIT review m10: pipelines are requested only for a declared scene (prewarm, `loading = true`) or on first demand; featureless scenes
+  request nothing (gate with negative control).
+- OIT review m15: `transparency_->version()` is the module's only graph-key member; 22 adds none.
+- Blocks renamed for the split tickets (20a); Blocked by split into 01a / 01b (R6). Directive R19: the matrix runs (`--rt on`,
+  `--upscaler temporal`, `--lighting-denoise metalfx`, `--atmosphere on --fog on --clouds on` on the environment-0 OIT rig) are accepted by
+  `src/core/launch_options.cpp:1332-1373,1391`.

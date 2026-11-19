@@ -2,9 +2,10 @@
 Roadmap: F16.4 / F8.7 (the decal clip joins the motion-quality suite, `docs/ROADMAP.md:458`)
 Blocked by: 04 — `tools/f16_clip_check.py` (plan / run / evaluate, GPU lock, `tools/temporal_light_metrics.py`, the F13.6 thresholds)
 and the bench class `TransparencyValidation` that holds the clip rig (directive N4); 38b1 — the decal function at the resolve and
-guides sites (the code under test). Ticket 01 (GPU lock, base references) is a transitive dependency through 38b1.
+guides sites (the code under test); 03 — `--debug-decals-corrupt stale | after-guides`. Ticket 01a (GPU lock) is reached through 04
+and 38b1 (transitive, no separate edge).
 Blocks: 45, 46
-Status: ready (round 1 corrected)
+Status: ready (round 2 corrected)
 
 Objective: one decision, backed by a clip: do the lighting histories recover within the F13.6 gates when a decal appears, moves and
 disappears, with the product code of 38b1 (outcome A: nothing to add), or only with the fixed fallback, a per-pixel decal revision
@@ -36,8 +37,8 @@ folded into `materialRevision` of the guide (outcome B: implemented and gated he
     channel from the receivers (five MRTs, all used: `receiverDesc`, `src/platform/metal/direct_lighting_passes.cpp:67-70`); it would
     recompute the key from the world-position texture it already reads (texture 5, `lighting_guides.metal:83`) and the slot of the keys
     texture (texture 10) with the same loop, behind `DECALS` on the pack kernel (one more descriptor, constant 29). This part is needed
-    only once overflow frames are decorated (38c): before 38c every overflow frame serves `DECALS`-free handles (38b1's rule) and
-    `historyEpoch` is the right word. It is implemented here if 38c has landed; otherwise see Proposed additions.
+    only once overflow-drawn pixels are decorated (38c): before 38c those pixels are undecorated (38b1's interim rule, directive R28),
+    so `historyEpoch` is the right word for them. It is implemented here if 38c has landed; otherwise see Proposed additions.
   - Readers of `GPUDISurface::materialRevision` (`src/renderer/gpu_types.h:1016`), all "not equal -> reject":
     `shaders/denoise.metal:121-122` (history compatibility) and `:214` (store), `shaders/denoise.metal:514`, `shaders/restir_common.h:
     447-450` (temporal reuse); CPU twins `src/renderer/denoise_settings.cpp:54, 109`, `src/renderer/reservoir.h:106` (unchanged: they
@@ -131,9 +132,15 @@ Ticket acceptance:
 Outcome A can pass: the denoiser already rejects history on a normal change, but a colour / roughness decal changes neither normal,
 slot nor depth (`shaders/denoise.metal:121-131`), and the DI signal is not demodulated by albedo, so the old albedo stays in the history
 until the blend factor washes it out; whether that is within 4 frames and 0.06 is exactly what the probe measures (the footprint moves 3
-pixels per frame: every frame has a leading and a trailing strip). Outcome B resets those strips: recovery is immediate by construction
-(history length 0), at the price of 1 spp noise in a moving footprint; if the flicker bound then fails on R_path, the ticket is partial
-and goes back to the owner with the numbers (K2), no threshold moves.
+pixels per frame: every frame has a leading and a trailing strip). Outcome B resets more than those strips (review round 2 m15): the key
+hashes all 32 words of a free row, matrix included, so a moving free decal changes the key of EVERY pixel it covers in EVERY frame:
+the lighting histories of the whole footprint are reset each frame of the motion (history length 0 on the 1.0 m x 1.0 m footprint,
+of the order of 15 000-25 000 pixels at 1280x720, for frames 60-179), not only the leading and trailing strips. Recovery after the stop (frame 180) is
+immediate by construction, but during the motion the footprint shows the 1 spp noise of `decal-raw` with the denoiser's spatial pass
+only: the residual-flicker gate on R_path (mean <= 0.02) is the expected failure mode of outcome B, and the expected flicker is of
+the order of `decal-raw`'s on that ROI (reported next to it). If the flicker bound then fails on R_path, the ticket is partial and goes
+back to the owner with the numbers (K2), no threshold moves. An attached decal (41) keeps its key while its instance moves (the
+matrix words are skipped), so the full-footprint reset concerns free moving decals only.
 The control discriminates by construction: in the strips the stale decal shows exactly the previous frame's reference, so the error E
 equals the reference change D there and the error-change ghost is 1 on those pixels (`temporal_light_metrics.py:146-160`); R_path is
 the swept footprint plus 4 px, so the strips are a large share of its change energy.
@@ -182,6 +189,10 @@ case that reads denoiser histories through the same compatibility test).
 Clips for blended surfaces and particles (tickets 20, 35); the clip tool itself (04). Normal-channel decals in the clip (a normal change
 is already a history key). A reactive-mask rule for the MetalFX temporal path (declared limitation).
 
+## Names cited from 03 (review round 2 m5)
+- Fallback-only support id `attached_decal_local_transform_change_not_a_history_revision` (03, `decals` entry): added to the entry and
+  to 03's literal test list in the same commit as outcome B, never otherwise (outcome A has no rule to declare).
+
 ## Proposed additions (for the planner)
 - If outcome B is adopted before 38c lands, 38c must carry the overflow-pack key recompute (`lighting_guides.metal:95`) and the
   forced-overflow revision-word check; the planner should record that conditional item on 38c.
@@ -201,3 +212,15 @@ is already a history key). A reactive-mask rule for the MetalFX temporal path (d
 - m5: decal cost re-measured on the single rig `cost-decals` (37).
 - Citations re-verified: `temporal_light_metrics.py:127, 146-160`, `f13_f14_check.py:28-29`, `f15_clip_check.py:55, 159, 240-242`,
   `denoise.metal:121-122, 214, 514`, `restir_common.h:447-450`, `visibility_resolve.metal:515`, `lighting_guides.metal:82-95`.
+
+## Round 2 changes
+- Review round 2 m15: outcome B's feasibility states the full-footprint history reset of a moving free decal (all 32 words hashed),
+  its 1 spp cost over the whole footprint during the motion and the expected flicker (of the order of `decal-raw`), not only the strips.
+- Review round 2 m5: the attached-row exception of outcome B cites 03's fallback-only id
+  `attached_decal_local_transform_change_not_a_history_revision`.
+- Directive R28: the pre-38c overflow statement follows 38b1's interim rule (overflow-drawn pixels undecorated), not "DECALS-free
+  frames".
+- Dependencies: 03 named (control kinds); 01a reached through 04 / 38b1 (stated). R19: the clip configuration (`--rt on`, RT
+  reflections and RTAO with `--rt on`, `src/core/launch_options.cpp:1364,1371-1372`; `--debug-lighting 1` with a lighting path; GI with
+  ReSTIR, `:1424-1425`) and the control arm (`--lighting-denoise off` with `--reflections rt`: no environment rule applies, `:1391`
+  concerns reflections off only) are accepted.

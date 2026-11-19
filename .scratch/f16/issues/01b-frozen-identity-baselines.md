@@ -1,0 +1,99 @@
+# 01b: Frozen native and forced-Apple9 identity baselines of main 06750122
+Roadmap: method (F16.1–F16.4)   Blocked by: 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/f16_apple9.sh`, `tools/f16_corpus_freeze.sh` run every step below   Blocks: every ticket that states "0 px", "0 ULP", "state unchanged" or a forced-Apple9 identity against main (02–46, directives N2, N17)
+Status: ready (round 2 corrected) — nothing built or captured yet. Split from ticket 01 (directive R6): the baselines half, about one
+agent-day of wall time (≈ 5 h of GPU).
+
+Objective: a frozen clone of main 06750122 (`build/f16-base/`, sha256 of phosphor, metallib and archive in
+`build/f16-base/binaries.sha256`) and its artefacts, native and forced Apple9 (directive N2), against which every later ticket states
+"0 px", "0 ULP" or "state unchanged"; every step reproduces the F15 record (`docs/F15_HANDOFF.md:284-305`) or is reported as a
+difference of main.
+
+Contracts touched (no file under `src/`, `shaders/`, `cmake/` changes): outputs only, under `build/f16-base/`, `build/f16-baseline/`,
+`build/reference-f16-base/`, `build/reference-f16-base-apple9/`; one manifest `build/f16-baseline/MANIFEST.json` (sha256 of every output
+file, the commit, the binary hashes, the corpus hashes checked against `tools/khronos_corpus.json`, the Sponza sha256). Consumers: tickets
+02–46 (`Identity:` and forced-Apple9 lines), `tools/f16_check.py` (04: `--family apple9` compares against these), 43 (corpus baseline),
+46 (final battery).
+
+F16 path matrix: meshlet, indexed overflow, `--rt on/off`, reconstruction, fog/atmosphere/clouds — every one of them is covered by the
+captured suites as F15 left them (`visual_check` 8 benches, the five exactness cases, the corpus, `f15_check`, the F13/F14 corpus, the
+three F15 overflow scripts through `f15_check`); forced Apple9 — this ticket captures the forced baselines (N2); mirrored instances,
+runtime activation, partial render — N/A, no engine change; async-compute and graph-transients — `visual_check` references are compared
+under both flags by later tickets (same references, the flags are 0 px on main); scenes without the feature — this ticket IS that
+baseline (0 px by construction: `git diff --stat 06750122 -- src shaders cmake CMakeLists.txt` empty).
+
+Reference: the F15 closure record (`docs/F15_HANDOFF.md:284-305`, battery on af1a2b5 = 06750122's code) for every step.
+
+Gates (no decision-12 id: reproduction of a recorded state):
+- [ ] Every step below reproduces the F15 record; in particular the six forced-Apple9 scenarios at 0 px native vs apple9 with
+      `--pipeline-sync`, 0 fallback draws, 0 validation lines (`build/a9-sync` of F15) — negative control: the same six without
+      `--pipeline-sync` show fallback draws on the native side (the F15 battery limit, `docs/F15_HANDOFF.md:307-319`), proving the
+      comparison is sensitive to compile timing.
+- [ ] Every forced-Apple9 record carries `hardware.effective_capabilities` = apple9 and `fallbackDraws == 0` — negative control: the
+      `--force-family` flag removed from one `f16_exact.sh` case (local run, not kept) must give `effective_capabilities` = apple10.
+- [ ] The manifest verifies (`shasum -a 256 -c`) after the last step — negative control: one byte changed in a copy of one PFM fails it.
+
+Identity: 0 px by construction (no engine source changed); resolve module N/A.
+Determinism: the captures are bit-reproducible with `--fixed-timestep` and `--pipeline-sync` (F15 battery); the six forced-Apple9 runs
+without `--pipeline-sync` are not (the control above).
+Cost: no engine cost. About 5 h of GPU, dominated by the F13/F14 corpus (2 h 45 min in F15, `docs/F15_HANDOFF.md:280`), `f15_check`
+(33 min of captures) and the forced-Apple9 set (≈ 25 min).
+Commands (base binary only; every GPU command through `python3 tools/gpu_lock.py …` unless the tool takes the lock itself; battery:
+`python3 tools/battery_pause.py --status` before each block and `--rest 120 --low 40 --high 60` between blocks; AC power, display on):
+0. Frozen clone, from a separate worktree at 06750122: `cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build
+   build/release -j 8`, copied to `build/f16-base/` with `shasum -a 256 phosphor shaders/phosphor.metallib
+   shaders/phosphor-archive.metallib > build/f16-base/binaries.sha256` (≈ 15 min CPU).
+1. `BENCH8_ARGS="--instances 100000" python3 tools/gpu_lock.py tools/visual_check.sh <base build dir> build/reference-f16-base --update`
+   (Release; captures are comparable only in the same mode, CLAUDE.md F5 note), about 3 min.
+2. `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/f16-base build/f16-baseline/exact`, about 2 min, API validation only. Cases
+   (all with `--fixed-timestep --offscreen --no-ui --no-vsync --no-gpu-timing --render-path visibility --warmup 48 --frames 1 --capture
+   X.png --capture-linear X.pfm`): `sponza-d2` = the D2 scene flags of 01a at `--resolution 1280x720 --day-length 64`; `cornell-restir` =
+   `--bench 6 --rt on --shadows rt --lighting restir --gi ddgi --reflections rt --ao rtao --lighting-denoise custom --resolution 960x540`;
+   `cornell-clustered-ssr` = `--bench 6 --rt on --lighting clustered --gi cache --reflections ssr --ao gtao --resolution 960x540`;
+   `manylights-restir` = `--bench 5 --rt on --lighting restir --reflections probes --resolution 960x540`; `grid-sky` = `--bench 2
+   --atmosphere on --fog on --clouds on --start-hour 15.5 --resolution 960x540` (the F15 cases, accepted by the launcher as they ran in F15).
+3. Forced-Apple9 baselines (directive N2; every later forced-Apple9 identity compares against these, never against the native run where
+   Apple9 changes presets — denoiser, ReSTIR, DDGI grid, fog):
+   `EXTRA="--force-family apple9 --pipeline-sync" python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/f16-base build/f16-baseline/exact-apple9` (2 min);
+   `EXTRA_ARGS="--force-family apple9 --pipeline-sync" BENCH8_ARGS="--instances 100000" python3 tools/gpu_lock.py tools/visual_check.sh <base build dir> build/reference-f16-base-apple9 --update` (3 min);
+   `python3 tools/gpu_lock.py zsh tools/f16_apple9.sh build/f16-base/phosphor build/f16-baseline/apple9-f15` (the six F15 scenarios,
+   native and apple9, ≈ 3 min) and `python3 tools/gpu_lock.py zsh tools/f16_apple9.sh build/f16-base/phosphor
+   build/f16-baseline/corpus-apple9 --corpus <approved corpus copy>` (24 models, ≈ 10 min). The control: `tools/f16_apple9.sh` with
+   `NO_SYNC=1` on the six scenarios (≈ 3 min).
+4. `python3 -I tools/f15_corpus.py --run --binary build/f16-base/phosphor --corpus <approved corpus copy> --out build/f16-baseline/corpus`
+   (24 models, about 10 min). The corpus is not downloaded again (owner batch I1): the existing copy is verified against the hashes of
+   `tools/khronos_corpus.json` first.
+5. `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --expect green
+   --binary build/f16-base/phosphor --out build/f16-baseline/f15-check --reference-cache <F15 round-5 output>` (287 captures, 33 min of
+   GPU). Expected exit 1 with exactly the F15 final state (RED only by `aniso-narrow-sun` and `combo-all-lobes-env`,
+   `docs/F15_HANDOFF.md:302`); the per-key state table and every `engine.pfm` are the baseline.
+6. F13/F14 corpus (review m8: written out), `zsh tools/f16_corpus_freeze.sh build/f16-base/phosphor build/f16-baseline/f13-f14` (01a),
+   which runs, in this order:
+   `python3 -I tools/f13_f14_check.py --binary build/f16-base/phosphor --out build/f16-baseline/f13-f14 --roi-config
+   <CLIPS>/roi-config-d4-fallback.json` (plan, frozen manifest);
+   `python3 -I tools/f13_reference_clip.py refs build/f16-baseline/f13-f14/frozen-manifest.json --case mirror-raw=<CLIPS>/mirror-k8/clip-k8
+   … (the 18 `--case` arguments of `f15_corpus_closure.sh:12-16`: mirror, roughness, moving-light, disocclusion × raw / custom /
+   rt8-control; metalfx-fallback; rough-emitter × raw / custom / rt8-control / ssr-custom; probe-box-t0, negative-f13-probe-parallax,
+   probe-box-rt-capture; ao-cavity-gtao, ao-cavity-rtao) --out build/f16-baseline/f13-f14/refs.json`;
+   `python3 -I tools/f13_f14_check.py --run --manifest build/f16-baseline/f13-f14/frozen-manifest.json --out build/f16-baseline/f13-f14
+   --references build/f16-baseline/f13-f14/refs.json` (the tool holds the lock; exit 4 = busy, retried after 60 s). `<CLIPS>` = the
+   main checkout's `build/f13-reference-clips-20261110` (the F15 closure's references, `docs/F15_HANDOFF.md:305`). About 2 h 45 min;
+   expected exit 0 with the F15 record (control 30 / 30, cross-check 2 / 2, full-rate-pair 17 / 17, functional 13 / 13,
+   independent-clip 12 / 12, numerical 14 / 14, repeatability-pair 1 / 1); the per-case states are the baseline.
+7. `python3 tools/gpu_lock.py tools/hitch_check.sh <base build dir>` and `python3 tools/gpu_lock.py tools/archive_check.sh <base build dir>
+   build/reference-f16-base` (expected 0 hitches, 21 / 21 archive hits; about 10 min).
+A step whose result differs from the F15 record is reported as a difference of main, not absorbed.
+Timebox and fallback: one day of wall time; no fallback: a failed step is reproduced and explained first (CLAUDE.md rule 1).
+Out of this ticket: the tools (01a); every F16 comparison against these baselines (02–46); the D2 numbers (01a).
+
+## Round 1 changes (as ticket 01)
+
+- Directive N2: forced-Apple9 baselines of 06750122 with `--pipeline-sync` (exactness, `visual_check`, the six F15 scenarios, the corpus
+  rig) and the tool `tools/f16_apple9.sh`.
+- Directive N17: this ticket blocks every capturing or measuring ticket.
+
+## Round 2 changes
+
+- Directive R6 / OIT review m8: split from 01 with its own status line; step 6 written out (`tools/f16_corpus_freeze.sh` of 01a and the
+  three commands it runs); step 0 (the frozen clone) made explicit; the forced-Apple9 effective-family check and the manifest check
+  added as gates with controls.
+- Directive R19: the five exactness cases are the F15 command lines that ran on 06750122 (accepted by the launcher).

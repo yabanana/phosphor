@@ -1,6 +1,6 @@
 # 18a: Ray and light-list rules of blended instances (SHD-1, SHD-3)
-Roadmap: F16.1   Blocked by: 06 — `MATERIAL_FLAG_BLEND` on the GPU material and the scene's blended counts; 08 — blended instances out of the visibility buffer (`blend-ghost` needs the pane drawn by nothing opaque); 09b — the pane drawn by the Transparency pass and the identity composite of 09a; 04 — the bench room helper and `tools/f16_check.py` (`blend-ghost` keys); 03 — `--debug-transparency-corrupt caster-opaque|tlas-opaque` (see Proposed additions); 01 — GPU lock, baselines, band tool   Blocks: 18b (the `coverage` caster kind and the F15 runner keys written here), 44, 45
-Status: ready (round 1 corrected). First of two files split from ticket 18 (18a rays, light list, RT proxy, CPU check; 18b CSM);
+Roadmap: F16.1   Blocked by: 06 — `MATERIAL_FLAG_BLEND` on the GPU material, the scene's blended counts and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name); 02 — the debug constants `RT_CORRUPT_BLEND_OPAQUE` (4) and `RT_TRANSMITTANCE_BLEND_OPAQUE` (`1u << 2`) and the option indices `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) / `_TLAS_OPAQUE` (8) (02's round-2 names, R1); 08 — blended instances out of the visibility buffer (`blend-ghost` needs the pane drawn by nothing opaque); 09b — the pane drawn by the Transparency pass and the identity composite of 09a; 04 — the bench room helper and `tools/f16_check.py` (`blend-ghost` keys); 03 — `--debug-transparency-corrupt caster-opaque` (SHD-1 and, through 18b, SHD-2) and `tlas-opaque` (SHD-3), 03's names; 01 — GPU lock, baselines, band tool   Blocks: 18b (the `coverage` caster kind and the F15 runner keys written here), 44a, 45
+Status: ready (round 2 corrected). First of two files split from ticket 18 (18a rays, light list, RT proxy, CPU check; 18b CSM);
 about one agent-day.
 
 Objective: every ray system of decision 10 treats an instance whose material has `MATERIAL_FLAG_BLEND` by one rule — transmitted
@@ -12,8 +12,9 @@ Contracts touched:
 - `shaders/rt_scene.metal:74-76`: instance option NonOpaque (8) also for BLEND (`:69`, double-sided -> no culling, unchanged). Decided
   on the GPU every frame from the material flags: no BLAS / TLAS rebuild (`src/platform/metal/acceleration_structures.cpp:298`,
   `setOpaque(false)`). Control `tlas-opaque`: `GPURtParams::corruption` (read by `rt_write_instances`, `shaders/rt_scene.metal:22-26`;
-  `src/renderer/gpu_types.h:420`, values `RT_CORRUPT_*` `:388-391`) gains `RT_CORRUPT_BLEND_OPAQUE = 4`: BLEND instances keep the Opaque
-  option (4).
+  `src/renderer/gpu_types.h:420`, values `RT_CORRUPT_*` `:388-391`) takes 02's `RT_CORRUPT_BLEND_OPAQUE` (= 4, the next free value
+  after `RT_CORRUPT_BLAS` = 3; 02's round-2 constant, R1), set by `--debug-transparency-corrupt tlas-opaque`: BLEND instances keep the
+  Opaque option (4).
 - `shaders/rt_intersections.metal:115-163` `rt_alpha_generic`: a BLEND branch before the cutoff test: for
   `RT_PROBE_SHADOW_TRANSMITTED` add `ln(max(1 − a, 1e-6))` to the three channels of `payload.lnTransmittance` and return false (`a >=
   1` returns true: a blocker); every other ray type returns false (invisible). `a` = base alpha × base-colour texture alpha at level 0
@@ -21,21 +22,26 @@ Contracts touched:
   `rtCoverageAlpha()`, the cut-out test becoming `rtCoverageAlpha() >= cutoff` with unchanged operations. The duplicate filter
   (`:17-21`, `kRtTransmitList = 8`, `shaders/rt_common.h:29`) is factored out of `rtAccumulateTransmittance` and applied to blended hits
   as to glass. A material that is BLEND and transmissive is handled as BLEND only (decision 10: coverage only; it is drawn by the
-  raster transport). `opaqueAlphaTests` (`:148`, `:187`, "must stay zero") does not count blended instances. Control `caster-opaque`:
-  `GPURtParams::transmittanceFlags` (`gpu_types.h:421`, `RT_TRANSMITTANCE_*` `:401-402`) gains `RT_TRANSMITTANCE_BLEND_OPAQUE = 1u << 2`:
-  the BLEND branch returns true (a blocker) for every ray type.
+  raster transport). `opaqueAlphaTests` (`:148`, `:187`, "must stay zero") does not count blended instances. Control `caster-opaque` (03's value for
+  SHD-1; with RT shadows it acts here, with CSM in 18b): `GPURtParams::transmittanceFlags` (`gpu_types.h:421`, `RT_TRANSMITTANCE_*` `:401-402`) takes 02's
+  `RT_TRANSMITTANCE_BLEND_OPAQUE` (= `1u << 2`, the next free bit; 02's round-2 constant, R1): the BLEND branch returns true (a blocker)
+  for every ray type.
 - `shaders/rt_intersections.metal:167-191` `rt_alpha_lite`: `if (blend) return false;` first: AO (`shaders/ao.metal:25-26`), fog rays
   (`shaders/fog.metal:27-28`), the lite sun kernel, the lite subsurface walk, base `reflection_rt` and the fragment ray of 15a ignore
-  blended casters (decision 06); with `RT_TRANSMITTANCE_BLEND_OPAQUE` set it returns true.
+  blended casters (decision 06); with `RT_TRANSMITTANCE_BLEND_OPAQUE` set (`caster-opaque`) it returns true.
 - Payloads: `RtPayload` stays 128 B (`rt_common.h:47`), `RtPayloadLite` 16 B. The intersection functions are linked in every RT kernel:
   the pin comment `rt_common.h:41-46` applies — re-validate the metal-tt archive translation and the run-time JIT of
   `reflection_rt_lobe` (`--no-pipeline-archive`, PIPELINES failures 0).
 - Kernel serving: the sun kernel is `shadow_sun_rt_lite` unless the feature union has TRANSMISSION
-  (`src/platform/metal/shadow_passes.cpp:123`, `:437`), and the lite entry cannot attenuate. New query
-  `SceneStore::transmittedShadowCasters()` = transmission in the union or a blended instance (06's count), used at
-  `shadow_passes.cpp:437` and at the glass-walk choice `src/platform/metal/visibility_renderer.cpp:216-218`. While the full kernel
-  compiles the lite kernel serves (the existing `transmitPipes.serve` fallback: blended casters cast no shadow in those frames, counted
-  as a fallback use; captures use `--pipeline-sync`). The temporal kernel keeps its scalar history unless the scene has glass
+  (`src/platform/metal/shadow_passes.cpp:123`, `:437`), and the lite entry cannot attenuate. New predicate
+  `transmittedShadowCasters` = transmission in the union, or (transparency effective and 06's `blendedInstanceCount() +
+  heldBlendInstanceCount() > 0`: instances whose material requests BLEND, applied or still held by the R7 gate), passed by the engine to `ShadowPasses` and to the
+  glass-walk choice `src/platform/metal/visibility_renderer.cpp:216-218`, used at `shadow_passes.cpp:437`. Requesting on the
+  *requested* count lets the full kernel compile while a run-time BLEND edit is held: 22's readiness set includes the new accessor
+  `ShadowPasses::coverageSunReady()` (full kernel final, or no RT sun consumer), so the edit is applied only when the full kernel
+  serves and no frame draws a blended caster through the lite fallback. The existing `transmitPipes.serve` fallback (lite kernel,
+  counted fallback use) remains only for the F15 case of a transmission feature appearing at run time; captures use `--pipeline-sync`.
+  With `--transparency off` the requested count is not consulted (no transparency module): F15 kernel choice unchanged. The temporal kernel keeps its scalar history unless the scene has glass
   (`shadow_passes.cpp:380`: coverage is grey). DI, GI and lobe-reflection kernels already trace the full payload.
 - `src/renderer/local_light_scene.cpp:15-18`: skip BLEND materials next to the UNLIT skip (`:17`).
 - `src/renderer/rt_proxy.cpp:366`: protect meshes used by a BLEND material (coverage needs the full mesh's uvs); the refusal of a
@@ -49,15 +55,15 @@ Contracts touched:
 
 F16 path matrix:
 - meshlet / indexed overflow: N/A for the rules (no camera raster path changes); `blend-ghost` also with `--debug-meshlets 1
-  --debug-meshlets-corrupt count` (the pane drawn by 13's indexed path): 0 ULP against `blend-ghost-none` in RT mode A.
+  --debug-meshlets-corrupt count` (the pane drawn by 13b's indexed path): 0 ULP against `blend-ghost-none` in RT mode A.
 - forced Apple9: `coverage-shadow@rt` and `blend-ghost` (mode A with DDGI on the reduced grid) with `--force-family apple9
   --pipeline-sync`, each against its own forced twin (N2: SHD-3 compares two forced runs; SHD-1 against the analytic truth).
 - `--rt on/off`: this ticket is the RT half; the CSM half is 18b.
 - reconstruction: N/A — no reconstruction input changes (the opaque receivers' sun mask is filtered as before).
 - fog / atmosphere / clouds: `blend-ghost` mode A runs with `--atmosphere on --fog on` (RT froxel source: lite rays ignore the pane).
 - mirrored instances: `coverage-shadow` has one pane with scale (−1, 1, 1): coverage does not depend on facing.
-- runtime activation: a material switched to BLEND changes the option on the next "RT instances" pass; 22's `activation-toggle` with
-  `--shadows rt` covers it.
+- runtime activation: the BLEND bit reaches the GPU only when 22's readiness holds (R7, including `coverageSunReady()` with RT
+  shadows); the option changes on the next "RT instances" pass; 22's `activation-toggle` with `--rt on --shadows rt` covers it.
 - partial render: N/A. async-compute and graph-transients: `blend-ghost` mode A with each flag, 0 ULP against plain.
 - scenes without the feature: the new branches are never taken; 0 px on `visual_check`, F13/F14 corpus and `f15_check` states, the 17
   transmission and 8 transmissive-shadow keys of `tools/f15_check.py` green, D2 band.
@@ -119,7 +125,10 @@ Determinism: bit-reproducible with the same seed (no new random number; the accu
 Cost: one flag test per non-opaque candidate hit; the sun kernel with the 128-byte payload only in scenes with blended or transmissive
 casters (+0.06 ms measured for glass on Sponza D2, comment at `shaders/shadows.metal:514-516`). No payload growth. D2 band A/B/A
 **required** (5-replica paired rotation, A1): `rt_intersections.metal` and `rt_scene.metal` are code Sponza runs.
-Commands (GPU lock; every capture `--pipeline-sync`):
+Commands (GPU lock; every capture `--pipeline-sync`; command lines checked against `src/core/launch_options.cpp`, R19: modes A–C
+use `--rt on` with every RT-only flag, `:1364`, `:1371-1372`; `--gi` with a non-legacy `--lighting`, `:1424-1425`; `--gi restir` is refused
+under forced Apple9, `:1427-1428`, so mode C is native only; `--atmo-freeze-clock` with F14; `--debug-rt` / `--rt-probe` with
+`--rt on`):
 - `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (5 min CPU; new cases in
   `tests/test_rt_check.cpp`, `tests/test_rt_proxy.cpp`, `tests/test_transmissive_shadow_validation.cpp`)
 - `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --only
@@ -138,14 +147,20 @@ Timebox and fallback: half a day for a compiler failure of the linked intersecti
 (invisible to every ray, no coverage shadow from rays): then SHD-1 fails and the ticket is partial, back to the owner (item D1); no
 threshold changes.
 Out of this ticket: the CSM depth maps and transmittance map (18b); the ray of transparent fragments (15a); particles in the TLAS
-(excluded, decision 08); decals at secondary hits (excluded); D01 (ticket 44, same shader sites); support-table entries (03); budgets
+(excluded, decision 08); decals at secondary hits (excluded); D01 (ticket 44a, same shader sites); support-table entries (03); budgets
 (45).
-
-Proposed additions (for the planner):
-1. `--debug-transparency-corrupt caster-opaque` (decision-12 controls of SHD-1 and SHD-2: RT `RT_TRANSMITTANCE_BLEND_OPAQUE`, CSM
-   `SHADOW_CORRUPT_BLEND_DEPTH` of 18b) and `tlas-opaque` (SHD-3: `RT_CORRUPT_BLEND_OPAQUE`) in ticket 03's value list, and the three
-   debug constants (existing families, no layout change) in ticket 02's constant list.
 
 Round 1 changes: M3/A5 (SHD-1 and SHD-3 gated verbatim with decision 12's controls; the former "no gate" status and proposed additions
 1 and 3 are removed), M9/N17 (blocked by 04, 08, 09b and 01; the room geometry defined here and shared with 16 through one helper),
 SHD-3 "in every RT mode" made explicit (three modes), N2 (forced Apple9 against a forced twin), split into 18a / 18b.
+
+## Round 2 changes
+
+- M2 / R1: the SHD-1 control is 03's `caster-opaque` (round 2: 03 keeps one name for SHD-1 and SHD-2, index 7, refused without
+  `--shadows rt|csm`), SHD-3's is 03's `tlas-opaque`; the constants `RT_CORRUPT_BLEND_OPAQUE` (4) and `RT_TRANSMITTANCE_BLEND_OPAQUE`
+  (`1u << 2`) are cited from 02 (both values are free in `gpu_types.h:388-391`, `:401-402`); Proposed addition 1 deleted.
+- R7: the sun-kernel choice reads 06's applied + held BLEND instance counts so the full kernel compiles while an edit is held, and
+  `ShadowPasses::coverageSunReady()` joins 22's readiness set (round-2 OIT review B1's list); no lite-kernel frame for a blended
+  caster after a run-time edit; `--transparency off` keeps the F15 choice.
+- Blocks: "44" renamed 44a (D01 edits the same shader sites).
+- R19: command lines checked against the launcher.

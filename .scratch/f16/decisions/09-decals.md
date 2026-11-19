@@ -86,7 +86,10 @@ scene has decals.
 analytic at every site: the world-position derivative per pixel comes from the
 pixel's ray differential intersected with the plane of the geometric normal
 (inputs available at the three sites), transformed by the world-to-decal
-matrix; sampling uses explicit gradients. No raster derivative, no 2×2 quad.
+matrix; sampling uses explicit gradients. No 2×2 quad difference of texture coordinates at any site. Declared exception (audit
+R27, ticket 38c, support id `overflow_fragments_plane_from_triangle_derivatives`): the indexed-overflow fragments obtain the plane of
+the geometric normal from `cross(dfdx(worldPos), dfdy(worldPos))`, a raster derivative of one triangle's interpolant (helper lanes
+run the same primitive, so it never spans a depth discontinuity); the UV gradients are still analytic from the ray and that plane.
 
 **Blending.** Colour, roughness, metallic, occlusion: linear interpolation by
 the decal alpha times opacity, per enabled channel, in table order. Normal:

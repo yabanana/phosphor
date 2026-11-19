@@ -1,6 +1,6 @@
 # 20b: Reconstruction contract (part b): the blended-pane clips and the F8.7 suite (temporal gates)
-Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 04 — `tools/f16_clip_check.py` (plan / run / evaluate, GPU lock, converged control, N4), to which this ticket adds its group; 14a — a lit blended pane for the native clip; 20a — the reactive rule the MetalFX temporal clip judges; 09a — the composite (the `lag` control acts in it); 03 — `--debug-transparency-corrupt lag`, `reactive-off`, `reactive-limit-1`; 01 — GPU lock, baselines   Blocks: 26 (adds the raster-glass ROI to `clip-blend-orbit`), 46
-Status: ready (round 1 corrected). Second of two files split from ticket 20; about one agent-day, most of it GPU time.
+Roadmap: F16.1 (and F8.7, `docs/ROADMAP.md:458`)   Blocked by: 04 — `tools/f16_clip_check.py` (plan / run / evaluate, GPU lock, converged control, N4), to which this ticket adds its group; 14a — a lit blended pane for the native clip; 20a — the reactive rule the MetalFX temporal clip judges; 09a — the composite (the `lag` control acts in it); 03 — `--debug-transparency-corrupt lag`, `reactive-off` and `reactive-limit-1` (03's round-2 value, index 12; refused without `--upscaler temporal`); 02 — `GPUTransparencyParams::reactiveLimit`, `TRANSPARENCY_PARAM_REACTIVE`, `TRANSPARENCY_REACTIVE_LIMIT` (R1); 01 — GPU lock, baselines   Blocks: 26 (adds the raster-glass ROI to `clip-blend-orbit`), 46
+Status: ready (round 2 corrected). Second of two files split from ticket 20; about one agent-day, most of it GPU time.
 
 Objective: a blended pane passes the F13.6 thresholds under a camera orbit in the native lit path (`clip-blend-orbit`, decision 04
 item 5, against the converged control) and in the MetalFX temporal path (`clip-pane-temporal`, unlit panes, N10), and both clips are
@@ -19,9 +19,11 @@ Contracts touched:
 - Negative control of decision 04 for the pane clip: `--debug-transparency-corrupt lag` (03): the composite reads the previous frame's
   accumulation target (a one-frame lag of the transparent composite): the module keeps the target of frame n − 1 (one persistent
   RGBA16F target at the render size, allocated only with the switch, through `context.memory()`), graph import without
-  `ImportPerFrame` (its first access waits for the previous frame).
+  `ImportPerFrame` (its first access waits for the previous frame), bound at the composite's accumulation slot in place of the current
+  target (no new slot).
 - Measured variants of B2 (decision 04: the value is validated by the clip, not assumed): `--debug-transparency-corrupt reactive-off`
-  (mask not raised) and `reactive-limit-1` (`reactiveLimit` 1.0 instead of 0.9).
+  (mask not raised) and `reactive-limit-1` (`reactiveLimit` 1.0 instead of `TRANSPARENCY_REACTIVE_LIMIT`); both are 03's values
+  (`reactive-limit-1`: 03's round-2 value, refused without `--upscaler temporal`; the clip runs with it).
 - No shader, pipeline descriptor or graph change outside the debug switch above.
 
 F16 path matrix:
@@ -34,7 +36,7 @@ F16 path matrix:
   A6; 20a tests the reactive-1 rule).
 - fog / atmosphere / clouds: `clip-blend-orbit` once more with `--atmosphere on --fog on` after 17 (regression, same gates, reported
   if 17 is not merged).
-- mirrored instances: N/A. runtime activation: 22.
+- mirrored instances: N/A. runtime activation: 22 (R7: presence only with final pipelines; no clip covers it).
 - partial render: N/A. async-compute and graph-transients: N/A for clips (20a covers them on the mask).
 - scenes without the feature: `tools/f7_f8_check.py --quality` states of benches 1 and 4 unchanged.
 
@@ -79,7 +81,10 @@ Determinism: bit-reproducible per seed; the clip judgement is statistical only t
 (declared; control self-test).
 Cost: none at run time without the debug switches. GPU time of the ticket: about 50 min (control seeds 8 × 240 frames, candidate,
 control, three F8.7 benches × clips), on AC, one GPU process, battery pauses between groups.
-Commands (the tools take the lock):
+Commands (the tools take the lock; command lines checked against `src/core/launch_options.cpp`, R19: `clip-blend-orbit` uses `--rt on`
+with every RT-only flag, `:1364`, `:1371-1372`, and reflections on, so the environment rule `:1391` does not apply; the `clip-pane`
+variants use no F10+ flag, so `--upscaler temporal` is accepted, `:1360`; `--reference-scale 4` only with native reconstruction,
+`:1295`; `--material-scenario` with `--bench 2`, `:1386`):
 - `python3 -I tools/f16_clip_check.py --run --group control --control-seeds 8 --out build/f16-clip` (8 × 240 frames, about 15 min GPU,
   resumable), then `--run --group blend --out build/f16-clip` (candidate + negative, about 4 min), `--evaluate --out build/f16-clip`
   (CPU)
@@ -87,15 +92,20 @@ Commands (the tools take the lock):
 - `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (3 min).
 Timebox and fallback: one day including the variants. If no `reactiveLimit` in {0.9, 1.0} passes, the result is recorded and the MetalFX
 temporal mode is declared "blended surfaces may ghost under camera motion" only by an owner decision (item B2), never by this ticket.
-Out of this ticket: the reactive rule itself (20a); the raster-glass half of the orbit clip (26); the particle clip (35); the decal clip
+Out of this ticket: the reactive rule itself (20a); the raster-glass half of the orbit clip (26); the particle clip (35b); the decal clip
 (42); the clip tool's skeleton (04); motion vectors for transparents (declared: none); the rough-glass history of F15 (owner C4).
 
-Proposed additions (for the planner):
-1. `--debug-transparency-corrupt reactive-limit-1` in ticket 03's value list (measured B2 variant; it is not a corruption but the
-   switch family is the one the runner already passes).
-2. Ticket 04's reserved key `clip-blend-orbit` is used as named; the F8.7 entry `clip-pane` is new.
+Note: ticket 04's reserved key `clip-blend-orbit` is used as named; the F8.7 entry `clip-pane` is new (added by this ticket to
+`tools/f7_f8_check.py`).
 
 Round 1 changes: N4 / closure M6 (the clip tool is 04's; this ticket only adds its group: the 20 <-> 42 cycle is gone, "Blocks 21, 35,
 42" removed), m4 (the pane clip's negative control is decision 04's one-frame lag; the former proposed addition 1 is removed), N10
 (the MetalFX temporal clip uses unlit panes), M2/A6 (no reference to ticket 21), the PSNR question resolved as the suite's existing
 rule (reported), N2 (no forced-Apple9 converged control: N/A with the reason), split from 20 (part b), N17 (01, 04).
+
+## Round 2 changes
+
+- M2 / R1: `reactive-limit-1` is 03's round-2 value (index 12); Proposed addition 1
+  deleted; the constant and field names are 02's.
+- R19: command lines checked against the launcher (clip, F8.7 variants, forced Apple9).
+- R7 / R20: runtime activation column points to 22's final-pipeline presence.

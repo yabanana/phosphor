@@ -1,10 +1,11 @@
 # 40: Decal normals by surface gradients, and emission (DEC-4, DEC-6 normals)
-Roadmap: F16.4   Blocked by: 01 — GPU lock, base references, `tools/f16_exact.sh`; 03 — `--debug-decals-corrupt normal-lerp |
-emission-guide`; 04 — bench class (rigs below) and the runner key `dec-normal`; 38b1 — hook, decal stage, guide-capture rigs, decal
+Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base
+references `build/reference-f16-base`, `build/f16-baseline/exact`; 03 — `--debug-decals-corrupt normal-lerp |
+emission-guide` and the `decals` support ids cited below; 04 — bench class (rigs below) and the runner key `dec-normal`; 38b1 — hook, decal stage, guide-capture rigs, decal
 reference; 38c — overflow statements and `tools/f16_decal_overflow_check.sh` (DEC-6 normals, E4); 39 — the normal texture is sampled
 with its gradients and `kDecalSampler`
 Blocks: 45, 46
-Status: ready (round 1 corrected)
+Status: ready (round 2 corrected)
 
 Objective: a decal's tangent-space normal bends the shading normal of its receiver as an accumulated volume gradient projected once on
 the surface and added to the receiver's own relief (correct on tilted and curved receivers: DEC-4; the forced-overflow guide normal
@@ -56,8 +57,9 @@ without becoming a light or a DI-emission guide value. One agent-day: the two ch
 - Consumers of the emission: the HDR chain only (and the SSR source, which sees it as ordinary radiance: E3).
 
 ## F16 path matrix
-- meshlet: DEC-4 and the emission items. indexed overflow: DEC-6 normal form on `decal-normal-plane` and `decal-normal-sphere`, E4 on
-  `decal-emission-unlit` through `tools/f16_decal_overflow_check.sh`.
+- meshlet: DEC-4 and the emission items. indexed overflow: DEC-6 normal form on `decal-normal-plane` and `decal-normal-sphere` (mode R:
+  the overflow tool plans the six lit signals), E4 on `decal-emission-unlit` through `tools/f16_decal_overflow_check.sh` (mode U: the
+  tool plans no guide signal, directive R22; E4 reads the HDR pair only).
 - forced Apple9 (N2): `decal-normal-sphere` with `--force-family apple9 --pipeline-sync`: DEC-4 verdict re-evaluated; `guide-normal`
   0 ULP against native (guides read no preset); `fallbackDraws == 0`.
 - `--rt on/off`: DEC-4 runs the R mode (`--rt on`, guide captures); `decal-normal-plane-rtrefl` (X mode: `--reflections rt --ao rtao
@@ -122,11 +124,14 @@ Ticket acceptance (no decision-12 id exists for emission: proposed addition):
       negative control: `--debug-decals-corrupt emission-guide` must fail E2.
 - [ ] E3 `-restir-ssr`: inside the footprint the same difference, max abs <= 1e-4; the reflected footprint on the wall is brighter than
       `-away` (mean difference > 0.05, reported with the control's value, where it must be lower: the composite then subtracts it).
-- [ ] E4 forced overflow: E1 holds on the overflow capture of `decal-emission-unlit` (`forward_surface_fs` path).
+- [ ] E4 forced overflow: E1 holds on the overflow HDR capture of `decal-emission-unlit` against the overflow HDR capture of
+      `decal-emission-unlit-away` (`forward_surface_fs` path; HDR only, R22: the unlit mode has no guides).
 - [ ] Doctests of `decal_math.h`; `tools/f16_exact.sh` 5 PFM byte-identical; API + shader validation clean; `GPU allocations` 0; DEC-1/2/3
       of 38b1 and DEC-5 of 39 still hold.
-- [ ] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` re-measured; `cost-decals/tex=1` with TN bound
-      as well (39's variant) reported next to it.
+- [ ] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` re-measured with the band tool's rotation
+      (directive R24; A `cost-decals/bg=1`); `cost-decals/tex=1` with TN bound as well (39's variant) reported next to it.
+- [ ] D2 band (review round 2 m9): `tools/f16_band.py` defaults (5 replicas, median of the per-replica GPU p95 deltas <= 0.10 ms against
+      main 06750122, absolute <= 16.67 ms, 0 allocations, quiet gate): two guarded statements are added inside `shadeSurface`.
 
 ## Feasibility
 DEC-4: `guide-normal` is float32 (error about 1e-5 deg); the half-float resolve target rounds a unit vector by <= 2^-11 relative
@@ -149,8 +154,10 @@ Bit-reproducible: table order fixes the summation order of `Gsum` and `emissionS
 
 ## Cost
 Estimate: one more texture sample and about 30 flops per covering decal with the normal channel; within "resolve + guides delta <= 0.6 ms"
-on `cost-decals`. D2 band: not run — no statement of Sponza's pipelines changes (both new statements are behind `kDecals`); proof:
-`tools/f16_exact.sh` 5 PFM byte-identical. Struct growth: none (`ShadingResult` unchanged: the emission is folded into `color`).
+on `cost-decals`. D2 band: run (review round 2 m9; both new statements are behind `kDecals`, but inside `shadeSurface`, the codegen
+precedent `material_shading.h:104-105`); evidence = `tools/f16_exact.sh` 5 PFM byte-identical AND the band. `f15_check` and the
+F13/F14 corpus: evidence of record in 46 rows 8-9 (not re-run here). Struct growth: none (`ShadingResult` unchanged: the emission is
+folded into `color`).
 
 ## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`)
 Runner key `dec-normal` (reserved by 04) is bound to `decal-normal-plane` + `decal-normal-sphere`; the other keys are registered here.
@@ -171,8 +178,12 @@ $G zsh tools/f13_overflow_emission_check.sh $B build/f16-regress/f13-emission   
 $G zsh tools/f16_exact.sh build/release build/f16-exact-40                          # cmp against build/f16-baseline/exact
 $G tools/visual_check.sh build/release build/reference-f16-base
 ```
-About 25 min of GPU. Budget: as 39 (45's common command by hand, arms `cost-decals/bg=1`, `cost-decals`, `cost-decals/tex=1`, one
-quiet-gate window). Battery: `python3 tools/battery_pause.py --rest 120 --low 40 --high 60` between blocks.
+About 25 min of GPU, plus the budget rotation and the D2 band (about 35 min, quiet window), exactly as 39's commands (`tools/f16_band.py
+run --scene-args build/f16-args/cost-decals.args --statistic p50 --pass "Material resolve" --pass "Pre-resolve material lighting guides"` with the arms
+`cost-decals/bg=1`, `cost-decals`, `cost-decals/tex=1`, then the D2 band `--arm base=build/f16-base/phosphor --arm
+new=build/release/phosphor`). Launcher check (R19): R and X carry `--rt on` (`src/core/launch_options.cpp:1364,1371-1372`), the SSR arm
+needs no RT, U has no lighting flag; environment 0 everywhere (`:1391`). Battery: `python3 tools/battery_pause.py --rest 120 --low 40
+--high 60` between blocks.
 
 ## Timebox and fallback
 One day. If the additive rule proves wrong for content (a stain that should flatten the receiver's relief), nothing is changed here: the
@@ -192,10 +203,12 @@ outcome B (a hash of the applied rows folded into `materialRevision`) neither re
 ## Out of this ticket
 Decal normals on the clearcoat layer; emissive decals as light sources; decals at secondary hits (decision 10: excluded).
 
+## Names cited from 03 (directive R1; review round 2 m5)
+- Support ids `decal_emission_not_attenuated_by_coat` and `decal_normal_not_applied_to_clearcoat_or_anisotropy_direction` (03's
+  `decals` entry), next to `emissive_decal_not_a_light` and `ddgi_irradiance_ignores_decal_normal`.
+
 ## Proposed additions (for the planner)
 - An emission gate id in decision 12 for E1-E4 (today ticket acceptance with bounds argued here).
-- Support id `decal_emission_not_attenuated_by_coat` and `decal_normal_not_applied_to_clearcoat_or_anisotropy_direction` in 03's
-  `decals` entry.
 - Additive versus replacing normal blend at opacity 1 (research note F.2 calls the replace rule unverified): owner question, unchanged.
 
 ## Round 1 changes
@@ -207,3 +220,12 @@ Decal normals on the clearcoat layer; emissive decals as light sources; decals a
 - N17: blockers 01, 03, 04, 38b1, 38c, 39 with reasons. Emission rule as corrected in spec / decision 09 (colour at resolve and overflow
   colour fragments, never the DI emission guide); the old "proposed addition" on the spec wording is dropped (applied).
 - m5: budget on the single rig `cost-decals`. m17: answered (no dependency on 42's outcome).
+
+## Round 2 changes
+- Review round 2 M3 / directive R22: E4 runs the overflow tool in mode U, which plans no guide signal; E4 compares the overflow HDR
+  pair only; DEC-6 normals run in mode R with the guide signals.
+- Review round 2 m5: the two support ids are 03's (`decal_emission_not_attenuated_by_coat`,
+  `decal_normal_not_applied_to_clearcoat_or_anisotropy_direction`); proposal removed.
+- Review round 2 m4 / directive R24, m9: budget re-measured with the band tool's rotation; the D2 band is run by this ticket;
+  `f15_check` / F13-F14 corpus evidence stated as 46 rows 8-9.
+- Directive R4 / R6: Blocked by 01a / 01b. R19: commands checked against `src/core/launch_options.cpp` (`:1364`, `:1371-1372`, `:1391`).

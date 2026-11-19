@@ -3,7 +3,7 @@ Roadmap: F16.4   Blocked by: 02 — `GPUDecal` (128 B, `reserved[2]` at 96), `DE
 `DECAL_CHANNEL_*`, `DECAL_FLAG_ATTACHED` are frozen there; this ticket fills the rows, it does not lay them out.
 (No dependency on 01, 03 or 04: no option, no bench rig, no GPU capture, no timing.)
 Blocks: 37 (the pass uploads this table and runs this maths), 38b1, 38c, 39, 40, 41 (the hook and the references use the same header)
-Status: ready (round 1 corrected)
+Status: ready (round 2 corrected)
 
 Objective: a `DecalComponent` on a root entity becomes, on the CPU, one row of a per-frame table of `GPUDecal` records sorted by
 (sort order, entity id), at most 64 rows with the excess counted; a header shared by C++ and MSL holds the projection, the box test
@@ -22,11 +22,15 @@ and the conservative tile rectangle. Result = doctests green on Linux and macOS;
   `src/renderer/decal_scene.h/.cpp`: `struct DecalTable { std::vector<GPUDecal> rows; u32 dropped = 0, rejected = 0; }` and
   `void extractDecals(const ECS&, const SceneStore&, DecalTable&)` (the store is read only from ticket 41, `slotOf`; passed now so the
   signature does not change). Const ECS access (marks nothing, like `extractLights`, `src/renderer/scene_extract.h:56-58`,
-  `scene_extract.cpp:40-76`). Rules: sort by (sortOrder, entity id) ascending; keep the first `DECAL_MAX = 64`, count the rest in
-  `dropped`; count in `rejected` (one LOG_WARN per entity and reason, not per frame) a decal whose matrix is singular
+  `scene_extract.cpp:40-76`). Rules: keep the `DECAL_MAX = 64` smallest keys (sortOrder, entity id) in ascending order, count the
+  rest in `dropped`; count in `rejected` (one LOG_WARN per entity and reason, not per frame) a decal whose matrix is singular
   (|det| < 1e-12) or whose entity carries a `HierarchyComponent` (`components.h:24-30`) or `MotionComponent` (`:32-43`): their world
-  matrix exists only on the GPU; a set `attachedTo` is counted in `rejected` until ticket 41. `rows` is `reserve(DECAL_MAX)`-ed once:
-  no allocation once warm (O7).
+  matrix exists only on the GPU; a set `attachedTo` is counted in `rejected` until ticket 41. Selection without any container sized by
+  the scene (review round 2 m18): a bounded max-heap of at most `DECAL_MAX` keys in a member `std::array<DecalKey, DECAL_MAX>`
+  (`DecalKey` = {sortOrder, entity id, the 128-byte row}) is filled in one pass over the ECS view (a key smaller than the heap top
+  replaces it, `std::push_heap` / `std::pop_heap` on the fixed array), then sorted ascending (`std::sort_heap`) and copied into `rows`;
+  `rows` is `reserve(DECAL_MAX)`-ed once. No allocation once warm, whatever the scene's decal count (O7); the work per frame is
+  O(n log 64).
 - Row content written by `extractDecals`: `worldToDecal` (0) = the three rows of the inverse affine of the box matrix;
   `baseColor` (48), `emissive` (64), `opacity` (76), `normalScale` (80), `roughness` (84), `metallic` (88), `occlusion` (92) from the
   component; `reserved[2]` (96) = 0, 0 (02: reserved words are written 0; A10); `baseColorTex` (104), `normalTex` (108), `ormTex` (112),
@@ -35,8 +39,9 @@ and the conservative tile rectangle. Result = doctests green on Linux and macOS;
   The projector axes are the normalised xyz of rows 0 and 1 (no storage). The layout has no spare word for a revision counter: see
   ticket 42 (content hash).
 - New, shared C++/MSL: `src/renderer/decal_math.h` (`PHOSPHOR_GPU_CONSTANT` style; `#pragma METAL fp contract(off)` like
-  `src/renderer/cull_math.h` / `transform_math.h`, with the cull-math caveat at `cull_math.h:35-42`: the GPU may still reassociate, so
-  no test assumes bit equality at a decision boundary; every sqrt/normalize through a macro that selects `metal::precise::` under
+  `src/renderer/cull_math.h` / `transform_math.h`, with the cull-math caveat at `cull_math.h:31-42`: the GPU may still reassociate, so
+  no test assumes bit equality at a decision boundary (the rectangle divides by w: 37 compares GPU and CPU masks outside a one-tile
+  margin band at rectangle borders only, directive R23); every sqrt/normalize through a macro that selects `metal::precise::` under
   `PHOSPHOR_EXACT_MODULE`, the `layer_blend.h:43-47` pattern); it uses `DECAL_MAX`, `DECAL_TILE` of 02:
   `decalLocal(rows, worldPos)`, `decalInside(local)` (closed box, |c| <= 0.5 on the three axes), `decalUv(local)`,
   `decalWorldToLocalRows(mat)` (C++ only: inverse affine, 3 rows of 4), and `decalTileRect(...)` with the rules below in THIS order:
@@ -63,7 +68,11 @@ Scenes without the feature: `extractDecals` is not called by the engine in this 
 `test_material_extension_pack.cpp` (`:28`); RNG = std::mt19937 seed 1; glm double precision for the references)
 1. Order: 16 decals with sort orders {3, 1, 1, 0, 2, 2, 0, 1, 3, 0, 1, 2, 3, 0, 1, 2} created in 7 orders (forward, reversed,
    5 shuffles, seeds 1..5): identical rows (`memcmp`), ties by entity id.
-2. Capacity: 70 decals -> 64 rows (the 64 smallest keys), `dropped == 6`; 0 decals -> empty table, `dropped == rejected == 0`.
+2. Capacity: 70 decals -> 64 rows (the 64 smallest keys), `dropped == 6`; 0 decals -> empty table, `dropped == rejected == 0`;
+   1 000 decals with random sort orders in [-8, 8] (mt19937 seed 2) -> rows equal (`memcmp`) to the first 64 of a full `std::sort` of
+   the same keys written in the test, `dropped == 936`; after a warm-up extraction, three more extractions of the 1 000-decal ECS
+   leave `rows.data()` and `rows.capacity()` unchanged (the heap is a fixed `std::array`, so the table owns no other container: no
+   allocation by construction, review round 2 m18).
 3. Rejection: hierarchy child, motion root, zero scale on one axis, `attachedTo` set: each counted (`rejected == 4`), none in the rows.
 4. Box and UV: 10 000 random boxes (position in [-10, 10]^3, uniform random rotation, scale in [0.05, 5]^3, 10 % with one negative
    scale): for 16 points p in [-0.6, 0.6]^3, `decalLocal(rows, M p)` equals p within 2e-5 (reference: glm double-precision inverse);
@@ -138,3 +147,13 @@ Normals: 40. Attachment and the meaning of `attachedTo`: 41. A file-level author
 - N17: blocked by 02 only (no capture or measurement, so 01 and 04 are not dependencies).
 - Stale findings of the first version (80 B vs 128 B, open authoring format) removed: 02 froze 128 B, the spec puts authoring
   formats out of scope.
+
+## Round 2 changes
+- Review round 2 (decals and closure) m18: the 64 smallest keys are selected with a bounded max-heap in a fixed `std::array`
+  (no container sized by the scene's decal count); doctest 2 gains the 1 000-decal case against a full sort and the
+  no-reallocation check.
+- Directive R23 / review M4: the header's caveat now states that 37 never compares GPU and CPU rectangles bit for bit across the
+  projection's division (one-tile margin band at rectangle borders); `cull_math.h` citation corrected to `:31-42`.
+- Checklist re-run: (1) half a day, one result (portable table + header), one owner; (2) file:line unchanged and re-verified
+  (`components.h:15,17-21,24-30,32-43,87-95`, `scene_extract.cpp:40-76`, `cull_math.h:31-42`, `layer_blend.h:43-47`); (13) Blocked by
+  02 only (no capture, no measurement: no 01a / 01b / 04 edge). No command line touches the launcher (doctests only, R19 N/A).

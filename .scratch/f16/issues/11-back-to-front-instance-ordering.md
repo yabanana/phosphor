@@ -1,6 +1,6 @@
 # 11: Back-to-front instance ordering of transparent candidates (TIMEBOXED: 1 day, owner item K4)
-Roadmap: F16.1   Blocked by: 08 — the transparent list and its kernels; 10 — OIT-5 is evaluated on the overflow rigs with the mark and counter; 03 — `--debug-transparency-corrupt unsorted` and `transparency.unsorted_frames_total`; 02 — `MESHLET_CULL_TRANSPARENT_UNSORTED`, `GPUTransparentCounters::unsortedRegions`; 04 — rigs and runner; 01 — lock and base references   Blocks: 33a (particles follow the blended surfaces in the pass), 45
-Status: ready (round 1 corrected) — nothing written yet. **Timeboxed to one agent-day**; fallback fixed in advance (below).
+Roadmap: F16.1   Blocked by: 08 — the transparent list and its kernels; 09b — the pass that draws the list (OIT-5 is an image gate); 05 — the reference whose overflow mask (`count.npy` > K) is OIT-5's ROI; 02 — `MB_T_ORDER`, `MB_T_PREFIX`, `TRANSPARENT_SORT_MAX`, `MESHLET_CULL_TRANSPARENT_UNSORTED`, `GPUTransparentCounters::unsortedRegions`, the `MB_GROUP_SUMS` layout; 03 — `--debug-transparency-corrupt unsorted` and `transparency.unsorted_frames_total`; 04 — rigs and runner; 01a — lock, band tool; 01b — base references   Blocks: 12 (the cap is applied in `transparent_order_prefix`), 45
+Status: ready (round 2 corrected) — nothing written yet. **Timeboxed to one agent-day**; fallback fixed in advance (below).
 
 Objective: the single transparent candidate list (one region: the spec's one draw stream, directive A2) is written in back-to-front order
 of the instances — view depth of the world bounding-sphere centre, farthest first, ties by scene-store slot (decision 02 answer 4) —
@@ -17,7 +17,8 @@ class (review B1: no class-major order).
 Contracts touched:
 - `shaders/meshlet.metal` (behind `kTransparency & TRANSPARENCY_BLEND`, i.e. code absent without blended materials):
   - `meshlet_cand_count` / `meshlet_cand_scan` / `meshlet_cand_write` (`:66-209`, extended by 08): one more single channel per slot group
-    — visible transparent **slots** — so the write kernel compacts `(key, slot)` pairs into a new buffer `tOrder` (stable by slot) instead
+    — visible transparent **slots**, channel `[4g, 5g)` of ticket 02's `MB_GROUP_SUMS` layout (OIT review m5: `groupSums` grows by
+    `groups × 4 B` more, `mesh_renderer.cpp:264`) — so the write kernel compacts `(key, slot)` pairs into the buffer `tOrder` (stable by slot) instead
     of writing transparent meshlets directly; the compaction (and the sort below) runs in every frame, overflow frames included — only the
     meshlet scatter is skipped when the gate is set (12 computes the cap admission from this list in overflow frames too). Key: `w = cullWorldSphere(in.modelMatrix, meshes[in.meshIndex].boundingSphere)`
     (`src/renderer/cull_math.h:120`, contraction off), view depth `d = dot(row3(viewProj), (w.xyz, 1))` (`GPUMeshletCullParams::viewProj`,
@@ -34,7 +35,8 @@ Contracts touched:
   - `transparent_order_write`: one thread per `tOrder` entry (grid = transparent-slot capacity, early out beyond the count): writes its
     meshlets at `range.first + prefix`, bounds-checked as `:199`.
   Dispatch → Dispatch barriers between the kernels (`mesh_renderer.cpp:660-665` pattern).
-- `src/renderer/meshlet_layout.h`: `MB_T_ORDER = 18`, `MB_T_PREFIX = 19`, `MB_BIND_COUNT` 18 → 20, `TRANSPARENT_SORT_MAX = 2048`;
+- Slots and constants (frozen by ticket 02 in `src/renderer/meshlet_layout.h:87-102`, directive R1; bound here): `MB_T_ORDER` (18),
+  `MB_T_PREFIX` (19), `TRANSPARENT_SORT_MAX` (2048); the candidate tables already have `MB_T_BIND_COUNT` slots (08).
   `GPUMeshletCullParams` unchanged beyond ticket 02 (`viewProj` already there; the `unsorted` flag is bit 7 of `flags`).
 - `src/platform/metal/mesh_renderer.cpp:632-667` `encodeCandidates`: three more dispatches while the transparent list is enabled;
   `FrameSet` gains `tOrder` (slot capacity × 8 B) and `tPrefix` (slot capacity × 4 B), allocated with 08's buffers (O7); `:339`
@@ -45,8 +47,9 @@ Contracts touched:
   slotCount, viewProj)` with the same key from `cull_math.h` (the shared header guarantees bit-equal spheres and depths, CLAUDE.md "fp
   contract(off)"); `buildCandidatesReference(splitTransparent = true)` (08) writes the transparent list in that order;
   `src/renderer/meshlet_check.cpp:110-121` already compares the list (08). The scene-store slot is the tie key.
-- Pipeline descriptors: the three new compute kernels with `c28:u=1` prewarmed as `loading` at load with 08's (same activation rule, directive
-  N20: never a base-kernel frame while an applied blended instance exists; run-time edits wait for them, 22), and the three 08 kernels change source (their `c28` keys stay, the archive entries are
+- Pipeline descriptors: the three new compute kernels with `c28:u=1` prewarmed as `loading` at load with 08's (same activation rule,
+  directives R7 / R20: they join `MeshRenderer::transparentKernelsReady()`, so 06's BLEND gate opens only when they are final and no
+  frame binds them non-final), and the three 08 kernels change source (their `c28` keys stay, the archive entries are
   refreshed: the old entries are removed with `jq`, then re-harvested with `--constant 28 --skip-present`). Expected archive change: +3
   descriptors.
 - Consumers: 09b draws the list unchanged (order only); 13b's indexed path keeps ICB order (declared: overflow frames are not sorted, support
@@ -60,8 +63,8 @@ F16 path matrix:
   fog/atmosphere/clouds: N/A (list order only).
 - mirrored instances: doctest — a mirrored instance (negative determinant) has the same sphere centre and key as its twin; with one region
   a mirrored, a double-sided and a single-sided instance interleave by depth (review B1).
-- runtime activation: N/A (22; the kernels follow 08's prewarm rule and N20's edit deferral). partial render: 12's fixture is ordered by this sort (burst
-  between the planes by depth).
+- runtime activation: N/A (22; the kernels follow 08's prewarm rule and join `transparentKernelsReady()`, which 22 reads before opening
+  06's BLEND gate, R7). partial render: 12's fixture is ordered by this sort (burst between the planes by depth).
 - async-compute and graph-transients: `oit-quads` capture identical with each flag; split encoding N/A.
 - scenes without the feature: base kernels (no constant), descriptors byte-identical, 0 px.
 
@@ -106,11 +109,15 @@ build/f16-check/t11 --extra=--debug-meshlets --extra=1` (≈2 min GPU, lock and 
 (≈30 s); the control capture with `--extra=--debug-transparency-corrupt --extra=unsorted` (≈10 s); `--family apple9` rerun; harvest +
 targeted archive update, `archive_check`, `hitch_check` via `python3 tools/gpu_lock.py` (≈10 min); `visual_check` ×4 (plain and `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min); D2 band
 (≈25 min, quiet, AC). Battery: `tools/battery_pause.py --rest 120 --low 40 --high 60` between blocks.
-Timebox and fallback: **one day** (owner K4). Fallback if the sorted list is not green within the day: slot order (08 unchanged) with the
-larger declared overflow error — the support id `beyond_4_farthest_rows_merged_weakly_order_dependent_counted` stays, the unsorted error
-of `oit-quads` (p99, max) is measured and published; OIT-5 stays gated on `/order=sorted` only; decision 02 answer 4 is reported to the
-owner as not implemented. No threshold changes.
-Out of this ticket: particle depth ordering (32); the order of indexed-overflow frames (13b, declared); the triangle cap (12).
+Timebox and fallback: **one day** (owner K4). Before the fallback is taken, an OIT-5 failure on the generated order whose self-check list
+is correct (sorted) is tested against 13b's mesh-vs-indexed pair (OIT review M6, directive R9): a failure there is mesh-shader primitive
+order, whose fixed fallback is the indexed path every frame (09b / 13b), not this ticket's fallback and not A5. Fallback if the sorted
+list itself is not green within the day: slot order (08 unchanged) with the larger declared overflow error — the support id
+`beyond_4_farthest_rows_merged_weakly_order_dependent_counted` stays, the unsorted error of `oit-quads` (p99, max) is measured and
+published; OIT-5 stays gated on `/order=sorted` only (10); decision 02 answer 4 is reported to the owner as not implemented; ticket 12
+then adds `transparent_order_prefix` and `transparent_order_write` without the sort (12's timebox). No threshold changes.
+Out of this ticket: particle depth ordering (32); the order of indexed-overflow frames (13b, declared); the triangle cap (12); the
+overflow mark and counter (10: not needed here, OIT-5's ROI is the reference's mask).
 
 ## Findings recorded while writing
 
@@ -124,3 +131,16 @@ Out of this ticket: particle depth ordering (32); the order of indexed-overflow 
   `--debug-oit-order` sets), report field `unsorted_frames_total` (03), the 4 M cap of 12 carried by the sorted prefix (A3), B3 / A1
   (band text).
 - Dependencies (N17): blocked by 01, 02, 03, 04, 08, 10.
+
+## Round 2 changes
+
+- Directive R5 / OIT review m3: 11 ← 10 removed (OIT-5's ROI is the reference's `count.npy`, not the engine mark); 11 ← 09b and 11 ← 05
+  stated as the real reasons (the gate is an image of the drawn list against the reference). Blocks: 12 (real), 45; 33a dropped (no
+  dependency: particles are drawn after the surfaces in the same encoder whatever their order).
+- Directive R1 / OIT review m5: `MB_T_ORDER`, `MB_T_PREFIX`, `TRANSPARENT_SORT_MAX` are ticket 02's; the `groupSums` growth of the slot
+  channel is stated.
+- Directive R8: the order is produced inside "Meshlet candidates"; no "Transparent order" pass exists (the spec table and 22 follow).
+- Directive R7 / R20: the order kernels join `transparentKernelsReady()` (06's gate, driven by 22).
+- OIT review M6 / directive R9: an OIT-5 failure with a correct list is routed first to 13b's mesh-order pair.
+- Blocked by split into 01a / 01b (R6). Directive R19: every capture is 04's capture command plus `--debug-meshlets 1`,
+  `--debug-transparency-corrupt unsorted` (visibility path, transparency on) or `--force-family apple9`.

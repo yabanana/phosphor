@@ -1,11 +1,11 @@
 # 46: Phase closure: residue audit, final battery, handoff
 Roadmap: F16.1–F16.4
-Blocked by: every other ticket of the index (01–45 with their split files: 01, 02, 03, 04, 05, 06, 07, 08, 09a, 09b, 10–13b, 14a, 14b,
-15a, 15b, 16–20, 22, 23, 23b, 24, 25, 25b, 26, 27, 27b, 28, 29, 30, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 36, 37, 38a, 38b1, 38b2,
-38c, 39–43, 44a, 44b, 44c, 45) — the battery runs on the final binary and the audit reads every final status line; 21 is OUT of F16
-(owner B3) and is not a dependency; 29 and 44a/44b/44c are IN (owner C3, J2).
+Blocked by: every other ticket of the index — 01a, 01b, 02, 03, 04, 05, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a,
+15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 25, 25b, 26, 27, 27b, 28, 29, 30, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 36, 37,
+38a, 38b1, 38b2, 38c, 39, 40, 41, 42, 43, 44a, 44b, 44c, 45 — the battery runs on the final binary and the audit reads every final
+status line; 21 is OUT of F16 (owner B3) and is not a dependency; 29 and 44a/44b/44c are IN (owner C3, J2).
 Blocks: the phase PR (merge only on the owner's word); F17 is not authorised.
-Status: ready (round 1 corrected) — nothing run. Declared size: TWO agent-days (one battery of record and its record; the audit and
+Status: ready (round 2 corrected) — nothing run. Declared size: TWO agent-days (one battery of record and its record; the audit and
 the handoff), accepted for the closure ticket (review checklist item 1). Model: `.scratch/f15/issues/24-phase-closure.md` and the
 "Closure verification" table of `docs/F15_HANDOFF.md:274-305`, with its two declared limits removed (the forced-Apple9 step without
 `--pipeline-sync`, `:307-319`; the disturbed timing window, `:168-177`).
@@ -23,8 +23,9 @@ roadmap boxes F16.1–F16.4 ticked only where every line of the audit has eviden
 - New `docs/F16_HANDOFF.md`; `docs/ROADMAP.md:718-721` (boxes and one status line per ID) and `:458` (F8.7: the motion-quality suite
   extended with transparencies, audit R05); `docs/plans/F16.md` (rewritten from the spec: its task sections `:43-81` are audited
   literally first); `docs/plans/SEQUENCING.md` (F16 and its dependencies F8, F12, F15, audit D05; today only
-  `docs/plans/dependencies.json:200-207`); `docs/RENDERING_F7_F8.md:47` (reactive-mask contract, R06) and `:52` ("Future translucent
-  rendering (F16) follows both phases", R04); `docs/RENDERER.md` (pass table and status); `docs/perf-log.md`, `docs/opt-log.md`;
+  `docs/plans/dependencies.json:200-207`); `docs/RENDERING_F7_F8.md:52` ("Future translucent rendering (F16) follows both phases",
+  R04). `docs/RENDERING_F7_F8.md:47` (reactive-mask contract, audit R06) is edited by its single owner 20a in 20a's commit (review
+  round 2 m19); this ticket only verifies the line in the audit (item 4); `docs/RENDERER.md` (pass table and status); `docs/perf-log.md`, `docs/opt-log.md`;
   `docs/plans/HARDWARE_VALIDATION.md` (ledger row F16); `CLAUDE.md` (owner-direction lines and the F16 commands, as each phase added its
   own); `GLOSSARY.md` (D06: terms added with the spec; re-read against the code names).
 - Support table (`src/renderer/material_support.cpp`, ticket 03): read-only comparison with the audit list below.
@@ -36,11 +37,11 @@ Rows marked F15 reproduce a row of `docs/F15_HANDOFF.md:284-305` (directive N18)
 | # | origin | step | command | expected |
 |---|---|---|---|---|
 | 1 | F15 | build and hashes | `cmake --build B -j 8`; `shasum -a 256 B/phosphor B/shaders/phosphor.metallib B/shaders/phosphor-archive.metallib > O/binary.sha256` | recorded; every later row quotes them |
-| 2 | F15 | unit tests | `ctest --test-dir B --output-on-failure` | all pass (C++ and Python, including `test_f16_band`, `test_f16_costs`, `test_f16_corpus`, `test_f16_layouts`) |
+| 2 | F15 | unit tests | `ctest --test-dir B --output-on-failure` | all pass (C++ and Python), including the Python tests each F16 ticket registered in ctest (directive R27): `tools/test_f16_band.py` (01a), `tools/test_f16_check.py`, `tools/test_f16_clip_check.py` (04), `tools/test_f16_reference_decal.py` (38b1), `tools/test_f16_decal_overflow.py` (38c), `tools/test_f16_corpus.py` (43), `tools/test_f16_costs.py` (45); the battery fails the row if `ctest -N` does not list each of them; and the doctests `test_f16_layouts` (02), `test_decal_scene`, `test_decal_math` (36) |
 | 3 | F15 | Metal host syntax | `cmake --build build/linux --target metal_syntax_check` on CI (non-Apple host); on macOS `zsh tools/syntax_check_macos.sh` (01) | CI pass; macOS emulation: the F15 result 48 / 49 (the known `__APPLE__` block of `metalfx_lifetime.cpp`), stated as an emulation |
 | 4 | F15 + m12 | `visual_check`, 8 benches, API + shader validation, each graph debug flag | `BENCH8_ARGS="--instances 100000" tools/visual_check.sh B build/reference-f16-base`, then with `EXTRA_ARGS=--debug-async-compute`, `EXTRA_ARGS=--debug-graph-transients` and `EXTRA_ARGS=--debug-split-encoding` (it acts on the indexed benches of `visual_check`, `src/app/engine.cpp:2476`; decision 12 "Regression": "with each graph debug flag") | 0 px, four times |
 | 5 | F15 | variants | `tools/variant_check.sh B`; `EXTRA_ARGS="--geometry-path mesh --meshlet-cull off" tools/variant_check.sh B` | the F15 result (284 compatible, worst 26 px, delta <= 1; 52 incompatible differ), `docs/F15_HANDOFF.md:289` |
-| 6 | F15 + F16 | archive, hitches, JIT, XPC, runtime activation | `tools/archive_check.sh B build/reference-f16-base`; `tools/hitch_check.sh B`; the runtime-JIT check of F15 (every pipeline compiled at run time with `--no-pipeline-archive --pipeline-sync`, as `tools/archive_check.sh:66-69` captures its no-archive baseline); XPC retry fixture `--debug-pipeline-xpc-fail 2` (recovers) and `4` (fails as required) (`docs/F15_HANDOFF.md:159-160`); F16: `tools/f16_activation_check.sh` on every toggle rig of 22 (blended material), 24/27b (raster transport), 30/31 (emitter) and 38c (`decal-toggle`), each without `--pipeline-sync` (decision 11) | all scenarios pass; 0 hitches; N=2 recovers, N=4 fails; every F16 fixture 0 archive misses |
+| 6 | F15 + F16 | archive, hitches, JIT, XPC, runtime activation | `tools/archive_check.sh B build/reference-f16-base`; `tools/hitch_check.sh B`; the runtime-JIT check of F15 (every pipeline compiled at run time with `--no-pipeline-archive --pipeline-sync`, as `tools/archive_check.sh:66-69` captures its no-archive baseline); XPC retry fixture `--debug-pipeline-xpc-fail 2` (recovers) and `4` (fails as required) (`docs/F15_HANDOFF.md:159-160`); F16: 04's generic `tools/f16_activation_check.sh` (directive R26) on every toggle rig that `--material-toggle-every` accepts (directive R15: `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle`) and on the emitter activation rig of the particle lane, each without `--pipeline-sync` (decision 11) | all scenarios pass; 0 hitches; N=2 recovers, N=4 fails; every F16 fixture 0 archive misses |
 | 7 | F15 | exactness | `zsh tools/f16_exact.sh B O/exact`; `cmp` with `build/f16-baseline/exact` | 5 / 5 byte-identical (both resolve modules as recorded by 01b) |
 | 8 | F15 | `f15_check` | `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --expect green --binary B/phosphor --out O/f15-check --reference-cache <01b reference cache>` | per-key states equal to the 01b table (RED only by `aniso-narrow-sun`, `combo-all-lobes-env`); every `engine.pfm` byte-identical to 01b |
 | 9 | F15 | F13/F14 corpus | `python3 tools/f13_f14_check.py --run --binary B/phosphor --out O/f13-f14 …` (01b's frozen manifest) | every case's state and verdict equal to 01b |
@@ -50,9 +51,9 @@ Rows marked F15 reproduce a row of `docs/F15_HANDOFF.md:284-305` (directive N18)
 | 13 | F15 | chess rigs, O7, validation; chess king / queen bound | `tools/f15_chess_check.py --run` (rigs `backlight`, `sidelight`, `shadow`, `sssbound`); `tools/f15_chess_validate.py run` | GREEN; the king / queen bound RED as declared |
 | 14 | F15 | spot falloff | `tools/f15_spot_falloff_check.py run` and `arms-run` | DI paths pass; secondary arms RED as declared |
 | 15 | F15 | F15.2 permutation equivalence | `uv run … python -I tools/f15_permutations.py equivalence --binary B/phosphor` | 238 cases / 168 scenes 0 px / 0 ULP, every feature bit discriminated (decals add constant 29 to the same exact-module kernels only in decal scenes) |
-| 16 | F15 + F16 | forced indexed overflow | F15: `tools/f13_overflow_emission_check.sh`, `tools/f15_lobe_guide_overflow_check.sh`, `tools/f15_subsurface_overflow_check.sh`, `tools/f15_transport_overflow_check.sh`; F16: the OVF-1 keys of 13 (and of 09b's rigs) through `tools/f16_check.py`, `tools/f16_decal_overflow_check.sh` on every rig of 38c, 39, 40, 41, `tools/f16_overflow_environment_check.sh` (44c, D07) | F15 checks pass (values of D07-affected arms as recorded by 44c); OVF-1 green; DEC-6 green in its three forms; D07 check green; every `no-overflow` control fails |
+| 16 | F15 + F16 | forced indexed overflow | F15: `tools/f13_overflow_emission_check.sh`, `tools/f15_lobe_guide_overflow_check.sh`, `tools/f15_subsurface_overflow_check.sh`, `tools/f15_transport_overflow_check.sh`; F16: the OVF-1 keys of 13b (and of 09b's rigs re-run there) through `tools/f16_check.py`, `tools/f16_decal_overflow_check.sh` on every rig of 38c, 39, 40, 41, `tools/f16_overflow_environment_check.sh` (44c, D07) | F15 checks pass (values of D07-affected arms as recorded by 44c); OVF-1 green; DEC-6 green in its three forms; D07 check green; every `no-overflow` control fails |
 | 17 | F15 + F16 | Khronos corpus | `python3 -I tools/f16_corpus.py --run …`, `--validate`, `--apple9` (43) | 24 / 24 render, 0 archive misses; 43's gates (C0 identity, the four owner baselines, C3 against base and 44a, A9 by N2); 0 validation failures |
-| 18 | F16 | `f16_check` | `uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --run --expect green --binary B/phosphor --out O/f16-check` | exit 0: every gate of decision 12 green, every negative control fails, no `pending` key |
+| 18 | F16 | `f16_check`: every decision-12 id through the runner (directives R2, R25; review round 2 M6) | `uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --run --expect green --binary B/phosphor --out O/f16-check`; then the completeness assertion of the battery script on `O/f16-check/plan.json` and its verdicts | exit 0, no `pending` key; and for EACH of the 35 ids of decision 12 — OIT-1, OIT-2, OIT-3, OIT-4, OIT-5, OVF-1, LIT-1, LIT-2, LIT-3, SHD-1, SHD-2, SHD-3, FOG-1, FOG-2, RAS-1, RAS-2, RAS-3, RAS-4, RAS-5, RAS-6, PYR-1, PAR-1, PAR-2, PAR-3, PAR-4, PAR-4b, PAR-5, PAR-6, PAR-7, DEC-1, DEC-2, DEC-3, DEC-4, DEC-5, DEC-6 — at least one gated key is green and its named negative control failed in the same run (DEC-3: identity, no control by decision 12), PYR-1 as a runner key with the control `--debug-opaque-pyramid-corrupt box` (23), the RAS-1 feature controls `no-offset`, `no-foreground-test`, `edge-clamp` (25b, 27, 27b) and the DEC-1 HDR control `--decals off` (38b1, R21) each failing; an id with no gated key fails the row |
 | 19 | F16 + N2 | F16 forced Apple9, WITH `--pipeline-sync` | `… tools/f16_check.py --run --family apple9 --expect green --binary B/phosphor --out O/f16-check-apple9` (every key; the runner appends `--force-family apple9`, keeps `--pipeline-sync`) | every gate verdict green on the Apple9 runs; native vs Apple9 0 px / 0 ULP ONLY on signals that no preset changes (the unlit OIT keys, the unlit decal HDR keys, every `guide-*` capture); keys with fog (`atmosphere_passes.cpp:119`), DDGI (`gi_passes.cpp:57`), ReSTIR (`direct_lighting_passes.cpp:95,174`), the custom denoiser (`denoise_passes.cpp:82`), RTAO (`reflection_passes.cpp:121`) or CSM (`shadow_passes.cpp:169`) are judged by verdict only; 0 fallback draws, effective capabilities apple9, 0 validation lines |
 | 20 | F15 + F16 | temporal clips | `uv run … python -I tools/f16_clip_check.py --run --group control …` then `--run` / `--evaluate` for the groups of 20 (blend orbit), 35 (particles under a moving light) and 42 (decal); `tools/f15_clip_check.py` transmission clip with its converged control rebuilt for this binary | F13.6 thresholds (`tools/f13_f14_check.py:28-29`) on every gated ROI; every control fails (lag, re-randomised seed, stale decal); F15 smooth p95 within 0.06, refract-axis control fails |
 | 21 | F16 | F16 self-checks | particles: `--debug-particles 8` on the readback rig of 31b and each `--debug-particles-corrupt order`, `seed`, `drop`; decals: `--debug-decals 1` on the rigs of 37 and 41 and `--debug-decals-corrupt mask`; guide capture: `tools/f16_guide_capture_check.sh` (38a) with its pre-pack control; opaque depth copy: `--debug-opaque-depth` and its corruption switch (23b); partial-render cap fixture (12); 44a: `tools/f15_transport_check.py masked` (RT and CSM arms, cache / indexed / mirrored / Apple9 arms) and `tools/f15_glass_receiver_check.py` case `cache@csm` with `cachebefore@csm`; 44b: the support-table doctest (in row 2) and `rg -n "124-byte" shaders src` empty | every check exit 0; every corruption exits 1 / fails as its ticket states |
@@ -60,6 +61,7 @@ Rows marked F15 reproduce a row of `docs/F15_HANDOFF.md:284-305` (directive N18)
 | 23 | F15 + F16 | allocations and leaks | `gpu_allocations == 0` in every report of rows 8–21; `leaks --atExit -- B/phosphor <one OIT rig command of 09b>` and `<decal-footprint command of 38b1>` | 0; no leak |
 | 24 | F15 + F16 | D2 band and costs | ticket 45 (`tools/f16_band.py` with its defaults, `tools/f16_costs.py`) in quiet-gated windows | Sponza D2: median of the five per-replica GPU p95 deltas <= 0.10 ms against 06750122, absolute GPU p95 <= 16.67 ms, 0 allocations; every row of decision 13 within its budget; window not disturbed (a disturbed window is void and re-run) |
 | 25 | F15 + F16 | archive | `tools/f16_archive_metrics.py` on the script, the native archive and the floor archive | <= 2876 descriptors; last slice offset < 3.8e9 B |
+| 26 | F15 | archive build time (the F15 row, `docs/F15_HANDOFF.md:304`; directive R25, review round 2 m13) | `python3 -I tools/archive_build_time.py --build-dir B --runs 3` and the same with `--script` = the pipelines script of 06750122 (`git show 06750122:shaders/pipelines.mtl4-json`), both outside any timing window | reported, never gated by F16: the F15.2 budget status is reported as F15 left it ("not demonstrably met", owner decision, `docs/F15_HANDOFF.md:224-225`), with the F16 growth (final script vs 06750122 script, median of 3) next to it |
 
 Battery rules: one GPU process at a time under `/tmp/phosphor-gpu-verification.lock`; every capture with `--pipeline-sync` except the
 hitch and activation runs (decision 11); timing rows never share a window with a build, an archive translation or a reference render
@@ -80,7 +82,8 @@ was not re-run.
 3. The spec: 40 user stories (each mapped to a gate, a test or a declared exclusion), the composition-order contract, every "owner"
    placeholder resolved, "Out of Scope" unchanged.
 4. `audit.md`: every item R01–R37 and D01–D07, the disposition of each ("ticket", "owner", "off-topic") matched to a ticket status
-   line, an owner answer or an unchanged state; D04 closed as off-topic with its evidence (the glass walk variant traces a transmitted
+   line, an owner answer or an unchanged state, each with its single owner (R03: 43; R06: 20a; R27: 39 with 38c's recorded deviation
+   and decision 09's amended sentence; R31: 01a / 45 for descriptors and slice offset, build time quoted as an F15 follow-up by row 26); D04 closed as off-topic with its evidence (the glass walk variant traces a transmitted
    exit shadow ray, `shaders/subsurface_walk.metal:32-35`); D07 carried by 44c; `decisions/00-owner-batch.md` items A–K with the
    recorded answers (21 OUT by B3; 28, 29 IN by C2, C3; 44a/44b/44c IN by J2).
 5. Every ticket of the index (01–45 with the split files): status line, every gate box, every "Timebox and fallback" that fired
@@ -122,10 +125,11 @@ The frozen base of ticket 01b (`build/f16-base`, `build/f16-baseline/*`, the for
 feature tickets; this ticket adds none.
 
 ## Gates
-- [ ] Rows 1–25 as "expected", on one set of hashes — negative control `battery-self-test` (first step of the script): each comparator
+- [ ] Rows 1–26 as "expected", on one set of hashes — negative control `battery-self-test` (first step of the script): each comparator
       is shown to detect a difference before it is trusted: `image_diff` on the references of bench 1 against bench 2 must report
       differing pixels, `cmp` on two different exactness PFMs must fail, the state comparison of row 8 with one key's state flipped in a
-      copy must report that key, `f16_check.py --expect green` on the red folder of ticket 04 must exit 1, the apple9 comparison of row
+      copy must report that key, `f16_check.py --expect green` on the red folder of ticket 04 must exit 1, the row-18 completeness assertion fed
+      a copy of the green plan with the PYR-1 key removed must fail, the apple9 comparison of row
       11 fed a native capture as the "apple9" side of a preset-dependent scene must report differing pixels.
 - [ ] Identity (spec, decision 12 "Regression"): rows 4, 7, 8, 9, 11 and the C0 column of row 17 at 0 px / 0 ULP / state unchanged;
       the only changed images are the four owner-decided corpus baselines (G1, ticket 43) and the images accepted under J2 that 44a
@@ -137,7 +141,7 @@ feature tickets; this ticket adds none.
       status line consistent with the audit; a mismatch reopens the audit.
 
 ## Feasibility
-Every row is an existing tool or a tool delivered by a ticket (01, 04, 22, 38a, 38c, 43, 44c, 45); the F15 part took about 6 h of GPU
+Every row is an existing tool or a tool delivered by a ticket (01a, 04, 38a, 38c, 43, 44c, 45); the F15 part took about 6 h of GPU
 (08:14–14:17, `docs/F15_HANDOFF.md:277-281`), the F16 rows (f16_check native and apple9, clips, corpus columns, overflow and self-checks,
 costs) about 3 h more.
 
@@ -145,7 +149,7 @@ costs) about 3 h more.
 As the gate above; exact resolve module for scenes with material features, fast otherwise (F15 rule, audit R30).
 
 ## Determinism
-Every image row is bit-reproducible (the battery re-captures three keys twice: one OIT key of 09b, the particle image key of 33, the
+Every image row is bit-reproducible (the battery re-captures three keys twice: one OIT key of 09b, the particle image key of 33b, the
 DEC-1 unlit pair of 38b1); timing rows are declared statistical.
 
 ## Cost
@@ -154,7 +158,8 @@ About 9–10 h of GPU with battery rests over two days; no engine change. Row 24
 ## Commands
 `zsh tools/f16_battery.sh build/f16-final` (resumable per row with `--from N`; prints the table above with exit codes; about 9 h with
 rests, 30–40 % battery per block: never start a block below 40 %); rows 24 and 25 are launched separately inside a quiet gate
-(`python3 -I tools/f16_band.py run …`, `python3 -I tools/f16_costs.py run …`, `python3 -I tools/f16_archive_metrics.py …`, ticket 45);
+(`python3 -I tools/f16_band.py run …`, `python3 -I tools/f16_costs.py run …`, `python3 -I tools/f16_archive_metrics.py …`, ticket 45),
+row 26 outside every timing window (CPU only);
 document checks: `git diff --check`, links and ticket IDs (`docs/plans/METHOD.md`, "Soli piani/documenti").
 
 ## Timebox and fallback
@@ -187,3 +192,14 @@ certification.
   records exist (writer findings F-B2, F-m18..21); the owner-conditional wording is gone (all answers recorded).
 - Identity gate: the images accepted under J2 come from 44a / 44c's per-fixture lists (N5), not a single "declared CSM image".
 - Status: two agent-days declared (checklist item 1); Blocked by lists the split ticket files.
+
+## Round 2 changes
+- Review round 2 M6 / directives R2, R25: row 18 asserts, id by id, that all 35 decision-12 ids (PYR-1, RAS-6, PAR-6, PAR-7 included)
+  have a green gated key with a failing control in the runner; PYR-1 is a runner key with the `box` control; the battery self-test
+  shows the assertion can fail.
+- Review round 2 m13 / directive R25: the F15 "archive build time" row is kept as row 26 (reported, budget status as F15 left it, F16
+  growth next to it; `tools/archive_build_time.py`).
+- Review round 2 m11 / R27: row 2 names the Python tests that each ticket registers in ctest.
+- Review round 2 m19: `docs/RENDERING_F7_F8.md:47` (R06) is edited by 20a only; this ticket verifies it. R03's single owner is 43.
+- Directive R15 / R26: row 6 runs 04's generic activation script on the R15 toggle rigs. Split names (01a, 01b, 13a, 13b, 20a, 20b,
+  33b) used in Blocked by, rows 16 and Determinism.

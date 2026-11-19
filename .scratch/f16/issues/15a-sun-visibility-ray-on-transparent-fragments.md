@@ -1,6 +1,6 @@
 # 15a: Sun visibility on transparent fragments (part a): one lite shadow ray in the fragment (LIT-2 @rt)
-Roadmap: F16.1   Blocked by: 14a — the fragment signature, the reserved slots 18 (TLAS), 19 (intersection table), 20 (`GPUShadowParams`), the parameter block and the remapped sun index; 13b — the indexed draw (OVF-1 and the declared fallback both use its render pipeline); 03 — `--debug-transparency-corrupt visibility`; 04 — bench rig and runner keys; 01 — GPU lock, baselines, band tool; 44 (D07) — only for the OVF-1 lit gate: with a lighting module the opaque overflow fragment `forward_surface_lit_fs` passes a black environment and a zero sun radius (`shaders/forward_surface.inc:190`), which the meshlet resolve does not   Blocks: 26 (the raster transport traces the same ray), 43
-Status: ready (round 1 corrected). First of two files split from ticket 15 (15a ray, 15b CSM; 15b does not depend on 15a); one
+Roadmap: F16.1   Blocked by: 14a — the fragment signature `TRANSPARENCY_FRAGMENT_ARGS`, the light list and the remapped `sunIndex`; 02 — the slots 18 `TF_TLAS`, 19 `TF_IFT`, 20 `TF_SHADOW` of `src/renderer/transparency_bindings.h` and the `GPUTransparencyParams` flag `TRANSPARENCY_PARAM_SUN_RT` (R1: cited, not declared here); 13b — `SceneRenderer::encodeIcb` and the indexed table: the declared fallback of the timebox draws every blended instance of RT scenes through it (a real dependency of the fallback, not only of a gate); 03 — `--debug-transparency-corrupt visibility` and the support id `rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers` (requested in round 2); 04 — bench rig and runner keys; 01 — GPU lock, baselines, band tool (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `lit-shadow/alpha=0.5@rt`, R5), 26 (the raster transport traces the same ray), 43
+Status: ready (round 2 corrected). First of two files split from ticket 15 (15a ray, 15b CSM; 15b does not depend on 15a); one
 agent-day with the timebox below.
 
 Objective: when RT is active and `--shadows` is not off, the sun term of a transparent fragment is multiplied by the visibility of one
@@ -21,7 +21,7 @@ Contracts touched:
   (same files): one table per frame slot created from the resolved **render** state for `MTL::RenderStageFragment`, slot 0 =
   `functionHandle("rt_alpha_lite", RenderStageFragment)` (`Metal/MTLRenderPipeline.hpp:397`), recreated when the pipeline object or
   `pipelines_.generation()` changes (`rt_consumer.cpp:18`), buffers 0–7 refilled every frame from
-  `AccelerationStructures::traceResources(slot)` (`rt_consumer.cpp:33-41`); `bind(table, TF_TLAS, TF_IFT)` as `:43-48`. Owned by
+  `AccelerationStructures::traceResources(slot)` (`rt_consumer.cpp:33-41`); `bind(table, TF_TLAS, TF_IFT)` (02's slot names) as `:43-48`. Owned by
   `TransparencyPasses` (decision 06, comments). Proven sequence: `bench/f16_spike/s5_fragment_lookups.cpp:485-496`, `:510-528`,
   `:532-543`. One table per transparent pipeline that traces (meshlet and indexed).
 - `src/platform/metal/acceleration_structures.cpp:1045-1054` `declareTraceReads` hard-codes `StageDispatch`: add a `rg::Stages`
@@ -32,7 +32,7 @@ Contracts touched:
   [[buffer(TF_IFT)]]` (separate entry: the payload type and these bindings are part of the signature, as `shaders/shadows.metal:549-564`).
   Visibility: `rtTrace<RtPayloadLite>` (`shaders/rt_common.h:114-146`) like `s5ShadowLookup`
   (`bench/f16_spike/shaders/s5_fragment_lookups.metal:83-94`): `mask = RT_MASK_SHADOW`, `type = RT_PROBE_SHADOW`, `tmin = 0`, `tmax =
-  shadow.maxTraceDistance`, `slotCount = shadow.slotCount` (slot 20, `GPUShadowParams`), direction = unit vector to the sun centre (no
+  shadow.maxTraceDistance`, `slotCount = shadow.slotCount` (`TF_SHADOW`, `GPUShadowParams`), direction = unit vector to the sun centre (no
   cone sample: declared, support table), origin = `rtOffsetRay(worldPos, n_g)` with `n_g = normalize(cross(dfdx(worldPos),
   dfdy(worldPos)))` flipped towards the sun — the rule of the opaque kernel (`shaders/shadows.metal:530-534`) and of
   `forward_shadow_receiver_fs` (`shaders/forward_surface.inc:89-92`). Linked function `rt_alpha_lite`
@@ -40,15 +40,19 @@ Contracts touched:
 - `src/platform/metal/pipeline_cache.cpp:422-425` `runsShadeSurface`: add `transparency_lit_rt_fs`; `src/pipeline/forward_variants.cpp`
   `applyVertexColorTwins` (14b's list): add `transparency_lit_rt_fs` so the `_vc` form exists.
 - Pipelines: Mesh `{<09b object stage>, transparency_mesh, transparency_lit_rt_fs}` and Render `{transparency_vs,
-  transparency_lit_rt_fs}` (13's indexed draw), `linkedFunctions = {"rt_alpha_lite"}`, constants as 14a; served final-only.
+  transparency_lit_rt_fs}` (13b's indexed draw), `linkedFunctions = {"rt_alpha_lite"}`, constants as 14a; served final-only; both join
+  22's readiness set (R7) while RT is active, so a run-time BLEND edit in an RT scene waits for the linked compile (never archived).
 - Parameters: `GPUTransparencyParams::flags` `TRANSPARENCY_PARAM_SUN_RT` (1, ticket 02) set when `rt_ && rt_->active()` and
-  `--shadows` != off; slot 20 bound to `ShadowPasses::readResources().params` (`src/platform/metal/shadow_passes.h:26-31`).
+  `--shadows` != off; `TF_SHADOW` (20) bound to `ShadowPasses::readResources().params` (`src/platform/metal/shadow_passes.h:26-31`).
   `--debug-transparency-corrupt visibility` (03) clears the flag on the host: visibility 1.
 - Mode rule: shadows off -> 1; RT active and shadows on -> ray (this ticket); CSM without RT -> 15b. With `--rt on --shadows csm` the
-  transparent fragment traces a ray while the opaque path filters the CSM: declared mixed mode, measured and reported, not gated.
+  transparent fragment traces a ray while the opaque path filters the CSM: declared mixed mode (support id
+  `rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers`, 03), measured and reported, not gated.
 
 F16 path matrix:
-- meshlet: LIT-2 @rt below. indexed overflow: OVF-1 lit form on `lit-shadow/alpha=0.5@rt` (13's render pipeline with the linked ray).
+- meshlet: LIT-2 @rt below. indexed overflow: this ticket's linked render pipeline `{transparency_vs, transparency_lit_rt_fs}` is
+  validated here (acceptance: API + shader validation with forced overflow); the lit OVF-1 gate on `lit-shadow/alpha=0.5@rt` needs
+  44c's D07 fix and is run by ticket 19 (R5).
 - forced Apple9: `lit-shadow@rt` pair with `--force-family apple9 --pipeline-sync`, same gate on the pair (both forced; the opaque sun
   mask kernel is not preset-dependent, N2), `fallbackDraws == 0`.
 - `--rt on/off`: this ticket is the RT half; `--rt off` is 15b.
@@ -57,7 +61,9 @@ F16 path matrix:
 - fog / atmosphere / clouds: N/A — independent term (17); the gate runs with the three off.
 - mirrored instances: 19's `cull-lit` rerun in `@rt` (the ray origin uses the derivative normal oriented by the sun, independent of
   winding).
-- runtime activation: the linked pipeline compiles at run time (never archived): 22 measures the hitch; deferred draws until final.
+- runtime activation: the linked pipelines compile at run time (never archived) and are in 22's readiness set (R7): a run-time BLEND
+  edit in an RT scene is applied only once they are final, the held frames counted in `transparency.deferred_draws`; 22 measures the
+  hitch.
 - partial render: N/A — no imageblock change.
 - async-compute and graph-transients: `lit-shadow-alpha1@rt` with each flag == plain capture, 0 ULP.
 - scenes without the feature: no transparent pipeline, no table: `pipelines.measured.requests` and the RT memory category equal to
@@ -67,7 +73,7 @@ Fixture `lit-shadow-opaque` / `lit-shadow-alpha1` (bench of 04; 1280×720, 128 f
 static, environment 0; N11: the casters are opaque, only the receiver pane is blended):
 - floor: plane y = 0, 16×16 m, base 0.5, roughness 1, OPAQUE.
 - receiver: horizontal pane 4×4 m centred (0, 0.5, 0), normal +y, single-sided, base 0.8, roughness 0.6, metallic 0: BLEND alpha 1 in
-  `-alpha1`, OPAQUE in `-opaque`; `/alpha=0.5` variant for OVF-1.
+  `-alpha1`, OPAQUE in `-opaque`; `/alpha=0.5` variant and its `/bg=1` twin (pane removed) for OVF-1.
 - casters (always OPAQUE, base 0.3): bar 0.2×0.2×3 m centred (−0.6, 0.85, 0), long axis z (0.25 m above the pane); plate 1×0.02×1 m
   centred (−1.4, 0.76, 0.8); sphere radius 0.5 centred (1.2, 1.1, 0.3).
 - sun: towards the sun normalize(0.35, 0.85, 0.4), irradiance 3.0; no local light; camera (0, 3.2, 4.2) -> (0, 0.5, 0), fovY 60°.
@@ -90,16 +96,13 @@ Gates (decision 12, frozen, copied verbatim):
       minus a 2-pixel shadow-boundary band: p99 <= 1 %, max <= 3 %, on `lit-shadow@rt` — negative control: visibility term forced to 1
       (`--debug-transparency-corrupt visibility`); expected: the umbrae (about 17 % of the pane) lit, `e` > 100 % there, p99 and max
       far above the bounds.
-- [ ] OVF-1 forced overflow = meshlet, lit rigs: `lit-shadow/alpha=0.5@rt` forced (`--debug-meshlets 1 --debug-meshlets-corrupt
-      count`, A11) vs meshlet capture: mean abs <= 2e-3 (the F15 overflow rule, over the frame and over the pane ROI) — negative
-      control: blended instances left in the opaque overflow passes (`--debug-transparency-corrupt overflow-opaque`, 13): the pane is
-      drawn opaque under its half-transparent row, mean abs over the pane ≫ 2e-3. Evaluated after ticket 44's D07 fix (dependency
-      above); measured and reported before it.
 Ticket acceptance:
 - [ ] Rerun of LIT-2 @rt after ticket 18a lands (lite rays then ignore blended casters; the rig has none, so the result must not
       move: recorded).
 - [ ] RT counters of the fragment rays: `opaqueAlphaTests` contribution 0 (the casters are opaque instances); API + shader validation
       0 messages on `lit-shadow-alpha1@rt` with `--no-pipeline-archive`.
+- [ ] Forced overflow (`--debug-meshlets 1 --debug-meshlets-corrupt count`) on `lit-shadow-alpha1@rt`: the indexed linked pipeline
+      draws (exit code 1 only with the self-check reason "overflow"), API + shader validation 0 messages, `fallbackDraws == 0`.
 - [ ] `declareTraceReads` default-stage callers unchanged: `tools/f15_check.py` transmissive-shadow keys `@rt` green.
 
 Feasibility: outside the bands the visibility is 0 or 1 in both paths, so LIT-2 reduces to LIT-1 (14a). Penumbra of the opaque path:
@@ -115,12 +118,14 @@ Cost: ray 0.20–0.24 ms (procedural) to 0.50–0.51 ms (Sponza) per full-screen
 blended coverage <= 1.2 ms" (decision 13), measured on "four panes" by 45. Memory: one intersection function table per frame slot and
 transparent pipeline (RayTracing category), below 0.1 MiB. No payload growth (`RtPayloadLite` 16 B). D2 band required once
 (5-replica paired rotation, A1): `pipeline_cache.cpp` and `acceleration_structures.cpp` are code Sponza runs.
-Commands (runner takes the lock; other GPU commands through `python3 tools/gpu_lock.py`; every capture `--pipeline-sync`):
+Commands (runner takes the lock; other GPU commands through `python3 tools/gpu_lock.py`; every capture `--pipeline-sync`; every
+command line checked against `src/core/launch_options.cpp`, R19: `--shadows rt` requires `--rt on`, `:1371-1372`; the rig's
+environment is 0, so `--reflections off --lighting-denoise off` is accepted with `--material-scenario`, `:1391`):
 - `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (5 min CPU; `tests/test_pipeline_key.cpp`
   gains a linked mesh descriptor case)
 - `python3 -I tools/f16_check.py --run --expect green --only lit-shadow@rt --out build/f16-check/t15a` (opaque seeds 1 and 2, alpha1,
-  control: 4 captures, 2 min GPU); `--variant overflow --only lit-shadow-half@rt` (after 44; 3 captures, 1 min); `--family apple9
-  --only lit-shadow@rt` (1 min)
+  control: 4 captures, 2 min GPU); `--variant overflow --validate --only lit-shadow-alpha1@rt` (1 capture, 1 min); `--family apple9 --only
+  lit-shadow@rt` (1 min)
 - `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 python3 tools/gpu_lock.py build/release/phosphor --scene procedural --bench 2
   --material-scenario lit-shadow-alpha1 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting legacy --gi off
   --reflections off --ao off --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 8
@@ -133,11 +138,26 @@ Timebox and fallback: one day for the combination F16-S5 did not cover: a static
 pipeline whose fragment also writes an explicit imageblock (F16-S5 used a vertex + fragment pipeline without imageblock,
 `bench/f16_spike/s5_fragment_lookups.cpp:510-528`). Fallback fixed in advance (spec "Lighting of transparent fragments", decision 06
 "Linking"): blended instances of RT scenes are drawn by the indexed vertex + fragment pipeline `{transparency_vs,
-transparency_lit_rt_fs}` inside the Transparency pass in every frame (13's draw path; no object-stage culling: declared cost, measured
+transparency_lit_rt_fs}` inside the Transparency pass in every frame (13b's `encodeIcb`; no object-stage culling: declared cost, measured
 on `lit-shadow` and on "four panes"); the same gates apply.
-Out of this ticket: the CSM lookup (15b); blended casters and the lite-ray rule (18a); particles' shadow ray (35, compute); DDGI (16);
+Out of this ticket: the lit OVF-1 gate on this rig (19, R5); the CSM lookup (15b); blended casters and the lite-ray rule (18a); particles' shadow ray (35a, compute); DDGI (16);
 fog (17); soft shadows on transparent fragments and the transmittance map on transparent receivers (declared limits of decision 06).
 
 Round 1 changes: B4/N11 (the sphere is an opaque caster; geometry doctest; rerun after 18a), m4 (the fallback is fixed by the spec and
 decision 06; the former proposed addition is removed), M8 (slots 18–20 and the signature come from 14a), M3 (OVF-1 lit form with a
 control that can fail; D07 dependency), M2/A6 (no column points at ticket 21), N10, A11, N17 (01, 04), split into 15a / 15b.
+
+## Round 2 changes
+
+- m11: stale "13" references renamed (13b for the indexed draw / fallback path, 13a for the `overflow-opaque` switch); "44 (D07)"
+  renamed 44c.
+- R1: slots 18–20 and the `TRANSPARENCY_PARAM_SUN_RT` flag cited from ticket 02 (`TF_TLAS`, `TF_IFT`, `TF_SHADOW`); nothing declared
+  here.
+- R5: the 13b edge is kept with its reason (the timebox fallback draws through 13b's `encodeIcb`: a real dependency, not gate-only);
+  the lit OVF-1 gate (which also needs 44c) moves to ticket 19 and the gate-only edge 15a ← 44c is removed; the indexed linked
+  pipeline is still validated here under forced overflow.
+- m7: the declared mixed mode (`--rt on --shadows csm`) gets the support id
+  `rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers` (requested from 03).
+- R7: the linked pipelines are in 22's readiness set; a run-time BLEND edit in an RT scene waits for them.
+- Key naming made consistent: `lit-shadow/alpha=0.5@rt` (was also written `lit-shadow-half@rt`); its `/bg=1` twin named.
+- R19: command lines checked against the launcher.

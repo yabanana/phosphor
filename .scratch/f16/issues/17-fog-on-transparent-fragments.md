@@ -1,6 +1,6 @@
 # 17: Fog on transparent fragments (FOG-1, FOG-2)
-Roadmap: F16.1   Blocked by: 14a — the transparent fragment (the single fragment of the pass), its frozen signature with the reserved slots 23–25 and the parameter block with its `corrupt` field; 05 — `tools/f16_reference.py`, whose fog closed form this ticket adds; 03 — `--export-fog DIR` and `--debug-transparency-corrupt fog-opaque-depth`; 04 — bench rigs and runner keys; 01 — GPU lock, baselines, band tool; 44 (D07) — only for the OVF-1 lit gate (`--lighting brute` creates a lighting module, whose opaque overflow fragment receives a black environment and a zero sun radius, `shaders/forward_surface.inc:190`)   Blocks: 26 (the raster transport adds its own in-scatter on top of this term), 35, 43
-Status: ready (round 1 corrected); about one agent-day.
+Roadmap: F16.1   Blocked by: 14a — the transparent fragment (the single fragment of the pass), its frozen signature `TRANSPARENCY_FRAGMENT_ARGS` (which already declares `TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS`) and the shared header `shaders/transparency_shading.h`; 02 — slots 23–25, the flag `TRANSPARENCY_PARAM_FOG`, the field `corrupt` (132), the constant `TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH` (= 6, 02's round-2 encoding) and the composite-table texture slot `TF_COMPOSITE_DEPTH` (requested from 02 in round 2) (R1: cited, not declared here); 05 — `tools/f16_reference.py`, whose fog closed form this ticket adds; 03 — `--export-fog DIR` and `--debug-transparency-corrupt fog-opaque-depth`; 04 — bench rigs and runner keys; 01 — GPU lock, baselines, band tool (R5: the former gate-only edge to 44c is removed with the lit OVF-1 gate, which ticket 19 runs on this ticket's rig)   Blocks: 19 (runs the lit OVF-1 gate on `fog-pane`, R5), 35b (per-particle fog uses this ticket's lookup header), 43; ticket 26 calls this ticket's `transparencyFog` with its `transmittedWeight` once both have landed (26's own line does not list 17: no edge)
+Status: ready (round 2 corrected); about one agent-day.
 
 Objective: with `--fog on`, every fragment of the Transparency pass inserts the row `(a · (C · T(0, d) + I(0, d)), 1 − a)` of decision
 05, where `(I, T)` is the four-column froxel prefix at the fragment's own view depth `d`; the opaque image keeps its fog and nothing is
@@ -13,9 +13,13 @@ Contracts touched:
   float4(L, T)`; `fog_apply` (`:150-165`) calls it. Dependencies: `shaders/atmosphere_common.h` (`atmoPixelRay`, `atmoVec`,
   `atmoMatrix`, `volumeIntegralFactor` `:45-46`). The fog kernels must stay 0 ULP (acceptance). Precedent: the verbatim copy in
   `bench/f16_spike/shaders/s5_fragment_lookups.metal:54-79` was bit-identical between fragment and compute.
-- New `transparencyFog(half3 C, float a, float4 fog) -> (half3 premul)` in `shaders/transparency_shading.h` (14a's header), called by
-  `transparency_lit_fs` (and its `_vc` / `_rt` twins, 14b / 15a) before `oitInsert`, under `p.flags & TRANSPARENCY_PARAM_FOG` (8,
-  ticket 02); with the flag clear `fog = (0, 0, 0, 1)`. 14a's frozen signature already declares slots 23–25: nothing added.
+- New `transparencyFog(half3 C, float a, float transmittedWeight, float4 fog) -> half3` in `shaders/transparency_shading.h` (14a's
+  header): returns the premultiplied row colour `a · (C · T + (1 − transmittedWeight) · I)` with `fog = (I, T)`; a blended surface
+  passes `transmittedWeight = 0` (decision 05: `a·(C·T + I)`), the raster transport of 26 passes its own `transmittedWeight` and adds
+  its refraction terms (26's formula; glass-lane review m6). Called by `transparency_lit_fs` (and its `_vc` / `_rt` twins, 14b / 15a)
+  before `oitInsert`, under `p.flags & TRANSPARENCY_PARAM_FOG` (8, ticket 02); with the flag clear `fog = (0, 0, 0, 1)` and the
+  function returns `a · C` exactly (`T = 1`, `I = 0`; the select is written so that no rounding changes the unfogged row: 14a's
+  fixtures stay 0 ULP). 14a's frozen signature already declares `TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS`: nothing added.
 - View depth of the fragment: `d = min(p.farDistance, 1.0f / in.position.w)` (reverse-Z infinite projection: clip w is the view
   depth), the quantity `fog_apply` computes as `min(farDistance, rayDistance · viewCos)` (`fog.metal:156-157`); pixel =
   `uint2(in.position.xy)` (the kernel's `(pixel + 0.5)` column coordinate is then the same); `p.outputWidth/Height` is the render size
@@ -24,14 +28,17 @@ Contracts touched:
   "Filtered froxel injection", `atmosphere_passes.cpp:411`, bound as buffer 2 at `:424`), `integrated` is `fogIntegratedRef` (`:412`,
   buffer 1), parameters `fogAddress` (`:277`). `AtmospherePasses::ReadResources` (`src/platform/metal/atmosphere_passes.h:14-21`)
   gains the two buffer refs (both `ImportPerFrame`, `:411-412`), the slot's two `MTL::Buffer*` and the parameter address; filled in
-  `readResources()`. `TransparencyPasses` binds slot 23 = parameters, 24 = integrated, 25 = filtered cells (14a's table) and declares
+  `readResources()`. `TransparencyPasses` binds `TF_FOG_PARAMS` (23) = parameters, `TF_FOG_INTEGRATED` (24) = integrated, `TF_FOG_CELLS` (25) = filtered
+  cells (02's slots; in both of 02's tables, the indexed one when 13b exists: whichever of 13b / 17 lands second binds it there) and declares
   reads of both buffers at StageFragment after "Froxel exponential front-to-back integration" (`:421`); consumer-side Fragment of a
   queue barrier is legal. With fog off: 14a's dummies, flag clear.
-- Negative control `--debug-transparency-corrupt fog-opaque-depth` (option owned by 03; `p.corrupt`, field proposed by 14a): the
-  fragments insert unfogged rows `(a·C, 1 − a)` and the composite of 09a fogs the transparent colour at the **opaque** depth:
+- Negative control `--debug-transparency-corrupt fog-opaque-depth` (option owned by 03; `p.corrupt ==
+  TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH`, 02's constant and field): the fragments insert unfogged rows `(a·C, 1 − a)` and the
+  composite of 09a fogs the transparent colour at the **opaque** depth:
   `colour' = colour · T(0, d_o) + (1 − T_total) · I(0, d_o)`, `d_o` from the scene depth at the pixel (the wrong order of decision 12).
-  The composite reads the scene depth and the two fog buffers at StageDispatch only when the switch is set (a launch constant: the
-  graph key does not change at run time).
+  The composite reads the scene depth (composite-table texture slot `TF_COMPOSITE_DEPTH`, requested from 02) and the fog buffers
+  (`TF_FOG_PARAMS`, `TF_FOG_INTEGRATED`, `TF_FOG_CELLS` in the composite's compute table) at StageDispatch only when the switch is
+  set (a launch constant: the graph key does not change at run time).
 - `--export-fog DIR` (option owned by 03, N15): for the capture frame, the integrated buffer, the filtered cells and `GPUFogParams` are
   copied to shared buffers after the frame's shared-event value (blit, the pattern of `src/platform/metal/reference_snapshot.cpp:41`)
   and written as `integrated.bin`, `cells.bin`, `params.json` (with `gridX/Y/Z`, `nearDistance`, `farDistance`, `view`,
@@ -40,18 +47,22 @@ Contracts touched:
   code must stay byte-stable). Graph key: unchanged (`atmosphere_->version()` is in it, `src/app/engine.h:311`).
 
 F16 path matrix:
-- meshlet: FOG-1 and FOG-2 below. indexed overflow: OVF-1 lit form on `fog-pane` (panes already of opacity 0.5).
+- meshlet: FOG-1 and FOG-2 below. indexed overflow: the lit OVF-1 gate on `fog-pane` (panes already of opacity 0.5) is run by ticket
+  19 (R5: it needs 13b's draw and 44c's D07 fix; 19 is blocked by both); `fog-pane-bg` is its background twin.
 - forced Apple9: `fog-pane` with `--force-family apple9 --pipeline-sync`: FOG-1 against the forced run's own export (self-consistent);
   FOG-2 reported (the forced preset may change the froxel grid, N2), not compared with the native run.
-- `--rt on/off`: gate at `--rt on` (RT froxel source); rerun with `--rt off --shadows csm --lighting brute` (CSM froxel source,
-  `atmosphere_passes.cpp:244`): FOG-1 only (the closed form does not depend on the source).
+- `--rt on/off`: gate at `--rt on` (RT froxel source); rerun with `--rt off --shadows csm --lighting legacy` (CSM froxel source,
+  `atmosphere_passes.cpp:244-246`; `--lighting brute` without RT is refused by the launcher, `src/core/launch_options.cpp:1371-1372`,
+  R19; `--fog on` still creates `DirectLightingPasses`, `src/app/engine.cpp:365`): FOG-1 only (the closed form does not depend on the
+  source).
 - reconstruction: native = gate; MetalFX temporal: N/A — fog is a lighting flag (`src/core/launch_options.cpp:1360`; N10); MetalFX
   denoised: excluded (B3, A6); in addition, with fog the pre-exposure is 1/64 and the scaler is not admitted
   (`src/app/engine.cpp:1824`, `src/platform/metal/metalfx_denoise.cpp:332-335`).
 - fog / atmosphere / clouds: fog = this ticket. Atmosphere: aerial perspective is not applied to transparent fragments (decision 05,
   declared): `fog-pane-400` reports the omitted term. Clouds: `fog-pane` with `--clouds on` renders with 0 validation messages; no gate
   (decision 05: a transparent in front of the cloud layer is exact; a camera inside or above it is excluded, declared).
-- mirrored instances: N/A — the term depends on pixel and depth only. runtime activation: 22 (no pipeline of its own).
+- mirrored instances: N/A — the term depends on pixel and depth only. runtime activation: 22 (no pipeline of its own; the bindings
+  follow presence).
 - partial render: N/A — no imageblock change.
 - async-compute and graph-transients: `fog-pane` with each flag == plain capture, 0 ULP.
 - scenes without the feature: `tools/visual_check.sh` 0 px; fog kernels 0 ULP; D2 band (Sponza D2 runs `fog_apply`).
@@ -89,10 +100,6 @@ Gates (decision 12, frozen, copied verbatim):
       tens of percent; must exceed 1 %.
 - [ ] FOG-2 analytic homogeneous medium — mean of `e` over the pane: <= 5 % (froxel discretisation) — negative control: extinction
       doubled in the reference; expected mean `e` above 10 % on pane B (T 0.55 against 0.30); must exceed 5 %.
-- [ ] OVF-1 forced overflow = meshlet, lit rigs: `fog-pane` forced (`--debug-meshlets 1 --debug-meshlets-corrupt count`, A11) vs
-      meshlet capture: mean abs <= 2e-3 (the F15 overflow rule, frame and pane ROIs) — negative control: blended instances left in the
-      opaque overflow passes (`--debug-transparency-corrupt overflow-opaque`, 13): the panes become opaque under their rows, mean abs
-      over the pane ROIs ≫ 2e-3. Evaluated after ticket 44's D07 fix; measured and reported before it.
 Ticket acceptance:
 - [ ] Fog kernels after the move: `fog-pane-bg` and the F14 cases `fog-slicing`, `fog-slicing-height`, `fog-homogeneous-oracle`
       (`tools/f13_f14_check.py:307-330`) unchanged: 0 ULP on the captures, oracle states unchanged.
@@ -112,11 +119,13 @@ Determinism: bit-reproducible (deterministic lookup; the froxel history is off i
 Cost: about 0.06 ms per full-screen-equivalent of coverage at 1080p (F16-S5, decision 06), inside "lit blended coverage <= 1.2 ms"
 (decision 13). Memory: none (the export buffers exist only with `--export-fog`). No struct growth. D2 band **required** (5-replica
 paired rotation, A1): `fog.metal` is shading code Sponza D2 runs (`--fog on`).
-Commands (runner takes the lock; every capture `--pipeline-sync`):
+Commands (runner takes the lock; every capture `--pipeline-sync`; command lines checked against `src/core/launch_options.cpp`, R19:
+`--fog-homogeneous` requires `--fog on` and `--volume-oracle`, which requires F14 and `--debug-lighting N`, `:1341-1342`;
+`--atmo-freeze-clock` requires F14; `--lighting brute` requires `--rt on`, `:1371-1372`; the rig's environment is 0, `:1391`):
 - `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (5 min CPU)
 - `python3 -I tools/f16_check.py --run --expect green --only fog-pane --only fog-pane-400 --out build/f16-check/t17` (bg, black, pane,
-  2 controls, 2 reported: 7 captures, 3 min GPU); `--variant overflow --only fog-pane` (after 44; 3 captures); `--family apple9 --only
-  fog-pane`
+  2 controls, 2 reported: 7 captures, 3 min GPU); `--family apple9 --only fog-pane`;
+  `--only fog-pane@csm` (the `--rt off --shadows csm --lighting legacy` rerun, FOG-1 only)
 - one capture: `build/release/phosphor --scene procedural --bench 2 --material-scenario fog-pane --render-path visibility
   --geometry-path mesh --rt on --shadows rt --lighting brute --gi off --reflections off --ao off --lighting-denoise off --atmosphere on
   --atmo-freeze-clock --start-hour 12 --fog on --clouds off --fog-homogeneous --volume-oracle build/f16-check/t17/fog-pane/oracle.json
@@ -130,7 +139,7 @@ Commands (runner takes the lock; every capture `--pipeline-sync`):
   (10 min, quiet, AC).
 Timebox and fallback: N/A for the lookup (measured by F16-S5). If moving the functions changes one bit of a fog kernel (fast-maths
 contraction), the kernels keep their own copy and the header holds a second, identical one for the fragment (declared duplication).
-Out of this ticket: per-particle fog in the mesh stage (35), the raster transport's own in-scattering rule (26), aerial perspective on
+Out of this ticket: the lit OVF-1 gate on `fog-pane` (19, R5); per-particle fog in the mesh stage (35b), the raster transport's own in-scattering rule (26), aerial perspective on
 transparent fragments (declared out), transparents with the camera inside or above the cloud layer (declared excluded), fog rays and
 blended surfaces (18a).
 
@@ -139,3 +148,15 @@ and `fog-opaque-depth` owned by 03; the former proposed additions are removed), 
 blocked by "09"), M2/A6 (MetalFX denoised column), the resolve-module equality of `fog-pane`, `-bg` and `-black` (parked unlit quad:
 unlit panes make the scene a feature scene), the FOG-1 control implemented in the composite (the fragment cannot read the opaque
 depth), N2, N10, A11, N17 (01, 04).
+
+## Round 2 changes
+
+- m2 / R19: the `--rt off` rerun uses `--rt off --shadows csm --lighting legacy` (the launcher refuses `--lighting brute` without RT,
+  `launch_options.cpp:1371-1372`); fog still creates `DirectLightingPasses`; every command checked against the refusal rules.
+- R5 (round-2 OIT review m3 applied to the edges that relied on 14a ← 13b): the lit OVF-1 gate on `fog-pane` moves to ticket 19, which
+  is blocked by 13b and 44c; the gate-only edge 17 ← 44c is removed.
+- m11: stale "13" references renamed; "44 (D07)" renamed 44c; "35" renamed 35b.
+- R1 / review M2: the control reads `p.corrupt == TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH` and the composite reads the depth at
+  `TF_COMPOSITE_DEPTH` (the constant is 02's round-2 encoding, the slot is requested from 02); slots 23–25 cited from 02 by name.
+- Glass-lane review m6: `transparencyFog` takes `transmittedWeight` (0 for blended surfaces), the signature 26 needs; review m5: the
+  Blocks line no longer names 26 (26 lists no edge to 17).

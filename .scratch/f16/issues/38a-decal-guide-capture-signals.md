@@ -1,12 +1,12 @@
 # 38a: Linear capture of the lighting guides (albedo, shading normal, material, emission) and of the resolve normal
 Roadmap: F16.4 (verification seam of DEC-1 guides, DEC-2, DEC-3, DEC-4, DEC-6)   Split from index ticket 38 (38a capture seam,
 38b1 / 38b2 compute sites, 38c indexed-overflow sites).
-Blocked by: 03 — owner of the option table and of the capture-signal names and ids (N12: `guide-albedo`, `guide-normal`,
-`guide-material`, `guide-emission`, `resolve-normal`); 01 — `tools/gpu_lock.py` and the base references `build/reference-f16-base`
-of the identity proof; 04 — `tools/f16_check.py`, whose capture-command builder passes these signals for the decal keys of 38b1-41
-and in which this ticket registers the key `guide-capture` (verdict of the script below)
+Blocked by: 03 — owner of the option table and of the capture-signal names, ids and refusals (N12: `guide-albedo`, `guide-normal`,
+`guide-material`, `guide-emission`, `resolve-normal`); 01a — `tools/gpu_lock.py`; 01b — the base references `build/reference-f16-base`
+and `build/f16-baseline/exact` of the identity proof; 04 — `tools/f16_check.py`, whose capture-command builder passes these signals
+for the decal keys of 38b1-41 and in which this ticket registers the key `guide-capture` (verdict of the script below)
 Blocks: 38b1, 38c, 39, 40, 41 (and 42 outcome B, which adds a debug signal to the same pass)
-Status: ready (round 1 corrected)
+Status: ready (round 2 corrected)
 
 Objective: `--capture-linear-signal guide-albedo | guide-normal | guide-material | guide-emission | resolve-normal` export, as linear
 PFM, the per-pixel values the lighting consumed: the `GPUDISurface` record after the indexed-overflow pack, and the resolve's
@@ -28,9 +28,14 @@ show the RESOLVE's normal / base colour through the colour target (`shaders/visi
     --lighting-denoise or --fog)". The general `lighting` flag (`launch_options.cpp:1332`) is NOT enough: `--shadows csm` alone or
     `--atmosphere on` alone set it but create no `DirectLightingPasses` (`engine.cpp:363-366`), so the pass would bind a null module
     (review B1).
-  - id 20 requires the visibility path (already implied by the linear-capture rule `--render-path visibility` and `--frames`).
+  - id 20 needs only the linear-capture rule (`--render-path visibility` and `--frames`), as 03's table states (row 20; directives R1,
+    R27: refusals are 03's, cited here): its source, the resolve's normal + roughness target, is written in every visibility mode
+    (`visibility_resolve.metal:191`), the unlit one included.
+  - Directive R22: every `guide-*` capture (ids 16-19) of the decal lane runs in a mode that creates `DirectLightingPasses` (R, C, D, X
+    of 38b1); the U-mode acceptance items of 38b1, 38c, 39, 40 and 41 read `hdr` only (`resolve-normal` and `reactive`, which the
+    launcher accepts in U, may be captured and reported there). The overflow tool of 38c chooses its signal set from the mode.
   - doctest in `tests/test_launch_options.cpp` (pattern of the existing capture-signal cases): every name parses; `guide-albedo` with
-    `--shadows csm --lighting legacy` (no module) is refused — negative control of the rule: the same test with the condition replaced
+    `--shadows csm --lighting legacy` (no module) is refused, `resolve-normal` with the U flags is accepted — negative control of the rule: the same test with the condition replaced
     by the `lighting` flag must accept that combination (written first, it fails).
 - `shaders/lighting_guides.metal` (after `di_receiver_pack`, `:82-96`): `kernel di_guide_capture(params, const device GPUDISurface*,
   texture2d<float, access::write>)`: 16 -> (`albedo`, `valid`); 17 -> (`shadingNormal`, `valid`); 18 -> (`roughness`, `metallic`,
@@ -159,3 +164,15 @@ signal for `materialRevision` to this pass.
   2435-2441`, `lighting_guides.metal:82-96`, `emission_pack.h:71-72`, `gpu_types.h:1011-1023`, `direct_lighting_passes.cpp:101-104,250,
   260,331-337,344-348`, `visibility_renderer.h:106`, `visibility_resolve.metal:186-188,191,511`, `material_shading.h:1309`,
   `denoise_passes.cpp:62-70`, `tools/f15_lobe_guide_overflow_check.sh:15-21`.
+
+## Round 2 changes
+- Review round 2 M3 / directive R22: the guide signals are captured only in modes that create the direct-lighting module; unlit
+  acceptance items of 38b1-41 read `hdr` (and `reactive`) only; the 38c overflow script chooses its signal set from the mode.
+- Id 20 (`resolve-normal`): accepted on every visibility run with a linear capture, as 03's corrected row 20 states (decals review
+  M3); the doctest checks it is accepted with the U flags. Ids 16-19 keep the module rule and the error text, which 03 now quotes
+  verbatim.
+- Directives R4 / R6: Blocked by names 01a (lock) and 01b (base references) separately.
+- Directive R19: the fixture command (`--rt off --shadows off --lighting legacy --gi off --reflections ssr --ao off --lighting-denoise
+  custom`) creates the module (`src/app/engine.cpp:365`) and is accepted (no RT feature without `--rt on`, `src/core/launch_options.cpp:
+  1371-1372`; SSR needs no RT, `:1364`); the `--rt on --shadows rt --lighting restir` arm satisfies `:1371-1372`.
+- Checklist unchanged otherwise (half a day; reference = `FILE.surfaces` blit readback; control `pre-pack`).

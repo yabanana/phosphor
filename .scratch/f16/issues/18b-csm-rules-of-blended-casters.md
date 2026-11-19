@@ -1,6 +1,6 @@
 # 18b: CSM rules of blended casters: out of the depth maps, coverage in the transmittance map (SHD-2)
-Roadmap: F16.1   Blocked by: 18a — the `coverage` caster kind, the `coverage-shadow` scenario and the F15 runner keys; 06 — `MATERIAL_FLAG_BLEND`; 08, 09b — `blend-ghost` in its CSM set needs the pane out of the visibility buffer and drawn by the Transparency pass; 03 — `--debug-transparency-corrupt caster-opaque`; 01 — GPU lock, baselines, band tool   Blocks: 44 (D01 edits the same caster sites), 45
-Status: ready (round 1 corrected). Second of two files split from ticket 18; about one agent-day.
+Roadmap: F16.1   Blocked by: 18a — the `coverage` caster kind, the `coverage-shadow` scenario, the F15 runner keys and the engine predicate of requested blended casters; 06 — `MATERIAL_FLAG_BLEND` and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name); 02 — the debug constant `SHADOW_CORRUPT_BLEND_DEPTH` (02's round-2 value 5: 3 is taken by `SHADOW_CORRUPT_HISTORY`, `src/renderer/gpu_types.h:835`) and the option index `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) (R1); 08, 09b — `blend-ghost` in its CSM set needs the pane out of the visibility buffer and drawn by the Transparency pass; 03 — `--debug-transparency-corrupt caster-opaque` (03's one name for the SHD-1 / SHD-2 controls) and the support id `csm_coverage_of_blended_casters_ignores_color0_alpha` (03's round-2 name); 04 — the runner key `blend-ghost@csm`; 01 — GPU lock, baselines, band tool   Blocks: 44a (D01 edits the same caster sites), 45
+Status: ready (round 2 corrected). Second of two files split from ticket 18; about one agent-day.
 
 Objective: a blended caster is never in the CSM depth maps and, while the transmittance map is active, attenuates it by coverage
 `1 − a`; SHD-2 holds on the coverage-shadow rig at `@csm`, glass keeps its F15 rule, and a scene without blended casters is unchanged.
@@ -19,12 +19,18 @@ Contracts touched:
   material has no extension group, `extensionIndex == MATERIAL_EXTENSION_INVALID`): return `float4(float3(log(max(1 − a, 1e-6))),
   in.position.z)` with `a` = base alpha × base-colour texture alpha at level 0 with the slot transform (the arithmetic of 18a's
   `rtCoverageAlpha()` on the raster side); the additive / max blend of the map is unchanged (`src/platform/metal/pipeline_cache.cpp:149-157`).
-  COLOR_0 alpha is not available in the transmit stages: declared (support table).
-- `shadow_passes.cpp:287-289`: the map passes exist while a transmissive **or blended** caster exists in Cascaded mode (graph version
-  bump as today); pipelines `requestTransmitPipelines` (`:306-313`), descriptors unchanged.
-- Control `caster-opaque` (03's switch, shared with 18a): `GPUShadowParams::corruption` (values `SHADOW_CORRUPT_*`,
-  `src/renderer/gpu_types.h:832-834`) gains `SHADOW_CORRUPT_BLEND_DEPTH = 3`: blended casters stay in the depth maps and skip the
-  transmittance map.
+  COLOR_0 alpha is not available in the transmit stages: declared (support id `csm_coverage_of_blended_casters_ignores_color0_alpha` in
+  `alphaBlend`, 03, review m7).
+- `shadow_passes.cpp:287-289`: the map passes exist while a transmissive **or applied blended** caster exists in Cascaded mode (graph
+  version bump as today); pipelines `requestTransmitPipelines` (`:306-313`, descriptors unchanged) are requested as soon as 18a's
+  engine predicate reports a *requested* blended caster (06's `blendedInstanceCount() + heldBlendInstanceCount()`, transparency
+  effective), and the new
+  accessor `ShadowPasses::coverageMapReady()` (transmit pipelines final, or not Cascaded mode) joins 22's readiness set (R7): a
+  run-time BLEND edit is applied only when the map can draw the caster, so no frame shows a blended caster without its coverage
+  shadow.
+- Control `caster-opaque` (03's value for SHD-1 / SHD-2; in CSM mode "blended casters left in the depth maps"): `GPUShadowParams::corruption` (values
+  `SHADOW_CORRUPT_*`, `src/renderer/gpu_types.h:832-836`: NONE 0, BIAS 1, CASTER 2, HISTORY 3, CACHE 4) takes 02's
+  `SHADOW_CORRUPT_BLEND_DEPTH` = 5 (02's round-2 constant, R1): blended casters stay in the depth maps and skip the transmittance map.
 - The fog's CSM lookup (`shaders/fog.metal:13-20`) and 15b read the depth maps only: blended casters shadow neither (decision 10).
 
 F16 path matrix:
@@ -36,8 +42,9 @@ F16 path matrix:
 - reconstruction: N/A — no reconstruction input changes.
 - fog / atmosphere / clouds: `blend-ghost` CSM set with `--atmosphere on --fog on` (CSM froxel source).
 - mirrored instances: the checker pane with scale (−1, 1, 1): coverage does not depend on facing.
-- runtime activation: a material switched to BLEND changes the caster sets on the next scan and the map passes (graph version) on the
-  next frame; 22's `activation-toggle` with `--shadows csm`.
+- runtime activation: the BLEND bit is applied only when 22's readiness holds (R7, including `coverageMapReady()` in CSM mode); the
+  caster sets change on the next scan and the map passes (graph version) on the same frame; 22's `activation-toggle` with
+  `--rt off --shadows csm`.
 - partial render: N/A. async-compute and graph-transients: `coverage-shadow@csm` with each flag, 0 ULP against plain.
 - scenes without the feature: the new branches never taken; the 8 transmissive-shadow keys (4 at `@csm`) and `visual_check` unchanged;
   D2 band.
@@ -71,7 +78,9 @@ Cost: the transmittance map (64.25 / 16.06 / 4.2 MiB per cascade at 2048², `src
 transmissive caster in CSM mode; no cost otherwise. No payload or struct growth. D2 band A/B/A required (5-replica paired rotation,
 A1): `shadows.metal` and `shadow_cache.metal` are compiled into kernels Sponza's metallib holds (D2 runs `--shadows rt`; the band
 confirms nothing moved).
-Commands (GPU lock; every capture `--pipeline-sync`):
+Commands (GPU lock; every capture `--pipeline-sync`; command lines checked against `src/core/launch_options.cpp`, R19: `--shadow-cache
+on` requires `--shadows csm`, `:1415`; `--atmo-freeze-clock` requires F14; `--debug-transparency-corrupt caster-opaque` requires
+`--shadows rt|csm` (03's refusal)):
 - `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (5 min CPU)
 - `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py --run --only
   coverage-shadow-panes-sun@csm --expect green` (3 min GPU, plus the cache run), then the 4 `transmissive-shadow-*@csm` keys (8 min)
@@ -80,8 +89,20 @@ Commands (GPU lock; every capture `--pipeline-sync`):
   tools/f16_band.py run --out build/f16-band/t18b --arm base=build/f16-base/phosphor --arm new=build/release/phosphor` (10 min, quiet,
   AC).
 Timebox and fallback: N/A (the F15 map path with a scalar factor).
-Out of this ticket: D01 (CSM vs RT on transmissive + alpha-masked casters: ticket 44, same sites); the rays (18a); transparent receivers
+Out of this ticket: D01 (CSM vs RT on transmissive + alpha-masked casters: ticket 44a, same sites); the rays (18a); transparent receivers
 of CSM shadows (15b).
 
 Round 1 changes: M3/A5 (SHD-2 gated verbatim with decision 12's control), split from 18 (CSM part), N2, N17 (01; 08 and 09b for
 `blend-ghost`).
+
+## Round 2 changes
+
+- M2 / R1: the SHD-2 control (and the `blend-ghost` CSM acceptance control) is 03's `caster-opaque` (round 2: 03 keeps this one name
+  for SHD-1 and SHD-2, index 7); the constant is cited from 02 as `SHADOW_CORRUPT_BLEND_DEPTH` with the value **5**: round 1 wrote 3, which collides with the
+  existing `SHADOW_CORRUPT_HISTORY = 3u` (`src/renderer/gpu_types.h:835`; `CACHE` is 4, `:836`), so the old text contradicted the code.
+- m7: "COLOR_0 alpha is not available in the transmit stages" gets the support id
+  `csm_coverage_of_blended_casters_ignores_color0_alpha` (03's round-2 name).
+- R7: the transmit pipelines are requested on the applied + held BLEND count and `ShadowPasses::coverageMapReady()` joins 22's readiness
+  set; a held edit never shows a blended caster without its CSM coverage shadow.
+- N17 / R5: 04 added as a real blocker (the `blend-ghost@csm` runner key); Blocks "44" renamed 44a.
+- R19: command lines checked against the launcher.

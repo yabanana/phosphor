@@ -1,21 +1,22 @@
 # 43: Khronos corpus with transparency and the transport matrix
 Roadmap: F16.1, F16.2
-Blocked by: 01 — frozen base binary `build/f16-base/phosphor`, baseline `build/f16-baseline/corpus` (01b), GPU lock; and every ticket
-that changes an image of the four owner baselines or of the transport columns, so that the baselines are frozen once (directive N5; a
-re-baseline needs the owner): 10 — overflow merge of blended rows (Guides Material spheres overlap); 11 — back-to-front instance order;
-14 — lit blended surfaces (three of the four BLEND materials are lit); 15 — sun visibility of transparent fragments (the corpus rig has
-the RT sun); 16 and 17 — DDGI and fog on transparent fragments (the rig has `--gi off` and no fog, but they edit the shared transparent
-fragment code: N5 lists them); 18 — coverage shadows of blended casters and the RT sun kernel served while they exist (pixels OUTSIDE
-the blended mask change); 19 — one stream with culling off, back faces, double-sided, mirrored; 24 — `--transmission` routing and the
+Blocked by: 01a — GPU lock; 01b — frozen base binary `build/f16-base/phosphor`, baselines `build/f16-baseline/corpus` and
+`build/f16-baseline/corpus-apple9`; and every ticket that changes an image of the four owner baselines or of the transport columns, so
+that the baselines are frozen once (directive N5; a re-baseline needs the owner): 10 — overflow merge of blended rows (Guides Material
+spheres overlap); 11 — back-to-front instance order; 14a, 14b — lit blended surfaces, fragment and variants (three of the four BLEND
+materials are lit and textured); 15a, 15b — sun visibility of transparent fragments, ray and CSM (the corpus rig has the RT sun, the
+RT-off rig the CSM sun); 16 and 17 — DDGI and fog on transparent fragments (the rig has `--gi off` and no fog, but they edit the shared
+transparent fragment code: N5 lists them); 18a, 18b — ray and light-list rules and CSM rules of blended casters (pixels OUTSIDE the
+blended mask change); 19 — one stream with culling off, back faces, double-sided, mirrored; 24 — `--transmission` routing and the
 per-material transport in the support report (C2, C4); 26, 27, 27b — the raster transport, thin-walled, volume (seven of the nine
 transmission models carry `KHR_materials_volume`), foreground test and off-screen fallback (C2, C4); 44a — the TransmissionTest image
 of column C3 (D01); 44c — directive N5 says "ticket 43 runs after 44": D07 acts only in overflow frames and the corpus asserts none,
 so no corpus image is expected to move, but the list of images accepted under J2 (N5) must be closed before the baselines freeze.
-Not blocked by: 04 (the corpus runner is `tools/f16_corpus.py`, not the bench class or `f16_check`); 13 (the corpus never
-overflows: `meshlets.overflow_frames == 0` is asserted per capture); 29 (no corpus model uses
-`KHR_materials_dispersion`); 12, 20, 22 (no image of this matrix depends on them).
+Not blocked by: 04 (the corpus runner is `tools/f16_corpus.py`, not the bench class or `f16_check`); 13a, 13b (the corpus never
+overflows: `meshlets.overflow_frames == 0` is asserted per capture); 29 (no corpus model uses `KHR_materials_dispersion`); 12, 20a,
+20b, 22 (no image of this matrix depends on them). 44c IS a blocker (above; review round 2 m10).
 Blocks: 45, 46
-Status: ready (round 1 corrected) — nothing run yet. The spec, decision 12 "Regression" and owner item G1 now name the four models.
+Status: ready (round 2 corrected) — nothing run yet. The spec, decision 12 "Regression" and owner item G1 now name the four models.
 
 Objective: the 24-model corpus (commit 8f49239, `tools/khronos_corpus.json:3`) is rendered again and gives three results: with
 `--transparency off` every model is byte-identical to the main baseline; with the defaults only the four models that contain a blended
@@ -28,7 +29,11 @@ without RT) with the F15 transports unchanged. Notes, page and report say what F
   rewrites the command of `capture_command`, `tools/f15_corpus.py:151-165`), adding the columns below, the per-model comparison, the
   subset test and the forced-Apple9 pairs. `f15_corpus.py` keeps its behaviour, except `audit_model` (`:121`), which also returns the alpha
   modes per material (CPU, from the glTF JSON); test next to `tools/test_f15_corpus.py:86-90` (static audit test). New
-  `tools/test_f16_corpus.py` (column commands, subset test, mask shift).
+  `tools/test_f16_corpus.py` (column commands, subset test, mask shift; stdlib `unittest`, the subset test on small synthetic
+  8-bit images written in the test), registered in ctest by this ticket (directive R27, review round 2 m11) as `f16_corpus_python`
+  next to `f15_corpus_python` (`tests/CMakeLists.txt:167-168`); 46 row 2 expects it inside ctest.
+- Single owner of audit R03 (review round 2 m19): this ticket rewrites the corpus notes and the corpus test fixture that quote the
+  loader warning; the loader message itself belongs to R01 (ticket 06).
 - `tools/f15_corpus_notes.json:13` and `:195` (the two notes "rendered opaque until F16"): rewritten; `:151-168`
   (IridescenceDielectricSpheres, IridescenceMetallicSpheres) gain the note they never had (their "Guides Material" is BLEND).
 - `tools/test_f15_corpus.py:14` (log sample quoting the warning, with a stale line number 433) and `:33` (`assertIn("BLEND", …)`): the
@@ -168,8 +173,20 @@ approved); the F13/F14 corpus (46); the D01 fix itself and its fixture (44a).
 ## Round 1 changes
 - M9: C3 compares TransmissionTest with the 44a image (J2, N5), the other eight with the base binary; forced Apple9 against the
   base-binary forced-Apple9 capture and by verdict (N2), never native 0 px.
-- M10 / N5: Blocked by every image-changing ticket (10, 11, 14–19, 24, 26, 27, 27b, 44a) plus 01; baselines frozen only after them;
-  non-blockers stated with reasons (04, 12, 13, 20, 22, 29, 44c).
+- M10 / N5: Blocked by every image-changing ticket (10, 11, 14–19, 24, 26, 27, 27b, 44a, 44c) plus 01; baselines frozen only after
+  them; non-blockers stated with reasons (04, 12, 13, 20, 22, 29). (Corrected in round 2: 44c was wrongly listed here as a
+  non-blocker.)
 - m22: no reference to ticket 21; MetalFX temporal denoised excluded (owner B3).
 - Status line: the "blocked as written in the spec" note removed (four models in spec, decision 12, G1).
 - Citations re-verified (`tools/test_f15_corpus.py:86-90`, `src/scene/gltf_loader.cpp:531-532`, `tools/f15_corpus.py:121,151-165,176`).
+
+## Round 2 changes
+- Review round 2 m10: 44c is a blocker everywhere (header and round-1 note agree); the split names 14a, 14b, 15a, 15b, 18a, 18b, 13a,
+  13b, 20a, 20b are used.
+- Review round 2 m11 / directive R27: `tools/test_f16_corpus.py` is registered in ctest (`f16_corpus_python`) by this ticket.
+- Review round 2 m19 / audit R03: this ticket is the single owner of the corpus notes and the corpus test fixture.
+- Directive R4 / R6: Blocked by 01a (lock) and 01b (base binary, corpus baselines). R19: the base rig is `tools/f15_corpus.py:151-165`
+  unchanged; the RT-off rig (`--rt off --shadows csm --lighting legacy --reflections probes --lighting-denoise off`) uses no RT feature
+  (`src/core/launch_options.cpp:1364,1371-1372`); `--transmission raster` is refused only with `--transparency off`, outside the
+  visibility path or with `--lighting-denoise metalfx` (03's row), none of which the columns set; the `--material-scenario` environment
+  rule (`:1391`) does not apply to bench 4.

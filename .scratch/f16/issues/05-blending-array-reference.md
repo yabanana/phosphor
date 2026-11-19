@@ -1,6 +1,6 @@
 # 05: Independent blending-array reference
-Roadmap: F16.1   Blocked by: 04 — the rigs, their snapshots, the runner hooks and the coverage numbers it pins; 01 — the runner's GPU lock and the base references the validation captures sit next to   Blocks: 09b (OIT-1, OIT-2), 10 (OIT-3, OIT-4, OIT-5), 11 (OIT-5 on the generated order), 12 (N = 0 check), 13b (OVF-1 rigs)
-Status: ready (round 1 corrected) — nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 04 — the rigs, their snapshots, the runner hooks (`tools/f16_check.py`, which holds the GPU lock) and the coverage numbers it pins; 01a — `tools/gpu_lock.py`, imported by the runner for the five validation captures   Blocks: 09b (OIT-1, OIT-2), 10 (OIT-3, OIT-4, OIT-5), 11 (OIT-5 on the generated order), 12 (N = 0 check), 13b (OIT-1…4 on the indexed path)
+Status: ready (round 2 corrected) — nothing written yet. One agent-day.
 
 Objective: `tools/f16_reference.py blend` computes, from a rig's exported snapshot and the engine's capture of the opaque scene, the
 exactly sorted composite of the blended primitives per pixel centre in double precision, the fragment count per pixel, the tie and
@@ -11,7 +11,8 @@ outside the depth-tie band.
 Contracts touched:
 - New `tools/f16_reference.py` (numpy only, no Mitsuba) and `tools/test_f16_reference.py`, on the structure of `tools/f15_reference.py`
   (written from the specification, `:1-11`; command-line entry `:3404-3429`) and `tools/test_f15_reference.py:1-11,63` (expected values
-  from identities, never from re-running the formula). Registered with the `uv` environment of `tests/CMakeLists.txt:152-155`. Later
+  from identities, never from re-running the formula). `tools/test_f16_reference.py` is registered in ctest by THIS ticket (directive
+  R27) as `f16_reference_python`, in the `foreach` of F16 numpy tests that ticket 04 adds to the uv block of `tests/CMakeLists.txt:150-160`. Later
   tickets add subcommands to the same file: `fog` (17), `decal` (38b1, 39, 40); this ticket owns `blend` and the shared snapshot readers.
 - Inputs it reads, all existing: `scene.json` of `--export-reference` — camera `position`, `direction`, `up`, `fov_y_radians`, `width`,
   `height`, `jitter_pixels` (`src/renderer/offline_reference.cpp:218-221`; a jittered camera is refused as `tools/f15_reference.py:2515-2516`
@@ -91,7 +92,8 @@ comparison of this ticket is between captures of the same binary and rig family,
 Determinism: bit-reproducible: no random numbers, fixed summation order per pixel; the unit test runs the tool twice and compares bytes.
 Cost: no engine cost. CPU: 921 600 rays × at most 128 triangles in numpy, under 30 s per rig. GPU: 5 captures of about 5 s.
 Commands:
-- `uv run --offline --no-project --python 3.13 --with numpy python -I tools/test_f16_reference.py` (under 1 min, no GPU).
+- `uv run --offline --no-project --python 3.13 --with numpy python -I tools/test_f16_reference.py` (under 1 min, no GPU; also `ctest -R
+  f16_reference_python`).
 - Captures (through the runner of ticket 04, which holds the GPU lock; `--pipeline-sync` and the fallback-draw check are its defaults):
   `python3 -I tools/f16_check.py --run --expect red --out build/f16-check/t05 --only oit-backdrop --only oit-occluded/bg=1 --only
   oit-planes-4 --only oit-quads --only oit-occluded --extra=--transparency --extra=off` (5 captures; the `--extra` pair replaces the
@@ -125,3 +127,14 @@ Out of this ticket: fog on transparents (17), lit surfaces (14–16), the raster
   values), m4 (decision 12 now gives the validity metric: 0 ULP outside the tie band; the proposed addition removed); the "fast module"
   statement corrected (writer finding C-M8, 09b finding).
 - Dependencies (N17): blocked by 01 and 04.
+
+## Round 2 changes
+
+- OIT review: 05 passed the precision checklist; no item of the round-2 reviews targets it. Status updated.
+- Directive R27: `tools/test_f16_reference.py` registered in ctest by this ticket (`f16_reference_python`).
+- Directive R6: "01" split; the only real need is 01a's `tools/gpu_lock.py` (through the runner); the base references of 01b are not
+  read by this ticket (every comparison is between captures of the new binary), so 01b is not a blocker.
+- Directive R19: the five captures are ticket 04's capture command (checked there against `src/core/launch_options.cpp`) plus
+  `--transparency off`, a value 03 accepts on the visibility path.
+- Consumers named for the split tickets (13b uses this reference on the indexed path; 11 for the generated-order OIT-5; 19 reads the
+  exact composite, never a merge model — OIT review m4 is 19's fix).

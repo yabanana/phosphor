@@ -1,6 +1,6 @@
 # 30: Emitter component, emitter table and CPU particle re-simulator (PAR-2)
 Roadmap: F16.3   Blocked by: 02 — `GPUParticle` (48 B), `GPUEmitter` (208 B, with `spawnFirst` at 200 and `sinSpread` at 204) and `GPUParticleParams` (256 B) are frozen there   Blocks: 31a, 31b, 32, 34
-Status: ready (round 1 corrected). Portable code only (`phosphor_core`): no Metal header, no GPU process (so not blocked by 01 / 04).
+Status: ready (round 2 corrected). Portable code only (`phosphor_core`): no Metal header, no GPU process (so not blocked by 01 / 04).
 
 Objective: an emitter placed in the ECS produces, every step, one deterministic emitter table (stable slots,
 generations, spawn counts, birth counters), and a portable CPU re-simulator advances a particle pool from that table
@@ -10,10 +10,13 @@ with the step contract below; the re-simulator matches the closed-form ballistic
 Step contract (normative for 31a, 31b, 32, 34). Particle arithmetic is restricted to `+ − ×`, comparisons, integer
 operations, exact `u32 → float` conversion and the correctly rounded square root (`PHOSPHOR_SQRT`,
 `src/renderer/cull_math.h:52,63`): no division, no `sin/cos/exp/pow`, no `normalize` on the particle path.
-1. update, pool index `i < alive` in order: the particle dies when its emitter slot is not `EMITTER_FLAG_VALID` or
-   its stored generation differs from the slot's; else `v = (v + g·gravityScale·dt) × k`, `k = max(0, 1 − drag·dt)`,
-   `x = x + v·dt`, `age = age + dt` (semi-implicit Euler, each product and sum in this order), and it dies when
-   `age >= lifetime`. A dead particle gets `PARTICLE_FLAG_DEAD`.
+1. update, only on a step with `dt > 0`, pool index `i < alive` in order: the particle dies when its emitter slot is
+   not `EMITTER_FLAG_VALID` or its stored generation differs from the slot's (orphan kill); else `v = (v +
+   g·gravityScale·dt) × k`, `k = max(0, 1 − drag·dt)`, `x = x + v·dt`, `age = age + dt` (semi-implicit Euler, each
+   product and sum in this order), and it dies when `age >= lifetime`. A dead particle gets `PARTICLE_FLAG_DEAD`.
+   On a step with `dt = 0` (pause, R13) the update writes nothing: no orphan kill, no arithmetic on any particle (an
+   evaluation of `v + 0` would turn a `−0.0` component into `+0.0` and change the bytes), so each particle's 48 bytes
+   stay as they are; an orphan of an emitter removed during a pause dies at the next step with `dt > 0`.
 2. stable compaction: survivors keep their relative order at `[0, alive')`.
 3. spawn, emitters in ascending slot order: emitter `e` appends `spawnCount_e` particles; particle `j` has
    `birthIndex = firstBirthIndex_e + j` and pool index `alive' + spawnFirst_e + j`; an index `>= capacity` is
@@ -29,7 +32,15 @@ operations, exact `u32 → float` conversion and the correctly rounded square ro
    `lifetime = lifetimeMin + (lifetimeMax − lifetimeMin)·u`; `size = sizeStart × (1 + sizeJitter·(2u − 1))`.
    This reading of `velocity` / `spreadAngle` is this ticket's (ticket 02 freezes the fields, not their sampling).
 5. spawn count: the table keeps `emitTime_e` (double, `+= double(dt)`); `spawnCount_e = floor(rate_e × emitTime_e)
-   − emitted_e`. `dt = 0` (pause) gives 0 spawns and an unchanged pool.
+   − emitted_e`. `dt = 0` (pause) gives 0 spawns, unchanged emit clocks and an unchanged pool (byte for byte, rule 1),
+   also when an emitter was removed during the pause (its particles die at the next `dt > 0` step).
+6. step clock (directive R13): the step index `n` counts the executed steps with `dt > 0`, starting at 0 with the first
+   one. A frame in which no step executes (31a: the particle pipelines are not final yet, a "held" frame) and a paused
+   step (`dt = 0`) leave `n`, every `emitTime_e` and the pool unchanged; `EmitterTable::sync` is called with `dt = 0` in
+   both cases (slots and generations still follow the ECS). Hence a run whose particle pipelines become final later
+   reaches the same pool at the same `n`. Every script of a particle rig that changes emitters after their creation
+   (destroy, re-create) is keyed on `n`, never on the frame index; the creation of a rig's first emitters, which
+   precedes any step, is keyed on frames. `ParticleResim` and `particle_resim_cli` (31a) count `n` the same way.
 
 Contracts touched:
 - `src/scene/components.h:95` (after `LightComponent`, `:87-95`): new `ParticleEmitterComponent` with the authored
@@ -58,7 +69,7 @@ Contracts touched:
   is allowed one division; `particle_math.h` stays division-free).
 - consumers: ticket 31a (kernels; the table is uploaded through the frame ring like the lights,
   `src/platform/metal/scene_renderer.cpp:217-223,236-240`; `sync` is called beside `extractLights` at
-  `src/app/engine.cpp:1515`, before `ecs_->endFrame()` at `:1523`), 32, 33, 34, 35, the bench of ticket 04.
+  `src/app/engine.cpp:1516`, before `ecs_->endFrame()` at `:1524`), 32, 33a, 33b, 34, 35a, 35b, the bench of ticket 04.
 - function constants, pipelines, archive, graph passes, barriers, graph key: none (portable code).
 - tests: new `tests/test_particle_math.cpp`, `tests/test_emitter_table.cpp`, `tests/test_particle_resim.cpp` in
   `tests/CMakeLists.txt` next to `test_cull_math.cpp` (`:16`); style of `tests/test_transform_math.cpp:1-40`.
@@ -81,9 +92,11 @@ Fixture (doctests, CPU only, `dt = 1.0f / 60.0f` as `src/app/engine.cpp:627`, gr
   up). E0 at (−2, 1, 0): BOX extent (0.5, 0.5, 0.1), rate 600 /s, life 1–2 s, velocity (0, 0, 3), spread 0.35 rad,
   speed jitter 0.2, size 0.05 jitter 0.5, seed 11. E1 at (0, 1, 0): SPHERE radius 0.3, rate 1200 /s, life 0.5–3 s,
   velocity (1, 0, 2), spread 0.6 rad, drag 0.5, seed 12. E2 at (2, 1, 0): DISC radius 0.5, rate 900 /s, life
-  1–3 s, velocity (0, 0, 0.5), spread 1.2 rad, gravity scale 0.2, seed 13. Script: E1's entity destroyed at step
-  300 and a new emitter with the same parameters created at 301 (id reused). Demand about 4800 > 4096, so drops
-  occur from about step 110; 600 steps.
+  1–3 s, velocity (0, 0, 0.5), spread 1.2 rad, gravity scale 0.2, seed 13. Script, keyed on the step index of rule 6
+  (round-2 M5): E1's entity destroyed before step `n = 300` and a new emitter with the same parameters created before
+  `n = 301` (id reused). Demand about 4800 > 4096, so drops occur from about step 110; 600 steps.
+- `pause` (doctest, the CPU twin of ticket 31b's `particles-pool-pause`): the `pool` rig with 30 steps of `dt = 0`
+  inserted after step `n = 400`, and a second run in which E2's entity is removed during those paused steps.
 
 Reference: closed form of drag-free motion in double precision, `x(t) = x0 + v0 t + g t²/2` at `t_n = n·dt`,
 evaluated by the doctest (no tool, noise 0). Modelled approximation: none (the reference is the continuous
@@ -100,7 +113,17 @@ Ticket acceptance:
 - [ ] discrete closed form: `|x_n − (x0 + v0 n dt + g dt² n(n+1)/2)| <= 1e-3 m`, `n <= 240`.
 - [ ] `pool` rig, 600 steps, two runs: pools byte-identical; alive never exceeds 4096; per emitter
       `spawned − dropped − died == alive_e` at every step; survivors of one emitter are in birth order.
-- [ ] pause: a step with `dt = 0` leaves pool, alive and counters byte-identical and spawns 0.
+- [ ] pause (`pause` fixture): every `dt = 0` step leaves pool, alive, counters, emit clocks and `n` byte-identical and
+      spawns 0; after the 30 paused steps the run continues to the pool of the un-paused `pool` run at the same `n`
+      (byte-identical at `n = 600`); in the second run E2's particles are still in the pool during the pause and all
+      die at the first `dt > 0` step after it — negative control `pause-kills` (local patch, recorded, not committed:
+      orphan kills also on `dt = 0`): the second run's pool changes inside the pause and the check fails.
+- [ ] negative zero: a particle with a `−0.0f` velocity component keeps the bit pattern `0x80000000` across a `dt = 0`
+      step (doctest on raw bytes) — negative control: the same doctest with the integration applied at `dt = 0` must fail.
+- [ ] step clock: a run with 7 held frames (sync called with `dt = 0`, no step) before the first step reaches, at every
+      `n`, the pool of the run without held frames (byte-identical) — negative control: the same run with the emit
+      clocks advanced during the held frames gives a different spawn count at `n = 1` (rate 600 /s, 7 frames = 70
+      particles).
 - [ ] sampling: every velocity direction is inside its cone (`d.z >= cos(spreadAngle) − 1e-6`) and
       `|dot(d, d) − 1| <= 4e-7`; SPHERE and DISC positions inside their radius; 2^16 births × 8 channels of
       `particleUnit` fall in 16 bins within 3 σ.
@@ -145,3 +168,12 @@ above and the full ctest run (the `pipelines script` test stays green).
 m8 (the "no division" doctest strips comments and has a negative control; the collision division lives in ticket 34's own
 header), ticket 02's frozen `spawnFirst` / `sinSpread` / `reserved0` and `GPUParticleParams` (256 B, N13) read instead of
 requested, Blocks updated for the 31a / 31b split (N16). The review's verdict "pass (with m8)" otherwise stands.
+
+## Round 2 changes
+- Glass-particles review M5 / directive R13: rule 1 applies only to `dt > 0` steps (orphan kills deferred to the next
+  `dt > 0` step; a `dt = 0` step writes no particle word, which also avoids the `−0 → +0` byte change); rule 5 states the
+  pause invariant including an emitter removed during a pause; new rule 6 (step clock from the first executed step,
+  held frames and paused steps do not advance it; post-creation emitter scripts keyed on the step index). The `pool`
+  script is keyed on `n`; new `pause` doctest fixture, `pause-kills` and negative-zero controls, held-frame doctest.
+- Code lines re-verified: `extractLights` at `src/app/engine.cpp:1516`, `ecs_->endFrame()` at `:1524`, `dt` at `:627`.
+- Dependencies (R5): unchanged, 02 only (portable code, no GPU process).

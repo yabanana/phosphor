@@ -1,6 +1,6 @@
 # 10: Blending-array overflow: mark, counters, debug view, report (OIT-3, OIT-4, OIT-5)
-Roadmap: F16.1   Blocked by: 09b — the insertion with the merge rule (`shaders/oit_rows.h`) and the resolve; 05 — the reference's counts and controls; 03 — `--oit-debug overflow` and the report fields; 04 — rigs and runner; 01 — lock and base references   Blocks: 11 (its gate is OIT-5 on the generated order), 13b (reruns OIT-3 / OIT-4 on the indexed path), 45
-Status: ready (round 1 corrected) — nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 09b — the insertion with the merge rule (`shaders/oit_rows.h`) and the resolve; 05 — the reference's counts and controls; 03 — `--oit-debug overflow` and the report fields; 02 — `TF_COUNTERS`, `GPUTransparencyParams::debugMode`; 04 — rigs and runner; 01a — lock; 01b — base references   Blocks: 13b (reruns OIT-3 / OIT-4 on the indexed path with this counter), 45
+Status: ready (round 2 corrected) — nothing written yet. One agent-day.
 
 Objective: a pixel whose rows were merged at least once carries the overflow mark (sign bit of `z3`, the last row's depth) to the resolve,
 which counts covered and overflow pixels into a per-frame device counter that reaches `report.transparency.covered_pixels_last`,
@@ -65,9 +65,10 @@ Gates (decision 12, frozen 2026-11-18; copied verbatim):
       `oit-absorbers`, `oit-absorbers/order=sorted`, `oit-absorbers/order=front` — negative control: one absorber skipped in the
       reference (`absorber-skipped`).
 - [ ] OIT-5 overflow error — `e` over overflow pixels, coherent submission (sorted): p99 <= 0.5 % (a sorted stream is exact with one row);
-      key `oit-quads/order=sorted` — control: unsorted submission of the same fixture reported next to it (`oit-quads` as generated:
-      declared, not gated; F16-S2 measured 0.28 max error for random order vs 0.004–0.006 sorted). After 11 the generated order is sorted
-      by the engine and 11 takes over the unsorted arm with ticket 03's `unsorted` switch.
+      key `oit-quads/order=sorted` — control: unsorted submission of the same fixture reported next to it (declared, not gated; F16-S2
+      measured 0.28 max error for random order vs 0.004–0.006 sorted): `oit-quads` as generated if ticket 11 has not landed, `oit-quads`
+      with `--debug-transparency-corrupt unsorted` if it has (11 sorts the generated order; the two tickets are independent since round 2,
+      directive R5). The OIT-5 ROI is the reference's overflow mask (`count.npy` > K), not the engine mark.
 Ticket acceptance:
 - [ ] `oit-planes-6` and `oit-planes-8`: every pixel is marked in the `--oit-debug overflow` capture and `overflow_pixels_last == 921 600`
       (ticket 04: at least 5 fragments on every pixel; a tie changes the order of two rows, never the count).
@@ -97,8 +98,11 @@ oit-quads/order=sorted --only oit-quads --only oit-planes-1 --only oit-planes-2 
 `--family apple9` rerun (≈2 min); `--extra=--debug-async-compute` and `--extra=--debug-graph-transients` reruns of `oit-quads` (≈30 s);
 `visual_check` ×4 (plain and `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min). Battery: status before, `--rest 120 --low 40 --high 60` after.
 Timebox and fallback: one day. If `simd_sum` in the fragment stage miscounts (helper lanes or partial SIMD-groups), the resolve uses one
-atomic per marked pixel (measured cost reported). If OIT-5 fails, it is reported to the owner with p99 / max; no threshold change; owner
-item A5 (weighted blended OIT for the tail) is the declared fallback.
+atomic per marked pixel (measured cost reported). If OIT-5 fails (OIT review M6, directive R9), the first test is the mesh-order pair of
+13b on the same rig (`oit-quads/order=sorted` meshlet capture vs its `--variant overflow` capture, 0 ULP): if the pair differs, the cause
+is mesh-shader primitive order and the fixed fallback is the indexed path every frame (09b / 13b), never A5; only if the indexed capture
+also fails OIT-5 is it reported to the owner with p99 / max, with owner item A5 (weighted blended OIT for the tail) as the declared
+fallback. No threshold change.
 Out of this ticket: instance order (11), which turns the generated `oit-quads` order into a coherent stream; overflow in particles (33a);
 the indexed path (13b).
 
@@ -115,3 +119,13 @@ the indexed path (13b).
   three orders), M1 (mark and test on the named member `z3`), M8 (counter slot `TF_COUNTERS` of ticket 02), M4 (OIT-5 unsorted arm moves
   to 03's switch after 11).
 - Dependencies (N17): blocked by 01, 03, 04, 05, 09b.
+
+## Round 2 changes
+
+- OIT review M6 / directive R9: an OIT-5 failure is first tested against 13b's mesh-vs-indexed pair on `oit-quads/order=sorted`; a
+  mesh-order failure takes the indexed-every-frame fallback, not A5.
+- Directive R5 / OIT review m3: 11 no longer depends on this ticket (its OIT-5 ROI is the reference's `count.npy`); the unsorted arm of
+  OIT-5 is the generated order or 03's `unsorted` switch, whichever exists when this ticket lands. Blocks: 11 removed.
+- Blocked by adds 02 (slot and field) and is split into 01a / 01b (R6). Directive R19: every capture is 04's capture command plus
+  `--oit-debug overflow`, `--rt on`, `--force-family apple9` or a graph debug flag, accepted on the environment-0 unlit rig (`--oit-debug`
+  needs the visibility path and transparency on, both given).

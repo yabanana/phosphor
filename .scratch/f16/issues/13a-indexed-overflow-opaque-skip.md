@@ -1,6 +1,6 @@
 # 13a: Indexed overflow, part a: the three opaque overflow passes skip transparent instances
-Roadmap: F16.1   Blocked by: 08 — the joint overflow gate and the `slotTransparent` predicate; 02 — `MAX_FUNCTION_CONSTANTS` 12 (the lit overflow fragment pipelines carry up to 11 constants with `TRANSPARENCY`) and the bit rule of N6; 03 — `--debug-transparency-corrupt overflow-opaque`; 04 — rigs, runner and `--variant overflow`; 01 — lock, base references, band tool   Blocks: 13b (the transparent indexed draw needs the opaque passes to leave blended instances out), 22, 24 (extends the predicate to raster-transport instances), 38c (decal overflow follows the same pattern), 45
-Status: ready (round 1 corrected) — split from ticket 13 (review m9: one agent-day each; 13b draws the transparent instances indexed and
+Roadmap: F16.1   Blocked by: 08 — the joint overflow gate and the `slotTransparent` predicate; 02 — `MAX_FUNCTION_CONSTANTS` 12 (the lit overflow fragment pipelines carry up to 11 constants with `TRANSPARENCY`) and the bit rule of N6; 03 — `--debug-transparency-corrupt overflow-opaque`; 04 — rigs, runner and `--variant overflow`; 01a — lock, band tool, `tools/f16_exact.sh`; 01b — base references   Blocks: 13b (the transparent indexed draw needs the opaque passes to leave blended instances out), 22 (reads this ticket's readiness before opening 06's BLEND gate), 24 (extends the predicate to raster-transport instances), 38c (decal overflow follows the same pattern), 45
+Status: ready (round 2 corrected) — split from ticket 13 (review m9: one agent-day each; 13b draws the transparent instances indexed and
 gates OVF-1). Nothing written yet.
 
 Objective: in a frame where either candidate list overflowed (08's joint gate), the three opaque indexed-overflow passes — "Visibility
@@ -24,9 +24,13 @@ Contracts touched:
     requests its descriptor with `c28:u=1` (bits 0–2 only: these are NOT Transparency-pass pipelines, so bit 3 `TRANSPARENCY_FRAGMENT` is
     never set on them, directive N6; the raster-transport edit of `shadeSurface` keyed on bit 3 therefore never reaches them) while the
     transparent list is enabled (08's condition), requested **with `loading = true`** at scene load when the scene declares a blended
-    material (prewarm, directive N20; archive hit expected from the targeted update) — an overflow frame never runs a base overflow
-    pipeline while an applied blended instance exists; a run-time BLEND edit waits for these pipelines too (22 includes them in the
-    readiness it checks before applying the edit, N20).
+    material (prewarm; archive hit expected from the targeted update) and non-blocking on the first frame with a held BLEND edit (06's
+    `heldBlendMaterialCount() > 0`). Accessors (directives R7, R20; names as 22 requests them): each owner — `VisibilityRenderer`
+    (fallback), `ShadowPasses` (receiver prepass), `DirectLightingPasses` (DI receivers) — exposes `void requestTransparentOverflow(bool
+    loading)` and `bool transparentOverflowReady() const` (its `c28` handle `isFinal`; true when the module does not exist); ticket 22
+    calls the requests and ANDs the three readiness values into the condition that opens 06's BLEND gate. Since the gate applies a BLEND edit only when they
+    are final and declared scenes prewarm them, an overflow frame never runs a base overflow pipeline while an applied blended instance
+    exists, and no non-final `c28` pipeline is ever bound.
 - Negative control switch (ticket 03): `--debug-transparency-corrupt overflow-opaque` requests the overflow pipelines without `c28` (the
   skip compiled out), so blended instances are drawn by the opaque overflow passes again.
 - Pipeline constant count: the lit overflow fragment pipeline carries 3 axes + salt + 22 + 23 + 25 + 26 + 27 + 28 (+ 29 with decals) <= 11,
@@ -43,7 +47,8 @@ F16 path matrix:
 - reconstruction (native, MetalFX temporal; MetalFX denoised excluded by owner B3): N/A — overflow passes precede reconstruction.
 - fog/atmosphere/clouds: N/A (17 reruns FOG-1 with `--variant overflow` after 13b).
 - mirrored instances: N/A — the skip is per instance, independent of facing (19 runs its rigs with `--variant overflow`).
-- runtime activation: 22 (`activation-toggle` with forced overflow; the `loading` request).
+- runtime activation: 22 (`activation-toggle` with forced overflow; the `loading` request; the three `transparentOverflowReady()` in the
+  gate condition).
 - partial render: 12 (admission read by 13b's `transparency_vs`, not by these passes).
 - async-compute and graph-transients: `oit-planes-4 --variant overflow` with each flag == plain overflow capture, 0 ULP; split encoding N/A.
 - scenes without the feature: the overflow pipelines without `c28` are unchanged (descriptors byte-identical); the three F15 overflow
@@ -65,6 +70,10 @@ Gates (no decision-12 id applies to the skip alone; OVF-1 needs the transparent 
 - [ ] Lit check: the overflow `shadow-position` and `direct` captures of `oit-planes-4` equal those of its `/bg=1` twin in overflow mode,
       0 ULP (the planes are neither receivers nor DI surfaces) — negative control `overflow-opaque`: both captures differ on every pixel
       covered by a plane.
+- [ ] Readiness (R7, R20): host check that `transparentOverflowReady()` is false until the `c28` handle is final and that
+      the served overflow pipeline is the `c28` one on every frame with an applied blended instance (debug assertion, exercised by the
+      captures above with `--pipeline-sync`) — negative control: a run with `--debug-transparency-corrupt overflow-opaque` (the base
+      pipelines served) trips the assertion's log line `overflow skip not served` and differs from `/bg=1` as above.
 - [ ] `fallbackDraws == 0`, API + shader validation 0 messages on `oit-planes-4 --variant overflow` (shader validation only without
       `--rt on`); `tools/f15_lobe_guide_overflow_check.sh`, `f15_subsurface_overflow_check.sh`, `f15_transport_overflow_check.sh` PASS with
       the base numbers (no blended material: base pipelines).
@@ -89,7 +98,7 @@ Timebox and fallback: one day. If the vertex-stage reject interacts with the rec
 prepass), the skip moves to a `discard_fragment()` at the top of the three receiver fragments (declared cost: blended fragments are
 rasterised and discarded in overflow frames).
 Out of this ticket: the transparent indexed draw and OVF-1 (13b); lit indexed fragments (14a); `_vc` twins of the transparency stages
-(14b); decal overflow (38c); facing verification in overflow frames (19); activation counting (22).
+(14b); decal overflow (38c); facing verification in overflow frames (19); the BLEND gate (06), its driver and activation counting (22).
 
 ## Findings recorded while writing
 
@@ -102,3 +111,17 @@ Out of this ticket: the transparent indexed draw and OVF-1 (13b); lit indexed fr
   overflow frame while an applied blended instance exists), M7 (`overflow-opaque` owned by 03), directive A11 (forced overflow arguments).
 - Glass lane M1 / directive N6: the opaque overflow pipelines carry bits 0–2 only.
 - Dependencies (N17): blocked by 01, 02, 03, 04, 08.
+
+## Round 2 changes
+
+- OIT review B1 / directives R7, R20: the readiness 22 checks is named (`requestTransparentOverflow`, `transparentOverflowReady()` on the
+  three owners), the pipelines are
+  requested on a held BLEND edit, and a host assertion with a negative control proves no base overflow pipeline serves an applied
+  blended instance.
+- OIT review M5: this ticket's Blocked-by line is the one the index copies (08, 02, 03, 04, 01a, 01b; no 11 or 12: the skip reads neither
+  the order nor the cap). OIT review m11: the stale "13" names in other tickets are 13a (this skip and its `c28` overflow pipelines) or
+  13b (the transparent indexed draw).
+- Blocked by split into 01a / 01b (R6). Directive R19: the lit check (`--rt on --shadows rt --lighting clustered --gi off --reflections off
+  --ao off --lighting-denoise off`, signals `shadow-position` and `direct`) is accepted: `--lighting clustered` with `--rt on`
+  (`src/core/launch_options.cpp:1371-1373`), environment 0 at `:1391`, signal 4 with a lighting producer (`:1408`), signal 2 with
+  `--lighting` not legacy (`:1406`).

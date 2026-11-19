@@ -1,11 +1,11 @@
 # 44c: Inherited defect D07 — indexed-overflow lit fragments receive a black declared environment and a zero sun angular radius
 Roadmap: F15 residue carried into F16 (audit D07; owner J2, 2026-11-19: fixed in F16 with a fixture that fails first, separate commit)
-Blocked by: 01 — GPU lock (`tools/gpu_lock.py`), frozen base binary `build/f16-base/phosphor` (the pre-fix control), `tools/f16_exact.sh`
-and `build/f16-baseline/exact`, `build/reference-f16-base`, `tools/f16_band.py`. Nothing else: the fix is one MSL call site and the
+Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools/f16_band.py`; 01b — frozen base binary
+`build/f16-base/phosphor` (the pre-fix control), `build/f16-baseline/exact`, `build/reference-f16-base`. Nothing else: the fix is one MSL call site and the
 fixture is a versioned script on an existing `MaterialValidation` scenario (no bench rig, no `f16_check` key, so 04 is not needed).
 Blocks: 38c (its lit HDR acceptance compares exactly the two paths D07 makes diverge), 13 and 14 (their lit-rig OVF-1 comparisons, same
 reason: review B2), 46
-Status: ready (round 1 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
+Status: ready (round 2 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
 in no ticket); about half an agent-day.
 
 Objective: a frame drawn through the indexed overflow fallback passes the same declared environment and sun angular radius to
@@ -130,8 +130,8 @@ Half a day. No fallback: the fix is one argument list; a failure after it is dia
 The lit overflow paths of blended surfaces (13, 14) and decals (38c), which inherit the fix; D01 (44a); D02 / D03 (44b).
 
 ## Proposed additions (for the planner)
-- Directive N5 accepts the images listed above under J2; the spec's identity criterion and decision 12 "Regression" list only the four
-  corpus baselines. The listed images are diagnostic captures of overflow scripts (not baselines): their verdicts are the gate.
+- None. (The round-1 proposal is stale: the spec's identity criterion and decision 12 "Regression" list the 44c lit indexed-overflow
+  captures with an environment, directive N29.)
 
 ## Round 1 changes
 - B2 / A9: D07 has its own ticket, fixture failing first (base binary and unfixed tree), fix at `shaders/forward_surface.inc:190`, host
@@ -139,3 +139,12 @@ The lit overflow paths of blended surfaces (13, 14) and decals (38c), which inhe
 - B3 / A1: D2 band with the `tools/f16_band.py` defaults (5 replicas).
 - N2: forced Apple9 judged by the verdict (custom denoiser preset).
 - N17: Blocked by 01 only (no runner, no bench rig).
+
+## Round 2 changes
+- Review round 2 m12: the Blocks line lists exactly the tickets whose own Blocked-by line names 44c (copied from those tickets when
+  the index was rebuilt in this round), not "13 and 14".
+- Stale proposal removed (N29 lists the 44c images in the spec and decision 12; same class as review round 2 m14).
+- Directive R4 / R6: Blocked by 01a (lock, exactness, band) and 01b (base binary, base references). R19: the fixture command
+  (`--rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise custom --reflection-samples 8
+  --debug-lighting 1`) is accepted: environment 0.3 with reflections off needs `--lighting-denoise custom` (`src/core/launch_options.cpp:
+  1391`), no RT feature without `--rt on` (`:1371-1372`); the `--rt on --shadows rt --lighting restir` arm satisfies `:1371-1372`.

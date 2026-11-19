@@ -1,15 +1,17 @@
 # 45: Costs: budgets per feature, D2 band, archive, memory
 Roadmap: F16.1–F16.4 (decision 13)
-Blocked by: 01 — `tools/f16_band.py` (5-replica paired rotation), `tools/quiet_gate.py`, `tools/gpu_lock.py`,
-`tools/f16_archive_metrics.py`, the frozen base binary `build/f16-base/phosphor` and the known-cost control; 03 — `memory.categories`
+Blocked by: 01a — `tools/f16_band.py` (5-replica paired rotation; `--scene-args`, `--statistic p50`, `--budget-ms`, `--forbid-pass`),
+`tools/quiet_gate.py`, `tools/gpu_lock.py`,
+`tools/f16_archive_metrics.py` and the known-cost control; 01b — the frozen base binary `build/f16-base/phosphor` (row 1's A arm); 03 — `memory.categories`
 (per-category bytes, the MiB budgets are read from it) and `transparency.opaque_depth_bytes`; 04 — bench class `TransparencyValidation`
 (the cost rigs below are added to it) and the `cost-` exclusion of its bench-versus-runner test; 23b — the "Opaque depth copy" pass and
 its texture (row 6, review M13, directive N17); 37 — the rig `cost-decals` (frozen there, review m5); and every ticket that changes engine
 code or shaders, because row 1 is the Sponza D2 band of record of the final tree and rows 2–11 measure the final feature code: 06, 07, 08,
-09a, 09b, 10–13, 14a, 14b, 15a, 15b, 16–20, 22, 23, 24, 26, 27, 27b, 28, 29, 30, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 36, 38a, 38b1,
-38b2, 38c, 39, 40, 41, 42, 44a, 44b, 44c; 43 — no archive miss left on real content before the archive row is measured.
+09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 24, 26, 27, 27b, 28, 29, 30, 31a, 31b, 32,
+33a, 33b, 34, 35a, 35b, 36, 38a, 38b1, 38b2, 38c, 39, 40, 41, 42, 44a, 44b, 44c; 43 — no archive miss left on real content before the
+archive row is measured.
 Blocks: 46
-Status: ready (round 1 corrected) — nothing measured. Budgets FROZEN by the owner (H1–H3, decision 13): a missed budget makes the
+Status: ready (round 2 corrected) — nothing measured. Budgets FROZEN by the owner (H1–H3, decision 13): a missed budget makes the
 ticket partial and goes back to the owner; no budget is widened after its measurement.
 
 Objective: every row of the budget table of decision 13 (eleven rows, including the opaque depth copy) is measured once on the final
@@ -18,12 +20,14 @@ with the frozen number; the result is one table (measured, budget, verdict, wind
 the handoff.
 
 ## Contracts touched
-- New `tools/f16_costs.py` (`plan | run | summarize`) on the model of `tools/f15_costs.py` (items `:59-150`, `command` `:154-179`, A/B
-  schedule `:182-191`, report reading `:207-224`, lock and resume `:429-462`), importing the rotation of `tools/f16_band.py` (01: 5
-  replicas, order reversed every replica, 20 s rest), `tools/quiet_gate.py` and `tools/gpu_lock.py`; reads the report fields
+- New `tools/f16_costs.py` (`plan | run | summarize`) on the model of `tools/f15_costs.py` (items `:59-150`, `command` `:154-179`,
+  report reading `:207-224`, lock and resume `:429-462`): a row driver over the ONE method of directive R24 — for every row it writes the
+  row's `--scene-args` file and invokes `tools/f16_band.py run` (01a: 5 replicas, order reversed every replica, 20 s rest, one quiet-gate
+  window, `--statistic p50`, `--budget-ms <row budget>`, `--forbid-pass A=<each F16 pass of the row>` = the A-arm validity rule below,
+  and, for the pass rows 5, 6, 8a, 9a, 9b, the pass statistic `--pass NAME` requested from 01a by 37); then reads the report fields
   `gpu_ms.p50`, `passes[].gpu_ms.p50`, `gpu_allocations`, `pipelines.measured.fallbackDraws`, `memory.categories.<name>.bytes_max` and
-  `transparency.opaque_depth_bytes` (03). New `tools/test_f16_costs.py` (stdlib `unittest`, no GPU), registered in
-  `tests/CMakeLists.txt` next to the `f16_band` test of 01.
+  `transparency.opaque_depth_bytes` (03) for the table. New `tools/test_f16_costs.py` (stdlib `unittest`, no GPU), registered in ctest by
+  this ticket (directive R27) next to `f15_corpus_python` (`tests/CMakeLists.txt:167-168`), as 01a registers `tools/test_f16_band.py`.
 - `src/testbench/transparency_validation.cpp` (04): the cost rigs below and their `/bg=1` twins (a scenario argument that omits the
   feature's primitives, decision 13); `tests/test_transparency_validation.cpp`: names and the CPU pixel coverage of each rig. The rig
   `cost-decals` is NOT redefined here: it is frozen by 37 and used as is.
@@ -42,8 +46,8 @@ keeps everything else (decision 13's A arm: a `--transparency off` arm would dra
 
 | rig | content |
 |---|---|
-| `cost-quad64` | one blended quad on pixels (928, 508)–(992, 572) at 3.0 m (the 64×64 px quad of decision 13) |
-| `cost-pane-1`, `cost-pane-2` | one / two full-screen blended panes at 3.0 m and 3.5 m |
+| `cost-quad64` | one blended quad on pixels (928, 508)–(992, 572) at 3.0 m (the 64×64 px quad of decision 13); `/env=0` = the same with environment 0 (only for the reported MetalFX-temporal arm, see path matrix) |
+| `cost-pane-1`, `cost-pane-2` | one / two full-screen blended panes at 3.0 m and 3.5 m (`cost-pane-2` and its `/bg=1` twin: reported linearity check) |
 | `cost-four-panes` | four panes at 3.0, 3.2, 3.4, 3.6 m covering the left half, the right half, the top half, the bottom half: every pixel has exactly two fragments, each pane 50 % of the screen (decision 13: "4 lit blended panes, each 50 % of the screen") |
 | `cost-glass-pane` | one thin-walled transmissive pane (transmission 1, ior 1.5, roughness 0.2) on the left half at 3.0 m, `--transmission raster`; its volume flag is off but the raster transport's foreground test (27b) is a consumer of the opaque depth copy, so the copy and the pyramid are both present |
 | `cost-particles` | 16 lit, alpha-blended box emitters in a 4 × 4 grid, lifetime 4 s, rate = capacity / 4 s, radius 10.7 mm (4 px at 5 m), depth ordering on, no collision, no soft fade; 65 536 alive after 240 fixed steps; variant `/n=1048576` with `--particle-capacity 1048576` (reported) |
@@ -64,7 +68,7 @@ median over replicas of the pass p50.
 |---|---|---|---|---|---|
 | 1 | Sponza D2 regression band | base binary 06750122 (`build/f16-base/phosphor`) | final binary | `tools/f16_band.py` with its defaults: 5-replica paired rotation, median of the per-replica GPU p95 deltas; absolute GPU p95 of the final arm; GPU allocations in measured frames | <= 0.10 ms; <= 16.67 ms; 0 |
 | 2 | Transparency pass present, negligible coverage (one 64×64 px blended quad) | `cost-quad64/bg=1` | `cost-quad64` | GPU p50 delta; `memory.categories` bytes delta (sum over categories, `bytes_max`) | <= 0.40 ms; <= 20 MiB |
-| 3 | Lit blended coverage, per full-screen-equivalent pane at 1080p (RT sun, DDGI, fog) | `cost-pane-1` | `cost-pane-2` | GPU p50 delta (one more full-screen pane; the fixed cost of the pass cancels) | <= 1.2 ms |
+| 3 | Lit blended coverage, per full-screen-equivalent pane at 1080p (RT sun, DDGI, fog) | `cost-pane-1/bg=1` (and, for the fixed cost, `cost-quad64/bg=1`) | `cost-pane-1` (and `cost-quad64`) | per pane = [GPU p50 delta of `cost-pane-1` vs its `/bg=1`] − [GPU p50 delta of row 2: `cost-quad64` vs its `/bg=1`], both deltas measured in the SAME quiet window with the same rotation (the fixed cost of the pass — clear, resolve, composite, encoder — cancels; the 64×64 px quad's own coverage is 0.2 % of a pane and is not subtracted); both A arms are valid `/bg` twins (review round 2 M5) | <= 1.2 ms |
 | 4 | Fixture "four panes" (4 lit blended panes, each 50 % of the screen) | `cost-four-panes/bg=1` | `cost-four-panes` | GPU p50 delta | <= 2.8 ms |
 | 5 | Opaque colour pyramid at 1080p | — (pass absent in the A arm by construction) | `cost-glass-pane` | p50 of the pass "Opaque colour pyramid"; `memory.categories` bytes of the pyramid (transient category) cross-checked with `--dump-graph` | <= 0.50 ms; <= 24 MiB |
 | 6 | Opaque depth copy at 1080p (R32F) | — (pass absent in the A arm) | `cost-glass-pane` | p50 of the pass "Opaque depth copy" (23b); `transparency.opaque_depth_bytes` (03, 23b) cross-checked with `--dump-graph` | <= 0.05 ms; <= 8 MiB |
@@ -80,10 +84,14 @@ Transparency composite, Opaque colour pyramid, Opaque depth copy, particle passe
 `decals.count_last`, `particles.alive_last`, `transparency.pass_present` are 0 / false; otherwise the run is invalid (exit 6).
 
 Reported, not gated (decision 13): `cost-particles/n=1048576`; rows 2, 4, 7 also with `--transparency off` as an informative second
-A arm (the opaque-drawn surfaces; not the budget arm); a textured `cost-decals/tex=1` (39's variant) and `cost-decals/attached=1`
-(41's variant); the cost of "Decal rows" on the attached variant; per-pass p50 of every F16 pass on every rig; the forced-overflow frame
-cost on `cost-four-panes` (one run with `--debug-meshlets 1 --debug-meshlets-corrupt count`); the `--rt off` cost of rows 2–4 (CSM
-lookup); the D2 report's pass list (no F16 pass may appear in it).
+A arm (the opaque-drawn surfaces; not the budget arm); row 3's raw delta (fixed cost + one pane) and the linearity check
+[`cost-pane-2` vs its `/bg=1`] − [`cost-pane-1` vs its `/bg=1`] (the second pane alone); a textured `cost-decals/tex=1` (39's variant)
+and `cost-decals/attached=1` (41's variant), each against `cost-decals/bg=1`; the cost of "Decal rows" on the attached variant;
+per-pass p50 of every F16 pass on every rig; the forced-overflow frame cost on `cost-four-panes` (one run with `--debug-meshlets 1
+--debug-meshlets-corrupt count`); the `--rt off` cost of rows 2–4 (CSM lookup: the common command with `--rt on --shadows rt --lighting
+restir --gi ddgi --gi-grid 16x8x16 --gi-rays 64` replaced by `--rt off --shadows csm --lighting legacy --gi off`, which the launcher
+accepts with `--lighting-denoise custom` and environment 0.5, `src/core/launch_options.cpp:1371-1372,1391`); the D2 report's pass list
+(no F16 pass may appear in it).
 
 ## F16 path matrix
 - meshlet: every run (`--geometry-path mesh`). Indexed overflow: N/A for budgets — a forced-overflow frame is a correctness path
@@ -91,9 +99,11 @@ lookup); the D2 report's pass list (no F16 pass may appear in it).
 - forced Apple9: N/A — a forced path on the M5 is not an Apple9 measurement (`docs/plans/HARDWARE_VALIDATION.md`, "Percorsi Apple9
   sul M5"; CLAUDE.md "never present a forced Apple9 path ... as M3/Base measurements").
 - `--rt on/off`: on (the budget rows name the RT sun); the `--rt off` cost of rows 2–4 is reported.
-- reconstruction: native (the D2 product path). MetalFX temporal: the reactive-mask write is reported on `cost-quad64` with the
-  unlit path (`--rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --fog off --post
-  --upscaler temporal`, N10), not budgeted; MetalFX denoised: N/A (excluded, owner B3).
+- reconstruction: native (the D2 product path). MetalFX temporal: the reactive-mask write is reported on `cost-quad64/env=0` (the same
+  quad with environment 0: with `--reflections off --lighting-denoise off` the launcher refuses a scenario with environment > 0,
+  `src/core/launch_options.cpp:1391`, directive R19) and its `/bg=1` twin, with the unlit path (`--rt off --shadows off --lighting
+  legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler temporal`, no lighting flag: `:1360` accepts it;
+  N10), not budgeted; MetalFX denoised: N/A (excluded, owner B3).
 - fog / atmosphere / clouds: fog on in the rigs; all three on in D2 (row 1).
 - mirrored instances: N/A (no cost path of its own).
 - runtime activation: N/A here — the hitch bound belongs to 22 and 38c.
@@ -102,7 +112,8 @@ lookup); the D2 report's pass list (no F16 pass may appear in it).
 - scenes without the feature: row 1 and every `/bg=1` arm: the F16 passes must be absent from `passes[]` (checked by the tool).
 
 ## Reference
-The frozen base binary of 01 for row 1; for rows 2–9 the `/bg=1` arm of the same binary in the same window. Noise: for each row an
+The frozen base binary of 01b for row 1; for rows 2–9 the `/bg=1` arm of the same binary in the same window (row 3: two `/bg=1`
+arms, its own and row 2's, in one window). Noise: for each row an
 A/A rotation (the A arm against itself, same schedule) is measured in the same window; a verdict is valid only when the A/A |median
 delta| is below one third of the row's budget (checklist rule on measured noise), otherwise the row is re-run in a new window. For the
 per-pass rows (5, 6, 8a, 9b) the A/A rule is applied to the pass p50 across replicas (spread of the 5 replica values below one third of
@@ -112,7 +123,7 @@ outside the band.
 ## Gates (frozen before measurement: decision 13, owner H1–H3)
 - [ ] Row 1: median of the five per-replica GPU p95 deltas <= 0.10 ms against main 06750122, absolute GPU p95 <= 16.67 ms, 0 GPU
       allocations, window not disturbed — negative control: `known-cost` (01) in the same window must be reported outside the band.
-- [ ] Rows 2–9: each measured value <= its budget, 0 GPU allocations and 0 fallback draws in every run, window not disturbed, A/A
+- [ ] Rows 2–9 (row 3 with rows 2 and 3 in one window, its two `/bg=1` A arms): each measured value <= its budget, 0 GPU allocations and 0 fallback draws in every run, window not disturbed, A/A
       noise below one third of the budget — negative controls: `a-arm-clean` (the A arm containing an F16 pass is rejected, exit 6);
       `no-difference` (B run against itself as if it were A: the tool must report "no feature difference" for the pass rows and a
       delta inside the A/A noise for the frame rows, and refuse the verdict).
@@ -169,11 +180,15 @@ None (measurement only; no source change outside the bench rigs and the new tool
 bench-versus-runner test excludes `cost-`; `MaterialValidation` and every existing scenario list are unchanged.
 
 ## Out of this ticket
-The hitch bound of runtime activation (22, 38c); archive build TIME (an open F15 item, `docs/F15_HANDOFF.md:224-225`, not an F16
-budget); physical Apple9 / T0 timing (`EXTERNAL_VALIDATION_PENDING`); costs of the F15 RT transport (unchanged).
+The hitch bound of runtime activation (22, 38c); archive build TIME (audit R31 split, review round 2 m13: an open F15 follow-up,
+`docs/F15_HANDOFF.md:224-225`, not an F16 budget; quoted and re-measured as a reported row by 46, row 26); physical Apple9 / T0 timing
+(`EXTERNAL_VALIDATION_PENDING`); costs of the F15 RT transport (unchanged).
 
 ## Proposed additions (for the planner)
-- Decision 13's per-pane row has no measurement rule: this ticket uses `cost-pane-2` minus `cost-pane-1` (fixed cost cancelled).
+- Decision 13's per-pane row has no written measurement rule. This ticket measures it with valid `/bg` A arms only (decision 13's
+  method): [`cost-pane-1` − `/bg=1`] − [`cost-quad64` − `/bg=1`] in one window; the owner may confirm the subtraction of row 2's fixed
+  cost before the measurement (it changes no threshold; without it the raw delta is compared with 1.2 ms and the fixed cost counts
+  against the pane).
 - Decision 13 does not name a budget for "Decal rows" (attached decals, 41): reported, not gated.
 - The validity rule "A/A noise below one third of the budget" is the checklist's measured-noise rule applied to budgets; the
   owner may confirm it.
@@ -191,3 +206,15 @@ budget); physical Apple9 / T0 timing (`EXTERNAL_VALIDATION_PENDING`); costs of t
 - Memory from `memory.categories` (03, N15) instead of the engine total; transient aliasing no longer hides a delta.
 - Index row: blocked by 01, 03, 04, 23b, 37, 43 and every code ticket (with the split names), no longer by the removed ticket 21.
 - Rows renumbered to follow decision 13's table one to one (eleven rows).
+
+## Round 2 changes
+- Review round 2 M5 / directive R24: row 3 now uses valid `/bg=1` A arms only — per pane = Δ(`cost-pane-1`) − Δ(`cost-quad64`) in one
+  window; `cost-pane-2` is a reported linearity check; the method is put to the owner as a proposal (no threshold changes); the
+  A-arm validity rule (exit 6) holds for every row without an exception.
+- Directive R31 split / review round 2 m13: descriptors and slice offset stay row 10 here; archive build time is an F15 follow-up
+  quoted and re-measured by 46 (row 26).
+- Directive R19: the reported MetalFX-temporal arm uses `cost-quad64/env=0` (the environment-0.5 rig is refused with reflections and
+  denoise off, `src/core/launch_options.cpp:1391`); the `--rt off` reported arm drops ReSTIR and DDGI (`:1371-1372`); every other
+  command is the common command, accepted (`:1371-1372`, `:1391`, `:1424-1425`).
+- Directive R4 / R6: Blocked by 01a (tools) and 01b (base binary); the code-ticket list uses the split names (13a, 13b, 18a, 18b, 20a,
+  20b).

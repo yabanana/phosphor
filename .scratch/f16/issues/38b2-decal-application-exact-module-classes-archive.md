@@ -1,11 +1,14 @@
 # 38b2: Decal application in the exact-module resolve and the material-binning classes; targeted archive update of every DECALS pipeline
 Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs;
 38b2 = exact-module copies, binning classes, archive.
-Blocked by: 38b1 — the hook, the `FEATURE_UNION_DECALS` marker, the readiness rule, the decal stage, rigs and keys; 01 — GPU lock,
-`tools/f16_archive_metrics.py` (descriptor count and slice offsets), `build/reference-f16-base`, `tools/f16_exact.sh`; 04 — the
-runner and bench class in which the `decal-features-restir` rig and its keys are registered.
+Blocked by: 38b1 — the hook, the `FEATURE_UNION_DECALS` marker, the readiness rule, the decal stage, rigs and keys; 01a — GPU lock,
+`tools/f16_archive_metrics.py` (descriptor count and slice offsets), `tools/f16_exact.sh`; 01b — `build/reference-f16-base`,
+`build/f16-baseline/exact` and the forced-Apple9 baselines; 03 — `--decals off` (the HDR control) and the `decals` support ids this
+ticket first verifies (`class_pipelines_compile_on_demand_with_material_binning`; `volumetric_subsurface_walk_ignores_decal_base_color`,
+which 03 lists under 38b1, is verified on this ticket's feature rig); 04 — the runner
+and bench class in which the `decal-features-restir` rig and its keys are registered.
 Blocks: 38c (its activation check needs the resolve and guides `DECALS` descriptors in the archive), 45, 46
-Status: ready (round 1 corrected)
+Status: ready (round 2 corrected)
 
 Objective: a scene with decals AND material features (exact resolve module) or with `--material-binning on` is decorated exactly like
 the featureless scenes of 38b1: the exact-module resolve pipelines (specialised and all-lobes), the feature guides kernels, the legacy
@@ -27,8 +30,9 @@ pipeline of 38b1 and 38b2 that a product run can request at activation is in the
     not final the frame uses the union-served generic dispatch (`:259-261`), which carries `DECALS`: decorated, never a wrong image.
 - `src/platform/metal/direct_lighting_passes.cpp:127-128`: unchanged from 38b1 (the marker already rides `shadeUnion`); with lobes
   the guides kernel is served specialised or all-lobes with `DECALS` through the `:41` change.
-- Readiness rule of 38b1 extended: the class handles in use (legacy classes or feature bins) are site handles; with the changes
-  above every handle the frame can be served by carries `DECALS`, so the frames counted by 38b1 under `--material-binning on`
+- Readiness rule of 38b1 (`decalsReady`, directive R20) extended: the class handles in use (legacy classes or feature bins) are site
+  handles, requested through 38b1's `FeaturePipelines::request` and tested with `isFinal` before the marker reaches `serve`; with the
+  changes above every handle the frame can be served by carries `DECALS`, so the frames counted by 38b1 under `--material-binning on`
   disappear (`decals.deferred_frames_total == 0` under `--pipeline-sync`).
 - Exact module: no source edit. `shaders/material_passes_exact.metal:10-12` re-includes `visibility_resolve.metal` in `phx_exact`;
   the hook and the `kDecals` site statements of 38b1 are inside the exact region (`material_shading.h:35` .. `:1415`), so
@@ -51,9 +55,14 @@ pipeline of 38b1 and 38b2 that a product run can request at activation is in the
   `tools/filter_pipeline_harvest.py RAW --constant 29 --skip-present shaders/pipelines.mtl4-json --output KEPT` (`:1-15`);
   `tools/merge_pipeline_harvests.py --output MERGED shaders/pipelines.mtl4-json KEPT...`; `jq -S . MERGED >
   shaders/pipelines.mtl4-json`. The `pipelines script` unit test is regenerated with it; `tools/material_class_archive.py check`
-  must still pass (no new MATERIAL_FEATURES value: the rig's union is a planned class).
+  must still pass (no new MATERIAL_FEATURES value: the rig's union is clearcoat = 2, already archived — 43 specialised function
+  descriptors of `shaders/pipelines.mtl4-json` on this tree carry constant 22 = 2, `jq` count — so the `archived_permutations` budget
+  of `tools/material_class_archive.py:64-93` is unchanged; constant 29 is not constant 22).
 - Graph, barriers, graph key: unchanged from 38b1 (same passes; the class-binned resolve passes read the masks like "Material
   resolve": the read added by 38b1 is declared on every resolve pass the binning path records, `visibility_renderer.cpp:556-610`).
+- Declared exclusion verified here (review round 2 m5): the volumetric-subsurface RT walk recomputes the subsurface colour from
+  `materials[]` (`shaders/material_shading.h:1262-1264`, `shaders/subsurface_walk.metal:266`), so a decal's base colour does not reach
+  the walk's diffuse on a subsurface receiver; 03's id `volumetric_subsurface_walk_ignores_decal_base_color` (declared by 38b1).
 - Consumers: as 38b1; new here the lobe guide (`visibility_resolve.metal:518`): unchanged by decals (feature parameters are not decal
   channels), proven by `--debug-lobe-guide 1` PASS on the feature rig.
 
@@ -92,8 +101,10 @@ default run bit for bit (the guides kernel is fast in both) and DEC-2 of 38b1 ho
       and ReSTIR DI modes (each with GI, reflections, AO and denoise off, no local lights); guides and the `direct` signal in DDGI and
       RT-reflection modes (secondary hits do not see decals: declared, the HDR difference is published) | 0 px — negative control:
       decal applied after the guides. Realised on `decal-features-restir` (R, exact module): HDR 0 px and the four `guide-*` captures
-      0 px; and on `decal-features-unlit` (U, exact module): HDR 0 px. Control (`--debug-decals-corrupt after-guides`) evaluated on the
-      `guide-*` captures of the R pair: must differ (the R and U HDR cannot see it, 38b1 "Gates").
+      0 px; and on `decal-features-unlit` (U, exact module): HDR 0 px. Negative controls (directive R21, review round 2 M2, as 38b1):
+      the guide captures of the R pair — "decal applied after the guides" (`--debug-decals-corrupt after-guides`), key
+      `dec-equal-features-after-guides`, must differ; the HDR of the R and U pairs — the `--decals off` arm (A with `--decals off`
+      against B), key `dec-equal-features-decals-off`, must differ (> 0 px on the sphere: stage grey against (0.8, 0.2, 0.1)).
 Ticket acceptance:
 - [ ] `decal-features-restir`: `--debug-lobe-guide 1` PASS on both sides (the lobe guide is unchanged by decals).
 - [ ] Binning: `decal-footprint` with `--material-binning on` (U: HDR; R: HDR and `guide-*`) 0 px against the same rig without it;
@@ -130,7 +141,7 @@ slice offset measured by 45. Struct growth: none.
 ```
 F16="uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_check.py --out build/f16-check"
 $F16 --run --expect green --only dec-equal-features --only decal-features-unlit-temporal --only decal-features-lobe-guide   # ~12 captures, ~4 min
-$F16 --run --expect red   --only dec-equal-features-after-guides
+$F16 --run --expect red   --only dec-equal-features-after-guides --only dec-equal-features-decals-off      # both must differ
 $F16 --run --expect green --only decal-binning-unlit --only decal-binning-restir --only decal-features-binned              # ~3 min
 $F16 --run --expect red   --only decal-binning-no-marker
 $F16 --run --expect green --family apple9 --only dec-equal-features                                                        # ~2 min
@@ -167,11 +178,23 @@ permutation equivalence keep their results (class pipelines without decals uncha
 ## Out of this ticket
 The hook, featureless rigs, DEC-2 / DEC-3: 38b1. Overflow fragments, receivers and their archive entries, activation hitch: 38c.
 
-## Proposed additions (for the planner)
-- A support-table id for "with material binning on, decal class pipelines compile on demand (not archived)" (a declared exclusion of
-  the spec, `spec.md:393-395`, absent from 03's `decals` entry).
+## Names cited from 03 (directive R1)
+- Support id `volumetric_subsurface_walk_ignores_decal_base_color` (03's `decals` entry). The binning id `class_pipelines_compile_on_demand_with_material_binning` already exists in 03 (the stale proposal of
+  round 1 is removed, review round 2 m14).
 
 ## Round 1 changes
 M15 + N16 (split from 38b: exact module, binning classes, archive), B1 (feature rig in R and U, environment 0, no local light), N3
 (adaptive / tile descriptors removed from the archive list), N2 (forced Apple9 on guide captures), N10 (MetalFX temporal on U),
 N17 (Blocked by 38b1, 01, 04 with reasons), A1 (no band of its own: no shader change).
+
+## Round 2 changes
+- Review round 2 M2 (inherited) / directive R21: the HDR of `decal-features-restir` and `decal-features-unlit` gets the `--decals off`
+  control (`dec-equal-features-decals-off`); after-guides stays on the guide captures.
+- Review round 2 m14: the stale support-id proposal removed (03 has the binning id).
+- Review round 2 risk note (checklist column 1): the clearcoat union is already an archived MATERIAL_FEATURES value (43 descriptors on
+  this tree), so `material_class_archive.py check` keeps its permutation count.
+- Review round 2 m5: the subsurface-walk base-colour exclusion cites 03's id `volumetric_subsurface_walk_ignores_decal_base_color`.
+- Directive R20: class handles join `decalsReady` through `FeaturePipelines::request` + `isFinal`. R4 / R6: Blocked by 01a / 01b, and 03
+  (control option, support ids). R19: the harvest and capture commands use modes U and R of 38b1, accepted by
+  `src/core/launch_options.cpp` (`:1334-1335` allows `--material-binning on` with lighting; `:1371-1372` `--rt on` in R; `:1391`
+  environment 0).

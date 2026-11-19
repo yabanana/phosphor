@@ -1,12 +1,14 @@
 # 41: Decals attached to instances ("Decal rows" pass) and overlap order
 Roadmap: F16.4
-Blocked by: 01 — GPU lock, `build/reference-f16-base`, `tools/f16_exact.sh` (identity proofs); 04 — bench class `TransparencyValidation`
+Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — `build/reference-f16-base`,
+`build/f16-baseline/exact` (identity proofs); 03 — `--debug-decals-corrupt order | attach`, `decals.rejected_last`,
+`decals.deferred_frames_total`; 04 — bench class `TransparencyValidation`
 (the rigs below) and `tools/f16_check.py` (keys); 36 — `DecalComponent`, `extractDecals` and `decal_math.h`, which this ticket edits;
 37 — `DecalPasses`, the frame block and "Decal tile mask", which read the resolved rows; 38b1 — the hook, the decal stage, the guide
 gates and `tools/f16_reference.py decal`; 38c — the overflow hook and `tools/f16_decal_overflow_check.sh` (DEC-6 on the attached rig is
 a gate here)
 Blocks: 42 (case `decal-attached`, information), 45, 46
-Status: ready (round 1 corrected)
+Status: ready (round 2 corrected) — about 1.5 agent-days (review round 2 m16; not split in this round)
 
 Objective: a decal with `attachedTo` follows the CURRENT world transform of that instance, including transforms that exist only on
 the GPU (motion roots, hierarchy children), and modifies only pixels of that instance's slot; overlapping decals apply in (sort order,
@@ -30,8 +32,13 @@ families.
   "Scene transforms" (`src/scene/components.h:23-43`; world = translate(orbit(t)) * rotateY(a(t)) * transform.worldMatrix; pass
   `PASS_SCENE_TRANSFORMS`, `src/renderer/gpu_scene_layout.h:138`, added at `src/platform/metal/scene_renderer.cpp:407-408`);
   `GPUInstance::modelMatrix` (`src/renderer/gpu_types.h:37-43`) in the instance buffer is the only current value.
-- New graph pass "Decal rows" (review m16: the spec's pass table, `spec.md:450`, is followed: a separate compute pass, present only
-  while the frame's table has at least one attached row): kernel `decal_rows_resolve` in `shaders/decals.metal` (37), <= `DECAL_MAX`
+- New graph pass "Decal rows" (review m16: the spec's pass table, `spec.md:450`, is followed: a separate compute pass). Presence
+  (review round 2 M1, directive R20): the frame's table has at least one attached row AND `decalsReady` (38b1), which from this ticket
+  includes `PipelineCache::isFinal(decal_rows_resolve)` while an attached row exists; `pipelines_.compute(h)` is never called on a
+  non-final handle (`src/platform/metal/feature_pipelines.h:50`, precedent `visibility_renderer.cpp:220`). While the pipeline compiles,
+  no decal is applied in the frame (all or nothing: free rows included), 37's mask pass is absent and `decals.deferred_frames_total`
+  counts the frame. The pipeline is requested at scene load when the scene declares an attached decal, else at the first frame with
+  one. kernel `decal_rows_resolve` in `shaders/decals.metal` (37), <= `DECAL_MAX`
   threads, one dispatch: for an attached row `worldToDecal = localRows x decalInverseAffine(instances[instanceSlot].modelMatrix)`
   (`decalInverseAffine` added to `src/renderer/decal_math.h`, contraction off like the rest of the header); a row whose instance has
   `INSTANCE_FLAG_VALID` clear (`gpu_types.h:53`) or a singular matrix (|det| < 1e-12) gets its channel bits cleared and adds 1 to a
@@ -53,9 +60,13 @@ families.
   (`shaders/forward_surface.inc:16`, written at `:53`), set by 38b1 / 38c.
 - Order: the table order of 36 = ascending (sortOrder, entity id); the hook iterates set bits in ascending order, so a higher sort order
   is applied later (on top); ties by entity id (deterministic for a given creation script; with recycled ids the tie order follows the
-  recycled id: declared, support id `decals` of 03 needs no new entry because order is a contract, not an approximation).
-- Readiness (38b1's all-or-nothing rule): with an attached row, `decal_rows_resolve` is one of the pipelines that must be final before
-  decals are applied; until then `decals.deferred_frames_total` counts the frame.
+  recycled id). Not a support id, by 03's ruling ("Not support ids (stated by their tickets): the overlap tie order of decals that
+  follows a recycled EntityID (41: order is a contract, not an approximation)", review round 2 m5): the order rule (sort order, then
+  entity id) is the contract and is stated here, in the spec's decal section and in the handoff; content that needs a defined order
+  between two decals gives them different sort orders.
+- Readiness (38b1's all-or-nothing `decalsReady`): with an attached row, `decal_rows_resolve` is one of the pipelines that must be
+  final before decals are applied and before "Decal rows" / "Decal tile mask" enter the graph; until then `decals.deferred_frames_total`
+  counts the frame. `DecalPasses::version()` flips when it becomes final (one graph compile).
 - Structs: `GPUDecal` unchanged (02; `reserved[2]` stays 0, A10). Function constants: none new. Pipeline descriptors: +1 compute
   (`decal_rows_resolve`, no constants), requested at the first attached decal; targeted archive update by function name as in 37
   (harvest `decal-attached`, `tools/filter_pipeline_harvest.py --function decal_rows_resolve` (the option 37 adds), merge, `jq -S`):
@@ -88,7 +99,9 @@ families.
 - runtime activation: `decal-attached-orphan` (panel destroyed at frame 60) and `-orphan-reuse` (frame 61 creates a quad that reuses
   the panel's EntityID): from frame 60 the decal is absent everywhere, `decals.rejected_last == 1`, the guide capture of frame 70 equals
   `decal-attached-away` on every pixel outside the panel's former area. The "Decal rows" pass leaves the graph at frame 60 (one graph
-  compile, report pass list).
+  compile, report pass list). Readiness without `--pipeline-sync` (M1): `decal-attached` run with `--no-pipeline-archive` and without
+  `--pipeline-sync`, `MTL_DEBUG_LAYER=1`: no crash, exit 0, 0 validation lines, `decals.deferred_frames_total >= 1`, "Decal rows" present
+  in the last frame's `passes[]`, `--debug-decals 1` PASS on every frame in which the passes are present.
 - partial render: N/A — compute only, no geometry.
 - async-compute and graph-transients: `decal-attached` with each flag and `--debug-decals 1`: self-check green, `guide-albedo` 0 ULP
   against the plain run. Split encoding: N/A (acts only on the indexed Forward pass).
@@ -167,8 +180,12 @@ Ticket acceptance (no decision-12 id names the slot restriction or the order: se
       reused-id quad is not decorated; `decals.rejected_last == 1`.
 - [ ] API + shader validation clean on `decal-attached`; `GPU allocations` 0 in measured frames; earlier decal gates unchanged
       (DEC-1/2/3 of 38b1 re-run: free rows are copies).
+- [ ] Readiness without `--pipeline-sync` (path matrix, M1): as stated there.
 - [ ] Budget (decision 13, verbatim row "Decals, 64 decals covering 25 % of the screen | resolve + guides delta <= 0.6 ms; tile mask
-      <= 0.05 ms; <= 1 MiB") re-measured on `cost-decals` and on `cost-decals/attached=1`; the "Decal rows" p50 is reported next to it.
+      <= 0.05 ms; <= 1 MiB") re-measured on `cost-decals` and on `cost-decals/attached=1` with the band tool's rotation (directive R24;
+      A arm `cost-decals/bg=1` for both); the "Decal rows" p50 (median over replicas, minima published) is reported next to it.
+- [ ] D2 band (review round 2 m9): `tools/f16_band.py` defaults (5 replicas, median of the per-replica GPU p95 deltas <= 0.10 ms against
+      main 06750122, absolute <= 16.67 ms, 0 allocations, quiet gate): the slot test adds a guarded statement inside the hook.
 
 ## Feasibility
 DEC-2 on the moving receiver: the engine inverts a float32 instance matrix on the GPU, the reference composes double-precision rows
@@ -189,9 +206,10 @@ cast once, `transform_math.h:84-93`); entity-id ties are deterministic for a giv
 ## Cost
 Estimate: "Decal rows" = one dispatch of <= 64 threads with one affine inverse each (< 5 us of GPU time, but a separate small encoder:
 the measured bimodal cost of small encoders applies, compare per-round minima); 8 KiB per frame slot. Budget (decision 13): "tile mask
-<= 0.05 ms; <= 1 MiB" unchanged in meaning ("Decal rows" is not part of the tile-mask row: reported). D2 band: N/A (no decal pass on
-Sponza; `decal_apply.h`'s new statement is behind `kDecals`, and 38b1's band covers the shared source). Struct growth: none (the
-`attachedIncarnation` is CPU-only).
+<= 0.05 ms; <= 1 MiB" unchanged in meaning ("Decal rows" is not part of the tile-mask row: reported). D2 band: run (review round 2 m9:
+`decal_apply.h`'s new statement is behind `kDecals` inside `shadeSurface`; evidence = `tools/f16_exact.sh` byte-identical AND the band).
+`f15_check` / F13-F14 corpus: evidence of record in 46 rows 8-9 (not re-run here). Struct growth: none (the `attachedIncarnation` is
+CPU-only).
 
 ## Commands (one GPU process under the shared lock; every capture uses `--pipeline-sync`; battery pacing between blocks)
 ```
@@ -204,15 +222,29 @@ $F16 --run --expect red   --only decal-attached-attach-control --only decal-orde
 $F16 --run --expect green --only decal-attached-apple9 --only decal-attached-async --only decal-attached-transients   # ~3 min
 python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/phosphor build/f16-decal-overflow/attached decal-attached   # ~2 min
 python3 tools/gpu_lock.py zsh tools/f16_decal_overflow_check.sh build/release/phosphor build/f16-decal-overflow/order decal-order
-$F16 --run --expect green --only cost-decals-budget --only cost-decals-attached-budget    # quiet machine, 1920x1080, ~4 min
+# readiness without --pipeline-sync (M1; not a runner key), ~20 s
+MTL_DEBUG_LAYER=1 python3 tools/gpu_lock.py build/release/phosphor --scene procedural --bench 2 --material-scenario decal-attached \
+  --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off \
+  --lighting-denoise off --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync \
+  --no-pipeline-archive --debug-decals 1 --report build/f16-t41/attached-nosync.json
+# budget (R24) and D2 band, quiet window, ~45 min; the args file of 37 and 01a's `--scene-args` / `--statistic p50` (pass statistic: `--pass`, requested from 01a in 37)
+python3 -I tools/f16_band.py run --out build/f16-band/t41-cost --scene-args build/f16-args/cost-decals.args --statistic p50 \
+  --pass "Material resolve" --pass "Pre-resolve material lighting guides" --pass "Decal tile mask" --pass "Decal rows" \
+  --arm bg=build/release/phosphor,--material-scenario,cost-decals/bg=1 --arm decals=build/release/phosphor,--material-scenario,cost-decals \
+  --arm attached=build/release/phosphor,--material-scenario,cost-decals/attached=1
+python3 -I tools/f16_band.py run --out build/f16-band/t41 --arm base=build/f16-base/phosphor --arm new=build/release/phosphor
+python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t41 && for f in build/f16-baseline/exact/*.pfm; do cmp $f build/f16-exact/t41/${f:t}; done
 python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base   # 0 px, ~3 min; again with EXTRA_ARGS=--debug-async-compute and --debug-graph-transients
 python3 tools/gpu_lock.py tools/archive_check.sh build/release build/reference-f16-base   # ~5 min
 python3 tools/battery_pause.py --rest 120 --low 40 --high 60                               # between blocks
 ```
-Total about 45 min of GPU.
+Total about 90 min of GPU including the rotations. Launcher check (R19): mode R carries `--rt on`
+(`src/core/launch_options.cpp:1371-1372`) and allows the `shadow-position` capture of the reference validation (`:1408`); mode U has no
+lighting flag (`--upscaler temporal` accepted, `:1360`); environment 0 (`:1391`).
 
 ## Timebox and fallback
-One day. Fallback if the GPU row resolve cannot be finished in the timebox: attachment is limited to instances whose world matrix the
+About 1.5 agent-days (review round 2 m16: incarnation rule, compute pass with readiness, self-check twin, reference extension, two rig
+families, archive update, budget variant). Fallback if the GPU row resolve cannot be finished in the timebox: attachment is limited to instances whose world matrix the
 CPU owns (roots without `MotionComponent` or `HierarchyComponent`), the others are counted in `rejected`, and the support table
 declares it — an owner item (F3 of the batch says dynamic objects are in), so the ticket closes partial, not "done".
 
@@ -227,6 +259,8 @@ Decals that follow skinned or deformed geometry (no such geometry in the engine)
 (36 keeps the smallest keys). Temporal behaviour of attached decals: 42 (information case).
 
 ## Proposed additions (for the planner)
+- Size: 41 may be split into "Decal rows" + attachment and the order rig (`decal-order`, `order` control) if the planner wants
+  one-day tickets; no directive names that split, so it is not done here.
 - Gate ids for attachment (footprint on a moving instance is covered by DEC-2 as written; the slot restriction has no id) and for
   overlap order (creation-order independence and the sort rule), with the controls `attach` and `order` used above.
 - A decision-13 row (or a "reported" note) for the "Decal rows" pass cost.
@@ -245,3 +279,14 @@ Decals that follow skinned or deformed geometry (no such geometry in the engine)
 - N2: forced Apple9 compared on guides (0 ULP) and U HDR, verdicts re-evaluated; no native-vs-Apple9 HDR comparison under ReSTIR.
 - m5: budget re-measured on the single rig `cost-decals` (37), plus `attached=1`.
 - A10: no angle fade; N10: MetalFX temporal on the unlit path only, reported.
+
+## Round 2 changes
+- Review round 2 M1 / directive R20: "Decal rows" is present only while an attached row exists AND `decal_rows_resolve` is final
+  (inside 38b1's `decalsReady`); no null compute pipeline is bound; readiness acceptance without `--pipeline-sync`.
+- Review round 2 m4 / directive R24: the runner keys `cost-decals-budget` / `cost-decals-attached-budget` are removed; the budget uses
+  the band tool's rotation with the `/bg=1` A arm.
+- Review round 2 m5: the recycled-id tie order is stated as part of the order contract (03 rules it is not a support id; quoted).
+- Review round 2 m9: the D2 band and `tools/f16_exact.sh` are run here; `f15_check` / F13-F14 corpus evidence stated as 46 rows 8-9.
+- Review round 2 m16: re-estimated at 1.5 agent-days; a possible split proposed to the planner.
+- Directive R4 / R6: Blocked by 01a / 01b, and 03 (control kinds, report fields). R19: commands checked against
+  `src/core/launch_options.cpp` (`:1360`, `:1371-1372`, `:1391`, `:1408`).

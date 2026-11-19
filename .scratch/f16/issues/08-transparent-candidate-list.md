@@ -1,6 +1,6 @@
 # 08: Transparent candidate list (blended instances leave the opaque list; one transparent stream)
-Roadmap: F16.1   Blocked by: 06 — the kernels test `MATERIAL_FLAG_BLEND` and the enable condition is `SceneStore::blendedInstanceCount() > 0`; 02 — `GPUTransparentCounters`, the constant `TRANSPARENCY`; 03 — `--transparency` and the `tcount` corruption value; 04 — the OIT rigs and the runner the gates run through; 01 — lock and base references   Blocks: 09b (draws the list), 11 (orders it), 12 (counts its triangles), 13a / 13b (joint overflow gate), 24 (extends the predicate to raster-transport instances)
-Status: ready (round 1 corrected) — nothing written yet. One agent-day.
+Roadmap: F16.1   Blocked by: 06 — the kernels test `MATERIAL_FLAG_BLEND`, the enable condition is `SceneStore::blendedInstanceCount() > 0` (applied bits only) and the run-time BLEND gate of R7 is 06's; 02 — `GPUTransparentCounters`, the constant `TRANSPARENCY`, the candidate-kernel slots `MB_T_*` / `MB_T_BIND_COUNT` and the `MB_GROUP_SUMS` layout; 03 — `--transparency` and the `tcount` corruption value; 04 — the OIT rigs and the runner the gates run through; 01a — `tools/gpu_lock.py`, `tools/f16_band.py`, `tools/f16_exact.sh`; 01b — base references   Blocks: 09b (draws the list), 11 (orders it), 12 (counts its triangles), 13a / 13b (joint overflow gate), 22 (`transparentKernelsReady()`), 24 (extends the predicate to raster-transport instances)
+Status: ready (round 2 corrected) — nothing written yet. One agent-day.
 
 Objective: with `--transparency on` on the visibility path and a referenced blended instance in the scene, the "Meshlet candidates" pass
 writes the blended instances' meshlets into **one** transparent candidate list (one range, one set of indirect arguments for ONE draw:
@@ -21,7 +21,7 @@ Contracts touched:
   `shaders/variants.def:22-26`):
   - `slotWeight` (`:54-63`) gains `thread bool& transparent` (always false without the constant).
   - `meshlet_cand_count` (`:66-87`): opaque `groupSums[gid*3 + c]` unchanged and excluding transparent slots; transparent `groupSums[groups*3
-    + gid]`.
+    + gid]` (ticket 02's `MB_GROUP_SUMS` layout: channel `[3g, 4g)`).
   - `meshlet_cand_scan` (`:137-169`): `scanTriples` (`:92-123`) as today, then `scanSingles` (same chunked carry pattern, one channel) on
     `groupSums + groups*3`; `overflow = opaqueSum > cap || transparentSum > cap` (the joint gate, spec "either candidate list overflows →
     the frame takes the indexed path"); on overflow both lists' counts are 0 and `gate[0] = 1` (`:165`); writes the transparent range
@@ -32,25 +32,30 @@ Contracts touched:
     as `:199`. The id corruption test `p.corruptId != 0u && pos == 0u` (`:205`) becomes `p.corruptId == 1u && …`; `p.corruptId == 2u` is
     the new `tcount` corruption (ticket 03): the scan treats the transparent capacity as 0.
   - The phase-B kernels (`:222-288`) never see transparent candidates.
-- `src/renderer/meshlet_layout.h:88-101`: kernel slots `MB_T_RANGE = 14` (one `GPUMeshletDrawRange`), `MB_T_ARGS = 15` (`u32[6]`: object
-  grid, then direct 2D mesh grid), `MB_T_CANDIDATES = 16` (`GPUMeshletCandidate[capacity]`), `MB_T_COUNTERS = 17`
-  (`GPUTransparentCounters`, ticket 02), `MB_BIND_COUNT` 14 → 18; the static_assert at `meshlet.metal:32-35` grows. `GPUMeshletCullParams`
-  unchanged by this ticket (the transparent list shares `candidateCapacity`; the triangle budget word of ticket 02 is written by 12).
+- Kernel slots (frozen by ticket 02 in `src/renderer/meshlet_layout.h:87-102`, directive R1; this ticket binds them): `MB_T_RANGE` (14,
+  one `GPUMeshletDrawRange`), `MB_T_ARGS` (15, `u32[6]`: object grid, then direct 2D mesh grid), `MB_T_CANDIDATES` (16,
+  `GPUMeshletCandidate[capacity]`), `MB_T_COUNTERS` (17, `GPUTransparentCounters`). The two candidate argument tables
+  (`src/platform/metal/mesh_renderer.cpp:131-132`) are created with `MB_T_BIND_COUNT` (21, ticket 02) instead of `MB_BIND_COUNT` (14): the
+  base kernels bind slots 0–13 only and their code is unchanged. `GPUMeshletCullParams` unchanged by this ticket (the transparent list
+  shares `candidateCapacity`; the triangle budget word of ticket 02 is written by 12).
 - `src/platform/metal/mesh_renderer.cpp:241-279` `ensureCapacity`: `FrameSet` (`mesh_renderer.h:125-137`) gains `tCandidates` (cap × 8 B),
   `tRange` (16 B), `tArgs` (24 B), `tCounters` (32 B), allocated through `context.memory()` only while the transparent list is enabled
   (structure change, logged, outside measured frames: O7); `groupSums` grows by `groups × 4 B` (`:264`). `:339-342`: `tcount` sets
   `p.corruptId = 2`. `:440` the "Meshlet frame lists" import size grows by `cap × 8 + 72` B (the transparent buffers belong to the same
   logical resource, bound by address); `:441-451` the pass keeps its accesses and profile string. `:632-667` `encodeCandidates`: binds the
-  four new slots and clears `tCounters` with the existing fill (`:655`). New `MeshRenderer::Options` field `transparentList(bool)`,
+  four `MB_T_*` slots and clears `tCounters` with the existing fill (`:655`). New `MeshRenderer::Options` field `transparentList(bool)`,
   getters `transparentFrame(slot)` and `transparentCounters(slot)` (readback as `counters(u32 slot)`, `mesh_renderer.h:139`).
-- Activation without a wrong image (review M5c; directive N20; decision 11 "nothing falls back to a wrong image silently"): a scene that
+- Activation without a wrong image (directives N20, R7, R20; decision 11 "nothing falls back to a wrong image silently"): a scene that
   declares a blended material at load requests the three kernels a second time with constant 28 = `TRANSPARENCY_BLEND` **with `loading =
   true`** at load (`PipelineCache::request`, `src/platform/metal/pipeline_cache.h:89-91`: the caller waits for the final object, no
   flexible fallback; prewarm, outside the measured frames; an archive hit with the targeted update below). A run-time edit that makes a
-  material BLEND takes effect only once these kernels (and the Transparency pipelines) are final: until then the material keeps its
-  previous opaque state and the frames are counted as deferred (`transparency.deferred_draws`); that deferral is implemented by ticket 22
-  (N20), and this ticket exposes `MeshRenderer::transparentKernelsReady()` for it. So the list split never runs on the base kernels while
-  an applied blended instance exists, and a blended surface is never drawn opaque by the visibility path.
+  material BLEND reaches the GPU only through ticket 06's SceneStore BLEND gate, which ticket 22 opens when these kernels (and the
+  Transparency pipelines) are final; until then the material is uploaded with bit 4 cleared and `blendedInstanceCount()` does not count it
+  (R7). This ticket exposes `MeshRenderer::transparentKernelsReady()` (the three `c28` handles `isFinal`, and 11's once it lands) and
+  `MeshRenderer::requestTransparentKernels(bool loading)` (the load-time prewarm above with `loading = true`; the engine calls it with
+  `false` on the first frame with a held BLEND edit, 22's wiring). Invariant, asserted every frame in debug
+  builds: the transparent list is enabled only when `transparentKernelsReady()` (R20: no non-final compute pipeline is bound); since the
+  enable condition counts applied bits only, a blended surface is never drawn opaque by the visibility path.
 - Enable condition (engine, `src/app/engine.cpp:1710`, before `mesh_->prepareFrame`): `visibility && options.transparency &&
   store.blendedInstanceCount() > 0` (presence = referenced blended instances, spec `:194-195`, review M5b). Legacy and mesh-forward paths
   never set it: blended materials stay opaque there (owner G3).
@@ -76,7 +81,8 @@ F16 path matrix:
 - `--rt on/off`: N/A — the candidate list does not depend on RT; the TLAS reads instances (ticket 18).
 - reconstruction (native, MetalFX temporal; MetalFX denoised excluded by owner B3), fog/atmosphere/clouds: N/A (list building only).
 - mirrored instances: doctest — a mirrored blended instance and a double-sided one land in the same single transparent list.
-- runtime activation: doctest of the enable rule; the run-time edit deferral of N20 is 22's (it reads `transparentKernelsReady()`).
+- runtime activation: doctest of the enable rule (applied bits only; the held edit of 06's gate enables nothing); the gate is driven by 22,
+  which reads `transparentKernelsReady()`.
 - partial render: N/A (12). async-compute and graph-transients: `oit-quads` self-check green with each flag; split encoding N/A (it acts
   only on the indexed Forward pass).
 - scenes without the feature: `visual_check` 0 px; `MESHLET` counters of the 8 benches identical to the base log.
@@ -99,6 +105,9 @@ Gates (no decision-12 id applies; contract checks):
       negative control: a doctest scan with the transparent overflow excluded from the gate (opaque-only rule) must leave the gate at 0
       for `tcount`.
 - [ ] Doctest: the six-slot fixture gives the expected two lists (literal), a 7th slot index beyond `slotCount` is ignored.
+- [ ] Enable invariant (R7, R20): a CPU SceneStore with the gate closed and one held blended material gives `transparentList == false`;
+      after `setBlendGate(true)` it gives `true` — negative control: an enable rule written on `heldBlend + applied` instances (the
+      library-inclusive count) enables the list while the gate is closed and fails the doctest.
 
 Feasibility: one more material-flag test per slot in kernels already reading the record; the scan grows by one single-channel pass (one
 threadgroup); measured cost reported by the candidate pass timing on `oit-quads` (expected < 0.01 ms, 64 slots).
@@ -146,3 +155,14 @@ counting (22).
 - New `tcount` control for the transparent half of the joint gate (03's value; 13's proposed addition adopted); `GPUTransparentCounters`
   from 02.
 - Dependencies (N17): blocked by 01, 02, 03, 04, 06.
+
+## Round 2 changes
+
+- OIT review B1 / directive R7: the run-time BLEND deferral is no longer "22's alone": it is 06's SceneStore gate driven by 22; this
+  ticket exposes `transparentKernelsReady()`, requests the kernels when an edit is held, and enables the list on applied bits only
+  (doctest with control). Directive R20: the list is enabled only with final `c28` kernels (asserted).
+- Directive R1 / OIT review m5: the `MB_T_*` slots, `MB_T_BIND_COUNT` and the `MB_GROUP_SUMS` layout are ticket 02's; this ticket binds
+  them (no slot is declared here).
+- Directive R8: the order is produced inside "Meshlet candidates" (11); no "Transparent order" pass exists.
+- Blocked by split into 01a / 01b (R6); Blocks adds 22. Directive R19: the capture and overflow commands are 04's capture command plus
+  `--debug-meshlets 1 [--debug-meshlets-corrupt count|tcount]`, accepted on the mesh path (`src/core/launch_options.cpp:1492-1497`).

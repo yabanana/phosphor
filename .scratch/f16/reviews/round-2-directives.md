@@ -119,3 +119,16 @@ R27. Decal declarations get support ids in ticket 03; `inactive_reason` strings
 R28. Before 38c, decals are absent in natural overflow frames: declared, and
     counted from the existing GPU overflow counter read back one frame late;
     no claim that such frames are "never wrong".
+
+## Added during the round-2 corrections
+
+R29. The blend gate (06) is closed, and build-time BLEND materials are held
+    too, whenever transparency is inactive (`--transparency off`, legacy
+    forward path): bit 4 never reaches the GPU there, so the RT / CSM rules of
+    18a / 18b cannot change F15 images (the `--transparency off` identity).
+R30. Transparent kernels (08) and overflow pipelines (13a) are requested when
+    the scene has declared or held blended materials (06's counts), never
+    keyed on applied instances (otherwise the R7 gate could never open).
+R31. Ticket 04 owns the toggle event and the `--material-toggle-every`
+    acceptance list besides the activation script (extension of R26); a
+    `SWITCH n=0` trace line means "no switch" and fails the activation check.
