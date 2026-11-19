@@ -169,7 +169,7 @@ Gates (contract checks; no decision-12 id):
 
 Feasibility: parsing and serialisation only; every check is a doctest.
 Identity: 0 px and 0 ULP, both resolve modules: default values reach no consumer yet. Proof: `visual_check` 8 benches 0 px against
-`build/reference-f16-base` (plus the two graph debug flags), `tools/f16_exact.sh` 5 PFM `cmp`-identical to `build/f16-baseline/exact`,
+`build/reference-f16-base` (plus `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`), `tools/f16_exact.sh` 5 PFM `cmp`-identical to `build/f16-baseline/exact`,
 pipeline script unchanged (`git diff --exit-code 06750122 -- shaders/pipelines.mtl4-json`). The report JSON changes (version, four
 objects, `systems`): the tools listed above accept it; `tools/f15_check.py` and `tools/f15_corpus.py` do not read the version.
 Determinism: bit-reproducible.
@@ -177,8 +177,8 @@ Cost: none at run time (four small report structs, one per-frame read of eight c
 band not required: no shader or frame-graph code changes and the metallib is byte-identical (`shasum` of
 `build/release/shaders/phosphor.metallib` against the build of the parent commit).
 Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (2 min, no GPU);
-`python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` three times (plain, `EXTRA_ARGS=--debug-async-compute`,
-`EXTRA_ARGS=--debug-graph-transients`; 3 min each); `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t03`
+`python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` four times (plain, `EXTRA_ARGS=--debug-async-compute`,
+`EXTRA_ARGS=--debug-graph-transients`, `EXTRA_ARGS=--debug-split-encoding`; 3 min each); `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t03`
 (2 min); one report check: `python3 tools/gpu_lock.py build/release/phosphor --bench 2 --render-path visibility --frames 8 --offscreen
 --no-ui --report build/t03.json && jq '.schema_version, .transparency, .particles, .decals, .memory' build/t03.json` (seconds). Battery:
 `python3 tools/battery_pause.py --status` before the GPU block.

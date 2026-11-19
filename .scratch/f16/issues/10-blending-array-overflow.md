@@ -95,7 +95,7 @@ Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --
 oit-quads/order=sorted --only oit-quads --only oit-planes-1 --only oit-planes-2 --only oit-planes-3 --only oit-planes-4 --only oit-planes-6
 --only oit-planes-8 --out build/f16-check/t10` (≈3 min GPU; lock, `--pipeline-sync` and the fallback-draw refusal by the runner);
 `--family apple9` rerun (≈2 min); `--extra=--debug-async-compute` and `--extra=--debug-graph-transients` reruns of `oit-quads` (≈30 s);
-`visual_check` ×3 (≈9 min). Battery: status before, `--rest 120 --low 40 --high 60` after.
+`visual_check` ×4 (plain and `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min). Battery: status before, `--rest 120 --low 40 --high 60` after.
 Timebox and fallback: one day. If `simd_sum` in the fragment stage miscounts (helper lanes or partial SIMD-groups), the resolve uses one
 atomic per marked pixel (measured cost reported). If OIT-5 fails, it is reported to the owner with p99 / max; no threshold change; owner
 item A5 (weighted blended OIT for the tail) is the declared fallback.

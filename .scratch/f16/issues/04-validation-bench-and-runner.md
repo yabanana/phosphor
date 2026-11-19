@@ -149,7 +149,7 @@ Gates:
 Feasibility: bench and runners are data plus the F15 runner mechanics; the GPU dependency is that `--export-reference` writes a snapshot
 without a lighting module (the snapshot takes `directLighting_.get()` as an optional pointer, `src/app/engine.cpp:1846`; first step).
 Identity: 0 px, both resolve modules, for every existing scene: no shader or renderer source changes. Proof: `visual_check` 8 benches
-against `build/reference-f16-base` (plain, async-compute, graph-transients); `python3 -I tools/f15_check.py --out build/f15-plan-t04`
+against `build/reference-f16-base` (plain, async-compute, graph-transients, split-encoding); `python3 -I tools/f15_check.py --out build/f15-plan-t04`
 (plan mode, no GPU) gives a `plan.json` whose commands equal those of the base tree; `MaterialValidation::scenarios().size() == 95`.
 Determinism: bit-reproducible (integer generator, fixed order, `--fixed-timestep`); the runners' plans are deterministic.
 Cost: none for existing scenes; 23 captures of about 5 s. No struct or payload growth; D2 band not required (no shader change: the
@@ -158,7 +158,7 @@ Commands: `ctest --test-dir build/release --output-on-failure` (2 min); `python3
 tools/test_f16_clip_check.py` (seconds, numpy through `uv run --offline --no-project --python 3.13 --with numpy`); `python3 -I
 tools/f16_check.py --out build/f16-check/t04` (plan); `python3 -I tools/f16_check.py --run --expect red --out build/f16-check/t04 --only
 oit-backdrop --only oit-planes-4 …` (2 min of GPU; the runner takes the lock itself: never wrapped in `gpu_lock.py`); the validation pass
-with `--validate` (5 min); `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` three times (9 min).
+with `--validate` (5 min); `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` four times (plain and each graph debug flag, ≈12 min).
 Battery: `tools/battery_pause.py --status` before, `--rest 120 --low 40 --high 60` after.
 Timebox and fallback: one day. If the snapshot export refuses the flag set, the OIT keys add `--reflections ssr` (`f15_check.py:1433`)
 and the ticket records that unlit surfaces are unaffected (capture equality with and without it on `oit-backdrop`); the HDR format then

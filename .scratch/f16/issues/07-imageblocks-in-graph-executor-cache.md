@@ -87,7 +87,7 @@ Gates (no decision-12 id applies: contract checks):
 
 Feasibility: the rule is the measured one (S1, 315 cases, 0 mismatches); the descriptor value equals what S1 set per pass (the max over the
 pipelines, identical for kernel and fragment).
-Identity: 0 px, both resolve modules (no existing pass changes): `visual_check` 8 benches (plus the two graph debug flags) against
+Identity: 0 px, both resolve modules (no existing pass changes): `visual_check` 8 benches (plus `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`) against
 `build/reference-f16-base`; `tools/f16_exact.sh` `cmp`-identical to `build/f16-baseline/exact`; `git diff --exit-code 06750122 --
 shaders/pipelines.mtl4-json`; the pipeline-key literals unchanged.
 Determinism: bit-reproducible (compile-time arithmetic; the probe image is integer-exact).
@@ -98,7 +98,7 @@ Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --
 --target metal_syntax_check` (CI, non-Apple host) or `zsh tools/syntax_check_macos.sh` (01); probe: `python3 tools/gpu_lock.py
 build/release/phosphor <probe arguments> --debug-imageblock 48`, again with `--force-family apple9` and with `MTL_DEBUG_LAYER=1
 MTL_SHADER_VALIDATION=1` (0 messages; seconds each), then N = 52 and N = 60 (exit 1 expected); `python3 tools/gpu_lock.py
-tools/visual_check.sh build/release build/reference-f16-base` ×3 (≈9 min). Battery: `python3 tools/battery_pause.py --status` before.
+tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and each graph debug flag, ≈12 min). Battery: `python3 tools/battery_pause.py --status` before.
 Timebox and fallback: one day. If `setImageblockSampleLength` on an `MTL4::RenderPassDescriptor` misbehaves under validation, the value is
 set only on groups whose passes declare it (already the rule) and the finding is recorded.
 Out of this ticket: the blending-array struct and constants (02); the Transparency pass (09a / 09b); the ordering fixtures on the frozen

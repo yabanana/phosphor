@@ -102,7 +102,7 @@ Feasibility: one more material-flag test per slot in kernels already reading the
 threadgroup); measured cost reported by the candidate pass timing on `oit-quads` (expected < 0.01 ms, 64 slots).
 Identity: scenes without blended materials: 0 px and 0 ULP, both resolve modules (base kernels, descriptors byte-identical: `ctest -R
 pipelines`, `git diff --exit-code 06750122 -- shaders/pipelines.mtl4-json` before the targeted update and only `c28` entries after);
-`visual_check` 8 benches + the two graph debug flags; `tools/f16_exact.sh` against `build/f16-baseline/exact` (and the forced-Apple9
+`visual_check` 8 benches + the three graph debug flags; `tools/f16_exact.sh` against `build/f16-baseline/exact` (and the forced-Apple9
 baseline, N2); F13/F14 corpus subsets and `f15_check` states unchanged (no blended material there except the four corpus models, whose
 captures change by design only once 09b draws them; here they lose their blended surfaces: interim, never merged alone).
 Determinism: bit-reproducible (stable scans; the lists are a pure function of slots and flags).
@@ -116,7 +116,7 @@ the two overflow runs directly (exit 1 expected by design, which the runner woul
 <oit-quads capture command of ticket 04> --debug-meshlets 1 --debug-meshlets-corrupt count --report build/f16-check/t08/ovf.json` and
 the same with `tcount` (seconds each); harvest: `python3 tools/gpu_lock.py build/release/phosphor <oit-quads capture command>
 --harvest-pipelines build/f16-harvest/t08.raw.json`, then the three archive steps; `tools/archive_check.sh build/release
-build/reference-f16-base` and `tools/hitch_check.sh build/release` through `gpu_lock.py` (≈10 min); `visual_check` ×3 (≈9 min); D2 band
+build/reference-f16-base` and `tools/hitch_check.sh build/release` through `gpu_lock.py` (≈10 min); `visual_check` ×4 (plain and `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min); D2 band
 (≈25 min, quiet, AC). Battery: `python3 tools/battery_pause.py --rest 120 --low 40 --high 60` between blocks.
 Timebox and fallback: one day. If the specialised kernels cannot be served as `loading` requests (compute pipelines have no fallback
 object, `pipeline_cache.h:103-107`), the transparent list is built by three separate always-requested `c28` kernels in the same pass (same

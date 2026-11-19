@@ -150,3 +150,10 @@ N26. The opaque depth copy covers the whole depth allocation (backing size,
     `src/app/engine.cpp:1608-1609`).
 N27. Gates PYR-1, RAS-6, PAR-6, PAR-7 and the RAS-1 feature controls are frozen
     in decision 12 (thresholds equal to existing gates).
+N28. Decal rigs in the DDGI and RT-reflection modes (guide + `direct` gates)
+    keep one point light, so the `direct` signal and the ReSTIR DI history are
+    exercised; N1's "no local lights" applies to the HDR modes only. The DEC-1
+    negative control is evaluated on the guide captures and in those modes.
+N29. Images accepted under owner J2 (inherited-defect fixes) are listed in the
+    spec identity criterion and decision 12 "Regression": 44a TransmissionTest
+    RT-off CSM shadow, 44c lit indexed-overflow captures with an environment.

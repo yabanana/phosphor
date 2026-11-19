@@ -113,8 +113,8 @@ Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --
 oit-backdrop` (≈1 min GPU; the runner holds the lock and passes `--pipeline-sync`), then `--extra=…` reruns for each matrix column (≈6
 min); validation run with `--validate` (≈3 min); harvest + targeted archive update (`--harvest-pipelines`, `tools/filter_pipeline_harvest.py
 RAW --constant 28 --skip-present shaders/pipelines.mtl4-json`, `tools/merge_pipeline_harvests.py`, `jq -S`), `tools/archive_check.sh
-build/release build/reference-f16-base`, `tools/hitch_check.sh build/release` via `python3 tools/gpu_lock.py` (≈10 min); `visual_check` ×3
-(≈9 min); `python3 -I tools/f16_band.py run --out build/f16-band/t09a --arm base=build/f16-base/phosphor --arm new=build/release/phosphor`
+build/release build/reference-f16-base`, `tools/hitch_check.sh build/release` via `python3 tools/gpu_lock.py` (≈10 min); `visual_check` ×4 (plain and each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`;
+≈12 min); `python3 -I tools/f16_band.py run --out build/f16-band/t09a --arm base=build/f16-base/phosphor --arm new=build/release/phosphor`
 (≈25 min, quiet, AC); battery pause between blocks (`tools/battery_pause.py --rest 120 --low 40 --high 60`).
 Timebox and fallback: one day. If the graph refuses the in-place read-modify-write of the HDR, or `access::read_write` on the RGBA32Float
 HDR (no precedent in `shaders/`: `rg access::read_write shaders` finds nothing) fails validation, the composite writes a new texture

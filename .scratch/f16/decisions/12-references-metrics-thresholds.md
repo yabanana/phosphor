@@ -181,7 +181,9 @@ F13/F14 corpus and `tools/f15_check.py` stay at 0 px and at their recorded
 states; the only images allowed to change are the four corpus models with
 blended materials (ClearCoatTest, DiffuseTransmissionTest,
 IridescenceDielectricSpheres, IridescenceMetallicSpheres), as new baselines
-decided by the owner (G1, 2026-11-19).
+decided by the owner (G1, 2026-11-19), and the images changed by the
+inherited-defect fixes accepted under J2 (44a TransmissionTest RT-off CSM
+shadow, 44c lit indexed-overflow captures with an environment).
 
 ## Measured for feasibility (spikes, not gates)
 

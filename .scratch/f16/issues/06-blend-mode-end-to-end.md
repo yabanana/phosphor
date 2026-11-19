@@ -101,14 +101,14 @@ Ticket acceptance:
 Feasibility: data plumbing on existing patterns (`unlit` bit, `ttCount_`, the slot write path); no shader or pipeline is touched, so no
 image can change.
 Identity: 0 px and 0 ULP, both resolve modules: `tools/visual_check.sh build/release build/reference-f16-base` 8 benches (plus
-`EXTRA_ARGS=--debug-async-compute`, `--debug-graph-transients`); `tools/f16_exact.sh` 5 PFM `cmp`-identical to `build/f16-baseline/exact`;
+`EXTRA_ARGS=--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`); `tools/f16_exact.sh` 5 PFM `cmp`-identical to `build/f16-baseline/exact`;
 `git diff --exit-code 06750122 -- shaders/pipelines.mtl4-json`; F13/F14 corpus and `f15_check` states unchanged, including the four
 blended corpus models (bit 4 is unread here). The GPU material buffer of a blended scene differs by bit 4 only.
 Determinism: bit-reproducible (pure data).
 Cost: none at run time (one integer per material and per slot write); no GPU struct growth (`GPUMaterial` 80 B); D2 band not required
 (Sponza has no BLEND material, no shader changes: metallib `shasum` equal to the parent commit's).
 Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (≈3 min, CPU); identity: `python3
-tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×3 (≈9 min GPU); `python3 tools/gpu_lock.py zsh
+tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and each graph debug flag, ≈12 min GPU); `python3 tools/gpu_lock.py zsh
 tools/f16_exact.sh build/release build/f16-exact/t06` (≈2 min); warning check: `python3 tools/gpu_lock.py build/release/phosphor --scene
 <approved corpus copy>/ClearCoatTest/glTF/ClearCoatTest.gltf --render-path visibility --frames 4 --offscreen --no-ui --pipeline-sync
 --transparency off --report build/t06-off.json` (and the two other variants; seconds). Battery: `python3 tools/battery_pause.py --status` before.

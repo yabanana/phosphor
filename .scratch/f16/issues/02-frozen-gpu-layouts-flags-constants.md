@@ -170,7 +170,7 @@ slot. 28 buffer slots and 10 texture slots fit the Metal per-stage limits (31 bu
 Identity: 0 px and 0 ULP, both resolve modules (no shading code reads a new symbol; the three `SurfaceInput` members and the two grown
 structs change the compiled MSL). Proof: (1) `git diff --exit-code 06750122 -- shaders/pipelines.mtl4-json`; (2) the "pipelines script"
 tests (`tests/test_pipeline_script.cpp:131-320`) and the key literals pass unchanged; (3) `tools/visual_check.sh build/release
-build/reference-f16-base` 0 px on 8 benches, again with `EXTRA_ARGS=--debug-async-compute` and `--debug-graph-transients`; (4)
+build/reference-f16-base` 0 px on 8 benches, again with `EXTRA_ARGS=--debug-async-compute`, `--debug-graph-transients` and `--debug-split-encoding`; (4)
 `tools/f16_exact.sh` 5 PFM byte-identical (`cmp`) to `build/f16-baseline/exact`, and the forced-Apple9 run identical to
 `build/f16-baseline/exact-apple9` (N2); (5) `tools/archive_check.sh` passes and `tools/hitch_check.sh` reports 21 / 21 archive hits, 0
 misses; (6) the D2 `PIPELINES` line has the base's request and hit counts, 0 misses. If any exactness PFM differs by one byte, the cause
@@ -185,7 +185,7 @@ defaults (5-replica paired rotation, order reversed every replica, median of the
 p95 <= 16.67 ms, quiet gate; directive A1): metallib rebuilt, so the band is run once; 0 GPU allocations.
 Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (2 min, no GPU);
 `cmake --build build/linux --target metal_syntax_check` on a non-Apple host (CI); the identity steps above, each through `python3
-tools/gpu_lock.py` (visual_check 3 × 3 min, exactness 2 × 2 min, archive_check and hitch_check 10 min); `python3 -I tools/f16_band.py
+tools/gpu_lock.py` (visual_check 4 × 3 min, exactness 2 × 2 min, archive_check and hitch_check 10 min); `python3 -I tools/f16_band.py
 run --out build/f16-band/t02 --arm base=build/f16-base/phosphor --arm new=build/release/phosphor` (≈ 25 min of GPU at full load for
 10 runs + rests, quiet window, AC power). Battery: `python3 tools/battery_pause.py --status` before each block, `--rest 120 --low 40
 --high 60` between blocks.

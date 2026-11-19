@@ -1,7 +1,7 @@
 # 44a: Inherited defect D01 — CSM shadow of a transmissive AND alpha-masked caster
 Roadmap: F15 residue carried into F16 (audit D01; owner J2, 2026-11-19: fixed in F16 with a fixture that fails first, separate commit)
 Blocked by: 01 — GPU lock (`tools/gpu_lock.py`), frozen base binary `build/f16-base/phosphor` (the control binary), `tools/f16_exact.sh`,
-`build/reference-f16-base`, `tools/f16_band.py`; 18 — 18b edits the same CSM caster test (`shadowCasterTransmissive` and the caster
+`build/reference-f16-base`, `tools/f16_band.py`; 18b — it edits the same CSM caster test (`shadowCasterTransmissive` and the caster
 scan of `shadow_passes.cpp`) for blended casters: one owner at a time on those lines, and 18's blended rule must exist before the
 masked rule is added next to it (decision 10, comment).
 Blocks: 43 (C3 compares TransmissionTest under the RT-off rig with the image recorded here), 44b (rewords the support-table sentence

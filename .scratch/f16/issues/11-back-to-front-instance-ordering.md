@@ -104,7 +104,7 @@ Commands: `cmake --build build/release -j 8 && ctest --test-dir build/release --
 --run --expect green --only oit-quads --only oit-quads/order=sorted --only oit-quads/order=front --only oit-planes-4@orders --out
 build/f16-check/t11 --extra=--debug-meshlets --extra=1` (≈2 min GPU, lock and `--pipeline-sync` by the runner); `/n=2048` and `/n=3000`
 (≈30 s); the control capture with `--extra=--debug-transparency-corrupt --extra=unsorted` (≈10 s); `--family apple9` rerun; harvest +
-targeted archive update, `archive_check`, `hitch_check` via `python3 tools/gpu_lock.py` (≈10 min); `visual_check` ×3 (≈9 min); D2 band
+targeted archive update, `archive_check`, `hitch_check` via `python3 tools/gpu_lock.py` (≈10 min); `visual_check` ×4 (plain and `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min); D2 band
 (≈25 min, quiet, AC). Battery: `tools/battery_pause.py --rest 120 --low 40 --high 60` between blocks.
 Timebox and fallback: **one day** (owner K4). Fallback if the sorted list is not green within the day: slot order (08 unchanged) with the
 larger declared overflow error — the support id `beyond_4_farthest_rows_merged_weakly_order_dependent_counted` stays, the unsorted error

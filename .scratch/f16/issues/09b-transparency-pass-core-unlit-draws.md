@@ -131,7 +131,7 @@ tools/f16_check.py --run --expect green --only oit-planes-1 --only oit-planes-2 
 oit-occluded --only oit-planes-4@orders --out build/f16-check/t09b` (≈2 min GPU, lock and `--pipeline-sync` by the runner; OIT-1 and
 OIT-2 keys turn green, all others stay pending); `--family apple9` rerun (≈2 min); `--validate` (≈4 min); skew fixture: two captures via
 the runner's `--extra=--debug-oit-skew --extra=2000` (≈20 s); the nested-struct build (≈5 min build + 20 s GPU, reverted); harvest +
-targeted archive update, `archive_check`, `hitch_check`, `variant_check build/release` (≈15 min); `visual_check` ×3 (≈9 min); D2 band (≈25
+targeted archive update, `archive_check`, `hitch_check`, `variant_check build/release` (≈15 min); `visual_check` ×4 (plain and `EXTRA_ARGS=` each graph debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min); D2 band (≈25
 min, quiet, AC); battery pause between blocks.
 Timebox and fallback: one day. If an explicit imageblock in a **mesh** pipeline's fragment misbehaves (S2 / S3 used vertex pipelines only),
 the pass draws blended instances through `transparency_vs` and the ICB of 13b in every frame (the spikes' pipeline shape), declared with

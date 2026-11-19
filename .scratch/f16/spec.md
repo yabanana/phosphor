@@ -503,6 +503,10 @@ mask is consumed by compute kernels (Dispatch) and by the overflow fragments
 - New baselines decided by the owner (G1, 2026-11-19): ClearCoatTest,
   DiffuseTransmissionTest, IridescenceDielectricSpheres and
   IridescenceMetallicSpheres with transparency on.
+- Images changed by the inherited-defect fixes accepted under owner J2
+  (2026-11-19), each listed with its fixture: TransmissionTest RT-off CSM
+  shadow (44a, D01), lit indexed-overflow captures with an environment (44c,
+  D07).
 - Within F16: the identities of decision 12 (OIT-2, DEC-1, DEC-3, PAR-1,
   SHD-3), each stated within one resolve module.
 
