@@ -7,7 +7,7 @@ Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band
 `dec-overflow` (directive S3); 36 — `DecalComponent`, `extractDecals` and `decal_math.h`, which this ticket edits;
 37 — `DecalPasses`, the frame block and "Decal tile mask", which read the resolved rows; 38b1 — the hook, the decal stage, the guide
 gates and `tools/f16_reference.py decal`; 38c — the overflow hook (the flat `instanceSlot` statement) and the DEC-6 backend
-`tools/f16_decal_overflow.py` (DEC-6 on the attached and order rigs is a gate here)
+`tools/f16_decal_overflow_check.sh` (DEC-6 on the attached and order rigs is a gate here)
 Blocks: 45, 46 (exactly the tickets whose own Blocked-by line names 41, directive S13; 42's `decal-attached` clip case is information
 run only if 41 has landed, without an edge)
 Status: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the attachment
@@ -87,7 +87,7 @@ families.
 ## F16 path matrix
 - meshlet: every gate below.
 - indexed overflow: DEC-6 (constant form) on `decal-attached` and `decal-order` through the runner key `dec-overflow` (directive S3:
-  this ticket adds the two rigs to the key's rig list; 38c's backend, forced overflow `--debug-meshlets 1 --debug-meshlets-corrupt
+  this ticket adds `/rig=decal-attached` and `/rig=decal-order` to the key; 38c's backend `tools/f16_decal_overflow_check.sh`, forced overflow `--debug-meshlets 1 --debug-meshlets-corrupt
   count`, A11): the overflow fragments test the slot through the flat interpolant.
 - forced Apple9 (N2): `decal-attached` with `--force-family apple9 --pipeline-sync`: `guide-albedo` and `guide-material` 0 ULP against
   the native run (guides are written before every preset-dependent pass; "Scene transforms" and "Decal rows" do not depend on the

@@ -72,12 +72,13 @@ Contracts touched:
   CPU command count is constant (O8).
 - Graph key: new member `u64 particleResources` in `Engine::GraphKey` (`src/app/engine.h:293-316`), filled from `particles_->version()`
   where the key is built (`src/app/engine.cpp:1885-1905`).
-- `--transparency off` (review m10; rule stated here, to be added to 03's option table and support entry): particles are drawn only by the
+- `--transparency off` (review m10; 03's rule, cited here as 03 states it in round 3): particles are drawn only by the
   Transparency pass, so with `--transparency off` the particle module is NOT constructed (no simulation, no buffer, no pipeline request,
   no particle pass, no consumer bit of 23b's copy for collision or soft fade); emitters in the scene are ignored, the report says
-  `particles.effective == false` with an inactive reason (03's verbatim string, requested: "transparency off"), and no launch refusal
+  `particles.effective == false` with `particles.reason` exactly `"transparency off"` (03's values: `""`, `"forward path"`, `"off"`,
+  `"transparency off"`), and no launch refusal
   (decision N3's precedent for decals: tools pass `--transparency off` with scenes that may hold emitters); `--debug-particles` and
-  `--debug-particles-corrupt` are refused with `--transparency off` (03's table, requested: a self-check with nothing to check).
+  `--debug-particles-corrupt` are refused with `--transparency off` (03's table: a self-check with nothing to check).
   `--debug-opaque-depth` stays refused with `--transparency off` (03:74), consistent with no copy request.
 - Engine: construct beside the other modules (`engine.cpp:363-371`) when `--particles on`, `--transparency on` and the visibility path exists;
   `EmitterTable::sync` beside `extractLights` (`:1516`, before `ecs_->endFrame()` at `:1524`); `prepareFrame` beside `:1829`; `bindFrame`
@@ -138,7 +139,7 @@ F16 path matrix:
   --expect green --only base-grid-sun --only specular-grid-env` and `tools/f13_f14_check.py --run --only fog-slicing --only
   fog-homogeneous-oracle`: `--dump-graph` identical before / after (no "Particle step"), report `particles.effective == false`,
   `alive_last == 0`, `deferred_frames_total == 0`, no particle descriptor requested, 0 px against 01b; `tools/visual_check.sh` 0 px stays
-  the forward-path regression. `particles-pool --transparency off`: no module, `particles.effective == false` with the inactive reason, 0
+  the forward-path regression. `particles-pool --transparency off`: no module, `particles.reason == "transparency off"`, 0
   validation messages.
 
 Reference: `particle_resim_cli` (ticket 30's `ParticleResim`, same `particle_math.h`, noise 0, no modelled approximation). Independent
@@ -230,7 +231,7 @@ frozen table.
 ## Round 3 changes
 - Review m12 / directive S14: the size exception is argued in the Status line with the split point (31c) named.
 - Review m10: the `--transparency off` rule is stated (no particle module, emitters ignored, no copy request, `particles.effective ==
-  false` with a reason, no launch refusal; the particle debug options refused) and sent to 03 for its tables.
+  false` with `particles.reason == "transparency off"`, no launch refusal; the particle debug options refused), citing 03's round-3 rule.
 - Review m4 / directive S5: the overflow key uses 04's `--variant overflow` switch and needs no 13b edge.
 - Directive S13: Blocks gains 35b (35b's "Blocked by" names 31a's readiness list). Directive S9: absence on the visibility path; the
   fixture line names the visibility-path arguments the runner adds.

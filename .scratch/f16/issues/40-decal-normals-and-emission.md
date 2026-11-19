@@ -3,7 +3,7 @@ Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_
 references `build/reference-f16-base`, `build/f16-baseline/exact`; 03 — `--debug-decals-corrupt normal-lerp |
 emission-guide` and the `decals` support ids cited below; 04 — bench class (rigs below), the runner key `dec-normal`, the DEC-6 key
 `dec-overflow-normal` (defined by 04, directive S3) and the DEC-7 entry of its runner table (directive S2); 38b1 — hook, decal stage,
-guide-capture rigs, decal reference; 38c — overflow statements and the DEC-6 backend `tools/f16_decal_overflow.py` (DEC-6 normals,
+guide-capture rigs, decal reference; 38c — overflow statements and the DEC-6 backend `tools/f16_decal_overflow_check.sh` with `tools/f16_decal_overflow.py` (DEC-6 normals,
 DEC-7 overflow arm); 39 — the normal texture is sampled with its gradients and `kDecalSampler`; 44c — DEC-7's forced-overflow HDR pair
 in mode R is valid only once the lit overflow fragment receives the declared environment and sun angular radius (D07; decision 12
 DEC-7, directive S1)

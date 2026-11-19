@@ -163,7 +163,9 @@ Fixtures (bench of 04, environment 0, featureless materials, no F10+ lighting fl
   instances). (a), (b), (d), (e) are launched by the runner key `absence` on both binaries with `--report X --dump-graph Y` appended;
   (c) reads the `renderer.json` reports of `tools/f13_f14_check.py --run --only …` (new binary) against those of 01b's F13/F14 run.
 
-Reference: main 06750122 for absence (images, pipeline request counts, pass lists, D2 band; captured by ticket 01b); for activation, the
+Reference: main 06750122 for absence (images and states captured by 01b; pass lists and pipeline request counts of the absence set
+produced by the base binary `build/f16-base/phosphor` inside the `absence` key with the same command, or read from 01b's F13/F14
+reports; D2 band against the base binary); for the allocation check, the same build with `--transparency off`; for activation, the
 frame trace's own steady-state statistics (`analyzeHitches`) and the three static state captures. Noise: timing only on a quiet machine
 through the band tool (a disturbed window is void).
 
@@ -181,9 +183,17 @@ Gates (frozen):
       every request is a full compile on the render thread; with the archive the targeted entries would turn them into lookups):
       `renderThreadCompileMs > 0`, expected `hitches >= 1` (script exit 1).
 Ticket acceptance:
-- [ ] Absence, structural: on every `visual_check` bench and on D2 the report's graph has no pass named "Transparency" or "Transparency
-      composite", `transparency.pass_present == false`, and `pipelines.requests` equals main's — negative control:
-      `--debug-transparency-corrupt always-present` on bench 1: the three checks fail while the image stays 0 px (identity composite).
+- [ ] Absence, structural (directive S9, round-3 review M8): on every scene of the absence set the `--dump-graph` output has no pass
+      named "Transparency" or "Transparency composite" ((a), (b), (d), (e)), the report has `transparency.pass_present == false`, and
+      `pipelines.requests` equals the base binary's on the same command ((a), (b), (d), (e)) or 01b's F13/F14 report ((c)) — negative
+      control: `--debug-transparency-corrupt always-present` with `--render-path visibility` (03's refusal requires it; `base-grid-sun`'s
+      command is a visibility-path command) on `base-grid-sun`: the three checks fail (two passes in the dump, `pass_present` true,
+      the module's requests counted) while the HDR capture stays 0 ULP against the run without the switch (identity composite:
+      `T = 1`, colour 0).
+- [ ] Absence, allocation (round-3 review m11): on (a) and on `base-grid-sun`, `memory.categories.<name>.bytes_max` and `.count_last`
+      (03) equal, per category, those of the same command with `--transparency off` (no module) — negative control: `always-present`
+      on `base-grid-sun` must differ in at least one category (10's counters at first presence, the accumulation transient's heap);
+      this check also fails while any transparency buffer is allocated at module construction (Proposed addition 1).
 - [ ] `ctest -R pipelines`: the "pipelines script" test is green with an unchanged `shaders/pipelines.mtl4-json` for featureless scenes
       (descriptors byte-identical).
 - [ ] Activation (R7 sequence check): on the sequence run of `activation-toggle`, once with the archive and once with
@@ -223,18 +233,26 @@ Commands (GPU lock `/tmp/phosphor-gpu-verification.lock`, one GPU process; captu
 sequence runs; every command line checked against `src/core/launch_options.cpp`, R19: `--material-toggle-every` needs 04's
 list (`:1385` as extended by 04), `--material-scenario` needs `--bench 2` (`:1386`), the environment-0 rig is accepted without a
 reflection transport (`:1391`), `--upscaler temporal` only without F10+ flags (`:1360`), `--lighting restir --gi ddgi` need `--rt on`
-(`:1371-1372`, `:1424-1425`), the forced overflow needs the mesh path (visibility forces it, `:1326`)):
+(`:1371-1372`, `:1424-1425`), the forced overflow needs the mesh path (visibility forces it, `:1326`), `always-present` needs
+`--render-path visibility` (03's refusal; every absence-set command has it), `--transparency off` is never refused (03)):
 - `cmake --build build/release -j 8 && ctest --test-dir build/release --output-on-failure` (5 min CPU)
 - `python3 tools/gpu_lock.py tools/f16_activation_check.sh build/release 600 --scene procedural --bench 2 --material-scenario
   activation-toggle --material-toggle-every 20 --render-path visibility --geometry-path mesh --resolution 1920x1080 --fixed-timestep
   --lighting-seed 1` (20 s); the same with `--material-scenario activation-toggle/declared=1`; the negative control with
   `--pipeline-sync --no-pipeline-archive` appended (expected exit 1); the flag sets of the matrix appended in turn
 - `tools/hitch_check.sh build/release` (the existing bench-switch check stays at 0 hitches, 30 s)
-- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base`, then with `EXTRA_ARGS=--debug-async-compute`
-  and `EXTRA_ARGS=--debug-graph-transients` (9 min); `tools/archive_check.sh build/release build/reference-release` (4 min)
+- `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph
+  debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
+  `tools/archive_check.sh build/release build/reference-f16-base` (01b's Release references, 4 min)
+- `python3 -I tools/f13_f14_check.py --run --only mirror-ssr --only probe-box-t0 --only fog-homogeneous-oracle --only fog-slicing
+  --only atmo-night --out build/f16-check/t22/f13-f14` (the tool holds the lock; about 10 min GPU), whose `renderer.json` reports the
+  `absence` key reads for subset (c)
 - `python3 -I tools/f16_check.py --run --expect green --only absence --only tiny-quad --only activation-sequence --out
-  build/f16-check/t22` (reports of the 8 benches and D2 against main's, the two sequence runs, the gate-off control and the state
-  captures; about 8 min GPU)
+  build/f16-check/t22` (the absence set (a), (b), (d), (e) on both binaries with `--report` and `--dump-graph`, the `always-present`
+  control on `base-grid-sun`, the two `--transparency off` allocation twins, the two sequence runs, the gate-off control and the state
+  captures; about 15 min GPU); forced Apple9: `EXTRA="--force-family apple9 --pipeline-sync" python3 tools/gpu_lock.py zsh
+  tools/f16_exact.sh build/release build/f16-exact/t22-apple9` and `cmp` against `build/f16-baseline/exact-apple9` (2 min); native:
+  `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t22` and `cmp` against `build/f16-baseline/exact`
 - D2 band: `python3 -I tools/f16_band.py run --out build/f16-band/t22 --arm base=build/f16-base/phosphor --arm new=build/release/phosphor`
   (5 replicas, about 10 min, quiet machine, AC, display on); `tiny-quad` vs `/bg=1` through the same tool with the fixture command
   (10 min).
@@ -246,7 +264,12 @@ Out of this ticket: the store side of the gate (06's hook); `requestAll`, `passR
 event, `toggleTarget()` and the toggle acceptance list (04, R26); the presence bits of raster transport (24), emitters (30) and decals (36), each following
 R20; archive growth and per-feature budgets (45); the corpus baselines with `--transparency on` (43).
 
-Proposed additions (for the planner): none open (the former item on 06's build-time hold is implemented by 06, directive R29).
+Proposed additions (for the planner):
+1. Ticket 10 allocates its counters and readback copies "with the module" (`10-blending-array-overflow.md:21-22`); the absence
+   objective (no transparency allocation, checked here against `--transparency off`) needs them allocated at the first presence or
+   declaration, like 08's list and 14a's dummies (round-3 review m11). Name for the 01–13 lane; until 10 changes, this ticket's
+   allocation check fails by construction and is reported as such.
+(The former item on 06's build-time hold is implemented by 06, directive R29.)
 
 Round 1 changes: M5a/A7 (no "Transparent candidates" pass), M5b/A7 (presence = blended instances; declaration = blended materials), M5c
 (activation window), M7/N15 (report and option keys owned by 03), closure M4/M5 (generic activation script), A1/B3 (5-replica band),
@@ -279,3 +302,22 @@ decision 13 / F-M12 (`tiny-quad` A arm = `/bg=1`), M2/A6, N2, A11, N17.
 - R20: presence and every later presence bit follow the final-pipeline rule.
 - R24: the `tiny-quad` budget uses the band tool's rotation with the `/bg=1` twin as A arm.
 - R19: command lines checked against the launcher.
+
+## Round 3 changes
+
+- OIT review M8 / directive S9: the absence checks run on the visibility path — Sponza D2, the five `tools/f16_exact.sh` cases, the
+  F13/F14 subset `mirror-ssr`, `probe-box-t0`, `fog-homogeneous-oracle`, `fog-slicing`, `atmo-night`, the F15 scenarios
+  `base-grid-sun`, `specular-grid-sun`, `specular-grid-env@rt`, `transmission-thin-volume` and `oit-backdrop` — with pass lists from
+  `--dump-graph` and request counts against the base binary; the `always-present` control runs with `--render-path visibility` on
+  `base-grid-sun` (03's refusal rejected it on bench 1); `visual_check` stays the forward regression only; forced-Apple9 absence uses
+  01b's `exact-apple9` baseline.
+- OIT review m11: "no transparency allocation" is kept and made checkable (memory categories equal to the `--transparency off` run,
+  control `always-present`); every persistent transparency buffer is allocated at declaration / first request (14a's dummies changed in
+  round 3); 10's counters are named for the 01–13 lane (Proposed addition 1).
+- OIT review m13: `archive_check` uses `build/reference-f16-base`.
+- OIT review m14: `visual_check` runs four times.
+- OIT review m17: `tiny-quad` is unlit (09b's fragment; this ticket is not blocked by 14a); 45 row 2 re-measures the row with the final
+  fragment on `cost-quad64`.
+- OIT review m18: the hook summary no longer says "materials present at `build()` are not held"; whether a build-time BLEND material is
+  held depends only on the gate state at `build()` (open with a module, closed without).
+- Directive S14: the Status line argues the one-day exception and names the split point (22a activation / 22b absence and budget).

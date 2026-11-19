@@ -129,7 +129,7 @@ F16 path matrix:
   particle draw, no Transparency pass, 0 px against 01b; `tools/visual_check.sh` 0 px (forward regression); a scene with a blended material
   and no emitter: capture 0 ULP before / after this ticket and `transparentTriangleBudget` = the whole cap; `--particles off` on the sparse
   key: 0 ULP against the same scene without emitters; `--transparency off` on the sparse key (review m10, 31a's rule): no particle module,
-  no reservation (`setParticleCapacity` is never called), `particles.effective == false` with the inactive reason, the image equals the
+  no reservation (`setParticleCapacity` is never called), `particles.reason == "transparency off"` (03), the image equals the
   scene without emitters (0 ULP).
 
 Reference: `tools/f16_particles_reference.py` (ticket 33a), deterministic (noise 0); PAR-4b count from the same tool (`count`); the

@@ -127,7 +127,7 @@ F16 path matrix:
   specular-grid-env` and `tools/f13_f14_check.py --run --only fog-slicing --only fog-homogeneous-oracle`: no particle pass, no copy, 0 px
   against 01b.
 - `--transparency off` (review m10; rule of 31a, to be stated by 03): no particle module is constructed, so no soft emitter sets the
-  `SoftParticles` bit and no copy is requested; `particles.effective == false` with 03's inactive reason; `particles-soft --transparency off`
+  `SoftParticles` bit and no copy is requested; `particles.reason == "transparency off"` (03); `particles-soft --transparency off`
   runs without a validation message and equals its `--particles off` background (0 ULP).
 
 Reference: `tools/f16_particles_reference.py --fog DIR` (the prefix computed by ticket 17's closed form from the exported buffers at each

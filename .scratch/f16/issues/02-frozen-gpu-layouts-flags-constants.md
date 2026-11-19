@@ -1,5 +1,5 @@
 # 02: Frozen GPU layouts, flags, argument tables and function-constant budget
-Roadmap: F16.1–F16.4   Blocked by: 01a — the D2 band through `tools/f16_band.py`, `tools/gpu_lock.py` and `tools/f16_exact.sh`; 01b — the identity proof compares against `build/reference-f16-base`, `build/f16-baseline/exact` and `exact-apple9`   Blocks: 03, 04, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 23, 24, 26, 27b, 28, 29, 30, 31a, 32, 33b, 34, 35a, 35b, 36, 37, 38b1, 39, 46 (the reverse of their Blocked-by lines: each reads a layout, a slot or a constant frozen here; tickets that read one only through another ticket, e.g. 14b, 23b, 27, 31b, 33a, 38b2–38c, 40, 41, reach it transitively)
+Roadmap: F16.1–F16.4   Blocked by: 01a — the D2 band through `tools/f16_band.py`, `tools/gpu_lock.py` and `tools/f16_exact.sh`; 01b — the identity proof compares against `build/reference-f16-base`, `build/f16-baseline/exact` and `exact-apple9`   Blocks: 03, 04, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 23, 24, 26, 27b, 28, 29, 30, 31a, 32, 33b, 34, 35a, 35b, 36, 37, 38b1, 39, 46 (the reverse of their Blocked-by lines: each reads a layout, a slot or a constant frozen here; tickets that read one only through another ticket, e.g. 14b, 23b, 27, 31b, 33a, 38b2–38c, 40, 41, reach it transitively) (also 26, 26b, 27b: layouts they cite)
 Status: ready (round 3 corrected) — nothing written yet. **About 1.5 agent-days, argued exception (directive S14):** one reviewed
 change by directive R1 (every layout, slot and constant has one owner, so the declarations cannot be spread over the readers); the code
 is declarations, `static_assert`s and doctests on a fixed pattern. **Split point if it overruns:** 02a = `gpu_types.h` structs, flags,
@@ -306,7 +306,7 @@ Out of this ticket: who sets the flags and writes the words (06, 28, 29, 33b); t
 - Directive R1 (single owner): added every layout word and constant other lanes cite — `GPUMaterialExt1::dispersion` at 68 (glass review
   M2, ticket 29); `RT_CORRUPT_BLEND_OPAQUE`, `RT_TRANSMITTANCE_BLEND_OPAQUE` (18a) and `SHADOW_CORRUPT_BLEND_DEPTH` = 5, renamed from 18b's
   colliding 3 (OIT review M2); the `DECALS` bits `DECALS_APPLY`, `DECALS_DEBUG_NORMAL_LERP`, `DECALS_DEBUG_QUAD_DERIVATIVES`,
-  `DECALS_DEBUG_EMISSION_GUIDE` (38b1, 39, 40) and `FEATURE_UNION_DECALS` (38b1); `PARTICLE_DEPTH_SLICES` (32); the candidate-kernel slots
+  `DECALS_DEBUG_EMISSION_GUIDE` (38b1, 39, 40) and `FEATURE_UNION_DECALS` (38b1); `PARTICLE_SORT_SLICES` (32); the candidate-kernel slots
   `MB_T_*`, `MB_T_BIND_COUNT`, `TRANSPARENT_SORT_MAX` and the `MB_GROUP_SUMS` layout (OIT review m5: 12's `tAdmitted` gets
   `MB_T_ADMITTED`, 11's slot channel is stated); the particle draw slots `TF_PARTICLE_DRAW_RANGE`, `TF_PARTICLE_DRAWN` and the struct
   `GPUParticleDrawRange` (glass review M3); the composite compute table (`TF_COUNTERS_READBACK`, `TF_COMPOSITE_HDR`,

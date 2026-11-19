@@ -5,7 +5,7 @@ mipScale` (frozen there; this ticket reads them); 03 — `--debug-decals-corrupt
 `decal_textures_isotropic_trilinear`; 04 — bench class (rigs below), the runner key `dec-texture` and the DEC-6 key
 `dec-overflow-textured` (defined by 04, directive S3); 37 — `decalRayBasis` and `DecalPasses::prepareFrame`, the one writer of the ray
 basis and `mipScale` (directive S13), which this ticket's doctest pins; 38b1 — hook, `decal_apply.h`, decal stage, `tools/f16_reference.py
-decal`, guide-capture rigs; 38c — the overflow statements and the DEC-6 backend `tools/f16_decal_overflow.py` (textured form)
+decal`, guide-capture rigs; 38c — the overflow statements and the DEC-6 backend `tools/f16_decal_overflow_check.sh` (with `tools/f16_decal_overflow.py`; textured form, `/rig=decal-textured`)
 Blocks: 40, 45, 46 (exactly the tickets whose own Blocked-by line names 39, directive S13; 40's normal texture uses these gradients and
 the sampler)
 Status: ready (round 3 corrected) — one agent-day, risky (timebox and fallback below), one result (textured decals with analytic
@@ -61,7 +61,7 @@ capture matches the meshlet capture (DEC-6, textured form).
   and `guide-material`, DEC-6 textured on the overflow pair, DEC-1's pair re-run with a 1x1 white texture (below).
 
 ## F16 path matrix
-- meshlet: DEC-5. indexed overflow: DEC-6 textured form on `decal-textured` through `tools/f16_decal_overflow_check.sh` (gate below).
+- meshlet: DEC-5. indexed overflow: DEC-6 textured form on `decal-textured` through the runner key `dec-overflow-textured/rig=decal-textured` (gate below; backend `tools/f16_decal_overflow_check.sh`).
 - forced Apple9 (N2): `decal-textured` with `--force-family apple9 --pipeline-sync`: DEC-5 verdict re-evaluated on the Apple9 run;
   `guide-albedo` / `guide-material` 0 ULP against the native run (guides read no preset); `fallbackDraws == 0`.
 - `--rt on/off`: the rig runs the R mode (`--rt on`; guide captures and the `shadow-position` reference input need a lighting producer,
@@ -126,7 +126,7 @@ depth (the 0.5 m step at about 4 m gives ~12 %; adjacent floor pixels differ by 
       mean abs inside the footprints >= 0.1. Signals: `guide-albedo` (rgb) and `guide-material` (roughness, metallic, occlusion), each
       channel separately, over the footprints of `decal-textured` (valid pixels of both captures). Realised as the runner key
       `dec-overflow-textured` (defined by 04, bound here to `decal-textured`, directive S3) with the red control key
-      `dec-overflow-textured-no-overflow`; backend = 38c's `tools/f16_decal_overflow.py` (textured column of its comparator table).
+      `dec-overflow-textured-no-overflow`; backend = 38c's `tools/f16_decal_overflow_check.sh` (textured column of the comparator table of `tools/f16_decal_overflow.py`).
 Ticket acceptance:
 - [ ] DEC-5's metric and threshold also on `guide-material` (roughness, metallic, occlusion from T2) and on ROI_edge alone (reported
       with the control's value next to it).

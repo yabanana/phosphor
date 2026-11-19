@@ -6,7 +6,7 @@ capture-signal name `opaque-depth` and the report fields `transparency.opaque_de
 `depth-copy`, `depth-copy@overflow`, `depth-copy@overflow-control`, `depth-copy@rt`, `depth-copy@temporal`, `depth-copy@f14`,
 `depth-copy@async`, `depth-copy@transients`, `depth-copy@apple9`, each "expect PASS line" or "expect FAIL line", key kind
 `self-check`)   Blocks: 27b (foreground test), 28 (liquid thickness), 34 (collision), 35b (soft fade), 45 (memory row of decision 13)
-Status: ready (round 2 corrected)
+Status: ready (round 3 corrected)
 
 Objective: one compute pass "Opaque depth copy" writes the final scene depth of the frame (after the indexed overflow fallback and
 the shadow receiver prepass have written it) into an R32Float texture of the depth allocation's size, present in the graph only while
@@ -92,9 +92,9 @@ value class. No new rig is needed.
 
 F16 path matrix:
 - meshlet: the fixture: `DEPTHCOPY … mismatches 0 | PASS` on both checks.
-- indexed overflow: fixture + `--debug-meshlets 1 --debug-meshlets-corrupt count` (the F15 forcing,
-  `tools/f15_transport_overflow_check.sh:4-5`; the meshlet check itself exits 1 by design, so the evidence is the `DEPTHCOPY` line):
-  PASS. Negative control: the same run with `--debug-opaque-depth-corrupt meshlet-depth` must print FAIL with `mismatches` > 0 (every
+- indexed overflow: `depth-copy@overflow` (04's `--variant overflow` switch = `--debug-meshlets 1 --debug-meshlets-corrupt count`, the F15
+  forcing, `tools/f15_transport_overflow_check.sh:4-5`; the meshlet check itself exits 1 by design, so the evidence is the `DEPTHCOPY`
+  line; directive S5: no 13b edge, Sponza has no transparent instance): PASS. Negative control: the same run with `--debug-opaque-depth-corrupt meshlet-depth` must print FAIL with `mismatches` > 0 (every
   pixel covered by geometry differs from the version before the fallback).
 - forced Apple9: fixture + `--force-family apple9`: PASS (a self-check: no comparison with the native run, N2 does not apply; no
   Apple10 feature is used).
@@ -107,14 +107,18 @@ F16 path matrix:
 - fog / atmosphere / clouds: fixture + `--atmosphere on --fog on --clouds on` (lighting options: legal with the visibility path, no RT
   needed): PASS (no medium pass writes depth).
 - mirrored instances: N/A — the copy does not interpret the depth; winding rules act before it.
-- runtime activation: the copy's own deferral (R20) is tested here by the presence acceptance (no `--pipeline-sync`); the appearance of
+- runtime activation: the copy's own deferral (R20) is tested here by the presence acceptance (no `--pipeline-sync`, check period beyond
+  the run so that no check frame recompiles the graph, review m5); the appearance of
   the pass with a consumer at run time is tested by 27b's `ras-volume-toggle` through 04's `tools/f16_activation_check.sh` (R26).
 - partial render: N/A — compute pass, no parameter buffer.
 - async-compute and graph-transients: fixture + `--debug-async-compute`, then `--debug-graph-transients`: PASS (the transient aliases
   under the second flag; the check reads it in the same frame).
 - split encoding: N/A (acts only on the indexed Forward pass, `src/app/engine.cpp:2476`).
-- scenes without a consumer: no flag → pass and pipeline absent: `--dump-graph` has no "Opaque depth copy", `PIPELINES requests`
-  unchanged, `opaque_depth_bytes == 0`, `opaque_depth_deferred_frames_total == 0`, `tools/visual_check.sh` 0 px.
+- scenes without a consumer (directive S9, on the visibility path): the Sponza D2 command (decision 13), `tools/f15_check.py --run
+  --expect green --only base-grid-sun --only specular-grid-env --only transmission-rtoff` and `tools/f13_f14_check.py --run --only
+  fog-slicing --only fog-homogeneous-oracle`, no flag → pass and pipeline absent: `--dump-graph` has no "Opaque depth copy", `PIPELINES
+  requests` unchanged, `opaque_depth_bytes == 0`, `opaque_depth_deferred_frames_total == 0`, 0 px against 01b; `tools/visual_check.sh`
+  0 px stays the forward-path regression.
 
 Reference: the scene depth itself, read back by the blit engine (a path independent of the compute kernel); the comparison is a
 word-by-word equality on the CPU. Independent validation of the check: the corruption switch above must fail; and the `opaque-depth`
@@ -125,13 +129,19 @@ with the camera distance of three hand-picked Sponza pixels (floor, column, arch
 Gates (no decision-12 id applies: a contract identity of directive A8):
 - [ ] copy == depth: `mismatches 0` on every check of the meshlet, forced-overflow, `--rt on`, MetalFX temporal, F14, forced-Apple9 and
       graph-flag runs — negative control `meshlet-depth` (forced overflow): `mismatches` > 0, FAIL, exit 1.
-- [ ] absence: without the flag, no pass, no pipeline request, `opaque_depth_bytes == 0`, `tools/visual_check.sh` 8 benches 0 px —
-      negative control: the same scene with `--debug-opaque-depth 1000` must show the pass in `--dump-graph` (the absence check can fail).
-- [ ] presence (R20): the fixture with `--debug-opaque-depth 4 --no-pipeline-archive` and WITHOUT `--pipeline-sync`, 60 frames: no crash,
-      0 validation messages, the pass absent on the first frames and present afterwards, `opaque_depth_deferred_frames_total` equal to the
-      number of frames without the pass and > 0, one extra `FrameGraphCompile` when the pipeline becomes final; every check frame on which
-      the copy exists prints PASS, a check frame on which it is absent prints `DEPTHCOPY frame N | absent` and is not counted as a check —
-      negative control: the same run with `--pipeline-sync` reports `opaque_depth_deferred_frames_total == 0`.
+- [ ] absence (directive S9): on the visibility-path set of the matrix (Sponza D2, the F15 material scenarios, the F13/F14 fog cases),
+      without the flag, no pass, no pipeline request, `opaque_depth_bytes == 0`, 0 px against 01b; `tools/visual_check.sh` 8 benches 0 px
+      (regression) — negative control: the Sponza D2 command with `--debug-opaque-depth 1000` must show the pass in `--dump-graph` (the
+      absence check can fail).
+- [ ] presence (R20; review m5: the check pass exists only on check frames, graph key `capture` pattern, so a run with check frames
+      recompiles at every check frame and the frame after — the compile count is therefore asserted on a run WITHOUT check frames): (a) the
+      fixture with `--debug-opaque-depth 1000 --no-pipeline-archive` (first check frame 999, beyond the run: the copy is forced present, no
+      check pass ever enters the graph) and WITHOUT `--pipeline-sync`, 60 frames: no crash, 0 validation messages, the pass absent on the
+      first frames and present afterwards, `opaque_depth_deferred_frames_total` equal to the number of frames without the pass and > 0,
+      exactly one extra `FrameGraphCompile` when the pipeline becomes final (the only key change in the run); (b) the same run with
+      `--debug-opaque-depth 4` (check frames 3, 7, …): every check frame on which the copy exists prints PASS, a check frame on which it is
+      absent prints `DEPTHCOPY frame N | absent` and is not counted as a check (its compile count is not asserted) — negative control of
+      (a): the same run with `--pipeline-sync` reports `opaque_depth_deferred_frames_total == 0` and no extra compile.
 - [ ] budget of decision 13 "Opaque depth copy at 1080p (R32F) <= 0.05 ms, <= 8 MiB": the pass's own `passes[]` GPU p50 in the B arm of
       the band tool's rotation on Sponza 1920×1080 (R24; A arm: no flag, pass absent; B arm: `--debug-opaque-depth 1000`, whose first check
       frame 999 lies beyond the 384 frames of the run, so no check pass, readback or CPU comparison runs: no debug check work in the timing
@@ -154,8 +164,12 @@ Commands (the runner takes the GPU lock itself; any other GPU run under `python3
   `cmake --build build/linux --target metal_syntax_check` (CI).
 - `python3 -I tools/f16_check.py --run --expect green --out build/f16-check/t23b` with one `--only` per key listed in the header (the
   nine check runs of the matrix plus the control, about 20 s each, low GPU cost).
-- presence: `python3 tools/gpu_lock.py build/release/phosphor <fixture command without --pipeline-sync> --frames 60
-  --no-pipeline-archive --report build/f16-check/t23b/presence.json` and its `--pipeline-sync` twin (1 min).
+- presence: `python3 tools/gpu_lock.py build/release/phosphor <fixture command without --pipeline-sync, with --debug-opaque-depth 1000>
+  --frames 60 --no-pipeline-archive --report build/f16-check/t23b/presence.json` and its `--pipeline-sync` twin; then the `--debug-opaque-depth
+  4` run (b) (1 min in all).
+- absence (S9): the Sponza D2 command with `--dump-graph`, `uv run ... python -I tools/f15_check.py --run --expect green --only base-grid-sun
+  --only specular-grid-env --only transmission-rtoff --out build/f15-t23b`, `python3 -I tools/f13_f14_check.py --run --only fog-slicing
+  --only fog-homogeneous-oracle --out build/f13f14-t23b` (about 8 min GPU).
 - `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` (about 6 min).
 - budget: `python3 -I tools/f16_band.py run --out build/f16-band/t23b --arm a=build/release/phosphor --arm b=build/release/phosphor` with
   01a's arm extra arguments (A: Sponza 1920×1080 `--frames 256 --warmup 128 --gpu-timing-serial --no-vsync`; B: the same plus
@@ -188,3 +202,12 @@ B1 (single owner: one pass, one kernel `opaque_depth_copy` in its own file, one 
   on`; temporal upscaler without lighting options).
 - The previous "Proposed additions" (03 names) are now in 03's tables and are cited by name; the section is removed.
 - Ticket 01 is split (directive R6): "01" in "Blocked by" is now 01a (lock, band tool, `tools/f16_exact.sh`) and / or 01b (baselines).
+
+## Round 3 changes
+- Review m5 / directive S13: the presence acceptance asserts "one extra `FrameGraphCompile`" on a run with `--debug-opaque-depth 1000`
+  (no check frame inside the run, so no check-frame recompile), and the check-frame PASS / absent behaviour on a separate run (b) whose
+  compile count is not asserted.
+- Directive S9: absence checked on the visibility path (Sponza D2, F15 material scenarios, F13/F14 fog cases), control on Sponza D2.
+- Directive S5: the `@overflow` key uses 04's switch, no 13b edge. Review m10 (the `--transparency off` rule of 31a) leaves this ticket
+  unchanged: no particle consumer sets a bit there and `--debug-opaque-depth` stays refused with `--transparency off` (03:74).
+

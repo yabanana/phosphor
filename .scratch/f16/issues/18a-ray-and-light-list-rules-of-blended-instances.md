@@ -1,5 +1,5 @@
 # 18a: Ray and light-list rules of blended instances (SHD-1, SHD-3)
-Roadmap: F16.1   Blocked by: 06 — `MATERIAL_FLAG_BLEND` on the GPU material, the scene's blended counts and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name); 02 — the debug constants `RT_CORRUPT_BLEND_OPAQUE` (4) and `RT_TRANSMITTANCE_BLEND_OPAQUE` (`1u << 2`) and the option indices `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) / `_TLAS_OPAQUE` (8) (02's round-2 names, R1); 08 — blended instances out of the visibility buffer (`blend-ghost` needs the pane drawn by nothing opaque); 09b — the pane drawn by the Transparency pass and the identity composite of 09a; 13a — the three opaque overflow passes leave blended instances out, which the `blend-ghost` forced-overflow line needs (before 13a they draw the alpha-0 pane opaque, 08's declared interim; directive S6, round-3 OIT review M4); 13b is not needed for it: whether or not the indexed transparent draw adds the alpha-0 pane's rows, they are the identity (`(0·C, 1)`); 04 — the bench room helper and `tools/f16_check.py` (`blend-ghost` keys); 03 — `--debug-transparency-corrupt caster-opaque` (SHD-1 and, through 18b, SHD-2) and `tlas-opaque` (SHD-3), 03's names; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, `build/f16-baseline/corpus`, forced-Apple9 baselines)   Blocks: 18b (the `coverage` caster kind and the F15 runner keys written here), 43, 45, 46 (44a edits the same shader sites but its line names 18b only)
+Roadmap: F16.1   Blocked by: 06 — `MATERIAL_FLAG_BLEND` on the GPU material, the scene's blended counts and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name), `tools/f15_corpus.py --engine-arg` and the `--transparency off` corpus gate whose image half 06 delegates here; 02 — the debug constants `RT_CORRUPT_BLEND_OPAQUE` (4) and `RT_TRANSMITTANCE_BLEND_OPAQUE` (`1u << 2`) and the option indices `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) / `_TLAS_OPAQUE` (8) (02's round-2 names, R1); 08 — blended instances out of the visibility buffer (`blend-ghost` needs the pane drawn by nothing opaque); 09b — the pane drawn by the Transparency pass and the identity composite of 09a; 13a — the three opaque overflow passes leave blended instances out, which the `blend-ghost` forced-overflow line needs (before 13a they draw the alpha-0 pane opaque, 08's declared interim; directive S6, round-3 OIT review M4); 13b is not needed for it: whether or not the indexed transparent draw adds the alpha-0 pane's rows, they are the identity (`(0·C, 1)`); 04 — the bench room helper and `tools/f16_check.py` (`blend-ghost` keys); 03 — `--debug-transparency-corrupt caster-opaque` (SHD-1 and, through 18b, SHD-2) and `tlas-opaque` (SHD-3), 03's names; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, `build/f16-baseline/corpus`, forced-Apple9 baselines)   Blocks: 18b (the `coverage` caster kind and the F15 runner keys written here), 43, 45, 46 (44a edits the same shader sites but its line names 18b only)
 Status: ready (round 3 corrected). First of two files split from ticket 18 (18a rays, light list, RT proxy, CPU check; 18b CSM);
 about one agent-day.
 
@@ -116,13 +116,13 @@ Ticket acceptance:
 - [ ] The light list of `blend-ghost` has no triangle light: `DirectLightingPasses::lightCount()` equal to `-none` (mode A).
 - [ ] `blend-ghost` mode A forced overflow (above) 0 ULP against `-none`.
 - [ ] `reflection_rt_lobe` JIT with `--no-pipeline-archive` on F15 `specular-grid-sun --reflections rt`: PIPELINES failures 0.
-- [ ] `--transparency off` identity of BLEND scenes, image half (delegated by 06 to the first readers of bit 4, directive R5 / S13,
-      round-3 OIT review m8): the four corpus models with blended materials (ClearCoatTest, DiffuseTransmissionTest,
-      IridescenceDielectricSpheres, IridescenceMetallicSpheres) captured by `tools/f15_corpus.py`'s rig (`capture_command`,
-      `tools/f15_corpus.py:151-165`: `--rt on --shadows rt --lighting restir --reflections rt`, the RT systems this ticket changes) with
-      `--transparency off` appended are byte-identical PNG to `build/f16-baseline/corpus/captures/<model>/engine.png` (01b) — control:
-      ClearCoatTest with transparency on must differ (bit 4 applied: its blended materials are drawn by the Transparency pass and
-      follow this ticket's ray rules), proving the comparison sees the bit.
+- [ ] `--transparency off` identity of BLEND scenes, image half (written in 06, delegated by 06 to the first readers of bit 4,
+      directive R5 / S13, round-3 OIT review m8; run here as 06 states it): the four corpus models with blended materials
+      (ClearCoatTest, DiffuseTransmissionTest, IridescenceDielectricSpheres, IridescenceMetallicSpheres) captured by `tools/f15_corpus.py
+      --engine-arg=--transparency --engine-arg=off` (06's repeatable option; the corpus rig `tools/f15_corpus.py:151-165` traces RT
+      shadows and RT reflections, the systems this ticket changes) are 0 px (`image_diff` of the 8-bit `engine.png`) against 01b's
+      `build/f16-baseline/corpus` — control: ClearCoatTest without the two `--engine-arg` must differ (bit 4 applied: its blended
+      materials are drawn by the Transparency pass and follow this ticket's ray rules), proving the comparison sees the bit.
 
 Feasibility: SHD-1: the accumulation is the F15 path with a scalar factor: order independent (sum of logarithms), bounded (dedup list
 of 8; a ninth surface is counted once per invocation: the declared F15 limit). T = 1 − a holds exactly for a straight ray through one
@@ -151,14 +151,13 @@ under forced Apple9, `:1427-1428`, so mode C is native only; `--atmo-freeze-cloc
   --warmup 0 --fixed-timestep --no-ui --no-vsync --pipeline-sync` (repeat for primary, ao, diffuse; 4 × 10 s)
 - `python3 -I tools/f16_check.py --run --expect green --only blend-ghost --out build/f16-check/t18a` (3 modes × 2 + controls + overflow
   + forced Apple9: 11 captures, 4 min GPU)
-- `--transparency off` corpus identity (the four models, about 2 min GPU; `f15_corpus.py` takes the lock itself):
-  `python3 -I -c "import sys; sys.path.insert(0, 'tools'); import f15_corpus as c; f = c.capture_command; c.capture_command = lambda
-  *a, **k: f(*a, **k) + ['--transparency', 'off']; sys.exit(c.main(['--run', '--binary', 'build/release/phosphor', '--corpus',
-  '<approved corpus copy>', '--out', 'build/f16-check/t18a/corpus-off', '--only', 'ClearCoatTest', '--only',
-  'DiffuseTransmissionTest', '--only', 'IridescenceDielectricSpheres', '--only', 'IridescenceMetallicSpheres']))"`, then for each
-  model `cmp build/f16-check/t18a/corpus-off/captures/<model>/engine.png build/f16-baseline/corpus/captures/<model>/engine.png`; the
-  control is the same wrapper without the lambda, `--out build/f16-check/t18a/corpus-on --only ClearCoatTest` (launcher: no refusal
-  applies to `--transparency off` with the corpus rig, 03's row "never")
+- `--transparency off` corpus identity (06's command; the tool holds the GPU lock itself, about 2 min): `python3 -I tools/f15_corpus.py
+  --run --binary build/release/phosphor --corpus <approved corpus copy> --out build/f16-corpus/t18a-off --only ClearCoatTest --only
+  DiffuseTransmissionTest --only IridescenceDielectricSpheres --only IridescenceMetallicSpheres --engine-arg=--transparency
+  --engine-arg=off`, then `build/release/image_diff` of each `build/f16-corpus/t18a-off/captures/<model>/engine.png` against
+  `build/f16-baseline/corpus/captures/<model>/engine.png` (`run_models` writes under `captures/`, `tools/f15_corpus.py:304`); the
+  control: the same without the two `--engine-arg`, `--only ClearCoatTest --out build/f16-corpus/t18a-on` (launcher: `--transparency`
+  is never refused, 03's row)
 - `python3 tools/gpu_lock.py tools/visual_check.sh build/release build/reference-f16-base` ×4 (plain and `EXTRA_ARGS=` each graph
   debug flag: `--debug-async-compute`, `--debug-graph-transients`, `--debug-split-encoding`, decision 12 "Regression"; ≈12 min);
   `python3 tools/gpu_lock.py zsh tools/f16_exact.sh build/release build/f16-exact/t18a` and `cmp` against `build/f16-baseline/exact`
@@ -192,8 +191,9 @@ SHD-3 "in every RT mode" made explicit (three modes), N2 (forced Apple9 against 
 - OIT review M4 / directive S6: blocked by 13a, the real dependency of the `blend-ghost` forced-overflow line (before 13a the opaque
   overflow passes draw the alpha-0 pane opaque); 13b is not needed because the pane's indexed rows would be the identity; the overflow
   arguments come from 04's `--variant overflow` (directive S5).
-- OIT review m8 / directive S13: the image half of 06's `--transparency off` corpus gate is re-run here (four models, corpus rig with RT
-  shadows and RT reflections, byte-identical to 01b's corpus baseline), with a control and the exact command.
+- OIT review m8 / directive S13 (coordinator's cross-lane item): the image half of 06's `--transparency off` corpus gate is re-run here
+  with 06's command (`tools/f15_corpus.py --engine-arg=--transparency --engine-arg=off`, four models, RT corpus rig, 0 px against 01b's
+  corpus baseline), with a control.
 - OIT review m13: `archive_check` uses `build/reference-f16-base`.
 - OIT review m14: `visual_check` runs four times.
 - Directive S9: "scenes without the feature" on the visibility path (`tools/f16_exact.sh`).

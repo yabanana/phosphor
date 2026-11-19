@@ -19,7 +19,7 @@ Contracts touched (no shader, struct, constant, pipeline descriptor or graph cha
 - `tools/f16_clip_check.py` (ticket 04, N4): this ticket adds the group `glass` — the candidate clip `clip-glass-orbit`, its negative
   control `clip-glass-orbit/lag=1` (`--debug-transparency-corrupt lag`, 03 index 10, implemented by 20b), and the control seeds (`--group
   control --control-seeds N`) — with the ROI below; metrics `tools/temporal_light_metrics.py` (`analyse_clips`); thresholds imported from
-  `tools/f13_f14_check.py:28-29` by the tool, never copied by hand. 04's registry of group owners (20b, 35b, 42) gains 26b (name for 04).
+  `tools/f13_f14_check.py:28-29` by the tool, never copied by hand. 04's registry declares the group owners 20b, 26b, 35b, 42.
 - Validation bench (ticket 04's class): rig `clip-glass-orbit` (doctest of name and constants against the runner).
 - `tools/f16_check.py`: key `ras-thin-smooth@fog` of the report-only class (`"gated": False`, selected with `--report-only`; captured,
   evaluated and published, never asserted), `pending: "17"` until ticket 17's fog bindings are merged (the raster row's fog call is written
@@ -124,7 +124,7 @@ Effect on existing checks: none — no engine code; `tools/visual_check.sh`, the
 touched (the published F15 runs use `--engine-arg` and leave the default plan unchanged, 24's tests).
 
 ## Proposed additions (for the planner)
-- Ticket 04: the clip-group registry names 26b as the owner of the group `glass` (next to 20b, 35b, 42).
+- (Ticket 04 already declares the clip groups 20b, 26b, 35b, 42 in round 3: nothing to add there.)
 - Ticket 20b: its Blocks line "26 (adds the raster-glass ROI to `clip-blend-orbit`)" becomes "26b (group `glass`, `clip-glass-orbit`, same
   configuration and judge)".
 - Ticket 46: row 20 runs the groups `blend` (20b), `glass` (26b), `particles` (35b) and the decal group (42).

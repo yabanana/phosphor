@@ -4,7 +4,7 @@ Blocked by: 01a — GPU lock, `tools/f16_exact.sh`; 01b — `build/reference-f16
 `--debug-decals-corrupt no-overflow`, the `decals` report fields (`deferred_frames_total`, `unapplied_overflow_frames_total`) and the
 `--material-toggle-every` option row; 04 — bench class (rigs `decal-toggle`, `decal-footprint-vc`), the DEC-6 runner keys `dec-overflow`
 (constant form, bound here), `dec-overflow-textured` and `dec-overflow-normal` that 04 defines (directive S3: this ticket supplies
-their backend, the comparator of `tools/f16_decal_overflow.py`), and the generic activation machinery (`tools/f16_activation_check.sh`, the toggle event -> `SwitchRecord` and the `--material-toggle-every`
+their backend `tools/f16_decal_overflow_check.sh` with its comparator `tools/f16_decal_overflow.py`; key parameter `/rig=`), and the generic activation machinery (`tools/f16_activation_check.sh`, the toggle event -> `SwitchRecord` and the `--material-toggle-every`
 acceptance list, directive R26 and its planner extension); 38a — the `guide-*` captures the gate reads; 38b1 — the hook, `DECALS`,
 `decalsReady`, the decal stage and rigs; 38b2 — the targeted archive already holds the resolve / guides `DECALS` descriptors (the
 activation run must miss nothing but this ticket's pipelines, which it adds) and the lobe-guide rig `decal-features-restir`; 44c —
@@ -101,17 +101,20 @@ appears and disappears at runtime causes no hitch.
   normal + roughness (RGBA16F), albedo + metallic (RGBA16F), motion, occlusion (R16F), packed emission (`forward_surface.inc:221-225`).
   Every `GPUDISurface` reader listed in 38b1 then sees the decal; proof = DEC-6 on the `guide-*` captures (taken after the pack, 38a)
   and the HDR acceptance below.
-- Overflow comparison backend (review round 2 M3 and round 3 M2, directives R22, S3): new `tools/f16_decal_overflow.py` (plan +
-  compare; the command builder and the comparator table of 38c, 39, 40 and 41). `tools/f16_check.py` (04) calls it for the DEC-6 keys
-  `dec-overflow`, `dec-overflow-textured`, `dec-overflow-normal` (defined by 04, directive S3) and for the overflow acceptance keys
-  registered here: each key's plan is the builder's pair of commands, its verdict the comparator's form for that key; the runner adds
-  `--pipeline-sync` and checks `fallbackDraws == 0` as for every key. This ticket binds `dec-overflow` (constant form) to the rigs
-  `decal-footprint`, `decal-footprint-half`, `decal-footprint-mirrored`, `decal-equals-material-restir` and removes its `pending`; 39
-  binds `dec-overflow-textured`, 40 `dec-overflow-normal`, 41 adds its rigs to `dec-overflow`. The thin wrapper
-  `tools/f16_decal_overflow_check.sh BINARY OUTDIR RIG [--control no-overflow]` stays as the backend's manual entry point (one rig,
-  same builder and comparator; never the evidence of record) (pattern `tools/f15_lobe_guide_overflow_check.sh:13-21`: a normal run and a run with `--debug-meshlets 1
-  --debug-meshlets-corrupt count`, whose exit code 1 is by design; `pgrep -x phosphor` guard; `EXIT` marker checked; extra app arguments
-  through `$EXTRA_ARGS`, as `tools/hitch_check.sh` takes them). The builder takes the mode from the rig's suffix (38b1 conventions:
+- Overflow comparison backend (review round 2 M3 and round 3 M2, directives R22, S3, and the 01–13 lane's binding of 04's `script` key
+  kind): `tools/f16_decal_overflow_check.sh BINARY OUTDIR RIG [--control no-overflow]` is the backend of 04's `script` keys
+  `dec-overflow`, `dec-overflow-textured`, `dec-overflow-normal` (defined by 04, directive S3; the rig is the key parameter `/rig=`, e.g.
+  `dec-overflow/rig=decal-footprint`) and of the overflow acceptance keys registered here. It takes NO lock of its own (the runner holds
+  the GPU lock for the key), accepts `--control no-overflow` (the red control keys), and writes a summary JSON (`summary.json`: rig,
+  mode, signals, per-signal metric and verdict, valid-pixel counts, the `EXIT` codes of both runs) into the key's directory, which the
+  runner reads as the verdict. It runs a normal run and a run with `--debug-meshlets 1 --debug-meshlets-corrupt count` (pattern
+  `tools/f15_lobe_guide_overflow_check.sh:13-21`; the forced run's exit code 1 is by design; the `EXIT` marker is checked; extra app
+  arguments through `$EXTRA_ARGS`, as `tools/hitch_check.sh` takes them; the runner's `--pipeline-sync` and `fallbackDraws == 0` rule
+  apply). Its plan and comparison live in the new `tools/f16_decal_overflow.py` (plan + compare; the command builder and the comparator
+  table of 38c, 39, 40 and 41), which the shell script calls. This ticket binds `dec-overflow` to the rigs `decal-footprint`,
+  `decal-footprint-half`, `decal-footprint-mirrored`, `decal-equals-material-restir` (`/rig=` values) and removes its `pending`; 39
+  binds `dec-overflow-textured` (`/rig=decal-textured`), 40 `dec-overflow-normal` (`/rig=decal-normal-plane`, `/rig=decal-normal-sphere`),
+  41 adds `/rig=decal-attached` and `/rig=decal-order` to `dec-overflow`. The builder takes the mode from the rig's suffix (38b1 conventions:
   `-unlit` U, `-clustered` C, no suffix or `-restir` R, `-ddgi` D, `-rtrefl` X) and chooses the signal set from the mode, one capture
   per signal per run (frame 127):
   | mode | signals |
@@ -283,8 +286,7 @@ Textured decals under overflow (DEC-6 textured form: 39). Normals and emission u
 
 ## Proposed additions (for the planner)
 - A hitch gate id for the first decal of a scene (user story 25 implies it; today it is ticket acceptance reusing the generic rule).
-- 04 (lane 01–13): define the three DEC-6 keys `dec-overflow`, `dec-overflow-textured`, `dec-overflow-normal` as pending entries whose
-  evaluation calls `tools/f16_decal_overflow.py` (directive S3), so this ticket only binds rigs and removes `pending`.
+- None for 04: the 01–13 lane defined the three DEC-6 keys as `script` keys with this ticket's shell backend (round 3).
 
 ## Round 1 changes
 - B1: `decal-footprint` runs the R guide mode; HDR acceptance moved to the U twin; no `-legacy` arm; modes per N1.
@@ -316,9 +318,10 @@ Textured decals under overflow (DEC-6 textured form: 39). Normals and emission u
 
 ## Round 3 changes
 - Review round 3 M2 / directive S3: DEC-6 is evaluated through the runner keys `dec-overflow` (bound here; control
-  `dec-overflow-no-overflow`), `dec-overflow-textured` (39) and `dec-overflow-normal` (40), defined by 04; `tools/f16_decal_overflow.py`
-  is the runner's backend and the shell wrapper its manual entry point; every overflow command of this ticket is a runner key; the
-  Blocked-by line cites 04 for keys 04 defines.
+  `dec-overflow-no-overflow`), `dec-overflow-textured` (39) and `dec-overflow-normal` (40), defined by 04 as `script` keys with the
+  parameter `/rig=`; per the 01–13 lane's binding, `tools/f16_decal_overflow_check.sh` is their backend (no lock of its own, accepts
+  `--control no-overflow`, writes a summary JSON into the key's directory) and calls `tools/f16_decal_overflow.py` for plan and
+  comparison; every overflow command of this ticket is a runner key; the Blocked-by line cites 04 for keys 04 defines.
 - Review round 3 M3 / directive S4: the harvest-only `requestBoth` of the fallback and receiver slots and the all-lobes `DECALS` rows of
   `decal-features-restir` are dropped (the marker reaches `serve` only when the specialised handle is final, `feature_pipelines.h:43`);
   the archive receives the harvested set of the product runs.

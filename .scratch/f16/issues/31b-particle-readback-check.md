@@ -66,7 +66,7 @@ F16 path matrix:
 - scenes without the feature: `--debug-particles` on a scene without an emitter prints no PARTICLES line and exits 0 (`checks == 0`);
   absence on the visibility path (directive S9) is 31a's set (Sponza D2, F15 material scenarios, F13/F14 fog cases), unchanged by this
   ticket's debug-only code; `tools/visual_check.sh` 0 px. With `--transparency off` the check has nothing to check (31a's rule, review m10):
-  03 is asked to refuse `--debug-particles` there.
+  03 refuses `--debug-particles` there (03's round-3 rule).
 
 Reference: `ParticleResim` (ticket 30) inside the engine, same `particle_math.h`, noise 0, no modelled approximation. Independent
 validation: PAR-2 and the discrete closed form in ticket 30; the meshlet dump is also compared offline with `particle_resim_cli`'s dump of
@@ -135,6 +135,6 @@ buffers created before measuring), m16 (the CPU re-simulation steps only in fram
 
 ## Round 3 changes
 - Review round 3 rated this ticket "pass"; consistency edits: directive S5 / review m4 (the `@overflow` key is 04's switch, no 13b edge);
-  review m10 (with `--transparency off` there is no particle module, 31a's rule; 03 asked to refuse `--debug-particles` there); directive
+  review m10 (with `--transparency off` there is no particle module, 31a's rule; 03 refuses `--debug-particles` there); directive
   S9 (absence on the visibility path is 31a's set).
 
