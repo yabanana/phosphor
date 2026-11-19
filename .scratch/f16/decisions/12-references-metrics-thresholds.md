@@ -140,12 +140,22 @@ the difference is the declared approximation.
 
 | gate | reference | metric | threshold | negative control |
 |---|---|---|---|---|
-| DEC-1 decal = material | the same object with the decal's parameters as its material; both sides carry a decal (the reference side's decal is parked out of view) so both run `DECALS` pipelines; occlusion 1 | HDR in unlit, legacy, ReSTIR DI and clustered DI modes; guides and the `direct` signal in DDGI and RT-reflection modes (secondary hits do not see decals: declared, the HDR difference is published) | 0 px | decal applied after the guides |
+| DEC-1 decal = material | the same object with the decal's parameters as its material; both sides carry a decal (the reference side's decal is parked out of view) so both run `DECALS` pipelines; occlusion 1 | HDR in unlit (no lighting module), clustered DI and ReSTIR DI modes (each with GI, reflections, AO and denoise off, no local lights); guides and the `direct` signal in DDGI and RT-reflection modes (secondary hits do not see decals: declared, the HDR difference is published) | 0 px | decal applied after the guides |
 | DEC-2 footprint | analytic projection of the box on planes, constant decal | albedo guide (`--capture-linear-signal guide-albedo`) inside the footprint minus a 1-pixel band | max abs <= 2^-10 | box scaled by 1.05 in the reference |
 | DEC-3 outside | capture with the decal parked out of view | guides outside the footprint plus a 1-pixel band, every mode; HDR only in legacy mode (spatial reuse, denoisers and SSR legitimately change it elsewhere) | 0 ULP | none (identity) |
 | DEC-4 normal | analytic normal of a constant tilted decal normal on a plane and on a sphere | angle between guide normal and reference | <= 0.2 degrees | blend with the projector direction instead of surface gradients (sphere must exceed) |
 | DEC-5 texture | procedural textured decal, reference with the same trilinear rule and the per-pixel surface from the position capture | `e` inside the footprint, including ROI_edge (pixels within 2 px of a depth discontinuity) | p99 <= 2 % | emulated quad differences (`--debug-decals-corrupt quad-derivatives`) at the discontinuity (ROI_edge error must exceed the bound) |
 | DEC-6 overflow | meshlet capture vs forced indexed overflow capture | constant decals: max abs on the albedo / roughness guides minus a 1-pixel footprint band; textured decals: mean abs (the F15 overflow rule); normals by angle | <= 2e-3; normals <= 0.2 degrees | decal hook removed from the overflow fragment |
+
+Guide-reading decal gates (DEC-2..DEC-6 and the guide part of DEC-1) run in a
+mode that creates the lighting producer (`--lighting clustered` or
+`--lighting restir`); unlit and legacy modes have no guide surface.
+
+## Forced Apple9
+
+Forced-Apple9 evidence compares against a forced-Apple9 baseline captured on
+main 06750122 with `--pipeline-sync` (ticket 01b), not against the native run,
+wherever Apple9 changes presets (denoiser, ReSTIR, DDGI grid, fog).
 
 ## Temporal
 

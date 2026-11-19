@@ -35,7 +35,7 @@ fixtures, measured how?
 
 | item | budget | basis |
 |---|---|---|
-| Sponza D2 regression band | median of three A/B/A GPU p95 deltas <= 0.10 ms against main 06750122; absolute GPU p95 <= 16.67 ms; 0 GPU allocations in measured frames | F15 decision 11; F15 left 15.35 ms in a disturbed window (`docs/F15_HANDOFF.md:181`) |
+| Sponza D2 regression band | 5-replica paired rotation, median of the per-replica GPU p95 deltas <= 0.10 ms against main 06750122; absolute GPU p95 <= 16.67 ms; 0 GPU allocations in measured frames | F15 decision 11; F15 left 15.35 ms in a disturbed window (`docs/F15_HANDOFF.md:181`) |
 | Transparency pass present, negligible coverage (one 64×64 px blended quad) | <= 0.40 ms, <= 20 MiB | initial clear + resolve 0.04–0.08 ms measured (F16-S3), composite and encoder overhead estimated |
 | Lit blended coverage, per full-screen-equivalent pane at 1080p (RT sun, DDGI, fog) | <= 1.2 ms | lookups 0.56 ms (procedural) to 0.79 ms (Sponza) measured (F16-S5, quiet run) + row insertion 0.022 ms (F16-S3, quiet run) + BSDF estimated |
 | Fixture "four panes" (4 lit blended panes, each 50 % of the screen) | <= 2.8 ms | 2 pane-equivalents + fixed cost |
