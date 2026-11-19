@@ -23,9 +23,10 @@ Contracts touched:
     `:39-44`), "Indexed overflow material receivers" (`src/platform/metal/direct_lighting_passes.cpp:258`, `receiverDesc` `:67-70`). Each
     requests its descriptor with `c28:u=1` (bits 0–2 only: these are NOT Transparency-pass pipelines, so bit 3 `TRANSPARENCY_FRAGMENT` is
     never set on them, directive N6; the raster-transport edit of `shadeSurface` keyed on bit 3 therefore never reaches them) while the
-    transparent list is enabled (08's condition), **with `loading = true`** at the moment the list becomes enabled (08's activation rule,
-    review M5c): an overflow frame never runs a base overflow pipeline while blended instances exist (archive hit expected from the
-    targeted update; a miss is a reported render-thread compile).
+    transparent list is enabled (08's condition), requested **with `loading = true`** at scene load when the scene declares a blended
+    material (prewarm, directive N20; archive hit expected from the targeted update) — an overflow frame never runs a base overflow
+    pipeline while an applied blended instance exists; a run-time BLEND edit waits for these pipelines too (22 includes them in the
+    readiness it checks before applying the edit, N20).
 - Negative control switch (ticket 03): `--debug-transparency-corrupt overflow-opaque` requests the overflow pipelines without `c28` (the
   skip compiled out), so blended instances are drawn by the opaque overflow passes again.
 - Pipeline constant count: the lit overflow fragment pipeline carries 3 axes + salt + 22 + 23 + 25 + 26 + 27 + 28 (+ 29 with decals) <= 11,
@@ -97,7 +98,7 @@ Out of this ticket: the transparent indexed draw and OVF-1 (13b); lit indexed fr
 
 ## Round 1 changes
 
-- OIT lane: m9 (ticket 13 split; this part is the opaque skip), M5c (overflow pipelines requested as `loading`: no base-pipeline overflow
-  frame while blended instances exist), M7 (`overflow-opaque` owned by 03), directive A11 (forced overflow arguments).
+- OIT lane: m9 (ticket 13 split; this part is the opaque skip), M5c / N20 (overflow pipelines prewarmed at load; run-time edits wait for them: no base-pipeline
+  overflow frame while an applied blended instance exists), M7 (`overflow-opaque` owned by 03), directive A11 (forced overflow arguments).
 - Glass lane M1 / directive N6: the opaque overflow pipelines carry bits 0–2 only.
 - Dependencies (N17): blocked by 01, 02, 03, 04, 08.

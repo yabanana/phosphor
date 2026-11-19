@@ -55,8 +55,10 @@ silently drops the pass; what syntax and ordering rules apply?
 3. `imageblockFits` (the predicate above) lives in `src/renderer/oit_layout.h`
    (portable, doctested against the 315 measured cases exported from the S1
    JSON); the render graph refuses a pass and `PipelineCache` refuses a request
-   that fails it, with the sizes in the error; the executor sets
-   `imageblockSampleLength` to the maximum over the pass's pipelines. Colour
+   that fails it, with the sizes in the error; the graph declares the pass's
+   explicit length (pass descriptors are built at graph compile, before any
+   pipeline exists) and the executor sets `imageblockSampleLength` from that
+   declaration; the cache refuses a pipeline whose reported length differs. Colour
    formats outside the measured set are refused until measured.
 4. Aliasing is not used (no attachment to give up).
 5. An engine fixture repeats the two ordering facts on the frozen struct:

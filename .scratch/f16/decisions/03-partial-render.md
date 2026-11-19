@@ -37,8 +37,9 @@ happens to the rows held in the explicit imageblock?
   undocumented flush case remains unverified (declared in the support table).
 - The Transparency pass is bounded far below every measured region: the
   transparent geometry of one pass (blended and raster-transport triangles
-  drawn plus two triangles per drawn particle) is counted by the candidate
-  builder and capped at **4 M triangles** (10× below the largest verified
+  drawn, plus two triangles per particle of the pool capacity reserved up
+  front, since the particle kernels run after the candidate builder) is
+  counted by the candidate builder and capped at **4 M triangles** (10× below the largest verified
   burst; a 1 048 576-particle pool uses 2 M). Above the cap the excess
   transparent instances are not drawn, counted per frame in the report, and
   the pass stays correct for what it draws. No timing-based detection.

@@ -43,12 +43,14 @@ Contracts touched:
   logical resource, bound by address); `:441-451` the pass keeps its accesses and profile string. `:632-667` `encodeCandidates`: binds the
   four new slots and clears `tCounters` with the existing fill (`:655`). New `MeshRenderer::Options` field `transparentList(bool)`,
   getters `transparentFrame(slot)` and `transparentCounters(slot)` (readback as `counters(u32 slot)`, `mesh_renderer.h:139`).
-- Activation without a wrong image (review M5c; decision 11 "nothing falls back to a wrong image silently"): the three kernels are
-  requested a second time with constant 28 = `TRANSPARENCY_BLEND` **with `loading = true`** (`PipelineCache::request`,
-  `src/platform/metal/pipeline_cache.h:89-91`: the caller waits for the final object, no flexible fallback) at the moment the transparent
-  list becomes enabled — scene load or the first frame whose presence flips. With the targeted archive update below the request is an
-  archive hit (no compile); a miss is a render-thread compile that ticket 22's activation script reports. So the list split never runs
-  on the base kernels while blended instances exist, and blended surfaces are never drawn opaque by the visibility path during activation.
+- Activation without a wrong image (review M5c; directive N20; decision 11 "nothing falls back to a wrong image silently"): a scene that
+  declares a blended material at load requests the three kernels a second time with constant 28 = `TRANSPARENCY_BLEND` **with `loading =
+  true`** at load (`PipelineCache::request`, `src/platform/metal/pipeline_cache.h:89-91`: the caller waits for the final object, no
+  flexible fallback; prewarm, outside the measured frames; an archive hit with the targeted update below). A run-time edit that makes a
+  material BLEND takes effect only once these kernels (and the Transparency pipelines) are final: until then the material keeps its
+  previous opaque state and the frames are counted as deferred (`transparency.deferred_draws`); that deferral is implemented by ticket 22
+  (N20), and this ticket exposes `MeshRenderer::transparentKernelsReady()` for it. So the list split never runs on the base kernels while
+  an applied blended instance exists, and a blended surface is never drawn opaque by the visibility path.
 - Enable condition (engine, `src/app/engine.cpp:1710`, before `mesh_->prepareFrame`): `visibility && options.transparency &&
   store.blendedInstanceCount() > 0` (presence = referenced blended instances, spec `:194-195`, review M5b). Legacy and mesh-forward paths
   never set it: blended materials stay opaque there (owner G3).
@@ -74,7 +76,7 @@ F16 path matrix:
 - `--rt on/off`: N/A — the candidate list does not depend on RT; the TLAS reads instances (ticket 18).
 - reconstruction (native, MetalFX temporal; MetalFX denoised excluded by owner B3), fog/atmosphere/clouds: N/A (list building only).
 - mirrored instances: doctest — a mirrored blended instance and a double-sided one land in the same single transparent list.
-- runtime activation: doctest of the enable rule; the `loading` request is exercised by 22's toggle (hitch reported, no opaque frame).
+- runtime activation: doctest of the enable rule; the run-time edit deferral of N20 is 22's (it reads `transparentKernelsReady()`).
 - partial render: N/A (12). async-compute and graph-transients: `oit-quads` self-check green with each flag; split encoding N/A (it acts
   only on the indexed Forward pass).
 - scenes without the feature: `visual_check` 0 px; `MESHLET` counters of the 8 benches identical to the base log.
@@ -139,8 +141,8 @@ counting (22).
 ## Round 1 changes
 
 - OIT lane: B1 / A2 (one transparent range and one draw's arguments, no per-class regions), M5a / A7 (list inside "Meshlet candidates",
-  no extra pass), M5b (enable on referenced blended instances), M5c (kernels requested as `loading`, so activation never draws blended
-  surfaces opaque), B3 / A1 (band text).
+  no extra pass), M5b (enable on referenced blended instances), M5c / N20 (prewarm at load as `loading`; run-time BLEND edits deferred by 22 until the kernels are final, so
+  activation never draws blended surfaces opaque), B3 / A1 (band text).
 - New `tcount` control for the transparent half of the joint gate (03's value; 13's proposed addition adopted); `GPUTransparentCounters`
   from 02.
 - Dependencies (N17): blocked by 01, 02, 03, 04, 06.

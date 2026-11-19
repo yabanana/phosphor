@@ -1,6 +1,6 @@
 # 46: Phase closure: residue audit, final battery, handoff
 Roadmap: F16.1–F16.4
-Blocked by: every other ticket of the index (01–45 with their split files: 01, 02, 03, 04, 05, 06, 07, 08, 09a, 09b, 10–13, 14a, 14b,
+Blocked by: every other ticket of the index (01–45 with their split files: 01, 02, 03, 04, 05, 06, 07, 08, 09a, 09b, 10–13b, 14a, 14b,
 15a, 15b, 16–20, 22, 23, 23b, 24, 25, 25b, 26, 27, 27b, 28, 29, 30, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 36, 37, 38a, 38b1, 38b2,
 38c, 39–43, 44a, 44b, 44c, 45) — the battery runs on the final binary and the audit reads every final status line; 21 is OUT of F16
 (owner B3) and is not a dependency; 29 and 44a/44b/44c are IN (owner C3, J2).

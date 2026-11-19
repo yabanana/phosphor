@@ -1,5 +1,5 @@
 # 14b: Lit blended surfaces (part b): COLOR_0 and texture-transform variants, feature and textured measurements
-Roadmap: F16.1   Blocked by: 14a — the fragment `transparency_lit_fs`, its argument table and pipelines that this ticket specialises; 09b — the stages `transparency_mesh` / `transparency_vs` whose `_vc` twins this ticket adds (N7); 13 — the indexed draw, whose `_vc` pipeline is served here; 04 — bench rigs and runner keys; 01 — GPU lock, baselines, band tool   Blocks: 43 (the corpus models use COLOR_0 / texture transforms only through these variants), 45
+Roadmap: F16.1   Blocked by: 14a — the fragment `transparency_lit_fs`, its argument table and pipelines that this ticket specialises; 09b — the stages `transparency_mesh` / `transparency_vs` whose `_vc` twins this ticket adds (N7); 13b — the indexed draw, whose `_vc` pipeline is served here; 04 — bench rigs and runner keys; 01 — GPU lock, baselines, band tool   Blocks: 43 (the corpus models use COLOR_0 / texture transforms only through these variants), 45
 Status: ready (round 1 corrected). Second of two files split from ticket 14 (about one agent-day).
 
 Objective: the Transparency pipelines are specialised exactly like the scene's opaque pipelines — `TEXTURE_TRANSFORM` (26) when a live

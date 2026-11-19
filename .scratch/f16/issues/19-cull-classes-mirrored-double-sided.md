@@ -1,5 +1,5 @@
 # 19: One transparent draw stream: culling off, back faces discarded, mirrored instances, double-sided
-Roadmap: F16.1   Blocked by: 09b — the single transparent draw with `CullModeNone` and the back-face discard of the unlit fragment (A2); 14a — the same discard in the lit fragment and the `corrupt` field of the parameter block (`cull-lit`); 11 — back-to-front ordering (OIT-5 on `cull-mixed-overflow`); 13 — the indexed draw of overflow frames (OVF-1 on `cull-classes`); 05 — `tools/f16_reference.py`; 03 — `--debug-transparency-corrupt cull-mirrored`, `unsorted`, `overflow-opaque`; 04 — bench rigs and runner keys; 01 — GPU lock, baselines   Blocks: 43
+Roadmap: F16.1   Blocked by: 09b — the single transparent draw with `CullModeNone` and the back-face discard of the unlit fragment (A2); 14a — the same discard in the lit fragment and the `corrupt` field of the parameter block (`cull-lit`); 11 — back-to-front ordering (OIT-5 on `cull-mixed-overflow`); 13b — the indexed draw of overflow frames (OVF-1 on `cull-classes`); 05 — `tools/f16_reference.py`; 03 — `--debug-transparency-corrupt cull-mirrored`, `unsorted`, `overflow-opaque`; 04 — bench rigs and runner keys; 01 — GPU lock, baselines   Blocks: 43
 Status: ready (round 1 corrected); about one agent-day. The unlit fixtures can start when 09b, 11 and 13 land, `cull-lit` when 14a
 lands.
 

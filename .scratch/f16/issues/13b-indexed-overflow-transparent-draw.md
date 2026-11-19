@@ -24,7 +24,7 @@ Contracts touched:
   (`shaders/gpu_scene.metal:185-197`), so normal frames execute empty commands (precedent: "Visibility overflow fallback" runs every frame).
 - Pipeline descriptor: kind `Render`, `{transparency_vs, transparency_unlit_fs}` (09b), `indirectCommandBuffers = true`, `output(0,
   RGBA16Float)`, `c28:u=9` (`TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT`, N6), `imageblockSampleLength 56` (ticket 07), final-only,
-  requested as `loading` when the transparent list becomes enabled (08's activation rule); a frame whose indexed pipeline is not final
+  requested as `loading` at scene load when the scene declares a blended material (prewarm, directive N20; run-time edits wait for it, 22); a frame whose indexed pipeline is not final
   skips the indexed draw (counted by 22).
 - Graph additions to "Transparency": `scene_.declareDrawReads(b)` (`scene_renderer.h:104`: ICB and indirect arguments at the **Vertex**
   stage — the F5 rule; the meshlet arguments stay at Object|Mesh), `b.read(poses, …)` not needed (no motion output). Consumer Vertex of
@@ -64,7 +64,8 @@ Gates (decision 12, frozen; copied verbatim; directive A11 replaces decision 12'
 - [ ] OVF-1 forced overflow = meshlet — capture with the forced indexed path vs the meshlet capture, same rig: unlit blended rigs: 0 ULP
       (same fragment function, same rows, same order for tied sort keys); keys `oit-planes-1…4`, `oit-occluded` (rows not exceeded:
       order independent, so the ICB order (class, bucket, slot) cannot change the image) — negative control: blended instances left in the
-      opaque overflow passes (`--debug-transparency-corrupt overflow-opaque`, ticket 13a: must differ). The lit form (mean abs <= 2e-3) is
+      opaque overflow passes (`--debug-transparency-corrupt overflow-opaque`, ticket 13a: must differ; every plane of these rigs has alpha
+      < 1 — 0.25 to 0.75 — so an opaque draw changes every covered pixel and the control can fail, the intent of directive N22). The lit form (mean abs <= 2e-3) is
       gated by 14a–17 on their rigs.
 - [ ] OIT-1 rows not exceeded on the `--variant overflow` captures of `oit-planes-1…4`, `oit-occluded`: p99 <= 0.3 %, max <= 0.5 % — negative
       control: reference composited in submission order on `-2`, `-3`, `-4`, `oit-occluded`; `not-premultiplied` on `oit-planes-1` (as 09b).

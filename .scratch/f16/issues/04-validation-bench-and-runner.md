@@ -108,7 +108,10 @@ Runner keys (thresholds copied from decision 12, never edited here; `floor_fract
 
 Key names other than the OIT keys are owned by the tickets that add them (the bench class and the runner are shared files: a ticket adds
 its rows, scenes and evaluation kind in the same commit as its gate). A key without a bench scene yet carries `"scene": None, "pending":
-"ticket NN"`: listed in `plan.json`, never captured, and making `--expect green` fail.
+"ticket NN"`: listed in `plan.json`, never captured, and making `--expect green` fail. A key may also carry `"gated": False` (the
+report-only class: captured, evaluated and published, never asserted, never able to turn the run red or green; selected with
+`--report-only`): the textured and feature measurements that decision 12 reports without a gate (requested by 14b). Negative controls are
+not of this class: a control that does not exceed its bound exits 3.
 
 F16 path matrix (what the bench and the runners provide for later tickets; nothing is rendered differently here): meshlet — every capture
 uses `--geometry-path mesh`; indexed overflow — runner switch `--variant overflow` appends `--debug-meshlets 1 --debug-meshlets-corrupt
@@ -183,4 +186,5 @@ Out of this ticket: the blending-array reference and OIT evaluation functions (0
 - Glass and particles lane / decals and closure lane: directive N4 (`tools/f16_clip_check.py` skeleton created here; 20 and 42 add
   groups), M2 of glass (MetalFX temporal runs use the unlit chain), directive A11 (`--variant overflow` arguments), N2 (forced-Apple9
   comparison rule of `--family apple9`), DEC / PAR pending tickets renamed for the splits (31b, 33b, 35a/35b, 38b1).
+- Report-only key class (`"gated": False`, `--report-only`) requested by ticket 14b.
 - Dependencies (N17): blocked by 01, 03, 06.

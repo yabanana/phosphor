@@ -45,8 +45,8 @@ Contracts touched:
   slotCount, viewProj)` with the same key from `cull_math.h` (the shared header guarantees bit-equal spheres and depths, CLAUDE.md "fp
   contract(off)"); `buildCandidatesReference(splitTransparent = true)` (08) writes the transparent list in that order;
   `src/renderer/meshlet_check.cpp:110-121` already compares the list (08). The scene-store slot is the tie key.
-- Pipeline descriptors: the three new compute kernels with `c28:u=1` requested as `loading` with 08's (same activation rule: never a
-  base-kernel frame while blended instances exist), and the three 08 kernels change source (their `c28` keys stay, the archive entries are
+- Pipeline descriptors: the three new compute kernels with `c28:u=1` prewarmed as `loading` at load with 08's (same activation rule, directive
+  N20: never a base-kernel frame while an applied blended instance exists; run-time edits wait for them, 22), and the three 08 kernels change source (their `c28` keys stay, the archive entries are
   refreshed: the old entries are removed with `jq`, then re-harvested with `--constant 28 --skip-present`). Expected archive change: +3
   descriptors.
 - Consumers: 09b draws the list unchanged (order only); 13b's indexed path keeps ICB order (declared: overflow frames are not sorted, support
@@ -60,7 +60,7 @@ F16 path matrix:
   fog/atmosphere/clouds: N/A (list order only).
 - mirrored instances: doctest — a mirrored instance (negative determinant) has the same sphere centre and key as its twin; with one region
   a mirrored, a double-sided and a single-sided instance interleave by depth (review B1).
-- runtime activation: N/A (22; the kernels follow 08's `loading` rule). partial render: 12's fixture is ordered by this sort (burst
+- runtime activation: N/A (22; the kernels follow 08's prewarm rule and N20's edit deferral). partial render: 12's fixture is ordered by this sort (burst
   between the planes by depth).
 - async-compute and graph-transients: `oit-quads` capture identical with each flag; split encoding N/A.
 - scenes without the feature: base kernels (no constant), descriptors byte-identical, 0 px.

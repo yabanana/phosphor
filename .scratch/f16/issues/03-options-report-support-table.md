@@ -17,7 +17,7 @@ Contracts touched:
   particleSort = true`, `bool decals = true`, `enum class OitDebug { Off, Rows, Overflow }`, `OitOrder debugOitOrder` {kind, seed},
   `u32 debugOitSkew`, `u32 debugImageblock`, `std::string exportFog`, `u32 debugTransparencyCorrupt`, `u32 debugParticles`, `u32
   debugParticlesCorrupt`, `std::string debugParticlesDump`, `u32 debugDecals`, `u32 debugDecalsCorrupt`, `bool debugOpaquePyramid`, `u32
-  debugOpaquePyramidCorrupt`, `u32 captureLinearLevel`, `bool debugTransmissionRoute = true`); helper `TransmissionTransport
+  debugOpaquePyramidCorrupt`, `u32 debugOpaqueDepth`, `u32 debugOpaqueDepthCorrupt`, `u32 captureLinearLevel`, `bool debugTransmissionRoute = true`); helper `TransmissionTransport
   effectiveTransmission(TransmissionTransport requested, bool rtActive)` (Auto → Rt with RT active, else Probes; consumed by 24); the
   comment of `captureLinearSignal` (`:516`) gains ids 13–20.
 - `src/core/launch_options.cpp`: parse branches on the model of `--specular-ms` (`:1220-1228`: on|off, the value in the error text),
@@ -68,6 +68,8 @@ Contracts touched:
 | `--debug-decals-corrupt` | `mask` (37), `after-guides` (38b1, DEC-1), `no-overflow` (38c, DEC-6), `quad-derivatives` (39, DEC-5), `normal-lerp` (40, DEC-4), `emission-guide` (40), `order` (41), `attach` (41), `stale` (42: the previous frame's decal rows applied, decision 04 / N4) | (absent) | with `--decals off`; `mask` without `--debug-decals N` | per value |
 | `--debug-opaque-pyramid` | flag (pyramid pass forced without a raster-transport material) | off | with `--transparency off`; without `--render-path visibility` | 23 |
 | `--debug-opaque-pyramid-corrupt` | `box` (2×2 box instead of the {1, 3, 3, 1}/8 filter) | (absent) | with `--transparency off` | 23 |
+| `--debug-opaque-depth` | N frames: the opaque depth copy is forced present and a readback self-check compares it with the scene depth every N frames (`DEPTHCOPY … PASS\|FAIL`, exit 1 on FAIL) | 0 | without `--render-path visibility`; with `--transparency off` | 23b |
+| `--debug-opaque-depth-corrupt` | `meshlet-depth` (the copy reads the depth before the receiver prepass and the overflow fallback) | (absent) | without `--debug-opaque-depth N` | 23b |
 | `--capture-linear-level` | N mip level | 0 | without `--capture-linear-signal opaque-pyramid` | 23 |
 | `--debug-transmission-route` | on, off (`off`: `routeAll` forced false) | on | `off` without `--transmission raster` | 24 |
 | `--material-toggle-every` (existing) | N | 0 | today refused outside specular grids (`:1385`); also accepted with a transparency-bench scenario that declares a toggle target | 22 |
@@ -103,7 +105,7 @@ its branch to the selection at `src/app/engine.cpp:2435-2440`.
 | `transparency.covered_pixels_last`, `overflow_pixels_last`, `overflow_pixels_max` | resolve counters | 10 |
 | `transparency.triangles_last`, `capped_triangles`, `capped_instances`, `capped_frames_total` | admitted transparent triangles; triangles and instances skipped by the 4 M cap last frame; frames with a cap (decision 03) | 12 |
 | `transparency.unsorted_frames_total` | frames whose transparent region exceeded the sort limit | 11 |
-| `transparency.deferred_draws` | total over the run of transparent draws (and particle draws) skipped because their pipeline was not final (spec name; tickets 22 and 33 called it `deferred_draws_total`) | 22, 33a |
+| `transparency.deferred_draws` | total over the run of transparent draws (and particle draws) skipped because their pipeline was not final, plus frames of a run-time BLEND edit deferred until its pipelines are final (directive N20; spec name; tickets 22 and 33 called it `deferred_draws_total`) | 22, 33a |
 | `transparency.pyramid_levels`, `pyramid_width`, `pyramid_height`, `pyramid_bytes` | opaque colour pyramid (0 when absent) | 23 |
 | `transparency.opaque_depth_bytes` | opaque depth copy (0 when absent; single owner 23b, directive A8) | 23b |
 | `transparency.raster_transport_materials`, `raster_transport_instances` | referenced raster-transport materials / instances (liquids included) | 24 |
@@ -204,7 +206,7 @@ named per material (06, 24, 29: user story 21); `transparentLightLimit` and `rea
   `unsorted_frames_total`, approximations 3, 9, 10, 11 and the unsorted overflow frames), B2 support (`capped_triangles`), M3 support
   (SHD-1..3 controls `shadow-opaque`, `csm-caster`, `tlas-opaque`), M4 (`unsorted` owned here), M5 (`blended_instances_last`), m4 (stale
   status removed).
-- Glass and particles lane: M5 / N12 (capture-signal ids 13–20 allocated here), m9 (`pyramid_*`, `opaque_depth_bytes`,
+- Glass and particles lane: M5 / N12 (capture-signal ids 13–20 allocated here), m3 (`opaque-depth` signal and 23b's `--debug-opaque-depth N` / `meshlet-depth` options), m9 (`pyramid_*`, `opaque_depth_bytes`,
   `raster_transport_*`, `drawn_last`, `collided_total`), m10 (particle isotropic lighting, `V = 1` without RT, additive in-scatter;
   foreground margin, edge band, back-face rule), M9 / N10 (`additive_particles_do_not_raise_reactive_mask`), M8 support (`skip-group`).
 - Decals and closure lane: B1 support (guide signals refused without `DirectLightingPasses`), M1 / N3 (no launch refusal,

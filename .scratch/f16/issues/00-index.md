@@ -26,21 +26,21 @@ one-line pointer file where the lane left one (31, 33, 35) and are listed by the
 | 10 | Blending-array overflow: merge, mark, counter, report (OIT-3, OIT-4, OIT-5) | 01, 03, 04, 05, 09b |
 | 11 | Back-to-front instance ordering of transparent candidates (timebox) | 01, 02, 03, 04, 08, 10 |
 | 12 | Partial render: the 4 M transparent-triangle cap | 01, 02, 03, 04, 05, 07, 09b, 11 |
-| 13 | Indexed overflow: transparent indexed draw (OVF-1) | 02, 08, 09b, 11, 12 |
+| 13b | Indexed overflow: transparent indexed draw (OVF-1) | 02, 08, 09b, 11, 12 |
 | 13a | Indexed overflow: opaque overflow passes skip blended instances | 01, 02, 03, 04, 08, 11, 12 |
-| 14a | Lit blended surfaces: fragment and argument table (LIT-1) | 01, 02, 03, 04, 09b, 13 |
-| 14b | Lit blended surfaces: variants and features | 01, 04, 09b, 13, 14a |
-| 15a | Sun visibility on transparent fragments, ray (LIT-2) | 01, 03, 04, 13, 14a, 44c (lit OVF-1 gate) |
+| 14a | Lit blended surfaces: fragment and argument table (LIT-1) | 01, 02, 03, 04, 09b, 13b |
+| 14b | Lit blended surfaces: variants and features | 01, 04, 09b, 13b, 14a |
+| 15a | Sun visibility on transparent fragments, ray (LIT-2) | 01, 03, 04, 13b, 14a, 44c (lit OVF-1 gate) |
 | 15b | Sun visibility on transparent fragments, CSM | 01, 03, 04, 14a, 44c (lit OVF-1 gate) |
 | 16 | DDGI irradiance on transparent fragments (LIT-3) | 01, 03, 04, 14a, 44c (lit OVF-1 gate) |
 | 17 | Fog on transparent fragments (FOG-1, FOG-2) | 01, 03, 04, 05, 14a, 44c (lit OVF-1 gate) |
 | 18a | Ray and light-list rules of blended instances (SHD-1, SHD-3) | 01, 03, 04, 06, 08, 09a, 09b |
 | 18b | CSM rules of blended casters (SHD-2) | 01, 03, 06, 08, 09b, 18a |
-| 19 | One transparent draw stream: culling off, back faces, mirrored, double-sided | 01, 03, 04, 05, 09b, 11, 13, 14a |
+| 19 | One transparent draw stream: culling off, back faces, mirrored, double-sided | 01, 03, 04, 05, 09b, 11, 13b, 14a |
 | 20a | Reactive-mask rules | 01, 02, 03, 04, 09a, 09b |
 | 20b | Blended-pane clips and the F8.7 suite | 01, 03, 04, 09a, 14a, 20a |
 | 21 | ~~MetalFX denoised overlay route~~ — OUT of F16 (owner B3, 2026-11-19); the declared exclusion is implemented by 03 and 20a/20b | — |
-| 22 | Runtime activation and absence (hitch, graph key, zero cost) | 01, 03, 04, 06, 08, 09a, 09b, 11, 13 |
+| 22 | Runtime activation and absence (hitch, graph key, zero cost) | 01, 03, 04, 06, 08, 09a, 09b, 11, 13b |
 
 The tickets 15a, 15b, 16 and 17 name "44 (D07)" in their own lines: the D07 fix is ticket 44c.
 
@@ -50,11 +50,11 @@ The tickets 15a, 15b, 16 and 17 name "44 (D07)" in their own lines: the D07 fix 
 |---|---|---|
 | 23 | Opaque colour pyramid pass | 01, 02, 03, 04 |
 | 23b | Opaque depth copy pass (single owner; consumers 27b, 28, 34, 35b) | 01, 02, 03, 04 |
-| 24 | Transmission routing and the raster-transport draw path | 01, 04, 06, 08, 09a, 09b, 13, 23 |
+| 24 | Transmission routing and the raster-transport draw path | 01, 04, 06, 08, 09a, 09b, 13b, 23 |
 | 25 | Raster-transport reference (pyramid twin and declared model) | 04, 23 |
 | 25b | Raster-transport rigs and runner keys, reference noise check | 01, 04, 24, 25 |
 | 26 | Raster transport, thin-walled (RAS-1, RAS-2) | 01, 04, 09b, 14a, 14b, 24, 25, 25b |
-| 27 | Raster transport, volume: exit point with instance scale, absorption (RAS-1, RAS-3) | 01, 04, 09b, 13, 26 |
+| 27 | Raster transport, volume: exit point with instance scale, absorption (RAS-1, RAS-3) | 01, 04, 09b, 13b, 26 |
 | 27b | Raster transport: foreground test and off-screen fallback (RAS-5) | 01, 04, 22, 23b, 27 |
 | 28 | Liquids: scene-depth thickness (RAS-4) | 01, 04, 06, 23b, 27, 27b |
 | 29 | Dispersion on the raster transport (owner C3: in) | 01, 02, 04, 27, 27b, 28 |
@@ -67,7 +67,7 @@ The tickets 15a, 15b, 16 and 17 name "44 (D07)" in their own lines: the D07 fix 
 | 31a | Particle pool kernels: update, stable compaction, spawn, drops (pointer file 31) | 01, 02, 03, 04, 30 |
 | 31b | Particle readback check (PAR-1) | 01, 03, 04, 30, 31a |
 | 32 | Particle depth ordering | 01, 04, 30, 31a, 31b |
-| 33a | Particle image reference and fixtures (pointer file 33) | 01, 04, 31a, 31b, 32 |
+| 33a | Particle image reference and fixtures (pointer file 33) | 01, 04, 12, 31a, 31b, 32 |
 | 33b | Particle raster with mesh shaders into the Transparency pass (PAR-4, PAR-4b) | 01, 03, 04, 07, 09a, 09b, 12, 31a, 32, 33a |
 | 34 | Depth collision (PAR-3) | 01, 02, 03, 04, 23b, 31a, 31b |
 | 35a | Particle lighting (PAR-5) (pointer file 35) | 01, 02, 04, 16, 31a, 31b, 33a, 33b |
