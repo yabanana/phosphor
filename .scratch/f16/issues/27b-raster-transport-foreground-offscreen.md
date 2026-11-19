@@ -1,11 +1,11 @@
 # 27b: Raster transport: foreground test and off-screen fallback (RAS-1, RAS-5)
-Roadmap: F16.2   Blocked by: 27 — the exit point whose projection is tested here and the rig `ras-volume-slab` the toggle rig is built on;   Blocks: 28, 29, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.2   Blocked by: 27 — the exit point whose projection is tested here and the rig `ras-volume-slab` the toggle rig is built on;
 23b — the opaque depth copy this ticket reads (the only owner, A8) and its consumer mask; 25 / 25b — the reference (steps 5, 7; controls
 `no-foreground-test`, `edge-clamp`, `lod-zero`), the common engine arguments, the `wide checker` backdrop and the variant suffixes; 04 —
 bench class, runner, `tools/f16_activation_check.sh` with the toggle event and the `--material-toggle-every` acceptance list (directive
 R26: the edge 27b ← 22 is removed); 02 — the slot `TF_TEX_OPAQUE_DEPTH` (texture 8) this ticket binds and `GPUTransparencyParams::
 regionWidth` / `regionHeight` / `environment` it reads (review m7); 01a — GPU lock, band tool; 01b — baselines (`build/reference-f16-base`,
-`build/f16-base/phosphor`)   Blocks: 28, 29, 43, 45
+`build/f16-base/phosphor`)   Blocks: 28, 29, 43, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split out of ticket 27.
 
 Objective: the raster transport of a volume surface uses the unrefracted sample when the refracted texel belongs to an opaque surface in

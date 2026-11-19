@@ -1,9 +1,9 @@
 # 34: Depth collision (PAR-3)
-Roadmap: F16.3   Blocked by: 31a — the update kernel, the "Particle step" pass, its readiness list and `particle_resim_cli`; 31b — the   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.3   Blocked by: 31a — the update kernel, the "Particle step" pass, its readiness list and `particle_resim_cli`; 31b — the
 pool dump and the check line this ticket extends; 30 — the step contract and the empty `PlaneCollider` hook of `ParticleResim`; 23b — the
 opaque depth copy (sole owner, A8) this ticket reads, its consumer mask and its presence; 02 — `GPUParticleParams::inverseViewProjection`
 (256 B, N13), `GPUEmitter::collisionThickness` / `restitution` and the resting-tolerance constant requested below; 03 — report field
-`particles.collided_total`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 45
+`particles.collided_total`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected)
 
 Objective: a particle of an emitter with depth collision bounces on the opaque surface the camera sees in the current frame, with the

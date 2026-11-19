@@ -1,5 +1,5 @@
 # 38c: Decal application in the indexed overflow fallback and the DI receivers (DEC-6, constant decals), runtime activation
-Roadmap: F16.4   Split from index ticket 38 (38a capture seam, 38b1 / 38b2 compute sites, 38c indexed-overflow sites).   Blocks: 39, 40, 41, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.4   Split from index ticket 38 (38a capture seam, 38b1 / 38b2 compute sites, 38c indexed-overflow sites).
 Blocked by: 01a — GPU lock, `tools/f16_exact.sh`; 01b — `build/reference-f16-base`, `build/f16-baseline/exact`, base binary; 03 —
 `--debug-decals-corrupt no-overflow`, the `decals` report fields (`deferred_frames_total`, `unapplied_overflow_frames_total`) and the
 `--material-toggle-every` option row; 04 — bench class (rigs `decal-toggle`, `decal-footprint-vc`), the DEC-6 runner keys `dec-overflow`
@@ -10,8 +10,7 @@ acceptance list, directive R26 and its planner extension); 38a — the `guide-*`
 activation run must miss nothing but this ticket's pipelines, which it adds) and the lobe-guide rig `decal-features-restir`; 44c —
 D07: the lit overflow fragment passes a zero sun angular radius (`shaders/forward_surface.inc:190`), so the lit HDR comparison of this
 ticket would measure D07, not decals. (No edge to 22: directive R26 moves the activation script to 04.)
-Blocks: 39, 40, 41, 45, 46 (exactly the tickets whose own Blocked-by line names 38c, directive S13: the overflow statements and the
-DEC-6 backend carry 39's textured form, 40's normal form and DEC-7 overflow arm, 41's attached rigs)
+Blocks: 39, 40, 41, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14, review round 3 m11): the
 four overflow sites, the two serving rules and the receiver lambda are one contract (DEC-6 cannot pass with a subset: an overflow frame
 mixes the colour fragments and the receivers), and the DEC-6 backend is what every later decal ticket calls. Named split point if the

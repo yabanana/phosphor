@@ -1,11 +1,11 @@
 # 26: Raster transport, thin-walled, and blended glass coverage (RAS-1, RAS-2)
-Roadmap: F16.2   Blocked by: 01a — GPU lock, band tool, `tools/f16_exact.sh`; 01b — baselines (`build/reference-f16-base`, `build/f16-base/phosphor`); 02 — `GPUTransparencyParams::pyramidLevels` (offset 112) and `regionWidth` (72) this ticket writes / reads, the slot `TF_TEX_PYRAMID` (texture 7) it binds and the bits `TRANSPARENCY_RASTER_TRANSPORT` / `TRANSPARENCY_FRAGMENT` its edit keys on (review m7); 03 — the `rasterTransport` support ids this ticket first verifies and the report field `transparency.deferred_draws` it fills for pyramid deferrals (review m7); 04 — runner and `tools/f16_activation_check.sh`; 14a — `transparency_lit_fs` and the row helper   Blocks: 26b, 27, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.2   Blocked by: 01a — GPU lock, band tool, `tools/f16_exact.sh`; 01b — baselines (`build/reference-f16-base`, `build/f16-base/phosphor`); 02 — `GPUTransparencyParams::pyramidLevels` (offset 112) and `regionWidth` (72) this ticket writes / reads, the slot `TF_TEX_PYRAMID` (texture 7) it binds and the bits `TRANSPARENCY_RASTER_TRANSPORT` / `TRANSPARENCY_FRAGMENT` its edit keys on (review m7); 03 — the `rasterTransport` support ids this ticket first verifies and the report field `transparency.deferred_draws` it fills for pyramid deferrals (review m7); 04 — runner and `tools/f16_activation_check.sh`; 14a — `transparency_lit_fs` and the row helper
 `transparencyRow` of `shaders/transparency_shading.h` call `shadeSurface` in the fragment stage with `TRANSPARENCY_FRAGMENT` (bit 3,
 set by 09b on Transparency pipelines) and the frozen signature `TRANSPARENCY_FRAGMENT_ARGS` (which declares `TF_TEX_PYRAMID`); 23 —
 `OpaquePyramid::levels()` / `present()` (this ticket copies the level count into `GPUTransparencyParams::pyramidLevels`); 24 — routed
 transmissive instances are drawn by the Transparency pass, the pyramid is requested, the rigs `route-glass` / `route-mixed` exist;
 25 / 25b — the reference (coverage term included), the thin rigs, the BLEND rig, the red keys and the measured residual of the declared
-terms   Blocks: 26b, 27, 43, 45
+terms   Blocks: 26b, 27, 43, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split (directive S14, review m12): this ticket keeps the `shadeSurface` edit, the math and shader headers,
 the serving rule, the RAS-1 / RAS-2 gates with their matrix variants, the identity proofs (incl. M1) and the D2 band — about one agent-day
 (one shared-code edit behind bit 3, two small headers, keys that 25b already wrote red); 26b takes the raster-glass orbit clip (directive

@@ -1,9 +1,8 @@
 # 25b: Raster-transport thin rigs, runner keys (red), physical-reference noise and the measured residual of the declared terms
-Roadmap: F16.2   Blocked by: 01a — GPU lock; 01b — baselines; 04 — the validation bench class (and its `environmentRadiance` hook, so a rig's   Blocks: 26, 26b, 27, 27b, 28, 29, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.2   Blocked by: 01a — GPU lock; 01b — baselines; 04 — the validation bench class (and its `environmentRadiance` hook, so a rig's
 declared environment reaches the engine and the launcher rule) and `tools/f16_check.py`; 24 — `--transmission` is accepted and routes (the
 keys must run, and fail, before the model exists; the BLEND rig needs 24's routing of blended transmissive materials); 25 — the reference
-tool (steps 1-11, `coverage-ignored`)   Blocks: 26 (thin keys, residual), 26b (`@fog` suffix, budget rig), 27, 27b, 28, 29 (engine
-arguments, variant suffixes, backdrop)
+tool (steps 1-11, `coverage-ignored`)   Blocks: 26, 26b, 27, 27b, 28, 29, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split out of ticket 25; reduced in round 2 (glass review m14): the volume rigs moved to 27 and the
 foreground / off-screen rigs to 27b, so each rig is created in the same commit as its gate (04's rule) and this ticket stays about one
 agent-day.

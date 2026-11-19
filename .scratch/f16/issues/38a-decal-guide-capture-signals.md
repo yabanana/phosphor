@@ -1,12 +1,11 @@
 # 38a: Linear capture of the lighting guides (albedo, shading normal, material, emission) and of the resolve normal
-Roadmap: F16.4 (verification seam of DEC-1 guides, DEC-2, DEC-3, DEC-4, DEC-6)   Split from index ticket 38 (38a capture seam,   Blocks: 38b1, 38c, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.4 (verification seam of DEC-1 guides, DEC-2, DEC-3, DEC-4, DEC-6)   Split from index ticket 38 (38a capture seam,
 38b1 / 38b2 compute sites, 38c indexed-overflow sites).
 Blocked by: 03 — owner of the option table and of the capture-signal names, ids and refusals (N12: `guide-albedo`, `guide-normal`,
 `guide-material`, `guide-emission`, `resolve-normal`); 01a — `tools/gpu_lock.py`; 01b — the base references `build/reference-f16-base`
 and `build/f16-baseline/exact` of the identity proof; 04 — `tools/f16_check.py`, whose capture-command builder passes these signals
 for the decal keys of 38b1-41 and in which this ticket registers the key `guide-capture` (verdict of the script below)
-Blocks: 38b1, 38c, 45, 46 (exactly the tickets whose own Blocked-by line names 38a, directive S13; 39, 40, 41 read the captures
-through 38b1 / 38c, and 42's outcome B may add a debug signal to the same pass without an edge)
+Blocks: 38b1, 38c, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — half an agent-day, one result (the five capture signals and their readback proof), one owner.
 
 Objective: `--capture-linear-signal guide-albedo | guide-normal | guide-material | guide-emission | resolve-normal` export, as linear

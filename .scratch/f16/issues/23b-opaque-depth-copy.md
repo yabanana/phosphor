@@ -1,11 +1,11 @@
 # 23b: Opaque depth copy pass (single owner)
-Roadmap: F16.2 / F16.3   Blocked by: 01a — GPU lock, the band tool's rotation (captures and timing); 01b — `build/reference-f16-base`,   Blocks: 27b, 28, 34, 35b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.2 / F16.3   Blocked by: 01a — GPU lock, the band tool's rotation (captures and timing); 01b — `build/reference-f16-base`,
 `build/f16-base/phosphor`; 03 — option `--debug-opaque-depth N`, its corruption switch `--debug-opaque-depth-corrupt meshlet-depth`, the
 capture-signal name `opaque-depth` and the report fields `transparency.opaque_depth_bytes` and
 `transparency.opaque_depth_deferred_frames_total`; 04 — `tools/f16_check.py` (the check runs below are its self-check keys
 `depth-copy`, `depth-copy@overflow`, `depth-copy@overflow-control`, `depth-copy@rt`, `depth-copy@temporal`, `depth-copy@f14`,
 `depth-copy@async`, `depth-copy@transients`, `depth-copy@apple9`, each "expect PASS line" or "expect FAIL line", key kind
-`self-check`)   Blocks: 27b (foreground test), 28 (liquid thickness), 34 (collision), 35b (soft fade), 45 (memory row of decision 13)
+`self-check`)   Blocks: 27b, 28, 34, 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected)
 
 Objective: one compute pass "Opaque depth copy" writes the final scene depth of the frame (after the indexed overflow fallback and
@@ -151,7 +151,8 @@ Feasibility: `depth.read` of a Depth32Float texel returns the stored 32-bit floa
 (no conversion, no filtering): equality is exact by construction; the risk is only a wrong version (the control proves the check sees
 it). Cost: one read and one write per texel, 2.07 M texels at 1080p, about 16 MiB of traffic: estimate 0.02–0.04 ms. The bimodal cost of
 small compute encoders (≈ 6–15 or ≈ 60 µs, CLAUDE.md OPT-0 traps) is a risk against 0.05 ms: the B arm's pass entry is read as the
-median over the per-replica minima of the rotation, and a bimodal result is reported with both modes (never averaged).
+median over the replicas of the pass p50 (45's statistic; the per-replica minima are published beside it), and a bimodal result is
+reported with both modes (never averaged).
 Identity: 0 ULP (copy vs depth); scenes without a consumer: 0 px 8 bit, descriptors byte-identical, both resolve modules (no shading
 code changes).
 Determinism: bit-reproducible.

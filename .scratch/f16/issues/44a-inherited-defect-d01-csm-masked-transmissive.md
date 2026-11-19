@@ -1,11 +1,10 @@
 # 44a: Inherited defect D01 — CSM shadow of a transmissive AND alpha-masked caster
-Roadmap: F15 residue carried into F16 (audit D01; owner J2, 2026-11-19: fixed in F16 with a fixture that fails first, separate commit)   Blocks: 43, 44b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F15 residue carried into F16 (audit D01; owner J2, 2026-11-19: fixed in F16 with a fixture that fails first, separate commit)
 Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools/f16_band.py`; 01b — frozen base binary
 `build/f16-base/phosphor` (the control binary), `build/reference-f16-base`, `build/f16-baseline/exact`; 18b — it edits the same CSM caster test (`shadowCasterTransmissive` and the caster
 scan of `shadow_passes.cpp`) for blended casters: one owner at a time on those lines, and 18's blended rule must exist before the
 masked rule is added next to it (decision 10, comment).
-Blocks: 43 (C3 compares TransmissionTest under the RT-off rig with the image recorded here), 44b (rewords the support-table sentence
-this fix makes stale), 45, 46
+Blocks: 43, 44b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split from the former ticket 44 (44a D01, 44b D02 + D03 comments, 44c D07); about one agent-day.
 
 Objective: a transmissive AND alpha-masked caster gives the same sun shadow with `--shadows csm` as with `--shadows rt`: no shadow

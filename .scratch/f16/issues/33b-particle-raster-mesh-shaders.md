@@ -1,12 +1,12 @@
 # 33b: Particle raster with mesh shaders into the Transparency pass (PAR-4, PAR-4b)
-Roadmap: F16.3   Blocked by: 33a — the appearance contract, the reference and the red keys; 09a / 09b — the Transparency pass, its   Blocks: 35a, 35b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.3   Blocked by: 33a — the appearance contract, the reference and the red keys; 09a / 09b — the Transparency pass, its
 accumulation target, the blending-array insertion function, the composite and the serving rule for deferred draws (through it 07:
 imageblock fields of the pipeline descriptor); 12 — `MeshRenderer::setParticleCapacity(u32)` and the static budget word this ticket feeds
 (directive R12), and the `oit-partial-render` geometry the `particles-cap` rig reuses; 32 — the draw-order list; 31a — pool, counters,
 readiness list and held-frame state; 02 — the particle-draw slots of the "Transparency arguments" table (`TF_PARTICLE_DRAW_RANGE`,
 `TF_PARTICLE_DRAWN`) and `GPUParticleDrawRange`; 03 —
 option value `--debug-particles-corrupt skip-group`, report fields `particles.drawn_last`, `transparency.deferred_draws`; 01a — GPU lock, band
-tool; 01b — baselines; 04 — runner   Blocks: 35a, 35b, 45
+tool; 01b — baselines; 04 — runner   Blocks: 35a, 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split of ticket 33 (directive N16): this part is the engine raster. Size (directive S14, review m12;
 exception argued, split point named): one mesh function (four vertices per thread, the 2D-grid pattern of `meshlet_mesh_direct`), one
 fragment that calls 09b's insertion function, a one-thread argument kernel, one reservation call, all against keys and a reference that 33a

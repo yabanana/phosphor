@@ -1,13 +1,12 @@
 # 39: Textured decals with analytic gradients (DEC-5, DEC-6 textured)
-Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base   Blocks: 40, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base
 references `build/reference-f16-base`, `build/f16-baseline/exact`; 02 — `GPUDecalFrame::ray00 / rayDx / rayDy /
 mipScale` (frozen there; this ticket reads them); 03 — `--debug-decals-corrupt quad-derivatives` and the `decals` support id
 `decal_textures_isotropic_trilinear`; 04 — bench class (rigs below), the runner key `dec-texture` and the DEC-6 key
 `dec-overflow-textured` (defined by 04, directive S3); 37 — `decalRayBasis` and `DecalPasses::prepareFrame`, the one writer of the ray
 basis and `mipScale` (directive S13), which this ticket's doctest pins; 38b1 — hook, `decal_apply.h`, decal stage, `tools/f16_reference.py
 decal`, guide-capture rigs; 38c — the overflow statements and the DEC-6 backend `tools/f16_decal_overflow_check.sh` (with `tools/f16_decal_overflow.py`; textured form, `/rig=decal-textured`)
-Blocks: 40, 45, 46 (exactly the tickets whose own Blocked-by line names 39, directive S13; 40's normal texture uses these gradients and
-the sampler)
+Blocks: 40, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — one agent-day, risky (timebox and fallback below), one result (textured decals with analytic
 gradients at every site), one owner. Nothing built yet.
 

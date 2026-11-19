@@ -1,10 +1,10 @@
 # 28: Liquids: scene-depth thickness (RAS-4)
-Roadmap: F16.2   Blocked by: 27 — exit point and absorption on the raster transport, and the back-face discard keyed on the volume   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.2   Blocked by: 27 — exit point and absorption on the raster transport, and the back-face discard keyed on the volume
 feature bit; 27b — the foreground test and the edge fade it reuses; 23b — the opaque depth copy that gives the path length (sole owner,
 A8) and its consumer mask; 06 — material description version 2 (the version bump this field joins); 02 — `MATERIAL_FLAG_SCENE_THICKNESS`
 (bit 5); 03 — the support ids of the liquid; 25 / 25b — the declared terms (steps 8-9) the closed-form reference reuses, the common
 engine arguments and variant suffixes; 04 — bench class and runner; 01a — GPU lock, band tool; 01b — baselines
-(`build/reference-f16-base`, `build/f16-base/phosphor`)   Blocks: 43, 45
+(`build/reference-f16-base`, `build/f16-base/phosphor`)   Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Owner item C2 answered "in" (2026-11-19). (The dispersive-liquid branch is shared with 29 without an
 edge: written by whichever of 28 / 29 lands second, see Contracts.)
 

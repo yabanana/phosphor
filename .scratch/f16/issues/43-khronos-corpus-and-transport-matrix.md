@@ -1,5 +1,5 @@
 # 43: Khronos corpus with transparency and the transport matrix
-Roadmap: F16.1, F16.2   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.1, F16.2
 Blocked by: 01a — GPU lock; 01b — frozen base binary `build/f16-base/phosphor`, baselines `build/f16-baseline/corpus` and
 `build/f16-baseline/corpus-apple9`; and every ticket that changes an image of the four owner baselines or of the transport columns, so
 that the baselines are frozen once (directive N5; a re-baseline needs the owner): 10 — overflow merge of blended rows (Guides Material
@@ -15,7 +15,7 @@ so no corpus image is expected to move, but the list of images accepted under J2
 Not blocked by: 04 (the corpus runner is `tools/f16_corpus.py`, not the bench class or `f16_check`); 13a, 13b (the corpus never
 overflows: `meshlets.overflow_frames == 0` is asserted per capture); 29 (no corpus model uses `KHR_materials_dispersion`); 12, 20a,
 20b, 22 (no image of this matrix depends on them). 44c IS a blocker (above; review round 2 m10).
-Blocks: 45, 46
+Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — about one agent-day (one corpus run with its columns, comparisons and notes), one owner; nothing run yet. The spec, decision 12 "Regression" and owner item G1 now name the four models.
 
 Objective: the 24-model corpus (commit 8f49239, `tools/khronos_corpus.json:3`) is rendered again and gives three results: with

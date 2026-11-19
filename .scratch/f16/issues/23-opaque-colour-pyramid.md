@@ -1,13 +1,12 @@
 # 23: Opaque colour pyramid pass (PYR-1)
-Roadmap: F16.2   Blocked by: 01a — GPU lock, the band tool's rotation (budget timing); 01b — `build/reference-f16-base`; 02 —   Blocks: 24, 26, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.2   Blocked by: 01a — GPU lock, the band tool's rotation (budget timing); 01b — `build/reference-f16-base`; 02 —
 `GPUOpaquePyramidParams` (32 B) is frozen in its table, including the corruption word this ticket reads (see Contracts; requested from
 02 in round 2); 03 — the capture-signal names `opaque` and `opaque-pyramid` (N12), the options `--debug-opaque-pyramid`,
 `--debug-opaque-pyramid-corrupt box`, `--capture-linear-level` and the report fields `transparency.pyramid_*` and
 `transparency.pyramid_deferred_frames_total`; 04 — the bench class (rig `pyr-checker`), `tools/f16_check.py` (the PYR-1 key, its
 `--variant overflow` / `--family apple9` switches; directive S5: `--variant overflow` is 04's own and waits for nothing of 13b, and
 `pyr-checker` has no transparent instance, so 13b is not an edge); 25 — the independent pyramid twin `tools/f16_raster_reference.py pyramid` that PYR-1
-compares against (decision 12: "an independent twin of the {1,3,3,1}/8 filter")   Blocks: 24 (presence request), 26 (first consumer:
-fills `GPUTransparencyParams::pyramidLevels`, samples the pyramid)
+compares against (decision 12: "an independent twin of the {1,3,3,1}/8 filter")   Blocks: 24, 26, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Size (directive S14, review m12; exception argued, split point named): one portable header, two
 compute kernels of a few lines each (the Hi-Z reduce pattern), one module modelled on `hiz_builder`, one capture kernel and its size
 rule, one graph doctest; the PYR-1 key and its seven variants are runner invocations of one key kind (about 6 min GPU), the presence run

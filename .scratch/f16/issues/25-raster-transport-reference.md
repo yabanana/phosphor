@@ -1,7 +1,7 @@
 # 25: Raster-transport reference (pyramid twin, declared model, coverage term)
-Roadmap: F16.2   Blocked by: — (a CPU tool on the existing snapshot export of `--export-reference` and on PFM captures; no engine   Blocks: 23, 25b, 26, 27, 27b, 28, 29, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.2   Blocked by: — (a CPU tool on the existing snapshot export of `--export-reference` and on PFM captures; no engine
 code, no GPU process, no runner key: it can start at once; the comparison with the engine's pyramid is ticket 23's PYR-1 gate, directive
-R5 / glass review m4)   Blocks: 23 (PYR-1 twin), 25b, 26, 27, 27b, 28, 29
+R5 / glass review m4)   Blocks: 23, 25b, 26, 27, 27b, 28, 29, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split already made: the rigs, the red runner keys and the measured residual of the declared terms are
 ticket 25b; this ticket is the CPU tool only (about one agent-day).
 

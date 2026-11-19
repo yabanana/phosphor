@@ -1,17 +1,17 @@
 # 45: Costs: budgets per feature, D2 band, archive, memory
-Roadmap: F16.1–F16.4 (decision 13)   Blocks: 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.1–F16.4 (decision 13)
 Blocked by: 01a — `tools/f16_band.py` (5-replica paired rotation; `--scene-args`, `--statistic p50`, `--budget-ms`, `--forbid-pass`,
 `--pass`),
 `tools/quiet_gate.py`, `tools/gpu_lock.py`,
 `tools/f16_archive_metrics.py` and the known-cost control; 01b — the frozen base binary `build/f16-base/phosphor` (row 1's A arm); 03 — `memory.categories`
 (per-category bytes, the MiB budgets are read from it) and `transparency.opaque_depth_bytes`; 04 — bench class `TransparencyValidation`
 (the cost rigs below are added to it) and the `cost-` exclusion of its bench-versus-runner test; 23b — the "Opaque depth copy" pass and
-its texture (row 6, review M13, directive N17); 37 — the rig `cost-decals` (frozen there, review m5); and every ticket that changes engine
+its texture (row 6, review M13, directive N17); 37 — the rig `cost-decals` (frozen there, review m5); 27b — the `RasterVolume` consumer bit that makes row 6's B arm `cost-glass-pane/volume=1` create the copy; and every ticket that changes engine
 code or shaders, because row 1 is the Sponza D2 band of record of the final tree and rows 2–11 measure the final feature code: 06, 07, 08,
 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 24, 26, 27, 27b, 28, 29, 30, 31a, 31b, 32,
 33a, 33b, 34, 35a, 35b, 36, 38a, 38b1, 38b2, 38c, 39, 40, 41, 42, 44a, 44b, 44c; 43 — no archive miss left on real content before the
 archive row is measured.
-Blocks: 46 (exactly the tickets whose own Blocked-by line names 45, directive S13)
+Blocks: 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — one agent-day plus waits for quiet windows, one result (the decision-13 table measured on the final
 tree), one owner; nothing measured. Budgets FROZEN by the owner (H1–H3, decision 13): a missed budget makes the
 ticket partial and goes back to the owner; no budget is widened after its measurement.
@@ -25,7 +25,7 @@ the handoff.
 - New `tools/f16_costs.py` (`plan | run | summarize`) on the model of `tools/f15_costs.py` (items `:59-150`, `command` `:154-179`,
   report reading `:207-224`, lock and resume `:429-462`): a row driver over the ONE method of directive R24 — for every row it writes the
   row's `--scene-args` file and invokes `tools/f16_band.py run` (01a: 5 replicas, order reversed every replica, 20 s rest, one quiet-gate
-  window, `--statistic p50`, `--budget-ms <row budget>`, `--forbid-pass A=<each F16 pass of the row>` = the A-arm validity rule below,
+  window, `--statistic p50`, `--budget-ms <row budget>`, `--forbid-pass a=<each F16 pass of the row>` (arm names `a` = A arm, `b` = B arm, the names 01a's `--arm a=… --arm b=…` uses) = the A-arm validity rule below,
   and, for the pass rows 5, 6, 8a, 9a, 9b, the pass statistic `--pass NAME` of 01a with the exact pass names of the table); then reads
   the report fields
   `gpu_ms.p50`, `passes[].gpu_ms.p50`, `gpu_allocations`, `pipelines.measured.fallbackDraws`, `memory.categories.<name>.bytes_max` and
@@ -37,7 +37,7 @@ the handoff.
 - `tools/f16_check.py`: nothing (cost rigs are not gate keys; the bench-versus-runner test excludes the `cost-` prefix, as
   `tests/test_material_validation.cpp:184-214` excludes the F15 cost twins).
 - `docs/perf-log.md` (one entry), `docs/opt-log.md` only if a measured fix is adopted. No shader, layout, constant or pipeline here.
-- Consumers: 46 (row 19 of its battery and the handoff table).
+- Consumers: 46 (row 24 of its battery, "D2 band and costs", and the handoff table).
 
 ## Cost rigs (1920×1080)
 Common scene: camera (0, 1, 5) looking at (0, 1, 0), fovY 60°, near 0.1; room = lit floor y = 0 and walls at z = −3, x = ±6,
@@ -52,7 +52,7 @@ keeps everything else (decision 13's A arm: a `--transparency off` arm would dra
 | `cost-quad64` | one blended quad on pixels (928, 508)–(992, 572) at 3.0 m (the 64×64 px quad of decision 13); `/env=0` = the same with environment 0 (only for the reported MetalFX-temporal arm, see path matrix) |
 | `cost-pane-1`, `cost-pane-2` | one / two full-screen blended panes at 3.0 m and 3.5 m (`cost-pane-2` and its `/bg=1` twin: reported linearity check) |
 | `cost-four-panes` | four panes at 3.0, 3.2, 3.4, 3.6 m covering the left half, the right half, the top half, the bottom half: every pixel has exactly two fragments, each pane 50 % of the screen (decision 13: "4 lit blended panes, each 50 % of the screen") |
-| `cost-glass-pane` | one thin-walled transmissive pane (transmission 1, ior 1.5, roughness 0.2) on the left half at 3.0 m, `--transmission raster`; its volume flag is off but the raster transport's foreground test (27b) is a consumer of the opaque depth copy, so the copy and the pyramid are both present |
+| `cost-glass-pane` | one thin-walled transmissive pane (transmission 1, ior 1.5, roughness 0.2, thickness 0) on the left half at 3.0 m, `--transmission raster`; thin-walled, so 27b never sets `RasterVolume`: the opaque colour pyramid is present and the opaque depth copy absent (`transparency.opaque_depth_bytes == 0`, asserted in the B runs of rows 5 and 7). Variant `/volume=1`: the same plane mesh and transform (object scale 1 on every axis), material `volume.thicknessFactor = 0.05` (so `thickness_w` = 0.05 m, 25 item 4; the volume feature is active iff volume and thickness > 0, `src/renderer/material_description.cpp:44`), attenuation distance infinite; the only cost-rig variant with a `RasterVolume` consumer (27b), so "Opaque depth copy" is present (row 6) next to the pyramid. Both forms are in the doctest of the cost rigs |
 | `cost-particles` | 16 lit, alpha-blended box emitters in a 4 × 4 grid, lifetime 4 s, rate = capacity / 4 s, radius 10.7 mm (4 px at 5 m), depth ordering on, no collision, no soft fade; 65 536 alive after 240 fixed steps; variant `/n=1048576` with `--particle-capacity 1048576` (reported) |
 | `cost-decals` | frozen by 37: 64 constant decals, all six channels, 120 × 67.5 px footprints on the back wall = 518 400 px = 25.0 % of the screen |
 
@@ -63,7 +63,11 @@ Common command (A and B differ only as the table says): `<binary> --scene proced
 and fog as decision 13's lit-pane row names them; 384 warm-up frames cover the 240 steps of the particle rig). Schedule: the paired
 rotation of 01 with its defaults (5 replicas, order reversed every replica), one quiet-gate window per row; the row's statistic is the
 median over the 5 replicas of the per-replica GPU p50 delta (decision 13: "same rotation, GPU p50 delta"); per-pass rows take the
-median over replicas of the pass p50.
+median over replicas of the pass p50. Rows 5–7 append `--transmission raster` to BOTH arms (the A arm has no glass, so the flag changes
+nothing there; equal command lines). The rig named in `--material-scenario` of the common command is the arm's rig (the per-arm
+`--scene-args` file sets it; no second `--material-scenario`). `--dump-graph` cross-check (rows 5, 6): one extra run of each B arm
+outside the timing window, the arm's command with `--frames 8 --warmup 0 --dump-graph build/f16-costs/final/row<N>.dot`; the DRAM
+estimate of the pass's texture must equal the report's bytes.
 
 ## Budget rows (every row of decision 13, numbers copied verbatim)
 
@@ -73,9 +77,9 @@ median over replicas of the pass p50.
 | 2 | Transparency pass present, negligible coverage (one 64×64 px blended quad) | `cost-quad64/bg=1` | `cost-quad64` | GPU p50 delta; `memory.categories` bytes delta (sum over categories, `bytes_max`) | <= 0.40 ms; <= 20 MiB |
 | 3 | Lit blended coverage, per full-screen-equivalent pane at 1080p (RT sun, DDGI, fog) | `cost-pane-1/bg=1` (and, for the fixed cost, `cost-quad64/bg=1`) | `cost-pane-1` (and `cost-quad64`) | per pane = [GPU p50 delta of `cost-pane-1` vs its `/bg=1`] − [GPU p50 delta of row 2: `cost-quad64` vs its `/bg=1`], both deltas measured in the SAME quiet window with the same rotation (the fixed cost of the pass — clear, resolve, composite, encoder — cancels; the 64×64 px quad's own coverage is 0.2 % of a pane and is not subtracted); both A arms are valid `/bg` twins (review round 2 M5) | <= 1.2 ms |
 | 4 | Fixture "four panes" (4 lit blended panes, each 50 % of the screen) | `cost-four-panes/bg=1` | `cost-four-panes` | GPU p50 delta | <= 2.8 ms |
-| 5 | Opaque colour pyramid at 1080p | `cost-glass-pane/bg=1` (no glass: the pyramid has no consumer and is absent, `--forbid-pass bg="Opaque colour pyramid"`; review round 3 m6) | `cost-glass-pane` | `--pass "Opaque colour pyramid"`: median over the replicas of the pass p50 (absent in A, so the pass p50 is the delta); `memory.categories` bytes of the pyramid (transient category) cross-checked with `--dump-graph` | <= 0.50 ms; <= 24 MiB |
-| 6 | Opaque depth copy at 1080p (R32F) | `cost-glass-pane/bg=1` (no consumer of the copy: absent, `--forbid-pass bg="Opaque depth copy"`; review round 3 m6) | `cost-glass-pane/volume=1` (the same pane as a volume slab, thickness 0.05 m: 27b's `RasterVolume` consumer bit sets the copy) | `--pass "Opaque depth copy"` (23b): median over the replicas of the pass p50; `transparency.opaque_depth_bytes` (03, 23b) cross-checked with `--dump-graph` | <= 0.05 ms; <= 8 MiB |
-| 7 | Raster glass fixture (one pane, 50 % of the screen, with pyramid) | `cost-glass-pane/bg=1` | `cost-glass-pane` | GPU p50 delta | <= 1.6 ms |
+| 5 | Opaque colour pyramid at 1080p | `cost-glass-pane/bg=1` (no glass: the pyramid has no consumer and is absent, `--forbid-pass a="Opaque colour pyramid"`; review round 3 m6) | `cost-glass-pane` (asserts `opaque_depth_bytes == 0`) | `--pass "Opaque colour pyramid"`: median over the replicas of the pass p50 (absent in A by `--forbid-pass`, so it contributes 0 ms and the pass p50 is the delta, 01a); `memory.categories` bytes of the pyramid (transient category) cross-checked with `--dump-graph` (cross-check run below) | <= 0.50 ms; <= 24 MiB |
+| 6 | Opaque depth copy at 1080p (R32F) | `cost-glass-pane/bg=1` (no consumer of the copy: absent, `--forbid-pass a="Opaque depth copy"`; review round 3 m6) | `cost-glass-pane/volume=1` (rig table: the volume variant, 27b's `RasterVolume` consumer bit makes 23b create the copy; asserts `opaque_depth_bytes` = 8 294 400 B) | `--pass "Opaque depth copy"` (23b): median over the replicas of the pass p50 (absent in A by `--forbid-pass`: 0 ms, 01a); `transparency.opaque_depth_bytes` (03, 23b) cross-checked with `--dump-graph` (cross-check run below) | <= 0.05 ms; <= 8 MiB |
+| 7 | Raster glass fixture (one pane, 50 % of the screen, with pyramid) | `cost-glass-pane/bg=1` | `cost-glass-pane` (asserts `opaque_depth_bytes == 0`) | GPU p50 delta | <= 1.6 ms |
 | 8 | Particles, 65 536 alive, mean 4×4 px, lit, ordered | `cost-particles/bg=1` | `cost-particles` | (a) sum of the p50 of the particle compute passes `--pass "Particle step"` (31a: update, compaction and spawn are dispatches of that one pass), `--pass "Particle order"` (32), `--pass "Particle lighting"` (35a) (review round 3 m6: the exact graph pass names); (b) p50 of "Transparency" + "Transparency composite" in B minus the same passes in A (in `/bg=1` the pass is absent: (b) = their p50 in B); (c) `memory.categories` bytes delta | (a) <= 0.8 ms; (b) <= 1.5 ms; (c) <= 12 MiB |
 | 9 | Decals, 64 decals covering 25 % of the screen | `cost-decals/bg=1` | `cost-decals` | (a) p50 delta of "Material resolve" + "Pre-resolve material lighting guides"; (b) p50 of "Decal tile mask"; (c) `memory.categories` bytes delta | (a) <= 0.6 ms; (b) <= 0.05 ms; (c) <= 1 MiB |
 | 10 | Pipeline archive | — | final tree | `tools/f16_archive_metrics.py`: descriptors of `shaders/pipelines.mtl4-json`; last slice offset of the floor (8 Apple9+ slices) archive | <= +8 % (2663 → <= 2876); < 3.8 GB (3.8e9 B) |
@@ -147,7 +151,7 @@ run); rows 4, 5, 7, 8, 9 are estimates of decision 13 ("each ticket replaces its
 budget frozen here"): 22, 23, 23b, 26, 33a/33b, 35a, 37–41 report their own numbers on the same rigs first, so a miss is known before
 this ticket. Row 5 memory: 1920 × 1080 × 8 B = 15.8 MiB plus one third for the chain = 21.1 MiB. Row 6: 1920 × 1080 × 4 B = 7.9 MiB;
 the copy is one read and one write per pixel (16 MiB of traffic, about 0.02–0.04 ms at the measured bandwidth; at risk from the bimodal
-cost of small compute encoders: compare per-replica minima, as recorded in the SoC findings). Row 10: +8 % of 2663 is 213
+cost of small compute encoders, recorded in the SoC findings: the gate stays the median of the pass p50, the per-replica minima and states are published beside it). Row 10: +8 % of 2663 is 213
 descriptors; at 0.4975 GB per slice the last offset reaches 3.8e9 B at about +9.1 %.
 
 ## Identity
@@ -244,3 +248,4 @@ The hitch bound of runtime activation (22, 38c); archive build TIME (audit R31 s
 ## Round 4 changes (planner, targeted review)
 
 - Round 4 M2: row 6's B arm is `cost-glass-pane/volume=1` (a volume pane is the copy's consumer, 27b); the thin `cost-glass-pane` has no consumer and asserts `opaque_depth_bytes == 0`.
+- Closure of M2 (re-review, `reviews/round-4-closure.md`): `/volume=1` defined in the rig table, thin pane asserts no copy in rows 5 and 7, `--pass` on a forbidden-in-A pass defined in 01a, `--dump-graph` cross-check run, arm names `a` / `b`, `--transmission raster` on both arms of rows 5–7, consumer row 24, 27b reason.

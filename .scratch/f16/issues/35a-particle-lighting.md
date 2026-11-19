@@ -1,9 +1,9 @@
 # 35a: Particle lighting (PAR-5)
-Roadmap: F16.3   Blocked by: 33b — the particle draw (`particle_mesh`) this ticket feeds; 33a — the reference it extends; 31a — pool,   Blocks: 35b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.3   Blocked by: 33b — the particle draw (`particle_mesh`) this ticket feeds; 33a — the reference it extends; 31a — pool,
 module, readiness list, `particles-budget` and `particle_resim_cli`; 31b — the dump; 02 — `GPUParticleLit` (16 B) and the
 `GPUParticleParams` sun / environment words; 03 — the support ids of the `particles` entry this ticket verifies
 (`lighting_isotropic_no_normal`, `sun_visibility_1_without_rt`, `no_local_light_di`; review m7); 01a — GPU lock, band tool; 01b —
-baselines; 04 — runner keys   Blocks: 35b, 45
+baselines; 04 — runner keys   Blocks: 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split of ticket 35 (directive N16): this part is the lighting and PAR-5; fog, soft fade and the particle
 clip are 35b.
 

@@ -1,13 +1,12 @@
 # 37: Decal tile mask pass
-Roadmap: F16.4   Blocked by: 36 — decal table (`extractDecals`) and `decal_math.h` (`decalTileRect`); 02 — `GPUDecal`, `GPUDecalFrame`   Blocks: 38b1, 39, 41, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.4   Blocked by: 36 — decal table (`extractDecals`) and `decal_math.h` (`decalTileRect`); 02 — `GPUDecal`, `GPUDecalFrame`
 (80 B), `FrameConstants::decalFrame` (192 -> 200 B), `DECAL_TILE`, `DECAL_MASK_WORDS`, `DECAL_MAX`; 03 — `--decals`, `--debug-decals N`,
 `--debug-decals-corrupt mask`, report object `decals` (`count_last`, `tiles_touched_last`, `dropped_last`, `rejected_last`,
 `deferred_frames_total`, `checks`, `check_failures`) and `memory.categories`; 04 — bench class `TransparencyValidation` (the rigs below
 are added to it) and `tools/f16_check.py` (keys and runner); 01a — `tools/gpu_lock.py`, `tools/quiet_gate.py` and the rotation of
 `tools/f16_band.py` used by the budget measurement; 01b — the base references `build/reference-f16-base` and
 `build/f16-baseline/exact` used by the identity proof
-Blocks: 38b1, 39, 41, 45, 46 (exactly the tickets whose own Blocked-by line names 37, directive S13: 38b1 consumes the mask, 39 pins
-the ray basis written here, 41 adds "Decal rows" in front of this pass, 45 row 9 uses `cost-decals`; 38c reaches the mask through 38b1)
+Blocks: 38b1, 39, 41, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — one to one and a half agent-days, argued exception to the one-day rule (directive S14): one
 contract (the mask pass and its frame block) whose presence rule, self-check and rigs cannot be verified apart. Named split point if the
 day is exceeded: 37a = shader, pass class, presence / readiness, frame block, rigs and the `--debug-decals` self-check (every acceptance

@@ -1,8 +1,8 @@
 # 31b: Particle readback check, pool dump and corruption switches (PAR-1)
-Roadmap: F16.3   Blocked by: 31a — the pool, the counters, the step index, `particle_resim_cli`; 30 — `ParticleResim` and the step contract   Blocks: 32, 33a, 34, 35a, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.3   Blocked by: 31a — the pool, the counters, the step index, `particle_resim_cli`; 30 — `ParticleResim` and the step contract
 (rules 1, 5, 6: pause and step clock); 03 — options `--debug-particles`, `--debug-particles-corrupt order|seed|drop`,
 `--debug-particles-dump DIR` and the report fields `particles.checks`, `check_failures`; 04 — runner keys and `THRESHOLDS["PAR-1"]`; 01a —
-GPU lock   Blocks: 32, 33a, 34, 35a
+GPU lock   Blocks: 32, 33a, 34, 35a, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split of ticket 31 (directive N16): this part is the self-check and the frozen gate PAR-1.
 
 Objective: `--debug-particles N` proves, every N frames, that the read-back pool equals the CPU re-simulation of ticket 30 at the same step

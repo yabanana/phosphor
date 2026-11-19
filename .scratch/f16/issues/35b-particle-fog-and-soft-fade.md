@@ -1,13 +1,12 @@
 # 35b: Particle fog, soft fade and the particle clip (PAR-6, PAR-7, decision 04 particle clip)
-Roadmap: F16.3   Blocked by: 35a — the lit `C` this ticket fogs, and the same `particle_mesh` / `particle_fs` and reference tool it edits   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.3   Blocked by: 35a — the lit `C` this ticket fogs, and the same `particle_mesh` / `particle_fs` and reference tool it edits
 after 35a; 17 — the shared fog lookup header `shaders/fog_lookup.h`, the fog-buffer accessor, `--export-fog DIR` behaviour and the FOG-1
 argument set; 23b — the opaque depth copy (sole owner, A8) the soft fade reads, its consumer mask and its presence; 33a / 33b — the
 reference and the particle draw; 31a — the readiness list; 02 — `GPUEmitter::softDistance` and the Transparency slots `TF_FOG_PARAMS`,
 `TF_FOG_INTEGRATED`, `TF_FOG_CELLS` (23–25), `TF_TEX_OPAQUE_DEPTH` (texture 8) and `PARTICLE_CORRUPT_RESEED` = 5 (`GPUParticleParams::corrupt`,
 offset 172); 03 — the option value `--debug-particles-corrupt reseed` (index 5, first user 35b) and the `particles` support id
 `additive_particles_add_no_in_scatter`; 01a — GPU lock, band tool; 01b — baselines; 04 — runner keys and `tools/f16_clip_check.py` (the clip
-tool, its converged-control judge and its registry, to which this ticket adds the group `particles`, directive N4)   Blocks: 45, 46 (row 20:
-the particle clip group)
+tool, its converged-control judge and its registry, to which this ticket adds the group `particles`, directive N4)   Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split of ticket 35 (directive N16). PAR-6 and PAR-7 are frozen gates of decision 12 (round 1, N27;
 directive R3): gated here, runner keys, thresholds verbatim. Directive S11: this ticket owns decision 04's particle clip (an emitter under a
 moving light) and implements its `reseed` control; about one agent-day: the shader edits are two formulas and one switch, the clip is one

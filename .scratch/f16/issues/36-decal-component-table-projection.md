@@ -1,9 +1,8 @@
 # 36: Decal component, decal table and portable projection maths
-Roadmap: F16.4   Blocked by: 02 — `GPUDecal` (128 B, `reserved[2]` at 96), `DECAL_MAX`, `DECAL_TILE`, `DECAL_MASK_WORDS`,   Blocks: 37, 41, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.4   Blocked by: 02 — `GPUDecal` (128 B, `reserved[2]` at 96), `DECAL_MAX`, `DECAL_TILE`, `DECAL_MASK_WORDS`,
 `DECAL_CHANNEL_*`, `DECAL_FLAG_ATTACHED` are frozen there; this ticket fills the rows, it does not lay them out.
 (No dependency on 01, 03 or 04: no option, no bench rig, no GPU capture, no timing.)
-Blocks: 37, 41, 45, 46 (exactly the tickets whose own Blocked-by line names 36, directive S13: 37 uploads this table and runs this
-maths, 41 edits `extractDecals` and `decal_math.h`; 38b1, 38c, 39, 40 include the header through 37 / 38b1, transitively)
+Blocks: 37, 41, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — half an agent-day, one result (portable table + header), one owner; nothing built yet.
 
 Objective: a `DecalComponent` on a root entity becomes, on the CPU, one row of a per-frame table of `GPUDecal` records sorted by

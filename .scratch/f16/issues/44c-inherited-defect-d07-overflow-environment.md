@@ -1,11 +1,9 @@
 # 44c: Inherited defect D07 — indexed-overflow lit fragments receive a black declared environment and a zero sun angular radius
-Roadmap: F15 residue carried into F16 (audit D07; owner J2, 2026-11-19: fixed in F16 with a fixture that fails first, separate commit)   Blocks: 19, 38c, 40, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F15 residue carried into F16 (audit D07; owner J2, 2026-11-19: fixed in F16 with a fixture that fails first, separate commit)
 Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools/f16_band.py`; 01b — frozen base binary
 `build/f16-base/phosphor` (the pre-fix control), `build/f16-baseline/exact`, `build/reference-f16-base`. Nothing else: the fix is one MSL call site and the
 fixture is a versioned script on an existing `MaterialValidation` scenario (no bench rig, no `f16_check` key, so 04 is not needed).
-Blocks: 38c (its lit HDR acceptance compares exactly the two paths D07 makes diverge), 40 (DEC-7's forced-overflow HDR pair in mode R is valid only after this fix, decision 12, directive S1), 19 (it runs the lit OVF-1 gates of the rigs of
-14a, 15a, 15b, 16, 17, same reason: review B2; directive R5 moved those gates there), 43 (N5: the J2 image list closes before the
-baselines freeze), 45, 46 — exactly the tickets whose own Blocked-by line names 44c (review round 2 m12)
+Blocks: 19, 38c, 40, 43, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
 in no ticket); about half an agent-day.
 

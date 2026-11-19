@@ -72,8 +72,8 @@ sun and point light as 20a):
   per frame (623.5 px per radian at 720 lines, 60°); what A shows behind it (the wall and the floor next to C) barely moves. Flags
   `--rt on --shadows rt --lighting restir --gi ddgi --gi-grid 16x8x16 --gi-rays 64 --reflections rt --ao rtao --lighting-denoise custom
   --post --upscaler native`; candidate `--lighting-seed 1`; control: per-frame mean of N seeds 1000 + k with the A / B self-test (one
-  third of each gate, else exit 5 "control not converged"). ROIs (declared before any run, rectangles): `pane-a` = the intersection
-  over the 240 frames of pane A's projected rectangle, shrunk by 2 px (about 85 × 200 px: 260 px of foreshortened width minus twice
+  third of each gate, else exit 5 "control not converged"). ROIs (declared before any run, rectangles): `pane-a` = the largest
+  axis-aligned rectangle contained in pane A's projected quadrilateral in every one of the 240 frames, shrunk by 2 px on each side (about 85 × 200 px: 260 px of foreshortened width minus twice
   the 85 px amplitude, 208 px of height); `pane-b` = the same for pane B (about 25 × 160 px). Both include the panes' interiors (S8).
 - `clip-blend-orbit/lag=1`: the same with `--debug-transparency-corrupt lag`.
 - `clip-pane` (MetalFX temporal, F8.7 entry): 20a's `pane-room` with **unlit**, untextured panes (N10), default camera = the static

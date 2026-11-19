@@ -6,7 +6,7 @@
 | 1 | 2026-11-19 | 59 | 9 / 9 | 35 / 35 | 52 / 52 (via directives N1–N29 and lane corrections) | 0 (all answered as recommended) | 240 / 360 / 590 |
 | 2 | 2026-11-19 | 63 | 3 / 3 | 21 / 21 | 51 / 51 (via directives R1–R35 and lane corrections) | 0 | 250 / 380 / 630 |
 | 3 | 2026-11-19 | 64 | 2 / 2 | 14 / 14 | 48 / 48 (directives S1–S14) | 0 | 260 / 390 / 650 |
-| 4 (targeted, final) | 2026-11-19 | 64 | 0 / 0 | 2 / 2 (fixed by the planner, not re-reviewed) | 7 / 7 | 0 | 260 / 390 / 650 |
+| 4 (targeted, final) | 2026-11-19 | 64 | 0 / 0 | 2 / 2 (fixed by the planner; re-reviewed on owner request: both PARTIALLY RESOLVED, residues closed, `round-4-closure.md`) | 7 / 7 (+ the re-review's minors and the Blocks-line splice, closed) | 0 | 260 / 390 / 650 |
 
 Notes on round 1:
 - Active tickets: 59 (68 files minus the index, the template, three pointer

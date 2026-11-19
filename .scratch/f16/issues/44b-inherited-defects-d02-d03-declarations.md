@@ -1,9 +1,9 @@
 # 44b: Inherited defects D02 and D03 (rest) — stale support-table declaration and "124-byte" comments
-Roadmap: F15 residue carried into F16 (audit D02, D03; owner J2, 2026-11-19: fixed in F16 with a test that fails first, separate commit)   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F15 residue carried into F16 (audit D02, D03; owner J2, 2026-11-19: fixed in F16 with a test that fails first, separate commit)
 Blocked by: 44a — the support-table transmission sentence "opaque and alpha-masked casters stop the ray"
 (`src/renderer/material_support.cpp:147`) becomes false only once 44a lands, and 44a's declared COLOR_0 id is added here; 01a — GPU lock,
 `tools/f16_exact.sh`; 01b — `build/reference-f16-base`, `build/f16-baseline/exact` for the identity proof
-Blocks: 45, 46 (exactly the tickets whose own Blocked-by line names 44b, directive S13)
+Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split from the former ticket 44; about two hours. The `static_assert` half of D03 is in ticket 02
 (the spec freezes it there unconditionally).
 

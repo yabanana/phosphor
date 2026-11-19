@@ -1,10 +1,10 @@
 # 42: Decal temporal probe (early, timebox)
-Roadmap: F16.4 / F8.7 (the decal clip joins the motion-quality suite, `docs/ROADMAP.md:458`)   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.4 / F8.7 (the decal clip joins the motion-quality suite, `docs/ROADMAP.md:458`)
 Blocked by: 04 — `tools/f16_clip_check.py` (plan / run / evaluate, GPU lock, `tools/temporal_light_metrics.py`, the F13.6 thresholds)
 and the bench class `TransparencyValidation` that holds the clip rig (directive N4); 38b1 — the decal function at the resolve and
 guides sites (the code under test); 03 — `--debug-decals-corrupt stale | after-guides`. Ticket 01a (GPU lock) is reached through 04
 and 38b1 (transitive, no separate edge).
-Blocks: 45, 46 (exactly the tickets whose own Blocked-by line names 42, directive S13)
+Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — one agent-day (owner item K2, timeboxed), one result (the A / B decision backed by a clip), one
 owner. Nothing run yet.
 

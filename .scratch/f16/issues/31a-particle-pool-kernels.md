@@ -1,9 +1,9 @@
 # 31a: Particle pool kernels and the "Particle step" pass
-Roadmap: F16.3   Blocked by: 30 — step contract (rules 1–6, incl. the step clock), `particle_math.h`, `EmitterTable`, `ParticleResim`; 02 —   Blocks: 31b, 32, 33a, 33b, 34, 35a, 35b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.3   Blocked by: 30 — step contract (rules 1–6, incl. the step clock), `particle_math.h`, `EmitterTable`, `ParticleResim`; 02 —
 `GPUParticle`, `GPUEmitter`, `GPUParticleParams` (256 B) frozen; 03 — options `--particles`, `--particle-capacity`, report object
 `particles` (incl. the round-2 fields `deferred_frames_total`, `steps_total`, `first_step_frame`); 04 — bench class and `tools/f16_check.py`
 (scenarios `particles-pool`, `particles-pool-late`, `particles-budget`; the `--variant overflow` switch, directive S5); 01a — GPU lock,
-band tool; 01b — baselines   Blocks: 31b, 32, 33a, 33b, 34, 35a, 35b
+band tool; 01b — baselines   Blocks: 31b, 32, 33a, 33b, 34, 35a, 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Split of ticket 31 (directive N16): this part is the GPU module; the readback check and PAR-1 are 31b.
 Size (directive S14, review m12; exception argued, split point named): four kernels that transcribe the `scene_cull_flags` / scan / write
 pattern of `shaders/gpu_scene.metal:74-164` and one bounded binary search; a module modelled on `gi_passes`; the CLI target reuses ticket

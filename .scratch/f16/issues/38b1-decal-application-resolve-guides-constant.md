@@ -1,5 +1,5 @@
 # 38b1: Decal application in the base-module resolve and the guides kernel: constant decals (DEC-1, DEC-2, DEC-3)
-Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs   Blocks: 38b2, 38c, 39, 40, 41, 42, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs
 (fast module); 38b2 = exact-module copies, material-binning classes, the targeted archive update.
 Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation), `tools/quiet_gate.py`;
 01b — `build/reference-f16-base`, `build/f16-baseline/exact`, the forced-Apple9 baselines and the `f15_check` state table; 02 — `DECALS` = 29, the limit of 12 constants, `GPUDecal`, `GPUDecalFrame`, `FrameConstants::decalFrame`, the `SurfaceInput` members
@@ -8,7 +8,7 @@ Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band
 listed under 38b1 in 03's table; 04 — bench class `TransparencyValidation` (rigs) and `tools/f16_check.py`
 (keys `dec-equal-*`, `dec-footprint`, `dec-outside`); 37 — tile mask pass, `masksRef()`, the frame block written by
 `DecalPasses::prepareFrame`; 38a — the `guide-*` / `resolve-normal` captures that DEC-1..3 read.
-Blocks: 38b2, 38c, 39, 40, 41, 42, 45, 46 (exactly the tickets whose own Blocked-by line names 38b1, directive S13)
+Blocks: 38b2, 38c, 39, 40, 41, 42, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the hook, the four
 site statements and the readiness rule are one contract that DEC-1 can only verify together (a site without the hook, or the hook
 without readiness, gives a wrong image). Named split point if the day is exceeded: 38b1a = hook, sites, readiness, rigs, DEC-1 in U /

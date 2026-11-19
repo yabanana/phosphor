@@ -1,5 +1,5 @@
 # 40: Decal normals by surface gradients, and emission (DEC-4, DEC-6 normals)
-Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base   Blocks: 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.4   Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band and the budget rotation); 01b — base
 references `build/reference-f16-base`, `build/f16-baseline/exact`; 03 — `--debug-decals-corrupt normal-lerp |
 emission-guide` and the `decals` support ids cited below; 04 — bench class (rigs below), the runner key `dec-normal`, the DEC-6 key
 `dec-overflow-normal` (defined by 04, directive S3) and the DEC-7 entry of its runner table (directive S2); 38b1 — hook, decal stage,
@@ -7,7 +7,7 @@ guide-capture rigs, decal reference; 38c — overflow statements and the DEC-6 b
 DEC-7 overflow arm); 39 — the normal texture is sampled with its gradients and `kDecalSampler`; 44c — DEC-7's forced-overflow HDR pair
 in mode R is valid only once the lit overflow fragment receives the declared environment and sun angular radius (D07; decision 12
 DEC-7, directive S1)
-Blocks: 45, 46 (exactly the tickets whose own Blocked-by line names 40, directive S13)
+Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — one agent-day (the two channels share one edit of `shadeSurface` and one rig family), one owner of
 DEC-4, DEC-6 normal form and DEC-7 (directive S2). Nothing built yet.
 

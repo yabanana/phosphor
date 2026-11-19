@@ -61,7 +61,10 @@ Contracts touched (no file under `src/`, `shaders/`, `cmake/` changes):
   they do not request it, decals review m7):** the band statistic is computed on the named pass's `passes[].gpu_ms` (p50 or p95 per
   `--statistic`) instead of the frame GPU time, with the same rotation, quiet gate and replica rule; used by the per-pass budget rows of
   decision 13 (37, 38b1, 39, 40, 41, 45 rows 5, 6, 8a, 9). Self-test: a known-cost pass (`--debug-gpu-cost N`) is found in its own row and
-  not in another pass's row (unit test on synthetic reports; negative control: a report without the pass makes `--pass` exit 6).
+  not in another pass's row (unit test on synthetic reports; negative control: a report without the pass makes `--pass` exit 6). A pass
+  absent from an arm BY CONSTRUCTION: an arm named in `--forbid-pass ARM=NAME` contributes 0 ms for NAME (its absence is checked by the
+  forbid rule), so the per-replica delta is the other arm's pass p50; any other arm whose report lacks NAME exits 6. Unit test: A without
+  the pass plus `--forbid-pass a=NAME` gives the B pass p50 as the delta; the same reports without `--forbid-pass` exit 6.
 - `docs/perf-log.md`: one entry (format of code map 4, section 10) with the A/A, known-cost and absolute numbers.
 - Consumers: 01b (lock, exact, apple9, corpus freeze), tickets 02–46 (`Cost:` and timing lines), `tools/f16_check.py` (04, imports
   `gpu_lock`), 45 (budget rows with `--scene-args`, `--statistic p50`, `--forbid-pass`), 46.

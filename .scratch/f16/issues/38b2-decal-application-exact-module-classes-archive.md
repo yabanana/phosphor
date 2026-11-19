@@ -1,5 +1,5 @@
 # 38b2: Decal application in the exact-module resolve and the material-binning classes; targeted archive update of every DECALS pipeline
-Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs;   Blocks: 38c, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
+Roadmap: F16.4   Split from ticket 38b (directive N16): 38b1 = hook, sites, readiness, constant decals, DEC-1..3 on featureless rigs;
 38b2 = exact-module copies, binning classes, archive.
 Blocked by: 38b1 — the hook, the `FEATURE_UNION_DECALS` marker, the readiness rule, the decal stage, rigs and keys; 01a — GPU lock,
 `tools/f16_archive_metrics.py` (descriptor count and slice offsets), `tools/f16_exact.sh`; 01b — `build/reference-f16-base`,
@@ -7,8 +7,7 @@ Blocked by: 38b1 — the hook, the `FEATURE_UNION_DECALS` marker, the readiness 
 ticket first verifies (`class_pipelines_compile_on_demand_with_material_binning`; `volumetric_subsurface_walk_ignores_decal_base_color`,
 which 03 lists under 38b1, is verified on this ticket's feature rig); 04 — the runner
 and bench class in which the `decal-features-restir` rig and its keys are registered.
-Blocks: 38c, 45, 46 (exactly the tickets whose own Blocked-by line names 38b2, directive S13; 38c's activation check needs the
-resolve and guides `DECALS` descriptors in the archive)
+Blocks: 38c, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected) — one agent-day, one result (every resolve site that a product run with decals can be served by
 carries `DECALS`, and the archive holds the harvested set), one owner. Nothing built yet.
 
