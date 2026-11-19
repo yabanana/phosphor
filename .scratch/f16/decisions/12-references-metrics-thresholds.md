@@ -154,7 +154,7 @@ the difference is the declared approximation.
 | PAR-4b small particles | drawn-particle count of the budget fixture (radii of a few pixels have no ROI) | equal to the alive count after culling (exact) | one particle group skipped |
 | PAR-6 fog on particles | the closed form from the exported fog buffers at the particle centres (FOG-1's method) | `e` over covered pixels minus a 1-pixel band and the depth-tie band | p99 <= 1 % (FOG-1's) | fog applied at the opaque depth instead of the particle's |
 | PAR-7 soft fade | the analytic scene depth of the fixture's planes | PAR-4's metric | p99 <= 1 % (PAR-4's) | soft fade off |
-| PAR-5 lighting | a particle sheet under a known sun and a DDGI furnace, against the declared isotropic model (sun irradiance × visibility / 4π + mean of six axis irradiances / π) | mean of `e` | <= 5 % | lit record forced to the unlit colour |
+| PAR-5 lighting | a particle sheet under a known sun and an open DDGI furnace (declared environment as escape radiance, walls of albedo 1 without emission, emitter inside the probe grid), against the declared isotropic model (sun irradiance × visibility / 4π + mean of six axis irradiances / π) | mean of `e` | <= 5 % | lit record forced to the unlit colour |
 
 ## Decals (F16.4)
 
@@ -181,7 +181,7 @@ Decal gates added in round 2 (before any measurement):
 
 | gate | reference | metric | threshold | negative control |
 |---|---|---|---|---|
-| DEC-7 emission | the decal's emission colour over the parked-decal twin | HDR − HDR(twin) inside the footprint minus a 1-pixel band (unlit and ReSTIR modes, and the forced-overflow HDR pair); `guide-emission` vs twin; with SSR the same difference | max abs <= 1e-5 (unlit, ReSTIR, overflow), <= 1e-4 (with SSR); 0 ULP outside every footprint; `guide-emission` 0 ULP | `--debug-decals-corrupt emission-guide` (E2 must fail) |
+| DEC-7 emission | the decal's emission colour over the parked-decal twin | HDR − HDR(twin) inside the footprint minus a 1-pixel band in the float32-HDR modes only (ReSTIR mode R, and the forced-overflow HDR pair in mode R; the unlit mode's RGBA16F target rounds at about 1e-3); `guide-emission` vs twin; with SSR the same difference | max abs <= 1e-5 (mode R, overflow in mode R), <= 1e-4 (with SSR); 0 ULP outside every footprint; `guide-emission` 0 ULP | `--debug-decals-corrupt emission-guide` (E2 must fail) |
 | DEC-8 attachment slot | the parked-decal twin | `guide-albedo` on pixels of a foreign instance slot inside an attached decal's box | 0 ULP | `--debug-decals-corrupt attach` (about 870 pixels must change) |
 | DEC-9 creation-order independence | captures of the same decals created in 7 orders | `guide-albedo` between any two | 0 ULP | `--debug-decals-corrupt order` (reversed tie order must differ in the overlap) |
 
