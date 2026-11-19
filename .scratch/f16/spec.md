@@ -182,13 +182,21 @@ transmittance; an additive fragment contributes `a·C·T(0,d)` (decision 05).
   pass.
 - The pass, the composite, their pipelines and buffers exist only while the
   scene has a blended material, a raster-transport material or an emitter
-  (decision 11).
+  (decision 11), and every optional F16 pass enters the graph only when all
+  its pipelines are final (no pass binds a non-final pipeline; the feature is
+  inactive for that frame and counted). A run-time edit that makes a material
+  BLEND sets the blend flag only once the transparency pipelines and the
+  `TRANSPARENCY` candidate kernels are final; until then the material stays
+  opaque and the frames are counted (round-2 directive R7).
 - Blended and raster-transport instances are excluded where the opaque
   meshlet candidate list is built, inside the existing "Meshlet candidates"
   pass (code behind the reserved constant `TRANSPARENCY`), and get their own
   candidate list there, with one joint overflow gate read by "Draw build"
   (either list overflows → the frame takes the indexed path); the list is put
-  back to front by instance (decision 02). The Transparency pass object stage
+  back to front by instance inside the same pass (decision 02, ticket 11).
+  Mesh-shader raster order is gated before it is relied on (meshlet == forced
+  overflow, 0 ULP, on a sorted rig); if it fails, transparent draws take the
+  indexed path every frame. The Transparency pass object stage
   tests each transparent meshlet once against the final Hi-Z (conservative:
   in an overflow frame the Hi-Z holds no meshlet depth and culls nothing).
   Presence counts referenced blended materials (instances), not library
@@ -453,7 +461,6 @@ slice offset below 3.8 GB.
 | Opaque colour pyramid | compute | incoming HDR (Dispatch) | pyramid mips | raster transport in the scene |
 | Particle update / compaction / spawn / order / lighting | compute | emitter table, depth copy, normal guide, DDGI atlas, TLAS (Dispatch) | pool, draw-order list, lit records, draw arguments, counters | an emitter |
 | Meshlet candidates (existing, extended) | compute | visible instance list, instances, materials (Dispatch) | opaque and transparent candidate lists, ranges, draw arguments, joint overflow gate, transparent triangle count | always (the transparent part only behind `TRANSPARENCY`) |
-| Transparent order | compute | transparent candidate list, instances (Dispatch) | sorted transparent list | blended or raster-transport material |
 | Transparency | raster, standalone, tile 32×16 | pyramid, depth copy, fog buffers, DDGI atlas, light list, TLAS and intersection table (Fragment); sorted transparent list, final Hi-Z, pool, draw-order list, draw arguments (Object, Mesh) | transparent accumulation (colour), overflow counter | blended or raster-transport material or emitter |
 | Transparency composite | compute | incoming HDR, transparent accumulation (Dispatch) | next HDR version, reactive mask (when the mode needs it) | same as Transparency |
 
