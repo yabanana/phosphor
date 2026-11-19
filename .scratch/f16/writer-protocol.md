@@ -49,6 +49,38 @@ one commit `F16: writer guardrails (B0)`.
      is checked against that header by a unit test;
    - the render-graph lint (`LintMode` in `CompileOptions`) runs in `ctest` on the portable F16 graphs (Transparency, pyramid, depth
      copy, particle and decal passes).
+6. **Trap linter** `tools/f16_trap_lint.sh`: semgrep rules (`tools/semgrep/phosphor-traps.yml`), one per trap the project has
+   measured and recorded, each with a positive and a negative sample file in `tools/semgrep/tests/` (the rule must flag the positive
+   and not the negative; `semgrep --test`). Initial set: mesh indirect arguments or object-stage reads ordered at Vertex instead of
+   Object|Mesh (and ICB consumers at anything but Vertex); a 1D grid for a mesh dispatch without an object stage;
+   `writeTimestampIntoHeap`; `invalidateCounterRange`; `newBuffer` / `newTexture` outside `GpuMemory`; an `MTL4::Compiler` outside the
+   pipeline cache; a compute encoder recorded without a dispatch; a program-scope constant array read in a fragment function;
+   `executeCommandsInBuffer` in a render pass that can be resumed in another command buffer; an indirect execution range; an unbounded
+   kernel loop; MSL `float3` in a struct shared with C++. A finding blocks the ready script; a deliberate exception carries an inline
+   `nosemgrep: <rule> — <ticket id, reason>` and is listed in the writer report.
+7. **Graph snapshots**: for every F16 graph configuration a portable test compiles the graph and compares a text snapshot
+   (`tests/snapshots/f16/<config>.txt`: pass list with culled / fused state, every barrier with producer and consumer stages, transient
+   offsets and alias barriers, the presence or absence of each optional pass), produced from the compiled graph by the existing dump
+   code (`src/rendergraph/graph_dump.h`, `graph_lint.h`, `barrier_plan.h`). A snapshot changes only in the commit that intends it, and
+   the writer report names the changed lines and why. The same test asserts the imageblock capacity predicate for every planned
+   configuration (rows 1–4, tile 32×16, accumulation formats of the modes): a configuration that does not fit fails on the CPU.
+8. **Shared maths** (written by the owning tickets; the protocol requires the form): every F16 formula that the GPU and a reference must
+   agree on lives in one header included by both C++ and MSL, scalar types only, `#pragma clang fp contract(off)` where bit equality
+   is asserted (precedent `src/renderer/cull_math.h`, `transform_math.h`): blending-array insertion and merge and the composite
+   (05, 09b, 10), raster-transport refraction, level of detail, `c^(x/d)` and the coverage term (24–29), the particle hash and
+   integrator (30, 31a), decal projection, fades and analytic gradients (36, 39, 40). Shaders call these functions and never restate a
+   formula. Each header gets doctest property tests on random inputs (at least 10^6 cases where cheap, seeds fixed) against the
+   ticket's reference.
+9. **Early spikes for the two open design risks**, in the B0 window, as measurements in `bench/f16_spike` (spike method of A3: a timebox,
+   a negative control, an `opt-log` entry), not as tickets: (a) primitive raster order of mesh-shader draws into the explicit imageblock
+   (the question 09b's gate answers); (b) linking intersection functions in a mesh pipeline that declares an imageblock (33b's
+   timebox). Their outcome decides, before any brief is written, whether 09b / 33b take the mesh or the indexed route; the gates of
+   09b and 33b still run as written.
+10. **Lean writer builds**: writers configure with `-DPHOSPHOR_BUILD_PIPELINE_ARCHIVE=OFF` (`cmake/PipelineArchive.cmake:33`: no
+   metal-tt archive, several GB, in a writer build; the archive is built only by Opus at merge time), a compiler cache (ccache, whose
+   installation is asked of the owner in B0: it is a download), one shared dependency directory for every worktree
+   (`FETCHCONTENT_BASE_DIR`), `-j4` per writer and a build lock (`tools/build_lock.py`, the GPU lock's model) so at most two heavy
+   builds run at once.
 
 ## 3. Ticket brief
 
@@ -94,7 +126,8 @@ Green only if every item passes; it prints one line per item and exits non-zero 
 2. `ctest --test-dir build/release` and `ctest --test-dir build/f16-asan` (no sanitizer report), Python tests included;
 3. `metal_syntax_check` (Linux-stub type check, run through `tools/syntax_check_macos.sh`, which ticket 01a creates; tickets merged
    before it skip this item and say so) and the macOS MSL compile of every shader target the ticket touches;
-4. clang-tidy on the diff: 0 findings in the enabled checks;
+4. clang-tidy on the diff: 0 findings in the enabled checks; `tools/f16_trap_lint.sh` on the diff: 0 findings (B0 item 6); the graph
+   snapshots and the capacity test unchanged unless the brief intends the change (B0 item 7);
 5. the diff (`git diff phase/f16...HEAD`) touches only the brief's allowed files and sections;
 6. no weakened test: no removed or skipped test case, no changed number in a test assertion, a runner threshold or `tools/testdata/`,
    no new skip marker;
@@ -128,16 +161,46 @@ End of a wave:
 2. Merge of the ticket branches into `phase/f16` in the order of the index, one merge commit per ticket (`<id>: merge (written, not
    verified)`); conflicts resolved by Opus, never by rewriting a ticket's tests.
 3. `code-review` of the wave's diff (correctness level), findings fixed before the GPU runs.
-4. GPU battery under the lock, one process at a time: every gate and negative control of the wave's tickets, then the regression set
-   of the plan (ctest, `metal_syntax_check`, `visual_check` with the graph debug flags, `archive_check`, `hitch_check`, F13/F14
-   corpus, `f15_check`; the D2 band only in quiet windows).
+4. GPU battery under the lock, one process at a time: every gate and negative control of the wave's tickets, then the regression
+   subset the diff selects (section 8, item 2). The full regression set of the plan (ctest, `metal_syntax_check`, `visual_check` with
+   the graph debug flags, `archive_check`, `hitch_check`, F13/F14 corpus, `f15_check`) runs at the milestones only: after waves 5, 9,
+   13 and 15, and in 46. The D2 band only in quiet windows.
 5. A failure is located by ticket (each ticket is its own merge commit: bisect over them); the fix goes back to the same writer
    (continued with its context) with the failing output, unless the cause is an interaction between tickets, which Opus fixes. Each fix
    is committed as soon as it is verified, with its ticket id.
 6. Status per ticket: `written` → `verified` (every gate of the ticket green with its control failing, on this device) or `partial`
    (reported, never ticked). The roadmap is ticked only for verified scope, per `docs/plans/HARDWARE_VALIDATION.md`.
 
-## 8. What this protocol does not do
+## 8. Machine load
+
+1. Writer builds are lean (B0 item 10); the archive, `harvest_pipelines.sh` and every GPU process belong to Opus at merge time.
+2. **Test selection at the end of a wave** (`tools/f16_select_checks.py`, written in B0): a versioned map from source paths to the
+   checks that exercise them (benches of `visual_check`, runner key groups, corpus subsets, F15 keys, `archive_check` when a pipeline
+   descriptor or the harvest changes, `hitch_check` when the graph key or a pipeline request changes). It prints the regression subset
+   for the wave's diff; the unit test of the map fails when a source path under `src/`, `shaders/` or `tools/` is covered by no rule
+   (negative control: a file added outside every rule). A selected subset never replaces the gates of the wave's own tickets, and the
+   milestones (section 7, step 4) run everything, so a regression missed by the map is caught at the next milestone and located by
+   bisect over the per-ticket merge commits.
+3. **Grouped GPU runs**: runner keys that share a rig and a configuration run in one launch with several capture points where the
+   runner supports it (04 decides the format); never two GPU processes at once.
+4. **Unattended correctness runs**: the correctness part of a battery (no timing) may run at night or while the owner is away: AC
+   power, `caffeinate -d`, the GPU lock, battery pacing; results are read the next session. Timing (budgets, D2 band) runs only in
+   quiet-gated windows with no writer, build or agent running.
+
+## 9. Process
+
+1. **Brief review**: before a brief goes to a writer, a fresh subagent (read-only, no context of the planning rounds) checks it against
+   the code at the brief's base: every file:line exists and says what the brief claims, every API exists with the quoted signature,
+   every allowed file is the right one, no step needs a file outside the list. Its findings are fixed in the brief, not passed on.
+2. **Wave pre-mortem**: before writing the briefs of a wave, Opus writes three ways the wave could fail (`.scratch/f16/briefs/wave-N-
+   premortem.md`) and adds a check for each to a brief, a snapshot or the trap linter.
+3. **Running residue ledger** `.scratch/f16/residues.md`: every writer report's deviations, partial items, `later` / TODO notes and
+   unverified points go into it at merge time with ticket id and status; Opus closes or carries each entry at every end of wave. Ticket
+   46's residue audit (rule 1 of `CLAUDE.md`) starts from this ledger and re-reads every task line as before.
+4. **Intermittent failures**: a check that fails and then passes is never re-run until green; it is reproduced and explained first
+   (rule 1), and the explanation goes into the ledger.
+
+## 10. What this protocol does not do
 
 It does not catch GPU synchronisation, barrier, residency or imageblock-capacity errors at compile time: those are found only by the
 tickets' gates and negative controls on the device. It does not authorise new tickets, changed thresholds or F16.5 / F17+ work, and it
