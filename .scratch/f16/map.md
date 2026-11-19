@@ -12,6 +12,9 @@ before any F16 product code, shader, test or runner is written.
 
 ## Notes
 
+- **2026-11-19, owner:** part B runs under `writer-protocol.md` (Sonnet writers only, one brief per ticket,
+  guardrail hooks, sanitizer / clang-tidy / compile-time contracts set up in step B0, verification immediate for waves 1–5 and the
+  design-forking tickets, at the end of the wave for waves 6–15). The local model is not used. Part B still waits for "Sì, implementa".
 - **PAUSED on 2026-11-16 by the owner: planning restarts when F15 is finished
   and merged into `main`.** Banked so far: this map and the four raw code maps
   in `research/code-map/` (subagent sweeps of the F15 tip, not yet verified
