@@ -1,8 +1,8 @@
 # F16 — On-tile transparency, particles, decals (spec)
 
-Status: draft for refinement (owner decisions pending are listed in
-`decisions/00-owner-batch.md`; the values marked **[D01]**, **[D03]**,
-**[D13]** are filled from the spike record)
+Status: refined after the owner decisions of 2026-11-19
+(`decisions/00-owner-batch.md`, all as recommended) and the writers' findings
+(`reviews/writer-findings.md`); subject to the refinement rounds
 Roadmap: F16.1–F16.4 (`docs/ROADMAP.md:716-722`); F16.5 stays a candidate.
 Base: `origin/main` 06750122. Decisions `decisions/01..13`; research
 `research/`; audit `audit.md`; glossary `GLOSSARY.md`; ADR-0001…0007.
@@ -141,20 +141,23 @@ Scenes that use none of this render exactly as before and pay nothing.
    material resolve (with decals), reflection composite: unchanged passes.
 2. Sky and aerial perspective, clouds, froxel fog at the opaque depth:
    unchanged.
-3. Opaque colour pyramid (only while a surface uses the raster transport).
+3. Opaque depth copy (only while a consumer needs it) and opaque colour
+   pyramid (only while a surface uses the raster transport).
 4. Particle simulation kernels (only while the scene has an emitter); they read
-   the final opaque depth of the frame.
+   the opaque depth copy of the frame.
 5. Transparency pass: blended surfaces and raster-transport surfaces back to
-   front by instance, then particles in pool order (back to front); each
-   fragment carries the fog of its own distance; then the Transparency
-   composite over the opaque image.
-6. Reconstruction (native spatial, MetalFX temporal, MetalFX temporal
-   denoised), then post.
+   front by instance in one draw stream, then particles back to front through
+   their draw-order index list; each fragment carries the fog of its own
+   distance; then the Transparency composite over the opaque image.
+6. Reconstruction (native spatial, MetalFX temporal), then post. MetalFX
+   temporal denoised is outside F16 (owner B3): with `--lighting-denoise
+   metalfx` transparents composite with reactive 1 and the raster transport is
+   refused (declared).
 
 The fog of the opaque image is not re-applied after the transparents: a
 transparent fragment of opacity `a`, shaded radiance `C`, at view depth `d`
 contributes `a·(C·T(0,d) + I(0,d))` premultiplied and `1 − a` as
-transmittance (decision 05).
+transmittance; an additive fragment contributes `a·C·T(0,d)` (decision 05).
 
 ### The Transparency pass
 
@@ -167,16 +170,15 @@ transmittance (decision 05).
   target as (premultiplied transparent colour, total transmittance). The pass
   therefore always records work.
 - "Transparency composite", a compute pass, writes the next HDR version at the
-  incoming HDR's size and format: `incoming · T_total + transparent colour`.
-  Where nothing transparent covers a pixel, `T_total` is exactly 1 and the
+  incoming HDR's size and format: `max(incoming · T_total + transparent colour,
+  0)`. Where nothing transparent covers a pixel, `T_total` is exactly 1 and the
   colour exactly 0, so the pixel is bit-identical to the incoming HDR. The
   composite also raises the reactive mask in the mode that needs it.
-  Rationale (F16-S2/S3): the pass's sample length is the explicit rows plus
-  every colour attachment; with the Float32 HDR as attachment, 48 bytes of
-  rows already reach the 64-byte limit with no room for a counter or a second
-  attachment; an RGBA16F accumulation target leaves 8 bytes and removes the
-  copy of the HDR into the pass. The accumulation target is also the
-  premultiplied overlay that the MetalFX denoised route needs.
+  Rationale (F16-S1/S2/S3): the pass's sample length is the explicit rows plus
+  every colour attachment rounded up to 8 bytes; with the Float32 HDR as
+  attachment, 48 bytes of rows reach the 64-byte limit; an RGBA16F
+  accumulation target leaves 8 bytes and removes the copy of the HDR into the
+  pass.
 - The pass, the composite, their pipelines and buffers exist only while the
   scene has a blended material, a raster-transport material or an emitter
   (decision 11).
@@ -184,25 +186,47 @@ transmittance (decision 05).
   meshlet candidate list is built (code behind the reserved constant
   `TRANSPARENCY`) and get their own candidate list with its own capacity and
   overflow word, built back to front by instance (decision 02); their
-  meshlets are tested once against the final Hi-Z of the frame. The visibility
-  object and mesh stages do not change.
+  meshlets are tested once against the final Hi-Z of the frame (conservative:
+  in an overflow frame the Hi-Z holds no meshlet depth and culls nothing). The
+  visibility object and mesh stages do not change.
+- One transparent draw stream with culling off: back faces of single-sided
+  materials are discarded in the fragment (the mirrored-instance rule of F5
+  decides which face is the back face); three per-class draws would force a
+  class-major submission order and break the back-to-front contract beyond
+  4 fragments per pixel.
+- Transparent draws use only final pipelines: while a pipeline compiles its
+  draws are skipped and counted (`transparency.deferred_draws`); the base
+  fallback of `FeaturePipelines` would draw a wrong image (e.g. a specular lobe
+  on an unlit material).
 - Indexed overflow: when either candidate list overflows, the opaque overflow
   fallback skips blended instances (vertex stage) and the Transparency pass
   draws them indexed in that frame. The forced-overflow image equals the
   meshlet image (gate).
-- Cull classes follow F5 (back, back mirrored, none); blended surfaces of
-  double-sided materials draw both faces in one fragment stream.
+- Transparent geometry per pass is capped at 4 M triangles (blended and
+  raster-transport triangles drawn plus two per drawn particle); the excess is
+  not drawn and is counted (`transparency.capped_triangles`) (decision 03).
+
+### Opaque depth copy
+
+"Opaque depth copy": a compute pass that copies the scene depth after the
+indexed overflow fallback into an R32F texture at the depth's size. Consumers:
+the raster transport's foreground test and liquid thickness, soft particles,
+particle collision. Present only while a consumer is present. The Hi-Z is not
+a substitute (half resolution, farthest of 2×2, built before the overflow
+geometry writes depth).
 
 ### Blending array (imageblock contract)
 
 - Multi-layer alpha blending (R57): K = 4 rows per pixel sorted front to back;
   a row is premultiplied colour and transmittance (`half4`, signed colour) and
-  depth (`float`, reverse-Z, 0 = empty). The struct is declared once in a
-  header shared by C++ and MSL as `half4 c[4]` + `float z[4]` (48 bytes,
-  `static_assert`), every member in raster order group 0. Tile size **[D01]**
-  32×16. Sample length of the pass = 48 + 8 (RGBA16F accumulation) = 56 of 64
-  bytes. Rejected by measurement: half-float depth (order dependent within K),
-  2 rows (errors from the third fragment), `rgb9e5` colour (unsigned, coarser).
+  depth (`float`, reverse-Z, 0 = empty). The struct is declared once in
+  `src/renderer/oit_layout.h` (shared C++/MSL) as eight named members
+  `half4 c0..c3; float z0..z3;` (48 bytes, `static_assert`), each with
+  `[[raster_order_group(0)]]` (a group on a nested struct does not order draws,
+  F16-S1). Tile 32×16. Sample length = 48 + 8 (RGBA16F accumulation) = 56 of
+  64 bytes; 32 × 16 × 56 = 28 672 of 32 768. Rejected by measurement:
+  half-float depth (order dependent within K), 2 rows (errors from the third
+  fragment), `rgb9e5` colour (unsigned, coarser).
 - Insertion: ordered insertion by depth (a fragment with a depth equal to a
   stored row goes in front of it); on overflow the two farthest rows merge:
   colour `A_i + A_{i+1}·T_i`, transmittance `T_i·T_{i+1}`, depth of the nearer
@@ -213,12 +237,13 @@ transmittance (decision 05).
   is reported.
 - A discarded fragment leaves the rows unchanged; fragments behind the opaque
   depth are rejected by the depth test before they reach the rows (measured).
-- Capacity: a portable predicate `imageblockFits(tile, explicit bytes, colour
-  attachment bytes)` reproduces the measured limits: sample length = explicit
-  bytes + colour attachment bytes <= 64, and sample length × tile pixels <=
-  32 KiB (decision 01). The graph refuses to compile a pass and the pipeline
-  cache refuses a request that fails it (hard error with the sizes in the
-  message); the executor sets `imageblockSampleLength` from the pipeline. The
+- Capacity: `imageblockFits(tileW, tileH, explicitBytes, colourBytes[])`:
+  `sample = explicit + roundUp8(Σ colour bytes)`, fits iff `sample <= 64` and
+  `tileW · tileH · sample <= 32768` (0 mismatches in 315 measured cases,
+  decision 01). The graph refuses to compile a pass and the pipeline cache
+  refuses a request that fails it (hard error with the sizes in the message);
+  colour formats outside the measured set are refused; the executor sets
+  `imageblockSampleLength` to the maximum over the pass's pipelines. The
   validation layer is not the mechanism: above the limit the GPU draws nothing
   and reports nothing.
 - Ordering guarantee: the GPU runs overlapping fragments of the pass in
@@ -227,123 +252,164 @@ transmittance (decision 05).
   02). With at most 4 fragments per pixel the image is independent of the
   submission order (bit-identical); beyond 4 it is deterministic for a given
   scene, camera and seed, and weakly order dependent.
-- Partial render: **[D03]**.
+- Partial render: no loss of contents observed up to 40 M triangles × 16
+  varyings; the flush could not be provoked (decision 03). The 4 M cap and a
+  fixture at the cap bound the risk.
 
 ### Lighting of transparent fragments (decision 06)
 
-`shadeSurface` in the fragment stage with: the analytic light list (at most
-`transparentLightLimit` local lights, unshadowed), sun visibility by one lite
-shadow ray per fragment when RT is active (CSM lookup when CSM is the shadow
-mode without RT, 1 with shadows off), DDGI irradiance at the fragment when GI
-is on or the declared environment, the resolve-owned ambient specular. No
-ReSTIR, RT reflections, probes, emissive-triangle lights or denoiser.
-Transparent fragments use the pipeline's feature-union specialisation and the
-resolve module rule of F15 (exact module for scenes with material features).
+`shadeSurface` in the fragment stage with: every directional light and at most
+8 local lights nearest to the camera (unshadowed; selected by a new CPU step),
+sun visibility by one lite shadow ray per fragment when RT is active (CSM
+lookup when CSM is the shadow mode without RT, 1 with shadows off), DDGI
+irradiance at the fragment with the geometric normal and the current atlas
+when GI is on, or the declared environment, the resolve-owned ambient specular.
+No ReSTIR, RT reflections, probes, emissive-triangle lights or denoiser.
+Transparent fragments run the fast resolve module (the exact module covers only
+the two resolve kernels) and are listed by `runsShadeSurface`.
+`PipelineDesc::linkedFunctions`, intersection function tables and trace reads
+are extended from compute to the Transparency pipelines (timebox 1 day);
+fallback fixed in advance: blended instances of RT scenes are drawn by the
+indexed vertex + fragment pipeline (the combination F16-S5 proved).
+Texture sampling in the fragment uses raster derivatives (the resolve uses
+analytic ones): untextured fixtures are gated, textured ones reported.
 
 ### Transmission routing and the raster transport (decision 07)
 
 `--transmission rt | probes | raster | auto`; `auto` = `rt` with RT active,
-`probes` otherwise (the F15 behaviour: owner item). A blended transmissive
-material and a liquid always use the raster transport. The raster transport is
-the declared model of decision 07 (one refraction at entry, exit point from
-the thickness hint or from the scene depth for liquids, pyramid sample with a
-roughness level of detail, `c^(x/d)` absorption, foreground test, declared
-fallback off screen). Its fragment contributes the reflection and the signed
-refraction term to one row with a scalar transmittance.
+`probes` otherwise (the F15 behaviour, owner C1); `probes` with `--rt on` is
+refused. A blended transmissive material and a liquid always use the raster
+transport. The routing reaches the GPU as bit 2 of `TRANSPARENCY`
+(`TRANSPARENCY_ROUTE_TRANSMISSIVE`). The raster transport is the declared
+model of decision 07 (one refraction at entry, exit point from the thickness
+hint × instance scale or from the opaque depth copy for liquids, pyramid
+sample with the level of detail `log2(width) · r' · clamp(2·ior − 2, 0, 1)`,
+`r' = (roughness − 0.04)/0.96`, `c^(x/d)` absorption, foreground test with a
+1e-3 view-depth margin, environment fallback over a 0.05 edge band).
+`shadeSurface` returns `transmittedWeight` and omits its own
+environment-along-refraction term behind the constant. The fragment
+contributes the reflection and the signed refraction term to one row with a
+scalar transmittance. Glass on the raster transport stays an opaque hit for
+AO, GI, fog and reflection rays (F15 exclusion (a), owner D4). Dispersion
+(owner C3): three pyramid taps with per-channel ior, raster transport only.
 
-The opaque colour pyramid: RGBA16F, level 0 at render resolution, a declared
-separable downsampling filter per level, built by compute from the fogged
-opaque image; a transient of the graph.
+The opaque colour pyramid: RGBA16F, level 0 at render resolution, separable
+{1, 3, 3, 1}/8 downsampling per level with in-pass dispatch barriers (the Hi-Z
+precedent), built by compute from the fogged opaque image.
 
 ### Reconstruction (decision 04)
 
 Transparents are composed before the upscale in every mode and write neither
 depth nor motion. Native spatial: nothing else. MetalFX temporal (unlit path):
-the resolve raises the reactive mask to `max(existing, min(1 − ΠT,
-reactiveLimit))`. MetalFX temporal denoised: owner item (overlay route with a
-timebox and the fallback "composite with reactive 1; raster transport
-unavailable").
+the composite raises the reactive mask to `max(existing, min(1 − ΠT, 0.9))`.
+MetalFX temporal denoised: excluded (above).
 
 ### Particles (decision 08)
 
-- `ParticleEmitterComponent` → per-frame emitter table (CPU extraction, frame
-  upload ring) with the spawn count of the step.
-- Pool: fixed capacity **[owner, recommended 65 536]**, two ping-pong state
-  buffers of 48-byte particles (position, age, velocity, lifetime, birth index,
-  emitter index and generation, size, flags) and one buffer of 16-byte lit
-  records. Emitter slots carry a generation; a particle whose emitter
-  generation no longer matches dies at the next update.
+- `ParticleEmitterComponent` → emitter table with stable slots and
+  generations, uploaded per frame through the frame upload ring, with the spawn
+  count of the step.
+- Pool: 65 536 by default (option up to 1 048 576), two ping-pong state buffers
+  of 48-byte particles kept in slot order, one buffer of 16-byte lit records,
+  a separate draw-order index list. A particle whose emitter generation no
+  longer matches dies at the next update.
 - Step, in this order, all kernels with bounded loops: update (integrate, age,
   collide, mark dead) → stable compaction → spawn (append in emitter order,
   clamp to capacity, count drops per emitter) → depth ordering (stable counting
-  sort into view-depth slices, back to front; owner item) → lighting.
+  sort into view-depth slices, back to front, into the draw-order list) →
+  lighting.
 - Random numbers: a counter-based hash of (emitter seed, birth index,
-  channel). Fixed timestep in benchmark mode. Pause is a zero timestep.
-- The integrator lives in a header shared by C++ and MSL compiled with
-  contraction off; `--debug-particles N` reads the pool back every N frames and
-  compares it with the CPU re-simulation (count, order, drops, state), exit 1
-  on failure; `--debug-particles-corrupt order|seed|drop` must each fail.
+  channel). Fixed timestep in benchmark mode. Pause is a zero timestep. The
+  integrator and emitter sampling live in a shared C++/MSL header restricted to
+  `+ − ×`, comparisons, integer operations and the precise square root;
+  shapes are rejection sampled, the spread cone uses a CPU-computed
+  `sinSpread`.
+- `--debug-particles N` reads the pool back every N frames and compares it
+  with the CPU re-simulation (count, order, drops for every emitter; state for
+  non-colliding emitters), exit 1 on failure;
+  `--debug-particles-corrupt order|seed|drop` must each fail;
+  `--debug-particles-dump DIR` exports the pool for the image references.
 - Raster: one indirect mesh draw on a 2D grid, a mesh threadgroup per 32
   particles, argument buffer ordered at Object|Mesh, camera-facing quads with
-  an analytic soft disc, optional soft-particle fade against the final Hi-Z
-  level 0 (a texture, never the depth attachment), per-particle fog in the mesh
-  stage, blending-array insertion (alpha) or a row with transmittance 1
-  (additive).
-- Collision: current-frame opaque depth and the geometric-normal guide,
-  thickness window, restitution; none off screen.
+  an analytic soft disc, optional soft fade against the opaque depth copy,
+  per-particle fog in the mesh stage, blending-array insertion (alpha) or a
+  row with transmittance 1 (additive).
+- Lighting (owner E5): isotropic, sun irradiance × lite shadow-ray visibility
+  / 4π + the mean of six axis DDGI irradiances / π, or the declared
+  environment.
+- Collision: against the opaque depth copy, normal from the geometric-normal
+  guide (or three depth taps when the shadow module is absent), thickness
+  window, restitution; none off screen.
 - Declared exclusions: no shadows from particles, not in the TLAS, not light
   sources, no local-light DI, no decals on particles, no motion vectors.
 
 ### Decals (decision 09)
 
 - `DecalComponent` → per-frame table of 128-byte `GPUDecal` records sorted by
-  (sort order, entity id), at most **[owner, recommended 64]**.
-- Decal tile mask: a compute pass writes one 64-bit mask per 16×16 screen tile
-  from the conservative projection of each box; present only with decals.
+  (sort order, entity id), at most 64 (owner F1); decals beyond 64 and free
+  decals under a hierarchy or motion component are rejected and counted.
+- Binding: a `GPUDecalFrame` block (decal and mask addresses, counts, tile
+  grid, ray-differential basis, mip scale) whose GPU address is appended to
+  `FrameConstants` (192 → 200 bytes, flagged); `SurfaceInput` gains the pixel,
+  the instance slot and the geometric normal, read only behind `kDecals`.
+- "Decal rows" (compute, after "Scene transforms"): rows of attached decals
+  take the current instance matrix on the GPU. "Decal tile mask" (compute):
+  one 64-bit mask per 16×16 screen tile from the conservative projection of
+  each box. Both present only with decals.
 - Application: `applyDecals` inside `shadeSurface` after material sampling and
-  before the BSDF, behind the reserved constant `DECALS`; it runs at the three
-  lit-path sites (resolve, guides kernel, indexed-overflow fragments), reads
-  the tile mask at the pixel, iterates set bits in ascending order, tests the
-  world position against the box, uses analytic UV gradients from the pixel's
-  ray differential and the geometric plane, blends colour / roughness /
-  metallic / occlusion linearly per enabled channel and normals as accumulated
-  surface gradients, adds emission in the resolve.
-- A decal attached to an instance follows its transform and applies only to
-  pixels of that instance slot.
+  the tangent-frame block, before the BSDF, behind the reserved constant
+  `DECALS`; it runs at every lit-path entry point (four resolve kernels and the
+  exact-module copies, the guides kernel, the overflow fragments and DI
+  receivers with their `_vc` twins), reads the tile mask at the pixel,
+  iterates set bits in ascending order, tests the world position against the
+  box, uses analytic UV gradients from the pixel's ray differential and the
+  geometric plane, blends colour / roughness / metallic / occlusion linearly
+  per enabled channel and normals as accumulated surface gradients, adds
+  emission to the colour at the resolve and the overflow fragments (never to
+  the guide's DI-integrated emission). Decals are refused with
+  `--tile-resolve` and `--adaptive-shading`.
+- A decal attached to an instance applies only to pixels of that instance slot.
 - Declared exclusions: not on blended surfaces, raster-transport surfaces or
-  particles; not at secondary RT hits; not in the legacy forward path.
+  particles; not at secondary RT hits; not in the legacy forward path; DDGI is
+  not bent by decal normals; with material binning on, decal class pipelines
+  compile on demand (not archived).
 
 ### Rays, shadows, light list (decision 10)
 
 A blended instance is non-opaque; transmitted shadow rays accumulate
-`ln(1 − alpha)` and continue; every other ray type rejects the hit; CSM depth
+`ln(1 − alpha)` and continue; every other ray type rejects the hit; the sun
+kernel with the full payload is served while blended casters exist; CSM depth
 maps exclude blended casters and the transmittance map attenuates by coverage
 while it is active; blended emissive meshes leave the light list. Particles
 are not in the TLAS. Neither RT payload changes size.
 
-### GPU layouts, constants, options (frozen by the first contract tickets)
+### GPU layouts, constants, options (frozen by ticket 02 and ticket 03)
 
 - `src/renderer/gpu_types.h`: `MATERIAL_FLAG_BLEND` (bit 4),
   `MATERIAL_FLAG_SCENE_THICKNESS` (bit 5); `GPUParticle` (48 B),
-  `GPUParticleLit` (16 B), `GPUEmitter`, `GPUDecal` (128 B),
-  `GPUTransparencyParams`, each with a size `static_assert`; no change to
-  `GPUMaterial` size (80 B), `GPUDISurface` (96 B), `RtPayload` (128 B),
-  `RtPayloadLite` (16 B, gains its missing `static_assert`).
+  `GPUParticleLit` (16 B), `GPUEmitter` (208 B), `GPUParticleParams` (192 B),
+  `GPUDecal` (128 B), `GPUDecalFrame` (80 B), `GPUTransparencyParams` (144 B),
+  `GPUOpaquePyramidParams` (32 B), each with a size `static_assert`;
+  `FrameConstants` 192 → 200 B; no change to `GPUMaterial` (80 B),
+  `GPUDISurface` (96 B), `RtPayload` (128 B), `RtPayloadLite` (16 B, gains its
+  missing `static_assert`); `GPUMaterialExt1::pad[0]` holds the dispersion.
 - `src/renderer/oit_layout.h` (new, shared C++/MSL): the blending-array struct,
   K, the tile size, `imageblockFits`.
 - Function constants (reserved, undefined = 0 = absent): `TRANSPARENCY` = 28
-  (bit 0 blended surfaces, bit 1 raster transport), `DECALS` = 29. Index 30
-  stays free. `MAX_FUNCTION_CONSTANTS` 8 → 12; exceeding it is a hard error.
+  (bit 0 blended surfaces, bit 1 raster transport, bit 2 route transmissive),
+  `DECALS` = 29. Index 30 stays free. `MAX_FUNCTION_CONSTANTS` 8 → 12;
+  exceeding it is a hard error.
 - Material description version 1 → 2: `alphaMode` (opaque | mask | blend) in
-  the base block; thickness source (hint | scene depth) in the volume block;
-  version-1 files load unchanged.
-- Options: `--transparency on|off` (off = blended materials rendered opaque as
-  in F15), `--transmission rt|probes|raster|auto`, `--particles on|off`,
-  `--particle-capacity N`, `--particle-sort on|off`, `--decals on|off`,
-  `--oit-debug rows|overflow`, the debug checks above. Defaults: owner item.
-- Report schema 12 → 13: objects `transparency` (pass present, covered pixels,
-  overflow pixels, rows, tile size, deferred draws), `particles` (alive,
-  spawned, dropped, capacity), `decals` (count, tiles touched).
+  the base block; thickness source (hint | scene depth) and dispersion in the
+  volume block; version-1 files load unchanged.
+- Options (defaults approved by the owner): `--transparency on|off` (on),
+  `--transmission rt|probes|raster|auto` (auto), `--particles on|off` (on),
+  `--particle-capacity N` (65 536), `--particle-sort on|off` (on),
+  `--decals on|off` (on), `--oit-debug rows|overflow`, `--debug-oit-order`,
+  `--export-fog DIR`, the debug checks above. On the legacy forward path the
+  report states that transparency is inactive and why.
+- Report schema 12 → 13: objects `transparency`, `particles`, `decals`,
+  `memory.categories` (ticket 03 lists the fields).
 - Support table: one entry per declared approximation and exclusion of this
   spec.
 
@@ -352,17 +418,20 @@ are not in the TLAS. Neither RT payload changes size.
 New pipelines are requested only through `PipelineCache`; the archive grows by
 targeted updates harvested from the F16 fixtures; every ticket that adds a
 pipeline lists its descriptors and runs `archive_check` and `hitch_check`.
-Budget: **[D13]**.
+Budget (owner H3): at most +8 % descriptors (2663 → 2876) and the last CI
+slice offset below 3.8 GB.
 
 ### Graph passes and barriers
 
 | pass | type | reads (stage) | writes | present when |
 |---|---|---|---|---|
+| Decal rows | compute | decal table, instances (Dispatch) | decal rows | an attached decal |
+| Decal tile mask | compute | decal rows (Dispatch) | tile masks | a decal |
+| Opaque depth copy | compute | scene depth after the overflow fallback (Dispatch) | R32F depth copy | a consumer (raster transport, liquid, soft or colliding emitter) |
 | Opaque colour pyramid | compute | incoming HDR (Dispatch) | pyramid mips | raster transport in the scene |
-| Particle update / compaction / spawn / order / lighting | compute | emitter table, final Hi-Z, normal guide, DDGI atlas, TLAS (Dispatch) | pool, lit records, draw arguments, counters | an emitter in the scene |
-| Decal tile mask | compute | decal table (Dispatch) | tile masks | a decal in the scene |
-| Transparent candidates | compute | visible instance list, instances, materials (Dispatch) | transparent candidate list, ranges, draw arguments, overflow word | blended or raster-transport material |
-| Transparency | raster, standalone, tile 32×16 | pyramid, fog buffers, DDGI atlas, light list (Fragment); TLAS and intersection table (Fragment); transparent candidates, final Hi-Z, pool, draw arguments (Object, Mesh) | transparent accumulation (colour), overflow counter | blended or raster-transport material or emitter |
+| Particle update / compaction / spawn / order / lighting | compute | emitter table, depth copy, normal guide, DDGI atlas, TLAS (Dispatch) | pool, draw-order list, lit records, draw arguments, counters | an emitter |
+| Transparent candidates | compute | visible instance list, instances, materials, final Hi-Z (Dispatch) | transparent candidate list, ranges, draw arguments, overflow word, triangle count | blended or raster-transport material |
+| Transparency | raster, standalone, tile 32×16 | pyramid, depth copy, fog buffers, DDGI atlas, light list, TLAS and intersection table (Fragment); transparent candidates, pool, draw-order list, draw arguments (Object, Mesh) | transparent accumulation (colour), overflow counter | blended or raster-transport material or emitter |
 | Transparency composite | compute | incoming HDR, transparent accumulation (Dispatch) | next HDR version, reactive mask (when the mode needs it) | same as Transparency |
 
 Rules that apply: mesh indirect arguments and object-stage reads of compute
@@ -406,18 +475,21 @@ mask is consumed by compute kernels (Dispatch) and by the overflow fragments
 - Scenes without blended materials, raster transport, emitters and decals:
   0 px on `visual_check`, the F13/F14 corpus and `f15_check` states unchanged,
   Sponza D2 inside the band, pipeline descriptors byte-identical.
-- With `--transparency off` every existing image is 0 px, including the two
+- With `--transparency off` every existing image is 0 px, including the four
   corpus models with blended materials.
-- New baselines, decided by the owner: ClearCoatTest and DiffuseTransmissionTest
-  with transparency on.
-- Within F16: the identities of decision 12 (OIT-2, DEC-1, DEC-3, PAR-1), each
-  stated within one resolve module.
+- New baselines decided by the owner (G1, 2026-11-19): ClearCoatTest,
+  DiffuseTransmissionTest, IridescenceDielectricSpheres and
+  IridescenceMetallicSpheres with transparency on.
+- Within F16: the identities of decision 12 (OIT-2, DEC-1, DEC-3, PAR-1,
+  SHD-3), each stated within one resolve module.
 
 ## Budgets
 
-**[D13]** (decision 13: Sponza D2 band, per-feature budgets on named fixtures
-in ms and MiB, archive growth; proposed from the spike record, fixed by the
-owner).
+Frozen by the owner on 2026-11-19 (decision 13): Sponza D2 band (5-replica
+paired rotation, median of the per-replica GPU p95 deltas <= 0.10 ms against
+main 06750122, absolute <= 16.67 ms, quiet gate), per-feature budgets on named
+fixtures in ms and MiB, archive growth, no growth of `GPUMaterial`,
+`GPUDISurface` and the RT payloads.
 
 ## Declared approximations (support table)
 
@@ -426,7 +498,8 @@ owner).
 2. Transparent lighting: the reduced light set of decision 06; single
    unfiltered shadow ray; lite rays see glass as opaque.
 3. No aerial perspective on transparent fragments; no transparents inside or
-   above the cloud layer.
+   above the cloud layer; MetalFX temporal denoised: transparents with reactive
+   1, raster transport refused.
 4. Raster transport: the model of decision 07 (one refraction, thickness
    hint, no transparents in the refraction, scalar transmittance for what is
    behind).
@@ -437,12 +510,17 @@ owner).
 8. Blended surfaces: invisible to reflection, GI, AO and fog rays; coverage
    shadows only through transmitted shadow rays and the transmittance map.
 9. Legacy forward path: blended materials opaque, no decals, no particles.
+10. Partial render with an explicit imageblock: no loss observed, flush not
+    reproducible; transparent geometry capped at 4 M triangles per pass.
+11. Particle lighting isotropic (no normal); decal normals do not bend DDGI.
 
 ## Out of Scope
 
 - F16.5 (simulated volumetric smoke and fire) unless promoted.
 - Moment-based OIT (OPT-7.6), fully on-tile OIT and decals (OPT-7.9): unselected
   candidates of the OPT catalogue.
+- MetalFX temporal denoised with transparents (owner B3); capsule collision;
+  angle-faded decals; authoring file formats for emitters and decals.
 - The F15 follow-ups (`combo-all-lobes-env`, chess subsurface bound,
   `aniso-narrow-sun`, archive build time, spot falloff on secondary paths),
   the rough-glass history and virtual-image reprojection unless the owner puts
