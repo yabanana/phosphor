@@ -203,3 +203,11 @@ if(PYTHON3_EXECUTABLE)
         message(STATUS "khronos_corpus_verify skipped: no fetched corpus at ${KHRONOS_CORPUS_DIR}")
     endif()
 endif()
+
+# F16 (layout rule, .scratch/f16/b0-spec.md §6.2): one registration file per ticket or B0 component in tests/f16/,
+# included in name order, so parallel writers never edit this file.
+file(GLOB F16_TEST_REGISTRATIONS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/f16/*.cmake)
+list(SORT F16_TEST_REGISTRATIONS)
+foreach(f16_registration IN LISTS F16_TEST_REGISTRATIONS)
+    include(${f16_registration})
+endforeach()
