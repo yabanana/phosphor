@@ -20,7 +20,12 @@ if [[ "${F16_BUILD_INNER:-}" == "1" ]]; then
     echo "f16_build: log $log"
     cd "$root"
     rc=0
-    cmake --build --preset "$preset" "$@" >"$log" 2>&1 || rc=$?
+    # Configure once (offline presets) when the preset's build directory has no cache yet.
+    # Every F16 preset's binaryDir is build/<preset name> (CMakePresets.json).
+    if [[ ! -f "$root/build/$preset/CMakeCache.txt" ]]; then
+        cmake --preset "$preset" >"$log" 2>&1 || rc=$?
+    fi
+    [[ $rc -eq 0 ]] && { cmake --build --preset "$preset" "$@" >>"$log" 2>&1 || rc=$?; }
     if [[ $rc -ne 0 ]]; then
         echo "f16_build: FAILED (exit $rc), last lines of the log:" >&2
         tail -n 40 "$log" >&2
