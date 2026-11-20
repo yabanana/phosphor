@@ -375,3 +375,16 @@ brief (§3.2), binding checks from `phase/f16` and automatic violation detection
   (13b-0 split) is not triggered.
 - D6: green after four harness fixes (`reviews/b0-d6-dryrun.md`).
 
+## 14. B0 status (2026-11-20)
+
+Built and verified on phosphor/f16 (merges 26842f1f lint, 34f77f9c diagnostics, c85f45b4 lock/watch/audit, c1af35c7 and 841e156f
+spikes, 48699f1d `--debug-shader-log`), each piece with its negative controls: presets and the offline dependency cache;
+`PHOSPHOR_SANITIZE` (project targets) and `PHOSPHOR_NO_GPU_RUN` (exit 97, `nm`-checked); D08 fixed red→green under ASan; run records,
+collectors and triage (verified on real ASan, junit, `.ips`, shader-validation lines); trap linter and clang-tidy on added lines;
+heavy lock, build wrapper, GPU-process watch (0.25 s), writer audit (main-checkout edits are warnings); brief parser, gate runner
+(cwd = ticket worktree, controls state why they fail), binding ready script (canonical copy, junit outcome, HEAD fixed during the run,
+ignored files refused); `f16_names.h`; spikes D1–D3, D5a–D5b on the M5; D6 dry run green; `--debug-shader-log` through the full
+process (brief B0: writer, audit, canonical ready, gate on the M5, identity 0 px on 8 benches under validation, at the merge and again
+at the phase tip after the review fixes). Code review of the B0 range: 8 findings, 6 fixed, 1 no change needed, 1 declared.
+Residues: `.scratch/f16/residues.md`. Not part of B0: the 64 tickets (wave 1 starts with 01a).
+
