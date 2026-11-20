@@ -129,7 +129,7 @@ the brief's rules, and **binding checks and automatic violation detection run by
 
 ### 3.2 Rules stated in the brief (the writer's contract)
 
-- Bash only in these forms: `tools/f16_build.sh <preset>`, `tools/f16_ticket_ready.sh <id> [--red]`, `ctest --test-dir
+- Bash only in these forms: `tools/f16_build.sh <preset>`, `python3 -I tools/f16_ticket_ready.py <id> [--red]`, `ctest --test-dir
   build/f16-writer[-asan] [-R …] [-j ≤4]`, `python3 -I tools/test_*.py` / `tests/test_*.py` (or `uv run --offline` of them), `git
   add|commit|diff|log|show|status|blame|rev-parse|merge-base|branch --show-current` inside the slot, `rg`, `fd`, `ls`, `cat`, `head`,
   `tail`, `wc`, `jq`, `sed -n`, `diff`, `xcrun metal -fsyntax-only`. Never: any GPU process or runner, `MTL_*` variables, push, fetch,
@@ -137,6 +137,9 @@ the brief's rules, and **binding checks and automatic violation detection run by
 - Edit / Write only in the brief's `allow:` files and `allow-section:` regions and the report file `<id>-report.md`.
 - Builds only through `tools/f16_build.sh`, which takes the heavy-lock slot (§4.1).
 - End: run the ready script; commit; write the report; if blocked, commit `<id>: WIP (blocked)` and say why.
+- Long commands (the ready script, builds, ctest) run with the Bash tool's background option; the writer waits for the completion
+  notification and never polls (no `sleep` loops, no `pgrep`, no Monitor loops). Output goes only to files inside the slot.
+  (D6 finding, 2026-11-20.)
 
 ### 3.3 Mechanical prevention (in the build, independent of the writer's behaviour)
 
@@ -146,7 +149,7 @@ the brief's rules, and **binding checks and automatic violation detection run by
 - The writer presets never build the archive (`PHOSPHOR_BUILD_PIPELINE_ARCHIVE=OFF`) and never run `harvest_pipelines.sh`.
 Protected paths (a diff touching them is refused at merge): `.scratch/f16/{decisions,issues}/**`, the briefs except the report file,
 `build/reference*/**`, `tools/testdata/**/*threshold*`, `tools/f16_thresholds.json`, `shaders/pipelines.mtl4-json`,
-`docs/ROADMAP.md`, `CLAUDE.md`, `tools/f16_ticket_ready.sh`, `tools/f16_writer_audit.sh`, `tools/f16_triage*`, `tools/semgrep/**`,
+`docs/ROADMAP.md`, `CLAUDE.md`, `tools/f16_ticket_ready.py`, `tools/f16_writer_audit.sh`, `tools/f16_triage*`, `tools/semgrep/**`,
 `.clang-tidy`, `CMakePresets.json`, `.claude/**` paths of the repository.
 
 ### 3.4 Binding checks and violation detection (Opus, automatic)
@@ -244,7 +247,7 @@ gates:
 ```
 The ticket wins on behaviour, gates and thresholds; the owner-approved layout rules (§6.2) win on file location, mapped by `layout-map`.
 
-### 5.2 Ready script (`tools/f16_ticket_ready.sh <id>`, canonical copy)
+### 5.2 Ready script (`tools/f16_ticket_ready.py <id>`, canonical copy)
 
 1. scope: clean tree, branch `f16/<id>`, base ancestor, diff only in `allow` / `allow-section` / `allow-test-change` hunks; existing
    test files append-only outside `allow-test-change`;

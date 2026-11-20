@@ -48,6 +48,31 @@ ASSERTION = re.compile(r'\b(CHECK|REQUIRE|CHECK_[A-Z_]+|REQUIRE_[A-Z_]+|assert[A
 CO_AUTHOR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
 
 
+def junit_outcome(path):
+    """(failed, skipped, executed) test-name sets from a CTest --output-junit file.
+
+    CTest writes status="fail" with a <failure> child for a failed test, <skipped> (status "notrun") for a test that exited
+    with its SKIP_RETURN_CODE, and status "notrun" without <skipped> for a test that could not start (a failure)."""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(path).getroot()
+    suite = root if root.tag == 'testsuite' else root.find('testsuite')
+    failed, skipped, executed = set(), set(), set()
+    for case in suite.findall('testcase') if suite is not None else []:
+        name, status, tags = case.get('name'), case.get('status'), {k.tag for k in case}
+        if 'skipped' in tags:
+            skipped.add(name)
+        elif status == 'fail' or 'failure' in tags or 'error' in tags or status == 'notrun':
+            failed.add(name)
+            executed.add(name)
+        else:
+            executed.add(name)
+    return failed, skipped, executed
+
+
+def progress(message):
+    print(f'f16_ticket_ready: {time.strftime("%H:%M:%S")} {message}', flush=True)
+
+
 class Ready:
     def __init__(self, repo, ticket, brief, out, runner=None):
         self.repo, self.ticket, self.brief, self.out = Path(repo), ticket, brief, Path(out)
@@ -172,6 +197,7 @@ class Ready:
 
     # ---- items 3-6 -------------------------------------------------------------------------------------------
     def tool(self, item, cmd, cls):
+        progress(f'{item}: {" ".join(map(str, cmd[:3]))}')
         result = self.run(cmd)
         log = self.out / f'{item}.log'
         log.write_text((result.stdout or '') + (result.stderr or ''))
@@ -180,28 +206,40 @@ class Ready:
         self.ok(item)
         return None
 
-    def ctest(self, build, label):
+    def ctest(self, build, label, regex=None):
         junit = self.out / f'ctest-{label}.xml'
-        result = self.run(['ctest', '--test-dir', build, '--output-junit', str(junit), '-j', '4', '--output-on-failure'])
+        junit.unlink(missing_ok=True)
+        cmd = ['ctest', '--test-dir', build, '--output-junit', str(junit.resolve()), '-j', '4', '--output-on-failure']
+        if regex:
+            cmd += ['-R', regex]
+        result = self.run(cmd)
         (self.out / f'ctest-{label}.log').write_text((result.stdout or '') + (result.stderr or ''))
-        failed = re.findall(r'^\s*\d+ - (\S+) \(Failed|Exception|Timeout|SEGFAULT|Subprocess aborted\)', result.stdout or '', re.M)
-        names = set(re.findall(r'^\s*\d+ - (\S+) \(', result.stdout or '', re.M)) if result.returncode else set()
         listed = set(re.findall(r'Test\s+#\d+:\s+(\S+)', self.run(['ctest', '--test-dir', build, '-N']).stdout or ''))
-        return result.returncode, names or set(failed), listed, junit
+        if not junit.exists():
+            return result.returncode, {f'<ctest {label} produced no junit>'}, set(), listed
+        failed, skipped, executed = junit_outcome(junit)
+        return result.returncode, failed, executed, listed
 
     def check_ctest(self, red_mode=False):
         allowed = set(self.brief.get('base_red', []))
         deferred = {t for d in self.brief.get('deferred_to_merge', []) for t in d['tests']}
-        all_failed, listed_all = set(), set()
-        for build, label in (('build/f16-writer', 'release'), ('build/f16-writer-asan', 'asan')):
-            code, failed, listed, junit = self.ctest(build, label)
+        all_failed, listed_all, executed_all = set(), set(), set()
+        # Release: every registered test. ASan: only the compiled test executable (sanitizers instrument compiled code;
+        # the Python tests already ran in the Release pass).
+        for build, label, regex in (('build/f16-writer', 'release', None), ('build/f16-writer-asan', 'asan', '^phosphor_tests$')):
+            progress(f'ctest {label}')
+            code, failed, executed, listed = self.ctest(build, label, regex)
             all_failed |= failed
             listed_all |= listed
+            executed_all |= executed
         if red_mode:
             return all_failed
         missing = [t for t in self.brief['tests'] if t not in listed_all]
         if missing:
             return self.fail('tests', 'test-failure', f'tests named by the brief are not registered: {missing}')
+        not_run = [t for t in self.brief['tests'] if t not in executed_all]
+        if not_run:
+            return self.fail('tests', 'test-failure', f'tests named by the brief were skipped or not run: {not_run}')
         unexpected = sorted(all_failed - allowed - deferred)
         if unexpected:
             return self.fail('ctest', 'test-failure', f'failing tests: {unexpected}',
@@ -291,7 +329,16 @@ def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None):
 
 
 def self_test():
-    """Scope, weakening and hygiene checks on a throwaway repository (no builds)."""
+    """Scope, weakening and hygiene checks on a throwaway repository (no builds), and the CTest junit reading."""
+    with tempfile.TemporaryDirectory() as folder:
+        xml = Path(folder) / 'ctest.xml'
+        xml.write_text('<?xml version="1.0"?><testsuite tests="4">'
+                       '<testcase name="ok" status="run"><system-out/></testcase>'
+                       '<testcase name="bad" status="fail"><failure message="x"/><system-out/></testcase>'
+                       '<testcase name="skip77" status="notrun"><skipped message="SKIP_RETURN_CODE=77"/><system-out/></testcase>'
+                       '<testcase name="missing" status="notrun"><system-out/></testcase></testsuite>')
+        failed, skipped, executed = junit_outcome(xml)
+        assert failed == {'bad', 'missing'} and skipped == {'skip77'} and 'skip77' not in executed and 'ok' in executed, (failed, skipped)
     with tempfile.TemporaryDirectory() as folder:
         repo = Path(folder)
         g = lambda *a: subprocess.run(['git', *a], cwd=repo, check=True, capture_output=True, text=True).stdout
