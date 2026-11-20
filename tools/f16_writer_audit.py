@@ -235,7 +235,10 @@ def check(snap, brief_base, watch_log, lock_log, ips_dir, set_path):
         fail("ips", "ips directory %s does not exist" % ips_dir)
 
     if watch_log:
-        offs = gpw.offenders_between(watch_log, since, until)
+        # Re-judge every logged offender with the CURRENT process set (the set is versioned; a watch started with an
+        # older, over-broad set must not fail a writer for a process the set no longer calls a GPU process).
+        offs = [o for o in gpw.offenders_between(watch_log, since, until)
+                if gpw.match_process(o.get("comm", ""), o.get("args", ""), gset)]
         for o in offs:
             fail("gpu-watch", "%s pid %s (%s) seen %s: %s" % (o.get("match"), o.get("pid"), o.get("comm"),
                                                            o.get("seen_utc"), o.get("args", "")[:160]))

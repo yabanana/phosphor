@@ -137,7 +137,9 @@
    "name": "rt_archive_reload_check.py"
   },
   {
-   "name": "f16_band.py"
+   "name": "f16_band.py",
+   "args_regex": "(^|\\s)run(\\s).*--arm[ =][^ ]*=([^ ,]*/)?(phosphor|soc_bench|[A-Za-z0-9]+_spike)(\\s|,|$)",
+   "comment": "wave 1: only a run whose arm is a real GPU binary; the unit tests run it with fake binaries"
   },
   {
    "name": "agx_link_stress.py"

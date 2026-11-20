@@ -161,3 +161,18 @@ class WatchProcessTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class F16BandEntryTest(unittest.TestCase):
+    """Wave 1: f16_band.py counts as a GPU process only when an arm is a real GPU binary."""
+
+    def test_fake_arms_do_not_match_real_arms_do(self):
+        import gpu_process_watch as gpw
+        gset = gpw.load_set(os.path.join(os.path.dirname(os.path.abspath(__file__)), "f16_gpu_process_set.json"))
+        py = "/usr/bin/python3 -I /repo/tools/f16_band.py"
+        fake = py + " run --out /tmp/o --arm a=/tmp/x/fake_a --arm b=/tmp/x/fake_b --rest 0"
+        real = py + " run --out /tmp/o --arm base=/w/build/release/phosphor --arm cost=/w/build/release/phosphor,--debug-gpu-cost,64"
+        summ = py + " summarize --out /tmp/o"
+        self.assertIsNone(gpw.match_process("python3", fake, gset))
+        self.assertIsNone(gpw.match_process("python3", summ, gset))
+        self.assertIsNotNone(gpw.match_process("python3", real, gset))   # control: a real band run is a GPU process
+
