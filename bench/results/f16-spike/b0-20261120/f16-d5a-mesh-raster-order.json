@@ -1,0 +1,1703 @@
+{
+ "benchmarks": [
+  {
+   "gpu": {
+    "active_share": 0.3002166844582031,
+    "mean_mhz": 696.436224455881,
+    "top_state_share": 0.12585380303141622,
+    "watts": 0.9047807723793267
+   },
+   "id": "F16-D5a",
+   "metrics": [
+    {
+     "higher_is_better": false,
+     "name": "sample_length.mesh_insertion",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      56.0
+     ],
+     "unit": "bytes",
+     "value": 56.0,
+     "within": {
+      "cv": 0.0,
+      "max": 56.0,
+      "mean": 56.0,
+      "median": 56.0,
+      "min": 56.0,
+      "n": 1,
+      "p10": 56.0,
+      "p90": 56.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "sample_length.vertex_insertion",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      56.0
+     ],
+     "unit": "bytes",
+     "value": 56.0,
+     "within": {
+      "cv": 0.0,
+      "max": 56.0,
+      "mean": 56.0,
+      "median": 56.0,
+      "min": 56.0,
+      "n": 1,
+      "p10": 56.0,
+      "p90": 56.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "mesh_pipeline_created",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "no_rog_library_compiles",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "bool",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-multi.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0021635961511492496
+     ],
+     "unit": "linear",
+     "value": 0.0021635961511492496,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0021635961511492496,
+      "mean": 0.0021635961511492496,
+      "median": 0.0021635961511492496,
+      "min": 0.0021635961511492496,
+      "n": 1,
+      "p10": 0.0021635961511492496,
+      "p90": 0.0021635961511492496
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-multi.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0007869505057148999
+     ],
+     "unit": "linear",
+     "value": 0.0007869505057148999,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0007869505057148999,
+      "mean": 0.0007869505057148999,
+      "median": 0.0007869505057148999,
+      "min": 0.0007869505057148999,
+      "n": 1,
+      "p10": 0.0007869505057148999,
+      "p90": 0.0007869505057148999
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-multi.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "linear",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-multi.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-multi.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-single.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0021635961511492496
+     ],
+     "unit": "linear",
+     "value": 0.0021635961511492496,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0021635961511492496,
+      "mean": 0.0021635961511492496,
+      "median": 0.0021635961511492496,
+      "min": 0.0021635961511492496,
+      "n": 1,
+      "p10": 0.0021635961511492496,
+      "p90": 0.0021635961511492496
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-single.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0007869505057148999
+     ],
+     "unit": "linear",
+     "value": 0.0007869505057148999,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0007869505057148999,
+      "mean": 0.0007869505057148999,
+      "median": 0.0007869505057148999,
+      "min": 0.0007869505057148999,
+      "n": 1,
+      "p10": 0.0007869505057148999,
+      "p90": 0.0007869505057148999
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-single.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "linear",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-single.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-single.P1",
+     "params": {
+      "P": 1.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-multi.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0018856175295196564
+     ],
+     "unit": "linear",
+     "value": 0.0018856175295196564,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0018856175295196564,
+      "mean": 0.0018856175295196564,
+      "median": 0.0018856175295196564,
+      "min": 0.0018856175295196564,
+      "n": 1,
+      "p10": 0.0018856175295196564,
+      "p90": 0.0018856175295196564
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-multi.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.000651040599352885
+     ],
+     "unit": "linear",
+     "value": 0.000651040599352885,
+     "within": {
+      "cv": 0.0,
+      "max": 0.000651040599352885,
+      "mean": 0.000651040599352885,
+      "median": 0.000651040599352885,
+      "min": 0.000651040599352885,
+      "n": 1,
+      "p10": 0.000651040599352885,
+      "p90": 0.000651040599352885
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-multi.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "linear",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-multi.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-multi.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-single.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0018856175295196564
+     ],
+     "unit": "linear",
+     "value": 0.0018856175295196564,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0018856175295196564,
+      "mean": 0.0018856175295196564,
+      "median": 0.0018856175295196564,
+      "min": 0.0018856175295196564,
+      "n": 1,
+      "p10": 0.0018856175295196564,
+      "p90": 0.0018856175295196564
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-single.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.000651040599352885
+     ],
+     "unit": "linear",
+     "value": 0.000651040599352885,
+     "within": {
+      "cv": 0.0,
+      "max": 0.000651040599352885,
+      "mean": 0.000651040599352885,
+      "median": 0.000651040599352885,
+      "min": 0.000651040599352885,
+      "n": 1,
+      "p10": 0.000651040599352885,
+      "p90": 0.000651040599352885
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-single.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "linear",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-single.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-single.P2",
+     "params": {
+      "P": 2.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-multi.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0012008051303440404
+     ],
+     "unit": "linear",
+     "value": 0.0012008051303440404,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0012008051303440404,
+      "mean": 0.0012008051303440404,
+      "median": 0.0012008051303440404,
+      "min": 0.0012008051303440404,
+      "n": 1,
+      "p10": 0.0012008051303440404,
+      "p90": 0.0012008051303440404
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-multi.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.00044130178130527857
+     ],
+     "unit": "linear",
+     "value": 0.00044130178130527857,
+     "within": {
+      "cv": 0.0,
+      "max": 0.00044130178130527857,
+      "mean": 0.00044130178130527857,
+      "median": 0.00044130178130527857,
+      "min": 0.00044130178130527857,
+      "n": 1,
+      "p10": 0.00044130178130527857,
+      "p90": 0.00044130178130527857
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-multi.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "linear",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-multi.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-multi.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-single.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0012008051303440404
+     ],
+     "unit": "linear",
+     "value": 0.0012008051303440404,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0012008051303440404,
+      "mean": 0.0012008051303440404,
+      "median": 0.0012008051303440404,
+      "min": 0.0012008051303440404,
+      "n": 1,
+      "p10": 0.0012008051303440404,
+      "p90": 0.0012008051303440404
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-single.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.00044130178130527857
+     ],
+     "unit": "linear",
+     "value": 0.00044130178130527857,
+     "within": {
+      "cv": 0.0,
+      "max": 0.00044130178130527857,
+      "mean": 0.00044130178130527857,
+      "median": 0.00044130178130527857,
+      "min": 0.00044130178130527857,
+      "n": 1,
+      "p10": 0.00044130178130527857,
+      "p90": 0.00044130178130527857
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-single.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "linear",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-single.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-single.P3",
+     "params": {
+      "P": 3.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-multi.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0018073034176033786
+     ],
+     "unit": "linear",
+     "value": 0.0018073034176033786,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0018073034176033786,
+      "mean": 0.0018073034176033786,
+      "median": 0.0018073034176033786,
+      "min": 0.0018073034176033786,
+      "n": 1,
+      "p10": 0.0018073034176033786,
+      "p90": 0.0018073034176033786
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-multi.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.00048434462151665357
+     ],
+     "unit": "linear",
+     "value": 0.00048434462151665357,
+     "within": {
+      "cv": 0.0,
+      "max": 0.00048434462151665357,
+      "mean": 0.00048434462151665357,
+      "median": 0.00048434462151665357,
+      "min": 0.00048434462151665357,
+      "n": 1,
+      "p10": 0.00048434462151665357,
+      "p90": 0.00048434462151665357
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-multi.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "linear",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-multi.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-multi.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-single.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0018073034176033786
+     ],
+     "unit": "linear",
+     "value": 0.0018073034176033786,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0018073034176033786,
+      "mean": 0.0018073034176033786,
+      "median": 0.0018073034176033786,
+      "min": 0.0018073034176033786,
+      "n": 1,
+      "p10": 0.0018073034176033786,
+      "p90": 0.0018073034176033786
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-single.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.00048434462151665357
+     ],
+     "unit": "linear",
+     "value": 0.00048434462151665357,
+     "within": {
+      "cv": 0.0,
+      "max": 0.00048434462151665357,
+      "mean": 0.00048434462151665357,
+      "median": 0.00048434462151665357,
+      "min": 0.00048434462151665357,
+      "n": 1,
+      "p10": 0.00048434462151665357,
+      "p90": 0.00048434462151665357
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-single.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "linear",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-single.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-single.P4",
+     "params": {
+      "P": 4.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-multi.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.24856630497889265
+     ],
+     "unit": "linear",
+     "value": 0.24856630497889265,
+     "within": {
+      "cv": 0.0,
+      "max": 0.24856630497889265,
+      "mean": 0.24856630497889265,
+      "median": 0.24856630497889265,
+      "min": 0.24856630497889265,
+      "n": 1,
+      "p10": 0.24856630497889265,
+      "p90": 0.24856630497889265
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-multi.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.07396859987981867
+     ],
+     "unit": "linear",
+     "value": 0.07396859987981867,
+     "within": {
+      "cv": 0.0,
+      "max": 0.07396859987981867,
+      "mean": 0.07396859987981867,
+      "median": 0.07396859987981867,
+      "min": 0.07396859987981867,
+      "n": 1,
+      "p10": 0.07396859987981867,
+      "p90": 0.07396859987981867
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-multi.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.248046875
+     ],
+     "unit": "linear",
+     "value": 0.248046875,
+     "within": {
+      "cv": 0.0,
+      "max": 0.248046875,
+      "mean": 0.248046875,
+      "median": 0.248046875,
+      "min": 0.248046875,
+      "n": 1,
+      "p10": 0.248046875,
+      "p90": 0.248046875
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-multi.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "bool",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-multi.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.mesh-single.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.24856630497889265
+     ],
+     "unit": "linear",
+     "value": 0.24856630497889265,
+     "within": {
+      "cv": 0.0,
+      "max": 0.24856630497889265,
+      "mean": 0.24856630497889265,
+      "median": 0.24856630497889265,
+      "min": 0.24856630497889265,
+      "n": 1,
+      "p10": 0.24856630497889265,
+      "p90": 0.24856630497889265
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_rmse.mesh-single.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.07396859987981867
+     ],
+     "unit": "linear",
+     "value": 0.07396859987981867,
+     "within": {
+      "cv": 0.0,
+      "max": 0.07396859987981867,
+      "mean": 0.07396859987981867,
+      "median": 0.07396859987981867,
+      "min": 0.07396859987981867,
+      "n": 1,
+      "p10": 0.07396859987981867,
+      "p90": 0.07396859987981867
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_dependence.mesh-single.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.248046875
+     ],
+     "unit": "linear",
+     "value": 0.248046875,
+     "within": {
+      "cv": 0.0,
+      "max": 0.248046875,
+      "mean": 0.248046875,
+      "median": 0.248046875,
+      "min": 0.248046875,
+      "n": 1,
+      "p10": 0.248046875,
+      "p90": 0.248046875
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_orders.mesh-single.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "bool",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.mesh-single.P8",
+     "params": {
+      "P": 8.0
+     },
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.dense.mesh-multi.random",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.28234676455505747
+     ],
+     "unit": "linear",
+     "value": 0.28234676455505747,
+     "within": {
+      "cv": 0.0,
+      "max": 0.28234676455505747,
+      "mean": 0.28234676455505747,
+      "median": 0.28234676455505747,
+      "min": 0.28234676455505747,
+      "n": 1,
+      "p10": 0.28234676455505747,
+      "p90": 0.28234676455505747
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.dense.mesh-multi.random",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.dense.mesh-single.random",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.28234676455505747
+     ],
+     "unit": "linear",
+     "value": 0.28234676455505747,
+     "within": {
+      "cv": 0.0,
+      "max": 0.28234676455505747,
+      "mean": 0.28234676455505747,
+      "median": 0.28234676455505747,
+      "min": 0.28234676455505747,
+      "n": 1,
+      "p10": 0.28234676455505747,
+      "p90": 0.28234676455505747
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.dense.mesh-single.random",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.dense.mesh-multi.back_to_front",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0037020436169497017
+     ],
+     "unit": "linear",
+     "value": 0.0037020436169497017,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0037020436169497017,
+      "mean": 0.0037020436169497017,
+      "median": 0.0037020436169497017,
+      "min": 0.0037020436169497017,
+      "n": 1,
+      "p10": 0.0037020436169497017,
+      "p90": 0.0037020436169497017
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.dense.mesh-multi.back_to_front",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.dense.mesh-single.back_to_front",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0037020436169497017
+     ],
+     "unit": "linear",
+     "value": 0.0037020436169497017,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0037020436169497017,
+      "mean": 0.0037020436169497017,
+      "median": 0.0037020436169497017,
+      "min": 0.0037020436169497017,
+      "n": 1,
+      "p10": 0.0037020436169497017,
+      "p90": 0.0037020436169497017
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.dense.mesh-single.back_to_front",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.dense.mesh-multi.front_to_back",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.004038851520791642
+     ],
+     "unit": "linear",
+     "value": 0.004038851520791642,
+     "within": {
+      "cv": 0.0,
+      "max": 0.004038851520791642,
+      "mean": 0.004038851520791642,
+      "median": 0.004038851520791642,
+      "min": 0.004038851520791642,
+      "n": 1,
+      "p10": 0.004038851520791642,
+      "p90": 0.004038851520791642
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.dense.mesh-multi.front_to_back",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "err_max.dense.mesh-single.front_to_back",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.004038851520791642
+     ],
+     "unit": "linear",
+     "value": 0.004038851520791642,
+     "within": {
+      "cv": 0.0,
+      "max": 0.004038851520791642,
+      "mean": 0.004038851520791642,
+      "median": 0.004038851520791642,
+      "min": 0.004038851520791642,
+      "n": 1,
+      "p10": 0.004038851520791642,
+      "p90": 0.004038851520791642
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "bit_identical_to_vertex.dense.mesh-single.front_to_back",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "order_probe.err_vs_last_wins_max",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0021635961511492496
+     ],
+     "unit": "linear",
+     "value": 0.0021635961511492496,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0021635961511492496,
+      "mean": 0.0021635961511492496,
+      "median": 0.0021635961511492496,
+      "min": 0.0021635961511492496,
+      "n": 1,
+      "p10": 0.0021635961511492496,
+      "p90": 0.0021635961511492496
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "negative_control.err_vs_submission_order_max",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.46943705686909476
+     ],
+     "unit": "linear",
+     "value": 0.46943705686909476,
+     "within": {
+      "cv": 0.0,
+      "max": 0.46943705686909476,
+      "mean": 0.46943705686909476,
+      "median": 0.46943705686909476,
+      "min": 0.46943705686909476,
+      "n": 1,
+      "p10": 0.46943705686909476,
+      "p90": 0.46943705686909476
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "negative_control.err_vs_submission_order_pixels_over_0.05",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      248230.0
+     ],
+     "unit": "count",
+     "value": 248230.0,
+     "within": {
+      "cv": 0.0,
+      "max": 248230.0,
+      "mean": 248230.0,
+      "median": 248230.0,
+      "min": 248230.0,
+      "n": 1,
+      "p10": 248230.0,
+      "p90": 248230.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "mlab_exact_P_le_4",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "mlab_bit_identical_orders_P_le_4",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "mesh_equals_vertex_everywhere",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "order_probe_exact",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    }
+   ],
+   "name": "mesh_raster_order",
+   "negative_control": {
+    "detail": "(1) the mesh MLAB image differs from the submission-order reference while matching the sorted one; (2) the overwrite probe differs from the sorted reference but equals last-submitted-wins (max err 0.002164). A ROG-less explicit imageblock does not compile, so no ROG-less pipeline control exists",
+    "status": "pass"
+   },
+   "notes": "scene, seeds, reference and orders as F16-S2; tile 32x16, F1K4 (48 B); mesh pipeline without object stage, 32-thread threadgroups, 2D grids; baseline = S2 vertex path",
+   "seconds": 0.6004827916622162,
+   "status": "ok",
+   "title": "MLAB from a mesh pipeline: primitive raster order, exactness against the sorted reference"
+  }
+ ],
+ "machine": {
+  "battery_percent": 80,
+  "chip": "Apple M5 Max",
+  "cpu_level_names": [
+   "Super",
+   "Performance"
+  ],
+  "cpu_perflevel0_cores": 6,
+  "cpu_perflevel1_cores": 12,
+  "gpu_cores": 40,
+  "gpu_family": "Apple10",
+  "gpu_pstate_mhz": [
+   338.0,
+   486.0,
+   636.0,
+   796.0,
+   888.0,
+   988.0,
+   1084.0,
+   1182.0,
+   1278.0,
+   1374.0,
+   1470.0,
+   1578.0,
+   1620.0
+  ],
+  "memory_bytes": 137438953472,
+  "os": "macOS 27.3",
+  "os_build": "26C5035r",
+  "os_slug": "macos27.3",
+  "power_source": "AC",
+  "sdk": "27.2",
+  "slug": "m5max",
+  "thermal_end": "nominal",
+  "thermal_start": "nominal"
+ },
+ "run": {
+  "args": "--only F16-D5a --runs 1 --out /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/build/f16-spikes/d5a/d5a.json",
+  "commit": "e32436a8",
+  "date": "2026-11-20T12:24:45+0100",
+  "forced_apple9": false,
+  "quick": false,
+  "runs": 1
+ },
+ "schema": "phosphor-soc-results",
+ "schema_version": 1
+}

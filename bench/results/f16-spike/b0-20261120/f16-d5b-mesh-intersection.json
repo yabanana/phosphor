@@ -1,0 +1,511 @@
+{
+ "benchmarks": [
+  {
+   "gpu": {
+    "active_share": 0.1267039905251986,
+    "mean_mhz": 694.73342645535,
+    "top_state_share": 0.24477642821946105,
+    "watts": 0.5446076475632374
+   },
+   "id": "F16-D5b",
+   "metrics": [
+    {
+     "higher_is_better": false,
+     "name": "reference.shadowed",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      4608.0
+     ],
+     "unit": "pixels",
+     "value": 4608.0,
+     "within": {
+      "cv": 0.0,
+      "max": 4608.0,
+      "mean": 4608.0,
+      "median": 4608.0,
+      "min": 4608.0,
+      "n": 1,
+      "p10": 4608.0,
+      "p90": 4608.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "reference.lit_under_alpha0",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      4608.0
+     ],
+     "unit": "pixels",
+     "value": 4608.0,
+     "within": {
+      "cv": 0.0,
+      "max": 4608.0,
+      "mean": 4608.0,
+      "median": 4608.0,
+      "min": 4608.0,
+      "n": 1,
+      "p10": 4608.0,
+      "p90": 4608.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "reference.excluded",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "pixels",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "pipeline_created.mesh/alpha_test",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "mismatch_buffer.mesh/alpha_test",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "pixels",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "mismatch_image.mesh/alpha_test",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "pixels",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "written.mesh/alpha_test",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      65536.0
+     ],
+     "unit": "pixels",
+     "value": 65536.0,
+     "within": {
+      "cv": 0.0,
+      "max": 65536.0,
+      "mean": 65536.0,
+      "median": 65536.0,
+      "min": 65536.0,
+      "n": 1,
+      "p10": 65536.0,
+      "p90": 65536.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "pipeline_created.mesh/accept_all (control)",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "mismatch_buffer.mesh/accept_all (control)",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      4608.0
+     ],
+     "unit": "pixels",
+     "value": 4608.0,
+     "within": {
+      "cv": 0.0,
+      "max": 4608.0,
+      "mean": 4608.0,
+      "median": 4608.0,
+      "min": 4608.0,
+      "n": 1,
+      "p10": 4608.0,
+      "p90": 4608.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "mismatch_image.mesh/accept_all (control)",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      4608.0
+     ],
+     "unit": "pixels",
+     "value": 4608.0,
+     "within": {
+      "cv": 0.0,
+      "max": 4608.0,
+      "mean": 4608.0,
+      "median": 4608.0,
+      "min": 4608.0,
+      "n": 1,
+      "p10": 4608.0,
+      "p90": 4608.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "written.mesh/accept_all (control)",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      65536.0
+     ],
+     "unit": "pixels",
+     "value": 65536.0,
+     "within": {
+      "cv": 0.0,
+      "max": 65536.0,
+      "mean": 65536.0,
+      "median": 65536.0,
+      "min": 65536.0,
+      "n": 1,
+      "p10": 65536.0,
+      "p90": 65536.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "pipeline_created.vertex/alpha_test",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "mismatch_buffer.vertex/alpha_test",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "pixels",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "mismatch_image.vertex/alpha_test",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "pixels",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "written.vertex/alpha_test",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      65536.0
+     ],
+     "unit": "pixels",
+     "value": 65536.0,
+     "within": {
+      "cv": 0.0,
+      "max": 65536.0,
+      "mean": 65536.0,
+      "median": 65536.0,
+      "min": 65536.0,
+      "n": 1,
+      "p10": 65536.0,
+      "p90": 65536.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "pipeline_created.vertex/accept_all (control)",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "mismatch_buffer.vertex/accept_all (control)",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      4608.0
+     ],
+     "unit": "pixels",
+     "value": 4608.0,
+     "within": {
+      "cv": 0.0,
+      "max": 4608.0,
+      "mean": 4608.0,
+      "median": 4608.0,
+      "min": 4608.0,
+      "n": 1,
+      "p10": 4608.0,
+      "p90": 4608.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "mismatch_image.vertex/accept_all (control)",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      4608.0
+     ],
+     "unit": "pixels",
+     "value": 4608.0,
+     "within": {
+      "cv": 0.0,
+      "max": 4608.0,
+      "mean": 4608.0,
+      "median": 4608.0,
+      "min": 4608.0,
+      "n": 1,
+      "p10": 4608.0,
+      "p90": 4608.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "written.vertex/accept_all (control)",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      65536.0
+     ],
+     "unit": "pixels",
+     "value": 65536.0,
+     "within": {
+      "cv": 0.0,
+      "max": 65536.0,
+      "mean": 65536.0,
+      "median": 65536.0,
+      "min": 65536.0,
+      "n": 1,
+      "p10": 65536.0,
+      "p90": 65536.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "mesh_imageblock_intersection_exact",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": true,
+     "name": "vertex_imageblock_intersection_exact",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    }
+   ],
+   "name": "mesh_intersection",
+   "negative_control": {
+    "detail": "the accept-all intersection function shadows the alpha-0 texels (mesh pipeline), so the comparison fails there; the alpha test passes",
+    "status": "pass"
+   },
+   "notes": "fragment = same function for mesh and vertex pipelines (reads only [[position]]); intersection function linked through fragmentStaticLinkingDescriptor, table from MTL::RenderPipelineState::newIntersectionFunctionTable(.., RenderStageFragment), TLAS and table bound as table slots 1 and 2",
+   "seconds": 0.7961337915658951,
+   "status": "ok",
+   "title": "Mesh pipeline: explicit imageblock + linked alpha-test intersection function (shadow ray visibility)"
+  }
+ ],
+ "machine": {
+  "battery_percent": 80,
+  "chip": "Apple M5 Max",
+  "cpu_level_names": [
+   "Super",
+   "Performance"
+  ],
+  "cpu_perflevel0_cores": 6,
+  "cpu_perflevel1_cores": 12,
+  "gpu_cores": 40,
+  "gpu_family": "Apple10",
+  "gpu_pstate_mhz": [
+   338.0,
+   486.0,
+   636.0,
+   796.0,
+   888.0,
+   988.0,
+   1084.0,
+   1182.0,
+   1278.0,
+   1374.0,
+   1470.0,
+   1578.0,
+   1620.0
+  ],
+  "memory_bytes": 137438953472,
+  "os": "macOS 27.3",
+  "os_build": "26C5035r",
+  "os_slug": "macos27.3",
+  "power_source": "AC",
+  "sdk": "27.2",
+  "slug": "m5max",
+  "thermal_end": "nominal",
+  "thermal_start": "nominal"
+ },
+ "run": {
+  "args": "--only F16-D5b --runs 1 --out /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/build/f16-spikes/d5b/d5b.json",
+  "commit": "e32436a8",
+  "date": "2026-11-20T12:25:14+0100",
+  "forced_apple9": false,
+  "quick": false,
+  "runs": 1
+ },
+ "schema": "phosphor-soc-results",
+ "schema_version": 1
+}

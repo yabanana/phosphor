@@ -1,0 +1,16 @@
+[soc] Apple M5 Max (Apple10, 40 GPU cores), macOS 27.3 26C5035r, power AC 80%, thermal nominal, IOReport ok, 1 benchmark(s) x 1 run(s)
+[soc] run 1: warm-up 0.56 s
+[soc] F16-D1 env MTL_LOG_LEVEL=(unset)
+[soc] F16-D1 env MTL_LOG_TO_STDERR=(unset)
+[soc] F16-D1 env MTL_DEBUG_LAYER=(unset)
+[soc] F16-D1 env MTL_SHADER_VALIDATION=(unset)
+[soc] F16-D1 env MTL_LOG_BUFFER_SIZE=(unset)
+[soc] F16-D1 A positive (logging library, log state on the command buffer): 8 messages (expected 8), kernel ran 1, content OK, feedback error '', log state error ''
+[soc] F16-D1 A   message: subsystem='' category='' level=2 text='thread 0 value 1001'
+[soc] F16-D1 B control (logging library, NO log state on the command buffer): 0 messages (expected 0), kernel ran 1, feedback error ''
+[soc] F16-D1 C control (library WITHOUT logging, log state on the command buffer): 0 messages (expected 0), kernel ran 1, feedback error ''
+[soc] F16-D1 D levels (state level Debug): 5 of 5 messages, completed 1, feedback error '': [f16.d1/levels L1 'level debug 0'] [f16.d1/levels L2 'level info 1'] [f16.d1/levels L3 'level default 2'] [f16.d1/levels L4 'level error 3'] [f16.d1/levels L5 'level fault 4'] 
+[soc] F16-D1 D levels (state level Info): 4 of 5 messages, completed 1, feedback error '': [f16.d1/levels L2 'level info 1'] [f16.d1/levels L3 'level default 2'] [f16.d1/levels L4 'level error 3'] [f16.d1/levels L5 'level fault 4'] 
+[soc] F16-D1 D levels (state level Error): 2 of 5 messages, completed 1, feedback error '': [f16.d1/levels L4 'level error 3'] [f16.d1/levels L5 'level fault 4'] 
+[soc] F16-D1 shader_log             ok          neg=pass    8.0 s  3 metrics  P-top 0% | API: MTL::CompileOptions::setEnableLogging, Device::newLogState, LogState::addLogHandler, MTL4::CommandBufferOptions::setLogState; offline: metal -std=metal4.0 -fmetal-enable-logging (os_log is a no-op without __METAL_ENABLE_LOGGING__)
+[soc] results: /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/build/f16-spikes/d1/d1.json

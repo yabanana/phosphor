@@ -1,0 +1,36 @@
+[soc] Apple M5 Max (Apple10, 40 GPU cores), macOS 27.3 26C5035r, power AC 80%, thermal nominal, IOReport ok, 1 benchmark(s) x 1 run(s)
+[soc] run 1: warm-up 0.56 s
+[soc] F16-D5a explicit imageblock 48 B + RGBA16Float, tile 32x16: imageblockFits (F16-S1 predicate) = yes
+[soc] F16-D5a imageblockSampleLength: tile kernel 56 B, vertex insertion 56 B, resolve 56 B, MESH insertion 56 B, MESH order probe 56 B
+[soc] F16-D5a RESULT mesh pipeline with the explicit imageblock created (sample length 56 B); pass sample length 56 B
+[soc] F16-D5a ROG-less imageblock library: does not compile: MSL program_source:254:22: error: type 'IbF1<4>' cannot be used for explicit layout imageblock data MLAB_INSTANTIATE(k4, IbF1<4>)                      ^ program_source:54:11: note: field must have 'raster_order_group' attribute     half4 c MLAB_ROG [K];           ^ program_source:254:22: error: type
+[soc] F16-D5a smoke (P=0, background only): max abs error 0
+[soc] D5aTABLE mesh-multi  P=1  err_max 0.002164 rmse 0.000787 order_dep 0 bit_identical_orders yes mesh==vertex_bits yes (P<=K)
+[soc] D5aTABLE mesh-single P=1  err_max 0.002164 rmse 0.000787 order_dep 0 bit_identical_orders yes mesh==vertex_bits yes (P<=K)
+[soc] D5aTABLE mesh-multi  P=2  err_max 0.001886 rmse 0.000651 order_dep 0 bit_identical_orders yes mesh==vertex_bits yes (P<=K)
+[soc] D5aTABLE mesh-single P=2  err_max 0.001886 rmse 0.000651 order_dep 0 bit_identical_orders yes mesh==vertex_bits yes (P<=K)
+[soc] D5aTABLE mesh-multi  P=3  err_max 0.001201 rmse 0.0004413 order_dep 0 bit_identical_orders yes mesh==vertex_bits yes (P<=K)
+[soc] D5aTABLE mesh-single P=3  err_max 0.001201 rmse 0.0004413 order_dep 0 bit_identical_orders yes mesh==vertex_bits yes (P<=K)
+[soc] D5aTABLE mesh-multi  P=4  err_max 0.001807 rmse 0.0004843 order_dep 0 bit_identical_orders yes mesh==vertex_bits yes (P<=K)
+[soc] D5aTABLE mesh-single P=4  err_max 0.001807 rmse 0.0004843 order_dep 0 bit_identical_orders yes mesh==vertex_bits yes (P<=K)
+[soc] D5aTABLE mesh-multi  P=8  err_max 0.2486 rmse 0.07397 order_dep 0.248 bit_identical_orders no mesh==vertex_bits yes (P>K, informational)
+[soc] D5aTABLE mesh-single P=8  err_max 0.2486 rmse 0.07397 order_dep 0.248 bit_identical_orders no mesh==vertex_bits yes (P>K, informational)
+[soc] F16-D5a dense mesh-multi  random        err_max 0.2823 (vertex 0.2823), mesh==vertex_bits yes (pixels above 0.05: 28953 of 262144)
+[soc] F16-D5a dense mesh-single random        err_max 0.2823 (vertex 0.2823), mesh==vertex_bits yes (pixels above 0.05: 28953 of 262144)
+[soc] F16-D5a dense mesh-multi  back_to_front err_max 0.003702 (vertex 0.003702), mesh==vertex_bits yes (pixels above 0.05: 0 of 262144)
+[soc] F16-D5a dense mesh-single back_to_front err_max 0.003702 (vertex 0.003702), mesh==vertex_bits yes (pixels above 0.05: 0 of 262144)
+[soc] F16-D5a dense mesh-multi  front_to_back err_max 0.004039 (vertex 0.004039), mesh==vertex_bits yes (pixels above 0.05: 0 of 262144)
+[soc] F16-D5a dense mesh-single front_to_back err_max 0.004039 (vertex 0.004039), mesh==vertex_bits yes (pixels above 0.05: 0 of 262144)
+[soc] D5aPROBE mesh-multi  P=2 order=0: vs last-submitted-wins err_max 0.000877; vs depth-sorted err_max 1.928 (262144 px > 0.05)
+[soc] D5aPROBE mesh-multi  P=2 order=1: vs last-submitted-wins err_max 0.002164; vs depth-sorted err_max 0.1259 (262144 px > 0.05)
+[soc] D5aPROBE mesh-single P=2 order=0: vs last-submitted-wins err_max 0.000877; vs depth-sorted err_max 1.928 (262144 px > 0.05)
+[soc] D5aPROBE mesh-single P=2 order=1: vs last-submitted-wins err_max 0.002164; vs depth-sorted err_max 0.1259 (262144 px > 0.05)
+[soc] D5aPROBE mesh-multi  P=4 order=0: vs last-submitted-wins err_max 0.00119; vs depth-sorted err_max 1.492 (262129 px > 0.05)
+[soc] D5aPROBE mesh-multi  P=4 order=1: vs last-submitted-wins err_max 0.002164; vs depth-sorted err_max 0.7954 (262129 px > 0.05)
+[soc] D5aPROBE mesh-single P=4 order=0: vs last-submitted-wins err_max 0.00119; vs depth-sorted err_max 1.492 (262129 px > 0.05)
+[soc] D5aPROBE mesh-single P=4 order=1: vs last-submitted-wins err_max 0.002164; vs depth-sorted err_max 0.7954 (262129 px > 0.05)
+[soc] F16-D5a control 1 (S2): mesh GPU image vs submission-order reference max 0.4694 (248230 px > 0.05); vs depth-sorted reference max 0.001807 -> discriminates
+[soc] F16-D5a control 2: the order probe differs from the depth-sorted reference by > 0.05 on at least 262129 pixels (every P=4 run) -> discriminates
+[soc] F16-D5a VERDICT: MLAB from a mesh pipeline P<=4 worst err 0.002164 (tolerance 0.005) -> EXACT; bit identical across orders: yes; mesh image == vertex image bit for bit (all P, dense): yes; order probe == last-submitted-wins: yes
+[soc] F16-D5a mesh_raster_order      ok          neg=pass    0.6 s  73 metrics  P-top 13% | scene, seeds, reference and orders as F16-S2; tile 32x16, F1K4 (48 B); mesh pipeline without object stage, 32-thread threadgroups, 2D grids; baseline = S2 vertex path
+[soc] results: /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/build/f16-spikes/d5a/d5a.json

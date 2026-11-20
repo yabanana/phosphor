@@ -2666,3 +2666,40 @@ effects: per-layer costs need a side effect in every fragment.
 RGBA16F accumulation, a-priori predicate), 02 (ordering contract), 03 (4 M
 transparent-triangle cap with a fixture), 06 (fragment-stage light set). Nothing
 adopted into the engine by these spikes.
+
+## 2026-11-20 — F16 B0 spikes D1–D3, D5a–D5b: Metal 4 diagnostics and the two open design risks (RECORDED; decide 09b / 33b and the B0 diagnostic ladder)
+
+M5 Max, macOS 27.3, Release `f16_spike` built from the spike branches (no `PHOSPHOR_NO_GPU_RUN`), one GPU process at a time under
+`tools/heavy_lock.py --weight 2`, AC power, the owner's `ds4-agent` not running. Results and anonymised logs:
+`bench/results/f16-spike/b0-20261120/`. Every spike has a negative control that can fail.
+
+- **D1 shader logging — works.** A library compiled with `MTL::CompileOptions::setEnableLogging` and an MTL4 command buffer begun with
+  `CommandBufferOptions::setLogState` delivers every MSL `os_log` message to `LogState::addLogHandler` (8 / 8, content exact). Controls:
+  no log state on the command buffer → 0 messages; library without logging → 0 messages. Levels filter as documented (Debug 5 / 5,
+  Info 4 / 5, Error 2 / 5). No environment variable is needed. MSL: `os_log` objects are `constant`; the offline compiler needs
+  `-fmetal-enable-logging`.
+- **D2 per-pipeline shader validation — does NOT work as a diagnostic switch.** `MTL4::PipelineOptions::setShaderValidation(Enabled)`
+  alone validates nothing (out-of-bounds stores executed, 0 reports on CommitFeedback, LogState and stderr). With the global layer
+  `MTL_SHADER_VALIDATION=1` every pipeline is validated regardless of the per-pipeline `Disabled` (the stores are suppressed), and the
+  error is reported only with `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`, as one stderr line naming the function, the offset and the
+  buffer length ("Invalid store in 'device' or 'constant' address space at offset 256, executing compute function: \"d2_oob\" …
+  length:256"); never on `CommitFeedback::error()` or a LogState. Program-scope constant-array reads in a compute kernel were
+  unaffected (0 / 256 differ). Decision: the B0 switch `--debug-shader-validation PASS` is dropped; ladder step 3 uses the global layer
+  with `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1` and `--no-pipeline-archive`.
+- **D3 API validation in abort mode — works.** `MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert` turns a misuse (dispatch with
+  4096 threads per threadgroup) into SIGABRT with an `.ips` whose faulting thread shows
+  `-[MTL4DebugComputeCommandEncoder dispatchThreads:threadsPerThreadgroup:]` called from the spike function; `nslog` mode continues and
+  logs; without the misuse the run is clean (control).
+- **D5a MLAB from a mesh pipeline — exact.** A mesh pipeline (no object stage, 32-thread threadgroups, 2D grid) writing F16's 4-row
+  explicit imageblock (sample length 56 B) gives P ≤ 4 errors ≤ 0.0022 against the sorted reference (tolerance 0.005), bit-identical
+  across submission orders and bit-identical to the vertex pipeline (S2's path) for every P and the dense case, one draw per plane or
+  one draw for all planes. Controls discriminate: vs the submission-order reference 0.47 (248 230 px > 0.05); an order probe equals
+  "last submitted wins" exactly and differs from the depth-sorted image on every pixel. A raster-order-group-less explicit imageblock
+  does not compile (as S2). Validation layers: 0 messages.
+- **D5b mesh pipeline with imageblock + linked intersection function — works.** The fragment `StaticLinkingDescriptor` of
+  `MTL4::MeshRenderPipelineDescriptor` links an alpha-test intersection function; one shadow ray per fragment against a two-instance
+  TLAS gives 0 mismatches over 65 536 pixels against a CPU ray-cast reference, the same as the vertex fallback; the accept-all control
+  mismatches on all 4 608 alpha-0 texel pixels. Validation layers: 0 messages.
+
+Consequences: tickets 09b and 33b take the mesh route (their gates still run as written); the conditional "13b-0" split is not needed;
+the B0 diagnostic switch `--debug-shader-log PASS` is built (D1), `--debug-shader-validation` is not (D2).

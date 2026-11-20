@@ -1,0 +1,29 @@
+2026-11-20 12:23:50.025 f16_spike[99692:27202604] Metal API Validation Enabled
+2026-11-20 12:23:50.025 f16_spike[99692:27202604] Metal GPU Validation Enabled
+[soc] Apple M5 Max (Apple10, 40 GPU cores), macOS 27.3 26C5035r, power AC 80%, thermal nominal, IOReport ok, 1 benchmark(s) x 1 run(s)
+[soc] run 1: warm-up 0.56 s
+[soc] F16-D2 pipeline ok+enabled created (shaderValidation option 1)
+[soc] F16-D2 pipeline oob+enabled created (shaderValidation option 1)
+[soc] F16-D2 pipeline oob+disabled created (shaderValidation option 2)
+[soc] F16-D2 pipeline oob+default created (shaderValidation option 0)
+[soc] F16-D2 pipeline oob+enabled(faulty) created (shaderValidation option 1)
+[soc] F16-D2 pipeline const+enabled created (shaderValidation option 1)
+[soc] F16-D2 pipeline const+disabled created (shaderValidation option 2)
+[soc] F16-D2 layout: heapBufferSizeAndAlign(256) = {size 256, align 256}; tail at +256, guard at +512, heap 16384 B; target length 256
+[soc] F16-D2 running C  validation enabled, correct pipeline (count 64)
+[soc] F16-D2 C  validation enabled, correct pipeline: completed 1, feedback error '', log-state messages 0 (''), stderr 0 B (''), words stored in tail 0/64, guard intact
+[soc] F16-D2 running E  validation enabled, faulty-capable pipeline, in-bounds run (count 64)
+[soc] F16-D2 E  validation enabled, faulty-capable pipeline, in-bounds run: completed 1, feedback error '', log-state messages 0 (''), stderr 0 B (''), words stored in tail 0/64, guard intact
+[soc] F16-D2 running B  validation DISABLED, out-of-bounds run (negative control) (count 128)
+[soc] F16-D2 B  validation DISABLED, out-of-bounds run (negative control): completed 1, feedback error '', log-state messages 0 (''), stderr 912 B (validation keyword) (' ================================================================= Invalid Metal usage: Invalid store in 'device' or 'constant' address space at offset 256, executing compute function: "d2_oob"  MTLBuffer: <no label>, length:256,  gpuAddress: 0x3100015c0000, resident:Read Write  pipeline: "(null)", pipeline UID: "3DD154C384F67551C0373EE6C8D47B802426FDAEF3256687B444B368FB9CD39C"  Error detected in '), words stored in tail 0/64, guard intact
+[soc] F16-D2 running B2 validation DEFAULT, out-of-bounds run (count 128)
+[soc] F16-D2 B2 validation DEFAULT, out-of-bounds run: completed 1, feedback error '', log-state messages 0 (''), stderr 912 B (validation keyword) (' ================================================================= Invalid Metal usage: Invalid store in 'device' or 'constant' address space at offset 256, executing compute function: "d2_oob"  MTLBuffer: <no label>, length:256,  gpuAddress: 0x3100015c0000, resident:Read Write  pipeline: "(null)", pipeline UID: "3DD154C384F67551C0373EE6C8D47B802426FDAEF3256687B444B368FB9CD39C"  Error detected in '), words stored in tail 0/64, guard intact
+[soc] F16-D2 D constant array, validation enabled: completed 1, feedback error '', 0/256 results differ from the CPU
+[soc] F16-D2 D constant array, validation disabled: completed 1, feedback error '', 0/256 results differ from the CPU
+[soc] F16-D2 about to run A (validation ENABLED, out-of-bounds stores); if the process dies after this line, validation aborts
+[soc] F16-D2 running A  validation ENABLED, out-of-bounds run (positive) (count 128)
+[soc] F16-D2 A  validation ENABLED, out-of-bounds run (positive): completed 1, feedback error '', log-state messages 0 (''), stderr 912 B (validation keyword) (' ================================================================= Invalid Metal usage: Invalid store in 'device' or 'constant' address space at offset 256, executing compute function: "d2_oob"  MTLBuffer: <no label>, length:256,  gpuAddress: 0x3100015c0000, resident:Read Write  pipeline: "(null)", pipeline UID: "3DD154C384F67551C0373EE6C8D47B802426FDAEF3256687B444B368FB9CD39C"  Error detected in '), words stored in tail 0/64, guard intact
+[soc] F16-D2 A result: reported 1 (feedback error 0, log 0, stderr keyword 1), the out-of-bounds stores executed: 0/64 words in tail (B disabled: 0/64); the process continued
+[soc] F16-D2 shader_validation      ok          neg=fail    1.4 s  7 metrics  P-top 5% | API: MTL4::PipelineOptions::setShaderValidation via MTL4::ComputePipelineDescriptor::setOptions; reporting channels: CommitFeedback::error, LogState, stderr
+[soc]    negative control FAILED: enabled+faulty reported: yes; disabled+faulty reported: YES (control failed); correct+enabled reported: no; in-bounds+enabled reported: no
+[soc] results: /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/build/f16-spikes/d2-sv-stderr/d2.json
