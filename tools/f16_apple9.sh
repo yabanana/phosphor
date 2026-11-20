@@ -77,7 +77,7 @@ for k in combo-all-lobes-sun subsurface-volumetric-sun layers-patch transmission
     if [[ $sv == 1 ]]; then envs=(MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1); else envs=(MTL_DEBUG_LAYER=1); fi
     $LOCK env $envs $B "${args[@]}" "${extra[@]}" --frames 64 --report $O/$k-$fam.json --capture $O/$k-$fam.png > $O/$k-$fam.log 2>&1
     rc=$?
-    echo "$(date +%H:%M:%S) $k $fam (sv=$sv) exit $rc fallbackDraws $(jq '.pipelines.measured.fallbackDraws' $O/$k-$fam.json) validation $(grep -ci 'validation error\|failed assertion' $O/$k-$fam.log) effective $(jq -r '.hardware.effective_family // .hardware.effective // empty' $O/$k-$fam.json | head -c 40)" | tee -a $L
+    echo "$(date +%H:%M:%S) $k $fam (sv=$sv) exit $rc fallbackDraws $(jq '.pipelines.measured.fallbackDraws' $O/$k-$fam.json) validation $(grep -ci 'validation error\|failed assertion' $O/$k-$fam.log) effective $(jq -r '.hardware.effective_capabilities // empty' $O/$k-$fam.json | head -c 40)" | tee -a $L
   done
   $PYM - $O/$k-native.png $O/$k-apple9.png $SYNC <<'PY' | tee -a $L
 import sys
