@@ -1,0 +1,10 @@
+{
+ "findings": [
+  {
+   "file": "src/bar.cpp",
+   "line": 40,
+   "check": "bugprone-use-after-move",
+   "message": "x used after move"
+  }
+ ]
+}

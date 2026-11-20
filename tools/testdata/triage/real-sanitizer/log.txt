@@ -1,0 +1,121 @@
+[INFO] [2026-11-20 11:36:20] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_builder.cpp:82: Built 342 meshlets (standard-64v124t) from 32768 triangles (16641 vertices)
+[INFO] [2026-11-20 11:36:20] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_scene.cpp:116: Uploaded mesh 0: 16641 vertices, 342 meshlets
+[INFO] [2026-11-20 11:36:20] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.cpp:624: TerrainFixture: terrain (procedural textures, 2 entities)
+[INFO] [2026-11-20 11:36:21] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_builder.cpp:82: Built 342 meshlets (standard-64v124t) from 32768 triangles (16641 vertices)
+[INFO] [2026-11-20 11:36:21] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_scene.cpp:116: Uploaded mesh 0: 16641 vertices, 342 meshlets
+[INFO] [2026-11-20 11:36:21] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.cpp:624: TerrainFixture: terrain/coat=off (procedural textures, 2 entities)
+[INFO] [2026-11-20 11:36:22] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_builder.cpp:82: Built 342 meshlets (standard-64v124t) from 32768 triangles (16641 vertices)
+[INFO] [2026-11-20 11:36:22] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_scene.cpp:116: Uploaded mesh 0: 16641 vertices, 342 meshlets
+[INFO] [2026-11-20 11:36:22] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.cpp:624: TerrainFixture: terrain/coat=zero (procedural textures, 2 entities)
+[INFO] [2026-11-20 11:36:23] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_builder.cpp:82: Built 342 meshlets (standard-64v124t) from 32768 triangles (16641 vertices)
+[INFO] [2026-11-20 11:36:23] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_scene.cpp:116: Uploaded mesh 0: 16641 vertices, 342 meshlets
+[INFO] [2026-11-20 11:36:23] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.cpp:624: TerrainFixture: terrain/coat=spec (procedural textures, 2 entities)
+[INFO] [2026-11-20 11:36:23] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_builder.cpp:82: Built 342 meshlets (standard-64v124t) from 32768 triangles (16641 vertices)
+[INFO] [2026-11-20 11:36:23] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_scene.cpp:116: Uploaded mesh 0: 16641 vertices, 342 meshlets
+[INFO] [2026-11-20 11:36:24] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.cpp:624: TerrainFixture: terrain/coat=union (procedural textures, 2 entities)
+[INFO] [2026-11-20 11:36:24] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_builder.cpp:82: Built 342 meshlets (standard-64v124t) from 32768 triangles (16641 vertices)
+[INFO] [2026-11-20 11:36:24] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_scene.cpp:116: Uploaded mesh 0: 16641 vertices, 342 meshlets
+[INFO] [2026-11-20 11:36:25] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.cpp:624: TerrainFixture: terrain/coat=zero (procedural textures, 2 entities)
+[INFO] [2026-11-20 11:36:25] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/meshlet_builder.cpp:82: Built 342 meshlets (standard-64v124t) from 32768 triangles (16641 vertices)
+[INFO] [2026-11-20 11:36:25] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/renderer/gpu_scene.cpp:116: Uploaded mesh 0: 16641 vertices, 342 meshlets
+[INFO] [2026-11-20 11:36:25] /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/src/testbench/terrain_fixture.cpp:624: TerrainFixture: terrain/coat=union (procedural textures, 2 entities)
+=================================================================
+==24513==ERROR: AddressSanitizer: heap-use-after-free on address 0x6180000024c4 at pc 0x000104e49a64 bp 0x00016b8be960 sp 0x00016b8be958
+READ of size 4 at 0x6180000024c4 thread T0
+    #0 0x000104e49a60 in phosphor::materialFeatureBits(phosphor::GPUMaterial const&) material_extension_pack.h:55
+    #1 0x000105fb283c in DOCTEST_ANON_FUNC_21() test_terrain_fixture.cpp:153
+    #2 0x0001045534dc in doctest::Context::run() doctest.h:6087
+    #3 0x000104560e18 in main doctest.h:6523
+    #4 0x00019a310f8c in start+0x19f8 (dyld:arm64e+0x31f8c)
+
+0x6180000024c4 is located 68 bytes inside of 800-byte region [0x618000002480,0x6180000027a0)
+freed by thread T0 here:
+    #0 0x00010b62d368 in free+0x7c (libclang_rt.asan_osx_dynamic.dylib:arm64e+0x41368)
+    #1 0x00010604e84c in operator delete(void*) test_worker_pool.cpp:26
+    #2 0x000104a34f38 in void std::__1::__libcpp_deallocate[abi:dee220106]<phosphor::GPUMaterial>(std::__1::__type_identity<phosphor::GPUMaterial>::type*, std::__1::__element_count, unsigned long) allocate.h:80
+    #3 0x000104a34ed4 in std::__1::allocator<phosphor::GPUMaterial>::deallocate[abi:dee220106](phosphor::GPUMaterial*, unsigned long) allocator.h:107
+    #4 0x000104a345f0 in std::__1::allocator_traits<std::__1::allocator<phosphor::GPUMaterial>>::deallocate[abi:dee220106](std::__1::allocator<phosphor::GPUMaterial>&, phosphor::GPUMaterial*, unsigned long) allocator_traits.h:289
+    #5 0x000104a34220 in std::__1::vector<phosphor::GPUMaterial, std::__1::allocator<phosphor::GPUMaterial>>::__destroy_vector::operator()[abi:dee220106]() vector.h:253
+    #6 0x000104a33d58 in std::__1::vector<phosphor::GPUMaterial, std::__1::allocator<phosphor::GPUMaterial>>::~vector[abi:dee220106]() vector.h:262
+    #7 0x000104a2d550 in std::__1::vector<phosphor::GPUMaterial, std::__1::allocator<phosphor::GPUMaterial>>::~vector[abi:dee220106]() vector.h:262
+    #8 0x0001065a6204 in phosphor::SceneStore::Impl::~Impl() scene_store.cpp:87
+    #9 0x0001065a5fa0 in phosphor::SceneStore::Impl::~Impl() scene_store.cpp:87
+    #10 0x0001065a5f3c in std::__1::default_delete<phosphor::SceneStore::Impl>::operator()[abi:dee220106](phosphor::SceneStore::Impl*) const unique_ptr.h:75
+    #11 0x0001065a5eb0 in std::__1::unique_ptr<phosphor::SceneStore::Impl, std::__1::default_delete<phosphor::SceneStore::Impl>>::reset[abi:dee220106](phosphor::SceneStore::Impl*) unique_ptr.h:291
+    #12 0x0001065a5d28 in std::__1::unique_ptr<phosphor::SceneStore::Impl, std::__1::default_delete<phosphor::SceneStore::Impl>>::~unique_ptr[abi:dee220106]() unique_ptr.h:257
+    #13 0x0001065216e8 in std::__1::unique_ptr<phosphor::SceneStore::Impl, std::__1::default_delete<phosphor::SceneStore::Impl>>::~unique_ptr[abi:dee220106]() unique_ptr.h:257
+    #14 0x00010652168c in phosphor::SceneStore::~SceneStore() scene_store.cpp:1460
+    #15 0x000106521744 in phosphor::SceneStore::~SceneStore() scene_store.cpp:1460
+    #16 0x000105fc4da8 in (anonymous namespace)::Built::~Built() test_terrain_fixture.cpp:40
+    #17 0x000105fc39bc in (anonymous namespace)::Built::~Built() test_terrain_fixture.cpp:40
+    #18 0x000105fb2604 in DOCTEST_ANON_FUNC_21() test_terrain_fixture.cpp:152
+    #19 0x0001045534dc in doctest::Context::run() doctest.h:6087
+    #20 0x000104560e18 in main doctest.h:6523
+    #21 0x00019a310f8c in start+0x19f8 (dyld:arm64e+0x31f8c)
+
+previously allocated by thread T0 here:
+    #0 0x00010b62d274 in malloc+0x78 (libclang_rt.asan_osx_dynamic.dylib:arm64e+0x41274)
+    #1 0x00010604e690 in operator new(unsigned long) test_worker_pool.cpp:23
+    #2 0x000104c3c1e8 in phosphor::GPUMaterial* std::__1::__libcpp_allocate[abi:dee220106]<phosphor::GPUMaterial>(std::__1::__element_count, unsigned long) allocate.h:60
+    #3 0x000104c3c0e0 in std::__1::allocator<phosphor::GPUMaterial>::allocate[abi:dee220106](unsigned long) allocator.h:92
+    #4 0x000104c3bf90 in std::__1::__allocation_result<std::__1::allocator_traits<std::__1::allocator<phosphor::GPUMaterial>>::pointer, std::__1::allocator_traits<std::__1::allocator<phosphor::GPUMaterial>>::size_type> std::__1::__allocate_at_least[abi:dee220106]<std::__1::allocator<phosphor::GPUMaterial>, std::__1::allocator_traits<std::__1::allocator<phosphor::GPUMaterial>>>(std::__1::allocator<phosphor::GPUMaterial>&, unsigned long) allocate_at_least.h:46
+    #5 0x000104c3baa4 in std::__1::__split_buffer<phosphor::GPUMaterial, std::__1::allocator<phosphor::GPUMaterial>&>::__split_buffer(unsigned long, unsigned long, std::__1::allocator<phosphor::GPUMaterial>&) __split_buffer:330
+    #6 0x000104c3ad78 in std::__1::__split_buffer<phosphor::GPUMaterial, std::__1::allocator<phosphor::GPUMaterial>&>::__split_buffer(unsigned long, unsigned long, std::__1::allocator<phosphor::GPUMaterial>&) __split_buffer:326
+    #7 0x00010657dee4 in std::__1::vector<phosphor::GPUMaterial, std::__1::allocator<phosphor::GPUMaterial>>::reserve(unsigned long) vector.h:1079
+    #8 0x00010657d718 in void phosphor::(anonymous namespace)::growVector<std::__1::vector<phosphor::GPUMaterial, std::__1::allocator<phosphor::GPUMaterial>>>(std::__1::vector<phosphor::GPUMaterial, std::__1::allocator<phosphor::GPUMaterial>>&, unsigned long) scene_store.cpp:48
+    #9 0x000106540704 in phosphor::SceneStore::Impl::growMaterials(unsigned int) scene_store.cpp:253
+    #10 0x0001065348bc in phosphor::SceneStore::Impl::build() scene_store.cpp:912
+    #11 0x000106523ff0 in phosphor::SceneStore::Impl::sync(phosphor::ECS&, phosphor::GpuScene const&) scene_store.cpp:1121
+    #12 0x000106522cb0 in phosphor::SceneStore::sync(phosphor::ECS&, phosphor::GpuScene const&) scene_store.cpp:1469
+    #13 0x000105fc4578 in (anonymous namespace)::Built::Built(std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>> const&) test_terrain_fixture.cpp:38
+    #14 0x000105fc3960 in (anonymous namespace)::Built::Built(std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>> const&) test_terrain_fixture.cpp:36
+    #15 0x000105fb2590 in DOCTEST_ANON_FUNC_21() test_terrain_fixture.cpp:152
+    #16 0x0001045534dc in doctest::Context::run() doctest.h:6087
+    #17 0x000104560e18 in main doctest.h:6523
+    #18 0x00019a310f8c in start+0x19f8 (dyld:arm64e+0x31f8c)
+
+SUMMARY: AddressSanitizer: heap-use-after-free material_extension_pack.h:55 in phosphor::materialFeatureBits(phosphor::GPUMaterial const&)
+Shadow bytes around the buggy address:
+  0x618000002200: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x618000002280: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x618000002300: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x618000002380: fd fd fd fd fd fd fd fd fa fa fa fa fa fa fa fa
+  0x618000002400: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+=>0x618000002480: fd fd fd fd fd fd fd fd[fd]fd fd fd fd fd fd fd
+  0x618000002500: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x618000002580: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x618000002600: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x618000002680: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x618000002700: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==24513==ABORTING
+[doctest] doctest version is "2.5.3"
+[doctest] run with "--help" for options
+===============================================================================
+/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_terrain_fixture.cpp:126:
+TEST CASE:  terrain fixture: the stack's feature class, the single twin and the plain fixtures
+
+/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_terrain_fixture.cpp:126: FATAL ERROR: test case CRASHED: SIGABRT - Abort (abnormal termination) signal
+
+===============================================================================
+[doctest] test cases:  1 |  0 passed | 1 failed | 987 skipped
+[doctest] assertions: 27 | 27 passed | 0 failed |
+[doctest] Status: FAILURE!

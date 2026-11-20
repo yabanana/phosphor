@@ -1,0 +1,12 @@
+{
+  "class": "unclassified",
+  "owner": "opus",
+  "ticket": null,
+  "signature": "unclassified:returncode=-6 signal=6 collected=",
+  "evidence": [
+    "tools/testdata/triage/real-sanitizer/record.json"
+  ],
+  "next_steps": [
+    "STOP: add this signature to tools/f16_triage_table.json with a test in tools/test_f16_triage.py before the run counts."
+  ]
+}

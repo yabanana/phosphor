@@ -1,0 +1,9 @@
+Analysis of sampling phosphor (pid 99) every 1 millisecond
+Call graph:
+    30 Thread_1   DispatchQueue_1: com.apple.main-thread  (serial)
+    + 30 start  (in dyld) + 6
+    +   30 main  (in phosphor) + 100
+    +     30 waitForFence  (in phosphor) + 12
+    +       30 __psynch_cvwait  (in libsystem_kernel.dylib) + 8
+
+Total number in stack (recursive counted multiple, when >=5):

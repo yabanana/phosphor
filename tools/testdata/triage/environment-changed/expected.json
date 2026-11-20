@@ -1,0 +1,6 @@
+{
+ "class": "environment-changed",
+ "fingerprint_manifest": "manifest.json",
+ "owner": "opus",
+ "signature_contains": "macos_build"
+}

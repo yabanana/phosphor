@@ -1,0 +1,681 @@
+{
+ "schema": "f16-triage-table/1",
+ "order": "Rules are evaluated top to bottom; the first rule whose conditions all hold wins. environment-changed is first (before anything else); the waiting/queue classes follow; then writer states and merge; then nondeterministic (a failing run whose rerun passed is never a pass) and base-red (before any attribution); then deterministic CPU findings (build-error, lint, sanitizer), GPU events (gpu-reset, crash, hang, killed, gpu-fault, metal-validation), tests, pixels, gates, report fields and timing; \"pass\" only when the run passed and nothing above matched. Anything else is unclassified.",
+ "conditions": "Each condition is {src, op[, path][, value]}. src: record, ctx, log, or the name of a <name>.json in the run directory (collector output, or writer/merge/lint pass-through). path is dotted, list indices allowed. ops: exists, absent, eq, ne, gt, truthy, falsy, nonempty, regex.",
+ "owners": [
+  "writer",
+  "opus",
+  "owner",
+  "automatic",
+  "none"
+ ],
+ "rules": [
+  {
+   "class": "environment-changed",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "ctx",
+     "op": "nonempty",
+     "path": "fingerprint_diff"
+    }
+   ],
+   "signature": "environment-changed:{ctx.fingerprint_diff}",
+   "next_steps": [
+    "Stop every comparison run.",
+    "Rebaseline only with the owner's word; never report this as a pixel or timing difference."
+   ],
+   "evidence": [
+    "record.json"
+   ]
+  },
+  {
+   "class": "lock-busy",
+   "owner": "automatic",
+   "when": [
+    {
+     "src": "record",
+     "op": "eq",
+     "path": "returncode",
+     "value": 4
+    }
+   ],
+   "signature": "lock-busy:exit 4",
+   "next_steps": [
+    "Re-queue the run when the heavy lock is free (at most three windows, then partial)."
+   ],
+   "evidence": [
+    "record.json"
+   ]
+  },
+  {
+   "class": "no-quiet-window",
+   "owner": "automatic",
+   "when": [
+    {
+     "src": "record",
+     "op": "eq",
+     "path": "returncode",
+     "value": 75
+    }
+   ],
+   "signature": "no-quiet-window:exit 75",
+   "next_steps": [
+    "Re-queue in the next quiet window (at most three windows, then partial)."
+   ],
+   "evidence": [
+    "record.json"
+   ]
+  },
+  {
+   "class": "merge-conflict",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "merge",
+     "op": "nonempty",
+     "path": "conflicts"
+    }
+   ],
+   "signature": "merge-conflict:{merge.conflicts}",
+   "next_steps": [
+    "Resolve at merge; never rewrite a ticket's tests to resolve it."
+   ],
+   "evidence": [
+    "merge.json"
+   ]
+  },
+  {
+   "class": "merge-conflict",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "log",
+     "op": "regex",
+     "value": "^CONFLICT \\("
+    }
+   ],
+   "signature": "merge-conflict:log",
+   "next_steps": [
+    "Resolve at merge; never rewrite a ticket's tests to resolve it."
+   ],
+   "evidence": [
+    "log.txt"
+   ]
+  },
+  {
+   "class": "writer-violation",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "writer",
+     "op": "eq",
+     "path": "status",
+     "value": "violation"
+    }
+   ],
+   "signature": "writer-violation:{writer.detail}",
+   "next_steps": [
+    "Do not merge until the effect is undone.",
+    "A push or a GPU run outside the lock: report to the owner at once."
+   ],
+   "evidence": [
+    "writer.json"
+   ],
+   "owner_overrides": [
+    {
+     "when": [
+      {
+       "src": "writer",
+       "op": "regex",
+       "path": "detail",
+       "value": "(?i)push|outside the lock|gpu run"
+      }
+     ],
+     "owner": "owner"
+    }
+   ]
+  },
+  {
+   "class": "writer-blocked",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "writer",
+     "op": "eq",
+     "path": "status",
+     "value": "blocked"
+    }
+   ],
+   "signature": "writer-blocked:{writer.detail}",
+   "next_steps": [
+    "Continue the same writer with SendMessage, or correct the brief."
+   ],
+   "evidence": [
+    "writer.json"
+   ]
+  },
+  {
+   "class": "writer-incomplete",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "writer",
+     "op": "eq",
+     "path": "status",
+     "value": "incomplete"
+    }
+   ],
+   "signature": "writer-incomplete:{writer.detail}",
+   "next_steps": [
+    "Continue the same writer with SendMessage (max turns reached), or correct the brief."
+   ],
+   "evidence": [
+    "writer.json"
+   ]
+  },
+  {
+   "class": "writer-failed-ready",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "writer",
+     "op": "eq",
+     "path": "status",
+     "value": "failed-ready"
+    }
+   ],
+   "signature": "writer-failed-ready:{writer.detail}",
+   "next_steps": [
+    "Continue the same writer with SendMessage with the ready script verdict."
+   ],
+   "evidence": [
+    "writer.json"
+   ]
+  },
+  {
+   "class": "nondeterministic",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "record",
+     "op": "eq",
+     "path": "passed",
+     "value": false
+    },
+    {
+     "src": "ctx",
+     "op": "eq",
+     "path": "rerun_passed",
+     "value": true
+    }
+   ],
+   "signature": "nondeterministic:fail then pass",
+   "next_steps": [
+    "Never count the pass. Three reruns with per-frame hashes under the heavy lock."
+   ],
+   "evidence": [
+    "record.json",
+    "rerun/record.json"
+   ]
+  },
+  {
+   "class": "base-red",
+   "owner": "none",
+   "when": [
+    {
+     "src": "ctx",
+     "op": "eq",
+     "path": "base_red_all",
+     "value": true
+    }
+   ],
+   "signature": "base-red:{ctx.failing_tests}",
+   "next_steps": [
+    "Known failure at the brief's base (base-ready.json); expected red, not attributed."
+   ],
+   "evidence": [
+    "tests.json"
+   ]
+  },
+  {
+   "class": "build-error",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "diagnostics",
+     "op": "gt",
+     "path": "error_count",
+     "value": 0
+    }
+   ],
+   "signature": "build-error:{diagnostics.first_error.file}:{diagnostics.first_error.line}",
+   "next_steps": [
+    "Fix first_error in diagnostics.json (context lines included); no log reading needed."
+   ],
+   "evidence": [
+    "diagnostics.json"
+   ],
+   "locator": "diagnostics"
+  },
+  {
+   "class": "lint",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "lint",
+     "op": "nonempty",
+     "path": "findings"
+    }
+   ],
+   "signature": "lint:{lint.findings.0.check}@{lint.findings.0.file}:{lint.findings.0.line}",
+   "next_steps": [
+    "Fix the findings in lint.json that lie inside lines your diff added."
+   ],
+   "evidence": [
+    "lint.json"
+   ],
+   "locator": "lint"
+  },
+  {
+   "class": "sanitizer",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "sanitizer",
+     "op": "exists"
+    }
+   ],
+   "signature": "sanitizer:{sanitizer.kind}@{sanitizer.first_project_frame.file}:{sanitizer.first_project_frame.line}",
+   "next_steps": [
+    "Fix the first project frame (sanitizer.json: alloc/free stacks included).",
+    "CPU only: rerun the single case under the ASan preset if portable (diagnostic only)."
+   ],
+   "evidence": [
+    "sanitizer.json"
+   ],
+   "owner_overrides": [
+    {
+     "when": [
+      {
+       "src": "sanitizer",
+       "op": "eq",
+       "path": "third_party_only",
+       "value": true
+      }
+     ],
+     "owner": "opus"
+    }
+   ],
+   "locator": "sanitizer"
+  },
+  {
+   "class": "gpu-reset",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "system",
+     "op": "nonempty",
+     "path": "gpu_reset_events"
+    }
+   ],
+   "signature": "gpu-reset:{system.gpu_reset_events.0.message}",
+   "next_steps": [
+    "Stop every GPU run.",
+    "Cleared only when the frozen base binary's first f16_exact.sh case passes once; a second reset in the same key makes it partial."
+   ],
+   "evidence": [
+    "system.json"
+   ]
+  },
+  {
+   "class": "crash",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "crash",
+     "op": "exists"
+    }
+   ],
+   "signature": "crash:{crash.exception_type}/{crash.signal}@{crash.top_frames.0.symbol}",
+   "next_steps": [
+    "Read crash.json top_frames (faulting thread)."
+   ],
+   "evidence": [
+    "crash.json"
+   ],
+   "owner_overrides": [
+    {
+     "when": [
+      {
+       "src": "crash",
+       "op": "falsy",
+       "path": "first_project_frame"
+      }
+     ],
+     "owner": "opus"
+    }
+   ],
+   "locator": "crash"
+  },
+  {
+   "class": "hang",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "record",
+     "op": "eq",
+     "path": "timed_out",
+     "value": true
+    }
+   ],
+   "signature": "hang:{hang.top_stacks.0.symbol}",
+   "next_steps": [
+    "Read hang.json top stacks (sample taken before the kill)."
+   ],
+   "evidence": [
+    "hang.json",
+    "sample.txt"
+   ]
+  },
+  {
+   "class": "killed",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "killed",
+     "op": "exists"
+    }
+   ],
+   "signature": "killed:{killed.signal_name}",
+   "next_steps": [
+    "No crash report: check memory pressure events (system.json) and the unified log."
+   ],
+   "evidence": [
+    "killed.json"
+   ]
+  },
+  {
+   "class": "gpu-fault",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "metal",
+     "op": "nonempty",
+     "path": "gpu_feedback_failures"
+    }
+   ],
+   "signature": "gpu-fault:{metal.gpu_feedback_failures.0.domain}/{metal.gpu_feedback_failures.0.code}",
+   "next_steps": [
+    "Ladder 2.4 in Opus's session: same command, API validation, shader validation on the implicated pipelines, capture signal."
+   ],
+   "evidence": [
+    "metal.json"
+   ]
+  },
+  {
+   "class": "metal-validation",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "metal",
+     "op": "nonempty",
+     "path": "validation"
+    }
+   ],
+   "signature": "metal-validation:{metal.validation.0.labels}",
+   "next_steps": [
+    "Map the pass label to the owning ticket (src/renderer/f16_names.h) and fix the validation message."
+   ],
+   "evidence": [
+    "metal.json"
+   ]
+  },
+  {
+   "class": "test-failure",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "tests",
+     "op": "gt",
+     "path": "failed_count",
+     "value": 0
+    }
+   ],
+   "signature": "test-failure:{tests.failed.0.name}@{tests.failed.0.file}:{tests.failed.0.line}",
+   "next_steps": [
+    "The failed case, file and line are in tests.json; no log reading needed."
+   ],
+   "evidence": [
+    "tests.json"
+   ],
+   "locator": "tests"
+  },
+  {
+   "class": "test-failure",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "tests",
+     "op": "nonempty",
+     "path": "required_not_executed"
+    }
+   ],
+   "signature": "test-failure:not executed {tests.required_not_executed.0.name}",
+   "next_steps": [
+    "Every test named in the brief must be listed AND executed (not skipped)."
+   ],
+   "evidence": [
+    "tests.json"
+   ]
+  },
+  {
+   "class": "pixel-diff",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "images",
+     "op": "gt",
+     "path": "differing",
+     "value": 0
+    }
+   ],
+   "signature": "pixel-diff:{images.differing} px",
+   "next_steps": [
+    "Compare with the reference per the ladder 2.4; the owner ticket comes from the capture signal of the first differing pixel."
+   ],
+   "evidence": [
+    "images.json"
+   ]
+  },
+  {
+   "class": "pixel-diff",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "images",
+     "op": "eq",
+     "path": "size_mismatch",
+     "value": true
+    }
+   ],
+   "signature": "pixel-diff:size mismatch",
+   "next_steps": [
+    "Image sizes differ: check the capture resolution before comparing pixels."
+   ],
+   "evidence": [
+    "images.json"
+   ]
+  },
+  {
+   "class": "non-discriminating",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "gate",
+     "op": "eq",
+     "path": "non_discriminating",
+     "value": true
+    }
+   ],
+   "signature": "non-discriminating:{gate.name}",
+   "next_steps": [
+    "Redesign the fixture, never the threshold (owner when the fixture is frozen)."
+   ],
+   "evidence": [
+    "gate.json"
+   ]
+  },
+  {
+   "class": "gate-miss",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "gate",
+     "op": "eq",
+     "path": "passed",
+     "value": false
+    }
+   ],
+   "signature": "gate-miss:{gate.name}",
+   "next_steps": [
+    "gate.json holds the runner result; a second miss after a fix goes to Opus."
+   ],
+   "evidence": [
+    "gate.json"
+   ]
+  },
+  {
+   "class": "report-field",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "report",
+     "op": "gt",
+     "path": "gpu_allocations",
+     "value": 0
+    }
+   ],
+   "signature": "report-field:gpu_allocations={report.gpu_allocations}",
+   "next_steps": [
+    "Rule O7: GPU allocations during measured frames must be 0."
+   ],
+   "evidence": [
+    "report.json"
+   ],
+   "owner_overrides": [
+    {
+     "when": [
+      {
+       "src": "report",
+       "op": "gt",
+       "path": "gpu_allocations",
+       "value": 0
+      }
+     ],
+     "owner": "writer"
+    }
+   ]
+  },
+  {
+   "class": "report-field",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "report",
+     "op": "gt",
+     "path": "fallbackDraws",
+     "value": 0
+    }
+   ],
+   "signature": "report-field:fallbackDraws={report.fallbackDraws}",
+   "next_steps": [
+    "Targeted archive update proposal."
+   ],
+   "evidence": [
+    "report.json"
+   ]
+  },
+  {
+   "class": "report-field",
+   "owner": "opus",
+   "when": [
+    {
+     "src": "report",
+     "op": "gt",
+     "path": "archiveMisses",
+     "value": 0
+    }
+   ],
+   "signature": "report-field:archiveMisses={report.archiveMisses}",
+   "next_steps": [
+    "Targeted archive update proposal."
+   ],
+   "evidence": [
+    "report.json"
+   ]
+  },
+  {
+   "class": "report-field",
+   "owner": "writer",
+   "when": [
+    {
+     "src": "report",
+     "op": "gt",
+     "path": "overflow_frames",
+     "value": 0
+    }
+   ],
+   "signature": "report-field:overflow_frames={report.overflow_frames}",
+   "next_steps": [
+    "Meshlet candidate list overflowed: never truncate; fix capacity or the culling path."
+   ],
+   "evidence": [
+    "report.json"
+   ]
+  },
+  {
+   "class": "timing-void",
+   "owner": "automatic",
+   "when": [
+    {
+     "src": "timing",
+     "op": "eq",
+     "path": "disturbed",
+     "value": true
+    }
+   ],
+   "signature": "timing-void:disturbed",
+   "next_steps": [
+    "Re-queue the timing window (at most three windows, then partial)."
+   ],
+   "evidence": [
+    "timing.json"
+   ]
+  },
+  {
+   "class": "pass",
+   "owner": "none",
+   "when": [
+    {
+     "src": "record",
+     "op": "eq",
+     "path": "passed",
+     "value": true
+    }
+   ],
+   "signature": "pass",
+   "next_steps": [],
+   "evidence": [
+    "record.json"
+   ]
+  }
+ ],
+ "unclassified": {
+  "class": "unclassified",
+  "owner": "opus",
+  "next_steps": [
+   "STOP: add this signature to tools/f16_triage_table.json with a test in tools/test_f16_triage.py before the run counts."
+  ]
+ }
+}

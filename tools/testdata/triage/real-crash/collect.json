@@ -1,0 +1,6 @@
+{
+ "reports_dir": "reports",
+ "procs": [
+  "phosphor_tests"
+ ]
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+ <testsuite name="phosphor_tests" errors="0" failures="1" tests="3">
+  <testcase classname="test_x.cpp" name="terrain fixture" time="0.01" status="run">
+   <failure type="CHECK" message="a == b">
+ /repo/tests/test_x.cpp:152:
+ CHECK( a == b ) is NOT correct!
+  values: CHECK( 1 == 2 )
+   </failure>
+  </testcase>
+  <testcase classname="test_x.cpp" name="passing case" time="0.01" status="run"/>
+  <testcase classname="test_x.cpp" name="skipped case" time="0.0" status="skipped"><skipped/></testcase>
+ </testsuite>
+</testsuites>

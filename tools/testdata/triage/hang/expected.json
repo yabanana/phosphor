@@ -1,0 +1,5 @@
+{
+ "class": "hang",
+ "owner": "opus",
+ "signature_contains": "__psynch_cvwait"
+}

@@ -1,0 +1,5 @@
+{
+ "class": "report-field",
+ "owner": "writer",
+ "signature_contains": "gpu_allocations=3"
+}
