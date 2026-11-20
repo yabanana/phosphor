@@ -62,13 +62,30 @@ class HeavyLockTest(unittest.TestCase):
         return json.loads(out.stdout)
 
     def holders(self):
-        return sorted(h["holder"] for h in self.status()["holders"])
+        return sorted(h["holder"] or "" for h in self.status()["holders"])
 
     def log(self):
         path = os.path.join(self.dir, "log.jsonl")
         if not os.path.exists(path):
             return []
         return [json.loads(line) for line in open(path)]
+
+    def test_status_while_a_holder_file_is_being_written(self):
+        # The race found by the D6 binding rerun: status read a holder file that its owner had created and locked but not
+        # yet written, and returned an entry without "holder" (KeyError in callers). Reproduce that state exactly.
+        import fcntl
+        subprocess.run([PY, "-I", TOOL, "status", "--dir", self.dir], capture_output=True, check=True)   # creates the dirs
+        path = os.path.join(self.dir, "holders", "w1-424242.json")
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            entries = self.status()["holders"]
+            self.assertEqual(len(entries), 1)
+            self.assertIsNone(entries[0]["holder"])
+            self.assertTrue(entries[0]["publishing"])
+            self.assertEqual((entries[0]["weight"], entries[0]["runner_pid"]), (1, 424242))
+        finally:
+            os.close(fd)
 
     def test_two_weight1_concurrent_third_waits(self):
         fa, fb, fc = self.flag("a"), self.flag("b"), self.flag("c")

@@ -266,14 +266,20 @@ def status(d):
         try:
             if try_flock(fd, shared=True):
                 continue                      # owner gone
-            raw = os.pread(fd, 65536, 0)
-            try:
-                rec = json.loads(raw or b"{}")
-            except ValueError:
-                rec = {}
-            if not rec:                       # owner mid-write: derive from the file name
+            rec = {}
+            for _ in range(5):                # the owner may be between creating and writing the file
+                raw = os.pread(fd, 65536, 0)
+                try:
+                    rec = json.loads(raw or b"{}")
+                except ValueError:
+                    rec = {}
+                if rec:
+                    break
+                time.sleep(0.01)
+            if not rec:                       # still mid-write: derive what the file name says, keep every key present
                 w, _, pid = name[:-5].partition("-")
-                rec = {"weight": int(w[1:]), "runner_pid": int(pid)}
+                rec = {"holder": None, "weight": int(w[1:]), "runner_pid": int(pid), "child_pid": None,
+                       "slots": None, "acquired_utc": None, "publishing": True}
             holders.append(rec)
         finally:
             os.close(fd)
