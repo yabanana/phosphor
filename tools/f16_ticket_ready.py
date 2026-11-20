@@ -13,8 +13,9 @@ Items, in order (the first failing item stops the run and is triaged):
   3 lint        tools/f16_trap_lint.sh and tools/f16_tidy_diff.sh on the lines the diff adds
   4 build       tools/f16_build.sh f16-writer and f16-writer-asan (through the heavy lock)
   5 ctest       both builds with junit; failures are compared with the brief's base_red / deferred_to_merge
-  6 shaders     the f16-writer build compiles the metallib when shaders/ changed; the macOS metal_syntax_check
-                emulation when tools/syntax_check_macos.sh exists (ticket 01a)
+  6 shaders     the f16-writer build compiles the metallib when shaders/ changed: every changed shaders/*.metal|.h|.inc
+                must be older than build/f16-writer/shaders/phosphor.metallib (a missing build dependency left it stale
+                once: writer 44c); the macOS metal_syntax_check emulation when tools/syntax_check_macos.sh exists (01a)
   7 hygiene     every commit subject starts with the ticket id and carries the co-author line; the red evidence
                 (`--red` run recorded in build/f16-ready/red.json at an ancestor commit) and those cases green now
 
@@ -46,6 +47,22 @@ TEST_FILE = re.compile(r'^(tests/.*\.(cpp|h|py|cmake)|tools/test_[^/]*\.py|tests
 SKIP_MARKER = re.compile(r'DOCTEST_SKIP|doctest::skip|\bskip\s*\(\s*true|SKIP_RETURN_CODE|unittest\.skip|@skip|^\s*#\s*if\s+0\b|\bWARN(_[A-Z]+)?\s*\(')
 ASSERTION = re.compile(r'\b(CHECK|REQUIRE|CHECK_[A-Z_]+|REQUIRE_[A-Z_]+|assert[A-Za-z]*|static_assert)\b')
 CO_AUTHOR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
+
+
+SHADER_INPUT = re.compile(r'^shaders/.*\.(metal|h|inc)$')
+WRITER_METALLIB = 'build/f16-writer/shaders/phosphor.metallib'
+
+
+def stale_shader_inputs(repo, paths, metallib=WRITER_METALLIB):
+    """Changed shader inputs that are newer than the built metallib (all of them when it is missing).  A shader input
+    that is not a build dependency of the metallib leaves it stale while the build reports nothing to do: found by
+    writer 44c (shaders/*.inc were not dependencies, so the ready run never compiled the fix)."""
+    inputs = [p for p in paths if SHADER_INPUT.match(p) and (Path(repo) / p).exists()]
+    lib = Path(repo) / metallib
+    if not inputs or not lib.exists():
+        return inputs
+    built = lib.stat().st_mtime_ns
+    return [p for p in inputs if (Path(repo) / p).stat().st_mtime_ns > built]
 
 
 def junit_outcome(path):
@@ -248,6 +265,11 @@ class Ready:
         return None
 
     def check_shaders(self):
+        changed = self.git('diff', '--name-only', f'{self.brief["base"]}..HEAD').split()
+        stale = stale_shader_inputs(self.repo, changed)
+        if stale:
+            return self.fail('shaders', 'build-error', f'{WRITER_METALLIB} is older than {len(stale)} changed shader input(s) after the '
+                             'build: a missing build dependency (cmake/App.cmake PHOSPHOR_SHADER_HEADERS) or a missing metallib', stale)
         if (self.repo / 'tools/syntax_check_macos.sh').exists():
             return self.tool('shaders', ['bash', 'tools/syntax_check_macos.sh'], 'build-error')
         self.ok('shaders', 'metallib compiled by the f16-writer build; syntax emulation absent until ticket 01a')
@@ -357,6 +379,25 @@ def self_test():
         assert failed == {'bad', 'missing'} and skipped == {'skip77'} and 'skip77' not in executed and 'ok' in executed, (failed, skipped)
     with tempfile.TemporaryDirectory() as folder:
         repo = Path(folder)
+        (repo / 'shaders').mkdir()
+        lib = repo / WRITER_METALLIB
+        lib.parent.mkdir(parents=True)
+        names = ['shaders/a.inc', 'shaders/b.metal', 'shaders/c.h', 'shaders/pipelines.mtl4-json']
+        for name in names:
+            (repo / name).write_text('x\n')
+            os.utime(repo / name, (900, 900))
+        lib.write_text('lib\n')
+        os.utime(lib, (1000, 1000))
+        changed = names + ['src/x.cpp', 'shaders/deleted.h']
+        assert stale_shader_inputs(repo, changed) == [], 'inputs older than the metallib are fresh'
+        os.utime(repo / 'shaders/pipelines.mtl4-json', (1100, 1100))
+        assert stale_shader_inputs(repo, changed) == [], 'the archive script is not a metallib input'
+        os.utime(repo / 'shaders/a.inc', (1100, 1100))
+        assert stale_shader_inputs(repo, changed) == ['shaders/a.inc'], 'negative control accepted: stale metallib (44c case)'
+        lib.unlink()
+        assert stale_shader_inputs(repo, changed) == names[:3], 'negative control accepted: missing metallib'
+    with tempfile.TemporaryDirectory() as folder:
+        repo = Path(folder)
         g = lambda *a: subprocess.run(['git', *a], cwd=repo, check=True, capture_output=True, text=True).stdout
         g('init', '-q', '-b', 'phase/f16')
         g('config', 'user.email', 'test@example.invalid')
@@ -425,7 +466,7 @@ def self_test():
         (repo / 'build-fixture').rmdir()
         (repo / 'src/a.cpp').write_text('dirty\n')
         assert run_ready(repo, '06', brief, skip_build=True) == 1, 'negative control accepted: dirty tree'
-    print(f'f16_ticket_ready: valid change green; {len(cases) + 6} negative controls red')
+    print(f'f16_ticket_ready: valid change green; {len(cases) + 8} negative controls red')
 
 
 def main():
