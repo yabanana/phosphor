@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Tests of tools/f16_raster_reference.py (ticket 25: raster-transport reference, pyramid twin, declared model, coverage term).
+
+The tool's own `selftest` carries S1-S11 of the ticket (closed forms that share no code with the model steps they check); this file
+runs it end to end (every S line must be present and PASS, the final line must be `selftest: PASS`), proves that a control makes it
+fail (`--control coverage-ignored` must end with `S11 FAIL` and exit 1), tests the pyramid CLI, the refusals with distinct exit codes,
+the scene without a raster-transport instance, the closed volume (never refused) and the agreement of the Mitsuba ray caster with the
+analytic primitive caster on a generated snapshot.  Synthetic snapshots are generated in a temporary directory with the F15 fixture
+writer (tools/f15_transmission_fixtures.py, imported, not edited); no file is created elsewhere.
+
+  uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/test_f16_raster_reference.py
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import math
+import pathlib
+import re
+import struct
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import numpy as np  # noqa: E402
+import f15_transmission_fixtures as fx  # noqa: E402
+from f12_reference import read_pfm, write_pfm  # noqa: E402
+import f16_raster_reference as rr  # noqa: E402
+
+LEVEL_LINE = re.compile(r"^level (\d+): max_rel=(\S+) above_2\^-10=(\d+)", re.M)
+S_LINE = re.compile(r"^S(\d+) (PASS|FAIL)\b", re.M)
+SELFTEST_BUDGET_SECONDS = 300
+
+
+def run(argv):
+    """Run the tool in process: (exit code, stdout, stderr); the output is captured and never echoed."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = rr.main(list(argv))
+        except SystemExit as exit_:
+            code = exit_.code if isinstance(exit_.code, int) else 2
+    return code, out.getvalue(), err.getvalue()
+
+
+def pattern_image(width, height):
+    yy, xx = np.mgrid[0:height, 0:width]
+    image = np.stack([0.4 + 0.3 * np.sin(xx / 9.0) * np.cos(yy / 7.0), 0.5 + 0.2 * np.cos(xx / 13.0 + yy / 17.0),
+                      0.3 + 0.1 * np.sin(yy / 11.0) + 0.0 * xx], axis=-1)
+    return image.astype(np.float32)
+
+
+def box_chain(image):
+    """A chain whose levels >= 1 come from the 2x2 box reduce (the PYR-1 control of the engine, built here by hand)."""
+    levels = [np.asarray(image, dtype=np.float32).astype(np.float16)]
+    count = int(max(image.shape[0], image.shape[1])).bit_length()
+    for k in range(1, count):
+        prev = levels[-1].astype(np.float32)
+        h, w = max(image.shape[0] >> k, 1), max(image.shape[1] >> k, 1)
+        ys, xs = np.arange(h) * 2, np.arange(w) * 2
+        a = prev[np.clip(ys, 0, prev.shape[0] - 1)][:, np.clip(xs, 0, prev.shape[1] - 1)]
+        b = prev[np.clip(ys, 0, prev.shape[0] - 1)][:, np.clip(xs + 1, 0, prev.shape[1] - 1)]
+        c = prev[np.clip(ys + 1, 0, prev.shape[0] - 1)][:, np.clip(xs, 0, prev.shape[1] - 1)]
+        d = prev[np.clip(ys + 1, 0, prev.shape[0] - 1)][:, np.clip(xs + 1, 0, prev.shape[1] - 1)]
+        levels.append(((a + b + c + d) * np.float32(0.25)).astype(np.float16))
+    return levels
+
+
+class PyramidTwin(unittest.TestCase):
+    def test_constant_impulse_mean_and_sizes(self):
+        constant = np.full((36, 64, 3), 0.37, dtype=np.float32)
+        levels = rr.build_pyramid(constant)
+        self.assertEqual(len(levels), 7)
+        self.assertEqual([lv.shape[:2] for lv in levels], [(36, 64), (18, 32), (9, 16), (4, 8), (2, 4), (1, 2), (1, 1)])
+        for lv in levels:
+            self.assertTrue(np.all(lv == np.float16(0.37)))
+        impulse = np.zeros((36, 64, 3), dtype=np.float32)
+        impulse[6, 10, :] = 1.0
+        level1 = rr.build_pyramid(impulse)[1].astype(np.float64)
+        expect = {(3, 5): 9 / 64, (3, 4): 3 / 64, (2, 5): 3 / 64, (2, 4): 1 / 64}
+        for (y, x), value in expect.items():
+            self.assertEqual(float(level1[y, x, 0]), value)
+        level1[3, 5] = level1[3, 4] = level1[2, 5] = level1[2, 4] = 0
+        self.assertEqual(float(np.abs(level1).max()), 0.0)
+        image = pattern_image(64, 36)
+        lv = rr.build_pyramid(image)
+        for k in range(1, 6):
+            if lv[k - 1].shape[0] % 2 == 0 and lv[k - 1].shape[1] % 2 == 0:
+                self.assertAlmostEqual(float(lv[k].astype(np.float64).mean()), float(lv[k - 1].astype(np.float64).mean()), delta=1e-3)
+
+    def test_level0_is_clamped_half_and_non_finite_zero(self):
+        image = np.zeros((2, 2, 3), dtype=np.float32)
+        image[0, 0] = (1e9, -3.0, np.nan)
+        image[0, 1] = (np.inf, 0.1, 65504.0)
+        level0 = rr.build_pyramid(image)[0]
+        self.assertEqual(level0.dtype, np.float16)
+        self.assertEqual(level0[0, 0].tolist(), [65504.0, 0.0, 0.0])
+        self.assertEqual(level0[0, 1, 0], 0.0)
+        self.assertEqual(float(level0[0, 1, 1]), float(np.float16(0.1)))
+
+    def test_compare_distinguishes_box(self):
+        image = pattern_image(64, 36)
+        twin = rr.build_pyramid(image)
+        for row in rr.compare_chain(twin):
+            self.assertEqual((row[1], row[2]), (0.0, 0))
+        rows = rr.compare_chain(box_chain(image))
+        self.assertGreater(rows[1][2], 0, "the 2x2 box reduce must exceed 2^-10 on level 1")
+
+    def test_cli_roundtrip_and_box_control(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            image = pattern_image(64, 36)
+            write_pfm(tmp / "src.pfm", image)
+            code, out, _ = run(["pyramid", str(tmp / "src.pfm"), "--out", str(tmp / "chain")])
+            self.assertEqual(code, 0)
+            code, out, _ = run(["pyramid", "--compare", str(tmp / "chain")])
+            self.assertEqual(code, 0)
+            rows = LEVEL_LINE.findall(out)
+            self.assertEqual([int(r[0]) for r in rows], list(range(1, 7)))
+            self.assertTrue(all(float(r[1]) == 0.0 and int(r[2]) == 0 for r in rows), rows)
+            boxed = box_chain(image)
+            for k in range(1, len(boxed)):
+                write_pfm(tmp / "chain" / f"level{k}.pfm", boxed[k].astype(np.float32))
+            code, out, _ = run(["pyramid", "--compare", str(tmp / "chain")])
+            self.assertEqual(code, 0)
+            rows = LEVEL_LINE.findall(out)
+            self.assertGreater(int(rows[0][2]), 0)
+
+
+class Formulas(unittest.TestCase):
+    def test_lod_values(self):
+        levels = rr.pyramid_level_count(1280, 720)
+        self.assertEqual(levels, 11)
+        for rough, ior, expect in ((0.04, 1.5, 0.0), (0.2, 1.5, 1.7203), (0.5, 1.5, 4.9459), (0.5, 1.33, 3.2643), (1.0, 1.5, 10.0)):
+            self.assertAlmostEqual(float(rr.lod_for(rough, ior, 1280, levels)), expect, places=4)
+
+    def test_beer_lambert_matches_the_doctest_values(self):
+        def beer(c, d, x):
+            return float(rr.beer_lambert(np.float32([[c]]), np.float32([d]), np.float32([x]))[0, 0])
+        self.assertAlmostEqual(beer(0.5, 2.0, 2.0), 0.5, delta=1e-6)
+        self.assertAlmostEqual(beer(0.5, 2.0, 4.0), 0.25, delta=1e-6)
+        self.assertAlmostEqual(beer(0.5, 2.0, 1.0), math.sqrt(0.5), delta=1e-6)
+        self.assertEqual(beer(1.0, 0.3, 10.0), 1.0)
+        self.assertEqual(beer(0.5, math.inf, 10.0), 1.0)
+        self.assertEqual(beer(0.5, 0.0, 10.0), 1.0)
+        self.assertEqual(beer(0.5, 2.0, 0.0), 1.0)
+        self.assertAlmostEqual(beer(0.0, 1.0, 1.0), 1e-6, delta=1e-9)
+
+    def test_edge_weight(self):
+        m = np.array([-0.01, 0.0, 0.025, 0.05, 0.2])
+        np.testing.assert_allclose(rr.edge_weight(m, np.ones(5)), [0, 0, 0.5, 1, 1], atol=1e-12)
+        np.testing.assert_array_equal(rr.edge_weight(np.array([0.5]), np.array([-1.0])), [0.0])
+
+
+class SelfTest(unittest.TestCase):
+    def test_selftest_passes_with_every_line(self):
+        started = time.time()
+        code, out, _ = run(["selftest"])
+        elapsed = time.time() - started
+        lines = out.splitlines()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(lines[-1], "selftest: PASS")
+        found = {int(n): verdict for n, verdict in S_LINE.findall(out)}
+        self.assertEqual(sorted(found), list(range(1, 12)))
+        self.assertTrue(all(v == "PASS" for v in found.values()), found)
+        self.assertNotIn("FAIL", out)
+        self.assertLess(elapsed, SELFTEST_BUDGET_SECONDS)
+
+    def test_coverage_ignored_control_fails_s11(self):
+        code, out, _ = run(["selftest", "--control", "coverage-ignored"])
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"(?m)^S11 FAIL")
+        self.assertRegex(out.splitlines()[-1], r"^selftest: FAIL")
+
+    def test_background_env_control_fails_selftest(self):
+        code, out, _ = run(["selftest", "--control", "background-env"])
+        self.assertEqual(code, 1)
+        self.assertRegex(out.splitlines()[-1], r"^selftest: FAIL")
+
+    def test_unknown_control_is_a_usage_error(self):
+        code, _, _ = run(["selftest", "--control", "no-such-control"])
+        self.assertEqual(code, 2)
+
+
+# --- snapshots ---------------------------------------------------------------------------------------------------------
+
+def vertex_colour_plane(path):
+    """A plane PLY that carries COLOR_0-like properties (red green blue alpha)."""
+    verts = [(-0.5, 0, -0.5, 0, 1, 0, 0, 0, 1, 1, 1, 1), (0.5, 0, -0.5, 0, 1, 0, 1, 0, 1, 1, 1, 1),
+             (-0.5, 0, 0.5, 0, 1, 0, 0, 1, 1, 1, 1, 1), (0.5, 0, 0.5, 0, 1, 0, 1, 1, 1, 1, 1, 1)]
+    faces = [(0, 2, 1), (1, 2, 3)]
+    with open(path, "wb") as f:
+        f.write(("ply\nformat binary_little_endian 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\n"
+                 "property float nx\nproperty float ny\nproperty float nz\nproperty float s\nproperty float t\n"
+                 "property float red\nproperty float green\nproperty float blue\nproperty float alpha\n"
+                 "element face 2\nproperty list uchar uint vertex_indices\nend_header\n").encode())
+        for v in verts:
+            f.write(struct.pack("<12f", *v[:8], *v[8:]))
+        for tri in faces:
+            f.write(struct.pack("<B3I", 3, *tri))
+
+
+def pane_snapshot(folder, thin=True, shape="pane", **kw):
+    if shape == "cube":
+        glass = fx.glass(shape="cube", center=(0, 1, 0), scale=(0.9, 0.9, 0.5), thickness=0.0 if thin else 0.5, base=(0.9, 0.8, 0.7),
+                         double_sided=thin, **kw)
+    else:
+        glass = fx.glass(shape="pane", center=(0, 1, 0), scale=(2.0, 1.0, 2.0), yaw=20.0, thickness=0.0 if thin else 0.4,
+                         double_sided=True, base=(0.95, 0.85, 0.75), **kw)
+    fx.write_snapshot(folder, [glass], [(0.0, 1.0, -3.0, 9.0, 6.0)], sky=0.5, width=320, height=180)
+    write_pfm(pathlib.Path(folder) / "opaque.pfm", pattern_image(320, 180))
+    return pathlib.Path(folder)
+
+
+def edit_scene(folder, edit):
+    path = pathlib.Path(folder) / "scene.json"
+    data = json.loads(path.read_text())
+    edit(data)
+    path.write_text(json.dumps(data))
+
+
+class Snapshots(unittest.TestCase):
+    def render(self, folder, out, *extra):
+        return run(["render", str(folder), "--out", str(out), "--specular-ms", "on", *extra])
+
+    def test_pane_render_changes_only_the_mask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = pane_snapshot(tmp / "snap")
+            code, out, err = self.render(folder, tmp / "out")
+            self.assertEqual(code, 0, out + err)
+            image = read_pfm(tmp / "out" / "render.pfm")
+            opaque = read_pfm(folder / "opaque.pfm")
+            mask = read_pfm(tmp / "out" / "mask.pfm")[..., 0] > 0.5
+            self.assertGreater(int(mask.sum()), 1000)
+            self.assertTrue(np.array_equal(image[~mask], opaque[~mask]))
+            self.assertGreater(float(np.abs(image[mask] - opaque[mask]).max()), 1e-3)
+            report = json.loads((tmp / "out" / "report.json").read_text())
+            self.assertEqual(report["mask_pixels"], int(mask.sum()))
+
+    def test_closed_volume_is_not_refused_and_thin_closed_box_is(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            volume = pane_snapshot(tmp / "volume", thin=False, shape="cube")
+            code, out, err = self.render(volume, tmp / "volume-out")
+            self.assertEqual(code, 0, out + err)
+            report = json.loads((tmp / "volume-out" / "report.json").read_text())
+            self.assertGreater(report["mask_pixels"], 500)
+            self.assertEqual(report["dropped_pixels"], 0)
+            thin = pane_snapshot(tmp / "thin", thin=True, shape="cube")
+            code, _, _ = self.render(thin, tmp / "thin-out")
+            self.assertEqual(code, rr.EXIT_MULTI_SURFACE)
+
+    def test_scene_without_a_raster_transport_instance_returns_the_capture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = tmp / "snap"
+            fx.write_snapshot(folder, [], [(0.0, 1.0, -3.0, 9.0, 6.0)], sky=0.5, width=320, height=180)
+            write_pfm(folder / "opaque.pfm", pattern_image(320, 180))
+            code, out, err = self.render(folder, tmp / "out")
+            self.assertEqual(code, 0, out + err)
+            self.assertTrue(np.array_equal(read_pfm(tmp / "out" / "render.pfm"), read_pfm(folder / "opaque.pfm")))
+
+    def test_refusals_have_distinct_exit_codes(self):
+        cases = {
+            "textures": (rr.EXIT_TEXTURES, lambda d: d["materials"][0]["textures"].__setitem__(0, 0)),
+            "lights": (rr.EXIT_LIGHTS, lambda d: d["lights"].append({"type": 0, "position": [0, 5, 0], "direction": [0, -1, 0],
+                                                                      "color": [1, 1, 1], "intensity": 3.0, "range": 0,
+                                                                      "inner": 0, "outer": 0})),
+            "fog": (rr.EXIT_FOG, lambda d: d.__setitem__("fog", {"density": 0.1})),
+            "metallic": (rr.EXIT_METALLIC, lambda d: d["materials"][0].__setitem__("metallic", 0.5)),
+            "jitter": (rr.EXIT_JITTER, lambda d: d["camera"].__setitem__("jitter_pixels", [0.25, -0.25])),
+        }
+        codes = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            for name, (expected, edit) in cases.items():
+                folder = pane_snapshot(tmp / name)
+                edit_scene(folder, edit)
+                code, _, _ = self.render(folder, tmp / (name + "-out"))
+                self.assertEqual(code, expected, name)
+                codes[name] = code
+            folder = pane_snapshot(tmp / "colours")
+            vertex_colour_plane(folder / "mesh_2.ply")
+            code, _, _ = self.render(folder, tmp / "colours-out")
+            self.assertEqual(code, rr.EXIT_VERTEX_COLOURS)
+            codes["colours"] = code
+            codes["multi"] = rr.EXIT_MULTI_SURFACE
+        self.assertEqual(len(set(codes.values())), len(codes), codes)
+        self.assertNotIn(0, codes.values())
+        self.assertNotIn(2, codes.values())
+
+    def test_mitsuba_caster_agrees_with_the_analytic_caster(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = pane_snapshot(pathlib.Path(tmp) / "snap")
+            data = json.loads((folder / "scene.json").read_text())
+            camera = rr.camera_from_snapshot(data)
+            origin, directions = camera.pixel_rays()
+            prims = [{"kind": "quad", "instance": k, "world": np.asarray(i["world"], dtype=np.float64).reshape(4, 4, order="F")}
+                     for k, i in enumerate(data["instances"])]
+            analytic = rr.AnalyticCaster(prims).hits(origin, directions, 3)
+            mitsuba = rr.MitsubaCaster(folder, data, 4).hits(origin, directions, 3)
+            both = (analytic.inst[:, 0] >= 0) & (mitsuba.inst[:, 0] >= 0)
+            self.assertGreater(int(both.sum()), 10000)
+            agree = analytic.inst[both, 0] == mitsuba.inst[both, 0]
+            self.assertGreater(float(agree.mean()), 0.999)
+            sel = np.flatnonzero(both)[agree]
+            self.assertLess(float(np.abs(analytic.t[sel, 0] - mitsuba.t[sel, 0]).max()), 2e-3)
+            dots = np.abs(np.sum(analytic.normal[sel, 0] * mitsuba.normal[sel, 0], axis=1))
+            self.assertGreater(float(dots.min()), 0.999)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
