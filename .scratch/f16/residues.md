@@ -21,3 +21,10 @@ Ticket 46's residue audit starts from this file. Status: open | closed (with evi
 | B0-R12 | B0 writer | Hot reload under `--debug-shader-log` is refused, not supported | declared |
 | B0-T1 | sanitizer probe | Third-party UB in `mikktspace.c:1667`, excluded from the sanitizer | declared |
 | D08 | sanitizer probe | Use-after-free in `tests/test_terrain_fixture.cpp:152` | closed (4b69352b, red/green under ASan) |
+
+## Wave 1 (2026-11-20)
+
+| id | source | residue | status |
+|---|---|---|---|
+| W1-R1 | 01a audit | Opus edited harness files in the phase worktree during the writers' interval (commit of the GPU-set fix), so both wave-1 audits show `phase-worktree` changed for a reason that is not the writers'; every other audit item is judged normally. Rule from now on: harness fixes during writer runs go to a separate worktree and are merged after the writers | closed (explained; rule recorded in writer-protocol §8) |
+

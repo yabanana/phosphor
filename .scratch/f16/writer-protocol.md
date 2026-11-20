@@ -134,6 +134,8 @@ Merge and wave boundary (each ticket is merged as soon as its ready script is gr
 2. Test selection: the wave's gates plus each merged ticket's "Identity:" checks; full regression at the milestones (§7, step 4).
    (The source-to-check map was cut by review B0-1.)
 3. Grouped GPU runs: cut by review B0-1 (not checkable).
+5. **Opus never edits the phase worktree while writers run** (the audit checks it unchanged): harness fixes made during a
+   writer run go to a separate worktree and are merged after the writers (wave-1 finding).
 4. **Unattended correctness runs**: the correctness part of a battery (no timing) may run at night or while the owner is away: AC
    power, `caffeinate -d`, the GPU lock, battery pacing; results are read the next session. Timing (budgets, D2 band) runs only in
    quiet-gated windows with no writer, build or agent running.
