@@ -1668,3 +1668,15 @@ TEST_CASE("launch options: --debug-material-module (F15.4 attribution)") {
     REQUIRE(parse({"--debug-material-module", "exact"}, o, err));
     CHECK_FALSE(o.debugMaterialModuleAll);
 }
+
+TEST_CASE("F16-B0 --debug-shader-log parses and implies --no-pipeline-archive") {
+    LaunchOptions o;
+    std::string err;
+    REQUIRE(parse({}, o, err));
+    CHECK_FALSE(o.debugShaderLog);
+    CHECK_FALSE(o.noPipelineArchive);
+    LaunchOptions on;
+    REQUIRE(parse({"--debug-shader-log"}, on, err));
+    CHECK(on.debugShaderLog);
+    CHECK(on.noPipelineArchive);
+}
