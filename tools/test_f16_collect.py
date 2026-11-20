@@ -187,6 +187,15 @@ class MetalTest(RunDirCase):
         self.assertEqual(result['gpu_feedback_failures'][0]['code'], 1)
         self.assertEqual(result['validation'][0]['labels'], ['Instance cull'])
 
+    def test_shader_validation_line_from_stderr(self):
+        # Real line of B0 spike D2 (MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1).
+        line = ("Invalid Metal usage: Invalid store in 'device' or 'constant' address space at offset 256, executing compute "
+                'function: "d2_oob"  MTLBuffer: <no label>, length:256,  gpuAddress: 0x310000')
+        result = C.collect_metal(self.dir, self.log('[INFO] x\n' + line + '\nEXIT 0\n'))
+        entry = result['validation'][0]
+        self.assertEqual((entry['kind'], entry['stage'], entry['function'], entry['offset'], entry['buffer_length']),
+                         ('shader-validation', 'compute', 'd2_oob', 256, 256))
+
     def test_allowlisted_log_is_clean_and_nonzero_exit_is_not(self):
         self.assertIsNone(C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\nEXIT 0\n')))
         self.assertEqual(C.collect_metal(self.dir, self.log('[INFO] x\nEXIT 3\n'))['unmatched_count'], 1)
@@ -334,6 +343,19 @@ class RealArtifactsTest(RunDirCase):
         first = result['first_project_frame']
         self.assertEqual((first['symbol'][:29], first['source_file'], first['from_symbol']),
                          ('phosphor::materialFeatureBits', None, True))
+
+
+    def test_real_spike_crash_symbol_only(self):
+        # Real .ips of B0 spike D3 (assert-mode abort): no sourceFile anywhere; the project frame is the spike's own
+        # function (soc::…) in the process's binary, not only phosphor::/doctest symbols.
+        reports = HERE/'testdata'/'crash-reports'
+        record = dict(RECORD, started_utc='2026-11-20T11:24:19+00:00', ended_utc='2026-11-20T11:24:22+00:00')
+        result = C.collect_crash(self.dir, record, reports, ['f16_spike'], [])
+        self.assertIsNotNone(result)
+        first = result['first_project_frame']
+        self.assertTrue(first['symbol'].startswith('soc::'), first)
+        self.assertTrue(first['from_symbol'])
+        self.assertIn('MTL4DebugComputeCommandEncoder dispatchThreads', ' '.join(f['symbol'] or '' for f in result['top_frames']))
 
 
 class RunAllTest(RunDirCase):

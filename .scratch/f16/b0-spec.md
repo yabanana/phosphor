@@ -361,3 +361,17 @@ brief (§3.2), binding checks from `phase/f16` and automatic violation detection
   fails for the wrong reason makes the gate `non-discriminating`).
 - Names: `src/renderer/f16_names.h` holds the nine F16 pass names with a compile-time uniqueness check.
 
+## 13. Spike outcomes (2026-11-20, `docs/opt-log.md` "F16 B0 spikes D1–D3, D5a–D5b")
+
+- D1 shader logging works with no environment: `--debug-shader-log PASS[:x,y]` is built in B0 (owner §10.2).
+- D2: per-pipeline shader validation does nothing without the global layer, and the global layer ignores per-pipeline `Disabled`;
+  reports come only on stderr with `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1` (one line: function, offset, buffer length).
+  `--debug-shader-validation PASS` is dropped; ladder step 3 = global `MTL_SHADER_VALIDATION=1` +
+  `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1` + `--no-pipeline-archive`; the Metal collector parses "Invalid Metal usage:" lines.
+- D3: `MTL_DEBUG_LAYER_ERROR_MODE=assert` aborts at the faulty call; the `.ips` names the debug-encoder method and the calling project
+  function (symbol; file:line needs a dSYM or atos on the debug map, not implemented).
+- D5a / D5b: mesh raster order with the explicit imageblock is exact and bit-identical to the vertex path; a mesh pipeline with the
+  imageblock links an alpha-test intersection function with exact visibility. 09b and 33b take the mesh route; owner decision 5
+  (13b-0 split) is not triggered.
+- D6: green after four harness fixes (`reviews/b0-d6-dryrun.md`).
+

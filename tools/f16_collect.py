@@ -389,10 +389,11 @@ def collect_crash(run_dir, record, reports_dir=None, procs=None, tracked=None):
             project = dict(fr, source_file=rel, resolved_from_basename=from_basename)
             break
     if project is None:
-        # No source info: a frame of the process's own binary (image name == procName) in the phosphor::
-        # namespace or a doctest case is a project frame by symbol only (file unknown).
+        # No source info: a frame of the process's own binary (image name == procName) in a project namespace is a
+        # project frame by symbol only (file unknown): engine phosphor::, tests DOCTEST_ANON_FUNC, spike harness soc::,
+        # spike helpers f16:: / f9:: (B0 spike D3: an assert-mode abort shows the spike function as soc::…).
         for fr in frames:
-            if fr['image'] == name and re.match(r'^(phosphor::|DOCTEST_ANON_FUNC)', fr['symbol'] or ''):
+            if fr['image'] == name and re.match(r'^(phosphor::|soc::|f16::|f9::|DOCTEST_ANON_FUNC)', fr['symbol'] or ''):
                 project = dict(fr, source_file=None, resolved_from_basename=False, from_symbol=True)
                 break
     if project is None:
@@ -475,6 +476,15 @@ def collect_metal(run_dir, record, allowlist=None):
             feedback.append(entry)
         if 'Validation Error' in text:
             validation.append({'text': text.strip()[:500], 'labels': re.findall(r'"([^"]+)"', text)})
+        elif 'Invalid Metal usage' in text:
+            # Shader validation on stderr (MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1, B0 spike D2): names the function,
+            # the offset and the buffer length.
+            m = re.search(r'executing (\w+) function: "([^"]+)"', text)
+            offset = re.search(r'at offset (\d+)', text)
+            length = re.search(r'length:\s*(\d+)', text)
+            validation.append({'text': text.strip()[:500], 'labels': [m[2]] if m else [], 'kind': 'shader-validation',
+                               'stage': m[1] if m else None, 'function': m[2] if m else None,
+                               'offset': int(offset[1]) if offset else None, 'buffer_length': int(length[1]) if length else None})
     return write_result(run_dir, 'metal', {'unmatched_count': len(unmatched), 'unmatched_sample': unmatched[:20],
                                            'gpu_feedback_failures': feedback, 'validation': validation})
 
