@@ -49,7 +49,7 @@ fields".
 |---|---|---|
 | compiler | `-fno-color-diagnostics -fdiagnostics-absolute-paths`, parsed `file:line:col:` | `diagnostics.json`; a writer fails only on locations inside lines its diff added (`git diff -U0`) |
 | unit tests | doctest `-r=junit -o=…`, Python tests through a junit wrapper; `ctest -N` listing | `tests.json`: failed case, file:line, values; every test named in the brief must be listed AND executed (not skipped) |
-| sanitizers | `ASAN_OPTIONS=log_path=…`, `UBSAN_OPTIONS=print_stacktrace=1:log_path=…`, `ASAN_SYMBOLIZER_PATH=$(brew --prefix llvm)/bin/llvm-symbolizer` | `sanitizer.json`: kind, first project frame, alloc / free sites |
+| sanitizers | `ASAN_OPTIONS=log_path=…`, `UBSAN_OPTIONS=print_stacktrace=1:log_path=…`; the default atos symbolizer (MEASURED 2026-11-20: it prints basenames with lines; Homebrew `llvm-symbolizer` prints only module offsets because the debug info stays in the `.o` debug map), basenames resolved to repo paths through `git ls-files` (unique match only) | `sanitizer.json`: kind, first project frame, alloc / free sites |
 | crash | `.ips` whose `procName` is in the GPU-process set or the test binaries and whose capture time lies inside the heavy-lock interval of the run (one GPU process at a time makes this unambiguous; pids are not used because runners spawn many); project frames through `atos -o <binary> -l <load address>` | `crash.json` |
 | killed | signal without `.ips` (jetsam, SIGKILL) plus the unified-log memory-pressure events of the interval | class `killed` |
 | hang | timeout: `sample <pid> 3`, then kill that PID | `hang.json` |
@@ -341,3 +341,20 @@ All 35 findings of `reviews/b0-round-1.md` are applied: 1 → §3.2–3.3; 2 →
 selection map, the conflict radar, rerere, the `.gputrace` step, the wrapper fallback for hooks, "grouped GPU runs". After the owner's
 answer 1 (§10) the hook-based items of findings 1–5 and 26 are realised without hooks: prevention in the build (§3.3), rules in the
 brief (§3.2), binding checks from `phase/f16` and automatic violation detection (§3.4).
+
+## 12. Implementation notes (B0 in progress, 2026-11-20)
+
+- Presets: `CMakePresets.json` holds hidden bases (`f16-base`, `f16-writer-base`, `f16-writer-asan-base`, `f16-reference-base`);
+  `tools/f16_user_presets.py` writes the untracked `CMakeUserPresets.json` (presets `f16-writer`, `f16-writer-asan`,
+  `f16-reference`, build jobs 4) and a read-only dependency cache in `~/Library/Caches/phosphor-f16/deps` (125 MB, copied from the
+  main checkout's `build/release/_deps`). MEASURED: `f16-writer-asan` configures offline and builds `phosphor_tests` in 50 s wall at
+  `-j4`; `f16-writer` builds `phosphor`, `soc_bench`, `f16_spike` in 63 s; each exits 97 with `writer build: GPU runs forbidden`
+  (`nm`: guard symbol present; absent from a build without the option).
+- `PHOSPHOR_SANITIZE` instruments `variant_gen`, `phosphor_variants`, `phosphor_core`, the tool executables and `phosphor_tests`;
+  `imgui`, `metal_cpp`, `tinygltf`, `mikktspace` stay uninstrumented. MEASURED after the D08 fix: the full suite passes under it
+  (exit 0, 0 sanitizer reports, 188 s) — the ready script's ASan ctest budget.
+- Brief block: a fenced ```` ```json f16-brief ```` block with the keys of §5.1 in JSON (`tools/f16_brief.py`, self-test with 14
+  malformed briefs rejected); gates run through `tools/f16_gates.py` (heavy lock + run record + triage; a control that passes or
+  fails for the wrong reason makes the gate `non-discriminating`).
+- Names: `src/renderer/f16_names.h` holds the nine F16 pass names with a compile-time uniqueness check.
+
