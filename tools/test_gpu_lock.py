@@ -125,7 +125,7 @@ class GpuLockTest(unittest.TestCase):
 
     def test_pattern_matches_the_f15_check_set(self):
         ps = "10 1 /a/phosphor\n11 1 /a/soc_bench\n12 1 /a/f9_spike\n13 1 /a/f16_spike\n14 1 /a/phosphor_helper\n15 1 /a/other\n"
-        names = sorted(item.split(":")[1] for item in gpu_lock.running_gpu_processes(ps_output=ps, own_pid=1))
+        names = sorted(item.split(":")[1] for item in gpu_lock.running_gpu_processes(ps_output=ps, own_pid=999))
         self.assertEqual(names, ["f16_spike", "f9_spike", "phosphor", "soc_bench"])
 
     def run_tool(self, args, **kw):

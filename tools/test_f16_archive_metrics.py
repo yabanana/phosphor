@@ -117,7 +117,7 @@ class ArchiveMetricsTest(unittest.TestCase):
         self.assertIn("over budget", out)
 
     def test_budget_bytes_option(self):
-        path = self.fat([(16384, 100), (5000, 100)])
+        path = self.fat([(16, 100), (5000, 100)])
         self.assertEqual(run_tool(["--fat", path, "--budget-bytes", 5001])[0], 0)
         rc, out = run_tool(["--fat", path, "--budget-bytes", 5000])
         self.assertEqual(rc, 1)
