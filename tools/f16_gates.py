@@ -43,7 +43,13 @@ def run_one(cmd, weight, holder, record_dir, expect_exit, timeout, tools, runner
     return proc.returncode, log, record
 
 
-def triage(record_dir, tools, runner):
+def triage(record_dir, tools, runner, gate_result=None):
+    """Collect the evidence of a red run (gate.json plus every collector), then classify it."""
+    collect = [sys.executable, '-I', str(tools / 'f16_collect.py'), str(record_dir)]
+    if gate_result is not None:
+        (record_dir / 'gate-input.json').write_text(json.dumps(gate_result, indent=2) + '\n')
+        collect += ['--gate', str(record_dir / 'gate-input.json')]
+    runner(collect)
     proc = runner([sys.executable, '-I', str(tools / 'f16_triage.py'), str(record_dir)])
     path = record_dir / 'triage.json'
     return json.loads(path.read_text()) if path.exists() else {'class': 'unclassified', 'note': proc.stdout[-500:]}
@@ -68,7 +74,9 @@ def evaluate(gate, out, tools, runner):
     elif gate_ok:
         result.update(status='green')
     else:
-        result.update(status='red', regex_matched=regex_ok, triage=triage(out / gid / 'gate', tools, runner))
+        gate_result = {'name': gid, 'passed': False, 'expected_exit': gate['expect_exit'], 'returncode': record.get('returncode', code),
+                       'expect_regex': gate.get('expect_regex'), 'regex_matched': regex_ok}
+        result.update(status='red', regex_matched=regex_ok, triage=triage(out / gid / 'gate', tools, runner, gate_result))
     return result
 
 
@@ -89,6 +97,8 @@ def self_test():
     """Exercise the decision logic with a fake runner (no lock, no GPU, no subprocess)."""
     def fake_runner(outcomes):
         def run(cmd):
+            if Path(cmd[2]).name == 'f16_collect.py':
+                return subprocess.CompletedProcess(cmd, 0, '', '')
             if Path(cmd[2]).name == 'f16_triage.py':
                 Path(cmd[3], 'triage.json').write_text(json.dumps({'class': 'gate-miss', 'owner': 'writer'}))
                 return subprocess.CompletedProcess(cmd, 0, '', '')
