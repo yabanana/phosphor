@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+"""F16-B0: the ready script of a ticket (b0-spec §5.2; writer-protocol §5).
+
+Writers run it for feedback; the BINDING run is Opus's at merge, with this file and every tool it calls read from
+phase/f16 (`--canonical` re-executes the phase copy from a temporary directory), never from the writer's slot.
+
+Items, in order (the first failing item stops the run and is triaged):
+  1 scope       clean tree, branch f16/<id>, brief base is an ancestor; the diff touches only the brief's `allow`
+                files, `allow_section` regions, `allow_test_change` hunks and the report file; protected paths never;
+                existing test files are append-only outside `allow_test_change`
+  2 tests       no weakening: no skip marker or removed assertion added outside `allow_test_change`; every test the
+                brief names is registered (ctest -N) and executed (junit, not skipped)
+  3 lint        tools/f16_trap_lint.sh and tools/f16_tidy_diff.sh on the lines the diff adds
+  4 build       tools/f16_build.sh f16-writer and f16-writer-asan (through the heavy lock)
+  5 ctest       both builds with junit; failures are compared with the brief's base_red / deferred_to_merge
+  6 shaders     the f16-writer build compiles the metallib when shaders/ changed; the macOS metal_syntax_check
+                emulation when tools/syntax_check_macos.sh exists (ticket 01a)
+  7 hygiene     every commit subject starts with the ticket id and carries the co-author line; the red evidence
+                (`--red` run recorded in build/f16-ready/red.json at an ancestor commit) and those cases green now
+
+  python3 -I tools/f16_ticket_ready.py ID [--repo DIR] [--red] [--canonical] [--skip-build] [--self-test]
+Exit 0 and build/f16-ready/ready.json when green; exit 1 and build/f16-ready/triage.json otherwise.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import f16_brief  # noqa: E402
+
+PROTECTED = [r'^\.scratch/f16/(decisions|issues)/', r'^\.scratch/f16/briefs/(?!.*-report\.md$)', r'^build/reference',
+             r'^tools/testdata/.*threshold', r'^tools/f16_thresholds\.json$', r'^shaders/pipelines\.mtl4-json$',
+             r'^docs/ROADMAP\.md$', r'^CLAUDE\.md$', r'^tools/f16_ticket_ready\.(py|sh)$', r'^tools/f16_writer_audit\.py$',
+             r'^tools/f16_triage', r'^tools/f16_collect\.py$', r'^tools/f16_gates\.py$', r'^tools/f16_brief\.py$',
+             r'^tools/semgrep/', r'^\.clang-tidy$', r'^CMakePresets\.json$', r'^\.claude/', r'^tools/heavy_lock\.py$',
+             r'^tools/f16_build\.sh$', r'^tools/gpu_process_watch\.py$', r'^tools/f16_gpu_process_set\.json$']
+TEST_FILE = re.compile(r'^(tests/.*\.(cpp|h|py|cmake)|tools/test_[^/]*\.py|tests/CMakeLists\.txt)$')
+SKIP_MARKER = re.compile(r'DOCTEST_SKIP|doctest::skip|\bskip\s*\(\s*true|SKIP_RETURN_CODE|unittest\.skip|@skip|^\s*#\s*if\s+0\b|\bWARN(_[A-Z]+)?\s*\(')
+ASSERTION = re.compile(r'\b(CHECK|REQUIRE|CHECK_[A-Z_]+|REQUIRE_[A-Z_]+|assert[A-Za-z]*|static_assert)\b')
+CO_AUTHOR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
+
+
+class Ready:
+    def __init__(self, repo, ticket, brief, out, runner=None):
+        self.repo, self.ticket, self.brief, self.out = Path(repo), ticket, brief, Path(out)
+        self.run = runner or (lambda cmd, **kw: subprocess.run(cmd, cwd=self.repo, capture_output=True, text=True, **kw))
+        self.items = []
+
+    def git(self, *args):
+        result = self.run(['git', *args])
+        if result.returncode != 0:
+            raise RuntimeError(f'git {" ".join(args)}: {result.stderr.strip()}')
+        return result.stdout
+
+    def fail(self, item, cls, message, evidence=()):
+        self.items.append({'item': item, 'passed': False, 'message': message})
+        return {'class': cls, 'item': item, 'message': message, 'evidence': list(evidence), 'ticket': self.ticket,
+                'owner': 'writer' if cls not in ('writer-violation',) else 'opus'}
+
+    def ok(self, item, message=''):
+        self.items.append({'item': item, 'passed': True, 'message': message})
+
+    # ---- item 1 --------------------------------------------------------------------------------------------
+    def changed_hunks(self):
+        """{path: [(old_start, old_len, new_start, new_len, removed_lines, added_lines)]} of base..HEAD."""
+        diff = self.git('diff', '--no-color', '-U0', f'{self.brief["base"]}..HEAD')
+        files, path, old, hunk = {}, None, None, None
+        for line in diff.splitlines():
+            if line.startswith('--- '):
+                old = None if line[4:] == '/dev/null' else line[6:]
+            elif line.startswith('+++ '):
+                path = old if line[4:] == '/dev/null' else line[6:]   # a deleted file keeps its old path
+            elif line.startswith('@@'):
+                m = re.match(r'@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', line)
+                hunk = [int(m[1]), int(m[2] or 1), int(m[3]), int(m[4] or 1), [], []]
+                files.setdefault(path, []).append(hunk)
+            elif hunk is not None and line.startswith('-') and not line.startswith('---'):
+                hunk[4].append(line[1:])
+            elif hunk is not None and line.startswith('+') and not line.startswith('+++'):
+                hunk[5].append(line[1:])
+        names = self.git('diff', '--name-only', f'{self.brief["base"]}..HEAD').split()
+        for name in names:
+            files.setdefault(name, [])
+        return files
+
+    def section_ranges(self, path, marker):
+        text = (self.repo / path).read_text(errors='replace').splitlines()
+        ranges, start = [], None
+        for number, line in enumerate(text, 1):
+            if re.search(rf'{re.escape(marker)}\s+begin\b', line):
+                start = number
+            elif start is not None and re.search(rf'{re.escape(marker)}\s+end\b', line):
+                ranges.append((start, number))
+                start = None
+        return ranges
+
+    def check_scope(self):
+        status = self.git('status', '--porcelain', '--untracked-files=normal')
+        if status.strip():
+            return self.fail('scope', 'writer-violation', 'the slot has uncommitted changes', [status[:2000]])
+        branch = self.git('branch', '--show-current').strip()
+        if branch != f'f16/{self.ticket}':
+            return self.fail('scope', 'writer-violation', f'branch {branch!r}, expected f16/{self.ticket}')
+        if self.run(['git', 'merge-base', '--is-ancestor', self.brief['base'], 'HEAD']).returncode != 0:
+            return self.fail('scope', 'writer-violation', f'brief base {self.brief["base"]} is not an ancestor of HEAD')
+        allow = set(self.brief['allow']) | {f'.scratch/f16/briefs/{self.ticket}-report.md'}
+        sections = {}
+        for sec in self.brief.get('allow_section', []):
+            sections.setdefault(sec['file'], []).append(sec['marker'])
+        test_changes = {}
+        for change in self.brief.get('allow_test_change', []):
+            a, _, b = str(change['lines']).partition('-')
+            test_changes.setdefault(change['file'], []).append((int(a), int(b or a)))
+        problems = []
+        for path, hunks in self.changed_hunks().items():
+            if path is None:
+                continue
+            if any(re.search(p, path) for p in PROTECTED):
+                problems.append(f'{path}: protected path')
+                continue
+            if path in sections:
+                ranges = [r for m in sections[path] for r in self.section_ranges(path, m)]
+                for h in hunks:
+                    lo, hi = h[2], h[2] + max(h[3], 1) - 1
+                    if not any(a < lo and hi < b for a, b in ranges):
+                        problems.append(f'{path}:{lo}-{hi}: change outside the allowed sections {sections[path]}')
+            elif path not in allow:
+                problems.append(f'{path}: not in the brief allow list')
+                continue
+            existed = self.run(['git', 'cat-file', '-e', f'{self.brief["base"]}:{path}']).returncode == 0
+            if existed and TEST_FILE.match(path):
+                for h in hunks:
+                    if h[4]:   # removed or modified lines in an existing test file
+                        lo, hi = h[0], h[0] + max(h[1], 1) - 1
+                        if not any(a <= lo and hi <= b for a, b in test_changes.get(path, [])):
+                            problems.append(f'{path}:{lo}-{hi} (base lines): existing test lines changed outside allow_test_change')
+        if problems:
+            return self.fail('scope', 'writer-violation', f'{len(problems)} scope problem(s)', problems)
+        self.ok('scope')
+        return None
+
+    # ---- item 2 (static part; the registration/execution part runs after ctest) ------------------------------
+    def check_weakening(self):
+        test_changes = {c['file'] for c in self.brief.get('allow_test_change', [])}
+        problems = []
+        for path, hunks in self.changed_hunks().items():
+            if path is None or not TEST_FILE.match(path) or path in test_changes:
+                continue
+            for h in hunks:
+                for line in h[5]:
+                    if SKIP_MARKER.search(line):
+                        problems.append(f'{path}: added skip/weakening marker: {line.strip()[:120]}')
+                for line in h[4]:
+                    if ASSERTION.search(line):
+                        problems.append(f'{path}: removed assertion: {line.strip()[:120]}')
+        if problems:
+            return self.fail('tests', 'writer-violation', 'test weakening', problems)
+        self.ok('tests', 'no weakening markers')
+        return None
+
+    # ---- items 3-6 -------------------------------------------------------------------------------------------
+    def tool(self, item, cmd, cls):
+        result = self.run(cmd)
+        log = self.out / f'{item}.log'
+        log.write_text((result.stdout or '') + (result.stderr or ''))
+        if result.returncode != 0:
+            return self.fail(item, cls, f'{" ".join(map(str, cmd[:3]))}… exit {result.returncode}', [str(log)])
+        self.ok(item)
+        return None
+
+    def ctest(self, build, label):
+        junit = self.out / f'ctest-{label}.xml'
+        result = self.run(['ctest', '--test-dir', build, '--output-junit', str(junit), '-j', '4', '--output-on-failure'])
+        (self.out / f'ctest-{label}.log').write_text((result.stdout or '') + (result.stderr or ''))
+        failed = re.findall(r'^\s*\d+ - (\S+) \(Failed|Exception|Timeout|SEGFAULT|Subprocess aborted\)', result.stdout or '', re.M)
+        names = set(re.findall(r'^\s*\d+ - (\S+) \(', result.stdout or '', re.M)) if result.returncode else set()
+        listed = set(re.findall(r'Test\s+#\d+:\s+(\S+)', self.run(['ctest', '--test-dir', build, '-N']).stdout or ''))
+        return result.returncode, names or set(failed), listed, junit
+
+    def check_ctest(self, red_mode=False):
+        allowed = set(self.brief.get('base_red', []))
+        deferred = {t for d in self.brief.get('deferred_to_merge', []) for t in d['tests']}
+        all_failed, listed_all = set(), set()
+        for build, label in (('build/f16-writer', 'release'), ('build/f16-writer-asan', 'asan')):
+            code, failed, listed, junit = self.ctest(build, label)
+            all_failed |= failed
+            listed_all |= listed
+        if red_mode:
+            return all_failed
+        missing = [t for t in self.brief['tests'] if t not in listed_all]
+        if missing:
+            return self.fail('tests', 'test-failure', f'tests named by the brief are not registered: {missing}')
+        unexpected = sorted(all_failed - allowed - deferred)
+        if unexpected:
+            return self.fail('ctest', 'test-failure', f'failing tests: {unexpected}',
+                             [str(self.out / 'ctest-release.log'), str(self.out / 'ctest-asan.log')])
+        self.ok('ctest', f'deferred to merge: {sorted(all_failed & deferred)}; base red: {sorted(all_failed & allowed)}')
+        return None
+
+    def check_shaders(self):
+        if (self.repo / 'tools/syntax_check_macos.sh').exists():
+            return self.tool('shaders', ['bash', 'tools/syntax_check_macos.sh'], 'build-error')
+        self.ok('shaders', 'metallib compiled by the f16-writer build; syntax emulation absent until ticket 01a')
+        return None
+
+    # ---- item 7 ----------------------------------------------------------------------------------------------
+    def check_hygiene(self):
+        log = self.git('log', '--format=%H%x00%s%x00%B%x1e', f'{self.brief["base"]}..HEAD')
+        problems = []
+        for entry in filter(None, (e.strip() for e in log.split('\x1e'))):
+            sha, subject, body = entry.split('\x00', 2)
+            if not re.match(rf'^{re.escape(self.ticket)}\b', subject):
+                problems.append(f'{sha[:10]}: subject does not start with {self.ticket}: {subject[:80]}')
+            if CO_AUTHOR not in body:
+                problems.append(f'{sha[:10]}: missing co-author line')
+        red = self.brief['red']
+        if red['kind'] == 'cpu':
+            red_file = self.repo / 'build/f16-ready/red.json'
+            if not red_file.exists():
+                problems.append('no red evidence: run the ready script with --red at the commit that adds the tests')
+            else:
+                evidence = json.loads(red_file.read_text())
+                if self.run(['git', 'merge-base', '--is-ancestor', evidence['sha'], 'HEAD']).returncode != 0:
+                    problems.append(f'red evidence {evidence["sha"][:10]} is not an ancestor of HEAD')
+                if not set(red['tests']) <= set(evidence['failing']):
+                    problems.append(f'red evidence lacks {sorted(set(red["tests"]) - set(evidence["failing"]))}')
+        if problems:
+            return self.fail('hygiene', 'writer-violation', f'{len(problems)} hygiene problem(s)', problems)
+        self.ok('hygiene')
+        return None
+
+
+def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None):
+    out = Path(repo) / 'build/f16-ready'
+    out.mkdir(parents=True, exist_ok=True)
+    r = Ready(repo, ticket, brief, out, runner)
+    started = time.time()
+    steps = [r.check_scope, r.check_weakening]
+    if not skip_build:
+        steps += [lambda: r.tool('lint', ['bash', 'tools/f16_trap_lint.sh', '--base', brief['base']], 'lint'),
+                  lambda: r.tool('tidy', ['bash', 'tools/f16_tidy_diff.sh', '--base', brief['base'], '--build-dir', 'build/f16-writer'], 'lint'),
+                  lambda: r.tool('build', ['bash', 'tools/f16_build.sh', 'f16-writer'], 'build-error'),
+                  lambda: r.tool('build', ['bash', 'tools/f16_build.sh', 'f16-writer-asan'], 'build-error')]
+    if red:
+        red_steps = [r.check_scope]
+        if not skip_build:
+            red_steps += [lambda: r.tool('build', ['bash', 'tools/f16_build.sh', 'f16-writer'], 'build-error'),
+                          lambda: r.tool('build', ['bash', 'tools/f16_build.sh', 'f16-writer-asan'], 'build-error')]
+        for step in red_steps:
+            verdict = step()
+            if verdict:
+                print(f'f16_ticket_ready --red: cannot record red evidence: {verdict["item"]}: {verdict["message"]}')
+                return 1
+        failing = sorted(r.check_ctest(red_mode=True)) if not skip_build else []
+        sha = r.git('rev-parse', 'HEAD').strip()
+        wanted = set(brief['red'].get('tests', []))
+        (out / 'red.json').write_text(json.dumps({'sha': sha, 'failing': failing}, indent=2) + '\n')
+        missing = sorted(wanted - set(failing))
+        print(f'f16_ticket_ready --red: recorded {len(failing)} failing tests at {sha[:10]}' + (f'; NOT red: {missing}' if missing else ''))
+        return 1 if missing else 0
+    if not skip_build:
+        steps += [r.check_ctest, r.check_shaders]
+    steps += [r.check_hygiene]
+    for step in steps:
+        verdict = step()
+        if verdict:
+            (out / 'triage.json').write_text(json.dumps(verdict, indent=2) + '\n')
+            (out / 'ready.json').unlink(missing_ok=True)
+            print(f'f16_ticket_ready {ticket}: RED at {verdict["item"]} ({verdict["class"]}): {verdict["message"]}')
+            for e in verdict['evidence'][:20]:
+                print('  ', e)
+            return 1
+    head = r.git('rev-parse', 'HEAD').strip()
+    (out / 'ready.json').write_text(json.dumps({'ticket': ticket, 'head': head, 'green': True, 'items': r.items,
+                                                'seconds': round(time.time() - started, 1)}, indent=2) + '\n')
+    (out / 'triage.json').unlink(missing_ok=True)
+    print(f'f16_ticket_ready {ticket}: GREEN at {head[:10]}')
+    return 0
+
+
+def self_test():
+    """Scope, weakening and hygiene checks on a throwaway repository (no builds)."""
+    with tempfile.TemporaryDirectory() as folder:
+        repo = Path(folder)
+        g = lambda *a: subprocess.run(['git', *a], cwd=repo, check=True, capture_output=True, text=True).stdout
+        g('init', '-q', '-b', 'phase/f16')
+        g('config', 'user.email', 'test@example.invalid')
+        g('config', 'user.name', 'test')
+        (repo / 'src').mkdir()
+        (repo / 'tests').mkdir()
+        (repo / 'src/a.cpp').write_text('int a;\n// lane begin\nint b;\n// lane end\nint c;\n')
+        (repo / 'tests/test_a.cpp').write_text('CHECK(a == 1);\nCHECK(b == 2);\n')
+        (repo / '.gitignore').write_text('build/\n')
+        (repo / 'docs').mkdir()
+        (repo / 'docs/ROADMAP.md').write_text('x\n')
+        g('add', '-A')
+        g('commit', '-q', '-m', 'base')
+        base = g('rev-parse', 'HEAD').strip()
+        brief = {'ticket': '06', 'wave': 6, 'base': base, 'allow': ['tests/test_a.cpp'],
+                 'allow_section': [{'file': 'src/a.cpp', 'marker': 'lane'}],
+                 'red': {'kind': 'gpu', 'reason': 'test'}, 'tests': [], 'gates': []}
+
+        def attempt(edits, subject='06: change', branch='f16/06', extra=None):
+            g('checkout', '-q', '-f', '-B', branch, base)
+            g('clean', '-q', '-fd', '-e', 'build')
+            for path, text in edits.items():
+                (repo / path).write_text(text)
+            g('add', '-A')
+            g('commit', '-q', '-m', f'{subject}\n\n{CO_AUTHOR}')
+            return run_ready(repo, '06', {**brief, **(extra or {})}, skip_build=True)
+
+        ok_edit = {'src/a.cpp': 'int a;\n// lane begin\nint b2;\n// lane end\nint c;\n', 'tests/test_a.cpp': 'CHECK(a == 1);\nCHECK(b == 2);\nCHECK(c == 3);\n'}
+        assert attempt(ok_edit) == 0, 'a valid change must be green'
+        cases = {
+            'outside section': {'src/a.cpp': 'int a2;\n// lane begin\nint b;\n// lane end\nint c;\n'},
+            'not allowed file': {'src/new.cpp': 'int z;\n'},
+            'protected path': {'docs/ROADMAP.md': 'y\n'},
+            'removed assertion': {'tests/test_a.cpp': 'CHECK(a == 1);\n'},
+            'weakened to WARN': {'tests/test_a.cpp': 'CHECK(a == 1);\nWARN(b == 2);\n'},
+            'skip marker added': {'tests/test_a.cpp': 'CHECK(a == 1);\nCHECK(b == 2);\n#if 0\nCHECK(c);\n#endif\n'},
+        }
+        for name, edits in cases.items():
+            assert attempt(edits) == 1, f'negative control accepted: {name}'
+        assert attempt(ok_edit, subject='wrong subject') == 1, 'negative control accepted: commit subject'
+        assert attempt(ok_edit, branch='f16/07') == 1, 'negative control accepted: wrong branch'
+        allowed_change = {'tests/test_a.cpp': 'CHECK(a == 1);\nCHECK(b == 22);\n'}
+        assert attempt(allowed_change) == 1, 'changing an existing test line needs allow_test_change'
+        assert attempt(allowed_change, extra={'allow_test_change': [{'file': 'tests/test_a.cpp', 'lines': '2', 'reason': 'r'}]}) == 0
+        g('checkout', '-q', '-f', '-B', 'f16/06', base)
+        (repo / 'src/a.cpp').write_text('dirty\n')
+        assert run_ready(repo, '06', brief, skip_build=True) == 1, 'negative control accepted: dirty tree'
+    print(f'f16_ticket_ready: valid change green; {len(cases) + 4} negative controls red')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('ticket', nargs='?')
+    parser.add_argument('--repo', default='.')
+    parser.add_argument('--red', action='store_true', help='record the failing tests at this commit (build/f16-ready/red.json)')
+    parser.add_argument('--canonical', action='store_true', help='run the phase/f16 copy of this script and its tools')
+    parser.add_argument('--skip-build', action='store_true', help='scope, weakening and hygiene only (fast)')
+    parser.add_argument('--phase-ref', default='phase/f16')
+    parser.add_argument('--self-test', action='store_true')
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        return 0
+    if not args.ticket:
+        parser.error('ticket id required')
+    repo = Path(args.repo).resolve()
+    if args.canonical and not os.environ.get('F16_READY_CANONICAL'):
+        temp = Path(tempfile.mkdtemp(prefix='f16-ready-'))
+        for name in ('f16_ticket_ready.py', 'f16_brief.py'):
+            text = subprocess.run(['git', '-C', str(repo), 'show', f'{args.phase_ref}:tools/{name}'], capture_output=True, text=True, check=True).stdout
+            (temp / name).write_text(text)
+        env = {**os.environ, 'F16_READY_CANONICAL': '1'}
+        argv = [sys.executable, '-I', str(temp / 'f16_ticket_ready.py'), args.ticket, '--repo', str(repo)]
+        argv += ['--red'] * args.red + ['--skip-build'] * args.skip_build
+        code = subprocess.run(argv, env=env).returncode
+        shutil.rmtree(temp, ignore_errors=True)
+        return code
+    brief = f16_brief.read_from_phase(args.ticket, str(repo), args.phase_ref)
+    return run_ready(repo, args.ticket, brief, red=args.red, skip_build=args.skip_build)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
