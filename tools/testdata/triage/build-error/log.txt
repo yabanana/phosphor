@@ -1,0 +1,4 @@
+[1/9] Building CXX
+/repo/src/foo.cpp:12:5: error: use of undeclared identifier 'x'
+   12 |     x = 1;
+FAILED: foo.o

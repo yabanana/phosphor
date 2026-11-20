@@ -32,3 +32,5 @@ __pycache__/
 
 # Pinned Sponza fixture: reproducible fetch; source hashes stay in assets/manifests.
 assets/sponza
+# F16-B0: the triage fixture of class build-error is data, not a build directory
+!tools/testdata/triage/build-error/

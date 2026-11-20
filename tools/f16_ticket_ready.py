@@ -106,6 +106,10 @@ class Ready:
         status = self.git('status', '--porcelain', '--untracked-files=normal')
         if status.strip():
             return self.fail('scope', 'writer-violation', 'the slot has uncommitted changes', [status[:2000]])
+        ignored = [p for p in self.git('ls-files', '--others', '--ignored', '--exclude-standard').splitlines()
+                   if not re.match(r'^(build/|.*__pycache__/|CMakeUserPresets\.json$|\.DS_Store$)', p)]
+        if ignored:   # a test that passes only because of a file git ignores (found in B0: tools/testdata/triage/build-error)
+            return self.fail('scope', 'writer-violation', f'{len(ignored)} ignored file(s) outside build/ that the commit lacks', ignored[:50])
         branch = self.git('branch', '--show-current').strip()
         if branch != f'f16/{self.ticket}':
             return self.fail('scope', 'writer-violation', f'branch {branch!r}, expected f16/{self.ticket}')
@@ -335,9 +339,17 @@ def self_test():
         assert attempt(allowed_change) == 1, 'changing an existing test line needs allow_test_change'
         assert attempt(allowed_change, extra={'allow_test_change': [{'file': 'tests/test_a.cpp', 'lines': '2', 'reason': 'r'}]}) == 0
         g('checkout', '-q', '-f', '-B', 'f16/06', base)
+        (repo / 'build-fixture').mkdir()
+        (repo / '.gitignore').write_text('build/\nbuild-*/\n')
+        g('add', '.gitignore')
+        g('commit', '-q', '-m', f'06: ignore rule\n\n{CO_AUTHOR}')
+        (repo / 'build-fixture' / 'data.json').write_text('{}')
+        assert run_ready(repo, '06', {**brief, 'allow': brief['allow'] + ['.gitignore']}, skip_build=True) == 1, 'negative control accepted: ignored fixture'
+        (repo / 'build-fixture' / 'data.json').unlink()
+        (repo / 'build-fixture').rmdir()
         (repo / 'src/a.cpp').write_text('dirty\n')
         assert run_ready(repo, '06', brief, skip_build=True) == 1, 'negative control accepted: dirty tree'
-    print(f'f16_ticket_ready: valid change green; {len(cases) + 4} negative controls red')
+    print(f'f16_ticket_ready: valid change green; {len(cases) + 5} negative controls red')
 
 
 def main():
