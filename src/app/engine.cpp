@@ -113,6 +113,9 @@ std::string shaderPath(const char* file) {
 
 std::string shaderLibraryPath() { return shaderPath("phosphor.metallib"); }
 
+// F16-B0: the same shaders compiled with MSL logging (target phosphor_shader_log_shaders).
+std::string shaderLogLibraryPath() { return shaderPath("phosphor-shader-log.metallib"); }
+
 using Clock = std::chrono::steady_clock;
 
 // Live blocks and bytes over every malloc zone (CPU heap flatness, O7).
@@ -169,6 +172,14 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     overlayMode_ = options_.overlay;
     settings_.overlay = static_cast<int>(overlayMode_);
 
+    // F16-B0: --debug-shader-log needs the separately built diagnostic library;
+    // fail before any window or Metal context exists (the throw is logged as
+    // LOG_ERROR by main and exits 1).
+    if (options_.debugShaderLog && !std::filesystem::exists(shaderLogLibraryPath())) {
+        throw std::runtime_error("--debug-shader-log: " + shaderLogLibraryPath() +
+                                 " does not exist; build CMake target phosphor_shader_log_shaders first");
+    }
+
     // F4.3: the capture layer exists only if requested before any Metal
     // device is created -- SDL creates one with the window's CAMetalLayer, so
     // before SDL_Init (measured: setting it later has no effect).
@@ -198,7 +209,8 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                           static_cast<int>(std::lround(options_.resolutionHeight / density)));
         SDL_SyncWindow(window_);
     }
-    context_ = std::make_unique<MetalContext>(layer, shaderLibraryPath());
+    context_ = std::make_unique<MetalContext>(layer, options_.debugShaderLog ? shaderLogLibraryPath() : shaderLibraryPath());
+    if (options_.debugShaderLog) context_->enableShaderLog();
     // F6: --force-family apple9 restricts the EFFECTIVE capabilities before
     // any pipeline is requested; the physical device is reported unchanged.
     if (options_.forceApple9) context_->forceApple9();

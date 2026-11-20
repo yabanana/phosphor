@@ -167,6 +167,35 @@ add_custom_command(
 )
 add_custom_target(phosphor_probe_shaders DEPENDS ${PHOSPHOR_PROBE_METALLIB})
 
+# F16-B0 (--debug-shader-log): the same shaders compiled with MSL logging
+# (-fmetal-enable-logging, PHOSPHOR_SHADER_LOG=1).  Built only on request
+# (target phosphor_shader_log_shaders); nothing depends on it and it is not
+# part of ALL, so the default build and the default library are unchanged.
+set(PHOSPHOR_SHADER_LOG_OUT ${PHOSPHOR_SHADER_OUT}/shader-log)
+set(PHOSPHOR_SHADER_LOG_METALLIB ${PHOSPHOR_SHADER_OUT}/phosphor-shader-log.metallib)
+set(PHOSPHOR_SHADER_LOG_AIR_FILES)
+foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
+    get_filename_component(name ${shader} NAME_WE)
+    set(air ${PHOSPHOR_SHADER_LOG_OUT}/${name}.air)
+    add_custom_command(
+        OUTPUT ${air}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${PHOSPHOR_SHADER_LOG_OUT}
+        COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -fmetal-enable-logging -DPHOSPHOR_SHADER_LOG=1 -c ${shader} -o ${air}
+        DEPENDS ${shader} ${CMAKE_SOURCE_DIR}/shaders/shader_log.h
+        COMMENT "Compiling shader-log shader ${name}.metal"
+        VERBATIM
+    )
+    list(APPEND PHOSPHOR_SHADER_LOG_AIR_FILES ${air})
+endforeach()
+add_custom_command(
+    OUTPUT ${PHOSPHOR_SHADER_LOG_METALLIB}
+    COMMAND ${PHOSPHOR_METALLIB_COMMAND} ${PHOSPHOR_SHADER_LOG_AIR_FILES} -o ${PHOSPHOR_SHADER_LOG_METALLIB}
+    DEPENDS ${PHOSPHOR_SHADER_LOG_AIR_FILES}
+    COMMENT "Linking phosphor-shader-log.metallib"
+    VERBATIM
+)
+add_custom_target(phosphor_shader_log_shaders DEPENDS ${PHOSPHOR_SHADER_LOG_METALLIB})
+
 # --- Executable ---
 add_executable(phosphor
     src/main.cpp

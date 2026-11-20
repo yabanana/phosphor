@@ -16,6 +16,7 @@
 
 #include <metal_stdlib>
 
+#include "shader_log.h"
 #include "renderer/cull_math.h"
 #include "renderer/gpu_queue.h"
 #include "renderer/gpu_scene_layout.h"
@@ -79,6 +80,7 @@ kernel void scene_cull_flags(constant GPUCullParams& p [[buffer(0)]], const devi
     threadgroup uint sums[32];
     uint reason = 0u;
     bool valid  = false;
+    if (tid == 0u) PHOSPHOR_SHADER_LOG_MSG("phosphor shader log: scene_cull_flags instances %u", p.slotCount);
     if (tid < p.slotCount) {
         const device GPUInstance& in = instances[tid];
         if ((in.flags & INSTANCE_FLAG_VALID) != 0u) {

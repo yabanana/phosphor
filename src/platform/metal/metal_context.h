@@ -132,6 +132,13 @@ public:
     /// budget never change (not an emulation of an Apple9 GPU).
     [[nodiscard]] bool                effectiveApple10() const { return apple10_ && !forceApple9_; }
     void                              forceApple9() { forceApple9_ = true; }
+    /// F16-B0 (--debug-shader-log): create one MTL::LogState (level Debug, 1 MiB) whose
+    /// handler prints every MSL log message through LOG_INFO("[shader] ...").  Frame
+    /// command buffers begun through beginFrameCommandBuffer() then carry it.
+    void                              enableShaderLog();
+    /// Begins a frame command buffer; with a shader log state the buffer gets
+    /// MTL4::CommandBufferOptions with it, otherwise exactly beginCommandBuffer(allocator).
+    void beginFrameCommandBuffer(MTL4::CommandBuffer* cmd, const MTL4::CommandAllocator* allocator) const;
     [[nodiscard]] bool                familyForced() const { return forceApple9_; }
     [[nodiscard]] const char*         physicalFamilyName() const { return apple10_ ? "apple10" : (apple9_ ? "apple9" : "apple7"); }
     [[nodiscard]] const char*         effectiveFamilyName() const {
@@ -244,6 +251,7 @@ private:
     std::array<u64, METAL_FRAMES_IN_FLIGHT> asyncDone_{}; // per slot
     u64                    lastAsyncDone_ = 0;
     MTL::Library*          library_     = nullptr;
+    MTL::LogState*         shaderLogState_ = nullptr; // F16-B0, owned (released in the destructor)
     MTL::SharedEvent*      frameEvent_  = nullptr;
     MTL::SharedEvent*      uploadEvent_ = nullptr;
     MTL4::CommandBuffer*   uploadCommandBuffer_ = nullptr;
