@@ -317,6 +317,7 @@ struct LaunchOptions {
     // F3: pipelines.
     std::string pipelineArchivePath;          // empty: default location
     bool        noPipelineArchive  = false;
+    bool        debugShaderLog     = false; // F16-B0: --debug-shader-log (implies noPipelineArchive)
     std::string harvestPipelinesPath;
     bool        pipelineSync       = false;
     bool        compileQosInteractive = false; // --compile-qos interactive
