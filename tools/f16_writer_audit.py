@@ -109,8 +109,11 @@ def remote_state(paths):
 
 
 def cmd_snapshot(args):
-    paths = {"phase-worktree": args.phase_worktree, "main-checkout": args.main_checkout,
-             "other-slot": args.other_slot}
+    paths = {"phase-worktree": args.phase_worktree, "main-checkout": args.main_checkout}
+    # Wave 1: with two writers running at once the other slot changes legitimately; omit --other-slot then (each slot's
+    # binding ready scope check catches a write into the other slot's files).
+    if args.other_slot:
+        paths["other-slot"] = args.other_slot
     snap = {"version": 1, "ticket": args.ticket, "slot": os.path.abspath(args.slot), "started_utc": utc_now(),
             "paths": {k: os.path.abspath(v) for k, v in paths.items()},
             "trees": {k: tree_state(os.path.abspath(v)) for k, v in paths.items()},
@@ -183,7 +186,7 @@ def check(snap, brief_base, watch_log, lock_log, ips_dir, set_path):
     until = utc_now()
     slot = snap["slot"]
 
-    for name in ("phase-worktree", "main-checkout", "other-slot"):
+    for name in [n for n in ("phase-worktree", "main-checkout", "other-slot") if n in snap["trees"]]:
         before, after = snap["trees"][name], tree_state(snap["paths"][name])
         note = diff_tree(before, after)
         if not note:
@@ -296,8 +299,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="verb", required=True)
     s = sub.add_parser("snapshot")
-    for opt in ("slot", "ticket", "phase-worktree", "main-checkout", "other-slot", "out"):
+    for opt in ("slot", "ticket", "phase-worktree", "main-checkout", "out"):
         s.add_argument("--" + opt, required=True)
+    s.add_argument("--other-slot", help="the other writer slot, when no writer runs in it (omit while two writers run)")
     c = sub.add_parser("check")
     c.add_argument("--snapshot", required=True)
     c.add_argument("--brief-base", required=True)

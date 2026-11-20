@@ -172,6 +172,20 @@ class AuditTest(unittest.TestCase):
         write(os.path.join(self.other, "stray.txt"), "s\n")
         self.assertEqual(self.items(self.audit()), ["other-slot"])
 
+    def test_other_slot_omitted_while_two_writers_run(self):
+        # Two writers at once: the snapshot omits --other-slot, so its changes are not this writer's violation.
+        snap2 = self.snap + ".two"
+        r = subprocess.run([PY, "-I", AUDIT, "snapshot", "--slot", self.slot, "--ticket", "T1", "--phase-worktree", self.phase,
+                            "--main-checkout", self.main, "--out", snap2], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        write(os.path.join(self.other, "stray.txt"), "s\n")
+        gpw.append(self.watch, {"kind": "heartbeat", "seen_utc": gpw.utc_now()})
+        r = subprocess.run([PY, "-I", AUDIT, "check", "--snapshot", snap2, "--brief-base", self.base, "--watch-log", self.watch,
+                            "--lock-log", self.lock_log, "--ips-dir", self.ips], capture_output=True, text=True)
+        out = json.loads(r.stdout)
+        self.assertNotIn("other-slot", self.items(out))
+        self.assertIn("other-slot", self.items(self.audit()))   # the full snapshot still catches it (control)
+
     def test_branch_cut_from_another_base_fails(self):
         git(self.main, "branch", "-q", "unrelated", self.base)
         # a root commit unrelated to the brief base
