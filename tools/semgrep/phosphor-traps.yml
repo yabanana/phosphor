@@ -1,0 +1,139 @@
+# Phosphor trap linter (F16-B0, .scratch/f16/b0-spec.md section 4.4).
+# Each rule encodes a rule of CLAUDE.md that a writer can break without a compiler error.
+# Run through tools/f16_trap_lint.sh (findings filtered to added lines); tests: tools/semgrep/tests/.
+# Path filters use `**/` prefixes so that the same rules apply to the test samples in tools/semgrep/tests/.
+# Waiver: `// nosemgrep: <rule-id>` plus `// F16-EXCEPTION(<ticket id>): <reason>` (checked by the wrapper).
+rules:
+  - id: gpu-resource-outside-gpumemory
+    languages: [cpp]
+    severity: ERROR
+    message: >-
+      GPU buffers, textures and heaps must be created through context.memory() (GpuMemory) or the
+      TransientHeap, never directly on a device-like receiver (device, device_, ctx.device(), dev) (CLAUDE.md, Architecture rules: "Never call
+      device->newBuffer/newTexture elsewhere")
+    patterns:
+      - pattern-either:
+          - pattern: $D->newBuffer(...)
+          - pattern: $D->newSharedBuffer(...)
+          - pattern: $D->newTexture(...)
+          - pattern: $D->newTextureView(...)
+          - pattern: $D->newHeap(...)
+          - pattern: $D.newBuffer(...)
+          - pattern: $D.newSharedBuffer(...)
+          - pattern: $D.newTexture(...)
+          - pattern: $D.newTextureView(...)
+          - pattern: $D.newHeap(...)
+      - metavariable-regex:
+          metavariable: $D
+          regex: '(?is).*(device|\bdev\b|\bgpu\b)'
+      - pattern-not: memory_->$M(...)
+      - pattern-not: heap_->$M(...)
+    paths:
+      exclude:
+        - "**/src/platform/metal/gpu_memory.cpp"
+        - "**/bench/**"
+  - id: write-timestamp-into-heap
+    languages: [cpp]
+    severity: ERROR
+    message: >-
+      writeTimestampIntoHeap: its driver bookkeeping grows forever on reused command buffers; use END
+      timestamps and the anchor compute encoder (CLAUDE.md, GPU timing, F4.1)
+    pattern: $X->writeTimestampIntoHeap(...)
+    paths:
+      exclude:
+        - "**/bench/**"
+  - id: invalidate-counter-range
+    languages: [cpp]
+    severity: ERROR
+    message: >-
+      invalidateCounterRange wipes later writes while frames are in flight; never call it on a range
+      in use (CLAUDE.md, GPU timing, F4.1). Waive with nosemgrep + F16-EXCEPTION if no frame is in flight
+    pattern: $X->invalidateCounterRange(...)
+    paths:
+      exclude:
+        - "**/bench/**"
+  - id: compiler-outside-pipeline-cache
+    languages: [cpp]
+    severity: ERROR
+    message: >-
+      create every render/compute pipeline through PipelineCache::request; never call an
+      MTL4::Compiler elsewhere (CLAUDE.md, Architecture rules, Pipelines F3)
+    pattern: $D->newCompiler(...)
+    paths:
+      exclude:
+        - "**/src/platform/metal/pipeline_cache*.cpp"
+        - "**/bench/**"
+  - id: execute-commands-in-buffer
+    languages: [cpp]
+    severity: ERROR
+    message: >-
+      never executeCommandsInBuffer inside a render encoder resumed in another command buffer (GPU
+      fault and recovery every frame), nor with an indirect execution range (CLAUDE.md, GPU scene F5).
+      Waive with nosemgrep + F16-EXCEPTION when the encoder is provably not resumed
+    pattern: $E->executeCommandsInBuffer(...)
+    paths:
+      exclude:
+        - "**/bench/**"
+  - id: range-for-over-member-of-temporary
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      range-for over a member of a temporary (for (x : f(...).member)) dangles: only the member is
+      lifetime-extended in C++20, not the temporary (defect D08, heap-use-after-free). Bind the
+      temporary to a named variable first
+    pattern-regex: 'for\s*\([^;:()]*[^:]:\s*(?<![\w:])[A-Za-z_]\w*\s*(\([^()]*\)|\{[^{}]*\})\s*\.\s*\w+'
+    paths:
+      include:
+        - "*.cpp"
+        - "*.cc"
+        - "*.cxx"
+        - "*.mm"
+        - "*.h"
+        - "*.hpp"
+  - id: msl-unbounded-loop
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      every kernel loop needs a hard bound: no while (true) / for (;;) in shaders (CLAUDE.md, GPU
+      safety rule)
+    pattern-regex: '\bwhile\s*\(\s*(true|1)\s*\)|\bfor\s*\(\s*;\s*;\s*\)'
+    paths:
+      include:
+        - "**/shaders/**"
+  - id: msl-program-scope-constant-array
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      program-scope constant arrays are corrupted under MTL_SHADER_VALIDATION when read in fragment
+      functions; use a buffer (CLAUDE.md memory: shader validation vs constant arrays)
+    pattern-regex: '(?m)^constant[ \t]+(?:const[ \t]+)?[A-Za-z_][\w:<>]*[ \t]+[A-Za-z_]\w*[ \t]*\[[^\]\n]*\](?:[ \t]*\[[^\]\n]*\])*[ \t]*='
+    paths:
+      include:
+        - "**/shaders/**"
+  - id: shared-struct-vector-member
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      structs shared with MSL use scalars only: MSL float3 is 16-byte aligned (CLAUDE.md, Architecture
+      rules: GPU struct layouts in gpu_types.h)
+    pattern-regex: '^[ \t]*(?:glm::)?(?:vec3|float3|packed_float3)[ \t]+\w+[ \t]*(?:\[[^\]]*\])?[ \t]*(?:=[^;]*)?;'
+    paths:
+      include:
+        - "**/src/renderer/gpu_types.h"
+        - "**/shared-struct-vector-member/**"
+  - id: msl-header-fp-contract-without-strict-macro
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      a header shared with MSL that uses "#pragma clang/METAL fp contract" must go through the
+      PHOSPHOR_FP_STRICT macro (_Pragma, both compilers), otherwise the CPU/GPU bit-exactness is
+      lost (CLAUDE.md, GPU scene F5: fp contract(off))
+    patterns:
+      - pattern-regex: '^[ \t]*#[ \t]*pragma[ \t]+(?:clang|METAL)[ \t]+fp[ \t]+contract[^\n]*'
+      - pattern-not-regex: '(?s)\A(?=.*PHOSPHOR_FP_STRICT).*'
+    paths:
+      include:
+        - "**/shaders/**/*.h"
+        - "**/shaders/**/*.inc"
+        - "**/src/renderer/*_math.h"
+        - "**/fp-contract/**"

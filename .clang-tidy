@@ -1,0 +1,21 @@
+# F16-B0 canonical clang-tidy configuration (.scratch/f16/b0-spec.md section 4.3).
+# Not run by the build. Used through tools/f16_tidy_diff.sh (clang-tidy-diff.py: only warnings on lines
+# ADDED by a diff count). Not enabled on purpose: cppcoreguidelines-pro-bounds-* (bounds are checked at run
+# time by the hardening of the ASan preset) and naming checks.
+# Side effect: clangd in an editor reads this file too and will show these diagnostics.
+Checks: >-
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-signed-bitwise,
+  -bugprone-suspicious-memory-comparison,
+  clang-analyzer-*,
+  cppcoreguidelines-init-variables,
+  performance-*,
+  -performance-enum-size,
+  misc-redundant-expression,
+  misc-unused-using-decls
+WarningsAsErrors: '*'
+# Headers of the repository only (never _deps, the SDK or the standard library). The regex is matched
+# against the absolute header path.
+HeaderFilterRegex: '.*/(src|tests|tools|bench)/.*'
