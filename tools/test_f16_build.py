@@ -52,10 +52,18 @@ class BuildScriptTest(unittest.TestCase):
         path = os.path.join(self.lockdir, "log.jsonl")
         return [json.loads(line) for line in open(path)] if os.path.exists(path) else []
 
+    def test_existing_cache_builds_without_configuring(self):
+        os.makedirs(os.path.join(self.root, "build", "f16-writer"))
+        open(os.path.join(self.root, "build", "f16-writer", "CMakeCache.txt"), "w").close()
+        r = self.build("f16-writer")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.cmake_calls(), ["--build --preset f16-writer"])
+
     def test_build_takes_the_lock_and_logs(self):
         r = self.build("f16-writer", "-j", "4", "--target", "foo")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.cmake_calls(), ["--build --preset f16-writer -j 4 --target foo"])
+        # No cache yet: configure once, then build (both inside the lock).
+        self.assertEqual(self.cmake_calls(), ["--preset f16-writer", "--build --preset f16-writer -j 4 --target foo"])
         recs = self.lock_log()
         self.assertEqual([x["event"] for x in recs], ["acquired", "released"])
         self.assertEqual(recs[0]["weight"], 1)
@@ -96,7 +104,7 @@ class BuildScriptTest(unittest.TestCase):
         self.assertEqual(self.lock_log(), [])
         r = self.build("release", F16_BUILD_ALLOW_ANY_PRESET="1")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.cmake_calls(), ["--build --preset release"])
+        self.assertEqual(self.cmake_calls(), ["--preset release", "--build --preset release"])
         self.assertEqual(self.lock_log()[0]["holder"], "build:release:repo-x")
 
     def test_no_preset(self):
