@@ -65,7 +65,11 @@ def evaluate(gate, out, tools, runner):
     gate_ok = record.get('passed', code == 0) and regex_ok
     control = gate['control']
     ccode, clog, crecord = run_one(control['cmd'], weight, f'control:{gid}', out / gid / 'control', 0, timeout, tools, runner)
-    control_failed = not crecord.get('passed', ccode == 0)
+    # A control must fail for its stated reason: its expected exit code and/or a matching line (f16_brief requires one),
+    # so a crash or a missing binary never counts as a discriminating control (review B0).
+    control_failed = ccode != 0 or not crecord.get('passed', True)
+    if 'expect_exit' in control:
+        control_failed = crecord.get('returncode', ccode) == control['expect_exit']
     if 'expect_regex' in control:
         control_failed = control_failed and re.search(control['expect_regex'], clog, re.M) is not None
     if not control_failed:
@@ -80,8 +84,11 @@ def evaluate(gate, out, tools, runner):
     return result
 
 
-def run_gates(brief, out, only, tools, runner=None):
-    runner = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True))
+def run_gates(brief, out, only, tools, runner=None, cwd=None):
+    # Gate commands are relative to the ticket's worktree (--repo), never to wherever this script is started from
+    # (review B0: from the phase worktree a relative build/... binary silently meant the base build).
+    runner = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, cwd=cwd))
+    out = Path(out).resolve()
     gates = [g for g in brief['gates'] if not only or g['id'] in only]
     missing = sorted(set(only or ()) - {g['id'] for g in gates})
     if missing:
@@ -128,7 +135,13 @@ def self_test():
             assert summary['green'] == (expected == 'green')
             if expected == 'red':
                 assert summary['results'][0]['triage']['class'] == 'gate-miss'
-    print(f'f16_gates: {len(cases)} decision cases (green, red x2, non-discriminating x2) behave as specified')
+        # A control that states its exit code: a crash (134) is not the stated failure.
+        gate2 = {'id': 'G-2', 'cmd': ['good'], 'expect_exit': 0, 'weight': 1, 'control': {'cmd': ['broken'], 'expect': 'fail', 'expect_exit': 1}}
+        for j, (outcomes, expected) in enumerate([({'good': (0, 'ok\n'), 'broken': (1, 'absent\n')}, 'green'),
+                                                  ({'good': (0, 'ok\n'), 'broken': (134, 'crash\n')}, 'non-discriminating')]):
+            summary = run_gates({'ticket': '06', 'gates': [gate2]}, Path(folder) / f'e{j}', None, HERE, fake_runner(outcomes))
+            assert summary['results'][0]['status'] == expected, (j, summary['results'][0]['status'])
+    print(f'f16_gates: {len(cases) + 2} decision cases (green x2, red x2, non-discriminating x3) behave as specified')
 
 
 def main():
@@ -155,7 +168,7 @@ def main():
                 print(' '.join(wrapped(spec['cmd'], gate.get('weight', 2), f'{name}:{gate["id"]}', out / gate['id'] / name,
                                        expect, gate.get('timeout', 600), HERE)))
         return 0
-    summary = run_gates(brief, out, args.only, HERE)
+    summary = run_gates(brief, out, args.only, HERE, cwd=str(Path(args.repo).resolve()))
     for r in summary['results']:
         print(f'{r["id"]}: {r["status"]}' + (f' ({r["triage"]["class"]})' if 'triage' in r else ''))
     return 0 if summary['green'] else 1

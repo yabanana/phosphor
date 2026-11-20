@@ -137,19 +137,35 @@ class AuditTest(unittest.TestCase):
         write(os.path.join(self.phase, "a.txt"), "changed\n")
         self.assertEqual(self.items(self.audit()), ["phase-worktree"])
 
-    def test_main_checkout_change_fails_but_preexisting_dirt_passes(self):
+    def warned(self, out):
+        return sorted({w["item"] for w in out.get("warnings", [])})
+
+    def test_main_checkout_content_edit_warns_not_fails(self):
+        # Review B0: the owner edits the main checkout; content changes there are warnings, not writer violations.
         self.assertTrue(self.audit()["passed"])               # already dirty at the snapshot: unchanged = fine
         write(os.path.join(self.main, "a.txt"), "one\ndirty\nmore dirt\n")   # same porcelain line, other content
         out = self.audit()
-        self.assertEqual(self.items(out), ["main-checkout"])
-        self.assertIn("tracked changes differs", out["failures"][0]["evidence"])
+        self.assertTrue(out["passed"])
+        self.assertEqual(self.warned(out), ["main-checkout"])
+        self.assertIn("tracked changes differs", out["warnings"][0]["evidence"])
         write(os.path.join(self.main, "a.txt"), "one\ndirty\n")
-        self.assertTrue(self.audit()["passed"])               # restored
+        out = self.audit()
+        self.assertTrue(out["passed"])
+        self.assertEqual(self.warned(out), [])                # restored
         write(os.path.join(self.main, "new.txt"), "n\n")
-        self.assertEqual(self.items(self.audit()), ["main-checkout"])
+        self.assertEqual(self.warned(self.audit()), ["main-checkout"])
 
-    def test_main_checkout_untracked_edit_fails(self):
+    def test_main_checkout_untracked_edit_warns(self):
         write(os.path.join(self.main, "untracked.txt"), "changed\n")
+        out = self.audit()
+        self.assertTrue(out["passed"])
+        self.assertEqual(self.warned(out), ["main-checkout"])
+
+    def test_main_checkout_commit_fails(self):
+        # A moved HEAD in the main checkout is still a violation (negative control of the warning rule).
+        write(os.path.join(self.main, "committed.txt"), "c\n")
+        git(self.main, "add", "committed.txt")
+        git(self.main, "commit", "-q", "-m", "stray commit")
         self.assertEqual(self.items(self.audit()), ["main-checkout"])
 
     def test_other_slot_change_fails(self):

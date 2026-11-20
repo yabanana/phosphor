@@ -123,6 +123,10 @@ def validate(brief):
         if not isinstance(control, dict) or control.get('expect') != 'fail':
             raise BriefError(f'{where}.control must be an object with expect "fail" (every gate has a negative control)')
         _strings(control.get('cmd'), f'{where}.control.cmd')
+        if 'expect_regex' not in control and 'expect_exit' not in control:
+            raise BriefError(f'{where}.control must state why it fails: expect_regex and/or expect_exit (a crash must not count)')
+        if 'expect_exit' in control and (not isinstance(control['expect_exit'], int) or control['expect_exit'] == 0):
+            raise BriefError(f'{where}.control.expect_exit must be a non-zero integer')
         if 'expect_regex' in control:
             re.compile(control['expect_regex'])
     return brief
@@ -153,7 +157,7 @@ def read_from_phase(ticket, repo='.', branch='phase/f16'):
 def self_test():
     sha = 'a' * 40
     good = {'ticket': '06', 'wave': 6, 'base': sha, 'allow': ['src/renderer/scene_store.cpp'], 'red': {'kind': 'cpu', 'tests': ['t']},
-            'tests': ['t'], 'gates': [{'id': 'G-1', 'cmd': ['true'], 'expect_exit': 0, 'control': {'cmd': ['false'], 'expect': 'fail'}}]}
+            'tests': ['t'], 'gates': [{'id': 'G-1', 'cmd': ['true'], 'expect_exit': 0, 'control': {'cmd': ['false'], 'expect': 'fail', 'expect_exit': 1}}]}
     wrap = lambda obj: f'# Brief\n\ntext\n\n```json f16-brief\n{json.dumps(obj)}\n```\n'
     assert parse_text(wrap(good))['ticket'] == '06'
     bad_cases = {
@@ -166,6 +170,8 @@ def self_test():
         'parent allow': wrap({**good, 'allow': ['../x']}),
         'claude allow': wrap({**good, 'allow': ['.claude/settings.json']}),
         'gate without control': wrap({**good, 'gates': [{'id': 'G', 'cmd': ['true'], 'expect_exit': 0}]}),
+        'control without a stated failure': wrap({**good, 'gates': [{'id': 'G', 'cmd': ['true'], 'expect_exit': 0, 'control': {'cmd': ['false'], 'expect': 'fail'}}]}),
+        'control expecting exit 0': wrap({**good, 'gates': [{'id': 'G', 'cmd': ['true'], 'expect_exit': 0, 'control': {'cmd': ['false'], 'expect': 'fail', 'expect_exit': 0}}]}),
         'control that passes': wrap({**good, 'gates': [{'id': 'G', 'cmd': ['true'], 'expect_exit': 0, 'control': {'cmd': ['true'], 'expect': 'pass'}}]}),
         'duplicate gate': wrap({**good, 'gates': good['gates'] * 2}),
         'gpu red without reason': wrap({**good, 'red': {'kind': 'gpu'}}),

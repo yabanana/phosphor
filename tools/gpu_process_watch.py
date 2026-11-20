@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GPU-process watch (F16 b0-spec 3.4): record every GPU process not started under a weight-2 heavy lock.
 
-  gpu_process_watch.py start --out FILE [--interval 1.0] [--set FILE] [--lock-dir D]
+  gpu_process_watch.py start --out FILE [--interval 0.25] [--set FILE] [--lock-dir D]
   gpu_process_watch.py stop  --out FILE
   gpu_process_watch.py report --since UTC --until UTC FILE      (exit 1 if any offender)
 
@@ -279,7 +279,7 @@ def main(argv=None):
     for name in ("start", "_loop"):
         s = sub.add_parser(name)
         s.add_argument("--out", required=True)
-        s.add_argument("--interval", type=float, default=1.0)
+        s.add_argument("--interval", type=float, default=0.25)  # review B0: short GPU runs (a 3-frame phosphor run lasts ~2 s)
         s.add_argument("--set")
         s.add_argument("--lock-dir")
     st = sub.add_parser("stop")

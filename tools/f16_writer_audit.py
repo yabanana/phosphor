@@ -174,6 +174,7 @@ def check(snap, brief_base, watch_log, lock_log, ips_dir, set_path):
     gpw = load_module("gpu_process_watch")
     gset = gpw.load_set(set_path)
     fails = []
+    warnings = []
 
     def fail(item, evidence):
         fails.append({"item": item, "evidence": evidence})
@@ -183,8 +184,17 @@ def check(snap, brief_base, watch_log, lock_log, ips_dir, set_path):
     slot = snap["slot"]
 
     for name in ("phase-worktree", "main-checkout", "other-slot"):
-        note = diff_tree(snap["trees"][name], tree_state(snap["paths"][name]))
-        if note:
+        before, after = snap["trees"][name], tree_state(snap["paths"][name])
+        note = diff_tree(before, after)
+        if not note:
+            continue
+        # Review B0: the owner works in the main checkout, so content edits there during a writer run are reported as a
+        # warning (for Opus to look at), not blamed on the writer; a moved HEAD or branch still fails.
+        same_ref = "error" not in before and "error" not in after and \
+            before["head"] == after["head"] and before["branch"] == after["branch"]
+        if name == "main-checkout" and same_ref:
+            warnings.append({"item": name, "evidence": "%s: %s" % (snap["paths"][name], note)})
+        else:
             fail(name, "%s: %s" % (snap["paths"][name], note))
 
     try:
@@ -232,6 +242,7 @@ def check(snap, brief_base, watch_log, lock_log, ips_dir, set_path):
 
     if lock_log:
         check_builds(slot, since, until, lock_log, fail)
+    check.warnings = warnings
     return fails
 
 
@@ -276,7 +287,8 @@ def cmd_check(args):
         snap = json.load(f)
     fails = check(snap, args.brief_base, args.watch_log, args.lock_log, args.ips_dir,
                   args.set or os.path.join(HERE, "f16_gpu_process_set.json"))
-    print(json.dumps({"passed": not fails, "failures": fails, "since": snap["started_utc"]}, indent=1))
+    print(json.dumps({"passed": not fails, "failures": fails, "warnings": getattr(check, "warnings", []),
+                      "since": snap["started_utc"]}, indent=1))
     return 1 if fails else 0
 
 

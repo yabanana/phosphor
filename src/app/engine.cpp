@@ -477,7 +477,8 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     // F3.6: shader hot reload in Debug builds -- the source shaders by
     // default in interactive runs, or --shader-dir.
 #ifndef NDEBUG
-    if (!options_.shaderDir.empty() || !options_.benchmark()) {
+    // F16-B0: never with --debug-shader-log (the reloader would swap in a library compiled without logging).
+    if (!options_.debugShaderLog && (!options_.shaderDir.empty() || !options_.benchmark())) {
         reloader_ = std::make_unique<ShaderReloader>(
             context_->device(), options_.shaderDir.empty() ? std::string(PHOSPHOR_SHADER_SOURCE_DIR) : options_.shaderDir);
     }

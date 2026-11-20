@@ -1680,3 +1680,18 @@ TEST_CASE("F16-B0 --debug-shader-log parses and implies --no-pipeline-archive") 
     CHECK(on.debugShaderLog);
     CHECK(on.noPipelineArchive);
 }
+
+TEST_CASE("F16-B0 --debug-shader-log refuses shader hot reload") {
+    std::string err;
+    LaunchOptions o;
+    const char* withReload[] = {"phosphor", "--debug-shader-log", "--debug-hot-reload", "/tmp/x"};
+    CHECK_FALSE(parseLaunchOptions(4, withReload, 8, o, err));
+    CHECK(err.find("--debug-shader-log") != std::string::npos);
+    LaunchOptions o2;
+    const char* withDir[] = {"phosphor", "--debug-shader-log", "--shader-dir", "/tmp/x"};
+    CHECK_FALSE(parseLaunchOptions(4, withDir, 8, o2, err));
+    LaunchOptions o3;
+    const char* alone[] = {"phosphor", "--debug-shader-log"};
+    CHECK(parseLaunchOptions(2, alone, 8, o3, err));
+}
+

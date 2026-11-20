@@ -181,7 +181,8 @@ foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
         OUTPUT ${air}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${PHOSPHOR_SHADER_LOG_OUT}
         COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -fmetal-enable-logging -DPHOSPHOR_SHADER_LOG=1 -c ${shader} -o ${air}
-        DEPENDS ${shader} ${CMAKE_SOURCE_DIR}/shaders/shader_log.h
+        DEPENDS ${shader} ${CMAKE_SOURCE_DIR}/shaders/shader_log.h ${PHOSPHOR_SHADER_HEADERS}
+                ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
         COMMENT "Compiling shader-log shader ${name}.metal"
         VERBATIM
     )
