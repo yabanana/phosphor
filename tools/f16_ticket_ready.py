@@ -40,7 +40,7 @@ PROTECTED = [r'^\.scratch/f16/(decisions|issues)/', r'^\.scratch/f16/briefs/(?!.
              r'^tools/testdata/.*threshold', r'^tools/f16_thresholds\.json$', r'^shaders/pipelines\.mtl4-json$',
              r'^docs/ROADMAP\.md$', r'^CLAUDE\.md$', r'^tools/f16_ticket_ready\.(py|sh)$', r'^tools/f16_writer_audit\.py$',
              r'^tools/f16_triage', r'^tools/f16_collect\.py$', r'^tools/f16_gates\.py$', r'^tools/f16_brief\.py$',
-             r'^tools/semgrep/', r'^\.clang-tidy$', r'^CMakePresets\.json$', r'^\.claude/', r'^tools/heavy_lock\.py$',
+             r'^tools/semgrep/', r'^tools/clang-tidy/', r'^CMakePresets\.json$', r'^\.claude/', r'^tools/heavy_lock\.py$',
              r'^tools/f16_build\.sh$', r'^tools/gpu_process_watch\.py$', r'^tools/f16_gpu_process_set\.json$']
 TEST_FILE = re.compile(r'^(tests/.*\.(cpp|h|py|cmake)|tools/test_[^/]*\.py|tests/CMakeLists\.txt)$')
 SKIP_MARKER = re.compile(r'DOCTEST_SKIP|doctest::skip|\bskip\s*\(\s*true|SKIP_RETURN_CODE|unittest\.skip|@skip|^\s*#\s*if\s+0\b|\bWARN(_[A-Z]+)?\s*\(')

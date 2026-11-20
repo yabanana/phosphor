@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "f16_tidy_diff.sh"
-TIDY_CONFIG = ROOT / ".clang-tidy"
+TIDY_CONFIG = ROOT / "tools" / "clang-tidy" / "f16.clang-tidy"
 
 ENV = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
 
@@ -49,7 +49,8 @@ class TidyDiffTests(unittest.TestCase):
         run(["git", "init", "-q", "-b", "phase/f16"], self.repo)
         (self.repo / "tools").mkdir()
         shutil.copy(SCRIPT, self.repo / "tools" / "f16_tidy_diff.sh")
-        shutil.copy(TIDY_CONFIG, self.repo / ".clang-tidy")
+        (self.repo / "tools" / "clang-tidy").mkdir(parents=True, exist_ok=True)
+        shutil.copy(TIDY_CONFIG, self.repo / "tools" / "clang-tidy" / "f16.clang-tidy")
         (self.repo / "src").mkdir()
         self.write("src/old.cpp", OLD)
         self.write("src/clean.cpp", CLEAN)

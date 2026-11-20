@@ -4,7 +4,7 @@
 #   tools/f16_tidy_diff.sh [--base REF] --build-dir DIR
 #
 # Runs Homebrew LLVM's clang-tidy-diff.py (-p1) on `git diff -U0 REF` restricted to C++ files, with the
-# repository's .clang-tidy and the compile_commands.json in DIR. REF defaults to the merge-base of HEAD
+# repository's tools/clang-tidy/f16.clang-tidy (not a root .clang-tidy, so editors and clangd are unaffected) and the compile_commands.json in DIR. REF defaults to the merge-base of HEAD
 # and phase/f16. Exit 1 when any warning lands on an added line (WarningsAsErrors is '*'), 0 when none,
 # 2 on a usage or tool error (missing clang-tidy or compilation database, clang-tidy crashed).
 # Files that are not in the compilation database (headers, new files) are still passed to clang-tidy;
@@ -32,7 +32,7 @@ root="$(git rev-parse --show-toplevel)" || { echo "f16_tidy_diff: not inside a g
 cd "$root"
 build_dir="$(cd "$build_dir" 2>/dev/null && pwd)" || { echo "f16_tidy_diff: build dir does not exist" >&2; exit 2; }
 [ -f "$build_dir/compile_commands.json" ] || { echo "f16_tidy_diff: $build_dir/compile_commands.json missing" >&2; exit 2; }
-[ -f "$root/.clang-tidy" ] || { echo "f16_tidy_diff: $root/.clang-tidy missing" >&2; exit 2; }
+[ -f "$root/tools/clang-tidy/f16.clang-tidy" ] || { echo "f16_tidy_diff: $root/tools/clang-tidy/f16.clang-tidy missing" >&2; exit 2; }
 if [ -z "$base" ]; then
     base="$(git merge-base HEAD phase/f16)" || { echo "f16_tidy_diff: cannot compute merge-base HEAD phase/f16 (use --base)" >&2; exit 2; }
 fi
@@ -54,7 +54,7 @@ fi
 
 status=0
 printf '%s\n' "$diff_text" | python3 -I "$tidy_diff" -p1 -path "$build_dir" -clang-tidy-binary "$tidy" \
-    -config-file "$root/.clang-tidy" -quiet -hide-progress >"$out" 2>"$err" || status=$?
+    -config-file "$root/tools/clang-tidy/f16.clang-tidy" -quiet -hide-progress >"$out" 2>"$err" || status=$?
 
 # Diagnostics on added lines: `file:line:col: warning|error: ...`.
 if grep -Eq '^[^ ]+:[0-9]+:[0-9]+: (warning|error):' "$out"; then

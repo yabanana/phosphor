@@ -192,7 +192,7 @@ New F16 source files: `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -
 (`-Wno-error`), with project headers included as they are; `diagnostics.json` fails a writer only on locations inside lines its diff
 added. Existing files keep `CMakeLists.txt:45`. New `.metal` files: Metal `-Werror`.
 
-### 4.3 clang-tidy (canonical `.clang-tidy`, run through `clang-tidy-diff.py` on added lines)
+### 4.3 clang-tidy (`tools/clang-tidy/f16.clang-tidy`, not a root `.clang-tidy`, so editors and clangd are unaffected; run through `clang-tidy-diff.py` on added lines)
 
 Enabled: `bugprone-*` except `easily-swappable-parameters`, `signed-bitwise`, `suspicious-memory-comparison`; `clang-analyzer-*`;
 `cppcoreguidelines-init-variables`; `performance-*` except `enum-size`; `misc-redundant-expression`, `misc-unused-using-decls`. Not
