@@ -1,0 +1,18 @@
+^\[INFO\]
+^BENCH
+^SCENE
+^RT [0-9]+ BLAS 
+^RT checks [1-9][0-9]* failures 0 \| PASS$
+^RT check frame .* \| PASS$
+^RT visibility frame .* \| MEASURED$
+^EXIT 0$
+^MESHLET 
+^MESHLETS .*PASS
+^GPU-SCENE .*PASS
+^GRAPH-TRANSIENTS
+^ASYNC-COMPUTE
+^PIPELINES
+^STARTUP
+^SWITCH
+Validation Enabled
+^\[WARN\].*compiler service interrupted, retry

@@ -1,0 +1,3 @@
+[INFO] frame 1
+MTLDebugComputeCommandEncoder Validation Error: buffer 3 not resident in pass "Instance cull"
+EXIT 1

@@ -1,0 +1,48 @@
+{"app_name": "phosphor", "timestamp": "2026-11-19 10:00:03.12 +0000", "bug_type": "309", "name": "phosphor"}
+{
+ "procName": "phosphor",
+ "captureTime": "2026-11-19 10:00:03.12 +0000",
+ "exception": {
+  "type": "EXC_BAD_ACCESS",
+  "signal": "SIGSEGV",
+  "codes": "0x1"
+ },
+ "faultingThread": 1,
+ "usedImages": [
+  {
+   "name": "libsystem_kernel.dylib",
+   "path": "/usr/lib/system/libsystem_kernel.dylib",
+   "base": 0
+  },
+  {
+   "name": "phosphor",
+   "path": "/repo/build/release/phosphor",
+   "base": 4294967296
+  }
+ ],
+ "threads": [
+  {
+   "frames": [
+    {
+     "imageIndex": 0,
+     "symbol": "mach_msg",
+     "imageOffset": 1
+    }
+   ]
+  },
+  {
+   "frames": [
+    {
+     "imageIndex": 1,
+     "symbol": "encodeScene",
+     "imageOffset": 4096
+    },
+    {
+     "imageIndex": 0,
+     "symbol": "_pthread_start",
+     "imageOffset": 8
+    }
+   ]
+  }
+ ]
+}

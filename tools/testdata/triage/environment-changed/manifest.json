@@ -1,0 +1,9 @@
+{
+ "fingerprint": {
+  "macos_version": "27.3",
+  "macos_build": "27A1",
+  "metal_compiler": "Apple metal version 32023.922",
+  "metalfx_version": "40.9",
+  "cpu": "Apple M5 Max"
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "class": "crash",
+ "owner": "writer",
+ "signature_contains": "encodeScene"
+}

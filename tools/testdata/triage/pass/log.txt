@@ -1,0 +1,2 @@
+[INFO] ok
+EXIT 0

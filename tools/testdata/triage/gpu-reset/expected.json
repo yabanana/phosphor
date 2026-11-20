@@ -1,0 +1,5 @@
+{
+ "class": "gpu-reset",
+ "owner": "opus",
+ "signature_contains": "GPU Restart"
+}

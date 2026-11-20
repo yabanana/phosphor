@@ -1,0 +1,12 @@
+{
+ "gpu_allocations": 3,
+ "pipelines": {
+  "measured": {
+   "fallbackDraws": 0,
+   "archiveMisses": 0
+  }
+ },
+ "meshlets": {
+  "overflow_frames": 0
+ }
+}

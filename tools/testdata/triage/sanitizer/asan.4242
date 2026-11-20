@@ -1,0 +1,17 @@
+=================================================================
+==4242==ERROR: AddressSanitizer: heap-use-after-free on address 0x602000000010 at pc 0x000100 bp 0x7ff sp 0x7fe
+READ of size 4 at 0x602000000010 thread T0
+    #0 0x100aa in std::vector<int>::at(unsigned long) /opt/llvm/include/c++/v1/vector:1000:5
+    #1 0x100bb in fixture_check() /repo/tests/test_x.cpp:152:9
+    #2 0x100cc in main /repo/tests/test_main.cpp:10:3
+
+0x602000000010 is located 0 bytes inside of 4-byte region
+freed by thread T0 here:
+    #0 0x100dd in operator delete(void*) (libclang_rt.asan.dylib:arm64+0x1)
+    #1 0x100ee in release() /repo/src/core/pool.cpp:77:5
+
+previously allocated by thread T0 here:
+    #0 0x100ff in operator new(unsigned long) (libclang_rt.asan.dylib:arm64+0x2)
+    #1 0x10100 in make() /repo/src/core/pool.cpp:60:12
+
+SUMMARY: AddressSanitizer: heap-use-after-free /repo/tests/test_x.cpp:152:9 in fixture_check()
