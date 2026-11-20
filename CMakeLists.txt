@@ -37,6 +37,9 @@ endif()
 option(PHOSPHOR_BUILD_APP     "Build the macOS Metal application" ${PHOSPHOR_APP_DEFAULT})
 option(PHOSPHOR_BUILD_TESTS   "Build unit tests for phosphor_core" ON)
 option(PHOSPHOR_METAL_VALIDATION "Enable Metal API/shader validation hooks in the app" ON)
+# F16-B0 (.scratch/f16/b0-spec.md §3.3, §4.1): build guards of the writer presets.
+option(PHOSPHOR_SANITIZE "ASan + UBSan + libc++ hardening on project targets only (dependencies stay uninstrumented)" OFF)
+option(PHOSPHOR_NO_GPU_RUN "Writer builds: every GPU executable exits 97 before creating a device" OFF)
 
 include(cmake/Dependencies.cmake)
 # F3.3: generated variant tables (C++ and MSL) in ${CMAKE_BINARY_DIR}/generated.
@@ -213,3 +216,39 @@ if(PHOSPHOR_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
+
+# --- F16-B0 build guards (.scratch/f16/b0-spec.md §3.3, §4.1) ---------------
+# Applied after every target exists.  Project targets are the compiled targets created by this
+# directory and tests/; imgui, metal_cpp, tinygltf and mikktspace are third-party code built here and stay untouched.
+set(PHOSPHOR_GPU_EXECUTABLES phosphor barrier_spike timestamp_spike agx_link_stress soc_bench
+    f5_spike f6_spike f9_spike f16_spike)
+if(PHOSPHOR_NO_GPU_RUN)
+    foreach(gpu_target IN LISTS PHOSPHOR_GPU_EXECUTABLES)
+        if(TARGET ${gpu_target})
+            target_sources(${gpu_target} PRIVATE ${CMAKE_SOURCE_DIR}/src/app/no_gpu_run_guard.cpp)
+        endif()
+    endforeach()
+endif()
+if(PHOSPHOR_SANITIZE)
+    set(phosphor_project_targets)
+    foreach(project_dir ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests)
+        if(EXISTS ${project_dir}/CMakeLists.txt)
+            get_property(dir_targets DIRECTORY ${project_dir} PROPERTY BUILDSYSTEM_TARGETS)
+            list(APPEND phosphor_project_targets ${dir_targets})
+        endif()
+    endforeach()
+    list(REMOVE_ITEM phosphor_project_targets imgui metal_cpp tinygltf mikktspace)
+    foreach(project_target IN LISTS phosphor_project_targets)
+        get_target_property(project_target_type ${project_target} TYPE)
+        if(project_target_type MATCHES "^(EXECUTABLE|STATIC_LIBRARY|SHARED_LIBRARY|OBJECT_LIBRARY)$")
+            target_compile_options(${project_target} PRIVATE
+                -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined
+                -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
+            if(project_target_type STREQUAL "EXECUTABLE" OR project_target_type STREQUAL "SHARED_LIBRARY")
+                target_link_options(${project_target} PRIVATE -fsanitize=address,undefined)
+            endif()
+        endif()
+    endforeach()
+    message(STATUS "PHOSPHOR_SANITIZE: ASan + UBSan + libc++ hardening on: ${phosphor_project_targets}")
+endif()
+

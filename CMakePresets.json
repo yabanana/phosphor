@@ -1,0 +1,50 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "f16-base",
+      "hidden": true,
+      "description": "F16-B0: offline configure (FetchContent sources come from a local cache set in CMakeUserPresets.json by tools/f16_user_presets.py)",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "FETCHCONTENT_FULLY_DISCONNECTED": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "f16-writer-base",
+      "hidden": true,
+      "inherits": "f16-base",
+      "description": "F16 writer build: Release app without the pipeline archive; GPU executables exit 97 (b0-spec §3.3)",
+      "binaryDir": "${sourceDir}/build/f16-writer",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PHOSPHOR_BUILD_PIPELINE_ARCHIVE": "OFF",
+        "PHOSPHOR_NO_GPU_RUN": "ON"
+      }
+    },
+    {
+      "name": "f16-writer-asan-base",
+      "hidden": true,
+      "inherits": "f16-base",
+      "description": "F16 writer sanitizer build: Debug core and tests with ASan + UBSan + libc++ hardening on project targets (b0-spec §4.1)",
+      "binaryDir": "${sourceDir}/build/f16-writer-asan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PHOSPHOR_BUILD_APP": "OFF",
+        "PHOSPHOR_SANITIZE": "ON"
+      }
+    },
+    {
+      "name": "f16-reference-base",
+      "hidden": true,
+      "inherits": "f16-base",
+      "description": "F16 reference build for Opus (bisect, image and archive checks): Release with the archive, like the references",
+      "binaryDir": "${sourceDir}/build/f16-reference",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    }
+  ]
+}
