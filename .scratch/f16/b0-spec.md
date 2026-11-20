@@ -325,6 +325,9 @@ D4 (TSan) is dropped: noise, no consumer.
    **yes, all** (owner, as recommended).
 3. Layout rules of §6.2 and `tools/f16_thresholds.json`: **yes** (owner, as recommended).
 4. If D5(a) fails: **split "13b-0: every-frame indexed ICB" ahead of 09b** (owner, as recommended).
+5. Scope of B0 (2026-11-20, owner: "preferisco fare il lavorone prima"): **the full B0 of this specification**, not the reduced
+   variant proposed in chat (core guardrails + basic triage, with D1–D3, the diagnostic switches and the rare triage classes deferred).
+   Every item of §2–§8 is built and proved by its negative control before wave 1.
 Not asked, still open: ccache (optional with persistent slots; a download, asked when B0 starts); the B0 window with a quiet GPU (the
 owner stops `ds4-agent`; never stopped by Opus).
 
