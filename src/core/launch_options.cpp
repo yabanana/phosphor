@@ -225,6 +225,9 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (!needString(out.pipelineArchivePath)) return false;
         } else if (arg == "--no-pipeline-archive") {
             out.noPipelineArchive = true;
+        } else if (arg == "--debug-shader-log") {
+            out.debugShaderLog    = true;
+            out.noPipelineArchive = true; // archive descriptors come from the default library
         } else if (arg == "--harvest-pipelines") {
             if (!needString(out.harvestPipelinesPath)) return false;
         } else if (arg == "--pipeline-sync") {

@@ -48,6 +48,11 @@ namespace phosphor {
 //                      default shaders/phosphor-archive.metallib next to the
 //                      shader library, if it exists
 //   --no-pipeline-archive    ignore any archive: every pipeline is compiled
+//   --debug-shader-log DEBUG (F16-B0): load shaders/phosphor-shader-log.metallib (build
+//                      target phosphor_shader_log_shaders: the same shaders with MSL
+//                      logging), attach a log state to every frame command buffer and
+//                      print each shader log message as "[shader] ..."; implies
+//                      --no-pipeline-archive
 //   --harvest-pipelines FILE  record every pipeline descriptor the app creates
 //                      (plus the whole variant table) into FILE (.mtl4-json)
 //   --pipeline-sync    compile requested pipelines on the render thread

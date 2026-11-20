@@ -509,7 +509,7 @@ MTL4::CommandBuffer* MetalGraphExecutor::beginExtraCommandBuffer(MetalContext::F
     context_.refreshCommandBuffer(e.buffers[frame.slot], e.residencyGenerations[frame.slot]);
     e.allocators[frame.slot]->reset();
     MTL4::CommandBuffer* cmd = e.buffers[frame.slot];
-    cmd->beginCommandBuffer(e.allocators[frame.slot]);
+    context_.beginFrameCommandBuffer(cmd, e.allocators[frame.slot]);
     if (segmented_) {
         addBuffer(frame, async, cmd);
     } else {
