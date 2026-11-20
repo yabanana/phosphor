@@ -1,0 +1,245 @@
+{
+ "version": 1,
+ "comment": "GPU process set (F16 b0-spec 3.4). A process matches when its executable basename is a binary, or when an interpreter runs a script (script name within the first max_script_arg_position arguments) whose entry matches and, if given, whose args_regex matches the full argument string. tools/test_*.py are CPU tests and never match.",
+ "binaries": [
+  "phosphor",
+  "soc_bench",
+  "barrier_spike",
+  "timestamp_spike",
+  "agx_link_stress",
+  "f5_spike",
+  "f6_spike",
+  "f8_spike",
+  "f9_spike",
+  "f16_spike",
+  "opt0_spike",
+  "opt1_spike"
+ ],
+ "binary_globs": [
+  "*_spike"
+ ],
+ "interpreters": [
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "ksh",
+  "env",
+  "uv",
+  "xargs",
+  "caffeinate",
+  "time",
+  "nohup"
+ ],
+ "interpreter_globs": [
+  "python*",
+  "Python*"
+ ],
+ "max_script_arg_position": 6,
+ "exclude_script_globs": [
+  "test_*"
+ ],
+ "scripts": [
+  {
+   "name": "visual_check.sh"
+  },
+  {
+   "name": "archive_check.sh"
+  },
+  {
+   "name": "hitch_check.sh"
+  },
+  {
+   "name": "variant_check.sh"
+  },
+  {
+   "name": "f6_check.sh"
+  },
+  {
+   "name": "gpu_trace.sh"
+  },
+  {
+   "name": "bench_all.sh"
+  },
+  {
+   "name": "tracy_check.sh"
+  },
+  {
+   "name": "hot_reload_check.sh"
+  },
+  {
+   "name": "graph_scenarios.sh"
+  },
+  {
+   "name": "perf_record.sh"
+  },
+  {
+   "name": "soc_bench_all.sh"
+  },
+  {
+   "name": "soc_roofline.sh"
+  },
+  {
+   "name": "f13_overflow_emission_check.sh"
+  },
+  {
+   "name": "f15_lobe_guide_overflow_check.sh"
+  },
+  {
+   "name": "f15_subsurface_overflow_check.sh"
+  },
+  {
+   "name": "f15_transport_overflow_check.sh"
+  },
+  {
+   "name": "f16_exact.sh"
+  },
+  {
+   "name": "f16_apple9.sh"
+  },
+  {
+   "name": "f16_corpus_freeze.sh"
+  },
+  {
+   "name": "f16_battery.sh"
+  },
+  {
+   "name": "metalfx_lifetime_check.py"
+  },
+  {
+   "name": "metalfx_protocol_check.py"
+  },
+  {
+   "name": "metalfx_isolation_bench.py"
+  },
+  {
+   "name": "f15_transport_check.py"
+  },
+  {
+   "name": "f7_f8_check.py"
+  },
+  {
+   "name": "f7_f8_bench.py"
+  },
+  {
+   "name": "f9_bench.py"
+  },
+  {
+   "name": "f9_check.py"
+  },
+  {
+   "name": "f15_costs.py"
+  },
+  {
+   "name": "f15_module_ab.py"
+  },
+  {
+   "name": "rt_archive_reload_check.py"
+  },
+  {
+   "name": "f16_band.py"
+  },
+  {
+   "name": "agx_link_stress.py"
+  },
+  {
+   "name": "xctrace_passes.py"
+  },
+  {
+   "name": "graph_select.py"
+  },
+  {
+   "name": "f10_f12_check.py"
+  },
+  {
+   "name": "f10_quality.py"
+  },
+  {
+   "name": "f11_energy_check.py"
+  },
+  {
+   "name": "f15_emissive_bound_check.py"
+  },
+  {
+   "name": "f15_chess_validate.py"
+  },
+  {
+   "name": "f15_export_manifests.py"
+  },
+  {
+   "name": "f15_coat_only_check.py"
+  },
+  {
+   "name": "f15_layers_archive.py"
+  },
+  {
+   "name": "f15_layers_timing.py"
+  },
+  {
+   "name": "f15_reflection_bounce_check.py"
+  },
+  {
+   "name": "f15_lobe_guide_coplanar_check.py"
+  },
+  {
+   "name": "f15_permutations.py"
+  },
+  {
+   "name": "f15_spot_falloff_check.py"
+  },
+  {
+   "name": "f15_unlit_gi_check.py"
+  },
+  {
+   "name": "f15_unlit_lights_check.py"
+  },
+  {
+   "name": "f15_vertex_color_check.py"
+  },
+  {
+   "name": "f15_corpus.py"
+  },
+  {
+   "glob": "f16_*_check.sh"
+  },
+  {
+   "glob": "stbn_*_check.py"
+  },
+  {
+   "glob": "*_check.py",
+   "args_regex": "(^|\\s)--run(\\s|$)"
+  },
+  {
+   "name": "f16_check.py",
+   "args_regex": "(^|\\s)--run(\\s|$)"
+  },
+  {
+   "name": "f16_clip_check.py",
+   "args_regex": "(^|\\s)--run(\\s|$)"
+  },
+  {
+   "name": "f15_clip_check.py",
+   "args_regex": "(^|\\s)--run(\\s|$)"
+  },
+  {
+   "name": "f15_corpus_page.py",
+   "args_regex": "(^|\\s)--run(\\s|$)"
+  },
+  {
+   "name": "f15_texture_transform_layers.py",
+   "args_regex": "(^|\\s)--run(\\s|$)"
+  },
+  {
+   "name": "f15_texture_transform_secondary.py",
+   "args_regex": "(^|\\s)--run(\\s|$)"
+  },
+  {
+   "name": "f15_vertex_color_secondary.py",
+   "args_regex": "(^|\\s)--run(\\s|$)"
+  },
+  {
+   "name": "f16_costs.py",
+   "args_regex": "(^|\\s)run(\\s|$)"
+  }
+ ]
+}
