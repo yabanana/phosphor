@@ -285,6 +285,12 @@ def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None):
     out.mkdir(parents=True, exist_ok=True)
     r = Ready(repo, ticket, brief, out, runner)
     started = time.time()
+    start_head = r.git('rev-parse', 'HEAD').strip()
+
+    def head_moved():
+        # Found by the B0 writer: a commit made while --red was still running recorded the code commit as the red one.
+        now = r.git('rev-parse', 'HEAD').strip()
+        return None if now == start_head else f'HEAD moved from {start_head[:10]} to {now[:10]} during the run; rerun at a fixed commit'
     steps = [r.check_scope, r.check_weakening]
     if not skip_build:
         steps += [lambda: r.tool('lint', ['bash', 'tools/f16_trap_lint.sh', '--base', brief['base']], 'lint'),
@@ -302,7 +308,11 @@ def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None):
                 print(f'f16_ticket_ready --red: cannot record red evidence: {verdict["item"]}: {verdict["message"]}')
                 return 1
         failing = sorted(r.check_ctest(red_mode=True)) if not skip_build else []
-        sha = r.git('rev-parse', 'HEAD').strip()
+        moved = head_moved()
+        if moved:
+            print(f'f16_ticket_ready --red: {moved}')
+            return 1
+        sha = start_head
         wanted = set(brief['red'].get('tests', []))
         (out / 'red.json').write_text(json.dumps({'sha': sha, 'failing': failing}, indent=2) + '\n')
         missing = sorted(wanted - set(failing))
@@ -320,7 +330,13 @@ def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None):
             for e in verdict['evidence'][:20]:
                 print('  ', e)
             return 1
-    head = r.git('rev-parse', 'HEAD').strip()
+    moved = head_moved()
+    if moved:
+        verdict = r.fail('hygiene', 'writer-violation', moved)
+        (out / 'triage.json').write_text(json.dumps(verdict, indent=2) + '\n')
+        print(f'f16_ticket_ready {ticket}: RED: {moved}')
+        return 1
+    head = start_head
     (out / 'ready.json').write_text(json.dumps({'ticket': ticket, 'head': head, 'green': True, 'items': r.items,
                                                 'seconds': round(time.time() - started, 1)}, indent=2) + '\n')
     (out / 'triage.json').unlink(missing_ok=True)
@@ -385,6 +401,19 @@ def self_test():
         allowed_change = {'tests/test_a.cpp': 'CHECK(a == 1);\nCHECK(b == 22);\n'}
         assert attempt(allowed_change) == 1, 'changing an existing test line needs allow_test_change'
         assert attempt(allowed_change, extra={'allow_test_change': [{'file': 'tests/test_a.cpp', 'lines': '2', 'reason': 'r'}]}) == 0
+        # HEAD moving during the run is refused (red evidence and green verdicts name the commit they checked).
+        attempt(ok_edit)
+        real_run = subprocess.run
+        calls = {'n': 0}
+        def moving_runner(cmd, **kw):
+            result = real_run(cmd, cwd=repo, capture_output=True, text=True, **kw)
+            if cmd[:2] == ['git', 'log']:      # the hygiene item: commit in between, as the B0 writer did
+                calls['n'] += 1
+                if calls['n'] == 1:
+                    (repo / 'tests/test_a.cpp').write_text('CHECK(a == 1);\nCHECK(b == 2);\nCHECK(c == 3);\nCHECK(d == 4);\n')
+                    g('commit', '-q', '-am', f'06: more\n\n{CO_AUTHOR}')
+            return result
+        assert run_ready(repo, '06', brief, skip_build=True, runner=moving_runner) == 1, 'negative control accepted: HEAD moved'
         g('checkout', '-q', '-f', '-B', 'f16/06', base)
         (repo / 'build-fixture').mkdir()
         (repo / '.gitignore').write_text('build/\nbuild-*/\n')
@@ -396,7 +425,7 @@ def self_test():
         (repo / 'build-fixture').rmdir()
         (repo / 'src/a.cpp').write_text('dirty\n')
         assert run_ready(repo, '06', brief, skip_build=True) == 1, 'negative control accepted: dirty tree'
-    print(f'f16_ticket_ready: valid change green; {len(cases) + 5} negative controls red')
+    print(f'f16_ticket_ready: valid change green; {len(cases) + 6} negative controls red')
 
 
 def main():
