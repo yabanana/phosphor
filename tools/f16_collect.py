@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 ALLOWLIST_FILE = HERE/'testdata'/'metal_log_allowlist.txt'
-PROJECT_DIRS = ('src', 'tests', 'tools', 'bench')
+PROJECT_DIRS = ('src', 'tests', 'tools', 'bench', 'shaders')
 DEFAULT_PROCS = ('phosphor', 'phosphor_tests', 'soc_bench', 'agx_link_stress')
 DEFAULT_REPORTS_DIR = Path('~/Library/Logs/DiagnosticReports').expanduser()
 CRASH_SLACK_SECONDS = 5  # a crash report is written shortly AFTER the process ended
@@ -66,6 +66,51 @@ def parse_time(text):
 
 def repo_root(record):
     return Path((record or {}).get('cwd') or os.getcwd())
+
+
+_TRACKED_CACHE = {}
+
+
+def tracked_files(record, override=None):
+    """Tracked project files (git ls-files in the record's cwd), cached per cwd; `override` injects a listing."""
+    if override is not None:
+        return list(override)
+    cwd = str(repo_root(record))
+    if cwd not in _TRACKED_CACHE:
+        try:
+            done = subprocess.run(['git', 'ls-files', '-z', '--'] + list(PROJECT_DIRS), cwd=cwd,
+                                  capture_output=True, text=True, timeout=30)
+            _TRACKED_CACHE[cwd] = done.stdout.split('\0') if done.returncode == 0 else []
+        except (OSError, subprocess.SubprocessError):
+            _TRACKED_CACHE[cwd] = []
+    return [f for f in _TRACKED_CACHE[cwd] if f]
+
+
+class Resolver:
+    """Maps a frame's file (full path or macOS atos basename) to a repo-relative project path.
+
+    A basename with exactly one tracked match under the project dirs resolves (resolved_from_basename);
+    zero matches is not a project file (libc++ headers); several matches stay unresolved and are listed in
+    `ambiguous`, never guessed.
+    """
+
+    def __init__(self, record, tracked=None):
+        self.record = record
+        self.files = [f for f in tracked_files(record, tracked) if f.split('/', 1)[0] in PROJECT_DIRS]
+        self.ambiguous = {}
+
+    def resolve(self, file):
+        """(repo-relative path or None, resolved_from_basename)."""
+        if not file:
+            return None, False
+        if '/' in file:
+            return project_relative(file, self.record), False
+        matches = sorted(f for f in self.files if f.rsplit('/', 1)[-1] == file)
+        if len(matches) == 1:
+            return matches[0], True
+        if len(matches) > 1:
+            self.ambiguous[file] = matches
+        return None, False
 
 
 def project_relative(path, record):
@@ -139,7 +184,8 @@ def collect_diagnostics(run_dir, record, added_lines=None):
 
 
 # ---------------------------------------------------------------- tests (doctest junit)
-LOCATION_RE = re.compile(r'(?P<file>[^\s:<>"]+\.(?:cpp|cc|h|hpp|py|mm|metal|c)):(?P<line>\d+)')
+# doctest writes `file:line:` (gnu-file-line, the default off Windows) or `file(line):`
+LOCATION_RE = re.compile(r'(?P<file>[^\s:<>"()]+\.(?:cpp|cc|h|hpp|py|mm|metal|c))(?::|\()(?P<line>\d+)')
 
 
 def collect_tests(run_dir, record, required_tests=()):
@@ -155,6 +201,8 @@ def collect_tests(run_dir, record, required_tests=()):
     if not suites:
         return None
     cases, failed, skipped, executed = 0, [], [], []
+    # doctest: `tests` counts ASSERTIONS, every testcase has status="run", filtered-out cases are absent.
+    assertions = sum(int(ts.get('tests') or 0) for _, root in suites for ts in root.iter('testsuite')) or None
     for _, root in suites:
         for case in root.iter('testcase'):
             cases += 1
@@ -176,7 +224,7 @@ def collect_tests(run_dir, record, required_tests=()):
                 failed.append({'name': name, 'file': file, 'line': int(line) if line else None,
                                'message': message, 'detail': ' '.join(body.split())[:400]})
     missing = [t for t in required_tests if t not in executed]
-    result = {'files': [n for n, _ in suites], 'cases': cases, 'executed': len(executed), 'failed': failed,
+    result = {'files': [n for n, _ in suites], 'cases': cases, 'assertions': assertions, 'executed': len(executed), 'failed': failed,
               'failed_count': len(failed), 'skipped': skipped, 'required_tests': list(required_tests),
               'required_not_executed': [{'name': t, 'reason': 'skipped' if t in skipped else 'not listed'}
                                         for t in missing]}
@@ -190,6 +238,9 @@ FRAME_RE = re.compile(r'^\s*#(?P<n>\d+) 0x[0-9a-f]+ in (?P<func>.+?) (?P<file>/?
 FRAME_NOFILE_RE = re.compile(r'^\s*#(?P<n>\d+) 0x[0-9a-f]+ in (?P<func>\S+)')
 
 
+ALLOCATOR_RE = re.compile(r'^(operator (new|delete)|malloc|free|calloc|realloc)\b')
+
+
 def _frames(lines):
     out = []
     for text in lines:
@@ -199,20 +250,23 @@ def _frames(lines):
             continue
         m = FRAME_NOFILE_RE.match(text)
         if m:
-            out.append({'function': m['func'], 'file': None, 'line': None})
+            out.append({'function': re.sub(r'\+0x[0-9a-f]+$', '', m['func']), 'file': None, 'line': None})
     return out
 
 
-def _first_project(frames, record):
+def _first_project(frames, resolver):
+    """First frame in a project file; allocator-override frames (operator new/delete, malloc, free) are skipped."""
     for frame in frames:
-        rel = project_relative(frame['file'], record)
+        if ALLOCATOR_RE.match(frame['function']):
+            continue
+        rel, from_basename = resolver.resolve(frame['file'])
         if rel:
-            return dict(frame, file=rel)
+            return dict(frame, file=rel, resolved_from_basename=from_basename)
     return None
 
 
 def _section(lines, header_prefixes):
-    """Frames after a 'freed by ...' / 'previously allocated by ...' line, up to the next blank line."""
+    """All frames after a 'freed by ...' / 'previously allocated by ...' line, up to the next blank line."""
     for i, text in enumerate(lines):
         if any(text.startswith(h) for h in header_prefixes):
             block = []
@@ -220,12 +274,13 @@ def _section(lines, header_prefixes):
                 if not follow.strip():
                     break
                 block.append(follow)
-            return _frames(block)[:8]
+            return _frames(block)
     return None
 
 
-def collect_sanitizer(run_dir, record):
+def collect_sanitizer(run_dir, record, tracked=None):
     run_dir = Path(run_dir)
+    resolver = Resolver(record, tracked)
     sources = [('log.txt', log_text(run_dir, record))]
     for pattern in ('asan.*', 'ubsan.*'):
         for path in sorted(run_dir.glob(pattern)):
@@ -238,25 +293,29 @@ def collect_sanitizer(run_dir, record):
             ub = UBSAN_RE.match(line) if not asan else None
             if not (asan or ub):
                 continue
-            tail = lines[i+1:i+80]
+            tail = lines[i+1:i+300]
             frames = _frames(tail)
             if asan:
+                alloc = _section(tail, ('previously allocated by', 'allocated by'))
+                free = _section(tail, ('freed by',))
                 result = {'tool': asan['tool'], 'kind': asan['kind'], 'summary': line.strip(), 'source': name,
                           'first_frame': frames[0] if frames else None,
-                          'alloc_stack': _section(tail, ('previously allocated by', 'allocated by')),
-                          'free_stack': _section(tail, ('freed by',)), 'location': None}
-                result['first_project_frame'] = _first_project(frames, record)
-                for key in ('alloc_stack', 'free_stack'):
-                    result[key+'_first_project_frame'] = _first_project(result[key] or [], record)
+                          'alloc_stack': alloc[:8] if alloc else None, 'free_stack': free[:8] if free else None,
+                          'location': None}
+                access = _frames(tail[:next((n for n, f in enumerate(tail) if not f.strip()), len(tail))])
+                result['first_project_frame'] = _first_project(access, resolver)
+                result['alloc_stack_first_project_frame'] = _first_project(alloc or [], resolver)
+                result['free_stack_first_project_frame'] = _first_project(free or [], resolver)
             else:
                 frames = frames or []
                 location = {'file': ub['file'], 'line': int(ub['line'])}
-                rel = project_relative(ub['file'], record)
+                rel, _ = resolver.resolve(ub['file'])
                 result = {'tool': 'UndefinedBehaviorSanitizer', 'kind': 'runtime-error', 'summary': ub['msg'],
                           'source': name, 'first_frame': frames[0] if frames else location,
                           'alloc_stack': None, 'free_stack': None, 'location': location,
                           'first_project_frame': (dict(location, file=rel, function=None) if rel else
-                                                  _first_project(frames, record))}
+                                                  _first_project(frames, resolver))}
+            result['ambiguous_basenames'] = resolver.ambiguous
             result['third_party_only'] = result['first_project_frame'] is None
             return write_result(run_dir, 'sanitizer', result)
     return None
@@ -285,7 +344,7 @@ def _crash_time(header, body):
     return None
 
 
-def collect_crash(run_dir, record, reports_dir=None, procs=None):
+def collect_crash(run_dir, record, reports_dir=None, procs=None, tracked=None):
     """Match crash reports by process name and capture time inside the run window, never by pid."""
     reports_dir = Path(reports_dir) if reports_dir else DEFAULT_REPORTS_DIR
     procs = set(procs) if procs else set(DEFAULT_PROCS)
@@ -309,6 +368,7 @@ def collect_crash(run_dir, record, reports_dir=None, procs=None):
     if not matches:
         return None
     when, path, name, body = sorted(matches, key=lambda m: m[0])[0]
+    resolver = Resolver(record, tracked)
     images = body.get('usedImages') or []
     threads = body.get('threads') or []
     index = body.get('faultingThread', 0)
@@ -316,7 +376,7 @@ def collect_crash(run_dir, record, reports_dir=None, procs=None):
     if isinstance(index, int) and 0 <= index < len(threads):
         for fr in (threads[index].get('frames') or [])[:12]:
             image = images[fr['imageIndex']] if isinstance(fr.get('imageIndex'), int) and \
-                0 <= fr['imageIndex'] < len(images) else {}
+                0 <= fr['imageIndex'] < len(images) and isinstance(images[fr['imageIndex']], dict) else {}
             frames.append({'symbol': fr.get('symbol'), 'image': image.get('name'), 'image_path': image.get('path'),
                            'image_offset': fr.get('imageOffset'), 'source_file': fr.get('sourceFile'),
                            'source_line': fr.get('sourceLine')})
@@ -324,16 +384,27 @@ def collect_crash(run_dir, record, reports_dir=None, procs=None):
     project = None
     root = str(repo_root(record))
     for fr in frames:
-        if fr['source_file'] and project_relative(fr['source_file'], record):
-            project = fr
+        rel, from_basename = resolver.resolve(fr['source_file'])
+        if rel:
+            project = dict(fr, source_file=rel, resolved_from_basename=from_basename)
             break
-        if fr['image_path'] and fr['image_path'].startswith(root) and fr['image'] == name:
-            project = fr
-            break
+    if project is None:
+        # No source info: a frame of the process's own binary (image name == procName) in the phosphor::
+        # namespace or a doctest case is a project frame by symbol only (file unknown).
+        for fr in frames:
+            if fr['image'] == name and re.match(r'^(phosphor::|DOCTEST_ANON_FUNC)', fr['symbol'] or ''):
+                project = dict(fr, source_file=None, resolved_from_basename=False, from_symbol=True)
+                break
+    if project is None:
+        for fr in frames:  # binary built under the repo (path not anonymised)
+            if fr['image_path'] and fr['image_path'].startswith(root) and fr['image'] == name:
+                project = dict(fr, resolved_from_basename=False, from_symbol=True)
+                break
     result = {'file': str(path), 'procName': name, 'capture_time_utc': when.isoformat(),
               'exception': exception, 'signal': exception.get('signal'), 'exception_type': exception.get('type'),
               'faulting_thread': index, 'termination': body.get('termination'), 'top_frames': frames,
-              'first_project_frame': project, 'other_matches': len(matches)-1}
+              'first_project_frame': project, 'ambiguous_basenames': resolver.ambiguous,
+              'other_matches': len(matches)-1}
     return write_result(run_dir, 'crash', result)
 
 
@@ -535,13 +606,13 @@ def collect_system(run_dir, record, runner=subprocess.run, skip=None):
 
 # ---------------------------------------------------------------- CLI
 def run_all(run_dir, only=None, reports_dir=None, procs=None, report=None, image_diff=None, gate=None, timing=None,
-            added_lines=None, required_tests=(), system=False):
+            added_lines=None, required_tests=(), system=False, tracked=None):
     run_dir = Path(run_dir)
     record = json.loads((run_dir/'record.json').read_text())
     jobs = {'diagnostics': lambda: collect_diagnostics(run_dir, record, added_lines),
             'tests': lambda: collect_tests(run_dir, record, required_tests),
-            'sanitizer': lambda: collect_sanitizer(run_dir, record),
-            'crash': lambda: collect_crash(run_dir, record, reports_dir, procs),
+            'sanitizer': lambda: collect_sanitizer(run_dir, record, tracked),
+            'crash': lambda: collect_crash(run_dir, record, reports_dir, procs, tracked),
             'killed': lambda: collect_killed(run_dir, record),
             'hang': lambda: collect_hang(run_dir, record),
             'metal': lambda: collect_metal(run_dir, record),

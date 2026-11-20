@@ -1,0 +1,181 @@
+{"app_name":"phosphor_tests","timestamp":"2026-11-19 15:36:34.00 +0100","app_version":"","slice_uuid":"407a3ee4-02f8-38f6-a206-8332e676ed5c","build_version":"","platform":1,"share_with_app_devs":0,"is_first_party":1,"bug_type":"309","os_version":"macOS 27.3 (26C5035r)","roots_installed":0,"incident_id":"5F3B7381-2716-450E-AF87-39EB90332716","name":"phosphor_tests"}
+{
+ "captureTime": "2026-11-19 15:36:33.6148 +0100",
+ "procName": "phosphor_tests",
+ "pid": 68812,
+ "exception": {
+  "codes": "0x0000000000000000, 0x0000000000000000",
+  "rawCodes": [
+   0,
+   0
+  ],
+  "type": "EXC_CRASH",
+  "signal": "SIGABRT"
+ },
+ "faultingThread": 0,
+ "usedImages": [
+  {
+   "source": "P",
+   "arch": "arm64",
+   "base": 4365680640,
+   "size": 63700992,
+   "uuid": "407a3ee4-02f8-38f6-a206-8332e676ed5c",
+   "path": "/Users/USER/Documents/*/phosphor_tests",
+   "name": "phosphor_tests"
+  },
+  {
+   "source": "P",
+   "arch": "arm64",
+   "base": 4476059648,
+   "size": 1884160,
+   "uuid": "aa4c4b7a-ad21-3bbb-a244-3c147d32cc4d",
+   "path": "/opt/homebrew/*/libSDL3.0.dylib",
+   "name": "libSDL3.0.dylib"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 4484612096,
+   "size": 720896,
+   "uuid": "17b0b160-bd7d-3d0e-8a90-46deb09b36ce",
+   "path": "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/clang/21/lib/darwin/libclang_rt.asan_osx_dynamic.dylib",
+   "name": "libclang_rt.asan_osx_dynamic.dylib"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 6882459648,
+   "size": 256772,
+   "uuid": "780a6c1f-be02-34cc-84dd-00e05f61c89b",
+   "path": "/usr/lib/system/libsystem_kernel.dylib",
+   "name": "libsystem_kernel.dylib"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 6882717696,
+   "size": 51372,
+   "uuid": "37f8fd20-72d4-385d-8d3c-d21cda4dd94b",
+   "path": "/usr/lib/system/libsystem_pthread.dylib",
+   "name": "libsystem_pthread.dylib"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 6882844672,
+   "size": 535812,
+   "uuid": "251fff3d-e78e-3a76-8b5c-c6c7cdd1593f",
+   "path": "/usr/lib/system/libsystem_c.dylib",
+   "name": "libsystem_c.dylib"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 6881669120,
+   "size": 787524,
+   "uuid": "89265d97-89cf-39b6-84dd-143f4ff14088",
+   "path": "/usr/lib/dyld",
+   "name": "dyld"
+  },
+  {
+   "size": 0,
+   "source": "A",
+   "base": 0,
+   "uuid": "00000000-0000-0000-0000-000000000000"
+  }
+ ],
+ "threads": [
+  {
+   "triggered": true,
+   "id": 24545018,
+   "frames": [
+    {
+     "imageOffset": 38480,
+     "symbol": "__pthread_kill",
+     "symbolLocation": 8,
+     "imageIndex": 3
+    },
+    {
+     "imageOffset": 26976,
+     "symbol": "pthread_kill",
+     "symbolLocation": 296,
+     "imageIndex": 4
+    },
+    {
+     "imageOffset": 505004,
+     "symbol": "abort",
+     "symbolLocation": 148,
+     "imageIndex": 5
+    },
+    {
+     "imageOffset": 427196,
+     "symbol": "__sanitizer::Abort()",
+     "symbolLocation": 84,
+     "imageIndex": 2
+    },
+    {
+     "imageOffset": 424628,
+     "symbol": "__sanitizer::Die()",
+     "symbolLocation": 108,
+     "imageIndex": 2
+    },
+    {
+     "imageOffset": 298940,
+     "symbol": "__asan::ScopedInErrorReport::~ScopedInErrorReport()",
+     "symbolLocation": 1392,
+     "imageIndex": 2
+    },
+    {
+     "imageOffset": 294772,
+     "symbol": "__asan::ReportGenericError(unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long, unsigned int, bool)",
+     "symbolLocation": 1636,
+     "imageIndex": 2
+    },
+    {
+     "imageOffset": 301032,
+     "symbol": "__asan_report_load4",
+     "symbolLocation": 64,
+     "imageIndex": 2
+    },
+    {
+     "imageOffset": 9542244,
+     "sourceLine": 55,
+     "sourceFile": "material_extension_pack.h",
+     "symbol": "phosphor::materialFeatureBits(phosphor::GPUMaterial const&)",
+     "imageIndex": 0,
+     "symbolLocation": 156
+    },
+    {
+     "imageOffset": 27797568,
+     "sourceLine": 153,
+     "sourceFile": "test_terrain_fixture.cpp",
+     "symbol": "DOCTEST_ANON_FUNC_21()",
+     "imageIndex": 0,
+     "symbolLocation": 24584
+    },
+    {
+     "imageOffset": 144608,
+     "sourceLine": 6087,
+     "sourceFile": "doctest.h",
+     "symbol": "doctest::Context::run()",
+     "imageIndex": 0,
+     "symbolLocation": 30944
+    },
+    {
+     "imageOffset": 200220,
+     "sourceLine": 6523,
+     "sourceFile": "doctest.h",
+     "symbol": "main",
+     "imageIndex": 0,
+     "symbolLocation": 324
+    },
+    {
+     "imageOffset": 204688,
+     "symbol": "start",
+     "symbolLocation": 6652,
+     "imageIndex": 6
+    }
+   ]
+  }
+ ]
+}

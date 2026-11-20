@@ -32,7 +32,10 @@ def run_fixture(source, workdir, mutate=None, table=None):
         mutate(run_dir, expected)
     options = json.loads((run_dir/'collect.json').read_text()) if (run_dir/'collect.json').is_file() else {}
     rel = lambda key: run_dir/options[key] if key in options else None
-    C.run_all(run_dir, reports_dir=rel('reports_dir'), procs=options.get('procs'), report=rel('report'),
+    tracked_file = run_dir/'tracked.txt'
+    tracked = tracked_file.read_text().split() if tracked_file.is_file() else None
+    # never scan the real ~/Library/Logs/DiagnosticReports: fixtures without reports get an empty directory
+    C.run_all(run_dir, tracked=tracked, reports_dir=rel('reports_dir') or Path(workdir)/'no-reports', procs=options.get('procs'), report=rel('report'),
               image_diff=rel('image_diff'), gate=rel('gate'), timing=rel('timing'))
     result = T.triage(run_dir, table, manifest=rel_path(run_dir, expected, 'fingerprint_manifest'),
                       base_ready=rel_path(run_dir, expected, 'base_ready'),
@@ -64,7 +67,7 @@ class ClassFixturesTest(FixtureCase):
 
     def test_every_fixture_gives_its_expected_verdict(self):
         fixtures = sorted(p for p in FIXTURES.iterdir() if p.is_dir())
-        self.assertGreaterEqual(len(fixtures), 27)
+        self.assertGreaterEqual(len(fixtures), 31)
         for source in fixtures:
             with self.subTest(fixture=source.name):
                 result, expected, run_dir = self.triage_fixture(source.name)
@@ -72,6 +75,8 @@ class ClassFixturesTest(FixtureCase):
                 self.assertEqual(result['owner'], expected['owner'])
                 if 'signature_contains' in expected:
                     self.assertIn(expected['signature_contains'], result['signature'])
+                if 'location' in expected:
+                    self.assertEqual([result['location']['file'], result['location']['line']], expected['location'])
                 for key in ('class', 'owner', 'ticket', 'signature', 'evidence', 'next_steps'):
                     self.assertIn(key, result)
                 self.assertEqual(json.loads((run_dir/'triage.json').read_text())['class'], expected['class'])

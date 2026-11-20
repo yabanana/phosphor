@@ -254,6 +254,88 @@ class SystemTest(RunDirCase):
         self.assertEqual(calls, [])
 
 
+TRACKED = ['src/renderer/material_extension_pack.h', 'src/renderer/scene_store.cpp', 'tests/test_terrain_fixture.cpp',
+           'tests/test_worker_pool.cpp']
+
+
+class RealArtifactsTest(RunDirCase):
+    """Shapes of real macOS artifacts: atos basenames in ASan, doctest junit, .ips with basename sourceFile."""
+
+    def real_record(self, name):
+        return json.loads((FIXTURES/name/'record.json').read_text())
+
+    def test_real_asan_basenames_resolve_through_tracked_files(self):
+        shutil.copy(FIXTURES/'real-sanitizer'/'log.txt', self.dir/'log.txt')
+        record = self.real_record('real-sanitizer')
+        result = C.collect_sanitizer(self.dir, record, TRACKED)
+        self.assertEqual(result['kind'], 'heap-use-after-free')
+        first = result['first_project_frame']
+        self.assertEqual((first['file'], first['line'], first['resolved_from_basename']),
+                         ('src/renderer/material_extension_pack.h', 55, True))
+        # libc++ headers are not project files; the operator new/delete overrides never lead alloc/free stacks
+        self.assertEqual(result['free_stack_first_project_frame']['file'], 'src/renderer/scene_store.cpp')
+        self.assertEqual(result['alloc_stack_first_project_frame']['file'], 'src/renderer/scene_store.cpp')
+        self.assertEqual(result['alloc_stack_first_project_frame']['line'], 48)
+        self.assertFalse(result['third_party_only'])
+
+    def test_negative_control_without_tracked_files_nothing_resolves(self):
+        shutil.copy(FIXTURES/'real-sanitizer'/'log.txt', self.dir/'log.txt')
+        result = C.collect_sanitizer(self.dir, self.real_record('real-sanitizer'), [])
+        self.assertIsNone(result['first_project_frame'])
+        self.assertTrue(result['third_party_only'])
+
+    def test_ambiguous_basename_is_listed_not_guessed(self):
+        shutil.copy(FIXTURES/'real-sanitizer'/'log.txt', self.dir/'log.txt')
+        tracked = TRACKED + ['src/other/material_extension_pack.h']
+        result = C.collect_sanitizer(self.dir, self.real_record('real-sanitizer'), tracked)
+        self.assertEqual(result['ambiguous_basenames']['material_extension_pack.h'],
+                         ['src/other/material_extension_pack.h', 'src/renderer/material_extension_pack.h'])
+        # never a guess: the ambiguous frame is skipped and the next resolvable one (the test) leads
+        self.assertEqual(result['first_project_frame']['file'], 'tests/test_terrain_fixture.cpp')
+
+    def test_real_junit_shape(self):
+        shutil.copy(FIXTURES/'real-junit-pass'/'junit.xml', self.dir/'junit.xml')
+        result = C.collect_tests(self.dir, RECORD, required_tests=['aliasing: empty graph gives an empty plan', 'nope'])
+        self.assertEqual(result['assertions'], 2359029)
+        self.assertEqual(result['failed_count'], 0)
+        self.assertEqual(result['executed'], result['cases'])  # doctest never writes skipped cases
+        self.assertEqual(result['skipped'], [])
+        self.assertEqual([r['name'] for r in result['required_not_executed']], ['nope'])
+
+    def test_real_junit_failure_shape(self):
+        shutil.copy(FIXTURES/'real-junit-fail'/'junit.xml', self.dir/'junit.xml')
+        result = C.collect_tests(self.dir, RECORD)
+        failure = result['failed'][0]
+        self.assertEqual((failure['file'].rsplit('/', 1)[-1], failure['line'], failure['message']),
+                         ('test_terrain_fixture.cpp', 153, '1 == 2'))
+
+    def test_paren_location_form(self):
+        (self.dir/'junit.xml').write_text('<testsuites><testsuite tests="1"><testcase name="c"><failure message="m" '
+                                          'type="CHECK">a.cpp(12):\nCHECK( x ) is NOT correct!</failure></testcase>'
+                                          '</testsuite></testsuites>')
+        failure = C.collect_tests(self.dir, RECORD)['failed'][0]
+        self.assertEqual((failure['file'], failure['line']), ('a.cpp', 12))
+
+    def test_real_crash_reports(self):
+        reports = FIXTURES/'real-crash'/'reports'
+        record = self.real_record('real-crash')
+        result = C.collect_crash(self.dir, record, reports, ['phosphor_tests'], TRACKED)
+        self.assertTrue(result['file'].endswith('113216.ips'))
+        self.assertEqual(result['other_matches'], 0)  # the 2026-11-19 report is outside the window
+        self.assertEqual((result['exception_type'], result['signal']), ('EXC_CRASH', 'SIGABRT'))
+        self.assertEqual(result['top_frames'][0]['symbol'], '__pthread_kill')
+        first = result['first_project_frame']
+        self.assertEqual((first['source_file'], first['source_line'], first['resolved_from_basename']),
+                         ('src/renderer/material_extension_pack.h', 55, True))
+        # nothing resolves (empty listing): a project frame by symbol only, without a file
+        old = dict(record, started_utc='2026-11-19T14:36:30+00:00', ended_utc='2026-11-19T14:36:35+00:00')
+        result = C.collect_crash(self.dir, old, reports, ['phosphor_tests'], [])
+        self.assertTrue(result['file'].endswith('153634.ips'))
+        first = result['first_project_frame']
+        self.assertEqual((first['symbol'][:29], first['source_file'], first['from_symbol']),
+                         ('phosphor::materialFeatureBits', None, True))
+
+
 class RunAllTest(RunDirCase):
     def test_run_all_updates_collected(self):
         shutil.copy(FIXTURES/'test-failure'/'junit.xml', self.dir/'junit.xml')

@@ -1,0 +1,5 @@
+src/renderer/material_extension_pack.h
+src/renderer/scene_store.cpp
+tests/test_terrain_fixture.cpp
+tests/test_worker_pool.cpp
+src/renderer/gpu_scene.cpp

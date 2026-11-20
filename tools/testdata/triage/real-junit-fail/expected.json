@@ -1,0 +1,5 @@
+{
+ "class": "test-failure",
+ "owner": "writer",
+ "signature_contains": "test_terrain_fixture.cpp:153"
+}

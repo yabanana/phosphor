@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="./tests/phosphor_tests" errors="0" failures="0" tests="2359029" time="188.043" timestamp="2026-11-20T10:36:16Z" doctest_version="2.5.3">
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="aliasing: disjoint lifetimes share offset 0" time="0.000781" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="aliasing: overlapping lifetimes do not intersect" time="0.000174" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="aliasing: imported, memoryless and unused resources are not placed" time="0.00015" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="aliasing: empty graph gives an empty plan" time="0" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="aliasing: mixed alignments are respected" time="0.000114" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="aliasing: alias=false lays resources back to back without aliased flags" time="0" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="aliasing: async compute resources share memory with nothing" time="0" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="aliasing: deterministic" time="0.000193" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="aliasing: randomized graphs keep the placement invariants" time="0.030452" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="coloring: Greedy above the lower bound, Coloring reaches it" time="0.000366" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="coloring: a tie keeps Greedy's layout" time="0.00011" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_aliasing.cpp" name="coloring: random interval sets never exceed Greedy, plans are valid" time="2.1208" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_terrain_fixture.cpp" name="terrain scenarios: every listed scenario parses, options are validated" time="0.000181" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_terrain_fixture.cpp" name="terrain scenarios: the runner's scenes are valid" time="0.00031" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_terrain_fixture.cpp" name="terrain data: deterministic, layer tilings are powers of two, the mask uses every layer" time="0.072652" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_chess_fixture.cpp" name="F15.1 ticket 20: the chess rigs on the pinned ABeautifulGame (skipped without the corpus)" time="0.000189" status="run"/>
+    <testcase classname="/Users/user/Documents/phosphor/.claude/worktrees/phase-f16/tests/test_gltf_materials.cpp" name="glTF materials: malformed extension values are skipped with a warning" time="0.000188" status="run"/>
+  </testsuite>
+</testsuites>

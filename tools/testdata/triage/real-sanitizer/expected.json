@@ -1,0 +1,9 @@
+{
+ "class": "sanitizer",
+ "owner": "writer",
+ "signature_contains": "heap-use-after-free@src/renderer/material_extension_pack.h:55",
+ "location": [
+  "src/renderer/material_extension_pack.h",
+  55
+ ]
+}
