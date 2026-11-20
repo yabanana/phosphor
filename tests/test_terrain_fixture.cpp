@@ -149,7 +149,9 @@ TEST_CASE("terrain fixture: the stack's feature class, the single twin and the p
     CHECK(Built("terrain/coat=spec").store.featureUnion() == (MATERIAL_FEATURE_LAYERS | MATERIAL_FEATURE_SPECULAR_IOR));
     // F15.4: the exact twin of coat=zero has the same feature union with no coat on the stack (an unused library material carries it).
     CHECK(Built("terrain/coat=union").store.featureUnion() == Built("terrain/coat=zero").store.featureUnion());
-    for (const GPUMaterial& m : Built("terrain/coat=union").store.materials())
+    // F16-B0 (D08): the fixture is a named local; iterating a member of a temporary dangles before C++23 (P2718).
+    const Built unionTwin("terrain/coat=union");
+    for (const GPUMaterial& m : unionTwin.store.materials())
         if (materialFeatureBits(m) & MATERIAL_FEATURE_LAYERS) CHECK(materialFeatureBits(m) == MATERIAL_FEATURE_LAYERS);
     CHECK(Built("terrain/single=2/coat=off").store.featureUnion() == 0u);
     CHECK(Built("terrain/ramp=on").store.featureUnion() == MATERIAL_FEATURE_LAYERS);
