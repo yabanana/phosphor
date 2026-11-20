@@ -216,9 +216,11 @@ def record_cases(folder):
     keys = {'schema', 'command', 'cwd', 'env_delta', 'started_utc', 'ended_utc', 'elapsed_seconds', 'returncode',
             'signal', 'exit_marker', 'expected_exit', 'timed_out', 'commit', 'tracked_patch_sha256', 'artifacts',
             'binary_sha256', 'fingerprint', 'lock', 'quiet_tag', 'passed', 'failures', 'collected'}
-    env = dict(os.environ, F16_QUIET_TAG='selftest', MTL_FAKE_FOR_TEST='1')
-    env.pop('F16_HEAVY_LOCK_HOLDER', None)
-    env.pop('F16_HEAVY_LOCK_ACQUIRED_UTC', None)
+    # Start from an environment without any variable env_delta records, so the exact comparison below holds when the
+    # self-test itself runs under the heavy lock, the canonical ready script (F16_READY_CANONICAL) or a sanitizer setup.
+    recorded = ('MTL_', 'PHOSPHOR_', 'F16_', 'ASAN_', 'UBSAN_')
+    env = {k: v for k, v in os.environ.items() if not k.startswith(recorded)}
+    env.update(F16_QUIET_TAG='selftest', MTL_FAKE_FOR_TEST='1')
     rec = folder/'rec-ok'
     result = run_checked([sys.executable, '-c', "print('EXIT 0')"], folder/'rec-ok.log', record_dir=rec, env=env)
     record = json.loads((rec/'record.json').read_text())
