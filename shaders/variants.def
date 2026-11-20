@@ -67,3 +67,14 @@ reserved VERTEX_COLOR uint 27
 # (shaders/materials/bsdf_energy.h).  Undefined => 0: every pipeline keeps its descriptor (and archive key) unchanged.  Set only by
 # PipelineCache::request on the functions that run shadeSurface, never by a caller.
 reserved SPECULAR_MS uint 25
+
+# F16 (ticket 02): bits of the transparency code compiled into the shading code (renderer/gpu_types.h TRANSPARENCY_*): 1 =
+# blended surfaces (candidate split, opaque overflow skip), 2 = raster-transport surfaces, 4 = every transmissive material routed
+# (bit 2 implies bit 1; bit 1 may be set without bit 2), 8 = Transparency-pass pipelines only (meshlet, indexed, particles).
+# Undefined => 0: the code is absent and every other pipeline keeps its descriptor (and archive key) unchanged.
+reserved TRANSPARENCY uint 28
+
+# F16 (ticket 02): bits of the decal code (renderer/gpu_types.h DECALS_*): 1 = apply the frame's decals (FrameConstants::decalFrame);
+# 1 << 8 .. 1 << 10 are debug-only bits, compiled only for their negative controls, never archived or served in product runs.
+# Undefined => 0: no decal code and every other pipeline keeps its descriptor (and archive key) unchanged.
+reserved DECALS uint 29

@@ -31,7 +31,9 @@ using namespace phosphor;
 
 static_assert(MB_PARAMS == 0 && MB_INSTANCES == 1 && MB_MESHES == 2 && MB_MATERIALS == 3 && MB_SCENE_FLAGS == 4 &&
                   MB_GROUP_SUMS == 5 && MB_RANGES == 6 && MB_ARGS == 7 && MB_COUNTERS == 8 && MB_GATE == 9 &&
-                  MB_CANDIDATES == 10 && MB_B_FLAGS == 11 && MB_B_SUMS == 12 && MB_B_LIST == 13,
+                  MB_CANDIDATES == 10 && MB_B_FLAGS == 11 && MB_B_SUMS == 12 && MB_B_LIST == 13 && MB_BIND_COUNT == 14 &&
+                  MB_T_RANGE == 14 && MB_T_ARGS == 15 && MB_T_CANDIDATES == 16 && MB_T_COUNTERS == 17 && MB_T_ORDER == 18 &&
+                  MB_T_PREFIX == 19 && MB_T_ADMITTED == 20 && MB_T_BIND_COUNT == 21,
               "meshlet kernel slots");
 static_assert(MR_FRAME == 0 && MR_VERTICES == 1 && MR_INSTANCES == 2 && MR_MESHLETS == 6 &&
                   MR_MESHLET_VERTICES == 7 && MR_MESHLET_TRIANGLES == 8 && MR_BOUNDS == 9 && MR_PARAMS == 10 &&

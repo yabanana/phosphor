@@ -35,7 +35,8 @@ struct FunctionConstant {
     bool operator==(const FunctionConstant&) const = default;
 };
 
-constexpr u32 MAX_FUNCTION_CONSTANTS = 8;
+// F16 (ticket 02): 3 axes + salt + 22, 23, 25, 26, 27, 28, 29 = 11 on an indexed-overflow fragment: 12 leaves one free slot.
+constexpr u32 MAX_FUNCTION_CONSTANTS = 12;
 constexpr u32 MAX_COLOR_ATTACHMENTS  = 8;
 
 /// Colour format of an attachment; `Unspecialized` = flexible pipeline.
@@ -80,7 +81,7 @@ struct PipelineDesc {
     /// scene's draws inherit the pipeline from the render encoder).
     bool indirectCommandBuffers = false;
 
-    /// Append a constant (asserts on overflow in debug builds).
+    /// Append a constant; throws std::logic_error naming the function, the index and the limit when MAX_FUNCTION_CONSTANTS are set.
     PipelineDesc& constant(u16 index, ConstantType type, u32 bits);
     /// Set colour attachment `index` (colorCount grows to cover it).
     PipelineDesc& output(u32 index, rg::Format format, ColorOutput::Blend blend = ColorOutput::Blend::Disabled);

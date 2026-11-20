@@ -70,8 +70,12 @@ PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FLAG_LAYER_TRANSFORM = 1u << 3; // bit 3: bit
 PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FLAG_UNLIT = 1u << 2;
 // F15 (ticket 24): the material flags were assigned by parallel branches and collided twice (TEXTURE_TRANSFORM / UNLIT, LAYER_TRANSFORM /
 // UNLIT); they must be distinct single bits below the feature bits.
-PHOSPHOR_STATIC_ASSERT((MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM | MATERIAL_FLAG_UNLIT) ==
-                           (MATERIAL_FLAG_DOUBLE_SIDED + MATERIAL_FLAG_TEXTURE_TRANSFORM + MATERIAL_FLAG_LAYER_TRANSFORM + MATERIAL_FLAG_UNLIT),
+// F16 (ticket 02): glTF alphaMode BLEND (set by 06): the material is a candidate for the transparent list.
+PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FLAG_BLEND = 1u << 4;
+// F16 (ticket 02): liquid, the volume thickness comes from the opaque depth copy (set by 28).
+PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FLAG_SCENE_THICKNESS = 1u << 5;
+PHOSPHOR_STATIC_ASSERT((MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS) ==
+                           (MATERIAL_FLAG_DOUBLE_SIDED + MATERIAL_FLAG_TEXTURE_TRANSFORM + MATERIAL_FLAG_LAYER_TRANSFORM + MATERIAL_FLAG_UNLIT + MATERIAL_FLAG_BLEND + MATERIAL_FLAG_SCENE_THICKNESS),
                        "material flags overlap");
 
 // F15.1 (ticket 05): material FEATURE bits live in GPUMaterial::flags from bit
@@ -81,6 +85,9 @@ PHOSPHOR_STATIC_ASSERT((MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_TEXTURE_TRANS
 // without the shift form the scene feature union (SceneStore::featureUnion) and
 // the value of the reserved function constant MATERIAL_FEATURES.
 PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_SHIFT        = 8;
+// F16 (ticket 02): every material flag lies below the feature bits.
+PHOSPHOR_STATIC_ASSERT((MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS) < (1u << MATERIAL_FEATURE_SHIFT),
+                       "material flags reach the feature bits");
 PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_SPECULAR_IOR = 1u << 0;
 PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_CLEARCOAT    = 1u << 1;
 PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURE_SHEEN        = 1u << 2;
@@ -98,6 +105,8 @@ PHOSPHOR_GPU_CONSTANT u32 MATERIAL_FEATURES_ALL         = (1u << 9) - 1u;
 PHOSPHOR_GPU_CONSTANT u32 FEATURE_UNION_TEXTURE_TRANSFORM = 1u << 31;
 /// F15 closure (COLOR_0), HOST ONLY: the same kind of marker for a scene with a per-vertex colour stream (reserved constant VERTEX_COLOR).
 PHOSPHOR_GPU_CONSTANT u32 FEATURE_UNION_VERTEX_COLOR = 1u << 30;
+/// F16 (ticket 02, first user 38b1), HOST ONLY: marker for a scene with decals (reserved constant DECALS).  Outside MATERIAL_FEATURES_ALL.
+PHOSPHOR_GPU_CONSTANT u32 FEATURE_UNION_DECALS = 1u << 29;
 /// GPUMaterial::extensionIndex of a material without an extension group.
 PHOSPHOR_GPU_CONSTANT u32 MATERIAL_EXTENSION_INVALID    = 0xFFFFFFFFu;
 /// Records of the extension group of one extended material (fixed, so
@@ -172,7 +181,8 @@ struct GPUMaterialExt1 {
     u32   volumeThicknessTex;  // G
     float attenuationColor[3];
     float attenuationDistance; // +inf: no attenuation
-    u32   pad[3];
+    float dispersion;          // F16 (ticket 02, loader of 29): glTF KHR_materials_dispersion value, 0 = none (the former pad[0], always written 0)
+    u32   pad[2];
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUMaterialExt1) == 80, "GPUMaterialExt1 layout");
 
@@ -389,6 +399,8 @@ PHOSPHOR_GPU_CONSTANT u32 RT_CORRUPT_NONE = 0u;
 PHOSPHOR_GPU_CONSTANT u32 RT_CORRUPT_TRANSFORM = 1u;
 PHOSPHOR_GPU_CONSTANT u32 RT_CORRUPT_MASK = 2u;
 PHOSPHOR_GPU_CONSTANT u32 RT_CORRUPT_BLAS = 3u;
+// F16 (ticket 02, for 18a): BLEND instances keep the opaque TLAS flag (SHD-3 control).
+PHOSPHOR_GPU_CONSTANT u32 RT_CORRUPT_BLEND_OPAQUE = 4u;
 PHOSPHOR_GPU_CONSTANT u32 RT_PROBE_PRIMARY = 0u;
 PHOSPHOR_GPU_CONSTANT u32 RT_PROBE_SHADOW = 1u;
 PHOSPHOR_GPU_CONSTANT u32 RT_PROBE_AO = 2u;
@@ -400,6 +412,8 @@ PHOSPHOR_GPU_CONSTANT u32 RT_PROBE_SHADOW_TRANSMITTED = 4u;
 // GPURtParams::transmittanceFlags.
 PHOSPHOR_GPU_CONSTANT u32 RT_TRANSMITTANCE_NO_DEDUP = 1u << 0; // negative control: no per-primitive duplicate filter (--debug-transmittance-dedup off)
 PHOSPHOR_GPU_CONSTANT u32 RT_TRANSMITTANCE_INJECT_DUPLICATE = 1u << 1; // spike control: every transmissive triangle invokes the accumulation twice (--debug-transmittance-inject)
+// F16 (ticket 02, for 18a): transmitted shadow rays treat blended hits as opaque (SHD-1 control).
+PHOSPHOR_GPU_CONSTANT u32 RT_TRANSMITTANCE_BLEND_OPAQUE = 1u << 2;
 PHOSPHOR_GPU_CONSTANT u32 RT_MESH_ALPHA = 1u;
 
 struct GPURtInstanceDesc {
@@ -471,6 +485,11 @@ struct GPULight {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPULight) == 64, "GPULight layout");
 
+#if defined(__METAL_VERSION__)
+// F16 (ticket 02): GPUDecalFrame is defined in the F16 section at the end of this header; FrameConstants::decalFrame is a typed pointer to it.
+struct GPUDecalFrame;
+#endif
+
 // Per-frame constants, bound once per pass.
 struct FrameConstants {
     float viewProjection[16];
@@ -511,8 +530,15 @@ struct FrameConstants {
 #else
     u64 vertexColors;
 #endif
+    // F16 (ticket 02): GPU address of the frame's GPUDecalFrame (declared at the end of this header); 0 without decals, read only behind
+    // the reserved constant DECALS.
+#if defined(__METAL_VERSION__)
+    const device GPUDecalFrame* decalFrame;
+#else
+    u64 decalFrame;
+#endif
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(FrameConstants) == 192, "FrameConstants layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(FrameConstants) == 200, "FrameConstants layout");
 
 // ---------------------------------------------------------------------------
 // F5: persistent GPU scene (renderer/scene_store.h, renderer/gpu_scene_layout.h)
@@ -680,6 +706,8 @@ PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_HISTORY_VALID = 1u << 3; // phase A may u
 PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_DEBUG_ALL     = 1u << 4; // debug view: emit every candidate, coloured by decision
 PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_SIZE          = 1u << 5; // APPROXIMATE: projected bound smaller than minPixels
 PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_RECORD        = 1u << 6; // self-check frame: record every decision (MR_DECISIONS)
+// F16 (ticket 02, for 11): the `unsorted` negative control, the transparent list keeps slot order.
+PHOSPHOR_GPU_CONSTANT u32 MESHLET_CULL_TRANSPARENT_UNSORTED = 1u << 7;
 
 // Decision of the culling for one candidate (counters, debug views).
 PHOSPHOR_GPU_CONSTANT u32 MESHLET_DECISION_DRAWN_A   = 0; // drawn in phase A
@@ -713,8 +741,12 @@ struct GPUMeshletCullParams {
     u32   candidateGroups;   // ceil(candidateCapacity / MESHLET_SCAN_GROUP)
     float minPixels;         // MESHLET_CULL_SIZE (approximate; off in the exact preset)
     u32   corruptId;         // self-check negative control: 1 = candidate 0 gets a wrong (in-range) id
+    // F16 (ticket 02): written by the engine only while the transparent list is enabled (08), read only behind kTransparency (12).
+    // TRANSPARENT_TRIANGLE_CAP - PARTICLE_TRIANGLES_PER_PARTICLE x particle capacity (0 pool: the whole cap).
+    u32   transparentTriangleBudget;
+    u32   reserved[3];       // written 0
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUMeshletCullParams) == 272, "GPUMeshletCullParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUMeshletCullParams) == 288, "GPUMeshletCullParams layout");
 
 /// Counters of the meshlet passes of a frame (word indices MESHLET_COUNTER_*
 /// in renderer/meshlet_layout.h), read back METAL_FRAMES_IN_FLIGHT frames
@@ -834,6 +866,8 @@ PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_BIAS = 1u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_CASTER = 2u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_HISTORY = 3u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_CACHE = 4u;
+// F16 (ticket 02, for 18b): blended casters are left in the CSM depth maps (SHD-2 control).  18b first proposed 3, which is SHADOW_CORRUPT_HISTORY.
+PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_BLEND_DEPTH = 5u;
 
 struct GPUShadowCascade {
     float viewProjection[16]; // orthographic reverse-Z; clear 0, compare Greater
@@ -1510,5 +1544,288 @@ struct GPUReflectionReduceParams {u32 width,height,samples,stridePixels;};
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUReflectionReduceParams)==16,"GPUReflectionReduceParams layout");
 struct GPUReflectionComposeParams {u32 width,height,backingWidth,backingHeight;u32 flags,pad[3];float environment[3];u32 pad2;};
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUReflectionComposeParams)==48,"GPUReflectionComposeParams layout");
+
+// ---------------------------------------------------------------------------
+// F16 (ticket 02): frozen layouts, flags and constants of transparency, particles and decals.
+// Single owner (directive R1): later tickets only READ them.  Scalars only; reserved words are written 0.
+// ---------------------------------------------------------------------------
+
+// Bits of the reserved function constant TRANSPARENCY (28; undefined => 0 => code absent).
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_BLEND = 1;            // blended surfaces: candidate split, opaque overflow skip
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_RASTER_TRANSPORT = 2; // raster-transport surfaces
+/// Set with bit 1 when `--transmission raster` routes every transmissive material (ticket 24): bit 2 implies bit 1, bit 1 may be set alone.
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_ROUTE_TRANSMISSIVE = 4;
+/// Set ONLY on Transparency-pass pipelines (meshlet, indexed, particles); the opaque overflow pipelines and the candidate kernels carry
+/// bits 0-2 only.  shadeSurface's raster-transport edit is keyed on this bit, never on bit 1.
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_FRAGMENT = 8;
+
+// Bits of the reserved function constant DECALS (29; undefined => 0 => no decal code).
+PHOSPHOR_GPU_CONSTANT u32 DECALS_APPLY = 1; // the product value (38b1)
+// Debug-only bits, compiled only for their negative controls, never archived or served in product runs.
+PHOSPHOR_GPU_CONSTANT u32 DECALS_DEBUG_NORMAL_LERP = 1u << 8;       // 40, --debug-decals-corrupt normal-lerp
+PHOSPHOR_GPU_CONSTANT u32 DECALS_DEBUG_QUAD_DERIVATIVES = 1u << 9;  // 39, quad-derivatives
+PHOSPHOR_GPU_CONSTANT u32 DECALS_DEBUG_EMISSION_GUIDE = 1u << 10;   // 40, emission-guide
+
+// Debug-kind indices (the numeric encoding of ticket 03's option values; 03 owns the names).
+// GPUTransparencyParams::corrupt, read by the host switches.
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NONE = 0;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_UNSORTED = 1;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE = 2;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_SUN = 3;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_VISIBILITY = 4;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_GI_NORMAL = 5;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH = 6;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_CASTER_OPAQUE = 7;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_TLAS_OPAQUE = 8;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_CULL_MIRRORED = 9;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_LAG = 10;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_REACTIVE_OFF = 11;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1 = 12;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_ALWAYS_PRESENT = 13;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_BLEND_GATE_OFF = 14;
+// GPUParticleParams::corrupt.
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_NONE = 0;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_ORDER = 1;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_SEED = 2;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_DROP = 3;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_SKIP_GROUP = 4;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_RESEED = 5;
+// GPUOpaquePyramidParams::corrupt (ticket 23).
+PHOSPHOR_GPU_CONSTANT u32 OPAQUE_PYRAMID_CORRUPT_NONE = 0;
+PHOSPHOR_GPU_CONSTANT u32 OPAQUE_PYRAMID_CORRUPT_BOX = 1;
+
+// Other shared constants.
+PHOSPHOR_GPU_CONSTANT u32 DECAL_TILE = 16;
+PHOSPHOR_GPU_CONSTANT u32 DECAL_MASK_WORDS = 2;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_GROUP = 32;
+/// The ONE slice-count constant: the slice bound of ticket 32's counting sort, (b_max - b_min) >> shift < PARTICLE_SORT_SLICES.
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_SORT_SLICES = 1024u;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_TRIANGLE_CAP = 4194304u;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_TRIANGLES_PER_PARTICLE = 2;
+PHOSPHOR_GPU_CONSTANT u32 DECAL_MAX = 64;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CAPACITY_DEFAULT = 65536;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CAPACITY_MAX = 1048576;
+/// 16-bit slot index of GPUParticle::emitter (ticket 30).
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_EMITTER_SLOTS = 65536;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_LIGHT_LIMIT = 8;
+PHOSPHOR_GPU_CONSTANT float TRANSPARENCY_REACTIVE_LIMIT = 0.9f;
+PHOSPHOR_GPU_CONSTANT float PARTICLE_REST_TOLERANCE = 0.001f;
+
+// GPUParticle::flags.
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_FLAG_DEAD = 1;    // set by update, consumed by compaction
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_FLAG_BOUNCED = 2;
+// GPUEmitter::shape.
+PHOSPHOR_GPU_CONSTANT u32 EMITTER_SHAPE_POINT = 0;
+PHOSPHOR_GPU_CONSTANT u32 EMITTER_SHAPE_SPHERE = 1;
+PHOSPHOR_GPU_CONSTANT u32 EMITTER_SHAPE_BOX = 2;
+PHOSPHOR_GPU_CONSTANT u32 EMITTER_SHAPE_DISC = 3;
+// GPUEmitter::flags.
+PHOSPHOR_GPU_CONSTANT u32 EMITTER_FLAG_ADDITIVE = 1;
+PHOSPHOR_GPU_CONSTANT u32 EMITTER_FLAG_COLLIDE_DEPTH = 2;
+PHOSPHOR_GPU_CONSTANT u32 EMITTER_FLAG_LIT = 4;
+PHOSPHOR_GPU_CONSTANT u32 EMITTER_FLAG_VALID = 8;
+// GPUParticleParams::flags.
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_PARAM_SORT = 1;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_PARAM_COLLIDE = 2;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_PARAM_SUN_RT = 4;
+PHOSPHOR_GPU_CONSTANT u32 PARTICLE_PARAM_GI = 8;
+// GPUDecal::flags.
+PHOSPHOR_GPU_CONSTANT u32 DECAL_CHANNEL_BASE_COLOR = 1;
+PHOSPHOR_GPU_CONSTANT u32 DECAL_CHANNEL_NORMAL = 2;
+PHOSPHOR_GPU_CONSTANT u32 DECAL_CHANNEL_ROUGHNESS = 4;
+PHOSPHOR_GPU_CONSTANT u32 DECAL_CHANNEL_METALLIC = 8;
+PHOSPHOR_GPU_CONSTANT u32 DECAL_CHANNEL_OCCLUSION = 16;
+PHOSPHOR_GPU_CONSTANT u32 DECAL_CHANNEL_EMISSION = 32;
+PHOSPHOR_GPU_CONSTANT u32 DECAL_FLAG_ATTACHED = 256;
+// GPUTransparencyParams::flags.
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_SUN_RT = 1;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_SUN_CSM = 2;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_GI = 4;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_FOG = 8;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_REACTIVE = 16;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_INDEXED = 32;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_PARTICLE_SORT = 64;
+/// Copy of the resolve's bit 16: physical GI owns the diffuse ambient (14a, directive N25).
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_PHYSICAL_GI = 128;
+
+/// One particle (ticket 30).  Dead when age >= lifetime.
+struct GPUParticle {
+    float position[3]; // world, m
+    float age;         // s
+    float velocity[3]; // world, m/s
+    float lifetime;    // s
+    u32   birthIndex;  // per-emitter birth counter, the random key with the emitter seed
+    u32   emitter;     // bits 0-15 emitter slot (PARTICLE_EMITTER_SLOTS), bits 16-31 emitter generation (low 16 bits)
+    float size;        // radius at birth, m
+    u32   flags;       // PARTICLE_FLAG_*
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUParticle) == 48, "GPUParticle layout");
+
+/// Per-particle lighting (35a): the isotropic incident light per unit albedo.
+struct GPUParticleLit {
+    float light[3];
+    float sunVisibility; // [0, 1], 1 without RT
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUParticleLit) == 16, "GPUParticleLit layout");
+
+/// One emitter (ticket 30).
+struct GPUEmitter {
+    float localToWorld[16]; // column-major, as GPUInstance::modelMatrix
+    float shapeExtent[3];
+    u32   shape;            // EMITTER_SHAPE_*
+    float velocity[3];      // emitter space, m/s
+    float spreadAngle;      // rad
+    float lifetimeMin;
+    float lifetimeMax;
+    float gravityScale;
+    float drag;             // 1/s
+    float sizeStart;
+    float sizeEnd;
+    float restitution;
+    float collisionThickness; // m
+    float colorStart[4];    // linear colour, opacity
+    float colorEnd[4];
+    float emissiveStrength;
+    float speedJitter;
+    float sizeJitter;
+    float softDistance;     // m, 0 = no soft fade
+    u32   seed;
+    u32   generation;
+    u32   flags;            // EMITTER_FLAG_*
+    u32   spawnCount;       // particles appended this step (CPU)
+    u32   firstBirthIndex;
+    u32   reserved0;        // written 0
+    u32   spawnFirst;       // sum of spawnCount over the lower emitter slots
+    float sinSpread;        // sine of spreadAngle, computed on the CPU (no trigonometry on the GPU)
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUEmitter) == 208, "GPUEmitter layout");
+
+/// Per simulation step (31a).
+struct GPUParticleParams {
+    float viewProjection[16];
+    float viewRow[4];      // view depth = dot(viewRow.xyz, P) + viewRow.w
+    float gravity[3];
+    float dt;              // 0 = paused
+    float sunDirection[3];
+    float nearPlane;
+    float sunIrradiance[3];
+    float time;
+    float environment[3];
+    u32   capacity;
+    u32   emitterCount;
+    u32   totalSpawn;
+    u32   aliveSource;     // ping-pong buffer read this step
+    u32   flags;           // PARTICLE_PARAM_*
+    u32   depthWidth;
+    u32   depthHeight;
+    u32   sortSlices;      // <= PARTICLE_SORT_SLICES
+    u32   corrupt;         // PARTICLE_CORRUPT_*, 0 = none
+    float sortNear;        // written 0 by F16
+    float sortFar;         // written 0 by F16
+    u32   frameIndex;
+    u32   reserved;
+    float inverseViewProjection[16]; // column-major inverse of viewProjection, computed on the CPU (ticket 34 depth-collision reconstruction)
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUParticleParams) == 256, "GPUParticleParams layout");
+
+/// Written by `particle_draw_args` (33b), read by `particle_mesh` (33b).  base = 0 and count = alive under the cap contract of directive R12.
+struct GPUParticleDrawRange {
+    u32 base;  // first draw-order entry drawn
+    u32 count; // entries drawn
+    u32 alive; // alive particles this step
+    u32 reserved;
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUParticleDrawRange) == 16, "GPUParticleDrawRange layout");
+
+/// One decal (ticket 36).
+struct GPUDecal {
+    float worldToDecal[12]; // three rows of the affine matrix: decal_r = dot(row_r.xyz, P) + row_r.w, box = [-0.5, 0.5]^3, uv = decal.xy + 0.5
+    float baseColor[4];
+    float emissive[3];
+    float opacity;
+    float normalScale;
+    float roughness;
+    float metallic;
+    float occlusion;
+    u32   reserved[2];      // A10: angle fade is out of F16, both words written 0
+    u32   baseColorTex;
+    u32   normalTex;
+    u32   ormTex;           // occlusion R, roughness G, metallic B
+    u32   emissiveTex;
+    u32   flags;            // DECAL_CHANNEL_* | DECAL_FLAG_ATTACHED
+    u32   instanceSlot;     // scene-store slot when attached, else 0xFFFFFFFF
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUDecal) == 128, "GPUDecal layout");
+
+/// The frame's decals (ticket 37).  Ray convention: world space, unnormalised, origin the camera position; for the integer pixel (x, y)
+/// of the render target (y down) the ray through its CENTRE is r(x, y) = ray00 + x rayDx + y rayDy (ray00 is the ray through the
+/// centre (0.5, 0.5) of pixel (0, 0); no further half-pixel term).
+struct GPUDecalFrame {
+#if defined(__METAL_VERSION__)
+    const device GPUDecal* decals;
+    const device u32* tileMasks;
+#else
+    u64 decals;
+    u64 tileMasks;
+#endif
+    u32   count;
+    u32   tilesX;
+    u32   tilesY;
+    u32   flags;
+    float rayDx[3];
+    float mipScale;
+    float rayDy[3];
+    u32   width;
+    float ray00[3];
+    u32   height;
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUDecalFrame) == 80, "GPUDecalFrame layout");
+
+/// Opaque colour pyramid step (ticket 23).
+struct GPUOpaquePyramidParams {
+    u32 srcSize[2];
+    u32 dstSize[2];
+    u32 dstLevel;
+    u32 levels;
+    u32 corrupt; // OPAQUE_PYRAMID_CORRUPT_*
+    u32 pad;
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUOpaquePyramidParams) == 32, "GPUOpaquePyramidParams layout");
+
+/// Parameters of the Transparency pass and its composite (09a).
+struct GPUTransparencyParams {
+    float inverseViewProjection[16];
+    u32   width;             // accumulation target = scene depth size
+    u32   height;
+    u32   regionWidth;       // active region
+    u32   regionHeight;
+    u32   flags;             // TRANSPARENCY_PARAM_*
+    u32   lightLimit;
+    u32   sunIndex;          // 0xFFFFFFFF = none
+    u32   debugMode;         // 0 off, 1 rows (09a), 2 overflow (10)
+    float environment[3];
+    float reactiveLimit;
+    u32   pyramidLevels;     // 0 = absent
+    u32   candidateCapacity;
+    u32   particleCapacity;
+    u32   rows;
+    float sunAngularRadius;  // rad, the value the resolve passes (14a, 15a)
+    u32   corrupt;           // TRANSPARENCY_CORRUPT_*, 0 = none
+    u32   skewIterations;    // --debug-oit-skew N (09b), 0 otherwise
+    u32   reserved;
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUTransparencyParams) == 144, "GPUTransparencyParams layout");
+
+/// Written by "Meshlet candidates" behind kTransparency, read back like GPUMeshletCounters (ticket 08).
+struct GPUTransparentCounters {
+    u32 candidates;        // transparent meshlets this frame
+    u32 overflow;          // 1 = the transparent list overflowed
+    u32 trianglesDrawn;    // triangles of the admitted transparent instances (whole meshes)
+    u32 trianglesCapped;   // triangles of the instances skipped by the cap (12)
+    u32 instancesCapped;
+    u32 unsortedRegions;   // 1 = the transparent region exceeded the sort limit this frame (11)
+    u32 reserved[2];
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUTransparentCounters) == 32, "GPUTransparentCounters layout");
 
 } // namespace phosphor
