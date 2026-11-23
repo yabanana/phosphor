@@ -148,9 +148,10 @@ F16ParseResult parseDirect(const std::string& option, std::vector<std::string> v
         const auto value = next();
         if (!value) return false;
         u32 parsed = 0;
-        const char* end = value->data() + value->size();
-        const auto [ptr, ec] = std::from_chars(value->data(), end, parsed);
-        if (ec != std::errc{} || ptr != end || value->empty()) {
+        const std::string copy(*value);
+        const char* end = copy.data() + copy.size();
+        const auto [ptr, ec] = std::from_chars(copy.data(), end, parsed);
+        if (ec != std::errc{} || ptr != end || copy.empty()) {
             error = option + ": expected a non-negative integer, got '" + std::string(*value) + "'";
             return false;
         }
@@ -502,7 +503,7 @@ TEST_CASE("F16 03: capture-signal ids 13-20 by name, scalar flag, error text") {
         CAPTURE(s.name);
         const auto id = f16CaptureSignalId(s.name);
         REQUIRE(id.has_value());
-        CHECK(*id == s.id);
+        CHECK(id.value_or(0) == s.id);
         REQUIRE(f16CaptureSignalName(s.id) != nullptr);
         CHECK(std::string(f16CaptureSignalName(s.id)) == s.name);
         CHECK(captureSignalIsScalarF16(s.id) == s.scalar);

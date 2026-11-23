@@ -16,9 +16,10 @@ namespace phosphor {
 namespace {
 
 bool parseUnsigned(std::string_view text, u32& value) {
-    const char* end = text.data() + text.size();
-    const auto [ptr, ec] = std::from_chars(text.data(), end, value);
-    return ec == std::errc{} && ptr == end && !text.empty();
+    const std::string copy(text); // from_chars reads a bounded range of a std::string, never the data() of a view
+    const char* end = copy.data() + copy.size();
+    const auto [ptr, ec] = std::from_chars(copy.data(), end, value);
+    return ec == std::errc{} && ptr == end && !copy.empty();
 }
 
 bool refuse(std::string& error, std::string message) {
