@@ -1,7 +1,9 @@
 # 01b: Frozen native and forced-Apple9 identity baselines of main 06750122
 Roadmap: method (F16.1–F16.4)   Blocked by: 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/f16_apple9.sh`, `tools/f16_corpus_freeze.sh` run every step below   Blocks: 02, 03, 04, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 25b, 26, 26b, 27, 27b, 28, 29, 31a, 33b, 35a, 35b, 37, 38a, 38b1, 38b2, 38c, 39, 40, 41, 43, 44a, 44b, 44c, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: ready (round 3 corrected) — nothing built or captured yet. Split from ticket 01 (directive R6): the baselines half, about one
-agent-day of wall time (≈ 5 h of GPU).
+Status: in progress (2026-11-23) — steps 0-5 and 7 done and checked against the F15 record (record below); step 6 reruns with the
+MS-aware clips (residue W3-R14); the manifest follows it. Split from ticket 01 (directive R6): the baselines half. Measured cost: far
+above the ≈ 5 h estimate, which assumed reused references: `f15_check` alone took 6 h 21 min (23 min of captures, the rest 590 serial
+Mitsuba renders without a cache, 1-4 of 18 CPUs).
 
 Objective: a frozen clone of main 06750122 (`build/f16-base/`, sha256 of phosphor, metallib and archive in
 `build/f16-base/binaries.sha256`) and its artefacts, native and forced Apple9 (directive N2), against which every later ticket states
@@ -24,11 +26,11 @@ baseline (0 px by construction: `git diff --stat 06750122 -- src shaders cmake C
 Reference: the F15 closure record (`docs/F15_HANDOFF.md:284-305`, battery on af1a2b5 = 06750122's code) for every step.
 
 Gates (no decision-12 id: reproduction of a recorded state):
-- [ ] Every step below reproduces the F15 record; in particular the six forced-Apple9 scenarios at 0 px native vs apple9 with
+- [ ] (steps 0-5 and 7 reproduce it, step 6 pending) Every step below reproduces the F15 record; in particular the six forced-Apple9 scenarios at 0 px native vs apple9 with
       `--pipeline-sync`, 0 fallback draws, 0 validation lines (`build/a9-sync` of F15) — negative control: the same six without
       `--pipeline-sync` show fallback draws on the native side (the F15 battery limit, `docs/F15_HANDOFF.md:307-319`), proving the
       comparison is sensitive to compile timing.
-- [ ] Every forced-Apple9 record carries the effective family apple9 and 0 fallback draws, read per suite (OIT review m1): `f16_exact.sh`
+- [x] Every forced-Apple9 record carries the effective family apple9 and 0 fallback draws, read per suite (OIT review m1): `f16_exact.sh`
       and `f16_apple9.sh` (six scenarios and corpus rig) from their per-case reports (`hardware.effective_capabilities`,
       `src/diagnostics/bench_report.cpp:290`; `pipelines.measured.fallbackDraws`) — `f16_exact.sh` writes `--report <OUTDIR>/<case>.json`
       per case since 01a (round 3); `visual_check` writes no report (`tools/visual_check.sh:46-47`), so its eight logs are read instead:
@@ -83,11 +85,15 @@ Commands (base binary only; every GPU command through `python3 tools/gpu_lock.py
    probe-box-rt-capture; ao-cavity-gtao, ao-cavity-rtao) --out build/f16-baseline/f13-f14/refs.json`;
    `python3 -I tools/f13_f14_check.py --run --manifest build/f16-baseline/f13-f14/frozen-manifest.json --out build/f16-baseline/f13-f14
    --references build/f16-baseline/f13-f14/refs.json` (the tool holds the lock; exit 4 = busy, retried after 60 s). `<CLIPS>` = the
-   main checkout's `build/f13-reference-clips-20261110` (the F15 closure's references, `docs/F15_HANDOFF.md:305`). About 2 h 45 min;
+   main checkout's `build/f13-reference-clips-20261110` — WRONG (residue W3-R14): the F15 record (`docs/F15_HANDOFF.md:305`,
+   `build/f15-corpus-r5`) used the MS-aware clips for mirror, roughness, moving-light, disocclusion, rough-emitter and probe-box;
+   since c58f91ce the script takes those from `--clips-ms` (`<main>/build/f15-reference-clips-ms`). About 2 h 45 min;
    expected exit 0 with the F15 record (control 30 / 30, cross-check 2 / 2, full-rate-pair 17 / 17, functional 13 / 13,
    independent-clip 12 / 12, numerical 14 / 14, repeatability-pair 1 / 1); the per-case states are the baseline.
 7. `python3 tools/gpu_lock.py tools/hitch_check.sh <base build dir>` and `python3 tools/gpu_lock.py tools/archive_check.sh <base build dir>
-   build/reference-f16-base` (expected 0 hitches, 21 / 21 archive hits; about 10 min).
+   build/reference-f16-base` (expected 0 hitches, 21 / 21 archive hits; about 10 min). `archive_check` runs from the tree that built the
+   binary (`f16-base` worktree, `build/release`): on the frozen clone its d-stale step lacks `CMakeCache.txt` / `generated/` and would
+   compile the shaders of the script's repo (residue W3-R13).
 A step whose result differs from the F15 record is reported as a difference of main, not absorbed.
 Timebox and fallback: one day of wall time; no fallback: a failed step is reproduced and explained first (CLAUDE.md rule 1).
 Out of this ticket: the tools (01a); every F16 comparison against these baselines (02–46); the D2 numbers (01a).
@@ -111,3 +117,29 @@ Out of this ticket: the tools (01a); every F16 comparison against these baseline
   `f16_apple9.sh` already writes them, `visual_check` is read from its log (`GPU family: physical …, effective …`, `engine.cpp:204-205`, and
   the `PIPELINES` line); the negative control covers both forms.
 - Directive S13: Blocks written out as the reverse of the Blocked-by lines (round-2 index; S6 adds no 01b edge).
+
+## Record (2026-11-20 / 2026-11-23, binary fa22a359…, metallib 4518d6ea…, archive a1daadb4…)
+
+Every comparison below is against the F15 round-5 artefacts in `.claude/worktrees/f15-plan-c38b51/build/` (byte comparisons with
+`cmp`; control: two different exactness PFMs differ).
+- Step 0: frozen clone `build/f16-base`, `binaries.sha256` verified; the `f16-base` worktree is at 06750122 with no tracked change and its
+  `build/release` binaries are byte-identical to the clone.
+- Step 1 (exactness, native and forced Apple9): 5 / 5 cases exit 0 both ways; the five native PFMs are byte-identical to
+  `battery-r5/exact`; reports: native `effective_capabilities` apple10 (the flag-removed control), forced apple9, 0 fallback draws.
+- Step 2 (`visual_check`, references): 8 / 8 benches, `build/reference-f16-base/bench1-8.png` byte-identical to `reference-f15-final`;
+  forced Apple9: 8 logs `GPU family: physical apple10, effective apple9` and `fallbacks 0 (draws 0)`; control
+  `visual-native-control-bench1.log` prints `effective apple10`.
+- Step 3 (six F15 scenarios, `--pipeline-sync`): 6 / 6 at 0 px native vs apple9, 0 fallback draws, 0 validation lines; the 12 PNGs are
+  byte-identical to F15 `a9-sync`; control without `--pipeline-sync`: native fallback draws 14-837 on all six, two scenarios differ
+  (53 236 and 197 318 px). Corpus rig forced: 24 models apple9, 0 fallback draws, 0 validation lines.
+- Step 4 (Khronos corpus, 8f49239 copy verified against `tools/khronos_corpus.json`, 152 files): 24 / 24 rendered, 0 misses; 23
+  `engine.png` byte-identical to `battery-r5/corpus`, `TextureTransformMultiTest` differs in 14 339 px (max delta 100), exactly the
+  post-battery normal-map fix recorded in `docs/F15_HANDOFF.md:348`.
+- Step 5 (`f15_check`, CC0 sets from `f15-plan-c38b51/build/terrain-materials`): RED (exit 1) as recorded: 208 / 210 expectations met;
+  only `aniso-narrow-sun` (max 0.0377 vs 3 %) and `combo-all-lobes-env` (sphere 2 mean 0.0512 vs 5 %) fail, the F15 values; every
+  control discriminates; 12 gate failures are declared (10 negative-control keys, 2 ticket-18 keys); all 8 cc0 keys ran.
+  References: no cache existed, all 590 Mitsuba renders recomputed (this run is the reference cache for later runs:
+  `--reference-cache build/f16-baseline/f15-check`).
+- Step 7: `hitch_check` 0 hitches, 21 / 21 archive hits, 0 render-thread compiles; `archive_check` all scenarios pass (W3-R13).
+- Step 6: first run against the F13 clips independent-clip 8 / 12 (W3-R14, reference defect); rerun with the MS-aware clips pending.
+

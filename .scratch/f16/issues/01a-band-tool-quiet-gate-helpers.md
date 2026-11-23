@@ -53,7 +53,9 @@ Contracts touched (no file under `src/`, `shaders/`, `cmake/` changes):
     environment `NO_SYNC=1` drops `--pipeline-sync` (the compile-timing control of 01b, `docs/F15_HANDOFF.md:307-319`);
   - `tools/f16_corpus_freeze.sh BINARY OUTDIR [--clips DIR]` = `f15_corpus_closure.sh` (plan with the d4-fallback ROI configuration,
     the 18 frozen reference clips, run with the exit-4 lock retry; commands in 01b step 6); `--clips` defaults to the main checkout's
-    `build/f13-reference-clips-20261110` (first entry of `git worktree list --porcelain`);
+    `build/f13-reference-clips-20261110` (first entry of `git worktree list --porcelain`); since c58f91ce (01b residue W3-R14) the six
+    MS-sensitive scenes take the F15 round-5 MS-aware clips from `--clips-ms` (default `<main>/build/f15-reference-clips-ms`), as the
+    F15 record did; `f15_corpus_closure.sh` predates the round-2 MS default;
   - `tools/syntax_check_macos.sh` = `syntax_check.sh` (macOS emulation of `metal_syntax_check`; dependency paths from the build tree).
 - Tests (directive R27: registered in ctest by this ticket): new `tools/test_f16_band.py` and `tools/test_f16_archive_metrics.py`
   (stdlib `unittest`, no GPU), both added next to `f15_corpus_python` in the `PYTHON3_EXECUTABLE` block of `tests/CMakeLists.txt:161-168`.
