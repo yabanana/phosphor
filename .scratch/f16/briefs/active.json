@@ -5,25 +5,25 @@
    "slot": ".claude/worktrees/f16-slot-A",
    "ticket": "03",
    "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
-   "brief_sha256": "680b6572683c64582bd931fe7178b2679d0ac611f2a7eb5ec5e17f45a1fce2ed",
+   "brief_sha256": "e99a673f87241ec1f35c8464c3914f447a54be4f957aafc1ddf6ca02f7e38f34",
    "start_utc": "2026-11-23T22:39:24Z",
-   "state": "writing"
+   "state": "written; canonical ready pending (brief allow fix)"
   },
   {
    "slot": ".claude/worktrees/f16-slot-B",
    "ticket": "36",
    "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
-   "brief_sha256": "67339e4c7cfeaceb5bbb2a3421a8d357609283895ac27d30a9c6a33d6e31001f",
+   "brief_sha256": "21dbd2aefbf6f55c6884cb80744c13002798e787061e21cec4dc6aca9998b0e3",
    "start_utc": "2026-11-23T22:39:24Z",
-   "state": "writing"
+   "state": "blocked on fixture 4 -> owner decision W4-R5; resumes on slot B after 30's canonical ready"
   },
   {
    "slot": ".claude/worktrees/f16-slot-B",
    "ticket": "30",
    "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
-   "brief_sha256": "230c09910d1f8846561c949f0c06a074268fef62b24853d13336b452eabcb79a",
+   "brief_sha256": "a36c1767ccc2b8736df0b189baad0efff0f256001c9deda3b0da671d7ca77afb",
    "start_utc": null,
-   "state": "queued after 36"
+   "state": "written (ready green 113664b0); canonical ready pending"
   }
  ]
 }
