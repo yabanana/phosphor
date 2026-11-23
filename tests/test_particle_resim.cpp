@@ -36,7 +36,7 @@ EntityID addEmitter(ECS& ecs, const ParticleEmitterComponent& c, glm::vec3 posit
     t.rotation = rotation;
     t.scale    = scale;
     t.updateMatrix();
-    ecs.addComponent(e, std::move(t));
+    ecs.addComponent(e, TransformComponent(t));
     ecs.addComponent(e, ParticleEmitterComponent(c));
     return e;
 }
