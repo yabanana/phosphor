@@ -1,0 +1,29 @@
+{
+ "wave": 4,
+ "entries": [
+  {
+   "slot": ".claude/worktrees/f16-slot-A",
+   "ticket": "03",
+   "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
+   "brief_sha256": "680b6572683c64582bd931fe7178b2679d0ac611f2a7eb5ec5e17f45a1fce2ed",
+   "start_utc": "2026-11-23T22:39:24Z",
+   "state": "writing"
+  },
+  {
+   "slot": ".claude/worktrees/f16-slot-B",
+   "ticket": "36",
+   "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
+   "brief_sha256": "67339e4c7cfeaceb5bbb2a3421a8d357609283895ac27d30a9c6a33d6e31001f",
+   "start_utc": "2026-11-23T22:39:24Z",
+   "state": "writing"
+  },
+  {
+   "slot": ".claude/worktrees/f16-slot-B",
+   "ticket": "30",
+   "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
+   "brief_sha256": "230c09910d1f8846561c949f0c06a074268fef62b24853d13336b452eabcb79a",
+   "start_utc": null,
+   "state": "queued after 36"
+  }
+ ]
+}
