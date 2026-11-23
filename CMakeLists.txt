@@ -111,6 +111,7 @@ add_library(phosphor_core STATIC
     src/renderer/scene_check.cpp
     src/renderer/material_class_export.cpp
     src/renderer/scene_extract.cpp
+    src/renderer/decal_scene.cpp
     src/renderer/scene_store.cpp
     src/renderer/transform_reference.cpp
     src/rendergraph/aliasing.cpp

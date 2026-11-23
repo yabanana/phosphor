@@ -1,0 +1,136 @@
+#include "renderer/decal_scene.h"
+
+#include "core/log.h"
+#include "renderer/decal_math.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+
+#include <algorithm>
+#include <cstring>
+#include <glm/gtc/type_ptr.hpp>
+
+namespace phosphor {
+
+namespace {
+
+// The six DECAL_CHANNEL_* bits; DECAL_FLAG_ATTACHED stays 0 until ticket 41.
+constexpr u32 kChannelMask = DECAL_CHANNEL_BASE_COLOR | DECAL_CHANNEL_NORMAL | DECAL_CHANNEL_ROUGHNESS | DECAL_CHANNEL_METALLIC |
+                             DECAL_CHANNEL_OCCLUSION | DECAL_CHANNEL_EMISSION;
+
+constexpr double kSingularDet = 1e-12;
+
+bool keyLess(const DecalKey& a, const DecalKey& b) {
+    if (a.sortOrder != b.sortOrder) return a.sortOrder < b.sortOrder;
+    return a.entity < b.entity;
+}
+
+const char* reasonName(DecalRejectReason r) {
+    switch (r) {
+        case DecalRejectReason::SingularMatrix: return "singular box matrix";
+        case DecalRejectReason::Hierarchy:      return "entity has a HierarchyComponent (world matrix only on the GPU)";
+        case DecalRejectReason::Motion:         return "entity has a MotionComponent (world matrix only on the GPU)";
+        case DecalRejectReason::Attached:       return "attachedTo is set (attachment arrives with ticket 41)";
+        case DecalRejectReason::NoTransform:    return "entity has no TransformComponent";
+    }
+    return "unknown";
+}
+
+void fillRow(GPUDecal& row, const DecalRows& inverse, const DecalComponent& dc) {
+    row = GPUDecal{};
+    std::memcpy(row.worldToDecal, inverse.rows, sizeof(row.worldToDecal));
+    row.baseColor[0] = dc.baseColorFactor.r;
+    row.baseColor[1] = dc.baseColorFactor.g;
+    row.baseColor[2] = dc.baseColorFactor.b;
+    row.baseColor[3] = dc.baseColorFactor.a;
+    row.emissive[0]  = dc.emissiveFactor.x;
+    row.emissive[1]  = dc.emissiveFactor.y;
+    row.emissive[2]  = dc.emissiveFactor.z;
+    row.opacity      = dc.opacity;
+    row.normalScale  = dc.normalScale;
+    row.roughness    = dc.roughness;
+    row.metallic     = dc.metallic;
+    row.occlusion    = dc.occlusion;
+    row.reserved[0]  = 0;
+    row.reserved[1]  = 0;
+    row.baseColorTex = dc.baseColorTexIndex;
+    row.normalTex    = dc.normalTexIndex;
+    row.ormTex       = dc.ormTexIndex;
+    row.emissiveTex  = dc.emissiveTexIndex;
+    row.flags        = dc.channels & kChannelMask;
+    row.instanceSlot = 0xFFFFFFFFu;
+}
+
+} // namespace
+
+void extractDecals(const ECS& ecs, const SceneStore& /*store*/, DecalTable& table) {
+    const auto& decals     = ecs.getArray<DecalComponent>();
+    const auto& transforms = ecs.getArray<TransformComponent>();
+    const auto& hierarchy  = ecs.getArray<HierarchyComponent>();
+    const auto& motion     = ecs.getArray<MotionComponent>();
+
+    table.rows.clear();
+    if (table.rows.capacity() < DECAL_MAX) table.rows.reserve(DECAL_MAX);
+    table.dropped  = 0;
+    table.rejected = 0;
+
+    auto& heap = table.heap_;
+    u32   heapSize = 0;
+
+    // One LOG_WARN per entity incarnation and reason, remembered in a fixed array: the first DECAL_MAX distinct triples are
+    // logged, then one final line says that further rejections are only counted.
+    auto reject = [&](EntityID entity, DecalRejectReason reason) {
+        ++table.rejected;
+        const u32 inc = ecs.incarnation(entity);
+        for (u32 i = 0; i < table.warnedCount_; ++i) {
+            const DecalWarnKey& w = table.warned_[i];
+            if (w.entity == entity && w.incarnation == inc && w.reason == static_cast<u32>(reason)) return;
+        }
+        if (table.warnedCount_ < DECAL_MAX) {
+            table.warned_[table.warnedCount_++] = DecalWarnKey{entity, inc, static_cast<u32>(reason)};
+            LOG_WARN("decal entity %u rejected: %s", entity, reasonName(reason));
+        } else if (!table.warnedOverflow_) {
+            table.warnedOverflow_ = true;
+            LOG_WARN("decal rejections beyond %u distinct entity/reason pairs are counted but not logged", DECAL_MAX);
+        }
+    };
+
+    for (u32 i = 0; i < decals.size(); ++i) {
+        const EntityID entity = decals.entities()[i];
+        const DecalComponent& dc = decals.data()[i];
+
+        if (hierarchy.has(entity)) { reject(entity, DecalRejectReason::Hierarchy); continue; }
+        if (motion.has(entity)) { reject(entity, DecalRejectReason::Motion); continue; }
+        if (dc.attachedTo != INVALID_ENTITY) { reject(entity, DecalRejectReason::Attached); continue; }
+        if (!transforms.has(entity)) { reject(entity, DecalRejectReason::NoTransform); continue; }
+
+        DecalMat4 box;
+        std::memcpy(box.m, glm::value_ptr(transforms.get(entity).worldMatrix), sizeof(box.m));
+        const DecalRows inverse = decalWorldToLocalRows(box);
+        if (!(std::fabs(inverse.det) >= kSingularDet)) { reject(entity, DecalRejectReason::SingularMatrix); continue; }
+
+        DecalKey candidate;
+        candidate.sortOrder = dc.sortOrder;
+        candidate.entity    = entity;
+
+        const auto heapEnd = [&] { return heap.begin() + heapSize; };
+        if (heapSize < DECAL_MAX) {
+            fillRow(candidate.row, inverse, dc);
+            heap[heapSize++] = candidate;
+            std::push_heap(heap.begin(), heapEnd(), keyLess);
+        } else if (keyLess(candidate, heap.front())) {
+            // Smaller than the current largest kept key: it replaces it (the evicted one is dropped).
+            fillRow(candidate.row, inverse, dc);
+            std::pop_heap(heap.begin(), heapEnd(), keyLess);
+            heap[heapSize - 1] = candidate;
+            std::push_heap(heap.begin(), heapEnd(), keyLess);
+            ++table.dropped;
+        } else {
+            ++table.dropped;
+        }
+    }
+
+    std::sort_heap(heap.begin(), heap.begin() + heapSize, keyLess);
+    for (u32 i = 0; i < heapSize; ++i) table.rows.push_back(heap[i].row);
+}
+
+} // namespace phosphor

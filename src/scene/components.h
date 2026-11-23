@@ -121,6 +121,28 @@ struct ParticleEmitterComponent {
     u32       flags = 0;                          // EMITTER_FLAG_ADDITIVE | COLLIDE_DEPTH | LIT (VALID is set by the table)
 };
 
+// F16.4 (ticket 36): a projected decal.  The box is the entity's TransformComponent::worldMatrix applied to the unit cube
+// [-0.5, 0.5]^3; the decal projects along its local Z and uv = decal.xy + 0.5.  Texture indices are bindless (~0u = none).
+// `channels` holds the DECAL_CHANNEL_* bits of renderer/gpu_types.h (base colour 1, normal 2, roughness 4, metallic 8,
+// occlusion 16, emission 32).  `attachedTo` is made live by ticket 41; a set value is counted as rejected until then.
+// No angle-fade field: angle fade is out of F16.
+struct DecalComponent {
+    u32       baseColorTexIndex = ~0u; // base colour + alpha
+    u32       normalTexIndex    = ~0u;
+    u32       ormTexIndex       = ~0u; // occlusion R, roughness G, metallic B
+    u32       emissiveTexIndex  = ~0u;
+    glm::vec4 baseColorFactor{1.0f};
+    glm::vec3 emissiveFactor{0.0f};
+    float     roughness   = 0.5f;
+    float     metallic    = 0.0f;
+    float     occlusion   = 1.0f;
+    float     normalScale = 1.0f;
+    float     opacity     = 1.0f;
+    u32       channels    = 1u;        // DECAL_CHANNEL_BASE_COLOR
+    i32       sortOrder   = 0;
+    EntityID  attachedTo  = INVALID_ENTITY;
+};
+
 struct CameraComponent {
     float fovY      = glm::radians(60.0f);
     float nearPlane = 0.1f;

@@ -1,0 +1,219 @@
+#pragma once
+
+// ---------------------------------------------------------------------------
+// F16.4 (ticket 36) -- decal projection maths shared by C++ (renderer/decal_scene.cpp, the unit tests) and MSL (first
+// shader consumer: ticket 37).  Scalars only, no glm.  The conventions of cull_math.h apply: every function starts with
+// PHOSPHOR_FP_STRICT (no FMA, no reassociation) and the host never assumes bit equality at a decision boundary (the GPU may
+// still reassociate; the tile rectangle divides by w, so a GPU/CPU comparison keeps a one-tile margin band at the rectangle
+// borders).
+//
+// Box: the unit cube [-0.5, 0.5]^3 in decal space; GPUDecal::worldToDecal holds the three rows of the inverse affine matrix
+// of the box, decal_r = dot(row_r.xyz, P) + row_r.w.  The decal projects along its local Z; uv = decal.xy + 0.5 (the engine's
+// top-left UV origin: +v runs along decal +Y).
+//
+// Tile rectangle (decalTileRect), the three rules in THIS order:
+//   1 EMPTY when the eight clip-space corners all lie outside one of the five homogeneous frustum planes (left x >= -w,
+//     right x <= w, bottom y >= -w, top y <= w, near w >= z: the reverse-Z infinite projection's near plane, z_clip = near),
+//     tested without division, so it is valid for corners with w <= 0 (behind the eye).  The box is the convex hull of its
+//     corners: all corners outside one half-space puts the whole box outside.
+//   2 Otherwise FULL (every tile of the viewport) when any corner has w <= DECAL_W_EPS (the box crosses the eye plane).
+//   3 Otherwise the screen bounding rectangle of the eight projected corners, padded by one pixel, in tiles, clamped to the
+//     viewport.
+// Rule 1 comes before rule 2: a box behind the eye has every corner at w <= DECAL_W_EPS AND outside the near plane.
+// Pixel convention: NDC y up, pixel (0, 0) at the top left: px = (x/w * 0.5 + 0.5) W, py = (0.5 - y/w * 0.5) H.
+//
+// MSL compilation of this header is not yet verified by a shader that includes it (first: ticket 37).
+// ---------------------------------------------------------------------------
+
+#include "renderer/cull_math.h"
+
+// cull_math.h undefines its function-linkage and address-space macros at its end (the FP_STRICT / SQRT / MAX / ABS macros stay),
+// so this header defines its own with the same meaning and undefines them at its end.
+#ifdef __METAL_VERSION__
+#define DECAL_FN static __attribute__((unused))
+#define DECAL_DEV device
+#define DECAL_FLOOR(x) metal::floor(x)
+#else
+#define DECAL_FN inline
+#define DECAL_DEV
+#define DECAL_FLOOR(x) std::floor(x)
+#endif
+
+namespace phosphor {
+
+/// Corners with a clip w at or below this value put the box on the eye plane (rule 2).
+PHOSPHOR_GPU_CONSTANT float DECAL_W_EPS = 1.0e-4f;
+
+struct DecalVec3 {
+    float x, y, z;
+};
+
+struct DecalUv {
+    float u, v;
+};
+
+/// Column-major 4x4 matrix (the layout of glm::mat4 and of the engine's matrices), by value so it works in every address space.
+struct DecalMat4 {
+    float m[16];
+};
+
+/// Tile ranges [x0, x1) x [y0, y1); empty when x1 <= x0 or y1 <= y0.
+struct DecalTileRect {
+    u32 x0, y0, x1, y1;
+};
+
+/// Decal-space coordinates of the world position `p`.
+DECAL_FN DecalVec3 decalLocal(const DECAL_DEV GPUDecal& d, DecalVec3 p) {
+    PHOSPHOR_FP_STRICT
+    DecalVec3 c;
+    c.x = d.worldToDecal[0] * p.x + d.worldToDecal[1] * p.y + d.worldToDecal[2] * p.z + d.worldToDecal[3];
+    c.y = d.worldToDecal[4] * p.x + d.worldToDecal[5] * p.y + d.worldToDecal[6] * p.z + d.worldToDecal[7];
+    c.z = d.worldToDecal[8] * p.x + d.worldToDecal[9] * p.y + d.worldToDecal[10] * p.z + d.worldToDecal[11];
+    return c;
+}
+
+/// Closed box test: |c| <= 0.5 on the three axes.
+DECAL_FN bool decalInside(DecalVec3 c) {
+    PHOSPHOR_FP_STRICT
+    return PHOSPHOR_ABS(c.x) <= 0.5f && PHOSPHOR_ABS(c.y) <= 0.5f && PHOSPHOR_ABS(c.z) <= 0.5f;
+}
+
+/// uv = decal.xy + 0.5.
+DECAL_FN DecalUv decalUv(DecalVec3 c) {
+    PHOSPHOR_FP_STRICT
+    DecalUv uv;
+    uv.u = c.x + 0.5f;
+    uv.v = c.y + 0.5f;
+    return uv;
+}
+
+DECAL_FN DecalTileRect decalTileRectEmpty() {
+    PHOSPHOR_FP_STRICT
+    DecalTileRect r;
+    r.x0 = 0u;
+    r.y0 = 0u;
+    r.x1 = 0u;
+    r.y1 = 0u;
+    return r;
+}
+
+/// Every tile of a `width` x `height` viewport (tiles of DECAL_TILE pixels).
+DECAL_FN DecalTileRect decalTileRectFull(u32 width, u32 height) {
+    PHOSPHOR_FP_STRICT
+    DecalTileRect r;
+    r.x0 = 0u;
+    r.y0 = 0u;
+    r.x1 = (width + DECAL_TILE - 1u) / DECAL_TILE;
+    r.y1 = (height + DECAL_TILE - 1u) / DECAL_TILE;
+    return r;
+}
+
+/// Conservative tile rectangle of the box `boxToWorld` (the unit cube [-0.5, 0.5]^3 transformed) under the column-major
+/// view-projection `viewProj` (reverse-Z infinite projection) for a `width` x `height` viewport; the rules are in the header
+/// comment.  A bound, not the exact footprint.
+DECAL_FN DecalTileRect decalTileRect(DecalMat4 boxToWorld, DecalMat4 viewProj, u32 width, u32 height) {
+    PHOSPHOR_FP_STRICT
+    float cx[8], cy[8], cz[8], cw[8];
+    for (u32 i = 0u; i < 8u; ++i) {
+        const float sx = (i & 1u) != 0u ? 0.5f : -0.5f;
+        const float sy = (i & 2u) != 0u ? 0.5f : -0.5f;
+        const float sz = (i & 4u) != 0u ? 0.5f : -0.5f;
+        const float wx = boxToWorld.m[0] * sx + boxToWorld.m[4] * sy + boxToWorld.m[8] * sz + boxToWorld.m[12];
+        const float wy = boxToWorld.m[1] * sx + boxToWorld.m[5] * sy + boxToWorld.m[9] * sz + boxToWorld.m[13];
+        const float wz = boxToWorld.m[2] * sx + boxToWorld.m[6] * sy + boxToWorld.m[10] * sz + boxToWorld.m[14];
+        cx[i] = viewProj.m[0] * wx + viewProj.m[4] * wy + viewProj.m[8] * wz + viewProj.m[12];
+        cy[i] = viewProj.m[1] * wx + viewProj.m[5] * wy + viewProj.m[9] * wz + viewProj.m[13];
+        cz[i] = viewProj.m[2] * wx + viewProj.m[6] * wy + viewProj.m[10] * wz + viewProj.m[14];
+        cw[i] = viewProj.m[3] * wx + viewProj.m[7] * wy + viewProj.m[11] * wz + viewProj.m[15];
+    }
+
+    // Rule 1: all eight corners outside one homogeneous plane (no division).
+    u32 outLeft = 0u, outRight = 0u, outBottom = 0u, outTop = 0u, outNear = 0u;
+    for (u32 i = 0u; i < 8u; ++i) {
+        outLeft += cx[i] < -cw[i] ? 1u : 0u;
+        outRight += cx[i] > cw[i] ? 1u : 0u;
+        outBottom += cy[i] < -cw[i] ? 1u : 0u;
+        outTop += cy[i] > cw[i] ? 1u : 0u;
+        outNear += cw[i] < cz[i] ? 1u : 0u;
+    }
+    if (outLeft == 8u || outRight == 8u || outBottom == 8u || outTop == 8u || outNear == 8u) return decalTileRectEmpty();
+
+    // Rule 2: a corner on or behind the eye plane makes the projection unusable: every tile.
+    for (u32 i = 0u; i < 8u; ++i) {
+        if (cw[i] <= DECAL_W_EPS) return decalTileRectFull(width, height);
+    }
+
+    // Rule 3: bounding rectangle of the projected corners, one pixel of padding, in tiles, clamped to the viewport.
+    const float fw = static_cast<float>(width);
+    const float fh = static_cast<float>(height);
+    float minX = 3.0e38f, minY = 3.0e38f, maxX = -3.0e38f, maxY = -3.0e38f;
+    for (u32 i = 0u; i < 8u; ++i) {
+        const float px = (cx[i] / cw[i] * 0.5f + 0.5f) * fw;
+        const float py = (0.5f - cy[i] / cw[i] * 0.5f) * fh;
+        minX = minX < px ? minX : px;
+        maxX = maxX > px ? maxX : px;
+        minY = minY < py ? minY : py;
+        maxY = maxY > py ? maxY : py;
+    }
+    const DecalTileRect full = decalTileRectFull(width, height);
+    const float tilesX = static_cast<float>(full.x1);
+    const float tilesY = static_cast<float>(full.y1);
+    const float tile = static_cast<float>(DECAL_TILE);
+    float tx0 = DECAL_FLOOR((minX - 1.0f) / tile);
+    float ty0 = DECAL_FLOOR((minY - 1.0f) / tile);
+    float tx1 = DECAL_FLOOR((maxX + 1.0f) / tile) + 1.0f;
+    float ty1 = DECAL_FLOOR((maxY + 1.0f) / tile) + 1.0f;
+    tx0 = tx0 < 0.0f ? 0.0f : (tx0 > tilesX ? tilesX : tx0);
+    ty0 = ty0 < 0.0f ? 0.0f : (ty0 > tilesY ? tilesY : ty0);
+    tx1 = tx1 < 0.0f ? 0.0f : (tx1 > tilesX ? tilesX : tx1);
+    ty1 = ty1 < 0.0f ? 0.0f : (ty1 > tilesY ? tilesY : ty1);
+    DecalTileRect r;
+    r.x0 = static_cast<u32>(tx0);
+    r.y0 = static_cast<u32>(ty0);
+    r.x1 = static_cast<u32>(tx1);
+    r.y1 = static_cast<u32>(ty1);
+    return r;
+}
+
+#ifndef __METAL_VERSION__
+/// Three rows (4 floats each) of the inverse affine matrix of the column-major box matrix, computed in double, and the
+/// determinant of its 3x3 part (the caller rejects |det| < 1e-12; the rows are zero then).  C++ only.
+struct DecalRows {
+    float  rows[12];
+    double det;
+};
+
+inline DecalRows decalWorldToLocalRows(DecalMat4 mat) {
+    PHOSPHOR_FP_STRICT
+    const double a00 = mat.m[0], a10 = mat.m[1], a20 = mat.m[2];   // column 0
+    const double a01 = mat.m[4], a11 = mat.m[5], a21 = mat.m[6];   // column 1
+    const double a02 = mat.m[8], a12 = mat.m[9], a22 = mat.m[10];  // column 2
+    const double tx = mat.m[12], ty = mat.m[13], tz = mat.m[14];
+    DecalRows out{};
+    const double c00 = a11 * a22 - a12 * a21;
+    const double c01 = a12 * a20 - a10 * a22;
+    const double c02 = a10 * a21 - a11 * a20;
+    out.det = a00 * c00 + a01 * c01 + a02 * c02;
+    if (!(std::fabs(out.det) >= 1.0e-12)) return out;
+    const double inv = 1.0 / out.det;
+    // Inverse of the 3x3 part (adjugate / det), row r of the result in i[r][0..2].
+    const double i[3][3] = {
+        {c00 * inv, (a02 * a21 - a01 * a22) * inv, (a01 * a12 - a02 * a11) * inv},
+        {c01 * inv, (a00 * a22 - a02 * a20) * inv, (a02 * a10 - a00 * a12) * inv},
+        {c02 * inv, (a01 * a20 - a00 * a21) * inv, (a00 * a11 - a01 * a10) * inv},
+    };
+    for (int r = 0; r < 3; ++r) {
+        out.rows[r * 4 + 0] = static_cast<float>(i[r][0]);
+        out.rows[r * 4 + 1] = static_cast<float>(i[r][1]);
+        out.rows[r * 4 + 2] = static_cast<float>(i[r][2]);
+        out.rows[r * 4 + 3] = static_cast<float>(-(i[r][0] * tx + i[r][1] * ty + i[r][2] * tz));
+    }
+    return out;
+}
+#endif
+
+} // namespace phosphor
+
+#undef DECAL_FN
+#undef DECAL_DEV
+#undef DECAL_FLOOR
