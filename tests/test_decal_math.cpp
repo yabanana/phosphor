@@ -19,6 +19,9 @@ using namespace phosphor;
 
 namespace {
 
+// The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
+std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
+
 using dvec3 = glm::dvec3;
 using dvec4 = glm::dvec4;
 using dmat4 = glm::dmat4;
@@ -216,14 +219,14 @@ TileSweep sweepTiles(u32 seed, u32 shrink, u32* nearCrossing, u32* eyeInside, u3
 } // namespace
 
 TEST_CASE("36 item 4: decalLocal inverts the box matrix, decalInside agrees with the double reference") {
-    std::mt19937 rng(1);
+    std::mt19937 rng = seededRng(1);
     double maxError = 0.0, maxError01 = 0.0, maxError02 = 0.0;
     u32 above = 0, samples = 0, aboveTolerance = 0;
     double maxRatio = 0.0;
     u32 insideChecked = 0, insideMismatch = 0;
     for (u32 b = 0; b < 10000; ++b) {
         dvec3 scale = randomScale(rng, 0.05, 5.0);
-        if (b % 10 == 0) scale[b % 3] = -scale[b % 3]; // 10% mirrored
+        if (b % 10 == 0) scale[int(b % 3)] = -scale[int(b % 3)]; // 10% mirrored
         const dvec3 position(uniform(rng, -10, 10), uniform(rng, -10, 10), uniform(rng, -10, 10));
         const DecalMat4 box = toDecalMat(trs(position, randomRotation(rng), scale));
         const dmat4 boxD = fromDecalMat(box);
@@ -311,7 +314,7 @@ TEST_CASE("36 item 6 (control): shrinking every non-FULL rectangle by one tile m
 }
 
 TEST_CASE("36 item 7: EMPTY behind the eye and beyond a side plane, FULL around the eye, rule order") {
-    std::mt19937 rng(7);
+    std::mt19937 rng = seededRng(7);
     u32 behind = 0, beside = 0, orderChecks = 0, swappedFull = 0;
     while (behind < 200) {
         const Camera cam = makeCamera(rng, 1280, 720);

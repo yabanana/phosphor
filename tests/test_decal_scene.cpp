@@ -36,6 +36,9 @@ TEST_CASE("36 decal_scene.cpp is in the phosphor_core list and decal_math.h exis
 
 namespace {
 
+// The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
+std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
+
 // A decal with an integer translation and unit scale: its inverse is exact in float, so expected rows can be built by hand.
 EntityID createTransformed(ECS& ecs, const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale) {
     const EntityID e = ecs.createEntity();
@@ -44,7 +47,7 @@ EntityID createTransformed(ECS& ecs, const glm::vec3& position, const glm::quat&
     t.rotation = rotation;
     t.scale = scale;
     t.updateMatrix();
-    ecs.addComponent(e, std::move(t));
+    ecs.addComponent(e, TransformComponent(t));
     return e;
 }
 
@@ -147,9 +150,9 @@ TEST_CASE("36 item 2: capacity, the 64 smallest keys, no reallocation once warm"
     SceneStore store;
     SUBCASE("70 decals keep 64 rows and drop 6") {
         ECS ecs;
-        std::vector<i32> orders;
-        std::mt19937 rng(3);
-        for (u32 i = 0; i < 70; ++i) orders.push_back(i32(rng() % 20) - 10);
+        std::vector<i32> orders(70);
+        std::mt19937 rng = seededRng(3);
+        for (u32 i = 0; i < 70; ++i) orders[i] = i32(rng() % 20) - 10;
         std::vector<EntityID> entity;
         for (u32 i = 0; i < 70; ++i) {
             entity.push_back(createTransformed(ecs, glm::vec3(float(i), 1.0f, -2.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f)));
@@ -177,7 +180,7 @@ TEST_CASE("36 item 2: capacity, the 64 smallest keys, no reallocation once warm"
     }
     SUBCASE("1000 decals against a full sort") {
         ECS ecs;
-        std::mt19937 rng(2);
+        std::mt19937 rng = seededRng(2);
         struct Spec {
             EntityID entity;
             i32 order;
@@ -187,7 +190,7 @@ TEST_CASE("36 item 2: capacity, the 64 smallest keys, no reallocation once warm"
         std::vector<Spec> specs;
         for (u32 i = 0; i < 1000; ++i) {
             const i32 order = i32(rng() % 17) - 8;
-            const glm::vec3 position(float(i % 50), float(i / 50), -3.0f);
+            const glm::vec3 position(float(i % 50), float(i) / 50.0f - float(i % 50) / 50.0f, -3.0f);
             const EntityID e = createTransformed(ecs, position, glm::quat(1, 0, 0, 0), glm::vec3(1.0f));
             DecalComponent comp = makeComponent(order, i);
             ecs.addComponent(e, DecalComponent(comp));
@@ -195,8 +198,8 @@ TEST_CASE("36 item 2: capacity, the 64 smallest keys, no reallocation once warm"
         }
         std::vector<Spec> sorted = specs;
         std::sort(sorted.begin(), sorted.end(), [](const Spec& a, const Spec& b) { return a.order != b.order ? a.order < b.order : a.entity < b.entity; });
-        std::vector<GPUDecal> expected;
-        for (u32 r = 0; r < 64; ++r) expected.push_back(expectedRow(sorted[r].position, sorted[r].comp));
+        std::vector<GPUDecal> expected(64);
+        for (u32 r = 0; r < 64; ++r) expected[r] = expectedRow(sorted[r].position, sorted[r].comp);
 
         DecalTable table;
         extractDecals(ecs, store, table); // warm-up
@@ -236,7 +239,7 @@ TEST_CASE("36 item 3: rejected decals are counted and never written") {
     const EntityID attached = createTransformed(ecs, glm::vec3(4.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f));
     DecalComponent att = makeComponent(0, 4);
     att.attachedTo = parent;
-    ecs.addComponent(attached, std::move(att));
+    ecs.addComponent(attached, DecalComponent(att));
 
     DecalTable table;
     extractDecals(ecs, store, table);
@@ -253,13 +256,13 @@ TEST_CASE("36 item 3: rejected decals are counted and never written") {
 TEST_CASE("36 item 8: determinism, written bytes and the frozen words") {
     ECS ecs;
     SceneStore store;
-    std::mt19937 rng(8);
+    std::mt19937 rng = seededRng(8);
     for (u32 i = 0; i < 20; ++i) {
         const glm::quat rot = glm::normalize(glm::quat(float(rng() % 100) / 50.0f - 1.0f, 0.3f, 0.2f * float(i), 0.1f));
         const EntityID e = createTransformed(ecs, glm::vec3(float(i) * 0.7f - 5.0f, 0.5f, 1.0f), rot, glm::vec3(0.5f + 0.1f * float(i), 1.0f, 2.0f));
         DecalComponent d = makeComponent(i32(i % 4), i);
         if (i == 3) d.channels = 0xFFFFu; // out-of-range bits must not reach DECAL_FLAG_ATTACHED
-        ecs.addComponent(e, std::move(d));
+        ecs.addComponent(e, DecalComponent(d));
     }
     DecalTable a, b;
     extractDecals(ecs, store, a);
