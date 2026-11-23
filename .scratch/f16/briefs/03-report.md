@@ -2,7 +2,16 @@
 
 ## Status
 
-`written` (the ready script output is at the end; the gates of the brief's JSON block are Opus's GPU runs).
+`blocked`, for a harness reason only; the code and tests of steps 1 and 2 are complete and verified on the CPU (see "Ready-script output").
+
+**Reason.** `python3 -I tools/f16_ticket_ready.py 03` stops at item 1 (scope) with `tests/test_bench_report.cpp: not in the brief allow list` and
+`tests/test_gltf_materials.cpp: not in the brief allow list`. The two files are exactly the brief's `allow_test_change` entries (item 13: the
+three pin lines), but `Ready.check_scope` (`tools/f16_ticket_ready.py`, the `elif path not in allow` branch) tests a changed path against `allow`
+only; `allow_test_change` is consulted afterwards, for files that passed the allow check. The brief's `allow` list does not contain the two
+test files, so no pin edit can pass. I cannot edit the script (protected) or the brief, and the pin edits are required by the ticket gate
+(`schema_version == 13`, materials v3). Fix on Opus's side: add the two test files to the brief's `allow` (their hunks stay limited by
+`allow_test_change`) or make `check_scope` accept paths listed in `allow_test_change`, then rerun the ready script (the later items
+have not run through the script: its triage stops at the first failing item). Everything else the script checks was exercised by hand, below.
 
 ## What was done, per step
 
@@ -90,4 +99,19 @@ untouched). The metallib is rebuilt by the writer build because headers under `s
 
 ## Ready-script output
 
-(see below)
+`python3 -I tools/f16_ticket_ready.py 03` (at the report commit on top of `96e4208e`, tree clean, branch `f16/03`):
+
+```
+f16_ticket_ready 03: RED at scope (writer-violation): 2 scope problem(s)
+   tests/test_bench_report.cpp: not in the brief allow list
+   tests/test_gltf_materials.cpp: not in the brief allow list
+```
+
+`python3 -I tools/f16_ticket_ready.py 03 --red` at `b8bbf81fbe`: `recorded 1 failing tests at b8bbf81fbe` (red evidence valid).
+
+Checks run by hand with the allowed commands, at the code commit `96e4208e` (the later commits only touch the report):
+- `tools/f16_build.sh f16-writer` and `f16-writer-asan`: both build (shader warnings are the base's).
+- `ctest --test-dir build/f16-writer -j 4`: `100% tests passed out of 62` (1 skipped: `terrain_materials_verify`, no corpus).
+- `ctest --test-dir build/f16-writer-asan -R '^phosphor_tests$'`: passed (ASan + UBSan).
+- `build/f16-writer/tests/phosphor_tests -tc='F16 03*'`: 34 test cases, 1686 assertions, all passed.
+Not run (the script runs them after scope): trap lint and clang-tidy on the added lines, the registration/execution check of the junit.
