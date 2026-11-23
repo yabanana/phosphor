@@ -72,6 +72,8 @@ add_library(phosphor_core STATIC
     src/pipeline/pipeline_key.cpp
     src/pipeline/pipeline_registry.cpp
     src/renderer/cull_reference.cpp
+    src/renderer/emitter_table.cpp
+    src/renderer/particle_resim.cpp
     src/renderer/history_registry.cpp
     src/renderer/exposure.cpp
     src/renderer/gpu_scene.cpp
