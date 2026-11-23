@@ -1,9 +1,9 @@
 # 01b: Frozen native and forced-Apple9 identity baselines of main 06750122
 Roadmap: method (F16.1–F16.4)   Blocked by: 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/f16_apple9.sh`, `tools/f16_corpus_freeze.sh` run every step below   Blocks: 02, 03, 04, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 25b, 26, 26b, 27, 27b, 28, 29, 31a, 33b, 35a, 35b, 37, 38a, 38b1, 38b2, 38c, 39, 40, 41, 43, 44a, 44b, 44c, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: in progress (2026-11-23) — steps 0-5 and 7 done and checked against the F15 record (record below); step 6 reruns with the
-MS-aware clips (residue W3-R14); the manifest follows it. Split from ticket 01 (directive R6): the baselines half. Measured cost: far
+Status: done (2026-11-23) — every step reproduces the F15 record (record below; step 6 after the reference-clip fix of residue
+W3-R14) and `build/f16-baseline/MANIFEST.sha256` verifies. Split from ticket 01 (directive R6): the baselines half. Measured cost: far
 above the ≈ 5 h estimate, which assumed reused references: `f15_check` alone took 6 h 21 min (23 min of captures, the rest 590 serial
-Mitsuba renders without a cache, 1-4 of 18 CPUs).
+Mitsuba renders without a cache, 1-4 of 18 CPUs); the F13/F14 corpus 2 h 43 min per run, run twice (W3-R14).
 
 Objective: a frozen clone of main 06750122 (`build/f16-base/`, sha256 of phosphor, metallib and archive in
 `build/f16-base/binaries.sha256`) and its artefacts, native and forced Apple9 (directive N2), against which every later ticket states
@@ -26,7 +26,7 @@ baseline (0 px by construction: `git diff --stat 06750122 -- src shaders cmake C
 Reference: the F15 closure record (`docs/F15_HANDOFF.md:284-305`, battery on af1a2b5 = 06750122's code) for every step.
 
 Gates (no decision-12 id: reproduction of a recorded state):
-- [ ] (steps 0-5 and 7 reproduce it, step 6 pending) Every step below reproduces the F15 record; in particular the six forced-Apple9 scenarios at 0 px native vs apple9 with
+- [x] Every step below reproduces the F15 record; in particular the six forced-Apple9 scenarios at 0 px native vs apple9 with
       `--pipeline-sync`, 0 fallback draws, 0 validation lines (`build/a9-sync` of F15) — negative control: the same six without
       `--pipeline-sync` show fallback draws on the native side (the F15 battery limit, `docs/F15_HANDOFF.md:307-319`), proving the
       comparison is sensitive to compile timing.
@@ -38,7 +38,7 @@ Gates (no decision-12 id: reproduction of a recorded state):
       fallbacks 0 (draws 0)` summary line — negative control: the `--force-family` flag removed from one `f16_exact.sh` case (local run,
       not kept) must give `effective_capabilities` = apple10 in its report, and the same removal on one `visual_check` bench must print
       `effective apple10` in its log.
-- [ ] The manifest verifies (`shasum -a 256 -c`) after the last step — negative control: one byte changed in a copy of one PFM fails it.
+- [x] The manifest verifies (`shasum -a 256 -c`) after the last step — negative control: one byte changed in a copy of one PFM fails it.
 
 Identity: 0 px by construction (no engine source changed); resolve module N/A.
 Determinism: the captures are bit-reproducible with `--fixed-timestep` and `--pipeline-sync` (F15 battery); the six forced-Apple9 runs
@@ -141,5 +141,18 @@ Every comparison below is against the F15 round-5 artefacts in `.claude/worktree
   References: no cache existed, all 590 Mitsuba renders recomputed (this run is the reference cache for later runs:
   `--reference-cache build/f16-baseline/f15-check`).
 - Step 7: `hitch_check` 0 hitches, 21 / 21 archive hits, 0 render-thread compiles; `archive_check` all scenarios pass (W3-R13).
-- Step 6: first run against the F13 clips independent-clip 8 / 12 (W3-R14, reference defect); rerun with the MS-aware clips pending.
+- Step 6 (F13/F14 corpus, `tools/f16_corpus_freeze.sh` of c58f91ce): first run against the pre-MS F13 clips independent-clip 8 / 12
+  (W3-R14, reference defect; kept as the diagnostic `f13-f14-f13clips-2026-11-23`, the four failing cases pass against the MS-aware
+  clips in `f13-f14-msprobe`). Rerun with the MS-aware clips (20:08-22:51): exit 0, control 30/30, cross-check 2/2, full-rate-pair
+  17/17, functional 13/13, independent-clip 12/12, numerical 14/14, repeatability-pair 1/1, phase acceptance not claimed (as r5).
+  Against `f15-corpus-r5`: the 89 `result.json` have the same fields with equal values (the only differences are output-folder paths
+  in `lighting.volume_oracle` and `cross_check.twin`); `summary.json` equal in all 210 422 fields except `manifest_sha256`; the frozen
+  plans differ only in `binary_sha256` and `created_utc` once output root and binary path are normalised; `refs.json` differs only in
+  the clip location (the verified copy in the main checkout) and `manifest_sha256`.
+- Manifest: `build/f16-baseline/MANIFEST.json` + `MANIFEST.sha256` (generator: the 01b session script, problems 0): 37 476 output files
+  of `build/f16-base`, `build/f16-baseline`, `build/reference-f16-base`, `build/reference-f16-base-apple9` (the interrupted 2026-11-20
+  `f15_check` listed, not hashed; the two step-6 diagnostic runs hashed and marked), 152 Khronos files (0 mismatches against
+  `tools/khronos_corpus.json`), 73 Sponza files, 8 reference-clip inputs; binaries verified against `binaries.sha256` and the `f16-base`
+  worktree (HEAD 06750122, no tracked change). `shasum -a 256 -c`: 37 709 / 37 709 OK; control: one bit flipped in a copy of
+  `exact/cornell-clustered-ssr.pfm` fails (`FAILED`, exit 1), the baseline file stays OK.
 
