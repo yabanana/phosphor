@@ -105,6 +105,19 @@ class TidyDiffTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("src/new.cpp:2:", r.stdout)
 
+    def test_msl_header_under_shaders_is_not_tidied(self):
+        # Writer 02: an MSL header (it includes <metal_stdlib>) under shaders/ is not C++ and must not reach clang-tidy.
+        msl = "#pragma once\n#include <metal_stdlib>\nint q();\n"
+        self.write("shaders/m.h", msl)
+        r = self.tidy()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # Control: the same header outside shaders/ reaches clang-tidy and fails on its added include line.
+        self.write("src/m.h", msl)
+        r = self.tidy()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("src/m.h:2:", r.stdout)
+        self.assertNotIn("shaders/m.h", r.stdout)
+
     def test_explicit_base(self):
         self.write("src/clean.cpp", CLEAN + "int h() {\n    int fresh;\n    fresh = 3;\n    return fresh;\n}\n")
         run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-aqm", "v"], self.repo)

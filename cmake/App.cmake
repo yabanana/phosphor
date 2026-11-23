@@ -68,8 +68,11 @@ list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes.
 # missed new headers (renderer/dfg_table.h, lobe_guide_pack.h, sheen_table.h, lobe_select.h, transmission_math.h,
 # shaders/reflection_lobe.h ...), so a header-only edit left a stale metallib.  Every header a shader can include is
 # now globbed (over-inclusion only costs rebuilds), plus the .metal sources that other shaders #include.
+# F16 (writer 44c): shaders/*.inc (forward_surface.inc, forward_plain.inc) were missing, so an edit of the overflow
+# fragment left the metallib stale while the build reported no work.
 file(GLOB_RECURSE PHOSPHOR_SHADER_HEADERS CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/shaders/*.h
+    ${CMAKE_SOURCE_DIR}/shaders/*.inc
     ${CMAKE_SOURCE_DIR}/src/renderer/*.h
     ${CMAKE_SOURCE_DIR}/src/diagnostics/*.h
     ${CMAKE_SOURCE_DIR}/src/platform/metal/*_check.h)

@@ -3,7 +3,8 @@
 #
 #   tools/f16_tidy_diff.sh [--base REF] --build-dir DIR
 #
-# Runs Homebrew LLVM's clang-tidy-diff.py (-p1) on `git diff -U0 REF` restricted to C++ files, with the
+# Runs Homebrew LLVM's clang-tidy-diff.py (-p1) on `git diff -U0 REF` restricted to C++ files outside shaders/ (MSL
+# headers there include <metal_stdlib>, which clang-tidy cannot parse: found by writer 02), with the
 # repository's tools/clang-tidy/f16.clang-tidy (not a root .clang-tidy, so editors and clangd are unaffected) and the compile_commands.json in DIR. REF defaults to the merge-base of HEAD
 # and phase/f16. Exit 1 when any warning lands on an added line (WarningsAsErrors is '*'), 0 when none,
 # 2 on a usage or tool error (missing clang-tidy or compilation database, clang-tidy crashed).
@@ -46,7 +47,8 @@ cp "$(git rev-parse --git-path index)" "$tmp_index"
 export GIT_INDEX_FILE="$tmp_index"
 git ls-files --others --exclude-standard -z | xargs -0 -r git add -N --
 
-diff_text="$(git diff -U0 --no-color --no-ext-diff --diff-filter=ACMR "$base" -- '*.cpp' '*.cc' '*.cxx' '*.h' '*.hpp' '*.mm' || true)"
+diff_text="$(git diff -U0 --no-color --no-ext-diff --diff-filter=ACMR "$base" -- '*.cpp' '*.cc' '*.cxx' '*.h' '*.hpp' '*.mm' \
+    ':(exclude)shaders/**' || true)"
 if [ -z "$diff_text" ]; then
     echo "f16_tidy_diff: no C++ changes since $base"
     exit 0
