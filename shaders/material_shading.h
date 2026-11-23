@@ -49,6 +49,11 @@ struct SurfaceInput {
     // F15 closure (COLOR_0): the interpolated per-vertex colour (white where the primitive has none).  Multiplied into the base colour (and into the
     // emission of an unlit material) only when the pipeline sets the reserved constant VERTEX_COLOR (kVertexColor, undefined => 0).
     float4 vertexColor = float4(1.0f);
+    // F16 (ticket 02, filled and read by 38b1 behind kDecals only): the integer pixel of the render target, the scene-store slot of the instance
+    // (~0u = unknown) and the geometric (face) normal.  Defaults keep every construction site unchanged.
+    uint2 pixel = uint2(0);
+    uint instanceSlot = ~0u;
+    float3 geometricNormal = float3(0.0f);
 };
 struct ShadingResult {
     // F15.1 (ticket 17): the diffuse irradiance of a volumetric-subsurface pixel (premultiplied by weight x colour, see shadeSurface) and its

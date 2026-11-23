@@ -210,3 +210,26 @@ TEST_CASE("exact-all test mode maps base resolve kernels only when on (F15 closu
     setExactModuleAllScenes(false);
     CHECK_FALSE(exactModuleAllScenes());
 }
+
+// F16 (ticket 02): the reserved constants TRANSPARENCY (28) and DECALS (29); not axes, 30 stays free.
+TEST_CASE("reserved constants TRANSPARENCY and DECALS: indices 28 and 29, not axes, the 42 variants are unchanged") {
+    CHECK(gen::kTransparencyConstantIndex == 28);
+    CHECK(gen::kDecalsConstantIndex == 29);
+    CHECK(gen::kSaltConstantIndex == 31);
+    CHECK(gen::kAxisCount == 3);
+    CHECK(gen::kVariantCount == 42);
+    for (u32 i = 0; i < gen::kAxisCount; ++i) {
+        CHECK(gen::kAxes[i].constantIndex != 28);
+        CHECK(gen::kAxes[i].constantIndex != 29);
+    }
+    // The axes and the salt always fit the descriptor's constant array.
+    CHECK(gen::kAxisCount + 1 <= MAX_FUNCTION_CONSTANTS);
+    // A forward descriptor sets neither: its constants are the axes (and the salt), as before.
+    for (u32 i = 0; i < variantCount(); ++i) {
+        const PipelineDesc d = pipelineDesc(variantAt(i), rg::Format::BGRA8Srgb, 7);
+        for (u32 c = 0; c < d.constantCount; ++c) {
+            CHECK(d.constants[c].index != 28);
+            CHECK(d.constants[c].index != 29);
+        }
+    }
+}

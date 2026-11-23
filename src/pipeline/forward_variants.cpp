@@ -187,6 +187,9 @@ PipelineDesc genericDesc(rg::Format color) {
     return desc;
 }
 
+// F16 (ticket 02): pipelineDesc below fills the constant array directly (the axes and the salt).
+static_assert(gen::kAxisCount + 1 <= MAX_FUNCTION_CONSTANTS, "the forward axes and the salt must fit the descriptor's constant array");
+
 PipelineDesc pipelineDesc(const Variant& v, rg::Format color, u32 salt) {
     PipelineDesc desc = genericDesc(color);
     desc.label = "Forward v" + std::to_string(variantIndex(v));

@@ -310,3 +310,49 @@ TEST_CASE("pipeline key: linked intersection functions select distinct compute p
     linked.linkedFunctions.clear();
     CHECK(pipelineKey(plain) == pipelineKey(linked));
 }
+
+// F16 (ticket 02): the descriptor accepts 12 function constants and a 13th is a hard error.
+#include <stdexcept>
+
+TEST_CASE("pipeline desc: twelve constants are accepted") {
+    PipelineDesc d = baseDesc(); // two constants already set
+    for (u16 i = 2; i < 12; ++i) d.constant(static_cast<u16>(20 + i), ConstantType::UInt, i);
+    CHECK(d.constantCount == 12);
+    CHECK(d.constantCount == MAX_FUNCTION_CONSTANTS);
+    // All twelve are part of the key and its canonical string.
+    PipelineDesc other = d;
+    other.constants[11].bits += 1;
+    CHECK(pipelineKey(other) != pipelineKey(d));
+    CHECK(canonicalString(d).find("c31:u=11") != std::string::npos);
+}
+
+TEST_CASE("pipeline desc: the thirteenth constant throws and names function, index and limit") {
+    PipelineDesc d = baseDesc();
+    d.label = "forward";
+    for (u16 i = 2; i < 12; ++i) d.constant(static_cast<u16>(20 + i), ConstantType::UInt, i);
+    REQUIRE(d.constantCount == 12);
+    CHECK_THROWS_AS(d.constant(30, ConstantType::UInt, 1), std::logic_error);
+    CHECK(d.constantCount == 12); // not appended
+    try {
+        d.constant(30, ConstantType::UInt, 1);
+        FAIL("the thirteenth constant must throw");
+    } catch (const std::logic_error& e) {
+        const std::string what = e.what();
+        CHECK(what.find("PipelineDesc::constant") != std::string::npos);
+        CHECK(what.find("30") != std::string::npos);
+        CHECK(what.find("12") != std::string::npos);
+    }
+}
+
+TEST_CASE("pipeline key: constants 28 and 29 change the key, a descriptor that sets neither keeps its string") {
+    const PipelineDesc a = baseDesc();
+    CHECK(canonicalString(a) == "R|forward_vs|forward_fs|c0:u=7,c1:b=1|o0=BGRA8Srgb/none/F");
+    PipelineDesc t = baseDesc();
+    t.constant(28, ConstantType::UInt, 1);
+    CHECK(pipelineKey(t) != pipelineKey(a));
+    CHECK(canonicalString(t) == "R|forward_vs|forward_fs|c0:u=7,c1:b=1,c28:u=1|o0=BGRA8Srgb/none/F");
+    PipelineDesc dd = baseDesc();
+    dd.constant(29, ConstantType::UInt, 1);
+    CHECK(pipelineKey(dd) != pipelineKey(a));
+    CHECK(pipelineKey(dd) != pipelineKey(t));
+}

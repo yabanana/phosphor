@@ -101,6 +101,21 @@ PHOSPHOR_GPU_CONSTANT u32 MB_B_SUMS      = 12; // u32[candidateGroups * 3]
 PHOSPHOR_GPU_CONSTANT u32 MB_B_LIST      = 13; // GPUMeshletCandidate[capacity]
 PHOSPHOR_GPU_CONSTANT u32 MB_BIND_COUNT  = 14;
 
+// F16 (ticket 02): the transparent candidate / phase-B kernels extend the same table; the base kernels keep MB_BIND_COUNT = 14.
+// The tables of the transparent kernels are created with MB_T_BIND_COUNT (08).
+PHOSPHOR_GPU_CONSTANT u32 MB_T_RANGE      = 14; // one GPUMeshletDrawRange
+PHOSPHOR_GPU_CONSTANT u32 MB_T_ARGS       = 15; // u32[6]: object grid, then direct 2D mesh grid
+PHOSPHOR_GPU_CONSTANT u32 MB_T_CANDIDATES = 16; // GPUMeshletCandidate[candidateCapacity]
+PHOSPHOR_GPU_CONSTANT u32 MB_T_COUNTERS   = 17; // GPUTransparentCounters
+PHOSPHOR_GPU_CONSTANT u32 MB_T_ORDER      = 18; // u32[2 * slotCapacity]: (key, slot) pairs (ticket 11)
+PHOSPHOR_GPU_CONSTANT u32 MB_T_PREFIX     = 19; // u32[slotCapacity]: exclusive meshlet prefix in sorted order (11)
+PHOSPHOR_GPU_CONSTANT u32 MB_T_ADMITTED   = 20; // u32[slotCapacity] by scene-store slot, 0 = skipped by the 4 M cap (12)
+PHOSPHOR_GPU_CONSTANT u32 MB_T_BIND_COUNT = 21;
+/// Most transparent slots the sort of ticket 11 orders.
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_SORT_MAX = 2048;
+// MB_GROUP_SUMS layout while the transparent list is enabled: u32[groupCount x 5] = [0, 3g) opaque class triples (unchanged), [3g, 4g)
+// transparent meshlet sums (08), [4g, 5g) visible transparent slot counts (11); 12 adds no channel.
+
 // --- Argument-table slots: mesh-path draws (object + mesh + fragment) ----------
 // The fragment shader is forward_fs: slots 0, 3, 4, 5 as the forward pass.
 PHOSPHOR_GPU_CONSTANT u32 MR_FRAME      = 0;  // FrameConstants
