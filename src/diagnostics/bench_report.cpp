@@ -1,5 +1,7 @@
 #include "diagnostics/bench_report.h"
 
+#include "diagnostics/f16_report_state.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -207,6 +209,68 @@ static std::string lightingToJson(const LightingReport& l) {
         ", \"volume_oracle\": \""+jsonEscape(l.volumeOracle)+"\"}";
 }
 
+// F16 (schema 13, ticket 03).  Each object is emitted only when its `present` flag is set; `memory` always.
+static std::string jsonBool(bool v) { return v ? "true" : "false"; }
+static std::string jsonStr(const std::string& s) { return "\"" + jsonEscape(s) + "\""; }
+static std::string jsonNum(u64 v) { return std::to_string(static_cast<unsigned long long>(v)); }
+
+static std::string transparencyToJson(const TransparencyReport& t) {
+    if (!t.present) return {};
+    return ",\n  \"transparency\": {\"present\": true, \"requested\": " + jsonBool(t.requested) + ", \"effective\": " + jsonBool(t.effective) +
+        ", \"reason\": " + jsonStr(t.reason) + ", \"transmission_requested\": " + jsonStr(t.transmissionRequested) +
+        ", \"transmission_effective\": " + jsonStr(t.transmissionEffective) + ", \"pass_present\": " + jsonBool(t.passPresent) +
+        ", \"rows\": " + jsonNum(t.rows) + ", \"tile_width\": " + jsonNum(t.tileWidth) + ", \"tile_height\": " + jsonNum(t.tileHeight) +
+        ", \"blended_instances_last\": " + jsonNum(t.blendedInstancesLast) +
+        ", \"held_blend_materials_last\": " + jsonNum(t.heldBlendMaterialsLast) +
+        ", \"deferred_frames_total\": " + jsonNum(t.deferredFramesTotal) +
+        ", \"covered_pixels_last\": " + jsonNum(t.coveredPixelsLast) + ", \"overflow_pixels_last\": " + jsonNum(t.overflowPixelsLast) +
+        ", \"overflow_pixels_max\": " + jsonNum(t.overflowPixelsMax) + ", \"triangles_last\": " + jsonNum(t.trianglesLast) +
+        ", \"capped_triangles\": " + jsonNum(t.cappedTriangles) + ", \"capped_instances\": " + jsonNum(t.cappedInstances) +
+        ", \"capped_frames_total\": " + jsonNum(t.cappedFramesTotal) + ", \"unsorted_frames_total\": " + jsonNum(t.unsortedFramesTotal) +
+        ", \"deferred_draws\": " + jsonNum(t.deferredDraws) + ", \"pyramid_levels\": " + jsonNum(t.pyramidLevels) +
+        ", \"pyramid_width\": " + jsonNum(t.pyramidWidth) + ", \"pyramid_height\": " + jsonNum(t.pyramidHeight) +
+        ", \"pyramid_bytes\": " + jsonNum(t.pyramidBytes) + ", \"pyramid_deferred_frames_total\": " + jsonNum(t.pyramidDeferredFramesTotal) +
+        ", \"opaque_depth_bytes\": " + jsonNum(t.opaqueDepthBytes) +
+        ", \"opaque_depth_deferred_frames_total\": " + jsonNum(t.opaqueDepthDeferredFramesTotal) +
+        ", \"raster_transport_materials\": " + jsonNum(t.rasterTransportMaterials) +
+        ", \"raster_transport_instances\": " + jsonNum(t.rasterTransportInstances) + "}";
+}
+
+static std::string particlesToJson(const ParticlesReport& p) {
+    if (!p.present) return {};
+    return ",\n  \"particles\": {\"present\": true, \"requested\": " + jsonBool(p.requested) + ", \"effective\": " + jsonBool(p.effective) +
+        ", \"reason\": " + jsonStr(p.reason) + ", \"sort\": " + jsonBool(p.sort) + ", \"capacity\": " + jsonNum(p.capacity) +
+        ", \"support\": " + jsonStr(p.support) + ", \"approximation\": " + jsonStr(p.approximation) +
+        ", \"alive_last\": " + jsonNum(p.aliveLast) + ", \"spawned_total\": " + jsonNum(p.spawnedTotal) +
+        ", \"dropped_total\": " + jsonNum(p.droppedTotal) + ", \"steps_total\": " + jsonNum(p.stepsTotal) +
+        ", \"first_step_frame\": " + jsonNum(p.firstStepFrame) + ", \"deferred_frames_total\": " + jsonNum(p.deferredFramesTotal) +
+        ", \"checks\": " + jsonNum(p.checks) + ", \"check_failures\": " + jsonNum(p.checkFailures) +
+        ", \"sorted\": " + jsonBool(p.sorted) + ", \"slices\": " + jsonNum(p.slices) + ", \"drawn_last\": " + jsonNum(p.drawnLast) +
+        ", \"collided_total\": " + jsonNum(p.collidedTotal) + "}";
+}
+
+static std::string decalsToJson(const DecalsReport& d) {
+    if (!d.present) return {};
+    return ",\n  \"decals\": {\"present\": true, \"requested\": " + jsonBool(d.requested) + ", \"effective\": " + jsonBool(d.effective) +
+        ", \"inactive_reason\": " + jsonStr(d.inactiveReason) + ", \"support\": " + jsonStr(d.support) +
+        ", \"approximation\": " + jsonStr(d.approximation) + ", \"count_last\": " + jsonNum(d.countLast) +
+        ", \"tiles_touched_last\": " + jsonNum(d.tilesTouchedLast) + ", \"dropped_last\": " + jsonNum(d.droppedLast) +
+        ", \"rejected_last\": " + jsonNum(d.rejectedLast) + ", \"deferred_frames_total\": " + jsonNum(d.deferredFramesTotal) +
+        ", \"unapplied_overflow_frames_total\": " + jsonNum(d.unappliedOverflowFramesTotal) +
+        ", \"checks\": " + jsonNum(d.checks) + ", \"check_failures\": " + jsonNum(d.checkFailures) + "}";
+}
+
+static std::string memoryToJson(const MemoryReport& m) {
+    std::string out = ",\n  \"memory\": {\"categories\": {";
+    for (u32 i = 0; i < MEMORY_CATEGORY_COUNT; ++i) {
+        const MemoryCategoryReport& c = m.categories[i];
+        if (i != 0) out += ", ";
+        out += std::string("\"") + f16MemoryCategoryKey(static_cast<MemoryCategory>(i)) + "\": {\"bytes_last\": " + jsonNum(c.bytesLast) +
+               ", \"count_last\": " + jsonNum(c.countLast) + ", \"bytes_max\": " + jsonNum(c.bytesMax) + "}";
+    }
+    return out + "}}";
+}
+
 std::string reportToJson(const BenchReport& r) {
     const std::string bench  = jsonEscape(r.bench);
     const std::string device = jsonEscape(r.device);
@@ -355,8 +419,12 @@ std::string reportToJson(const BenchReport& r) {
     return head + "  \"frame_ms\": " + summaryToJson(r.frameMs) + ",\n" + "  \"cpu_ms\": " + summaryToJson(r.cpuMs) +
            ",\n" + "  \"gpu_ms\": " + summaryToJson(r.gpuMs) + ",\n" + "  \"wait_ms\": " + summaryToJson(r.waitMs) +
            (r.pipelinesJson.empty() ? std::string() : ",\n  \"pipelines\": " + r.pipelinesJson) + ",\n" + timing +
+           // F16 `memory` is in every report; placed before the optional objects so that, as for every older object, a report that
+           // lacks a later optional object is a prefix of one that has it (tests/test_launch_options.cpp: the v4 prefix check).
+           memoryToJson(r.memory) +
            graph + scene + phases + hardware + meshlets + rendering + rtToJson(r.rt) +
            (r.lighting.present ? lightingToJson(r.lighting) : std::string()) +
+           transparencyToJson(r.transparency) + particlesToJson(r.particles) + decalsToJson(r.decals) +
            (r.denoisedFixtureJson.empty()?std::string():",\n  \"denoised_fixture\": "+r.denoisedFixtureJson) +
            (r.materialsJson.empty() ? std::string() : ",\n  \"materials\": " + r.materialsJson) +
            (r.subsurfaceJson.empty() ? std::string() : ",\n  \"subsurface\": " + r.subsurfaceJson) + "\n}\n";

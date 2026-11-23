@@ -10,7 +10,7 @@
 // ENCODINGS handled without a feature of their own (emissive_strength,
 // texture_transform), plus the extensions the loader does not understand.
 // Printed as a `MATERIALS` log line (per-material detail at debug level) and
-// written into the benchmark report JSON (`phosphor.materials.v2`).  Portable.
+// written into the benchmark report JSON (`phosphor.materials.v3`).  Portable.
 
 #include "core/types.h"
 #include "renderer/material_description.h"
@@ -43,6 +43,16 @@ struct MaterialSupportTable {
     FeatureSupportEntry textureTransformPerSlot; // F15.1 (ticket 22): per-slot transforms evaluated on the GPU
     FeatureSupportEntry punctualLights;     // KHR_lights_punctual (asset level, imported by the loader; spot falloff declared)
     FeatureSupportEntry unlit;              // KHR_materials_unlit (lowered onto the emission path, F15 closure)
+    // F16 (ticket 03): declared approximations of the transparency, particle and decal systems, `;`-separated ids.  Named members, not
+    // `MaterialFeature` values (those mirror GPU constants).  Listed per material by 06 (alphaBlend), 24 (rasterTransport), 29 (dispersion).
+    FeatureSupportEntry alphaBlend;
+    FeatureSupportEntry rasterTransport;
+    FeatureSupportEntry dispersion;
+    /// Systems that are not materials: reported in the `"systems"` array of the materials JSON and in the report objects.
+    struct Systems {
+        FeatureSupportEntry particles;
+        FeatureSupportEntry decals;
+    } systems;
 };
 
 /// The table of this build.

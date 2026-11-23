@@ -690,7 +690,7 @@ TEST_CASE("support report: summary line, detail and JSON") {
 
     const auto json = nlohmann::json::parse(supportToJson(reports, assetUnknown));
     CHECK(json.at("count") == 2);
-    CHECK(json.at("schema") == "phosphor.materials.v2");
+    CHECK(json.at("schema") == "phosphor.materials.v3");
     CHECK(json.at("features").at("unsupported") == 0);
     CHECK(json.at("features").at("approximated") == 3);
     CHECK(json.at("features").at("implemented") == 0);

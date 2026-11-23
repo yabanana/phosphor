@@ -52,6 +52,7 @@ add_library(phosphor_core STATIC
     src/core/file_watcher.cpp
     src/core/input.cpp
     src/core/launch_options.cpp
+    src/core/launch_options_f16.cpp
     src/core/memory/linear_ring.cpp
     src/core/memory/memory_budget.cpp
     src/core/memory/tlsf_allocator.cpp
@@ -59,6 +60,7 @@ add_library(phosphor_core STATIC
     src/core/timer.cpp
     src/core/worker_pool.cpp
     src/diagnostics/bench_report.cpp
+    src/diagnostics/f16_report_state.cpp
     src/diagnostics/frame_stats.cpp
     src/diagnostics/frame_trace.cpp
     src/diagnostics/overlay_math.cpp
