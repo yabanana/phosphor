@@ -2,9 +2,11 @@
 
 ## Status
 
-`blocked`, for a harness reason only; the code and tests of steps 1 and 2 are complete and verified on the CPU (see "Ready-script output").
+`written`: `python3 -I tools/f16_ticket_ready.py 03` is GREEN at `9e9e046c9b` (output at the end). Two changes since the first report:
+the brief was corrected by Opus (the two pinned test files are now in `allow`), and commit `9e9e046c` fixes three clang-tidy findings without behaviour
+change (`from_chars` on a `std::string` copy in `parseUnsigned` and in the test reader; `id.value_or(0)` in the capture-id test).
 
-**Reason.** `python3 -I tools/f16_ticket_ready.py 03` stops at item 1 (scope) with `tests/test_bench_report.cpp: not in the brief allow list` and
+**Earlier block (resolved by the brief fix).** `python3 -I tools/f16_ticket_ready.py 03` stops at item 1 (scope) with `tests/test_bench_report.cpp: not in the brief allow list` and
 `tests/test_gltf_materials.cpp: not in the brief allow list`. The two files are exactly the brief's `allow_test_change` entries (item 13: the
 three pin lines), but `Ready.check_scope` (`tools/f16_ticket_ready.py`, the `elif path not in allow` branch) tests a changed path against `allow`
 only; `allow_test_change` is consulted afterwards, for files that passed the allow check. The brief's `allow` list does not contain the two
@@ -115,3 +117,20 @@ Checks run by hand with the allowed commands, at the code commit `96e4208e` (the
 - `ctest --test-dir build/f16-writer-asan -R '^phosphor_tests$'`: passed (ASan + UBSan).
 - `build/f16-writer/tests/phosphor_tests -tc='F16 03*'`: 34 test cases, 1686 assertions, all passed.
 Not run (the script runs them after scope): trap lint and clang-tidy on the added lines, the registration/execution check of the junit.
+
+### Final run (after the brief fix and the tidy fixes)
+
+`python3 -I tools/f16_ticket_ready.py 03`, log `build/ready-green2.log`:
+
+```
+f16_ticket_ready: 00:21:27 lint: bash tools/f16_trap_lint.sh --base
+f16_ticket_ready: 00:21:32 tidy: bash tools/f16_tidy_diff.sh --base
+f16_ticket_ready: 00:22:41 build: bash tools/f16_build.sh f16-writer
+f16_ticket_ready: 00:22:47 build: bash tools/f16_build.sh f16-writer-asan
+f16_ticket_ready: 00:22:51 ctest release
+f16_ticket_ready: 00:27:20 ctest asan
+f16_ticket_ready: 00:30:23 shaders: bash tools/syntax_check_macos.sh
+f16_ticket_ready 03: GREEN at 9e9e046c9b
+```
+
+The earlier "RED at scope" output above is superseded. The first run's trap lint and tidy gaps are closed (both ran and passed).
