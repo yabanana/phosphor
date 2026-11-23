@@ -3,6 +3,7 @@
 #include "core/launch_options.h"
 #include "core/types.h"
 #include "diagnostics/bench_report.h"
+#include "diagnostics/f16_report_state.h"
 #include "diagnostics/frame_trace.h"
 #include "diagnostics/pass_timings.h"
 #include "diagnostics/tracy_gpu.h"
@@ -239,6 +240,7 @@ private:
         u32 queueOverflow    = 0;
         void reserve(u32 frames);
     } sceneSamples_;
+    F16MemorySamples f16Memory_; // F16 ticket 03 (report schema 13 `memory`): GpuMemory per category over the measured frames
     std::array<u64, 3> slotFrame_{~0ull, ~0ull, ~0ull}; // frame index last submitted per slot
     std::array<bool, 3> slotReflectionRecorded_{}; // producer recorded in this submitted slot
     std::array<bool, 3> slotMeasured_{};                // ... and whether it was a measured frame

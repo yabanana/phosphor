@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <json.hpp>
 #include "app/engine.h"
+#include "core/launch_options_f16.h"
 #include "testbench/reflection_validation.h"
 #include "testbench/material_validation.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -404,7 +405,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     if(!options_.exportReference.empty())referenceSnapshot_=std::make_unique<ReferenceSnapshot>(*context_,*renderer_,options_.exportReference,options_.exportReferenceFrame,rt_.get());
     if(!options_.captureLinear.empty()||!options_.captureLinearSequence.empty()) {
         LinearCapture::Config capture;capture.path=options_.captureLinear;capture.sequence=options_.captureLinearSequence;
-        capture.frame=options_.captureLinearFrame;capture.every=options_.captureEvery;capture.accumulate=options_.captureLinearAccumulate;capture.scalar=options_.captureLinearSignal==3||options_.captureLinearSignal==7||options_.captureLinearSignal==9||options_.captureLinearSignal==12;
+        capture.frame=options_.captureLinearFrame;capture.every=options_.captureEvery;capture.accumulate=options_.captureLinearAccumulate;capture.scalar=options_.captureLinearSignal==3||options_.captureLinearSignal==7||options_.captureLinearSignal==9||options_.captureLinearSignal==12||captureSignalIsScalarF16(options_.captureLinearSignal);
         // Denoise history checkpoints exist only where the independent checks
         // are encoded (--debug-lighting, always passed by the F13/F14 runner);
         // product captures carry no history metadata.
@@ -425,7 +426,16 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                     }
                 return signals.dump();
             };
-        linearCapture_=std::make_unique<LinearCapture>(*context_,*pipelines_,std::move(capture));
+        if (const char* f16Signal = f16CaptureSignalName(options_.captureLinearSignal)) {
+            // F16 ticket 03: ids 13-20 parse, but no frame has a producer for them yet.  A capture whose producer is absent exits 1
+            // with the signal name before the first frame and creates no capture (never a black one).  The first user of each id
+            // (23, 23b, 38a) adds its producer branch to the selection in `frame()` and narrows this guard.
+            LOG_ERROR("linear capture signal %s has no producer in this frame", f16Signal);
+            exitCode_ = 1;
+            running_ = false;
+        } else {
+            linearCapture_=std::make_unique<LinearCapture>(*context_,*pipelines_,std::move(capture));
+        }
     }
     ecs_        = std::make_unique<ECS>();
     gpuScene_   = std::make_unique<GpuScene>();
@@ -873,6 +883,15 @@ void Engine::finishBenchmark() {
                          "analytic_lights_next_event_estimated_at_exits;not_composed_with_other_diffuse_lobes;stochastic_converges_over_frames;"
                          "walk_bounded_by_max_steps\"" : "") + "}";
     }
+    {
+        // F16 ticket 03: requested / effective state of the transparency, particle and decal objects (every report, both paths) and
+        // GpuMemory per category over the measured frames.
+        F16SceneFacts facts;
+        facts.visibilityPath = options_.visibility;
+        facts.rtActive = rt_ && rt_->active();
+        fillF16ReportState(options_, facts, report);
+        f16Memory_.fill(report.memory);
+    }
     report.gpuTiming        = timestamps_ != nullptr && timestamps_->enabled();
     report.gpuTimingUnfused = options_.gpuTimingUnfused;
     report.graph            = graphReport_;
@@ -1252,6 +1271,7 @@ void Engine::switchTestBench(TestBenchType type) {
                              static_cast<float>(std::max<u32>(context_->width(), 1)) / static_cast<float>(std::max<u32>(context_->height(), 1))};
     benchParams.materialOverridesPath = options_.materialOverridesPath;
     benchParams.terrainTexturesPath = options_.terrainTexturesPath;
+    benchParams.oitOrder = options_.debugOitOrder; // F16 ticket 03 (consumed by the transparency bench of 04)
     benchParams.materialToggleEvery=options_.materialToggleEvery;benchParams.transmissionMotion=options_.transmissionMotion;benchParams.materialMotion=options_.materialMotion;benchParams.materialScenario=options_.materialScene;benchParams.lightingScenario=options_.lightingScene;benchParams.reflectionScenario=options_.reflectionScene;
     benchParams.instances         = options_.sceneInstances;
     benchParams.localLightCount=options_.localLightCount;benchParams.areaLights=options_.areaLights;benchParams.stationaryLights=options_.stationaryLights;
@@ -2270,6 +2290,11 @@ void Engine::onSceneCounters(u32 slot) {
         for (const SceneBucket& b : store_->buckets()) offDraws += b.count > 0 ? 1u : 0u;
         ss.drawCommands.push_back(static_cast<float>(on ? lastCounters_.drawCommands : offDraws));
         ss.queueOverflow = std::max(ss.queueOverflow, lastCounters_.queueOverflow);
+        // F16 ticket 03: GpuMemory per category (CPU reads of the eight counters, no GPU access).
+        for (u32 category = 0; category < MEMORY_CATEGORY_COUNT; ++category) {
+            const GpuMemory::CategoryStats& stats = context_->memory().stats(static_cast<MemoryCategory>(category));
+            f16Memory_.sample(static_cast<MemoryCategory>(category), stats.bytes, stats.count);
+        }
     }
     slotFrame_[slot]    = ~0ull;
     slotReflectionRecorded_[slot]=false;

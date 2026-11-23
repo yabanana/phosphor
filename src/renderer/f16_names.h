@@ -6,6 +6,7 @@
 // ticket 03 (capture-signal and corruption ids) are re-exported here by #include when those
 // tickets land; this header never defines a second copy of them.
 // Portable (phosphor_core): no Metal or Apple headers.
+#include "core/capture_signals.h"
 #include "renderer/oit_layout.h"
 #include "renderer/transparency_bindings.h"
 

@@ -1,4 +1,5 @@
 #include "core/launch_options.h"
+#include "core/launch_options_f16.h"
 #include "renderer/gpu_types.h"
 #include "testbench/lighting_validation.h"
 #include "testbench/material_validation.h"
@@ -468,8 +469,9 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (*value == "id") out.debugMeshletsCorrupt = MeshletCorruption::Id;
             else if (*value == "depth") out.debugMeshletsCorrupt = MeshletCorruption::Depth;
             else if (*value == "count") out.debugMeshletsCorrupt = MeshletCorruption::Count;
+            else if (*value == "tcount") out.debugMeshletsCorrupt = MeshletCorruption::TCount; // F16 ticket 03
             else {
-                error = "--debug-meshlets-corrupt: expected id, depth or count, got '" + std::string(*value) + "'";
+                error = "--debug-meshlets-corrupt: expected id, depth, count or tcount, got '" + std::string(*value) + "'";
                 return false;
             }
         } else if (arg == "--rt") {
@@ -749,7 +751,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else if(*v=="indirect-diffuse-filtered")out.captureLinearSignal=8;else if(*v=="ao-filtered")out.captureLinearSignal=9;else if(*v=="specular-filtered")out.captureLinearSignal=10;
             else if(*v=="cloud-transmittance")out.captureLinearSignal=11;
             else if(*v=="reactive")out.captureLinearSignal=12;
-            else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered or reactive";return false;}
+            else if(const auto f16Signal=f16CaptureSignalId(*v))out.captureLinearSignal=*f16Signal; // F16 ticket 03: ids 13-20
+            else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal";return false;}
         } else if (arg == "--export-reference-frame") {
             if(!needCount(out.exportReferenceFrame))return false;
         } else if (arg == "--capture-linear-frame") {
@@ -1273,8 +1276,14 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                 start = comma + 1;
             }
         } else {
-            error = "unknown option " + std::string(arg);
-            return false;
+            // F16 ticket 03: the F16 lane parsers (core/launch_options_f16.cpp).
+            F16ArgReader f16Reader{needValue, needCount};
+            const F16ParseResult f16 = parseF16Option(arg, f16Reader, out, error);
+            if (f16 == F16ParseResult::Failed) return false;
+            if (f16 == F16ParseResult::NotMine) {
+                error = "unknown option " + std::string(arg);
+                return false;
+            }
         }
     }
     if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
@@ -1499,6 +1508,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         error = "--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh";
         return false;
     }
+    // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (core/launch_options_f16.cpp).
+    if (!validateF16Options(out, error)) return false;
     return true;
 }
 

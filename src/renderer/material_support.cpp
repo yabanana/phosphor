@@ -157,6 +157,98 @@ const MaterialSupportTable& currentSupportTable() {
         FeatureSupportEntry& volume = t.features[static_cast<u32>(MaterialFeature::Volume)];
         volume.level                = SupportLevel::Approximated;
         volume.approximation        = "beer_lambert_along_real_inside_segment_with_rt;rt_off_uses_thickness_hint;thickness_texture_ignored_with_rt;no_scattering";
+
+        // F16 (ticket 03): the frozen ids of the transparency, particle and decal systems (79 ids, each in exactly one entry; the ticket
+        // names the ticket that implements or first verifies each).  Ids are appended in the ticket's row order.
+        t.alphaBlend.level = SupportLevel::Approximated;
+        t.alphaBlend.approximation =
+            "blending_array_exact_up_to_4_fragments_per_pixel;"
+            "beyond_4_farthest_rows_merged_weakly_order_dependent_counted;"
+            "transparent_geometry_capped_at_4m_triangles_per_pass_excess_not_drawn_counted;"
+            "partial_render_flush_not_reproducible;"
+            "indexed_overflow_frames_not_sorted_back_to_front;"
+            "lighting_sun_one_unfiltered_shadow_ray;"
+            "local_lights_unshadowed_at_most_8_nearest;"
+            "no_restir_rt_reflections_probes_or_emissive_triangle_lights;"
+            "lite_shadow_rays_see_glass_opaque;"
+            "rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers;"
+            "textured_surfaces_use_raster_derivatives;"
+            "transparent_fragments_use_fast_resolve_module;"
+            "no_csm_shadow_from_blended_casters_on_transparent_fragments;"
+            "thin_subsurface_back_lobe_uses_own_front_irradiance;"
+            "no_aerial_perspective;"
+            "excluded_inside_or_above_cloud_layer;"
+            "invisible_to_reflection_gi_ao_fog_rays;"
+            "coverage_shadows_only_by_transmitted_shadow_rays_and_csm_transmittance_map;"
+            "blended_transmissive_casts_coverage_only;"
+            "blended_emissive_mesh_not_a_light;"
+            "csm_coverage_of_blended_casters_ignores_color0_alpha;"
+            "no_decals_on_blended_surfaces;"
+            "no_depth_or_motion_written;"
+            "lit_blended_surfaces_not_under_metalfx_temporal;"
+            "metalfx_temporal_denoised_composited_with_reactive_1;"
+            "runtime_blend_edit_held_until_pipelines_final_counted;"
+            "legacy_forward_path_renders_opaque;"
+            "csm_lookup_on_transparent_fragments_single_cascade_no_blend";
+        t.rasterTransport.level = SupportLevel::Approximated;
+        t.rasterTransport.approximation =
+            "one_refraction_at_entry_exit_from_thickness_hint_times_instance_scale;"
+            "one_pyramid_sample_roughness_lod;"
+            "no_transparents_in_the_refraction;"
+            "scalar_transmittance_for_what_is_behind;"
+            "refraction_samples_fogged_opaque_image_layer_adds_own_in_scatter;"
+            "thin_walled_closed_meshes_refract_on_both_faces;"
+            "composite_clamped_at_zero;"
+            "blend_alpha_is_coverage_on_raster_transport;"
+            "back_faces_of_volume_boundaries_discarded;"
+            "foreground_test_relative_view_depth_margin_0_001;"
+            "offscreen_exit_uses_declared_environment_edge_fade_0_05_inside_screen;"
+            "liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer;"
+            "liquid_depth_lookup_at_own_pixel_not_refracted_texel;"
+            "glass_opaque_to_ao_gi_fog_reflection_rays;"
+            "refused_with_metalfx_temporal_denoised;"
+            "not_validated_under_metalfx_temporal;"
+            "raster_transport_under_fog_measured_not_validated";
+        t.dispersion.level = SupportLevel::Approximated;
+        t.dispersion.approximation =
+            "three_pyramid_taps_per_channel_ior;"
+            "green_channel_decides_path_foreground_and_fade;"
+            "ignored_on_rt_transport_and_probes";
+        t.systems.particles.level = SupportLevel::Approximated;
+        t.systems.particles.approximation =
+            "collision_only_against_camera_visible_depth_thickness_window;"
+            "collision_resting_contact_tolerance_1mm_put_back_on_surface;"
+            "collision_against_tangent_plane_per_pixel;"
+            "no_shadows_cast;"
+            "not_in_tlas_reflections_or_gi;"
+            "not_light_sources;"
+            "no_local_light_di;"
+            "lighting_isotropic_no_normal;"
+            "sun_visibility_1_without_rt;"
+            "additive_particles_add_no_in_scatter;"
+            "additive_particles_do_not_raise_reactive_mask;"
+            "no_decals_on_particles;"
+            "no_motion_vectors;"
+            "not_drawn_on_legacy_forward_path;"
+            "full_pool_drops_counted";
+        t.systems.decals.level = SupportLevel::Approximated;
+        t.systems.decals.approximation =
+            "opaque_and_alpha_tested_receivers_only;"
+            "absent_at_secondary_rt_hits;"
+            "absent_on_legacy_forward_path;"
+            "feature_lobes_not_modified_by_decals;"
+            "volumetric_subsurface_walk_ignores_decal_base_color;"
+            "inactive_with_tile_resolve_or_adaptive_shading;"
+            "class_pipelines_compile_on_demand_with_material_binning;"
+            "at_most_64_excess_dropped_counted;"
+            "free_decals_under_hierarchy_or_motion_rejected_counted;"
+            "overflow_fragments_plane_from_triangle_derivatives;"
+            "decal_textures_isotropic_trilinear;"
+            "emissive_decal_not_a_light;"
+            "decal_emission_not_attenuated_by_coat;"
+            "decal_normal_not_applied_to_clearcoat_or_anisotropy_direction;"
+            "ddgi_irradiance_ignores_decal_normal;"
+            "no_reactive_rule_for_moving_decals_metalfx_temporal";
         return t;
     }();
     return table;
@@ -360,7 +452,7 @@ std::string supportToJson(const std::vector<MaterialSupportReport>& materials,
         return Json{{"implemented", c[0]}, {"approximated", c[1]}, {"unsupported", c[2]}};
     };
     Json root;
-    root["schema"] = "phosphor.materials.v2";
+    root["schema"] = "phosphor.materials.v3"; // v3 (F16 ticket 03): root `systems` (particles, decals); per-material keys are the v2 keys
     root["count"]  = materials.size();
     LevelCounts base{}, features{}, encodings{};
     Json list = Json::array();
@@ -394,6 +486,17 @@ std::string supportToJson(const std::vector<MaterialSupportReport>& materials,
     root["unknown_extensions"]       = unknown;
     root["asset_unknown_extensions"] = assetUnknown;
     root["materials"]                = std::move(list);
+    {
+        // F16: particles and decals are not materials; their declared approximations live in a systems section.
+        const MaterialSupportTable& table = currentSupportTable();
+        Json systems = Json::array();
+        const auto addSystem = [&](const char* name, const FeatureSupportEntry& entry) {
+            systems.push_back(Json{{"system", name}, {"support", supportLevelName(entry.level)}, {"approximation", entry.approximation}});
+        };
+        addSystem("particles", table.systems.particles);
+        addSystem("decals", table.systems.decals);
+        root["systems"] = std::move(systems);
+    }
     return root.dump(2);
 }
 
