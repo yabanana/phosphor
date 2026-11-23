@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """F16-B0: the ready script of a ticket (b0-spec §5.2; writer-protocol §5).
 
-Writers run it for feedback; the BINDING run is Opus's at merge, with this file and every tool it calls read from
-phase/f16 (`--canonical` re-executes the phase copy from a temporary directory), never from the writer's slot.
+Writers run it for feedback; the BINDING run is Opus's at merge: `--canonical` re-executes the phase/f16 copy of this
+file from a temporary directory together with the phase/f16 copies of the checking tools (CANONICAL_TOOLS: the trap
+lint, the tidy diff and their rules), never the writer slot's copies (the slot is cut at the brief base and misses later
+harness fixes: found at wave 3).  The builds and the syntax check run the slot's scripts, because they build the slot.
 
 Items, in order (the first failing item stops the run and is triaged):
   1 scope       clean tree, branch f16/<id>, brief base is an ancestor; the diff touches only the brief's `allow`
@@ -63,6 +65,26 @@ def stale_shader_inputs(repo, paths, metallib=WRITER_METALLIB):
         return inputs
     built = lib.stat().st_mtime_ns
     return [p for p in inputs if (Path(repo) / p).stat().st_mtime_ns > built]
+
+
+CANONICAL_TOOLS = ['tools/f16_trap_lint.sh', 'tools/semgrep/phosphor-traps.yml', 'tools/f16_tidy_diff.sh',
+                   'tools/clang-tidy/f16.clang-tidy']
+
+
+def materialize_tools(repo, phase_ref, dest):
+    """Write the phase_ref copies of CANONICAL_TOOLS under dest/tools; return dest/tools."""
+    for rel in CANONICAL_TOOLS:
+        text = subprocess.run(['git', '-C', str(repo), 'show', f'{phase_ref}:{rel}'], capture_output=True, text=True, check=True).stdout
+        target = Path(dest) / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    return Path(dest) / 'tools'
+
+
+def checking_tool(name):
+    """The path of a checking tool: the canonical phase copy when F16_READY_TOOLS is set, else the repository's."""
+    tools = os.environ.get('F16_READY_TOOLS')
+    return str(Path(tools) / name) if tools else f'tools/{name}'
 
 
 def junit_outcome(path):
@@ -315,8 +337,8 @@ def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None):
         return None if now == start_head else f'HEAD moved from {start_head[:10]} to {now[:10]} during the run; rerun at a fixed commit'
     steps = [r.check_scope, r.check_weakening]
     if not skip_build:
-        steps += [lambda: r.tool('lint', ['bash', 'tools/f16_trap_lint.sh', '--base', brief['base']], 'lint'),
-                  lambda: r.tool('tidy', ['bash', 'tools/f16_tidy_diff.sh', '--base', brief['base'], '--build-dir', 'build/f16-writer'], 'lint'),
+        steps += [lambda: r.tool('lint', ['bash', checking_tool('f16_trap_lint.sh'), '--base', brief['base']], 'lint'),
+                  lambda: r.tool('tidy', ['bash', checking_tool('f16_tidy_diff.sh'), '--base', brief['base'], '--build-dir', 'build/f16-writer'], 'lint'),
                   lambda: r.tool('build', ['bash', 'tools/f16_build.sh', 'f16-writer'], 'build-error'),
                   lambda: r.tool('build', ['bash', 'tools/f16_build.sh', 'f16-writer-asan'], 'build-error')]
     if red:
@@ -466,7 +488,28 @@ def self_test():
         (repo / 'build-fixture').rmdir()
         (repo / 'src/a.cpp').write_text('dirty\n')
         assert run_ready(repo, '06', brief, skip_build=True) == 1, 'negative control accepted: dirty tree'
-    print(f'f16_ticket_ready: valid change green; {len(cases) + 8} negative controls red')
+        # Canonical tools: the phase copy wins over the slot branch's copy (wave 3: a tidy fix on phase/f16 was ignored).
+        g('checkout', '-q', '-f', 'phase/f16')
+        for rel in CANONICAL_TOOLS:
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(f'phase {rel}\n')
+        g('add', '-A')
+        g('commit', '-q', '-m', 'phase tools')
+        g('checkout', '-q', '-f', '-B', 'f16/06', base)
+        for rel in CANONICAL_TOOLS:
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(f'slot {rel}\n')
+        tools = materialize_tools(repo, 'phase/f16', Path(folder) / 'canon')
+        for rel in CANONICAL_TOOLS:
+            assert (tools.parent / rel).read_text() == f'phase {rel}\n', f'canonical tool not from phase: {rel}'
+        old = os.environ.get('F16_READY_TOOLS')
+        os.environ['F16_READY_TOOLS'] = str(tools)
+        assert checking_tool('f16_tidy_diff.sh') == str(tools / 'f16_tidy_diff.sh'), 'canonical tidy path'
+        del os.environ['F16_READY_TOOLS']
+        assert checking_tool('f16_tidy_diff.sh') == 'tools/f16_tidy_diff.sh', 'negative control: no canonical tools'
+        if old is not None:
+            os.environ['F16_READY_TOOLS'] = old
+    print(f'f16_ticket_ready: valid change green; {len(cases) + 9} negative controls red; canonical tools from phase')
 
 
 def main():
@@ -490,7 +533,8 @@ def main():
         for name in ('f16_ticket_ready.py', 'f16_brief.py'):
             text = subprocess.run(['git', '-C', str(repo), 'show', f'{args.phase_ref}:tools/{name}'], capture_output=True, text=True, check=True).stdout
             (temp / name).write_text(text)
-        env = {**os.environ, 'F16_READY_CANONICAL': '1'}
+        tools = materialize_tools(repo, args.phase_ref, temp / 'phase')
+        env = {**os.environ, 'F16_READY_CANONICAL': '1', 'F16_READY_TOOLS': str(tools)}
         argv = [sys.executable, '-I', str(temp / 'f16_ticket_ready.py'), args.ticket, '--repo', str(repo)]
         argv += ['--red'] * args.red + ['--skip-build'] * args.skip_build
         code = subprocess.run(argv, env=env).returncode

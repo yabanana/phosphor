@@ -29,11 +29,14 @@ tidy="$llvm/bin/clang-tidy"
 tidy_diff="$llvm/share/clang/clang-tidy-diff.py"
 [ -x "$tidy" ] && [ -f "$tidy_diff" ] || { echo "f16_tidy_diff: clang-tidy not found under '$llvm' (brew install llvm)" >&2; exit 2; }
 
+# The clang-tidy configuration is the one next to this script (the canonical ready run executes the phase/f16 copy of the
+# script and its configuration from a temporary directory against a writer slot); the repository is the current one.
+config="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/clang-tidy/f16.clang-tidy"
 root="$(git rev-parse --show-toplevel)" || { echo "f16_tidy_diff: not inside a git repository" >&2; exit 2; }
 cd "$root"
 build_dir="$(cd "$build_dir" 2>/dev/null && pwd)" || { echo "f16_tidy_diff: build dir does not exist" >&2; exit 2; }
 [ -f "$build_dir/compile_commands.json" ] || { echo "f16_tidy_diff: $build_dir/compile_commands.json missing" >&2; exit 2; }
-[ -f "$root/tools/clang-tidy/f16.clang-tidy" ] || { echo "f16_tidy_diff: $root/tools/clang-tidy/f16.clang-tidy missing" >&2; exit 2; }
+[ -f "$config" ] || { echo "f16_tidy_diff: $config missing" >&2; exit 2; }
 if [ -z "$base" ]; then
     base="$(git merge-base HEAD phase/f16)" || { echo "f16_tidy_diff: cannot compute merge-base HEAD phase/f16 (use --base)" >&2; exit 2; }
 fi
@@ -56,7 +59,7 @@ fi
 
 status=0
 printf '%s\n' "$diff_text" | python3 -I "$tidy_diff" -p1 -path "$build_dir" -clang-tidy-binary "$tidy" \
-    -config-file "$root/tools/clang-tidy/f16.clang-tidy" -quiet -hide-progress >"$out" 2>"$err" || status=$?
+    -config-file "$config" -quiet -hide-progress >"$out" 2>"$err" || status=$?
 
 # Diagnostics on added lines: `file:line:col: warning|error: ...`.
 if grep -Eq '^[^ ]+:[0-9]+:[0-9]+: (warning|error):' "$out"; then
