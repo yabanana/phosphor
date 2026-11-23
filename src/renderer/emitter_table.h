@@ -1,0 +1,81 @@
+#pragma once
+
+// F16.3 (ticket 30): the emitter table.  Every step, EmitterTable::sync turns the ParticleEmitterComponents of the ECS
+// into one GPUEmitter per slot (stable slots, generations, spawn counts, birth counters) that ticket 31a uploads and
+// the CPU re-simulator (renderer/particle_resim.h) reads.  Portable: no Metal header.
+//
+// Slots.  An emitter keeps its slot while its entity (same incarnation) keeps the component.  The lowest free slot is
+// given to a new entity (new entities of one sync in ascending EntityID order).  A slot whose entity lost the
+// component or was destroyed becomes invalid (flags without EMITTER_FLAG_VALID, no spawns) and its generation is
+// bumped; a slot whose entity id was recycled (a new incarnation), or whose component was removed and added again
+// within one ECS frame (ComponentChanges::removed), is rebound in place: generation bumped, emit clock and birth
+// counter restarted.  The table never shrinks: the span always covers every slot used so far, invalid ones included.
+// Call sync at most once per ECS frame (before ECS::endFrame): the `removed` list is consulted on every call.
+//
+// Spawn clock (step contract rule 5 and 6): emitTime += double(dt) on a step with dt > 0 only, spawnCount =
+// floor(rate * emitTime) - emitted.  A call with dt <= 0 (pause, or a frame in which no step runs) keeps every emit
+// clock and spawns nothing.
+//
+// Allocation: the containers grow only when a slot is added (high-water mark of the slot count) or an entity is bound;
+// a sync that finds an unchanged ECS allocates nothing (O7).
+
+#include "renderer/gpu_types.h"
+#include "scene/ecs.h"
+
+#include <cstddef>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+namespace phosphor {
+
+class EmitterTable {
+public:
+    /// Capacities of every growing member, to prove that a warm sync allocates nothing.
+    struct Capacities {
+        size_t emitters = 0;
+        size_t slots = 0;
+        size_t fresh = 0;
+        size_t map = 0; // bucket count of the entity -> slot map
+        friend bool operator==(const Capacities&, const Capacities&) = default;
+    };
+
+    /// Rebuilds the table from `ecs` (const access: registers and marks nothing).  `dt` in seconds, <= 0 = no step.
+    /// Returns the table in slot order; valid until the next sync.
+    std::span<const GPUEmitter> sync(const ECS& ecs, float dt);
+
+    [[nodiscard]] std::span<const GPUEmitter> emitters() const { return emitters_; }
+    /// Sum of spawnCount over the slots (the GPUParticleParams::totalSpawn of this step).
+    [[nodiscard]] u32 totalSpawn() const { return totalSpawn_; }
+    /// Slot of an entity, ~0u when it has none.
+    [[nodiscard]] u32 slotOf(EntityID entity) const;
+    /// Emit clock of a slot (s) and the number of births it has consumed (dropped ones included).
+    [[nodiscard]] double emitTime(u32 slot) const { return slots_.at(slot).emitTime; }
+    [[nodiscard]] u64    emitted(u32 slot) const { return slots_.at(slot).emitted; }
+    /// Emitters that found no free slot (more than PARTICLE_EMITTER_SLOTS), skipped.
+    [[nodiscard]] u32 unslotted() const { return unslotted_; }
+    [[nodiscard]] Capacities capacities() const;
+
+private:
+    struct SlotState {
+        EntityID entity = INVALID_ENTITY;
+        u32      incarnation = 0;
+        bool     used = false;
+        bool     rebind = false;
+        double   emitTime = 0.0;
+        u64      emitted = 0;
+    };
+
+    void   release(u32 slot);
+    void   bind(u32 slot, EntityID entity, u32 incarnation);
+    u32    allocate();
+
+    std::vector<GPUEmitter>            emitters_;
+    std::vector<SlotState>             slots_;
+    std::unordered_map<EntityID, u32>  entityToSlot_;
+    std::vector<EntityID>              fresh_;
+    u32                                totalSpawn_ = 0;
+    u32                                unslotted_ = 0;
+};
+
+} // namespace phosphor

@@ -94,6 +94,33 @@ struct LightComponent {
     u32       shadowMapIndex = ~0u;
 };
 
+// F16.3 (ticket 30): a particle emitter.  The authored parameters of GPUEmitter plus the spawn `rate`; the emitter
+// frame (origin, orientation, mirroring) is the entity's TransformComponent::worldMatrix, local +Z being the emission
+// axis.  renderer/emitter_table.h turns the components into the emitter table (stable slots and generations).
+struct ParticleEmitterComponent {
+    u32       shape = 0;                          // EMITTER_SHAPE_* (POINT 0, SPHERE 1, BOX 2, DISC 3)
+    glm::vec3 shapeExtent{0.0f};                  // BOX half extents; SPHERE and DISC radius in x
+    glm::vec3 velocity{0.0f, 0.0f, 1.0f};         // emitter space: xy drift, z speed along the emission axis, m/s
+    float     spreadAngle = 0.0f;                 // cone half angle in [0, pi/2], rad
+    float     rate = 0.0f;                        // particles per second
+    float     lifetimeMin = 1.0f;                 // s
+    float     lifetimeMax = 1.0f;                 // s
+    float     gravityScale = 1.0f;
+    float     drag = 0.0f;                        // 1/s
+    float     sizeStart = 0.05f;                  // radius at birth, m
+    float     sizeEnd = 0.05f;
+    float     restitution = 0.0f;
+    float     collisionThickness = 0.0f;          // m
+    glm::vec4 colorStart{1.0f};                   // linear colour, opacity
+    glm::vec4 colorEnd{1.0f};
+    float     emissiveStrength = 0.0f;
+    float     speedJitter = 0.0f;                 // relative, [0, 1]
+    float     sizeJitter = 0.0f;                  // relative, [0, 1]
+    float     softDistance = 0.0f;                // m, 0 = no soft fade
+    u32       seed = 1;
+    u32       flags = 0;                          // EMITTER_FLAG_ADDITIVE | COLLIDE_DEPTH | LIT (VALID is set by the table)
+};
+
 struct CameraComponent {
     float fovY      = glm::radians(60.0f);
     float nearPlane = 0.1f;
