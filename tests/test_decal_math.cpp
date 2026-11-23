@@ -218,7 +218,8 @@ TileSweep sweepTiles(u32 seed, u32 shrink, u32* nearCrossing, u32* eyeInside, u3
 TEST_CASE("36 item 4: decalLocal inverts the box matrix, decalInside agrees with the double reference") {
     std::mt19937 rng(1);
     double maxError = 0.0, maxError01 = 0.0, maxError02 = 0.0;
-    u32 above = 0, samples = 0;
+    u32 above = 0, samples = 0, aboveTolerance = 0;
+    double maxRatio = 0.0;
     u32 insideChecked = 0, insideMismatch = 0;
     for (u32 b = 0; b < 10000; ++b) {
         dvec3 scale = randomScale(rng, 0.05, 5.0);
@@ -242,6 +243,10 @@ TEST_CASE("36 item 4: decalLocal inverts the box matrix, decalInside agrees with
             if (minScale >= 0.2) maxError02 = std::max(maxError02, e);
             ++samples;
             if (e > 2e-5) ++above;
+            // Owner decision W4-R5: per-sample tolerance 2e-5 * max(1, 0.1 / s_min).
+            const double tolerance = 2e-5 * std::max(1.0, 0.1 / minScale);
+            maxRatio = std::max(maxRatio, e / tolerance);
+            if (e > tolerance) ++aboveTolerance;
             const dvec3 c = ref;
             const bool boundary = (std::abs(std::abs(c.x) - 0.5) <= 1e-4) || (std::abs(std::abs(c.y) - 0.5) <= 1e-4) ||
                                   (std::abs(std::abs(c.z) - 0.5) <= 1e-4);
@@ -253,7 +258,8 @@ TEST_CASE("36 item 4: decalLocal inverts the box matrix, decalInside agrees with
     }
     MESSAGE("max |decalLocal - double reference| = " << maxError << " (" << above << " of " << samples << " samples above 2e-5; max "
             << maxError01 << " for min scale >= 0.1, " << maxError02 << " for min scale >= 0.2)");
-    CHECK(maxError <= 2e-5);
+    MESSAGE("largest error / tolerance = " << maxRatio << ", samples above their tolerance: " << aboveTolerance);
+    CHECK(aboveTolerance == 0);
     CHECK(insideChecked > 100000);
     CHECK(insideMismatch == 0);
 }
