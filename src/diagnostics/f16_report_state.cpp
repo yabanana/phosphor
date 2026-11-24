@@ -17,15 +17,6 @@ static_assert(static_cast<u32>(MemoryCategory::Geometry) == 0 && static_cast<u32
                   static_cast<u32>(MemoryCategory::RayTracing) == 6 && static_cast<u32>(MemoryCategory::Other) == 7,
               "kMemoryCategoryKeys follows the MemoryCategory order");
 
-const char* supportName(SupportLevel level) {
-    switch (level) {
-    case SupportLevel::Implemented: return "Implemented";
-    case SupportLevel::Approximated: return "Approximated";
-    case SupportLevel::Unsupported: break;
-    }
-    return "Unsupported";
-}
-
 } // namespace
 
 F16SceneFacts f16FactsFromOptions(const LaunchOptions& options) {
@@ -55,7 +46,7 @@ void fillF16ReportState(const LaunchOptions& o, const F16SceneFacts& facts, Benc
         p.sort = o.particleSort;
         p.capacity = o.particleCapacity;
         const FeatureSupportEntry& entry = currentSupportTable().systems.particles;
-        p.support = supportName(entry.level);
+        p.support = supportLevelName(entry.level); // the string of the materials JSON systems[].support
         p.approximation = entry.approximation;
     }
     {
@@ -66,7 +57,7 @@ void fillF16ReportState(const LaunchOptions& o, const F16SceneFacts& facts, Benc
                            : o.adaptiveShading ? "adaptive shading" : "";
         d.effective = d.inactiveReason.empty();
         const FeatureSupportEntry& entry = currentSupportTable().systems.decals;
-        d.support = supportName(entry.level);
+        d.support = supportLevelName(entry.level); // the string of the materials JSON systems[].support
         d.approximation = entry.approximation;
     }
 }

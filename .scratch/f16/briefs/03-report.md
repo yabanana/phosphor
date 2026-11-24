@@ -134,3 +134,23 @@ f16_ticket_ready 03: GREEN at 9e9e046c9b
 ```
 
 The earlier "RED at scope" output above is superseded. The first run's trap lint and tidy gaps are closed (both ran and passed).
+
+## Merge-review fixes (items 15-18)
+
+No deviation from brief items 15-18.
+
+- **Item 15, `52c59959`.** `src/app/engine.cpp:436` sets the new member `captureGuardFailed_` (`src/app/engine.h:338`) next to `exitCode_ = 1; running_ = false;` when the guard fires for ids 13-20.
+  `Engine::run()` returns at `engine.cpp:598` right after the transient/memory-stress blocks, so the guard path never reaches `beginGpuTimeCapture` (the warmup-0 branch),
+  the frame loop, `finishBenchmark()`, the benchmark report or the BENCH line, and does not wait on GPU timing. Exit code 1 and the `LOG_ERROR("linear capture signal %s has no
+  producer in this frame")` line (logged at construction, unchanged) stay. Shown by: gate `03-CAPTURE-GUARD` (GPU, Opus: exit 1, no PFM, the log line; a report-less run is the new
+  expectation). No CPU test: the path lives in the Metal engine, which the writer build compiles but cannot run.
+- **Item 16, `c97fcf88`.** `tests/test_f16_report.cpp:196-205`: the gate 3 control is now a test-local lambda `particleRuleWithoutM10` (the particle reason rule of `fillF16ReportState`
+  with the "transparency off" branch removed); it must give `effective == true` / empty reason for the `--transparency off` options and differ from the real report. The decals
+  duplicate at `tests/test_f16_options.cpp:750` (`CHECK_FALSE(!parseArgs(...))`) became a real refusal control: `--decals maybe --tile-resolve` must be refused and the error must name `--decals`.
+- **Item 17, `c97fcf88`.** `src/diagnostics/f16_report_state.cpp:49,60`: `particles.support` / `decals.support` use `supportLevelName` ("approximated", the string of the materials JSON
+  `systems[].support`); the private capitalised `supportName` helper is gone. `tests/test_f16_report.cpp:243-244` asserts "approximated", so the old "Approximated" fails it. I did not
+  run a rule-removed variant for this item (it is a string choice, not a rule); the failing direction is the string comparison itself.
+- **Item 18, `3867c244`.** `src/core/launch_options.h:225`: the `--transparency` help text now says "the F16 transparency module and the particles ... decals keep their own --decals state".
+  The `--help` block doctest (`test_f16_options.cpp`) still finds every option string.
+
+Ready (`python3 -I tools/f16_ticket_ready.py 03`, no red mode, `red.json` untouched), final line (run at the report commit b700983492, which differs from 3867c244 only by this file): `f16_ticket_ready 03: GREEN at b700983492`
