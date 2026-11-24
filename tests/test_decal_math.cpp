@@ -119,33 +119,73 @@ dvec3 randomScale(std::mt19937& rng, double lo, double hi) {
     return dvec3(uniform(rng, lo, hi), uniform(rng, lo, hi), uniform(rng, lo, hi));
 }
 
-// Test-local copy of the rectangle rules with a switch that swaps rules 1 and 2 (the negative control of fixture item 7).
-// Returns false for EMPTY, true otherwise; `full` tells whether the answer was FULL.
-struct RuleResult {
-    bool empty = false;
-    bool full = false;
-};
-
-RuleResult referenceRules(const std::array<dvec4, 8>& c, bool swapped) {
-    bool someW = false;
-    for (const auto& v : c) someW = someW || v.w <= 1e-4;
-    auto allOutside = [&](auto pred) {
-        for (const auto& v : c)
-            if (!pred(v)) return false;
-        return true;
-    };
-    const bool outside = allOutside([](const dvec4& v) { return v.x < -v.w; }) || allOutside([](const dvec4& v) { return v.x > v.w; }) ||
-                         allOutside([](const dvec4& v) { return v.y < -v.w; }) || allOutside([](const dvec4& v) { return v.y > v.w; }) ||
-                         allOutside([](const dvec4& v) { return v.w < v.z; });
-    RuleResult r;
-    if (!swapped) {
-        if (outside) { r.empty = true; return r; }
-        if (someW) { r.full = true; return r; }
-    } else {
-        if (someW) { r.full = true; return r; }
-        if (outside) { r.empty = true; return r; }
+// Negative control of fixture item 7: a test-local copy of the SHIPPED float decalTileRect (same types, same arithmetic, same
+// statements) with exactly one change: rule 2 (FULL when a corner has w <= DECAL_W_EPS) runs BEFORE rule 1 (EMPTY when all
+// corners are outside one homogeneous plane).  It must answer FULL for boxes behind the eye, so the order check can fail.
+DecalTileRect decalTileRectRulesSwapped(DecalMat4 boxToWorld, DecalMat4 viewProj, u32 width, u32 height) {
+    float cx[8], cy[8], cz[8], cw[8];
+    for (u32 i = 0u; i < 8u; ++i) {
+        const float sx = (i & 1u) != 0u ? 0.5f : -0.5f;
+        const float sy = (i & 2u) != 0u ? 0.5f : -0.5f;
+        const float sz = (i & 4u) != 0u ? 0.5f : -0.5f;
+        const float wx = boxToWorld.m[0] * sx + boxToWorld.m[4] * sy + boxToWorld.m[8] * sz + boxToWorld.m[12];
+        const float wy = boxToWorld.m[1] * sx + boxToWorld.m[5] * sy + boxToWorld.m[9] * sz + boxToWorld.m[13];
+        const float wz = boxToWorld.m[2] * sx + boxToWorld.m[6] * sy + boxToWorld.m[10] * sz + boxToWorld.m[14];
+        cx[i] = viewProj.m[0] * wx + viewProj.m[4] * wy + viewProj.m[8] * wz + viewProj.m[12];
+        cy[i] = viewProj.m[1] * wx + viewProj.m[5] * wy + viewProj.m[9] * wz + viewProj.m[13];
+        cz[i] = viewProj.m[2] * wx + viewProj.m[6] * wy + viewProj.m[10] * wz + viewProj.m[14];
+        cw[i] = viewProj.m[3] * wx + viewProj.m[7] * wy + viewProj.m[11] * wz + viewProj.m[15];
     }
+
+    // The one change: rule 2 first.
+    for (u32 i = 0u; i < 8u; ++i) {
+        if (cw[i] <= DECAL_W_EPS) return decalTileRectFull(width, height);
+    }
+
+    u32 outLeft = 0u, outRight = 0u, outBottom = 0u, outTop = 0u, outNear = 0u;
+    for (u32 i = 0u; i < 8u; ++i) {
+        outLeft += cx[i] < -cw[i] ? 1u : 0u;
+        outRight += cx[i] > cw[i] ? 1u : 0u;
+        outBottom += cy[i] < -cw[i] ? 1u : 0u;
+        outTop += cy[i] > cw[i] ? 1u : 0u;
+        outNear += cw[i] < cz[i] ? 1u : 0u;
+    }
+    if (outLeft == 8u || outRight == 8u || outBottom == 8u || outTop == 8u || outNear == 8u) return decalTileRectEmpty();
+
+    const float fw = static_cast<float>(width);
+    const float fh = static_cast<float>(height);
+    float minX = 3.0e38f, minY = 3.0e38f, maxX = -3.0e38f, maxY = -3.0e38f;
+    for (u32 i = 0u; i < 8u; ++i) {
+        const float px = (cx[i] / cw[i] * 0.5f + 0.5f) * fw;
+        const float py = (0.5f - cy[i] / cw[i] * 0.5f) * fh;
+        minX = minX < px ? minX : px;
+        maxX = maxX > px ? maxX : px;
+        minY = minY < py ? minY : py;
+        maxY = maxY > py ? maxY : py;
+    }
+    const DecalTileRect full = decalTileRectFull(width, height);
+    const float tilesX = static_cast<float>(full.x1);
+    const float tilesY = static_cast<float>(full.y1);
+    const float tile = static_cast<float>(DECAL_TILE);
+    float tx0 = std::floor((minX - 1.0f) / tile);
+    float ty0 = std::floor((minY - 1.0f) / tile);
+    float tx1 = std::floor((maxX + 1.0f) / tile) + 1.0f;
+    float ty1 = std::floor((maxY + 1.0f) / tile) + 1.0f;
+    tx0 = tx0 < 0.0f ? 0.0f : (tx0 > tilesX ? tilesX : tx0);
+    ty0 = ty0 < 0.0f ? 0.0f : (ty0 > tilesY ? tilesY : ty0);
+    tx1 = tx1 < 0.0f ? 0.0f : (tx1 > tilesX ? tilesX : tx1);
+    ty1 = ty1 < 0.0f ? 0.0f : (ty1 > tilesY ? tilesY : ty1);
+    DecalTileRect r;
+    r.x0 = static_cast<u32>(tx0);
+    r.y0 = static_cast<u32>(ty0);
+    r.x1 = static_cast<u32>(tx1);
+    r.y1 = static_cast<u32>(ty1);
     return r;
+}
+
+bool isFullRect(const DecalTileRect& r, u32 width, u32 height) {
+    const DecalTileRect full = decalTileRectFull(width, height);
+    return r.x0 == full.x0 && r.y0 == full.y0 && r.x1 == full.x1 && r.y1 == full.y1;
 }
 
 struct TileSweep {
@@ -330,13 +370,11 @@ TEST_CASE("36 item 7: EMPTY behind the eye and beyond a side plane, FULL around 
         bool someW = false;
         for (const auto& v : corners) someW = someW || v.w <= 1e-4;
         CHECK(someW);
-        CHECK(isEmpty(decalTileRect(toDecalMat(box.matrix), toDecalMat(cam.viewProj), 1280, 720)));
+        const DecalMat4 boxM = toDecalMat(box.matrix), vpM = toDecalMat(cam.viewProj);
+        CHECK(isEmpty(decalTileRect(boxM, vpM, 1280, 720)));
         ++orderChecks;
-        // Control: the same rules in the swapped order (test-local copy) answer FULL, so this check can fail.
-        const RuleResult shipped = referenceRules(corners, false);
-        const RuleResult swapped = referenceRules(corners, true);
-        CHECK(shipped.empty);
-        if (swapped.full && !swapped.empty) ++swappedFull;
+        // Control: the shipped function with rules 1 and 2 swapped (test-local float copy) answers FULL, so this check can fail.
+        if (isFullRect(decalTileRectRulesSwapped(boxM, vpM, 1280, 720), 1280, 720)) ++swappedFull;
     }
     CHECK(orderChecks == 200);
     CHECK(swappedFull == 200);
