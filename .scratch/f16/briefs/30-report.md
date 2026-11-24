@@ -63,3 +63,10 @@ f16_ticket_ready: 00:13:59 ctest asan
 f16_ticket_ready: 00:16:53 shaders: bash tools/syntax_check_macos.sh
 f16_ticket_ready 30: GREEN at 113664b047
 ```
+
+## Merge-review fix (item 9)
+- Change: `src/renderer/emitter_table.cpp:113` resets `unslotted_ = 0` at the start of the new-entity phase of every `sync` (before it, `++unslotted_` at line ~121 re-counted every slotless emitter at every sync); the comment of `unslotted()` in `emitter_table.h:55` now says "last sync". HierarchyComponent / MotionComponent behaviour untouched (W4-R10, 31a decides).
+- Doctest (appended to `tests/test_emitter_table.cpp`): "F16.3 unslotted() is the number of emitters without a slot in the last sync": 65537 emitters, three syncs (dt > 0, dt > 0, dt = 0) of the same ECS, each must report `unslotted() == 1`.
+- Evidence it fails on the old code: red commit 05dcfea5 built and run before the fix: `CHECK( 2 == 1 )` at the second sync and `CHECK( 3 == 1 )` at the third (accumulation); after the fix all pass.
+- Commits: 05dcfea5 (red doctest), 02db2367 (fix); no `--red` rerun (red evidence is Opus's, ba1cf58f).
+- Ready (`python3 -I tools/f16_ticket_ready.py 30 --canonical`): `f16_ticket_ready 30: GREEN at 02db236780`

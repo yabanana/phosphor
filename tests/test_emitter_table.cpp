@@ -250,3 +250,17 @@ TEST_CASE("F16.3 a warm sync on an unchanged ECS allocates nothing") {
         CHECK(table.capacities() == caps);
     }
 }
+
+TEST_CASE("F16.3 unslotted() is the number of emitters without a slot in the last sync") {
+    ECS ecs;
+    for (u32 i = 0; i < PARTICLE_EMITTER_SLOTS + 1u; ++i) ecs.addComponent(ecs.createEntity(), ParticleEmitterComponent(spec(0.0f, i + 1)));
+    EmitterTable table;
+    const auto first = table.sync(ecs, kDt);
+    CHECK(first.size() == PARTICLE_EMITTER_SLOTS);
+    CHECK(table.unslotted() == 1u);
+    // The same ECS again: the same emitter has no slot, the count must not accumulate.
+    table.sync(ecs, kDt);
+    CHECK(table.unslotted() == 1u);
+    table.sync(ecs, 0.0f);
+    CHECK(table.unslotted() == 1u);
+}

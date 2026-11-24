@@ -110,6 +110,7 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
         }
     }
     // New entities, in ascending id order, take the lowest free slots.
+    unslotted_ = 0; // emitters without a slot in THIS sync (an emitter that stays without one is counted once per sync)
     fresh_.clear();
     for (EntityID e : array.entities())
         if (!entityToSlot_.contains(e)) fresh_.push_back(e);
