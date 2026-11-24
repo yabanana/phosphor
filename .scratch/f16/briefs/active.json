@@ -7,7 +7,7 @@
    "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
    "brief_sha256": "c94615be2524c9bbfbe7336fcf08e765ecb213ee7a31b3c282085c784a39d52e",
    "start_utc": "2026-11-23T22:39:24Z",
-   "state": "resumed 2026-11-24 09:00Z: report section for items 15-18 written (6237d4bb, audit 03d passed); canonical ready of 6237d4bb running; gate 03-CAPTURE-GUARD strengthened (report / BENCH absence) for item 15"
+   "state": "closed 2026-11-24: merged at 17c1d326 + ae785d5d (fix tip 6237d4bb, canonical ready green, audit 03d passed); nine GPU gates green on the merged build; PARTIAL: item-11 gates wait for 04 / 22 (W4-R11)"
   },
   {
    "slot": ".claude/worktrees/f16-slot-B",
@@ -15,7 +15,7 @@
    "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
    "brief_sha256": "4eff80ba6f008b95192ad1696d372331ad9f552c92a8755d5ecdb537702629b7",
    "start_utc": "2026-11-23T22:39:24Z",
-   "state": "resumed 2026-11-24: report section for item 9 written (81b415fc, audit 36d passed); canonical ready GREEN at 81b415fc (hygiene rechecked with the W4-R8 harness: red-36.json); NOT merged yet"
+   "state": "closed 2026-11-24: merged at 43a2b038 + 8f24d758 (fix tip 81b415fc, canonical ready green, audit 36d passed); gates green; Linux doctest run at the PR (CI core-linux)"
   },
   {
    "slot": ".claude/worktrees/f16-slot-B",
@@ -23,7 +23,7 @@
    "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
    "brief_sha256": "3cfc19dfb3aeedb8238fc13eac2d81139c1c4105b0ec937eb54658fab4a3f1b6",
    "start_utc": null,
-   "state": "slot B switched to f16/30; red evidence being re-recorded at ba1cf58f (W4-R8); item 9 not started"
+   "state": "closed 2026-11-24: merged at 449e783a + bc89cf3d (fix tip fd5781a9, canonical ready green, audit 30b passed; red evidence re-recorded at ba1cf58f, W4-R8); gates green; Linux doctest run at the PR (CI core-linux)"
   }
  ],
  "paused": {
@@ -40,5 +40,11 @@
   "slots": "both clean, heavy lock free, no process running",
   "resumed_utc": "2026-11-24T09:00Z",
   "resumed_by": "owner: \"riparti con wave 4\""
+ },
+ "closed": {
+  "at_utc": "2026-11-24T10:00Z",
+  "tree": "bc89cf3d",
+  "ledger": "residues.md W4-R13",
+  "next": "wave 5 only on the owner word"
  }
 }
