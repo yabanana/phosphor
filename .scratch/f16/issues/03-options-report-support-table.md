@@ -1,6 +1,8 @@
 # 03: Options, report schema 13, support-table entries and capture-signal ids
 Roadmap: F16.1–F16.4   Blocked by: 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh` of the identity proof; 01b — `build/reference-f16-base` / `build/f16-baseline/exact`; 02 — the defaults and limits are 02's constants (`PARTICLE_CAPACITY_DEFAULT/MAX`, `DECAL_MAX`, `TRANSPARENT_TRIANGLE_CAP`) and the parser writes 02's debug-kind index constants (`TRANSPARENCY_CORRUPT_*`, `PARTICLE_CORRUPT_*`)   Blocks: 04, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 26, 28, 29, 31a, 31b, 32, 33b, 34, 35a, 35b, 37, 38a, 38b1, 38b2, 38c, 39, 40, 41, 42, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: ready (round 3 corrected) — nothing written yet. Single owner (directives N12, N15, R1, R27) of every F16 option, option value,
+Status: partial (wave 4, merged 2026-11-23/24 at 17c1d326 + ae785d5d, verified on M5; residues W4-R1..R3, W4-R11..R13): every gate
+ticked below is verified; open: `--material-toggle-every` with the four F16 rigs and `--debug-oit-order` acceptance (04 / 22), the
+`transmission` entry check of 44b. Original status: ready (round 3 corrected). Single owner (directives N12, N15, R1, R27) of every F16 option, option value,
 report field, support id and capture-signal id: a feature ticket only implements the behaviour behind a name listed here and fills the
 field; a name missing here is added here first. Numeric encodings of debug kinds are ticket 02's constants. Defaults are the owner's
 (batch 2026-11-19, G1/G2/C1/E1/E3). One agent-day: parsing, serialisation and literal tables, every check a doctest.
@@ -128,7 +130,8 @@ its branch to the selection at `src/app/engine.cpp:2435-2441`.
 | `particles.collided_total` | collisions | 34 |
 | `decals.present` / `requested` / `effective` / `inactive_reason` | object state; `inactive_reason` is exactly one of `""`, `"tile resolve"`, `"adaptive shading"`, `"forward path"`, `"off"` (N3; these strings verbatim, directive R27 — no hyphenated spelling) | 03, 38b1 |
 | `decals.count_last`, `tiles_touched_last`, `dropped_last` | decals in the table; tiles with a set bit; decals beyond 64 | 37 |
-| `decals.rejected_last` | decal entities of the last frame that `extractDecals` did not upload, every reason counted (decals review m13): a singular box matrix (\|det\| < 1e-12), a FREE decal under a `HierarchyComponent` or `MotionComponent`, a set `attachedTo` before ticket 41 (36); after 41, an attached decal whose target incarnation differs from `attachedIncarnation` or whose target has no live slot (41). Decals beyond 64 are `dropped_last`, not rejected | 36 (count), 41 |
+| `decals.rejected_last` | decal entities of the last frame that `extractDecals` did not upload, every reason counted (decals review m13): a singular box matrix (\|det\| < 1e-12), an entity without a `TransformComponent` (no box;
+reason `NoTransform`, writer 36, planner decision W4-R9), a FREE decal under a `HierarchyComponent` or `MotionComponent`, a set `attachedTo` before ticket 41 (36); after 41, an attached decal whose target incarnation differs from `attachedIncarnation` or whose target has no live slot (41). Decals beyond 64 are `dropped_last`, not rejected | 36 (count), 41 |
 | `decals.deferred_frames_total` | frames whose decal pipelines (resolve / guides of 38b1, `decal_rects` / `decal_tile_mask` of 37, `decal_rows_resolve` of 41) were not final: decals not applied, passes absent (R20) | 37, 38b1, 38c, 41 |
 | `decals.unapplied_overflow_frames_total` | frames that took the natural indexed-overflow path while decals were present and the overflow fragments did not apply them (before 38c), counted from the existing meshlet overflow counter read back one frame late (directive R28; 0 by construction once 38c lands) | 38b1 |
 | `decals.checks`, `check_failures` | `--debug-decals` self-check | 37 |
@@ -187,30 +190,36 @@ as literal lists in the tests; independent check: every literal id is found in e
 literal list; every option of the table appears in the literal option list and in the `--help` block.
 
 Gates (contract checks; no decision-12 id):
-- [ ] Every option parses each legal value and reports it; each corruption value parses to 02's index constant (shared doctest) —
+- [x] Every option parses each legal value and reports it; each corruption value parses to 02's index constant (shared doctest) —
       negative control: an illegal value returns the error text with the value (as `launch_options.cpp:1226`).
-- [ ] Every row of "refused when" is refused with a message naming both options — negative controls (tests written first, failing
+- [x] Every row of "refused when" is refused with a message naming both options — negative controls (tests written first, failing
       before the checks exist): `raster-without-transparency` (`--transmission raster --transparency off`), `raster-with-metalfx`
       (`--transmission raster --lighting-denoise metalfx`), `probes-with-rt` (`--transmission probes --rt on`),
       `particles-check-without-transparency` (`--debug-particles 8 --transparency off --frames 8 --fixed-timestep`).
-- [ ] Particles with `--transparency off` (glass review m10): a report built with `--transparency off` and an emitter scene state has
+- [x] Particles with `--transparency off` (glass review m10): a report built with `--transparency off` and an emitter scene state has
       `particles.effective == false`, `reason == "transparency off"` (doctest on the report assembly) — negative control: the doctest's
       copy with the rule removed reports `effective: true`.
-- [ ] `--debug-transparency-corrupt reactive-off --upscaler native --lighting-denoise metalfx` (with `--render-path visibility`)
+- [x] `--debug-transparency-corrupt reactive-off --upscaler native --lighting-denoise metalfx` (with `--render-path visibility`)
       PARSES (OIT review M2: 20a's denoised gate control) — negative control: the same with `--lighting-denoise off` and no `--upscaler
       temporal` is refused.
-- [ ] `--decals on --tile-resolve` and `--decals on --adaptive-shading` PARSE (N3) and report `decals.inactive_reason` "tile resolve" /
+- [x] `--decals on --tile-resolve` and `--decals on --adaptive-shading` PARSE (N3) and report `decals.inactive_reason` "tile resolve" /
       "adaptive shading" — negative control: the doctest that expects a refusal must fail.
-- [ ] Capture signals 13–20 parse, 15 is scalar, 16–19 are refused without a `DirectLightingPasses` producer (`--shadows csm` alone is
+- [x] Capture signals 13–20 parse, 15 is scalar, 16–19 are refused without a `DirectLightingPasses` producer (`--shadows csm` alone is
       refused), 20 is accepted on the unlit visibility path — negative controls: `--capture-linear-signal guide-albedo --shadows csm --rt
       off` must fail to parse; the doctest that expects `resolve-normal` to be refused without lighting must fail.
 - [ ] `--material-toggle-every 20` with each of the four F16 toggle rigs parses once 04 / 22 declare them, and is refused with
       `oit-planes-4` (no toggle target) — negative control: the unchanged `:1385` rule refuses `activation-toggle`.
-- [ ] `schema_version == 13`; the four objects exist with every key of the report table when `present`, are absent otherwise; every key
+- [x] `schema_version == 13`; the four objects exist with every key of the report table when `present`, are absent otherwise; every key
       of schema 12 is still there — negative control: a report built with `transparency.present = false` must not contain the key.
 - [ ] Support-table completeness: 77 ids, each in exactly one entry, the spec-coverage map above checked by the test, the two fallback-only
       ids absent, the edited `transmission` entry checked by 44b's test — negative control `missing-id`: the test's own copy with
       `no_shadows_cast` removed must fail the completeness check.
+      Partial (2026-11-24): 79 ids (W4-R1), completeness, spec-coverage map, fallback-only ids and the `missing-id` control are green
+      (`tests/test_f16_support_table.cpp`); the `transmission` entry check waits for 44b.
+      Evidence of the ticked gates: red at b8bbf81f (`phosphor_tests` failing on the missing options); doctests in
+      `tests/test_f16_options.cpp` / `test_f16_report.cpp` / `test_f16_support_table.cpp` green in release and ASan at bc89cf3d; GPU
+      gates 03-REPORT, 03-CAPTURE-GUARD, VISUAL x4 (0 px), EXACT (identical) green with failing controls (W4-R13). Identity: metallib
+      byte-identical to the parent (same-preset sha256 of the merged tree = slot A = de862d97 + 30, 2026-11-24).
 
 Feasibility: parsing and serialisation only; every check is a doctest.
 Identity: 0 px and 0 ULP, both resolve modules: default values reach no consumer yet. Proof: `visual_check` 8 benches 0 px against
@@ -280,7 +289,7 @@ toggle-event mechanism behind `--material-toggle-every` (04).
 
 - OIT review m5 / directive S13: the `--material-toggle-every` contracts line names ticket 04 (rule and toggle event), consistent with
   the option row; 22, 24, 27b, 38c own only their rigs' flips.
-- Decals review m13 / directive S13: `decals.rejected_last` counts every rejection reason of 36 (singular matrix, free decal under a
+- Decals review m13 / directive S13: `decals.rejected_last` counts every rejection reason of 36 (singular matrix, no `TransformComponent` (W4-R9), free decal under a
   hierarchy or motion component, `attachedTo` before 41) and of 41 (incarnation mismatch, no live slot).
 - Glass review m10: rule for emitters with `--transparency off` — not simulated, not drawn, no depth-copy request, `particles.reason
   "transparency off"` (reason strings frozen verbatim); the particle self-check options are refused with `--transparency off`; doctests

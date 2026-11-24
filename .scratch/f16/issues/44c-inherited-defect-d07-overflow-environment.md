@@ -4,7 +4,8 @@ Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools
 `build/f16-base/phosphor` (the pre-fix control), `build/f16-baseline/exact`, `build/reference-f16-base`. Nothing else: the fix is one MSL call site and the
 fixture is a versioned script on an existing `MaterialValidation` scenario (no bench rig, no `f16_check` key, so 04 is not needed).
 Blocks: 19, 38c, 40, 43, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
+Status: partial (wave 3, merged at f7763ebb: correctness gates and the overflow procedure green; D2 band pending, residue W3-R10;
+gate boxes below not yet reconciled). Original status: ready (round 3 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
 in no ticket); about half an agent-day.
 
 Objective: a frame drawn through the indexed overflow fallback passes the same declared environment and sun angular radius to

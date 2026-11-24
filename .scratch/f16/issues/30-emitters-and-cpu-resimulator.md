@@ -1,6 +1,8 @@
 # 30: Emitter component, emitter table and CPU particle re-simulator (PAR-2)
 Roadmap: F16.3   Blocked by: 02 — `GPUParticle` (48 B), `GPUEmitter` (208 B, with `spawnFirst` at 200 and `sinSpread` at 204) and `GPUParticleParams` (256 B) are frozen there   Blocks: 31a, 31b, 32, 34, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: ready (round 3 corrected). Portable code only (`phosphor_core`): no Metal header, no GPU process (so not blocked by 01 / 04).
+Status: written and merged (wave 4, 449e783a + bc89cf3d, verified on M5 2026-11-24; residues W4-R10, W4-R12, W4-R13): every check
+ticked below is verified on macOS; open: the ctest run in the Linux build (CI job `core-linux` at the PR). Original status: ready
+(round 3 corrected). Portable code only (`phosphor_core`): no Metal header, no GPU process (so not blocked by 01 / 04).
 
 Objective: an emitter placed in the ECS produces, every step, one deterministic emitter table (stable slots,
 generations, spawn counts, birth counters), and a portable CPU re-simulator advances a particle pool from that table
@@ -105,38 +107,44 @@ solution; the bound carries the scheme's error). Independent validation: the sam
 closed form of the scheme, `x_n = x0 + v0 n dt + g dt² n(n+1)/2`, which the re-simulator must match up to rounding.
 
 Gates (frozen, decision 12):
-- [ ] PAR-2 reference validity — reference: closed-form ballistic trajectory with drag-free gravity; metric:
+- [x] PAR-2 reference validity — reference: closed-form ballistic trajectory with drag-free gravity; metric:
       position of the CPU re-simulation; threshold: within the analytic O(dt) bound stated in the ticket.
       Bound of this ticket (stated before any measurement; review m6 corrected the rounding term from the real
       magnitudes): `|x_n − x(t_n)| <= |g|·dt·t_n/2 + 4e-3 m` per component for every `n <= 240` (0.331 m at 4 s).
       Negative control `gravity-sign-flipped` (reference with `+g`): the error at 4 s is `|g|·t² = 157 m`, which must
       exceed the bound.
 Ticket acceptance:
-- [ ] discrete closed form: `|x_n − (x0 + v0 n dt + g dt² n(n+1)/2)| <= 4e-3 m`, `n <= 240` (the same rounding term as
+- [x] discrete closed form: `|x_n − (x0 + v0 n dt + g dt² n(n+1)/2)| <= 4e-3 m`, `n <= 240` (the same rounding term as
       PAR-2; the measured maximum is reported next to it, expected far below the worst case).
-- [ ] `pool` rig, 600 steps, two runs: pools byte-identical; alive never exceeds 4096; per emitter
+- [x] `pool` rig, 600 steps, two runs: pools byte-identical; alive never exceeds 4096; per emitter
       `spawned − dropped − died == alive_e` at every step; survivors of one emitter are in birth order.
-- [ ] pause (`pause` fixture): every `dt = 0` step leaves pool, alive, counters, emit clocks and `n` byte-identical and
+- [x] pause (`pause` fixture): every `dt = 0` step leaves pool, alive, counters, emit clocks and `n` byte-identical and
       spawns 0; after the 30 paused steps the run continues to the pool of the un-paused `pool` run at the same `n`
       (byte-identical at `n = 600`); in the second run E2's particles are still in the pool during the pause and all
       die at the first `dt > 0` step after it — negative control `pause-kills` (local patch, recorded, not committed:
       orphan kills also on `dt = 0`): the second run's pool changes inside the pause and the check fails.
-- [ ] negative zero: a particle with a `−0.0f` velocity component keeps the bit pattern `0x80000000` across a `dt = 0`
+- [x] negative zero: a particle with a `−0.0f` velocity component keeps the bit pattern `0x80000000` across a `dt = 0`
       step (doctest on raw bytes) — negative control: the same doctest with the integration applied at `dt = 0` must fail.
-- [ ] step clock: a run with 7 held frames (sync called with `dt = 0`, no step) before the first step reaches, at every
+- [x] step clock: a run with 7 held frames (sync called with `dt = 0`, no step) before the first step reaches, at every
       `n`, the pool of the run without held frames (byte-identical) — negative control: the same run with the emit
       clocks advanced during the held frames gives a different spawn count at `n = 1` (rate 600 /s, 7 frames = 70
       particles).
-- [ ] sampling: every velocity direction is inside its cone (`d.z >= cos(spreadAngle) − 1e-6`) and
+- [x] sampling: every velocity direction is inside its cone (`d.z >= cos(spreadAngle) − 1e-6`) and
       `|dot(d, d) − 1| <= 4e-7`; SPHERE and DISC positions inside their radius; 2^16 births × 8 channels of
       `particleUnit` fall in 16 bins within 3 σ.
-- [ ] `particle_math.h` contains no `/`, `exp`, `pow`, `sin`, `cos`, `normalize`, `length` in its CODE: a doctest reads
+- [x] `particle_math.h` contains no `/`, `exp`, `pow`, `sin`, `cos`, `normalize`, `length` in its CODE: a doctest reads
       the header (as `tests/test_material_validation.cpp:184-198` reads a source file), strips `//` line comments and
       `/* */` block comments first, then searches the tokens (`/` as an operator, the names as identifiers followed by
       `(`) — negative control `division-canary` (run once, recorded): a line `x = x / 2.0f;` added to the header makes the
       doctest fail, while a comment containing `a/b` does not. `particle_collide.h` (ticket 34) is outside this scan by
       design (one division, documented there).
 - [ ] ctest green on macOS and in the Linux build; `metal_syntax_check` unaffected (no Metal host code).
+      Partial (2026-11-24): macOS release + ASan green at bc89cf3d and `tools/syntax_check_macos.sh` green in the canonical ready;
+      the Linux build runs at the PR (CI `core-linux`; a local container would need downloads).
+      Evidence of the ticked checks: red at ba1cf58f (re-recorded by Opus, W4-R8: the two source-text cases fail, header missing);
+      writer's measured maxima (PAR-2 0.9878 of the bound, control 155 m; discrete 5.4e-5 m; sampling 1.7e-7, worst bin 2.71 sigma);
+      once-recorded controls run by Opus as local patches: `pause-kills` (1 of 2 pause cases fails), negative zero (3 cases fail),
+      `division-canary` (2026-11-24: `x = x / 2.0f` in `particleUnit` makes the scan fail, a `// a/b` comment does not; restored).
 
 Feasibility: the scheme is linear in `g` and its discrete closed form is exact, so the PAR-2 error is exactly
 `g·dt·t/2` plus rounding. Rounding term (review m6: the round-2 figure assumed magnitudes below 32 m), worst case, one

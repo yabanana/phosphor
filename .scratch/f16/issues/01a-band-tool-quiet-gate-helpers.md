@@ -1,6 +1,7 @@
 # 01a: Sponza D2 band tool, quiet gate, GPU lock, archive metrics and the versioned F15 helpers
 Roadmap: method (F16.1–F16.4)   Blocked by: — (tools only; no engine change; the frozen base is main 06750122)   Blocks: 01b, 02, 03, 04, 05, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 25b, 26, 26b, 27, 27b, 28, 29, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 37, 38a, 38b1, 38b2, 38c, 39, 40, 41, 43, 44a, 44b, 44c, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: ready (round 3 corrected) — nothing built or measured yet. Split from ticket 01 (directive R6): this file is the tools half
+Status: partial (wave 1, merged at c89aad69: correctness verified; timing gates pending in a quiet AC window, residue W1-R2; gate
+boxes below not yet reconciled). Original status: ready (round 3 corrected). Split from ticket 01 (directive R6): this file is the tools half
 (about one agent-day), 01b the baselines half. The two land and are verified separately.
 
 Objective: `tools/f16_band.py` measures the Sponza D2 band of owner H1 / decision 13 — **paired rotation of 5 replicas, order reversed every

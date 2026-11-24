@@ -3,7 +3,9 @@ Roadmap: F16.4   Blocked by: 02 — `GPUDecal` (128 B, `reserved[2]` at 96), `DE
 `DECAL_CHANNEL_*`, `DECAL_FLAG_ATTACHED` are frozen there; this ticket fills the rows, it does not lay them out.
 (No dependency on 01, 03 or 04: no option, no bench rig, no GPU capture, no timing.)
 Blocks: 37, 41, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected) — half an agent-day, one result (portable table + header), one owner; nothing built yet.
+Status: written and merged (wave 4, 43a2b038 + 8f24d758, verified on M5 2026-11-24; residues W4-R5, W4-R9, W4-R12, W4-R13): every
+check ticked below is verified on macOS; open: the doctest run and the link in the Linux build (CI job `core-linux` at the PR).
+Original status: ready (round 3 corrected) — half an agent-day, one result (portable table + header), one owner.
 
 Objective: a `DecalComponent` on a root entity becomes, on the CPU, one row of a per-frame table of `GPUDecal` records sorted by
 (sort order, entity id), at most 64 rows with the excess counted; a header shared by C++ and MSL holds the projection, the box test
@@ -97,9 +99,14 @@ No decision-12 gate is measurable without a GPU capture; DEC-2 (ticket 38b1) is 
 Ticket acceptance (separate checkboxes):
 - [ ] doctests 1-8 pass on Linux (`build/linux`) and macOS — negative control: item 6, expected > 0 misses; and for item 7, the same
       function with rules 1 and 2 swapped (test-local copy) must return FULL for the behind-the-eye boxes (the order check can fail).
-- [ ] `sizeof(GPUDecal) == 128` static_assert present (from 02) and every byte written by `extractDecals`, reserved words 0 (item 8).
+- [x] `sizeof(GPUDecal) == 128` static_assert present (from 02) and every byte written by `extractDecals`, reserved words 0 (item 8).
 - [ ] `phosphor_core` stays free of Metal/Apple headers (the Linux build links the two new files).
-- [ ] `metal_syntax_check` still passes (no Metal host code touched; run because `gpu_types.h` consumers are type-checked).
+      Partial (2026-11-24): doctests 1-8 green in release and ASan at bc89cf3d (item 6 control 4 696 misses; item 7 control = float
+      copy with rules 1 and 2 swapped, FULL for all 200 behind-the-eye boxes; item 4 at 0.992 of the owner tolerance, W4-R5); gate
+      36-PORTABLE green on the merged tree (no Apple include in the three new files); the Linux doctest run and link happen at the
+      PR (CI `core-linux`). `metal_syntax_check`: `tools/syntax_check_macos.sh` green in the canonical ready. Item 8 and the
+      static_assert: `tests/test_decal_scene.cpp`, green.
+- [x] `metal_syntax_check` still passes (no Metal host code touched; run because `gpu_types.h` consumers are type-checked).
 
 ## Feasibility
 Pure arithmetic with bounded loops; the conservative rules (EMPTY only when the hull is outside a half-space, FULL when a corner is at or
@@ -160,6 +167,7 @@ Normals: 40. Attachment and the meaning of `attachedTo`: 41. A file-level author
 
 ## Names cited from 03 (directive R1)
 - `decals.rejected_last` (published by 37 from `DecalTable::rejected`): this ticket counts in it a singular box matrix (|det| < 1e-12),
+  an entity without a `TransformComponent` (`NoTransform`, added by the writer; planner decision W4-R9, recorded in 03's row),
   a free decal whose entity carries a `HierarchyComponent` or `MotionComponent`, and a set `attachedTo` before 41 (41 replaces the last
   rule by its incarnation / slot rules). 03's row 129 says only "free decals under a hierarchy or motion component" (review round 3
   m13): reported to the 01–13 lane so 03's definition names every rejection reason of 36 and 41; this ticket follows 03's text.

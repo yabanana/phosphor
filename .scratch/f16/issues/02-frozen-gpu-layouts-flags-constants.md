@@ -1,6 +1,7 @@
 # 02: Frozen GPU layouts, flags, argument tables and function-constant budget
 Roadmap: F16.1–F16.4   Blocked by: 01a — the D2 band through `tools/f16_band.py`, `tools/gpu_lock.py` and `tools/f16_exact.sh`; 01b — the identity proof compares against `build/reference-f16-base`, `build/f16-baseline/exact` and `exact-apple9`   Blocks: 03, 04, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 23, 24, 26, 27b, 28, 29, 30, 31a, 32, 33b, 34, 35a, 35b, 36, 37, 38b1, 39, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: ready (round 3 corrected) — nothing written yet. **About 1.5 agent-days, argued exception (directive S14):** one reviewed
+Status: partial (wave 3, merged at 4688a2ae: correctness gates green with failing controls, archive and hitch green; D2 band pending,
+residue W3-R10; gate boxes below not yet reconciled). Original status: ready (round 3 corrected). **About 1.5 agent-days, argued exception (directive S14):** one reviewed
 change by directive R1 (every layout, slot and constant has one owner, so the declarations cannot be spread over the readers); the code
 is declarations, `static_assert`s and doctests on a fixed pattern. **Split point if it overruns:** 02a = `gpu_types.h` structs, flags,
 constants, `oit_layout.h`, `variants.def`, the 12-constant limit and their tests; 02b = `transparency_bindings.h`, the `MB_T_*` slots,

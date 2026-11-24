@@ -365,3 +365,11 @@ their tickets); the toggle rigs themselves (22, 24, 27b, 38c); cost rigs (45).
   `probe-box-t0`, `fog-homogeneous-oracle`, `fog-slicing`, `atmo-night` read from `f13_f14_check.py`'s `renderer.json`).
 - Clip variants and groups added for 20b: `clip-blend-orbit/lag=1`, clip group `blend-fog`; ROIs are fixed rectangles computed by the plan
   step (the metric accepts rectangles only, `tools/temporal_light_metrics.py:69-81`).
+
+## Wave 4 notes (planner, 2026-11-24)
+- W4-R11: ticket 03 is merged with two gates of its brief item 11 open that this ticket closes: `--material-toggle-every 20`
+  accepted with the four F16 toggle rigs (`activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle`), still refused
+  with `oit-planes-4`; `--debug-oit-order reversed | shuffle:N` accepted with a transparency-bench `--material-scenario`. The hook is
+  `isTransparencyBenchScenario` in `src/core/launch_options_f16.cpp` (returns false for every scenario today) and the rule at
+  `src/core/launch_options.cpp:1398` (line on phase/f16 at bc89cf3d); 03's tests assert the current refusals and must be updated by this ticket's brief
+  (`allow_test_change`).

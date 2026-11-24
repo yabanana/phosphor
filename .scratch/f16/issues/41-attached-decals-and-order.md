@@ -314,3 +314,7 @@ Decals that follow skinned or deformed geometry (no such geometry in the engine)
   `reference_snapshot.cpp:41`, `offline_reference.cpp:251-254`, `engine.cpp:1506,1668,2399-2404` re-verified; (5) DEC-8 / DEC-9 by id
   with their decision-12 controls; (11) commands accepted (`src/core/launch_options.cpp:1360,1371-1372,1391,1408`; R19); (13) Blocked
   by unchanged in ids (01a, 01b, 03, 04, 36, 37, 38b1, 38c).
+
+## Wave 4 notes (planner, 2026-11-24)
+- W4-R9: 36 counts an entity without a `TransformComponent` in `rejected` (`DecalRejectReason::NoTransform`); the reason stays
+  for attached decals too (no local matrix to invert). 03's `decals.rejected_last` row lists it.

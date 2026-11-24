@@ -236,3 +236,9 @@ frozen table.
 - Directive S13: Blocks gains 35b (35b's "Blocked by" names 31a's readiness list). Directive S9: absence on the visibility path; the
   fixture line names the visibility-path arguments the runner adds.
 
+## Wave 4 notes (planner, 2026-11-24)
+- W4-R4: `renderer/cull_math.h:51` and `renderer/transform_math.h:29` both define `PHOSPHOR_FP_STRICT` without a guard and with
+  different MSL bodies; `particle_math.h` (30) uses cull_math's. The first shader that includes `particle_math.h` together with
+  `transform_math.h` gets a macro redefinition, fatal under the new-file `-Werror` (b0-spec 4.2). This ticket's brief must give one
+  guarded definition (never a weakened warning). Also W4-R10: emitters read `TransformComponent::worldMatrix` as is (no hierarchy
+  or motion); this brief decides that behaviour.

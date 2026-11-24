@@ -324,3 +324,9 @@ Consumers and `DECALS`: 38b1, 38c. "Decal rows" for attached decals: 41. D2 band
   788-790`, `engine.cpp:1515,1577,1608,1648-1660,1753,1873,2372,2398-2406,2476`, `render_graph.cpp:423-448`,
   `direct_lighting_passes.cpp:265`); (11) every command re-checked against `src/core/launch_options.cpp` (`:1360`, `:1371-1372`,
   `:1391`, `:1424-1425`; R19); (13) Blocked by unchanged (36, 02, 03, 04, 01a, 01b, each with its reason).
+
+## Wave 4 notes (planner, 2026-11-24)
+- W4-R4: `renderer/cull_math.h:51` and `renderer/transform_math.h:29` both define `PHOSPHOR_FP_STRICT` without a guard and with
+  different MSL bodies; `decal_math.h` (36) uses cull_math's. If a shader of this ticket includes `decal_math.h` together with
+  `transform_math.h`, the brief must give one guarded definition first (never a weakened warning; new-file `-Werror`).
+- W4-R9: `decals.rejected_last` also counts `NoTransform` (03's row).
