@@ -153,4 +153,4 @@ No deviation from brief items 15-18.
 - **Item 18, `3867c244`.** `src/core/launch_options.h:225`: the `--transparency` help text now says "the F16 transparency module and the particles ... decals keep their own --decals state".
   The `--help` block doctest (`test_f16_options.cpp`) still finds every option string.
 
-Ready (`python3 -I tools/f16_ticket_ready.py 03`, no red mode, `red.json` untouched), final line: PENDING
+Ready (`python3 -I tools/f16_ticket_ready.py 03`, no red mode, `red.json` untouched), final line (run at the report commit b700983492, which differs from 3867c244 only by this file): `f16_ticket_ready 03: GREEN at b700983492`
