@@ -46,5 +46,11 @@
   "tree": "bc89cf3d",
   "ledger": "residues.md W4-R13",
   "next": "wave 5 only on the owner word"
+ },
+ "d2_campaign": {
+  "state": "paused 2026-11-24 ~12:00Z on the owner word (\"ti dico quando possiamo ripartire, ora mi servono, mettiamoci in pausa\"): attempt 2 VOID (Chrome renderer, llama-server); attempt 3 waits for the owner",
+  "resume": "owner closes Chrome and llama-server; run zsh <scratchpad>/d2_campaign.zsh (attempt3: 01a-QUIET, A/A --two-sided, known-cost N=386 --control cost, 3-arm base/t02/t44c), then perf-log entry, residues W1-R2 / W3-R10, 01a/02/44c boxes",
+  "slots": "slot A detached at a6a838e8 (f16/02 tip, f16-reference build = arm t02), slot B detached at d0a08634 (f16/44c tip, arm t44c); both clean; restore to f16/03 and f16/30 after the campaign",
+  "evidence": "build/f16-band/attempt2, build/f16-band/prep"
  }
 }
