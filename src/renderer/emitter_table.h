@@ -52,7 +52,7 @@ public:
     /// Emit clock of a slot (s) and the number of births it has consumed (dropped ones included).
     [[nodiscard]] double emitTime(u32 slot) const { return slots_.at(slot).emitTime; }
     [[nodiscard]] u64    emitted(u32 slot) const { return slots_.at(slot).emitted; }
-    /// Emitters that found no free slot (more than PARTICLE_EMITTER_SLOTS), skipped.
+    /// Emitters without a slot in the last sync (more than PARTICLE_EMITTER_SLOTS), skipped; reset at every sync.
     [[nodiscard]] u32 unslotted() const { return unslotted_; }
     [[nodiscard]] Capacities capacities() const;
 
