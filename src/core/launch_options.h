@@ -222,7 +222,7 @@ namespace phosphor {
 //                      irradiance at -N for the transmitted GI term (default on; off = the
 //                      pixel's own GI irradiance at N stands for it: the control)
 //   F16 (ticket 03: parsing, refusals and report fields only; the behaviour behind each name is its first user's ticket):
-//   --transparency on|off  the F16 transparency, particle and decal modules of the visibility path (default on; off = F15)
+//   --transparency on|off  the F16 transparency module and the particles of the visibility path (default on; off = F15; decals keep their own --decals state)
 //   --transmission rt|probes|raster|auto  transport of transmissive materials (default auto: rt with RT active, else probes;
 //                      rt needs --rt on, probes is refused with --rt on, raster needs --transparency on, --render-path visibility
 //                      and no --lighting-denoise metalfx)
