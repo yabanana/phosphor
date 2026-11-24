@@ -433,6 +433,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
             LOG_ERROR("linear capture signal %s has no producer in this frame", f16Signal);
             exitCode_ = 1;
             running_ = false;
+            captureGuardFailed_ = true;
         } else {
             linearCapture_=std::make_unique<LinearCapture>(*context_,*pipelines_,std::move(capture));
         }
@@ -592,6 +593,11 @@ void Engine::run() {
                     r.passed ? "PASS (back to baseline)" : "FAIL (memory not returned)");
         std::fflush(stdout);
         exitCode_ = r.passed ? 0 : 1;
+        return;
+    }
+    if (captureGuardFailed_) {
+        // F16 ticket 03: a capture signal without a producer (error logged and exit code 1 set at construction): no frame runs, no GPU
+        // time capture starts and no benchmark report or BENCH line is written.
         return;
     }
     LOG_INFO("Entering main loop");

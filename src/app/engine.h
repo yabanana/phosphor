@@ -335,6 +335,7 @@ private:
     u32            resizeFrames_ = 0;
     bool           running_   = true;
     int            exitCode_  = 0;
+    bool           captureGuardFailed_ = false; // F16 ticket 03: a linear-capture signal (ids 13-20) has no producer: run() returns at once
 };
 
 } // namespace phosphor
