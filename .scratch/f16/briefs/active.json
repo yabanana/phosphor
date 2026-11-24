@@ -5,9 +5,9 @@
    "slot": ".claude/worktrees/f16-slot-A",
    "ticket": "03",
    "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
-   "brief_sha256": "03ef88ae29141dfc0dbda3933da46dcad4f9dd0c796813d2f540e90de32bc8b6",
+   "brief_sha256": "c94615be2524c9bbfbe7336fcf08e765ecb213ee7a31b3c282085c784a39d52e",
    "start_utc": "2026-11-23T22:39:24Z",
-   "state": "paused 2026-11-24 ~01:25: merged into phase/f16 at 17c1d326 (tip a1036724, canonical ready green, 9 gates green on the slot build); merge-review fixes items 15-18 committed on f16/03 at 3867c244 (writer's ready green), NOT merged; report section still to write"
+   "state": "resumed 2026-11-24 09:00Z: report section for items 15-18 written (6237d4bb, audit 03d passed); canonical ready of 6237d4bb running; gate 03-CAPTURE-GUARD strengthened (report / BENCH absence) for item 15"
   },
   {
    "slot": ".claude/worktrees/f16-slot-B",
@@ -15,7 +15,7 @@
    "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
    "brief_sha256": "4eff80ba6f008b95192ad1696d372331ad9f552c92a8755d5ecdb537702629b7",
    "start_utc": "2026-11-23T22:39:24Z",
-   "state": "paused: merged at 43a2b038 (tip 4a64b28c, canonical ready green, gates green); merge-review fix item 9 committed on f16/36 at a80540d2 (writer's ready green), NOT merged; report section still to write"
+   "state": "resumed 2026-11-24: report section for item 9 written (81b415fc, audit 36d passed); canonical ready GREEN at 81b415fc (hygiene rechecked with the W4-R8 harness: red-36.json); NOT merged yet"
   },
   {
    "slot": ".claude/worktrees/f16-slot-B",
@@ -23,7 +23,7 @@
    "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
    "brief_sha256": "3cfc19dfb3aeedb8238fc13eac2d81139c1c4105b0ec937eb54658fab4a3f1b6",
    "start_utc": null,
-   "state": "merged at 449e783a (tip b9765f6d, canonical ready green, gates + once-recorded controls run); merge-review fix item 9 (unslotted per sync) NOT started (slot B needed)"
+   "state": "slot B switched to f16/30; red evidence being re-recorded at ba1cf58f (W4-R8); item 9 not started"
   }
  ],
  "paused": {
@@ -37,6 +37,8 @@
    "close wave 4 in the residue ledger; status per ticket; owner word before wave 5"
   ],
   "watch": "build/f16-w4/watch.jsonl stopped, report: no offender",
-  "slots": "both clean, heavy lock free, no process running"
+  "slots": "both clean, heavy lock free, no process running",
+  "resumed_utc": "2026-11-24T09:00Z",
+  "resumed_by": "owner: \"riparti con wave 4\""
  }
 }
