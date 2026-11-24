@@ -188,13 +188,21 @@ TEST_CASE("F16 03 report: --transparency off silences particles (glass review m1
     CHECK(on.particles.effective == true);
     CHECK(on.particles.reason.empty());
 
-    // The negative control: the same options with the rule removed (state computed from --particles and the path only) report effective.
+    // The negative control: a test-local copy of fillF16ReportState's particle rule with the m10 line ("transparency off") removed
+    // reports effective for the same options.
     LaunchOptions o;
     std::string error;
     REQUIRE(parseArgs({"--render-path", "visibility", "--transparency", "off"}, o, error));
-    const bool effectiveWithoutRule = o.particles && emitters.visibilityPath;
-    CHECK(effectiveWithoutRule == true);
-    CHECK(effectiveWithoutRule != off.particles.effective);
+    const auto particleRuleWithoutM10 = [](const LaunchOptions& options, const F16SceneFacts& facts) {
+        ParticlesReport p;
+        p.reason = !options.particles ? "off" : !facts.visibilityPath ? "forward path" : ""; // the m10 branch is gone
+        p.effective = p.reason.empty();
+        return p;
+    };
+    const ParticlesReport control = particleRuleWithoutM10(o, emitters);
+    CHECK(control.effective == true);
+    CHECK(control.reason.empty());
+    CHECK(control.effective != off.particles.effective);
 }
 
 TEST_CASE("F16 03 report: decals report why they are inactive (directive N3)") {
@@ -232,8 +240,8 @@ TEST_CASE("F16 03 report: transmission requested and effective") {
 TEST_CASE("F16 03 report: the particles and decals objects repeat the support-table entries") {
     const BenchReport report = reportFor({"--render-path", "visibility"});
     const MaterialSupportTable& table = currentSupportTable();
-    CHECK(report.particles.support == "Approximated");
-    CHECK(report.decals.support == "Approximated");
+    CHECK(report.particles.support == "approximated"); // supportLevelName, as in the materials JSON systems[].support
+    CHECK(report.decals.support == "approximated");
     CHECK(report.particles.approximation == std::string(table.systems.particles.approximation));
     CHECK(report.decals.approximation == std::string(table.systems.decals.approximation));
     CHECK(report.particles.approximation.find("no_shadows_cast") != std::string::npos);

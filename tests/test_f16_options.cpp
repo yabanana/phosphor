@@ -746,8 +746,9 @@ TEST_CASE("F16 03: --decals on parses with --tile-resolve and --adaptive-shading
     REQUIRE(parseArgs({"--decals", "on", "--adaptive-shading"}, o, error));
     CHECK(o.decals);
     CHECK(o.adaptiveShading);
-    // The negative control: a refusal expectation must fail on a line that parses.
-    CHECK_FALSE(!parseArgs({"--decals", "on", "--tile-resolve"}, o, error));
+    // The negative control: the refusal path of the same helper does report a refusal when the line really is illegal.
+    CHECK_FALSE(parseArgs({"--decals", "maybe", "--tile-resolve"}, o, error));
+    CHECK(error.find("--decals") != std::string::npos);
 }
 
 TEST_CASE("F16 03: the values given are recorded (particle capacity and sort 'given' flags, forced Apple9 path)") {
