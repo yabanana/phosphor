@@ -260,7 +260,7 @@ The ticket wins on behaviour, gates and thresholds; the owner-approved layout ru
    `base-ready.json` (`base-red` allowed, `deferred-to-merge` reported);
 6. `metal_syntax_check` emulation and the Metal compile of touched shader targets, compared with `base-ready.json` (the known 48 / 49
    entry, `docs/F15_HANDOFF.md:287`);
-7. commit hygiene: ticket id, co-author line; red evidence: `--red` run at the red commit wrote `red.json` (sha, failing ids), the sha is
+7. commit hygiene: ticket id, co-author line; red evidence: `--red` run at the red commit wrote `red-<id>.json` (ticket, sha, failing ids; one record per ticket since W4-R8), the sha is
    an ancestor and those cases are green now; GPU-only red is stated in the brief.
 It writes `build/f16-ready/ready.json` (green, HEAD, timings) or `triage.json` of the first failure. Negative controls: one scratch
 branch per item (scope violation, weakened check, missing registration, lint finding, build error, ASan error, wrong base, missing

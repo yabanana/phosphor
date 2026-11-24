@@ -19,7 +19,9 @@ Items, in order (the first failing item stops the run and is triaged):
                 must be older than build/f16-writer/shaders/phosphor.metallib (a missing build dependency left it stale
                 once: writer 44c); the macOS metal_syntax_check emulation when tools/syntax_check_macos.sh exists (01a)
   7 hygiene     every commit subject starts with the ticket id and carries the co-author line; the red evidence
-                (`--red` run recorded in build/f16-ready/red.json at an ancestor commit) and those cases green now
+                (`--red` run recorded in build/f16-ready/red-<id>.json, labelled with the ticket, at an ancestor commit)
+                and those cases green now.  One record per ticket: two tickets on one slot shared red.json and the second
+                `--red` erased the first ticket's evidence (wave 4, residue W4-R8); a legacy red.json is ignored
 
   python3 -I tools/f16_ticket_ready.py ID [--repo DIR] [--red] [--canonical] [--skip-build] [--self-test]
 Exit 0 and build/f16-ready/ready.json when green; exit 1 and build/f16-ready/triage.json otherwise.
@@ -53,6 +55,11 @@ CO_AUTHOR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
 
 SHADER_INPUT = re.compile(r'^shaders/.*\.(metal|h|inc)$')
 WRITER_METALLIB = 'build/f16-writer/shaders/phosphor.metallib'
+
+
+def red_record(repo, ticket):
+    """The red evidence of one ticket.  Per ticket, not per slot (W4-R8: ticket 30's `--red` on slot B overwrote 36's)."""
+    return Path(repo) / 'build/f16-ready' / f'red-{ticket}.json'
 
 
 def stale_shader_inputs(repo, paths, metallib=WRITER_METALLIB):
@@ -309,11 +316,14 @@ class Ready:
                 problems.append(f'{sha[:10]}: missing co-author line')
         red = self.brief['red']
         if red['kind'] == 'cpu':
-            red_file = self.repo / 'build/f16-ready/red.json'
+            red_file = red_record(self.repo, self.ticket)
             if not red_file.exists():
-                problems.append('no red evidence: run the ready script with --red at the commit that adds the tests')
+                problems.append(f'no red evidence {red_file.relative_to(self.repo)}: run the ready script with --red at the commit '
+                                'that adds the tests (a legacy per-slot red.json is not read)')
             else:
                 evidence = json.loads(red_file.read_text())
+                if evidence.get('ticket') != self.ticket:
+                    problems.append(f'red evidence {red_file.name} is labelled ticket {evidence.get("ticket")!r}, not {self.ticket}')
                 if self.run(['git', 'merge-base', '--is-ancestor', evidence['sha'], 'HEAD']).returncode != 0:
                     problems.append(f'red evidence {evidence["sha"][:10]} is not an ancestor of HEAD')
                 if not set(red['tests']) <= set(evidence['failing']):
@@ -358,7 +368,7 @@ def run_ready(repo, ticket, brief, red=False, skip_build=False, runner=None):
             return 1
         sha = start_head
         wanted = set(brief['red'].get('tests', []))
-        (out / 'red.json').write_text(json.dumps({'sha': sha, 'failing': failing}, indent=2) + '\n')
+        red_record(repo, ticket).write_text(json.dumps({'ticket': ticket, 'sha': sha, 'failing': failing}, indent=2) + '\n')
         missing = sorted(wanted - set(failing))
         print(f'f16_ticket_ready --red: recorded {len(failing)} failing tests at {sha[:10]}' + (f'; NOT red: {missing}' if missing else ''))
         return 1 if missing else 0
@@ -509,14 +519,49 @@ def self_test():
         assert checking_tool('f16_tidy_diff.sh') == 'tools/f16_tidy_diff.sh', 'negative control: no canonical tools'
         if old is not None:
             os.environ['F16_READY_TOOLS'] = old
-    print(f'f16_ticket_ready: valid change green; {len(cases) + 9} negative controls red; canonical tools from phase')
+        # Red evidence is per ticket (W4-R8: ticket 30's --red on slot B overwrote 36's shared red.json).
+        g('checkout', '-q', '-f', '-B', 'f16/06', base)
+        g('clean', '-q', '-fd', '-e', 'build')
+        (repo / 'tests/test_a.cpp').write_text('CHECK(a == 1);\nCHECK(b == 2);\nCHECK(c == 3);\n')
+        g('commit', '-q', '-am', f'06: red test\n\n{CO_AUTHOR}')
+        red_sha = g('rev-parse', 'HEAD').strip()
+        (repo / 'src/a.cpp').write_text('int a;\n// lane begin\nint b2;\n// lane end\nint c;\n')
+        g('commit', '-q', '-am', f'06: code\n\n{CO_AUTHOR}')
+        stray = g('commit-tree', f'{base}^{{tree}}', '-m', 'stray').strip()
+        cpu = {**brief, 'red': {'kind': 'cpu', 'tests': ['t06']}}
+        records = repo / 'build/f16-ready'
+        for old_record in records.glob('red*.json'):
+            old_record.unlink()
+
+        def record(name, ticket, sha, failing):
+            (records / name).write_text(json.dumps({'ticket': ticket, 'sha': sha, 'failing': failing}) + '\n')
+        red_cases = [('no record', None),
+                     ('legacy per-slot red.json', ('red.json', '06', red_sha, ['t06'])),
+                     ("another ticket's record", ('red-07.json', '07', red_sha, ['t06'])),
+                     ('record labelled with another ticket', ('red-06.json', '07', red_sha, ['t06'])),
+                     ('record not at an ancestor', ('red-06.json', '06', stray, ['t06'])),
+                     ('record without the brief tests', ('red-06.json', '06', red_sha, ['t05']))]
+        for name, rec in red_cases:
+            if rec:
+                record(*rec)
+            assert run_ready(repo, '06', cpu, skip_build=True) == 1, f'negative control accepted: red evidence, {name}'
+        record('red-06.json', '06', red_sha, ['t06'])
+        assert run_ready(repo, '06', cpu, skip_build=True) == 0, 'per-ticket red evidence must be green'
+        # A --red run of another ticket on the same slot writes its own record and leaves this one alone.
+        kept = red_record(repo, '06').read_text()
+        g('checkout', '-q', '-f', '-B', 'f16/07', base)
+        assert run_ready(repo, '07', cpu, red=True, skip_build=True) == 1, '--red without builds records no failing test'
+        assert json.loads(red_record(repo, '07').read_text())['ticket'] == '07', 'the --red run labels its record'
+        assert red_record(repo, '06').read_text() == kept, "negative control accepted: --red of 07 rewrote 06's evidence"
+        cases.update({f'red: {name}': None for name, _ in red_cases})
+    print(f'f16_ticket_ready: valid change green; {len(cases) + 10} negative controls red; canonical tools from phase')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('ticket', nargs='?')
     parser.add_argument('--repo', default='.')
-    parser.add_argument('--red', action='store_true', help='record the failing tests at this commit (build/f16-ready/red.json)')
+    parser.add_argument('--red', action='store_true', help='record the failing tests at this commit (build/f16-ready/red-<id>.json)')
     parser.add_argument('--canonical', action='store_true', help='run the phase/f16 copy of this script and its tools')
     parser.add_argument('--skip-build', action='store_true', help='scope, weakening and hygiene only (fast)')
     parser.add_argument('--phase-ref', default='phase/f16')
