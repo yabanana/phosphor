@@ -434,7 +434,7 @@ const char* f16CaptureSignalName(u32 id) {
     return nullptr;
 }
 
-bool f16CaptureSignalHasProducer(u32) { return false; }
+bool f16CaptureSignalHasProducer(u32 id) { return id == CAPTURE_SIGNAL_OPAQUE_DEPTH; }
 // ---- F16 section: capture end ----------------------------------------------------------------------------------------------
 
 // ---- F16 section: export begin ---------------------------------------------------------------------------------------------

@@ -50,6 +50,7 @@ class LinearCapture {
     // Include in the graph key. Changes when active toggles or active extent
     // changes. The capture pass is absent on nonmatching frames.
     [[nodiscard]] u64 version() const { return version_; }
+    [[nodiscard]] bool active() const { return active_; } // F16 ticket 23b: this frame captures (set by prepareFrame)
 
   private:
     struct Slot {
