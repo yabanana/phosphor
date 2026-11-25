@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""F16 ticket 38b1 (brief 38b3): tests of the `decal` subcommand of tools/f16_reference.py (the analytic reference of DEC-2 / DEC-3).
+
+Every expected value comes from hand arithmetic typed here (two corners of D1's floor rectangle, the blend of the half-opacity rig, the
+stage values) or from properties the test builds itself (a one-pixel dilation of the footprint masks, a pinhole projection written in
+this file), never from re-running the tool's formula.  The snapshot is a synthetic `scene.json` of the gate's camera (1280x720: at
+320x180 a footprint of ~600 px has a pixel-centre count that deviates 1-1.5 % from its area, outside the 0.5 % bound of the ticket).
+
+Run offline (also `ctest -R f16_reference_decal_python`):
+  uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/test_f16_reference_decal.py [Class ...]
+"""
+from __future__ import annotations
+
+import ast
+import contextlib
+import io
+import json
+import math
+import pathlib
+import shutil
+import sys
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import numpy as np  # noqa: E402
+import f16_reference as ref  # noqa: E402
+
+WIDTH, HEIGHT = 1280, 720
+FOV_Y = math.radians(60.0)
+EYE = np.array([0.0, 2.5, 4.0])
+TARGET = np.array([0.0, 0.5, 0.0])
+STAGE_ALBEDO, STAGE_MATERIAL = (0.5, 0.5, 0.5), (0.8, 0.0, 1.0)
+D1_COLOUR, D2_COLOUR, D3_COLOUR = (0.1, 0.6, 0.9), (0.9, 0.8, 0.1), (0.7, 0.1, 0.7)
+
+# Two corners of D1's floor rectangle, typed by hand: centre (0.3, 0, 0.4) +- 0.75 (cos 25, 0, -sin 25) +- 0.5 (-sin 25, 0, -cos 25)
+# with cos 25 = 0.906307787 and sin 25 = 0.422618262 (the local x axis of R_y(25) R_x(-90) and the world image of the local y axis).
+CORNER_A = (0.768421709, 0.0, -0.370117590)
+CORNER_B = (-0.168421709, 0.0, 1.170117590)
+
+
+def write_snapshot(root, jitter=(0.0, 0.0), projection="perspective_reverse_z_infinite", width=WIDTH, height=HEIGHT):
+    root = pathlib.Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    direction = (TARGET - EYE) / np.linalg.norm(TARGET - EYE)
+    scene = {"schema": 1, "linear": True, "mesh_version": 2, "meshes": [], "materials": [], "instances": [],
+             "camera": {"position": [float(v) for v in EYE], "direction": [float(v) for v in direction], "up": [0.0, 1.0, 0.0],
+                        "fov_y_radians": FOV_Y, "near": 0.05, "far": 0.0, "width": width, "height": height,
+                        "jitter_pixels": list(jitter), "projection": projection}}
+    (root / "scene.json").write_text(json.dumps(scene))
+    return root
+
+
+def project(point):
+    """Pixel coordinates (x right, y down; pixel (i, j) has its centre at (i + 0.5, j + 0.5)) of a world point: the test's own pinhole."""
+    direction = (TARGET - EYE) / np.linalg.norm(TARGET - EYE)
+    right = np.cross(direction, [0.0, 1.0, 0.0])
+    right /= np.linalg.norm(right)
+    up = np.cross(right, direction)
+    q = np.asarray(point, dtype=np.float64) - EYE
+    scale = HEIGHT / (2.0 * math.tan(FOV_Y / 2.0))
+    depth = q @ direction
+    return WIDTH / 2.0 + scale * (q @ right) / depth, HEIGHT / 2.0 - scale * (q @ up) / depth
+
+
+def pixel_of(point):
+    x, y = project(point)
+    return int(math.floor(y)), int(math.floor(x))  # (row, column)
+
+
+def shifted(mask, dy, dx):
+    """`mask` moved by (dy, dx) with False entering from the border."""
+    out = np.zeros_like(mask)
+    h, w = mask.shape
+    out[max(dy, 0):h + min(dy, 0), max(dx, 0):w + min(dx, 0)] = mask[max(-dy, 0):h - max(dy, 0), max(-dx, 0):w - max(dx, 0)]
+    return out
+
+
+def dilate(mask):
+    out = mask.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            out |= shifted(mask, dy, dx)
+    return out
+
+
+def erode(mask):
+    return ~dilate(~mask)
+
+
+class DecalReferenceCases(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-reference-decal-test-"))
+        cls.snapshot = write_snapshot(cls.tmp / "snapshot")
+        cls.footprint = ref.decal_reference(cls.snapshot, "footprint")
+        cls.validation = ref.decal_validate_areas(cls.snapshot, "footprint", cls.footprint)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def inside_bit(self, k, arrays=None):
+        return (np.asarray((arrays or self.footprint)["inside"]).astype(np.int64) >> k) & 1 == 1
+
+    # --- (c): two corners recomputed by hand --------------------------------------------------------------------------------------
+
+    def test_hand_corners_are_vertices_of_the_d1_floor_polygon(self):
+        polygon = ref.decal_footprint_polygon("footprint", 0, 0)
+        self.assertEqual(polygon.shape[1], 3)
+        for corner in (CORNER_A, CORNER_B):
+            distance = np.min(np.linalg.norm(polygon - np.array(corner), axis=1))
+            self.assertLess(distance, 1e-8, f"corner {corner} is not a vertex of {polygon.tolist()}")
+        distinct = {tuple(np.round(v, 9)) for v in polygon}
+        self.assertEqual(len(distinct), 4)  # a rectangle
+        np.testing.assert_allclose(polygon[:, 1], 0.0, atol=1e-12)  # on the floor plane
+
+    # --- validation (b) and its control -------------------------------------------------------------------------------------------
+
+    def test_every_judged_footprint_count_is_within_half_a_percent_of_its_area(self):
+        footprints = self.validation["footprints"]
+        self.assertTrue(self.validation["ok"], footprints)
+        judged = [f for f in footprints if f["judged"]]
+        self.assertIn((0, 0), {(f["decal"], f["plane"]) for f in judged})  # D1 on the floor
+        self.assertIn((1, 1), {(f["decal"], f["plane"]) for f in judged})  # D2 on the wall
+        for f in footprints:
+            self.assertGreater(f["area"], 0.0)
+            if f["judged"]:
+                self.assertGreaterEqual(f["area"], 200.0)
+                self.assertLessEqual(abs(f["count"] - f["area"]) / f["area"], 0.005, f)
+                self.assertTrue(f["ok"])
+        d1 = next(f for f in footprints if (f["decal"], f["plane"]) == (0, 0))
+        # The 1.5 x 1.0 m rectangle at about 4 m from a 623.5 px focal length covers about 17 000 pixels (band included).
+        self.assertGreater(d1["count"], 15000)
+        self.assertLess(d1["count"], 20000)
+
+    def test_a_box_scaled_by_1_05_fails_the_validation(self):
+        scaled = ref.decal_reference(self.snapshot, "footprint", scale=1.05)
+        result = ref.decal_validate_areas(self.snapshot, "footprint", scaled)
+        self.assertFalse(result["ok"])
+        failed = [f for f in result["footprints"] if f["judged"] and not f["ok"]]
+        self.assertTrue(failed)
+        d1 = next(f for f in result["footprints"] if (f["decal"], f["plane"]) == (0, 0))
+        self.assertGreater(d1["count"], d1["area"] * 1.05)  # the 5 % rim: about 10 % more pixels than the nominal polygon
+
+    # --- the band, the arrays ------------------------------------------------------------------------------------------------------
+
+    def test_the_band_surrounds_every_footprint_and_is_absent_from_the_middle_of_d1(self):
+        band = np.asarray(self.footprint["band"]) != 0
+        for k in range(3):
+            mask = self.inside_bit(k)
+            self.assertTrue(mask.any())
+            ring = dilate(mask) & ~mask  # pixels just outside the footprint: a neighbour is inside, they are not
+            self.assertTrue(ring.any())
+            self.assertTrue(band[ring].all(), f"decal {k}: outside ring pixels outside the band")
+            edge = mask & ~erode(mask)
+            self.assertTrue(band[edge].all(), f"decal {k}: inside edge pixels outside the band")
+        row, column = pixel_of((0.3, 0.0, 0.4))
+        self.assertTrue(self.inside_bit(0)[row, column])
+        self.assertFalse(band[row - 3:row + 4, column - 3:column + 4].any())
+        # The floor-wall corner is a plane boundary: both sides are in the band.
+        plane = np.asarray(self.footprint["plane"]).astype(np.int64)
+        edges = np.argwhere((plane[1:] == 0) & (plane[:-1] == 1))  # the wall pixel above a floor pixel
+        self.assertTrue(len(edges))
+        for j, i in edges[::50]:
+            self.assertTrue(band[j, i] and band[j + 1, i])
+
+    def test_the_away_rig_has_no_pixel_inside_and_the_same_planes(self):
+        away = ref.decal_reference(self.snapshot, "footprint-away")
+        self.assertFalse(np.any(away["inside"]))
+        np.testing.assert_array_equal(away["plane"], self.footprint["plane"])
+        grey = np.where(np.asarray(away["plane"])[..., None] >= 0, 0.5, 0.0)
+        np.testing.assert_array_equal(away["albedo"], np.broadcast_to(grey, np.asarray(away["albedo"]).shape))
+        result = ref.decal_validate_areas(self.snapshot, "footprint-away", away)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["footprints"], [])  # the boxes are parked: no polygon on any plane
+
+    def test_the_arrays_hold_the_stage_the_decals_and_the_sky(self):
+        arrays = self.footprint
+        for name in ("albedo", "material"):
+            self.assertEqual(np.asarray(arrays[name]).shape, (HEIGHT, WIDTH, 3))
+        for name in ("inside", "plane", "band"):
+            self.assertEqual(np.asarray(arrays[name]).shape, (HEIGHT, WIDTH))
+        plane = np.asarray(arrays["plane"]).astype(np.int64)
+        self.assertEqual(set(np.unique(plane).tolist()), {-1, 0, 1})
+        self.assertTrue((plane[0] == -1).all())  # the top row looks above the wall
+        np.testing.assert_array_equal(np.asarray(arrays["albedo"])[0, 0], [0.0, 0.0, 0.0])
+        # A floor pixel far from every decal carries the stage.
+        row, column = pixel_of((-3.0, 0.0, 3.0))
+        self.assertEqual((plane[row, column], int(arrays["inside"][row, column])), (0, 0))
+        np.testing.assert_allclose(arrays["albedo"][row, column], STAGE_ALBEDO, atol=1e-12)
+        np.testing.assert_allclose(arrays["material"][row, column], STAGE_MATERIAL, atol=1e-12)
+        # D1 (all four channels, opacity 1): the decal's own parameters, roughness / metallic within their clamps.
+        row, column = pixel_of((0.3, 0.0, 0.4))
+        self.assertEqual((plane[row, column], int(arrays["inside"][row, column])), (0, 1))
+        np.testing.assert_allclose(arrays["albedo"][row, column], D1_COLOUR, atol=1e-12)
+        np.testing.assert_allclose(arrays["material"][row, column], (0.2, 1.0, 0.5), atol=1e-12)
+        # D2 on the wall (colour only): the stage material.
+        row, column = pixel_of((-1.5, 1.5, -2.0))
+        self.assertEqual((plane[row, column], int(arrays["inside"][row, column])), (1, 2))
+        np.testing.assert_allclose(arrays["albedo"][row, column], D2_COLOUR, atol=1e-12)
+        np.testing.assert_allclose(arrays["material"][row, column], STAGE_MATERIAL, atol=1e-12)
+        # D3 across the floor-wall corner (colour only), seen on the floor side.
+        row, column = pixel_of((2.0, 0.0, -1.9))
+        self.assertEqual((plane[row, column], int(arrays["inside"][row, column])), (0, 4))
+        np.testing.assert_allclose(arrays["albedo"][row, column], D3_COLOUR, atol=1e-12)
+        # ... and on the wall side.
+        row, column = pixel_of((2.0, 0.3, -2.0))
+        self.assertEqual((plane[row, column], int(arrays["inside"][row, column])), (1, 4))
+
+    def test_half_opacity_blends_the_stage_and_the_decal(self):
+        half = ref.decal_reference(self.snapshot, "footprint-half")
+        row, column = pixel_of((0.3, 0.0, 0.4))
+        stage_albedo, stage_material = np.array(STAGE_ALBEDO), np.array(STAGE_MATERIAL)
+        decal_albedo, decal_material = np.array(D1_COLOUR), np.array([0.2, 1.0, 0.5])
+        np.testing.assert_allclose(half["albedo"][row, column], 0.5 * stage_albedo + 0.5 * decal_albedo, atol=1e-12)
+        np.testing.assert_allclose(half["material"][row, column], 0.5 * stage_material + 0.5 * decal_material, atol=1e-12)
+        self.assertEqual(float(half["material"][row, column][0]), 0.5 * 0.8 + 0.5 * 0.2)  # inside the roughness clamp [0.04, 1]
+        row, column = pixel_of((-1.5, 1.5, -2.0))
+        np.testing.assert_allclose(half["albedo"][row, column], 0.5 * stage_albedo + 0.5 * np.array(D2_COLOUR), atol=1e-12)
+        np.testing.assert_array_equal(half["inside"], self.footprint["inside"])  # opacity does not change the footprint
+
+    def test_scale_multiplies_every_half_extent(self):
+        scaled = ref.decal_reference(self.snapshot, "footprint", scale=1.05)
+        plain = self.inside_bit(0)
+        wider = self.inside_bit(0, scaled)
+        self.assertTrue((wider | ~plain).all())  # the nominal footprint is inside the scaled one
+        self.assertGreater(int(wider.sum()), int(plain.sum()))
+
+    # --- refusals and the command line ---------------------------------------------------------------------------------------------
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ref.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_jittered_camera_and_another_projection_are_refused(self):
+        for label, kwargs in (("jitter", {"jitter": (0.25, 0.0)}), ("projection", {"projection": "orthographic"})):
+            with self.subTest(case=label):
+                snapshot = write_snapshot(self.tmp / f"refused-{label}", **kwargs)
+                code, _, err = self.run_main(["decal", str(snapshot), "--rig", "footprint", "--out", str(self.tmp / f"out-{label}")])
+                self.assertEqual(code, 2)
+                self.assertIn("refused", err)
+                self.assertFalse((self.tmp / f"out-{label}" / "decal.npz").exists())
+        code, _, err = self.run_main(["decal", str(self.tmp / "no-such-snapshot"), "--rig", "footprint", "--out", str(self.tmp / "out-missing")])
+        self.assertEqual(code, 2)
+
+    def test_the_command_line_writes_the_arrays_and_the_summary(self):
+        out = self.tmp / "out-cli"
+        code, stdout, _ = self.run_main(["decal", str(self.snapshot), "--rig", "footprint", "--out", str(out)])
+        self.assertEqual(code, 0)
+        line = json.loads(stdout.strip().splitlines()[-1])
+        self.assertTrue(line["ok"])
+        with np.load(out / "decal.npz") as archive:
+            self.assertEqual(set(archive.files), {"albedo", "material", "inside", "plane", "band"})
+            np.testing.assert_array_equal(archive["inside"], self.footprint["inside"])
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertTrue(summary["ok"])
+        self.assertEqual(summary["rig"], "footprint")
+        self.assertEqual(len(summary["footprints"]), len(self.validation["footprints"]))
+        # The control: scale 1.05 fails validation (b) and the command line says so with exit 1.
+        control = self.tmp / "out-cli-scaled"
+        code, stdout, _ = self.run_main(["decal", str(self.snapshot), "--rig", "footprint", "--scale", "1.05", "--out", str(control)])
+        self.assertEqual(code, 1)
+        self.assertFalse(json.loads((control / "summary.json").read_text())["ok"])
+        code, _, _ = self.run_main(["decal", str(self.snapshot), "--rig", "footprint-away", "--out", str(self.tmp / "out-cli-away")])
+        self.assertEqual(code, 0)
+
+    # --- the decal_ functions are self-contained (directive N17) --------------------------------------------------------------------
+
+    def test_the_decal_functions_call_nothing_of_the_blending_array_reference(self):
+        tree = ast.parse((HERE / "f16_reference.py").read_text())
+        functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        ours = {name for name in functions if name.startswith(("decal_", "_decal_"))}
+        self.assertGreaterEqual(len(ours), 4)
+        others = set(functions) - ours - {"build_parser", "main"}
+        for name in ours:
+            used = {n.id for n in ast.walk(functions[name]) if isinstance(n, ast.Name)}
+            self.assertFalse(used & others, f"{name} uses {sorted(used & others)} of the other reference")
+            self.assertFalse(used & {"CAMERA_KEYS", "THRESHOLDS_PATH"}, name)
+
+
+if __name__ == "__main__":
+    unittest.main()

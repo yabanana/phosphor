@@ -22,7 +22,9 @@ to the screen-space edge of a blended instance (except the internal diagonal of 
 Usage:
   f16_reference.py blend SNAPSHOT --background PFM --out DIR [--rows K] [--controls NAME ...]
   f16_reference.py validity REFDIR --opaque PFM [--opaque-snapshot SNAPSHOT]
-Exit codes: 0 ok / validity met, 1 validity failed, 2 usage or refusal, 3 the validity control does not fail.
+  f16_reference.py decal SNAPSHOT --rig footprint|footprint-half|footprint-away [--scale S] --out DIR
+Exit codes: 0 ok / validity met, 1 validity failed (decal: the footprint areas disagree with the pixel counts), 2 usage or refusal,
+3 the validity control does not fail.
 """
 from __future__ import annotations
 
@@ -638,6 +640,26 @@ def validity(ref_dir, opaque, opaque_snapshot=None):
     return document
 
 
+# --- decal reference (ticket 38b1, brief 38b3; inert until step 2) ------------------------------------------------------------------
+DECAL_RIG_NAMES = ("footprint", "footprint-half", "footprint-away")
+
+
+def decal_read_camera(snapshot):
+    raise NotImplementedError("38b3: step 2")
+
+
+def decal_footprint_polygon(rig, decal, plane):
+    raise NotImplementedError("38b3: step 2")
+
+
+def decal_reference(snapshot, rig, scale=1.0):
+    raise NotImplementedError("38b3: step 2")
+
+
+def decal_validate_areas(snapshot, rig, reference):
+    raise NotImplementedError("38b3: step 2")
+
+
 # --- command line -------------------------------------------------------------------------------------------------------------
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -652,6 +674,11 @@ def build_parser():
     v.add_argument("refdir", type=pathlib.Path)
     v.add_argument("--opaque", type=pathlib.Path, required=True)
     v.add_argument("--opaque-snapshot", type=pathlib.Path, default=None)
+    d = sub.add_parser("decal")
+    d.add_argument("snapshot", type=pathlib.Path)
+    d.add_argument("--rig", choices=DECAL_RIG_NAMES, required=True)
+    d.add_argument("--scale", type=float, default=1.0)
+    d.add_argument("--out", type=pathlib.Path, required=True)
     return parser
 
 
@@ -665,6 +692,10 @@ def main(argv=None):
             print(json.dumps({"covered_pixels": s["covered_pixels"], "excluded_fraction": s["excluded_fraction"], "overflow_pixels": s["overflow_pixels"],
                               "summary": str(pathlib.Path(args.out) / "summary.json"), "tie_pixels": s["tie_pixels"]}, sort_keys=True))
             return 0
+        if args.command == "decal":
+            reference = decal_reference(args.snapshot, args.rig, args.scale)
+            validation = decal_validate_areas(args.snapshot, args.rig, reference)
+            return 0 if validation["ok"] else 1
         document = validity(args.refdir, args.opaque, args.opaque_snapshot)
         print(json.dumps({"control_fails_gate": document["control_fails_gate"], "differing_pixels": document["differing_pixels"],
                           "exit_code": document["exit_code"], "met": document["met"], "roi_fraction": document["roi_fraction"]}, sort_keys=True))
