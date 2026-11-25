@@ -16,6 +16,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <regex>
+#include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -621,4 +626,58 @@ TEST_CASE("F16 04: environment rule (R11), a rig declaring an environment refuse
                                     ok, error);
     CAPTURE(error);
     CHECK(accepted);
+}
+
+namespace {
+// The keys of every tools/f16_keys/*.py between `# f16-keys begin` and `# f16-keys end`: (name, kind, scene or empty).
+struct RunnerKey {
+    std::string name, kind, scene;
+};
+std::vector<RunnerKey> runnerKeys() {
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(std::string(PHOSPHOR_SOURCE_DIR) + "/tools/f16_keys"))
+        if (entry.path().extension() == ".py") files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
+    std::vector<RunnerKey> keys;
+    const std::regex line(R"re(^\s*"([^"]+)": \{.*"kind": "([a-z0-9-]+)".*"scene": (None|"([^"]*)"))re");
+    for (const auto& file : files) {
+        std::ifstream in(file);
+        std::string text;
+        bool inside = false;
+        while (std::getline(in, text)) {
+            if (text.rfind("# f16-keys begin", 0) == 0) inside = true;
+            else if (text.rfind("# f16-keys end", 0) == 0) inside = false;
+            else if (inside) {
+                std::smatch m;
+                if (std::regex_search(text, m, line)) keys.push_back({m[1], m[2], m[4].matched ? m[4].str() : std::string()});
+            }
+        }
+    }
+    return keys;
+}
+} // namespace
+
+TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list the same OIT scenes") {
+    const std::vector<RunnerKey> keys = runnerKeys();
+    REQUIRE(keys.size() > 60); // every key of the 39 ids and the pending rows is one line of the registry
+    std::set<std::string> runnerBases, benchBases;
+    for (const std::string_view name : TransparencyValidation::scenarios()) benchBases.insert(std::string(name));
+    size_t withScene = 0;
+    for (const RunnerKey& key : keys) {
+        // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
+        if (key.kind == "ctest" || key.kind == "script" || key.kind == "absence" || key.kind == "gltf-scene" || key.kind == "clip" ||
+            key.kind == "pending" || key.name.rfind("pending:", 0) == 0 || key.name.rfind("cost-", 0) == 0)
+            continue;
+        if (key.scene.empty()) continue; // no bench scene yet ("scene": None): listed, never captured
+        CAPTURE(key.name);
+        CAPTURE(key.scene);
+        CHECK(TransparencyValidation::validScenario(key.scene)); // `/k=v` forms resolve; the `@variant` of a key name is not part of a scene
+        runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
+        ++withScene;
+    }
+    CHECK(withScene == 25); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures
+    CHECK(runnerBases == benchBases);
+    // Negative control: a runner scene the bench does not know is not valid.
+    CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
+    CHECK(runnerBases.count("oit-planes-5") == 0);
 }

@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""F16 ticket 04: tests of tools/f16_check.py (no GPU process: a fake `capture`, a fake backend, a temporary key registry).
+
+The second literal copy of the 39 frozen thresholds below is typed from decision 12 (.scratch/f16/decisions/12-references-metrics-
+thresholds.md; percent -> fraction, 2^-10 = 0.0009765625, 2^-14 = 0.00006103515625), NOT copied from tools/f16_thresholds.json.
+"""
+import contextlib
+import copy
+import fcntl
+import io
+import json
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+import f16_check  # noqa: E402
+
+IDS = [
+    "OIT-1", "OIT-2", "OIT-3", "OIT-4", "OIT-5",
+    "OVF-1",
+    "PR-1",
+    "LIT-1", "LIT-2", "LIT-3",
+    "SHD-1", "SHD-2", "SHD-3",
+    "FOG-1", "FOG-2",
+    "RAS-1", "RAS-2", "RAS-3", "RAS-4", "RAS-5", "RAS-6",
+    "PYR-1",
+    "PAR-1", "PAR-2", "PAR-3", "PAR-4", "PAR-4b", "PAR-5", "PAR-6", "PAR-7",
+    "DEC-1", "DEC-2", "DEC-3", "DEC-4", "DEC-5", "DEC-6", "DEC-7", "DEC-8", "DEC-9",
+]
+COMMON = {"floor_fraction": 0.05, "tie_band_relative": 1e-5, "roi_min_fraction": 0.9}
+GATES = {
+    "oit1": {"p99": 0.003, "max": 0.005},
+    "oit2": {"ulp": 0},
+    "oit3": {"count": "exact"},
+    "oit4": {"max": 0.005},
+    "oit5": {"p99": 0.005},
+    "ovf1": {"unlit_ulp": 0, "lit_mean_abs": 0.002},
+    "pr1": {"ulp": 0},
+    "lit1": {"p99": 0.01, "max": 0.03},
+    "lit2": {"p99": 0.01, "max": 0.03},
+    "lit3": {"mean": 0.05},
+    "shd1": {"mean": 0.05, "p95": 0.15},
+    "shd2": {"mean": 0.05, "p95": 0.15},
+    "shd3": {"ulp": 0},
+    "fog1": {"p99": 0.01},
+    "fog2": {"mean": 0.05},
+    "ras1": {"mean": 0.005, "p99": 0.02},
+    "ras2": {"mean": 0.05, "p95": 0.15},
+    "ras3": {"mean_per_pane": 0.01},
+    "ras4": {"mean": 0.02, "p95": 0.05},
+    "ras5": {"p99": 0.02},
+    "ras6": {"mean": 0.005, "p99": 0.02},
+    "pyr1": {"level0_ulp": 0, "relative": 0.0009765625, "floor": 0.00006103515625},
+    "par1": {"ulp": 0},
+    "par2": {"bound": "analytic O(dt) bound of ticket 30 (asserted by its doctest)"},
+    "par3": {"max_fraction_of_fall_height": 0.01},
+    "par4": {"p99": 0.01},
+    "par4b": {"count": "exact"},
+    "par5": {"mean": 0.05},
+    "par6": {"p99": 0.01},
+    "par7": {"p99": 0.01},
+    "dec1": {"px": 0},
+    "dec2": {"max_abs": 0.0009765625},
+    "dec3": {"ulp": 0},
+    "dec4": {"degrees": 0.2},
+    "dec5": {"p99": 0.02},
+    "dec6": {"constant_max_abs": 0.002, "textured_mean_abs": 0.002, "normal_degrees": 0.2},
+    "dec7": {"max_abs": 0.00001, "max_abs_ssr": 0.0001, "outside_ulp": 0, "guide_emission_ulp": 0},
+    "dec8": {"ulp": 0},
+    "dec9": {"ulp": 0},
+}
+
+# The ticket's capture command (Fixtures, "Capture"), typed here a second time (tests/test_f16_bench_options.cpp has the first).
+BIN, DIR = "/b/phosphor", "/o/key"
+
+
+def literal_capture(scene, order=(), lit=False, tail_signal="hdr"):
+    lighting = ["--rt", "on", "--shadows", "rt", "--lighting", "clustered"] if lit else ["--rt", "off", "--shadows", "off", "--lighting", "legacy"]
+    return [BIN, "--scene", "procedural", "--bench", "2", "--material-scenario", scene, "--render-path", "visibility", "--geometry-path", "mesh",
+            *lighting, "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native",
+            "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing",
+            "--pipeline-sync", "--transparency", "on", *order, "--capture-linear", DIR + "/engine.pfm", "--capture-linear-frame", "7",
+            "--capture-linear-signal", tail_signal, "--export-reference", DIR + "/snapshot", "--export-reference-frame", "7",
+            "--report", DIR + "/report.json"]
+
+
+def ids_ok(ids):
+    """The id check: the literal list of the 39 ids and the count 39."""
+    return list(ids) == IDS and len(ids) == 39
+
+
+def threshold_differences(actual, expected):
+    return [k for k in sorted(set(actual) | set(expected)) if actual.get(k) != expected.get(k)]
+
+
+class Env(unittest.TestCase):
+    """A temporary output folder, key registry folder and GPU lock; the machine's own lock and process table never matter."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-check-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.keys = self.tmp / "keys"
+        self.keys.mkdir()
+        shutil.copy(REPO / "tools/f16_keys/04.py", self.keys / "04.py")
+        (self.tmp / "ps.txt").write_text("")
+        self.binary = self.tmp / "phosphor"
+        self.binary.write_text("#!/bin/sh\n")
+        env = mock.patch.dict(os.environ, {"F16_GPU_LOCK_FILE": str(self.tmp / "gpu.lock"), "F16_GPU_LOCK_PS_FILE": str(self.tmp / "ps.txt"),
+                                           "F16_GPU_LOCK_POLL": "0.01"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.calls = []
+        self.out_counter = 0
+
+    def module(self, ticket, body):
+        (self.keys / f"{ticket}.py").write_text(body)
+
+    def out(self):
+        self.out_counter += 1
+        return self.tmp / f"out{self.out_counter}"
+
+    def main(self, *args, capture=None, backend=None):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        patches = [mock.patch.object(f16_check, "capture", capture or self.fake_capture())]
+        if backend is not None:
+            patches.append(mock.patch.object(f16_check, "run_backend", backend))
+        with contextlib.ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                try:
+                    code = f16_check.main(["--binary", str(self.binary), "--keys-dir", str(self.keys), *args])
+                except SystemExit as exit_:
+                    code = exit_.code
+        self.stdout, self.stderr = stdout.getvalue(), stderr.getvalue()
+        return code
+
+    def fake_capture(self, draws=0, returncode=None, report=None, extra_log="", log=None):
+        def fake(command, log_path, timeout, expected=0):
+            self.calls.append((list(command), expected))
+            folder = pathlib.Path(log_path).parent
+            folder.mkdir(parents=True, exist_ok=True)
+            code = expected if returncode is None else returncode
+            text = log if log is not None else f"PIPELINES requests 3 | fallbacks 0 (draws {draws})\n"
+            pathlib.Path(log_path).write_text(text + extra_log + f"EXIT {code}\n")
+            (folder / "report.json").write_text(json.dumps(report if report is not None else {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}}))
+            return {"passed": code == expected, "returncode": code, "failures": [] if code == expected else [f"process exit {code}, expected {expected}"]}
+        return fake
+
+
+class Thresholds(unittest.TestCase):
+    def test_thresholds_equal_the_literal_copy_of_decision_12(self):
+        t = f16_check.THRESHOLDS
+        self.assertEqual(t["gates"], GATES)
+        self.assertEqual({k: t["common"][k] for k in COMMON}, COMMON)
+        self.assertEqual(set(t["common"]), {"relative_error", *COMMON})
+        self.assertEqual(t["ids"], IDS)
+        self.assertEqual(threshold_differences(t["gates"], GATES), [])
+
+    def test_ids_are_the_literal_39(self):
+        self.assertEqual(len(IDS), 39)
+        self.assertTrue(ids_ok(f16_check.THRESHOLDS["ids"]))
+        self.assertEqual(sorted(f16_check.GATE_IDS), sorted(IDS))
+        self.assertEqual(len(f16_check.GATE_IDS), 39)
+
+    def test_control_threshold_edit_is_detected(self):
+        edited = copy.deepcopy(f16_check.THRESHOLDS["gates"])
+        edited["oit1"]["p99"] = 0.004
+        self.assertEqual(threshold_differences(edited, GATES), ["oit1"])
+
+    def test_control_id_missing_is_detected(self):
+        ids = list(f16_check.THRESHOLDS["ids"])
+        for missing in ("PYR-1", "PR-1"):
+            self.assertFalse(ids_ok([i for i in ids if i != missing]), missing)
+
+    def test_every_id_has_a_key_and_a_control_and_the_temporal_row_has_a_key(self):
+        registry = f16_check.load_registry()
+        table = f16_check.gate_table(registry)
+        for gate_id in IDS:
+            keys = [n for n, s in registry.keys.items() if s["gate"] == gate_id]
+            self.assertTrue(keys, gate_id)
+            self.assertTrue(any(registry.keys[n]["controls"] for n in keys), gate_id)
+            self.assertIn(gate_id, table)
+        self.assertTrue([n for n, s in registry.keys.items() if s["gate"] == "temporal"])
+
+    def test_temporal_thresholds_are_the_object_of_f13_f14_check(self):
+        import f13_f14_check
+        self.assertIs(f16_check.temporal_thresholds(), f13_f14_check.THRESHOLDS)
+
+    def test_the_registry_holds_no_number(self):
+        registry = f16_check.load_registry()
+        for name, spec in registry.keys.items():
+            self.assertEqual(f16_check._numbers(spec), [], name)
+            self.assertIsInstance(spec["threshold"] if spec["threshold"] is None else spec["threshold"], (str, type(None)))
+        for spec in registry.keys.values():
+            if spec["threshold"] is not None:
+                self.assertIn(spec["threshold"], f16_check.THRESHOLDS["gates"])
+
+
+class Registry(Env):
+    def test_on_this_tree_every_gate_is_pending_and_green_exits_1(self):
+        registry = f16_check.load_registry(self.keys)
+        self.assertEqual(registry.activated, set())
+        table = f16_check.gate_table(registry)
+        self.assertFalse(any(row["active"] for row in table.values()))
+        self.assertEqual(set(table), {*IDS, "temporal"})
+
+    def test_the_owners_of_the_oit_keys_and_the_per_owner_placeholders(self):
+        registry = f16_check.load_registry(self.keys)
+        k = registry.keys
+        self.assertEqual({n: k[n]["owner"] for n in ("oit-planes-1", "oit-planes-4@orders", "oit-occluded")}, {"oit-planes-1": "09b", "oit-planes-4@orders": "09b", "oit-occluded": "09b"})
+        self.assertEqual(k["oit-quads/order=sorted"]["owner"], "10")
+        self.assertEqual(k["oit-quads"]["owner"], "11")
+        self.assertEqual(k["oit-quads@count"]["owner"], "10")
+        self.assertEqual(k["pending:LIT-2:15b"]["scene"], None)
+        for owner in ("20b", "26b", "35b", "42"):
+            self.assertIn(f"pending:temporal:{owner}", k)
+        for name in ("oit-partial-render", "ras-dispersion@model", "ras-dispersion@overflow", "particles-fog", "particles-soft", "dec-overflow",
+                     "dec-overflow-textured", "dec-overflow-normal", "lit-grid-half/bg=1", "vc-unlit-blend/bg=1", "fog-pane@csm",
+                     "cull-lit/normal-tex=1", "activation-sequence", "absence", "clip-blend-orbit/lag=1", "blend-fog"):
+            self.assertIn(name, k)
+        for name, spec in k.items():
+            self.assertEqual(len(spec["owner"].split()), 1, name)
+
+    def test_a_module_activating_one_key_activates_that_key_and_not_its_gate(self):
+        self.module("10", 'KEYS = {}\nACTIVATES = ["oit-quads/order=sorted"]\n')
+        registry = f16_check.load_registry(self.keys)
+        self.assertEqual(f16_check.key_state(registry, "oit-quads/order=sorted"), "active")
+        self.assertEqual(f16_check.key_state(registry, "oit-quads"), "pending")
+        table = f16_check.gate_table(registry)
+        self.assertFalse(table["OIT-5"]["active"])
+
+    def test_a_module_activating_every_oit1_and_oit2_key_activates_exactly_those_two_ids(self):
+        keys = ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-planes-4@orders"]
+        self.module("09b", f"KEYS = {{}}\nACTIVATES = {keys!r}\n")
+        registry = f16_check.load_registry(self.keys)
+        table = f16_check.gate_table(registry)
+        self.assertEqual(sorted(g for g, row in table.items() if row["active"]), ["OIT-1", "OIT-2"])
+
+    def test_an_unknown_key_and_a_key_of_another_owner_are_errors(self):
+        self.module("10", 'KEYS = {}\nACTIVATES = ["no-such-key"]\n')
+        with self.assertRaises(f16_check.RegistryError):
+            f16_check.load_registry(self.keys)
+        self.assertEqual(self.main("--out", str(self.out())), 2)
+        self.module("10", 'KEYS = {}\nACTIVATES = ["oit-planes-1"]\n')  # owned by 09b
+        with self.assertRaises(f16_check.RegistryError):
+            f16_check.load_registry(self.keys)
+        self.assertEqual(self.main("--out", str(self.out())), 2)
+
+    def test_a_placeholder_is_retired_by_its_owner(self):
+        self.module("15b", 'KEYS = {"lit-real": {"gate": "LIT-2", "kind": "capture", "owner": "15b", "threshold": "lit2", "controls": ["visibility"], '
+                           '"scene": None, "gated": True}}\nACTIVATES = ["lit-real", "pending:LIT-2:15b"]\n')
+        registry = f16_check.load_registry(self.keys)
+        self.assertEqual(f16_check.key_state(registry, "pending:LIT-2:15b"), "retired")
+        self.assertEqual(f16_check.key_state(registry, "lit-real"), "active")
+        self.assertNotIn("pending:LIT-2:15b", f16_check.gate_table(registry)["LIT-2"]["keys"])
+        self.assertFalse(f16_check.gate_table(registry)["LIT-2"]["active"])  # 15a is still pending
+
+    def test_a_number_in_a_module_and_a_duplicate_key_are_errors(self):
+        self.module("15b", 'KEYS = {"lit-real": {"gate": "LIT-2", "kind": "capture", "owner": "15b", "threshold": "lit2", "controls": [], '
+                           '"scene": None, "gated": True, "tolerance": 0.01}}\n')
+        with self.assertRaises(f16_check.RegistryError):
+            f16_check.load_registry(self.keys)
+        self.module("15b", 'KEYS = {"oit-planes-1": {"gate": "OIT-1", "kind": "capture", "owner": "15b", "threshold": "oit1", "controls": [], '
+                           '"scene": None, "gated": True}}\n')
+        with self.assertRaises(f16_check.RegistryError):
+            f16_check.load_registry(self.keys)
+
+    def test_a_threshold_that_is_not_a_json_key_is_an_error(self):
+        self.module("15b", 'KEYS = {"lit-real": {"gate": "LIT-2", "kind": "capture", "owner": "15b", "threshold": "0.01", "controls": [], '
+                           '"scene": None, "gated": True}}\n')
+        with self.assertRaises(f16_check.RegistryError):
+            f16_check.load_registry(self.keys)
+
+    def test_modules_load_in_name_order(self):
+        self.module("09b", "KEYS = {}\n")
+        self.module("13b", "KEYS = {}\n")
+        self.module("10", "KEYS = {}\n")
+        self.assertEqual(f16_check.load_registry(self.keys).modules, ["04", "09b", "10", "13b"])
+
+    def test_the_bench_scenes_of_the_registry_are_the_ten_names(self):
+        registry = f16_check.load_registry(self.keys)
+        scenes = {s["scene"].split("/")[0] for s in registry.keys.values() if s["scene"]}
+        self.assertEqual(scenes, {"oit-backdrop", "oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-planes-6", "oit-planes-8",
+                                  "oit-quads", "oit-absorbers", "oit-occluded"})
+        captures = [n for n, s in registry.keys.items() if f16_check.has_capture(s)]
+        self.assertEqual(len(captures), 23)  # the 23 OIT captures of the ticket
+
+
+class Commands(Env):
+    def spec(self, name):
+        return f16_check.load_registry(self.keys).keys[name]
+
+    def test_capture_command_equals_the_literal_of_the_ticket(self):
+        self.assertEqual(f16_check.capture_command(BIN, self.spec("oit-planes-4"), DIR), literal_capture("oit-planes-4"))
+        self.assertEqual(f16_check.capture_command(BIN, self.spec("oit-quads/order=sorted"), DIR), literal_capture("oit-quads/order=sorted"))
+        self.assertEqual(f16_check.capture_command(BIN, self.spec("oit-planes-4@order-shuffle-3"), DIR),
+                         literal_capture("oit-planes-4", order=["--debug-oit-order", "shuffle:3"]))
+        self.assertEqual(f16_check.capture_command(BIN, self.spec("oit-planes-4@order-reversed"), DIR),
+                         literal_capture("oit-planes-4", order=["--debug-oit-order", "reversed"]))
+
+    def test_the_lit_variant_carries_its_lighting_fields(self):
+        spec = dict(self.spec("oit-planes-4"), scene="oit-planes-4/light=1")
+        self.assertEqual(f16_check.capture_command(BIN, spec, DIR), literal_capture("oit-planes-4/light=1", lit=True))
+
+    def test_extra_replaces_an_option_already_present_and_never_duplicates_it(self):
+        command = f16_check.capture_command(BIN, self.spec("oit-planes-4"), DIR, extras=["--transparency", "off"])
+        self.assertEqual(command.count("--transparency"), 1)
+        self.assertEqual(command[command.index("--transparency") + 1], "off")
+        self.assertEqual(f16_check.capture_command(BIN, self.spec("oit-planes-4@transparency-off"), DIR), command)
+        added = f16_check.capture_command(BIN, self.spec("oit-planes-4"), DIR, extras=["--debug-async-compute"])
+        self.assertIn("--debug-async-compute", added)
+        self.assertLess(added.index("--debug-async-compute"), added.index("--capture-linear"))
+
+    def test_signal_family_and_overflow_options(self):
+        spec = self.spec("oit-planes-4")
+        command = f16_check.capture_command(BIN, spec, DIR, signal="opaque")
+        self.assertEqual(command, literal_capture("oit-planes-4", tail_signal="opaque"))
+        apple = f16_check.capture_command(BIN, spec, DIR, family="apple9")
+        self.assertEqual(apple[-2:], ["--force-family", "apple9"])
+        self.assertIn("--pipeline-sync", apple)
+        overflow = f16_check.capture_command(BIN, spec, DIR, variant="overflow")
+        self.assertEqual(overflow[-4:], ["--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"])
+        self.assertEqual(overflow[:-4], literal_capture("oit-planes-4"))
+
+    def test_plan_mode_lists_every_key_and_runs_nothing(self):
+        out = self.out()
+        self.assertEqual(self.main("--out", str(out)), 0)
+        plan = json.loads((out / "plan.json").read_text())
+        self.assertEqual(plan["state"], "NOT_EXECUTED")
+        self.assertEqual(len([k for k, v in plan["plan"].items() if "capture" in v]), 23)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(len(plan["gates"]), 40)
+        self.assertTrue(all(row["active"] is False for row in plan["gates"].values()))
+        self.assertEqual(plan["plan"]["particles-fog"]["state"], "pending")
+        self.assertNotIn("capture", plan["plan"]["particles-fog"])  # no bench scene yet: listed, never captured
+
+
+class Runs(Env):
+    def test_red_state_run_and_evaluate_confirm_red_and_green_exits_1(self):
+        out = self.out()
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out)), 0, self.stderr + self.stdout)
+        self.assertEqual(len(self.calls), 23)  # one process per capture
+        self.assertEqual(self.main("--evaluate", "--expect", "red", "--out", str(out)), 0)
+        self.assertEqual(self.main("--evaluate", "--expect", "green", "--out", str(out)), 1)
+        results = json.loads((out / "results.json").read_text())
+        pending = [e for e in results["entries"] if e["state"] == "pending"]
+        self.assertTrue(pending)
+        self.assertTrue(all(e["result"]["pass"] is False for e in pending))
+
+    def test_a_successful_run_prints_nothing_the_gate_log_rule_forbids(self):
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
+        for pattern in ("error:", "[ERROR]", "| FAIL", "failed assertion"):
+            self.assertNotIn(pattern, self.stdout + self.stderr)
+
+    def test_a_pending_key_that_passes_its_gate_is_an_unexpected_green(self):
+        self.module("05", 'def passing(context, name, spec, folder):\n    return {"pass": True}\nKEYS = {}\nKINDS = {"oit-blend": passing}\n')
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 1)
+        # control: without the evaluator the same pending key fails its gate and the red state is confirmed
+        (self.keys / "05.py").unlink()
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
+
+    def test_a_control_that_passes_its_gate_exits_3(self):
+        self.module("05", 'def bad(context, name, spec, folder):\n    return {"pass": False, "controls": {"submission-order": {"fails_gate": False}}}\n'
+                          'KEYS = {}\nKINDS = {"oit-blend": bad}\n')
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 3)
+        self.module("05", 'def good(context, name, spec, folder):\n    return {"pass": False, "controls": {"submission-order": {"fails_gate": True}}}\n'
+                          'KEYS = {}\nKINDS = {"oit-blend": good}\n')
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
+
+    def test_a_held_lock_exits_4(self):
+        with open(self.tmp / "gpu.lock", "a+") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop"), 4)
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop"), 0)  # control: the lock is free again
+
+    def test_a_running_gpu_process_exits_4(self):
+        (self.tmp / "ps.txt").write_text("4242 1 /x/phosphor\n")
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop"), 4)
+        self.assertEqual(self.calls, [])
+
+    def test_a_capture_with_fallback_draws_exits_6(self):
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=3)), 6)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=0)), 0)
+
+    def test_a_capture_without_a_pipeline_summary_exits_6(self):
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(log="nothing\n")), 6)
+
+    def test_a_non_empty_key_folder_and_an_unknown_key_are_usage_errors(self):
+        out = self.out()
+        (out / "oit-backdrop").mkdir(parents=True)
+        (out / "oit-backdrop" / "old").write_text("x")
+        self.assertEqual(self.main("--run", "--out", str(out), "--only", "oit-backdrop"), 2)
+        self.assertEqual(self.main("--out", str(self.out()), "--only", "no-such-key"), 2)
+
+    def test_a_scene_without_blended_surfaces_must_not_report_the_pass(self):
+        bad = {"transparency": {"pass_present": True}, "meshlets": {"overflow_frames": 8}}
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(report=bad)), 6)
+
+    def test_report_only_selects_the_ungated_keys(self):
+        registry = f16_check.load_registry(self.keys)
+        names = f16_check.select(registry, (), report_only=True)
+        self.assertTrue(names)
+        self.assertTrue(all(not registry.keys[n]["gated"] and registry.keys[n]["kind"] != "support" for n in names))
+
+
+OVERFLOW_LOG = ("MESHLETS frame 0 | history valid (generation 1, last reset: none) | candidates 0 | ambiguous A 0 B 0 | occluded B 0 | FAIL | overflow: overflow 1 gate 0 (capacity 4); \n"
+                "MESHLETS checks 8 | failures 8 | FAIL\nGPU-SCENE checks 8 | failures 0 | PASS\n")
+
+
+class Overflow(Env):
+    def run_overflow(self, returncode=None, report=None, log=OVERFLOW_LOG, extra=""):
+        return self.main("--run", "--variant", "overflow", "--out", str(self.out()), "--only", "oit-backdrop",
+                         capture=self.fake_capture(returncode=returncode if returncode is not None else 1, report=report, extra_log=log + extra))
+
+    def test_a_forced_overflow_run_is_accepted_and_its_argv_ends_with_the_two_options(self):
+        self.assertEqual(self.run_overflow(), 0, self.stderr)
+        command, expected = self.calls[-1]
+        self.assertEqual(expected, 1)
+        self.assertEqual(command[-4:], ["--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"])
+
+    def test_exit_0_exit_2_seven_overflow_frames_and_another_failing_check_are_invalid(self):
+        self.assertEqual(self.run_overflow(returncode=0), 6)  # overflow not forced
+        self.assertEqual(self.run_overflow(returncode=2), 6)
+        short = {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 7}}
+        self.assertEqual(self.run_overflow(report=short), 6)
+        self.assertEqual(self.run_overflow(extra="LIGHTING check frame 3 | FAIL\n"), 6)
+        reason = OVERFLOW_LOG.replace("overflow: overflow", "candidates: reference total exceeds the capacity")
+        self.assertEqual(self.run_overflow(log=reason), 6)  # a meshlet failure that is not the forced overflow
+        self.assertEqual(self.run_overflow(), 0)  # control: the valid run is still accepted
+
+    def test_the_directory_carries_the_variant_suffix(self):
+        out = self.out()
+        self.assertEqual(self.main("--run", "--variant", "overflow", "--out", str(out), "--only", "oit-backdrop",
+                                   capture=self.fake_capture(returncode=1, extra_log=OVERFLOW_LOG)), 0)
+        self.assertTrue((out / "oit-backdrop@overflow" / "report.json").is_file())
+
+    def test_control_a_rule_that_ignores_the_exit_code_accepts_the_exit_0_case(self):
+        report = {"meshlets": {"overflow_frames": 8}}
+        self.assertEqual(f16_check.overflow_problems(1, OVERFLOW_LOG, report), [])
+        self.assertNotEqual(f16_check.overflow_problems(0, OVERFLOW_LOG, report), [])  # the real rule rejects exit 0
+        # the lenient copy of the rule (the test's own): the exit-0 run would be accepted, which is what the control must expose
+        lenient = lambda rc, log, rep: f16_check.overflow_problems(1, log, rep)  # noqa: E731
+        self.assertEqual(lenient(0, OVERFLOW_LOG, report), [])
+
+
+class Scripts(Env):
+    def setUp(self):
+        super().setUp()
+        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
+        self.recorded = []
+
+    def backend(self, gate, control):
+        def fake(command, log, timeout):
+            self.recorded.append(list(command))
+            return control if "--control" in command else gate
+        return fake
+
+    def run_key(self, gate, control, name="dec-overflow/rig=decal-attached", mode="green"):
+        return self.main("--run", "--expect", mode, "--out", str(self.out()), "--only", name, backend=self.backend(gate, control))
+
+    def test_a_backend_exiting_0_makes_the_key_green_and_receives_the_binary_dir_and_rig(self):
+        self.assertEqual(self.run_key(0, 1), 0, self.stderr)
+        first = self.recorded[0]
+        self.assertEqual(first[0], "zsh")
+        self.assertTrue(first[1].endswith("tools/f16_decal_overflow_check.sh"))
+        self.assertEqual(first[2], str(self.binary.resolve()))
+        self.assertTrue(first[3].endswith("dec-overflow_rig_decal-attached"))
+        self.assertEqual(first[4], "decal-attached")  # /rig=decal-attached reaches the backend's third argument
+        self.assertEqual(self.recorded[1][-2:], ["--control", "no-overflow"])
+
+    def test_a_backend_exiting_1_makes_the_key_red(self):
+        self.assertEqual(self.run_key(1, 1), 1)
+
+    def test_a_backend_exiting_3_is_an_invalid_run(self):
+        self.assertEqual(self.run_key(3, 1), 6)
+
+    def test_a_backend_that_exits_0_for_the_control_run_exits_3(self):
+        self.assertEqual(self.run_key(0, 0), 3)
+
+    def test_a_script_key_without_a_rig_is_a_usage_error(self):
+        self.assertEqual(self.run_key(0, 1, name="dec-overflow"), 2)
+
+    def test_a_pending_script_key_is_never_run(self):
+        (self.keys / "38c.py").unlink()
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
+                                   backend=self.backend(0, 1)), 0)
+        self.assertEqual(self.recorded, [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
