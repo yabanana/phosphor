@@ -22,6 +22,7 @@ namespace {
 
 // The names are mirrored by tools/f16_keys/31a.py (tests/test_transparency_validation.cpp compares both).
 constexpr std::array<std::string_view, 3> kAll{"particles-pool", "particles-pool-late", "particles-budget"};
+constexpr std::array<std::string_view, 4> kCollision{"particles-bounce", "particles-bounce-lit", "particles-bounce-offscreen", "particles-bounce-late"}; // ticket 34 (not in scenarios(): script keys only)
 
 constexpr u32 kPoolCapacity = 4096, kBudgetCapacity = 65536, kBigCapacity = 1048576;
 constexpr float kBudgetRate = 32768.0f, kBigRate = 524288.0f;
@@ -31,6 +32,7 @@ struct Parsed {
     bool ok = false;
     std::string_view base;
     bool bg = false, big = false;
+    bool collide = false, mirror = false, onscreen = false;
     bool pause = false;
 };
 
@@ -41,10 +43,12 @@ Parsed parse(std::string_view scenario) {
     const size_t slash = scenario.find('/');
     const std::string_view base = scenario.substr(0, slash);
     const auto it = std::find(kAll.begin(), kAll.end(), base);
-    if (it == kAll.end()) return out;
-    out.base = *it; // the stable view
+    const auto jt = std::find(kCollision.begin(), kCollision.end(), base); // ticket 34
+    if (it == kAll.end() && jt == kCollision.end()) return out;
+    out.base = it != kAll.end() ? *it : *jt; // the stable view
     bool seenBg = false, seenN = false, seenPause = false;
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
+    bool seenCollide = false, seenMirror = false, seenOnscreen = false;
     while (slash != std::string_view::npos) {
         const size_t next = rest.find('/');
         const std::string_view field = rest.substr(0, next);
@@ -60,6 +64,15 @@ Parsed parse(std::string_view scenario) {
         } else if (out.base == "particles-budget" && key == "n") {
             if (seenN || value != "1048576") return out;
             seenN = out.big = true;
+        } else if (out.base == "particles-budget" && key == "collide") {
+            if (seenCollide || value != "1") return out;
+            seenCollide = out.collide = true;
+        } else if (key == "mirror" && out.base == "particles-bounce") {
+            if (seenMirror || value != "1") return out;
+            seenMirror = out.mirror = true;
+        } else if (key == "onscreen" && out.base == "particles-bounce-offscreen") {
+            if (seenOnscreen || value != "1") return out;
+            seenOnscreen = out.onscreen = true;
         } else {
             return out;
         }
@@ -67,6 +80,7 @@ Parsed parse(std::string_view scenario) {
         rest = rest.substr(next + 1);
     }
     if (seenBg && seenN) return out;
+    if (seenBg && seenCollide) return out; // ticket 34
     out.ok = true;
     return out;
 }
@@ -136,6 +150,30 @@ ParticleRigEmitter budgetEmitter(float rate) {
     return r;
 }
 
+// Ticket 34: the emitter of the bounce rigs at (x, 4, 0): a falling POINT source with depth collision (restitution 0.5, thickness 0.25 m).
+ParticleRigEmitter bounceEmitter(float x) {
+    ParticleRigEmitter r;
+    r.position = {x, 4.0f, 0.0f};
+    ParticleEmitterComponent& c = r.component;
+    c.shape = EMITTER_SHAPE_POINT;
+    c.rate = 60.0f;
+    c.lifetimeMin = 4.0f;
+    c.lifetimeMax = 4.0f;
+    c.velocity = {0.5f, 0.0f, 0.0f};
+    c.spreadAngle = 0.0f;
+    c.speedJitter = 0.0f;
+    c.sizeJitter = 0.0f;
+    c.gravityScale = 1.0f;
+    c.drag = 0.0f;
+    c.sizeStart = 0.025f;
+    c.sizeEnd = 0.025f;
+    c.restitution = 0.5f;
+    c.collisionThickness = 0.25f;
+    c.seed = 41;
+    c.flags = EMITTER_FLAG_COLLIDE_DEPTH;
+    return r;
+}
+
 // One library material: unlit and opaque, lowered onto the emission path (lowerUnlit, as the glTF loader does for
 // KHR_materials_unlit); a local copy of the helper of transparency_validation.cpp.
 u32 addUnlitMaterial(GpuScene& scene, const std::string& name, float colour) {
@@ -158,6 +196,23 @@ u32 addUnlitMaterial(GpuScene& scene, const std::string& name, float colour) {
     g.flags = MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT;
     g.extensionIndex = MATERIAL_EXTENSION_INVALID;
     return scene.addMaterial(g, std::move(d), name, MaterialSupportReport{});
+}
+
+// Ticket 34: one lit, single-sided opaque library material (base colour 0.5), a local copy of decal_validation.cpp's addLitMaterial: the
+// scene is given a placeholder record first and the description route fills it.
+u32 addLitMaterial(GpuScene& scene, const std::string& name, float roughness, float metallic) {
+    MaterialDescription d;
+    d.base.baseColor = {0.5f, 0.5f, 0.5f, 1.0f};
+    d.base.metallic = metallic;
+    d.base.roughness = roughness;
+    d.base.doubleSided = false;
+    d.base.unlit = false;
+    d.base.alphaMode = MaterialAlphaMode::Opaque;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
 }
 
 MeshData unitQuad() {
@@ -187,7 +242,7 @@ EntityID addEmitterEntity(ECS& ecs, const ParticleRigEmitter& r) {
 
 bool ParticleValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
 std::span<const std::string_view> ParticleValidation::scenarios() { return kAll; }
-std::span<const std::string_view> ParticleValidation::collisionScenarios() { return {}; } // RED STUB
+std::span<const std::string_view> ParticleValidation::collisionScenarios() { return kCollision; }
 
 ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
@@ -201,9 +256,28 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     if (p.base == "particles-budget") {
         s.capacity = p.big ? kBigCapacity : kBudgetCapacity;
         if (!p.bg) s.emitters.push_back(budgetEmitter(p.big ? kBigRate : kBudgetRate));
+        if (p.collide) {
+            // Ticket 34: the cost arm of the band rotation, the emitter collides (the bounce emitter's thickness and restitution).
+            s.collide = true;
+            ParticleEmitterComponent& c = s.emitters[0].component;
+            c.flags |= EMITTER_FLAG_COLLIDE_DEPTH;
+            c.collisionThickness = 0.25f;
+            c.restitution = 0.5f;
+        }
         s.cameraPosition = {0.0f, 1.5f, 6.0f};
         s.cameraTarget = {0.0f, 1.5f, 0.0f};
         s.backdrop = true;
+    } else if (std::find(kCollision.begin(), kCollision.end(), p.base) != kCollision.end()) {
+        // Ticket 34: a floor, one emitter at (x, 4, 0), the camera (0, 6, 8) -> (0, 0.5, 0).
+        s.capacity = kPoolCapacity;
+        const float x = p.base == "particles-bounce-offscreen" && !p.onscreen ? 30.0f : 0.0f;
+        s.emitters.push_back(bounceEmitter(x));
+        s.cameraPosition = {0.0f, 6.0f, 8.0f};
+        s.cameraTarget = {0.0f, 0.5f, 0.0f};
+        s.bounceFloor = p.base == "particles-bounce-offscreen" ? 100.0f : 20.0f;
+        s.bounceMirror = p.mirror;
+        s.bounceLit = p.base == "particles-bounce-lit";
+        if (p.base == "particles-bounce-late") s.createFrame = BounceLateFrame;
     } else {
         s.capacity = kPoolCapacity;
         s.emitters = poolEmitters();
@@ -289,13 +363,36 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     if (s.backdrop)
         geometry_.push_back(instance({0.0f, 1.5f, -3.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {12.0f, 7.0f, 1.0f},
                                      addUnlitMaterial(scene, "particles-backdrop", kSurfaceColour)));
-    if (!s.late) script_.createEmitters(ecs);
+    if (s.bounceFloor > 0.0f) {
+        // Ticket 34: the bounce floor at the origin, mirrored (scale x = -side) on request; lit with one sun, or unlit.
+        const float side = s.bounceFloor;
+        const u32 material = s.bounceLit ? addLitMaterial(scene, "particles-bounce-floor", 1.0f, 0.0f)
+                                         : addUnlitMaterial(scene, "particles-bounce-floor", kSurfaceColour);
+        geometry_.push_back(instance({0.0f, 0.0f, 0.0f}, minusNinetyAboutX(), {s.bounceMirror ? -side : side, side, 1.0f}, material));
+        if (s.bounceLit) {
+            // The sun, created after every instance (a light entity takes no SceneStore slot); teardown destroys it with the geometry.
+            const EntityID sun = ecs.createEntity();
+            TransformComponent transform;
+            transform.rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.3f, -1.0f, 0.2f)), glm::vec3(0.0f, 1.0f, 0.0f));
+            transform.updateMatrix();
+            ecs.addComponent(sun, TransformComponent(transform));
+            LightComponent light;
+            light.type = LightType::Directional;
+            light.color = glm::vec3(1.0f);
+            light.intensity = 3.0f;
+            ecs.addComponent(sun, LightComponent(light));
+            geometry_.push_back(sun);
+        }
+    }
+    if (!s.late && s.createFrame == 0) script_.createEmitters(ecs);
 }
 
 void ParticleValidation::update(float, ECS& ecs) {
     ++updates_;
     // The late rig creates its emitters at its 121st call (frame 120, frame-keyed: no step precedes it).
     if (script_.spec().late && !script_.created() && updates_ == LateCreationFrame + 1) script_.createEmitters(ecs);
+    if (script_.spec().createFrame != 0 && !script_.created() && updates_ == script_.spec().createFrame + 1)
+        script_.createEmitters(ecs); // ticket 34
     script_.beforeStep(ecs, step_);
 }
 

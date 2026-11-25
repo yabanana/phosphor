@@ -1070,6 +1070,76 @@ TEST_CASE("F16 34 k: the bounce rig names and fields") {
     }
 }
 
+TEST_CASE("F16 34 k: the spec of the bounce rigs, field by field") {
+    struct Expect {
+        const char* name;
+        float       x, floor;
+        bool        mirror, lit;
+        u32         create;
+    };
+    for (const Expect& x : {Expect{"particles-bounce", 0.0f, 20.0f, false, false, 0}, Expect{"particles-bounce/mirror=1", 0.0f, 20.0f, true, false, 0},
+                            Expect{"particles-bounce-lit", 0.0f, 20.0f, false, true, 0},
+                            Expect{"particles-bounce-offscreen", 30.0f, 100.0f, false, false, 0},
+                            Expect{"particles-bounce-offscreen/onscreen=1", 0.0f, 100.0f, false, false, 0},
+                            Expect{"particles-bounce-late", 0.0f, 20.0f, false, false, 60}}) {
+        CAPTURE(x.name);
+        const ParticleRigSpec s = ParticleValidation::spec(x.name);
+        CHECK(s.capacity == 4096u);
+        CHECK(s.bounceFloor == x.floor);
+        CHECK(s.bounceMirror == x.mirror);
+        CHECK(s.bounceLit == x.lit);
+        CHECK(s.createFrame == x.create);
+        CHECK_FALSE(s.late);
+        CHECK_FALSE(s.script);
+        CHECK_FALSE(s.floor);
+        CHECK_FALSE(s.backdrop);
+        CHECK(s.cameraPosition == glm::vec3(0.0f, 6.0f, 8.0f));
+        CHECK(s.cameraTarget == glm::vec3(0.0f, 0.5f, 0.0f));
+        REQUIRE(s.emitters.size() == 1u);
+        const ParticleRigEmitter& r = s.emitters[0];
+        CHECK(r.position == glm::vec3(x.x, 4.0f, 0.0f));
+        CHECK(r.rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        const ParticleEmitterComponent& c = r.component;
+        CHECK(c.shape == EMITTER_SHAPE_POINT);
+        CHECK(c.rate == 60.0f);
+        CHECK(c.lifetimeMin == 4.0f);
+        CHECK(c.lifetimeMax == 4.0f);
+        CHECK(c.velocity == glm::vec3(0.5f, 0.0f, 0.0f));
+        CHECK(c.spreadAngle == 0.0f);
+        CHECK(c.speedJitter == 0.0f);
+        CHECK(c.sizeJitter == 0.0f);
+        CHECK(c.gravityScale == 1.0f);
+        CHECK(c.drag == 0.0f);
+        CHECK(c.sizeStart == 0.025f);
+        CHECK(c.sizeEnd == 0.025f);
+        CHECK(c.restitution == 0.5f);
+        CHECK(c.collisionThickness == 0.25f);
+        CHECK(c.seed == 41u);
+        CHECK(c.flags == EMITTER_FLAG_COLLIDE_DEPTH);
+    }
+    CHECK(ParticleValidation::BounceLateFrame == 60u);
+
+    // particles-budget/collide=1: the budget emitter with the collision fields, every other field the budget's.
+    const ParticleRigSpec budget = ParticleValidation::spec("particles-budget");
+    const ParticleRigSpec collide = ParticleValidation::spec("particles-budget/collide=1");
+    CHECK(collide.collide);
+    CHECK_FALSE(budget.collide);
+    CHECK(collide.capacity == budget.capacity);
+    CHECK(collide.backdrop == budget.backdrop);
+    CHECK(collide.cameraPosition == budget.cameraPosition);
+    REQUIRE(collide.emitters.size() == 1u);
+    REQUIRE(budget.emitters.size() == 1u);
+    ParticleEmitterComponent expected = budget.emitters[0].component;
+    CHECK(collide.emitters[0].component.flags == EMITTER_FLAG_COLLIDE_DEPTH);
+    CHECK(collide.emitters[0].component.collisionThickness == 0.25f);
+    CHECK(collide.emitters[0].component.restitution == 0.5f);
+    expected.flags = EMITTER_FLAG_COLLIDE_DEPTH;
+    expected.collisionThickness = 0.25f;
+    expected.restitution = 0.5f;
+    CHECK(std::memcmp(&expected, &collide.emitters[0].component, sizeof(expected)) == 0);
+    CHECK(ParticleValidation::spec("particles-budget/n=1048576/collide=1").capacity == 1048576u);
+}
+
 TEST_CASE("F16 34 k: the late bounce rig creates its emitter at its 61st update") {
     ParticleValidation bench("particles-bounce-late");
     ECS ecs;
