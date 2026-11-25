@@ -82,7 +82,8 @@ def outside_rows(fp, aw, signals, snap_signal):
 
 
 def inactive_rows(flag):
-    return [row("T-hdr-inactive", FPU, "hdr", flag), row("T-hdr-off", FPU, "hdr", OFF), row("T-hdr", FPU, "hdr")]
+    # T-hdr-off is "the SAME run with --decals off": the rig's flag stays (F1 of the merge review)
+    return [row("T-hdr-inactive", FPU, "hdr", flag), row("T-hdr-off", FPU, "hdr", f"{flag} {OFF}"), row("T-hdr", FPU, "hdr")]
 
 
 def footprint_rows(scene):
@@ -550,6 +551,31 @@ class SmallRigCases(SmallImageHarness, unittest.TestCase):
                 other[0, 0, 0] = 0.35
                 self.canned("T-hdr-off", image=other)
                 self.assert_verdict(self.run_main(rig), 1)
+
+    def test_the_off_run_of_an_inactive_rig_carries_the_rigs_flag(self):
+        for rig, flag in (("tile-inactive", "--tile-resolve"), ("adaptive-inactive", "--adaptive-shading")):
+            with self.subTest(rig=rig):
+                self.assertEqual(" ".join(self.literal(rig, RIG_TABLE[rig][2][1])).count(f"{flag} --decals off"), 1)
+                got = {r.name: r.extras for r in backend.RIGS[rig]["runs"]}
+                self.assertEqual(got["T-hdr-off"], (flag, "--decals", "off"))
+                self.assertEqual(got["T-hdr-inactive"], (flag,))
+                self.assertEqual(got["T-hdr"], ())
+
+    def test_a_renderer_whose_image_depends_on_the_flag_is_judged_against_the_flagged_off_run(self):
+        # flag -> image X, no flag -> image Y (adaptive shading reuses shading over 2 x 2 pixels, so the two differ)
+        for rig, flag in (("tile-inactive", "--tile-resolve"), ("adaptive-inactive", "--adaptive-shading")):
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                x = self.image_for(rig, RIG_TABLE[rig][2][0])
+                y = x.copy()
+                y[2, 2, :] = 0.9
+                for run in backend.RIGS[rig]["runs"]:
+                    self.canned(run.name, image=x if flag in run.extras else y)
+                self.assert_verdict(self.run_main(rig), 0)
+                self.assertEqual(self.summary()["pairs"]["hdr"]["px8"], 0)
+                # the third, plain run is judged only as the positive twin: the pass must be listed in its passes[]; its image is not compared
+                self.canned("T-hdr", image=y * 0.5)
+                self.assert_verdict(self.run_main(rig), 0)
 
     # --- appear, overflow, same-ulp -------------------------------------------------------------------------------------------------
 
