@@ -259,6 +259,15 @@ def srgb8(image):
     return np.floor(encoded * 255.0 + 0.5).astype(np.int32)
 
 
+def signal_8bit(signal, image):
+    """The 8-bit image the pair judges compare: `guide-normal` is a signed vector (0.5 n + 0.5, clip, floor(255 x + 0.5), no sRGB curve: a
+    normal is not a colour), every other signal goes through srgb8 (so hdr / direct above 1.0 stay clipped: the gate is the 8-bit metric of
+    decision 12, the bitwise count and the maximum ULP are published)."""
+    if signal == "guide-normal":
+        return np.floor(np.clip(0.5 * np.asarray(image, dtype=np.float32) + 0.5, 0.0, 1.0) * 255.0 + 0.5).astype(np.int32)
+    return srgb8(image)
+
+
 def ordered_ints(image):
     bits = np.ascontiguousarray(image, dtype=np.float32).view(np.int32).astype(np.int64)
     return np.where(bits < 0, -(bits & 0x7FFFFFFF), bits)
@@ -274,8 +283,8 @@ def bit_differs(a, b):
     return (np.ascontiguousarray(a, dtype=np.float32).view(np.uint32) != np.ascontiguousarray(b, dtype=np.float32).view(np.uint32)).any(axis=2)
 
 
-def compare_pair(a, b):
-    return {"px8": int((srgb8(a) != srgb8(b)).any(axis=2).sum()), "bitwise": int(bit_differs(a, b).sum()),
+def compare_pair(a, b, signal=None):
+    return {"px8": int((signal_8bit(signal, a) != signal_8bit(signal, b)).any(axis=2).sum()), "bitwise": int(bit_differs(a, b).sum()),
             "max_ulp": int(ulp_distance(a, b).max())}
 
 
@@ -390,7 +399,7 @@ def execute_run(binary, outdir, run, mode, timing, overflow, deadline):
 def judge_pairs(spec, data, summary, reasons):
     limit = threshold("dec1", "px")
     for a, b, signal in [p for p in spec["pairs"] if p[0] in data and p[1] in data]:
-        result = compare_pair(data[a]["pfm"], data[b]["pfm"])
+        result = compare_pair(data[a]["pfm"], data[b]["pfm"], signal)
         summary["pairs"][signal] = result
         if spec["judge"] != "publish" and result["px8"] > limit:
             reasons.append(f"{signal}: {result['px8']} pixels differ in 8 bit between {a} and {b} (at most {limit})")
@@ -466,7 +475,7 @@ def judge_outside(spec, data, summary, reasons, whole=False):
 
 def judge_inactive(spec, data, summary, reasons):
     tile, off, plain = [data[r.name] if hasattr(r, "name") else data[r] for r in spec["runs"]]
-    result = compare_pair(tile["pfm"], off["pfm"])
+    result = compare_pair(tile["pfm"], off["pfm"], "hdr")
     summary["pairs"]["hdr"] = result
     if result["px8"] > threshold("dec1", "px"):
         reasons.append(f"{result['px8']} pixels differ in 8 bit from the --decals off run")
@@ -515,7 +524,7 @@ def judge_control(rig, control, runs, data, summary):
     reasons = []
     if control in ("decals-off", "after-guides"):
         first, second = runs
-        result = compare_pair(data[first.name]["pfm"], data[second.name]["pfm"])
+        result = compare_pair(data[first.name]["pfm"], data[second.name]["pfm"], first.signal)
         summary["pairs"][first.signal] = result
         discriminates = result["px8"] > threshold("dec1", "px")
     elif control == "box-scaled":
