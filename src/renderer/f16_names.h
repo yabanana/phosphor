@@ -19,6 +19,7 @@ namespace phosphor::f16 {
 namespace pass {
 inline constexpr std::string_view kDecalRows = "Decal rows";
 inline constexpr std::string_view kDecalTileMask = "Decal tile mask";
+inline constexpr std::string_view kDecalMaskSnapshot = "Decal mask snapshot"; // ticket 37, --debug-decals
 inline constexpr std::string_view kOpaqueDepthCopy = "Opaque depth copy";
 inline constexpr std::string_view kOpaqueDepthCopyCheck = "Opaque depth copy check"; // ticket 23b, --debug-opaque-depth
 inline constexpr std::string_view kOpaqueColourPyramid = "Opaque colour pyramid";
@@ -32,11 +33,11 @@ inline constexpr std::string_view kGuideCapture = "Guide capture signal"; // tic
 } // namespace pass
 
 // Every F16 pass name, for runners and the uniqueness check below.
-inline constexpr std::array<std::string_view, 12> kPassNames{
+inline constexpr std::array<std::string_view, 13> kPassNames{
     pass::kDecalRows,      pass::kDecalTileMask,    pass::kOpaqueDepthCopy,
     pass::kOpaqueColourPyramid, pass::kParticleStep, pass::kParticleOrder,
     pass::kParticleLighting, pass::kTransparency,   pass::kTransparencyComposite,
-    pass::kImageblockProbe, pass::kOpaqueDepthCopyCheck, pass::kGuideCapture,
+    pass::kImageblockProbe, pass::kOpaqueDepthCopyCheck, pass::kGuideCapture, pass::kDecalMaskSnapshot,
 };
 
 namespace detail {

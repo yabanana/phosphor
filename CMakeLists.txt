@@ -113,6 +113,8 @@ add_library(phosphor_core STATIC
     src/renderer/material_class_export.cpp
     src/renderer/scene_extract.cpp
     src/renderer/decal_scene.cpp
+    src/renderer/decal_mask.cpp
+    src/renderer/decal_coverage.cpp
     src/renderer/scene_store.cpp
     src/renderer/transform_reference.cpp
     src/rendergraph/aliasing.cpp
@@ -146,6 +148,7 @@ add_library(phosphor_core STATIC
     src/testbench/transmission_validation.cpp
     src/testbench/transparency_validation.cpp
     src/testbench/particle_validation.cpp
+    src/testbench/decal_validation.cpp
     src/testbench/transmissive_shadow_validation.cpp
     src/testbench/glass_receiver_validation.cpp
     src/testbench/chess_fixture.cpp

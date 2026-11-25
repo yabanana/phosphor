@@ -207,6 +207,7 @@ add_executable(phosphor
     src/app/engine_f16_oit.cpp
     src/app/engine_f16_glass.cpp
     src/app/engine_f16_particles.cpp
+    src/app/engine_f16_decals.cpp
     src/imgui/imgui_renderer.cpp
     src/imgui/ui_panels.cpp
     src/platform/metal/async_compute_probe.cpp
@@ -230,6 +231,7 @@ add_executable(phosphor
     src/platform/metal/meshlet_check.cpp
     src/platform/metal/known_cost_pass.cpp
     src/platform/metal/imageblock_probe_pass.cpp
+    src/platform/metal/decal_passes.cpp
     src/platform/metal/scenario_passes.cpp
     src/platform/metal/metal_context.cpp
     src/platform/metal/metal_graph_executor.cpp

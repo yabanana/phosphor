@@ -312,3 +312,13 @@ TEST_CASE("36: rows invert the entity matrix (rotation, scale, mirror) and keep 
     CHECK(row.flags == comp.channels);
     CHECK(DecalComponent{}.channels == DECAL_CHANNEL_BASE_COLOR);
 }
+
+// F16 ticket 37: the words of one frame slot's tile-mask buffer (the values of the ticket).
+TEST_CASE("F16 37: decalMaskWords") {
+    CHECK(decalMaskWords(1280, 720) == 7200);
+    CHECK(decalMaskWords(1920, 1080) == 16320);
+    CHECK(decalMaskWords(1, 1) == 2);
+    CHECK(decalMaskWords(1281, 721) == 7452); // 81 x 46 x 2
+    CHECK(decalMaskWords(960, 540) == 4080);
+    static_assert(decalMaskWords(1280, 720) == 7200, "constexpr");
+}

@@ -40,6 +40,7 @@ class KnownCostPass;
 class ImageblockProbePass;
 class OpaqueDepthCopy;
 class ParticlePasses;
+class DecalPasses;
 class ScenarioPasses;
 class GraphDebugPasses;
 class AsyncComputeProbe;
@@ -132,6 +133,27 @@ private:
     /// The six run totals of the particles report object.
     void fillF16ParticleReport(ParticlesReport& report) const;
     // F16 section: particles end
+    // F16 section: decals begin
+    /// F16 ticket 37: constructs the decal module (no allocation, no pipeline request) on the visibility path with `--decals on` and without
+    /// `--tile-resolve` / `--adaptive-shading`; after PipelineCache::startupDone().
+    void initF16Decals();
+    /// Scene load (GPU idle): the decal table is rebuilt, the module activates when it has a row.
+    void loadF16Decals();
+    /// After the scene sync: the decal table; activates at the first row (a counted structure change).
+    void syncF16Decals();
+    /// After context_->beginFrame(), before SceneRenderer::prepareFrame: presence, the rows and the frame block; sets constants.decalFrame.
+    void prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWidth, u32 renderHeight, float mipBias);
+    /// Binds the physical buffers of the "Decal tile mask" pass (only while present).
+    void bindF16Decals();
+    /// Adds the "Decal tile mask" pass (and the snapshot with --debug-decals) to the frame graph while present (R20); called from declareFrameGraph.
+    void addF16DecalPasses();
+    /// The counter of the slot's previous frame (tiles_touched_last).
+    void consumeF16Decals(u32 slot);
+    /// `--debug-decals N`: the three tests on a check frame, one DECALS line; false on a FAIL.
+    [[nodiscard]] bool checkF16Decals(u32 slot);
+    /// The seven run totals of the decals report object.
+    void fillF16DecalReport(DecalsReport& report) const;
+    // F16 section: decals end
     /// Simulate and render one frame; false if nothing was presented.
     bool frame(float dt);
     /// Describe the frame as a render graph and compile it; only when the
@@ -243,6 +265,9 @@ private:
     // F16 section: particles members begin
     std::unique_ptr<ParticlePasses>      particles_;   // F16 ticket 31a; declared after context_ and pipelines_ (destroyed before them)
     // F16 section: particles members end
+    // F16 section: decals members begin
+    std::unique_ptr<DecalPasses>         decals_;      // F16 ticket 37; declared after context_ and pipelines_ (destroyed before them)
+    // F16 section: decals members end
     std::unique_ptr<ScenarioPasses>      scenario_;    // --graph-scenario (OPT-1)
     std::unique_ptr<GpuTimestamps>       timestamps_;  // F4.1 (null with --no-gpu-timing)
     std::unique_ptr<GpuCapture>          gpuCapture_;  // F4.3 (--gpu-capture*)
@@ -376,6 +401,7 @@ private:
         bool imageblockProbe = false; // F16 ticket 07 (R20): both pipelines of the imageblock probe are final
         u64 depthCopyResources = 0; // F16 ticket 23b (R20): OpaqueDepthCopy::version(), flips with the copy's presence and with the check pass
         u64 particleResources = 0; // F16 ticket 31a (R20): ParticlePasses::version()
+        u64 decalResources = 0; // F16 ticket 37 (directive R20): DecalPasses::version()
         bool operator==(const GraphKey&) const = default;
     };
     rg::RenderGraph frameGraph_;

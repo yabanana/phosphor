@@ -1,6 +1,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
 #include "testbench/transparency_validation.h"
+#include "testbench/decal_validation.h"
 #include "testbench/chess_fixture.h"
 #include "testbench/terrain_fixture.h"
 #include "renderer/gpu_scene.h"
@@ -878,6 +879,7 @@ float MaterialValidation::environmentRadiance(std::string_view scenario) {
     if (TransmissionValidation::validScenario(scenario)) return TransmissionValidation::environmentRadiance(scenario);
     // F16 ticket 04 (R11): a transparency-bench rig that declares an environment reports it like the transmission rigs.
     if (TransparencyValidation::validScenario(scenario)) return TransparencyValidation::environmentRadiance(scenario);
+    if (DecalValidation::validScenario(scenario)) return DecalValidation::environmentRadiance(scenario); // F16 ticket 37: cost-decals declares 0.5
     if (ChessFixture::validScenario(scenario)) return ChessFixture::environmentRadiance(scenario);
     if (TerrainFixture::validScenario(scenario)) return TerrainFixture::environmentRadiance(scenario);
     return validScenario(scenario) ? spec(scenario).environment : 0.0f;
