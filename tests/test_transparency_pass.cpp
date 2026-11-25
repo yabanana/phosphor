@@ -295,8 +295,15 @@ std::vector<std::string> missingOrMisordered(const std::string& stripped) {
     bool ordered    = true;
     for (int i = 0; i < 4; ++i) {
         const std::string c = "ib.c" + std::to_string(i);
-        const std::string step =
-            "a = oitResolveStep(a, float(" + c + ".r), float(" + c + ".g), float(" + c + ".b), float(" + c + ".a));";
+        std::string step = "a = oitResolveStep(a, float(";
+        step += c;
+        step += ".r), float(";
+        step += c;
+        step += ".g), float(";
+        step += c;
+        step += ".b), float(";
+        step += c;
+        step += ".a));";
         once(step);
         const size_t at = stripped.find(step);
         if (at == std::string::npos || (i > 0 && at <= previous)) ordered = false;
@@ -426,6 +433,7 @@ TEST_CASE("F16 09a A: the composite channel is max(in * T + C, 0) as a select") 
 TEST_CASE("F16 09a B: cleared rows resolve to (0, 0, 0, 1) and the composite writes no pixel, whatever the HDR holds") {
     std::mt19937 rng = seededRng(9);
     std::vector<float> channels;
+    channels.reserve(4096 * 4 + 4);
     for (int i = 0; i < 4096 * 4; ++i) channels.push_back(fromBits(static_cast<u32>(rng())));
     for (const float literal : {-0.0f, 65504.0f, FLT_MAX, std::numeric_limits<float>::quiet_NaN()}) channels.push_back(literal);
     const Rows cleared = clearedRows();
