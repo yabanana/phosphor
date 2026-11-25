@@ -18,6 +18,10 @@ using namespace phosphor;
 namespace {
 
 constexpr u32 kCapacity = 16;
+constexpr size_t kDecisionWords = 2u * size_t{kCapacity};
+
+// Element access by a u32 index computed by the caller (keeps the index arithmetic in u32).
+u32& arg(std::vector<u32>& v, u32 index) { return v[index]; }
 
 bool contains(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
 bool startsWith(const std::string& s, const std::string& prefix) { return s.compare(0, prefix.size(), prefix) == 0; }
@@ -35,7 +39,7 @@ struct Frame {
     std::array<GPUMeshlet, 6> meshlets{};
     std::vector<GPUMeshletCandidate> candidates = std::vector<GPUMeshletCandidate>(kCapacity);
     std::vector<GPUMeshletCandidate> tCandidates = std::vector<GPUMeshletCandidate>(kCapacity);
-    std::vector<u32> decisions = std::vector<u32>(2 * kCapacity, 0u);
+    std::vector<u32> decisions = std::vector<u32>(kDecisionWords, 0u);
     std::vector<u32> bFlags = std::vector<u32>(kCapacity, 0u);
     std::vector<u32> args = std::vector<u32>(MESHLET_ARGS_WORDS, 1u);
     GPUMeshletDrawRange ranges[MESHLET_DRAWS] = {};
@@ -85,7 +89,7 @@ struct Frame {
         for (u32 i = 0; i < opaque.total; ++i) candidates[i] = opaque.list[i];
         for (u32 c = 0; c < 3; ++c) {
             ranges[c] = opaque.ranges[c];
-            args[c * 3] = candidateObjectGroups(opaque.ranges[c].count);
+            arg(args, c * 3) = candidateObjectGroups(opaque.ranges[c].count);
         }
         counters = {};
         counters.candidates = opaque.total;
@@ -136,7 +140,7 @@ struct Frame {
         tCounters.overflow = 1;
         for (u32 c = 0; c < 3; ++c) {
             ranges[c].count = 0;
-            args[c * 3] = 0;
+            arg(args, c * 3) = 0;
         }
         tRange.count = 0;
         tArgs = {0u, 1u, 1u, 0u, 0u, 1u};
@@ -166,7 +170,7 @@ TEST_CASE("F16 08 C2: the unsplit opaque list under a frame with the list fails 
     for (u32 i = 0; i < unsplit.total; ++i) f.candidates[i] = unsplit.list[i];
     for (u32 c = 0; c < 3; ++c) {
         f.ranges[c] = unsplit.ranges[c];
-        f.args[c * 3] = candidateObjectGroups(unsplit.ranges[c].count);
+        arg(f.args, c * 3) = candidateObjectGroups(unsplit.ranges[c].count);
     }
     f.counters.candidates = unsplit.total;
     f.counters.drawnA = unsplit.total;

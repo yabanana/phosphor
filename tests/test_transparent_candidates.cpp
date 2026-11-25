@@ -79,6 +79,13 @@ bool sameEntries(const std::vector<GPUMeshletCandidate>& a, std::initializer_lis
     return true;
 }
 
+// The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
+std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
+
+// Element access by a u32 index computed by the caller (keeps the index arithmetic in u32).
+u32& arg(std::vector<u32>& v, u32 index) { return v[index]; }
+const u32& arg(const std::vector<u32>& v, u32 index) { return v[index]; }
+
 bool sameRange(const GPUMeshletDrawRange& r, u32 first, u32 count, u32 cls, u32 phase) {
     return r.first == first && r.count == count && r.cullClass == cls && r.phase == phase;
 }
@@ -610,7 +617,7 @@ TEST_CASE("F16 08 T10: the staging rule runs the list only on self-check runs") 
 }
 
 TEST_CASE("F16 08 T3: property, the split of 10000 random scenes against the unsplit reference") {
-    std::mt19937 rng(8);
+    std::mt19937 rng = seededRng(8);
     for (int iteration = 0; iteration < 10000; ++iteration) {
         CAPTURE(iteration);
         const SceneData d = makeScene(rng, 1u + static_cast<u32>(rng() % 64u));
@@ -649,7 +656,7 @@ TEST_CASE("F16 08 T3: property, the split of 10000 random scenes against the uns
 }
 
 TEST_CASE("F16 08 T5: a sequential emulation of the three kernels equals the reference, with every corruption") {
-    std::mt19937 rng(9);
+    std::mt19937 rng = seededRng(9);
     for (int iteration = 0; iteration < 300; ++iteration) {
         CAPTURE(iteration);
         const SceneData d = makeScene(rng, 1u + static_cast<u32>(rng() % 4000u));
@@ -674,7 +681,7 @@ TEST_CASE("F16 08 T5: a sequential emulation of the three kernels equals the ref
                 REQUIRE(e.tc.candidates == 0u);
                 for (u32 c = 0; c < 3; ++c) {
                     REQUIRE(e.ranges[c].count == 0u);
-                    REQUIRE(e.args[c * 3u] == 0u);
+                    REQUIRE(arg(e.args, c * 3u) == 0u);
                 }
                 REQUIRE(e.tRange.count == 0u);
                 REQUIRE(e.tArgs[0] == 0u);
@@ -688,7 +695,7 @@ TEST_CASE("F16 08 T5: a sequential emulation of the three kernels equals the ref
             for (u32 c = 0; c < 3; ++c) {
                 const u32 count = ref.opaque.ranges[c].count;
                 REQUIRE(sameRange(e.ranges[c], first, count, c, MESHLET_PHASE_A));
-                REQUIRE(e.args[c * 3u] == (count + 31u) / 32u);
+                REQUIRE(arg(e.args, c * 3u) == (count + 31u) / 32u);
                 REQUIRE(e.args[c * 3u + 1u] == 1u);
                 REQUIRE(e.args[c * 3u + 2u] == 1u);
                 REQUIRE(e.args[MESHLET_ARGS_DIRECT + c * 3u] == (count < 32768u ? count : 32768u));
@@ -719,7 +726,7 @@ TEST_CASE("F16 08 T5: a sequential emulation of the three kernels equals the ref
         }
     }
     // Controls on a fixed 3000-slot scene, every seventh slot blended.
-    std::mt19937 fixedRng(1);
+    std::mt19937 fixedRng = seededRng(1);
     SceneData fixed = makeScene(fixedRng, 3000);
     for (u32 s = 0; s < fixed.slotCount; ++s) {
         fixed.instances[s].flags = INSTANCE_FLAG_VALID;
