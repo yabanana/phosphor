@@ -12,3 +12,13 @@ set_tests_properties(particle_resim_cli_bounce PROPERTIES
     PASS_REGULAR_EXPRESSION "TOTALS steps 248 capacity 4096 alive [0-9]+ spawned [0-9]+ dropped 0 died [0-9]+"
     FAIL_REGULAR_EXPRESSION "particle_resim_cli:"
     LABELS "f16;34" TIMEOUT 300)
+
+# The depth kernel, warnings are errors (the metallib itself is built without -Werror), as 31a registers f16_31a_msl_particles.
+find_program(PHOSPHOR_XCRUN xcrun)
+if(APPLE AND PHOSPHOR_XCRUN)
+    add_test(NAME f16_34_msl_particles_collide
+        COMMAND ${PHOSPHOR_XCRUN} metal -std=metal4.0 -fsyntax-only -Wall -Werror
+                -I ${CMAKE_SOURCE_DIR}/src -I ${CMAKE_SOURCE_DIR}/shaders
+                ${CMAKE_SOURCE_DIR}/shaders/particles_collide.metal)
+    set_tests_properties(f16_34_msl_particles_collide PROPERTIES LABELS "f16;34" TIMEOUT 300)
+endif()

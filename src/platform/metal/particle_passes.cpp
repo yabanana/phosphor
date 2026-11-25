@@ -9,6 +9,8 @@
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
 #include "renderer/particle_check.h"
+#include "renderer/particle_collide.h"
+#include "renderer/particle_collision_rules.h"
 #include "renderer/particle_layout.h"
 #include "rendergraph/pass_context.h"
 #include "scene/ecs.h"
@@ -70,6 +72,18 @@ struct ParticlePasses::Impl {
     GPUParticleParams lastParams{};
     u64               checkCount = 0, checkFailureCount = 0;
 
+    // Ticket 34
+    bool                                                     collides = false;
+    bool                                                     graphCollides = false;
+    bool                                                     depthCopyReady = false;
+    u64                                                      collideVersion = 0;
+    pipe::PipelineHandle                                     updateDepth = pipe::INVALID_PIPELINE;
+    std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> collisionTables{};
+    std::array<float, 16>                                    collisionViewProjection{};
+    u32                                                      collisionWidth = 0, collisionHeight = 0;
+    bool                                                     collisionGuide = false;
+    rg::TextureRef                                           depthCopyRef{}, guideRef{};
+
     Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity) {
         corruptOption = o.debugParticlesCorrupt;
         corrupt = particleStepCorrupt(corruptOption);
@@ -91,6 +105,10 @@ struct ParticlePasses::Impl {
 
     void release() {
         for (MTL4::ArgumentTable*& t : tables) {
+            if (t) t->release();
+            t = nullptr;
+        }
+        for (MTL4::ArgumentTable*& t : collisionTables) {
             if (t) t->release();
             t = nullptr;
         }
@@ -146,6 +164,8 @@ struct ParticlePasses::Impl {
         if (!active) return false;
         for (const pipe::PipelineHandle h : readiness)
             if (h == pipe::INVALID_PIPELINE || !pipelines.isFinal(h)) return false;
+        if (!particleCollisionReady(collides, updateDepth != pipe::INVALID_PIPELINE && pipelines.isFinal(updateDepth), depthCopyReady))
+            return false; // ticket 34 (R20)
         return true;
     }
 
@@ -158,6 +178,7 @@ struct ParticlePasses::Impl {
 
     [[nodiscard]] bool sync(const ECS& ecs, float dt, u32 frameIndex) {
         if (!active && ParticleStepControl::wantsActivation(ecs)) activate();
+        updateCollision(ecs); // ticket 34
         return control.sync(ecs, active, ready(), dt, frameIndex);
     }
 
@@ -173,6 +194,7 @@ struct ParticlePasses::Impl {
         if (corrupt == PARTICLE_CORRUPT_SEED) corruptParticleSeeds({reinterpret_cast<GPUEmitter*>(slice.cpu), emitters.size()});
         emittersAddress = slice.gpu;
         GPUParticleParams params = control.params(capacity, static_cast<u32>(frameIndex));
+        if (collides) fillParticleCollisionParams(params, collisionViewProjection.data(), collisionWidth, collisionHeight, collisionGuide); // ticket 34
         params.corrupt = corruptOption; // 0 without the switch: the upload is the base's; no step kernel reads it (33b and 35b do)
         if (checkEnabled) lastParams = params;
         paramsAddress = lighting::upload(context, params);
@@ -200,8 +222,16 @@ struct ParticlePasses::Impl {
                 b.read(stateRef, Usage::ShaderRead, StageDispatch);
                 stateRef = b.write(stateRef, Usage::ShaderWrite, StageDispatch);
                 countersRef = b.write(countersRef, Usage::ShaderWrite, StageDispatch);
+                graphCollides = collides;
+                if (collides) {
+                    // Ticket 34: the copy is present whenever the module is ready with a colliding scene (R7); the guide exists with the shadow module.
+                    if (!depthCopyRef.valid() || collisionGuide != guideRef.valid())
+                        throw std::logic_error("Particle step: the depth collision has no opaque depth copy or the guide does not match the step constants");
+                    declareParticleCollisionReads(b, depthCopyRef, collisionGuide ? guideRef : rg::TextureRef{});
+                }
                 b.setSideEffect(); // until 33b reads the pool
                 b.setProfileShaders("particle_update,particle_compact_scan,particle_compact_write,particle_spawn");
+                if (collides) b.setProfileShaders("particle_update_depth,particle_compact_scan,particle_compact_write,particle_spawn"); // ticket 34
             },
             [this](PassContext& ctx) { encode(ctx); });
     }
@@ -241,6 +271,26 @@ struct ParticlePasses::Impl {
         t->setAddress(state->gpuAddress(), PS_STATE);
         t->setAddress(counters[frameSlot]->gpuAddress(), PS_COUNTERS);
         encoder->setArgumentTable(t);
+        if (graphCollides) {
+            // Ticket 34: the slot's collision table carries the same eight addresses and the copy and the guide (the copy itself without a
+            // guide: a valid texture the kernel never reads, its flag is off).
+            MTL4::ArgumentTable* c = collisionTables[frameSlot];
+            c->setAddress(paramsAddress, PS_PARAMS);
+            c->setAddress(emittersAddress, PS_EMITTERS);
+            c->setAddress(pools[frameSource]->gpuAddress(), PS_SOURCE);
+            c->setAddress(pools[frameSource ^ 1u]->gpuAddress(), PS_DEST);
+            c->setAddress(scratch->gpuAddress(), PS_FLAGS);
+            c->setAddress(scratch->gpuAddress() + groupsOffset, PS_GROUPS);
+            c->setAddress(state->gpuAddress(), PS_STATE);
+            c->setAddress(counters[frameSlot]->gpuAddress(), PS_COUNTERS);
+            auto* depth = static_cast<MTL::Texture*>(ctx.texture(depthCopyRef));
+            auto* guide = static_cast<MTL::Texture*>(ctx.texture(guideRef.valid() ? guideRef : depthCopyRef));
+            if (!depth || !guide) throw std::logic_error("Particle step: the depth collision has a missing texture");
+            c->setTexture(depth->gpuResourceID(), PS_DEPTH_COPY);
+            c->setTexture(guide->gpuResourceID(), PS_NORMAL_GUIDE);
+            encoder->setArgumentTable(c);
+            updateState = kernelState(updateDepth, PARTICLE_STEP_GROUP, "particle_update_depth");
+        }
 
         // The update always dispatches `capacity` threads: the encoder is never empty and the command count is constant (O8).
         const MTL::Size group = MTL::Size::Make(PARTICLE_STEP_GROUP, 1, 1);
@@ -263,6 +313,19 @@ struct ParticlePasses::Impl {
         if (!active || slot >= counters.size()) return true;
         const std::span<const u32> words(static_cast<const u32*>(counters[slot]->contents()), PARTICLE_COUNTER_WORDS);
         return control.consume(slot, words);
+    }
+
+    // Ticket 34: whether the scene collides with the depth.  The depth kernel is requested at the first colliding scene (never at start-up:
+    // sync runs after startupDone) and the slot tables are created with it; every flip of `collides` moves version() (the graph key).
+    void updateCollision(const ECS& ecs) {
+        const bool want = active && particleSceneCollides(ecs);
+        if (want && updateDepth == pipe::INVALID_PIPELINE) updateDepth = pipelines.request(lighting::kernel("particle_update_depth"));
+        if (want && collisionTables[0] == nullptr)
+            for (MTL4::ArgumentTable*& t : collisionTables) t = lighting::table(context, PS_BUFFER_BIND_COUNT, PS_TEXTURE_BIND_COUNT);
+        if (want != collides) {
+            collides = want;
+            ++collideVersion;
+        }
     }
 
     // Ticket 31b: after the frame's submit.  Waits for the GPU, copies the pool this frame's step wrote into the shared readback buffer
@@ -326,12 +389,24 @@ void ParticlePasses::prepareFrame(u32 slot, u64 frameIndex) { impl_->prepareFram
 void ParticlePasses::addToGraph(rg::RenderGraph& graph) { impl_->addToGraph(graph); }
 void ParticlePasses::bindFrame(MetalGraphExecutor& executor) { impl_->bindFrame(executor); }
 bool ParticlePasses::consumeCounters(u32 slot) { return impl_->consumeCounters(slot); }
+void ParticlePasses::setDepthCopyReady(bool ready) { impl_->depthCopyReady = ready; }
+bool ParticlePasses::collidesWithDepth() const { return impl_->collides; }
+void ParticlePasses::setCollisionCamera(const float viewProjection[16], u32 width, u32 height, bool guide) {
+    std::memcpy(impl_->collisionViewProjection.data(), viewProjection, sizeof(float) * 16);
+    impl_->collisionWidth = width;
+    impl_->collisionHeight = height;
+    impl_->collisionGuide = guide;
+}
+void ParticlePasses::setCollisionInputs(rg::TextureRef depthCopy, rg::TextureRef guide) {
+    impl_->depthCopyRef = depthCopy;
+    impl_->guideRef = guide;
+}
 ParticlePasses::CheckOutcome ParticlePasses::check(u64 frame) { return impl_->check(frame); }
 u64 ParticlePasses::checks() const { return impl_->checkCount; }
 u64 ParticlePasses::checkFailures() const { return impl_->checkFailureCount; }
 bool ParticlePasses::ready() const { return impl_->ready(); }
 bool ParticlePasses::present() const { return impl_->active && impl_->control.present(); }
-u64 ParticlePasses::version() const { return impl_->control.version(); }
+u64 ParticlePasses::version() const { return impl_->control.version() + impl_->collideVersion; } // ticket 34: the step pass gains / loses its depth reads
 u64 ParticlePasses::stepIndex() const { return impl_->control.stepIndex(); }
 ParticleStepControl::Totals ParticlePasses::totals() const { return impl_->control.totals(); }
 rg::BufferRef ParticlePasses::poolRef() const { return impl_->currentRef; }
