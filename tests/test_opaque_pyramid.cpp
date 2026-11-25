@@ -163,6 +163,16 @@ rg::TextureRef addFog(rg::RenderGraph& g) {
     return fog;
 }
 
+// The pass writes a resource (ShaderWrite at StageDispatch) and also reads it (ShaderRead at StageDispatch) at the version it writes.
+bool declaresReadAndWrite(const rg::PassNode& pass) {
+    for (const rg::Access& w : pass.writes) {
+        if (w.usage != rg::Usage::ShaderWrite || w.stages != rg::StageDispatch) continue;
+        for (const rg::Access& r : pass.reads)
+            if (r.resource == w.resource && r.version == w.version && r.usage == rg::Usage::ShaderRead && r.stages == rg::StageDispatch) return true;
+    }
+    return false;
+}
+
 bool hasBarrier(const rg::PassBarriers* pb, bool (*test)(const rg::Barrier&)) {
     if (!pb) return false;
     for (const rg::Barrier& b : pb->barriers)
@@ -551,10 +561,31 @@ TEST_CASE("F16 23: graph, present: one side-effect compute pass with exact acces
     REQUIRE(position != ~0u);
     REQUIRE(fogPosition != ~0u);
     CHECK(position > fogPosition);
-    for (const rg::Dependency& d : c.dependencies) CHECK(d.from != d.to);
+    // The compiler drops self edges, so the evidence is the declaration itself: one resource read AND written by the pass.
+    CHECK(declaresReadAndWrite(p));
     const rg::PassBarriers* pb = pyrBarriersAt(c, position);
     REQUIRE(pb != nullptr);
     CHECK(hasBarrier(pb, [](const rg::Barrier& b) { return (b.afterStages & rg::StageDispatch) != 0 && (b.beforeStages & rg::StageDispatch) != 0; }));
+}
+
+TEST_CASE("F16 23: graph, control: the declaration check fails when the pass does not read what it writes") {
+    rg::RenderGraph g;
+    g.addPass("write only", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        rg::TextureRef chain = b.createTexture("chain", {rg::Format::RGBA16Float, 64, 64, 1, 3});
+        chain                = b.write(chain, rg::Usage::ShaderWrite, rg::StageDispatch);
+        b.setSideEffect();
+    }, {});
+    REQUIRE(g.passes().size() == 1);
+    CHECK_FALSE(declaresReadAndWrite(g.passes()[0]));
+    rg::RenderGraph h;
+    h.addPass("read and write", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        rg::TextureRef chain = b.createTexture("chain", {rg::Format::RGBA16Float, 64, 64, 1, 3});
+        chain                = b.write(chain, rg::Usage::ShaderWrite, rg::StageDispatch);
+        b.read(chain, rg::Usage::ShaderRead, rg::StageDispatch);
+        b.setSideEffect();
+    }, {});
+    REQUIRE(h.passes().size() == 1);
+    CHECK(declaresReadAndWrite(h.passes()[0]));
 }
 
 TEST_CASE("F16 23: graph, consumers of the pyramid: a fragment reader behind a queue barrier and a compute capture") {
