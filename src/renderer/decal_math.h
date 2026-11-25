@@ -22,7 +22,7 @@
 // Rule 1 comes before rule 2: a box behind the eye has every corner at w <= DECAL_W_EPS AND outside the near plane.
 // Pixel convention: NDC y up, pixel (0, 0) at the top left: px = (x/w * 0.5 + 0.5) W, py = (0.5 - y/w * 0.5) H.
 //
-// MSL compilation of this header is not yet verified by a shader that includes it (first: ticket 37).
+// First MSL consumer: shaders/decals.metal (ticket 37).
 // ---------------------------------------------------------------------------
 
 #include "renderer/cull_math.h"
@@ -44,6 +44,9 @@ namespace phosphor {
 /// Corners with a clip w at or below this value put the box on the eye plane (rule 2).
 PHOSPHOR_GPU_CONSTANT float DECAL_W_EPS = 1.0e-4f;
 
+/// `--debug-decals-corrupt mask` (ticket 37): the non-zero masks of the tiles whose linear index is a multiple of this lose a bit.
+PHOSPHOR_GPU_CONSTANT u32 DECAL_CORRUPT_TILE_STRIDE = 7u;
+
 struct DecalVec3 {
     float x, y, z;
 };
@@ -60,6 +63,11 @@ struct DecalMat4 {
 /// Tile ranges [x0, x1) x [y0, y1); empty when x1 <= x0 or y1 <= y0.
 struct DecalTileRect {
     u32 x0, y0, x1, y1;
+};
+
+/// The 64-bit mask of one tile: low word = rows 0-31, high word = rows 32-63.
+struct DecalMaskPair {
+    u32 lo, hi;
 };
 
 /// Decal-space coordinates of the world position `p`.
@@ -173,6 +181,75 @@ DECAL_FN DecalTileRect decalTileRect(DecalMat4 boxToWorld, DecalMat4 viewProj, u
     r.x1 = static_cast<u32>(tx1);
     r.y1 = static_cast<u32>(ty1);
     return r;
+}
+
+/// The box matrix (column-major, the unit cube [-0.5, 0.5]^3 to world) of a row: the inverse of the row's affine map, in float, by the
+/// adjugate (the formulas of decalWorldToLocalRows).  Used by the rectangle kernel and its CPU twin, which hold only the rows.
+DECAL_FN DecalMat4 decalBoxToWorld(const DECAL_DEV GPUDecal& d) {
+    PHOSPHOR_FP_STRICT
+    const float a00 = d.worldToDecal[0], a01 = d.worldToDecal[1], a02 = d.worldToDecal[2];
+    const float a10 = d.worldToDecal[4], a11 = d.worldToDecal[5], a12 = d.worldToDecal[6];
+    const float a20 = d.worldToDecal[8], a21 = d.worldToDecal[9], a22 = d.worldToDecal[10];
+    const float b0 = d.worldToDecal[3], b1 = d.worldToDecal[7], b2 = d.worldToDecal[11];
+    const float c00 = a11 * a22 - a12 * a21;
+    const float c01 = a12 * a20 - a10 * a22;
+    const float c02 = a10 * a21 - a11 * a20;
+    const float det = a00 * c00 + a01 * c01 + a02 * c02;
+    const float inv = 1.0f / det;
+    const float i00 = c00 * inv, i01 = (a02 * a21 - a01 * a22) * inv, i02 = (a01 * a12 - a02 * a11) * inv;
+    const float i10 = c01 * inv, i11 = (a00 * a22 - a02 * a20) * inv, i12 = (a02 * a10 - a00 * a12) * inv;
+    const float i20 = c02 * inv, i21 = (a01 * a20 - a00 * a21) * inv, i22 = (a00 * a11 - a01 * a10) * inv;
+    DecalMat4 m;
+    m.m[0] = i00;
+    m.m[1] = i10;
+    m.m[2] = i20;
+    m.m[3] = 0.0f;
+    m.m[4] = i01;
+    m.m[5] = i11;
+    m.m[6] = i21;
+    m.m[7] = 0.0f;
+    m.m[8] = i02;
+    m.m[9] = i12;
+    m.m[10] = i22;
+    m.m[11] = 0.0f;
+    m.m[12] = -(i00 * b0 + i01 * b1 + i02 * b2);
+    m.m[13] = -(i10 * b0 + i11 * b1 + i12 * b2);
+    m.m[14] = -(i20 * b0 + i21 * b1 + i22 * b2);
+    m.m[15] = 1.0f;
+    return m;
+}
+
+/// The mask of the tile (tx, ty): bit i is set when row i's tile rectangle holds the tile; only the first DECAL_MAX rectangles are
+/// read.  Integer only.
+DECAL_FN DecalMaskPair decalTileMaskOf(const DECAL_DEV DecalTileRect* rects, u32 count, u32 tx, u32 ty) {
+    PHOSPHOR_FP_STRICT
+    DecalMaskPair m;
+    m.lo = 0u;
+    m.hi = 0u;
+    const u32 n = count < DECAL_MAX ? count : DECAL_MAX;
+    for (u32 i = 0u; i < n; ++i) {
+        const DecalTileRect r = rects[i];
+        if (tx >= r.x0 && tx < r.x1 && ty >= r.y0 && ty < r.y1) {
+            if (i < 32u)
+                m.lo |= 1u << i;
+            else
+                m.hi |= 1u << (i - 32u);
+        }
+    }
+    return m;
+}
+
+/// The `--debug-decals-corrupt mask` control: the mask of every tile whose linear index is a multiple of DECAL_CORRUPT_TILE_STRIDE
+/// loses its lowest set bit (of the low word, else of the high word); the other masks are unchanged.  Deterministic, so the parallel
+/// kernel and its CPU mirror agree.
+DECAL_FN DecalMaskPair decalCorruptMask(u32 tileIndex, DecalMaskPair m) {
+    PHOSPHOR_FP_STRICT
+    if (tileIndex % DECAL_CORRUPT_TILE_STRIDE != 0u) return m;
+    if (m.lo != 0u)
+        m.lo &= m.lo - 1u;
+    else if (m.hi != 0u)
+        m.hi &= m.hi - 1u;
+    return m;
 }
 
 #ifndef __METAL_VERSION__

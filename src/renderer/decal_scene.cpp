@@ -133,4 +133,24 @@ void extractDecals(const ECS& ecs, const SceneStore& /*store*/, DecalTable& tabl
     for (u32 i = 0; i < heapSize; ++i) table.rows.push_back(heap[i].row);
 }
 
+DecalRayBasis decalRayBasis(const glm::dmat4& invViewProjection, u32 width, u32 height) {
+    DecalRayBasis basis{};
+    if (width == 0 || height == 0) return basis;
+    const auto direction = [&](double x, double y) {
+        const double xNdc = 2.0 * (x + 0.5) / static_cast<double>(width) - 1.0;
+        const double yNdc = 1.0 - 2.0 * (y + 0.5) / static_cast<double>(height);
+        const glm::dvec4 h = invViewProjection * glm::dvec4(xNdc, yNdc, 0.0, 1.0);
+        return glm::dvec3(h.x, h.y, h.z);
+    };
+    const glm::dvec3 d00 = direction(0.0, 0.0);
+    const glm::dvec3 dx = direction(1.0, 0.0) - d00;
+    const glm::dvec3 dy = direction(0.0, 1.0) - d00;
+    for (int i = 0; i < 3; ++i) {
+        basis.ray00[i] = static_cast<float>(d00[i]);
+        basis.rayDx[i] = static_cast<float>(dx[i]);
+        basis.rayDy[i] = static_cast<float>(dy[i]);
+    }
+    return basis;
+}
+
 } // namespace phosphor
