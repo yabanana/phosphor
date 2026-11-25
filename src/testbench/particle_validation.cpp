@@ -31,9 +31,11 @@ struct Parsed {
     bool ok = false;
     std::string_view base;
     bool bg = false, big = false;
+    bool pause = false;
 };
 
-// `name[/key=value...]`: `bg=1` and `n=1048576` on particles-budget only, each at most once, not both.
+// `name[/key=value...]`: `bg=1` and `n=1048576` on particles-budget only, each at most once, not both; `pause=1` on particles-pool only,
+// at most once (ticket 31b).
 Parsed parse(std::string_view scenario) {
     Parsed out;
     const size_t slash = scenario.find('/');
@@ -41,7 +43,7 @@ Parsed parse(std::string_view scenario) {
     const auto it = std::find(kAll.begin(), kAll.end(), base);
     if (it == kAll.end()) return out;
     out.base = *it; // the stable view
-    bool seenBg = false, seenN = false;
+    bool seenBg = false, seenN = false, seenPause = false;
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
     while (slash != std::string_view::npos) {
         const size_t next = rest.find('/');
@@ -49,11 +51,13 @@ Parsed parse(std::string_view scenario) {
         const size_t eq = field.find('=');
         if (eq == std::string_view::npos || eq == 0) return out;
         const std::string_view key = field.substr(0, eq), value = field.substr(eq + 1);
-        if (out.base != "particles-budget") return out;
-        if (key == "bg") {
+        if (key == "pause" && out.base == "particles-pool") {
+            if (seenPause || value != "1") return out;
+            seenPause = out.pause = true;
+        } else if (out.base == "particles-budget" && key == "bg") {
             if (seenBg || value != "1") return out;
             seenBg = out.bg = true;
-        } else if (key == "n") {
+        } else if (out.base == "particles-budget" && key == "n") {
             if (seenN || value != "1048576") return out;
             seenN = out.big = true;
         } else {
@@ -192,6 +196,7 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     s.base = p.base;
     s.bg = p.bg;
     s.bigPool = p.big;
+    s.pause = p.pause;
     if (p.base == "particles-budget") {
         s.capacity = p.big ? kBigCapacity : kBudgetCapacity;
         if (!p.bg) s.emitters.push_back(budgetEmitter(p.big ? kBigRate : kBudgetRate));

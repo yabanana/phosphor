@@ -66,6 +66,10 @@ public:
     /// every `update`.  A bench that scripts its emitters keys the script on it (not on the frame, which held frames shift).
     virtual void setSimulationStep(u64 step) { (void)step; }
 
+    /// F16 ticket 31b (review M5): true while the bench holds the particle clock; the engine then passes dt = 0 to the emitter table and
+    /// the particle step (ticket 30 rules 1, 5, 6). Read after every `update`. Only the pause variant of the particle bench overrides it.
+    [[nodiscard]] virtual bool particlesPaused() const { return false; }
+
     /// Remove all entities created by this bench and release GPU resources.
     virtual void teardown(ECS& ecs, GpuScene& gpuScene) = 0;
 

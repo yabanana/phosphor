@@ -8,6 +8,7 @@
 #include "platform/metal/pipeline_cache.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
+#include "renderer/particle_check.h"
 #include "renderer/particle_layout.h"
 #include "rendergraph/pass_context.h"
 #include "scene/ecs.h"
@@ -60,11 +61,32 @@ struct ParticlePasses::Impl {
 
     rg::BufferRef previousRef{}, currentRef{}, scratchRef{}, stateRef{}, countersRef{};
 
-    Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity) {}
+    // Ticket 31b: the check, the dump and the corruption switches (all off without --debug-particles*).
+    bool              checkEnabled = false;
+    u32               corrupt = PARTICLE_CORRUPT_NONE;       // the part of the option a step kernel acts on (order, seed, drop)
+    u32               corruptOption = PARTICLE_CORRUPT_NONE; // the option's index, written to GPUParticleParams::corrupt
+    std::string       dumpDirectory;
+    MTL::Buffer*      checkPool = nullptr; // shared readback copy of the current pool
+    GPUParticleParams lastParams{};
+    u64               checkCount = 0, checkFailureCount = 0;
+
+    Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity) {
+        corruptOption = o.debugParticlesCorrupt;
+        corrupt = particleStepCorrupt(corruptOption);
+        if (o.debugParticles != 0) {
+            checkEnabled = true;
+            dumpDirectory = o.debugParticlesDump;
+            // Created here, so that no check allocates in a measured frame (O7).
+            checkPool = newBuffer(static_cast<u64>(requestedCapacity) * sizeof(GPUParticle), MTL::ResourceStorageModeShared, MemoryCategory::Other,
+                                  "Particle check pool");
+            control.enableTwin(requestedCapacity);
+        }
+    }
 
     ~Impl() {
         context.waitIdle();
         release();
+        context.memory().release(checkPool, MemoryCategory::Other);
     }
 
     void release() {
@@ -109,10 +131,12 @@ struct ParticlePasses::Impl {
             std::memset(b->contents(), 0, b->length());
         }
         for (MTL4::ArgumentTable*& t : tables) t = lighting::table(context, PS_BUFFER_BIND_COUNT, 1);
-        update = pipelines.request(lighting::kernel("particle_update"));
-        scan = pipelines.request(lighting::kernel("particle_compact_scan"));
-        write = pipelines.request(lighting::kernel("particle_compact_write"));
-        spawn = pipelines.request(lighting::kernel("particle_spawn"));
+        // Ticket 31b: with --debug-particles-corrupt order|drop two names are the copies of shaders/particles_corrupt.metal; without the
+        // switch every name, hence every descriptor, is the base's.
+        update = pipelines.request(lighting::kernel(particleKernelName("particle_update", corrupt)));
+        scan = pipelines.request(lighting::kernel(particleKernelName("particle_compact_scan", corrupt)));
+        write = pipelines.request(lighting::kernel(particleKernelName("particle_compact_write", corrupt)));
+        spawn = pipelines.request(lighting::kernel(particleKernelName("particle_spawn", corrupt)));
         readiness = {update, scan, write, spawn};
         active = true;
         control.noteActivated();
@@ -145,8 +169,13 @@ struct ParticlePasses::Impl {
         const u64 bytes = emitters.size() * sizeof(GPUEmitter);
         auto slice = context.frameUploads().allocate(bytes);
         std::memcpy(slice.cpu, emitters.data(), static_cast<size_t>(bytes));
+        // Ticket 31b `seed`: the uploaded table only; the CPU table and the twin keep the seed.
+        if (corrupt == PARTICLE_CORRUPT_SEED) corruptParticleSeeds({reinterpret_cast<GPUEmitter*>(slice.cpu), emitters.size()});
         emittersAddress = slice.gpu;
-        paramsAddress = lighting::upload(context, control.params(capacity, static_cast<u32>(frameIndex)));
+        GPUParticleParams params = control.params(capacity, static_cast<u32>(frameIndex));
+        params.corrupt = corruptOption; // 0 without the switch: the upload is the base's; no step kernel reads it (33b and 35b do)
+        if (checkEnabled) lastParams = params;
+        paramsAddress = lighting::upload(context, params);
         frameSlot = slot;
         frameSource = control.sourcePool();
         control.recordSlot(slot); // flips the pool for the next step
@@ -235,6 +264,56 @@ struct ParticlePasses::Impl {
         const std::span<const u32> words(static_cast<const u32*>(counters[slot]->contents()), PARTICLE_COUNTER_WORDS);
         return control.consume(slot, words);
     }
+
+    // Ticket 31b: after the frame's submit.  Waits for the GPU, copies the pool this frame's step wrote into the shared readback buffer
+    // through the upload queue (the checkGpuScene pattern), compares it with the twin and writes the dump.
+    [[nodiscard]] CheckOutcome check(u64 frame) {
+        CheckOutcome outcome;
+        if (!checkEnabled || !active || !control.present()) return outcome; // nothing was stepped this frame: no line, not counted
+        context.waitIdle();
+        const u32 aliveWord = static_cast<const u32*>(state->contents())[PARTICLE_STATE_ALIVE];
+        const u32 copied = std::min(aliveWord, capacity);
+        if (copied != 0) {
+            MTL::Buffer* current = pools[frameSource ^ 1u]; // the pool this frame's step wrote (never control.sourcePool(): it flipped)
+            context.commitResidency();
+            context.enqueueUpload([&](MTL4::ComputeCommandEncoder* encoder) {
+                encoder->copyFromBuffer(current, 0, checkPool, 0, static_cast<u64>(copied) * sizeof(GPUParticle));
+            });
+            context.flushUploads();
+        }
+        std::array<std::span<const u32>, METAL_FRAMES_IN_FLIGHT> words;
+        for (u32 s = 0; s < METAL_FRAMES_IN_FLIGHT; ++s)
+            words[s] = std::span<const u32>(static_cast<const u32*>(counters[s]->contents()), PARTICLE_COUNTER_WORDS);
+        const std::vector<u64> gpuDropped = control.droppedBySlot(words);
+        const std::span<const GPUParticle> pool(static_cast<const GPUParticle*>(checkPool->contents()), copied);
+        const ParticleResim& twin = *control.twin();
+        ParticleCheckInput input;
+        input.frame = frame;
+        input.step = control.stepIndex();
+        input.gpuAlive = aliveWord;
+        input.gpuPool = pool;
+        input.gpuDropped = gpuDropped;
+        input.emitters = control.table().emitters();
+        outcome.result = compareParticlePool(input, twin.pool(), particleSlotDrops(twin));
+        outcome.checked = true;
+        ++checkCount;
+        if (!outcome.result.pass()) ++checkFailureCount;
+        if (!dumpDirectory.empty()) {
+            ParticleDumpInfo info;
+            info.step = control.stepIndex();
+            info.alive = aliveWord;
+            info.capacity = capacity;
+            info.spawned = particleSlotSpawns(twin); // the uploaded spawn counts: the same table
+            info.dropped = gpuDropped;
+            info.died = particleDiedBySlot(info.spawned, gpuDropped, pool);
+            info.engine = true;
+            info.frame = frame;
+            info.emitters = control.table().emitters();
+            info.params = lastParams;
+            (void)writeParticleDump(dumpDirectory, "pool-" + std::to_string(frame), pool, info, outcome.dumpError);
+        }
+        return outcome;
+    }
 };
 
 ParticlePasses::ParticlePasses(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options)
@@ -247,6 +326,9 @@ void ParticlePasses::prepareFrame(u32 slot, u64 frameIndex) { impl_->prepareFram
 void ParticlePasses::addToGraph(rg::RenderGraph& graph) { impl_->addToGraph(graph); }
 void ParticlePasses::bindFrame(MetalGraphExecutor& executor) { impl_->bindFrame(executor); }
 bool ParticlePasses::consumeCounters(u32 slot) { return impl_->consumeCounters(slot); }
+ParticlePasses::CheckOutcome ParticlePasses::check(u64 frame) { return impl_->check(frame); }
+u64 ParticlePasses::checks() const { return impl_->checkCount; }
+u64 ParticlePasses::checkFailures() const { return impl_->checkFailureCount; }
 bool ParticlePasses::ready() const { return impl_->ready(); }
 bool ParticlePasses::present() const { return impl_->active && impl_->control.present(); }
 u64 ParticlePasses::version() const { return impl_->control.version(); }

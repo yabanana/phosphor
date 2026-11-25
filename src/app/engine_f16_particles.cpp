@@ -3,8 +3,11 @@
 #include "core/log.h"
 #include "platform/metal/particle_passes.h"
 #include "platform/metal/pipeline_cache.h"
+#include "renderer/particle_check.h"
 #include "renderer/particle_step_control.h"
+#include "testbench/testbench.h"
 
+#include <cstdio>
 #include <memory>
 
 namespace phosphor {
@@ -24,7 +27,9 @@ u64 Engine::f16ParticleStep() const { return particles_ ? particles_->stepIndex(
 
 void Engine::syncF16Particles(float dt) {
     if (!particles_) return;
-    if (!particles_->sync(*ecs_, dt, static_cast<u32>(presentedFrames_))) {
+    // Ticket 31b (review M5, ticket 30 rules 1, 5, 6): a paused bench holds the particle clock: dt = 0 reaches the emitter table and the step.
+    const float particleDt = activeBench_ && activeBench_->particlesPaused() ? 0.0f : dt;
+    if (!particles_->sync(*ecs_, particleDt, static_cast<u32>(presentedFrames_))) {
         // The previous frame advanced the particle clocks and never reached the GPU (a failed beginFrame): the pool no longer matches the
         // step index, which every comparison to the CPU re-simulation relies on.
         LOG_ERROR("Particle step: a step was lost (the frame that advanced the step clock was never submitted)");
@@ -53,8 +58,30 @@ void Engine::consumeF16Particles(u32 slot) {
     }
 }
 
+bool Engine::checkF16Particles() {
+    // The cadence of --debug-gpu-scene: frame 599 for N = 600, every frame for N = 1.
+    if (!particles_ || options_.debugParticles == 0 || (presentedFrames_ + 1) % options_.debugParticles != 0) return true;
+    const ParticlePasses::CheckOutcome outcome = particles_->check(presentedFrames_);
+    if (!outcome.checked) return true; // nothing was stepped this frame: no line
+    // stdout: brief 31c's backend and the controls read this line.
+    std::printf("%s\n", formatParticleCheck(outcome.result).c_str());
+    std::fflush(stdout);
+    if (!outcome.dumpError.empty()) {
+        LOG_ERROR("Particle check: --debug-particles-dump: %s", outcome.dumpError.c_str());
+        return false;
+    }
+    return outcome.result.pass();
+}
+
+void Engine::printF16ParticleSummary() const {
+    if (particles_ && particles_->checks() > 0)
+        std::printf("%s\n", formatParticleSummary(particles_->checks(), particles_->checkFailures()).c_str());
+}
+
 void Engine::fillF16ParticleReport(ParticlesReport& report) const {
     if (!particles_) return;
+    report.checks = particles_->checks();
+    report.checkFailures = particles_->checkFailures();
     const ParticleStepControl::Totals t = particles_->totals();
     report.aliveLast = t.aliveLast;
     report.spawnedTotal = t.spawnedTotal;

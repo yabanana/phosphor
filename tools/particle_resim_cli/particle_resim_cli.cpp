@@ -6,9 +6,11 @@
 //
 // Per step:  STEP <n> alive <A> spawned <S> dropped <D> died <X> | <slot>:<spawned>/<dropped>/<died> ...   (cumulative)
 // Last line: TOTALS steps <N> capacity <C> alive <A> spawned <S> dropped <D> died <X>
-// --dump DIR writes pool-s<N>.bin (the alive particles, 48-byte records, pool order) and pool-s<N>.json.
+// --dump DIR writes pool-s<N>.bin (the alive particles, 48-byte records, pool order) and pool-s<N>.json (the format of
+// renderer/particle_check.h, ticket 31b).
 // Exit 2 with a usage line for an unknown scenario or a missing --steps.
 
+#include "renderer/particle_check.h"
 #include "renderer/particle_resim.h"
 #include "testbench/particle_validation.h"
 
@@ -17,8 +19,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
-#include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -92,26 +92,18 @@ int run(int argc, char** argv) {
                     run.capacity, run.alive, static_cast<unsigned long long>(run.spawned), static_cast<unsigned long long>(run.dropped),
                     static_cast<unsigned long long>(run.died));
         if (!dump.empty()) {
-            std::filesystem::create_directories(dump);
-            const std::string stem = dump + "/pool-s" + std::to_string(run.steps);
-            {
-                std::ofstream bin(stem + ".bin", std::ios::binary);
-                bin.write(reinterpret_cast<const char*>(run.pool.data()), static_cast<std::streamsize>(run.pool.size() * sizeof(GPUParticle)));
-                if (!bin) {
-                    std::fprintf(stderr, "particle_resim_cli: cannot write %s.bin\n", stem.c_str());
-                    return 1;
-                }
+            ParticleDumpInfo info;
+            info.step = run.steps;
+            info.alive = run.alive;
+            info.capacity = run.capacity;
+            for (const ParticleResim::Counters& c : run.counters) {
+                info.spawned.push_back(c.spawned);
+                info.dropped.push_back(c.dropped);
+                info.died.push_back(static_cast<i64>(c.died));
             }
-            std::ofstream json(stem + ".json");
-            json << "{\"step\": " << run.steps << ", \"alive\": " << run.alive << ", \"capacity\": " << run.capacity << ", \"spawned\": [";
-            for (size_t s = 0; s < run.counters.size(); ++s) json << (s ? ", " : "") << run.counters[s].spawned;
-            json << "], \"dropped\": [";
-            for (size_t s = 0; s < run.counters.size(); ++s) json << (s ? ", " : "") << run.counters[s].dropped;
-            json << "], \"died\": [";
-            for (size_t s = 0; s < run.counters.size(); ++s) json << (s ? ", " : "") << run.counters[s].died;
-            json << "]}\n";
-            if (!json) {
-                std::fprintf(stderr, "particle_resim_cli: cannot write %s.json\n", stem.c_str());
+            std::string error;
+            if (!writeParticleDump(dump, "pool-s" + std::to_string(run.steps), run.pool, info, error)) {
+                std::fprintf(stderr, "particle_resim_cli: %s\n", error.c_str());
                 return 1;
             }
         }

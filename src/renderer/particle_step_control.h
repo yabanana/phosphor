@@ -20,8 +20,10 @@
 
 #include "renderer/emitter_table.h"
 #include "renderer/gpu_types.h"
+#include "renderer/particle_resim.h"
 #include "scene/ecs.h"
 
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -59,6 +61,14 @@ public:
     /// is false when WRITTEN != 1 or DROPPED differs from the sum of dropped[e] over the recorded emitter count.
     [[nodiscard]] bool consume(u32 slot, std::span<const u32> words);
 
+    /// Ticket 31b (--debug-particles): from now on recordSlot also steps a ParticleResim(capacity) with the frame's table and stepDt().
+    void enableTwin(u32 capacity);
+    /// Ticket 31b: the CPU twin; nullptr without enableTwin.
+    [[nodiscard]] const ParticleResim* twin() const;
+    /// Ticket 31b: the scene's cumulative drops per emitter slot as the GPU wrote them: consumed frames plus the recorded frames whose
+    /// counter words (`slotWords[slot]`) are complete and consistent.  Empty without the twin.
+    [[nodiscard]] std::vector<u64> droppedBySlot(std::span<const std::span<const u32>> slotWords) const;
+
     [[nodiscard]] bool present() const { return present_; }
     [[nodiscard]] float stepDt() const { return stepDt_; }
     [[nodiscard]] u64 stepIndex() const { return stepIndex_; }
@@ -87,6 +97,9 @@ private:
     u32                     sourcePool_ = 0;
     bool                    present_ = false;
     bool                    stepPending_ = false; // the last sync stepped and no recordSlot followed yet
+    std::optional<ParticleResim> twin_;           // ticket 31b (enableTwin)
+    u32                     twinCapacity_ = 0;
+    std::vector<u64>        droppedBySlot_;       // cumulative per emitter slot over the consumed frames (twin only)
 };
 
 } // namespace phosphor
