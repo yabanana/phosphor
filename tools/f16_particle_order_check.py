@@ -284,6 +284,13 @@ def order_problems(rig, dump, frames):
     return reasons
 
 
+def graph_has_pass(text, name):
+    """True when the graph dump has a PASS node of that exact name.  src/rendergraph/graph_dump.cpp writes a pass as
+    `p<N> [shape=box, label="<name>\\n<type>, <queue>...` and a resource as `r<N>_v<V> [shape=ellipse, label="<name>@<v>\\n...`, so a
+    resource whose name starts with the pass name (`Particle order lists`) is not a match."""
+    return re.search(r'^\s*p\d+ \[shape=box, label="' + re.escape(name) + r'\\n', text, re.M) is not None
+
+
 def same_bytes(left, right):
     return left.is_file() and right.is_file() and left.read_bytes() == right.read_bytes()
 
@@ -355,7 +362,7 @@ def gate_reasons(rig, outdir, parsed, report, base_outdir):
         text = graph.read_text(errors="replace") if graph.is_file() else None
         if text is None:
             reasons.append("graph.dot is missing")
-        elif "Particle step" not in text or "Particle order" in text:
+        elif not graph_has_pass(text, "Particle step") or graph_has_pass(text, "Particle order"):
             reasons.append("graph.dot must contain `Particle step` and not `Particle order`")
     if rig == "budget" and report.get("gpu_allocations") != 0:
         reasons.append(f"gpu_allocations is {report.get('gpu_allocations')!r}, expected 0")

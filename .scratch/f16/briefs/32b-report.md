@@ -34,4 +34,16 @@ f16_ticket_ready: 19:40:47 ctest asan
 f16_ticket_ready: 19:45:33 shaders: bash tools/syntax_check_macos.sh
 f16_ticket_ready 32b: GREEN at c64556ef9a
 ```
+## For 33b (addition)
+- `late-async` treats any fallback draw as an invalid run; if 33b's draw requests render pipelines at the late activation that rig must exempt them, as `tools/f16_decal_mask_check.py` does for its no-sync rig.
+
+## Merge-review fix (F1)
+Commits: fd916059 `32b: graph rule cases (red)`, 835c4469 `32b: G8 matches the pass node only (graph_has_pass)`.
+Red evidence (run before the fix, 60 tests, 5 failures): test_order_resource_without_the_order_pass_is_accepted (sort-off, default), test_particle_step_only_as_a_resource_name_prefix_is_gate_failed (sort-off, default), test_pass_name_that_only_starts_with_the_wanted_name_does_not_count. After the fix: 60 tests OK.
+Fix: `graph_has_pass(text, name)` matches `^\s*p\d+ \[shape=box, label="<name>\\n` (multiline) and is used for both `Particle step` and `Particle order`; the test's fake graphs are built from the two node forms.
+Quoted lines of `src/rendergraph/graph_dump.cpp`:
+- pass node, line 257 + 280: `std::string label = esc(pass.name) + "\\n" + passTypeName(pass.type) + ", " + queueName(pass.queue);` then `return std::string(indent) + "p" + std::to_string(p) + " [shape=box, label=\"" + label + "\"" + ...`
+- resource node, lines 322 + 353: `std::string label = esc(res.name) + "@" + std::to_string(v) + "\\n";` then `out += "  r" + std::to_string(r) + "_v" + std::to_string(v) + " [shape=ellipse, label=\"" + label + "\"];\n";`
+Ready script after the fix: see the final line below.
+
 Commands run: the unit test (`python3 -I .../tools/test_f16_particle_order_check.py`) several times, the ready script (`--red` once, full once), git add/commit/rev-parse, rg, tail. Not run: any renderer, wrapper, runner, uv test, ctest by hand.

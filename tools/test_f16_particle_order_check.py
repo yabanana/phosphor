@@ -172,8 +172,24 @@ def good(rig):
         case["extra"] = "MESHLETS checks 600 | failures 600 | FAIL\n"
         case["report"]["meshlets"] = {"overflow_frames": 600}
     if rig in ("sort-off", "default"):
-        case["graph"] = 'digraph frame {\n  a [label="Scene update"];\n  b [label="Particle step"];\n}\n'
+        case["graph"] = graph_text(passes=("Scene update", "Particle step"))
     return case
+
+
+def pass_node(index, name):
+    """A pass node as src/rendergraph/graph_dump.cpp:280 writes it: `p<N> [shape=box, label="<name>\\n<type>, <queue>..."`."""
+    return f'  p{index} [shape=box, label="{name}\\nCompute, graphics"];\n'
+
+
+def resource_node(index, name):
+    """A resource node as graph_dump.cpp:353 writes it: `r<N>_v<V> [shape=ellipse, label="<name>@<v>\\nbuffer ..."]`."""
+    return f'  r{index}_v0 [shape=ellipse, label="{name}@0\\nbuffer 0.25 MiB"];\n'
+
+
+def graph_text(passes=(), resources=()):
+    body = "".join(pass_node(i, name) for i, name in enumerate(passes))
+    body += "".join(resource_node(i, name) for i, name in enumerate(resources))
+    return "digraph frame {\n" + body + "}\n"
 
 
 def render(case):
@@ -450,8 +466,27 @@ class ParticleOrderCheck(unittest.TestCase):
 
     def test_sort_off_with_a_graph_that_has_the_order_pass_is_gate_failed(self):
         case = good("sort-off")
-        case["graph"] += '  c [label="Particle order"];\n'
+        case["graph"] = graph_text(passes=("Scene update", "Particle step", "Particle order"))
         self.assert_verdict(self.run_case("sort-off", case), 1)
+
+    def test_order_resource_without_the_order_pass_is_accepted(self):
+        for rig in ("sort-off", "default"):
+            with self.subTest(rig=rig):
+                case = good(rig)
+                case["graph"] = graph_text(passes=("Scene update", "Particle step"), resources=("Particle order lists",))
+                self.assert_verdict(self.run_case(rig, case), 0)
+
+    def test_particle_step_only_as_a_resource_name_prefix_is_gate_failed(self):
+        for rig in ("sort-off", "default"):
+            with self.subTest(rig=rig):
+                case = good(rig)
+                case["graph"] = graph_text(passes=("Scene update", "Particle step lists"), resources=("Particle step lists",))
+                self.assert_verdict(self.run_case(rig, case), 1)
+
+    def test_pass_name_that_only_starts_with_the_wanted_name_does_not_count(self):
+        case = good("sort-off")
+        case["graph"] = graph_text(passes=("Particle step", "Particle order lists"))
+        self.assert_verdict(self.run_case("sort-off", case), 0)
 
     def test_sort_off_without_a_graph_is_gate_failed(self):
         case = good("sort-off")
