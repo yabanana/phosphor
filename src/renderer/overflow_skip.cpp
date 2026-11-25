@@ -8,28 +8,124 @@
 
 namespace phosphor {
 
-std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& /*base*/) { return std::nullopt; }
-
-OverflowSkipServe overflowSkipServe(bool /*skip*/, bool /*twinValid*/, bool /*twinFinal*/) { return OverflowSkipServe::Base; }
-
-bool overflowSkipReady(bool /*control*/, bool /*twinValid*/, bool /*twinFinal*/) { return false; }
-
-std::string overflowSkipWarning(const char* /*pass*/, bool /*control*/, bool /*twinValid*/) { return {}; }
-
-std::vector<u32> overflowDrawnSlots(std::span<const u32> /*drawArgs*/, std::span<const u32> /*visible*/,
-                                    std::span<const GPUInstance> /*instances*/, std::span<const GPUMaterial> /*materials*/,
-                                    u32 /*transparencyBits*/) {
-    return {};
+std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& base) {
+    if (base.kind != pipe::PipelineKind::Render) return std::nullopt;
+    const std::string& vertex = base.functions[0];
+    const char* twinVertex    = nullptr;
+    if (vertex == "forward_surface_vs") twinVertex = OVERFLOW_SKIP_VS;
+    else if (vertex == "forward_surface_vs_vc") twinVertex = OVERFLOW_SKIP_VS_VC;
+    if (twinVertex == nullptr) return std::nullopt;
+    pipe::PipelineDesc twin = base;
+    twin.functions[0]       = twinVertex;
+    twin.label              = base.label + " (overflow skip)";
+    bool found              = false;
+    for (u32 i = 0; i < twin.constantCount; ++i) {
+        if (twin.constants[i].index == pipe::forward::gen::kTransparencyConstantIndex) {
+            twin.constants[i].type = pipe::ConstantType::UInt;
+            twin.constants[i].bits = TRANSPARENT_LIST_BITS;
+            found                  = true;
+        }
+    }
+    if (!found) twin.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, TRANSPARENT_LIST_BITS);
+    return twin;
 }
 
-MeshletCheckResult withOverflowSkipCheck(MeshletCheckResult r, const OverflowSkipFrame& /*frame*/) { return r; }
+OverflowSkipServe overflowSkipServe(bool skip, bool twinValid, bool twinFinal) {
+    if (!skip) return OverflowSkipServe::Base;
+    return twinValid && twinFinal ? OverflowSkipServe::Twin : OverflowSkipServe::Miss;
+}
 
-void OverflowSkipPipelines::request(OverflowSkipCache& /*cache*/, pipe::PipelineHandle /*base*/, bool /*loading*/) {}
-void OverflowSkipPipelines::setFrame(bool /*skip*/, bool /*control*/, bool /*wanted*/) {}
-pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& /*cache*/, pipe::PipelineHandle base) { return base; }
-bool OverflowSkipPipelines::ready(const OverflowSkipCache& /*cache*/) const { return false; }
-pipe::PipelineHandle OverflowSkipPipelines::twinOf(OverflowSkipCache& /*cache*/, pipe::PipelineHandle /*base*/) {
-    return pipe::INVALID_PIPELINE;
+bool overflowSkipReady(bool control, bool twinValid, bool twinFinal) { return control || (twinValid && twinFinal); }
+
+std::string overflowSkipWarning(const char* pass, bool control, bool twinValid) {
+    const char* reason = "no skip pipeline";
+    if (control) reason = "--debug-transparency-corrupt overflow-opaque";
+    else if (twinValid) reason = "skip pipeline not final";
+    return std::string(pass) + ": overflow skip not served (" + reason +
+           "); transparent instances are drawn opaque by this pass if the frame overflows";
+}
+
+std::vector<u32> overflowDrawnSlots(std::span<const u32> drawArgs, std::span<const u32> visible,
+                                    std::span<const GPUInstance> instances, std::span<const GPUMaterial> materials,
+                                    u32 transparencyBits) {
+    std::vector<u32> drawn;
+    for (size_t c = 0; c + 1 < drawArgs.size(); c += 2) {
+        const u32 count = drawArgs[c];
+        const u32 first = drawArgs[c + 1];
+        for (u32 i = 0; i < count; ++i) {
+            const u64 id = u64{first} + i;
+            if (id >= visible.size()) break;
+            const u32 slot = visible[static_cast<size_t>(id)];
+            if (slot >= instances.size()) continue;
+            const u32 materialIndex = instances[slot].materialIndex;
+            if (materialIndex < materials.size() && candidateTransparent(materials[materialIndex].flags, transparencyBits)) continue;
+            drawn.push_back(slot);
+        }
+    }
+    return drawn;
+}
+
+MeshletCheckResult withOverflowSkipCheck(MeshletCheckResult r, const OverflowSkipFrame& frame) {
+    if (!frame.skip || frame.served >= frame.passes) return r;
+    r.pass = false;
+    r.failures += "overflow skip: not served by " + std::to_string(frame.passes - frame.served) + " of " +
+                  std::to_string(frame.passes) + " passes (" + frame.missing + "); ";
+    return r;
+}
+
+pipe::PipelineHandle OverflowSkipPipelines::twinOf(OverflowSkipCache& cache, pipe::PipelineHandle base) {
+    const auto known = twins_.find(base);
+    if (known != twins_.end()) return known->second;
+    const pipe::PipelineDesc desc = cache.descriptor(base);
+    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(desc);
+    if (!twin && !unknownWarned_) {
+        LOG_WARN("%s: no overflow-skip twin for the vertex stage %s", pass_, desc.functions[0].c_str());
+        unknownWarned_ = true;
+    }
+    const pipe::PipelineHandle handle = twin ? cache.request(*twin) : pipe::INVALID_PIPELINE;
+    twins_.emplace(base, handle);
+    return handle;
+}
+
+void OverflowSkipPipelines::setFrame(bool skip, bool control, bool wanted) {
+    skip_    = skip;
+    control_ = control;
+    if (!wanted) armed_ = false; // the scene no longer declares or holds a blended material: no further twin request
+}
+
+void OverflowSkipPipelines::request(OverflowSkipCache& cache, pipe::PipelineHandle base, bool loading) {
+    armed_ = true;
+    if (!loading || base == pipe::INVALID_PIPELINE) return;
+    lastTwin_ = twinOf(cache, base); // prewarm: the twin of the pass's base pipeline, waited for at the scene load
+    if (lastTwin_ != pipe::INVALID_PIPELINE) cache.waitReady(lastTwin_);
+}
+
+pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe::PipelineHandle base) {
+    served_   = false;
+    lastTwin_ = armed_ && !control_ && base != pipe::INVALID_PIPELINE ? twinOf(cache, base) : pipe::INVALID_PIPELINE;
+    const bool valid = lastTwin_ != pipe::INVALID_PIPELINE;
+    switch (overflowSkipServe(skip_, valid, valid && cache.isFinal(lastTwin_))) {
+    case OverflowSkipServe::Twin:
+        served_ = true;
+        warned_ = false;
+        return lastTwin_;
+    case OverflowSkipServe::Miss:
+        ++misses_;
+        if (!warned_) {
+            LOG_WARN("%s", overflowSkipWarning(pass_, control_, valid).c_str());
+            warned_ = true;
+            ++warnings_;
+        }
+        return base;
+    case OverflowSkipServe::Base: break;
+    }
+    warned_ = false;
+    return base;
+}
+
+bool OverflowSkipPipelines::ready(const OverflowSkipCache& cache) const {
+    const bool valid = lastTwin_ != pipe::INVALID_PIPELINE;
+    return overflowSkipReady(control_, valid, valid && cache.isFinal(lastTwin_));
 }
 
 } // namespace phosphor
