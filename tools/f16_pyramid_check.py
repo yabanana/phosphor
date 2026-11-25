@@ -5,8 +5,10 @@
 
 The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_pyramid_check.sh while it holds the GPU lock, so this file
 takes no lock.  It is stdlib only and runs the renderer processes one after the other: per arm the eleven (levels) `opaque-pyramid`
-captures of the pyr-checker fixture and one `opaque` capture of the same frame 3 (`--capture-linear-level k`, the level capture path of
-src/platform/metal/linear_capture.cpp).  The numpy evaluator (tools/f16_pyramid_compare.py: the twin of ticket 25, the thresholds of
+captures of the pyr-checker fixture and `opaque` captures of the same frame 3 (`--capture-linear-level k`, the level capture path of
+src/platform/metal/linear_capture.cpp).  A judged arm captures `opaque` as its first and again (`opaque-repeat`) as its last process: a
+byte difference is an invalid run (determinism across processes is a precondition, judged before any level comparison).  A failure to
+write summary.json is an invalid run too.  The numpy evaluator (tools/f16_pyramid_compare.py: the twin of ticket 25, the thresholds of
 tools/f16_thresholds.json) runs in a CPU-only `uv` subprocess of its own, one per judged arm, so that the runner's timeout never
 orphans a renderer behind `uv`.
 
@@ -104,13 +106,17 @@ def expected_bytes(width, height):
 def capture_names(arm):
     if arm.kind == "reactive":
         return ["reactive-on", "reactive-off"]
-    return [f"level{level}" for level in range(level_count(arm.width, arm.height))] + ["opaque"]
+    levels = [f"level{level}" for level in range(level_count(arm.width, arm.height))]
+    if arm.judged:
+        # Determinism precondition: `opaque` is the arm's first renderer process and `opaque-repeat` its last.
+        return ["opaque"] + levels + ["opaque-repeat"]
+    return levels + ["opaque"]
 
 
 def capture_tokens(capture, folder):
     path = str(pathlib.Path(folder) / f"{capture}.pfm")
     head = ["--capture-linear", path, "--capture-linear-frame", CAPTURE_FRAME, "--capture-linear-signal"]
-    if capture == "opaque":
+    if capture in ("opaque", "opaque-repeat"):
         return head + ["opaque"]
     if capture.startswith("reactive-"):
         return head + ["reactive"]
@@ -276,6 +282,18 @@ def run(binary, outdir, rig, control, budget, state, started):
         reports[(arm_name, capture)] = report
         state["arms"][arm_name]["report"][capture] = pyramid_fields(report)
 
+    # Precondition, judged before anything else: the opaque capture of an arm is bit-reproducible across renderer processes (every level
+    # comes from its own process and is judged against the twin of a level of ANOTHER process).
+    for arm in arms.values():
+        if arm.kind != "pyramid" or not arm.judged:
+            continue
+        folder = outdir / arm.name
+        first, again = folder / "opaque.pfm", folder / "opaque-repeat.pfm"
+        same = first.is_file() and again.is_file() and first.read_bytes() == again.read_bytes()
+        state["identity"][f"{arm.name}/repeat"] = {"equal": same, "differing": [] if same else ["opaque.pfm", "opaque-repeat.pfm"]}
+        if not same:
+            raise InvalidRun(f"arm {arm.name}: the opaque capture is not reproducible across processes")
+
     reasons = []
     # Presence: the five report fields of every run of a judged arm.
     for arm in arms.values():
@@ -290,7 +308,8 @@ def run(binary, outdir, rig, control, budget, state, started):
                 break
     # Identity pairs and the reactive pair (byte comparison only).
     for first, second in IDENTITY.get(rig, []):
-        result = identity_of(outdir / first, outdir / second)
+        plain = next(arm for arm in RIGS[rig] if arm.name == second)
+        result = identity_of(outdir / first, outdir / second, [f"{capture}.pfm" for capture in capture_names(plain)])
         state["identity"][f"{first}/{second}"] = result
         if not result["equal"]:
             reasons.append(f"{first} differs from {second}: {', '.join(result['differing']) or 'no capture'}")
@@ -383,8 +402,10 @@ def main(argv=None):
     state["elapsed_seconds"] = round(time.monotonic() - started, 2)
     try:
         write_summary(outdir, state)
-    except Exception as write_error:  # the exit status still says what happened; the runner refuses a missing summary too
+    except Exception as write_error:  # a verdict without its evidence is an invalid run, whatever the verdict was
         print(f"pyramid: cannot write summary.json: {type(write_error).__name__}: {write_error}", file=sys.stderr)
+        verdict = EXIT_INVALID
+        reason = f"cannot write summary.json: {type(write_error).__name__}: {write_error}"
     if not crashed:
         name = {EXIT_MET: "gate met", EXIT_FAILED: "gate failed", EXIT_INVALID: "invalid run"}[verdict]
         print(f"pyramid rig {rig}{' control ' + control if control else ''}: {name}" + (f": {reason}" if reason else ""))
