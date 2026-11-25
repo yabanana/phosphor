@@ -48,6 +48,12 @@ class ClipGroup:
     control: str                                            # case name of the per-frame converged control
     candidates: tuple                                       # case names judged against the control
     negative_delay: int = 1                                 # frames of delay of the negative control (stale_clip)
+    # The control-noise-corrected judge (F15 ticket 13): control_seeds > 0 means the control is the per-frame mean of independent seeded
+    # runs (`seeds`: their case names, folded alternately into halves A and B), judged by the half-A / half-B self-test before any
+    # candidate; 0 means `control` is a single given clip.
+    control_seeds: int = 0
+    seeds: tuple = ()
+    frames: int = 0                                         # frames per seed clip (checked when folding)
 
 
 CLIP_GROUPS: dict[str, ClipGroup] = {}
@@ -108,13 +114,105 @@ def stale_clip(control, candidate, config, delay):
     return {"passed": result["passed"], "frame_count": result["frame_count"], "rois": summarize(result), "delay_frames": delay}
 
 
+# --- converged control (the mechanism of tools/f15_clip_check.py: control_state, write_control, the scaled-gate self-test) -----------
+CONTROL_FRACTION = 1.0 / 3.0  # the half-vs-half error of the control must be at most this fraction of each gate (declared before measuring)
+CONTROL_GATE_FIELDS = ("linear_rmse_p95_max", "linear_rmse_max", "residual_flicker_mean_max")
+
+
+def read_pfm_raw(path):
+    """(header bytes, float32 array) of a PFM exactly as stored (rows bottom-up); the mean of such files is a PFM of the same layout."""
+    import numpy as np
+    data = pathlib.Path(path).read_bytes()
+    position = 0
+    for _ in range(3):  # PF / width height / scale
+        position = data.index(b"\n", position) + 1
+    return data[:position], np.frombuffer(data, dtype="<f4", offset=position).copy()
+
+
+def control_state(group_dir):
+    path = pathlib.Path(group_dir) / "control-state" / "state.json"
+    return json.loads(path.read_text()) if path.exists() else {"seeds": [], "A": 0, "B": 0}
+
+
+def fold_seed(group_dir, case, index, frames):
+    """Add the frames of one seed's run (`<group>/<case>/linear`) to the running sum of its half (even index: A, odd: B), then delete them."""
+    import numpy as np
+    group_dir = pathlib.Path(group_dir)
+    half = "AB"[index % 2]
+    sums = group_dir / "control-state" / f"sum-{half}"
+    sums.mkdir(parents=True, exist_ok=True)
+    files = sorted((group_dir / case / "linear").glob("frame-*.pfm"))
+    if frames and len(files) != frames:
+        raise CaptureFailed(f"control seed {case}: {len(files)} frames, expected {frames}")
+    for frame in files:
+        header, values = read_pfm_raw(frame)
+        (group_dir / "control-state" / "header.bin").write_bytes(header)
+        target = sums / (frame.stem + ".npy")
+        np.save(target, np.load(target) + values.astype(np.float64) if target.exists() else values.astype(np.float64))
+    for frame in files:
+        frame.unlink()
+    state = control_state(group_dir)
+    state["seeds"].append(case)
+    state[half] += 1
+    (group_dir / "control-state" / "state.json").write_text(json.dumps(state))
+
+
+def write_control(group_dir, control="control"):
+    """Finalize the means: `<control>-A`, `<control>-B` (half means) and `<control>` (all seeds) as PFM clips; returns the state."""
+    import numpy as np
+    group_dir = pathlib.Path(group_dir)
+    state = control_state(group_dir)
+    if state["A"] < 1 or state["A"] != state["B"]:
+        raise CaptureFailed("the converged control needs the same number (>= 1) of seeds in both halves")
+    header = (group_dir / "control-state" / "header.bin").read_bytes()
+    names = (f"{control}-A", f"{control}-B", control)
+    for name in names:
+        (group_dir / name / "linear").mkdir(parents=True, exist_ok=True)
+    for sum_a in sorted((group_dir / "control-state" / "sum-A").glob("frame-*.npy")):
+        a, b = np.load(sum_a), np.load(group_dir / "control-state" / "sum-B" / sum_a.name)
+        for name, values in zip(names, (a / state["A"], b / state["B"], (a + b) / (state["A"] + state["B"]))):
+            (group_dir / name / "linear" / (sum_a.stem + ".pfm")).write_bytes(header + values.astype("<f4").tobytes())
+    return state
+
+
+def scaled_config(config, fraction):
+    """The gates of the self-test: the F13.6 error and flicker gates times `fraction` (only ever tightens)."""
+    scaled = json.loads(json.dumps(config))
+    for roi in scaled["rois"]:
+        for field in CONTROL_GATE_FIELDS:
+            roi["thresholds"][field] = roi["thresholds"][field] * fraction
+    return enforce_thresholds(scaled)
+
+
+def control_self_test(group_dir, control, config):
+    """Half A against half B on the group's ROIs with every gate scaled by CONTROL_FRACTION."""
+    group_dir = pathlib.Path(group_dir)
+    result = analyse_paths(group_dir / f"{control}-B" / "linear", group_dir / f"{control}-A" / "linear", scaled_config(config, CONTROL_FRACTION))
+    rows = summarize(result)
+    return {"fraction": CONTROL_FRACTION, "rois": rows, "converged": all(row["passed"] for row in rows.values())}
+
+
+def require_clip(folder):
+    if not list(pathlib.Path(folder).glob("frame-*.pfm")):
+        raise CaptureFailed(f"no linear clip in {folder}")
+
+
 def evaluate_group(group, out):
-    """Every candidate against the control, and the control delayed against itself (must fail the ghost bound of some ROI)."""
+    """Every candidate against the control, and the control delayed against itself (must fail the ghost bound of some ROI).  With a
+    converged control the half-A / half-B self-test runs first: a control that is not converged judges nothing."""
     out = pathlib.Path(out)
     config = group.config()
     control = out / group.name / group.control / "linear"
+    require_clip(control)
     entry = {"group": group.name, "owner": group.owner, "candidates": {}, "negative": None}
+    if group.control_seeds:
+        require_clip(out / group.name / f"{group.control}-A" / "linear")
+        require_clip(out / group.name / f"{group.control}-B" / "linear")
+        entry["control_self_test"] = control_self_test(out / group.name, group.control, config)
+        if not entry["control_self_test"]["converged"]:
+            return entry
     for name in group.candidates:
+        require_clip(out / group.name / name / "linear")
         entry["candidates"][name] = evaluate(control, out / group.name / name / "linear", config)
     negative = stale_clip(control, control, config, group.negative_delay)
     negative["fails_ghost"] = any(not row["checks"]["ghost_support"] for row in negative["rois"].values())
@@ -125,6 +223,8 @@ def evaluate_group(group, out):
 
 def verdict(entries):
     """(status, exit code): a negative control that does not fail first, then the judged cases."""
+    if any(e.get("control_self_test", {"converged": True})["converged"] is False for e in entries):
+        return "CONTROL_NOT_CONVERGED", EXIT_NON_DISCRIMINATING  # the control's own noise exceeds a third of the gates: nothing is judged
     if any(not e["negative"]["fails_gate"] for e in entries):
         return "BLOCKED_NON_DISCRIMINATING_FIXTURE", EXIT_NON_DISCRIMINATING
     if all(c["passed"] for e in entries for c in e["candidates"].values()):
@@ -204,6 +304,11 @@ def run(argv=None, groups=None):
             run_cases(cases, args.timeout)
         except ValueError as error:
             parser.error(str(error))
+        for g in selected:  # the seeded runs of a converged control are folded into halves A / B, then the means are written
+            for index, case in enumerate(g.seeds):
+                fold_seed(out / g.name, case, index, g.frames)
+            if g.seeds:
+                write_control(out / g.name, g.control)
     entries = [evaluate_group(g, out) for g in selected]
     status, code = verdict(entries)
     out.mkdir(parents=True, exist_ok=True)

@@ -121,3 +121,29 @@ f16_ticket_ready 04: GREEN at d2e35d9fe0
 ```
 Earlier ready runs: `--red` at 55c6310e (recorded); two full runs RED at the tidy stage (at e2e6f2e5 and at 2a402bc5), fixed in 2a402bc5 and d2e35d9f. Also run directly: `python3 -I tools/test_f16_check.py` (43 OK), `test_f16_clip_check.py` (17 OK), `test_f16_activation_check.py` (9 OK),
 the full `phosphor_tests` binary (1110 cases passed before the tidy fixes).
+
+## Merge-review fixes
+
+Ready script after all fixes: `f16_ticket_ready 04: GREEN at 6e0274f1df` (lint, tidy, both builds, ctest release and asan, shaders).
+Tests were written first and run alone (`python3 -I tools/test_f16_check.py`, the uv line for the numpy clip tests, `phosphor_tests -tc="F16 04*"`);
+before the fixes 19 tests of `test_f16_check.py`, 6 of `test_f16_clip_check.py` and 2 doctest assertions failed.
+
+| item | commit | test that failed before the fix | notes |
+|---|---|---|---|
+| 13 report-only | ccdb7dc1 | `ReportOnly` (3 cases) | `expectation(state, mode, result, gated)`; controls of ungated keys also ignored in `verdict` |
+| 14 selections | ccdb7dc1 | `Selections.test_a_filtered_run_is_partial...` (`complete`, partial line) | unfiltered green also consults `gate_table`; the other two `Selections` cases pass on the old code too (a pending gated key is already unmet): they pin the rule, they do not discriminate |
+| 15 self-check | ccdb7dc1 | `SelfCheck` (5 outcomes) | `self_check` = {args, line, control_args}; runs only when the key is active; result recorded as `script-result.json` and read by the shared backend evaluator |
+| 16 overflow scan | ccdb7dc1 | `OverflowScan` | five patterns, lines not starting with `MESHLETS` |
+| 17 --validate | ccdb7dc1 | `Validate` (4 cases) | env only in the child (`capture(..., env=)`), `--no-pipeline-archive`, `@validate`; `collect_metal` on a filtered copy `validate-log.txt` of the log (under `--variant overflow` the MESHLETS lines and the expected `EXIT 1` are dropped first, otherwise the allowlist would reject them) |
+| 18 script summary | ccdb7dc1 | `Scripts.test_a_backend_exiting_0_without_a_summary...` | `summary.json` named in the `04.py` docstring; required for the gate run's exit 0 only (a control's exit 0 is already exit 3) |
+| 19 pending | ccdb7dc1 | `PendingNotEvaluated` | a pending key is evaluated only when `engine.log` or `script-result.json` exists |
+| 20 apple9 | ccdb7dc1 | `Apple9` (3 cases) | `preset_dependent` added to the schema; set to False for every key whose scene starts with `oit-` by a loop after the `KEYS` block of `04.py` (not on each of the 25 lines); `--evaluate`/`--run --family apple9` compares `engine.pfm` bytes with the native folder (same variant / validate suffix) |
+| 21 clip judge | 1a116510 | `ConvergedControl` (5 cases) and the exit-6 case | `ClipGroup.control_seeds/seeds/frames`; `fold_seed`, `write_control`, `scaled_config`, `control_self_test` ported from `f15_clip_check.py` (generalised to a group directory, no change to the F15 tool); a control that is not converged exits 3 (`CONTROL_NOT_CONVERGED`: exit 5 is "internal error" in the F16 table, f15's 5 does not map); an empty folder exits 6; the seeds are folded after `--run` |
+| 22 bench | 6e0274f1 | the extended refusal list of `name[/key=value]` (`oit-planes-4/dup=1/light=1`, `oit-planes-1/light=1/dup=1`) | `/light=1` with an order was already refused (orders exist on the quad rigs only) |
+| 23 doctests | 6e0274f1 | none: these are new pins and pass on the existing bench | `checkPlanes` for `oit-planes-8` and `oit-planes-4/light=1` (corners 1e-5, normal 1e-6, control Rx.Ry disagrees for P4..P7) and Q0, Q1, Q63; the tautology `CHECK(-1.5 > -3.0)` is replaced by the computed N.L > 0 over every backdrop pixel centre (the segment test does not imply it) |
+| 24 thresholds | ccdb7dc1 | none (a refactor of the test's own copy) | `par2` and `relative_error` compared by rules (`par2_bound_ok`: phrase and ticket number 30; `relative_error_ok`: the decision's formula normalised) with a control each |
+
+Deviations: item 14's partial-selection count is 39 minus the ids that a selected gated non-support key stands for. Item 21's exit code 3 for a control
+that is not converged. A fourth shell slip: one more empty `python3 -I - <<EOF` heredoc (and two more empty ones) ran no code; nothing was written.
+Still needs the GPU: everything listed above, plus `--validate` and `--family apple9` runs of the 23 captures (the runner only builds the child
+environment and argv here; the `@apple9` / `@validate` folders were never produced), the self-check keys of 31b and later (no key uses the backend yet).
