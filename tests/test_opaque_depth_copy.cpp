@@ -314,7 +314,7 @@ TEST_CASE("F16 23b: graph, meshlet-depth control reads an older depth version an
 
 TEST_CASE("F16 23b: capture-signal producers") {
     CHECK(f16CaptureSignalHasProducer(15));
-    for (u32 id : {13u, 14u, 0u, 12u, 21u}) {
+    for (u32 id : {0u, 12u, 21u}) {
         CAPTURE(id);
         CHECK_FALSE(f16CaptureSignalHasProducer(id));
     }

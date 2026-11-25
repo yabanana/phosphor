@@ -47,7 +47,7 @@ struct TransparencyQuad {
 struct TransparencyScenarioSpec {
     enum class QuadOrder { Generated, Sorted, Front };
     std::string name;            // the full scenario string
-    std::string_view base;       // one of the ten names (the test environment rig is oit-backdrop)
+    std::string_view base;       // one of the ten names or pyr-checker (the test environment rig is oit-backdrop)
     u32  planes = 0;             // P0..P(planes-1)
     u32  quads = 0;              // Q0..Q(quads-1)
     bool absorbers = false;      // the quads have colour 0
@@ -56,6 +56,7 @@ struct TransparencyScenarioSpec {
     bool dup = false;            // /dup=1: P0 is created twice
     bool bg = false;             // /bg=1: no blended primitive
     bool light = false;          // /light=1: lit materials, planes of half extent 2 m, one point light
+    bool pyramidChecker = false; // F16 ticket 23: the pyr-checker rig (no blended primitive)
     float planeHalfExtent = 20.0f;
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
@@ -132,6 +133,13 @@ public:
     // The lit variant: one white point light, 20 W/sr, range 100 m, at (0, 1, -1.5); the planes' colours are divided by 4.
     [[nodiscard]] static glm::vec3 lightPosition() { return {0.0f, 1.0f, -1.5f}; }
     static constexpr float LightIntensity = 20.0f, LightRange = 100.0f, LitColourScale = 0.25f;
+    // Ticket 23's fixture pyr-checker: camera (0, 1, 4) -> (0, 1, 0), cells of CellSize at BackdropZ (unlit, opaque), colour 2.0 when
+    // column + row is even, else 1.0; PyramidColumns x PyramidRows cells from (PyramidX0, PyramidY0).  Not one of the ten OIT names.
+    static constexpr std::string_view PyramidRig = "pyr-checker";
+    static constexpr float PyramidCameraZ = 4.0f;
+    static constexpr float PyramidX0 = -4.8f, PyramidY0 = -1.2f;
+    static constexpr int PyramidColumns = 24, PyramidRows = 16;
+    static constexpr float PyramidBright = 2.0f, PyramidDim = 1.0f;
 
 private:
     std::string scenario_, name_;
