@@ -1,6 +1,8 @@
 #include "renderer/meshlet_check.h"
 
 #include "renderer/meshlet_cull_math.h"
+#include "renderer/transparent_candidates.h"
+#include "renderer/transparent_list.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -72,6 +74,75 @@ bool pyramidConsistent(const HiZPyramid& p, std::string& where) {
     return true;
 }
 
+// F16 ticket 08: the joint gate of a frame that ran the transparent kernels and overflowed (either list over its capacity):
+// gate 1, both counts 0, every range and argument of both lists empty.
+void checkJointGate(const MeshletCheckInput& in, Failures& fail) {
+    fail.add("overflow", "transparent overflow " + std::to_string(in.transparentCounters.overflow) + " candidates " +
+                             std::to_string(in.counters.candidates) + "/" + std::to_string(in.transparentCounters.candidates));
+    const bool haveLists = in.transparentRange != nullptr && in.transparentArgs != nullptr;
+    const bool consistent = haveLists && in.gate == 1u && in.counters.overflow == 1u && in.counters.candidates == 0u &&
+                            in.ranges[0].count == 0u && in.ranges[1].count == 0u && in.ranges[2].count == 0u &&
+                            in.transparentCounters.candidates == 0u && in.transparentRange->count == 0u &&
+                            in.transparentArgs[0] == 0u && in.transparentArgs[TRANSPARENT_ARGS_DIRECT] == 0u;
+    if (!consistent) {
+        std::string numbers = "gate " + std::to_string(in.gate) + " overflow " + std::to_string(in.counters.overflow) +
+                              " candidates " + std::to_string(in.counters.candidates) + "/" +
+                              std::to_string(in.transparentCounters.candidates) + " opaque ranges " +
+                              std::to_string(in.ranges[0].count) + "/" + std::to_string(in.ranges[1].count) + "/" +
+                              std::to_string(in.ranges[2].count);
+        if (haveLists) {
+            numbers += " transparent range " + std::to_string(in.transparentRange->count) + " args " +
+                       std::to_string(in.transparentArgs[0]) + "/" + std::to_string(in.transparentArgs[TRANSPARENT_ARGS_DIRECT]);
+        } else {
+            numbers += " (no transparent readback)";
+        }
+        fail.add("joint gate", numbers);
+    }
+}
+
+// F16 ticket 08: the transparent list of a frame that ran the transparent kernels against the CPU split reference.
+void checkTransparentList(const MeshletCheckInput& in, const MeshletListRef& ref, MeshletCheckResult& r, Failures& fail) {
+    r.transparentList       = true;
+    r.transparentCandidates = ref.total;
+    if (ref.total > in.capacity) fail.add("transparent", "reference total exceeds the capacity");
+    if (in.transparentRange == nullptr || in.transparentArgs == nullptr) {
+        fail.add("transparent", "no range or arguments read back");
+        return;
+    }
+    const GPUMeshletDrawRange& g = *in.transparentRange;
+    if (g.first != 0u || g.count != ref.total || g.cullClass != TRANSPARENT_RANGE_CLASS || g.phase != MESHLET_PHASE_A) {
+        fail.add("transparent", "range GPU {" + std::to_string(g.first) + "," + std::to_string(g.count) + "," +
+                                    std::to_string(g.cullClass) + "," + std::to_string(g.phase) + "} CPU {0," +
+                                    std::to_string(ref.total) + "," + std::to_string(TRANSPARENT_RANGE_CLASS) + "," +
+                                    std::to_string(MESHLET_PHASE_A) + "}");
+    }
+    const u32 expected[TRANSPARENT_ARGS_WORDS] = {candidateObjectGroups(ref.total), 1u, 1u, candidateDirectGridX(ref.total),
+                                                  candidateDirectGridY(ref.total), 1u};
+    bool argsDiffer = false;
+    for (u32 i = 0; i < TRANSPARENT_ARGS_WORDS; ++i) argsDiffer = argsDiffer || in.transparentArgs[i] != expected[i];
+    if (argsDiffer) {
+        std::string gpu, cpu;
+        for (u32 i = 0; i < TRANSPARENT_ARGS_WORDS; ++i) {
+            gpu += (i ? "," : "") + std::to_string(in.transparentArgs[i]);
+            cpu += (i ? "," : "") + std::to_string(expected[i]);
+        }
+        fail.add("transparent", "args GPU {" + gpu + "} CPU {" + cpu + "}");
+    }
+    const u32 entries = std::min<u32>(ref.total, static_cast<u32>(std::min<u64>(in.capacity, in.transparentCandidates.size())));
+    for (u32 i = 0; i < entries; ++i) {
+        if (in.transparentCandidates[i].slot != ref.list[i].slot || in.transparentCandidates[i].meshlet != ref.list[i].meshlet) {
+            fail.add("transparent", "entry " + std::to_string(i) + " GPU {" + std::to_string(in.transparentCandidates[i].slot) +
+                                        "," + std::to_string(in.transparentCandidates[i].meshlet) + "} CPU {" +
+                                        std::to_string(ref.list[i].slot) + "," + std::to_string(ref.list[i].meshlet) + "}");
+            break;
+        }
+    }
+    if (in.transparentCounters.candidates != ref.total) {
+        fail.add("transparent", "counter candidates " + std::to_string(in.transparentCounters.candidates) + " CPU " +
+                                    std::to_string(ref.total));
+    }
+}
+
 } // namespace
 
 HiZPyramid pyramidFromReadback(std::span<const float> data, u32 width0, u32 height0, u32 levels) {
@@ -100,14 +171,24 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     const GPUMeshletCullParams& p = in.params;
 
     // ---- overflow ---------------------------------------------------------------------
-    if (in.counters.overflow != 0 || in.gate != 0) {
+    const bool transparentOverflow = in.transparentList && in.transparentCounters.overflow != 0; // F16 ticket 08
+    if (in.counters.overflow != 0 || in.gate != 0 || transparentOverflow) {
         fail.add("overflow", "overflow " + std::to_string(in.counters.overflow) + " gate " + std::to_string(in.gate) +
                                  " (capacity " + std::to_string(p.candidateCapacity) + ")");
+        if (in.transparentList) checkJointGate(in, fail); // F16 ticket 08
         return r; // nothing else is meaningful: the indexed fallback drew the frame
     }
 
     // ---- candidates ---------------------------------------------------------------------
-    const MeshletListRef cand = buildCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount);
+    // F16 ticket 08: with the list the opaque list is the split one; without it no meshlet of the frame may be transparent.
+    const MeshletSplitRef split = buildSplitCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount,
+                                                                TRANSPARENT_LIST_BITS);
+    const MeshletListRef cand = in.transparentList ? split.opaque
+                                                   : buildCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags,
+                                                                              in.slotCount);
+    if (!in.transparentList && split.transparent.total != 0)
+        fail.add("transparent", std::to_string(split.transparent.total) +
+                                    " blended meshlets in the opaque list (the transparent list did not run)");
     r.candidates = cand.total;
     if (cand.total > in.capacity) fail.add("candidates", "reference total exceeds the capacity");
     for (u32 c = 0; c < 3; ++c) {
@@ -133,6 +214,7 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
             break;
         }
     }
+    if (in.transparentList) checkTransparentList(in, split.transparent, r, fail); // F16 ticket 08
     if (!r.pass) return r; // decisions are indexed by the candidate list
 
     // ---- phase A decisions -----------------------------------------------------------------
@@ -272,6 +354,7 @@ std::string formatMeshletCheck(const MeshletCheckResult& r) {
     std::snprintf(buf, sizeof buf, "candidates %u | ambiguous A %u B %u | occluded B %u | %s", r.candidates,
                   r.ambiguousA, r.ambiguousB, r.occludedB, r.pass ? "PASS" : "FAIL");
     std::string s = buf;
+    if (r.transparentList) s.insert(s.find(" | "), " | transparent " + std::to_string(r.transparentCandidates)); // F16 ticket 08
     if (!r.pass) s += " | " + r.failures;
     return s;
 }
