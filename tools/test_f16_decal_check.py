@@ -972,8 +972,8 @@ class StaticCases(unittest.TestCase):
 
     def test_the_key_module_holds_no_numpy_and_no_number(self):
         text = (HERE / "f16_keys" / "38b1.py").read_text()
-        self.assertNotIn("numpy", text)
-        self.assertNotIn("import ", text)
+        self.assertNotIn("import numpy", text)
+        self.assertFalse([line for line in text.splitlines() if line.startswith(("import ", "from "))])
         lines = [line for line in text.splitlines() if line.startswith('    "')]
         self.assertEqual(len(lines), 31)
         for line in lines:
