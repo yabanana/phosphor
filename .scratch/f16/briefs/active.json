@@ -1,56 +1,51 @@
 {
- "wave": 4,
- "entries": [
-  {
-   "slot": ".claude/worktrees/f16-slot-A",
-   "ticket": "03",
-   "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
-   "brief_sha256": "c94615be2524c9bbfbe7336fcf08e765ecb213ee7a31b3c282085c784a39d52e",
-   "start_utc": "2026-11-23T22:39:24Z",
-   "state": "closed 2026-11-24: merged at 17c1d326 + ae785d5d (fix tip 6237d4bb, canonical ready green, audit 03d passed); nine GPU gates green on the merged build; PARTIAL: item-11 gates wait for 04 / 22 (W4-R11)"
-  },
-  {
-   "slot": ".claude/worktrees/f16-slot-B",
-   "ticket": "36",
-   "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
-   "brief_sha256": "4eff80ba6f008b95192ad1696d372331ad9f552c92a8755d5ecdb537702629b7",
-   "start_utc": "2026-11-23T22:39:24Z",
-   "state": "closed 2026-11-24: merged at 43a2b038 + 8f24d758 (fix tip 81b415fc, canonical ready green, audit 36d passed); gates green; Linux doctest run at the PR (CI core-linux)"
-  },
-  {
-   "slot": ".claude/worktrees/f16-slot-B",
-   "ticket": "30",
-   "base": "de862d972de3a8a17eb5a57041d0095f617098ac",
-   "brief_sha256": "3cfc19dfb3aeedb8238fc13eac2d81139c1c4105b0ec937eb54658fab4a3f1b6",
-   "start_utc": null,
-   "state": "closed 2026-11-24: merged at 449e783a + bc89cf3d (fix tip fd5781a9, canonical ready green, audit 30b passed; red evidence re-recorded at ba1cf58f, W4-R8); gates green; Linux doctest run at the PR (CI core-linux)"
-  }
- ],
- "paused": {
-  "at_utc": "2026-11-24T00:30Z",
-  "owner": "Metti tutto lo sviluppo in passato in punto sicuro per la notte vado a dormire",
-  "resume": [
-   "resume writers 03 (report section) and 36 (report section) with snapshots; then 30's item 9 on slot B",
-   "canonical ready of the three fix tips; merge f16/03, f16/36, f16/30 into phase/f16",
-   "wave-4 GPU battery on the merged f16-reference build (AC power): 03's 9 gates (capture guard must now write no report), 30 / 36 gates",
-   "harness fix W4-R8 (red evidence per ticket) with its negative controls",
-   "close wave 4 in the residue ledger; status per ticket; owner word before wave 5"
+  "wave": 5,
+  "owner_constraint": "2026-11-25: verification at the end, minimal runs in between (residue W5-R2); tickets are merged as written, not verified",
+  "entries": [
+    {
+      "slot": ".claude/worktrees/f16-slot-A",
+      "ticket": "04",
+      "base": "333754a69d046fd94cba6ebbb73a697958598532",
+      "brief_sha256": "86687d51e9fe50c23594bd98d1f6abd9059ed473d162b9de9896aec0d40c2269",
+      "start_utc": "2026-11-25T11:21:39Z",
+      "state": "writing"
+    },
+    {
+      "slot": ".claude/worktrees/f16-slot-B",
+      "ticket": "07",
+      "base": "333754a69d046fd94cba6ebbb73a697958598532",
+      "brief_sha256": "b2dd9d8cb6f3be977dd7a0bf647a91fbef2e02158ce66c7e494ca7bc57c7fabf",
+      "start_utc": "2026-11-25T11:21:39Z",
+      "state": "writing"
+    }
   ],
-  "watch": "build/f16-w4/watch.jsonl stopped, report: no offender",
-  "slots": "both clean, heavy lock free, no process running",
-  "resumed_utc": "2026-11-24T09:00Z",
-  "resumed_by": "owner: \"riparti con wave 4\""
- },
- "closed": {
-  "at_utc": "2026-11-24T09:55Z",
-  "tree": "bc89cf3d",
-  "ledger": "residues.md W4-R13",
-  "next": "wave 5 only on the owner word"
- },
- "d2_campaign": {
-  "state": "paused 2026-11-24 ~12:00Z on the owner word (\"ti dico quando possiamo ripartire, ora mi servono, mettiamoci in pausa\"): attempt 2 VOID (Chrome renderer, llama-server); attempt 3 waits for the owner",
-  "resume": "owner closes Chrome and llama-server; run zsh <scratchpad>/d2_campaign.zsh (attempt3: 01a-QUIET, A/A --two-sided, known-cost N=386 --control cost, 3-arm base/t02/t44c), then perf-log entry, residues W1-R2 / W3-R10, 01a/02/44c boxes",
-  "slots": "slot A detached at a6a838e8 (f16/02 tip, f16-reference build = arm t02), slot B detached at d0a08634 (f16/44c tip, arm t44c); both clean; restore to f16/03 and f16/30 after the campaign",
-  "evidence": "build/f16-band/attempt2, build/f16-band/prep"
- }
+  "d2_campaign": {
+    "state": "moved to the final battery by the owner's word of 2026-11-25 (W5-R2); attempt 2 VOID",
+    "arms": "build/f16-band/arms/t02 (a6a838e8) and build/f16-band/arms/t44c (d0a08634), APFS clones of the slots' f16-reference builds; the slots were released to wave 5",
+    "script": "build/f16-scratchpad-6685c9f0/d2_campaign.zsh (T02 / T44C must point at build/f16-band/arms/*/phosphor)",
+    "evidence": "build/f16-band/attempt2, build/f16-band/prep"
+  },
+  "previous_wave": {
+    "wave": 4,
+    "closed": {
+      "at_utc": "2026-11-24T09:55Z",
+      "tree": "bc89cf3d",
+      "ledger": "residues.md W4-R13",
+      "next": "wave 5 only on the owner word"
+    },
+    "entries": [
+      {
+        "ticket": "03",
+        "state": "closed 2026-11-24: merged at 17c1d326 + ae785d5d (fix tip 6237d4bb, canonical ready green, audit 03d passed); nine GPU gates green on the merged build; PARTIAL: item-11 gates wait for 04 / 22 (W4-R11)"
+      },
+      {
+        "ticket": "36",
+        "state": "closed 2026-11-24: merged at 43a2b038 + 8f24d758 (fix tip 81b415fc, canonical ready green, audit 36d passed); gates green; Linux doctest run at the PR (CI core-linux)"
+      },
+      {
+        "ticket": "30",
+        "state": "closed 2026-11-24: merged at 449e783a + bc89cf3d (fix tip fd5781a9, canonical ready green, audit 30b passed; red evidence re-recorded at ba1cf58f, W4-R8); gates green; Linux doctest run at the PR (CI core-linux)"
+      }
+    ]
+  }
 }
