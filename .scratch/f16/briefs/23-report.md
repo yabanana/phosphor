@@ -124,3 +124,29 @@ The release ctest passed 77 of 77 (one pre-existing skip: `terrain_materials_ver
 ready run (before `72a0ddc0`) stopped at the tidy item with the three diagnostics fixed there. The ready script ran three times in total
 (`--red`, the tidy RED, the GREEN run). Besides, while developing I ran `ctest -R "f16_pyramid_check_python|f16_23_"` once concurrently with the
 ready run's ctest on the same `build/f16-writer` directory (it only read the test registry and ran the 11 s Python test).
+
+## Merge-review fixes (slot B, branch f16/23 on top of f2ca123d)
+
+Tests were written first and run on the unchanged backend (`ctest -R f16_pyramid_check_python`, `phosphor_tests -tc="F16 23: graph*"`).
+
+- F3, `276c6538`: `tests/test_opaque_pyramid.cpp` — the loop `CHECK(d.from != d.to)` is replaced by `declaresReadAndWrite(pass)` (the pass node
+  has a `ShaderWrite`/`StageDispatch` access and a `ShaderRead`/`StageDispatch` access of the same resource, read version = written version),
+  plus the control case `F16 23: graph, control: ...` (a test-local pass that only writes -> false; one that reads and writes -> true).
+  Failed before: nothing. This item replaces an assertion that could not fail, so no test fails on the old code; the new control case
+  passes only because the helper can return false (it does, in the write-only graph).
+- F1, `30982599` (same commit as F2, the two edits touch the same `main`/`run` and tests): a failed write of `summary.json` now sets verdict 3
+  (one stderr line `pyramid: cannot write summary.json: ...`) whatever the verdict was. Failed before:
+  `test_a_summary_that_cannot_be_written_after_a_met_verdict_returns_3`, `test_a_summary_that_cannot_be_written_after_a_failed_control_returns_3`.
+- F2, `30982599`: a judged arm now runs `opaque` as its first and `opaque-repeat` as its last renderer process; the two PFMs must be
+  byte-identical, else verdict 3 with `arm <name>: the opaque capture is not reproducible across processes`, raised before any
+  compare/identity/presence judgement (`run_compare` is not called); `summary.json` gets `identity["<arm>/repeat"]`. The identity pairs
+  (apple9/native, async/plain, transients/plain) compare the plain arm's 12 files only. Failed before:
+  `test_identical_repeats_leave_the_verdict_to_the_levels` (error: no `rt/repeat` identity),
+  `test_a_repeat_that_differs_is_invalid_before_any_level_comparison`, `test_the_process_count_per_arm_is_levels_plus_two`,
+  `test_a_judged_arm_captures_opaque_first_and_last`, `test_the_number_of_runs_of_every_rig`, `test_every_rig_is_met_and_runs_exactly_its_commands`
+  (8 rigs), `test_summary_fields`; after the change `test_an_exception_of_the_compare_is_invalid` also needed its run count 12 -> 13.
+- Process count per run of the backend (renderer processes; one `uv` evaluator process per judged arm besides): levels 26 (13 per
+  resolution: opaque, 11 levels, opaque-repeat), overflow 13, apple9 25 (13 + 12 for the unjudged `native`), rt 13, temporal 15
+  (13 + the 2 reactive), f14 13, async 25, transients 25; the `box` control run 26. Each extra process counts in the budget (left < 20 s -> 3);
+  the GPU budget of the final battery covers one more process per judged arm (about 5 s each at 1280x720).
+- Ready script: `python3 -I SLOT/tools/f16_ticket_ready.py 23 --repo SLOT` -> `f16_ticket_ready 23: GREEN at 3098259932`.
