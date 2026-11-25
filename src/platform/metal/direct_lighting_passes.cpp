@@ -39,9 +39,9 @@ struct DirectLightingPasses::Impl {
     // F15.1 (ticket 06): lobe guide producers specialised by the scene's feature union (ADR-0003).
     FeaturePipelines features;pipe::PipelineHandle guideServed{},receiverServed{};
     bool decalsApplied=false;rg::BufferRef decalMasks{}; // F16 ticket 38b1
-    // F16 ticket 38b1: requests (never serves) the guides kernel with DECALS for the markers of `s`; the lane asks isFinal on it.
+    // F16 tickets 38b1 / 38b2: requests (never serves) the guides kernel with DECALS for the markers and lobes of `s` (feature scenes too: the
+    // twin is phx_decal::material_lighting_guides + MATERIAL_FEATURES); the lane asks isFinal on it.
     pipe::PipelineHandle requestDecalGuides(const SceneStore& s){
-        if(s.featureUnion()!=0u)throw std::logic_error("Decals: the DECALS guides kernel exists only for a featureless scene (ticket 38b2 adds the rest)");
         return features.request(p,200,s.pipelineFeatureUnion()|FEATURE_UNION_DECALS,[&]{return lighting::kernel("material_lighting_guides");});
     }
     // F15.1 (ticket 07): the DI kernels that evaluate the BRDF, "<name>_lobe" entry points (restir_common.h) specialised like
@@ -153,7 +153,7 @@ struct DirectLightingPasses::Impl {
         // (the marker rides on the mask; featureUnion stays the lobe union that decides the guide).
         const u32 shadeUnion=featureUnion|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
         guideServed=features.serve(p,200,kernels[Guide],shadeUnion|(decalsApplied?FEATURE_UNION_DECALS:0u),[&]{return lighting::kernel("material_lighting_guides");});
-        if(decalsApplied&&(featureUnion!=0u||guideServed==kernels[Guide]))throw std::logic_error("Decals: the DECALS guides kernel is not final or the scene has material features (ticket 38b1)");
+        if(decalsApplied&&guideServed!=features.request(p,200,shadeUnion|FEATURE_UNION_DECALS,[&]{return lighting::kernel("material_lighting_guides");}))throw std::logic_error("Decals: the DECALS guides kernel is not final (ticket 38b2's readiness rule)");
         receiverServed=features.serve(p,201,receiver,shadeUnion,[&]{return receiverDesc(options.debugLobeGuideNoRog?"forward_di_receiver_guide_norog_fs":"forward_di_receiver_guide_fs");});
         {static const char* diNames[]={"restir_di_candidates_lobe","restir_di_temporal_lobe","restir_di_spatial_lobe"};
             // Only the active estimator's kernels are requested (RT shade pipelines are compiled, never archived).

@@ -10,6 +10,8 @@ preprocessor only (`xcrun metal -E -P`):
   2  every other module of cmake/App.cmake (with its flags, and in the hot-reload-probe and shader-log builds) contains no decal code;
   3  the decal module itself contains the namespace and the hook call;
   4  the hunk parser flags a change and a deletion.
+  5  (ticket 38b2, class ExactDecalModuleText) the exact-decal module shaders/material_passes_exact_decals.metal: its flag in cmake/App.cmake,
+     the #error without the safe maths mode, the namespace and the hook, and its difference from the exact module (additions only).
 """
 import concurrent.futures
 import re
@@ -78,6 +80,7 @@ def cmake_modules():
     names = {p.name for p in SHADERS.glob('*.metal')}
     names = (names - removed) | {'material_passes.metal'}
     names.discard('material_passes_decals.metal')
+    names.discard('material_passes_exact_decals.metal')  # F16 ticket 38b2: the exact-decal module (class ExactDecalModuleText)
     return sorted(names)
 
 
@@ -145,6 +148,68 @@ class DecalModuleText(unittest.TestCase):
             blank = Path(tmp) / 'blank'
             blank.write_text('a\n\nb\nc\n')
             self.assertEqual(diff_b(base, blank)[0], 0)
+
+
+EXACT_DECAL_EXTRA_HUNKS = 1  # the module's diagnostic pragma, kept by the preprocessor
+PRECISE = 'using metal::precise::sqrt;'  # a using-declaration of materials/exact_math_begin.h
+HOOK_CALL = 'applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);'
+
+
+def exact_decal_flags(text=None):
+    """The words of the cmake/App.cmake line `set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals ...)`; AssertionError when absent."""
+    if text is None:
+        text = (ROOT / 'cmake' / 'App.cmake').read_text()
+    found = re.search(r'^set\(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals ([^)]*)\)$', text, re.M)
+    if not found:
+        raise AssertionError('cmake/App.cmake has no set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals ...) line')
+    return found.group(1).split()
+
+
+def preprocessed(module, flags):
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / 'module.i'
+        preprocess(SHADERS / module, flags, out)
+        return out.read_text()
+
+
+class ExactDecalModuleText(unittest.TestCase):
+    MODULE = 'material_passes_exact_decals.metal'
+
+    def test_flag_line_and_its_canary(self):
+        self.assertEqual(exact_decal_flags(), ['-fmetal-math-mode=safe'])
+        with self.assertRaises(AssertionError):
+            exact_decal_flags('set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact -fmetal-math-mode=safe)\n')
+        self.assertEqual(exact_decal_flags('set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals -a -b)\n'), ['-a', '-b'])
+
+    def test_refuses_to_compile_without_the_safe_maths_mode(self):
+        for flags in ([], ['-fmetal-math-mode=fast'], ['-fmetal-math-mode=relaxed']):
+            with self.assertRaises(AssertionError) as caught:
+                preprocessed(self.MODULE, flags)
+            self.assertIn('needs -fmetal-math-mode=safe', str(caught.exception), str(flags))
+
+    def test_namespace_hook_precise_and_difference_from_the_exact_module(self):
+        text = preprocessed(self.MODULE, exact_decal_flags())
+        self.assertEqual(text.count('namespace phx_exact_decal'), 1)
+        self.assertEqual(text.count(HOOK_CALL), 1)
+        self.assertGreaterEqual(text.count(PRECISE), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            renamed, exact = Path(tmp) / 'renamed.i', Path(tmp) / 'exact.i'
+            renamed.write_text(text.replace('phx_exact_decal', 'phx_exact'))
+            preprocess(SHADERS / 'material_passes_exact.metal', EXACT_FLAGS, exact)
+            code, out = diff_b(exact, renamed)
+            self.assertEqual(code, 1)
+            added, changed, deleted = hunks(out)
+            self.assertEqual(deleted, 0, 'a deleted line: the exact-decal module must only add')
+            self.assertEqual(changed, CHANGED_HUNKS)
+            self.assertEqual(added, ADDED_HUNKS + EXACT_DECAL_EXTRA_HUNKS)
+        # Control: the fast decal module has no precise builtin.
+        self.assertEqual(preprocessed('material_passes_decals.metal', []).count(PRECISE), 0)
+
+    def test_library_flags(self):
+        for library, flags in LIBRARY_FLAGS.items():
+            text = preprocessed(self.MODULE, exact_decal_flags() + flags)
+            self.assertEqual(text.count(HOOK_CALL), 1, library)
+            self.assertEqual(text.count('namespace phx_exact_decal'), 1, library)
 
 
 if __name__ == '__main__':

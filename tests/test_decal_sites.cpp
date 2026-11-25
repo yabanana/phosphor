@@ -103,7 +103,7 @@ TEST_CASE("F16 38b1: withDecals keeps the order of the other constants and repla
 }
 
 TEST_CASE("F16 38b1: the decal module takes no other kernel") {
-    for (const char* name : {"phx_exact::visibility_resolve", "phx_decal::visibility_resolve", "visibility_adaptive", "visibility_tile",
+    for (const char* name : {"phx_exact_decal::visibility_resolve", "phx_decal::visibility_resolve", "visibility_adaptive", "visibility_tile",
                              "forward_surface_fs"}) {
         CAPTURE(name);
         CHECK_THROWS_AS((void)pipe::forward::withDecals(computeDesc(name)), std::logic_error);
@@ -134,35 +134,32 @@ TEST_CASE("F16 38b1: decalSitePlan, decalSitesReady and decalSiteUnsupportedReas
         CHECK_FALSE(p.requestGuides);
         CHECK(decalSiteUnsupportedReason(f) == nullptr);
     }
-    {   // material features
+    {   // material features: decorated since ticket 38b2 (the exact-decal module)
         DecalSiteFacts f = supportedFacts();
         f.featureUnion = 1u;
         const DecalSitePlan p = decalSitePlan(f);
-        CHECK_FALSE(p.supported);
-        CHECK_FALSE(p.requestResolve);
-        CHECK_FALSE(p.requestGuides);
-        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
-        CHECK(std::string(decalSiteUnsupportedReason(f)) == "the scene has material features (exact-module resolve)");
+        CHECK(p.supported);
+        CHECK(p.requestResolve);
+        CHECK(p.requestGuides);
+        CHECK(decalSiteUnsupportedReason(f) == nullptr);
     }
-    {   // binning
+    {   // binning: decorated since ticket 38b2 (the legacy class twins join the readiness list)
         DecalSiteFacts f = supportedFacts();
         f.materialBinning = true;
         const DecalSitePlan p = decalSitePlan(f);
-        CHECK_FALSE(p.supported);
-        CHECK_FALSE(p.requestResolve);
-        CHECK_FALSE(p.requestGuides);
-        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
-        CHECK(std::string(decalSiteUnsupportedReason(f)) == "--material-binning on (class pipelines)");
+        CHECK(p.supported);
+        CHECK(p.requestResolve);
+        CHECK(p.requestGuides);
+        CHECK(decalSiteUnsupportedReason(f) == nullptr);
     }
-    {   // exact-all
+    {   // exact-all: decorated since ticket 38b2 (the exact-decal module)
         DecalSiteFacts f = supportedFacts();
         f.exactModuleAll = true;
         const DecalSitePlan p = decalSitePlan(f);
-        CHECK_FALSE(p.supported);
-        CHECK_FALSE(p.requestResolve);
-        CHECK_FALSE(p.requestGuides);
-        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
-        CHECK(std::string(decalSiteUnsupportedReason(f)) == "--debug-material-module exact-all (exact-module resolve)");
+        CHECK(p.supported);
+        CHECK(p.requestResolve);
+        CHECK(p.requestGuides);
+        CHECK(decalSiteUnsupportedReason(f) == nullptr);
     }
     {   // no guides kernel: the resolve alone
         DecalSiteFacts f = supportedFacts();
@@ -182,20 +179,19 @@ TEST_CASE("F16 38b1: decalSitePlan, decalSitesReady and decalSiteUnsupportedReas
         CHECK_FALSE(p.requestGuides);
         CHECK(decalSiteUnsupportedReason(f) == nullptr);
     }
-    {   // the order of the reasons
+    {   // decorated since ticket 38b2: no reason remains
         DecalSiteFacts f = supportedFacts();
         f.featureUnion = 4u;
         f.materialBinning = true;
         f.exactModuleAll = true;
-        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
-        CHECK(std::string(decalSiteUnsupportedReason(f)) == "the scene has material features (exact-module resolve)");
-        f.featureUnion = 0u;
-        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
-        CHECK(std::string(decalSiteUnsupportedReason(f)) == "--material-binning on (class pipelines)");
-        f.materialBinning = false;
-        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
-        CHECK(std::string(decalSiteUnsupportedReason(f)) == "--debug-material-module exact-all (exact-module resolve)");
-        f.rows = false; // the reasons exist only while a row exists
+        CHECK(decalSitePlan(f).supported);
+        CHECK(decalSitePlan(f).requestResolve);
+        CHECK(decalSitePlan(f).requestGuides);
+        CHECK(decalSiteUnsupportedReason(f) == nullptr);
+        f.rows = false;
+        CHECK_FALSE(decalSitePlan(f).supported);
+        CHECK_FALSE(decalSitePlan(f).requestResolve);
+        CHECK_FALSE(decalSitePlan(f).requestGuides);
         CHECK(decalSiteUnsupportedReason(f) == nullptr);
     }
 }
@@ -262,9 +258,9 @@ TEST_CASE("F16 38b1: decalSiteFacts through a real SceneStore of decal-footprint
         DecalSiteFacts f;
         const DecalSitePlan p = plan({"--material-binning", "on"}, f);
         CHECK(f.materialBinning);
-        CHECK_FALSE(p.supported);
-        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
-        CHECK(std::string(decalSiteUnsupportedReason(f)) == "--material-binning on (class pipelines)");
+        CHECK(p.supported);
+        CHECK(p.requestResolve);
+        CHECK(decalSiteUnsupportedReason(f) == nullptr);
     }
     {
         DecalSiteFacts f;
@@ -278,9 +274,9 @@ TEST_CASE("F16 38b1: decalSiteFacts through a real SceneStore of decal-footprint
         DecalSiteFacts f;
         const DecalSitePlan p = plan({"--debug-material-module", "exact-all"}, f);
         CHECK(f.exactModuleAll);
-        CHECK_FALSE(p.supported);
-        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
-        CHECK(std::string(decalSiteUnsupportedReason(f)) == "--debug-material-module exact-all (exact-module resolve)");
+        CHECK(p.supported);
+        CHECK(p.requestResolve);
+        CHECK(decalSiteUnsupportedReason(f) == nullptr);
     }
     {   // the engine without a guides kernel (an unlit run) and without rows
         LaunchOptions o;

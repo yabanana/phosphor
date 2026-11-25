@@ -83,10 +83,7 @@ private:
         const u64 key = (u64(slot) << 32) | mask;
         auto it = handles_.find(key);
         if (it == handles_.end()) {
-            pipe::PipelineDesc desc = pipe::forward::withMaterialFeatures(makeDesc(), mask & MATERIAL_FEATURES_ALL);
-            if (mask & FEATURE_UNION_TEXTURE_TRANSFORM) desc = pipe::forward::withTextureTransform(desc);
-            if (mask & FEATURE_UNION_VERTEX_COLOR) desc = pipe::forward::withVertexColor(desc);
-            if (mask & FEATURE_UNION_DECALS) desc = pipe::forward::withDecals(desc); // F16 ticket 38b1 (last: the module name follows the vertex-colour twins)
+            pipe::PipelineDesc desc = pipe::forward::servedDesc(makeDesc(), mask); // F16 ticket 38b2: one composition, doctested
             it = handles_.emplace(key, cache.request(desc)).first;
         }
         return it->second;

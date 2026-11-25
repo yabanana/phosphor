@@ -248,6 +248,8 @@ else
         # Per-module extra flags, as App.cmake PHOSPHOR_METAL_EXTRA_FLAGS_<name> (F15.2 ticket 21: the exact-maths resolve module).
         extra=()
         [[ $name == material_passes_exact.metal ]] && extra=(-fmetal-math-mode=safe -DPHOSPHOR_EXACT_MODULE=1 -Wno-modules-import-nested-redundant)
+        # F16 ticket 38b2: the exact-decal module (defines in the file; it refuses to compile without the flag).
+        [[ $name == material_passes_exact_decals.metal ]] && extra=(-fmetal-math-mode=safe)
         xcrun -sdk macosx metal -std=metal4.0 "-mmacosx-version-min=${target:-26.0}" \
             -I "$repo_dir/src" -I "$build_dir/generated" -Wall -fpreserve-invariance ${extra[@]+"${extra[@]}"} -c "$src" -o "${src%.metal}.air" >"$src.log" 2>&1 \
             || { echo "error: compiling $src failed:" >&2; cat "$src.log" >&2; exit 2; }

@@ -177,12 +177,22 @@ PipelineDesc withVertexColor(const PipelineDesc& desc) {
 u16 decalsConstantIndex() { return gen::kDecalsConstantIndex; }
 
 std::string decalModuleKernel(const std::string& name) {
-    if (name == "visibility_resolve" || name == "visibility_lit_resolve" || name == "material_lighting_guides")
-        return std::string(kDecalModulePrefix) + name;
-    throw std::logic_error("withDecals: '" + name + "' has no decal-module kernel (the exact module is ticket 38b2, the raster sites are ticket 38c)");
+    // The test-only exact-all mode maps the plain resolve names into the exact module first (as inExactModuleIfAllScenes does).
+    const std::string mapped = exactModuleAllScenes() ? exactModuleKernel(name) : name;
+    // The exact-module names (feature scenes, every class bin) go to the exact-decal module.
+    if (mapped == "phx_exact::visibility_resolve" || mapped == "phx_exact::visibility_lit_resolve")
+        return std::string(kExactDecalModulePrefix) + mapped.substr(std::string_view("phx_exact::").size());
+    // The plain names go to the fast decal module; the guides kernel runs fast maths in every scene.
+    if (mapped == "visibility_resolve" || mapped == "visibility_lit_resolve" || mapped == "material_lighting_guides")
+        return std::string(kDecalModulePrefix) + mapped;
+    throw std::logic_error("withDecals: '" + name + "' has no decal-module kernel (the raster sites are ticket 38c)");
 }
 
 PipelineDesc withDecals(const PipelineDesc& desc) {
+    // F7 / F8: metal-tt cannot relocate private metadata between material modules, so a pipeline takes all its functions from one module.
+    if (!desc.functions[1].empty() || !desc.functions[2].empty() || !desc.linkedFunctions.empty())
+        throw std::logic_error("withDecals: '" + desc.functions[0] +
+                               "' has more than one function: a pipeline takes all its functions from one module (ticket 38c maps the raster pipelines)");
     PipelineDesc out = desc;
     out.functions[0] = decalModuleKernel(desc.functions[0]);
     for (u32 i = 0; i < out.constantCount; ++i) {
@@ -192,6 +202,14 @@ PipelineDesc withDecals(const PipelineDesc& desc) {
         }
     }
     out.constant(gen::kDecalsConstantIndex, ConstantType::UInt, DECALS_APPLY);
+    return out;
+}
+
+PipelineDesc servedDesc(const PipelineDesc& desc, u32 mask) {
+    PipelineDesc out = withMaterialFeatures(desc, mask & MATERIAL_FEATURES_ALL);
+    if ((mask & FEATURE_UNION_TEXTURE_TRANSFORM) != 0u) out = withTextureTransform(out);
+    if ((mask & FEATURE_UNION_VERTEX_COLOR) != 0u) out = withVertexColor(out);
+    if ((mask & FEATURE_UNION_DECALS) != 0u) out = withDecals(out);
     return out;
 }
 

@@ -36,6 +36,8 @@ namespace phosphor {
 //                                     `-mirrored` the floor scaled (-1, 1, 1), `-away` and `-away-unlit` each centre + (0, -50, 0),
 //                                     `-unlit` the same scene as `decal-footprint`.
 //   decal-appear                      `decal-footprint` whose decals are created by the 61st call of `update`.
+// F16.4 (ticket 38b2) adds decal-features-{unlit,unlit-ref,restir,restir-ref}: the equals scene of its side with a clearcoat (factor 1,
+// roughness 0.1, no texture) on the sphere material of BOTH sides (the feature union is the clearcoat: the exact-module resolve), no point light.
 //
 // SOURCE ONLY / NOT VERIFIED on a device until the runner has captured the rigs.
 
@@ -50,7 +52,7 @@ struct DecalRigDecal {
 /// A scenario with its optional `/bg=1` field resolved.
 struct DecalScenarioSpec {
     std::string      name;           // the full scenario string
-    std::string_view base;           // one of the 22 names
+    std::string_view base;           // one of the 26 names
     bool             bg = false;     // cost-decals/bg=1: no decal entities
     glm::vec3        cameraPosition{0.0f};
     glm::vec3        cameraTarget{0.0f};
@@ -63,13 +65,14 @@ struct DecalScenarioSpec {
     bool             sphere = false;                // the equals rigs' sphere
     bool             sphereDecalParameters = false; // -ref: the sphere material carries the decal's parameters
     bool             pointLight = false;            // -ddgi, -rtrefl: one point light at (1.5, 2.0, 1.0)
+    bool             sphereClearcoat = false;       // F16 ticket 38b2: decal-features-*: the sphere carries a clearcoat (factor 1, roughness 0.1)
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
 class DecalValidation final : public TestBench {
 public:
     explicit DecalValidation(std::string scenario);
-    /// The 22 names, plus `cost-decals/bg=1` (no other field, on no other rig).
+    /// The 26 names, plus `cost-decals/bg=1` (no other field, on no other rig).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).

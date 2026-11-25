@@ -106,13 +106,22 @@ void setExactModuleAllScenes(bool all);
 [[nodiscard]] u16 decalsConstantIndex();
 /// The decal module (shaders/material_passes_decals.metal, namespace phx_decal): the kernels of ticket 38b1 live there only.
 inline constexpr std::string_view kDecalModulePrefix = "phx_decal::";
-/// `visibility_resolve`, `visibility_lit_resolve` and `material_lighting_guides` map to their decal-module name; ANY other name (an
-/// exact-module or already-prefixed name, `visibility_adaptive`, `visibility_tile`, a forward fragment) throws std::logic_error naming it
-/// (the exact module (38b2) and the raster sites (38c) are other tickets).
+/// The exact-decal module (shaders/material_passes_exact_decals.metal, namespace phx_exact_decal, F16 ticket 38b2): the exact-maths copy of the
+/// resolve kernels with the decal blocks.  Feature scenes and every class bin resolve there once decals are applied.
+inline constexpr std::string_view kExactDecalModulePrefix = "phx_exact_decal::";
+/// `phx_exact::visibility_resolve` / `..._lit_resolve` (feature scenes, every class bin) map to the exact-decal module; the plain resolve
+/// names to the decal module (to the exact-decal module under the test-only exact-all mode); `material_lighting_guides` always to the decal
+/// module.  ANY other name (an already-prefixed name, `phx_exact::material_lighting_guides`, `visibility_adaptive`, `visibility_tile`, a
+/// forward fragment) throws std::logic_error naming it (the raster sites are ticket 38c).
 [[nodiscard]] std::string decalModuleKernel(const std::string& name);
 /// `desc` with its first function mapped through decalModuleKernel and constant 29 = DECALS_APPLY (an existing constant 29 is replaced in
-/// place, the order of the other constants is kept).  The label is unchanged.
+/// place, the order of the other constants is kept).  The label is unchanged.  A descriptor with a second or third function or a linked
+/// function throws std::logic_error: a pipeline takes all its functions from one module (F7 / F8: metal-tt cannot relocate private metadata
+/// between material modules).
 [[nodiscard]] PipelineDesc withDecals(const PipelineDesc& desc);
+/// F16 ticket 38b2: the descriptor FeaturePipelines serves for a served mask: MATERIAL_FEATURES = mask & ALL through withMaterialFeatures,
+/// then TEXTURE_TRANSFORM, VERTEX_COLOR and, last, DECALS (the module rename follows the exact-module rename and the vertex-colour twins).
+[[nodiscard]] PipelineDesc servedDesc(const PipelineDesc& desc, u32 mask);
 
 /// The reference / compile-fallback pipeline: constant 22 = every feature bit.  Distinct from
 /// `desc` itself, which (undefined => 0) has no extension lobes.

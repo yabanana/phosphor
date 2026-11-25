@@ -56,6 +56,8 @@ bool ShaderReloader::buildLibrary(const std::vector<std::string>& sources, const
         // F15.2 (ticket 21): the exact-maths copy of the resolve kernels is its own module (cmake/App.cmake).
         if (fs::path(source).filename() == "material_passes_exact.metal")
             argv.insert(argv.end(), {"-fmetal-math-mode=safe", "-DPHOSPHOR_EXACT_MODULE=1", "-Wno-modules-import-nested-redundant"});
+        // F16 ticket 38b2: the exact-decal module (defines in the file; it refuses to compile without the flag).
+        if (fs::path(source).filename() == "material_passes_exact_decals.metal") argv.push_back("-fmetal-math-mode=safe");
         argv.insert(argv.end(), {"-c", source, "-o", air});
         const ProcessResult r = runProcess(argv);
         if (r.exitCode != 0) {

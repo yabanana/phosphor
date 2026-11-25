@@ -55,8 +55,8 @@ public:
     /// F16 ticket 38a: the "Guide capture signal" texture (RGBA32Float, render extent) of --capture-linear-signal guide-* (ids 16-19);
     /// invalid when no guide capture is configured.
     [[nodiscard]] rg::TextureRef guideCapture() const;
-    /// F16 ticket 38b1: requests (never serves) the guides kernel with DECALS for `store`'s markers and returns its handle; the lane asks
-    /// isFinal on it.  std::logic_error when the scene has material features (ticket 38b2).
+    /// F16 tickets 38b1 / 38b2: requests (never serves) the guides kernel with DECALS for `store`'s markers and lobes and returns its handle;
+    /// the lane asks isFinal on it.
     [[nodiscard]] pipe::PipelineHandle requestDecalGuides(const SceneStore& store);
     /// Before prepareFrame: the guides kernel takes DECALS (the lane passes DecalPasses::present() of the frame, false for the after-guides control).
     void setDecalsApplied(bool applied);
