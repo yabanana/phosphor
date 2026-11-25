@@ -12,6 +12,7 @@
 #include "renderer/meshlet_cull_math.h"
 #include "renderer/meshlet_cull_reference.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/transparent_candidates.h" // F16 ticket 08
 #include "renderer/scene_store.h"
 #include "renderer/visibility_math.h"
 #include "rendergraph/pass_context.h"
@@ -145,6 +146,7 @@ MeshRenderer::~MeshRenderer() {
     releaseFrames();
     releaseGeometry();
     for (MTL4::ArgumentTable* t : {candTable_, bTable_, drawTables_[0], drawTables_[1], hizViewTable_}) t->release();
+    if (tCandTable_) tCandTable_->release(); // F16 ticket 08
     context_.memory().release(hizViewParams_, MemoryCategory::Other);
 }
 
@@ -208,6 +210,7 @@ void MeshRenderer::releaseFrames() {
         if (*b) m.release(*b, MemoryCategory::Other);
         *b = nullptr;
     }
+    releaseTransparentFrames(); // F16 ticket 08
     capacity_ = 0;
     slotCap_  = 0;
 }
@@ -290,6 +293,7 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         structureVersion_ = store.structureVersion();
         ensureCapacity(meshletCandidateCapacity(store.buckets(), scene.meshInfos()), store.slotCapacity());
     }
+    prepareTransparentList(params); // F16 ticket 08
     const u32 allocationWidth = params.allocationWidth ? params.allocationWidth : params.width;
     const u32 allocationHeight = params.allocationHeight ? params.allocationHeight : params.height;
     if (hiz_->resize(allocationWidth, allocationHeight))
@@ -340,6 +344,8 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     // Count corruption: a capacity one short of this frame's need forces the
     // overflow path (the indexed fallback must still draw the whole frame).
     if (params.corrupt == MeshletCorruption::Count) p.candidateCapacity = 0;
+    // F16 ticket 08: tcount empties only the transparent capacity (the new kernels read corruptId 2; the base ones never run with it).
+    if (frame_.transparentList && params.corrupt == MeshletCorruption::TCount) p.corruptId = MESHLET_CORRUPT_TCOUNT;
     corruptDepth_ = params.corrupt == MeshletCorruption::Depth;
     {
         const UploadRing::Slice s = context_.frameUploads().allocate(sizeof(p));
@@ -632,6 +638,10 @@ void MeshRenderer::bindFrame(MetalGraphExecutor&, u32) const {}
 void MeshRenderer::encodeCandidates(MTL4::ComputeCommandEncoder* enc) const {
     PH_ZONE("Meshlet candidates encode");
     if (!ready() || !scene_.kernelsReady()) return;
+    if (frame_.transparentList) { // F16 ticket 08: the transparent kernels replace the base three in this pass
+        encodeTransparentCandidates(enc);
+        return;
+    }
     MTL4::ArgumentTable* t = candTable_;
     const FrameSet& f      = frames_[frame_.slot];
     const auto& sf         = scene_.buffers().frame(frame_.slot);

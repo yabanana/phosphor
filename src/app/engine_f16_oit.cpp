@@ -3,9 +3,11 @@
 #include "core/log.h"
 #include "diagnostics/f16_report_state.h"
 #include "platform/metal/imageblock_probe_pass.h"
+#include "platform/metal/mesh_renderer.h"
 #include "platform/metal/pipeline_cache.h"
 #include "renderer/oit_layout.h"
 #include "renderer/scene_store.h"
+#include "renderer/transparent_list.h"
 #include "rendergraph/render_graph.h"
 
 #include <cstdio>
@@ -60,6 +62,24 @@ void Engine::warnF16OpaqueBlend() {
     // Applied + held: with the BLEND gate closed the instances of a blended material are held, not applied (ticket 06).
     const std::string text = f16OpaqueBlendWarning(options_, options_.visibility, store_->blendedInstanceCount() + store_->heldBlendInstanceCount());
     if (!text.empty()) LOG_WARN("%s", text.c_str());
+}
+
+void Engine::loadF16TransparentList() {
+    if (!mesh_) return;
+    const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
+    // Prewarm: the scene load waits for the final kernels.
+    if (transparentKernelsWanted(facts)) mesh_->requestTransparentKernels(true);
+}
+
+bool Engine::prepareF16TransparentList() {
+    if (!mesh_) return false;
+    const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
+    if (transparentKernelsWanted(facts)) { // a material that becomes blended at run time (22 drives the gate)
+        const u64 before = mesh_->transparentAllocations();
+        mesh_->requestTransparentKernels(false);
+        if (mesh_->transparentAllocations() != before && measuring()) ++sceneSamples_.structureChanges;
+    }
+    return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 08 staging (Q20): 09b drops the operand
 }
 
 } // namespace phosphor

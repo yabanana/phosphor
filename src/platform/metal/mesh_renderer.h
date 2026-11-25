@@ -86,6 +86,7 @@ public:
         float                prevViewProj[16]{}; // view of the history (when valid)
         bool                 historyValid = false;
         MeshletCorruption    corrupt = MeshletCorruption::None; // this frame only (self-check)
+        bool transparentList = false; // F16 ticket 08: the enable rule of the engine (transparentListWanted); the list runs only when transparentKernelsReady() too (directive R20)
     };
 
     MeshRenderer(MetalContext& context, PipelineCache& pipelines, SceneRenderer& scene, const Options& options);
@@ -165,6 +166,35 @@ public:
     [[nodiscard]] u32 depthHeight() const { return height_; }
     [[nodiscard]] const MTL::Buffer* meshletBoundsBuffer() const { return bounds_; }
 
+    // --- F16 ticket 08: the transparent candidate list (shaders/meshlet_transparent.metal) ----------------------------
+    /// The buffers of one frame slot's transparent list, allocated by requestTransparentKernels (Scene category).
+    struct TransparentFrameSet {
+        MTL::Buffer* candidates = nullptr; // cap x 8 B, MB_T_CANDIDATES
+        MTL::Buffer* range = nullptr;      // 16 B, MB_T_RANGE
+        MTL::Buffer* args = nullptr;       // 6 x 4 B, MB_T_ARGS
+        MTL::Buffer* counters = nullptr;   // 32 B, MB_T_COUNTERS
+        MTL::Buffer* groupSums = nullptr;  // groups x 5 x 4 B, MB_GROUP_SUMS of the new kernels
+    };
+    /// Requests the three kernels (constant 28) and allocates the lists; nothing unless the visibility path.  With `loading` the
+    /// call waits for the final pipelines (the scene load); idempotent, also called at run time for a late blended material.
+    void requestTransparentKernels(bool loading);
+    /// The three kernels are final, runnable with 1024 threads, and their table exists.
+    [[nodiscard]] bool transparentKernelsReady() const;
+    /// This frame runs the transparent kernels (FrameParams::transparentList and transparentKernelsReady()).
+    [[nodiscard]] bool transparentListEnabled() const { return frame_.transparentList; }
+    /// The frame slot ran the transparent kernels (for the self-check readback).
+    [[nodiscard]] bool transparentSlotEnabled(u32 slot) const { return tSlotEnabled_[slot]; }
+    /// The lists of a frame slot.
+    [[nodiscard]] const TransparentFrameSet& transparentFrame(u32 slot) const { return tFrames_[slot]; }
+    /// Copy of the slot's transparent counters (value-initialised when not allocated).
+    [[nodiscard]] GPUTransparentCounters transparentCounters(u32 slot) const;
+    /// Bumped when the lists are allocated or released and whenever the list starts or stops running (GraphKey::transparentList).
+    [[nodiscard]] u64 transparentListVersion() const { return transparentListVersion_; }
+    /// Allocation episodes of the lists (structure changes: the lane counts them outside measured frames).
+    [[nodiscard]] u64 transparentAllocations() const { return transparentAllocations_; }
+    /// Frames on which the list was wanted but the kernels were not final (blended instances stayed in the opaque list).
+    [[nodiscard]] u64 transparentDeferredFrames() const { return transparentDeferredFrames_; }
+
 private:
     void ensureCapacity(u64 capacity, u32 slotCount);
     void releaseFrames();
@@ -233,6 +263,21 @@ private:
     u32 slotCount_ = 0, groups_ = 0, candidateGroups_ = 0;
     MTL::GPUAddress params_ = 0; // GPUMeshletCullParams in the frame ring
     bool corruptDepth_ = false;
+
+    // F16 ticket 08: the transparent candidate list.
+    void prepareTransparentList(const FrameParams& params);
+    void ensureTransparentFrames();
+    void releaseTransparentFrames();
+    void encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc) const;
+    pipe::PipelineHandle kTCandCount_ = pipe::INVALID_PIPELINE, kTCandScan_ = pipe::INVALID_PIPELINE,
+                         kTCandWrite_ = pipe::INVALID_PIPELINE;
+    MTL4::ArgumentTable* tCandTable_ = nullptr;
+    std::array<TransparentFrameSet, METAL_FRAMES_IN_FLIGHT> tFrames_{};
+    std::array<bool, METAL_FRAMES_IN_FLIGHT> tSlotEnabled_{};
+    u64 tCapacity_ = 0;
+    u32 tSlotCap_ = 0;
+    u64 transparentListVersion_ = 0, transparentAllocations_ = 0, transparentDeferredFrames_ = 0;
+    bool lastTransparentList_ = false, deferredWarned_ = false, tcountWarned_ = false;
 };
 
 } // namespace phosphor
