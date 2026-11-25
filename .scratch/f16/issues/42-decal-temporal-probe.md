@@ -8,6 +8,8 @@ Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the rea
 Status: ready (round 3 corrected) — one agent-day (owner item K2, timeboxed), one result (the A / B decision backed by a clip), one
 owner. Nothing run yet.
 
+Orchestrator note (2026-11-25, brief 38b1, reviewed; binding for this ticket's brief): 38b1 applies decals through `#ifdef PHOSPHOR_DECAL_MODULE` blocks compiled only in a NEW shader module (`shaders/material_passes_decals.metal`, functions `phx_decal::…`, plus function constant 29), not through `if (kDecals)` branches in existing functions, so the existing modules' AIR stays byte-identical (gate 38B1-BASE-AIR). The decal arithmetic lives in `src/renderer/decal_apply.h` (C++ / MSL, `PHOSPHOR_FP_STRICT`); `shaders/decal_hook.h` only copies values (a doctest forbids arithmetic there). Where this ticket's text below says otherwise, this note wins: `ShadingResult` gaining `decalKey` and the modified `visibility_resolve.metal` line must be `#ifdef` / `#else` blocks (not pure additions): 38b1's "additions only" hunk counts change through `allow_test_change`, and the base-AIR gate must still hold for the existing modules.
+
 Objective: one decision, backed by a clip: do the lighting histories recover within the F13.6 gates when a decal appears, moves and
 disappears, with the product code of 38b1 (outcome A: nothing to add), or only with the fixed fallback, a per-pixel decal revision
 folded into `materialRevision` of the guide (outcome B: implemented and gated here)? Either outcome closes the ticket. One agent-day

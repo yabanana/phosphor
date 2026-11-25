@@ -11,6 +11,8 @@ Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the rea
 Status: ready (round 3 corrected) — one agent-day (the two channels share one edit of `shadeSurface` and one rig family), one owner of
 DEC-4, DEC-6 normal form and DEC-7 (directive S2). Nothing built yet.
 
+Orchestrator note (2026-11-25, brief 38b1, reviewed; binding for this ticket's brief): 38b1 applies decals through `#ifdef PHOSPHOR_DECAL_MODULE` blocks compiled only in a NEW shader module (`shaders/material_passes_decals.metal`, functions `phx_decal::…`, plus function constant 29), not through `if (kDecals)` branches in existing functions, so the existing modules' AIR stays byte-identical (gate 38B1-BASE-AIR). The decal arithmetic lives in `src/renderer/decal_apply.h` (C++ / MSL, `PHOSPHOR_FP_STRICT`); `shaders/decal_hook.h` only copies values (a doctest forbids arithmetic there). Where this ticket's text below says otherwise, this note wins: its two `if (kDecals …)` statements in `material_shading.h` become `#ifdef PHOSPHOR_DECAL_MODULE` blocks and the hook signature changes there; 38b1's block counts (one named constant per count in its doctest A11 and Python test) change through `allow_test_change`.
+
 Objective: a decal's tangent-space normal bends the shading normal of its receiver as an accumulated volume gradient projected once on
 the surface and added to the receiver's own relief (correct on tilted and curved receivers: DEC-4; the forced-overflow guide normal
 matches the meshlet one: DEC-6 normals), and a decal's emission is added to the colour of the pixel at every colour-writing site

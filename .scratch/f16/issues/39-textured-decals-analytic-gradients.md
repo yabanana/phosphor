@@ -10,6 +10,8 @@ Blocks: 40, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the
 Status: ready (round 3 corrected) — one agent-day, risky (timebox and fallback below), one result (textured decals with analytic
 gradients at every site), one owner. Nothing built yet.
 
+Orchestrator note (2026-11-25, brief 38b1, reviewed; binding for this ticket's brief): 38b1 applies decals through `#ifdef PHOSPHOR_DECAL_MODULE` blocks compiled only in a NEW shader module (`shaders/material_passes_decals.metal`, functions `phx_decal::…`, plus function constant 29), not through `if (kDecals)` branches in existing functions, so the existing modules' AIR stays byte-identical (gate 38B1-BASE-AIR). The decal arithmetic lives in `src/renderer/decal_apply.h` (C++ / MSL, `PHOSPHOR_FP_STRICT`); `shaders/decal_hook.h` only copies values (a doctest forbids arithmetic there). Where this ticket's text below says otherwise, this note wins: the `shaders/decal_apply.h` this ticket names (sampler, texture alpha) is `src/renderer/decal_apply.h` plus the glue `shaders/decal_hook.h`; texture sampling is not arithmetic but the hook's arithmetic scan (38b1 doctest A11(c)) must still pass or be changed through `allow_test_change` with a reason. Its D2-band item may be replaced by the AIR gate (orchestrator decision at the brief).
+
 Objective: a decal samples its base-colour + alpha and occlusion-roughness-metallic textures at uv = decal.xy + 0.5 with explicit
 gradients computed analytically from the pixel's ray differential and the plane of the geometric normal, identically at every site; the
 textured result matches a trilinear reference (DEC-5) including at a depth discontinuity inside the footprint, and the forced-overflow

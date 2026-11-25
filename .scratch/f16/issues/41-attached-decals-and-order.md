@@ -15,6 +15,8 @@ Named split point if the day is exceeded: 41a = attachment, "Decal rows", the sl
 DEC-6, DEC-8 and the readiness case; 41b = the `decal-order` family (DEC-9, `-swapped`, DEC-6 on it), the budget rotation and the D2
 band. Owner of DEC-8 and DEC-9 (directive S2). Nothing built yet.
 
+Orchestrator note (2026-11-25, brief 38b1, reviewed; binding for this ticket's brief): 38b1 applies decals through `#ifdef PHOSPHOR_DECAL_MODULE` blocks compiled only in a NEW shader module (`shaders/material_passes_decals.metal`, functions `phx_decal::…`, plus function constant 29), not through `if (kDecals)` branches in existing functions, so the existing modules' AIR stays byte-identical (gate 38B1-BASE-AIR). The decal arithmetic lives in `src/renderer/decal_apply.h` (C++ / MSL, `PHOSPHOR_FP_STRICT`); `shaders/decal_hook.h` only copies values (a doctest forbids arithmetic there). Where this ticket's text below says otherwise, this note wins: attachment and order extend `src/renderer/decal_apply.h` (one shared header) and 37's `readiness_` list (38b1 does NOT append to it: its site handles are checked per frame through `setSitesReady`).
+
 Objective: a decal with `attachedTo` follows the CURRENT world transform of that instance, including transforms that exist only on
 the GPU (motion roots, hierarchy children), and modifies only pixels of that instance's slot; overlapping decals apply in (sort order,
 entity id) order whatever the creation order. Verified with DEC-2 / DEC-3 on a moving receiver whose decal box contains pixels of a
