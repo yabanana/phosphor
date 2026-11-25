@@ -109,7 +109,7 @@ std::string formatParticleCheck(const ParticleCheckResult& r) {
         out += "FAIL (" + std::to_string(r.stateMismatches) + " of " + std::to_string(r.compared) + ", first " +
                std::to_string(r.firstStateMismatch);
         if (r.stateSkipped != 0) out += "; " + skipped;
-        out += ")";
+        out += ')';
     }
     out += r.pass() ? " | PASS" : " | FAIL";
     return out;

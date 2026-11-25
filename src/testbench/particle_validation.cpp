@@ -54,12 +54,10 @@ Parsed parse(std::string_view scenario) {
         if (key == "pause" && out.base == "particles-pool") {
             if (seenPause || value != "1") return out;
             seenPause = out.pause = true;
-        } else if (out.base != "particles-budget") {
-            return out;
-        } else if (key == "bg") {
+        } else if (out.base == "particles-budget" && key == "bg") {
             if (seenBg || value != "1") return out;
             seenBg = out.bg = true;
-        } else if (key == "n") {
+        } else if (out.base == "particles-budget" && key == "n") {
             if (seenN || value != "1048576") return out;
             seenN = out.big = true;
         } else {

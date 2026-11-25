@@ -943,7 +943,8 @@ TEST_CASE("F16 31b: the pool dump") {
     const std::vector<u32> paramWords = numbers(json.substr(paramsAt + 19));
     REQUIRE(emitterWords.size() == 3u * 52u);
     REQUIRE(paramWords.size() == 64u);
-    std::vector<u32> expectedEmitters(3u * 52u), expectedParams(64);
+    constexpr size_t kEmitterWords = 3 * 52;
+    std::vector<u32> expectedEmitters(kEmitterWords), expectedParams(64);
     std::memcpy(expectedEmitters.data(), table.emitters().data(), 3u * sizeof(GPUEmitter));
     std::memcpy(expectedParams.data(), &params, sizeof(params));
     CHECK(emitterWords == expectedEmitters);
