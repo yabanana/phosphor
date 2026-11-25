@@ -281,7 +281,7 @@ bool depthCollide(const Eye& eye, double side, const GPUEmitter& e, GPUParticle&
 // compaction and spawn (renderer/particle_resim.cpp).
 class DepthStandIn {
 public:
-    DepthStandIn(u32 capacity, Eye eye, double side) : pool_(capacity), eye_(std::move(eye)), side_(side) {}
+    DepthStandIn(u32 capacity, Eye eye, double side) : pool_(capacity), eye_(eye), side_(side) {}
 
     void step(std::span<const GPUEmitter> emitters) {
         static const GPUEmitter kNone{};
