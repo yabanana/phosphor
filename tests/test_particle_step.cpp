@@ -20,6 +20,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -50,6 +51,93 @@ bool definesMacro(const std::string& text, const std::string& name) {
     while (std::getline(lines, line))
         if (std::regex_search(line, pattern)) return true;
     return false;
+}
+
+// Removes `//` and `/* */` comments, string and character literals and preprocessor lines (with their backslash continuations);
+// the stripper of tests/test_particle_math.cpp.  Newlines are kept.
+std::string stripNonCode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool lineStart = true;
+    size_t i = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+            lineStart = false;
+            if (c == '#') {
+                while (i < s.size() && s[i] != '\n') {
+                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
+                    ++i;
+                }
+                continue;
+            }
+        }
+        if (c == '\n') {
+            out += c;
+            lineStart = true;
+            ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
+                if (s[i] == '\n') out += '\n';
+                ++i;
+            }
+            i += 2;
+            out += ' ';
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            while (i < s.size() && s[i] != c) {
+                if (s[i] == '\\') ++i;
+                ++i;
+            }
+            ++i;
+            out += ' ';
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+// The identifiers of `code`, in order.
+std::vector<std::string> identifiers(const std::string& code) {
+    std::vector<std::string> ids;
+    std::string current;
+    for (const char c : code) {
+        if (isIdentChar(c)) {
+            current += c;
+        } else if (!current.empty()) {
+            ids.push_back(current);
+            current.clear();
+        }
+    }
+    if (!current.empty()) ids.push_back(current);
+    return ids;
+}
+
+// What shaders/particles.metal must not contain after stripping comments, strings and preprocessor lines (ticket 31a item 4): a floating
+// type, a library call, a division, any access to a simulated field of a particle or an emitter (that arithmetic lives in
+// renderer/particle_math.h), more than one loop, a while / do loop.  Each finding is a short text.
+std::vector<std::string> kernelViolations(const std::string& source) {
+    const std::string code = stripNonCode(source);
+    std::vector<std::string> found;
+    if (code.find('/') != std::string::npos) found.push_back("operator /");
+    const std::vector<std::string> ids = identifiers(code);
+    for (const char* word : {"float", "half", "double", "fma", "sqrt", "precise", "fast", "exp", "log", "pow", "sin", "cos", "floor", "ceil",
+                             "round", "fract", "mix", "normalize", "length", "dot", "while", "do"})
+        if (std::find(ids.begin(), ids.end(), word) != ids.end()) found.push_back(std::string("word ") + word);
+    for (const char* field : {"position", "velocity", "age", "lifetime", "size", "birthIndex", "localToWorld", "shapeExtent", "seed", "sinSpread",
+                              "drag", "gravityScale", "speedJitter", "sizeJitter"}) {
+        const std::regex access(std::string("\\.[ \\t\\r\\n]*") + field + "\\b");
+        if (std::regex_search(code, access)) found.push_back(std::string("field .") + field);
+    }
+    if (std::count(ids.begin(), ids.end(), "for") != 1) found.push_back("the number of for loops is not 1");
+    return found;
 }
 
 // Files of src/ and shaders/ (headers, sources, shaders) that define `name`, as paths relative to the source directory.
@@ -94,6 +182,54 @@ TEST_CASE("F31a W4-R4: PHOSPHOR_FP_STRICT and PHOSPHOR_FP_CONTRACT_OFF are defin
     CHECK(transform.find("PHOSPHOR_FP_STRICT") == std::string::npos);
     CHECK(transform.find("PHOSPHOR_FP_CONTRACT_OFF") != std::string::npos);
     CHECK(transform.find("renderer/fp_strict.h") != std::string::npos);
+}
+
+TEST_CASE("F31a kernels: shaders/particles.metal touches simulated quantities only through particle_math.h") {
+    // The scanner can fail: canaries (item 12 b).
+    CHECK_FALSE(kernelViolations("kernel void k() { x = x / 2.0f; for (;;) {} }").empty());
+    CHECK_FALSE(kernelViolations("kernel void k() { float y = 0.0f; for (;;) {} }").empty());
+    CHECK_FALSE(kernelViolations("kernel void k(device GPUParticle* q) { q.velocity[0] = 0u; for (;;) {} }").empty());
+    CHECK_FALSE(kernelViolations("kernel void k() { sqrt(1u); for (;;) {} }").empty());
+    CHECK_FALSE(kernelViolations("kernel void k() { while (true) {} for (;;) {} }").empty());
+    CHECK_FALSE(kernelViolations("kernel void k() { for (;;) {} for (;;) {} }").empty());
+    CHECK_FALSE(kernelViolations("kernel void k() { q . position; for (;;) {} }").empty());
+    // ... and a comment, a string and a preprocessor line do not count; the code of a legal kernel is clean.
+    CHECK(kernelViolations("#include \"a/b.h\"\n// float x / 2.0f q.velocity\nkernel void k() { const char* s = \"a/b float\"; for (;;) {} }").empty());
+    CHECK(kernelViolations("kernel void k() { q.emitter = 0u; q.birthIndex2 = 1u; sizeof(int); for (;;) {} }").empty());
+
+    const std::string source = readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders/particles.metal");
+    REQUIRE_FALSE(source.empty());
+    const std::vector<std::string> found = kernelViolations(source);
+    for (const std::string& violation : found) MESSAGE("shaders/particles.metal: " << violation);
+    CHECK(found.empty());
+
+    const std::string code = stripNonCode(source);
+    for (const char* kernel : {"particle_update", "particle_compact_scan", "particle_compact_write", "particle_spawn"}) {
+        CAPTURE(kernel);
+        CHECK(std::regex_search(code, std::regex(std::string("kernel[ \\t\\r\\n]+void[ \\t\\r\\n]+") + kernel + "[ \\t\\r\\n]*\\(")));
+    }
+    // The raw file (the asserts' strings are stripped above) pins the struct sizes, the group size and the slots.
+    for (const char* assertion : {"static_assert(sizeof(GPUParticle) == 48", "static_assert(sizeof(GPUEmitter) == 208",
+                                  "static_assert(sizeof(GPUParticleParams) == 256", "PARTICLE_MAX_GROUPS <= PARTICLE_STEP_GROUP",
+                                  "PARTICLE_STEP_GROUP == 1024"}) {
+        CAPTURE(assertion);
+        CHECK(source.find(assertion) != std::string::npos);
+    }
+    CHECK(source.find("PS_PARAMS == 0 && PS_EMITTERS == 1 && PS_SOURCE == 2 && PS_DEST == 3 && PS_FLAGS == 4 && PS_GROUPS == 5 &&") != std::string::npos);
+    CHECK(source.find("PS_STATE == 6 && PS_COUNTERS == 7") != std::string::npos);
+    // The kernel's attribute slots are the layout header's (literals: an attribute needs a constant expression).
+    CHECK(PS_PARAMS == 0u);
+    CHECK(PS_EMITTERS == 1u);
+    CHECK(PS_SOURCE == 2u);
+    CHECK(PS_DEST == 3u);
+    CHECK(PS_FLAGS == 4u);
+    CHECK(PS_GROUPS == 5u);
+    CHECK(PS_STATE == 6u);
+    CHECK(PS_COUNTERS == 7u);
+    CHECK(PS_BUFFER_BIND_COUNT == 8u);
+    CHECK(PARTICLE_STEP_GROUP == 1024u);
+    CHECK(PARTICLE_MAX_GROUPS == 1024u);
+    CHECK(PARTICLE_COUNTER_WORDS == 8u + 65536u);
 }
 
 TEST_CASE("F31a the launcher accepts the particle rigs") {

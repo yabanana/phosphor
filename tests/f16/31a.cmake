@@ -17,4 +17,10 @@ if(APPLE AND PHOSPHOR_XCRUN)
                 -I ${CMAKE_SOURCE_DIR}/src -I ${CMAKE_SOURCE_DIR}/shaders
                 ${CMAKE_CURRENT_LIST_DIR}/msl/31a_fp_strict.metal)
     set_tests_properties(f16_31a_msl_fp_strict PROPERTIES LABELS "f16;31a" TIMEOUT 300)
+    # The particle kernels, warnings are errors (the metallib itself is built without -Werror).
+    add_test(NAME f16_31a_msl_particles
+        COMMAND ${PHOSPHOR_XCRUN} metal -std=metal4.0 -fsyntax-only -Wall -Werror
+                -I ${CMAKE_SOURCE_DIR}/src -I ${CMAKE_SOURCE_DIR}/shaders
+                ${CMAKE_SOURCE_DIR}/shaders/particles.metal)
+    set_tests_properties(f16_31a_msl_particles PROPERTIES LABELS "f16;31a" TIMEOUT 300)
 endif()
