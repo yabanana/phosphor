@@ -75,6 +75,13 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (base == TransparencyValidation::PyramidRig) {
+        // Ticket 23's rig: no field is accepted.
+        if (slash != std::string_view::npos) return out;
+        out.base = TransparencyValidation::PyramidRig;
+        out.ok = true;
+        return out;
+    }
     if (std::find(kAll.begin(), kAll.end(), base) == kAll.end()) return out;
     for (std::string_view name : kAll)
         if (name == base) out.base = name; // the stable view
@@ -111,6 +118,7 @@ Parsed parse(std::string_view scenario) {
 }
 
 std::string_view stableBase(std::string_view base) {
+    if (base == TransparencyValidation::PyramidRig) return TransparencyValidation::PyramidRig;
     for (std::string_view name : kAll)
         if (name == base) return name;
     return kAll[0];
@@ -183,6 +191,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     s.dup = p.dup;
     s.bg = p.bg;
     s.light = p.light;
+    s.pyramidChecker = p.base == PyramidRig;
     s.quadOrder = p.quadOrder;
     s.planes = planeCountOf(p.base);
     s.occluder = p.base == "oit-occluded";
@@ -316,6 +325,16 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         return e;
     };
 
+    if (s.pyramidChecker) {
+        // Ticket 23's rig: 24 x 16 unlit opaque cells at z = -3, colour 2.0 when column + row is even, else 1.0 (06's description route).
+        const u32 bright = addLibraryMaterial(scene, "pyr-checker-bright", glm::vec3(PyramidBright), 1.0f, false, false);
+        const u32 dim    = addLibraryMaterial(scene, "pyr-checker-dim", glm::vec3(PyramidDim), 1.0f, false, false);
+        for (int row = 0; row < PyramidRows; ++row)
+            for (int column = 0; column < PyramidColumns; ++column)
+                backdrop_.push_back(instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                                             glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+        return;
+    }
     // Opaque backdrop: 44 x 24 cells of 0.4 m centred on (0, 1) at z = -3, two checker colours (unlit; lit with /light=1).
     const u32 materialA = addLibraryMaterial(scene, "oit-backdrop-a", backdropColour(0, 0), 1.0f, s.light, false);
     const u32 materialB = addLibraryMaterial(scene, "oit-backdrop-b", backdropColour(1, 0), 1.0f, s.light, false);
@@ -395,6 +414,7 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
 }
 
 CameraSetup TransparencyValidation::getDefaultCamera() const {
+    if (spec(scenario_).pyramidChecker) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
 } // namespace phosphor

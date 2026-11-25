@@ -55,7 +55,8 @@ struct F16ArgReader {
 [[nodiscard]] bool               f16CaptureSignalHasProducer(u32 id);
 
 /// Whether `--material-scenario` names a scenario of the transparency bench (ticket 04): the ten OIT rigs and their `/key=value`
-/// forms.  False for every scenario of another bench class.
+/// forms, and the `pyr-checker` fixture of ticket 23 (valid, not one of the ten rigs).  False for every scenario of another
+/// bench class.
 [[nodiscard]] bool isTransparencyBenchScenario(std::string_view scenario);
 
 /// Whether `--material-scenario` names a scenario of the particle bench (ticket 31a): `particles-pool`, `particles-pool-late`,

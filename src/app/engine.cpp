@@ -21,6 +21,7 @@
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/particle_passes.h" // F16 ticket 31a
 #include "platform/metal/decal_passes.h" // F16 ticket 37
+#include "platform/metal/opaque_pyramid.h" // F16 ticket 23
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_scene_check.h"
 #include "platform/metal/async_compute_probe.h"
@@ -410,6 +411,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     if(!options_.captureLinear.empty()||!options_.captureLinearSequence.empty()) {
         LinearCapture::Config capture;capture.path=options_.captureLinear;capture.sequence=options_.captureLinearSequence;
         capture.frame=options_.captureLinearFrame;capture.every=options_.captureEvery;capture.accumulate=options_.captureLinearAccumulate;capture.scalar=options_.captureLinearSignal==3||options_.captureLinearSignal==7||options_.captureLinearSignal==9||options_.captureLinearSignal==12||captureSignalIsScalarF16(options_.captureLinearSignal);
+        capture.levelSource=options_.captureLinearSignal==CAPTURE_SIGNAL_OPAQUE_PYRAMID;capture.level=options_.captureLinearLevel; // F16 ticket 23: one mip of the pyramid
         // Denoise history checkpoints exist only where the independent checks
         // are encoded (--debug-lighting, always passed by the F13/F14 runner);
         // product captures carry no history metadata.
@@ -433,7 +435,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         if (const char* f16Signal = f16CaptureSignalName(options_.captureLinearSignal); f16Signal && !f16CaptureSignalHasProducer(options_.captureLinearSignal)) {
             // F16 ticket 03: ids 13-20 parse; an id without a producer in this build still exits 1 with the signal name before the
             // first frame and creates no capture (never a black one).  The first user of each id adds it to
-            // `f16CaptureSignalHasProducer` (launch_options_f16.h) and its source to `Engine::f16CaptureSource`; 23b added 15.
+            // `f16CaptureSignalHasProducer` (launch_options_f16.h) and its source to `Engine::f16CaptureSource`; 23b added 15, 38a 16-20, 23 13 and 14.
             LOG_ERROR("linear capture signal %s has no producer in this frame", f16Signal);
             exitCode_ = 1;
             running_ = false;
@@ -559,6 +561,7 @@ Engine::~Engine() {
     knownCost_.reset();
     imageblockProbe_.reset();
     depthCopy_.reset();
+    opaquePyramid_.reset();
     particles_.reset(); // F16 ticket 31a
     decals_.reset(); // F16 ticket 37
     scenario_.reset();
@@ -1961,7 +1964,7 @@ bool Engine::frame(float dt) {
         overlayMode_      = OverlayMode::None;
         settings_.overlay = static_cast<int>(overlayMode_);
     }
-    prepareF16Glass(); // F16 ticket 23b: the depth copy's consumers, presence and check frame, before the key reads its version
+    prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
     const GraphKey key{width,
                        height,
                        options_.ui,
@@ -1984,8 +1987,8 @@ bool Engine::frame(float dt) {
                        linearCapture_?linearCapture_->version():0,renderWidth,renderHeight,
                        reflections_?reflections_->version():0,denoised_?denoised_->version():0,atmosphere_?atmosphere_->version():0,reflections_&&reflections_->ready(),denoisedFixture_?denoisedFixture_->version():0,denoisedFixture_&&denoisedFixture_->ready(),visibility_?visibility_->subsurfaceKey():0u,
                        imageblockProbe_ && imageblockProbe_->ready(), depthCopy_ ? depthCopy_->version() : 0,
-                       particles_ ? particles_->version() : 0,
-                       decals_ ? decals_->version() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), in the order of GraphKey
+                       particles_ ? particles_->version() : 0, decals_ ? decals_->version() : 0,
+                       opaquePyramid_ ? opaquePyramid_->version() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), pyramidResources (23), in the order of GraphKey
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         frameFlags_ |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;
