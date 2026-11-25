@@ -44,7 +44,8 @@ public:
 
     /// Declares the copy (and the check on check frames) and returns the copy's texture; invalid while not present.
     /// `source` is the depth version to copy, `finalDepth` the last depth version (the check compares the copy with it).
-    [[nodiscard]] rg::TextureRef addToGraph(rg::RenderGraph& graph, rg::TextureRef source, rg::TextureRef finalDepth);
+    /// The result is also available through texture(), so callers that only declare the passes may ignore it.
+    rg::TextureRef addToGraph(rg::RenderGraph& graph, rg::TextureRef source, rg::TextureRef finalDepth);
 
     /// The copy of this frame's graph (read by the consumers); invalid while not present.
     [[nodiscard]] rg::TextureRef texture() const { return copy_; }
