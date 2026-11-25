@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 
 namespace phosphor {
@@ -33,7 +34,7 @@ void allocationExtent(u32 backingWidth, u32 backingHeight, u32 drawableWidth, u3
 bool requestDecalSites(const DecalSitePlan& plan, VisibilityRenderer& visibility, DirectLightingPasses* direct, PipelineCache& pipelines,
                        const SceneStore& store) {
     bool resolveFinal = false, guidesFinal = false;
-    if (plan.requestResolve) resolveFinal = pipelines.isFinal(visibility.requestDecalResolve(store));
+    if (plan.requestResolve) resolveFinal = visibility.requestDecalResolve(store);
     if (plan.requestGuides && direct) guidesFinal = pipelines.isFinal(direct->requestDecalGuides(store));
     return decalSitesReady(plan, resolveFinal, guidesFinal);
 }
@@ -43,11 +44,13 @@ bool requestDecalSites(const DecalSitePlan& plan, VisibilityRenderer& visibility
 void Engine::initF16Decals() {
     // Only on the visibility path without a graph scenario, with `--decals on` and neither option that owns the shading of the
     // surface (03's report reasons "forward path", "off", "tile resolve", "adaptive shading"); nothing is allocated or requested here.
+    const bool classNoMarker = decalClassNoMarker(std::getenv(kDecalClassNoMarkerDiagnostic), options_); // F16 ticket 38b2: test-only control; a misuse throws before anything is built (main prints the [ERROR] Fatal line)
     if (!visibility_ || scenario_ || !options_.decals || options_.tileResolve || options_.adaptiveShading) return;
     DecalPasses::Config config;
     config.debugDecals = options_.debugDecals;
     config.corruptMask = options_.debugDecalsCorrupt == DECAL_CORRUPT_MASK;
     decals_ = std::make_unique<DecalPasses>(*context_, *pipelines_, *renderer_, config);
+    visibility_->setDecalClassNoMarker(classNoMarker);
 }
 
 void Engine::loadF16Decals() {

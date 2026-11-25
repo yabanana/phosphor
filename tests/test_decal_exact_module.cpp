@@ -969,3 +969,167 @@ TEST_CASE("F16 38b2: tools/archive_check.sh and the hot-reload builder pass the 
     CHECK_FALSE(hasAll(std::string(kArchiveLines[0]) + "\n", kArchiveLines));
     CHECK_FALSE(hasAll("if (fs::path(source).filename() == \"material_passes_exact.metal\")\n", kReloaderLines));
 }
+
+namespace {
+
+size_t countOf(const std::string& text, std::string_view part) {
+    size_t n = 0;
+    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
+    return n;
+}
+
+// Removes `//` and `/* */` comments, string and character literals and preprocessor lines (with their backslash continuations).
+// Newlines are kept.  (The stripper of tests/test_decal_sites.cpp.)
+std::string stripNonCode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool lineStart = true;
+    size_t i = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+            lineStart = false;
+            if (c == '#') {
+                while (i < s.size() && s[i] != '\n') {
+                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
+                    ++i;
+                }
+                continue;
+            }
+        }
+        if (c == '\n') {
+            out += c;
+            lineStart = true;
+            ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
+                if (s[i] == '\n') out += '\n';
+                ++i;
+            }
+            i += 2;
+            out += ' ';
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            while (i < s.size() && s[i] != c) {
+                if (s[i] == '\\') ++i;
+                ++i;
+            }
+            ++i;
+            out += ' ';
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
+// The text between the braces of the function whose signature starts with `signature` (empty when not found).
+std::string bodyOf(const std::string& text, std::string_view signature) {
+    const size_t at = text.find(signature);
+    if (at == std::string::npos) return std::string();
+    const size_t paren = text.find(')', at);
+    const size_t open = paren == std::string::npos ? std::string::npos : text.find('{', paren);
+    if (open == std::string::npos) return std::string();
+    int depth = 0;
+    for (size_t i = open; i < text.size(); ++i) {
+        if (text[i] == '{') ++depth;
+        if (text[i] == '}' && --depth == 0) return text.substr(open + 1, i - open - 1);
+    }
+    return std::string();
+}
+
+// (b): item 5's line is in the body of runsShadeSurface, and only there.
+constexpr std::string_view kExactSpecularLine = "if (f.rfind(\"phx_exact_decal::\", 0) == 0) f = f.substr(17);";
+
+bool specularLineInside(const std::string& text) {
+    const size_t signature = text.find("static bool runsShadeSurface(");
+    if (signature == std::string::npos) return false;
+    const size_t open = text.find('{', text.find(')', signature));
+    if (open == std::string::npos) return false;
+    int depth = 0;
+    size_t close = std::string::npos;
+    for (size_t i = open; i < text.size(); ++i) {
+        if (text[i] == '{') ++depth;
+        if (text[i] == '}' && --depth == 0) {
+            close = i;
+            break;
+        }
+    }
+    if (close == std::string::npos) return false;
+    const size_t line = text.find(kExactSpecularLine);
+    return line != std::string::npos && line > open && line < close && countOf(text, kExactSpecularLine) == 1;
+}
+
+// (c): binPipeline keeps describe's last statement and applies the twin outside it, in both requests.
+bool binPipelineOk(const std::string& text) {
+    const std::string body = bodyOf(stripNonCode(text), "VisibilityRenderer::binPipeline(");
+    constexpr std::string_view kReturn = "return pipe::forward::inExactModule(d);";
+    constexpr std::string_view kDecalsCall = "pipe::forward::withDecals(";
+    const size_t returnAt = body.find(kReturn);
+    const size_t decalsAt = body.find(kDecalsCall);
+    return !body.empty() && returnAt != std::string::npos && decalsAt != std::string::npos && decalsAt > returnAt && countOf(body, kReturn) == 1 &&
+           countOf(body, kDecalsCall) == 1 && countOf(body, "twin(describe(") == 2;
+}
+
+} // namespace
+
+TEST_CASE("F16 38b2: the pipeline cache gives the exact-decal kernels SPECULAR_MS (item 5's line sits in runsShadeSurface)") {
+    CHECK(specularLineInside(readSource("src/platform/metal/pipeline_cache.cpp")));
+    const std::string inside = "static bool runsShadeSurface(const D& d) {\n    for (;;) {\n        " + std::string(kExactSpecularLine) + "\n    }\n    return false;\n}\n";
+    CHECK(specularLineInside(inside));
+    const std::string outside = "static bool runsShadeSurface(const D& d) {\n    return false;\n}\n" + std::string(kExactSpecularLine) + "\n"; // canary
+    CHECK_FALSE(specularLineInside(outside));
+    CHECK_FALSE(specularLineInside("static bool other() {\n}\n"));
+}
+
+TEST_CASE("F16 38b2: binPipeline applies the DECALS twin outside describe, which still ends with inExactModule") {
+    CHECK(binPipelineOk(readSource("src/platform/metal/visibility_renderer.cpp")));
+    const std::string good =
+        "void VisibilityRenderer::binPipeline(u32 m, bool o, bool decals) {\n"
+        "    const auto describe = [&](const char* k) {\n        auto d = compute(k);\n        return pipe::forward::inExactModule(d);\n    };\n"
+        "    const auto twin = [&](const D& d) { return decals ? pipe::forward::withDecals(d) : d; };\n"
+        "    use(twin(describe(a)));\n    use(twin(describe(b)));\n}\n";
+    CHECK(binPipelineOk(good));
+    // Canary: describe returns the twin inside inExactModule (the exact bin would land in the fast module).
+    const std::string inverted =
+        "void VisibilityRenderer::binPipeline(u32 m, bool o, bool decals) {\n"
+        "    const auto describe = [&](const char* k) {\n        auto d = compute(k);\n"
+        "        return pipe::forward::inExactModule(decals ? pipe::forward::withDecals(d) : d);\n    };\n"
+        "    use(twin(describe(a)));\n    use(twin(describe(b)));\n}\n";
+    CHECK_FALSE(binPipelineOk(inverted));
+    // Canary: one request left as describe(.
+    const std::string oneBare =
+        "void VisibilityRenderer::binPipeline(u32 m, bool o, bool decals) {\n"
+        "    const auto describe = [&](const char* k) {\n        auto d = compute(k);\n        return pipe::forward::inExactModule(d);\n    };\n"
+        "    const auto twin = [&](const D& d) { return decals ? pipe::forward::withDecals(d) : d; };\n"
+        "    use(twin(describe(a)));\n    use(describe(b));\n}\n";
+    CHECK_FALSE(binPipelineOk(oneBare));
+}
+
+// ---- B9: the site facts of a feature rig -------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 38b2: a feature rig, binning and exact-all are supported through the real store") {
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    test::NullTextureManager textures;
+    DecalValidation bench("decal-features-restir");
+    bench.setup(ecs, scene, textures);
+    store.sync(ecs, scene);
+    REQUIRE(store.featureUnion() == MATERIAL_FEATURE_CLEARCOAT);
+    const std::vector<std::vector<std::string>> extras = {{}, {"--material-binning", "on"}, {"--debug-material-module", "exact-all"}};
+    for (const std::vector<std::string>& extra : extras) {
+        const LaunchOptions o = parsedOptions(frozenCommand("decal-features-restir", 'R', "guide-albedo", 127, extra));
+        const DecalSiteFacts facts = decalSiteFacts(true, store, o, true);
+        CHECK(facts.featureUnion == MATERIAL_FEATURE_CLEARCOAT);
+        const DecalSitePlan plan = decalSitePlan(facts);
+        CHECK(plan.supported);
+        CHECK(plan.requestResolve);
+        CHECK(plan.requestGuides);
+        CHECK(decalSiteUnsupportedReason(facts) == nullptr);
+    }
+}

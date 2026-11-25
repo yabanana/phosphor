@@ -94,14 +94,16 @@ class VisibilityRenderer {
     /// Graph-key value of the subsurface path: 0 none, 1 screen-space diffusion, 2 RT walk.
     [[nodiscard]] u32 subsurfaceKey() const { return subsurface_ ? (walk_ ? 2u : 1u) : 0u; }
     void setLightingTextures(rg::TextureRef sun, rg::TextureRef direct, rg::TextureRef gi, rg::TextureRef giBack = {});
-    /// F16 ticket 38b1: requests (never serves) the generic resolve with DECALS for `store`'s markers and returns its handle; the lane asks
-    /// isFinal on it.  std::logic_error unless the scene has no material feature and the resolve is the generic dispatch (not binned, tile
-    /// or adaptive).
-    pipe::PipelineHandle requestDecalResolve(const SceneStore& store);
+    /// F16 ticket 38b2: requests (never serves) every DECALS twin of the resolve the frame can be served by (renderer/decal_sites.h
+    /// decalResolveTwins) and returns true when every one is final.  std::logic_error on the tile and adaptive resolves.
+    [[nodiscard]] bool requestDecalResolve(const SceneStore& store);
     /// Before prepareFrame: DecalPasses::present() of the frame (the generic resolve is then served with DECALS).
     void setDecalsApplied(bool applied) { decalsApplied_ = applied; }
     /// While the graph is built: the written tile masks of "Decal tile mask", invalid when decals are absent ("Material resolve" reads them).
     void setDecalMasks(rg::BufferRef masks) { decalMasks_ = masks; }
+    /// TEST ONLY, the negative control of the binning comparison: the legacy classes are served without DECALS on a decorated frame; their
+    /// twins are still requested and awaited.
+    void setDecalClassNoMarker(bool on) { decalClassNoMarker_ = on; }
     rg::BufferRef importPoseHistory(rg::RenderGraph& graph);
     [[nodiscard]] MTL::GPUAddress paramsAddress() const { return paramsAddress_; }
     [[nodiscard]] MTL::GPUAddress temporalAddress() const { return temporalAddress_; }
@@ -145,7 +147,7 @@ class VisibilityRenderer {
     OverflowSkipPipelines overflowSkip_{OVERFLOW_PASS_FALLBACK}; // F16 ticket 13a
     bool binning_;
     // F15.2: per-class feature bins of a scene with material features (binning == 2 in the params).
-    pipe::PipelineHandle binPipeline(u32 mask, bool overflow);
+    pipe::PipelineHandle binPipeline(u32 mask, bool overflow, bool decals = false);
     bool forceAllLobes_ = false, featureBins_ = false;
     u32 dropLobes_ = 0, classBudget_ = VISIBILITY_FEATURE_CLASSES;
     MaterialClassTable classTable_;
@@ -236,5 +238,6 @@ class VisibilityRenderer {
     rg::BufferRef bins_;
     bool decalsApplied_ = false; // F16 ticket 38b1
     rg::BufferRef decalMasks_;
+    bool decalClassNoMarker_ = false; // F16 ticket 38b2 (test only)
 };
 } // namespace phosphor

@@ -26,7 +26,7 @@ DecalSiteFacts decalSiteFacts(bool rows, const SceneStore& store, const LaunchOp
 
 DecalSitePlan decalSitePlan(const DecalSiteFacts& facts) {
     DecalSitePlan plan;
-    plan.supported = facts.rows && facts.featureUnion == 0u && !facts.materialBinning && !facts.exactModuleAll;
+    plan.supported = facts.rows; // F16 ticket 38b2: feature scenes, binning and exact-all are decorated
     plan.requestResolve = plan.supported;
     plan.requestGuides = plan.supported && facts.guides && !facts.afterGuides;
     return plan;
@@ -36,11 +36,8 @@ bool decalSitesReady(const DecalSitePlan& plan, bool resolveFinal, bool guidesFi
     return plan.supported && (!plan.requestResolve || resolveFinal) && (!plan.requestGuides || guidesFinal);
 }
 
-const char* decalSiteUnsupportedReason(const DecalSiteFacts& facts) {
-    if (!facts.rows || decalSitePlan(facts).supported) return nullptr;
-    if (facts.featureUnion != 0u) return "the scene has material features (exact-module resolve)";
-    if (facts.materialBinning) return "--material-binning on (class pipelines)";
-    return "--debug-material-module exact-all (exact-module resolve)";
+const char* decalSiteUnsupportedReason(const DecalSiteFacts& /*facts*/) {
+    return nullptr; // F16 ticket 38b2 lifted every rule; kept for the reasons a later ticket may add
 }
 
 // ---- F16 ticket 38b2 ------------------------------------------------------------------------------------------------------------------

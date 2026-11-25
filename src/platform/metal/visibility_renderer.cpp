@@ -13,6 +13,7 @@
 #include "pipeline/forward_variants.h"
 #include "pipeline/material_classes.generated.h"
 #include "core/log.h"
+#include "renderer/decal_sites.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
 #include <algorithm>
@@ -98,10 +99,12 @@ VisibilityRenderer::VisibilityRenderer(MetalContext &c, PipelineCache &p, SceneR
             throw std::runtime_error("Visibility argument table creation failed");
     }
 }
-pipe::PipelineHandle VisibilityRenderer::binPipeline(u32 mask, bool overflow) {
+pipe::PipelineHandle VisibilityRenderer::binPipeline(u32 mask, bool overflow, bool decals) {
     // Bin pipelines are keyed by what they compile, not by the scene: the class table of the generator names them.
-    // sssOutput() is 0..2 (bits 17-18); texture transform 19 (moved at integration); dropLobes_ (a feature mask) from bit 20; vertex colour 60.
-    const u64 key = u64(mask) | (u64(overflow) << 16) | (u64(sssOutput()) << 17) | (u64(textureTransform_) << 19) | (u64(dropLobes_) << 20) | (u64(vertexColor_) << 60);
+    // sssOutput() is 0..2 (bits 17-18); texture transform 19 (moved at integration); dropLobes_ (a feature mask) from bit 20; vertex colour 60;
+    // F16 ticket 38b2: DECALS 61.
+    const u64 key = u64(mask) | (u64(overflow) << 16) | (u64(sssOutput()) << 17) | (u64(textureTransform_) << 19) | (u64(dropLobes_) << 20) | (u64(vertexColor_) << 60) |
+                    (u64(decals) << 61);
     auto it = binHandles_.find(key);
     if (it == binHandles_.end()) {
         const auto describe = [&](const char* kernel) {
@@ -115,20 +118,37 @@ pipe::PipelineHandle VisibilityRenderer::binPipeline(u32 mask, bool overflow) {
                        overflow ? VISIBILITY_BIN_OVERFLOW : (VISIBILITY_BIN_CLASS | mask));
             return pipe::forward::inExactModule(d); // F15.2 (ticket 21): the exact-maths copy of the kernel
         };
+        // F16 ticket 38b2: a bin's DECALS twin comes from the exact-decal module: withDecals AFTER inExactModule (before it the bin would get a fast kernel).
+        const auto twin = [&](const pipe::PipelineDesc& d) { return decals ? pipe::forward::withDecals(d) : d; };
         // A harvest (--harvest-pipelines) records both resolve kernels of every class (the plan names both), whichever lighting
         // path the harvested run uses.
-        if (pipelines_.harvesting()) (void)pipelines_.request(describe(lighting_ ? "visibility_resolve" : "visibility_lit_resolve"));
-        it = binHandles_.emplace(key, pipelines_.request(describe(lighting_ ? "visibility_lit_resolve" : "visibility_resolve"))).first;
+        if (pipelines_.harvesting()) (void)pipelines_.request(twin(describe(lighting_ ? "visibility_resolve" : "visibility_lit_resolve")));
+        it = binHandles_.emplace(key, pipelines_.request(twin(describe(lighting_ ? "visibility_lit_resolve" : "visibility_resolve")))).first;
     }
     return it->second;
 }
-pipe::PipelineHandle VisibilityRenderer::requestDecalResolve(const SceneStore &store) {
-    // F16 ticket 38b1: slot 110 + so with so == 0 (a featureless scene has no subsurface): the descriptor equals the one serve() builds for the
-    // generic dispatch, so prepareFrame's serve() finds this very handle.
-    if (store.featureUnion() != 0u || adaptive_ || tileResolve_ || binning_)
-        throw std::logic_error("Decals: the DECALS resolve exists only for a featureless scene on the generic resolve (ticket 38b2 adds the rest)");
-    return features_.request(pipelines_, 110, store.pipelineFeatureUnion() | FEATURE_UNION_DECALS,
-                             [&] { return compute(lighting_ ? "visibility_lit_resolve" : "visibility_resolve"); });
+bool VisibilityRenderer::requestDecalResolve(const SceneStore &store) {
+    // F16 ticket 38b2: every DECALS twin of the resolve the frame can be served by (renderer/decal_sites.h): each descriptor equals the one
+    // serve() builds for that slot, so prepareFrame's serve() finds these very handles.  Every twin is requested, none skipped.
+    if (adaptive_ || tileResolve_)
+        throw std::logic_error("Decals: the DECALS resolve does not exist on the tile and adaptive resolves");
+    DecalResolveFacts facts;
+    facts.featureUnion = store.featureUnion();
+    facts.markers = store.pipelineFeatureUnion() & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
+    facts.lighting = lighting_;
+    facts.binning = binning_;
+    facts.forceAllLobes = forceAllLobes_;
+    facts.volumetricSubsurface = store.volumetricSubsurface();
+    facts.subsurfaceAllowed = subsurfaceAllowed_;
+    facts.walkPossible = walkWanted_ && sssWalkLite_ != pipe::INVALID_PIPELINE;
+    const DecalTwinRequests twins = decalResolveTwins(facts);
+    bool allFinal = true;
+    for (u32 i = 0; i < twins.count; ++i) {
+        const DecalTwinRequest &r = twins.items[i];
+        const pipe::PipelineHandle h = features_.request(pipelines_, r.slot, r.mask, [&] { return decalResolveBase(r, lighting_); });
+        allFinal = pipelines_.isFinal(h) && allFinal;
+    }
+    return allFinal;
 }
 pipe::PipelineDesc VisibilityRenderer::fallbackDesc(u32 sss) const {
     pipe::PipelineDesc d = pipe::forward::genericDesc(resolveFormat(0, lighting_));
@@ -216,9 +236,10 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         textureTransform_ = store.textureTransformInUse();
         vertexColor_ = store.vertexColorInUse();
         const u32 shadeMask = mask | (textureTransform_ ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u) | (vertexColor_ ? FEATURE_UNION_VERTEX_COLOR : 0u);
-        if (decalsApplied_ && (mask != 0u || adaptive_ || tileResolve_ || binning_))
-            throw std::logic_error("Decals applied on a resolve path that ticket 38b1 does not decorate");
-        const u32 decalShade = shadeMask | (decalsApplied_ ? FEATURE_UNION_DECALS : 0u); // F16 ticket 38b1: the generic dispatch only
+        if (decalsApplied_ && (adaptive_ || tileResolve_))
+            throw std::logic_error("Decals applied on a tile or adaptive resolve (the decal module does not exist there)");
+        const u32 decalShade = shadeMask | (decalsApplied_ ? FEATURE_UNION_DECALS : 0u); // F16 tickets 38b1 / 38b2: every resolve site
+        const u32 classShade = binning_ && !decalClassNoMarker_ ? decalShade : shadeMask; // F16 ticket 38b2: the legacy classes take DECALS when they resolve the frame
         // F15.2: a scene with features bins per feature class (the legacy normal/emission classes only serve scenes without).
         const bool featureBinsWanted = binning_ && !forceAllLobes_ && mask != 0u;
         subsurface_ = subsurfaceAllowed_ && !tileResolve_ && mask != 0u && store.volumetricSubsurface();
@@ -242,16 +263,26 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
                 servedResolve_[i] = resolve_[i]; // not used: the class bins below serve this scene
                 continue;
             }
-            servedResolve_[i] = features_.serve(pipelines_, 100 + so + i, resolve_[i], shadeMask, [&] {
+            servedResolve_[i] = features_.serve(pipelines_, 100 + so + i, resolve_[i], classShade, [&] {
                 auto d = compute(kernel);
                 d.constant(21, pipe::ConstantType::UInt, i);
                 return sssConstant(d);
             });
         }
+        // F16 ticket 38b2 (the class guard): every DECALS legacy class pipeline must be the one served (final), else the frame would mix
+        // decorated and undecorated classes.
+        if (decalsApplied_ && binning_ && !featureBinsWanted && !decalClassNoMarker_)
+            for (u32 i = 0; i < VISIBILITY_CLASSES; ++i)
+                if (servedResolve_[i] != features_.request(pipelines_, 100 + so + i, decalShade, [&] {
+                        auto d = compute(kernel);
+                        d.constant(21, pipe::ConstantType::UInt, i);
+                        return sssConstant(d);
+                    }))
+                    throw std::logic_error("Decals: a DECALS legacy class pipeline is not final (ticket 38b2's readiness rule)");
         servedGeneric_ = features_.serve(pipelines_, 110 + so, adaptive_ ? adaptivePipeline_ : generic_, decalShade,
                                          [&] { return sssConstant(compute(adaptive_ ? "visibility_adaptive" : kernel)); });
-        if (decalsApplied_ && servedGeneric_ == generic_)
-            throw std::logic_error("Decals: the DECALS resolve is not final (the readiness rule serves it only once final)");
+        if (decalsApplied_ && servedGeneric_ != features_.request(pipelines_, 110 + so, decalShade, [&] { return sssConstant(compute(kernel)); }))
+            throw std::logic_error("Decals: the DECALS resolve is not final (ticket 38b2's readiness rule)");
         if (pipelines_.harvesting()) {
             // F15.2 (ticket 21): the archive holds the exact-module resolve pipelines of both lighting paths, specialised and the all-lobes fallback (a scene of
             // one path is exercised by runners of the other; serve() asks for the all-lobes pipeline until the specialised one is final).
@@ -275,8 +306,8 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         // generator) plus the all-lobes overflow bin when the scene has more classes than the budget; while one is not
         // final the frame uses the union-served generic dispatch (a transient after a load, never a fallback pipeline).
         classTable_ = buildMaterialClassTable(store.materials(), classBudget_);
-        for (u32 i = 0; i < classTable_.count; ++i) servedBins_[i] = binPipeline(classTable_.masks[i], false);
-        servedOverflow_ = classTable_.overflow() ? binPipeline(MATERIAL_FEATURES_ALL, true) : pipe::INVALID_PIPELINE;
+        for (u32 i = 0; i < classTable_.count; ++i) servedBins_[i] = binPipeline(classTable_.masks[i], false, decalsApplied_);
+        servedOverflow_ = classTable_.overflow() ? binPipeline(MATERIAL_FEATURES_ALL, true, decalsApplied_) : pipe::INVALID_PIPELINE;
         if (pipelines_.harvesting()) (void)binPipeline(MATERIAL_FEATURES_ALL, true); // the archive holds the overflow bin of every scene
         if (classTable_.overflowClasses != loggedOverflowClasses_) {
             loggedOverflowClasses_ = classTable_.overflowClasses;
