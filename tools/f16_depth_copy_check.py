@@ -181,7 +181,23 @@ def main(argv=None):
     if sponza is None:
         print(f"{USAGE}\nerror: Sponza not found (set F16_SPONZA to assets/sponza/Sponza.gltf of the main checkout)", file=sys.stderr)
         return EXIT_USAGE
-    outdir = pathlib.Path(outdir)
+    try:
+        return run(binary, pathlib.Path(outdir), rig, control, sponza)
+    except Exception as error:  # a crash of the backend is an invalid run (3), never a failed gate (1)
+        reason = f"{type(error).__name__}: {error}"
+        print(f"depth-copy rig {rig}: backend crashed: {reason}", file=sys.stderr)
+        try:
+            pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
+            write_summary(outdir, {"rig": rig, "control": control, "exit": EXIT_INVALID, "returncode": None, "check_frames": [],
+                                   "absent_frames": [], "mismatches": [], "opaque_depth_bytes": None,
+                                   "opaque_depth_deferred_frames_total": None, "reason": reason})
+        except Exception as write_error:  # the exit status still says invalid; the runner then refuses the missing summary too
+            print(f"depth-copy: cannot write summary.json: {type(write_error).__name__}: {write_error}", file=sys.stderr)
+        return EXIT_INVALID
+
+
+def run(binary, outdir, rig, control, sponza):
+    """One renderer process and its verdict; any exception is turned into an invalid run by main."""
     outdir.mkdir(parents=True, exist_ok=True)
     command = build_command(binary, outdir, rig, control, sponza)
     log = outdir / "engine.log"

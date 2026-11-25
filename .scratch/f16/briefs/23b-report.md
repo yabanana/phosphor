@@ -65,3 +65,16 @@ f16_ticket_ready: lint, tidy, build f16-writer, build f16-writer-asan, ctest rel
 f16_ticket_ready 23b: GREEN at 27b4eef58b
 ```
 (release ctest 12 f16 tests incl. f16_depth_copy_check_python, asan phosphor_tests passed.)
+
+## Merge-review fix
+- **5de55d31 (crash of the backend is an invalid run).** `main` of `tools/f16_depth_copy_check.py` now delegates to `run()` inside
+  `try/except Exception`: any exception gives verdict 3, `summary.json` written (`reason` = `Type: text`, `returncode` null) and one stderr
+  line; `SystemExit` from the argument checks and the usage exits (2) are untouched. Tests added first in
+  `tools/test_f16_depth_copy_check.py`; they failed on the old code (5 errors, 30 tests run):
+  `test_crash_of_the_renderer_start_is_invalid` (three subtests: rig meshlet, rig overflow, overflow with control `meshlet-depth`, with
+  `PermissionError`), `test_oserror_is_invalid`, `test_exception_after_the_run_is_invalid` (an exception inside `judge`). After the fix all 30 pass.
+- **fbc88131 (nodiscard warning).** Chose to drop `[[nodiscard]]` from `OpaqueDepthCopy::addToGraph`: the copy ref is also available through
+  `texture()` (which consumers read), so the engine call only declares passes. Nothing weakened. `build/f16-ready/shaders.log`
+  (`tools/syntax_check_macos.sh`) now has 5 warnings, all pre-existing (none in 23b files); before it had 6, the sixth being
+  `engine_f16_glass.cpp:38:5`.
+- Full ready script run on each commit: GREEN at 5de55d31 and GREEN at fbc88131 (final).
