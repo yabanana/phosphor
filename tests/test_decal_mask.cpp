@@ -950,7 +950,7 @@ TEST_CASE("F16 37: cost-decals covers 25 % of a 1920x1080 frame with 64 decals o
 
 TEST_CASE("F16 37: the decal bench names, the declared environment and the unknown forms") {
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 5);
+    REQUIRE(names.size() == 22); // F16 ticket 38b1: 37's five, then the seventeen rigs of the decal stage
     CHECK(names[0] == "decal-mask-64");
     CHECK(names[1] == "decal-mask-near");
     CHECK(names[2] == "decal-mask-behind");

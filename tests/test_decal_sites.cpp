@@ -1,14 +1,23 @@
 // F16 ticket 38b1: the DECALS descriptors and the site rules.  Portable doctests (no GPU).  Every literal is typed from the ticket or the
 // brief, never produced by the code under test.
+#include "core/launch_options.h"
+#include "core/launch_options_f16.h"
+#include "null_texture_manager.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
+#include "renderer/decal_scene.h"
 #include "renderer/decal_sites.h"
+#include "renderer/gpu_scene.h"
+#include "renderer/scene_store.h"
+#include "scene/ecs.h"
+#include "testbench/decal_validation.h"
 
 #include <doctest/doctest.h>
 
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace phosphor;
 
@@ -181,6 +190,101 @@ TEST_CASE("F16 38b1: decalSitePlan, decalSitesReady and decalSiteUnsupportedReas
         CHECK(std::string(decalSiteUnsupportedReason(f)) == "--debug-material-module exact-all (exact-module resolve)");
         f.rows = false; // the reasons exist only while a row exists
         CHECK(decalSiteUnsupportedReason(f) == nullptr);
+    }
+}
+
+namespace {
+
+bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    std::vector<const char*> argv;
+    argv.reserve(args.size());
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+}
+
+// The frozen R command of brief 38b3 for `decal-footprint` (mode R, guide-albedo at frame 127) plus extra tokens before the report.
+std::vector<std::string> footprintRCommand(const std::vector<std::string>& extra) {
+    std::vector<std::string> a = {"--scene", "procedural", "--bench", "2", "--material-scenario", "decal-footprint", "--render-path", "visibility",
+                                  "--geometry-path", "mesh", "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep",
+                                  "--lighting-seed", "1", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--offscreen", "--rt", "on",
+                                  "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise",
+                                  "off", "--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", "guide-albedo"};
+    a.insert(a.end(), extra.begin(), extra.end());
+    a.push_back("--report");
+    a.push_back("out/report.json");
+    return a;
+}
+
+} // namespace
+
+TEST_CASE("F16 38b1: decalSiteFacts through a real SceneStore of decal-footprint and the frozen R command") {
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    test::NullTextureManager textures;
+    DecalValidation bench("decal-footprint");
+    bench.setup(ecs, scene, textures);
+    store.sync(ecs, scene);
+    REQUIRE(store.featureUnion() == 0u);
+
+    const auto plan = [&](const std::vector<std::string>& extra, DecalSiteFacts& facts) {
+        LaunchOptions o;
+        std::string error;
+        const bool ok = parseArgs(footprintRCommand(extra), o, error);
+        CAPTURE(error);
+        REQUIRE(ok);
+        facts = decalSiteFacts(true, store, o, true);
+        return decalSitePlan(facts);
+    };
+    {
+        DecalSiteFacts f;
+        const DecalSitePlan p = plan({}, f);
+        CHECK(f.rows);
+        CHECK(f.featureUnion == 0u);
+        CHECK_FALSE(f.materialBinning);
+        CHECK_FALSE(f.exactModuleAll);
+        CHECK(f.guides);
+        CHECK_FALSE(f.afterGuides);
+        CHECK(p.supported);
+        CHECK(p.requestResolve);
+        CHECK(p.requestGuides);
+        CHECK(decalSiteUnsupportedReason(f) == nullptr);
+    }
+    {
+        DecalSiteFacts f;
+        const DecalSitePlan p = plan({"--material-binning", "on"}, f);
+        CHECK(f.materialBinning);
+        CHECK_FALSE(p.supported);
+        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
+        CHECK(std::string(decalSiteUnsupportedReason(f)) == "--material-binning on (class pipelines)");
+    }
+    {
+        DecalSiteFacts f;
+        const DecalSitePlan p = plan({"--debug-decals-corrupt", "after-guides"}, f);
+        CHECK(f.afterGuides);
+        CHECK(p.supported);
+        CHECK(p.requestResolve);
+        CHECK_FALSE(p.requestGuides);
+    }
+    {
+        DecalSiteFacts f;
+        const DecalSitePlan p = plan({"--debug-material-module", "exact-all"}, f);
+        CHECK(f.exactModuleAll);
+        CHECK_FALSE(p.supported);
+        REQUIRE(decalSiteUnsupportedReason(f) != nullptr);
+        CHECK(std::string(decalSiteUnsupportedReason(f)) == "--debug-material-module exact-all (exact-module resolve)");
+    }
+    {   // the engine without a guides kernel (an unlit run) and without rows
+        LaunchOptions o;
+        std::string error;
+        REQUIRE(parseArgs(footprintRCommand({}), o, error));
+        const DecalSiteFacts noGuides = decalSiteFacts(true, store, o, false);
+        CHECK_FALSE(noGuides.guides);
+        CHECK_FALSE(decalSitePlan(noGuides).requestGuides);
+        CHECK(decalSitePlan(noGuides).requestResolve);
+        const DecalSiteFacts noRows = decalSiteFacts(false, store, o, true);
+        CHECK_FALSE(decalSitePlan(noRows).supported);
     }
 }
 
