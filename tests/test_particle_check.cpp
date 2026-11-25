@@ -183,8 +183,8 @@ ParticleCheckResult compare(const std::vector<GPUParticle>& gpu, const std::vect
     return compareParticlePool(in, cpu, cpuDrops);
 }
 
-std::string lineOf(const std::vector<GPUParticle>& gpu, const std::vector<GPUParticle>& cpu, std::vector<u64> gpuDrops = {0, 5},
-                   std::vector<u64> cpuDrops = {0, 5}, const std::vector<GPUEmitter>& emitters = twoEmitters()) {
+std::string lineOf(const std::vector<GPUParticle>& gpu, const std::vector<GPUParticle>& cpu, const std::vector<u64>& gpuDrops = {0, 5},
+                   const std::vector<u64>& cpuDrops = {0, 5}, const std::vector<GPUEmitter>& emitters = twoEmitters()) {
     return formatParticleCheck(compare(gpu, cpu, gpuDrops, cpuDrops, emitters, static_cast<u32>(gpu.size())));
 }
 
@@ -256,8 +256,8 @@ struct EngineRun {
 };
 
 // 31a's runEngineOrder with the twin, the counters and the check (the order of Engine::frame / syncF16Particles / checkF16Particles).
-EngineRun runEngine(const char* scenario, u32 frames, u32 finalFrame, u32 period, u32 corrupt = PARTICLE_CORRUPT_NONE, StandInDt standInDt = {},
-                    u32 keepFirst = 1, u32 keepLast = 0) {
+EngineRun runEngine(const char* scenario, u32 frames, u32 finalFrame, u32 period, u32 corrupt = PARTICLE_CORRUPT_NONE,
+                    const StandInDt& standInDt = {}, u32 keepFirst = 1, u32 keepLast = 0) {
     ECS ecs;
     GpuScene scene;
     test::NullTextureManager textures;
@@ -648,7 +648,7 @@ EntityID addPlain(ECS& ecs, float rate, u32 seed) {
     return e;
 }
 
-std::vector<u32> counterWords(u32 alive, u32 spawned, std::vector<u32> dropped, u32 written = 1u, i32 dropDelta = 0) {
+std::vector<u32> counterWords(u32 alive, u32 spawned, const std::vector<u32>& dropped, u32 written = 1u, i32 dropDelta = 0) {
     std::vector<u32> words(PARTICLE_COUNTER_WORDS, 0u);
     words[PARTICLE_COUNTER_ALIVE] = alive;
     words[PARTICLE_COUNTER_SPAWNED] = spawned;

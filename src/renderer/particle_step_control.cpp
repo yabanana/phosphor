@@ -28,6 +28,8 @@ void ParticleStepControl::reset() {
     stepIndex_ = 0;
     sourcePool_ = 0;
     stepPending_ = false;
+    if (twin_) twin_.emplace(twinCapacity_); // ticket 31b
+    droppedBySlot_.clear();
     setPresent(false);
 }
 
@@ -59,6 +61,11 @@ bool ParticleStepControl::sync(const ECS& ecs, bool active, bool pipelinesFinal,
 }
 
 void ParticleStepControl::recordSlot(u32 slot) {
+    if (twin_) { // ticket 31b: the CPU twin steps in every frame in which the pass is encoded (a dt = 0 frame writes nothing)
+        ParticleResim::Params params;
+        params.dt = stepDt_;
+        twin_->step(table_, params);
+    }
     if (slot < records_.size()) {
         records_[slot].valid = true;
         records_[slot].emitters = static_cast<u32>(table_.emitters().size());
@@ -79,13 +86,39 @@ bool ParticleStepControl::consume(u32 slot, std::span<const u32> words) {
     totals_.aliveLast = words[PARTICLE_COUNTER_ALIVE];
     totals_.spawnedTotal += words[PARTICLE_COUNTER_SPAWNED];
     totals_.droppedTotal += words[PARTICLE_COUNTER_DROPPED];
+    if (twin_) { // ticket 31b: only consistent frames reach this point
+        if (droppedBySlot_.size() < emitters) droppedBySlot_.resize(emitters, 0);
+        for (u32 e = 0; e < emitters; ++e) droppedBySlot_[e] += words[PARTICLE_COUNTER_HEADER + e];
+    }
     return true;
 }
 
-// Red commit of ticket 31b: inert bodies.
-void ParticleStepControl::enableTwin(u32) {}
-const ParticleResim* ParticleStepControl::twin() const { return nullptr; }
-std::vector<u64> ParticleStepControl::droppedBySlot(std::span<const std::span<const u32>>) const { return {}; }
+void ParticleStepControl::enableTwin(u32 capacity) {
+    twinCapacity_ = capacity;
+    twin_.emplace(capacity);
+}
+
+const ParticleResim* ParticleStepControl::twin() const { return twin_ ? &*twin_ : nullptr; }
+
+std::vector<u64> ParticleStepControl::droppedBySlot(std::span<const std::span<const u32>> slotWords) const {
+    if (!twin_) return {};
+    std::vector<u64> out = droppedBySlot_;
+    const size_t slots = std::min(records_.size(), slotWords.size());
+    for (size_t s = 0; s < slots; ++s) {
+        if (!records_[s].valid) continue;
+        // The acceptance of consume(): complete words, written, DROPPED equal to the sum of dropped[e].
+        const std::span<const u32> words = slotWords[s];
+        const u32 emitters = records_[s].emitters;
+        if (words.size() < static_cast<size_t>(PARTICLE_COUNTER_HEADER) + emitters || words.size() <= PARTICLE_COUNTER_WRITTEN) continue;
+        if (words[PARTICLE_COUNTER_WRITTEN] != 1u) continue;
+        u64 dropped = 0;
+        for (u32 e = 0; e < emitters; ++e) dropped += words[PARTICLE_COUNTER_HEADER + e];
+        if (dropped != words[PARTICLE_COUNTER_DROPPED]) continue;
+        if (out.size() < emitters) out.resize(emitters, 0);
+        for (u32 e = 0; e < emitters; ++e) out[e] += words[PARTICLE_COUNTER_HEADER + e];
+    }
+    return out;
+}
 
 GPUParticleParams ParticleStepControl::params(u32 capacity, u32 frameIndex) const {
     GPUParticleParams p;

@@ -97,6 +97,9 @@ private:
     u32                     sourcePool_ = 0;
     bool                    present_ = false;
     bool                    stepPending_ = false; // the last sync stepped and no recordSlot followed yet
+    std::optional<ParticleResim> twin_;           // ticket 31b (enableTwin)
+    u32                     twinCapacity_ = 0;
+    std::vector<u64>        droppedBySlot_;       // cumulative per emitter slot over the consumed frames (twin only)
 };
 
 } // namespace phosphor

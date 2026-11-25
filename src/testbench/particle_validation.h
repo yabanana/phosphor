@@ -27,6 +27,9 @@ namespace phosphor {
 //   particles-budget     one alpha emitter (BOX centre (0, 1.5, -4), half extent (4, 2, 2), rate 32768 /s, lifetime 2 s) in front of an
 //                        unlit backdrop 12 x 7 m at z = -3, camera (0, 1.5, 6) -> (0, 1.5, 0), capacity 65536; `/bg=1`: no emitter,
 //                        `/n=1048576`: rate 524288 /s and capacity 1048576 (each field at most once, not both).
+//   particles-pool/pause=1  (ticket 31b, particles-pool only, at most once) the same rig with TestBench::particlesPaused() true on frames
+//                        400-429: the engine passes dt = 0 to the emitter table and the step, the pool holds at step 400.  The CPU run
+//                        (runParticleRig, particle_resim_cli) is step-indexed and ignores the field.
 // Every material is unlit and opaque, environment 0, no light.
 //
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
@@ -46,6 +49,7 @@ struct ParticleRigSpec {
     bool                          bigPool = false; // /n=1048576
     u32                           capacity = 0;  // the capacity the rig's commands use (--particle-capacity)
     bool                          late = false;  // the emitters are created at frame 120 instead of at load
+    bool                          pause = false; // /pause=1 (particles-pool only, ticket 31b): frames 400-429 hold the clock
     bool                          script = false; // the E1 destroy / create script of the `pool` fixture
     std::vector<ParticleRigEmitter> emitters;
     glm::vec3                     cameraPosition{0.0f};
@@ -82,7 +86,8 @@ private:
 class ParticleValidation final : public TestBench {
 public:
     explicit ParticleValidation(std::string scenario);
-    /// The three names, optionally followed by `/bg=1` or `/n=1048576` on particles-budget (each at most once, not both).
+    /// The three names, optionally followed by `/bg=1` or `/n=1048576` on particles-budget (each at most once, not both) or by `/pause=1` on
+    /// particles-pool (ticket 31b, at most once).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
@@ -93,6 +98,10 @@ public:
     void teardown(ECS&, GpuScene&) override;
     /// Rule 6 of ticket 30: the number of steps executed so far, set by the engine before `update`.  The scripts key on it.
     void setSimulationStep(u64 n) override { step_ = n; }
+    /// Ticket 31b (review M5): `/pause=1` holds the particle clock on frames 400-429 (update calls 401-430).
+    [[nodiscard]] bool particlesPaused() const override {
+        return script_.spec().pause && updates_ > PauseFirstFrame && updates_ <= PauseFirstFrame + PauseFrames;
+    }
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-particle-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -102,6 +111,9 @@ public:
 
     /// The frame (0-based call of `update`) at which the late rig creates its emitters.
     static constexpr u32 LateCreationFrame = 120;
+    /// The pause window of `/pause=1`: frames 400-429 (after the step-keyed destroy / re-create of E1 at steps 300 / 301).
+    static constexpr u32 PauseFirstFrame = 400;
+    static constexpr u32 PauseFrames = 30;
     static constexpr float Step = 1.0f / 60.0f;
 
 private:
