@@ -173,6 +173,11 @@ PipelineDesc withVertexColor(const PipelineDesc& desc) {
     return out;
 }
 
+// F16 ticket 38b1, RED STUBS (the portable commit replaces them).
+u16 decalsConstantIndex() { return 0; }
+std::string decalModuleKernel(const std::string& name) { return name; }
+PipelineDesc withDecals(const PipelineDesc& desc) { return desc; }
+
 PipelineDesc withAllLobes(const PipelineDesc& desc) { return withMaterialFeatures(desc, MATERIAL_FEATURES_ALL); }
 
 PipelineDesc genericDesc(rg::Format color) {

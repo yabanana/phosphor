@@ -5,6 +5,8 @@
 #include "renderer/gpu_types.h"
 
 #include <span>
+#include <string>
+#include <string_view>
 
 namespace phosphor {
 struct FrameScene;
@@ -99,6 +101,18 @@ void setExactModuleAllScenes(bool all);
 /// F15 closure (COLOR_0): reserved constant VERTEX_COLOR (uint, index 27) = 1: the per-vertex colour stream is read and multiplied into the base colour.
 [[nodiscard]] u16 vertexColorConstantIndex();
 [[nodiscard]] PipelineDesc withVertexColor(const PipelineDesc& desc);
+/// F16 ticket 38b1: reserved constant DECALS (uint, index 29; shaders/variants.def): DECALS_APPLY (1) = constant decals are applied by the
+/// decal module's resolve and guides kernels.  Undefined => 0 => no decal code.
+[[nodiscard]] u16 decalsConstantIndex();
+/// The decal module (shaders/material_passes_decals.metal, namespace phx_decal): the kernels of ticket 38b1 live there only.
+inline constexpr std::string_view kDecalModulePrefix = "phx_decal::";
+/// `visibility_resolve`, `visibility_lit_resolve` and `material_lighting_guides` map to their decal-module name; ANY other name (an
+/// exact-module or already-prefixed name, `visibility_adaptive`, `visibility_tile`, a forward fragment) throws std::logic_error naming it
+/// (the exact module (38b2) and the raster sites (38c) are other tickets).
+[[nodiscard]] std::string decalModuleKernel(const std::string& name);
+/// `desc` with its first function mapped through decalModuleKernel and constant 29 = DECALS_APPLY (an existing constant 29 is replaced in
+/// place, the order of the other constants is kept).  The label is unchanged.
+[[nodiscard]] PipelineDesc withDecals(const PipelineDesc& desc);
 
 /// The reference / compile-fallback pipeline: constant 22 = every feature bit.  Distinct from
 /// `desc` itself, which (undefined => 0) has no extension lobes.
