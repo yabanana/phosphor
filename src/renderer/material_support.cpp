@@ -347,6 +347,9 @@ MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const 
                                     InputLabel::Ratified));
     if (desc.base.unlit)
         r.encodings.push_back(entry("unlit", table.unlit, "KHR_materials_unlit", InputLabel::Ratified));
+    // F16 (ticket 06): an encoding, not a feature (features mirror GPU constants); the approximation ids are the table's (ticket 03).
+    if (desc.base.alphaMode == MaterialAlphaMode::Blend)
+        r.encodings.push_back(entry("alpha_blend", table.alphaBlend, "alphaMode BLEND", InputLabel::Ratified));
     switch (info.transformStatus) {
         case TextureTransformStatus::None: break;
         case TextureTransformStatus::Uniform:

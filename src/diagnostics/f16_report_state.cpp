@@ -12,6 +12,11 @@ namespace {
 constexpr std::array<const char*, MEMORY_CATEGORY_COUNT> kMemoryCategoryKeys{
     "Geometry", "Textures", "Upload", "Transient", "RenderTargets", "Scene", "RayTracing", "Other",
 };
+// The reason of the transparency object: "" (effective), "forward path" or "off" (precedence: the option first).
+const char* transparencyReason(const LaunchOptions& o, bool visibilityPath) {
+    return !o.transparency ? "off" : !visibilityPath ? "forward path" : "";
+}
+
 static_assert(MEMORY_CATEGORY_COUNT == 8, "a new MemoryCategory needs a report key in f16_report_state.cpp");
 static_assert(static_cast<u32>(MemoryCategory::Geometry) == 0 && static_cast<u32>(MemoryCategory::RenderTargets) == 4 &&
                   static_cast<u32>(MemoryCategory::RayTracing) == 6 && static_cast<u32>(MemoryCategory::Other) == 7,
@@ -31,8 +36,10 @@ void fillF16ReportState(const LaunchOptions& o, const F16SceneFacts& facts, Benc
         TransparencyReport& t = report.transparency;
         t.present = true;
         t.requested = o.transparency;
-        t.reason = !o.transparency ? "off" : !facts.visibilityPath ? "forward path" : "";
+        t.reason = transparencyReason(o, facts.visibilityPath);
         t.effective = t.reason.empty();
+        t.blendedInstancesLast = facts.blendedInstances;     // F16 ticket 06: SceneStore::blendedInstanceCount()
+        t.heldBlendMaterialsLast = facts.heldBlendMaterials; // SceneStore::heldBlendMaterialCount()
         t.transmissionRequested = transmissionTransportName(o.transmission);
         t.transmissionEffective = transmissionTransportName(effectiveTransmission(o.transmission, facts.rtActive));
     }
@@ -60,6 +67,14 @@ void fillF16ReportState(const LaunchOptions& o, const F16SceneFacts& facts, Benc
         d.support = supportLevelName(entry.level); // the string of the materials JSON systems[].support
         d.approximation = entry.approximation;
     }
+}
+
+std::string f16OpaqueBlendWarning(const LaunchOptions& options, bool visibilityPath, u32 instances) {
+    if (instances == 0) return {};
+    const std::string reason = transparencyReason(options, visibilityPath);
+    if (reason.empty()) return {};
+    const char* cause = reason == "off" ? "--transparency off" : "legacy forward path";
+    return "blended materials rendered opaque: " + std::to_string(instances) + " instance(s) (" + cause + ")";
 }
 
 const char* f16MemoryCategoryKey(MemoryCategory category) {

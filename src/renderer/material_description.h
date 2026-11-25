@@ -25,10 +25,14 @@
 
 namespace phosphor {
 
-constexpr u32 MATERIAL_DESCRIPTION_VERSION = 1;
+// Version 2 (F16 ticket 06) adds `base.alphaMode`; version-1 files load unchanged (the mode is derived from the cutoff).
+constexpr u32 MATERIAL_DESCRIPTION_VERSION = 2;
 constexpr u32 MATERIAL_LAYER_MAX = 4;
 
 enum class TextureColorSpace : u8 { Linear, SRGB };
+
+/// glTF alphaMode.  Blend is composited by the Transparency pass (F16); Opaque and Mask are drawn by the opaque passes.
+enum class MaterialAlphaMode : u8 { Opaque, Mask, Blend };
 
 /// Channels of a texture a parameter is read from.  Gb = glTF
 /// metallicRoughness (G roughness, B metallic); Rgb also covers
@@ -83,6 +87,8 @@ struct BaseMaterial {
     float                occlusionStrength = 1.0f;
     std::array<float, 3> emissive{0.0f, 0.0f, 0.0f};
     float                alphaCutoff = 0.0f; // 0 = no alpha test
+    /// glTF alphaMode: `alphaCutoff > 0` exactly when Mask (validate()); Blend is composited by the Transparency pass (F16).
+    MaterialAlphaMode    alphaMode   = MaterialAlphaMode::Opaque;
     bool                 doubleSided = false;
     /// KHR_materials_unlit (F15 closure): the surface displays base colour x base colour texture
     /// and ignores every light and every other feature.  lowerUnlit() maps it onto the engine's
@@ -302,7 +308,8 @@ using MaterialDescriptionPtr = std::shared_ptr<const MaterialDescription>;
 
 /// Human-readable problems (empty = valid): ranges per specification and
 /// companion rules (volume needs transmission or a subsurface block, thin or
-/// volumetric; volumetric subsurface needs a volume; layer stack bounds).
+/// volumetric; volumetric subsurface needs a volume; layer stack bounds;
+/// `base.alphaCutoff > 0` exactly when `base.alphaMode` is Mask).
 /// `materialCount` (if known) bounds resolved layer material indices.
 [[nodiscard]] std::vector<std::string> validate(const MaterialDescription& desc,
                                                 u32 materialCount = ~0u);

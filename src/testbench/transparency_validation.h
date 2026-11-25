@@ -19,7 +19,7 @@ namespace phosphor {
 // through one centre, so the engine's back-to-front sort of ticket 11 ties) or screen-aligned quads (Q0..Q63 from an integer
 // generator).  1280x720, camera (0, 1, 5) looking at (0, 1, 0), vertical field of view 60 degrees, no lights (except the lit
 // `/light=1` variant), environment 0.  Every blended primitive is an instance of ONE shared unit-quad mesh with its own library
-// material (lowered unlit, MATERIAL_FLAG_BLEND set on the lowered record), so all instances of a rig fall in one SceneStore bucket
+// material (lowered unlit, authored with the description's alphaMode blend which sets MATERIAL_FLAG_BLEND), so all instances of a rig fall in one SceneStore bucket
 // and their slots follow entity creation order, which `--debug-oit-order` (TestBenchParams::oitOrder) controls.
 // Mirrored by tools/f16_keys/*.py (tests/test_transparency_validation.cpp compares the names).
 //

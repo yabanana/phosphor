@@ -130,6 +130,13 @@ public:
     /// material library.
     void sync(ECS& ecs, const GpuScene& scene);
 
+    /// F16 (ticket 06, directive R7): the BLEND gate, open by default.  While it is closed an edit that would newly set
+    /// MATERIAL_FLAG_BLEND on a material is held: the mirror record (and so the GPU record) stays without the bit and
+    /// heldBlendMaterialCount() counts the material.  Opening the gate applies every held edit in the next sync() (the
+    /// material is marked dirty in that sync).  Closing it never touches an applied record.  Materials present at a build
+    /// follow the gate state at build.  The setting is kept across clear() and rebuilds; this stores the state only.
+    void setBlendGate(bool open);
+
     // --- Mirror (slot space; what the GPU buffers must hold) -------------------
     [[nodiscard]] std::span<const GPUInstance>      instances() const;  // slotCapacity()
     [[nodiscard]] std::span<const GPUMaterial>      materials() const;
@@ -161,6 +168,16 @@ public:
     [[nodiscard]] u32 maxDepth() const; // 0 = no hierarchy
     /// True if any material is emissive (forward variant selection).
     [[nodiscard]] bool hasEmissive() const;
+    /// F16 (ticket 06): live materials (library included) whose mirror record has MATERIAL_FLAG_BLEND applied.  For the support
+    /// report and verify only: never a presence fact.
+    [[nodiscard]] u32 blendMaterialCount() const;
+    /// F16 (ticket 06): valid instance slots whose material has the BLEND bit applied.  THE presence fact of the transparency
+    /// work ("referenced blended instances, not library entries"); a held edit (gate closed) counts nothing.
+    [[nodiscard]] u32 blendedInstanceCount() const;
+    /// F16 (ticket 06): materials whose BLEND edit is held back by the closed gate.
+    [[nodiscard]] u32 heldBlendMaterialCount() const;
+    /// F16 (ticket 06): valid instance slots that reference a held material (computed on demand).
+    [[nodiscard]] u32 heldBlendInstanceCount() const;
     /// F15.1: OR of the feature bits (MaterialFeature bit values, unshifted) of
     /// the live materials; 0 for a scene without features (Sponza, benches).
     [[nodiscard]] u32 featureUnion() const;

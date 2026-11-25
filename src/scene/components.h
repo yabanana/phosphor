@@ -69,7 +69,8 @@ struct MaterialComponent {
     u32   emissiveTexIndex        = ~0u;
     glm::vec3 emissiveFactor{0.0f};
     float alphaCutoff = 0.0f;              // opaque by default; MASK materials opt in
-    bool  doubleSided             = false; // glTF doubleSided: no back-face culling, two-sided lighting
+    bool  blend       = false;             // glTF alphaMode BLEND: composited by the Transparency pass (F16)
+    bool  doubleSided            = false; // glTF doubleSided: no back-face culling, two-sided lighting
     // F15.1: extension data (every F15 feature block) as a
     // reference to a material description; only its feature blocks are read, the
     // fields above stay the base model.  Null = no features.  An edit swaps the

@@ -125,5 +125,77 @@ class PageTest(unittest.TestCase):
             page.main(["--run", str(c.REPO), "--corpus", str(c.REPO), "--page", str(c.REPO / "docs/page")])
 
 
+# F16 ticket 06 (OIT review m8): the repeatable --engine-arg of the corpus runner, needed by the `--transparency off` identity runs.
+class EngineArgTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = pathlib.Path(self.tmp.name)
+        corpus = self.folder / "corpus" / "ClearCoatTest" / "glTF"
+        corpus.mkdir(parents=True)
+        (corpus / "ClearCoatTest.gltf").write_text("{}")
+        self.corpus = self.folder / "corpus"
+        self.binary = self.folder / "phosphor"
+        self.binary.write_text("not a renderer")
+
+    def argv(self, **kwargs):
+        return c.capture_command(pathlib.Path("/b/phosphor"), self.corpus, "ClearCoatTest", pathlib.Path("/o"), **kwargs)
+
+    def test_without_engine_args_the_argv_is_today_s(self):
+        gltf = str(self.corpus / "ClearCoatTest" / "glTF" / "ClearCoatTest.gltf")
+        today = ["/b/phosphor", "--bench", "4", "--scene", gltf, "--corpus-rig", "0,0",
+                 "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir",
+                 "--gi", "off", "--reflections", "rt", "--ao", "off", "--lighting-denoise", "custom",
+                 "--post", "--tonemap", "aces", "--upscaler", "native", "--resolution", "1024x768",
+                 "--warmup", "48", "--frames", "48", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing",
+                 "--pipeline-sync",
+                 "--capture", "/o/engine.png", "--report", "/o/report.json"]
+        self.assertEqual(self.argv(), today)
+        self.assertEqual(self.argv(engine_args=()), today)
+
+    def test_engine_args_sit_right_before_capture(self):
+        plain = self.argv()
+        command = self.argv(engine_args=["--transparency", "off"])
+        at = command.index("--capture")
+        self.assertEqual(command[at - 2:at], ["--transparency", "off"])
+        self.assertEqual(command[at - 3], "--pipeline-sync")
+        self.assertEqual(command[:at - 2] + command[at:], plain)
+        validation = self.argv(validation=True, engine_args=["--transparency", "off"])
+        self.assertEqual(validation[-1], "--no-pipeline-archive")
+        self.assertGreater(validation.index("--no-pipeline-archive"), validation.index("--report"))
+
+    def test_parser_collects_the_repeatable_option(self):
+        parser = c.build_parser()
+        self.assertEqual(parser.parse_args(["--run"]).engine_arg, [])
+        args = parser.parse_args(["--run", "--engine-arg=--transparency", "--engine-arg=off"])
+        self.assertEqual(args.engine_arg, ["--transparency", "off"])
+
+    def test_the_summary_records_the_engine_args(self):
+        import types
+        out = self.folder / "summary.json"
+        c.write_summary(out, [], types.SimpleNamespace(binary=self.binary, engine_arg=["--transparency", "off"]))
+        self.assertEqual(json.loads(out.read_text())["engine_args"], ["--transparency", "off"])
+        c.write_summary(out, [], types.SimpleNamespace(binary=self.binary, engine_arg=[]))
+        self.assertEqual(json.loads(out.read_text())["engine_args"], [])
+
+    def test_run_models_forwards_the_engine_args_to_run_one(self):
+        import types
+        seen = []
+
+        def fake_run_one(binary, corpus, name, folder, timeout, validation=False, harvest=None, engine_args=()):
+            seen.append((name, list(engine_args)))
+            return {"model": name, "status": "rendered", "reason": None}
+
+        original_run_one, original_ps = c.run_one, c.running_gpu_processes
+        c.run_one, c.running_gpu_processes = fake_run_one, lambda ps_output=None: []
+        self.addCleanup(setattr, c, "run_one", original_run_one)
+        self.addCleanup(setattr, c, "running_gpu_processes", original_ps)
+        args = types.SimpleNamespace(corpus=self.corpus, out=self.folder / "out", binary=self.binary, gpu_lock=self.folder / "gpu.lock",
+                                     wait_busy_minutes=0, timeout=1.0, engine_arg=["--transparency", "off"])
+        records = c.run_models(args, ["ClearCoatTest"], "run")
+        self.assertEqual(seen, [("ClearCoatTest", ["--transparency", "off"])])
+        self.assertEqual(records[0]["status"], "rendered")
+
+
 if __name__ == "__main__":
     unittest.main()

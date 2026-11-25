@@ -126,9 +126,11 @@ u32 planeCountOf(std::string_view base) {
     return 0;
 }
 
-// One library material: unlit rigs lower the description onto the emission path (lowerUnlit, as the glTF loader does for
-// KHR_materials_unlit); the lit variant keeps the base colour.  `blend` sets MATERIAL_FLAG_BLEND on the lowered record (ticket 06
-// replaces this line by the description's alphaMode).
+// One library material, authored as a description (F16 ticket 06, directive R5): unlit rigs are lowered onto the emission path by
+// GpuScene::setMaterialDescription (lowerUnlit, as the glTF loader does for KHR_materials_unlit); the lit variant keeps the base
+// colour.  `blend` is the description's alphaMode, which sets MATERIAL_FLAG_BLEND on the record.  The scene is given a placeholder
+// record first (addMaterial stores a record as given) and the description route fills it: the base fields, the double-sided /
+// unlit / blend bits and the slot defaults (INVALID_TEXTURE_INDEX: nothing registered setBaseTextureDefaults on a rig scene).
 u32 addLibraryMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, float alpha, bool lit, bool blend) {
     MaterialDescription d;
     d.base.baseColor = {colour.x, colour.y, colour.z, alpha};
@@ -136,19 +138,12 @@ u32 addLibraryMaterial(GpuScene& scene, const std::string& name, glm::vec3 colou
     d.base.roughness = 1.0f;
     d.base.doubleSided = true;
     d.base.unlit = !lit;
-    lowerUnlit(d);
-    GPUMaterial g{};
-    for (size_t i = 0; i < 4; ++i) g.baseColor[i] = d.base.baseColor[i];
-    g.metallic = d.base.metallic;
-    g.roughness = d.base.roughness;
-    g.normalScale = d.base.normalScale;
-    g.occlusionStrength = d.base.occlusionStrength;
-    g.baseColorTex = g.normalTex = g.metallicRoughnessTex = g.occlusionTex = g.emissiveTex = INVALID_TEXTURE_INDEX; // the exact shader fallbacks
-    for (size_t i = 0; i < 3; ++i) g.emissive[i] = std::max(0.0f, d.base.emissive[i]);
-    g.alphaCutoff = d.base.alphaCutoff;
-    g.flags = MATERIAL_FLAG_DOUBLE_SIDED | (lit ? 0u : MATERIAL_FLAG_UNLIT) | (blend ? MATERIAL_FLAG_BLEND : 0u);
-    g.extensionIndex = MATERIAL_EXTENSION_INVALID;
-    return scene.addMaterial(g, std::move(d), name, MaterialSupportReport{});
+    d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
 }
 
 MeshData unitQuad() {

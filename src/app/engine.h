@@ -107,6 +107,8 @@ private:
     void addF16OitPasses(u32 width, u32 height);
     /// After waitIdle(): prints `IMAGEBLOCK probe | PASS|FAIL`; false = FAIL (exit 1).
     [[nodiscard]] bool finishF16Oit();
+    /// F16 ticket 06: once per loaded scene, after the store's load sync: warns when blended materials will be drawn opaque.
+    void warnF16OpaqueBlend();
     // F16 section: oit end
     /// Simulate and render one frame; false if nothing was presented.
     bool frame(float dt);
