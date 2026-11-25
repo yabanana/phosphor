@@ -368,7 +368,7 @@ float lowestOfRestingRun(bool strict, float below, u32 steps) {
     q.lifetime = 1.0e6f;
     q.size = kRadius;
     q.emitter = particleEmitterWord(0, 0);
-    float lowest = q.position[1];
+    float lowest = std::numeric_limits<float>::max(); // the placement itself is not a step result
     for (u32 n = 0; n < steps; ++n) {
         const V3 p0{q.position[0], q.position[1], q.position[2]};
         if (!particleIntegrate(q, e, 0.0f, -9.81f, 0.0f, kDt)) break;
@@ -886,6 +886,48 @@ TEST_CASE("F16 34 h: Particle step reads the copy and the guide with generated b
         CHECK(before == static_cast<u32>(rg::StageDispatch));
         CHECK((after & static_cast<u32>(rg::StageDispatch)) != 0u);
     }
+}
+
+// ---- i: the collided counter -----------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 34 i: consume accumulates counter word 6 and only for consistent words") {
+    ECS ecs;
+    const EntityID e = ecs.createEntity();
+    ParticleEmitterComponent emitter;
+    emitter.rate = 60.0f;
+    ecs.addComponent(e, ParticleEmitterComponent(emitter));
+    ParticleStepControl control(3);
+    std::vector<u32> words(PARTICLE_COUNTER_WORDS, 0u);
+
+    REQUIRE(control.sync(ecs, true, true, kDt, 0));
+    control.recordSlot(0);
+    words[PARTICLE_COUNTER_WRITTEN] = 1u;
+    words[6] = 5u;
+    CHECK(control.consume(0, words));
+    CHECK(control.totals().collidedTotal == 5u);
+
+    // Not written: inconsistent, adds nothing.
+    REQUIRE(control.sync(ecs, true, true, kDt, 1));
+    control.recordSlot(0);
+    words[PARTICLE_COUNTER_WRITTEN] = 0u;
+    CHECK_FALSE(control.consume(0, words));
+    CHECK(control.totals().collidedTotal == 5u);
+
+    // DROPPED differs from the sum of dropped[e]: inconsistent, adds nothing.
+    REQUIRE(control.sync(ecs, true, true, kDt, 2));
+    control.recordSlot(0);
+    words[PARTICLE_COUNTER_WRITTEN] = 1u;
+    words[PARTICLE_COUNTER_DROPPED] = 3u;
+    CHECK_FALSE(control.consume(0, words));
+    CHECK(control.totals().collidedTotal == 5u);
+
+    // Consistent again: 5 + 2.
+    REQUIRE(control.sync(ecs, true, true, kDt, 3));
+    control.recordSlot(0);
+    words[PARTICLE_COUNTER_DROPPED] = 0u;
+    words[6] = 2u;
+    CHECK(control.consume(0, words));
+    CHECK(control.totals().collidedTotal == 7u);
 }
 
 // ---- j: the kernel text --------------------------------------------------------------------------------------------------------------

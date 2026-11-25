@@ -342,7 +342,40 @@ ParticleRigRun runParticleRig(std::string_view scenario, u64 steps, u32 seedOffs
     return run;
 }
 
-// RED STUB.
-ParticleRigRun runParticleRigWith(std::string_view, u64, const ParticleRigRunOptions&, const std::function<void(u64, const ParticleResim&)>&) { return {}; }
+// Ticket 34: runParticleRig with the options (its body copied; the spec's emitters get `restitution` before the script is built).
+ParticleRigRun runParticleRigWith(std::string_view scenario, u64 steps, const ParticleRigRunOptions& options,
+                                  const std::function<void(u64, const ParticleResim&)>& perStep) {
+    ParticleRigSpec spec = ParticleValidation::spec(scenario);
+    if (options.restitution >= 0.0f)
+        for (ParticleRigEmitter& r : spec.emitters) r.component.restitution = options.restitution;
+    ParticleRigScript script(std::move(spec), options.seedOffset);
+    ECS ecs;
+    EmitterTable table;
+    ParticleResim sim(script.spec().capacity);
+    script.createEmitters(ecs); // every rig, the late one included, before step 0
+    ParticleResim::Params params;
+    params.dt = ParticleValidation::Step;
+    params.collider = options.collider;
+    for (u64 n = 0; n < steps; ++n) {
+        script.beforeStep(ecs, n);
+        table.sync(ecs, ParticleValidation::Step);
+        ecs.endFrame();
+        sim.step(table, params);
+        if (perStep) perStep(n, sim);
+    }
+    ParticleRigRun run;
+    run.capacity = sim.capacity();
+    run.steps = steps;
+    run.alive = sim.alive();
+    for (u32 slot = 0; slot < sim.counterSlots(); ++slot) {
+        const ParticleResim::Counters c = sim.counters(slot);
+        run.counters.push_back(c);
+        run.spawned += c.spawned;
+        run.dropped += c.dropped;
+        run.died += c.died;
+    }
+    run.pool.assign(sim.pool().begin(), sim.pool().end());
+    return run;
+}
 
 } // namespace phosphor

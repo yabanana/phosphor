@@ -1,5 +1,6 @@
 #include "renderer/particle_step_control.h"
 
+#include "renderer/particle_collide.h"
 #include "renderer/particle_layout.h"
 #include "renderer/particle_resim.h"
 #include "scene/components.h"
@@ -86,6 +87,7 @@ bool ParticleStepControl::consume(u32 slot, std::span<const u32> words) {
     totals_.aliveLast = words[PARTICLE_COUNTER_ALIVE];
     totals_.spawnedTotal += words[PARTICLE_COUNTER_SPAWNED];
     totals_.droppedTotal += words[PARTICLE_COUNTER_DROPPED];
+    totals_.collidedTotal += words[PARTICLE_COUNTER_COLLIDED];
     if (twin_) { // ticket 31b: only consistent frames reach this point
         if (droppedBySlot_.size() < emitters) droppedBySlot_.resize(emitters, 0);
         for (u32 e = 0; e < emitters; ++e) droppedBySlot_[e] += words[PARTICLE_COUNTER_HEADER + e];

@@ -1,10 +1,21 @@
 #include "renderer/particle_resim.h"
 
+#include "renderer/particle_collide.h"
 #include "renderer/particle_math.h"
 
 #include <algorithm>
 
 namespace phosphor {
+
+namespace {
+
+// Ticket 34: rules 4-5 against the analytic plane; `before` is the particle as it was before the step (p0 = its position).
+void collideWithPlane(GPUParticle& p, const GPUParticle& before, const GPUEmitter& e, const PlaneCollider& plane, float dt) {
+    if (particleCollidePlane(before.position, p.position, p.velocity, p.size, plane.height, e.restitution, e.collisionThickness, dt))
+        p.flags |= PARTICLE_FLAG_BOUNCED;
+}
+
+} // namespace
 
 ParticleResim::ParticleResim(u32 capacity) : pool_(capacity) {}
 
@@ -22,6 +33,7 @@ void ParticleResim::step(std::span<const GPUEmitter> emitters, const Params& par
         const u32 slot = particleEmitterSlot(p.emitter);
         const GPUEmitter& e = slot < emitters.size() ? emitters[slot] : kNoEmitter;
         if (particleIntegrate(p, e, params.gravity[0], params.gravity[1], params.gravity[2], params.dt)) {
+            if (params.collider != nullptr && (e.flags & EMITTER_FLAG_COLLIDE_DEPTH) != 0u) collideWithPlane(p, pool_[i], e, *params.collider, params.dt); // ticket 34
             pool_[write++] = p;
         } else {
             if (counters_.size() <= slot) counters_.resize(slot + 1u);
