@@ -3,6 +3,12 @@
 # exists.
 target_sources(phosphor_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../test_particle_step.cpp)
 
+# The CPU reference of the particle step on the `pool` fixture of ticket 30 (drops 0 + 205 + 2793 = 2998, 30-report.md).
+add_test(NAME particle_resim_cli_pool COMMAND particle_resim_cli --scenario particles-pool --steps 600)
+set_tests_properties(particle_resim_cli_pool PROPERTIES
+    PASS_REGULAR_EXPRESSION "TOTALS steps 600 capacity 4096 alive [0-9]+ spawned [0-9]+ dropped 2998 died [0-9]+"
+    LABELS "f16;31a" TIMEOUT 300)
+
 # W4-R4: the four shared maths headers in one MSL translation unit (never part of the metallib), warnings are errors.
 find_program(PHOSPHOR_XCRUN xcrun)
 if(APPLE AND PHOSPHOR_XCRUN)

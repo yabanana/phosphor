@@ -62,6 +62,10 @@ public:
     /// Per-frame update (animations, rotations, etc.).
     virtual void update(float dt, ECS& ecs) = 0;
 
+    /// F16 ticket 31a (step contract rule 6 of ticket 30): the number of particle steps executed so far, set by the engine before
+    /// every `update`.  A bench that scripts its emitters keys the script on it (not on the frame, which held frames shift).
+    virtual void setSimulationStep(u64 step) { (void)step; }
+
     /// Remove all entities created by this bench and release GPU resources.
     virtual void teardown(ECS& ecs, GpuScene& gpuScene) = 0;
 

@@ -5,6 +5,7 @@
 // Parsing and refusals only: no rendering code reads these fields in this ticket.
 
 #include "core/launch_options_f16.h"
+#include "testbench/particle_validation.h"
 #include "testbench/transparency_validation.h"
 
 #include <array>
@@ -288,6 +289,8 @@ bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget)
 
 // ---- F16 section: particles begin ------------------------------------------------------------------------------------------
 // --particles, --particle-capacity, --particle-sort, --debug-particles, --debug-particles-corrupt, --debug-particles-dump.
+
+bool isParticleBenchScenario(std::string_view scenario) { return ParticleValidation::validScenario(scenario); }
 
 constexpr std::array<NamedValue, 5> kParticleCorrupt{{
     {"order", PARTICLE_CORRUPT_ORDER},
