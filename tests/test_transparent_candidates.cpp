@@ -14,12 +14,16 @@
 #include "renderer/transparent_list.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
+#include "testbench/testbench.h"
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
+#include <memory>
+#include <random>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -176,6 +180,232 @@ struct World {
     SceneStore store;
     test::NullTextureManager textures;
 };
+
+bool sameList(const MeshletListRef& a, const MeshletListRef& b) {
+    if (a.total != b.total || a.list.size() != b.list.size()) return false;
+    for (size_t i = 0; i < a.list.size(); ++i)
+        if (a.list[i].slot != b.list[i].slot || a.list[i].meshlet != b.list[i].meshlet) return false;
+    for (u32 c = 0; c < 3; ++c)
+        if (!sameRange(a.ranges[c], b.ranges[c].first, b.ranges[c].count, b.ranges[c].cullClass, b.ranges[c].phase)) return false;
+    return true;
+}
+
+// --- random scenes: 4 meshes of 1-4 meshlets, the four material kinds ------------------------------------------------------
+struct SceneData {
+    std::vector<GPUInstance> instances;
+    std::array<GPUMeshInfo, 4> meshes{};
+    std::array<GPUMaterial, 4> materials{};
+    std::vector<u32> sceneFlags;
+    u32 slotCount = 0;
+};
+
+SceneData makeScene(std::mt19937& rng, u32 slots) {
+    SceneData d;
+    d.slotCount = slots;
+    u32 offset = 0;
+    for (GPUMeshInfo& m : d.meshes) {
+        m.meshletCount = 1u + static_cast<u32>(rng() % 4u);
+        m.meshletOffset = offset;
+        offset += m.meshletCount;
+    }
+    d.materials[0].flags = 0u;
+    d.materials[1].flags = MATERIAL_FLAG_BLEND;
+    d.materials[2].flags = MATERIAL_FLAG_BLEND | MATERIAL_FLAG_DOUBLE_SIDED;
+    d.materials[3].flags = MATERIAL_FLAG_DOUBLE_SIDED;
+    d.instances.assign(slots, GPUInstance{});
+    d.sceneFlags.assign(slots, 0u);
+    for (u32 s = 0; s < slots; ++s) {
+        GPUInstance& in = d.instances[s];
+        in.meshIndex = static_cast<u32>(rng() % 4u);
+        in.materialIndex = static_cast<u32>(rng() % 4u);
+        in.flags = 0u;
+        if (rng() % 100u < 80u) in.flags |= INSTANCE_FLAG_VALID;
+        if (rng() % 100u < 30u) in.flags |= INSTANCE_FLAG_MIRRORED;
+        d.sceneFlags[s] = rng() % 100u < 70u ? 1u : 0u;
+    }
+    return d;
+}
+
+MeshletSplitRef splitOf(const SceneData& d, u32 bits) {
+    return buildSplitCandidatesReference(d.instances, d.meshes, d.materials, d.sceneFlags, d.slotCount, bits);
+}
+
+bool slotKept(const SceneData& d, u32 s) { return (d.sceneFlags[s] & 1u) != 0u && (d.instances[s].flags & INSTANCE_FLAG_VALID) != 0u; }
+
+bool slotBlended(const SceneData& d, u32 s) { return (d.materials[d.instances[s].materialIndex].flags & MATERIAL_FLAG_BLEND) != 0u; }
+
+// --- test-local sequential emulation of the three kernels of shaders/meshlet_transparent.metal, statement for statement ----------
+struct Weight {
+    u32 w = 0, cls = 0;
+    bool transparent = false;
+};
+
+Weight splitWeight(const SceneData& d, u32 slot) {
+    Weight r;
+    if (slot >= d.slotCount || (d.sceneFlags[slot] & 1u) == 0u) return r;
+    const GPUInstance& in = d.instances[slot];
+    if ((in.flags & INSTANCE_FLAG_VALID) == 0u) return r;
+    const u32 materialFlags = d.materials[in.materialIndex].flags;
+    r.cls = candidateCullClass(in.flags, materialFlags);
+    r.transparent = candidateTransparent(materialFlags, 1u); // kTransparency of the specialised pipeline
+    r.w = std::min(d.meshes[in.meshIndex].meshletCount, MESHLET_MAX_PER_MESH);
+    return r;
+}
+
+struct Variant {
+    bool badTransparentOffset = false; // control: the transparent group offset read at [gid]
+    bool opaqueOnlyGate = false;       // control: the gate ignores the transparent overflow
+};
+
+struct Emu {
+    std::vector<GPUMeshletCandidate> cand, tcand;
+    std::array<GPUMeshletDrawRange, 6> ranges{};
+    std::vector<u32> args = std::vector<u32>(MESHLET_ARGS_WORDS, 0u);
+    std::array<u32, 6> tArgs{};
+    GPUMeshletDrawRange tRange{};
+    u32 gate = 0, candidates = 0, overflow = 0;
+    GPUTransparentCounters tc{};
+    std::vector<u32> sums;
+};
+
+Emu emulate(const SceneData& d, u32 capacity, u32 corruptId, const Variant& variant) {
+    Emu e;
+    const u32 groups = std::max(1u, (d.slotCount + MESHLET_SCAN_GROUP - 1u) / MESHLET_SCAN_GROUP);
+    e.sums.assign(static_cast<size_t>(groups) * 5u, 0xDEADBEEFu);
+    // count
+    for (u32 gid = 0; gid < groups; ++gid) {
+        std::array<u32, 4> chan{};
+        for (u32 t = 0; t < MESHLET_SCAN_GROUP; ++t) {
+            const Weight w = splitWeight(d, gid * MESHLET_SCAN_GROUP + t);
+            chan[w.transparent ? 3u : w.cls] += w.w;
+        }
+        for (u32 c = 0; c < 4u; ++c) e.sums[c < 3u ? gid * 3u + c : groups * 3u + gid] = chan[c];
+    }
+    // scan
+    std::array<u32, 3> total{};
+    for (u32 g = 0; g < groups; ++g)
+        for (u32 c = 0; c < 3u; ++c) {
+            const u32 v = e.sums[g * 3u + c];
+            e.sums[g * 3u + c] = total[c];
+            total[c] += v;
+        }
+    u32 tTotal = 0;
+    for (u32 g = 0; g < groups; ++g) {
+        const u32 v = e.sums[groups * 3u + g];
+        e.sums[groups * 3u + g] = tTotal;
+        tTotal += v;
+    }
+    {
+        const TcU64 opaque = TcU64(total[0]) + TcU64(total[1]) + TcU64(total[2]);
+        const u32 tCapacity = candidateTransparentCapacity(capacity, corruptId);
+        const bool overflow = variant.opaqueOnlyGate ? opaque > TcU64(capacity)
+                                                     : candidateListsOverflow(opaque, tTotal, capacity, tCapacity);
+        u32 first = 0u;
+        for (u32 c = 0; c < 3u; ++c) {
+            const u32 count = overflow ? 0u : total[c];
+            e.ranges[c] = GPUMeshletDrawRange{first, count, c, MESHLET_PHASE_A};
+            e.args[c * 3u + 0u] = candidateObjectGroups(count);
+            e.args[c * 3u + 1u] = 1u;
+            e.args[c * 3u + 2u] = 1u;
+            e.args[MESHLET_ARGS_DIRECT + c * 3u + 0u] = candidateDirectGridX(count);
+            e.args[MESHLET_ARGS_DIRECT + c * 3u + 1u] = candidateDirectGridY(count);
+            e.args[MESHLET_ARGS_DIRECT + c * 3u + 2u] = 1u;
+            e.ranges[3u + c] = GPUMeshletDrawRange{0u, 0u, c, MESHLET_PHASE_B};
+            e.args[(3u + c) * 3u + 0u] = 0u;
+            e.args[(3u + c) * 3u + 1u] = 1u;
+            e.args[(3u + c) * 3u + 2u] = 1u;
+            first += count;
+        }
+        const u32 tCount = overflow ? 0u : tTotal;
+        e.tRange = GPUMeshletDrawRange{0u, tCount, TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A};
+        e.tArgs[0] = candidateObjectGroups(tCount);
+        e.tArgs[1] = 1u;
+        e.tArgs[2] = 1u;
+        e.tArgs[TRANSPARENT_ARGS_DIRECT + 0u] = candidateDirectGridX(tCount);
+        e.tArgs[TRANSPARENT_ARGS_DIRECT + 1u] = candidateDirectGridY(tCount);
+        e.tArgs[TRANSPARENT_ARGS_DIRECT + 2u] = 1u;
+        e.gate = overflow ? 1u : 0u;
+        e.candidates = overflow ? 0u : static_cast<u32>(opaque);
+        e.overflow = overflow ? 1u : 0u;
+        e.tc.candidates = tCount;
+        e.tc.overflow = candidateTransparentOverflow(tTotal, tCapacity) ? 1u : 0u;
+    }
+    // write
+    e.cand.assign(capacity, GPUMeshletCandidate{0xFFFFFFFFu, 0xFFFFFFFFu});
+    e.tcand.assign(capacity, GPUMeshletCandidate{0xFFFFFFFFu, 0xFFFFFFFFu});
+    for (u32 gid = 0; gid < groups; ++gid) {
+        std::array<u32, 4> run{};
+        for (u32 t = 0; t < MESHLET_SCAN_GROUP; ++t) {
+            const u32 tid = gid * MESHLET_SCAN_GROUP + t;
+            const Weight w = splitWeight(d, tid);
+            const u32 channel = w.transparent ? 3u : w.cls;
+            const u32 mine = run[channel]; // exclusive prefix of the slot's channel over the lower slots of its group
+            run[channel] += w.w;
+            if (w.w == 0u || e.gate != 0u) continue;
+            const u32 first = d.meshes[d.instances[tid].meshIndex].meshletOffset;
+            auto place = [&](std::vector<GPUMeshletCandidate>& list, u32 pos) {
+                if (u64{pos} + u64{w.w} > u64{capacity}) return; // never written out of bounds
+                for (u32 j = 0; j < w.w; ++j) list[pos + j] = GPUMeshletCandidate{tid, first + j};
+                if (corruptId == MESHLET_CORRUPT_ID && pos == 0u) {
+                    list[0] = w.w > 1u ? GPUMeshletCandidate{tid, first + 1u}
+                                       : GPUMeshletCandidate{tid + 1u < d.slotCount ? tid + 1u : 0u, first};
+                }
+            };
+            if (w.transparent) {
+                const u32 offsetIndex = variant.badTransparentOffset ? gid : groups * 3u + gid;
+                place(e.tcand, e.sums[offsetIndex] + mine);
+            } else {
+                place(e.cand, e.ranges[w.cls].first + e.sums[gid * 3u + w.cls] + mine);
+            }
+        }
+    }
+    return e;
+}
+
+u32 totalMeshlets(const SceneData& d) {
+    u32 n = 0;
+    for (u32 s = 0; s < d.slotCount; ++s) n += splitWeight(d, s).w;
+    return n;
+}
+
+// The `id` corruption as the kernel applies it to entry 0 of a list, typed again here.
+GPUMeshletCandidate corruptedEntry0(const SceneData& d, const GPUMeshletCandidate& ref) {
+    const u32 w = d.meshes[d.instances[ref.slot].meshIndex].meshletCount;
+    if (w > 1u) return {ref.slot, ref.meshlet + 1u};
+    return {ref.slot + 1u < d.slotCount ? ref.slot + 1u : 0u, ref.meshlet};
+}
+
+bool sameEntry(const GPUMeshletCandidate& a, const GPUMeshletCandidate& b) { return a.slot == b.slot && a.meshlet == b.meshlet; }
+
+// T8: the identity loop of one bench (06's every-bench loop).  True when the rules are false on every frame and the split
+// equals the base reference byte for byte.
+bool identityHolds(std::unique_ptr<TestBench> bench) {
+    ECS ecs;
+    GpuScene scene;
+    test::NullTextureManager textures;
+    SceneStore store;
+    bench->setup(ecs, scene, textures);
+    store.sync(ecs, scene);
+    ecs.endFrame();
+    bool holds = true;
+    for (int f = 0; f < 4; ++f) {
+        if (f > 0) {
+            bench->update(1.0f / 60.0f, ecs);
+            store.sync(ecs, scene);
+        }
+        const TransparentListFacts facts = transparentListFacts(true, true, store);
+        holds = holds && !transparentKernelsWanted(facts) && !transparentListWanted(facts);
+        const std::vector<u32> visible(store.slotCapacity(), 1u);
+        const MeshletSplitRef split = buildSplitCandidatesReference(store.instances(), scene.meshInfos(), store.materials(), visible,
+                                                                    store.slotCapacity(), TRANSPARENT_LIST_BITS);
+        const MeshletListRef base =
+            buildCandidatesReference(store.instances(), scene.meshInfos(), store.materials(), visible, store.slotCapacity());
+        holds = holds && split.transparent.list.empty() && sameList(split.opaque, base);
+        if (f > 0) ecs.endFrame();
+    }
+    bench->teardown(ecs, scene);
+    return holds;
+}
 
 } // namespace
 
@@ -377,4 +607,210 @@ TEST_CASE("F16 08 T10: the staging rule runs the list only on self-check runs") 
     for (const u32 debugMeshlets : {0u, 1u, 1000u}) CHECK_FALSE(transparentListRuns(off, debugMeshlets));
     // Control: an unstaged rule (wanted alone) is true for debugMeshlets == 0.
     CHECK(transparentListWanted(on));
+}
+
+TEST_CASE("F16 08 T3: property, the split of 10000 random scenes against the unsplit reference") {
+    std::mt19937 rng(8);
+    for (int iteration = 0; iteration < 10000; ++iteration) {
+        CAPTURE(iteration);
+        const SceneData d = makeScene(rng, 1u + static_cast<u32>(rng() % 64u));
+        const MeshletListRef unsplit = buildCandidatesReference(d.instances, d.meshes, d.materials, d.sceneFlags, d.slotCount);
+        const MeshletSplitRef plain = splitOf(d, 0u);
+        REQUIRE(sameList(plain.opaque, unsplit));
+        REQUIRE(plain.transparent.list.empty());
+        REQUIRE(plain.transparent.total == 0);
+
+        const MeshletSplitRef s = splitOf(d, TRANSPARENT_LIST_BITS);
+        std::vector<GPUMeshletCandidate> expectedOpaque;
+        for (const GPUMeshletCandidate& c : unsplit.list)
+            if (!slotBlended(d, c.slot)) expectedOpaque.push_back(c);
+        std::vector<GPUMeshletCandidate> expectedTransparent;
+        for (u32 slot = 0; slot < d.slotCount; ++slot) {
+            if (!slotKept(d, slot) || !slotBlended(d, slot)) continue;
+            const GPUMeshInfo& mesh = d.meshes[d.instances[slot].meshIndex];
+            for (u32 j = 0; j < mesh.meshletCount; ++j) expectedTransparent.push_back({slot, mesh.meshletOffset + j});
+        }
+        REQUIRE(s.opaque.list.size() == expectedOpaque.size());
+        for (size_t i = 0; i < expectedOpaque.size(); ++i) REQUIRE(sameEntry(s.opaque.list[i], expectedOpaque[i]));
+        REQUIRE(s.transparent.list.size() == expectedTransparent.size());
+        for (size_t i = 0; i < expectedTransparent.size(); ++i) REQUIRE(sameEntry(s.transparent.list[i], expectedTransparent[i]));
+        REQUIRE(s.opaque.total + s.transparent.total == unsplit.total);
+        REQUIRE(s.opaque.total == expectedOpaque.size());
+        REQUIRE(s.transparent.total == expectedTransparent.size());
+        u32 first = 0;
+        for (u32 c = 0; c < 3; ++c) {
+            REQUIRE(sameRange(s.opaque.ranges[c], first, s.opaque.ranges[c].count, c, MESHLET_PHASE_A));
+            first += s.opaque.ranges[c].count;
+        }
+        REQUIRE(first == s.opaque.total);
+        REQUIRE(sameRange(s.transparent.ranges[0], 0, s.transparent.total, 2, MESHLET_PHASE_A));
+        for (u32 c = 1; c < 3; ++c) REQUIRE(sameRange(s.transparent.ranges[c], 0, 0, 0, 0));
+    }
+}
+
+TEST_CASE("F16 08 T5: a sequential emulation of the three kernels equals the reference, with every corruption") {
+    std::mt19937 rng(9);
+    for (int iteration = 0; iteration < 300; ++iteration) {
+        CAPTURE(iteration);
+        const SceneData d = makeScene(rng, 1u + static_cast<u32>(rng() % 4000u));
+        const MeshletSplitRef ref = splitOf(d, TRANSPARENT_LIST_BITS);
+        const u32 cap = totalMeshlets(d);
+        CAPTURE(d.slotCount);
+        CAPTURE(cap);
+        REQUIRE(cap == ref.opaque.total + ref.transparent.total);
+        enum Mode { None, Count, TCount, Id };
+        for (const Mode mode : {None, Count, TCount, Id}) {
+            CAPTURE(static_cast<int>(mode));
+            const u32 capacity = mode == Count ? 0u : cap;
+            const u32 corruptId = mode == TCount ? 2u : (mode == Id ? 1u : 0u);
+            const Emu e = emulate(d, capacity, corruptId, {});
+            const bool tNonEmpty = ref.transparent.total > 0;
+            const bool overflow = mode == Count ? (ref.opaque.total > 0 || tNonEmpty) : (mode == TCount && tNonEmpty);
+            REQUIRE(e.gate == (overflow ? 1u : 0u));
+            REQUIRE(e.overflow == (overflow ? 1u : 0u));
+            REQUIRE(e.tc.overflow == ((mode == Count || mode == TCount) && tNonEmpty ? 1u : 0u));
+            if (overflow) {
+                REQUIRE(e.candidates == 0u);
+                REQUIRE(e.tc.candidates == 0u);
+                for (u32 c = 0; c < 3; ++c) {
+                    REQUIRE(e.ranges[c].count == 0u);
+                    REQUIRE(e.args[c * 3u] == 0u);
+                }
+                REQUIRE(e.tRange.count == 0u);
+                REQUIRE(e.tArgs[0] == 0u);
+                REQUIRE(e.tArgs[TRANSPARENT_ARGS_DIRECT] == 0u);
+                if (mode == TCount) REQUIRE(e.tRange.first == 0u);
+                continue;
+            }
+            REQUIRE(e.candidates == ref.opaque.total);
+            REQUIRE(e.tc.candidates == ref.transparent.total);
+            u32 first = 0;
+            for (u32 c = 0; c < 3; ++c) {
+                const u32 count = ref.opaque.ranges[c].count;
+                REQUIRE(sameRange(e.ranges[c], first, count, c, MESHLET_PHASE_A));
+                REQUIRE(e.args[c * 3u] == (count + 31u) / 32u);
+                REQUIRE(e.args[c * 3u + 1u] == 1u);
+                REQUIRE(e.args[c * 3u + 2u] == 1u);
+                REQUIRE(e.args[MESHLET_ARGS_DIRECT + c * 3u] == (count < 32768u ? count : 32768u));
+                REQUIRE(e.args[MESHLET_ARGS_DIRECT + c * 3u + 1u] == (count + 32767u) / 32768u);
+                REQUIRE(e.args[MESHLET_ARGS_DIRECT + c * 3u + 2u] == 1u);
+                REQUIRE(sameRange(e.ranges[3 + c], 0, 0, c, MESHLET_PHASE_B));
+                first += count;
+            }
+            const u32 t = ref.transparent.total;
+            REQUIRE(sameRange(e.tRange, 0, t, 2, MESHLET_PHASE_A));
+            REQUIRE(e.tArgs[0] == (t + 31u) / 32u);
+            REQUIRE(e.tArgs[1] == 1u);
+            REQUIRE(e.tArgs[2] == 1u);
+            REQUIRE(e.tArgs[3] == (t < 32768u ? t : 32768u));
+            REQUIRE(e.tArgs[4] == (t + 32767u) / 32768u);
+            REQUIRE(e.tArgs[5] == 1u);
+            const bool corrupt = mode == Id;
+            for (u32 i = 0; i < ref.opaque.total; ++i) {
+                const GPUMeshletCandidate expected = (corrupt && i == 0) ? corruptedEntry0(d, ref.opaque.list[0]) : ref.opaque.list[i];
+                REQUIRE(sameEntry(e.cand[i], expected));
+            }
+            for (u32 i = 0; i < t; ++i) {
+                const GPUMeshletCandidate expected = (corrupt && i == 0) ? corruptedEntry0(d, ref.transparent.list[0]) : ref.transparent.list[i];
+                REQUIRE(sameEntry(e.tcand[i], expected));
+            }
+            if (corrupt && ref.opaque.total > 0) REQUIRE((!sameEntry(e.cand[0], ref.opaque.list[0]) || d.slotCount == 1u));
+            if (corrupt && t > 0) REQUIRE((!sameEntry(e.tcand[0], ref.transparent.list[0]) || d.slotCount == 1u));
+        }
+    }
+    // Controls on a fixed 3000-slot scene, every seventh slot blended.
+    std::mt19937 fixedRng(1);
+    SceneData fixed = makeScene(fixedRng, 3000);
+    for (u32 s = 0; s < fixed.slotCount; ++s) {
+        fixed.instances[s].flags = INSTANCE_FLAG_VALID;
+        fixed.instances[s].meshIndex = s % 4u;
+        fixed.instances[s].materialIndex = s % 7u == 0u ? 1u : (s % 3u == 0u ? 3u : 0u);
+        fixed.sceneFlags[s] = 1u;
+    }
+    const MeshletSplitRef fixedRef = splitOf(fixed, TRANSPARENT_LIST_BITS);
+    const u32 fixedCap = totalMeshlets(fixed);
+    REQUIRE(fixedRef.transparent.total > 0);
+    const Emu good = emulate(fixed, fixedCap, 0u, {});
+    bool goodEqual = good.gate == 0u;
+    for (u32 i = 0; i < fixedRef.transparent.total; ++i) goodEqual = goodEqual && sameEntry(good.tcand[i], fixedRef.transparent.list[i]);
+    CHECK(goodEqual);
+    Variant badOffset;
+    badOffset.badTransparentOffset = true;
+    const Emu bad = emulate(fixed, fixedCap, 0u, badOffset);
+    bool badEqual = true;
+    for (u32 i = 0; i < fixedRef.transparent.total; ++i) badEqual = badEqual && sameEntry(bad.tcand[i], fixedRef.transparent.list[i]);
+    CHECK_FALSE(badEqual);
+    Variant opaqueOnly;
+    opaqueOnly.opaqueOnlyGate = true;
+    CHECK(emulate(fixed, fixedCap, 2u, {}).gate == 1u);
+    CHECK(emulate(fixed, fixedCap, 2u, opaqueOnly).gate == 0u);
+}
+
+TEST_CASE("F16 08 T7: the 04 rigs through the real store, transparent list = the blended entities in creation order") {
+    struct Rig {
+        const char* name;
+        OitOrder order;
+    };
+    const std::vector<Rig> rigs = {{"oit-planes-4", {OitOrderKind::Forward, 0}}, {"oit-planes-4", {OitOrderKind::Reversed, 0}},
+                                   {"oit-planes-4", {OitOrderKind::Shuffle, 1}}, {"oit-quads", {}},
+                                   {"oit-occluded", {}},                        {"oit-backdrop", {}}};
+    for (const Rig& rig : rigs) {
+        for (const bool gateOpen : {true, false}) {
+            CAPTURE(rig.name);
+            CAPTURE(static_cast<int>(rig.order.kind));
+            CAPTURE(gateOpen);
+            World w;
+            w.store.setBlendGate(gateOpen);
+            TransparencyValidation bench(rig.name, rig.order);
+            bench.setup(w.ecs, w.scene, w.textures);
+            w.store.sync(w.ecs, w.scene);
+            const std::vector<u32> visible(w.store.slotCapacity(), 1u);
+            const MeshletSplitRef s = buildSplitCandidatesReference(w.store.instances(), w.scene.meshInfos(), w.store.materials(),
+                                                                    visible, w.store.slotCapacity(), TRANSPARENT_LIST_BITS);
+            const MeshletListRef unsplit = buildCandidatesReference(w.store.instances(), w.scene.meshInfos(), w.store.materials(),
+                                                                    visible, w.store.slotCapacity());
+            if (!gateOpen || bench.blended().empty()) {
+                CHECK(s.transparent.list.empty());
+                CHECK(sameList(s.opaque, unsplit));
+                continue;
+            }
+            std::vector<GPUMeshletCandidate> expected;
+            std::vector<u32> blendedSlots;
+            u32 previous = 0;
+            bool first = true;
+            for (EntityID e : bench.blended()) {
+                const u32 slot = w.store.slotOf(e);
+                REQUIRE(slot != ~0u);
+                if (!first) CHECK(slot > previous);
+                previous = slot;
+                first = false;
+                blendedSlots.push_back(slot);
+                const GPUMeshInfo& mesh = w.scene.meshInfos()[w.ecs.getComponent<MeshInstanceComponent>(e).meshHandle];
+                for (u32 j = 0; j < mesh.meshletCount; ++j) expected.push_back({slot, mesh.meshletOffset + j});
+            }
+            REQUIRE(s.transparent.list.size() == expected.size());
+            for (size_t i = 0; i < expected.size(); ++i) CHECK(sameEntry(s.transparent.list[i], expected[i]));
+            std::vector<GPUMeshletCandidate> opaque;
+            for (const GPUMeshletCandidate& c : unsplit.list)
+                if (std::find(blendedSlots.begin(), blendedSlots.end(), c.slot) == blendedSlots.end()) opaque.push_back(c);
+            REQUIRE(s.opaque.list.size() == opaque.size());
+            for (size_t i = 0; i < opaque.size(); ++i) CHECK(sameEntry(s.opaque.list[i], opaque[i]));
+            MESSAGE(std::string(rig.name) << " order " << static_cast<int>(rig.order.kind) << ": transparent " << s.transparent.total
+                             << " opaque " << s.opaque.total);
+        }
+    }
+}
+
+TEST_CASE("F16 08 T8: identity, no procedural bench wants the kernels or the list and every split equals the base") {
+    for (int i = 0; i < testBenchCount(); ++i) {
+        const auto type = static_cast<TestBenchType>(i);
+        CAPTURE(testBenchName(type));
+        TestBenchParams params;
+        params.instances = 1000;
+        std::unique_ptr<TestBench> bench = createTestBench(type, params);
+        REQUIRE(bench);
+        CHECK(identityHolds(std::move(bench)));
+    }
+    // Control: the same function on one referenced blended plane fails (rules true, the split differs).
+    CHECK_FALSE(identityHolds(std::make_unique<TransparencyValidation>("oit-planes-1")));
 }

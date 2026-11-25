@@ -38,14 +38,27 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_ARGS_WORDS = 6;
 PHOSPHOR_GPU_CONSTANT u32 MESHLET_DIRECT_GRID_X = 32768; // largest x of a direct 2D mesh grid (meshlet.metal :156-161)
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_GROUP_SUM_CHANNELS = 5; // MB_GROUP_SUMS words per slot group with the list
 
-PHOSPHOR_TC_FN u32 candidateCullClass(u32, u32) { return 0u; }
-PHOSPHOR_TC_FN bool candidateTransparent(u32, u32) { return false; }
-PHOSPHOR_TC_FN u32 candidateObjectGroups(u32) { return 0u; }
-PHOSPHOR_TC_FN u32 candidateDirectGridX(u32) { return 0u; }
-PHOSPHOR_TC_FN u32 candidateDirectGridY(u32) { return 0u; }
-PHOSPHOR_TC_FN u32 candidateTransparentCapacity(u32, u32) { return 0u; }
-PHOSPHOR_TC_FN bool candidateTransparentOverflow(u32, u32) { return false; }
-PHOSPHOR_TC_FN bool candidateListsOverflow(TcU64, u32, u32, u32) { return false; }
+PHOSPHOR_TC_FN u32 candidateCullClass(u32 instanceFlags, u32 materialFlags) {
+    return (materialFlags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u ? 2u
+                                                              : ((instanceFlags & INSTANCE_FLAG_MIRRORED) != 0u ? 1u : 0u);
+}
+PHOSPHOR_TC_FN bool candidateTransparent(u32 materialFlags, u32 transparencyBits) {
+    return (transparencyBits & TRANSPARENCY_BLEND) != 0u && (materialFlags & MATERIAL_FLAG_BLEND) != 0u;
+}
+PHOSPHOR_TC_FN u32 candidateObjectGroups(u32 count) { return (count + MESHLET_OBJECT_GROUP - 1u) / MESHLET_OBJECT_GROUP; }
+PHOSPHOR_TC_FN u32 candidateDirectGridX(u32 count) { return count < MESHLET_DIRECT_GRID_X ? count : MESHLET_DIRECT_GRID_X; }
+PHOSPHOR_TC_FN u32 candidateDirectGridY(u32 count) {
+    return (count + (MESHLET_DIRECT_GRID_X - 1u)) / MESHLET_DIRECT_GRID_X;
+}
+PHOSPHOR_TC_FN u32 candidateTransparentCapacity(u32 capacity, u32 corruptId) {
+    return corruptId == MESHLET_CORRUPT_TCOUNT ? 0u : capacity;
+}
+PHOSPHOR_TC_FN bool candidateTransparentOverflow(u32 transparentTotal, u32 transparentCapacity) {
+    return transparentTotal > transparentCapacity;
+}
+PHOSPHOR_TC_FN bool candidateListsOverflow(TcU64 opaqueTotal, u32 transparentTotal, u32 capacity, u32 transparentCapacity) {
+    return opaqueTotal > TcU64(capacity) || candidateTransparentOverflow(transparentTotal, transparentCapacity);
+}
 
 PHOSPHOR_STATIC_ASSERT(MESHLET_CORRUPT_TCOUNT == 2u, "tcount is corruptId 2");
 PHOSPHOR_STATIC_ASSERT(TRANSPARENT_ARGS_WORDS == 2u * TRANSPARENT_ARGS_DIRECT, "object grid then direct grid");
