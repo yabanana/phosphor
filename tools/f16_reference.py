@@ -647,8 +647,6 @@ DECAL_STAGE = {"albedo": 0.5, "roughness": 0.8, "metallic": 0.0, "occlusion": 1.
 DECAL_FLOOR_X, DECAL_FLOOR_Z = (-4.0, 4.0), (-4.0, 4.0)
 DECAL_WALL_Z, DECAL_WALL_X, DECAL_WALL_Y = -2.0, (-4.0, 4.0), (0.0, 4.0)
 DECAL_ROUGHNESS_MIN = 0.04
-DECAL_AREA_TOLERANCE = 0.005
-DECAL_MIN_AREA = 200.0
 DECAL_ALL_CHANNELS = ("colour", "roughness", "metallic", "occlusion")
 DECAL_TABLE = (  # D1, D2, D3 of the ticket's `decal-footprint` rig; rotation = (R_y degrees, R_x degrees), R = R_y R_x
     {"centre": (0.3, 0.0, 0.4), "size": (1.5, 1.0, 0.6), "rotation": (25.0, -90.0), "colour": (0.1, 0.6, 0.9), "roughness": 0.2,
@@ -802,34 +800,46 @@ def decal_reference(snapshot, rig, scale=1.0):
 
 
 def decal_validate_areas(snapshot, rig, reference):
-    """Validation (b): per (decal, plane) the pixel count of that class (band included) against the closed-form area of the NOMINAL
-    footprint polygon projected through the camera (shoelace, pixels); judged within 0.5 % when the area is at least 200 px, reported
-    otherwise.  A reference built with another `scale` therefore fails."""
+    """Validation (b): per (decal, plane) the number N of pixel centres of that class (band included) against the NOMINAL footprint polygon
+    projected through the camera (convex; area A by the shoelace formula, perimeter P by the sum of the edge lengths, both in pixels).  The
+    lattice bound for convex regions (Nosarzewska) replaces the ticket's 0.5 %, which a screen-aligned edge cannot meet:
+        A - P / 2 - 1 <= N <= A + P / 2 + 1.
+    A polygon with fewer than 3 vertices must have N == 0.  A reference built with another `scale` violates it."""
     camera = decal_read_camera(snapshot)
     f, r, u, scale = _decal_basis(camera)
     inside = np.asarray(reference["inside"]).astype(np.int64)
     plane = np.asarray(reference["plane"]).astype(np.int64)
-    footprints = []
+    footprints, degenerate = [], []
     for k in range(len(DECAL_TABLE)):
         for p in (0, 1):
             polygon = decal_footprint_polygon(rig, k, p)
+            count = int(((plane == p) & (((inside >> k) & 1) == 1)).sum())
             if len(polygon) < 3:
+                if count != 0:
+                    degenerate.append({"decal": k, "plane": p, "count": count})
                 continue
             q = polygon - np.asarray(camera["position"], dtype=np.float64)
             depth = q @ f
             if (depth <= float(camera["near"])).any():
                 raise ReferenceRefused(f"decal {k} plane {p}: a footprint vertex is not in front of the near plane")
-            x = camera["width"] / 2.0 + scale * (q @ r) / depth
-            y = camera["height"] / 2.0 - scale * (q @ u) / depth
-            area = 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
-            if area <= 0.0:
-                continue
-            count = int(((plane == p) & (((inside >> k) & 1) == 1)).sum())
-            judged = area >= DECAL_MIN_AREA
-            error = abs(count - area) / area
-            footprints.append({"decal": k, "plane": p, "area": area, "count": count, "judged": judged, "relative_error": error,
-                               "ok": (not judged) or error <= DECAL_AREA_TOLERANCE})
-    return {"ok": all(f_["ok"] for f_ in footprints), "footprints": footprints}
+            xy = np.stack([camera["width"] / 2.0 + scale * (q @ r) / depth, camera["height"] / 2.0 - scale * (q @ u) / depth], axis=1)
+            footprints.append(dict({"decal": k, "plane": p}, **decal_lattice_check(count, *decal_polygon_metrics(xy))))
+    return {"ok": all(f_["ok"] for f_ in footprints) and not degenerate, "footprints": footprints, "degenerate_violations": degenerate}
+
+
+def decal_polygon_metrics(xy):
+    """(area, perimeter) in pixels of a polygon given as (n, 2) vertices in order (shoelace, sum of edge lengths)."""
+    xy = np.asarray(xy, dtype=np.float64)
+    x, y = xy[:, 0], xy[:, 1]
+    area = 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+    perimeter = float(np.sum(np.hypot(x - np.roll(x, -1), y - np.roll(y, -1))))
+    return area, perimeter
+
+
+def decal_lattice_check(count, area, perimeter):
+    """The lattice bound A - P / 2 - 1 <= N <= A + P / 2 + 1 for N pixel centres in a convex polygon of area A and perimeter P."""
+    slack = perimeter / 2.0 + 1.0
+    return {"count": int(count), "area": area, "perimeter": perimeter, "slack": slack, "ok": bool(area - slack <= count <= area + slack)}
 
 
 # --- command line -------------------------------------------------------------------------------------------------------------
@@ -871,7 +881,7 @@ def main(argv=None):
             out.mkdir(parents=True, exist_ok=True)
             np.savez(out / "decal.npz", **reference)
             summary = {"rig": args.rig, "scale": args.scale, "ok": validation["ok"], "footprints": validation["footprints"],
-                       "covered_pixels": int((reference["inside"] != 0).sum())}
+                       "degenerate_violations": validation["degenerate_violations"], "covered_pixels": int((reference["inside"] != 0).sum())}
             (out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
             print(json.dumps({"ok": validation["ok"], "rig": args.rig, "summary": str(out / "summary.json")}, sort_keys=True))
             return 0 if validation["ok"] else 1

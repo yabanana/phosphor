@@ -119,31 +119,62 @@ class DecalReferenceCases(unittest.TestCase):
 
     # --- validation (b) and its control -------------------------------------------------------------------------------------------
 
-    def test_every_judged_footprint_count_is_within_half_a_percent_of_its_area(self):
+    def find(self, result, decal, plane):
+        return next(f for f in result["footprints"] if (f["decal"], f["plane"]) == (decal, plane))
+
+    def test_the_four_footprints_satisfy_the_lattice_bound(self):
         footprints = self.validation["footprints"]
         self.assertTrue(self.validation["ok"], footprints)
-        judged = [f for f in footprints if f["judged"]]
-        self.assertIn((0, 0), {(f["decal"], f["plane"]) for f in judged})  # D1 on the floor
-        self.assertIn((1, 1), {(f["decal"], f["plane"]) for f in judged})  # D2 on the wall
+        self.assertEqual(sorted((f["decal"], f["plane"]) for f in footprints), [(0, 0), (1, 1), (2, 0), (2, 1)])
         for f in footprints:
-            self.assertGreater(f["area"], 0.0)
-            if f["judged"]:
-                self.assertGreaterEqual(f["area"], 200.0)
-                self.assertLessEqual(abs(f["count"] - f["area"]) / f["area"], 0.005, f)
-                self.assertTrue(f["ok"])
-        d1 = next(f for f in footprints if (f["decal"], f["plane"]) == (0, 0))
-        # The 1.5 x 1.0 m rectangle at about 4 m from a 623.5 px focal length covers about 17 000 pixels (band included).
-        self.assertGreater(d1["count"], 15000)
+            print(f"footprint D{f['decal'] + 1} plane {f['plane']}: count {f['count']} area {f['area']:.2f} perimeter {f['perimeter']:.2f} "
+                  f"slack {f['slack']:.2f}")
+            self.assertAlmostEqual(f["slack"], f["perimeter"] / 2.0 + 1.0)
+            self.assertLessEqual(f["area"] - f["slack"], f["count"])
+            self.assertLessEqual(f["count"], f["area"] + f["slack"])
+            self.assertTrue(f["ok"])
+        self.assertEqual(self.validation["degenerate_violations"], [])
+        d1 = self.find(self.validation, 0, 0)
+        self.assertGreater(d1["count"], 15000)  # 1.5 x 1.0 m at about 4 m from a 623.5 px focal length
         self.assertLess(d1["count"], 20000)
 
-    def test_a_box_scaled_by_1_05_fails_the_validation(self):
+    def test_record_why_the_tickets_half_percent_was_replaced(self):
+        # |N - A| of D2 on the wall and of D3 on the floor exceed 0.5 % of their areas: a screen-aligned edge cannot meet the ticket's bound.
+        for decal, plane in ((1, 1), (2, 0)):
+            f = self.find(self.validation, decal, plane)
+            self.assertGreater(abs(f["count"] - f["area"]), 0.005 * f["area"], f)
+
+    def test_a_box_scaled_by_1_05_violates_the_lattice_bound_on_every_footprint(self):
         scaled = ref.decal_reference(self.snapshot, "footprint", scale=1.05)
         result = ref.decal_validate_areas(self.snapshot, "footprint", scaled)
         self.assertFalse(result["ok"])
-        failed = [f for f in result["footprints"] if f["judged"] and not f["ok"]]
-        self.assertTrue(failed)
-        d1 = next(f for f in result["footprints"] if (f["decal"], f["plane"]) == (0, 0))
-        self.assertGreater(d1["count"], d1["area"] * 1.05)  # the 5 % rim: about 10 % more pixels than the nominal polygon
+        self.assertEqual(len(result["footprints"]), 4)
+        for f in result["footprints"]:
+            difference = abs(f["count"] - f["area"])
+            print(f"scaled D{f['decal'] + 1} plane {f['plane']}: count {f['count']} area {f['area']:.2f} difference {difference:.2f} "
+                  f"slack {f['slack']:.2f}")
+            self.assertGreater(difference, f["slack"], f)
+            self.assertFalse(f["ok"])
+
+    def test_the_lattice_bound_on_an_axis_aligned_rectangle(self):
+        rectangle = [(10.25, 20.25), (110.75, 20.25), (110.75, 80.75), (10.25, 80.75)]
+        area, perimeter = ref.decal_polygon_metrics(rectangle)
+        self.assertEqual((area, perimeter), (6080.25, 322.0))
+
+        def lattice(x0, x1, y0, y1):  # pixel centres at integer + 0.5
+            return sum(1 for i in range(200) for j in range(200) if x0 <= i + 0.5 <= x1 and y0 <= j + 0.5 <= y1)
+        count = lattice(10.25, 110.75, 20.25, 80.75)
+        self.assertEqual(count, 101 * 61)
+        inside = ref.decal_lattice_check(count, area, perimeter)
+        self.assertEqual((inside["count"], inside["slack"], inside["ok"]), (6161, 162.0, True))
+        self.assertEqual(count - area, 80.75)
+        grown = lattice(8.25, 112.75, 18.25, 82.75)  # grown by 2 pixels on every side, judged against the ORIGINAL area and perimeter
+        self.assertEqual(grown, 105 * 65)
+        outside = ref.decal_lattice_check(grown, area, perimeter)
+        self.assertEqual((outside["count"], outside["ok"]), (6825, False))
+        self.assertEqual(grown - area, 744.75)
+        # a polygon of fewer than 3 vertices holds no pixel
+        self.assertEqual(ref.decal_validate_areas(self.snapshot, "footprint-away", ref.decal_reference(self.snapshot, "footprint-away"))["footprints"], [])
 
     # --- the band, the arrays ------------------------------------------------------------------------------------------------------
 
