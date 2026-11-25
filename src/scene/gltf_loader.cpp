@@ -528,8 +528,9 @@ u32 GltfLoader::processMaterial(const tinygltf::Model& model,
 
     // Alpha cutoff (the description already applies it to MASK only)
     mc.alphaCutoff = base.alphaCutoff;
-    if (material.alphaMode == "BLEND") {
-        LOG_WARN("glTF BLEND material rendered opaque until F16 transparency is implemented");
+    if (base.alphaMode == MaterialAlphaMode::Blend) {
+        // F16 (ticket 06): the flag reaches the GPU; whether such a material is drawn opaque is reported by the engine per loaded scene.
+        LOG_INFO("glTF material '%s': alphaMode BLEND", material.name.c_str());
     }
     mc.doubleSided = base.doubleSided;
 
@@ -552,7 +553,8 @@ u32 GltfLoader::processMaterial(const tinygltf::Model& model,
     gpu.emissive[1]  = mc.emissiveFactor.g;
     gpu.emissive[2]  = mc.emissiveFactor.b;
     gpu.alphaCutoff  = mc.alphaCutoff;
-    gpu.flags        = (mc.doubleSided ? MATERIAL_FLAG_DOUBLE_SIDED : 0u) | (base.unlit ? MATERIAL_FLAG_UNLIT : 0u);
+    gpu.flags        = (mc.doubleSided ? MATERIAL_FLAG_DOUBLE_SIDED : 0u) | (base.unlit ? MATERIAL_FLAG_UNLIT : 0u) |
+                       (base.alphaMode == MaterialAlphaMode::Blend ? MATERIAL_FLAG_BLEND : 0u);
 
     MaterialSupportReport support = buildSupportReport(parsed.description, parsed.info);
     const u32 materialIndex = gpuScene_.addMaterial(gpu, parsed.description, material.name, std::move(support));

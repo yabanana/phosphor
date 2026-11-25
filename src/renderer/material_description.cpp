@@ -162,6 +162,11 @@ std::vector<std::string> validate(const MaterialDescription& d, u32 materialCoun
     c.eachAtLeast("base.emissive", b.emissive, 0.0f);
     for (float e : b.emissive) c.finite("base.emissive", e);
     c.atLeast("base.alphaCutoff", b.alphaCutoff, 0.0f);
+    // F16 (ticket 06): glTF alphaMode: the cutoff exists for MASK only (Blend and Opaque carry none).
+    if (b.alphaCutoff > 0.0f && b.alphaMode != MaterialAlphaMode::Mask)
+        c.error("base.alphaCutoff " + std::to_string(b.alphaCutoff) + " requires base.alphaMode mask");
+    if (b.alphaMode == MaterialAlphaMode::Mask && !(b.alphaCutoff > 0.0f))
+        c.error("base.alphaMode mask requires base.alphaCutoff > 0");
 
     if (d.specular) {
         const SpecularBlock& s = *d.specular;

@@ -23,6 +23,7 @@ constexpr const char* SCHEMA_OVERRIDES   = "phosphor-material-overrides";
 [[noreturn]] void fail(const std::string& message) { throw std::runtime_error(message); }
 
 const char* const MODE_NAMES[]   = {"thin", "volumetric"};
+const char* const ALPHA_MODE_NAMES[] = {"opaque", "mask", "blend"}; // MaterialAlphaMode order
 const char* const SOURCE_NAMES[] = {"description-file", "KHR_materials_scatter", "KHR_materials_diffuse_transmission"};
 const char* const CHANNEL_NAMES[] = {"R", "G", "B", "A"};
 
@@ -46,6 +47,10 @@ struct Writer {
     void e(const char* key, u8& v, const char* const* names, size_t n) {
         if (v >= n) fail(path + "." + key + ": invalid enum value");
         out[key] = names[v];
+    }
+    /// F16 (ticket 06): written only for Blend, so files of non-blended materials keep their bytes (apart from the version).
+    void alphaMode(const char* key, MaterialAlphaMode& m, float /*cutoff*/) {
+        if (m == MaterialAlphaMode::Blend) out[key] = ALPHA_MODE_NAMES[static_cast<u8>(m)];
     }
     void tex(const char* key, MaterialTextureRef& ref) {
         if (!ref.present()) return;
@@ -120,6 +125,17 @@ struct Reader {
             }
         fail(path + "." + key + ": unknown value '" + s + "'");
     }
+    /// F16 (ticket 06): a present key is one of opaque|mask|blend; an absent key keeps Blend and otherwise derives the mode from the
+    /// cutoff just read (version-1 files, and overrides that give a cutoff without a mode).
+    void alphaMode(const char* key, MaterialAlphaMode& m, float cutoff) {
+        if (get(key)) {
+            u8 v = static_cast<u8>(m);
+            e(key, v, ALPHA_MODE_NAMES, 3);
+            m = static_cast<MaterialAlphaMode>(v);
+        } else if (m != MaterialAlphaMode::Blend) {
+            m = cutoff > 0.0f ? MaterialAlphaMode::Mask : MaterialAlphaMode::Opaque;
+        }
+    }
     void tex(const char* key, MaterialTextureRef& ref) {
         const Json* j = get(key);
         if (!j) return;
@@ -189,6 +205,7 @@ template <class V> void visitBase(V& v, BaseMaterial& b) {
     v.f("occlusionStrength", b.occlusionStrength);
     v.arr("emissive", b.emissive);
     v.f("alphaCutoff", b.alphaCutoff);
+    v.alphaMode("alphaMode", b.alphaMode, b.alphaCutoff);
     v.b("doubleSided", b.doubleSided);
     v.bIfTrue("unlit", b.unlit);
     v.tex("baseColorTexture", b.baseColorTexture);
@@ -363,9 +380,13 @@ Json parseDocument(const std::string& text, const char* schema) {
     Json doc = Json::parse(text, nullptr, /*allow_exceptions=*/false);
     if (doc.is_discarded()) fail("not valid JSON");
     if (!doc.is_object() || doc.value("schema", "") != schema) fail(std::string("not a ") + schema + " file");
-    if (!doc.contains("version") || !doc.at("version").is_number_unsigned() ||
-        doc.at("version").get<u32>() != MATERIAL_DESCRIPTION_VERSION)
-        fail("unsupported " + std::string(schema) + " version (expected " +
+    if (!doc.contains("version") || !doc.at("version").is_number_unsigned())
+        fail("unsupported " + std::string(schema) + " version (expected 1 or " +
+             std::to_string(MATERIAL_DESCRIPTION_VERSION) + ")");
+    // Version 1 files load unchanged (F16 ticket 06: the alpha mode is derived from the cutoff); the loader reads both.
+    const u64 version = doc.at("version").get<u64>();
+    if (version != 1 && version != MATERIAL_DESCRIPTION_VERSION)
+        fail("unsupported " + std::string(schema) + " version " + std::to_string(version) + " (expected 1 or " +
              std::to_string(MATERIAL_DESCRIPTION_VERSION) + ")");
     return doc;
 }

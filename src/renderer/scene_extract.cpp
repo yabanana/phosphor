@@ -28,8 +28,8 @@ GPUMaterial toGPUMaterial(const MaterialComponent& mat) {
     gm.emissive[0]          = mat.emissiveFactor.x;
     gm.emissive[1]          = mat.emissiveFactor.y;
     gm.emissive[2]          = mat.emissiveFactor.z;
-    gm.alphaCutoff          = mat.alphaCutoff;
-    gm.flags                = mat.doubleSided ? MATERIAL_FLAG_DOUBLE_SIDED : 0u;
+    gm.alphaCutoff          = mat.blend ? 0.0f : mat.alphaCutoff; // blend wins: glTF (and validate()) give a cutoff to MASK only
+    gm.flags                = (mat.doubleSided ? MATERIAL_FLAG_DOUBLE_SIDED : 0u) | (mat.blend ? MATERIAL_FLAG_BLEND : 0u);
     // F15.1: feature bits follow the extension; the extension group index is
     // assigned by SceneStore (the legacy FrameScene path has no extension buffer).
     if (mat.extension) gm.flags |= featureFlags(*mat.extension);

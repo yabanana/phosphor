@@ -5,6 +5,9 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "renderer/material_description_io.h"
+#include "renderer/material_support.h"
+#include "renderer/scene_extract.h"
+#include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/gltf_loader.h"
 
@@ -14,6 +17,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -97,10 +102,21 @@ void load(Loaded& l, const std::string& json) {
 constexpr u32 kFlagByte = (1u << MATERIAL_FEATURE_SHIFT) - 1u;
 
 struct QuadCase {
-    const char* material;
-    const char* extra;
-    u32         flags;
-    float       cutoff;
+    const char*       material;
+    const char*       extra;
+    u32               flags;
+    float             cutoff;
+    MaterialAlphaMode mode;
+};
+
+// The four one-material quads of fixture (1): OPAQUE, MASK 0.5, BLEND with alpha 0.5, BLEND + doubleSided + KHR_materials_unlit.
+const QuadCase kQuadCases[] = {
+    {R"({"alphaMode":"OPAQUE"})", "", 0u, 0.0f, MaterialAlphaMode::Opaque},
+    {R"({"alphaMode":"MASK","alphaCutoff":0.5})", "", 0u, 0.5f, MaterialAlphaMode::Mask},
+    {R"({"alphaMode":"BLEND","pbrMetallicRoughness":{"baseColorFactor":[1,1,1,0.5]}})", "", MATERIAL_FLAG_BLEND, 0.0f,
+     MaterialAlphaMode::Blend},
+    {R"({"alphaMode":"BLEND","doubleSided":true,"extensions":{"KHR_materials_unlit":{}}})", R"("extensionsUsed":["KHR_materials_unlit"],)",
+     MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND, 0.0f, MaterialAlphaMode::Blend},
 };
 
 const char* kDescriptionHead = R"({"schema":"phosphor-material-description","version":)";
@@ -108,14 +124,7 @@ const char* kDescriptionHead = R"({"schema":"phosphor-material-description","ver
 } // namespace
 
 TEST_CASE("F16 06: glTF alphaMode reaches the GPU flag byte and the cutoff") {
-    const QuadCase cases[] = {
-        {R"({"alphaMode":"OPAQUE"})", "", 0u, 0.0f},
-        {R"({"alphaMode":"MASK","alphaCutoff":0.5})", "", 0u, 0.5f},
-        {R"({"alphaMode":"BLEND","pbrMetallicRoughness":{"baseColorFactor":[1,1,1,0.5]}})", "", MATERIAL_FLAG_BLEND, 0.0f},
-        {R"({"alphaMode":"BLEND","doubleSided":true,"extensions":{"KHR_materials_unlit":{}}})",
-         R"("extensionsUsed":["KHR_materials_unlit"],)", MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND, 0.0f},
-    };
-    for (const QuadCase& c : cases) {
+    for (const QuadCase& c : kQuadCases) {
         CAPTURE(c.material);
         Quad q;
         q.materialJson = c.material;
@@ -130,6 +139,146 @@ TEST_CASE("F16 06: glTF alphaMode reaches the GPU flag byte and the cutoff") {
     }
 }
 
+TEST_CASE("F16 06: glTF alphaMode reaches the description and the support report") {
+    for (const QuadCase& c : kQuadCases) {
+        CAPTURE(c.material);
+        Quad q;
+        q.materialJson = c.material;
+        q.extra        = c.extra;
+        Loaded l;
+        load(l, quadJson(q));
+        REQUIRE(l.ok);
+        REQUIRE(l.scene.materialDescriptions().size() == 1);
+        CHECK(l.scene.materialDescriptions()[0].base.alphaMode == c.mode);
+        // The description of a loaded material always passes validate() (the cutoff rule included).
+        CHECK(validate(l.scene.materialDescriptions()[0]).empty());
+        bool listed = false;
+        for (const FeatureSupport& e : l.scene.materialSupport()[0].encodings) listed |= e.feature == "alpha_blend";
+        CHECK(listed == (c.mode == MaterialAlphaMode::Blend));
+    }
+}
+
+TEST_CASE("F16 06: a glTF MASK material with an explicit cutoff of 0 is reported as an invalid value") {
+    // Declared consequence of the cutoff rule (the corpus has no such material): MASK with 0 cannot be a mask.
+    Quad q;
+    q.materialJson = R"({"alphaMode":"MASK","alphaCutoff":0})";
+    Loaded l;
+    load(l, quadJson(q));
+    REQUIRE(l.ok);
+    REQUIRE(l.scene.materialSupport().size() == 1);
+    bool saw = false;
+    for (const std::string& w : l.scene.materialSupport()[0].warnings) saw |= w.find("alphaMode mask requires base.alphaCutoff > 0") != std::string::npos;
+    CHECK(saw);
+}
+
+// --- (G) ECS component, (H) GpuScene description route -----------------------------------------------------------------
+
+TEST_CASE("F16 06: toGPUMaterial of a blended component sets bit 4 and drops the cutoff") {
+    MaterialComponent blended;
+    blended.blend       = true;
+    blended.alphaCutoff = 0.5f;
+    const GPUMaterial g = toGPUMaterial(blended);
+    CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
+    CHECK(g.alphaCutoff == 0.0f);
+
+    SUBCASE("negative control: without blend the cutoff stays and no bit is set") {
+        MaterialComponent masked;
+        masked.alphaCutoff = 0.5f;
+        const GPUMaterial m = toGPUMaterial(masked);
+        CHECK((m.flags & MATERIAL_FLAG_BLEND) == 0);
+        CHECK(m.alphaCutoff == 0.5f);
+    }
+    SUBCASE("double-sided and blend are independent bits") {
+        blended.doubleSided = true;
+        const GPUMaterial d = toGPUMaterial(blended);
+        CHECK((d.flags & kFlagByte) == (MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_BLEND));
+    }
+}
+
+TEST_CASE("F16 06: setMaterialDescription sets and clears bit 4 and keeps the other flags") {
+    GpuScene scene;
+    GPUMaterial g{};
+    g.flags = MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS; // flags the description does not own
+    const u32 index = scene.addMaterial(g, MaterialDescription{}, "m", MaterialSupportReport{});
+
+    MaterialDescription d;
+    d.base.alphaMode   = MaterialAlphaMode::Blend;
+    d.base.doubleSided = true;
+    REQUIRE(scene.setMaterialDescription(index, d));
+    CHECK(scene.materials()[index].flags == (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_BLEND));
+
+    d.base.alphaMode = MaterialAlphaMode::Opaque;
+    REQUIRE(scene.setMaterialDescription(index, d));
+    CHECK(scene.materials()[index].flags == (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_DOUBLE_SIDED));
+
+    d.base.alphaMode   = MaterialAlphaMode::Mask; // mask is a cutoff, not a flag
+    d.base.alphaCutoff = 0.5f;
+    REQUIRE(scene.setMaterialDescription(index, d));
+    CHECK((scene.materials()[index].flags & MATERIAL_FLAG_BLEND) == 0);
+    CHECK(scene.materials()[index].alphaCutoff == 0.5f);
+
+    d.base.alphaMode   = MaterialAlphaMode::Blend;
+    d.base.alphaCutoff = 0.0f;
+    d.base.unlit       = true;
+    REQUIRE(scene.setMaterialDescription(index, d));
+    CHECK((scene.materials()[index].flags & kFlagByte) ==
+          (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND));
+    CHECK(scene.materials()[index].alphaCutoff == 0.0f);
+}
+
+// --- (I) support report ------------------------------------------------------------------------------------------------------
+
+namespace {
+std::vector<std::string> encodingNames(const MaterialSupportReport& r) {
+    std::vector<std::string> out;
+    for (const FeatureSupport& e : r.encodings) out.push_back(e.feature);
+    return out;
+}
+} // namespace
+
+TEST_CASE("F16 06: the support report lists the alpha_blend encoding for blend materials only") {
+    const MaterialSupportTable& table = currentSupportTable();
+    REQUIRE(std::string(table.alphaBlend.approximation).size() > 0);
+    MaterialSourceInfo info;
+    info.name = "m";
+
+    MaterialDescription blend;
+    blend.base.alphaMode = MaterialAlphaMode::Blend;
+    const MaterialSupportReport r = buildSupportReport(blend, info);
+    REQUIRE(encodingNames(r) == std::vector<std::string>{"alpha_blend"});
+    CHECK(r.encodings[0].level == SupportLevel::Approximated);
+    CHECK(r.encodings[0].approximation == std::string(table.alphaBlend.approximation));
+    CHECK(r.features.empty());
+
+    CHECK(encodingNames(buildSupportReport(MaterialDescription{}, info)).empty());
+    MaterialDescription mask;
+    mask.base.alphaMode   = MaterialAlphaMode::Mask;
+    mask.base.alphaCutoff = 0.5f;
+    CHECK(encodingNames(buildSupportReport(mask, info)).empty());
+
+    MaterialDescription unlitBlend = blend;
+    unlitBlend.base.unlit = true;
+    lowerUnlit(unlitBlend);
+    CHECK(encodingNames(buildSupportReport(unlitBlend, info)) == std::vector<std::string>{"unlit", "alpha_blend"});
+
+    SUBCASE("the JSON keeps the per-material keys and counts the encoding in the root totals") {
+        const std::vector<MaterialSupportReport> list{r, buildSupportReport(MaterialDescription{}, info)};
+        const auto json = nlohmann::json::parse(supportToJson(list, {}));
+        const auto& m0 = json.at("materials").at(0);
+        std::set<std::string> keys;
+        for (const auto& item : m0.items()) keys.insert(item.key());
+        CHECK(keys == std::set<std::string>{"name", "base", "features", "encodings", "unknown_extensions", "warnings"});
+        REQUIRE(m0.at("encodings").size() == 1);
+        CHECK(m0.at("encodings").at(0).at("feature") == "alpha_blend");
+        CHECK(json.at("materials").at(1).at("encodings").size() == 0);
+        CHECK(json.at("encodings").at("approximated") == 1);
+        // The MATERIALS line: the feature totals do not move, the encodings list gains the entry.
+        const std::string line = formatSupportSummary(list, {});
+        CHECK(line.find("implemented=0 approximated=0 unsupported=0") != std::string::npos);
+        CHECK(line.find("alpha_blend:approximated(1)") != std::string::npos);
+    }
+}
+
 TEST_CASE("F16 06: description file versions 1 and 2 load, 3 is refused with its number") {
     std::vector<NamedMaterial> out;
     std::string error;
@@ -141,6 +290,7 @@ TEST_CASE("F16 06: description file versions 1 and 2 load, 3 is refused with its
     CHECK_FALSE(loadMaterialDescriptions(std::string(kDescriptionHead) + R"(3,"materials":[]})", out, error));
     CHECK(error.find("version 3") != std::string::npos);
     CHECK(MATERIAL_DESCRIPTION_VERSION == 2);
+    CHECK(MaterialDescription{}.base.alphaMode == MaterialAlphaMode::Opaque);
 }
 
 TEST_CASE("F16 06: a version-2 file with alphaMode blend loads and re-saves the key") {
@@ -154,4 +304,217 @@ TEST_CASE("F16 06: a version-2 file with alphaMode blend loads and re-saves the 
     std::string json;
     REQUIRE_MESSAGE(saveMaterialDescriptions(out, json, error), error);
     CHECK(json.find(R"("alphaMode": "blend")") != std::string::npos);
+}
+
+// --- (D) reader, writer, derivation, validation ------------------------------------------------------------------------
+
+namespace {
+bool mentions(const std::vector<std::string>& problems, const std::string& needle) {
+    for (const std::string& p : problems)
+        if (p.find(needle) != std::string::npos) return true;
+    return false;
+}
+
+std::string withBase(const char* version, const std::string& baseJson) {
+    return std::string(kDescriptionHead) + version + R"(,"materials":[{"name":"m","base":)" + baseJson + "}]}";
+}
+} // namespace
+
+TEST_CASE("F16 06: alphaMode values: an illegal value and a non-string are refused naming the key") {
+    std::vector<NamedMaterial> out;
+    std::string error;
+    CHECK_FALSE(loadMaterialDescriptions(withBase("2", R"({"alphaMode":"translucent"})"), out, error));
+    CHECK(error.find("alphaMode") != std::string::npos);
+    CHECK(error.find("unknown value 'translucent'") != std::string::npos);
+    error.clear();
+    CHECK_FALSE(loadMaterialDescriptions(withBase("2", R"({"alphaMode":2})"), out, error));
+    CHECK(error.find("alphaMode") != std::string::npos);
+    CHECK(error.find("expected a string") != std::string::npos);
+    error.clear();
+    CHECK_FALSE(loadMaterialDescriptions(withBase("2", R"({"alphaMode":null})"), out, error));
+    CHECK(error.find("alphaMode") != std::string::npos);
+}
+
+TEST_CASE("F16 06: the cutoff rule: alphaCutoff > 0 exactly when mask") {
+    auto problemsOf = [](MaterialAlphaMode mode, float cutoff) {
+        MaterialDescription d;
+        d.base.alphaMode   = mode;
+        d.base.alphaCutoff = cutoff;
+        return validate(d);
+    };
+    CHECK(mentions(problemsOf(MaterialAlphaMode::Mask, 0.0f), "base.alphaMode mask requires base.alphaCutoff > 0"));
+    CHECK(mentions(problemsOf(MaterialAlphaMode::Opaque, 0.5f), "base.alphaCutoff 0.500000 requires base.alphaMode mask"));
+    CHECK(mentions(problemsOf(MaterialAlphaMode::Blend, 0.5f), "requires base.alphaMode mask"));
+    CHECK(problemsOf(MaterialAlphaMode::Opaque, 0.0f).empty());
+    CHECK(problemsOf(MaterialAlphaMode::Mask, 0.5f).empty());
+    CHECK(problemsOf(MaterialAlphaMode::Blend, 0.0f).empty());
+
+    // The same rules through the file: a mask without a cutoff, an opaque with one and a blend with one are refused.
+    std::vector<NamedMaterial> out;
+    std::string error;
+    CHECK_FALSE(loadMaterialDescriptions(withBase("2", R"({"alphaMode":"mask"})"), out, error));
+    CHECK(error.find("base.alphaMode mask requires base.alphaCutoff > 0") != std::string::npos);
+    CHECK_FALSE(loadMaterialDescriptions(withBase("2", R"({"alphaMode":"opaque","alphaCutoff":0.5})"), out, error));
+    CHECK_FALSE(loadMaterialDescriptions(withBase("2", R"({"alphaMode":"blend","alphaCutoff":0.5})"), out, error));
+    CHECK(loadMaterialDescriptions(withBase("2", R"({"alphaMode":"mask","alphaCutoff":0.5})"), out, error));
+    CHECK(out[0].description.base.alphaMode == MaterialAlphaMode::Mask);
+    CHECK(loadMaterialDescriptions(withBase("2", R"({"alphaMode":"blend"})"), out, error));
+    CHECK(out[0].description.base.alphaMode == MaterialAlphaMode::Blend);
+    CHECK(loadMaterialDescriptions(withBase("2", R"({"alphaMode":"opaque"})"), out, error));
+    CHECK(out[0].description.base.alphaMode == MaterialAlphaMode::Opaque);
+}
+
+TEST_CASE("F16 06: an absent alphaMode is derived from the cutoff, in descriptions and in overrides") {
+    std::vector<NamedMaterial> out;
+    std::string error;
+    REQUIRE_MESSAGE(loadMaterialDescriptions(withBase("2", R"({"alphaCutoff":0.25})"), out, error), error);
+    CHECK(out[0].description.base.alphaMode == MaterialAlphaMode::Mask);
+    REQUIRE_MESSAGE(loadMaterialDescriptions(withBase("2", R"({"roughness":0.5})"), out, error), error);
+    CHECK(out[0].description.base.alphaMode == MaterialAlphaMode::Opaque);
+
+    const std::string head = R"({"schema":"phosphor-material-overrides","version":2,"overrides":[{"name":"m","base":)";
+    SUBCASE("an override with a cutoff on an opaque material derives mask") {
+        std::vector<NamedMaterial> materials(1);
+        materials[0].name = "m";
+        REQUIRE_MESSAGE(applyMaterialOverrides(head + R"({"alphaCutoff":0.5}}]})", materials, error), error);
+        CHECK(materials[0].description.base.alphaMode == MaterialAlphaMode::Mask);
+        CHECK(materials[0].description.base.alphaCutoff == doctest::Approx(0.5f));
+    }
+    SUBCASE("the same override on a blend material is refused and changes nothing") {
+        std::vector<NamedMaterial> materials(1);
+        materials[0].name = "m";
+        materials[0].description.base.alphaMode = MaterialAlphaMode::Blend;
+        CHECK_FALSE(applyMaterialOverrides(head + R"({"alphaCutoff":0.5}}]})", materials, error));
+        CHECK(error.find("requires base.alphaMode mask") != std::string::npos);
+        CHECK(materials[0].description.base.alphaMode == MaterialAlphaMode::Blend);
+        CHECK(materials[0].description.base.alphaCutoff == 0.0f);
+    }
+    SUBCASE("an override that removes the cutoff of a mask material derives opaque") {
+        std::vector<NamedMaterial> materials(1);
+        materials[0].name = "m";
+        materials[0].description.base.alphaMode   = MaterialAlphaMode::Mask;
+        materials[0].description.base.alphaCutoff = 0.5f;
+        REQUIRE_MESSAGE(applyMaterialOverrides(head + R"({"alphaCutoff":0}}]})", materials, error), error);
+        CHECK(materials[0].description.base.alphaMode == MaterialAlphaMode::Opaque);
+    }
+    SUBCASE("an override can switch a material to blend and back to opaque") {
+        std::vector<NamedMaterial> materials(1);
+        materials[0].name = "m";
+        REQUIRE_MESSAGE(applyMaterialOverrides(head + R"({"alphaMode":"blend"}}]})", materials, error), error);
+        CHECK(materials[0].description.base.alphaMode == MaterialAlphaMode::Blend);
+        REQUIRE_MESSAGE(applyMaterialOverrides(head + R"({"alphaMode":"opaque"}}]})", materials, error), error);
+        CHECK(materials[0].description.base.alphaMode == MaterialAlphaMode::Opaque);
+    }
+    SUBCASE("an override without a base block leaves the mode alone") {
+        std::vector<NamedMaterial> materials(1);
+        materials[0].name = "m";
+        materials[0].description.base.alphaMode = MaterialAlphaMode::Blend;
+        REQUIRE_MESSAGE(applyMaterialOverrides(R"({"schema":"phosphor-material-overrides","version":2,"overrides":[{"name":"m","clearcoat":{"factor":1}}]})",
+                                               materials, error),
+                        error);
+        CHECK(materials[0].description.base.alphaMode == MaterialAlphaMode::Blend);
+    }
+}
+
+TEST_CASE("F16 06: the writer writes alphaMode only for blend") {
+    std::vector<NamedMaterial> in(3);
+    in[0].name = "opaque";
+    in[1].name = "mask";
+    in[1].description.base.alphaMode   = MaterialAlphaMode::Mask;
+    in[1].description.base.alphaCutoff = 0.5f;
+    in[2].name = "blend";
+    in[2].description.base.alphaMode = MaterialAlphaMode::Blend;
+    std::string json, error;
+    REQUIRE_MESSAGE(saveMaterialDescriptions(in, json, error), error);
+    const auto doc = nlohmann::json::parse(json);
+    CHECK_FALSE(doc.at("materials").at(0).at("base").contains("alphaMode"));
+    CHECK_FALSE(doc.at("materials").at(1).at("base").contains("alphaMode"));
+    CHECK(doc.at("materials").at(1).at("base").at("alphaCutoff") == 0.5);
+    CHECK(doc.at("materials").at(2).at("base").at("alphaMode") == "blend");
+    std::vector<NamedMaterial> back;
+    REQUIRE_MESSAGE(loadMaterialDescriptions(json, back, error), error);
+    REQUIRE(back.size() == 3);
+    CHECK(back[0].description.base.alphaMode == MaterialAlphaMode::Opaque);
+    CHECK(back[1].description.base.alphaMode == MaterialAlphaMode::Mask);
+    CHECK(back[2].description.base.alphaMode == MaterialAlphaMode::Blend);
+}
+
+// --- (E) version-1 round trip --------------------------------------------------------------------------------------------
+
+namespace {
+std::string replaceOnce(std::string text, const std::string& from, const std::string& to) {
+    const size_t at = text.find(from);
+    REQUIRE_MESSAGE(at != std::string::npos, from);
+    text.replace(at, from.size(), to);
+    return text;
+}
+} // namespace
+
+TEST_CASE("F16 06: a version-1 description file loads, saves as version 2 without alphaMode, and re-saves byte-identical as version 1") {
+    const std::string v1 = std::string(kDescriptionHead) +
+                           R"(1,"materials":[{"name":"leaf","base":{"alphaCutoff":0.5,"doubleSided":true}},{"name":"plain","base":{"roughness":0.5}}]})";
+    std::vector<NamedMaterial> loaded;
+    std::string error;
+    REQUIRE_MESSAGE(loadMaterialDescriptions(v1, loaded, error), error);
+    REQUIRE(loaded.size() == 2);
+    CHECK(loaded[0].description.base.alphaMode == MaterialAlphaMode::Mask);
+    CHECK(loaded[1].description.base.alphaMode == MaterialAlphaMode::Opaque);
+
+    std::string saved;
+    REQUIRE_MESSAGE(saveMaterialDescriptions(loaded, saved, error), error);
+    CHECK(saved.find(R"("version": 2)") != std::string::npos);
+    CHECK(saved.find("alphaMode") == std::string::npos);
+
+    // The same text with its version set back to 1 loads to the same descriptions and re-saves byte for byte.
+    const std::string asV1 = replaceOnce(saved, R"("version": 2)", R"("version": 1)");
+    std::vector<NamedMaterial> again;
+    REQUIRE_MESSAGE(loadMaterialDescriptions(asV1, again, error), error);
+    std::string resaved;
+    REQUIRE_MESSAGE(saveMaterialDescriptions(again, resaved, error), error);
+    CHECK(resaved == saved);
+
+    SUBCASE("negative control: a blend material does not survive as a version-1 text (the key stays)") {
+        loaded[0].description.base.alphaMode   = MaterialAlphaMode::Blend;
+        loaded[0].description.base.alphaCutoff = 0.0f;
+        std::string blended;
+        REQUIRE_MESSAGE(saveMaterialDescriptions(loaded, blended, error), error);
+        CHECK(blended.find(R"("alphaMode": "blend")") != std::string::npos);
+        CHECK(blended != saved);
+    }
+}
+
+// --- (F) the committed version-1 overrides fixture ----------------------------------------------------------------------
+
+TEST_CASE("F16 06: the committed version-1 overrides fixture gives equal results as version 1 and as version 2") {
+    const std::string path = std::string(PHOSPHOR_SOURCE_DIR) + "/fixtures/chess/chess-subsurface.overrides.json";
+    std::ifstream file(path);
+    REQUIRE_MESSAGE(file.good(), path);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const nlohmann::json doc = nlohmann::json::parse(text);
+    REQUIRE(doc.at("version") == 1);
+    std::vector<NamedMaterial> base;
+    for (const auto& o : doc.at("overrides")) {
+        NamedMaterial m;
+        m.name = o.at("name").get<std::string>(); // the names come from the file
+        base.push_back(std::move(m));
+    }
+    REQUIRE(base.size() >= 2);
+
+    std::vector<NamedMaterial> a = base, b = base;
+    std::string error;
+    REQUIRE_MESSAGE(applyMaterialOverrides(text, a, error), error);
+    const std::string asV2 = replaceOnce(text, R"("version": 1)", R"("version": 2)");
+    REQUIRE_MESSAGE(applyMaterialOverrides(asV2, b, error), error);
+    std::string savedA, savedB;
+    REQUIRE_MESSAGE(saveMaterialDescriptions(a, savedA, error), error);
+    REQUIRE_MESSAGE(saveMaterialDescriptions(b, savedB, error), error);
+    CHECK(savedA == savedB);
+    CHECK(savedA.find("alphaMode") == std::string::npos); // nothing in the fixture is blended
+    for (const NamedMaterial& m : a) CHECK(m.description.base.alphaMode == MaterialAlphaMode::Opaque);
+
+    SUBCASE("negative control: a version-3 copy of the fixture is refused with its number") {
+        std::vector<NamedMaterial> c = base;
+        CHECK_FALSE(applyMaterialOverrides(replaceOnce(text, R"("version": 1)", R"("version": 3)"), c, error));
+        CHECK(error.find("version 3") != std::string::npos);
+    }
 }

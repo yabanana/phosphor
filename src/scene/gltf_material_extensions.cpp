@@ -182,6 +182,10 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     for (size_t i = 0; i < 3 && i < material.emissiveFactor.size(); ++i)
         b.emissive[i] = static_cast<float>(material.emissiveFactor[i]);
     b.alphaCutoff = material.alphaMode == "MASK" ? static_cast<float>(material.alphaCutoff) : 0.0f;
+    // F16 (ticket 06): the glTF alpha mode itself (BLEND reaches the GPU as MATERIAL_FLAG_BLEND).
+    b.alphaMode = material.alphaMode == "MASK"    ? MaterialAlphaMode::Mask
+                  : material.alphaMode == "BLEND" ? MaterialAlphaMode::Blend
+                                                  : MaterialAlphaMode::Opaque;
     b.doubleSided = material.doubleSided;
 
     // --- extensions ----------------------------------------------------------

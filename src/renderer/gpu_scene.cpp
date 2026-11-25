@@ -185,6 +185,7 @@ bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& auth
     g.alphaCutoff = b.alphaCutoff;
     g.flags = b.doubleSided ? (g.flags | MATERIAL_FLAG_DOUBLE_SIDED) : (g.flags & ~MATERIAL_FLAG_DOUBLE_SIDED);
     g.flags = b.unlit ? (g.flags | MATERIAL_FLAG_UNLIT) : (g.flags & ~MATERIAL_FLAG_UNLIT);
+    g.flags = b.alphaMode == MaterialAlphaMode::Blend ? (g.flags | MATERIAL_FLAG_BLEND) : (g.flags & ~MATERIAL_FLAG_BLEND);
     // A slot with a texture binds it; one without binds the documented default
     // (an override that removes a texture must not leave the old one bound); a
     // path that is not resolved yet keeps what is bound.
