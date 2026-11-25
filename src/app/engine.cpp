@@ -1744,6 +1744,7 @@ bool Engine::frame(float dt) {
     constants.frameIndex = static_cast<u32>(frame.index);
     constants.dfgTable = renderer_->dfgTableAddress(); // F15 (FrameConstants::dfgTable)
     constants.sheenTable = renderer_->sheenTableAddress(); // F15.1 ticket 10 (FrameConstants::sheenTable)
+    setF16ParticleView(constants); // F16 ticket 32: FrameConstants::view and the near plane of the particle order
 
 
     // Capture the last frame of a run (or the first frame when interactive).

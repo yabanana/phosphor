@@ -143,6 +143,8 @@ private:
     void syncF16Particles(float dt);
     /// After context_->beginFrame(): the slot's counters header, the emitter table and the step constants (only while the pass is present).
     void prepareF16Particles(u32 slot, u64 frameIndex);
+    /// F16 ticket 32: hands the frame's FrameConstants::view and the camera near plane to the particle module (the order's view source).
+    void setF16ParticleView(const FrameConstants& constants);
     /// Binds the physical buffers of the "Particle step" pass (only while present).
     void bindF16Particles();
     /// Adds the "Particle step" pass to the frame graph while present (R20); called from declareFrameGraph.

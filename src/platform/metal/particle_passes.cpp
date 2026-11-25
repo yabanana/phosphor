@@ -10,6 +10,8 @@
 #include "renderer/gpu_types.h"
 #include "renderer/particle_check.h"
 #include "renderer/particle_layout.h"
+#include "renderer/particle_order_math.h"
+#include "renderer/particle_order_reference.h"
 #include "rendergraph/pass_context.h"
 #include "scene/ecs.h"
 
@@ -60,6 +62,16 @@ struct ParticlePasses::Impl {
     MTL::GPUAddress emittersAddress = 0;
 
     rg::BufferRef previousRef{}, currentRef{}, scratchRef{}, stateRef{}, countersRef{};
+    ParticleOrderMode                                        orderMode = ParticleOrderMode::None;
+    ParticleOrderLayout                                      orderLayout{};
+    MTL::Buffer*                                             orderLists = nullptr;
+    std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> orderTables{};
+    pipe::PipelineHandle                                     orderClear{}, orderKeys{}, orderCount{}, orderScan{}, orderWrite{};
+    std::array<float, 16>                                    orderView{};
+    float                                                    orderNear = 0.0f;
+    bool                                                     orderRanLast = false;
+    rg::BufferRef                                            orderRef{};
+    MTL::Buffer*                                             orderCheck = nullptr; // ticket 32
 
     // Ticket 31b: the check, the dump and the corruption switches (all off without --debug-particles*).
     bool              checkEnabled = false;
@@ -73,6 +85,7 @@ struct ParticlePasses::Impl {
     Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity) {
         corruptOption = o.debugParticlesCorrupt;
         corrupt = particleStepCorrupt(corruptOption);
+        orderMode = particleOrderMode(o);
         if (o.debugParticles != 0) {
             checkEnabled = true;
             dumpDirectory = o.debugParticlesDump;
@@ -80,6 +93,9 @@ struct ParticlePasses::Impl {
             checkPool = newBuffer(static_cast<u64>(requestedCapacity) * sizeof(GPUParticle), MTL::ResourceStorageModeShared, MemoryCategory::Other,
                                   "Particle check pool");
             control.enableTwin(requestedCapacity);
+            if (orderMode != ParticleOrderMode::None)
+                orderCheck = newBuffer((static_cast<u64>(requestedCapacity) + 2u) * sizeof(u32), MTL::ResourceStorageModeShared,
+                                       MemoryCategory::Other, "Particle order check");
         }
     }
 
@@ -87,6 +103,7 @@ struct ParticlePasses::Impl {
         context.waitIdle();
         release();
         context.memory().release(checkPool, MemoryCategory::Other);
+        context.memory().release(orderCheck, MemoryCategory::Other);
     }
 
     void release() {
@@ -98,6 +115,12 @@ struct ParticlePasses::Impl {
         context.memory().release(scratch, MemoryCategory::Scene);
         context.memory().release(state, MemoryCategory::Scene);
         for (MTL::Buffer* b : counters) context.memory().release(b, MemoryCategory::Other);
+        for (MTL4::ArgumentTable*& t : orderTables) {
+            if (t) t->release();
+            t = nullptr;
+        }
+        context.memory().release(orderLists, MemoryCategory::Scene);
+        orderLists = nullptr;
         pools = {};
         scratch = state = nullptr;
         counters = {};
@@ -138,6 +161,32 @@ struct ParticlePasses::Impl {
         write = pipelines.request(lighting::kernel(particleKernelName("particle_compact_write", corrupt)));
         spawn = pipelines.request(lighting::kernel(particleKernelName("particle_spawn", corrupt)));
         readiness = {update, scan, write, spawn};
+        if (orderMode == ParticleOrderMode::Sorted) {
+            // Ticket 32: the order lists, one table per frame slot and the five pipelines (they join the readiness list: R20).
+            orderLayout = particleOrderLayout(capacity);
+            orderLists = newBuffer(orderLayout.bytes, MTL::ResourceStorageModePrivate, MemoryCategory::Scene, "Particle order lists");
+            for (MTL4::ArgumentTable*& t : orderTables) t = lighting::table(context, PO_BUFFER_BIND_COUNT, 1);
+            orderClear = pipelines.request(lighting::kernel("particle_order_clear"));
+            orderKeys = pipelines.request(lighting::kernel("particle_order_keys"));
+            orderCount = pipelines.request(lighting::kernel("particle_order_count"));
+            orderScan = pipelines.request(lighting::kernel("particle_order_scan"));
+            orderWrite = pipelines.request(lighting::kernel("particle_order_write"));
+            for (const pipe::PipelineHandle h : {orderClear, orderKeys, orderCount, orderScan, orderWrite}) readiness.push_back(h);
+        } else if (orderMode == ParticleOrderMode::Identity) {
+            // Ticket 32: the identity list, written once (33b imports it; nothing reads it yet).
+            const u64 bytes = static_cast<u64>(capacity) * sizeof(u32);
+            orderLists = newBuffer(bytes, MTL::ResourceStorageModePrivate, MemoryCategory::Scene, "Particle order lists");
+            const UploadRing::Slice staging = context.stagingAllocate(bytes);
+            std::vector<u32> identity(capacity, 0u);
+            for (u32 i = 0; i < capacity; ++i) identity[i] = i;
+            std::memcpy(staging.cpu, identity.data(), static_cast<size_t>(bytes));
+            MTL::Buffer* const dst = orderLists;
+            context.commitResidency();
+            context.enqueueUpload([staging, dst, bytes](MTL4::ComputeCommandEncoder* encoder) {
+                encoder->copyFromBuffer(staging.buffer, staging.offset, dst, 0, bytes);
+            });
+            context.flushUploads();
+        }
         active = true;
         control.noteActivated();
     }
@@ -174,6 +223,8 @@ struct ParticlePasses::Impl {
         emittersAddress = slice.gpu;
         GPUParticleParams params = control.params(capacity, static_cast<u32>(frameIndex));
         params.corrupt = corruptOption; // 0 without the switch: the upload is the base's; no step kernel reads it (33b and 35b do)
+        if (orderMode == ParticleOrderMode::Sorted) fillParticleOrderParams(params, orderView.data(), orderNear);
+        orderRanLast = orderMode == ParticleOrderMode::Sorted; // ticket 32
         if (checkEnabled) lastParams = params;
         paramsAddress = lighting::upload(context, params);
         frameSlot = slot;
@@ -204,6 +255,11 @@ struct ParticlePasses::Impl {
                 b.setProfileShaders("particle_update,particle_compact_scan,particle_compact_write,particle_spawn");
             },
             [this](PassContext& ctx) { encode(ctx); });
+        if (orderMode == ParticleOrderMode::Sorted) {
+            // Ticket 32: persistent, written by the graph (its first access waits for the previous frame, barrier_plan.h).
+            const rg::BufferRef lists = graph.importBuffer("Particle order lists", {orderLists->length()}, ImportContentsDefined | ImportOutput);
+            orderRef = declareParticleOrderPass(graph, currentRef, stateRef, lists, [this](PassContext& ctx) { encodeOrder(ctx); });
+        }
     }
 
     void bindFrame(MetalGraphExecutor& executor) {
@@ -213,6 +269,7 @@ struct ParticlePasses::Impl {
         executor.bindBuffer(scratchRef, scratch);
         executor.bindBuffer(stateRef, state);
         executor.bindBuffer(countersRef, counters[frameSlot]);
+        if (orderMode == ParticleOrderMode::Sorted) executor.bindBuffer(orderRef, orderLists);
     }
 
     // A kernel dispatched with a full group needs a pipeline that allows that many threads (the F5 cull kernels assume 1024).
@@ -295,9 +352,10 @@ struct ParticlePasses::Impl {
         input.gpuDropped = gpuDropped;
         input.emitters = control.table().emitters();
         outcome.result = compareParticlePool(input, twin.pool(), particleSlotDrops(twin));
+        outcome.order = checkOrder(pool, copied); // ticket 32
         outcome.checked = true;
         ++checkCount;
-        if (!outcome.result.pass()) ++checkFailureCount;
+        if (!outcome.result.pass() || !outcome.order.pass()) ++checkFailureCount;
         if (!dumpDirectory.empty()) {
             ParticleDumpInfo info;
             info.step = control.stepIndex();
@@ -311,8 +369,73 @@ struct ParticlePasses::Impl {
             info.emitters = control.table().emitters();
             info.params = lastParams;
             (void)writeParticleDump(dumpDirectory, "pool-" + std::to_string(frame), pool, info, outcome.dumpError);
+            if (outcome.order.checked && outcome.dumpError.empty())
+                (void)writeParticleOrderDump(dumpDirectory, "order-" + std::to_string(frame),
+                                             {static_cast<const u32*>(orderCheck->contents()), copied}, outcome.dumpError);
         }
         return outcome;
+    }
+
+    // Ticket 32: the "Particle order" pass, five dispatches with a Dispatch -> Dispatch barrier between consecutive ones.
+    void encodeOrder(rg::PassContext& ctx) {
+        auto* encoder = static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
+        MTL::ComputePipelineState* clearState = kernelState(orderClear, PARTICLE_STEP_GROUP, "particle_order_clear");
+        MTL::ComputePipelineState* keysState = kernelState(orderKeys, PARTICLE_STEP_GROUP, "particle_order_keys");
+        MTL::ComputePipelineState* countState = kernelState(orderCount, PARTICLE_STEP_GROUP, "particle_order_count");
+        MTL::ComputePipelineState* scanState = kernelState(orderScan, PARTICLE_STEP_GROUP, "particle_order_scan");
+        MTL::ComputePipelineState* writeState = kernelState(orderWrite, PARTICLE_STEP_GROUP, "particle_order_write");
+
+        MTL4::ArgumentTable*  t = orderTables[frameSlot];
+        const MTL::GPUAddress lists = orderLists->gpuAddress();
+        t->setAddress(paramsAddress, PO_PARAMS);
+        t->setAddress(pools[frameSource ^ 1u]->gpuAddress(), PO_POOL);
+        t->setAddress(state->gpuAddress(), PO_STATE);
+        t->setAddress(lists + orderLayout.order, PO_ORDER);
+        t->setAddress(lists + orderLayout.keys, PO_KEYS);
+        t->setAddress(lists + orderLayout.rank, PO_RANK);
+        t->setAddress(lists + orderLayout.hist, PO_HIST);
+        t->setAddress(lists + orderLayout.header, PO_HEADER);
+        encoder->setArgumentTable(t);
+
+        const MTL::Size group = MTL::Size::Make(PARTICLE_STEP_GROUP, 1, 1);
+        const MTL::Size groups = MTL::Size::Make(groupCount, 1, 1);
+        encoder->setComputePipelineState(clearState);
+        encoder->dispatchThreadgroups(groups, group);
+        dispatchBarrier(encoder);
+        encoder->setComputePipelineState(keysState);
+        encoder->dispatchThreadgroups(groups, group);
+        dispatchBarrier(encoder);
+        encoder->setComputePipelineState(countState);
+        encoder->dispatchThreadgroups(groups, group);
+        dispatchBarrier(encoder);
+        encoder->setComputePipelineState(scanState);
+        encoder->dispatchThreadgroups(MTL::Size::Make(1, 1, 1), group);
+        dispatchBarrier(encoder);
+        encoder->setComputePipelineState(writeState);
+        encoder->dispatchThreadgroups(groups, group);
+    }
+
+    // Ticket 32: reads the list (and, Sorted, the two bound words) back after check()'s waitIdle, through the upload queue like the pool.
+    [[nodiscard]] ParticleOrderCheck checkOrder(std::span<const GPUParticle> pool, u32 copied) {
+        if (orderMode == ParticleOrderMode::None) return {};
+        const bool sorted = orderMode == ParticleOrderMode::Sorted;
+        const u64  headerOffset = static_cast<u64>(capacity) * sizeof(u32);
+        if (copied != 0) {
+            context.commitResidency();
+            context.enqueueUpload([&](MTL4::ComputeCommandEncoder* encoder) {
+                encoder->copyFromBuffer(orderLists, 0, orderCheck, 0, static_cast<u64>(copied) * sizeof(u32));
+                if (sorted) encoder->copyFromBuffer(orderLists, orderLayout.header, orderCheck, headerOffset, 2u * sizeof(u32));
+            });
+            context.flushUploads();
+        }
+        const u32* words = static_cast<const u32*>(orderCheck->contents());
+        u32        keyMin = 0xffffffffu;
+        u32        keyMax = 0u;
+        if (sorted && copied != 0) {
+            keyMin = words[capacity];
+            keyMax = words[capacity + 1u];
+        }
+        return compareParticleOrder({words, copied}, keyMin, keyMax, pool, lastParams, orderMode);
     }
 };
 
@@ -323,6 +446,10 @@ ParticlePasses::~ParticlePasses() = default;
 void ParticlePasses::loadScene(const ECS& ecs) { impl_->loadScene(ecs); }
 bool ParticlePasses::sync(const ECS& ecs, float dt, u32 frameIndex) { return impl_->sync(ecs, dt, frameIndex); }
 void ParticlePasses::prepareFrame(u32 slot, u64 frameIndex) { impl_->prepareFrame(slot, frameIndex); }
+void ParticlePasses::setOrderView(const float view[16], float nearPlane) {
+    std::copy(view, view + 16, impl_->orderView.begin());
+    impl_->orderNear = nearPlane;
+}
 void ParticlePasses::addToGraph(rg::RenderGraph& graph) { impl_->addToGraph(graph); }
 void ParticlePasses::bindFrame(MetalGraphExecutor& executor) { impl_->bindFrame(executor); }
 bool ParticlePasses::consumeCounters(u32 slot) { return impl_->consumeCounters(slot); }
@@ -336,6 +463,8 @@ u64 ParticlePasses::stepIndex() const { return impl_->control.stepIndex(); }
 ParticleStepControl::Totals ParticlePasses::totals() const { return impl_->control.totals(); }
 rg::BufferRef ParticlePasses::poolRef() const { return impl_->currentRef; }
 rg::BufferRef ParticlePasses::stateRef() const { return impl_->stateRef; }
+rg::BufferRef ParticlePasses::orderRef() const { return impl_->orderRef; }
+bool ParticlePasses::orderRan() const { return impl_->orderRanLast; }
 u32 ParticlePasses::capacity() const { return impl_->capacity; }
 
 } // namespace phosphor

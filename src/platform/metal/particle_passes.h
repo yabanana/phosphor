@@ -3,6 +3,7 @@
 #include "core/types.h"
 #include "platform/metal/metal_context.h"
 #include "renderer/particle_check.h"
+#include "renderer/particle_order_reference.h"
 #include "renderer/particle_step_control.h"
 #include "rendergraph/render_graph.h"
 
@@ -35,6 +36,13 @@ class PipelineCache;
 // writes the alive records and the step constants.  The switches act on every encoded step: `order` and `drop` request the copies
 // of two kernels (shaders/particles_corrupt.metal), `seed` uploads the emitter table with seed + 1.  Nothing of it exists without
 // the flags.
+//
+// Ticket 32 (depth ordering; staging R2: only with an explicit --particle-sort, see particleOrderMode): with `--particle-sort on` a
+// "Particle order" pass follows the step and writes the draw-order list (pool indices, back to front by view-depth slice) into the
+// private buffer "Particle order lists" (renderer/particle_order_reference.h, five kernels in shaders/particle_order.metal); the view
+// comes from setOrderView (FrameConstants::view and the near plane) through GPUParticleParams::viewRow.  With `--particle-sort off`
+// the buffer holds the identity list and no pass exists.  --debug-particles N adds a sort field to the check line (the list read back
+// and compared with particleOrderReference) and --debug-particles-dump DIR writes `order-<frame>.bin`.
 // ---------------------------------------------------------------------------
 
 class ParticlePasses {
@@ -53,6 +61,8 @@ public:
     [[nodiscard]] bool sync(const ECS& ecs, float dt, u32 frameIndex);
     /// Only while present(): the slot's counters header, the emitter table and the step constants.
     void prepareFrame(u32 slot, u64 frameIndex);
+    /// Ticket 32: the frame's FrameConstants::view and the camera near plane, before prepareFrame; stored, used only in mode Sorted.
+    void setOrderView(const float view[16], float nearPlane);
     /// Only while present(): the persistent imports and the "Particle step" pass.
     void addToGraph(rg::RenderGraph& graph);
     /// Only while present(): the physical buffers of this frame (a per-frame bind: compile resets the executor's bindings).
@@ -65,6 +75,7 @@ public:
     struct CheckOutcome {
         bool                checked = false;
         ParticleCheckResult result;
+        ParticleOrderCheck  order; // ticket 32: the sort field
         std::string         dumpError;
     };
     /// Waits for the GPU, copies the current pool into the readback buffer through the upload queue, compares it with the twin and
@@ -84,6 +95,10 @@ public:
     /// For the consumers (31b, 32, 33b, 34): "Particle pool current" and "Particle state" of the graph under construction.
     [[nodiscard]] rg::BufferRef poolRef() const;
     [[nodiscard]] rg::BufferRef stateRef() const;
+    /// 33b: the order list written by "Particle order" in this graph; invalid unless the pass is in it.
+    [[nodiscard]] rg::BufferRef orderRef() const;
+    /// The last encoded step ran the order pass: report `particles.sorted`.
+    [[nodiscard]] bool orderRan() const;
     [[nodiscard]] u32 capacity() const;
 
 private:
