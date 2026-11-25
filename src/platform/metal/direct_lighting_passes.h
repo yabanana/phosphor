@@ -40,7 +40,11 @@ public:
     void setSubsurfaceWalk(bool active);
     /// --debug-lobe-guide: reads back the slot's guide and DI surfaces (frame complete) and compares them with the CPU
     /// reconstruction; prints the LOBE-GUIDE line; false = FAIL.
+    /// With --debug-lobe-guide-dump FILE also FILE.surfaces: the frame's DI surfaces (F16 ticket 38a).
     [[nodiscard]] bool checkLobeGuide(u32 slot, const SceneStore& store) const;
+    /// F16 ticket 38a: the "Guide capture signal" texture (RGBA32Float, render extent) of --capture-linear-signal guide-* (ids 16-19);
+    /// invalid when no guide capture is configured.
+    [[nodiscard]] rg::TextureRef guideCapture() const;
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
 };

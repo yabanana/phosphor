@@ -204,8 +204,9 @@ private:
     /// Adds the glass lane's passes, first in the F16 block of declareFrameGraph; `meshletDepth` is the depth version returned by
     /// MeshRenderer::addRasterPasses (the source of --debug-opaque-depth-corrupt meshlet-depth).
     void addF16GlassPasses(rg::TextureRef meshletDepth);
-    /// The texture of the linear capture selected by --capture-linear-signal (this lane: opaque-depth); throws when a capture frame
-    /// has no producer.  Every other id: the visibility colour.
+    /// The texture of the linear capture selected by --capture-linear-signal (this lane: opaque-depth; 38a: guide-albedo / -normal /
+    /// -material / -emission through DirectLightingPasses::guideCapture, resolve-normal = the resolve's normal + roughness target);
+    /// throws when a capture frame has no producer.  Every other id: the visibility colour.
     [[nodiscard]] rg::TextureRef f16CaptureSource() const;
     /// After checkGpuScene: prints `DEPTHCOPY frame N | ...` on check frames; false = a check failed (exit 1).
     [[nodiscard]] bool checkF16Glass();
