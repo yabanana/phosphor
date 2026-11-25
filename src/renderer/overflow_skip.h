@@ -1,0 +1,115 @@
+#pragma once
+
+// ---------------------------------------------------------------------------
+// F16 ticket 13a -- portable side of the transparent-instance skip of the three opaque indexed-overflow passes
+// ("Visibility overflow fallback", "Indexed overflow receiver prepass", "Indexed overflow material receivers").
+//
+// The skip lives in two vertex functions of shaders/forward_overflow_skip.metal (forward_surface_tskip_vs and its
+// vertex-colour twin), a copy of forward_surface_vs with one parameter and one statement added.  A pass serves the "skip
+// twin" of the pipeline it chose (the descriptor with the vertex stage renamed and constant 28 = TRANSPARENT_LIST_BITS)
+// ONLY on a frame whose skip runs and only when the twin is final (directive R20).  Every other frame encodes exactly
+// the pipeline it encodes without this ticket.  The classification rule is candidateTransparent
+// (renderer/transparent_candidates.h) and is never restated here.
+// ---------------------------------------------------------------------------
+
+#include "core/types.h"
+#include "pipeline/pipeline_desc.h"
+#include "pipeline/pipeline_registry.h"
+#include "renderer/gpu_types.h"
+#include "renderer/meshlet_check.h"
+
+#include <optional>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace phosphor {
+
+/// Vertex function of the skip twin of `forward_surface_vs`.
+inline constexpr const char* OVERFLOW_SKIP_VS = "forward_surface_tskip_vs";
+/// Vertex function of the skip twin of `forward_surface_vs_vc`.
+inline constexpr const char* OVERFLOW_SKIP_VS_VC = "forward_surface_tskip_vs_vc";
+/// Graph pass name of the visibility overflow fallback (the owner's pass; the engine's meshlet check names it).
+inline constexpr const char* OVERFLOW_PASS_FALLBACK = "Visibility overflow fallback";
+/// Graph pass name of the indexed overflow receiver prepass (shadows).
+inline constexpr const char* OVERFLOW_PASS_RECEIVER_PREPASS = "Indexed overflow receiver prepass";
+/// Graph pass name of the indexed overflow material receivers (direct lighting).
+inline constexpr const char* OVERFLOW_PASS_MATERIAL_RECEIVERS = "Indexed overflow material receivers";
+
+/// The skip twin of a served descriptor: std::nullopt unless `base` is a Render pipeline whose vertex stage is
+/// `forward_surface_vs` (-> OVERFLOW_SKIP_VS) or `forward_surface_vs_vc` (-> OVERFLOW_SKIP_VS_VC); otherwise a copy with that
+/// vertex stage, the label + " (overflow skip)" and the transparency constant (index 28) = TRANSPARENT_LIST_BITS, set in
+/// place when present and appended otherwise (PipelineDesc::constant throws std::logic_error at the 12-constant limit:
+/// propagated, never dropped).  Every other field is the base's.
+[[nodiscard]] std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& base);
+
+/// What a pass encodes this frame: the base pipeline, its skip twin, or the base after a miss (the skip runs but the twin
+/// is not final or does not exist).
+enum class OverflowSkipServe : u8 { Base, Twin, Miss };
+/// `!skip` -> Base; `skip && twinValid && twinFinal` -> Twin; otherwise Miss.
+[[nodiscard]] OverflowSkipServe overflowSkipServe(bool skip, bool twinValid, bool twinFinal);
+/// Readiness of a pass for ticket 22's gate: `control || (twinValid && twinFinal)` (the overflow-opaque control serves the
+/// base by design, so it is ready; otherwise only a final twin is ready, directive R20).
+[[nodiscard]] bool overflowSkipReady(bool control, bool twinValid, bool twinFinal);
+/// The one-per-episode log line of a miss.  It never contains the words FAIL or ERROR (the overflow runner rejects them
+/// outside MESHLETS lines).
+[[nodiscard]] std::string overflowSkipWarning(const char* pass, bool control, bool twinValid);
+
+/// CPU reference of the instance slots the three passes RASTERISE: per ICB command c in index order, count = drawArgs[2c],
+/// first = drawArgs[2c + 1], id = first + i (the vertex stage's instance_id), slot = visible[id]; a slot is dropped when its
+/// material is transparent for `transparencyBits` (transparencyBits == 0: every drawn slot is kept).
+[[nodiscard]] std::vector<u32> overflowDrawnSlots(std::span<const u32> drawArgs, std::span<const u32> visible,
+                                                  std::span<const GPUInstance> instances,
+                                                  std::span<const GPUMaterial> materials, u32 transparencyBits);
+
+/// The skip state of one frame as the engine's meshlet check sees it.
+struct OverflowSkipFrame {
+    bool skip = false;
+    u32 passes = 0, served = 0;
+    std::string missing;
+};
+/// Adds the failure reason "overflow skip: not served by K of N passes (...)" when the skip ran and a pass did not serve its
+/// twin; otherwise returns `r` unchanged.  The reason starts with "overflow" on purpose (the overflow runner accepts it).
+[[nodiscard]] MeshletCheckResult withOverflowSkipCheck(MeshletCheckResult r, const OverflowSkipFrame& frame);
+
+/// The pipeline-cache operations the state below needs (PipelineCache on the device).
+class OverflowSkipCache {
+public:
+    virtual ~OverflowSkipCache() = default;
+    [[nodiscard]] virtual pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const = 0;
+    virtual pipe::PipelineHandle request(const pipe::PipelineDesc& desc) = 0; // never a flexible fallback object
+    virtual void waitReady(pipe::PipelineHandle h) = 0;
+    [[nodiscard]] virtual bool isFinal(pipe::PipelineHandle h) const = 0;
+};
+
+/// The skip twins of ONE pass.  Directive R7 (readiness under the control is true, otherwise false until the twin of the
+/// last served pipeline is final) and R20 (a non-final pipeline with constant 28 is never bound).  Identity: an owner that
+/// is not armed (no declared or held blended material, or the control) looks up and requests nothing and returns the base
+/// handle it was given; so does every frame whose skip does not run.
+class OverflowSkipPipelines {
+public:
+    explicit OverflowSkipPipelines(const char* pass) : pass_(pass) {}
+    /// Arms the owner; with `loading` also requests the twin of `base` now and waits for it (the prewarm of a scene load).
+    void request(OverflowSkipCache& cache, pipe::PipelineHandle base, bool loading);
+    /// Before the owner's prepare: whether the skip runs, whether the control is active and whether the scene still wants
+    /// twins (false disarms).
+    void setFrame(bool skip, bool control, bool wanted);
+    /// The handle to encode: `base` or its twin (see overflowSkipServe).
+    [[nodiscard]] pipe::PipelineHandle serve(OverflowSkipCache& cache, pipe::PipelineHandle base);
+    [[nodiscard]] bool ready(const OverflowSkipCache& cache) const;
+    [[nodiscard]] bool served() const { return served_; }
+    [[nodiscard]] u64 misses() const { return misses_; }
+    [[nodiscard]] u64 warnings() const { return warnings_; }
+    [[nodiscard]] u64 lookups() const { return twins_.size(); }
+
+private:
+    [[nodiscard]] pipe::PipelineHandle twinOf(OverflowSkipCache& cache, pipe::PipelineHandle base);
+    const char* pass_;
+    std::unordered_map<pipe::PipelineHandle, pipe::PipelineHandle> twins_;
+    pipe::PipelineHandle lastTwin_ = pipe::INVALID_PIPELINE;
+    u64 misses_ = 0, warnings_ = 0;
+    bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
+};
+
+} // namespace phosphor

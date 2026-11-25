@@ -77,4 +77,8 @@ bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u6
     return (allocated || listRuns) && differs;
 }
 
+bool overflowSkipRuns(bool listRan, u32 debugMeshlets) {
+    return false; // inert stub of the red commit
+}
+
 } // namespace phosphor

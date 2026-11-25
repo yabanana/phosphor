@@ -71,4 +71,11 @@ struct TransparentListFacts {
 [[nodiscard]] bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap,
                                            bool listRuns);
 
+/// F16 ticket 13a: the three opaque indexed-overflow passes skip transparent instances on this frame.  `listRan` =
+/// MeshRenderer::transparentListEnabled() after prepareFrame, i.e. the frame's blended instances left the opaque meshlet
+/// list; `debugMeshlets` = LaunchOptions::debugMeshlets.  Staging: until 13b draws the transparent instances indexed, a
+/// product overflow frame keeps drawing them opaque (never lost); 13b deletes the second operand (not 09b: when 09b deletes
+/// 08's operand the list runs on product frames and the meshlet draw of an overflow frame is empty).
+[[nodiscard]] bool overflowSkipRuns(bool listRan, u32 debugMeshlets);
+
 } // namespace phosphor
