@@ -187,6 +187,7 @@ EntityID addEmitterEntity(ECS& ecs, const ParticleRigEmitter& r) {
 
 bool ParticleValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
 std::span<const std::string_view> ParticleValidation::scenarios() { return kAll; }
+std::span<const std::string_view> ParticleValidation::collisionScenarios() { return {}; } // RED STUB
 
 ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
@@ -340,5 +341,8 @@ ParticleRigRun runParticleRig(std::string_view scenario, u64 steps, u32 seedOffs
     run.pool.assign(sim.pool().begin(), sim.pool().end());
     return run;
 }
+
+// RED STUB.
+ParticleRigRun runParticleRigWith(std::string_view, u64, const ParticleRigRunOptions&, const std::function<void(u64, const ParticleResim&)>&) { return {}; }
 
 } // namespace phosphor

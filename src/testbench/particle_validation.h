@@ -90,6 +90,8 @@ public:
     /// particles-pool (ticket 31b, at most once).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
+    /// Ticket 34: the four bounce rigs, a second name list of the same bench (run only by script keys, not in scenarios()).
+    [[nodiscard]] static std::span<const std::string_view> collisionScenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static ParticleRigSpec spec(std::string_view scenario);
 
@@ -139,5 +141,15 @@ struct ParticleRigRun {
 /// Throws std::invalid_argument for an unknown scenario.
 [[nodiscard]] ParticleRigRun runParticleRig(std::string_view scenario, u64 steps, u32 seedOffset = 0,
                                             const std::function<void(u64, const ParticleResim&)>& perStep = {});
+
+/// Ticket 34: the options of a CPU run (the analytic plane of PAR-3 and the restitution of its control).
+struct ParticleRigRunOptions {
+    u32                  seedOffset = 0;
+    const PlaneCollider* collider = nullptr; // ParticleResim::Params::collider
+    float                restitution = -1.0f; // >= 0: every emitter's restitution (control restitution-1)
+};
+/// runParticleRig with the options (its body copied; the spec's emitters get `restitution` before the script is built).
+[[nodiscard]] ParticleRigRun runParticleRigWith(std::string_view scenario, u64 steps, const ParticleRigRunOptions& options,
+                                                const std::function<void(u64, const ParticleResim&)>& perStep = {});
 
 } // namespace phosphor

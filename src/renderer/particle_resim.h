@@ -15,8 +15,9 @@
 
 namespace phosphor {
 
-/// Hook of ticket 34 (collision); empty here, so the pool is advanced without collisions.
-struct PlaneCollider {};
+/// Ticket 34: the analytic plane y = height with normal (0, 1, 0), the reference of PAR-3; step() applies it to the survivors of
+/// EMITTER_FLAG_COLLIDE_DEPTH emitters (renderer/particle_collide.h).
+struct PlaneCollider { float height = 0.0f; };
 
 class ParticleResim {
 public:
