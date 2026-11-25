@@ -15,6 +15,7 @@
 #include "renderer/scene_store.h"
 #include "renderer/reflection_settings.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/guide_capture.h"
 #include "rendergraph/pass_context.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <cstdlib>
@@ -41,6 +42,20 @@ struct DirectLightingPasses::Impl {
     u32 featureUnion=0;bool guideValid=false;u64 guideCapacity=0;bool sssWalk=false;
     rg::BufferRef lobeGuideRef{},lobeReadbackRef{};
     std::unique_ptr<RtConsumer> restirConsumer,clusterConsumer;
+    // F16 ticket 38a (--capture-linear-signal guide-*): none of these is used unless guideOrder != None.  The tables are not a `Pass`
+    // value (that would allocate one more table per slot in every lighting run); the holder releases them after ~Impl's waitIdle.
+    struct GuideCaptureTables {
+        std::array<MTL4::ArgumentTable*,METAL_FRAMES_IN_FLIGHT> tables{};
+        GuideCaptureTables()=default;
+        GuideCaptureTables(const GuideCaptureTables&)=delete;
+        GuideCaptureTables& operator=(const GuideCaptureTables&)=delete;
+        ~GuideCaptureTables(){for(auto* t:tables)if(t)t->release();}
+    };
+    GuideCaptureOrder guideOrder=GuideCaptureOrder::None;
+    pipe::PipelineHandle guideCapture{};
+    GuideCaptureTables guideTables;
+    MTL::GPUAddress guideParamsAddress=0;
+    rg::TextureRef guideCaptureRef{};
     struct Slot {
         MTL::Buffer *source=nullptr,*lights=nullptr,*emitters=nullptr,*alias=nullptr,*surface=nullptr;
         MTL::Buffer *fresh=nullptr,*temporal=nullptr,*spatial=nullptr,*cells=nullptr,*indices=nullptr,*check=nullptr,*signalErrors=nullptr;
@@ -70,6 +85,7 @@ struct DirectLightingPasses::Impl {
     }
     Impl(MetalContext& context,PipelineCache& pipelines,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* a,ShadowPasses& sh,const LaunchOptions& o)
         :c(context),p(pipelines),scene(s),mesh(m),vis(v),rt(a),shadow(sh),options(o) {
+        guideOrder=guideCaptureOrder(o,std::getenv(kGuideCaptureDiagnostic)); // first: a misuse throws before anything is built (ticket 38a)
         if(a){restirConsumer=std::make_unique<RtConsumer>(c,p,*a);clusterConsumer=std::make_unique<RtConsumer>(c,p,*a);}
         const char* names[]={"light_emissive_update","material_lighting_guides","di_receiver_pack","light_cluster_build",
                              "restir_di_candidates","restir_di_temporal","restir_di_spatial","restir_di_shade_rt"};
@@ -85,6 +101,8 @@ struct DirectLightingPasses::Impl {
         // spectrum, period and cost are NOT accepted until tester evidence.
         di::StbnConfig cfg;cfg.seed=o.lightingSeed;stbn=di::generateStbn(cfg);
         ranks=lighting::buffer(c,stbn.ranks.size()*4,"Generated STBN ranks",true);std::memcpy(ranks->contents(),stbn.ranks.data(),stbn.ranks.size()*4);
+        // Ticket 38a: requested here, before the Engine's waitAllReady, only for a guide capture; the tables are not GpuMemory resources.
+        if(guideOrder!=GuideCaptureOrder::None){guideCapture=p.request(lighting::kernel("di_guide_capture"));for(auto*& t:guideTables.tables)t=lighting::table(c,2,1);}
     }
     pipe::PipelineHandle clusterShade{};
     ~Impl(){c.waitIdle();for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias,f.surface,f.fresh,f.temporal,f.spatial,f.cells,f.indices,f.check,f.signalErrors,f.motionTrace,f.lobeGuide,f.lobeReadback})c.memory().release(b,MemoryCategory::RayTracing);for(auto* t:f.tables)if(t)t->release();}for(auto& v:views){c.memory().release(v.reservoir,MemoryCategory::RayTracing);c.memory().release(v.surface,MemoryCategory::RayTracing);}c.memory().release(ranks,MemoryCategory::RayTracing);if(equalDepth)equalDepth->release();}
@@ -192,6 +210,7 @@ struct DirectLightingPasses::Impl {
             params.emitterSpecularLow=reflection.rtRoughnessLow;params.emitterSpecularHigh=reflection.rtRoughnessHigh;}
         checkParams={f.width,f.height,options.directLighting==DirectLightingMode::ReSTIR?1u:0u,u32(n)};checkAddress=lighting::upload(c,checkParams);
         paramsAddress=lighting::upload(c,params);emitterParams={u32(n),s.slotCapacity(),u32(s.materials().size()),u32(g.vertices().size())};emitterAddress=lighting::upload(c,emitterParams);
+        if(guideOrder!=GuideCaptureOrder::None)guideParamsAddress=lighting::upload(c,std::array<u32,4>{f.width,f.height,guideCaptureField(options.captureLinearSignal),0u}); // ticket 38a
         clusterParams={};std::memcpy(clusterParams.view,f.constants.view,64);clusterParams.nearPlane=f.nearPlane;clusterParams.farPlane=1000;
         auto projection=glm::make_mat4(f.unjitteredVP)*glm::inverse(glm::make_mat4(f.constants.view));clusterParams.tanHalfFovX=1.0f/projection[0][0];clusterParams.tanHalfFovY=1.0f/projection[1][1];
         clusterParams.gridX=preset.clusterX;clusterParams.gridY=preset.clusterY;clusterParams.gridZ=preset.clusterZ;clusterParams.capacity=preset.clusterCapacity;clusterParams.lightCount=n;clusterAddress=lighting::upload(c,clusterParams);
@@ -257,8 +276,12 @@ struct DirectLightingPasses::Impl {
         addMotionReadback(g,0);
         g.addPass("Indexed overflow material receivers",PassType::Raster,[&](PassBuilder& b){fallbackShading=b.writeColor(fallbackShading,0,LoadIntent::Preserve);fallbackAlbedo=b.writeColor(fallbackAlbedo,1,LoadIntent::Preserve);motionRef=b.writeColor(motionRef,2,LoadIntent::Preserve);fallbackOcclusion=b.writeColor(fallbackOcclusion,3,LoadIntent::Preserve);fallbackEmission=b.writeColor(fallbackEmission,4,LoadIntent::Preserve);b.readDepth(depthRef);scene.declareDrawReads(b);b.read(poseRef,Usage::ShaderRead,StageVertex);if(lobeGuideRef.valid()){b.read(lobeGuideRef,Usage::ShaderRead,StageFragment);lobeGuideRef=b.write(lobeGuideRef,Usage::ShaderWrite,StageFragment);}b.setProfileShaders("forward_surface_vs,forward_di_receiver_fs,forward_di_receiver_guide_fs");},[this](PassContext& ctx){scene.encodeOverlay(static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder()),receiverServed,true,equalDepth);});
         addMotionReadback(g,1);
+        // Ticket 38a: the control (PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE=pre-pack) captures the record before the pack (read of v1, ordered before the pack by WAR).
+        guideCaptureRef={};
+        if(guideOrder==GuideCaptureOrder::BeforePack)addGuideCapture(g);
         g.addPass("Indexed DI receiver pack",PassType::Compute,[&](PassBuilder& b){for(auto r:{shadow.worldPosition(),shadow.geometricNormal(),shadow.receiverKeys(),fallbackShading,fallbackAlbedo,fallbackOcclusion,fallbackEmission})b.read(r,Usage::ShaderRead,StageDispatch);b.read(surfaceRef,Usage::ShaderRead,StageDispatch);surfaceRef=b.write(surfaceRef,Usage::ShaderWrite,StageDispatch);if(lobeGuideRef.valid()){b.read(lobeGuideRef,Usage::ShaderRead,StageDispatch);lobeGuideRef=b.write(lobeGuideRef,Usage::ShaderWrite,StageDispatch);}b.setProfileShaders("di_receiver_pack");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Pack];t->setAddress(scene.frameConstantsAddress(),0);t->setAddress(paramsAddress,1);t->setAddress(slots[frame.slot].surface->gpuAddress(),2);t->setAddress((slots[frame.slot].lobeGuide?slots[frame.slot].lobeGuide:slots[frame.slot].surface)->gpuAddress(),3); // without a guide the binding is never read (DI_LOBE_GUIDE_BOUND clear); shader validation wants it set
             tex(t,ctx,shadow.worldPosition(),5);tex(t,ctx,shadow.geometricNormal(),6);tex(t,ctx,shadow.receiverKeys(),10);tex(t,ctx,fallbackShading,11);tex(t,ctx,fallbackAlbedo,12);tex(t,ctx,fallbackOcclusion,13);tex(t,ctx,fallbackEmission,14);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,kernels[Pack],t,frame.width,frame.height);});
+        if(guideOrder==GuideCaptureOrder::AfterPack)addGuideCapture(g); // ticket 38a: the record the lighting consumes (v2; nothing writes the surfaces afterwards)
         if(options.debugLobeGuide&&lobeGuideRef.valid()&&f.lobeReadback){
             // --debug-lobe-guide: the frame's DI surfaces then guide records land in the slot's shared readback buffer.
             lobeReadbackRef=g.importBuffer("Lobe guide readback",{f.lobeReadback->length()},ImportPerFrame|ImportOutput);
@@ -294,6 +317,13 @@ struct DirectLightingPasses::Impl {
         }
         if(ris)g.addPass("DI history snapshot",PassType::Blit,[&](PassBuilder& b){b.read(temporalRef,Usage::CopySrc,StageBlit);b.read(surfaceRef,Usage::CopySrc,StageBlit);historyRef=b.write(historyRef,Usage::CopyDst,StageBlit);previousSurfaceRef=b.write(previousSurfaceRef,Usage::CopyDst,StageBlit);},[this](PassContext& ctx){auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());const u64 count=u64(frame.width)*frame.height;auto& f=slots[frame.slot];auto& v=views[frame.view];e->copyFromBuffer(f.temporal,0,v.reservoir,0,count*sizeof(GPUDIReservoir));e->copyFromBuffer(f.surface,0,v.surface,0,count*sizeof(GPUDISurface));history.read(frame.view,frame.index+1);history.write(frame.view,frame.index+1,frame.constants.viewProjection);});
     }
+    // Ticket 38a: the "Guide capture signal" pass (compute, reads the DI surfaces, writes a transient RGBA32Float texture for the linear capture).
+    void addGuideCapture(rg::RenderGraph& g){
+        guideCaptureRef=addGuideCapturePass(g,surfaceRef,frame.width,frame.height,[this](rg::PassContext& ctx){
+            auto* t=guideTables.tables[frame.slot];
+            t->setAddress(guideParamsAddress,0);t->setAddress(slots[frame.slot].surface->gpuAddress(),1);tex(t,ctx,guideCaptureRef,0);
+            lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,guideCapture,t,frame.width,frame.height);});
+    }
     void bind(MetalGraphExecutor& e){auto& f=slots[frame.slot];if(traceMotion)for(auto ref:motionTraceRefs)if(ref.valid())e.bindBuffer(ref,f.motionTrace);auto& v=views[frame.view];e.bindBuffer(sourceRef,f.source);e.bindBuffer(lightsRef,f.lights);e.bindBuffer(emittersRef,f.emitters);e.bindBuffer(aliasRef,f.alias);e.bindBuffer(surfaceRef,f.surface);e.bindBuffer(freshRef,f.fresh);e.bindBuffer(temporalRef,f.temporal);e.bindBuffer(spatialRef,f.spatial);e.bindBuffer(cellRef,f.cells);e.bindBuffer(indexRef,f.indices);e.bindBuffer(historyRef,v.reservoir);e.bindBuffer(previousSurfaceRef,v.surface);e.bindBuffer(rankRef,ranks);if(lobeGuideRef.valid())e.bindBuffer(lobeGuideRef,f.lobeGuide);if(lobeReadbackRef.valid())e.bindBuffer(lobeReadbackRef,f.lobeReadback);if(options.debugLighting)e.bindBuffer(checkRef,f.check);e.bindBuffer(signalErrorsRef,f.signalErrors);}
 };
 DirectLightingPasses::DirectLightingPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* a,ShadowPasses& sh,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,m,v,a,sh,o)){}
@@ -310,6 +340,7 @@ u32 DirectLightingPasses::lightCount()const{return impl_->params.lightCount;}u32
 bool DirectLightingPasses::emptyLocalLighting() const { return impl_->emptyLocalLighting; }
 rg::BufferRef DirectLightingPasses::lobeGuideRef() const { return impl_->lobeGuideRef; }
 bool DirectLightingPasses::lobeGuideValid() const { return impl_->guideValid; }
+rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
 void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }
 bool DirectLightingPasses::checkLobeGuide(u32 slot, const SceneStore& store) const {
     // F15.1 (ticket 06): called after the frame completed (the engine waits for the GPU first).
@@ -345,6 +376,11 @@ bool DirectLightingPasses::checkLobeGuide(u32 slot, const SceneStore& store) con
         std::ofstream file(options.debugLobeGuideDump, std::ios::binary | std::ios::trunc);
         file.write(reinterpret_cast<const char*>(in.guides.data()), std::streamsize(count * sizeof(GPULobeGuide)));
         if (!file) { say("LOBE-GUIDE dump failed: " + options.debugLobeGuideDump); return false; }
+        // Ticket 38a: FILE.surfaces beside it, the same snapshot's DI surfaces (the independent readback of the guide captures).
+        const std::string surfacesPath = lobeGuideSurfacesPath(options.debugLobeGuideDump);
+        std::ofstream surfaces(surfacesPath, std::ios::binary | std::ios::trunc);
+        surfaces.write(reinterpret_cast<const char*>(in.surfaces.data()), std::streamsize(count * sizeof(GPUDISurface)));
+        if (!surfaces) { say("LOBE-GUIDE dump failed: " + surfacesPath); return false; }
     }
     return r.pass();
 }

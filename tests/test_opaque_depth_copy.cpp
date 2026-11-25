@@ -314,10 +314,11 @@ TEST_CASE("F16 23b: graph, meshlet-depth control reads an older depth version an
 
 TEST_CASE("F16 23b: capture-signal producers") {
     CHECK(f16CaptureSignalHasProducer(15));
-    for (u32 id : {13u, 14u, 16u, 17u, 18u, 19u, 20u, 0u, 12u, 21u}) {
+    for (u32 id : {13u, 14u, 0u, 12u, 21u}) {
         CAPTURE(id);
         CHECK_FALSE(f16CaptureSignalHasProducer(id));
     }
+    for (u32 id : {16u, 17u, 18u, 19u, 20u}) CHECK(f16CaptureSignalHasProducer(id)); // ticket 38a
 }
 
 TEST_CASE("F16 23b: the eight rig command lines and the control are accepted by the launcher (directive R19)") {

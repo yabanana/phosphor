@@ -4,15 +4,18 @@
 #include "core/log.h"
 #include "core/launch_options_f16.h"
 #include "diagnostics/bench_report.h"
+#include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/linear_capture.h"
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/visibility_renderer.h"
+#include "renderer/guide_capture.h"
 #include "renderer/opaque_depth_copy_rules.h"
 #include "rendergraph/render_graph.h"
 
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 namespace phosphor {
 
@@ -45,6 +48,16 @@ rg::TextureRef Engine::f16CaptureSource() const {
             throw std::runtime_error("linear capture signal opaque-depth has no producer in this frame (the opaque depth copy is absent)");
         return copy; // invalid on a frame that does not capture: LinearCapture::addToGraph returns before reading it
     }
+    if (isGuideCaptureSignal(options_.captureLinearSignal)) {
+        // Ticket 38a: the guide fields of DirectLightingPasses::guideCapture (guide-albedo / -normal / -material / -emission).
+        const rg::TextureRef guide = directLighting_ ? directLighting_->guideCapture() : rg::TextureRef{};
+        if (!guide.valid() && linearCapture_ && linearCapture_->active())
+            throw std::runtime_error(std::string("linear capture signal ") + f16CaptureSignalName(options_.captureLinearSignal) +
+                                     " has no producer in this frame (the guide capture pass is absent)");
+        return guide; // invalid on a frame that does not capture: LinearCapture::addToGraph returns before reading it
+    }
+    // resolve-normal: the resolve's normal (xyz) + roughness target, resolve output 1 (also written in the unlit visibility mode).
+    if (options_.captureLinearSignal == CAPTURE_SIGNAL_RESOLVE_NORMAL) return visibility_->normalRoughness();
     return visibility_->color();
 }
 
