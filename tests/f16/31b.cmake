@@ -11,3 +11,14 @@ set_tests_properties(particle_resim_cli_dump PROPERTIES
     PASS_REGULAR_EXPRESSION "TOTALS steps 600 capacity 4096 alive 4096 spawned 26980 dropped 2998 died 19886"
     FAIL_REGULAR_EXPRESSION "particle_resim_cli:"
     LABELS "f16;31b" TIMEOUT 300)
+
+# The two negative-control kernels, warnings are errors (the metallib itself is built without -Werror), as 31a registers
+# f16_31a_msl_particles.
+find_program(PHOSPHOR_XCRUN xcrun)
+if(APPLE AND PHOSPHOR_XCRUN)
+    add_test(NAME f16_31b_msl_particles_corrupt
+        COMMAND ${PHOSPHOR_XCRUN} metal -std=metal4.0 -fsyntax-only -Wall -Werror
+                -I ${CMAKE_SOURCE_DIR}/src -I ${CMAKE_SOURCE_DIR}/shaders
+                ${CMAKE_SOURCE_DIR}/shaders/particles_corrupt.metal)
+    set_tests_properties(f16_31b_msl_particles_corrupt PROPERTIES LABELS "f16;31b" TIMEOUT 300)
+endif()

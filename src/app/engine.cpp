@@ -1147,6 +1147,7 @@ void Engine::finishBenchmark() {
         std::printf("GPU-SCENE checks %u | failures %u | %s\n", gpuSceneChecks_, gpuSceneFailures_,
                     gpuSceneFailures_ == 0 ? "PASS" : "FAIL");
     }
+    printF16ParticleSummary(); // F16 ticket 31b
     if (report.meshlets.present && mesh_) {
         const MeshletReport& m = report.meshlets;
         std::printf("MESHLET path %s cull %s hiz %s cook %s | meshlets %u capacity %llu | candidates %.0f | A drawn %.0f "
@@ -2072,6 +2073,7 @@ bool Engine::frame(float dt) {
         if (st.structure) ++ss.structureChanges;
     }
     if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
+    if (!checkF16Particles()) exitCode_ = 1; // F16 ticket 31b: --debug-particles check frames (readback against the CPU twin)
     if (!checkF16Glass()) exitCode_ = 1; // F16 ticket 23b: --debug-opaque-depth check frames
     if (!checkF16Decals(frame.slot)) exitCode_ = 1; // F16 ticket 37: --debug-decals check frames
     if (lobeGuideCheckFrame) {

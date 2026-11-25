@@ -131,6 +131,11 @@ private:
     void addF16ParticlePasses();
     /// The counters of the slot's previous frame; a step the GPU did not write exits 1.
     void consumeF16Particles(u32 slot);
+    /// F16 ticket 31b: on a `--debug-particles N` check frame (after the frame's submit): the readback check against the CPU twin, the
+    /// `PARTICLES frame F step S | ...` line and the dump.  False on a FAIL or a dump write error (exit 1).
+    [[nodiscard]] bool checkF16Particles();
+    /// F16 ticket 31b: the `PARTICLES checks N | failures M | PASS|FAIL` line of a run with checks.
+    void printF16ParticleSummary() const;
     /// The six run totals of the particles report object.
     void fillF16ParticleReport(ParticlesReport& report) const;
     // F16 section: particles end

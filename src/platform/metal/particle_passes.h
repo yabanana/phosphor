@@ -2,10 +2,12 @@
 
 #include "core/types.h"
 #include "platform/metal/metal_context.h"
+#include "renderer/particle_check.h"
 #include "renderer/particle_step_control.h"
 #include "rendergraph/render_graph.h"
 
 #include <memory>
+#include <string>
 
 namespace phosphor {
 
@@ -27,11 +29,18 @@ class PipelineCache;
 // GpuMemory and requests the four kernels.  Directive R20: the pass is in the graph only while present(), i.e. when every
 // pipeline of the readiness list is final and the table is non-empty; a frame with an emitter and a pipeline that is not final is
 // a counted held frame (the step clock does not move).
+//
+// Ticket 31b (--debug-particles N, --debug-particles-dump DIR, --debug-particles-corrupt order|seed|drop): check() reads the pool
+// back after a frame (the GPU idle) and compares it with the CPU twin of ParticleStepControl (renderer/particle_check.h); the dump
+// writes the alive records and the step constants.  The switches act on every encoded step: `order` and `drop` request the copies
+// of two kernels (shaders/particles_corrupt.metal), `seed` uploads the emitter table with seed + 1.  Nothing of it exists without
+// the flags.
 // ---------------------------------------------------------------------------
 
 class ParticlePasses {
 public:
-    /// Allocates and requests nothing.
+    /// Allocates and requests nothing, except with `--debug-particles N` the check's readback buffer (ticket 31b: created here, so no
+    /// check allocates in measured frames).
     ParticlePasses(MetalContext& context, PipelineCache& pipelines, const LaunchOptions& options);
     ~ParticlePasses();
 
@@ -50,6 +59,19 @@ public:
     void bindFrame(MetalGraphExecutor& executor);
     /// The counters of `slot`'s previous frame (the frame completed).  False = the GPU did not write the step.
     [[nodiscard]] bool consumeCounters(u32 slot);
+
+    /// F16 ticket 31b (--debug-particles N): the outcome of one check frame.  `checked` false: nothing was stepped this frame (no
+    /// emitter, a held frame): no line, not counted.  `dumpError` non-empty: the dump could not be written.
+    struct CheckOutcome {
+        bool                checked = false;
+        ParticleCheckResult result;
+        std::string         dumpError;
+    };
+    /// Waits for the GPU, copies the current pool into the readback buffer through the upload queue, compares it with the twin and
+    /// writes the dump.  Call on check frames only, after the frame's submit.
+    [[nodiscard]] CheckOutcome check(u64 frame);
+    [[nodiscard]] u64 checks() const;
+    [[nodiscard]] u64 checkFailures() const;
 
     /// Every pipeline of the readiness list is final (a null compute pipeline must never be bound).
     [[nodiscard]] bool ready() const;
