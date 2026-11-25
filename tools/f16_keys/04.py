@@ -15,7 +15,13 @@ Registry module schema (one module per ticket, `tools/f16_keys/<ticket>.py`, loa
       scene       the `--material-scenario` string of the capture, or None (no bench scene yet: listed in plan.json, never captured)
       gated       False = report-only class (captured, evaluated, published, never asserted)
     optional: needs (keys whose captures this key consumes), own_capture (False: no capture of its own), order (`--debug-oit-order`
-    value), extra (option/value tokens that replace the same option of the capture command), rig (script keys), script, ctest.
+    value), extra (option/value tokens that replace the same option of the capture command), rig (script keys), script, ctest,
+    preset_dependent (default True; False = no preset-dependent pass runs, so `--family apple9` must give the native capture's bytes),
+    self_check ({"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}: the engine run of a
+    `self-check` key; gate met = exit 0 and a `| PASS` line, failed = exit 1 and its `| FAIL` line, anything else invalid).
+    A `script` key's backend (`zsh <script> <binary> <key dir> <rig> [--control NAME]`, the control in `<key dir>/control-<name>`)
+    writes `summary.json` in the directory it is given; exit 0 without a readable one is an invalid run.
+    A key with "gated": False is report-only: captured, evaluated, published, never asserted.
     A key named `pending:<gate>:<ticket>` is a placeholder for "the keys of <ticket>" (the owner's module lists its real keys in
     KEYS and the placeholder in ACTIVATES, which retires it).
   ACTIVATES: list[str]    key names this module lands.  An activated key must exist and have this module's ticket as owner,
@@ -128,5 +134,10 @@ KEYS = {
     "blend-fog": {"gate": "temporal", "kind": "clip", "owner": "20b", "threshold": None, "controls": ["stale-clip"], "scene": None, "gated": True},
 }
 # f16-keys end
+
+# Every unlit OIT capture runs no preset-dependent pass (decision: native vs forced Apple9 is 0 ULP for them).
+for _spec in KEYS.values():
+    if _spec["scene"] is not None and _spec["scene"].startswith("oit-"):
+        _spec["preset_dependent"] = False
 
 ACTIVATES = []
