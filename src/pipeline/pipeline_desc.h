@@ -80,6 +80,9 @@ struct PipelineDesc {
     /// F5.3 render pipelines: usable from indirect command buffers (the
     /// scene's draws inherit the pipeline from the render encoder).
     bool indirectCommandBuffers = false;
+    /// F16 (ticket 07): expected explicit imageblock length per sample (0 = the pipeline uses no explicit imageblock).  Part of the key
+    /// only when non-zero; the cache refuses a pipeline whose driver-reported length differs or exceeds 64 B.
+    u32 imageblockSampleLength = 0;
 
     /// Append a constant; throws std::logic_error naming the function, the index and the limit when MAX_FUNCTION_CONSTANTS are set.
     PipelineDesc& constant(u16 index, ConstantType type, u32 bits);

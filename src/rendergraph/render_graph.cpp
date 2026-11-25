@@ -146,6 +146,10 @@ void PassBuilder::setStandalone() {
     p.standalone = true;
 }
 
+void PassBuilder::setExplicitImageblock(u32 bytes) {
+    graph_.passes_[pass_].imageblockBytes = bytes;
+}
+
 void PassBuilder::readColor(TextureRef target, u32 slot, Stages stages) {
     RenderGraph& g = graph_;
     PassNode& p = g.passes_[pass_];
