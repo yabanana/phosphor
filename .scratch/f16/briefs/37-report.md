@@ -1,9 +1,32 @@
 # Ticket 37, engine side: report
 
-Status: **blocked** (one assertion of my own, see "Blocked"). Everything else of the brief is written; the macOS app builds, the
-CPU cases pass except that one assertion; nothing was run on the GPU. The runner side (keys, backend) is brief 37b.
+Status: **written, ready script GREEN** at `948bb47374` (fix round 1 applied; the first-round block is kept below as history).
+Nothing was run on the GPU. The runner side (keys, backend) is brief 37b.
 
-## Blocked
+## Fix round 1 (commit `948bb473`)
+
+- `tests/test_decal_mask.cpp`: `CHECK(populated == 64)` replaced by `CHECK(populated == 62)` (comment: two boxes of the 8 x 8 grid
+  project outside the frustum at 1280x720; the brief review's independent estimate reproduced) plus a pin of WHICH rectangles are
+  empty: collected indices k, `MESSAGE`, `REQUIRE(size == 2)`, `CHECK == 56` and `CHECK == 63`. Observed: **k = 56 and k = 63**, i.e.
+  the outer columns i = 0 and i = 7 of row j = 7 (the row nearest the camera), as the geometry expected.
+- `src/renderer/decal_mask.cpp`: unused `#include <bit>` removed.
+- Ready script, `python3 -I tools/f16_ticket_ready.py 37`, run at `948bb473`:
+  ```
+  f16_ticket_ready: 15:53:31 lint: bash tools/f16_trap_lint.sh --base
+  f16_ticket_ready: 15:53:33 tidy: bash tools/f16_tidy_diff.sh --base
+  f16_ticket_ready: 15:54:17 build: bash tools/f16_build.sh f16-writer
+  f16_ticket_ready: 15:54:18 build: bash tools/f16_build.sh f16-writer-asan
+  f16_ticket_ready: 15:54:20 ctest release
+  f16_ticket_ready: 15:57:43 ctest asan
+  f16_ticket_ready: 16:01:57 shaders: bash tools/syntax_check_macos.sh
+  f16_ticket_ready 37: GREEN at 948bb47374
+  ```
+- Process slips of this round (plain facts): my first `tools/f16_build.sh` call used a relative path from the session directory, so
+  it built `phosphor_tests` in the `phase-f16` worktree's build directory (outside the slot; sources untouched, no commit there) before
+  I re-ran it with the absolute slot path; the ready run was started with a `cd <slot> &&` prefix; I polled the background output
+  while it ran; nothing was written while the ready run executed.
+
+## Blocked (history, resolved by fix round 1)
 
 `tests/test_decal_mask.cpp`, case "F16 37: decal-mask-64, band robustness of the check (1280x720)": my own assertion
 `CHECK(populated == 64)` (not a brief literal) fails with `62 == 64`: two of the 64 stand-in rectangles at 1280x720 are EMPTY (two
@@ -116,7 +139,7 @@ twelve and the control are accepted by `parseLaunchOptions`.
 
 ## Ready script
 
-`python3 -I tools/f16_ticket_ready.py 37`, run at `4e892d6e` (twice in total; the first run stopped at tidy and led to `4e892d6e`):
+(Superseded by the GREEN run of "Fix round 1".) `python3 -I tools/f16_ticket_ready.py 37`, run at `4e892d6e` (twice in total; the first run stopped at tidy and led to `4e892d6e`):
 
 ```
 f16_ticket_ready: 15:42:35 lint: bash tools/f16_trap_lint.sh --base
