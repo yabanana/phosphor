@@ -8,6 +8,7 @@
 #include "platform/metal/linear_capture.h"
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/opaque_pyramid.h"
+#include "platform/metal/particle_passes.h"
 #include "platform/metal/visibility_renderer.h"
 #include "renderer/guide_capture.h"
 #include "renderer/opaque_depth_copy_rules.h"
@@ -31,6 +32,7 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     u32 consumers = 0;
     if (options_.debugOpaqueDepth != 0) consumers |= OpaqueDepthCopy::Debug;
     // 27b RasterVolume, 28 Liquid, 34 ParticleCollision, 35b SoftParticles add their bits here.
+    if (particles_ && particles_->collidesWithDepth()) consumers |= OpaqueDepthCopy::ParticleCollision; // F16 ticket 34
     depthCopy_->setConsumers(consumers);
     depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, opaqueDepthCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
     if (opaquePyramid_) {

@@ -31,6 +31,14 @@ class PipelineCache;
 // pipeline of the readiness list is final and the table is non-empty; a frame with an emitter and a pipeline that is not final is
 // a counted held frame (the step clock does not move).
 //
+// Ticket 34 (depth collision): while a ParticleEmitterComponent with EMITTER_FLAG_COLLIDE_DEPTH exists (`collidesWithDepth()`, evaluated
+// at sync from the const ECS) the step encodes particle_update_depth (shaders/particles_collide.metal: the base update plus rules 2-5
+// of renderer/particle_collide.h) instead of particle_update, reads 23b's opaque depth copy (and the geometric-normal guide while the
+// shadow module exists) and sets the consumer bit OpaqueDepthCopy::ParticleCollision (the glass lane).  Readiness (R20) adds the depth
+// kernel's pipeline and the copy's presence (`setDepthCopyReady`); every flip of the collision state moves version().  The camera
+// (`setCollisionCamera`) and the graph refs (`setCollisionInputs`) are handed over once per frame.  Nothing of it is requested,
+// uploaded or declared while no emitter collides.
+//
 // Ticket 31b (--debug-particles N, --debug-particles-dump DIR, --debug-particles-corrupt order|seed|drop): check() reads the pool
 // back after a frame (the GPU idle) and compares it with the CPU twin of ParticleStepControl (renderer/particle_check.h); the dump
 // writes the alive records and the step constants.  The switches act on every encoded step: `order` and `drop` request the copies
@@ -69,6 +77,15 @@ public:
     void bindFrame(MetalGraphExecutor& executor);
     /// The counters of `slot`'s previous frame (the frame completed).  False = the GPU did not write the step.
     [[nodiscard]] bool consumeCounters(u32 slot);
+
+    /// Ticket 34: the opaque depth copy's pipeline was final at its last update (directive R20); call before sync().
+    void setDepthCopyReady(bool ready);
+    /// Ticket 34: the scene holds an emitter with EMITTER_FLAG_COLLIDE_DEPTH (the consumer bit of the opaque depth copy), valid after sync().
+    [[nodiscard]] bool collidesWithDepth() const;
+    /// Ticket 34: the matrix the depth was rendered with (jitter included), the active region and whether the guide normal exists; before prepareFrame().
+    void setCollisionCamera(const float viewProjection[16], u32 width, u32 height, bool guide);
+    /// Ticket 34: the opaque depth copy and the geometric-normal guide of the graph under construction (invalid when absent); before addToGraph().
+    void setCollisionInputs(rg::TextureRef depthCopy, rg::TextureRef guide);
 
     /// F16 ticket 31b (--debug-particles N): the outcome of one check frame.  `checked` false: nothing was stepped this frame (no
     /// emitter, a held frame): no line, not counted.  `dumpError` non-empty: the dump could not be written.

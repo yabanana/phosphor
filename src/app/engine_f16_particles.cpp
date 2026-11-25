@@ -1,8 +1,10 @@
 // F16 particle lane: the Engine members of the particle pool (ticket 31a first: the "Particle step" pass).
 #include "app/engine.h"
 #include "core/log.h"
+#include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/particle_passes.h"
 #include "platform/metal/pipeline_cache.h"
+#include "platform/metal/shadow_passes.h"
 #include "renderer/particle_check.h"
 #include "renderer/particle_order_reference.h"
 #include "renderer/particle_step_control.h"
@@ -31,6 +33,7 @@ void Engine::syncF16Particles(float dt) {
     if (!particles_) return;
     // Ticket 31b (review M5, ticket 30 rules 1, 5, 6): a paused bench holds the particle clock: dt = 0 reaches the emitter table and the step.
     const float particleDt = activeBench_ && activeBench_->particlesPaused() ? 0.0f : dt;
+    particles_->setDepthCopyReady(depthCopy_ && depthCopy_->ready()); // ticket 34 (R20): the copy's pipeline was final at its last update
     if (!particles_->sync(*ecs_, particleDt, static_cast<u32>(presentedFrames_))) {
         // The previous frame advanced the particle clocks and never reached the GPU (a failed beginFrame): the pool no longer matches the
         // step index, which every comparison to the CPU re-simulation relies on.
@@ -51,8 +54,15 @@ void Engine::bindF16Particles() {
     if (particles_ && particles_->present()) particles_->bindFrame(*graphExecutor_);
 }
 
+// Ticket 34: the matrix the depth was rendered with (jitter included), the active region (the copy is backing-sized); the guide exists
+// with the shadow module.
+void Engine::prepareF16ParticleCollision(const FrameConstants& constants, u32 renderWidth, u32 renderHeight) {
+    if (particles_) particles_->setCollisionCamera(constants.viewProjection, renderWidth, renderHeight, shadows_ != nullptr);
+}
+
 void Engine::addF16ParticlePasses() {
     // R20: only while present() (every pipeline final, a non-empty table); GraphKey::particleResources rebuilds the graph when that flips.
+    if (particles_) particles_->setCollisionInputs(depthCopy_ ? depthCopy_->texture() : rg::TextureRef{}, shadows_ ? shadows_->geometricNormal() : rg::TextureRef{}); // ticket 34
     if (particles_ && particles_->present()) particles_->addToGraph(frameGraph_);
 }
 
@@ -97,6 +107,7 @@ void Engine::fillF16ParticleReport(ParticlesReport& report) const {
     report.stepsTotal = t.stepsTotal;
     report.firstStepFrame = t.firstStepFrame;
     report.deferredFramesTotal = t.deferredFramesTotal;
+    report.collidedTotal = t.collidedTotal; // ticket 34
 }
 
 } // namespace phosphor

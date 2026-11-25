@@ -76,6 +76,7 @@ add_library(phosphor_core STATIC
     src/renderer/cull_reference.cpp
     src/renderer/emitter_table.cpp
     src/renderer/particle_resim.cpp
+    src/renderer/particle_collision_rules.cpp
     src/renderer/particle_step_control.cpp
     src/renderer/particle_check.cpp
     src/renderer/particle_order_reference.cpp

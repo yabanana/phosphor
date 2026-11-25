@@ -38,6 +38,7 @@ public:
         u64 stepsTotal = 0;
         u64 firstStepFrame = 0;
         u64 deferredFramesTotal = 0;
+        u64 collidedTotal = 0; // ticket 34: PARTICLE_COUNTER_COLLIDED over the consumed frames
     };
 
     explicit ParticleStepControl(u32 frameSlots);

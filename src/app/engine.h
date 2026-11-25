@@ -147,6 +147,9 @@ private:
     void setF16ParticleView(const FrameConstants& constants);
     /// Binds the physical buffers of the "Particle step" pass (only while present).
     void bindF16Particles();
+    /// F16 ticket 34: before the overlays' prepareFrame, hands the module the matrix the opaque depth was rendered with (jittered), the active
+    /// region and whether the guide normal exists.
+    void prepareF16ParticleCollision(const FrameConstants& constants, u32 renderWidth, u32 renderHeight);
     /// Adds the "Particle step" pass to the frame graph while present (R20); called from declareFrameGraph.
     void addF16ParticlePasses();
     /// The counters of the slot's previous frame; a step the GPU did not write exits 1.

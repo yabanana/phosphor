@@ -34,6 +34,17 @@ namespace phosphor {
 //                        circle of radius 8 m at height 2 m around (0, 1, 0), one revolution in 600 frames (the bench's scriptedCamera).
 // Every material is unlit and opaque, environment 0, no light.
 //
+// Ticket 34 (collisionScenarios(), a second name list of the same bench, run only by script keys): the four bounce rigs share one emitter
+// (POINT at (x, 4, 0), rate 60 /s, lifetime 4 s, velocity (0.5, 0, 0), radius 0.025 m, restitution 0.5, thickness 0.25 m, seed 41,
+// EMITTER_FLAG_COLLIDE_DEPTH), capacity 4096 and the camera (0, 6, 8) -> (0, 0.5, 0).
+//   particles-bounce            x = 0, an unlit floor 20 x 20 m at y = 0; `/mirror=1` mirrors the floor quad (scale x = -20)
+//   particles-bounce-lit        the same with a lit floor (base colour 0.5, roughness 1, metallic 0) and one directional sun
+//                               (direction normalize(0.3, -1, 0.2), colour 1, intensity 3)
+//   particles-bounce-offscreen  a floor 100 x 100 m, the emitter at x = 30 (off screen); `/onscreen=1`: x = 0 (the control)
+//   particles-bounce-late       particles-bounce with the emitter created at frame 60 (ParticleRigSpec::createFrame)
+// Two fields: ParticleRigSpec::bounceFloor / bounceMirror / bounceLit / createFrame, and `collide` for `particles-budget/collide=1`
+// (the budget emitter with EMITTER_FLAG_COLLIDE_DEPTH, thickness 0.25 m, restitution 0.5: the cost arm of ticket 34's band rotation).
+//
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
 
 /// One emitter of a rig: the component and the transform of its entity.
@@ -59,6 +70,11 @@ struct ParticleRigSpec {
     glm::vec3                     cameraTarget{0.0f};
     bool                          floor = false;    // 10 x 10 m quad at y = 0
     bool                          backdrop = false; // 12 x 7 m quad at z = -3
+    float                         bounceFloor = 0.0f; // ticket 34: side of the floor quad at the origin (> 0: a bounce rig)
+    bool                          bounceMirror = false; // ticket 34: the floor quad is mirrored (scale x = -side)
+    bool                          bounceLit = false; // ticket 34: lit floor and one directional sun
+    u32                           createFrame = 0; // ticket 34: the emitters are created at this frame (0 = at load)
+    bool                          collide = false; // ticket 34: particles-budget/collide=1
 };
 
 /// The emitter script of a rig on an ECS (steps keyed on the step index of ticket 30's rule 6).
@@ -93,6 +109,8 @@ public:
     /// particles-pool (ticket 31b, at most once).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
+    /// Ticket 34: the four bounce rigs, a second name list of the same bench (run only by script keys, not in scenarios()).
+    [[nodiscard]] static std::span<const std::string_view> collisionScenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static ParticleRigSpec spec(std::string_view scenario);
 
@@ -127,6 +145,8 @@ public:
     /// The pause window of `/pause=1`: frames 400-429 (after the step-keyed destroy / re-create of E1 at steps 300 / 301).
     static constexpr u32 PauseFirstFrame = 400;
     static constexpr u32 PauseFrames = 30;
+    /// Ticket 34: the frame at which particles-bounce-late creates its emitter.
+    static constexpr u32 BounceLateFrame = 60;
     static constexpr float Step = 1.0f / 60.0f;
 
 private:
@@ -152,5 +172,15 @@ struct ParticleRigRun {
 /// Throws std::invalid_argument for an unknown scenario.
 [[nodiscard]] ParticleRigRun runParticleRig(std::string_view scenario, u64 steps, u32 seedOffset = 0,
                                             const std::function<void(u64, const ParticleResim&)>& perStep = {});
+
+/// Ticket 34: the options of a CPU run (the analytic plane of PAR-3 and the restitution of its control).
+struct ParticleRigRunOptions {
+    u32                  seedOffset = 0;
+    const PlaneCollider* collider = nullptr; // ParticleResim::Params::collider
+    float                restitution = -1.0f; // >= 0: every emitter's restitution (control restitution-1)
+};
+/// runParticleRig with the options (its body copied; the spec's emitters get `restitution` before the script is built).
+[[nodiscard]] ParticleRigRun runParticleRigWith(std::string_view scenario, u64 steps, const ParticleRigRunOptions& options,
+                                                const std::function<void(u64, const ParticleResim&)>& perStep = {});
 
 } // namespace phosphor

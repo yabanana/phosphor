@@ -1885,6 +1885,7 @@ bool Engine::frame(float dt) {
             fixtureMeasurementStarted_=true;
         }
     }
+    prepareF16ParticleCollision(constants, renderWidth, renderHeight); // F16 ticket 34: the jittered view-projection and the active region of the depth collision
     overlays_->prepareFrame(overlayMode_, constants.lightCount, width, height);
     prepareF16Particles(frame.slot, frame.index); // F16 ticket 31a
     if(linearCapture_&&options_.captureLinearSignal>=6)pipelines_->waitAllFinal();
