@@ -1,5 +1,6 @@
 #include "renderer/emitter_table.h"
 
+#include "core/log.h"
 #include "scene/components.h"
 
 #include <algorithm>
@@ -91,6 +92,16 @@ u32 EmitterTable::allocate() {
 std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
     const auto& array      = ecs.getArray<ParticleEmitterComponent>();
     const auto& transforms = ecs.getArray<TransformComponent>();
+    const auto& hierarchy  = ecs.getArray<HierarchyComponent>();
+    const auto& motion     = ecs.getArray<MotionComponent>();
+    // W4-R10: an entity under a hierarchy or with procedural motion is not an emitter (its world matrix exists only on the GPU).
+    const auto rejects = [&](EntityID e) { return hierarchy.has(e) || motion.has(e); };
+    const u32 previousRejected = rejected_;
+    rejected_ = 0;
+    for (EntityID e : array.entities())
+        if (rejects(e)) ++rejected_;
+    if (rejected_ != 0 && rejected_ != previousRejected)
+        LOG_WARN("EmitterTable: %u emitter(s) with a HierarchyComponent or MotionComponent are ignored (world matrix only on the GPU)", rejected_);
 
     // A component removed and added again in this ECS frame is a new emitter even though entity and incarnation match.
     for (EntityID e : array.changes().removed) {
@@ -101,7 +112,7 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
     for (u32 slot = 0; slot < slots_.size(); ++slot) {
         SlotState& s = slots_[slot];
         if (!s.used) continue;
-        if (!array.has(s.entity)) {
+        if (!array.has(s.entity) || rejects(s.entity)) {
             release(slot);
         } else if (s.rebind || ecs.incarnation(s.entity) != s.incarnation) {
             const EntityID entity = s.entity;
@@ -113,7 +124,7 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
     unslotted_ = 0; // emitters without a slot in THIS sync (an emitter that stays without one is counted once per sync)
     fresh_.clear();
     for (EntityID e : array.entities())
-        if (!entityToSlot_.contains(e)) fresh_.push_back(e);
+        if (!entityToSlot_.contains(e) && !rejects(e)) fresh_.push_back(e);
     std::sort(fresh_.begin(), fresh_.end());
     for (EntityID e : fresh_) {
         const u32 slot = allocate();
