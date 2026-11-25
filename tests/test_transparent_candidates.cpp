@@ -821,3 +821,83 @@ TEST_CASE("F16 08 T8: identity, no procedural bench wants the kernels or the lis
     // Control: the same function on one referenced blended plane fails (rules true, the split differs).
     CHECK_FALSE(identityHolds(std::make_unique<TransparencyValidation>("oit-planes-1")));
 }
+
+namespace {
+
+// Test-local model of the frame order of a declared scene: the lane's requestTransparentKernels(false) (ensureTransparentFrames
+// against the base sizes of the previous frame) runs BEFORE MeshRenderer::prepareFrame, where the base lists grow and
+// prepareTransparentList applies the portable growth rule.  `bumps` = reallocations of the set (each bumps
+// transparentListVersion_, i.e. one graph compile); `counted` = structure changes the engine counts (the base's own growth,
+// plus any allocation the lane performs).
+struct GrowthSim {
+    bool allocated = false;
+    u64 setCap = 0;
+    u32 setSlot = 0;
+    u64 baseCap = 0;
+    u32 baseSlot = 0;
+    u64 bumps = 0;
+    u64 counted = 0;
+    void allocate() {
+        allocated = true;
+        setCap = baseCap;
+        setSlot = baseSlot;
+        ++bumps;
+    }
+    void lane() {
+        if (!allocated || setCap != baseCap || setSlot != baseSlot) {
+            allocate();
+            ++counted;
+        }
+    }
+    void prepare(u64 newCap, u32 newSlot, bool listRuns) {
+        if (newCap != baseCap || newSlot != baseSlot) {
+            baseCap = newCap;
+            baseSlot = newSlot;
+            ++counted;
+        }
+        if (transparentFramesRegrow(allocated, setCap, setSlot, baseCap, baseSlot, listRuns)) allocate();
+    }
+};
+
+} // namespace
+
+TEST_CASE("F16 08 F1: a capacity growth of the base lists regrows the transparent set in the same frame, once") {
+    GrowthSim sim;
+    sim.baseCap = 1024; // scene load: the base lists exist, the lane requests the kernels and allocates the set
+    sim.baseSlot = 1024;
+    sim.lane();
+    REQUIRE(sim.allocated);
+    CHECK(sim.bumps == 1);
+    sim.bumps = 0;
+    sim.counted = 0;
+    for (int frame = 0; frame < 3; ++frame) { // product frames (the staged list does not run)
+        sim.lane();
+        sim.prepare(1024, 1024, false);
+    }
+    CHECK(sim.bumps == 0);
+    CHECK(sim.counted == 0);
+    sim.lane(); // frame N: the structure change grows the capacity inside prepareFrame
+    sim.prepare(3072, 2048, false);
+    CHECK(sim.bumps == 1);   // one graph-key bump, in frame N
+    CHECK(sim.counted == 1); // the base's own count only
+    CHECK(sim.setCap == 3072);
+    CHECK(sim.setSlot == 2048);
+    for (int frame = 0; frame < 3; ++frame) { // frames N + 1 ...: nothing more
+        sim.bumps = 0;
+        sim.counted = 0;
+        sim.lane();
+        sim.prepare(3072, 2048, false);
+        CHECK(sim.bumps == 0);
+        CHECK(sim.counted == 0);
+    }
+}
+
+TEST_CASE("F16 08 F1: the growth rule table") {
+    CHECK(transparentFramesRegrow(true, 1024, 1024, 3072, 1024, false));  // allocated: follows the base, list or not
+    CHECK(transparentFramesRegrow(true, 1024, 1024, 1024, 2048, false));  // slot capacity alone
+    CHECK(transparentFramesRegrow(true, 1024, 1024, 3072, 1024, true));
+    CHECK_FALSE(transparentFramesRegrow(true, 1024, 1024, 1024, 1024, true));  // sizes equal: nothing
+    CHECK_FALSE(transparentFramesRegrow(true, 1024, 1024, 1024, 1024, false));
+    CHECK_FALSE(transparentFramesRegrow(false, 0, 0, 1024, 1024, false)); // never requested: nothing is built here
+    CHECK(transparentFramesRegrow(false, 0, 0, 1024, 1024, true));        // the list runs without a set: build it
+}
