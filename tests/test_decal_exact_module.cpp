@@ -12,9 +12,11 @@
 #include "testbench/decal_validation.h"
 
 #include <doctest/doctest.h>
+#include <json.hpp>
 
 #include <algorithm>
 #include <array>
+#include <fstream>
 #include <initializer_list>
 #include <stdexcept>
 #include <string>
@@ -307,6 +309,153 @@ TEST_CASE("F16 38b2: decalResolveBase is the union-0 descriptor of prepareFrame"
     CHECK(plain.label == "visibility_resolve");
     CHECK(plain.functions[0] == "visibility_resolve");
     CHECK(plain.constantCount == 0);
+}
+
+// ---- B4: every resolve family has exactly one twin ---------------------------------------------------------------------------------
+
+namespace {
+
+template <typename Fn>
+void forEachFacts(Fn&& fn) {
+    const std::array<u32, 3> unions = {0u, 2u, 2u | 128u};
+    const std::array<u32, 4> markers = {0u, kTT, kVC, kTT | kVC};
+    for (const u32 un : unions) {
+        for (const u32 marker : markers) {
+            for (u32 bits = 0; bits < 64u; ++bits) {
+                fn(factsOf(un, marker, (bits & 1u) != 0u, (bits & 2u) != 0u, (bits & 4u) != 0u, (bits & 8u) != 0u, (bits & 16u) != 0u, (bits & 32u) != 0u));
+            }
+        }
+    }
+}
+
+u32 offsetOfSss(u32 sss) { return sss == 2u ? 100u : (sss == 1u ? 50u : 0u); }
+
+} // namespace
+
+TEST_CASE("F16 38b2: every resolve family has exactly one twin, built through servedDesc") {
+    const ModuleGuard guard(false, true);
+    u32 grid = 0;
+    forEachFacts([&](const DecalResolveFacts& f) {
+        ++grid;
+        const DecalTwinRequests list = decalResolveTwins(f);
+        CAPTURE(f.featureUnion);
+        CAPTURE(f.markers);
+        REQUIRE(list.count >= 1u);
+        REQUIRE(list.count <= kMaxDecalResolveTwins);
+        for (u32 i = 0; i < list.count; ++i) {
+            const DecalTwinRequest& r = list.items[i];
+            CAPTURE(i);
+            CHECK((r.mask & kDecals) != 0u);
+            for (u32 j = i + 1; j < list.count; ++j) CHECK_FALSE((r.slot == list.items[j].slot && r.mask == list.items[j].mask));
+            const pipe::PipelineDesc base = decalResolveBase(r, f.lighting);
+            const u32 plain = r.mask & ~kDecals;
+            const pipe::PipelineDesc plainDesc = pipe::forward::servedDesc(base, plain);
+            const pipe::PipelineDesc twin = pipe::forward::servedDesc(base, r.mask);
+            CHECK(sameDesc(twin, pipe::forward::withDecals(plainDesc)));
+            const bool exact = (plain & MATERIAL_FEATURES_ALL) != 0u;
+            const std::string_view prefix = exact ? pipe::forward::kExactDecalModulePrefix : pipe::forward::kDecalModulePrefix;
+            CHECK(twin.functions[0].rfind(prefix, 0) == 0);
+            CHECK(twin.functions[1].empty());
+            CHECK(twin.functions[2].empty());
+            CHECK(twin.linkedFunctions.empty());
+            REQUIRE(twin.constantCount >= 1u);
+            CHECK(twin.constants[twin.constantCount - 1].index == 29);
+            CHECK(twin.constants[twin.constantCount - 1].type == pipe::ConstantType::UInt);
+            CHECK(twin.constants[twin.constantCount - 1].bits == 1u);
+            CHECK(twin.constantCount == plainDesc.constantCount + 1u);
+            u32 bits = 0;
+            CHECK(constantOf(twin, 21, bits) == (r.legacyClass >= 0));
+            CHECK(constantOf(twin, 23, bits) == (r.sss != 0u));
+            const u32 so = offsetOfSss(r.sss);
+            const u32 expectedSlot = r.legacyClass < 0 ? 110u + so : 100u + so + static_cast<u32>(r.legacyClass);
+            CHECK(r.slot == expectedSlot);
+        }
+    });
+    CHECK(grid == 768u);
+    {   // exact-all: every featureless twin is in the exact-decal module
+        const ModuleGuard exactAll(true, true);
+        forEachFacts([&](const DecalResolveFacts& f) {
+            const DecalTwinRequests list = decalResolveTwins(f);
+            for (u32 i = 0; i < list.count; ++i) {
+                const DecalTwinRequest& r = list.items[i];
+                if ((r.mask & MATERIAL_FEATURES_ALL) != 0u) continue;
+                const pipe::PipelineDesc twin = pipe::forward::servedDesc(decalResolveBase(r, f.lighting), r.mask);
+                CHECK(twin.functions[0].rfind(pipe::forward::kExactDecalModulePrefix, 0) == 0);
+            }
+        });
+    }
+    {   // --debug-material-module fast: every feature twin is in the decal module with constant 22
+        const ModuleGuard fast(false, false);
+        forEachFacts([&](const DecalResolveFacts& f) {
+            const DecalTwinRequests list = decalResolveTwins(f);
+            for (u32 i = 0; i < list.count; ++i) {
+                const DecalTwinRequest& r = list.items[i];
+                if ((r.mask & MATERIAL_FEATURES_ALL) == 0u) continue;
+                const pipe::PipelineDesc twin = pipe::forward::servedDesc(decalResolveBase(r, f.lighting), r.mask);
+                CHECK(twin.functions[0].rfind(pipe::forward::kDecalModulePrefix, 0) == 0);
+                u32 bits = 0;
+                CHECK(constantOf(twin, 22, bits));
+            }
+        });
+    }
+}
+
+// ---- B5: the class bins ------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 38b2: every class-plan pipeline maps into the exact-decal module, and the order of describe matters") {
+    const ModuleGuard guard(false, true);
+    std::ifstream in(std::string(PHOSPHOR_BINARY_DIR) + "/generated/pipeline/material_class_plan.json");
+    REQUIRE(in.good());
+    const nlohmann::json plan = nlohmann::json::parse(in);
+    bool sawResolve = false, sawLit = false;
+    for (const auto& p : plan["pipelines"]) {
+        const std::string kernel = p["kernel"];
+        REQUIRE(kernel.rfind("phx_exact::", 0) == 0);
+        const std::string plainName = kernel.substr(11);
+        sawResolve = sawResolve || kernel == "phx_exact::visibility_resolve";
+        sawLit = sawLit || kernel == "phx_exact::visibility_lit_resolve";
+        pipe::PipelineDesc desc = computeDesc(kernel);
+        pipe::PipelineDesc plain = computeDesc(plainName);
+        for (const auto& c : p["constants"]) {
+            const u16 index = c["index"];
+            const u32 value = c["value"];
+            desc.constant(index, pipe::ConstantType::UInt, value);
+            plain.constant(index, pipe::ConstantType::UInt, value);
+        }
+        CAPTURE(kernel);
+        const pipe::PipelineDesc twin = pipe::forward::withDecals(desc);
+        CHECK(twin.functions[0] == std::string(pipe::forward::kExactDecalModulePrefix) + plainName);
+        REQUIRE(twin.constantCount == desc.constantCount + 1u);
+        for (u32 i = 0; i < desc.constantCount; ++i) CHECK(twin.constants[i] == desc.constants[i]);
+        CHECK(twin.constants[desc.constantCount].index == 29);
+        CHECK(twin.constants[desc.constantCount].type == pipe::ConstantType::UInt);
+        CHECK(twin.constants[desc.constantCount].bits == 1u);
+        // The order trap: DECALS after the exact module lands in the exact-decal module, before it in the fast one.
+        CHECK(pipe::canonicalString(pipe::forward::withDecals(pipe::forward::inExactModule(plain))) == pipe::canonicalString(twin));
+        CHECK(pipe::forward::inExactModule(pipe::forward::withDecals(plain)).functions[0] == std::string(pipe::forward::kDecalModulePrefix) + plainName);
+    }
+    CHECK(sawResolve);
+    CHECK(sawLit);
+}
+
+// ---- B6: the guides kernel ---------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 38b2: the guides kernel is served by the decal module in every scene") {
+    for (const bool exactAll : {false, true}) {
+        const ModuleGuard guard(exactAll, true);
+        const pipe::PipelineDesc base = computeDesc("material_lighting_guides");
+        for (const u32 m : {0u, 2u, MATERIAL_FEATURES_ALL, kTT | kVC, 2u | kTT}) {
+            CAPTURE(exactAll);
+            CAPTURE(m);
+            const pipe::PipelineDesc twin = pipe::forward::servedDesc(base, m | kDecals);
+            CHECK(twin.functions[0] == "phx_decal::material_lighting_guides");
+            u32 bits = 0;
+            const u32 lobes = m & MATERIAL_FEATURES_ALL;
+            CHECK(constantOf(twin, 22, bits) == (lobes != 0u));
+            if (lobes != 0u) CHECK(bits == lobes);
+            CHECK(sameDesc(twin, pipe::forward::withDecals(pipe::forward::servedDesc(base, m))));
+        }
+    }
 }
 
 // ---- B7: the test-only control -----------------------------------------------------------------------------------------------------
