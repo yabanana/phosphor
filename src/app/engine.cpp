@@ -17,6 +17,7 @@
 #include "platform/metal/frame_capture.h"
 #include "platform/metal/gpu_capture.h"
 #include "platform/metal/known_cost_pass.h"
+#include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_scene_check.h"
 #include "platform/metal/async_compute_probe.h"
@@ -482,6 +483,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     pipelines_->waitAllReady();
     startupPipelinesMs_ = toMs(Clock::now() - pipelinesStart);
     pipelines_->startupDone();
+    initF16Oit(); // F16 ticket 07: after waitAllReady (a refused probe pipeline must not fail the start-up wait)
     LOG_INFO("Startup pipelines ready in %.1f ms: %s", static_cast<double>(startupPipelinesMs_),
              pipe::formatPipelineStats(pipelines_->stats()).c_str());
 
@@ -549,6 +551,7 @@ Engine::~Engine() {
     graphDebug_.reset();
     asyncProbe_.reset();
     knownCost_.reset();
+    imageblockProbe_.reset();
     scenario_.reset();
     overlays_.reset();
     capture_.reset();
@@ -706,6 +709,7 @@ void Engine::run() {
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
+    if (!finishF16Oit()) exitCode_ = 1;
     if (capture_) {
         if (captured_) {
             if (!options_.capturePath.empty() && !capture_->writePng(options_.capturePath))
@@ -1941,7 +1945,8 @@ bool Engine::frame(float dt) {
                        shadows_?shadows_->version():0,directLighting_?directLighting_->version():0,
                        gi_?gi_->version():0,referenceSnapshot_?referenceSnapshot_->version():0,
                        linearCapture_?linearCapture_->version():0,renderWidth,renderHeight,
-                       reflections_?reflections_->version():0,denoised_?denoised_->version():0,atmosphere_?atmosphere_->version():0,reflections_&&reflections_->ready(),denoisedFixture_?denoisedFixture_->version():0,denoisedFixture_&&denoisedFixture_->ready(),visibility_?visibility_->subsurfaceKey():0u};
+                       reflections_?reflections_->version():0,denoised_?denoised_->version():0,atmosphere_?atmosphere_->version():0,reflections_&&reflections_->ready(),denoisedFixture_?denoisedFixture_->version():0,denoisedFixture_&&denoisedFixture_->ready(),visibility_?visibility_->subsurfaceKey():0u,
+                       imageblockProbe_ && imageblockProbe_->ready()};
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         frameFlags_ |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;
@@ -2435,6 +2440,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
     // the async pass can overlap it.
     if (asyncProbe_) asyncProbe_->addProducers(frameGraph_);
     if (knownCost_) knownCost_->addToGraph(frameGraph_);
+    addF16OitPasses(width, height); // F16 ticket 07: the imageblock probe (R20: only when both pipelines are final)
 
     // F5: the scene's passes (update, transforms, and with gpu-driven on the
     // instance cull and the ICB build) run before the forward pass.

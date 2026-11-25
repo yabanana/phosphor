@@ -356,3 +356,43 @@ TEST_CASE("pipeline key: constants 28 and 29 change the key, a descriptor that s
     CHECK(pipelineKey(dd) != pipelineKey(a));
     CHECK(pipelineKey(dd) != pipelineKey(t));
 }
+
+TEST_CASE("pipeline key f16 07: imageblockSampleLength is part of the key only when non-zero, appended last") {
+    const PipelineDesc a = baseDesc();
+    CHECK(canonicalString(a) == "R|forward_vs|forward_fs|c0:u=7,c1:b=1|o0=BGRA8Srgb/none/F");
+    PipelineDesc ib = baseDesc();
+    ib.imageblockSampleLength = 56;
+    CHECK(pipelineKey(ib) != pipelineKey(a));
+    CHECK(canonicalString(ib) == "R|forward_vs|forward_fs|c0:u=7,c1:b=1|o0=BGRA8Srgb/none/F|ib56");
+    PipelineDesc ib2 = baseDesc();
+    ib2.imageblockSampleLength = 60;
+    CHECK(pipelineKey(ib2) != pipelineKey(ib));
+    // An explicit zero keeps the string.
+    PipelineDesc zero = baseDesc();
+    zero.imageblockSampleLength = 0;
+    CHECK(canonicalString(zero) == canonicalString(a));
+    CHECK(pipelineKey(zero) == pipelineKey(a));
+    // After |icb and |linked=.
+    PipelineDesc all = baseDesc();
+    all.indirectCommandBuffers = true;
+    all.linkedFunctions = {"isect"};
+    all.imageblockSampleLength = 56;
+    CHECK(canonicalString(all) == "R|forward_vs|forward_fs|c0:u=7,c1:b=1|o0=BGRA8Srgb/none/F|icb|linked=5:isect|ib56");
+    // A tile pipeline carries it too, and flexible()/generic() keep the field.
+    PipelineDesc tile = baseDesc();
+    tile.kind = PipelineKind::Tile;
+    tile.imageblockSampleLength = 56;
+    CHECK(canonicalString(tile).ends_with("|ib56"));
+    CHECK(ib.generic().imageblockSampleLength == 56);
+    CHECK(ib.flexible().imageblockSampleLength == 56);
+}
+
+TEST_CASE("pipeline desc f16 07: a descriptor with an imageblock sample length never takes the flexible fallback") {
+    const PipelineDesc plain = baseDesc();
+    CHECK(plain.allowsFlexibleFallback(true));
+    CHECK_FALSE(plain.allowsFlexibleFallback(false));
+    PipelineDesc ib = baseDesc();
+    ib.imageblockSampleLength = 56;
+    CHECK_FALSE(ib.allowsFlexibleFallback(true));
+    CHECK_FALSE(ib.allowsFlexibleFallback(false));
+}

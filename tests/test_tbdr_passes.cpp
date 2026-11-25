@@ -563,3 +563,88 @@ TEST_CASE("tbdr: incompatible tile sizes split render groups") {
     REQUIRE(compiled.ok);
     CHECK(compiled.renderGroups.size() == 2);
 }
+
+// --- F16 ticket 07: explicit imageblocks ---------------------------------------------------------------------------------------
+
+TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep imageblockBytes and sampleLength at 0") {
+    {
+        RenderGraph g;
+        TextureRef drawable, depthOut;
+        buildEngineFrame(g, drawable, depthOut);
+        const CompiledGraph c = build(g);
+        REQUIRE_FALSE(c.renderGroups.empty());
+        for (const RenderGroup& group : c.renderGroups) {
+            CHECK(group.imageblockBytes == 0);
+            CHECK(group.sampleLength == 0);
+        }
+    }
+    {
+        RenderGraph g;
+        TextureRef id;
+        auto out = g.importTexture("hdr", colorDesc(320, 180, Format::RGBA16Float), ImportOutput);
+        g.addPass("IDs", PassType::Raster, [&](PassBuilder &b) {
+            id = b.createTexture("id", colorDesc(320, 180, Format::R32Uint));
+            id = b.writeColor(id, 0, LoadIntent::Clear);
+        }, nullptr);
+        g.addPass("Tile shading", PassType::Raster, [&](PassBuilder &b) {
+            b.setTileSize(16, 16);
+            b.readColor(id, 0, StageTile);
+            out = b.write(out, Usage::ShaderWrite, StageTile);
+        }, nullptr);
+        const CompiledGraph c = build(g);
+        REQUIRE(c.renderGroups.size() == 1);
+        CHECK(c.renderGroups[0].tileWidth == 16);
+        CHECK(c.renderGroups[0].imageblockBytes == 0);
+        CHECK(c.renderGroups[0].sampleLength == 0);
+    }
+}
+
+TEST_CASE("tbdr f16 07: an explicit imageblock pass never fuses with a neighbour and only its group carries the declaration") {
+    RenderGraph g;
+    TextureRef first, second, third;
+    g.addPass("Before", PassType::Raster, [&](PassBuilder &b) {
+        first = b.createTexture("before", colorDesc(256, 128, Format::RGBA16Float));
+        first = b.writeColor(first, 0, LoadIntent::Clear);
+        b.setSideEffect();
+    }, nullptr);
+    g.addPass("Imageblock", PassType::Raster, [&](PassBuilder &b) {
+        b.setTileSize(32, 16);
+        b.setStandalone();
+        b.setExplicitImageblock(48);
+        second = b.createTexture("ib", colorDesc(256, 128, Format::RGBA16Float));
+        second = b.writeColor(second, 0, LoadIntent::Clear);
+        b.setSideEffect();
+    }, nullptr);
+    g.addPass("After", PassType::Raster, [&](PassBuilder &b) {
+        third = b.createTexture("after", colorDesc(256, 128, Format::RGBA16Float));
+        third = b.writeColor(third, 0, LoadIntent::Clear);
+        b.setSideEffect();
+    }, nullptr);
+    const CompiledGraph c = compile(g);
+    REQUIRE(c.ok);
+    REQUIRE(c.renderGroups.size() == 3);
+    CHECK(c.renderGroups[0].imageblockBytes == 0);
+    CHECK(c.renderGroups[1].imageblockBytes == 48);
+    CHECK(c.renderGroups[1].sampleLength == 56);
+    CHECK(c.renderGroups[1].tileWidth == 32);
+    CHECK(c.renderGroups[2].imageblockBytes == 0);
+    CHECK(c.renderGroups[2].sampleLength == 0);
+}
+
+TEST_CASE("tbdr f16 07: buildRenderGroups refuses a group that does not fit and clears ok") {
+    RenderGraph g;
+    g.addPass("Imageblock", PassType::Raster, [&](PassBuilder &b) {
+        b.setTileSize(32, 16);
+        b.setStandalone();
+        b.setExplicitImageblock(60);
+        TextureRef t = b.createTexture("ib", colorDesc(256, 128, Format::RGBA16Float));
+        b.writeColor(t, 0, LoadIntent::Clear);
+        b.setSideEffect();
+    }, nullptr);
+    CompiledGraph c = compileOrder(g);
+    REQUIRE(c.ok);
+    buildRenderGroups(g, c, true);
+    CHECK_FALSE(c.ok);
+    REQUIRE(c.errors.size() == 1);
+    CHECK(c.errors[0].find("68 B per sample") != std::string::npos);
+}

@@ -26,13 +26,15 @@ inline constexpr std::string_view kParticleOrder = "Particle order";
 inline constexpr std::string_view kParticleLighting = "Particle lighting";
 inline constexpr std::string_view kTransparency = "Transparency";
 inline constexpr std::string_view kTransparencyComposite = "Transparency composite";
+inline constexpr std::string_view kImageblockProbe = "Imageblock probe"; // ticket 07, --debug-imageblock
 } // namespace pass
 
 // Every F16 pass name, for runners and the uniqueness check below.
-inline constexpr std::array<std::string_view, 9> kPassNames{
+inline constexpr std::array<std::string_view, 10> kPassNames{
     pass::kDecalRows,      pass::kDecalTileMask,    pass::kOpaqueDepthCopy,
     pass::kOpaqueColourPyramid, pass::kParticleStep, pass::kParticleOrder,
     pass::kParticleLighting, pass::kTransparency,   pass::kTransparencyComposite,
+    pass::kImageblockProbe,
 };
 
 namespace detail {

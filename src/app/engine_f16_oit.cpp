@@ -1,0 +1,57 @@
+// F16 OIT lane: the Engine members of the order-independent transparency work (ticket 07 first: the imageblock probe).
+#include "app/engine.h"
+#include "core/log.h"
+#include "platform/metal/imageblock_probe_pass.h"
+#include "platform/metal/pipeline_cache.h"
+#include "renderer/oit_layout.h"
+#include "rendergraph/render_graph.h"
+
+#include <cstdio>
+#include <memory>
+#include <string>
+
+namespace phosphor {
+
+void Engine::initF16Oit() {
+    if (options_.debugImageblock == 0) return;
+    // The declaration alone, compiled on the CPU before any pipeline is requested: a declaration that does not fit (N = 60: 68 B per
+    // sample) is refused by the graph compiler with the four numbers, the run exits 1 before the first frame and the GPU is never asked.
+    // (Under R20 the probe pass would otherwise never reach the frame graph for such an N and the refusal could not be observed.)
+    {
+        rg::RenderGraph declaration;
+        ImageblockProbePass::declare(declaration, options_.debugImageblock, OIT_TILE_WIDTH, OIT_TILE_HEIGHT, nullptr);
+        const rg::CompiledGraph compiled = rg::compile(declaration);
+        if (!compiled.ok) {
+            for (const std::string& error : compiled.errors) LOG_ERROR("Imageblock probe graph refused: %s", error.c_str());
+            std::printf("IMAGEBLOCK probe | FAIL | N=%u graph refused the declaration\n", options_.debugImageblock);
+            std::fflush(stdout);
+            exitCode_ = 1;
+            running_ = false;
+            captureGuardFailed_ = true; // run() returns before the first frame (the F16 ticket 03 guard path)
+            return;
+        }
+    }
+    imageblockProbe_ = std::make_unique<ImageblockProbePass>(*context_, *pipelines_, options_.debugImageblock);
+}
+
+void Engine::addF16OitPasses(u32 width, u32 height) {
+    // R20: only when both pipelines are final; GraphKey::imageblockProbe rebuilds the graph when that flips.
+    if (imageblockProbe_ && imageblockProbe_->ready()) imageblockProbe_->addToGraph(frameGraph_, width, height);
+}
+
+bool Engine::finishF16Oit() {
+    if (!imageblockProbe_) return true;
+    const ImageblockProbePass::Result r = imageblockProbe_->verify();
+    const u64 presented = presentedFrames_;
+    const u64 without = presented > r.encodedFrames ? presented - r.encodedFrames : 0;
+    std::printf("IMAGEBLOCK probe | %s | N=%u declared=%u frames=%llu with-pass=%llu without-pass=%llu pixels=%llu mismatches=%llu%s%s\n",
+                r.pass ? "PASS" : "FAIL", r.explicitBytes, r.declaredSampleLength, static_cast<unsigned long long>(presented),
+                static_cast<unsigned long long>(r.encodedFrames), static_cast<unsigned long long>(without),
+                static_cast<unsigned long long>(r.pixels), static_cast<unsigned long long>(r.mismatches),
+                r.encodedFrames == 0 ? " the pass was never present (pipelines not final)" : "",
+                r.firstMismatch.empty() ? "" : (" first " + r.firstMismatch).c_str());
+    std::fflush(stdout);
+    return r.pass;
+}
+
+} // namespace phosphor

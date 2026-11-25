@@ -404,6 +404,9 @@ void MetalGraphExecutor::buildPassDescriptors() {
             desc->setTileWidth(group.tileWidth);
             desc->setTileHeight(group.tileHeight);
         }
+        // F16 (ticket 07): the declared explicit imageblock, from the graph (the descriptors are built before any pipeline resolves);
+        // the pipeline cache compares the driver's value of each pipeline with it.
+        if (group.sampleLength != 0) desc->setImageblockSampleLength(group.sampleLength);
         for (const rg::AttachmentPlan& a : group.attachments) {
             MTL::Texture* texture = resources[a.resource].imported ? nullptr : textures_[a.resource];
             if (a.depth) {

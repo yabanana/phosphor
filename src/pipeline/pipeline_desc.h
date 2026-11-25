@@ -80,6 +80,9 @@ struct PipelineDesc {
     /// F5.3 render pipelines: usable from indirect command buffers (the
     /// scene's draws inherit the pipeline from the render encoder).
     bool indirectCommandBuffers = false;
+    /// F16 (ticket 07): expected explicit imageblock length per sample (0 = the pipeline uses no explicit imageblock).  Part of the key
+    /// only when non-zero; the cache refuses a pipeline whose driver-reported length differs or exceeds 64 B.
+    u32 imageblockSampleLength = 0;
 
     /// Append a constant; throws std::logic_error naming the function, the index and the limit when MAX_FUNCTION_CONSTANTS are set.
     PipelineDesc& constant(u16 index, ConstantType type, u32 bits);
@@ -89,6 +92,9 @@ struct PipelineDesc {
     [[nodiscard]] bool isGeneric() const { return constantCount == 0; }
     /// True if any colour output is unspecialized (a flexible pipeline).
     [[nodiscard]] bool isFlexible() const;
+    /// F16 (ticket 07): `requested` unless the descriptor declares an explicit imageblock sample length: such a pipeline is final-only
+    /// (a flexible pipeline leaves the colour format open and the sample length depends on it).
+    [[nodiscard]] bool allowsFlexibleFallback(bool requested) const;
     /// Copy with every colour output unspecialized (the flexible pipeline this
     /// one can be specialised from).
     [[nodiscard]] PipelineDesc flexible() const;

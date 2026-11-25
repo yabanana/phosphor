@@ -243,6 +243,26 @@ void releaseNow(void*, void* object) {
 
 void* toOpaque(NS::Object* object) { return static_cast<void*>(object); }
 
+/// F16 (ticket 07): the explicit-imageblock check of a render, mesh or tile object, applied at every place such an object becomes
+/// visible (archive hit, final compile).  A descriptor with imageblockSampleLength == 0 passes untouched.  Otherwise the driver's
+/// `imageblockSampleLength()` must be at most 64 B and equal to the declared value; a refused object is released here and nullptr is
+/// returned, so the entry fails and the object is never served.
+NS::Object* admitImageblock(const pipe::PipelineDesc& desc, NS::Object* object) {
+    constexpr NS::UInteger kSampleLimit = 64;
+    if (!object || desc.imageblockSampleLength == 0 || desc.kind == pipe::PipelineKind::Compute) return object;
+    const NS::UInteger reported = static_cast<MTL::RenderPipelineState*>(object)->imageblockSampleLength();
+    if (reported > kSampleLimit || reported != desc.imageblockSampleLength) {
+        LOG_ERROR("Pipeline %s refused: imageblock sample length declared %u, reported %lu (limit %lu); the pipeline is not served",
+                  desc.label.c_str(), desc.imageblockSampleLength, static_cast<unsigned long>(reported),
+                  static_cast<unsigned long>(kSampleLimit));
+        object->release();
+        return nullptr;
+    }
+    LOG_INFO("Pipeline %s: imageblock sample length declared %u, reported %lu", desc.label.c_str(), desc.imageblockSampleLength,
+             static_cast<unsigned long>(reported));
+    return object;
+}
+
 /// Keeps a library alive while a job referencing it exists: queued jobs can
 /// be dropped without running (cancelBefore, shutdown), so the release must
 /// not depend on the job running.
@@ -533,7 +553,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
     if (archive_ && !options_.fallbackOnly && !linkedCompute) {
         NS::Error* error = nullptr;
         if (NS::Object* object = archiveLookup(desc, library, &error)) {
-            done.object  = toOpaque(object);
+            done.object  = toOpaque(admitImageblock(desc, object)); // F16 (ticket 07): refused -> the entry fails
             done.archive = pipe::ArchiveOutcome::Hit;
             noteComputeLimits(desc, done.object);
             complete(done);
@@ -545,6 +565,9 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
 
     // 2. Fallback (F3.2): the flexible generic pipeline specialised to this
     //    output state, usable while the full variant compiles.
+    // F16 (ticket 07): a pipeline of an explicit-imageblock pass is final-only (a flexible pipeline leaves the colour format open and
+    // the sample length depends on it), whatever the caller allows and also under `fallbackOnly`.
+    allowFallback = desc.allowsFlexibleFallback(allowFallback);
     const bool render = desc.kind == pipe::PipelineKind::Render;
     if (allowFallback && render && !desc.isFlexible()) {
         u32 calls = 0;
@@ -592,6 +615,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
                 final.compileMs     = msSince(start);
                 final.compilerCalls = 1;
                 if (!final.object) LOG_ERROR("Pipeline %s failed: %s", desc.label.c_str(), reason(error).c_str());
+                final.object = toOpaque(admitImageblock(desc, static_cast<NS::Object*>(final.object))); // no-op here: the fallback block is skipped for imageblock descriptors
                 complete(final);
                 inner->release();
             });
@@ -607,6 +631,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
     done.compileMs     = msSince(start);
     done.compilerCalls = 1;
     if (!done.object) LOG_ERROR("Pipeline %s failed: %s", desc.label.c_str(), reason(error).c_str());
+    done.object = toOpaque(admitImageblock(desc, static_cast<NS::Object*>(done.object))); // F16 (ticket 07)
     noteComputeLimits(desc, done.object);
     complete(done);
     pool->release();

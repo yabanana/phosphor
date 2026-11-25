@@ -146,6 +146,27 @@ void PassBuilder::setStandalone() {
     p.standalone = true;
 }
 
+void PassBuilder::setExplicitImageblock(u32 bytes) {
+    auto &p = graph_.passes_[pass_];
+    if (p.type != PassType::Raster) {
+        graph_.error("pass '" + p.name + "': an explicit imageblock needs a raster pass");
+        return;
+    }
+    if (p.tileWidth == 0 || p.tileHeight == 0) {
+        graph_.error("pass '" + p.name + "': an explicit imageblock needs setTileSize first (a fixed tile size)");
+        return;
+    }
+    if (!p.standalone) {
+        graph_.error("pass '" + p.name + "': an explicit imageblock needs setStandalone first (its own render group)");
+        return;
+    }
+    if (bytes == 0) {
+        graph_.error("pass '" + p.name + "': an explicit imageblock of 0 bytes (leave it undeclared instead)");
+        return;
+    }
+    p.imageblockBytes = bytes;
+}
+
 void PassBuilder::readColor(TextureRef target, u32 slot, Stages stages) {
     RenderGraph& g = graph_;
     PassNode& p = g.passes_[pass_];
