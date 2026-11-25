@@ -4,6 +4,8 @@ dump it extends; 30 — `particle_math.h`; 02 — `GPUParticleParams::viewRow` /
 report fields `particles.sorted`, `particles.slices` and option `--particle-sort`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 33a, 33b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected). Owner item E3 answered: ordering on by default.
 
+Orchestrator note (2026-11-25, brief 32, reviewed; binding): STAGING, a temporary deviation from owner decision E3 (sorting on by default). Until ticket 33b draws the ordered list, `particleOrderMode` is None without a `--particle-sort` option (nothing created, no pass, no params word, no sort field), Sorted with `--particle-sort on`, Identity with `off`, so every existing particle run (31a / 31b / 31c rigs) stays byte-identical while device verification is deferred. 33b restores E3 (`particleSort ? Sorted : Identity`): the six-point hand-off is in brief 32, R2. The owner was told (2026-11-25). PAR-2 is not this ticket's gate (decision 12: PAR-2 belongs to ticket 30); the runner keys of brief 32b carry no gate id.
+
 Objective: every frame the GPU produces the particle draw order, a list of `alive` pool indices sorted back to front
 by view-depth slice and stable inside a slice (pool order), and `--debug-particles N` proves it equals the portable
 CPU reference exactly; `--particle-sort off` gives the identity order with no ordering kernels in the graph.
