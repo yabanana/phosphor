@@ -38,6 +38,15 @@ public:
     /// F15.1 (ticket 17, RT tier): before prepareFrame, whether the volumetric-subsurface walk is effective (DI then leaves the diffuse of the weight share of
     /// volumetric pixels, for the delta lights, to the walk: GPUDIParams::flags DI_SSS_WALK).
     void setSubsurfaceWalk(bool active);
+    // F16 ticket 13a: the skip twin of the "Indexed overflow material receivers" pipeline (transparent instances are not rasterised by this pass).
+    /// Arms the twin request of whatever this pass serves; `loading` also requests and waits for the twin of the base receiver pipeline (scene load).
+    void requestTransparentOverflow(bool loading);
+    /// False until the twin of the last served pipeline is final (true under the overflow-opaque control).
+    [[nodiscard]] bool transparentOverflowReady() const;
+    /// Before prepareFrame: the skip runs this frame, the control is active, the scene still declares or holds a blended material (false disarms).
+    void setTransparentOverflowSkip(bool skip, bool control, bool wanted);
+    /// The last prepareFrame chose the twin.
+    [[nodiscard]] bool transparentOverflowServed() const;
     /// --debug-lobe-guide: reads back the slot's guide and DI surfaces (frame complete) and compares them with the CPU
     /// reconstruction; prints the LOBE-GUIDE line; false = FAIL.
     /// With --debug-lobe-guide-dump FILE also FILE.surfaces: the frame's DI surfaces (F16 ticket 38a).

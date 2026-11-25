@@ -1,6 +1,7 @@
 #include "platform/metal/shadow_passes.h"
 #include "platform/metal/lighting_dispatch.h"
 #include "platform/metal/feature_pipelines.h"
+#include "platform/metal/overflow_skip_cache.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/mesh_renderer.h"
@@ -44,6 +45,7 @@ struct ShadowPasses::Impl {
     }
     pipe::PipelineHandle receiverTT=pipe::INVALID_PIPELINE, receiverServed=pipe::INVALID_PIPELINE;
     std::array<pipe::PipelineHandle,4> receiverVariants{pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE}; // F15 closure (COLOR_0): [tt | vc << 1]
+    OverflowSkipPipelines overflowSkip{OVERFLOW_PASS_RECEIVER_PREPASS}; // F16 ticket 13a
     // F15 closure (COLOR_0): the casters of a scene with a colour stream use the _vc twins (alpha test x vertex colour alpha), requested on first use.
     std::array<pipe::PipelineDesc,4> casterDescs; std::array<pipe::PipelineHandle,4> casterVC{pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE}; bool casterColors=false;
     pipe::PipelineHandle indexed, meshDepth, receiver, cacheIndexed, cacheMesh, cacheInitialize, cachePublish, cacheValidate, cacheComposite;
@@ -377,6 +379,7 @@ struct ShadowPasses::Impl {
             if(receiverVariants[k]==pipe::INVALID_PIPELINE){auto d=receiverDesc(store.textureTransformInUse());if(store.vertexColorInUse())d=pipe::forward::withVertexColor(d);receiverVariants[k]=pipelines.request(d);}
             if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];else pipelines.noteFallbackUse();
         }
+        receiverServed=serveOverflowSkip(overflowSkip,pipelines,receiverServed); // F16 ticket 13a: the skip twin on a frame whose skip runs
         const bool glassScene=(store.featureUnion()&MATERIAL_FEATURE_TRANSMISSION)!=0u;
         temporalServed=transmitPipes.serve(pipelines,1,kernels[Temporal],glassScene,[&]{return lighting::kernel("shadow_temporal");});
         const bool glassServed=temporalServed!=kernels[Temporal];
@@ -674,6 +677,11 @@ rg::TextureRef ShadowPasses::depth()const{return impl_->depthRef;}
 rg::TextureRef ShadowPasses::zeroLighting()const{return impl_->zeroRef;}
 u32 ShadowPasses::sunIndex()const{return impl_->selectedSun;}
 u64 ShadowPasses::version()const{return impl_->graphVersion;}
+// F16 ticket 13a: the skip twin of the indexed overflow receiver prepass pipeline.
+void ShadowPasses::requestTransparentOverflow(bool loading){requestOverflowSkip(impl_->overflowSkip,impl_->pipelines,impl_->receiver,loading);}
+bool ShadowPasses::transparentOverflowReady()const{return overflowSkipReadyIn(impl_->overflowSkip,impl_->pipelines);}
+void ShadowPasses::setTransparentOverflowSkip(bool skip,bool control,bool wanted){impl_->overflowSkip.setFrame(skip,control,wanted);}
+bool ShadowPasses::transparentOverflowServed()const{return impl_->overflowSkip.served();}
 GPUShadowCounters ShadowPasses::counters(u32 slot)const{return *static_cast<const GPUShadowCounters*>(impl_->slots.at(slot).counters->contents());}
 ShadowPasses::CacheState ShadowPasses::cacheState(u32 viewID)const {
     CacheState state{};state.enabled=impl_->settings.staticCache;state.updateBudget=impl_->settings.cacheUpdateBudget;

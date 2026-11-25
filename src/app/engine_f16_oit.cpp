@@ -2,10 +2,15 @@
 #include "app/engine.h"
 #include "core/log.h"
 #include "diagnostics/f16_report_state.h"
+#include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/pipeline_cache.h"
+#include "platform/metal/shadow_passes.h"
+#include "platform/metal/visibility_renderer.h"
+#include "renderer/meshlet_check.h"
 #include "renderer/oit_layout.h"
+#include "renderer/overflow_skip.h"
 #include "renderer/scene_store.h"
 #include "renderer/transparent_list.h"
 #include "rendergraph/render_graph.h"
@@ -13,6 +18,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace phosphor {
 
@@ -80,6 +86,46 @@ bool Engine::prepareF16TransparentList() {
         if (mesh_->transparentAllocations() != before && measuring()) ++sceneSamples_.structureChanges;
     }
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 08 staging (Q20): 09b drops the operand
+}
+
+void Engine::loadF16OverflowSkip() {
+    if (!mesh_ || !visibility_ || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE) return;
+    if (!transparentKernelsWanted(transparentListFacts(options_.visibility, options_.transparency, *store_))) return;
+    // Prewarm (ticket 13a, R7): the twins of the three passes' base pipelines, waited for at the load.
+    visibility_->requestTransparentOverflow(true);
+    if (shadows_) shadows_->requestTransparentOverflow(true);
+    if (directLighting_) directLighting_->requestTransparentOverflow(true);
+}
+
+void Engine::prepareF16OverflowSkip() {
+    if (!mesh_ || !visibility_) return;
+    const bool control = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
+    const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
+    const bool wanted = !control && transparentKernelsWanted(facts); // false disarms the owners (M7)
+    if (wanted) {
+        visibility_->requestTransparentOverflow(false); // a material that becomes blended at run time (22 drives the gate)
+        if (shadows_) shadows_->requestTransparentOverflow(false);
+        if (directLighting_) directLighting_->requestTransparentOverflow(false);
+    }
+    const bool skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets); // 13b drops the operand
+    visibility_->setTransparentOverflowSkip(skip, control, wanted);
+    if (shadows_) shadows_->setTransparentOverflowSkip(skip, control, wanted);
+    if (directLighting_) directLighting_->setTransparentOverflowSkip(skip, control, wanted);
+}
+
+MeshletCheckResult Engine::checkF16OverflowSkip(MeshletCheckResult r) const {
+    if (!mesh_ || !visibility_) return r; // the mesh-forward path: the base line, byte for byte
+    OverflowSkipFrame frame;
+    frame.skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets);
+    const auto pass = [&frame](bool served, const char* name) {
+        ++frame.passes;
+        if (served) ++frame.served;
+        else frame.missing += (frame.missing.empty() ? "" : ", ") + std::string(name);
+    };
+    pass(visibility_->transparentOverflowServed(), OVERFLOW_PASS_FALLBACK);
+    if (shadows_) pass(shadows_->transparentOverflowServed(), OVERFLOW_PASS_RECEIVER_PREPASS);
+    if (directLighting_) pass(directLighting_->transparentOverflowServed(), OVERFLOW_PASS_MATERIAL_RECEIVERS);
+    return withOverflowSkipCheck(std::move(r), frame);
 }
 
 } // namespace phosphor

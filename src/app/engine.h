@@ -74,6 +74,7 @@ class ReflectionPasses;
 class MetalfxDenoise;
 class MetalfxDenoiseFixture;
 class AtmospherePasses;
+struct MeshletCheckResult; // F16 ticket 13a: checkF16OverflowSkip
 
 // ---------------------------------------------------------------------------
 // Engine -- composition root for the macOS app.
@@ -116,6 +117,12 @@ private:
     void loadF16TransparentList();
     /// F16 ticket 08: per frame before MeshRenderer::prepareFrame: requests the kernels for a late blended material; returns whether the transparent list runs (staging, Q20).
     [[nodiscard]] bool prepareF16TransparentList();
+    /// F16 ticket 13a: after the scene load: requests and waits for the skip twins of the three opaque overflow passes when the scene declares a blended material.
+    void loadF16OverflowSkip();
+    /// F16 ticket 13a: per frame after MeshRenderer::prepareFrame, before the three owners prepare: arms them and tells them whether the skip runs.
+    void prepareF16OverflowSkip();
+    /// F16 ticket 13a: adds the "overflow skip: not served" reason to the meshlet check of a frame whose skip ran and whose twin a pass did not serve.
+    [[nodiscard]] MeshletCheckResult checkF16OverflowSkip(MeshletCheckResult r) const;
     // F16 section: oit end
     // F16 section: particles begin
     /// F16 ticket 31a: constructs the particle module (no allocation, no pipeline request) when `--particles on`, `--transparency on` and the

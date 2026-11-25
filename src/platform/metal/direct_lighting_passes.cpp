@@ -7,6 +7,7 @@
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/feature_pipelines.h"
+#include "platform/metal/overflow_skip_cache.h"
 #include "renderer/lobe_guide_reference.h"
 #include "renderer/local_light_scene.h"
 #include "renderer/emissive_domain.h"
@@ -33,6 +34,7 @@ struct DirectLightingPasses::Impl {
     di::EmissiveDomainTracker emissiveDomain;std::vector<float> emissiveWorlds;
     std::array<pipe::PipelineHandle,Count> kernels{};pipe::PipelineHandle receiver{};
     MTL::DepthStencilState* equalDepth=nullptr;
+    OverflowSkipPipelines overflowSkip{OVERFLOW_PASS_MATERIAL_RECEIVERS}; // F16 ticket 13a
     // F15.1 (ticket 06): lobe guide producers specialised by the scene's feature union (ADR-0003).
     FeaturePipelines features;pipe::PipelineHandle guideServed{},receiverServed{};
     // F15.1 (ticket 07): the DI kernels that evaluate the BRDF, "<name>_lobe" entry points (restir_common.h) specialised like
@@ -158,6 +160,7 @@ struct DirectLightingPasses::Impl {
                                    diServed[Spatial]!=kernels[Spatial]&&diServed[Shade]!=kernels[Shade];
             if(!restirLobes)for(u32 k:{u32(Candidate),u32(Temporal),u32(Spatial),u32(Shade)})diServed[k]=kernels[k];}
         guideValid=featureUnion!=0&&guideServed!=kernels[Guide]&&receiverServed!=receiver&&p.isFinal(guideServed)&&p.isFinal(receiverServed);
+        receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed); // F16 ticket 13a: the skip twin on a frame whose skip runs (the guide rule above read the module's own choice)
         slot.readbackWidth=f.width;slot.readbackHeight=f.height;slot.readbackUnion=featureUnion;slot.readbackValid=guideValid;slot.readbackRecorded=false;slot.readbackFrame=f.index;
         const bool empty = n == 0 && !options.debugLighting && !options.debugLightingCorrupt;
         if (empty != emptyLocalLighting) {
@@ -340,6 +343,11 @@ u32 DirectLightingPasses::lightCount()const{return impl_->params.lightCount;}u32
 bool DirectLightingPasses::emptyLocalLighting() const { return impl_->emptyLocalLighting; }
 rg::BufferRef DirectLightingPasses::lobeGuideRef() const { return impl_->lobeGuideRef; }
 bool DirectLightingPasses::lobeGuideValid() const { return impl_->guideValid; }
+// F16 ticket 13a: the skip twin of the indexed overflow material receivers pipeline.
+void DirectLightingPasses::requestTransparentOverflow(bool loading) { requestOverflowSkip(impl_->overflowSkip, impl_->p, impl_->receiver, loading); }
+bool DirectLightingPasses::transparentOverflowReady() const { return overflowSkipReadyIn(impl_->overflowSkip, impl_->p); }
+void DirectLightingPasses::setTransparentOverflowSkip(bool skip, bool control, bool wanted) { impl_->overflowSkip.setFrame(skip, control, wanted); }
+bool DirectLightingPasses::transparentOverflowServed() const { return impl_->overflowSkip.served(); }
 rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
 void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }
 bool DirectLightingPasses::checkLobeGuide(u32 slot, const SceneStore& store) const {

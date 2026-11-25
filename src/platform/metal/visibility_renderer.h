@@ -5,6 +5,7 @@
 #include "renderer/visibility_layout.h"
 #include "renderer/material_class_table.h"
 #include "renderer/temporal_layout.h"
+#include "renderer/overflow_skip.h"
 #include "renderer/exposure.h"
 #include "rendergraph/render_graph.h"
 #include <algorithm>
@@ -109,6 +110,15 @@ class VisibilityRenderer {
     [[nodiscard]] rg::TextureRef reactiveMask() const { return outputs_[5]; }
     [[nodiscard]] rg::TextureRef depth() const { return depth_; }
     [[nodiscard]] rg::TextureRef motion() const { return outputs_[4]; }
+    // F16 ticket 13a: the skip twin of the "Visibility overflow fallback" pipeline (transparent instances are not rasterised by this pass).
+    /// Arms the twin request of whatever this pass serves; `loading` also requests and waits for the twin of the base fallback pipeline (scene load).
+    void requestTransparentOverflow(bool loading);
+    /// False until the twin of the last served pipeline is final (true under the overflow-opaque control).
+    [[nodiscard]] bool transparentOverflowReady() const;
+    /// Before prepareFrame: the skip runs this frame, the control is active, the scene still declares or holds a blended material (false disarms).
+    void setTransparentOverflowSkip(bool skip, bool control, bool wanted);
+    /// The last prepareFrame chose the twin.
+    [[nodiscard]] bool transparentOverflowServed() const;
 
   private:
     void bind(rg::PassContext &ctx, MTL4::ArgumentTable *table, bool withSss = false);
@@ -124,6 +134,7 @@ class VisibilityRenderer {
     std::array<pipe::PipelineHandle, VISIBILITY_CLASSES> servedResolve_{};
     pipe::PipelineHandle servedGeneric_ = pipe::INVALID_PIPELINE, servedTile_ = pipe::INVALID_PIPELINE,
                          servedFallback_ = pipe::INVALID_PIPELINE;
+    OverflowSkipPipelines overflowSkip_{OVERFLOW_PASS_FALLBACK}; // F16 ticket 13a
     bool binning_;
     // F15.2: per-class feature bins of a scene with material features (binning == 2 in the params).
     pipe::PipelineHandle binPipeline(u32 mask, bool overflow);
