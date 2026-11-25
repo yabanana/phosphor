@@ -70,10 +70,10 @@ std::vector<std::string> costArgs(const std::string& scenario) {
             "--material-scenario", scenario, "--report", "out/report.json"};
 }
 
-std::vector<std::string> withScenario(std::string scenario) {
+std::vector<std::string> withScenario(const std::string& scenario) {
     std::vector<std::string> a = baseArgs();
     for (size_t i = 0; i + 1 < a.size(); ++i)
-        if (a[i] == "--material-scenario") a[i + 1] = std::move(scenario);
+        if (a[i] == "--material-scenario") a[i + 1] = scenario;
     a.push_back("--report");
     a.push_back("out/report.json");
     return a;
@@ -91,8 +91,8 @@ glm::dmat4 viewProjectionOf(const Camera& camera) { return glm::dmat4(camera.get
 
 std::array<float, 16> floatsOf(const glm::mat4& m) {
     std::array<float, 16> out{};
-    for (int c = 0; c < 4; ++c)
-        for (int r = 0; r < 4; ++r) out[static_cast<size_t>(c * 4 + r)] = m[c][r];
+    for (size_t c = 0; c < 4; ++c)
+        for (size_t r = 0; r < 4; ++r) out[c * 4 + r] = m[static_cast<int>(c)][static_cast<int>(r)];
     return out;
 }
 
@@ -131,8 +131,8 @@ DecalGraphShape presentShape(bool snapshot) {
     DecalGraphShape shape;
     shape.present = true;
     shape.snapshot = snapshot;
-    shape.maskBytes = 7200u * 4u;
-    shape.rectBytes = 64u * 16u;
+    shape.maskBytes = u64{7200} * u64{4};
+    shape.rectBytes = u64{64} * u64{16};
     shape.counterBytes = 16;
     shape.readbackBytes = snapshot ? 66320u : 0u;
     return shape;
@@ -413,8 +413,8 @@ TEST_CASE("F16 37: decalFrameBlock, field by field") {
     CHECK(b.mipScale == 1.0f);
 
     glm::dmat4 vp(1.0);
-    for (int c = 0; c < 4; ++c)
-        for (int r = 0; r < 4; ++r) vp[c][r] = in.viewProjection[static_cast<size_t>(c * 4 + r)];
+    for (size_t c = 0; c < 4; ++c)
+        for (size_t r = 0; r < 4; ++r) vp[static_cast<int>(c)][static_cast<int>(r)] = in.viewProjection[c * 4 + r];
     const DecalRayBasis basis = decalRayBasis(glm::inverse(vp), 1280, 720);
     for (size_t i = 0; i < 3; ++i) {
         CHECK(b.ray00[i] == basis.ray00[i]);
@@ -736,8 +736,9 @@ StandIn rebuilt(const std::array<DecalTileRect, DECAL_MAX>& rects, u32 count, co
         for (u32 tx = 0; tx < tilesX; ++tx) {
             const DecalMaskPair m = decalTileMaskOf(s.rects.data(), count, tx, ty);
             const u32 index = ty * tilesX + tx;
-            s.masks[2 * index] = m.lo;
-            s.masks[2 * index + 1] = m.hi;
+            const size_t word = size_t{2} * static_cast<size_t>(index);
+            s.masks[word] = m.lo;
+            s.masks[word + 1] = m.hi;
             if ((m.lo | m.hi) != 0u) ++s.counter;
         }
     return s;
@@ -886,7 +887,7 @@ TEST_CASE("F16 37: cost-decals covers 25 % of a 1920x1080 frame with 64 decals o
             if (i < 0 || i > 7 || j < 0 || j > 7) continue;
             const double cx = (i - 3.5) * 1.2830, cy = 2.81 + (j - 3.5) * 0.6415;
             if (std::abs(hx - cx) > 0.5132 || std::abs(hy - cy) > 0.288675) continue;
-            ++counts[static_cast<size_t>(8 * j + i)];
+            ++counts[static_cast<size_t>(j) * 8u + static_cast<size_t>(i)];
             ++total;
         }
     }

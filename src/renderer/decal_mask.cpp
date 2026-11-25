@@ -17,8 +17,8 @@ namespace {
 
 glm::dmat4 toDouble(const std::array<float, 16>& m) {
     glm::dmat4 out(1.0);
-    for (int c = 0; c < 4; ++c)
-        for (int r = 0; r < 4; ++r) out[c][r] = static_cast<double>(m[static_cast<size_t>(c * 4 + r)]);
+    for (size_t c = 0; c < 4; ++c)
+        for (size_t r = 0; r < 4; ++r) out[static_cast<int>(c)][static_cast<int>(r)] = static_cast<double>(m[c * 4 + r]);
     return out;
 }
 
@@ -110,8 +110,9 @@ void decalMasksOnCpu(std::span<const GPUDecal> rows, const std::array<float, 16>
             const u32 index = ty * tilesX + tx;
             DecalMaskPair m = decalTileMaskOf(rects.data(), count, tx, ty);
             if (corruptMask) m = decalCorruptMask(index, m);
-            masks[DECAL_MASK_WORDS * index]      = m.lo;
-            masks[DECAL_MASK_WORDS * index + 1u] = m.hi;
+            const size_t word = static_cast<size_t>(DECAL_MASK_WORDS) * static_cast<size_t>(index);
+            masks[word]      = m.lo;
+            masks[word + 1u] = m.hi;
             if ((m.lo | m.hi) != 0u) ++counter;
         }
     }
