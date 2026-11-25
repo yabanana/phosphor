@@ -185,10 +185,11 @@ class DecalReferenceCases(unittest.TestCase):
             self.assertEqual(np.asarray(arrays[name]).shape, (HEIGHT, WIDTH))
         plane = np.asarray(arrays["plane"]).astype(np.int64)
         self.assertEqual(set(np.unique(plane).tolist()), {-1, 0, 1})
-        self.assertTrue((plane[0] == -1).all())  # the top row looks above the wall
+        self.assertEqual(plane[0, 0], -1)  # the top-left ray passes the wall's side edge (x = -4)
+        self.assertEqual(plane[0, WIDTH // 2], 1)  # the top-centre ray still hits the wall (3.4 degrees above the horizon, y = 2.9 m)
         np.testing.assert_array_equal(np.asarray(arrays["albedo"])[0, 0], [0.0, 0.0, 0.0])
         # A floor pixel far from every decal carries the stage.
-        row, column = pixel_of((-3.0, 0.0, 3.0))
+        row, column = pixel_of((-3.0, 0.0, 0.5))
         self.assertEqual((plane[row, column], int(arrays["inside"][row, column])), (0, 0))
         np.testing.assert_allclose(arrays["albedo"][row, column], STAGE_ALBEDO, atol=1e-12)
         np.testing.assert_allclose(arrays["material"][row, column], STAGE_MATERIAL, atol=1e-12)

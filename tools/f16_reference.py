@@ -640,24 +640,196 @@ def validity(ref_dir, opaque, opaque_snapshot=None):
     return document
 
 
-# --- decal reference (ticket 38b1, brief 38b3; inert until step 2) ------------------------------------------------------------------
+# --- decal reference (ticket 38b1, brief 38b3) --------------------------------------------------------------------------------------
+# Self-contained: none of the functions above is called (directive N17).  Model constants of the ticket, not gate thresholds.
 DECAL_RIG_NAMES = ("footprint", "footprint-half", "footprint-away")
+DECAL_STAGE = {"albedo": 0.5, "roughness": 0.8, "metallic": 0.0, "occlusion": 1.0}
+DECAL_FLOOR_X, DECAL_FLOOR_Z = (-4.0, 4.0), (-4.0, 4.0)
+DECAL_WALL_Z, DECAL_WALL_X, DECAL_WALL_Y = -2.0, (-4.0, 4.0), (0.0, 4.0)
+DECAL_ROUGHNESS_MIN = 0.04
+DECAL_AREA_TOLERANCE = 0.005
+DECAL_MIN_AREA = 200.0
+DECAL_ALL_CHANNELS = ("colour", "roughness", "metallic", "occlusion")
+DECAL_TABLE = (  # D1, D2, D3 of the ticket's `decal-footprint` rig; rotation = (R_y degrees, R_x degrees), R = R_y R_x
+    {"centre": (0.3, 0.0, 0.4), "size": (1.5, 1.0, 0.6), "rotation": (25.0, -90.0), "colour": (0.1, 0.6, 0.9), "roughness": 0.2,
+     "metallic": 1.0, "occlusion": 0.5, "channels": DECAL_ALL_CHANNELS},
+    {"centre": (-1.5, 1.5, -2.0), "size": (1.0, 1.0, 0.4), "rotation": (0.0, 0.0), "colour": (0.9, 0.8, 0.1), "channels": ("colour",)},
+    {"centre": (2.0, 0.2, -1.9), "size": (1.0, 1.0, 1.0), "rotation": (0.0, -45.0), "colour": (0.7, 0.1, 0.7), "channels": ("colour",)},
+)
+DECAL_RIGS = {"footprint": (1.0, (0.0, 0.0, 0.0)), "footprint-half": (0.5, (0.0, 0.0, 0.0)), "footprint-away": (1.0, (0.0, -50.0, 0.0))}
+
+
+def decal_rig(rig, scale=1.0):
+    """The decals of a rig: dicts with centre, rotation matrix, full extent (size x scale), opacity, colour and the other parameters."""
+    if rig not in DECAL_RIGS:
+        raise ReferenceRefused(f"unknown decal rig {rig!r} (one of {', '.join(DECAL_RIG_NAMES)})")
+    opacity, offset = DECAL_RIGS[rig]
+    decals = []
+    for row in DECAL_TABLE:
+        cy, sy = math.cos(math.radians(row["rotation"][0])), math.sin(math.radians(row["rotation"][0]))
+        cx, sx = math.cos(math.radians(row["rotation"][1])), math.sin(math.radians(row["rotation"][1]))
+        ry = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]])
+        rx = np.array([[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]])
+        decals.append(dict(row, centre=np.array(row["centre"]) + np.array(offset), rotation=ry @ rx,
+                           extent=np.array(row["size"]) * float(scale), opacity=opacity))
+    return decals
 
 
 def decal_read_camera(snapshot):
-    raise NotImplementedError("38b3: step 2")
+    """The pinhole camera of `SNAPSHOT/scene.json`; a jitter or another projection is refused."""
+    manifest = pathlib.Path(snapshot) / "scene.json"
+    if not manifest.is_file():
+        raise ReferenceRefused(f"{snapshot}: no scene.json")
+    data = json.loads(manifest.read_text())
+    if data.get("schema") != 1 or data.get("linear") is not True:
+        raise ReferenceRefused(f"{manifest}: schema {data.get('schema')!r} / linear {data.get('linear')!r}, only schema 1 linear is read")
+    camera = data.get("camera") or {}
+    if camera.get("projection") != "perspective_reverse_z_infinite":
+        raise ReferenceRefused(f"{manifest}: projection {camera.get('projection')!r} is not perspective_reverse_z_infinite")
+    if any(float(v) != 0.0 for v in camera.get("jitter_pixels", [0.0, 0.0])):
+        raise ReferenceRefused(f"{manifest}: a jittered camera is refused")
+    missing = [k for k in ("position", "direction", "up", "fov_y_radians", "near", "width", "height") if k not in camera]
+    if missing:
+        raise ReferenceRefused(f"{manifest}: camera lacks {missing}")
+    return camera
+
+
+def _decal_basis(camera):
+    f = np.asarray(camera["direction"], dtype=np.float64)
+    f = f / np.linalg.norm(f)
+    r = np.cross(f, np.asarray(camera["up"], dtype=np.float64))
+    r = r / np.linalg.norm(r)
+    u = np.cross(r, f)
+    return f, r, u, camera["height"] / (2.0 * math.tan(camera["fov_y_radians"] / 2.0))
+
+
+def _decal_hits(camera):
+    """(plane (H, W) int: -1 none, 0 floor, 1 wall; world point (H, W, 3)) of the nearest hit with t > near, one ray per pixel centre."""
+    f, r, u, scale = _decal_basis(camera)
+    w, h = int(camera["width"]), int(camera["height"])
+    x = (np.arange(w) + 0.5 - w / 2.0) / scale
+    y = (h / 2.0 - np.arange(h) - 0.5) / scale
+    d = f[None, None, :] + x[None, :, None] * r[None, None, :] + y[:, None, None] * u[None, None, :]
+    e = np.asarray(camera["position"], dtype=np.float64)
+    near = float(camera["near"])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t_floor = -e[1] / d[..., 1]
+        p_floor = e + t_floor[..., None] * d
+        ok_floor = ((d[..., 1] != 0) & (t_floor > near) & (p_floor[..., 0] >= DECAL_FLOOR_X[0]) & (p_floor[..., 0] <= DECAL_FLOOR_X[1])
+                    & (p_floor[..., 2] >= DECAL_FLOOR_Z[0]) & (p_floor[..., 2] <= DECAL_FLOOR_Z[1]))
+        t_wall = (DECAL_WALL_Z - e[2]) / d[..., 2]
+        p_wall = e + t_wall[..., None] * d
+        ok_wall = ((d[..., 2] != 0) & (t_wall > near) & (p_wall[..., 0] >= DECAL_WALL_X[0]) & (p_wall[..., 0] <= DECAL_WALL_X[1])
+                   & (p_wall[..., 1] >= DECAL_WALL_Y[0]) & (p_wall[..., 1] <= DECAL_WALL_Y[1]))
+    tf = np.where(ok_floor, t_floor, np.inf)
+    tw = np.where(ok_wall, t_wall, np.inf)
+    plane = np.where(np.isinf(tf) & np.isinf(tw), -1, np.where(tf <= tw, 0, 1))
+    point = np.where((plane == 0)[..., None], p_floor, p_wall)
+    return plane, np.nan_to_num(point)
 
 
 def decal_footprint_polygon(rig, decal, plane):
-    raise NotImplementedError("38b3: step 2")
+    """World-space vertices (n, 3) of the plane (0 floor, 1 wall: its VISIBLE rectangle, the wall hides the floor behind it) clipped to the
+    box of decal `decal` of `rig` (Sutherland-Hodgman against the six faces); (0, 3) when the box does not touch it."""
+    box = decal_rig(rig)[decal]
+    if plane == 0:
+        corners = [(DECAL_FLOOR_X[0], 0.0, DECAL_WALL_Z), (DECAL_FLOOR_X[1], 0.0, DECAL_WALL_Z), (DECAL_FLOOR_X[1], 0.0, DECAL_FLOOR_Z[1]),
+                   (DECAL_FLOOR_X[0], 0.0, DECAL_FLOOR_Z[1])]
+    else:
+        corners = [(DECAL_WALL_X[0], DECAL_WALL_Y[0], DECAL_WALL_Z), (DECAL_WALL_X[1], DECAL_WALL_Y[0], DECAL_WALL_Z),
+                   (DECAL_WALL_X[1], DECAL_WALL_Y[1], DECAL_WALL_Z), (DECAL_WALL_X[0], DECAL_WALL_Y[1], DECAL_WALL_Z)]
+    points = [np.array(c, dtype=np.float64) for c in corners]
+    for axis in range(3):
+        for sign in (1.0, -1.0):
+            def g(p):
+                return sign * float((p - box["centre"]) @ box["rotation"][:, axis]) / box["extent"][axis] - 0.5
+            clipped = []
+            for i, cur in enumerate(points):
+                prev = points[i - 1]
+                gc, gp = g(cur), g(prev)
+                if gc <= 0.0:
+                    if gp > 0.0:
+                        clipped.append(prev + (cur - prev) * (gp / (gp - gc)))
+                    clipped.append(cur)
+                elif gp <= 0.0:
+                    clipped.append(prev + (cur - prev) * (gp / (gp - gc)))
+            points = clipped
+            if not points:
+                return np.zeros((0, 3))
+    return np.array(points).reshape(-1, 3)
 
 
 def decal_reference(snapshot, rig, scale=1.0):
-    raise NotImplementedError("38b3: step 2")
+    """The expected guide images of a decal rig from the exported snapshot's camera (float64 arrays).
+
+    Model: one ray per pixel centre, d = f + x r + y u with r = normalize(f x up), u = r x f, scale = height / (2 tan(fov_y / 2)),
+    x = (i + 0.5 - w / 2) / scale, y = (h / 2 - j - 0.5) / scale, row 0 = top.  Planes: floor (y = 0, |x| <= 4, |z| <= 4) and wall
+    (z = -2, |x| <= 4, 0 <= y <= 4), the nearest hit with t > near.  Decals D1-D3 of the rig typed in this file (box = centre + R diag(size)
+    [-0.5, 0.5]^3, `scale` multiplies every half extent, inside test |local| <= 0.5 on the three axes), blended in table order per enabled
+    channel p = p (1 - w) + d w with w = opacity, roughness then clamped to [0.04, 1] and metallic to [0, 1]; the stage values (albedo 0.5,
+    roughness 0.8, metallic 0, occlusion 1) outside every box, zeros where a ray hits no plane.
+    Returns albedo (H, W, 3), material (H, W, 3) = (roughness, metallic, occlusion), inside (bit k = decal k), plane (-1 none, 0 floor,
+    1 wall) and band (1 where the 8-neighbourhood holds another (plane, inside) class: within one pixel of a footprint or plane boundary)."""
+    camera = decal_read_camera(snapshot)
+    decals = decal_rig(rig, scale)
+    plane, point = _decal_hits(camera)
+    hit = plane >= 0
+    albedo = np.where(hit[..., None], DECAL_STAGE["albedo"], 0.0) * np.ones(3)
+    material = np.where(hit[..., None], np.array([DECAL_STAGE["roughness"], DECAL_STAGE["metallic"], DECAL_STAGE["occlusion"]]), 0.0)
+    inside = np.zeros(plane.shape, dtype=np.int64)
+    for k, box in enumerate(decals):
+        local = ((point - box["centre"]) @ box["rotation"]) / box["extent"]
+        mask = hit & (np.abs(local) <= 0.5).all(axis=2)
+        inside |= mask.astype(np.int64) << k
+        w = box["opacity"]
+        if "colour" in box["channels"]:
+            albedo[mask] = albedo[mask] * (1.0 - w) + np.array(box["colour"]) * w
+        for column, name in enumerate(("roughness", "metallic", "occlusion")):
+            if name in box["channels"]:
+                material[mask, column] = material[mask, column] * (1.0 - w) + box[name] * w
+    covered = inside != 0
+    material[..., 0] = np.where(covered, np.clip(material[..., 0], DECAL_ROUGHNESS_MIN, 1.0), material[..., 0])
+    material[..., 1] = np.where(covered, np.clip(material[..., 1], 0.0, 1.0), material[..., 1])
+    key = ((plane + 1) << 8) | inside
+    padded = np.pad(key, 1, mode="edge")
+    band = np.zeros(key.shape, dtype=bool)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy or dx:
+                band |= padded[1 + dy:1 + dy + key.shape[0], 1 + dx:1 + dx + key.shape[1]] != key
+    return {"albedo": albedo, "material": material, "inside": inside.astype(np.float64), "plane": plane.astype(np.float64),
+            "band": band.astype(np.float64)}
 
 
 def decal_validate_areas(snapshot, rig, reference):
-    raise NotImplementedError("38b3: step 2")
+    """Validation (b): per (decal, plane) the pixel count of that class (band included) against the closed-form area of the NOMINAL
+    footprint polygon projected through the camera (shoelace, pixels); judged within 0.5 % when the area is at least 200 px, reported
+    otherwise.  A reference built with another `scale` therefore fails."""
+    camera = decal_read_camera(snapshot)
+    f, r, u, scale = _decal_basis(camera)
+    inside = np.asarray(reference["inside"]).astype(np.int64)
+    plane = np.asarray(reference["plane"]).astype(np.int64)
+    footprints = []
+    for k in range(len(DECAL_TABLE)):
+        for p in (0, 1):
+            polygon = decal_footprint_polygon(rig, k, p)
+            if len(polygon) < 3:
+                continue
+            q = polygon - np.asarray(camera["position"], dtype=np.float64)
+            depth = q @ f
+            if (depth <= float(camera["near"])).any():
+                raise ReferenceRefused(f"decal {k} plane {p}: a footprint vertex is not in front of the near plane")
+            x = camera["width"] / 2.0 + scale * (q @ r) / depth
+            y = camera["height"] / 2.0 - scale * (q @ u) / depth
+            area = 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+            if area <= 0.0:
+                continue
+            count = int(((plane == p) & (((inside >> k) & 1) == 1)).sum())
+            judged = area >= DECAL_MIN_AREA
+            error = abs(count - area) / area
+            footprints.append({"decal": k, "plane": p, "area": area, "count": count, "judged": judged, "relative_error": error,
+                               "ok": (not judged) or error <= DECAL_AREA_TOLERANCE})
+    return {"ok": all(f_["ok"] for f_ in footprints), "footprints": footprints}
 
 
 # --- command line -------------------------------------------------------------------------------------------------------------
@@ -695,6 +867,13 @@ def main(argv=None):
         if args.command == "decal":
             reference = decal_reference(args.snapshot, args.rig, args.scale)
             validation = decal_validate_areas(args.snapshot, args.rig, reference)
+            out = pathlib.Path(args.out)
+            out.mkdir(parents=True, exist_ok=True)
+            np.savez(out / "decal.npz", **reference)
+            summary = {"rig": args.rig, "scale": args.scale, "ok": validation["ok"], "footprints": validation["footprints"],
+                       "covered_pixels": int((reference["inside"] != 0).sum())}
+            (out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+            print(json.dumps({"ok": validation["ok"], "rig": args.rig, "summary": str(out / "summary.json")}, sort_keys=True))
             return 0 if validation["ok"] else 1
         document = validity(args.refdir, args.opaque, args.opaque_snapshot)
         print(json.dumps({"control_fails_gate": document["control_fails_gate"], "differing_pixels": document["differing_pixels"],
