@@ -94,8 +94,12 @@ void MeshRenderer::releaseTransparentFrames() {
 
 void MeshRenderer::prepareTransparentList(const FrameParams& params) {
     frame_.transparentList = params.transparentList && transparentKernelsReady();
+    // An allocated set follows the base capacities in the SAME frame as ensureCapacity, whether or not the list runs (one graph
+    // key bump and one counted structure change for one event).
+    if (transparentFramesRegrow(tFrames_[0].candidates != nullptr, tCapacity_, tSlotCap_, capacity_, slotCap_,
+                                frame_.transparentList))
+        ensureTransparentFrames();
     if (frame_.transparentList) {
-        ensureTransparentFrames(); // a capacity change of this frame regrows the lists
         // Directive R20: the list runs only with final kernels and its lists.
         assert(tCandTable_ && tFrames_[params.slot].candidates);
     }

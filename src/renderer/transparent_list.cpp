@@ -72,4 +72,9 @@ bool transparentListRuns(const TransparentListFacts& facts, u32 debugMeshlets) {
     return transparentListWanted(facts) && debugMeshlets > 0; // F16 ticket 08 staging: until 09b draws the list it runs only on self-check runs (product frames keep 06's image); 09b deletes the second operand.
 }
 
+bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
+    const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;
+    return (allocated || listRuns) && differs;
+}
+
 } // namespace phosphor

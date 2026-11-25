@@ -63,4 +63,12 @@ struct TransparentListFacts {
 /// The list runs when wanted and (staging, Q20) the run is a self-check run.
 [[nodiscard]] bool transparentListRuns(const TransparentListFacts& facts, u32 debugMeshlets);
 
+/// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
+/// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /
+/// `setSlotCap`: what it was sized for; `baseCapacity` / `baseSlotCap`: the base lists' sizes now; `listRuns`: this frame
+/// runs the list.  An allocated set follows the base in the SAME frame (whether or not the list runs), so a capacity growth
+/// is one graph-key bump and one counted structure change; an unallocated set is only built when the list runs.
+[[nodiscard]] bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap,
+                                           bool listRuns);
+
 } // namespace phosphor

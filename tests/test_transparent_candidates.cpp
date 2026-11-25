@@ -79,6 +79,16 @@ bool sameEntries(const std::vector<GPUMeshletCandidate>& a, std::initializer_lis
     return true;
 }
 
+// The three opaque ranges are the contiguous class regions with exactly these counts (first = cumulative, class c, phase A).
+bool rangesAre(const GPUMeshletDrawRange* r, const std::array<u32, 3>& counts) {
+    u32 first = 0;
+    for (u32 c = 0; c < 3; ++c) {
+        if (r[c].first != first || r[c].count != counts[c] || r[c].cullClass != c || r[c].phase != MESHLET_PHASE_A) return false;
+        first += counts[c];
+    }
+    return true;
+}
+
 // The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
 std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
 
@@ -384,9 +394,14 @@ GPUMeshletCandidate corruptedEntry0(const SceneData& d, const GPUMeshletCandidat
 
 bool sameEntry(const GPUMeshletCandidate& a, const GPUMeshletCandidate& b) { return a.slot == b.slot && a.meshlet == b.meshlet; }
 
-// T8: the identity loop of one bench (06's every-bench loop).  True when the rules are false on every frame and the split
-// equals the base reference byte for byte.
-bool identityHolds(std::unique_ptr<TestBench> bench) {
+// T8: the identity loop of one bench (06's every-bench loop), the two halves reported separately: `rulesFalse` = the request and
+// enable rules are false on every frame; `splitEqual` = the split equals the base reference byte for byte on every frame.
+struct IdentityHalves {
+    bool rulesFalse = true;
+    bool splitEqual = true;
+};
+
+IdentityHalves identityHalves(std::unique_ptr<TestBench> bench) {
     ECS ecs;
     GpuScene scene;
     test::NullTextureManager textures;
@@ -394,24 +409,24 @@ bool identityHolds(std::unique_ptr<TestBench> bench) {
     bench->setup(ecs, scene, textures);
     store.sync(ecs, scene);
     ecs.endFrame();
-    bool holds = true;
+    IdentityHalves halves;
     for (int f = 0; f < 4; ++f) {
         if (f > 0) {
             bench->update(1.0f / 60.0f, ecs);
             store.sync(ecs, scene);
         }
         const TransparentListFacts facts = transparentListFacts(true, true, store);
-        holds = holds && !transparentKernelsWanted(facts) && !transparentListWanted(facts);
+        halves.rulesFalse = halves.rulesFalse && !transparentKernelsWanted(facts) && !transparentListWanted(facts);
         const std::vector<u32> visible(store.slotCapacity(), 1u);
         const MeshletSplitRef split = buildSplitCandidatesReference(store.instances(), scene.meshInfos(), store.materials(), visible,
                                                                     store.slotCapacity(), TRANSPARENT_LIST_BITS);
         const MeshletListRef base =
             buildCandidatesReference(store.instances(), scene.meshInfos(), store.materials(), visible, store.slotCapacity());
-        holds = holds && split.transparent.list.empty() && sameList(split.opaque, base);
+        halves.splitEqual = halves.splitEqual && split.transparent.list.empty() && sameList(split.opaque, base);
         if (f > 0) ecs.endFrame();
     }
     bench->teardown(ecs, scene);
-    return holds;
+    return halves;
 }
 
 } // namespace
@@ -489,9 +504,11 @@ TEST_CASE("F16 08 T2: truth tables of the shared rules") {
     CHECK(candidateListsOverflow(0, 9, 8, 8));
     CHECK(candidateListsOverflow(TcU64{1} << 33, 0, 8, 8));
     CHECK(candidateListsOverflow(5, 3, 8, candidateTransparentCapacity(8, 2)));
-    // Control: an opaque-only rule gives false for the tcount case.
-    const TcU64 opaqueTotal = 5;
-    CHECK_FALSE(opaqueTotal > TcU64{8});
+    // Control (the code under test): the tcount case overflows only through the transparent term; the same frame with an empty
+    // transparent list does not, and the transparent rule alone sees it.
+    CHECK_FALSE(candidateListsOverflow(5, 0, 8, candidateTransparentCapacity(8, 2)));
+    CHECK(candidateTransparentOverflow(3, candidateTransparentCapacity(8, 2)));
+    CHECK_FALSE(candidateTransparentOverflow(3, candidateTransparentCapacity(8, 1)));
 }
 
 TEST_CASE("F16 08 T4: the three kernel descriptors carry exactly constant 28 = 1; the base descriptor carries none") {
@@ -513,12 +530,8 @@ TEST_CASE("F16 08 T4: the three kernel descriptors carry exactly constant 28 = 1
     CHECK(std::string(KERNEL_MESHLET_TCAND_COUNT) == "meshlet_tcand_count");
     CHECK(std::string(KERNEL_MESHLET_TCAND_SCAN) == "meshlet_tcand_scan");
     CHECK(std::string(KERNEL_MESHLET_TCAND_WRITE) == "meshlet_tcand_write");
-    // Identity statement: the base descriptor, typed as mesh_renderer.cpp's kernelDesc builds it, has no constant.
-    pipe::PipelineDesc base;
-    base.kind = pipe::PipelineKind::Compute;
-    base.label = "meshlet_cand_count";
-    base.functions = {"meshlet_cand_count", "", ""};
-    CHECK(base.constantCount == 0);
+    // The base descriptor (mesh_renderer.cpp's kernelDesc, a Metal file a portable test cannot reach) is not asserted here: its
+    // identity is the gate 08-METAL-ADDITIVE (no request line changes) and `ctest -R pipelines` on the device battery.
 }
 
 TEST_CASE("F16 08 T6: the request and enable rules through the real SceneStore (oit-planes-1)") {
@@ -575,6 +588,38 @@ TEST_CASE("F16 08 T6: the request and enable rules through the real SceneStore (
     }
 }
 
+namespace {
+
+// F2: the strings of the kernel text that T5's emulation mirrors statement for statement (exact spelling of the stripped source),
+// and the order "last barrier, then the early return" of the write kernel.  Returns what is missing.
+std::vector<std::string> pinProblems(const std::string& code) {
+    std::vector<std::string> missing;
+    auto need = [&](const std::string& text, size_t times) {
+        if (countOf(code, text) != times) missing.push_back(text);
+    };
+    need("transparent ? 3u : cls", 2); // count and write: the channel mapping
+    need("c < 3u ? gid * 3u + c : p.groupCount * 3u + gid", 1);                  // the count kernel's slots
+    need("groupOffsets[p.groupCount * 3u + gid] + part[3][sg] + mine", 1);       // the transparent position
+    need("const uint tCount = overflow ? 0u : tTotal;", 1);
+    need("candidateTransparentCapacity(p.candidateCapacity, p.corruptId)", 1);
+    need("ulong(pos) + ulong(w) > ulong(p.candidateCapacity)", 2);               // the bounds check of both branches
+    const std::string earlyReturn = "if (w == 0u || gate[0] != 0u) return;";
+    const size_t kernelAt = code.find("kernel void meshlet_tcand_write(");
+    const size_t barrierAt = code.rfind("threadgroup_barrier(");
+    const size_t returnAt = kernelAt == std::string::npos ? std::string::npos : code.find(earlyReturn, kernelAt);
+    if (kernelAt == std::string::npos || barrierAt == std::string::npos || returnAt == std::string::npos || barrierAt < kernelAt ||
+        barrierAt > returnAt)
+        missing.push_back("the write kernel's early return after its last barrier");
+    return missing;
+}
+
+std::string replaceAll(std::string text, const std::string& from, const std::string& to) {
+    for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) text.replace(at, from.size(), to);
+    return text;
+}
+
+} // namespace
+
 TEST_CASE("F16 08 T9: shaders/meshlet_transparent.metal has the three kernels, the shared-rule calls and no forbidden token") {
     const std::filesystem::path path = std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders/meshlet_transparent.metal";
     REQUIRE_MESSAGE(std::filesystem::exists(path), "shaders/meshlet_transparent.metal is missing");
@@ -590,6 +635,22 @@ TEST_CASE("F16 08 T9: shaders/meshlet_transparent.metal has the three kernels, t
     CHECK(countOf(code, "MESHLET_CORRUPT_ID") == 2);
     CHECK(countOf(raw, "static_assert(") == 3);
     CHECK(breaches(code).empty());
+    const std::vector<std::string> problems = pinProblems(code);
+    for (const std::string& p : problems) CHECK_MESSAGE(false, "missing pin: " << p);
+    CHECK(problems.empty());
+    // Canaries (F2): the channel mapping replaced by `cls` fails; the early return moved before the last barrier fails.
+    CHECK_FALSE(pinProblems(replaceAll(code, "transparent ? 3u : cls", "cls")).empty());
+    {
+        const std::string earlyReturn = "if (w == 0u || gate[0] != 0u) return;";
+        std::string moved = replaceAll(code, earlyReturn, "");
+        const size_t kernelAt = moved.find("kernel void meshlet_tcand_write(");
+        REQUIRE(kernelAt != std::string::npos);
+        const std::string anchor = "const uint channel = transparent ? 3u : cls;";
+        const size_t anchorAt = moved.find(anchor, kernelAt);
+        REQUIRE(anchorAt != std::string::npos);
+        moved.insert(anchorAt + anchor.size(), " " + earlyReturn);
+        CHECK_FALSE(pinProblems(moved).empty());
+    }
     // The scan flags what it must: a canary with the base rule name and each forbidden token.
     CHECK_FALSE(breaches(stripNonCode("uint f = MATERIAL_FLAG_BLEND;")).empty());
     CHECK_FALSE(breaches(stripNonCode("uint f = INSTANCE_FLAG_MIRRORED;")).empty());
@@ -612,12 +673,15 @@ TEST_CASE("F16 08 T10: the staging rule runs the list only on self-check runs") 
     off.blendedInstances = 0;
     REQUIRE_FALSE(transparentListWanted(off));
     for (const u32 debugMeshlets : {0u, 1u, 1000u}) CHECK_FALSE(transparentListRuns(off, debugMeshlets));
-    // Control: an unstaged rule (wanted alone) is true for debugMeshlets == 0.
+    // Control: the unstaged rule (transparentListWanted) is true where the staged one is false.
     CHECK(transparentListWanted(on));
+    CHECK_FALSE(transparentListRuns(on, 0));
+    CHECK(transparentListWanted(on) != transparentListRuns(on, 0));
 }
 
 TEST_CASE("F16 08 T3: property, the split of 10000 random scenes against the unsplit reference") {
     std::mt19937 rng = seededRng(8);
+    u32 scenesWithOtherClasses = 0;
     for (int iteration = 0; iteration < 10000; ++iteration) {
         CAPTURE(iteration);
         const SceneData d = makeScene(rng, 1u + static_cast<u32>(rng() % 64u));
@@ -644,15 +708,23 @@ TEST_CASE("F16 08 T3: property, the split of 10000 random scenes against the uns
         REQUIRE(s.opaque.total + s.transparent.total == unsplit.total);
         REQUIRE(s.opaque.total == expectedOpaque.size());
         REQUIRE(s.transparent.total == expectedTransparent.size());
-        u32 first = 0;
-        for (u32 c = 0; c < 3; ++c) {
-            REQUIRE(sameRange(s.opaque.ranges[c], first, s.opaque.ranges[c].count, c, MESHLET_PHASE_A));
-            first += s.opaque.ranges[c].count;
+        // Per-class counts computed independently: each opaque entry is classified from its instance and material.
+        std::array<u32, 3> expectedCounts{};
+        for (const GPUMeshletCandidate& c : expectedOpaque) {
+            const bool doubleSided = (d.materials[d.instances[c.slot].materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u;
+            const bool mirrored = (d.instances[c.slot].flags & INSTANCE_FLAG_MIRRORED) != 0u;
+            ++expectedCounts[doubleSided ? 2u : (mirrored ? 1u : 0u)];
         }
-        REQUIRE(first == s.opaque.total);
+        REQUIRE(rangesAre(s.opaque.ranges, expectedCounts));
+        // Control: a split that assigns every opaque entry to class 0 (cumulative first) must fail wherever another class is used.
+        const std::array<u32, 3> allClassZero = {s.opaque.total, 0u, 0u};
+        const bool otherClasses = expectedCounts[1] + expectedCounts[2] > 0u;
+        REQUIRE(rangesAre(s.opaque.ranges, allClassZero) == !otherClasses);
+        if (otherClasses) ++scenesWithOtherClasses;
         REQUIRE(sameRange(s.transparent.ranges[0], 0, s.transparent.total, 2, MESHLET_PHASE_A));
         for (u32 c = 1; c < 3; ++c) REQUIRE(sameRange(s.transparent.ranges[c], 0, 0, 0, 0));
     }
+    CHECK(scenesWithOtherClasses > 1000); // the control is not vacuous: most scenes use a class other than 0
 }
 
 TEST_CASE("F16 08 T5: a sequential emulation of the three kernels equals the reference, with every corruption") {
@@ -816,8 +888,93 @@ TEST_CASE("F16 08 T8: identity, no procedural bench wants the kernels or the lis
         params.instances = 1000;
         std::unique_ptr<TestBench> bench = createTestBench(type, params);
         REQUIRE(bench);
-        CHECK(identityHolds(std::move(bench)));
+        const IdentityHalves halves = identityHalves(std::move(bench));
+        CHECK(halves.rulesFalse);
+        CHECK(halves.splitEqual);
     }
-    // Control: the same function on one referenced blended plane fails (rules true, the split differs).
-    CHECK_FALSE(identityHolds(std::make_unique<TransparencyValidation>("oit-planes-1")));
+    // Control, each half on its own: on one referenced blended plane the rules are true (rulesFalse is false) AND the split
+    // differs from the base reference (splitEqual is false).
+    const IdentityHalves plane = identityHalves(std::make_unique<TransparencyValidation>("oit-planes-1"));
+    CHECK_FALSE(plane.rulesFalse);
+    CHECK_FALSE(plane.splitEqual);
+}
+
+namespace {
+
+// Test-local model of the frame order of a declared scene: the lane's requestTransparentKernels(false) (ensureTransparentFrames
+// against the base sizes of the previous frame) runs BEFORE MeshRenderer::prepareFrame, where the base lists grow and
+// prepareTransparentList applies the portable growth rule.  `bumps` = reallocations of the set (each bumps
+// transparentListVersion_, i.e. one graph compile); `counted` = structure changes the engine counts (the base's own growth,
+// plus any allocation the lane performs).
+struct GrowthSim {
+    bool allocated = false;
+    u64 setCap = 0;
+    u32 setSlot = 0;
+    u64 baseCap = 0;
+    u32 baseSlot = 0;
+    u64 bumps = 0;
+    u64 counted = 0;
+    void allocate() {
+        allocated = true;
+        setCap = baseCap;
+        setSlot = baseSlot;
+        ++bumps;
+    }
+    void lane() {
+        if (!allocated || setCap != baseCap || setSlot != baseSlot) {
+            allocate();
+            ++counted;
+        }
+    }
+    void prepare(u64 newCap, u32 newSlot, bool listRuns) {
+        if (newCap != baseCap || newSlot != baseSlot) {
+            baseCap = newCap;
+            baseSlot = newSlot;
+            ++counted;
+        }
+        if (transparentFramesRegrow(allocated, setCap, setSlot, baseCap, baseSlot, listRuns)) allocate();
+    }
+};
+
+} // namespace
+
+TEST_CASE("F16 08 F1: a capacity growth of the base lists regrows the transparent set in the same frame, once") {
+    GrowthSim sim;
+    sim.baseCap = 1024; // scene load: the base lists exist, the lane requests the kernels and allocates the set
+    sim.baseSlot = 1024;
+    sim.lane();
+    REQUIRE(sim.allocated);
+    CHECK(sim.bumps == 1);
+    sim.bumps = 0;
+    sim.counted = 0;
+    for (int frame = 0; frame < 3; ++frame) { // product frames (the staged list does not run)
+        sim.lane();
+        sim.prepare(1024, 1024, false);
+    }
+    CHECK(sim.bumps == 0);
+    CHECK(sim.counted == 0);
+    sim.lane(); // frame N: the structure change grows the capacity inside prepareFrame
+    sim.prepare(3072, 2048, false);
+    CHECK(sim.bumps == 1);   // one graph-key bump, in frame N
+    CHECK(sim.counted == 1); // the base's own count only
+    CHECK(sim.setCap == 3072);
+    CHECK(sim.setSlot == 2048);
+    for (int frame = 0; frame < 3; ++frame) { // frames N + 1 ...: nothing more
+        sim.bumps = 0;
+        sim.counted = 0;
+        sim.lane();
+        sim.prepare(3072, 2048, false);
+        CHECK(sim.bumps == 0);
+        CHECK(sim.counted == 0);
+    }
+}
+
+TEST_CASE("F16 08 F1: the growth rule table") {
+    CHECK(transparentFramesRegrow(true, 1024, 1024, 3072, 1024, false));  // allocated: follows the base, list or not
+    CHECK(transparentFramesRegrow(true, 1024, 1024, 1024, 2048, false));  // slot capacity alone
+    CHECK(transparentFramesRegrow(true, 1024, 1024, 3072, 1024, true));
+    CHECK_FALSE(transparentFramesRegrow(true, 1024, 1024, 1024, 1024, true));  // sizes equal: nothing
+    CHECK_FALSE(transparentFramesRegrow(true, 1024, 1024, 1024, 1024, false));
+    CHECK_FALSE(transparentFramesRegrow(false, 0, 0, 1024, 1024, false)); // never requested: nothing is built here
+    CHECK(transparentFramesRegrow(false, 0, 0, 1024, 1024, true));        // the list runs without a set: build it
 }
