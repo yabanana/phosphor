@@ -3,7 +3,7 @@
   "owner_constraint": "2026-11-25: verification at the end, minimal runs in between (residue W5-R2); tickets are merged as written, not verified",
   "writers": "up to four (owner 2026-11-25: scale when the file sets allow); slots A-D",
   "entries": [],
-  "next": "briefs in drafting / review: 38b1 + 38b3 (review), 09a, 13a, 32 + 34; then 38b2, 42, 09b",
+  "next": "briefs corrected after review, waiting for a slot: 38b2 (then its runner brief 38b4, not drafted), 09b part A, then part B (unstaging: mark the pre-09b commit with branch f16-battery/pre-09b first), then 09c; later 13b, 42, 33a, 10, 14a",
   "d2_campaign": {
     "state": "moved to the final battery by the owner's word of 2026-11-25 (W5-R2); attempt 2 VOID",
     "arms": "build/f16-band/arms/t02 (a6a838e8) and build/f16-band/arms/t44c (d0a08634), APFS clones of the slots' f16-reference builds; the slots were released to wave 5",
@@ -11,6 +11,12 @@
     "evidence": "build/f16-band/attempt2, build/f16-band/prep"
   },
   "previous_waves": [
+    {
+      "wave": "8 (second batch)",
+      "merged": "09a 3cbc05bb; 38b1 86d7abce + 38b3 d42474c8 + 88e34cd8; 13a a2cc7557 + 6d6a38c5; 32 6df0bdd7 + 32b ba632356 + 7abc8b2e; 34 4967c6cf + 34b ac7c9813",
+      "tree": "88e34cd8",
+      "ledger": "W8-R5..R12"
+    },
     {
       "wave": "8 (first batch)",
       "merged": "08 1516e3ee + d072f5ca; 31b 096130be + b9f4c4c8; 31c c721f9fb",
