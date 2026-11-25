@@ -1,0 +1,145 @@
+#pragma once
+
+#include "core/oit_order.h"
+#include "core/types.h"
+#include "testbench/material_validation.h"
+#include "testbench/testbench.h"
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <array>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace phosphor {
+
+// F16.1 (ticket 04) transparency validation bench (bench 2 with --material-scenario oit-NAME[/key=value...]).  Frozen blending
+// arrays for the OIT gates of decision 12: an opaque unlit checker backdrop at z = -3 behind blended unlit planes (P0..P7, all
+// through one centre, so the engine's back-to-front sort of ticket 11 ties) or screen-aligned quads (Q0..Q63 from an integer
+// generator).  1280x720, camera (0, 1, 5) looking at (0, 1, 0), vertical field of view 60 degrees, no lights (except the lit
+// `/light=1` variant), environment 0.  Every blended primitive is an instance of ONE shared unit-quad mesh with its own library
+// material (lowered unlit, MATERIAL_FLAG_BLEND set on the lowered record), so all instances of a rig fall in one SceneStore bucket
+// and their slots follow entity creation order, which `--debug-oit-order` (TestBenchParams::oitOrder) controls.
+// Mirrored by tools/f16_keys/*.py (tests/test_transparency_validation.cpp compares the names).
+//
+// SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
+
+/// One blended plane of the frozen table: the unit quad scaled to a half extent, centred on C = (0, 1, 0), rotated by
+/// R = Ry(yaw) * Rx(pitch).
+struct TransparencyPlane {
+    glm::vec3 colour{1.0f};
+    float     alpha = 1.0f;
+    float     yawDegrees = 0.0f;
+    float     pitchDegrees = 0.0f;
+};
+
+/// One screen-aligned quad: a pixel rectangle [x0, x1) x [y0, y1) (edges on multiples of 16 px, clipped to the screen) seen at
+/// the view distance `distance` (metres along the camera axis).
+struct TransparencyQuad {
+    i32       x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    glm::vec3 colour{1.0f};
+    float     alpha = 1.0f;
+    float     distance = 3.0f;
+};
+
+/// A rig with its `/key=value` fields resolved.
+struct TransparencyScenarioSpec {
+    enum class QuadOrder { Generated, Sorted, Front };
+    std::string name;            // the full scenario string
+    std::string_view base;       // one of the ten names (the test environment rig is oit-backdrop)
+    u32  planes = 0;             // P0..P(planes-1)
+    u32  quads = 0;              // Q0..Q(quads-1)
+    bool absorbers = false;      // the quads have colour 0
+    bool occluder = false;       // the opaque quad of oit-occluded
+    QuadOrder quadOrder = QuadOrder::Generated;
+    bool dup = false;            // /dup=1: P0 is created twice
+    bool bg = false;             // /bg=1: no blended primitive
+    bool light = false;          // /light=1: lit materials, planes of half extent 2 m, one point light
+    float planeHalfExtent = 20.0f;
+    float environment = 0.0f;    // constant isotropic radiance of the declared environment
+    std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
+    std::vector<MaterialPointLight> pointLights;
+};
+
+class TransparencyValidation final : public TestBench {
+public:
+    explicit TransparencyValidation(std::string scenario, OitOrder order = {});
+    /// True for the ten names, optionally followed by `/order=sorted|front` (oit-quads, oit-absorbers), `/dup=1` (plane rigs),
+    /// `/bg=1` (any), `/light=1` (oit-planes-1..4); and for the test environment rig while a ScopedTestEnvironment is alive.
+    [[nodiscard]] static bool validScenario(std::string_view scenario);
+    /// The ten names (never the test environment rig).
+    [[nodiscard]] static std::span<const std::string_view> scenarios();
+    /// Declared constants of a scenario (throws std::invalid_argument when unknown).
+    [[nodiscard]] static TransparencyScenarioSpec spec(std::string_view scenario);
+    /// Radiance of the scene's declared isotropic environment (0 for an unknown scenario).
+    [[nodiscard]] static float environmentRadiance(std::string_view scenario);
+    /// The entity or library material the rig's toggle event edits; empty = none (always empty for the ten OIT rigs).
+    [[nodiscard]] static std::string_view toggleTarget(std::string_view scenario);
+
+    /// Test seam for the launcher's environment rule: while alive (single-threaded), "oit-test-environment" is a valid scenario
+    /// (the oit-backdrop rig) that declares `radiance`.
+    class ScopedTestEnvironment {
+    public:
+        explicit ScopedTestEnvironment(float radiance);
+        ~ScopedTestEnvironment();
+        ScopedTestEnvironment(const ScopedTestEnvironment&) = delete;
+        ScopedTestEnvironment& operator=(const ScopedTestEnvironment&) = delete;
+    };
+
+    void setup(ECS&, GpuScene&, TextureManager&) override;
+    void update(float dt, ECS& ecs) override;
+    void teardown(ECS&, GpuScene&) override;
+    [[nodiscard]] const char* getName() const override { return name_.c_str(); }
+    [[nodiscard]] const char* assetSource() const override { return "procedural-transparency-validation-v1"; }
+    [[nodiscard]] CameraSetup getDefaultCamera() const override;
+
+    [[nodiscard]] std::string_view scenario() const { return scenario_; }
+    /// Blended instances in creation order, and for each the index into the rig's listing (plane index, or quad index).
+    [[nodiscard]] std::span<const EntityID> blended() const { return blended_; }
+    [[nodiscard]] std::span<const u32> blendedListing() const { return listing_; }
+    [[nodiscard]] std::span<const EntityID> backdrop() const { return backdrop_; }
+    [[nodiscard]] EntityID occluder() const { return occluder_; }
+    [[nodiscard]] EntityID pointLight() const { return light_; }
+    [[nodiscard]] u32 meshHandle() const { return mesh_; }
+
+    // --- frozen data (the doctests pin every number against literals typed from the ticket) ----------------------------------
+    [[nodiscard]] static std::span<const TransparencyPlane> planeTable();       // P0..P7
+    /// Q0..Q63 of the generator seeded `seed` (7 for the rigs): rectangles, colours, alphas and view distances.
+    [[nodiscard]] static std::vector<TransparencyQuad> generateQuads(u32 seed = 7);
+    /// The blended listing of a spec as plane or quad indices: P0..Pn-1 (P0 again for /dup=1), or the quads in the declared order.
+    [[nodiscard]] static std::vector<u32> listing(const TransparencyScenarioSpec& spec);
+    /// The creation order of a listing of `count` entries: indices into the listing (identity, reversed, or the Fisher-Yates
+    /// permutation of the generator seeded `order.seed`).
+    [[nodiscard]] static std::vector<u32> creationOrder(u32 count, OitOrder order);
+    /// World placement of a quad rectangle: centre and size (the unit quad is scaled by size.xy).
+    struct WorldRect { glm::vec3 centre; glm::vec2 size; };
+    [[nodiscard]] static WorldRect quadWorldRect(const TransparencyQuad& quad);
+    [[nodiscard]] static glm::quat planeRotation(const TransparencyPlane& plane);
+    [[nodiscard]] static glm::vec3 backdropColour(u32 column, u32 row); // the two checker colours alternate
+
+    static constexpr u32 ImageWidth = 1280, ImageHeight = 720;
+    static constexpr float FovDegrees = 60.0f;
+    // Camera at (0, CameraY, CameraZ) looking at (0, CameraY, 0); the planes are centred on (0, CameraY, 0).
+    static constexpr float CameraY = 1.0f, CameraZ = 5.0f;
+    static constexpr float BackdropZ = -3.0f;          // view depth 8 m
+    static constexpr float CellSize = 0.4f;
+    static constexpr int CheckerColumns = 44, CheckerRows = 24;
+    static constexpr float PlaneHalfExtent = 20.0f, LitPlaneHalfExtent = 2.0f;
+    static constexpr u32 QuadCount = 64, QuadSeed = 7;
+    /// The opaque quad of oit-occluded: pixels (320, 160)-(960, 560) at view distance 4.5 m, colour (0.5, 0.5, 0.5).
+    [[nodiscard]] static TransparencyQuad occluderQuad();
+    // The lit variant: one white point light, 20 W/sr, range 100 m, at (0, 1, -1.5); the planes' colours are divided by 4.
+    [[nodiscard]] static glm::vec3 lightPosition() { return {0.0f, 1.0f, -1.5f}; }
+    static constexpr float LightIntensity = 20.0f, LightRange = 100.0f, LitColourScale = 0.25f;
+
+private:
+    std::string scenario_, name_;
+    OitOrder order_;
+    std::vector<EntityID> blended_, backdrop_;
+    std::vector<u32> listing_;
+    EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
+    u32 mesh_ = ~0u;
+};
+
+} // namespace phosphor

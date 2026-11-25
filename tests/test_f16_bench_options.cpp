@@ -134,3 +134,48 @@ TEST_CASE("F16 04: control, the capture command without --bench 2 is refused") {
         CHECK(error.find("--material-scenario") != std::string::npos);
     }
 }
+
+TEST_CASE("F16 04: transparencyToggleAccepted is true only for the four toggle rigs with a declared target") {
+    for (const char* rig : {"activation-toggle", "route-toggle", "ras-volume-toggle", "decal-toggle"}) {
+        CAPTURE(rig);
+        CHECK(transparencyToggleAccepted(rig, true));
+        CHECK_FALSE(transparencyToggleAccepted(rig, false));
+    }
+    for (const char* other : {"oit-planes-4", "oit-backdrop", "specular-grid-env", "", "activation-toggle/bg=1", "decal-toggle2"}) {
+        CAPTURE(other);
+        CHECK_FALSE(transparencyToggleAccepted(other, true));
+        CHECK_FALSE(transparencyToggleAccepted(other, false));
+    }
+}
+
+TEST_CASE("F16 04: --material-toggle-every is refused for a rig without a toggle target and still accepted for the specular grids") {
+    for (const char* rig : {"oit-planes-4", "oit-backdrop", "oit-quads", "oit-planes-4/dup=1"}) {
+        CAPTURE(rig);
+        LaunchOptions o;
+        std::string error;
+        CHECK_FALSE(parseArgs({"--bench", "2", "--material-toggle-every", "20", "--material-scenario", rig}, o, error));
+        CHECK(error.find("--material-toggle-every") != std::string::npos);
+        CHECK(error.find("--material-scenario") != std::string::npos);
+    }
+    {   // The toggle rigs are added by 22, 24, 27b and 38c: until then the scenario is unknown.
+        LaunchOptions o;
+        std::string error;
+        CHECK_FALSE(parseArgs({"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "activation-toggle"}, o, error));
+        CHECK(error.find("--material-scenario: unknown scenario") != std::string::npos);
+    }
+    {   // The specular-grid acceptance is unchanged.
+        LaunchOptions o;
+        std::string error;
+        const bool ok = parseArgs({"--scene", "procedural", "--bench", "2", "--material-scenario", "specular-grid-env", "--material-toggle-every", "20",
+                                   "--render-path", "visibility", "--rt", "on", "--lighting", "clustered", "--reflections", "ssr", "--lighting-denoise", "custom"},
+                                  o, error);
+        CAPTURE(error);
+        CHECK(ok);
+        CHECK(o.materialToggleEvery == 20);
+    }
+    {   // A material scenario that is not a specular grid is still refused.
+        LaunchOptions o;
+        std::string error;
+        CHECK_FALSE(parseArgs({"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "base-grid-sun"}, o, error));
+    }
+}
