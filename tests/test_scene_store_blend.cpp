@@ -123,7 +123,8 @@ Counts reported(const World& w) {
 
 // sync + verify + brute force of the four counts + the ECS change lists cleared (what the engine does per frame).
 void step(World& w, const char* what) {
-    CAPTURE(what);
+    const std::string stepName = what;
+    CAPTURE(stepName);
     w.sync();
     const std::string v = w.verify();
     REQUIRE_MESSAGE(v.empty(), v);
