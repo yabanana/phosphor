@@ -10,6 +10,7 @@
 #include "pipeline/pipeline_desc.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
+#include "renderer/meshlet_layout.h"
 #include "renderer/oit_layout.h"
 #include "rendergraph/render_graph.h"
 
@@ -21,6 +22,9 @@ namespace phosphor {
 
 /// 09a's clear, resolve and composite: the first entries of the request list (later tickets append theirs).
 inline constexpr u32 TRANSPARENCY_BASE_PIPELINES = 3;
+
+/// F16 ticket 09b: index of the unlit mesh pipeline (the transparent stream) in the request list, right after 09a's three.
+inline constexpr u32 TRANSPARENCY_UNLIT_PIPELINE = TRANSPARENCY_BASE_PIPELINES;
 
 /// Tile kernel that clears the four rows.  Final-only (an explicit imageblock sample length); constant 28 = TRANSPARENCY_FRAGMENT.
 [[nodiscard]] inline pipe::PipelineDesc transparencyClearRowsDesc() {
@@ -56,9 +60,25 @@ inline constexpr u32 TRANSPARENCY_BASE_PIPELINES = 3;
     return d;
 }
 
+/// F16 ticket 09b: the transparent stream (shaders/transparency_draw.metal): object + mesh + the unlit row-insertion
+/// fragment, the meshlet limits of the visibility raster pipelines, the accumulation output, the explicit imageblock
+/// (final-only, R20) and constant 28 = TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT (directive N6).
+[[nodiscard]] inline pipe::PipelineDesc transparencyUnlitMeshDesc() {
+    pipe::PipelineDesc d;
+    d.kind      = pipe::PipelineKind::Mesh;
+    d.label     = "Transparency unlit";
+    d.functions = {"transparency_object", "transparency_mesh", "transparency_unlit_fs"};
+    d.mesh      = {MESHLET_OBJECT_GROUP, MESHLET_MESH_GROUP, MESHLET_PAYLOAD_BYTES, MESHLET_OBJECT_GROUP};
+    d.output(0, rg::Format::RGBA16Float);
+    d.imageblockSampleLength = OIT_SAMPLE_BYTES;
+    d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt,
+               TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT);
+    return d;
+}
+
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).
 [[nodiscard]] inline std::vector<pipe::PipelineDesc> transparencyRequestList() {
-    return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc()};
+    return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc(), transparencyUnlitMeshDesc()};
 }
 
 /// The facts of one frame.  effective: visibility path and --transparency on; blendedInstances: SceneStore::blendedInstanceCount()
@@ -83,6 +103,7 @@ struct TransparencyFrameParams {
     u32 regionWidth = 0, regionHeight = 0; // the logical render size, the resolve's viewport
     u32 debugMode = 0;                     // static_cast<u32>(LaunchOptions::oitDebug)
     u32 corrupt   = 0;                     // LaunchOptions::debugTransparencyCorrupt, carried unfiltered
+    u32 skewIterations = 0; // LaunchOptions::debugOitSkew (ticket 09b), 0 = off
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -94,6 +115,7 @@ struct TransparencyFrameParams {
     p.regionHeight = f.regionHeight;
     p.debugMode    = f.debugMode;
     p.corrupt      = f.corrupt;
+    p.skewIterations = f.skewIterations;
     p.rows         = OIT_ROWS;
     p.sunIndex     = 0xFFFFFFFFu;
     return p;
@@ -114,10 +136,16 @@ public:
     [[nodiscard]] u64 deferredFrames() const { return deferred_; }
     /// Updates with present().
     [[nodiscard]] u64 presentFrames() const { return presentFrames_; }
+    /// F16 ticket 09b: the transparent draw is encoded this frame (present and its pipeline final at the last updateDraw).
+    [[nodiscard]] bool drawEncoded() const { return drawEncoded_; }
+    /// F16 ticket 09b: present frames whose transparent draw was skipped because it could not be encoded (R20: never a
+    /// fallback); ticket 22 adds the frames of held BLEND edits to the reported total.
+    [[nodiscard]] u64 skippedDraws() const { return skippedDraws_; }
     /// passPresent and deferredFramesTotal always; rows and tile size only once the pass has been present in the run.
     void fill(TransparencyReport& t) const {
         t.passPresent         = present();
         t.deferredFramesTotal = deferred_;
+        t.deferredDraws       = skippedDraws_; // F16 ticket 09b (22 adds the held frames)
         if (presentFrames_ > 0) {
             t.rows       = OIT_ROWS;
             t.tileWidth  = OIT_TILE_WIDTH;
@@ -134,6 +162,12 @@ protected:
         if (present()) ++presentFrames_;
         if (present() != wasPresent) ++version_;
     }
+    /// F16 ticket 09b: once per frame after update(): the draw is encoded when present and `drawReady`; a present frame
+    /// without it counts one skipped draw.
+    void updateDraw(bool drawReady) {
+        drawEncoded_ = present() && drawReady;
+        if (present() && !drawReady) ++skippedDraws_;
+    }
 
 private:
     bool wanted_          = false;
@@ -141,6 +175,8 @@ private:
     u64  version_         = 0;
     u64  deferred_        = 0;
     u64  presentFrames_   = 0;
+    bool drawEncoded_     = false;
+    u64  skippedDraws_    = 0;
 };
 
 struct TransparencyGraphRefs {
@@ -148,11 +184,22 @@ struct TransparencyGraphRefs {
     rg::TextureRef hdr;
 };
 
+/// F16 ticket 09b: what the transparent draw reads.  sceneData: SceneRenderer::dataRef() (instances, materials);
+/// frameLists: MeshRenderer::frameListsRef() (the transparent list, its range and arguments, written by "Meshlet
+/// candidates"); hiz: MeshRenderer::hizFinalRef() (the Hi-Z history after "Hi-Z final", invalid without two-phase
+/// culling).  Invalid refs declare nothing (09a's callers pass {}).
+struct TransparencyDrawRefs {
+    rg::BufferRef sceneData;
+    rg::BufferRef frameLists;
+    rg::TextureRef hiz;
+};
+
 /// Declares "Transparency" (standalone raster pass, tile 32 x 16, explicit imageblock; creates the accumulation, reads the depth) and
 /// "Transparency composite" (compute; reads the accumulation and the HDR, writes the next version of the same HDR).  Adds nothing and
 /// returns {} while the state is not present.
 inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const TransparencyPassState& state, rg::TextureRef hdr,
-                                                   rg::TextureRef depth, rg::ExecuteFn raster, rg::ExecuteFn composite) {
+                                                   rg::TextureRef depth, rg::ExecuteFn raster, rg::ExecuteFn composite,
+                                                   const TransparencyDrawRefs& draw = {}) {
     TransparencyGraphRefs refs;
     if (!state.present()) return refs;
     const rg::TextureDesc depthDesc = graph.resources().at(depth.resource).texture;
@@ -167,7 +214,16 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             clear.color[3]    = 1.0f;
             refs.accumulation = b.writeColor(acc, 0, rg::LoadIntent::Clear, clear);
             b.readDepth(depth);
+            // F16 ticket 09b: the transparent draw's reads (mesh arguments and object-stage reads of compute data at
+            // Object|Mesh, never Vertex: CLAUDE.md F6); every producer is a compute pass earlier in the frame.
+            if (draw.sceneData.valid())
+                b.read(draw.sceneData, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh | rg::StageFragment);
+            if (draw.frameLists.valid()) b.read(draw.frameLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
+            if (draw.hiz.valid()) b.read(draw.hiz, rg::Usage::ShaderRead, rg::StageObject);
             b.setProfileShaders("transparency_clear_rows,transparency_fullscreen_vs,transparency_resolve_fs");
+            if (draw.frameLists.valid())
+                b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_unlit_fs,"
+                                    "transparency_fullscreen_vs,transparency_resolve_fs");
         },
         std::move(raster));
     graph.addPass(
