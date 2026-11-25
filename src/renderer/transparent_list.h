@@ -1,0 +1,66 @@
+#pragma once
+
+// ---------------------------------------------------------------------------
+// F16 ticket 08 -- portable side of the transparent candidate list: the descriptors of the three kernels of
+// shaders/meshlet_transparent.metal, the CPU reference of the split lists and the request / enable rules.
+// ---------------------------------------------------------------------------
+
+#include "core/types.h"
+#include "pipeline/pipeline_desc.h"
+#include "renderer/gpu_types.h"
+#include "renderer/meshlet_cull_reference.h"
+
+#include <span>
+
+namespace phosphor {
+
+class SceneStore;
+
+inline constexpr const char* KERNEL_MESHLET_TCAND_COUNT = "meshlet_tcand_count";
+inline constexpr const char* KERNEL_MESHLET_TCAND_SCAN  = "meshlet_tcand_scan";
+inline constexpr const char* KERNEL_MESHLET_TCAND_WRITE = "meshlet_tcand_write";
+
+/// Compute descriptor of one of the three kernels: the shape of mesh_renderer.cpp's kernelDesc plus exactly one function
+/// constant, index 28 (TRANSPARENCY) = TRANSPARENT_LIST_BITS.
+[[nodiscard]] pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel);
+
+/// The two lists of a frame: `opaque` is the base list without the transparent slots (3 class regions), `transparent` the
+/// transparent slots in one region (slot order, ranges[0] only).
+struct MeshletSplitRef {
+    MeshletListRef opaque, transparent;
+};
+
+/// A slot s < slotCount is KEPT when (sceneFlags[s] & 1) != 0 and its instance has INSTANCE_FLAG_VALID (the material record
+/// is read only for kept slots); it is TRANSPARENT when candidateTransparent(material flags, transparencyBits).
+/// `opaque`: for class c = 0, 1, 2 the kept non-transparent slots of that class in increasing slot order, every meshlet
+/// {s, meshletOffset + j} (no cap, as the base reference), ranges[c] = {first, count, c, MESHLET_PHASE_A}.
+/// `transparent`: the kept transparent slots in increasing slot order, same entries; ranges[0] = {0, total,
+/// TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A}, ranges[1] and ranges[2] value-initialised.  With transparencyBits == 0 the
+/// `opaque` result equals buildCandidatesReference and `transparent` is empty.
+[[nodiscard]] MeshletSplitRef buildSplitCandidatesReference(std::span<const GPUInstance> instances,
+                                                            std::span<const GPUMeshInfo> meshes,
+                                                            std::span<const GPUMaterial> materials,
+                                                            std::span<const u32> sceneFlags, u32 slotCount,
+                                                            u32 transparencyBits);
+
+/// The facts the request and enable rules read (three O(1) counts of SceneStore, ticket 06).
+struct TransparentListFacts {
+    bool visibility = false, transparency = false;
+    u32 blendMaterials = 0, heldBlendMaterials = 0, blendedInstances = 0;
+};
+
+[[nodiscard]] TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store);
+
+/// Request rule: the three kernels are requested (and the lists allocated) when visibility and transparency are on and the
+/// scene DECLARES or HOLDS a blended material (library included, never applied instances: a material that becomes blended
+/// at run time must find its kernels final).  The engine ANDs the kernels' readiness (directive R20).
+[[nodiscard]] bool transparentKernelsWanted(const TransparentListFacts& facts);
+
+/// Enable rule: visibility and transparency are on and at least one valid instance references a material whose BLEND bit is
+/// applied (applied bits only, directive R7).  The engine ANDs the kernels' readiness (directive R20).
+[[nodiscard]] bool transparentListWanted(const TransparentListFacts& facts);
+
+/// The list runs when wanted and (staging, Q20) the run is a self-check run.
+[[nodiscard]] bool transparentListRuns(const TransparentListFacts& facts, u32 debugMeshlets);
+
+} // namespace phosphor

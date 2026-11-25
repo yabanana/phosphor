@@ -1,0 +1,57 @@
+#pragma once
+
+// ---------------------------------------------------------------------------
+// F16 ticket 08 -- rules shared by shaders/meshlet_transparent.metal and the CPU side (C++ and MSL, integer only).
+//
+//   cull class    candidateCullClass: double-sided material -> 2, else mirrored instance -> 1, else 0.  The same rule
+//                 as shaders/meshlet.metal (slotClass) and renderer/meshlet_cull_reference.cpp; doctest T2 pins it.
+//   transparent   candidateTransparent: the slot's material is blended (MATERIAL_FLAG_BLEND) and the constant 28 of the
+//                 kernel (TRANSPARENT_LIST_BITS) carries TRANSPARENCY_BLEND.  Ticket 24 extends it.
+//   grids         candidateObjectGroups / candidateDirectGridX / candidateDirectGridY: the object grid (one group of
+//                 MESHLET_OBJECT_GROUP candidates) and the direct 2D mesh grid (x <= MESHLET_DIRECT_GRID_X) of one draw.
+//   overflow      candidateTransparentCapacity / candidateListsOverflow: the JOINT gate (either list over its capacity);
+//                 the `tcount` corruption (corruptId == MESHLET_CORRUPT_TCOUNT) makes the transparent capacity 0.
+//
+// The base kernels of shaders/meshlet.metal are unchanged; these rules serve only shaders/meshlet_transparent.metal and
+// the CPU side (renderer/transparent_list.cpp, renderer/meshlet_check.cpp).
+// ---------------------------------------------------------------------------
+
+#include "renderer/gpu_types.h"
+#include "renderer/meshlet_layout.h"
+
+namespace phosphor {
+
+#ifdef __METAL_VERSION__
+using TcU64 = ulong;
+#define PHOSPHOR_TC_FN static inline __attribute__((unused))
+#else
+using TcU64 = u64;
+#define PHOSPHOR_TC_FN [[nodiscard]] inline constexpr
+#endif
+
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_LIST_BITS = TRANSPARENCY_BLEND; // constant 28 of the three kernels (24 extends)
+PHOSPHOR_GPU_CONSTANT u32 MESHLET_CORRUPT_ID = 1;      // GPUMeshletCullParams::corruptId: --debug-meshlets-corrupt id
+PHOSPHOR_GPU_CONSTANT u32 MESHLET_CORRUPT_TCOUNT = 2;  // tcount: only the new kernels ever see it
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_RANGE_CLASS = 2; // informational class word of the one range (09b derives classes)
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_ARGS_DIRECT = 3; // MB_T_ARGS: [0, 3) object grid, [3, 6) direct 2D mesh grid
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_ARGS_WORDS = 6;
+PHOSPHOR_GPU_CONSTANT u32 MESHLET_DIRECT_GRID_X = 32768; // largest x of a direct 2D mesh grid (meshlet.metal :156-161)
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_GROUP_SUM_CHANNELS = 5; // MB_GROUP_SUMS words per slot group with the list
+
+PHOSPHOR_TC_FN u32 candidateCullClass(u32, u32) { return 0u; }
+PHOSPHOR_TC_FN bool candidateTransparent(u32, u32) { return false; }
+PHOSPHOR_TC_FN u32 candidateObjectGroups(u32) { return 0u; }
+PHOSPHOR_TC_FN u32 candidateDirectGridX(u32) { return 0u; }
+PHOSPHOR_TC_FN u32 candidateDirectGridY(u32) { return 0u; }
+PHOSPHOR_TC_FN u32 candidateTransparentCapacity(u32, u32) { return 0u; }
+PHOSPHOR_TC_FN bool candidateTransparentOverflow(u32, u32) { return false; }
+PHOSPHOR_TC_FN bool candidateListsOverflow(TcU64, u32, u32, u32) { return false; }
+
+PHOSPHOR_STATIC_ASSERT(MESHLET_CORRUPT_TCOUNT == 2u, "tcount is corruptId 2");
+PHOSPHOR_STATIC_ASSERT(TRANSPARENT_ARGS_WORDS == 2u * TRANSPARENT_ARGS_DIRECT, "object grid then direct grid");
+PHOSPHOR_STATIC_ASSERT(TRANSPARENT_GROUP_SUM_CHANNELS == 5u, "02's MB_GROUP_SUMS layout with the list");
+PHOSPHOR_STATIC_ASSERT(MESHLET_DIRECT_GRID_X == 32768u, "direct 2D mesh grid width");
+
+#undef PHOSPHOR_TC_FN
+
+} // namespace phosphor
