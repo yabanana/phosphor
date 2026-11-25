@@ -327,14 +327,17 @@ bool ruleOnlyThroughHelper(const Sources& s) {
 // The raw '#' lines between `struct SFV_OUT {` and the `}` that closes the vertex function (column 0).
 std::vector<std::string> guardLines(const std::string& raw) {
     std::vector<std::string> out;
-    const std::vector<std::string> lines = trimmedLines(raw);
+    std::vector<std::string> lines;
+    std::istringstream in(raw);
+    std::string text;
+    while (std::getline(in, text)) lines.push_back(text); // untrimmed: the function's own brace is at column 0
     size_t i = 0;
-    while (i < lines.size() && lines[i] != "struct SFV_OUT {") ++i;
+    while (i < lines.size() && trimmed(lines[i]) != "struct SFV_OUT {") ++i;
     bool inFunction = false;
     for (; i < lines.size(); ++i) {
         if (startsWith(lines[i], "vertex SFV_OUT SFV_NAME(")) inFunction = true;
-        if (inFunction && lines[i] == "}") break;
-        if (startsWith(lines[i], "#")) out.push_back(lines[i]);
+        if (inFunction && startsWith(lines[i], "}")) break; // column 0: not the nested block braces
+        if (startsWith(trimmed(lines[i]), "#")) out.push_back(trimmed(lines[i]));
     }
     return out;
 }
@@ -641,6 +644,15 @@ TEST_CASE("F16 13a S8: the skip vertex stages are the base text plus one paramet
         CHECK_FALSE(ruleOnlyThroughHelper(c));
         c.copyInc = replaceOnce(s.copyInc, "#if SFV_VC\n    out.color = frame.vertexColors[vertexId];\n#endif\n",
                                 "    out.color = frame.vertexColors[vertexId];\n");
+        CHECK_FALSE(guardsEqual(c));
+        // A guard around the skip statement (the plain twin would not skip) is seen by (h): the scan reaches the function's own brace.
+        const std::string skipStatement =
+            "    if (candidateTransparent(materials[gi.materialIndex].flags, kTransparency))\n"
+            "        out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);\n";
+        REQUIRE(s.copyInc.find(skipStatement) != std::string::npos);
+        c.copyInc = replaceOnce(s.copyInc, skipStatement, "#if SFV_VC\n" + skipStatement + "#endif\n");
+        CHECK_FALSE(guardsEqual(c));
+        c.copyInc = replaceOnce(s.copyInc, skipStatement, "#if 0\n" + skipStatement + "#endif\n");
         CHECK_FALSE(guardsEqual(c));
     }
 }
