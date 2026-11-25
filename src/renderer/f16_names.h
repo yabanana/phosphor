@@ -20,6 +20,7 @@ namespace pass {
 inline constexpr std::string_view kDecalRows = "Decal rows";
 inline constexpr std::string_view kDecalTileMask = "Decal tile mask";
 inline constexpr std::string_view kOpaqueDepthCopy = "Opaque depth copy";
+inline constexpr std::string_view kOpaqueDepthCopyCheck = "Opaque depth copy check"; // ticket 23b, --debug-opaque-depth
 inline constexpr std::string_view kOpaqueColourPyramid = "Opaque colour pyramid";
 inline constexpr std::string_view kParticleStep = "Particle step";
 inline constexpr std::string_view kParticleOrder = "Particle order";
@@ -30,11 +31,11 @@ inline constexpr std::string_view kImageblockProbe = "Imageblock probe"; // tick
 } // namespace pass
 
 // Every F16 pass name, for runners and the uniqueness check below.
-inline constexpr std::array<std::string_view, 10> kPassNames{
+inline constexpr std::array<std::string_view, 11> kPassNames{
     pass::kDecalRows,      pass::kDecalTileMask,    pass::kOpaqueDepthCopy,
     pass::kOpaqueColourPyramid, pass::kParticleStep, pass::kParticleOrder,
     pass::kParticleLighting, pass::kTransparency,   pass::kTransparencyComposite,
-    pass::kImageblockProbe,
+    pass::kImageblockProbe, pass::kOpaqueDepthCopyCheck,
 };
 
 namespace detail {

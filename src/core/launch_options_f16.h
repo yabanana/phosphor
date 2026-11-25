@@ -50,6 +50,9 @@ struct F16ArgReader {
 /// `guide-emission`, `resolve-normal`) and back; the name of an id outside 13-20 is nullptr.
 [[nodiscard]] std::optional<u32> f16CaptureSignalId(std::string_view name);
 [[nodiscard]] const char*        f16CaptureSignalName(u32 id);
+/// The ids 13-20 whose producer exists in this build (23b: 15; 23 adds 13 and 14, 38a 16-20).  An id without one still exits 1 before
+/// the first frame (the capture guard of the engine).
+[[nodiscard]] bool               f16CaptureSignalHasProducer(u32 id);
 
 /// Whether `--material-scenario` names a scenario of the transparency bench (ticket 04): the ten OIT rigs and their `/key=value`
 /// forms.  False for every scenario of another bench class.

@@ -38,6 +38,7 @@ class GpuCapture;
 class GpuScene;
 class KnownCostPass;
 class ImageblockProbePass;
+class OpaqueDepthCopy;
 class ScenarioPasses;
 class GraphDebugPasses;
 class AsyncComputeProbe;
@@ -170,6 +171,23 @@ private:
     std::unique_ptr<MetalfxDenoise> denoised_;
     std::unique_ptr<MetalfxDenoiseFixture> denoisedFixture_;
     std::unique_ptr<AtmospherePasses> atmosphere_;
+    // F16 section: glass begin
+    // Declared after context_ and pipelines_ (an exception later in the constructor destroys it first).
+    /// F16 ticket 23b: after the start-up pipeline wait; creates the (empty) depth copy module whenever the visibility path exists.
+    void initF16Glass();
+    /// Once per frame before the graph key: the consumer mask, the R20 presence and the check frame of the depth copy.
+    void prepareF16Glass();
+    /// Adds the glass lane's passes, first in the F16 block of declareFrameGraph; `meshletDepth` is the depth version returned by
+    /// MeshRenderer::addRasterPasses (the source of --debug-opaque-depth-corrupt meshlet-depth).
+    void addF16GlassPasses(rg::TextureRef meshletDepth);
+    /// The texture of the linear capture selected by --capture-linear-signal (this lane: opaque-depth); throws when a capture frame
+    /// has no producer.  Every other id: the visibility colour.
+    [[nodiscard]] rg::TextureRef f16CaptureSource() const;
+    /// After checkGpuScene: prints `DEPTHCOPY frame N | ...` on check frames; false = a check failed (exit 1).
+    [[nodiscard]] bool checkF16Glass();
+    void fillF16GlassReport(BenchReport& report) const;
+    std::unique_ptr<OpaqueDepthCopy> depthCopy_; // the opaque depth copy (ticket 23b, single owner, directive A8)
+    // F16 section: glass end
     GiLightingEpoch surfaceLightingEpoch_;
     u64 surfaceGeometryEpoch_=1,surfaceMaterialEpoch_=1,surfaceSignalEpoch_=1;
     struct SurfaceSignal {u64 scene=0,geometry=0,material=0,rtGeometry=0,lighting=0;u32 pipeline=0;bool operator==(const SurfaceSignal&)const=default;};
@@ -328,6 +346,7 @@ private:
         u64 fixtureResources=0;bool fixtureReady=false;
         u32 subsurface=0; // F15.1 (ticket 17/18): 0 none, 1 diffuse-irradiance target + diffusion pass, 2 target + RT walk pass
         bool imageblockProbe = false; // F16 ticket 07 (R20): both pipelines of the imageblock probe are final
+        u64 depthCopyResources = 0; // F16 ticket 23b (R20): OpaqueDepthCopy::version(), flips with the copy's presence and with the check pass
         bool operator==(const GraphKey&) const = default;
     };
     rg::RenderGraph frameGraph_;

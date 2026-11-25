@@ -205,6 +205,7 @@ add_executable(phosphor
     src/main.cpp
     src/app/engine.cpp
     src/app/engine_f16_oit.cpp
+    src/app/engine_f16_glass.cpp
     src/imgui/imgui_renderer.cpp
     src/imgui/ui_panels.cpp
     src/platform/metal/async_compute_probe.cpp
@@ -217,6 +218,7 @@ add_executable(phosphor
     src/platform/metal/gpu_timestamps.cpp
     src/platform/metal/graph_debug_passes.cpp
     src/platform/metal/hiz_builder.cpp
+    src/platform/metal/opaque_depth_copy.cpp
     src/platform/metal/mesh_renderer.cpp
     src/platform/metal/visibility_renderer.cpp
     src/platform/metal/visibility_check.cpp

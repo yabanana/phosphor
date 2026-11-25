@@ -18,6 +18,7 @@
 #include "platform/metal/gpu_capture.h"
 #include "platform/metal/known_cost_pass.h"
 #include "platform/metal/imageblock_probe_pass.h"
+#include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_scene_check.h"
 #include "platform/metal/async_compute_probe.h"
@@ -427,10 +428,10 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                     }
                 return signals.dump();
             };
-        if (const char* f16Signal = f16CaptureSignalName(options_.captureLinearSignal)) {
-            // F16 ticket 03: ids 13-20 parse, but no frame has a producer for them yet.  A capture whose producer is absent exits 1
-            // with the signal name before the first frame and creates no capture (never a black one).  The first user of each id
-            // (23, 23b, 38a) adds its producer branch to the selection in `frame()` and narrows this guard.
+        if (const char* f16Signal = f16CaptureSignalName(options_.captureLinearSignal); f16Signal && !f16CaptureSignalHasProducer(options_.captureLinearSignal)) {
+            // F16 ticket 03: ids 13-20 parse; an id without a producer in this build still exits 1 with the signal name before the
+            // first frame and creates no capture (never a black one).  The first user of each id adds it to
+            // `f16CaptureSignalHasProducer` (launch_options_f16.h) and its source to `Engine::f16CaptureSource`; 23b added 15.
             LOG_ERROR("linear capture signal %s has no producer in this frame", f16Signal);
             exitCode_ = 1;
             running_ = false;
@@ -484,6 +485,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     startupPipelinesMs_ = toMs(Clock::now() - pipelinesStart);
     pipelines_->startupDone();
     initF16Oit(); // F16 ticket 07: after waitAllReady (a refused probe pipeline must not fail the start-up wait)
+    initF16Glass(); // F16 ticket 23b: the opaque depth copy module (creates nothing on the GPU until a consumer bit is set)
     LOG_INFO("Startup pipelines ready in %.1f ms: %s", static_cast<double>(startupPipelinesMs_),
              pipe::formatPipelineStats(pipelines_->stats()).c_str());
 
@@ -552,6 +554,7 @@ Engine::~Engine() {
     asyncProbe_.reset();
     knownCost_.reset();
     imageblockProbe_.reset();
+    depthCopy_.reset();
     scenario_.reset();
     overlays_.reset();
     capture_.reset();
@@ -901,6 +904,7 @@ void Engine::finishBenchmark() {
         facts.visibilityPath = options_.visibility;
         facts.rtActive = rt_ && rt_->active();
         fillF16ReportState(options_, facts, report);
+        fillF16GlassReport(report);
         f16Memory_.fill(report.memory);
     }
     report.gpuTiming        = timestamps_ != nullptr && timestamps_->enabled();
@@ -1936,6 +1940,7 @@ bool Engine::frame(float dt) {
         overlayMode_      = OverlayMode::None;
         settings_.overlay = static_cast<int>(overlayMode_);
     }
+    prepareF16Glass(); // F16 ticket 23b: the depth copy's consumers, presence and check frame, before the key reads its version
     const GraphKey key{width,
                        height,
                        options_.ui,
@@ -1957,7 +1962,7 @@ bool Engine::frame(float dt) {
                        gi_?gi_->version():0,referenceSnapshot_?referenceSnapshot_->version():0,
                        linearCapture_?linearCapture_->version():0,renderWidth,renderHeight,
                        reflections_?reflections_->version():0,denoised_?denoised_->version():0,atmosphere_?atmosphere_->version():0,reflections_&&reflections_->ready(),denoisedFixture_?denoisedFixture_->version():0,denoisedFixture_&&denoisedFixture_->ready(),visibility_?visibility_->subsurfaceKey():0u,
-                       imageblockProbe_ && imageblockProbe_->ready()};
+                       imageblockProbe_ && imageblockProbe_->ready(), depthCopy_ ? depthCopy_->version() : 0};
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         frameFlags_ |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;
@@ -2039,6 +2044,7 @@ bool Engine::frame(float dt) {
         if (st.structure) ++ss.structureChanges;
     }
     if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
+    if (!checkF16Glass()) exitCode_ = 1; // F16 ticket 23b: --debug-opaque-depth check frames
     if (lobeGuideCheckFrame) {
         // F15.1 (ticket 06): the guide and the DI surfaces of this frame against their CPU reconstruction.
         PH_ZONE("Lobe guide check");
@@ -2479,6 +2485,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
             visibility_->addResolve(frameGraph_, color, shadows_?shadows_->depth():depth);
             if(graphKey_.reflectionReady){reflections_->setSubsurfaceGain(visibility_->subsurfaceGain());visibility_->replaceColor(reflections_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth()));}
             if(atmosphere_)visibility_->replaceColor(atmosphere_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth()));
+            addF16GlassPasses(depth); // F16 ticket 23b: first in the F16 block (the opaque depth copy)
             rg::TextureRef reconstructed;
             // prepareFrame selected custom Float32 for unqualified radiometry
             // before this graph. Do not build or bind an apparent native path.
@@ -2499,7 +2506,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
                                                        options_.captureLinearSignal==5?shadows_->geometricNormal():
                                                        options_.captureLinearSignal==6?reflections_->rawSpecular():
                                                        options_.captureLinearSignal==7?reflections_->rawAO():options_.captureLinearSignal==8?reflections_->filteredIndirectDiffuse():options_.captureLinearSignal==9?reflections_->filteredAO():options_.captureLinearSignal==10?reflections_->filteredSpecular():
-                                                       options_.captureLinearSignal==11?atmosphere_->readResources().cloudTransmittance:options_.captureLinearSignal==12?visibility_->reactiveMask():visibility_->color());
+                                                       options_.captureLinearSignal==11?atmosphere_->readResources().cloudTransmittance:options_.captureLinearSignal==12?visibility_->reactiveMask():f16CaptureSource());
             color = post_ ? post_->addToGraph(frameGraph_, *visibility_, drawableRef_, graphKey_.outputFormat,reconstructed)
                           : visibility_->addPresent(frameGraph_, drawableRef_);
             visibility_->addChecks(frameGraph_,post_?post_->exposureInput():visibility_->color());
