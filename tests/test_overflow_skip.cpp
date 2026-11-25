@@ -642,6 +642,15 @@ TEST_CASE("F16 13a S8: the skip vertex stages are the base text plus one paramet
         c.copyInc = replaceOnce(s.copyInc, "#if SFV_VC\n    out.color = frame.vertexColors[vertexId];\n#endif\n",
                                 "    out.color = frame.vertexColors[vertexId];\n");
         CHECK_FALSE(guardsEqual(c));
+        // A guard around the skip statement (the plain twin would not skip) is seen by (h): the scan reaches the function's own brace.
+        const std::string skipStatement =
+            "    if (candidateTransparent(materials[gi.materialIndex].flags, kTransparency))\n"
+            "        out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);\n";
+        REQUIRE(s.copyInc.find(skipStatement) != std::string::npos);
+        c.copyInc = replaceOnce(s.copyInc, skipStatement, "#if SFV_VC\n" + skipStatement + "#endif\n");
+        CHECK_FALSE(guardsEqual(c));
+        c.copyInc = replaceOnce(s.copyInc, skipStatement, "#if 0\n" + skipStatement + "#endif\n");
+        CHECK_FALSE(guardsEqual(c));
     }
 }
 
