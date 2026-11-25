@@ -148,7 +148,7 @@ def audit_model(corpus, name):
 
 # --- commands -----------------------------------------------------------------
 
-def capture_command(binary, corpus, name, folder, validation=False, harvest=None):
+def capture_command(binary, corpus, name, folder, validation=False, harvest=None, engine_args=()):
     view = MODELS[name]["view"]
     command = [str(binary), "--bench", "4", "--scene", str(gltf_path(corpus, name)), "--corpus-rig", f"{view[0]},{view[1]}",
                "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir",
@@ -157,6 +157,8 @@ def capture_command(binary, corpus, name, folder, validation=False, harvest=None
                "--warmup", str(WARMUP), "--frames", str(FRAMES), "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing",
                # Synchronous pipelines: a cold compiler cache must never let a capture use a fallback variant.
                "--pipeline-sync",
+               # F16 ticket 06 (OIT review m8): extra launch arguments of the run (the `--transparency off` identity runs), before --capture.
+               *engine_args,
                "--capture", str(folder / "engine.png"), "--report", str(folder / "report.json")]
     if validation:
         command.append("--no-pipeline-archive")  # Metal rejects archive lookups under MTL_SHADER_VALIDATION
@@ -232,10 +234,10 @@ def summarize_materials(materials):
             "base": materials.get("base"), "extensions_totals": materials.get("features")}
 
 
-def run_one(binary, corpus, name, folder, timeout, validation=False, harvest=None):
+def run_one(binary, corpus, name, folder, timeout, validation=False, harvest=None, engine_args=()):
     """One renderer process; returns the model's status record (never raises for a model-level failure)."""
     folder.mkdir(parents=True, exist_ok=True)
-    command = capture_command(binary, corpus, name, folder, validation, harvest)
+    command = capture_command(binary, corpus, name, folder, validation, harvest, engine_args)
     env = dict(os.environ)
     if validation:
         env.update(VALIDATION_ENV)
@@ -317,7 +319,7 @@ def run_models(args, names, folder_name, validation=False, harvest=False):
                     busy = running_gpu_processes()
                     if busy:
                         raise GpuBusy(f"refusing to start {name}: other GPU jobs are running: {', '.join(busy)}")
-                    record = run_one(binary, corpus, name, base / name, args.timeout, validation, harvest_path)
+                    record = run_one(binary, corpus, name, base / name, args.timeout, validation, harvest_path, args.engine_arg)
                 break
             except GpuBusy:
                 if time.monotonic() >= deadline:
@@ -338,7 +340,7 @@ def write_summary(path, records, args):
     document = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "corpus_commit": manifest["commit"],
                 "rig": {"resolution": RESOLUTION + " (1600x640 for IridescenceSuzanne)", "warmup": WARMUP, "frames": FRAMES, "sun_irradiance": 3.0, "environment_radiance": 0.5,
                         "exposure": 1.0, "tonemap": "aces", "fov_y_degrees": 60, "settled_single_frame": True},
-                "binary": str(binary), "binary_sha256": sha256(binary), "models": records}
+                "binary": str(binary), "binary_sha256": sha256(binary), "engine_args": list(args.engine_arg), "models": records}
     path.write_text(json.dumps(document, indent=2) + "\n")
 
 
@@ -400,6 +402,9 @@ def build_parser():
     mode = parser.add_mutually_exclusive_group(required=True)
     for flag in ("static", "run", "validate", "harvest", "archive-update", "reclassify"):
         mode.add_argument(f"--{flag}", action="store_true")
+    parser.add_argument("--engine-arg", action="append", default=[], metavar="ARG",
+                        help="an extra launch argument of every capture, placed before --capture; repeatable, use the --engine-arg=--flag form "
+                             "(e.g. --engine-arg=--transparency --engine-arg=off); recorded in the summary as engine_args")
     parser.add_argument("--constant", type=int, action="append", default=None)
     parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--timeout", type=float, default=600)
