@@ -31,6 +31,7 @@
 #include <initializer_list>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -796,4 +797,175 @@ TEST_CASE("F16 38b2: the launcher accepts every command of the runner side (the 
         std::string error;
         CHECK_FALSE(parseArgs(frozenCommand("decal-features-unlit", 'U', "hdr", 127, {"--debug-lobe-guide", "1"}), o, error));
     }
+}
+
+// ---- B11: source scans -------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string readSource(const std::string& relative) {
+    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
+    REQUIRE(in.good());
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+std::vector<std::string> splitLines(const std::string& text) {
+    std::vector<std::string> lines;
+    std::string line;
+    for (const char c : text) {
+        if (c == '\n') {
+            lines.push_back(line);
+            line.clear();
+        } else {
+            line += c;
+        }
+    }
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
+
+std::string trimRight(std::string s) {
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
+    return s;
+}
+
+std::string trimLeft(const std::string& s) {
+    const size_t first = s.find_first_not_of(" \t");
+    return first == std::string::npos ? std::string() : s.substr(first);
+}
+
+// The lines of `text` without comments (preprocessor lines kept), blank lines dropped, each trimmed (38b1's helper).
+std::vector<std::string> codeLines(const std::string& text) {
+    std::string stripped;
+    bool inString = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (inString) {
+            stripped += c;
+            if (c == '"') inString = false;
+        } else if (c == '"') {
+            inString = true;
+            stripped += c;
+        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
+            while (i < text.size() && text[i] != '\n') ++i;
+            stripped += '\n';
+        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < text.size() && !(text[i] == '*' && text[i + 1] == '/')) ++i;
+            ++i;
+            stripped += ' ';
+        } else {
+            stripped += c;
+        }
+    }
+    std::vector<std::string> out;
+    for (const std::string& line : splitLines(stripped)) {
+        const std::string t = trimRight(trimLeft(line));
+        if (!t.empty()) out.push_back(t);
+    }
+    return out;
+}
+
+// A trimmed line of `text` equals `line`.
+bool hasLine(const std::string& text, std::string_view line) {
+    for (const std::string& raw : splitLines(text))
+        if (trimRight(trimLeft(raw)) == line) return true;
+    return false;
+}
+
+// (a): item 1's ten code lines.
+constexpr std::array<std::string_view, 10> kModuleCode = {
+    "#if defined(__FAST_MATH__) || defined(__RELAXED_MATH__)",
+    "#error \"needs -fmetal-math-mode=safe (cmake/App.cmake PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals)\"",
+    "#endif",
+    "#pragma clang diagnostic ignored \"-Wmodules-import-nested-redundant\"",
+    "#define PHOSPHOR_EXACT_MODULE 1",
+    "#define PHOSPHOR_DECAL_MODULE 1",
+    "#include <metal_stdlib>",
+    "namespace phx_exact_decal {",
+    "#include \"visibility_resolve.metal\"",
+    "}"};
+
+bool isModuleCode(const std::vector<std::string>& lines) {
+    return lines.size() == kModuleCode.size() &&
+           std::equal(lines.begin(), lines.end(), kModuleCode.begin(), [](const std::string& line, std::string_view expected) { return std::string_view(line) == expected; });
+}
+
+// (d): the module's lines in cmake/App.cmake, and the list the PREPEND lines build when applied in file order.
+constexpr std::string_view kFlagLine = "set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals -fmetal-math-mode=safe)";
+constexpr std::string_view kRemoveLine = "list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact_decals.metal)";
+constexpr std::string_view kPrependHead = "list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/";
+
+std::vector<std::string> prependedList(const std::string& text) {
+    std::vector<std::string> list;
+    for (const std::string& raw : splitLines(text)) {
+        const std::string t = trimRight(trimLeft(raw));
+        if (t.rfind(kPrependHead, 0) != 0 || t.size() <= kPrependHead.size() + std::string_view(".metal)").size()) continue;
+        const std::string name = t.substr(kPrependHead.size(), t.size() - kPrependHead.size() - std::string_view(".metal)").size());
+        list.insert(list.begin(), name);
+    }
+    return list;
+}
+
+bool appCmakeOk(const std::string& text) {
+    const std::vector<std::string> list = prependedList(text);
+    const std::array<std::string_view, 4> expected = {"material_passes", "material_passes_exact", "material_passes_decals", "material_passes_exact_decals"};
+    return hasLine(text, kFlagLine) && hasLine(text, kRemoveLine) && list.size() >= expected.size() &&
+           std::equal(expected.begin(), expected.end(), list.begin(), [](std::string_view want, const std::string& got) { return want == got; });
+}
+
+std::string appCmakeSample(bool moduleLast) {
+    const std::string head = std::string(kPrependHead);
+    const std::string decals = head + "material_passes_decals.metal)\n";
+    const std::string exactDecals = head + "material_passes_exact_decals.metal)\n";
+    const std::string exact = head + "material_passes_exact.metal)\n";
+    const std::string base = head + "material_passes.metal)\n";
+    std::string text = std::string(kFlagLine) + "\n" + std::string(kRemoveLine) + "\n";
+    if (!moduleLast) text += exactDecals;
+    text += decals + exact + base;
+    if (moduleLast) text += exactDecals;
+    return text;
+}
+
+// (e) and (f): item 2's lines.
+constexpr std::array<std::string_view, 2> kArchiveLines = {
+    "# F16 ticket 38b2: the exact-decal module (defines in the file; it refuses to compile without the flag).",
+    "[[ $name == material_passes_exact_decals.metal ]] && extra=(-fmetal-math-mode=safe)"};
+constexpr std::array<std::string_view, 2> kReloaderLines = {
+    "// F16 ticket 38b2: the exact-decal module (defines in the file; it refuses to compile without the flag).",
+    "if (fs::path(source).filename() == \"material_passes_exact_decals.metal\") argv.push_back(\"-fmetal-math-mode=safe\");"};
+
+bool hasAll(const std::string& text, const std::array<std::string_view, 2>& lines) { return hasLine(text, lines[0]) && hasLine(text, lines[1]); }
+
+} // namespace
+
+TEST_CASE("F16 38b2: the exact-decal module has exactly the ten code lines") {
+    CHECK(isModuleCode(codeLines(readSource("shaders/material_passes_exact_decals.metal"))));
+    // Canary: an extra line is a difference.
+    std::vector<std::string> extra;
+    extra.reserve(kModuleCode.size() + 1);
+    for (const std::string_view line : kModuleCode) extra.emplace_back(line);
+    CHECK(isModuleCode(extra));
+    extra.insert(extra.begin() + 1, "#define OTHER 1");
+    CHECK_FALSE(isModuleCode(extra));
+    const std::vector<std::string> lines = codeLines("// comment\n#define PHOSPHOR_EXACT_MODULE 1 // note\n\n/* block */ namespace phx_exact_decal {\n}\n");
+    CHECK(lines == std::vector<std::string>({"#define PHOSPHOR_EXACT_MODULE 1", "namespace phx_exact_decal {", "}"}));
+}
+
+TEST_CASE("F16 38b2: cmake/App.cmake builds the four material modules in order and gives the exact-decal module the safe maths flag") {
+    CHECK(appCmakeOk(readSource("cmake/App.cmake")));
+    CHECK(appCmakeOk(appCmakeSample(false)));
+    CHECK_FALSE(appCmakeOk(appCmakeSample(true))); // canary: the module's PREPEND moved last
+    CHECK_FALSE(appCmakeOk("list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact_decals.metal)\n"));
+}
+
+TEST_CASE("F16 38b2: tools/archive_check.sh and the hot-reload builder pass the safe maths flag to the exact-decal module") {
+    CHECK(hasAll(readSource("tools/archive_check.sh"), kArchiveLines));
+    CHECK(hasAll(readSource("src/platform/metal/shader_reloader.cpp"), kReloaderLines));
+    // Canaries: a text without the lines, a text with only one of them.
+    CHECK_FALSE(hasAll("[[ $name == material_passes_exact.metal ]] && extra=(-fmetal-math-mode=safe)\n", kArchiveLines));
+    CHECK_FALSE(hasAll(std::string(kArchiveLines[0]) + "\n", kArchiveLines));
+    CHECK_FALSE(hasAll("if (fs::path(source).filename() == \"material_passes_exact.metal\")\n", kReloaderLines));
 }

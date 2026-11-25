@@ -65,6 +65,10 @@ list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_pas
 # F16 ticket 38b1: the decal module (its define and diagnostic pragma are in the file) is linked third, after the
 # exact module.
 list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_decals.metal)
+# F16 ticket 38b2: the exact-decal module (its defines and diagnostic pragma are in the file; the safe maths mode is the flag
+# below) is linked fourth, after the decal module.
+list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact_decals.metal)
+list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact_decals.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_decals.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes.metal)
@@ -110,6 +114,8 @@ endif()
 
 # F15.2 (ticket 21): the exact-maths copy of the resolve kernels (shaders/material_passes_exact.metal) is its own module, linked second.
 set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact -fmetal-math-mode=safe -DPHOSPHOR_EXACT_MODULE=1 -Wno-modules-import-nested-redundant)
+# F16 ticket 38b2: the exact-decal module takes the exact module's maths mode (it refuses to compile without it).
+set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals -fmetal-math-mode=safe)
 set(PHOSPHOR_AIR_FILES)
 foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
     get_filename_component(name ${shader} NAME_WE)
