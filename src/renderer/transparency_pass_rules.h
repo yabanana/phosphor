@@ -78,7 +78,7 @@ inline constexpr u32 TRANSPARENCY_UNLIT_PIPELINE = TRANSPARENCY_BASE_PIPELINES;
 
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).
 [[nodiscard]] inline std::vector<pipe::PipelineDesc> transparencyRequestList() {
-    return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc()};
+    return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc(), transparencyUnlitMeshDesc()};
 }
 
 /// The facts of one frame.  effective: visibility path and --transparency on; blendedInstances: SceneStore::blendedInstanceCount()
