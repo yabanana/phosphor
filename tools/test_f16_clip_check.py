@@ -174,7 +174,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(self.main("--run", out=out), 0, self.stdout + self.stderr)
         self.assertIn("CLIPS_PASS", self.stdout)
         self.assertEqual(self.main("--evaluate", out=out), 0)  # the same folder, no GPU process
-        self.assertEqual(self.main("--evaluate"), 2)           # a folder without captures is a usage error
+        self.assertEqual(self.main("--evaluate"), 6)           # a folder without captures: an invalid capture set, as f16_check (not 2)
 
     def test_a_negative_control_that_passes_exits_3(self):
         # A static clip never moves: the lagged control cannot fail the ghost bound, so the fixture is non-discriminating.
@@ -218,6 +218,78 @@ class Runner(unittest.TestCase):
             return config
         bad = f16_clip_check.ClipGroup(name="g", owner="20b", cases=self.cases, config=loose, control="control", candidates=("candidate",))
         self.assertEqual(self.main("--run", groups={"g": bad}), 2)
+
+
+def noisy_clip(folder, sign, amplitude, frames=FRAMES):
+    """The square clip plus a deterministic +-amplitude pattern (`sign` flips it): noise of a control half or of a candidate."""
+    folder = pathlib.Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for frame in range(frames):
+        rows = [[v + sign * amplitude * (1 if (x + y + frame) % 2 == 0 else -1) for x, v in enumerate(row)]
+                for y, row in enumerate(square_frame(frame))]
+        write_pfm(folder / f"frame-{frame:06d}.pfm", rows)
+
+
+def converged_group(cases):
+    return f16_clip_check.ClipGroup(name="g", owner="20b", cases=cases, config=square_config, control="control", candidates=("candidate",),
+                                    control_seeds=2)
+
+
+class ConvergedControl(unittest.TestCase):
+    """Item 21: the control-noise-corrected judge of F15 ticket 13 (control halves A / B, scaled gates, the self-test)."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-clip-control-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.group_dir = self.tmp / "g"
+
+    def clips(self, half_amplitude):
+        noisy_clip(self.group_dir / "control-A" / "linear", +1, half_amplitude)
+        noisy_clip(self.group_dir / "control-B" / "linear", -1, half_amplitude)
+        write_clip(self.group_dir / "control" / "linear")  # the mean of A and B is the clean square
+        noisy_clip(self.group_dir / "candidate" / "linear", +1, 0.002)
+
+    def test_a_candidate_within_the_controls_own_noise_passes(self):
+        self.clips(0.001)
+        entry = f16_clip_check.evaluate_group(converged_group(lambda out, binary: []), self.tmp)
+        self.assertTrue(entry["control_self_test"]["converged"], entry["control_self_test"])
+        self.assertTrue(entry["candidates"]["candidate"]["passed"], entry["candidates"])
+        self.assertTrue(entry["negative"]["fails_ghost"])  # the lagged sequence still exceeds the ghost bound
+        self.assertEqual(f16_clip_check.verdict([entry])[1], 0)
+
+    def test_the_self_test_gates_are_the_f13_gates_scaled_by_one_third(self):
+        config = f16_clip_check.scaled_config(square_config(), f16_clip_check.CONTROL_FRACTION)
+        for field in f16_clip_check.CONTROL_GATE_FIELDS:
+            self.assertAlmostEqual(config["rois"][0]["thresholds"][field], f13_f14_check.THRESHOLDS[field] / 3.0)
+        self.assertEqual(config["rois"][0]["thresholds"]["support_ghost_fraction_max"], f13_f14_check.THRESHOLDS["support_ghost_fraction_max"])
+
+    def test_halves_that_disagree_refuse_the_judgement(self):
+        self.clips(0.4)
+        entry = f16_clip_check.evaluate_group(converged_group(lambda out, binary: []), self.tmp)
+        self.assertFalse(entry["control_self_test"]["converged"])
+        self.assertEqual(entry["candidates"], {})
+        self.assertEqual(f16_clip_check.verdict([entry]), ("CONTROL_NOT_CONVERGED", 3))
+
+    def test_seeds_are_folded_into_two_halves_and_the_means_written(self):
+        for k in range(4):
+            noisy_clip(self.group_dir / f"seed-{k}" / "linear", +1 if k % 2 == 0 else -1, 0.001)
+        for index in range(4):
+            f16_clip_check.fold_seed(self.group_dir, f"seed-{index}", index, FRAMES)
+        self.assertFalse(list((self.group_dir / "seed-0" / "linear").glob("frame-*.pfm")))  # the frames are deleted after folding
+        state = f16_clip_check.write_control(self.group_dir, "control")
+        self.assertEqual((state["A"], state["B"]), (2, 2))
+        for name in ("control", "control-A", "control-B"):
+            self.assertEqual(len(list((self.group_dir / name / "linear").glob("frame-*.pfm"))), FRAMES)
+        mean = f16_clip_check.read_pfm(self.group_dir / "control" / "linear" / "frame-000003.pfm")
+        clean = f16_clip_check.read_pfm(self.group_dir / "control-A" / "linear" / "frame-000003.pfm")
+        self.assertEqual(len(mean.rgb), len(clean.rgb))
+        self.assertTrue(f16_clip_check.control_self_test(self.group_dir, "control", square_config())["converged"])
+
+    def test_an_odd_number_of_seeds_is_refused(self):
+        noisy_clip(self.group_dir / "seed-0" / "linear", +1, 0.001)
+        f16_clip_check.fold_seed(self.group_dir, "seed-0", 0, FRAMES)
+        with self.assertRaises(f16_clip_check.CaptureFailed):
+            f16_clip_check.write_control(self.group_dir, "control")
 
 
 if __name__ == "__main__":
