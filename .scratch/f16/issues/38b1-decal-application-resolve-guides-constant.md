@@ -15,6 +15,8 @@ without readiness, gives a wrong image). Named split point if the day is exceede
 C / R, DEC-2, DEC-3 and the reference tool; 38b1b = the D / X guide pairs, forced Apple9, MetalFX temporal, tile / adaptive inactivity,
 the interim-overflow key, the budget rotation and the D2 band. Nothing built yet.
 
+Orchestrator note (2026-11-25, brief 38b3, after the writer measured it; binding): independent validation (b) below ("pixel count within 0.5 % of the closed-form projected area") cannot hold at 1280 x 720 for footprints with screen-aligned edges (measured on the footprint rig: D2 wall 0.753 %, D3 floor 1.869 %; D1 floor 0.022 %, D3 wall 0.085 %). It is replaced by the lattice bound for convex polygons A − P/2 − 1 <= N <= A + P/2 + 1 (A area, P perimeter in pixels, N pixel centres inside; Nosarzewska), judged on every footprint, with the 1.05-scaled box as its control. DEC-2 itself (max abs <= 2^-10 inside the footprint minus a 1-pixel band) is unchanged.
+
 Objective: with decals active, `applyDecals` inside `shadeSurface` modifies base colour, roughness, metallic and occlusion in the
 base-module resolve kernels (`visibility_resolve`, `visibility_lit_resolve`, generic dispatch) and in `material_lighting_guides`, so
 the image and every guide reader see one surface; DEC-1, DEC-2, DEC-3 hold on the meshlet path on featureless rigs (fast module).
