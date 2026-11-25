@@ -31,7 +31,7 @@ FIXTURE = ("--scene procedural --bench 2 --material-scenario pyr-checker --rende
            "--debug-opaque-pyramid")
 
 # The rigs of the ticket (typed here, not read from the backend): the number of renderer runs of each.
-RUN_COUNTS = {"levels": 24, "overflow": 12, "apple9": 24, "rt": 12, "temporal": 14, "f14": 12, "async": 24, "transients": 24}
+RUN_COUNTS = {"levels": 26, "overflow": 13, "apple9": 25, "rt": 13, "temporal": 15, "f14": 13, "async": 25, "transients": 25}
 
 FAKE_RENDERER = """#!{python} -I
 import json, os, pathlib, sys
@@ -49,7 +49,10 @@ width, height = (int(v) for v in (after("--resolution") or "1280x720").split("x"
 pyramid_on = "--debug-opaque-pyramid" in argv
 if capture and pathlib.Path(capture).name != case.get("missing_name"):
     name = pathlib.Path(capture).name
-    data = b"capture:" + (b"reactive" if name.startswith("reactive-") else name.encode())  # the reactive mask ignores the flag
+    kind = "reactive" if name.startswith("reactive-") else "opaque" if name.startswith("opaque") else name  # one image per signal
+    data = b"capture:" + kind.encode()
+    if case.get("repeat_differs") and name == "opaque-repeat.pfm":
+        data += b"+"
     if case.get("differ_flag") and case["differ_flag"] in argv:
         data += b"+"
     if case.get("reactive_off_differs") and name == "reactive-off.pfm":
@@ -280,7 +283,18 @@ class Commands(TempCase):
         for rig, count in RUN_COUNTS.items():
             with self.subTest(rig=rig):
                 self.assertEqual(len(backend.rig_commands(self.BINARY, self.tmp, rig)), count)
-        self.assertEqual(len(backend.rig_commands(self.BINARY, self.tmp, "levels", "box")), 24)
+        self.assertEqual(len(backend.rig_commands(self.BINARY, self.tmp, "levels", "box")), 26)
+
+    def test_a_judged_arm_captures_opaque_first_and_last(self):
+        commands = backend.rig_commands(self.BINARY, self.tmp, "levels")
+        for arm in ("1280x720", "1920x1080"):
+            names = [capture for a, capture, _ in commands if a == arm]
+            self.assertEqual(names, ["opaque"] + [f"level{k}" for k in range(11)] + ["opaque-repeat"])
+        plain = [capture for a, capture, _ in backend.rig_commands(self.BINARY, self.tmp, "apple9") if a == "native"]
+        self.assertEqual(plain, [f"level{k}" for k in range(11)] + ["opaque"])
+        repeat = self.find("levels", "1280x720", "opaque-repeat")
+        self.assertEqual(repeat[repeat.index("--capture-linear") + 1], str(self.tmp / "1280x720" / "opaque-repeat.pfm"))
+        self.assertEqual(repeat[repeat.index("--capture-linear-signal") + 1], "opaque")
 
     def test_levels_1920x1080_level_5(self):
         expected = ([self.BINARY] + FIXTURE.replace("--resolution 1280x720", "--resolution 1920x1080").split() +
@@ -395,7 +409,8 @@ class BackendVerdicts(TempCase):
         self.assertEqual(summary["budget_seconds"], 280)
         arm = summary["arms"]["1920x1080"]
         self.assertEqual(arm["resolution"], "1920x1080")
-        self.assertEqual([r["capture"] for r in arm["runs"]], [f"level{k}" for k in range(11)] + ["opaque"])
+        self.assertEqual([r["capture"] for r in arm["runs"]], ["opaque"] + [f"level{k}" for k in range(11)] + ["opaque-repeat"])
+        self.assertEqual(summary["identity"]["1920x1080/repeat"], {"equal": True, "differing": []})
         self.assertEqual(arm["report"]["level3"], {"levels": 11, "width": 1920, "height": 1080, "bytes": 22117240,
                                                    "deferred_frames_total": 0})
         self.assertEqual(summary["arms"]["1280x720"]["report"]["opaque"]["bytes"], 9830104)
@@ -514,13 +529,52 @@ class BackendVerdicts(TempCase):
             raise ValueError("boom")
         self.assert_verdict(self.run_case("rt", compare=broken), 3)
         self.assertIn("ValueError: boom", self.summary()["reason"])
-        self.assertTrue(len(self.summary()["arms"]["rt"]["runs"]) == 12)  # the arms gathered so far
+        self.assertTrue(len(self.summary()["arms"]["rt"]["runs"]) == 13)  # the arms gathered so far
 
     def test_a_summary_that_cannot_be_written_still_returns_3(self):
         with mock.patch.object(backend, "write_summary", side_effect=OSError("read-only")):
             code = self.run_case("rt", {"abort": True})
         self.assertEqual(code, 3)
         self.assertIn("cannot write summary.json", self.stderr)
+
+    def test_a_summary_that_cannot_be_written_after_a_met_verdict_returns_3(self):
+        with mock.patch.object(backend, "write_summary", side_effect=OSError("read-only")):
+            code = self.run_case("rt")
+        self.assertEqual(code, 3, self.stdout + self.stderr)
+        self.assertIn("cannot write summary.json", self.stderr)
+
+    def test_a_summary_that_cannot_be_written_after_a_failed_control_returns_3(self):
+        with mock.patch.object(backend, "write_summary", side_effect=OSError("read-only")):
+            code = self.run_case("levels", control="box", compare=canned_compare(met=False, above=100, texels=1000))
+        self.assertEqual(code, 3, self.stdout + self.stderr)
+        self.assertIn("cannot write summary.json", self.stderr)
+
+    # --- cross-process determinism of the opaque capture (a precondition, verdict 3) ----------------------------------------------
+    def test_identical_repeats_leave_the_verdict_to_the_levels(self):
+        self.assert_verdict(self.run_case("rt", compare=canned_compare(met=False)), 1)
+        self.assertEqual(self.summary()["identity"]["rt/repeat"], {"equal": True, "differing": []})
+
+    def test_a_repeat_that_differs_is_invalid_before_any_level_comparison(self):
+        calls = []
+
+        def counting(arm_dir, width, height, timeout):
+            calls.append(arm_dir)
+            return canned_compare()(arm_dir, width, height, timeout)
+        code = self.run_case("rt", {"repeat_differs": True}, compare=counting)
+        self.assert_verdict(code, 3)
+        self.assertEqual(calls, [])
+        self.assertIn("arm rt: the opaque capture is not reproducible across processes", self.summary()["reason"])
+        self.assertFalse(self.summary()["identity"]["rt/repeat"]["equal"])
+        self.assertEqual(self.summary()["identity"]["rt/repeat"]["differing"], ["opaque.pfm", "opaque-repeat.pfm"])
+
+    def test_the_process_count_per_arm_is_levels_plus_two(self):
+        self.assert_verdict(self.run_case("levels"), 0)
+        for arm, levels in (("1280x720", 11), ("1920x1080", 11)):
+            self.assertEqual(len(self.summary()["arms"][arm]["runs"]), levels + 2)
+        self.reset()
+        self.assert_verdict(self.run_case("apple9"), 0)
+        self.assertEqual(len(self.summary()["arms"]["apple9"]["runs"]), 13)
+        self.assertEqual(len(self.summary()["arms"]["native"]["runs"]), 12)
 
     # --- usage -----------------------------------------------------------------------------------------------------------------
     def test_usage_errors_exit_2_without_a_run_or_a_summary(self):
