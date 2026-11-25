@@ -41,9 +41,7 @@ bool parseU64(const char* text, u64& out) {
     return true;
 }
 
-} // namespace
-
-int main(int argc, char** argv) {
+int run(int argc, char** argv) {
     std::string scenario, dump;
     u64 steps = 0, seedOffset = 0;
     bool haveSteps = false;
@@ -122,4 +120,17 @@ int main(int argc, char** argv) {
         return 1;
     }
     return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& e) { // an allocation failure while parsing the arguments
+        std::fprintf(stderr, "particle_resim_cli: %s\n", e.what());
+        return 1;
+    } catch (...) {
+        return 1;
+    }
 }
