@@ -327,14 +327,17 @@ bool ruleOnlyThroughHelper(const Sources& s) {
 // The raw '#' lines between `struct SFV_OUT {` and the `}` that closes the vertex function (column 0).
 std::vector<std::string> guardLines(const std::string& raw) {
     std::vector<std::string> out;
-    const std::vector<std::string> lines = trimmedLines(raw);
+    std::vector<std::string> lines;
+    std::istringstream in(raw);
+    std::string text;
+    while (std::getline(in, text)) lines.push_back(text); // untrimmed: the function's own brace is at column 0
     size_t i = 0;
-    while (i < lines.size() && lines[i] != "struct SFV_OUT {") ++i;
+    while (i < lines.size() && trimmed(lines[i]) != "struct SFV_OUT {") ++i;
     bool inFunction = false;
     for (; i < lines.size(); ++i) {
         if (startsWith(lines[i], "vertex SFV_OUT SFV_NAME(")) inFunction = true;
-        if (inFunction && lines[i] == "}") break;
-        if (startsWith(lines[i], "#")) out.push_back(lines[i]);
+        if (inFunction && startsWith(lines[i], "}")) break; // column 0: not the nested block braces
+        if (startsWith(trimmed(lines[i]), "#")) out.push_back(trimmed(lines[i]));
     }
     return out;
 }
