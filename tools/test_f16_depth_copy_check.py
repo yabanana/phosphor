@@ -194,6 +194,30 @@ class DepthCopyCheck(unittest.TestCase):
         self.assert_verdict(code, 3)
         self.assertIsNone(self.summary()["returncode"])
 
+    def test_crash_of_the_renderer_start_is_invalid(self):
+        def broken(*args, **kwargs):
+            raise PermissionError(13, "Permission denied")
+        for rig, control in (("meshlet", None), ("overflow", None), ("overflow", "meshlet-depth")):
+            with self.subTest(rig=rig, control=control):
+                shutil.rmtree(self.outdir, ignore_errors=True)
+                code = self.run_case(rig, "", 0, report_of(), control=control, patched_run=broken)
+                self.assert_verdict(code, 3)
+                summary = self.summary()
+                self.assertIn("PermissionError", summary["reason"])
+                self.assertIsNone(summary["returncode"])
+                self.assertEqual(summary["control"], control)
+
+    def test_oserror_is_invalid(self):
+        def broken(*args, **kwargs):
+            raise OSError(8, "Exec format error")
+        self.assert_verdict(self.run_case("meshlet", "", 0, report_of(), patched_run=broken), 3)
+        self.assertIn("OSError", self.summary()["reason"])
+
+    def test_exception_after_the_run_is_invalid(self):
+        with mock.patch.object(backend, "judge", side_effect=RuntimeError("boom")):
+            self.assert_verdict(self.run_case("meshlet", log_of(PASS_LINES, 0), 0, report_of()), 3)
+        self.assertIn("RuntimeError: boom", self.summary()["reason"])
+
     def test_exit_line_disagreeing_with_the_return_code_is_invalid(self):
         self.assert_verdict(self.run_case("meshlet", log_of(PASS_LINES, 1), 0, report_of()), 3)
 
