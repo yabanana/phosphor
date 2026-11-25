@@ -36,4 +36,11 @@ const char* decalSiteUnsupportedReason(const DecalSiteFacts& facts) {
     return "--debug-material-module exact-all (exact-module resolve)";
 }
 
+// Red stubs (F16 ticket 38b2): replaced at step 2.
+DecalTwinRequests decalResolveTwins(const DecalResolveFacts& /*facts*/) { return {}; }
+
+pipe::PipelineDesc decalResolveBase(const DecalTwinRequest& /*request*/, bool /*lighting*/) { return {}; }
+
+bool decalClassNoMarker(const char* /*value*/, const LaunchOptions& /*options*/) { return false; }
+
 } // namespace phosphor

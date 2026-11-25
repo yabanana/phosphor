@@ -195,6 +195,8 @@ PipelineDesc withDecals(const PipelineDesc& desc) {
     return out;
 }
 
+PipelineDesc servedDesc(const PipelineDesc& desc, u32 /*mask*/) { return desc; } // red stub (F16 ticket 38b2)
+
 PipelineDesc withAllLobes(const PipelineDesc& desc) { return withMaterialFeatures(desc, MATERIAL_FEATURES_ALL); }
 
 PipelineDesc genericDesc(rg::Format color) {

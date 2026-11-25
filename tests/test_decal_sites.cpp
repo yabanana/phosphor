@@ -103,7 +103,7 @@ TEST_CASE("F16 38b1: withDecals keeps the order of the other constants and repla
 }
 
 TEST_CASE("F16 38b1: the decal module takes no other kernel") {
-    for (const char* name : {"phx_exact::visibility_resolve", "phx_decal::visibility_resolve", "visibility_adaptive", "visibility_tile",
+    for (const char* name : {"phx_exact_decal::visibility_resolve", "phx_decal::visibility_resolve", "visibility_adaptive", "visibility_tile",
                              "forward_surface_fs"}) {
         CAPTURE(name);
         CHECK_THROWS_AS((void)pipe::forward::withDecals(computeDesc(name)), std::logic_error);
