@@ -1,7 +1,8 @@
 #pragma once
 // F16 ticket 03: the requested / effective state of the F16 report objects and the GpuMemory accumulator.
 // Portable (phosphor_core): the engine fills `F16SceneFacts` and calls fillF16ReportState once per report; doctests call it with
-// parsed options.  Counters stay at zero here: each belongs to the ticket named in the report table of ticket 03.
+// parsed options.  Counters stay at zero here (each belongs to the ticket named in the report table of ticket 03), except the two
+// presence counters of ticket 06 (`blended_instances_last`, `held_blend_materials_last`), which come from F16SceneFacts.
 
 #include "core/launch_options.h"
 #include "core/memory/memory_budget.h"
@@ -9,6 +10,7 @@
 #include "diagnostics/bench_report.h"
 
 #include <array>
+#include <string>
 
 namespace phosphor {
 
@@ -17,6 +19,8 @@ struct F16SceneFacts {
     bool visibilityPath = false;  // the run uses the visibility path (the F16 modules exist only there)
     bool rtActive = false;        // acceleration structures serve the frame (`effectiveTransmission`'s argument, not the --rt option)
     bool emittersPresent = false; // the scene has particle emitters: reserved for the pool counters of ticket 31a, not read by the state
+    u32  blendedInstances = 0;    // F16 ticket 06: SceneStore::blendedInstanceCount() (f16FactsFromOptions leaves it 0)
+    u32  heldBlendMaterials = 0;  // F16 ticket 06: SceneStore::heldBlendMaterialCount() (f16FactsFromOptions leaves it 0)
 };
 
 /// The facts an options-only caller (doctests, tools) can derive: the visibility path of the launcher and `--rt on` as RT-active.
@@ -27,6 +31,13 @@ struct F16SceneFacts {
 /// `effective: false` and reason "forward path".  Reason precedence (a run reports its most specific cause): the option off, then
 /// (particles) transparency off, then the forward path, then (decals) tile resolve, then adaptive shading.
 void fillF16ReportState(const LaunchOptions& options, const F16SceneFacts& facts, BenchReport& report);
+
+/// F16 ticket 06: the engine's once-per-loaded-scene warning that blended materials are drawn opaque.  Returns "" when `instances` is 0
+/// (`SceneStore::blendedInstanceCount() + heldBlendInstanceCount()`: with the gate closed the instances are held, not applied) or when
+/// the transparency object's reason is empty (the blended instances are composited).  Otherwise exactly
+/// `blended materials rendered opaque: <N> instance(s) (<cause>)`, with cause `--transparency off` for reason "off" and
+/// `legacy forward path` for reason "forward path" (the option wins when both hold, as in fillF16ReportState).
+[[nodiscard]] std::string f16OpaqueBlendWarning(const LaunchOptions& options, bool visibilityPath, u32 instances);
 
 /// JSON key of a memory category in the report (`memory.categories.<key>`): the enum's identifier, not the display name of
 /// `memoryCategoryName` (which has spaces).

@@ -1,9 +1,11 @@
 // F16 OIT lane: the Engine members of the order-independent transparency work (ticket 07 first: the imageblock probe).
 #include "app/engine.h"
 #include "core/log.h"
+#include "diagnostics/f16_report_state.h"
 #include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/pipeline_cache.h"
 #include "renderer/oit_layout.h"
+#include "renderer/scene_store.h"
 #include "rendergraph/render_graph.h"
 
 #include <cstdio>
@@ -52,6 +54,12 @@ bool Engine::finishF16Oit() {
                 r.firstMismatch.empty() ? "" : (" first " + r.firstMismatch).c_str());
     std::fflush(stdout);
     return r.pass;
+}
+
+void Engine::warnF16OpaqueBlend() {
+    // Applied + held: with the BLEND gate closed the instances of a blended material are held, not applied (ticket 06).
+    const std::string text = f16OpaqueBlendWarning(options_, options_.visibility, store_->blendedInstanceCount() + store_->heldBlendInstanceCount());
+    if (!text.empty()) LOG_WARN("%s", text.c_str());
 }
 
 } // namespace phosphor

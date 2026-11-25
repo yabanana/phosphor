@@ -1,25 +1,33 @@
 // F16 ticket 06: blend mode end to end (description, file, glTF loader, GPU flag).  Expected values come from the glTF 2.0
 // alphaMode rules (cutoff only for MASK, BLEND has no cutoff), from the spec's version rule (version-1 files load unchanged)
 // and from the flag bit numbering of gpu_types.h, not from the code under test.
+#include "core/launch_options.h"
+#include "diagnostics/bench_report.h"
+#include "diagnostics/f16_report_state.h"
 #include "null_texture_manager.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "renderer/material_description_io.h"
 #include "renderer/material_support.h"
 #include "renderer/scene_extract.h"
+#include "renderer/scene_store.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/gltf_loader.h"
+#include "testbench/transparency_validation.h"
 
 #include <doctest/doctest.h>
 #include <json.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace phosphor;
@@ -516,5 +524,240 @@ TEST_CASE("F16 06: the committed version-1 overrides fixture gives equal results
         std::vector<NamedMaterial> c = base;
         CHECK_FALSE(applyMaterialOverrides(replaceOnce(text, R"("version": 1)", R"("version": 3)"), c, error));
         CHECK(error.find("version 3") != std::string::npos);
+    }
+}
+
+// --- (J) the report fields, (K) the opaque-blend warning ---------------------------------------------------------------------
+
+namespace {
+bool parseArgs(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+}
+} // namespace
+
+TEST_CASE("F16 06: fillF16ReportState copies the presence facts into the transparency object") {
+    LaunchOptions o;
+    std::string error;
+    REQUIRE_MESSAGE(parseArgs({"--render-path", "visibility"}, o, error), error);
+    F16SceneFacts facts = f16FactsFromOptions(o);
+    CHECK(facts.blendedInstances == 0); // an options-only caller leaves the counters at zero
+    CHECK(facts.heldBlendMaterials == 0);
+    facts.blendedInstances   = 7;
+    facts.heldBlendMaterials = 2;
+    BenchReport report;
+    fillF16ReportState(o, facts, report);
+    const nlohmann::json doc = nlohmann::json::parse(reportToJson(report));
+    CHECK(doc.at("transparency").at("blended_instances_last") == 7);
+    CHECK(doc.at("transparency").at("held_blend_materials_last") == 2);
+
+    SUBCASE("negative control: zero facts report zero") {
+        BenchReport zero;
+        fillF16ReportState(o, f16FactsFromOptions(o), zero);
+        const nlohmann::json z = nlohmann::json::parse(reportToJson(zero));
+        CHECK(z.at("transparency").at("blended_instances_last") == 0);
+        CHECK(z.at("transparency").at("held_blend_materials_last") == 0);
+    }
+}
+
+TEST_CASE("F16 06: the opaque-blend warning: causes, precedence, silence and the exact text") {
+    LaunchOptions on, off;
+    std::string error;
+    REQUIRE_MESSAGE(parseArgs({"--render-path", "visibility"}, on, error), error);
+    REQUIRE_MESSAGE(parseArgs({"--render-path", "visibility", "--transparency", "off"}, off, error), error);
+    REQUIRE(on.transparency);
+    REQUIRE_FALSE(off.transparency);
+
+    CHECK(f16OpaqueBlendWarning(off, true, 3) == "blended materials rendered opaque: 3 instance(s) (--transparency off)");
+    CHECK(f16OpaqueBlendWarning(on, false, 1) == "blended materials rendered opaque: 1 instance(s) (legacy forward path)");
+    CHECK(f16OpaqueBlendWarning(off, false, 5) == "blended materials rendered opaque: 5 instance(s) (--transparency off)"); // the option wins
+    CHECK(f16OpaqueBlendWarning(on, true, 9).empty());   // effective: the blended instances are composited, nothing to warn about
+    CHECK(f16OpaqueBlendWarning(off, true, 0).empty());  // no blended instance at all
+    CHECK(f16OpaqueBlendWarning(on, false, 0).empty());
+
+    SUBCASE("the cause follows the report's reason") {
+        BenchReport r;
+        F16SceneFacts facts;
+        facts.visibilityPath = true;
+        fillF16ReportState(off, facts, r);
+        CHECK(r.transparency.reason == "off");
+        fillF16ReportState(on, facts, r);
+        CHECK(r.transparency.reason.empty());
+        facts.visibilityPath = false;
+        fillF16ReportState(on, facts, r);
+        CHECK(r.transparency.reason == "forward path");
+    }
+}
+
+// --- (L) the OIT rigs: description route, byte-identical records, referenced blended instances ----------------------------
+
+namespace {
+
+// TEST-LOCAL verbatim copy of ticket 04's record construction (transparency_validation.cpp addLibraryMaterial at the base of 06): the
+// description is lowered by hand and the GPU record is built field by field with the BLEND bit set directly.
+GPUMaterial legacyRigRecord(glm::vec3 colour, float alpha, bool lit, bool blend) {
+    MaterialDescription d;
+    d.base.baseColor = {colour.x, colour.y, colour.z, alpha};
+    d.base.metallic = 0.0f;
+    d.base.roughness = 1.0f;
+    d.base.doubleSided = true;
+    d.base.unlit = !lit;
+    lowerUnlit(d);
+    GPUMaterial g{};
+    for (size_t i = 0; i < 4; ++i) g.baseColor[i] = d.base.baseColor[i];
+    g.metallic = d.base.metallic;
+    g.roughness = d.base.roughness;
+    g.normalScale = d.base.normalScale;
+    g.occlusionStrength = d.base.occlusionStrength;
+    g.baseColorTex = g.normalTex = g.metallicRoughnessTex = g.occlusionTex = g.emissiveTex = INVALID_TEXTURE_INDEX;
+    for (size_t i = 0; i < 3; ++i) g.emissive[i] = std::max(0.0f, d.base.emissive[i]);
+    g.alphaCutoff = d.base.alphaCutoff;
+    g.flags = MATERIAL_FLAG_DOUBLE_SIDED | (lit ? 0u : MATERIAL_FLAG_UNLIT) | (blend ? MATERIAL_FLAG_BLEND : 0u);
+    g.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    return g;
+}
+
+struct RigInput {
+    glm::vec3 colour{0.0f};
+    float     alpha = 1.0f;
+    bool      blend = false;
+};
+
+// The inputs of one rig material, derived from its NAME through the bench's public tables.
+RigInput rigInputOf(const std::string& name, const TransparencyScenarioSpec& s) {
+    RigInput in;
+    const auto numberAfter = [&](const std::string& prefix) { return static_cast<size_t>(std::stoul(name.substr(prefix.size()))); };
+    if (name == "oit-backdrop-a") {
+        in.colour = TransparencyValidation::backdropColour(0, 0);
+    } else if (name == "oit-backdrop-b") {
+        in.colour = TransparencyValidation::backdropColour(1, 0);
+    } else if (name == "oit-occluder") {
+        const TransparencyQuad q = TransparencyValidation::occluderQuad();
+        in.colour = q.colour;
+        in.alpha  = q.alpha;
+    } else if (name.rfind("oit-plane-", 0) == 0) {
+        const TransparencyPlane p = TransparencyValidation::planeTable().at(numberAfter("oit-plane-"));
+        in.colour = s.light ? p.colour * TransparencyValidation::LitColourScale : p.colour;
+        in.alpha  = p.alpha;
+        in.blend  = true;
+    } else if (name.rfind("oit-quad-", 0) == 0) {
+        const TransparencyQuad q = TransparencyValidation::generateQuads(TransparencyValidation::QuadSeed).at(numberAfter("oit-quad-"));
+        in.colour = s.absorbers ? glm::vec3(0.0f) : q.colour;
+        in.alpha  = q.alpha;
+        in.blend  = true;
+    } else {
+        FAIL("unknown rig material name " << name);
+    }
+    return in;
+}
+
+struct RigWorld {
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    NullTextureManager textures;
+};
+
+struct RigPresence {
+    const char* scenario;
+    u32 blendedInstances;
+    u32 blendedMaterials;
+};
+
+std::vector<RigPresence> rigPresence() {
+    std::vector<RigPresence> out = {
+        {"oit-backdrop", 0, 0}, {"oit-planes-1", 1, 1}, {"oit-planes-2", 2, 2}, {"oit-planes-3", 3, 3}, {"oit-planes-4", 4, 4},
+        {"oit-planes-6", 6, 6}, {"oit-planes-8", 8, 8}, {"oit-quads", 64, 64}, {"oit-absorbers", 32, 32}, {"oit-occluded", 4, 4},
+        {"oit-planes-1/light=1", 1, 1}, {"oit-planes-2/light=1", 2, 2}, {"oit-planes-3/light=1", 3, 3}, {"oit-planes-4/light=1", 4, 4},
+        {"oit-planes-4/dup=1", 5, 4}, // five instances, four blended materials: the negative control of the presence rule
+        {"oit-quads/order=sorted", 64, 64},
+    };
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("F16 06: the OIT rigs author their blended materials through the description, byte for byte as before") {
+    std::vector<std::string> scenarios;
+    for (const std::string_view base : TransparencyValidation::scenarios()) {
+        scenarios.emplace_back(base);
+        scenarios.push_back(std::string(base) + "/bg=1");
+    }
+    for (const char* extra : {"oit-planes-1/light=1", "oit-planes-2/light=1", "oit-planes-3/light=1", "oit-planes-4/light=1",
+                              "oit-planes-4/dup=1", "oit-quads/order=sorted"})
+        scenarios.emplace_back(extra);
+    REQUIRE(scenarios.size() == 26);
+
+    for (const std::string& scenario : scenarios) {
+        CAPTURE(scenario);
+        REQUIRE(TransparencyValidation::validScenario(scenario));
+        const TransparencyScenarioSpec spec = TransparencyValidation::spec(scenario);
+        RigWorld w;
+        TransparencyValidation bench(scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        REQUIRE(w.scene.materials().size() > 0);
+        REQUIRE(w.scene.materials().size() == w.scene.materialNames().size());
+        for (size_t i = 0; i < w.scene.materials().size(); ++i) {
+            const std::string& name = w.scene.materialNames()[i];
+            CAPTURE(name);
+            const RigInput in = rigInputOf(name, spec);
+            const GPUMaterial expected = legacyRigRecord(in.colour, in.alpha, spec.light, in.blend);
+            CHECK(std::memcmp(&w.scene.materials()[i], &expected, sizeof(GPUMaterial)) == 0);
+            CHECK(w.scene.materialDescriptions()[i].base.alphaMode == (in.blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque));
+            CHECK(w.scene.materialSupport()[i].valid()); // the declared side effect: the rig materials carry a support report
+        }
+    }
+
+    SUBCASE("negative control: a rig description with doubleSided = false differs exactly in the double-sided flag") {
+        RigWorld w;
+        TransparencyValidation bench("oit-planes-2");
+        bench.setup(w.ecs, w.scene, w.textures);
+        const std::optional<u32> index = w.scene.findMaterial("oit-plane-0");
+        REQUIRE(index.has_value());
+        const u32 i = index.value_or(0);
+        const TransparencyScenarioSpec spec = TransparencyValidation::spec("oit-planes-2");
+        const RigInput in = rigInputOf("oit-plane-0", spec);
+        const GPUMaterial expected = legacyRigRecord(in.colour, in.alpha, false, true);
+        MaterialDescription d = w.scene.materialDescriptions()[i];
+        d.base.doubleSided = false;
+        REQUIRE(w.scene.setMaterialDescription(i, d));
+        GPUMaterial got = w.scene.materials()[i];
+        CHECK((got.flags ^ expected.flags) == MATERIAL_FLAG_DOUBLE_SIDED);
+        got.flags = expected.flags;
+        CHECK(std::memcmp(&got, &expected, sizeof(GPUMaterial)) == 0);
+    }
+}
+
+TEST_CASE("F16 06: rig presence: referenced blended instances through a SceneStore sync") {
+    for (const RigPresence& row : rigPresence()) {
+        CAPTURE(row.scenario);
+        REQUIRE(TransparencyValidation::validScenario(row.scenario));
+        for (const bool bg : {false, true}) {
+            const std::string scenario = std::string(row.scenario) + (bg ? "/bg=1" : "");
+            CAPTURE(scenario);
+            REQUIRE(TransparencyValidation::validScenario(scenario));
+            RigWorld w;
+            TransparencyValidation bench(scenario);
+            bench.setup(w.ecs, w.scene, w.textures);
+            w.store.sync(w.ecs, w.scene);
+            CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene).empty());
+            CHECK(w.store.blendedInstanceCount() == (bg ? 0u : row.blendedInstances));
+            CHECK(w.store.blendMaterialCount() == (bg ? 0u : row.blendedMaterials));
+            CHECK(w.store.heldBlendMaterialCount() == 0);
+            CHECK(w.store.heldBlendInstanceCount() == 0);
+        }
+    }
+
+    SUBCASE("with the gate closed before the first sync oit-planes-4 applies nothing and holds its four materials") {
+        RigWorld w;
+        TransparencyValidation bench("oit-planes-4");
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.setBlendGate(false);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene).empty());
+        CHECK(w.store.blendedInstanceCount() == 0);
+        CHECK(w.store.heldBlendMaterialCount() == 4);
+        CHECK(w.store.heldBlendInstanceCount() == 4);
+        for (const GPUMaterial& m : w.store.materials()) CHECK((m.flags & MATERIAL_FLAG_BLEND) == 0);
     }
 }

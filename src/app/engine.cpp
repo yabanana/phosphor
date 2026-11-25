@@ -900,6 +900,8 @@ void Engine::finishBenchmark() {
         F16SceneFacts facts;
         facts.visibilityPath = options_.visibility;
         facts.rtActive = rt_ && rt_->active();
+        facts.blendedInstances = store_->blendedInstanceCount();
+        facts.heldBlendMaterials = store_->heldBlendMaterialCount();
         fillF16ReportState(options_, facts, report);
         f16Memory_.fill(report.memory);
     }
@@ -1306,7 +1308,11 @@ void Engine::switchTestBench(TestBenchType type) {
     histories_ = {};
     // F5.1: full build of the persistent scene, uploaded through staging.
     store_->clear();
+    // F16 ticket 06 (R7): the BLEND gate is closed for the whole run with --transparency off and on the legacy forward path (bit 4 never
+    // reaches the GPU there); otherwise open until ticket 22 replaces the open case by its readiness wiring.
+    store_->setBlendGate(options_.visibility && options_.transparency);
     store_->sync(*ecs_, *gpuScene_);
+    warnF16OpaqueBlend();
     gpuScene_->sealMaterialLibrary(); // later description edits reach the GPU through SceneStore deltas (F15.1)
     ecs_->endFrame();
     renderer_->loadScene(*store_);
