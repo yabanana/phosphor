@@ -74,7 +74,7 @@ bool transparentListRuns(const TransparentListFacts& facts, u32 debugMeshlets) {
 
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
     const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;
-    return (listRuns || !allocated) && differs;
+    return (allocated || listRuns) && differs;
 }
 
 } // namespace phosphor
