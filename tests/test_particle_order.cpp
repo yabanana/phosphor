@@ -256,6 +256,7 @@ TEST_CASE("F16 32 b: the reference sort") {
     REQUIRE(ref.order.size() == 4096u);
 
     std::vector<u32> keys;
+    keys.reserve(run.pool.size());
     for (const GPUParticle& q : run.pool) keys.push_back(particleOrderKey(q, params));
     const u32 keyMin = *std::min_element(keys.begin(), keys.end());
     const u32 keyMax = *std::max_element(keys.begin(), keys.end());
@@ -301,6 +302,7 @@ TEST_CASE("F16 32 b: stability, two depths, empty and single pools") {
 
     // Two depths alternating: depth 4 (z = 4) is the far group, depth 2 (z = 6) the near one; both in pool order.
     std::vector<GPUParticle> alternating;
+    alternating.reserve(8);
     for (u32 i = 0; i < 8; ++i) alternating.push_back(at(0.0f, 0.0f, i % 2 == 0 ? 4.0f : 6.0f));
     const ParticleOrderReference two = particleOrderReference(alternating, params);
     CHECK(two.order == std::vector<u32>{0, 2, 4, 6, 1, 3, 5, 7});

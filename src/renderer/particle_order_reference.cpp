@@ -119,7 +119,7 @@ std::string formatParticleSortField(const ParticleOrderCheck& o) {
 }
 
 std::string formatParticleCheckLine(const ParticleCheckResult& r, const ParticleOrderCheck& o) {
-    const std::string base = formatParticleCheck(r);
+    std::string base = formatParticleCheck(r);
     if (!o.checked) return base;
     return base.substr(0, base.rfind(" | ")) + " | " + formatParticleSortField(o) + " | " + ((r.pass() && o.pass()) ? "PASS" : "FAIL");
 }
