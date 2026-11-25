@@ -411,10 +411,8 @@ class Analytic(Tmp):
         scene.rect(blended((1.0, 0.0, 0.0), 0.5), 8, 8, 40, 40, 3.0)
         scene.rect(blended((0.0, 1.0, 0.0), 0.25), 24, 16, 56, 44, 4.0)
         result = self.blend(scene, constant(SMALL, 0.5), controls=["alpha-one", "farthest-wins"])
-        overlap, near_only, far_only = (np.zeros((48, 64), dtype=bool) for _ in range(3))
-        overlap[16:40, 24:40] = True
-        near_only[8:16, 8:40] = True
-        far_only[16:44, 40:56] = True
+        near_rect, far_rect = (indicator(SMALL, [r]) > 0 for r in ((8, 8, 40, 40), (24, 16, 56, 44)))
+        overlap, near_only, far_only = near_rect & far_rect, near_rect & ~far_rect, far_rect & ~near_rect
         one, far = result.controls["alpha-one"], result.controls["farthest-wins"]
         for mask, near_colour, far_colour in ((overlap, [1, 0, 0], [0, 1, 0]), (near_only, [1, 0, 0], [1, 0, 0]), (far_only, [0, 1, 0], [0, 1, 0])):
             self.assertTrue(np.array_equal(one[mask], np.broadcast_to(np.float32(near_colour), (mask.sum(), 3))))
