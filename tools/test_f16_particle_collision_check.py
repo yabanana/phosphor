@@ -642,5 +642,54 @@ class CollisionCheck(unittest.TestCase):
         self.assertFalse(os.access(REPO / "tools" / "f16_particle_collision_check.sh", os.X_OK))
 
 
+class Registry(unittest.TestCase):
+    """The real registry of tools/f16_check.py with the module tools/f16_keys/34.py."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = backend.f16_check.load_registry()
+        cls.keys = {name: spec for name, spec in cls.registry.keys.items() if spec["owner"] == "34" and spec["module"] == "34"}
+
+    def test_fourteen_keys_owned_and_activated(self):
+        self.assertEqual(len(self.keys), 14)
+        for name, spec in self.keys.items():
+            self.assertIn(name, self.registry.activated)
+            self.assertEqual(spec["kind"], "script")
+            self.assertEqual(spec["script"], "tools/f16_particle_collision_check.sh")
+            self.assertIsNone(spec["scene"])
+            self.assertTrue(spec["gated"])
+            self.assertIn(spec["rig"], backend.RIGS)
+        self.assertEqual(sorted(spec["rig"] for spec in self.keys.values()), sorted(backend.RIGS))
+
+    def test_the_placeholder_is_retired(self):
+        self.assertIn("pending:PAR-3:34", self.registry.retired)
+        self.assertIn("pending:PAR-3:34", self.registry.activated)
+
+    def test_par3_is_covered_with_the_restitution_control(self):
+        par3 = {name: spec for name, spec in self.keys.items() if spec["gate"] == "PAR-3"}
+        self.assertEqual(len(par3), 9)
+        self.assertTrue(all(spec["threshold"] == "par3" for spec in par3.values()))
+        self.assertEqual(sorted(name for name, spec in par3.items() if spec["controls"] == ["restitution-1"]),
+                         ["particles-bounce", "particles-bounce-lit"])
+        self.assertTrue(all(not spec["controls"] for name, spec in par3.items() if name not in ("particles-bounce", "particles-bounce-lit")))
+        others = {name: spec for name, spec in self.keys.items() if spec["gate"] is None}
+        self.assertEqual(len(others), 5)
+        self.assertEqual(others["particles-bounce-offscreen"]["controls"], ["onscreen"])
+
+    def test_every_control_is_defined_by_the_backend(self):
+        for name, spec in self.keys.items():
+            for control in spec["controls"]:
+                self.assertIn(spec["rig"], backend.CONTROLS[control], name)
+
+    def test_the_module_has_no_number_and_one_line_per_key(self):
+        text = (REPO / "tools" / "f16_keys" / "34.py").read_text()
+        block = text.split("# f16-keys begin")[1].split("# f16-keys end")[0]
+        lines = [line for line in block.splitlines() if line.strip().startswith('"')]
+        self.assertEqual(len(lines), 14)
+        for line in lines:
+            self.assertLess(line.index('"kind"'), line.index('"scene"'))
+        self.assertEqual(backend.f16_check._numbers(backend.f16_check.load_registry().keys["particles-bounce"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()
