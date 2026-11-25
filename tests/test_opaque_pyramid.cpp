@@ -196,10 +196,12 @@ std::string pyrReplace(std::string text, const std::string& from, const std::str
 }
 
 // The fixture F of the brief (item 15), in order.
-const std::string kFixture =
+const char* const fixtureLiteral =
     "--scene procedural --bench 2 --material-scenario pyr-checker --render-path visibility --geometry-path mesh --rt off --shadows off "
     "--lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 "
     "--frames 4 --warmup 0 --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --debug-opaque-pyramid";
+
+std::string pyrFixture() { return fixtureLiteral; }
 
 std::string levelCapture(u32 k) {
     const std::string n = std::to_string(k);
@@ -207,8 +209,9 @@ std::string levelCapture(u32 k) {
            " --report out/report-level" + n + ".json";
 }
 
-const std::string kOpaqueCapture =
-    " --capture-linear out/opaque.pfm --capture-linear-frame 3 --capture-linear-signal opaque --report out/report-opaque.json";
+std::string opaqueCapture() {
+    return " --capture-linear out/opaque.pfm --capture-linear-frame 3 --capture-linear-signal opaque --report out/report-opaque.json";
+}
 
 std::string reactiveCapture(const std::string& s) {
     return " --capture-linear out/reactive-" + s + ".pfm --capture-linear-frame 3 --capture-linear-signal reactive --report out/report-reactive-" + s +
@@ -711,7 +714,8 @@ TEST_CASE("F16 23: pyr-checker setup, 24 x 16 unlit opaque cells whose colour fo
     REQUIRE(bench.backdrop().size() == 384);
     for (int row = 0; row < 16; ++row)
         for (int column = 0; column < 24; ++column) {
-            const EntityID e = bench.backdrop()[static_cast<size_t>(24 * row + column)];
+            const size_t   index = static_cast<size_t>(row) * 24u + static_cast<size_t>(column);
+            const EntityID e     = bench.backdrop()[index];
             CAPTURE(row);
             CAPTURE(column);
             const TransformComponent&    t  = w.ecs.getComponent<TransformComponent>(e);
@@ -751,27 +755,27 @@ TEST_CASE("F16 23: the command lines of the pyramid rigs are accepted by the lau
         bool        pyramid;
         u32         level;
     };
-    const std::string noPyramid = pyrReplace(kFixture, " --debug-opaque-pyramid", "");
-    const std::string temporal  = pyrReplace(kFixture, "--upscaler native", "--upscaler temporal");
+    const std::string noPyramid = pyrReplace(pyrFixture(), " --debug-opaque-pyramid", "");
+    const std::string temporal  = pyrReplace(pyrFixture(), "--upscaler native", "--upscaler temporal");
     const std::string bandA     = pyrReplace(pyrReplace(pyrReplace(noPyramid, "--resolution 1280x720", "--resolution 1920x1080"), "--frames 4", "--frames 256"),
                                              "--warmup 0", "--warmup 128");
     const std::vector<Line> lines{
-        {kFixture + levelCapture(0), true, 0},
-        {kFixture + levelCapture(10), true, 10},
-        {kFixture + kOpaqueCapture, true, 0},
-        {pyrReplace(kFixture, "--resolution 1280x720", "--resolution 1920x1080") + levelCapture(10), true, 10},
-        {kFixture + " --debug-meshlets 1 --debug-meshlets-corrupt count" + levelCapture(3), true, 3},
-        {kFixture + " --force-family apple9" + levelCapture(3), true, 3},
-        {pyrReplace(kFixture, "--rt off --shadows off --lighting legacy", "--rt on --shadows rt --lighting restir") + levelCapture(3), true, 3},
+        {pyrFixture() + levelCapture(0), true, 0},
+        {pyrFixture() + levelCapture(10), true, 10},
+        {pyrFixture() + opaqueCapture(), true, 0},
+        {pyrReplace(pyrFixture(), "--resolution 1280x720", "--resolution 1920x1080") + levelCapture(10), true, 10},
+        {pyrFixture() + " --debug-meshlets 1 --debug-meshlets-corrupt count" + levelCapture(3), true, 3},
+        {pyrFixture() + " --force-family apple9" + levelCapture(3), true, 3},
+        {pyrReplace(pyrFixture(), "--rt off --shadows off --lighting legacy", "--rt on --shadows rt --lighting restir") + levelCapture(3), true, 3},
         {temporal + levelCapture(3), true, 3},
         {temporal + reactiveCapture("on"), true, 0},
         {pyrReplace(temporal, " --debug-opaque-pyramid", "") + reactiveCapture("off"), false, 0},
-        {kFixture + " --atmosphere on --fog on --clouds on" + levelCapture(3), true, 3},
-        {kFixture + " --debug-async-compute" + levelCapture(3), true, 3},
-        {kFixture + " --debug-graph-transients" + levelCapture(3), true, 3},
-        {kFixture + " --debug-opaque-pyramid-corrupt box" + levelCapture(1), true, 1},
+        {pyrFixture() + " --atmosphere on --fog on --clouds on" + levelCapture(3), true, 3},
+        {pyrFixture() + " --debug-async-compute" + levelCapture(3), true, 3},
+        {pyrFixture() + " --debug-graph-transients" + levelCapture(3), true, 3},
+        {pyrFixture() + " --debug-opaque-pyramid-corrupt box" + levelCapture(1), true, 1},
         // presence: no --pipeline-sync, 60 frames, then --no-pipeline-archive and the report
-        {pyrReplace(pyrReplace(kFixture, " --pipeline-sync", ""), "--frames 4", "--frames 60") + " --no-pipeline-archive --report out/presence.json", true, 0},
+        {pyrReplace(pyrReplace(pyrFixture(), " --pipeline-sync", ""), "--frames 4", "--frames 60") + " --no-pipeline-archive --report out/presence.json", true, 0},
         // band A (no flag) and band B (the flag), 1080p, 256 frames after 128 warm-up frames
         {bandA + " --gpu-timing-serial", false, 0},
         {bandA + " --gpu-timing-serial --debug-opaque-pyramid", true, 0},
@@ -789,28 +793,28 @@ TEST_CASE("F16 23: the command lines of the pyramid rigs are accepted by the lau
     {
         LaunchOptions o;
         std::string   error;
-        REQUIRE(pyrParseLine(kFixture + " --debug-opaque-pyramid-corrupt box" + levelCapture(1), o, error));
+        REQUIRE(pyrParseLine(pyrFixture() + " --debug-opaque-pyramid-corrupt box" + levelCapture(1), o, error));
         CHECK(o.debugOpaquePyramidCorrupt == OPAQUE_PYRAMID_CORRUPT_BOX);
     }
     // Negative controls: each refusal names the stated options.
     {
         LaunchOptions o;
         std::string   error;
-        CHECK_FALSE(pyrParseLine(kFixture + " --transparency off", o, error));
+        CHECK_FALSE(pyrParseLine(pyrFixture() + " --transparency off", o, error));
         CHECK(error.find("--debug-opaque-pyramid") != std::string::npos);
         CHECK(error.find("--transparency") != std::string::npos);
     }
     {
         LaunchOptions o;
         std::string   error;
-        CHECK_FALSE(pyrParseLine(kFixture + " --capture-linear out/x.pfm --capture-linear-frame 3 --capture-linear-signal opaque --capture-linear-level 3", o,
+        CHECK_FALSE(pyrParseLine(pyrFixture() + " --capture-linear out/x.pfm --capture-linear-frame 3 --capture-linear-signal opaque --capture-linear-level 3", o,
                                  error));
         CHECK(error.find("--capture-linear-level") != std::string::npos);
     }
     {
         LaunchOptions o;
         std::string   error;
-        CHECK_FALSE(pyrParseLine(pyrReplace(kFixture, "--material-scenario pyr-checker", "--material-scenario pyr-checker/bg=1"), o, error));
+        CHECK_FALSE(pyrParseLine(pyrReplace(pyrFixture(), "--material-scenario pyr-checker", "--material-scenario pyr-checker/bg=1"), o, error));
         CHECK(error.find("--material-scenario") != std::string::npos);
     }
 }
