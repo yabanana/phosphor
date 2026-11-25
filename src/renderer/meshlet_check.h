@@ -36,6 +36,10 @@ namespace phosphor {
 //               bit; current <= new history texel by texel; every level of
 //               the current pyramid and of the history snapshot is the min of
 //               its children
+//   transparent (F16 ticket 08) with the list: the transparent list, its range, the arguments of its one draw and its
+//               counter equal buildSplitCandidatesReference; without the list: no meshlet of the frame is transparent (a
+//               blended meshlet left in the opaque list fails, decision 11)
+//   joint gate  (F16 ticket 08) an overflow frame with the list has gate 1, both counts 0 and empty ranges
 //   counters    candidates, drawnA + frustum + cone + history (+ size) ==
 //               candidates, testedB == history rejects == B total, drawnB +
 //               occludedB == testedB, and the counts equal the decisions
@@ -60,6 +64,12 @@ struct MeshletCheckInput {
     const u32* args = nullptr;                       // MESHLET_DRAWS * 3
     GPUMeshletCounters counters{};
     u32 gate = 0;
+    // F16 ticket 08: the frame ran the transparent kernels; the readback of their lists.
+    bool transparentList = false;
+    std::span<const GPUMeshletCandidate> transparentCandidates; // capacity
+    const GPUMeshletDrawRange* transparentRange = nullptr;
+    const u32* transparentArgs = nullptr; // TRANSPARENT_ARGS_WORDS
+    GPUTransparentCounters transparentCounters{};
     // Pyramids read back level after level (tight rows) and the final depth.
     std::span<const float> history;  // phase A's
     std::span<const float> current;  // phase B's (two-phase)
@@ -72,6 +82,8 @@ struct MeshletCheckResult {
     bool        pass = true;
     std::string failures; // "name: detail; " per failed check
     u32 candidates = 0, ambiguousA = 0, ambiguousB = 0, occludedB = 0;
+    bool transparentList = false;   // F16 ticket 08: the frame had the transparent list
+    u32 transparentCandidates = 0;  // its entries (the reference total)
 };
 
 [[nodiscard]] MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in);

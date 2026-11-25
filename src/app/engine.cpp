@@ -1332,6 +1332,7 @@ void Engine::switchTestBench(TestBenchType type) {
     ecs_->endFrame();
     renderer_->loadScene(*store_);
     if (mesh_) mesh_->loadScene(*store_, *gpuScene_);
+    loadF16TransparentList(); // F16 ticket 08: prewarm the transparent candidate kernels of a scene that declares a blended material
     if (rt_) rt_->loadScene(*gpuScene_, *store_, *textures_);
     if (rtProxyTransition_ && !rtProxyTransition_->arm(options_.debugRtProxyTransition, *ecs_, *gpuScene_, *store_, rt_->geometry()))
         throw std::runtime_error(rtProxyTransition_->line());
@@ -1787,6 +1788,7 @@ bool Engine::frame(float dt) {
         std::memcpy(mp.prevViewProj, hizHistory().previousViewProjection.data(), sizeof(mp.prevViewProj));
         mp.historyValid = hizHistory().valid;
         mp.corrupt      = meshletCheckFrame ? options_.debugMeshletsCorrupt : MeshletCorruption::None;
+        mp.transparentList = prepareF16TransparentList(); // F16 ticket 08
         mesh_->requestCheckReadback(meshletCheckFrame);
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
         if (mesh_->usingFallbackPipeline()) frameFlags_ |= FrameFallbackDraw;
@@ -1988,7 +1990,8 @@ bool Engine::frame(float dt) {
                        reflections_?reflections_->version():0,denoised_?denoised_->version():0,atmosphere_?atmosphere_->version():0,reflections_&&reflections_->ready(),denoisedFixture_?denoisedFixture_->version():0,denoisedFixture_&&denoisedFixture_->ready(),visibility_?visibility_->subsurfaceKey():0u,
                        imageblockProbe_ && imageblockProbe_->ready(), depthCopy_ ? depthCopy_->version() : 0,
                        particles_ ? particles_->version() : 0, decals_ ? decals_->version() : 0,
-                       opaquePyramid_ ? opaquePyramid_->version() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), pyramidResources (23), in the order of GraphKey
+                       opaquePyramid_ ? opaquePyramid_->version() : 0,
+                       mesh_ ? mesh_->transparentListVersion() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), pyramidResources (23), transparentList (08), in the order of GraphKey
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         frameFlags_ |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;

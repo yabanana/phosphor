@@ -112,6 +112,10 @@ private:
     [[nodiscard]] bool finishF16Oit();
     /// F16 ticket 06: once per loaded scene, after the store's load sync: warns when blended materials will be drawn opaque.
     void warnF16OpaqueBlend();
+    /// F16 ticket 08: after the scene load (mesh path loaded): requests the transparent candidate kernels and waits for them when the scene declares a blended material.
+    void loadF16TransparentList();
+    /// F16 ticket 08: per frame before MeshRenderer::prepareFrame: requests the kernels for a late blended material; returns whether the transparent list runs (staging, Q20).
+    [[nodiscard]] bool prepareF16TransparentList();
     // F16 section: oit end
     // F16 section: particles begin
     /// F16 ticket 31a: constructs the particle module (no allocation, no pipeline request) when `--particles on`, `--transparency on` and the
@@ -408,6 +412,7 @@ private:
         u64 particleResources = 0; // F16 ticket 31a (R20): ParticlePasses::version()
         u64 decalResources = 0; // F16 ticket 37 (directive R20): DecalPasses::version()
         u64 pyramidResources = 0; // F16 ticket 23 (R20): OpaquePyramid::version(), flips with the pyramid's presence
+        u64 transparentList = 0; // F16 ticket 08 (directive R20): MeshRenderer::transparentListVersion()
         bool operator==(const GraphKey&) const = default;
     };
     rg::RenderGraph frameGraph_;

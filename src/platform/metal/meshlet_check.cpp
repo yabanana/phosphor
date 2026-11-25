@@ -66,6 +66,16 @@ MeshletCheckResult MeshletChecker::check(const MeshRenderer& mesh, const SceneRe
     in.args       = static_cast<const u32*>(f.args->contents());
     in.counters   = mesh.counters(slot);
     in.gate       = *static_cast<const u32*>(f.gate->contents());
+    // F16 ticket 08: the transparent list of the frame, when this slot ran the transparent kernels.
+    const MeshRenderer::TransparentFrameSet& tf = mesh.transparentFrame(slot);
+    in.transparentList = mesh.transparentSlotEnabled(slot) && tf.candidates && tf.range && tf.args && tf.counters;
+    if (in.transparentList) {
+        in.transparentCandidates = {static_cast<const GPUMeshletCandidate*>(tf.candidates->contents()),
+                                    static_cast<size_t>(tf.candidates->length() / sizeof(GPUMeshletCandidate))};
+        in.transparentRange      = static_cast<const GPUMeshletDrawRange*>(tf.range->contents());
+        in.transparentArgs       = static_cast<const u32*>(tf.args->contents());
+        in.transparentCounters   = mesh.transparentCounters(slot);
+    }
     auto floats = [](const MTL::Buffer* buf) {
         return std::span<const float>(static_cast<const float*>(const_cast<MTL::Buffer*>(buf)->contents()), buf->length() / 4);
     };
