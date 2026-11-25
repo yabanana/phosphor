@@ -128,7 +128,11 @@ def run_checked(command, log, expected=0, required=(), timeout=120, marker=True,
     artifacts = {}
     for argument in command:
         path = Path(argument)
-        if path.is_file() and path.name == 'phosphor':
+        try:
+            binary = path.name == 'phosphor' and path.is_file()
+        except OSError:  # an argument that is no path at all (an inline script longer than a file name may be: ENAMETOOLONG)
+            binary = False
+        if binary:
             for item in (path, path.parent/'shaders/phosphor.metallib'):
                 if item.is_file(): artifacts[str(item)] = hashlib.sha256(item.read_bytes()).hexdigest()
             break
@@ -282,7 +286,11 @@ def self_test():
             if passed:
                 assert result['allowed_error_matches'] == [{'line': 1, 'pattern': pattern, 'text': permitted}]
         record_cases(Path(folder))
-    print('run_checked: positive, full-line exception, false-PASS and record controls passed')
+        # An argument longer than a file name may be (a gate's inline zsh script) is not a path: the run must not crash on it.
+        long_script = "print('EXIT 0')  # " + 'x' * 400
+        result = run_checked([sys.executable, '-c', long_script], Path(folder)/'long.log', 0, record_dir=Path(folder)/'long')
+        assert result['passed'], result
+    print('run_checked: positive, full-line exception, false-PASS, record and long-argument controls passed')
 
 
 def main():
