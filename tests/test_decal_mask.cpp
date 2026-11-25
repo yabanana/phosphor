@@ -876,10 +876,45 @@ TEST_CASE("F16 37: decal-mask-near, behind and appear") {
     }
 }
 
+namespace {
+
+// The EXPECTED geometry of the cost rig (the ticket's literals, typed here) compared with the rig: for every k = 8 j + i the box derived
+// from the table row (centre, half extents of its axis-aligned box) equals the literal rectangle within 1e-5 m, and the default camera
+// is exactly (0, 1, 5) -> (0, 1, 0).  `ySpacing` is the literal vertical centre spacing (0.6415); the control passes another value.
+// Returns the number of mismatching rows plus one for a wrong camera.
+u32 costRigMismatches(const Rig& rig, double ySpacing) {
+    u32 bad = 0;
+    const CameraSetup camera = rig.bench.getDefaultCamera();
+    if (camera.position != glm::vec3(0.0f, 1.0f, 5.0f) || camera.target != glm::vec3(0.0f, 1.0f, 0.0f)) ++bad;
+    if (rig.table.rows.size() != 64) return bad + 64;
+    for (u32 j = 0; j < 8; ++j) {
+        for (u32 i = 0; i < 8; ++i) {
+            const DecalMat4 box = decalBoxToWorld(rig.table.rows[j * 8 + i]);
+            const double centre[3] = {box.m[12], box.m[13], box.m[14]};
+            const double expectedCentre[3] = {(static_cast<double>(i) - 3.5) * 1.2830, 2.81 + (static_cast<double>(j) - 3.5) * ySpacing, -3.0};
+            const double expectedHalf[3] = {0.5132, 0.288675, 0.25};
+            bool ok = true;
+            for (size_t a = 0; a < 3; ++a) {
+                const double half = 0.5 * std::sqrt(static_cast<double>(box.m[4 * a]) * box.m[4 * a] + static_cast<double>(box.m[4 * a + 1]) * box.m[4 * a + 1] +
+                                                    static_cast<double>(box.m[4 * a + 2]) * box.m[4 * a + 2]);
+                ok = ok && std::abs(centre[a] - expectedCentre[a]) <= 1e-5 && std::abs(half - expectedHalf[a]) <= 1e-5;
+            }
+            if (!ok) ++bad;
+        }
+    }
+    return bad;
+}
+
+} // namespace
+
 TEST_CASE("F16 37: cost-decals covers 25 % of a 1920x1080 frame with 64 decals of 8100 pixels") {
     Rig rig("cost-decals");
     REQUIRE(rig.table.rows.size() == 64);
     for (const GPUDecal& row : rig.table.rows) CHECK(row.flags == 63);
+    // The rig is the expected geometry; the control: a copy of the expected table with one centre spacing changed (0.6415 -> 0.6145)
+    // must be seen as a mismatch (it failed with 64 mismatching rows when first run as the real comparison).
+    CHECK(costRigMismatches(rig, 0.6415) == 0);
+    CHECK(costRigMismatches(rig, 0.6145) > 0);
 
     Camera camera(glm::radians(60.0f), 1920.0f / 1080.0f, 0.05f, 1000.0f);
     aim(camera, {0.0f, 1.0f, 5.0f}, {0.0f, 0.0f, -1.0f});
