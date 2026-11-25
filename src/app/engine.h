@@ -37,6 +37,7 @@ class FrameStats;
 class GpuCapture;
 class GpuScene;
 class KnownCostPass;
+class ImageblockProbePass;
 class ScenarioPasses;
 class GraphDebugPasses;
 class AsyncComputeProbe;
@@ -97,6 +98,16 @@ private:
     void logMemory() const;
     void fillMemoryInfo();
     void handleMemoryPressure();
+    // F16 section: oit begin
+    /// F16 ticket 07: --debug-imageblock N. After the start-up pipeline wait: the CPU compile of the probe declaration, then the probe's
+    /// pipeline requests.
+    void initF16Oit();
+    /// Adds the probe passes to the frame graph when both pipelines are final (R20); called from declareFrameGraph.
+    void addF16OitPasses(u32 width, u32 height);
+    /// After waitIdle(): prints `IMAGEBLOCK probe | PASS|FAIL`; false = FAIL (exit 1).
+    [[nodiscard]] bool finishF16Oit();
+    std::unique_ptr<ImageblockProbePass> imageblockProbe_; // --debug-imageblock (ticket 07)
+    // F16 section: oit end
     /// Simulate and render one frame; false if nothing was presented.
     bool frame(float dt);
     /// Describe the frame as a render graph and compile it; only when the
@@ -314,6 +325,7 @@ private:
         bool reflectionReady=false;
         u64 fixtureResources=0;bool fixtureReady=false;
         u32 subsurface=0; // F15.1 (ticket 17/18): 0 none, 1 diffuse-irradiance target + diffusion pass, 2 target + RT walk pass
+        bool imageblockProbe = false; // F16 ticket 07 (R20): both pipelines of the imageblock probe are final
         bool operator==(const GraphKey&) const = default;
     };
     rg::RenderGraph frameGraph_;
