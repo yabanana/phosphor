@@ -3,21 +3,34 @@
 // four feature rigs and the source scans.  Every literal is typed from the ticket or the brief, never produced by the code under test.
 #include "core/launch_options.h"
 #include "core/launch_options_f16.h"
+#include "null_texture_manager.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
+#include "renderer/decal_apply.h"
+#include "renderer/decal_scene.h"
 #include "renderer/decal_sites.h"
+#include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
+#include "renderer/scene_store.h"
 #include "renderer/visibility_layout.h"
+#include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 
 #include <doctest/doctest.h>
 #include <json.hpp>
 
+#include <glm/glm.hpp>
+
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
 #include <fstream>
 #include <initializer_list>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -556,5 +569,231 @@ TEST_CASE("F16 38b2: the decal bench lists the four feature rigs after the 22") 
         CHECK(isDecalBenchScenario(name));
         CHECK_NOTHROW((void)DecalValidation(name));
         CHECK(DecalValidation::environmentRadiance(name) == 0.0f);
+    }
+}
+
+// ---- B8: the rigs through the real store -------------------------------------------------------------------------------------------
+
+namespace {
+
+// A bench set up on a CPU scene, its decal table extracted as the engine does (the helper of tests/test_decal_apply.cpp).
+struct Rig {
+    GpuScene                 scene;
+    ECS                      ecs;
+    SceneStore               store;
+    test::NullTextureManager textures;
+    DecalValidation          bench;
+    DecalTable               table;
+
+    explicit Rig(const std::string& name) : bench(name) {
+        bench.setup(ecs, scene, textures);
+        store.sync(ecs, scene);
+        extractDecals(ecs, store, table);
+    }
+};
+
+bool sameSurface(const DecalSurface& a, const DecalSurface& b) { return std::memcmp(&a, &b, sizeof(DecalSurface)) == 0; }
+
+// What shadeSurface derives from a featureless material record without textures (material_shading.h:747, 762-764): factor x texel 1.0,
+// clamp, saturate and mix(1, texel 1, occlusionStrength).
+DecalSurface shaderBase(const GPUMaterial& m) {
+    DecalSurface s;
+    s.r = m.baseColor[0] * 1.0f;
+    s.g = m.baseColor[1] * 1.0f;
+    s.b = m.baseColor[2] * 1.0f;
+    s.roughness = std::fmin(std::fmax(m.roughness * 1.0f, 0.04f), 1.0f);
+    s.metallic = std::fmin(std::fmax(m.metallic * 1.0f, 0.0f), 1.0f);
+    const float one = 1.0f, texel = 1.0f;
+    s.occlusion = one + (texel - one) * m.occlusionStrength; // mix(1, texel, strength)
+    return s;
+}
+
+GPUMaterial recordOf(const Rig& rig, const std::string& name) {
+    const std::optional<u32> index = rig.scene.findMaterial(name);
+    if (!index.has_value()) throw std::logic_error("material not found in the rig: " + name);
+    return rig.store.materials()[*index];
+}
+
+u32 validInstances(const SceneStore& store) {
+    u32 n = 0;
+    for (const GPUInstance& i : store.instances()) n += (i.flags & INSTANCE_FLAG_VALID) != 0u ? 1u : 0u;
+    return n;
+}
+
+// The MATERIAL_EXT_RECORDS records of the extension group of a material record.
+std::vector<GPUMaterialExtRecord> groupOf(const Rig& rig, const GPUMaterial& m) {
+    const std::span<const GPUMaterialExtRecord> all = rig.store.extensions();
+    const size_t first = m.extensionIndex;
+    if (first + MATERIAL_EXT_RECORDS > all.size()) throw std::logic_error("extension group out of range");
+    return std::vector<GPUMaterialExtRecord>(all.begin() + static_cast<std::ptrdiff_t>(first),
+                                             all.begin() + static_cast<std::ptrdiff_t>(first + MATERIAL_EXT_RECORDS));
+}
+
+struct FeatureRig {
+    std::string_view name;
+    bool             ref;
+    std::string_view equalsName; // 38b1's rig whose records the feature rig must reproduce
+};
+
+constexpr std::array<FeatureRig, 4> kFeatureRigs{{{"decal-features-unlit", false, "decal-equals-material-restir"},
+                                                  {"decal-features-unlit-ref", true, "decal-equals-material-restir-ref"},
+                                                  {"decal-features-restir", false, "decal-equals-material-restir"},
+                                                  {"decal-features-restir-ref", true, "decal-equals-material-restir-ref"}}};
+
+} // namespace
+
+TEST_CASE("F16 38b2: the spec flags of the four feature rigs, and sphereClearcoat is false on the 22 earlier names") {
+    for (const FeatureRig& f : kFeatureRigs) {
+        const std::string name(f.name);
+        CAPTURE(name);
+        const DecalScenarioSpec spec = DecalValidation::spec(name);
+        CHECK(spec.stage);
+        CHECK(spec.sphere);
+        CHECK(spec.sphereClearcoat);
+        CHECK(spec.sphereDecalParameters == f.ref);
+        CHECK_FALSE(spec.pointLight);
+        CHECK_FALSE(spec.mirroredFloor);
+        CHECK(spec.cameraPosition == glm::vec3(0.0f, 2.5f, 4.0f));
+        CHECK(spec.cameraTarget == glm::vec3(0.0f, 0.5f, 0.0f));
+        CHECK(spec.environment == 0.0f);
+        CHECK(spec.decals.size() == 1);
+    }
+    const auto names = DecalValidation::scenarios();
+    REQUIRE(names.size() == 26);
+    for (size_t i = 0; i < 22; ++i) {
+        const std::string name(names[i]);
+        CAPTURE(name);
+        CHECK_FALSE(DecalValidation::spec(name).sphereClearcoat);
+    }
+}
+
+TEST_CASE("F16 38b2: the feature rigs carry a clearcoat on both spheres and the equals scene otherwise (DEC-1 on the records)") {
+    for (const FeatureRig& f : kFeatureRigs) {
+        const std::string name(f.name);
+        CAPTURE(name);
+        const Rig rig(name);
+        const std::string sphereName = f.ref ? "decal-sphere-ref" : "decal-sphere";
+        CHECK(validInstances(rig.store) == 3u);
+        CHECK(rig.store.featureUnion() == MATERIAL_FEATURE_CLEARCOAT);
+        REQUIRE(rig.table.rows.size() == 1);
+        const GPUMaterial sphere = recordOf(rig, sphereName);
+        CHECK(((sphere.flags >> MATERIAL_FEATURE_SHIFT) & MATERIAL_FEATURES_ALL) == MATERIAL_FEATURE_CLEARCOAT);
+        REQUIRE(sphere.extensionIndex != MATERIAL_EXTENSION_INVALID);
+        const std::vector<GPUMaterialExtRecord> group = groupOf(rig, sphere);
+        GPUMaterialExt0 ext0{};
+        static_assert(sizeof(GPUMaterialExt0) <= sizeof(GPUMaterialExtRecord), "record 0 holds GPUMaterialExt0");
+        std::memcpy(&ext0, &group[0], sizeof(GPUMaterialExt0));
+        CHECK(ext0.clearcoatFactor == 1.0f);
+        CHECK(ext0.clearcoatRoughness == 0.1f);
+        CHECK(recordOf(rig, "decal-stage").extensionIndex == MATERIAL_EXTENSION_INVALID);
+
+        // The equals rig of this side: the same sphere record except the feature bits and what follows `flags`, the same decal row.
+        const std::string equalsName(f.equalsName);
+        const Rig equals(equalsName);
+        const GPUMaterial plainSphere = recordOf(equals, sphereName);
+        CHECK(std::memcmp(&sphere, &plainSphere, offsetof(GPUMaterial, flags)) == 0);
+        const u32 featureBits = MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT;
+        CHECK((sphere.flags & ~featureBits) == (plainSphere.flags & ~featureBits));
+        REQUIRE(equals.table.rows.size() == 1);
+        CHECK(std::memcmp(&rig.table.rows[0], &equals.table.rows[0], sizeof(GPUDecal)) == 0);
+    }
+    for (const char* mode : {"unlit", "restir"}) {
+        const std::string base = std::string("decal-features-") + mode;
+        const Rig a(base);
+        const Rig b(base + "-ref");
+        const GPUMaterial sphereA = recordOf(a, "decal-sphere");
+        const GPUMaterial sphereB = recordOf(b, "decal-sphere-ref");
+        const std::vector<GPUMaterialExtRecord> groupA = groupOf(a, sphereA);
+        const std::vector<GPUMaterialExtRecord> groupB = groupOf(b, sphereB);
+        REQUIRE(groupA.size() == groupB.size());
+        CHECK(std::memcmp(groupA.data(), groupB.data(), groupA.size() * sizeof(GPUMaterialExtRecord)) == 0);
+        REQUIRE(a.table.rows.size() == 1);
+        // DEC-1 on the records: the blend of the decal row over the base sphere is the -ref sphere's parameters, bit for bit.
+        CHECK(sameSurface(decalBlendRow(a.table.rows[0], shaderBase(sphereA)), shaderBase(sphereB)));
+        CHECK_FALSE(sameSurface(shaderBase(sphereA), shaderBase(sphereB))); // control
+    }
+}
+
+// ---- B10: the launcher accepts every command of the runner side --------------------------------------------------------------------
+
+namespace {
+
+void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
+    LaunchOptions o;
+    std::string error;
+    const bool ok = parseArgs(command, o, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK(ok);
+}
+
+// "<a> <b>" (no operator+ chains inside loops and doctest macros).
+std::string tagOf(std::string_view a, std::string_view b) {
+    std::string out(a);
+    out += ' ';
+    out += b;
+    return out;
+}
+
+// One of the six harvest commands of the ticket: 32 frames, no capture, --pipeline-sync, --harvest-pipelines.
+std::vector<std::string> harvestCommand(const std::string& scenario, char mode, bool binning) {
+    std::vector<std::string> a = frozenBase(scenario);
+    const auto frames = std::find(a.begin(), a.end(), "--frames");
+    if (frames != a.end()) *(frames + 1) = "32";
+    const std::vector<std::string> m = modeArgs(mode);
+    a.insert(a.end(), m.begin(), m.end());
+    if (binning) {
+        a.emplace_back("--material-binning");
+        a.emplace_back("on");
+    }
+    a.emplace_back("--harvest-pipelines");
+    a.emplace_back("out/harvest.json");
+    return a;
+}
+
+} // namespace
+
+TEST_CASE("F16 38b2: the launcher accepts every command of the runner side (the feature rigs, the extras, the harvest, the lobe guide)") {
+    const std::array<std::string_view, 4> guides = {"guide-albedo", "guide-normal", "guide-material", "guide-emission"};
+    // Each rig in its mode with its signals.
+    for (const bool ref : {false, true}) {
+        const std::string unlit = ref ? "decal-features-unlit-ref" : "decal-features-unlit";
+        const std::string restir = ref ? "decal-features-restir-ref" : "decal-features-restir";
+        expectAccepted(frozenCommand(unlit, 'U', "hdr", 127, {}), tagOf(unlit, "hdr"));
+        expectAccepted(frozenCommand(restir, 'R', "hdr", 127, {}), tagOf(restir, "hdr"));
+        for (const std::string_view guide : guides) expectAccepted(frozenCommand(restir, 'R', std::string(guide), 127, {}), tagOf(restir, guide));
+        // The lobe-guide command: the base, mode R, --debug-lobe-guide 64 and the report, on both feature sides.
+        expectAccepted(frozenCommand(restir, 'R', "hdr", 127, {"--debug-lobe-guide", "64"}), tagOf(restir, "lobe guide"));
+    }
+    // The extras.
+    for (const char* extra : {"--decals", "--force-family"}) {
+        const std::string value = std::string(extra) == "--decals" ? "off" : "apple9";
+        for (const bool ref : {false, true}) {
+            const std::string unlit = ref ? "decal-features-unlit-ref" : "decal-features-unlit";
+            const std::string restir = ref ? "decal-features-restir-ref" : "decal-features-restir";
+            expectAccepted(frozenCommand(unlit, 'U', "hdr", 127, {extra, value}), tagOf(unlit, extra));
+            expectAccepted(frozenCommand(restir, 'R', "hdr", 127, {extra, value}), tagOf(restir, extra));
+        }
+    }
+    expectAccepted(frozenCommand("decal-features-restir", 'R', "guide-albedo", 127, {"--debug-decals-corrupt", "after-guides"}), "after-guides");
+    expectAccepted(frozenCommand("decal-features-unlit", 'U', "hdr", 127, {"--post", "--upscaler", "temporal"}), "temporal");
+    expectAccepted(frozenCommand("decal-footprint-unlit", 'U', "hdr", 127, {"--material-binning", "on"}), "binning footprint unlit");
+    expectAccepted(frozenCommand("decal-footprint", 'R', "guide-albedo", 127, {"--material-binning", "on"}), "binning footprint");
+    expectAccepted(frozenCommand("decal-features-restir", 'R', "guide-albedo", 127, {"--material-binning", "on"}), "binning features");
+    expectAccepted(frozenCommand("decal-footprint", 'R', "guide-albedo", 127, {"--debug-material-module", "exact-all"}), "exact-all");
+    for (const char* flag : {"--debug-async-compute", "--debug-graph-transients"})
+        expectAccepted(frozenCommand("decal-features-restir", 'R', "guide-albedo", 127, {flag}), tagOf("features", flag));
+    // The six harvest commands: U / R, featureless / feature rig, with / without binning.
+    expectAccepted(harvestCommand("decal-footprint-unlit", 'U', false), "harvest U");
+    expectAccepted(harvestCommand("decal-footprint", 'R', false), "harvest R");
+    expectAccepted(harvestCommand("decal-footprint-unlit", 'U', true), "harvest U binned");
+    expectAccepted(harvestCommand("decal-footprint", 'R', true), "harvest R binned");
+    expectAccepted(harvestCommand("decal-features-unlit", 'U', false), "harvest feature U");
+    expectAccepted(harvestCommand("decal-features-restir", 'R', false), "harvest feature R");
+    // Control: --debug-lobe-guide 1 in mode U is refused (F15's rule: the lobe guide needs the lighting path).
+    {
+        LaunchOptions o;
+        std::string error;
+        CHECK_FALSE(parseArgs(frozenCommand("decal-features-unlit", 'U', "hdr", 127, {"--debug-lobe-guide", "1"}), o, error));
     }
 }
