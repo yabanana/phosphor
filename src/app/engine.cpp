@@ -794,7 +794,8 @@ void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
         samples_.reserve(options_.frames);
         sceneSamples_.reserve(options_.frames);
         meshletSamples_.reserve(options_.frames);
-        trace_.reserve(options_.frames, options_.frames / std::max(options_.switchEvery, 1u) + 2);
+        // Switch records: one per bench switch, one per toggle event of the bench (--material-toggle-every, F16 ticket 04).
+        trace_.reserve(options_.frames, options_.frames / std::max(options_.switchEvery, 1u) + options_.frames / std::max(options_.materialToggleEvery, 1u) + 2);
         allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
         commandRebuildsAtStart_ = context_->commandBufferRebuilds();
         pipelineStatsAtStart_ = pipelines_->stats();
@@ -1541,7 +1542,17 @@ bool Engine::frame(float dt) {
     {
         PH_ZONE("Simulation");
         activeBench_->update(dt, *ecs_);
-        if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_)) {
+        // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
+        // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.
+        if (activeBench_->takeToggleEvent() && measuring() && !pendingSwitch_) {
+            frameFlags_ |= FrameBenchSwitch;
+            SwitchRecord toggle;
+            toggle.frame     = static_cast<u32>(samples_.size()); // the frame about to be produced
+            toggle.fromBench = static_cast<u32>(currentBench_);
+            toggle.toBench   = static_cast<u32>(currentBench_);
+            pendingSwitch_   = toggle;                            // completed after the frame (the load times stay 0)
+        }
+        if (rtProxyTransition_&& !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_)) {
             exitCode_ = 1;
             running_ = false;
         }

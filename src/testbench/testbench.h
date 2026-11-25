@@ -71,6 +71,11 @@ public:
     /// Suggested initial camera placement.
     [[nodiscard]] virtual CameraSetup getDefaultCamera() const = 0;
 
+    /// F16 ticket 04: true once after an `update` that toggled the scene (a material edit, a visibility flip), so the engine
+    /// records the frame as a switch event with `fromBench == toBench` and `analyzeHitches` applies unchanged
+    /// (tools/f16_activation_check.sh).  Reading clears it.
+    virtual bool takeToggleEvent() { return false; }
+
     /// F6: a scripted camera for the simulated time `t` (seconds since the
     /// bench started).  Returns false when the bench has none (the user
     /// camera is used).  `cut` is set on the frame the script teleports the

@@ -51,7 +51,13 @@ struct F16ArgReader {
 [[nodiscard]] std::optional<u32> f16CaptureSignalId(std::string_view name);
 [[nodiscard]] const char*        f16CaptureSignalName(u32 id);
 
-/// Whether `--material-scenario` names a scenario of the transparency bench (ticket 04).  False for every scenario of the base.
+/// Whether `--material-scenario` names a scenario of the transparency bench (ticket 04): the ten OIT rigs and their `/key=value`
+/// forms.  False for every scenario of another bench class.
 [[nodiscard]] bool isTransparencyBenchScenario(std::string_view scenario);
+
+/// Whether `--material-toggle-every` is accepted for a transparency-bench scenario (ticket 04): only for a name of the literal list
+/// `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle` whose spec declares a toggle target
+/// (`TransparencyValidation::toggleTarget`).
+[[nodiscard]] bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget);
 
 } // namespace phosphor

@@ -648,11 +648,12 @@ const std::vector<RefuseRow>& refusals() {
         // Ids 13-15 without --render-path visibility hit the launcher's linear-capture rule: a refusal, not an F16 message.
         {"capture opaque without visibility", {"--capture-linear-signal", "opaque", "--capture-linear", "c.pfm", "--frames", "4"}, {}},
         {"capture opaque-depth without visibility", {"--capture-linear-signal", "opaque-depth", "--capture-linear", "c.pfm", "--frames", "4"}, {}},
-        // The material-toggle rule is unchanged: a transparency-bench scenario is not declared yet (ticket 04).
-        // Today the scenario itself is unknown (the launcher's message names --material-scenario); 04 / 22 declare the rigs and the rule.
-        {"material-toggle-every with an undeclared rig", {"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "oit-planes-4"},
-         {"--material-scenario"}},
-        {"material-toggle-every with activation-toggle (04 / 22 declare it)",
+        // The material-toggle rule (ticket 04): a transparency-bench scenario without a toggle target (oit-planes-4) is refused, the
+        // message names both options; the four toggle rigs (activation-toggle, ...) are added by 22, 24, 27b and 38c, so until then
+        // the scenario itself is unknown (the launcher's message names --material-scenario).
+        {"material-toggle-every with a rig that has no toggle target", {"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "oit-planes-4"},
+         {"--material-toggle-every", "--material-scenario"}},
+        {"material-toggle-every with activation-toggle (22 declares it)",
          {"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "activation-toggle"}, {"--material-scenario"}},
     };
     return table;

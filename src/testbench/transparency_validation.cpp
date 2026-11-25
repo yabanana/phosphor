@@ -1,0 +1,404 @@
+#include "testbench/transparency_validation.h"
+#include "renderer/gpu_scene.h"
+#include "renderer/gpu_types.h"
+#include "renderer/material_description.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "scene/procedural.h"
+#include "scene/texture_manager.h"
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+namespace phosphor {
+namespace {
+// The names are mirrored by tools/f16_keys/*.py (tests/test_transparency_validation.cpp compares both).
+constexpr std::array<std::string_view, 10> kAll{"oit-backdrop", "oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4",
+                                                "oit-planes-6", "oit-planes-8",  "oit-quads",    "oit-absorbers", "oit-occluded"};
+constexpr std::string_view kTestEnvironmentRig = "oit-test-environment";
+
+// Test seam of ScopedTestEnvironment (single threaded by contract).
+bool  g_testEnvironment = false;
+float g_testEnvironmentRadiance = 0.0f;
+
+// The frozen plane table of the ticket (colours and alphas dyadic: exact in float32 and half).
+struct PlaneRow {
+    float r, g, b, alpha, yawDegrees, pitchDegrees;
+};
+constexpr std::array<PlaneRow, 8> kPlaneRows{{
+    {4.0f, 0.5f, 0.25f, 0.25f, +25.0f, 0.0f},
+    {0.25f, 3.0f, 0.5f, 0.5f, -25.0f, 0.0f},
+    {0.5f, 0.25f, 2.0f, 0.75f, 0.0f, +20.0f},
+    {1.0f, 1.0f, 1.0f, 0.375f, 0.0f, -20.0f},
+    {2.0f, 2.0f, 0.125f, 0.3125f, +12.0f, +12.0f},
+    {0.125f, 2.0f, 2.0f, 0.625f, -12.0f, -12.0f},
+    {3.0f, 0.125f, 3.0f, 0.1875f, +30.0f, -8.0f},
+    {0.625f, 0.625f, 0.625f, 0.875f, -30.0f, +8.0f},
+}};
+
+// The integer generator of the ticket: s <- (1664525 s + 1013904223) mod 2^32, r(n) = (s >> 16) mod n.
+struct Stream {
+    u32 s;
+    u32 r(u32 n) {
+        s = s * 1664525u + 1013904223u;
+        return (s >> 16) % n;
+    }
+};
+
+std::vector<u32> fisherYates(u32 count, Stream& stream) {
+    std::vector<u32> permutation(count);
+    for (u32 i = 0; i < count; ++i) permutation[i] = i;
+    for (u32 i = count; i-- > 1;) std::swap(permutation[i], permutation[stream.r(i + 1)]);
+    return permutation;
+}
+
+struct Parsed {
+    bool ok = false;
+    std::string_view base;
+    TransparencyScenarioSpec::QuadOrder quadOrder = TransparencyScenarioSpec::QuadOrder::Generated;
+    bool dup = false, bg = false, light = false;
+};
+
+bool isPlaneRig(std::string_view base) { return base.rfind("oit-planes-", 0) == 0 || base == "oit-occluded"; }
+bool isLitRig(std::string_view base) { return base.size() == 12 && base.rfind("oit-planes-", 0) == 0 && base.back() >= '1' && base.back() <= '4'; }
+
+// `name[/key=value...]`: each key at most once; `order` on the quad rigs, `dup` on the plane rigs, `light` on oit-planes-1..4, `bg` anywhere.
+Parsed parse(std::string_view scenario) {
+    Parsed out;
+    const size_t slash = scenario.find('/');
+    std::string_view base = scenario.substr(0, slash);
+    if (base == kTestEnvironmentRig) {
+        if (!g_testEnvironment || slash != std::string_view::npos) return out;
+        out.base = kAll[0];
+        out.ok = true;
+        return out;
+    }
+    if (std::find(kAll.begin(), kAll.end(), base) == kAll.end()) return out;
+    for (std::string_view name : kAll)
+        if (name == base) out.base = name; // the stable view
+    bool seenOrder = false, seenDup = false, seenBg = false, seenLight = false;
+    std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
+    while (slash != std::string_view::npos) {
+        const size_t next = rest.find('/');
+        const std::string_view field = rest.substr(0, next);
+        const size_t eq = field.find('=');
+        if (eq == std::string_view::npos || eq == 0) return out;
+        const std::string_view key = field.substr(0, eq), value = field.substr(eq + 1);
+        if (key == "order") {
+            if (seenOrder || (base != "oit-quads" && base != "oit-absorbers")) return out;
+            seenOrder = true;
+            if (value == "sorted") out.quadOrder = TransparencyScenarioSpec::QuadOrder::Sorted;
+            else if (value == "front") out.quadOrder = TransparencyScenarioSpec::QuadOrder::Front;
+            else return out;
+        } else if (key == "dup" || key == "bg" || key == "light") {
+            bool& seen = key == "dup" ? seenDup : key == "bg" ? seenBg : seenLight;
+            bool& flag = key == "dup" ? out.dup : key == "bg" ? out.bg : out.light;
+            if (seen || value != "1") return out;
+            if ((key == "dup" && !isPlaneRig(base)) || (key == "light" && !isLitRig(base))) return out;
+            seen = true;
+            flag = true;
+        } else {
+            return out;
+        }
+        if (next == std::string_view::npos) break;
+        rest = rest.substr(next + 1);
+    }
+    out.ok = true;
+    return out;
+}
+
+std::string_view stableBase(std::string_view base) {
+    for (std::string_view name : kAll)
+        if (name == base) return name;
+    return kAll[0];
+}
+
+u32 planeCountOf(std::string_view base) {
+    if (base == "oit-planes-1") return 1;
+    if (base == "oit-planes-2") return 2;
+    if (base == "oit-planes-3") return 3;
+    if (base == "oit-planes-4" || base == "oit-occluded") return 4;
+    if (base == "oit-planes-6") return 6;
+    if (base == "oit-planes-8") return 8;
+    return 0;
+}
+
+// One library material: unlit rigs lower the description onto the emission path (lowerUnlit, as the glTF loader does for
+// KHR_materials_unlit); the lit variant keeps the base colour.  `blend` sets MATERIAL_FLAG_BLEND on the lowered record (ticket 06
+// replaces this line by the description's alphaMode).
+u32 addLibraryMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, float alpha, bool lit, bool blend) {
+    MaterialDescription d;
+    d.base.baseColor = {colour.x, colour.y, colour.z, alpha};
+    d.base.metallic = 0.0f;
+    d.base.roughness = 1.0f;
+    d.base.doubleSided = true;
+    d.base.unlit = !lit;
+    lowerUnlit(d);
+    GPUMaterial g{};
+    for (size_t i = 0; i < 4; ++i) g.baseColor[i] = d.base.baseColor[i];
+    g.metallic = d.base.metallic;
+    g.roughness = d.base.roughness;
+    g.normalScale = d.base.normalScale;
+    g.occlusionStrength = d.base.occlusionStrength;
+    g.baseColorTex = g.normalTex = g.metallicRoughnessTex = g.occlusionTex = g.emissiveTex = INVALID_TEXTURE_INDEX; // the exact shader fallbacks
+    for (size_t i = 0; i < 3; ++i) g.emissive[i] = std::max(0.0f, d.base.emissive[i]);
+    g.alphaCutoff = d.base.alphaCutoff;
+    g.flags = MATERIAL_FLAG_DOUBLE_SIDED | (lit ? 0u : MATERIAL_FLAG_UNLIT) | (blend ? MATERIAL_FLAG_BLEND : 0u);
+    g.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    return scene.addMaterial(g, std::move(d), name, MaterialSupportReport{});
+}
+
+MeshData unitQuad() {
+    MeshData m;
+    m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
+    m.normals.assign(4, glm::vec3(0.0f, 0.0f, 1.0f));
+    m.tangents.assign(4, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f)); // bitangent = cross(N, T) towards decreasing V: V = 0 at the top
+    m.uvs = {{0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}};
+    m.indices = {0, 1, 2, 0, 2, 3}; // counter-clockwise about +Z
+    return m;
+}
+} // namespace
+
+TransparencyValidation::ScopedTestEnvironment::ScopedTestEnvironment(float radiance) {
+    g_testEnvironment = true;
+    g_testEnvironmentRadiance = radiance;
+}
+TransparencyValidation::ScopedTestEnvironment::~ScopedTestEnvironment() {
+    g_testEnvironment = false;
+    g_testEnvironmentRadiance = 0.0f;
+}
+
+TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder order) : scenario_(std::move(scenario)), order_(order) {
+    if (!validScenario(scenario_)) throw std::invalid_argument("Unknown transparency validation scenario: " + scenario_);
+    name_ = "Transparency validation: " + scenario_;
+}
+
+bool TransparencyValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
+std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
+
+TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
+    const Parsed p = parse(scenario);
+    if (!p.ok) throw std::invalid_argument("Unknown transparency validation scenario: " + std::string(scenario));
+    TransparencyScenarioSpec s;
+    s.name = std::string(scenario);
+    s.base = stableBase(p.base);
+    s.dup = p.dup;
+    s.bg = p.bg;
+    s.light = p.light;
+    s.quadOrder = p.quadOrder;
+    s.planes = planeCountOf(p.base);
+    s.occluder = p.base == "oit-occluded";
+    if (p.base == "oit-quads") s.quads = QuadCount;
+    if (p.base == "oit-absorbers") {
+        s.quads = QuadCount / 2;
+        s.absorbers = true;
+    }
+    s.planeHalfExtent = p.light ? LitPlaneHalfExtent : PlaneHalfExtent;
+    s.environment = scenario == kTestEnvironmentRig ? g_testEnvironmentRadiance : 0.0f;
+    if (p.light) {
+        MaterialPointLight light;
+        light.position = lightPosition();
+        light.intensity = LightIntensity;
+        light.range = LightRange;
+        s.pointLights.push_back(light);
+    }
+    return s;
+}
+
+float TransparencyValidation::environmentRadiance(std::string_view scenario) { return validScenario(scenario) ? spec(scenario).environment : 0.0f; }
+std::string_view TransparencyValidation::toggleTarget(std::string_view scenario) { return validScenario(scenario) ? spec(scenario).toggleTarget : std::string_view{}; }
+
+std::vector<TransparencyPlane> TransparencyValidation::planeTable() {
+    std::vector<TransparencyPlane> table;
+    table.reserve(kPlaneRows.size());
+    for (const PlaneRow& row : kPlaneRows) table.push_back({{row.r, row.g, row.b}, row.alpha, row.yawDegrees, row.pitchDegrees});
+    return table;
+}
+
+std::vector<TransparencyQuad> TransparencyValidation::generateQuads(u32 seed) {
+    Stream g{seed};
+    std::vector<TransparencyQuad> quads(QuadCount);
+    for (TransparencyQuad& q : quads) {
+        const i32 x0 = 16 * static_cast<i32>(g.r(64));
+        const i32 w = 16 * static_cast<i32>(4 + g.r(28));
+        const i32 y0 = 16 * static_cast<i32>(g.r(32));
+        const i32 h = 16 * static_cast<i32>(4 + g.r(20));
+        q.x0 = x0;
+        q.y0 = y0;
+        q.x1 = std::min<i32>(x0 + w, static_cast<i32>(ImageWidth));
+        q.y1 = std::min<i32>(y0 + h, static_cast<i32>(ImageHeight));
+        q.colour.x = static_cast<float>(1 + g.r(63)) / 16.0f;
+        q.colour.y = static_cast<float>(1 + g.r(63)) / 16.0f;
+        q.colour.z = static_cast<float>(1 + g.r(63)) / 16.0f;
+        q.alpha = static_cast<float>(1 + g.r(15)) / 16.0f;
+    }
+    const std::vector<u32> permutation = fisherYates(QuadCount, g);
+    for (u32 i = 0; i < QuadCount; ++i) quads[i].distance = 3.0f + 0.05f * static_cast<float>(permutation[i]);
+    return quads;
+}
+
+TransparencyQuad TransparencyValidation::occluderQuad() {
+    TransparencyQuad q;
+    q.x0 = 320;
+    q.y0 = 160;
+    q.x1 = 960;
+    q.y1 = 560;
+    q.colour = {0.5f, 0.5f, 0.5f};
+    q.alpha = 1.0f;
+    q.distance = 4.5f;
+    return q;
+}
+
+std::vector<u32> TransparencyValidation::listing(const TransparencyScenarioSpec& s) {
+    std::vector<u32> out;
+    if (s.bg) return out;
+    for (u32 i = 0; i < s.planes; ++i) out.push_back(i);
+    if (s.dup && s.planes > 0) out.push_back(0);
+    if (s.quads > 0) {
+        const std::vector<TransparencyQuad> quads = generateQuads(QuadSeed);
+        for (u32 i = 0; i < s.quads; ++i) out.push_back(i);
+        if (s.quadOrder == TransparencyScenarioSpec::QuadOrder::Sorted)
+            std::stable_sort(out.begin(), out.end(), [&](u32 a, u32 b) { return quads[a].distance > quads[b].distance; }); // back to front
+        else if (s.quadOrder == TransparencyScenarioSpec::QuadOrder::Front)
+            std::stable_sort(out.begin(), out.end(), [&](u32 a, u32 b) { return quads[a].distance < quads[b].distance; });
+    }
+    return out;
+}
+
+std::vector<u32> TransparencyValidation::creationOrder(u32 count, OitOrder order) {
+    std::vector<u32> out(count);
+    for (u32 i = 0; i < count; ++i) out[i] = i;
+    if (order.kind == OitOrderKind::Reversed) std::reverse(out.begin(), out.end());
+    if (order.kind == OitOrderKind::Shuffle) {
+        Stream stream{order.seed};
+        out = fisherYates(count, stream);
+    }
+    return out;
+}
+
+TransparencyValidation::WorldRect TransparencyValidation::quadWorldRect(const TransparencyQuad& q) {
+    // m = 2 d tan(fov / 2) / 720 metres per pixel at the distance d; X = (x - 640) m, Y = 1 - (y - 360) m, Z = 5 - d.
+    const double m = 2.0 * double(q.distance) * std::tan(double(FovDegrees) * 0.5 * 3.14159265358979323846 / 180.0) / double(ImageHeight);
+    const double xa = (double(q.x0) - 640.0) * m, xb = (double(q.x1) - 640.0) * m;
+    const double ya = double(CameraY) - (double(q.y0) - 360.0) * m, yb = double(CameraY) - (double(q.y1) - 360.0) * m;
+    return {{float(0.5 * (xa + xb)), float(0.5 * (ya + yb)), CameraZ - q.distance}, {float(xb - xa), float(ya - yb)}};
+}
+
+glm::quat TransparencyValidation::planeRotation(const TransparencyPlane& p) {
+    return glm::angleAxis(glm::radians(p.yawDegrees), glm::vec3(0, 1, 0)) * glm::angleAxis(glm::radians(p.pitchDegrees), glm::vec3(1, 0, 0));
+}
+
+glm::vec3 TransparencyValidation::backdropColour(u32 column, u32 row) {
+    return (column + row) % 2 == 0 ? glm::vec3(0.75f, 0.25f, 0.125f) : glm::vec3(0.125f, 0.25f, 1.0f);
+}
+
+void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
+    if (!blended_.empty() || !backdrop_.empty() || occluder_ != INVALID_ENTITY || light_ != INVALID_ENTITY)
+        throw std::logic_error("Transparency fixture already set up");
+    textures.createDefaultTextures(); // idempotent; the materials reference none of them
+    const TransparencyScenarioSpec s = spec(scenario_);
+    const MeshData quad = unitQuad();
+    mesh_ = scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);
+
+    auto instance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = position;
+        transform.rotation = rotation;
+        transform.scale = scale;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        MeshInstanceComponent mi;
+        mi.meshHandle = mesh_;
+        mi.materialIndex = material;
+        mi.setVisible(true);
+        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+        mi.setStatic(true);
+        ecs.addComponent(e, MeshInstanceComponent(mi));
+        return e;
+    };
+
+    // Opaque backdrop: 44 x 24 cells of 0.4 m centred on (0, 1) at z = -3, two checker colours (unlit; lit with /light=1).
+    const u32 materialA = addLibraryMaterial(scene, "oit-backdrop-a", backdropColour(0, 0), 1.0f, s.light, false);
+    const u32 materialB = addLibraryMaterial(scene, "oit-backdrop-b", backdropColour(1, 0), 1.0f, s.light, false);
+    const float x0 = -0.5f * CellSize * float(CheckerColumns), y0 = CameraY - 0.5f * CellSize * float(CheckerRows);
+    for (int row = 0; row < CheckerRows; ++row)
+        for (int column = 0; column < CheckerColumns; ++column)
+            backdrop_.push_back(instance({x0 + (float(column) + 0.5f) * CellSize, y0 + (float(row) + 0.5f) * CellSize, BackdropZ}, glm::quat(1, 0, 0, 0),
+                                         {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? materialA : materialB));
+
+    auto placeQuad = [&](const TransparencyQuad& q, u32 material) {
+        const WorldRect r = quadWorldRect(q);
+        return instance(r.centre, glm::quat(1, 0, 0, 0), {r.size.x, r.size.y, 1.0f}, material);
+    };
+    if (s.occluder) {
+        const TransparencyQuad q = occluderQuad();
+        occluder_ = placeQuad(q, addLibraryMaterial(scene, "oit-occluder", q.colour, q.alpha, s.light, false));
+    }
+
+    // Blended primitives: one library material per plane or quad, created in the order of the listing, instantiated in the
+    // creation order of --debug-oit-order (one shared mesh and one bucket: the slot order, the tie order of ticket 11's sort).
+    listing_ = listing(s);
+    const std::vector<TransparencyQuad> quads = generateQuads(QuadSeed);
+    const std::vector<TransparencyPlane> table = planeTable();
+    std::vector<u32> planeMaterial(8, ~0u), quadMaterial(QuadCount, ~0u);
+    for (const u32 index : listing_) {
+        if (s.quads == 0) {
+            if (planeMaterial[index] == ~0u) {
+                const TransparencyPlane& p = table[index];
+                planeMaterial[index] = addLibraryMaterial(scene, "oit-plane-" + std::to_string(index), s.light ? p.colour * LitColourScale : p.colour, p.alpha, s.light, true);
+            }
+        } else if (quadMaterial[index] == ~0u) {
+            const TransparencyQuad& q = quads[index];
+            quadMaterial[index] = addLibraryMaterial(scene, "oit-quad-" + std::to_string(index), s.absorbers ? glm::vec3(0.0f) : q.colour, q.alpha, s.light, true);
+        }
+    }
+    std::vector<u32> created;
+    for (const u32 position : creationOrder(static_cast<u32>(listing_.size()), order_)) {
+        const u32 index = listing_[position];
+        created.push_back(index);
+        if (s.quads == 0) {
+            const TransparencyPlane& p = table[index];
+            const float edge = 2.0f * s.planeHalfExtent;
+            blended_.push_back(instance({0.0f, CameraY, 0.0f}, planeRotation(p), {edge, edge, 1.0f}, planeMaterial[index]));
+        } else {
+            blended_.push_back(placeQuad(quads[index], quadMaterial[index]));
+        }
+    }
+    listing_ = std::move(created);
+
+    // The lit variant's point light is created after every instance (a light entity takes no SceneStore slot).
+    for (const MaterialPointLight& point : s.pointLights) {
+        light_ = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = point.position;
+        transform.updateMatrix();
+        ecs.addComponent(light_, TransformComponent(transform));
+        LightComponent light;
+        light.type = LightType::Point;
+        light.color = glm::vec3(1.0f);
+        light.intensity = point.intensity;
+        light.range = point.range;
+        ecs.addComponent(light_, LightComponent(light));
+    }
+}
+
+void TransparencyValidation::update(float, ECS&) {}
+
+void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
+    for (EntityID e : blended_) ecs.destroyEntity(e);
+    for (EntityID e : backdrop_) ecs.destroyEntity(e);
+    if (occluder_ != INVALID_ENTITY) ecs.destroyEntity(occluder_);
+    if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
+    blended_.clear();
+    backdrop_.clear();
+    listing_.clear();
+    occluder_ = light_ = INVALID_ENTITY;
+}
+
+CameraSetup TransparencyValidation::getDefaultCamera() const {
+    return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
+}
+} // namespace phosphor

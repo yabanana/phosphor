@@ -5,6 +5,7 @@
 // Parsing and refusals only: no rendering code reads these fields in this ticket.
 
 #include "core/launch_options_f16.h"
+#include "testbench/transparency_validation.h"
 
 #include <array>
 #include <charconv>
@@ -274,9 +275,13 @@ const char* transmissionTransportName(TransmissionTransport transport) {
     return "auto";
 }
 
-bool isTransparencyBenchScenario(std::string_view) {
-    // Ticket 04 declares the scenarios of the transparency bench here; the base has none, so every `--debug-oit-order` other than
-    // the default is refused until then.
+bool isTransparencyBenchScenario(std::string_view scenario) { return TransparencyValidation::validScenario(scenario); }
+
+bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget) {
+    // The four toggle rigs of the F16 option table (ticket 03); 22, 24, 27b and 38c add them to the bench with their targets.
+    constexpr std::array<std::string_view, 4> kToggleRigs{"activation-toggle", "route-toggle", "ras-volume-toggle", "decal-toggle"};
+    for (const std::string_view rig : kToggleRigs)
+        if (scenario == rig) return hasToggleTarget;
     return false;
 }
 // ---- F16 section: transparency end -----------------------------------------------------------------------------------------

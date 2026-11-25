@@ -1,0 +1,691 @@
+// F16 ticket 04: the transparency validation bench.  Every fixture number below is typed from the ticket
+// (.scratch/f16/issues/04-validation-bench-and-runner.md, "Fixtures"); the coverage numbers marked "computed for this ticket" are
+// recomputed here from the plane equations in double precision, by code that is independent of the bench's own generator.
+#include <doctest/doctest.h>
+#include "core/launch_options.h"
+#include "renderer/gpu_scene.h"
+#include "renderer/gpu_types.h"
+#include "renderer/scene_store.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "scene/procedural.h"
+#include "testbench/material_validation.h"
+#include "testbench/transmission_validation.h"
+#include "testbench/transparency_validation.h"
+#include "null_texture_manager.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace phosphor;
+
+namespace {
+
+constexpr std::array<const char*, 10> kNames{"oit-backdrop", "oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4",
+                                             "oit-planes-6", "oit-planes-8", "oit-quads", "oit-absorbers", "oit-occluded"};
+
+// --- the ticket's plane table (P0..P7), typed literally --------------------------------------------------------------------
+struct PlaneRow {
+    float colour[3];
+    float alpha, yaw, pitch;
+};
+constexpr PlaneRow kTable[8] = {
+    {{4.0f, 0.5f, 0.25f}, 0.25f, +25, 0},     {{0.25f, 3.0f, 0.5f}, 0.5f, -25, 0},      {{0.5f, 0.25f, 2.0f}, 0.75f, 0, +20},
+    {{1.0f, 1.0f, 1.0f}, 0.375f, 0, -20},     {{2.0f, 2.0f, 0.125f}, 0.3125f, +12, +12}, {{0.125f, 2.0f, 2.0f}, 0.625f, -12, -12},
+    {{3.0f, 0.125f, 3.0f}, 0.1875f, +30, -8}, {{0.625f, 0.625f, 0.625f}, 0.875f, -30, +8}};
+
+// --- independent double-precision geometry ---------------------------------------------------------------------------------
+using dvec3 = glm::dvec3;
+
+struct PlaneD {
+    dvec3 n, u, v;
+    double half;
+};
+
+PlaneD planeD(double yawDegrees, double pitchDegrees, double half) {
+    const double pi = 3.14159265358979323846;
+    const double y = yawDegrees * pi / 180.0, p = pitchDegrees * pi / 180.0;
+    const glm::dmat3 ry(dvec3(std::cos(y), 0, -std::sin(y)), dvec3(0, 1, 0), dvec3(std::sin(y), 0, std::cos(y)));
+    const glm::dmat3 rx(dvec3(1, 0, 0), dvec3(0, std::cos(p), std::sin(p)), dvec3(0, -std::sin(p), std::cos(p)));
+    const glm::dmat3 r = ry * rx;
+    return {r * dvec3(0, 0, 1), r * dvec3(1, 0, 0), r * dvec3(0, 1, 0), half};
+}
+
+std::vector<PlaneD> planes(u32 count, double half) {
+    std::vector<PlaneD> out(count, planeD(0.0, 0.0, half));
+    for (u32 i = 0; i < count; ++i) out[i] = planeD(kTable[i].yaw, kTable[i].pitch, half);
+    return out;
+}
+
+double pixelSize() { return 2.0 * std::tan(30.0 * 3.14159265358979323846 / 180.0) / 720.0; } // metres per pixel at depth 1
+dvec3 camera() { return {0.0, 1.0, 5.0}; }
+dvec3 centre() { return {0.0, 1.0, 0.0}; }
+dvec3 pixelDirection(u32 x, u32 y) { return {(double(x) + 0.5 - 640.0) * pixelSize(), -(double(y) + 0.5 - 360.0) * pixelSize(), -1.0}; }
+
+struct RigStats {
+    u64 covered = 0, hist[10] = {}, tie = 0, tieBackdrop = 0, exactTie = 0;
+    u32 minCount = 1000, maxCount = 0;
+};
+
+// Per pixel: the fragments are the plane hits inside the quad and in front of the backdrop (view depth t < 8 m).
+RigStats analysePlanes(const std::vector<PlaneD>& set) {
+    RigStats s;
+    for (u32 y = 0; y < 720; ++y)
+        for (u32 x = 0; x < 1280; ++x) {
+            const dvec3 dir = pixelDirection(x, y);
+            double depths[8];
+            u32 n = 0;
+            bool backdropTie = false;
+            for (const PlaneD& p : set) {
+                const double denominator = glm::dot(p.n, dir);
+                if (denominator == 0.0) continue;
+                const double t = glm::dot(p.n, centre() - camera()) / denominator; // view depth: dir.z = -1
+                if (!(t > 0.0)) continue;
+                const dvec3 d = camera() + t * dir - centre();
+                if (std::abs(glm::dot(p.u, d)) > p.half || std::abs(glm::dot(p.v, d)) > p.half) continue;
+                if (t < 8.0) {
+                    // A plane-backdrop tie: a fragment that passes the depth test within 1e-5 relative of the backdrop (z-fights with it).
+                    if (8.0 - t <= 1e-5 * 8.0) backdropTie = true;
+                    depths[n++] = t;
+                }
+            }
+            bool tie = false, exact = false;
+            for (u32 i = 0; i < n; ++i)
+                for (u32 j = i + 1; j < n; ++j) {
+                    const double m = std::max(depths[i], depths[j]), gap = std::abs(depths[i] - depths[j]);
+                    tie = tie || gap <= 1e-5 * m;
+                    exact = exact || gap <= std::ldexp(1.0, -22) * m;
+                }
+            s.covered += n > 0;
+            s.hist[n] += 1;
+            s.tie += tie;
+            s.exactTie += exact;
+            s.tieBackdrop += backdropTie;
+            s.minCount = std::min(s.minCount, n);
+            s.maxCount = std::max(s.maxCount, n);
+        }
+    return s;
+}
+
+// Per-pixel rectangle counts of the quads [0, count) (integer arithmetic: the edges are multiples of 16 px).
+struct QuadStats {
+    u64 covered = 0, above4 = 0;
+    u32 maxCount = 0;
+};
+QuadStats analyseQuads(const std::vector<TransparencyQuad>& quads, u32 count) {
+    std::vector<int> grid(static_cast<size_t>(721) * 1281, 0);
+    auto at = [&](i32 x, i32 y) -> int& { return grid[static_cast<size_t>(y) * 1281 + static_cast<size_t>(x)]; };
+    for (u32 q = 0; q < count; ++q) {
+        at(quads[q].x0, quads[q].y0) += 1;
+        at(quads[q].x1, quads[q].y0) -= 1;
+        at(quads[q].x0, quads[q].y1) -= 1;
+        at(quads[q].x1, quads[q].y1) += 1;
+    }
+    QuadStats s;
+    for (i32 y = 0; y < 720; ++y)
+        for (i32 x = 0; x < 1281; ++x) {
+            if (x > 0) at(x, y) += at(x - 1, y);
+            if (y > 0) at(x, y) += at(x, y - 1) - (x > 0 ? at(x - 1, y - 1) : 0);
+            if (x < 1280) {
+                const int n = at(x, y);
+                s.covered += n > 0;
+                s.above4 += n > 4;
+                s.maxCount = std::max<u32>(s.maxCount, static_cast<u32>(n));
+            }
+        }
+    return s;
+}
+
+// The Fisher-Yates permutation of the ticket's generator, a second implementation (the bench's is in the .cpp).
+std::vector<u32> shuffled(u32 count, u32 seed) {
+    u32 s = seed;
+    auto r = [&](u32 n) {
+        s = s * 1664525u + 1013904223u;
+        return (s >> 16) % n;
+    };
+    std::vector<u32> p(count);
+    for (u32 i = 0; i < count; ++i) p[i] = i;
+    for (u32 i = count; i-- > 1;) std::swap(p[i], p[r(i + 1)]);
+    return p;
+}
+
+bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    std::vector<const char*> argv;
+    argv.reserve(args.size());
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+}
+
+struct World {
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    test::NullTextureManager textures;
+};
+
+// Index of a named library material (the test fails when the bench did not create it).
+u32 libraryIndex(const GpuScene& scene, const std::string& name) {
+    const std::optional<u32> index = scene.findMaterial(name);
+    REQUIRE_MESSAGE(index.has_value(), name);
+    return index.value_or(0);
+}
+
+// SceneStore slots of the blended instances in creation order; true when they increase strictly.
+bool slotsFollowCreation(World& w, const TransparencyValidation& bench) {
+    w.store.sync(w.ecs, w.scene);
+    u32 previous = 0;
+    bool first = true;
+    for (EntityID e : bench.blended()) {
+        const u32 slot = w.store.slotOf(e);
+        REQUIRE(slot != ~0u);
+        if (!first && slot <= previous) return false;
+        previous = slot;
+        first = false;
+    }
+    return true;
+}
+
+} // namespace
+
+TEST_CASE("F16 04: the bench lists exactly the ten declared names, a separate class from the material and transmission scenarios") {
+    const auto names = TransparencyValidation::scenarios();
+    REQUIRE(names.size() == 10);
+    for (size_t i = 0; i < names.size(); ++i) {
+        CHECK(names[i] == kNames[i]);
+        CHECK(TransparencyValidation::validScenario(kNames[i]));
+        CHECK_FALSE(MaterialValidation::validScenario(kNames[i]));
+        CHECK_FALSE(TransmissionValidation::validScenario(kNames[i]));
+        CHECK(TransparencyValidation::environmentRadiance(kNames[i]) == 0.0f);
+        CHECK(MaterialValidation::environmentRadiance(kNames[i]) == 0.0f);
+        CHECK(TransparencyValidation::toggleTarget(kNames[i]).empty());
+    }
+    CHECK_FALSE(TransparencyValidation::validScenario("base-grid-sun"));
+    CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
+    CHECK_FALSE(TransparencyValidation::validScenario("oit-test-environment")); // only while a ScopedTestEnvironment is alive
+    CHECK_THROWS(TransparencyValidation{"unknown"});
+    CHECK(MaterialValidation::scenarios().size() == 95); // the material bench is unchanged
+}
+
+TEST_CASE("F16 04: name[/key=value] fields are parsed, unknown or misplaced fields refused") {
+    for (const char* ok : {"oit-quads/order=sorted", "oit-quads/order=front", "oit-absorbers/order=sorted", "oit-absorbers/order=front",
+                           "oit-planes-4/dup=1", "oit-planes-4/bg=1", "oit-planes-4/light=1", "oit-planes-1/light=1", "oit-planes-4/light=1/bg=1",
+                           "oit-planes-4/bg=1/light=1", "oit-occluded/bg=1", "oit-occluded/dup=1", "oit-backdrop/bg=1", "oit-quads/bg=1"}) {
+        CAPTURE(ok);
+        CHECK(TransparencyValidation::validScenario(ok));
+    }
+    for (const char* bad : {"oit-planes-6/light=1", "oit-planes-8/light=1", "oit-quads/light=1", "oit-occluded/light=1", "oit-planes-4/order=sorted",
+                            "oit-quads/dup=1", "oit-planes-4/dup=0", "oit-planes-4/dup=1/dup=1", "oit-planes-4/", "oit-planes-4/foo=1",
+                            "oit-planes-4/dup", "oit-planes-4//dup=1", "oit-quads/order=back", "oit-quads/order=sorted/order=front", "oit-planes-5/bg=1",
+                            "oit-backdrop/dup=1"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(TransparencyValidation::validScenario(bad));
+        CHECK_THROWS(TransparencyValidation::spec(bad));
+    }
+    const TransparencyScenarioSpec s = TransparencyValidation::spec("oit-planes-4/dup=1/bg=1");
+    CHECK(s.base == "oit-planes-4");
+    CHECK(s.planes == 4);
+    CHECK(s.dup);
+    CHECK(s.bg);
+    CHECK_FALSE(s.light);
+    CHECK(s.planeHalfExtent == 20.0f);
+}
+
+TEST_CASE("F16 04: the plane table is the ticket's, and every rig lists what the ticket says") {
+    const auto table = TransparencyValidation::planeTable();
+    REQUIRE(table.size() == 8);
+    for (size_t i = 0; i < 8; ++i) {
+        CAPTURE(i);
+        for (int c = 0; c < 3; ++c) CHECK(table[i].colour[c] == kTable[i].colour[c]);
+        CHECK(table[i].alpha == kTable[i].alpha);
+        CHECK(table[i].yawDegrees == kTable[i].yaw);
+        CHECK(table[i].pitchDegrees == kTable[i].pitch);
+    }
+    struct Row {
+        const char* name;
+        u32 planes, quads;
+        bool absorbers, occluder;
+    };
+    for (const Row& r : {Row{"oit-backdrop", 0, 0, false, false}, Row{"oit-planes-1", 1, 0, false, false}, Row{"oit-planes-2", 2, 0, false, false},
+                         Row{"oit-planes-3", 3, 0, false, false}, Row{"oit-planes-4", 4, 0, false, false}, Row{"oit-planes-6", 6, 0, false, false},
+                         Row{"oit-planes-8", 8, 0, false, false}, Row{"oit-quads", 0, 64, false, false}, Row{"oit-absorbers", 0, 32, true, false},
+                         Row{"oit-occluded", 4, 0, false, true}}) {
+        CAPTURE(r.name);
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(r.name);
+        CHECK(s.planes == r.planes);
+        CHECK(s.quads == r.quads);
+        CHECK(s.absorbers == r.absorbers);
+        CHECK(s.occluder == r.occluder);
+        CHECK(s.environment == 0.0f);
+        CHECK(s.pointLights.empty());
+        CHECK(TransparencyValidation::listing(s).size() == r.planes + r.quads);
+    }
+    CHECK(TransparencyValidation::listing(TransparencyValidation::spec("oit-planes-4/dup=1")) == std::vector<u32>{0, 1, 2, 3, 0});
+    CHECK(TransparencyValidation::listing(TransparencyValidation::spec("oit-planes-4/bg=1")).empty());
+    // The camera and the image: 1280x720, (0, 1, 5) looking at (0, 1, 0), 60 degrees; the backdrop at view depth 8 m, 44 x 24 cells of 0.4 m.
+    CHECK(TransparencyValidation::ImageWidth == 1280);
+    CHECK(TransparencyValidation::ImageHeight == 720);
+    CHECK(TransparencyValidation::FovDegrees == 60.0f);
+    CHECK(TransparencyValidation::CameraZ - TransparencyValidation::BackdropZ == 8.0f);
+    CHECK(TransparencyValidation::CheckerColumns == 44);
+    CHECK(TransparencyValidation::CheckerRows == 24);
+    CHECK(TransparencyValidation::CellSize == 0.4f);
+    CHECK(TransparencyValidation::backdropColour(0, 0) == glm::vec3(0.75f, 0.25f, 0.125f));
+    CHECK(TransparencyValidation::backdropColour(1, 0) == glm::vec3(0.125f, 0.25f, 1.0f));
+    CHECK(TransparencyValidation::backdropColour(1, 1) == glm::vec3(0.75f, 0.25f, 0.125f));
+    const TransparencyQuad o = TransparencyValidation::occluderQuad();
+    CHECK(o.x0 == 320);
+    CHECK(o.y0 == 160);
+    CHECK(o.x1 == 960);
+    CHECK(o.y1 == 560);
+    CHECK(o.distance == 4.5f);
+    CHECK(o.colour == glm::vec3(0.5f));
+}
+
+TEST_CASE("F16 04: the generated quads reproduce Q0, Q1 and the fragment statistics of the ticket; seed 8 does not reproduce Q0") {
+    const std::vector<TransparencyQuad> quads = TransparencyValidation::generateQuads(7);
+    REQUIRE(quads.size() == 64);
+    CHECK(quads[0].x0 == 512);
+    CHECK(quads[0].y0 == 192);
+    CHECK(quads[0].x1 == 608);
+    CHECK(quads[0].y1 == 416);
+    CHECK(quads[0].alpha == 0.0625f);
+    CHECK(quads[0].distance == doctest::Approx(5.35).epsilon(1e-6));
+    CHECK(quads[1].x0 == 432);
+    CHECK(quads[1].y0 == 144);
+    CHECK(quads[1].x1 == 928);
+    CHECK(quads[1].y1 == 464);
+    CHECK(quads[1].alpha == 0.5625f);
+    CHECK(quads[1].distance == doctest::Approx(4.05).epsilon(1e-6));
+    // Negative control: another seed is another stream.
+    const std::vector<TransparencyQuad> other = TransparencyValidation::generateQuads(8);
+    CHECK_FALSE((other[0].x0 == 512 && other[0].y0 == 192 && other[0].x1 == 608 && other[0].y1 == 416 && other[0].alpha == 0.0625f));
+    for (const TransparencyQuad& q : quads) {
+        CHECK(q.x0 % 16 == 0);
+        CHECK(q.y0 % 16 == 0);
+        CHECK(q.x1 % 16 == 0);
+        CHECK(q.y1 % 16 == 0);
+        CHECK(q.x1 > q.x0);
+        CHECK(q.y1 > q.y0);
+        CHECK(q.x1 <= 1280);
+        CHECK(q.y1 <= 720);
+        for (float c : {q.colour.x, q.colour.y, q.colour.z}) CHECK((c >= 1.0f / 16.0f && c <= 63.0f / 16.0f));
+        CHECK((q.alpha >= 1.0f / 16.0f && q.alpha <= 15.0f / 16.0f));
+        CHECK((q.distance >= 3.0f && q.distance <= 3.0f + 0.05f * 63.0f + 1e-4f));
+    }
+    // The distances are the permutation of 3.0 + 0.05 k.
+    std::vector<int> seen(64, 0);
+    for (const TransparencyQuad& q : quads) seen[static_cast<size_t>(std::lround((q.distance - 3.0f) / 0.05f))] += 1;
+    for (int n : seen) CHECK(n == 1);
+    // At most 15 fragments per pixel, 43.6 % of the pixels above 4, 88.2 % covered; the first 32 quads give at most 8 with 10.1 % above 4.
+    const QuadStats all = analyseQuads(quads, 64), half = analyseQuads(quads, 32);
+    CHECK(all.maxCount <= 15);
+    CHECK(std::lround(1000.0 * double(all.above4) / 921600.0) == 436);
+    CHECK(std::lround(1000.0 * double(all.covered) / 921600.0) == 882);
+    CHECK(half.maxCount <= 8);
+    CHECK(std::lround(1000.0 * double(half.above4) / 921600.0) == 101);
+    // The world rectangle of a pixel rectangle: m = 2 d tan(fov / 2) / 720, X = (x - 640) m, Y = 1 - (y - 360) m, Z = 5 - d.
+    const TransparencyValidation::WorldRect r = TransparencyValidation::quadWorldRect(quads[1]);
+    const double m = 2.0 * 4.05 * std::tan(30.0 * 3.14159265358979323846 / 180.0) / 720.0;
+    CHECK(r.centre.x == doctest::Approx(0.5 * ((432 - 640) + (928 - 640)) * m).epsilon(1e-5));
+    CHECK(r.centre.y == doctest::Approx(1.0 - 0.5 * ((144 - 360) + (464 - 360)) * m).epsilon(1e-5));
+    CHECK(r.centre.z == doctest::Approx(5.0 - 4.05).epsilon(1e-5));
+    CHECK(r.size.x == doctest::Approx((928 - 432) * m).epsilon(1e-5));
+    CHECK(r.size.y == doctest::Approx((464 - 144) * m).epsilon(1e-5));
+}
+
+TEST_CASE("F16 04: plane coverage, fragment counts and tie bands equal the ticket's numbers (recomputed in double precision)") {
+    struct Row {
+        u32 count;
+        u64 covered;
+        u32 minCount, maxCount;
+        u64 tie, tieBackdrop;
+    };
+    // Rows: planes, covered pixels, minimum / maximum fragments over all pixels, tie-band pixels, plane-backdrop tie pixels.
+    for (const Row& row : {Row{1, 821520, 0, 1, 0, 0}, Row{2, 921600, 1, 2, 0, 0}, Row{3, 921600, 1, 3, 36, 0}, Row{4, 921600, 2, 4, 36, 0},
+                           Row{6, 921600, 5, 6, 188, 0}, Row{8, 921600, 5, 8, 370, 8}}) {
+        CAPTURE(row.count);
+        const RigStats s = analysePlanes(planes(row.count, 20.0));
+        CHECK(s.covered == row.covered);
+        CHECK(s.maxCount == row.maxCount);
+        CHECK(s.tie == row.tie);
+        CHECK(s.tieBackdrop == row.tieBackdrop);
+        if (row.count == 1) CHECK(s.hist[1] == 821520); // 100 080 px on the far side are behind the backdrop
+        if (row.count >= 6) CHECK(s.minCount >= 5);      // overflow everywhere
+        if (row.count <= 4) CHECK(s.exactTie == 0);      // float32 exact-tie candidates (two depths within 2^-22 relative)
+    }
+    // P0 and P1 cover 821 520 px, P6 and P7 752 400 px, P2 to P5 the whole screen.
+    CHECK(analysePlanes({planeD(+25, 0, 20)}).covered == 821520);
+    CHECK(analysePlanes({planeD(-25, 0, 20)}).covered == 821520);
+    CHECK(analysePlanes({planeD(+30, -8, 20)}).covered == 752400);
+    CHECK(analysePlanes({planeD(-30, +8, 20)}).covered == 752400);
+    for (int i = 2; i <= 5; ++i) CHECK(analysePlanes({planeD(kTable[i].yaw, kTable[i].pitch, 20)}).covered == 921600);
+}
+
+TEST_CASE("F16 04: the lit variant covers 308 408 px, one point light, no segment from the light to the backdrop crosses a plane") {
+    const TransparencyScenarioSpec s = TransparencyValidation::spec("oit-planes-4/light=1");
+    CHECK(s.light);
+    CHECK(s.planeHalfExtent == 2.0f);
+    REQUIRE(s.pointLights.size() == 1);
+    CHECK(s.pointLights[0].position == glm::vec3(0.0f, 1.0f, -1.5f));
+    CHECK(s.pointLights[0].intensity == 20.0f);
+    CHECK(s.pointLights[0].range == 100.0f);
+    CHECK(s.environment == 0.0f);
+    const std::vector<PlaneD> lit = planes(4, 2.0);
+    const RigStats stats = analysePlanes(lit);
+    CHECK(stats.covered == 308408);
+    CHECK(stats.hist[1] == 24944);
+    CHECK(stats.hist[2] == 70684);
+    CHECK(stats.hist[3] == 53748);
+    CHECK(stats.hist[4] == 159032);
+
+    // The segment test: from the light to every backdrop pixel centre against the four plane quads.
+    const dvec3 light(0.0, 1.0, -1.5);
+    auto crossings = [&](const std::vector<PlaneD>& set) {
+        u64 found = 0;
+        for (u32 y = 0; y < 720; ++y)
+            for (u32 x = 0; x < 1280; ++x) {
+                const dvec3 backdropPoint = camera() + 8.0 * pixelDirection(x, y);
+                const dvec3 d = backdropPoint - light;
+                for (const PlaneD& p : set) {
+                    const double denominator = glm::dot(p.n, d);
+                    if (denominator == 0.0) continue;
+                    const double t = glm::dot(p.n, centre() - light) / denominator;
+                    if (!(t > 0.0 && t < 1.0)) continue;
+                    const dvec3 q = light + t * d - centre();
+                    if (std::abs(glm::dot(p.u, q)) <= p.half && std::abs(glm::dot(p.v, q)) <= p.half) {
+                        ++found;
+                        break;
+                    }
+                }
+            }
+        return found;
+    };
+    CHECK(crossings(lit) == 0);
+    // Negative control: with the half extent left at 20 m the planes P0 / P1 pass in front of the backdrop and cross the segments.
+    CHECK(crossings(planes(4, 20.0)) > 0);
+    // Every plane point has z >= -0.845 m and the light lies behind the viewer-facing side (N.L < 0 on every plane point).
+    for (const PlaneD& p : lit) {
+        for (double a : {-p.half, p.half})
+            for (double b : {-p.half, p.half}) {
+                const dvec3 point = centre() + a * p.u + b * p.v;
+                CHECK(point.z >= -0.8453);
+                const dvec3 facing = p.n.z > 0.0 ? p.n : -p.n;
+                CHECK(glm::dot(facing, light - point) < 0.0);
+            }
+    }
+    // The backdrop faces the light everywhere: the light (z = -1.5) is on the camera side of the backdrop plane (z = -3).
+    CHECK(-1.5 > -3.0);
+}
+
+TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND on the blended records; the lit variant keeps the base colour") {
+    {
+        World w;
+        TransparencyValidation bench("oit-planes-2");
+        bench.setup(w.ecs, w.scene, w.textures);
+        const u32 plane0 = libraryIndex(w.scene, "oit-plane-0"), plane1 = libraryIndex(w.scene, "oit-plane-1"), back = libraryIndex(w.scene, "oit-backdrop-a");
+        const GPUMaterial& g = w.scene.materials()[plane0];
+        CHECK(g.baseColor[0] == 0.0f);
+        CHECK(g.baseColor[1] == 0.0f);
+        CHECK(g.baseColor[2] == 0.0f);
+        CHECK(g.baseColor[3] == 0.25f);
+        CHECK(g.emissive[0] == 4.0f);
+        CHECK(g.emissive[1] == 0.5f);
+        CHECK(g.emissive[2] == 0.25f);
+        CHECK((g.flags & MATERIAL_FLAG_UNLIT) != 0);
+        CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
+        CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
+        CHECK(w.scene.materials()[plane1].baseColor[3] == 0.5f);
+        const GPUMaterial& b = w.scene.materials()[back];
+        CHECK((b.flags & MATERIAL_FLAG_UNLIT) != 0);
+        CHECK((b.flags & MATERIAL_FLAG_BLEND) == 0);
+        CHECK((b.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
+        CHECK(b.baseColor[3] == 1.0f);
+        CHECK(b.emissive[0] == 0.75f);
+        CHECK(w.scene.materialDescriptions()[plane0].base.unlit);
+        CHECK(bench.blended().size() == 2);
+        CHECK(bench.backdrop().size() == 44 * 24);
+        bench.teardown(w.ecs, w.scene);
+        CHECK(bench.blended().empty());
+    }
+    {
+        World w;
+        TransparencyValidation bench("oit-planes-4/light=1");
+        bench.setup(w.ecs, w.scene, w.textures);
+        const GPUMaterial& g = w.scene.materials()[libraryIndex(w.scene, "oit-plane-0")];
+        CHECK(g.baseColor[0] == 1.0f); // 4 / 4
+        CHECK(g.baseColor[1] == 0.125f);
+        CHECK(g.baseColor[2] == 0.0625f);
+        CHECK(g.baseColor[3] == 0.25f);
+        CHECK(g.emissive[0] == 0.0f);
+        CHECK(g.roughness == 1.0f);
+        CHECK(g.metallic == 0.0f);
+        CHECK((g.flags & MATERIAL_FLAG_UNLIT) == 0);
+        CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
+        CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
+        const GPUMaterial& b = w.scene.materials()[libraryIndex(w.scene, "oit-backdrop-a")];
+        CHECK(b.baseColor[0] == 0.75f);
+        CHECK(b.baseColor[1] == 0.25f);
+        CHECK(b.baseColor[2] == 0.125f);
+        CHECK((b.flags & MATERIAL_FLAG_UNLIT) == 0);
+        CHECK((b.flags & MATERIAL_FLAG_BLEND) == 0);
+        // One point light, created after every instance; it takes no SceneStore slot, so the slot order of the planes is unchanged.
+        REQUIRE(bench.pointLight() != INVALID_ENTITY);
+        CHECK(bench.pointLight() > bench.blended().back());
+        const LightComponent& light = w.ecs.getComponent<LightComponent>(bench.pointLight());
+        CHECK(light.type == LightType::Point);
+        CHECK(light.intensity == 20.0f);
+        CHECK(light.range == 100.0f);
+        CHECK(slotsFollowCreation(w, bench));
+        CHECK(w.store.slotOf(bench.pointLight()) == ~0u);
+        // The plane scale is the 2 m half extent.
+        const TransformComponent& t = w.ecs.getComponent<TransformComponent>(bench.blended()[0]);
+        CHECK(t.scale.x == 4.0f);
+        CHECK(t.scale.y == 4.0f);
+    }
+    {
+        World w; // an unlit rig: planes of half extent 20 m, no light
+        TransparencyValidation bench("oit-planes-4");
+        bench.setup(w.ecs, w.scene, w.textures);
+        CHECK(bench.pointLight() == INVALID_ENTITY);
+        CHECK(w.ecs.getComponent<TransformComponent>(bench.blended()[0]).scale.x == 40.0f);
+    }
+}
+
+TEST_CASE("F16 04: the blended instances of a rig share one mesh and their SceneStore slots follow the creation order of every --debug-oit-order") {
+    std::vector<OitOrder> orders = {{OitOrderKind::Forward, 0}, {OitOrderKind::Reversed, 0}};
+    for (u32 seed = 1; seed <= 5; ++seed) orders.push_back({OitOrderKind::Shuffle, seed});
+    for (const OitOrder& order : orders) {
+        CAPTURE(static_cast<int>(order.kind));
+        CAPTURE(order.seed);
+        World w;
+        TransparencyValidation bench("oit-planes-4", order);
+        bench.setup(w.ecs, w.scene, w.textures);
+        // The creation order is the permutation of the ticket's generator, computed by a second implementation here.
+        std::vector<u32> expected = {0, 1, 2, 3};
+        if (order.kind == OitOrderKind::Reversed) expected = {3, 2, 1, 0};
+        if (order.kind == OitOrderKind::Shuffle) {
+            const std::vector<u32> p = shuffled(4, order.seed);
+            expected = {p[0], p[1], p[2], p[3]};
+        }
+        const std::span<const u32> listing = bench.blendedListing();
+        REQUIRE(listing.size() == 4);
+        for (size_t i = 0; i < 4; ++i) CHECK(listing[i] == expected[i]);
+        CHECK(slotsFollowCreation(w, bench));
+        for (EntityID e : bench.blended()) CHECK(w.ecs.getComponent<MeshInstanceComponent>(e).meshHandle == bench.meshHandle());
+    }
+    // Negative control: P2 on a second mesh lands in another bucket and breaks the creation order (forward and reversed).
+    for (const OitOrder& order : {OitOrder{OitOrderKind::Forward, 0}, OitOrder{OitOrderKind::Reversed, 0}}) {
+        World w;
+        TransparencyValidation bench("oit-planes-4", order);
+        bench.setup(w.ecs, w.scene, w.textures);
+        const MeshData quad = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
+        const u32 second = w.scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);
+        for (size_t i = 0; i < bench.blended().size(); ++i)
+            if (bench.blendedListing()[i] == 2) w.ecs.getComponent<MeshInstanceComponent>(bench.blended()[i]).meshHandle = second;
+        CHECK_FALSE(slotsFollowCreation(w, bench));
+    }
+    // The duplicated P0 is a fifth instance (P0 twice), still one bucket.
+    World w;
+    TransparencyValidation dup("oit-planes-4/dup=1", {OitOrderKind::Reversed, 0});
+    dup.setup(w.ecs, w.scene, w.textures);
+    CHECK(dup.blended().size() == 5);
+    CHECK(slotsFollowCreation(w, dup));
+}
+
+TEST_CASE("F16 04: the quad rigs create the listing back to front (sorted), front to back (front) or as generated") {
+    const std::vector<TransparencyQuad> quads = TransparencyValidation::generateQuads(7);
+    auto distances = [&](const char* name) {
+        std::vector<float> d;
+        for (u32 i : TransparencyValidation::listing(TransparencyValidation::spec(name))) d.push_back(quads[i].distance);
+        return d;
+    };
+    const std::vector<float> generated = distances("oit-quads"), sorted = distances("oit-quads/order=sorted"), front = distances("oit-quads/order=front");
+    REQUIRE(generated.size() == 64);
+    CHECK_FALSE(std::is_sorted(generated.begin(), generated.end()));
+    CHECK_FALSE(std::is_sorted(generated.begin(), generated.end(), std::greater<float>()));
+    CHECK(std::is_sorted(sorted.begin(), sorted.end(), std::greater<float>()));
+    CHECK(std::is_sorted(front.begin(), front.end()));
+    CHECK(distances("oit-absorbers").size() == 32);
+    CHECK(distances("oit-absorbers/order=sorted").size() == 32);
+    // The absorbers have colour 0 (alpha kept) and are Q0..Q31.
+    World w;
+    TransparencyValidation bench("oit-absorbers");
+    bench.setup(w.ecs, w.scene, w.textures);
+    CHECK(bench.blended().size() == 32);
+    const GPUMaterial& g = w.scene.materials()[libraryIndex(w.scene, "oit-quad-0")];
+    CHECK(g.emissive[0] == 0.0f);
+    CHECK(g.emissive[1] == 0.0f);
+    CHECK(g.emissive[2] == 0.0f);
+    CHECK(g.baseColor[3] == 0.0625f);
+    CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
+}
+
+TEST_CASE("F16 04: oit-occluded adds the opaque quad and /bg=1 omits every blended primitive") {
+    World w;
+    TransparencyValidation bench("oit-occluded");
+    bench.setup(w.ecs, w.scene, w.textures);
+    REQUIRE(bench.occluder() != INVALID_ENTITY);
+    CHECK(bench.blended().size() == 4);
+    const GPUMaterial& g = w.scene.materials()[libraryIndex(w.scene, "oit-occluder")];
+    CHECK((g.flags & MATERIAL_FLAG_BLEND) == 0);
+    CHECK(g.emissive[0] == 0.5f);
+    CHECK(g.baseColor[3] == 1.0f);
+    World bgWorld;
+    TransparencyValidation bg("oit-occluded/bg=1");
+    bg.setup(bgWorld.ecs, bgWorld.scene, bgWorld.textures);
+    CHECK(bg.blended().empty());
+    CHECK(bg.occluder() != INVALID_ENTITY);
+    CHECK(bg.backdrop().size() == 44 * 24);
+}
+
+TEST_CASE("F16 04: environment rule (R11), a rig declaring an environment refuses --reflections off with --lighting-denoise off") {
+    CHECK(MaterialValidation::environmentRadiance("oit-planes-4") == 0.0f);
+    {
+        LaunchOptions o;
+        std::string error;
+        const bool ok = parseArgs({"--bench", "2", "--material-scenario", "oit-planes-4", "--reflections", "off", "--lighting-denoise", "off"}, o, error);
+        CAPTURE(error);
+        CHECK(ok);
+    }
+    {
+        TransparencyValidation::ScopedTestEnvironment guard(0.5f);
+        CHECK(TransparencyValidation::validScenario("oit-test-environment"));
+        CHECK(TransparencyValidation::scenarios().size() == 10); // the test rig is not one of the ten
+        CHECK(TransparencyValidation::environmentRadiance("oit-test-environment") == 0.5f);
+        CHECK(MaterialValidation::environmentRadiance("oit-test-environment") == 0.5f);
+        LaunchOptions refused;
+        std::string error;
+        CHECK_FALSE(parseArgs({"--bench", "2", "--material-scenario", "oit-test-environment", "--reflections", "off", "--lighting-denoise", "off"}, refused, error));
+        CHECK(error.find("--lighting-denoise custom") != std::string::npos);
+        LaunchOptions accepted;
+        error.clear();
+        const bool ok = parseArgs({"--scene", "procedural", "--bench", "2", "--material-scenario", "oit-test-environment", "--render-path", "visibility",
+                                   "--lighting", "clustered", "--rt", "on", "--reflections", "off", "--lighting-denoise", "custom"},
+                                  accepted, error);
+        CAPTURE(error);
+        CHECK(ok);
+        // Negative control: the same chain without the TransparencyValidation line reports 0 for the rig, so the launcher rule
+        // (environment > 0) would accept --lighting-denoise off (the test above fails).
+        auto chainWithoutTransparency = [](std::string_view s) {
+            if (TransmissionValidation::validScenario(s)) return TransmissionValidation::environmentRadiance(s);
+            return MaterialValidation::validScenario(s) ? MaterialValidation::spec(s).environment : 0.0f;
+        };
+        CHECK(chainWithoutTransparency("oit-test-environment") == 0.0f);
+    }
+    CHECK_FALSE(TransparencyValidation::validScenario("oit-test-environment"));
+    // An F15 transmission scenario (environment 0.5) behaves as before.
+    LaunchOptions o;
+    std::string error;
+    CHECK_FALSE(parseArgs({"--bench", "2", "--material-scenario", "transmission-rtoff", "--reflections", "off", "--lighting-denoise", "off"}, o, error));
+    CHECK(error.find("--lighting-denoise custom") != std::string::npos);
+    LaunchOptions ok;
+    error.clear();
+    const bool accepted = parseArgs({"--scene", "procedural", "--bench", "2", "--material-scenario", "transmission-rtoff", "--render-path", "visibility",
+                                     "--lighting", "clustered", "--rt", "on", "--reflections", "off", "--lighting-denoise", "custom"},
+                                    ok, error);
+    CAPTURE(error);
+    CHECK(accepted);
+}
+
+namespace {
+// The keys of every tools/f16_keys/*.py between `# f16-keys begin` and `# f16-keys end`: (name, kind, scene or empty).
+struct RunnerKey {
+    std::string name, kind, scene;
+};
+std::vector<RunnerKey> runnerKeys() {
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(std::string(PHOSPHOR_SOURCE_DIR) + "/tools/f16_keys"))
+        if (entry.path().extension() == ".py") files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
+    std::vector<RunnerKey> keys;
+    const std::regex line(R"re(^\s*"([^"]+)": \{.*"kind": "([a-z0-9-]+)".*"scene": (None|"([^"]*)"))re");
+    for (const auto& file : files) {
+        std::ifstream in(file);
+        std::string text;
+        bool inside = false;
+        while (std::getline(in, text)) {
+            if (text.rfind("# f16-keys begin", 0) == 0) inside = true;
+            else if (text.rfind("# f16-keys end", 0) == 0) inside = false;
+            else if (inside) {
+                std::smatch m;
+                if (std::regex_search(text, m, line)) keys.push_back({m[1], m[2], m[4].matched ? m[4].str() : std::string()});
+            }
+        }
+    }
+    return keys;
+}
+} // namespace
+
+TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list the same OIT scenes") {
+    const std::vector<RunnerKey> keys = runnerKeys();
+    REQUIRE(keys.size() > 60); // every key of the 39 ids and the pending rows is one line of the registry
+    std::set<std::string> runnerBases, benchBases;
+    for (const std::string_view name : TransparencyValidation::scenarios()) benchBases.insert(std::string(name));
+    size_t withScene = 0;
+    for (const RunnerKey& key : keys) {
+        // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
+        if (key.kind == "ctest" || key.kind == "script" || key.kind == "absence" || key.kind == "gltf-scene" || key.kind == "clip" ||
+            key.kind == "pending" || key.name.rfind("pending:", 0) == 0 || key.name.rfind("cost-", 0) == 0)
+            continue;
+        if (key.scene.empty()) continue; // no bench scene yet ("scene": None): listed, never captured
+        CAPTURE(key.name);
+        CAPTURE(key.scene);
+        CHECK(TransparencyValidation::validScenario(key.scene)); // `/k=v` forms resolve; the `@variant` of a key name is not part of a scene
+        runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
+        ++withScene;
+    }
+    CHECK(withScene == 25); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures
+    CHECK(runnerBases == benchBases);
+    // Negative control: a runner scene the bench does not know is not valid.
+    CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
+    CHECK(runnerBases.count("oit-planes-5") == 0);
+}

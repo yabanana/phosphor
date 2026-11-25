@@ -143,6 +143,7 @@ add_library(phosphor_core STATIC
     src/testbench/lighting_validation.cpp
     src/testbench/material_validation.cpp
     src/testbench/transmission_validation.cpp
+    src/testbench/transparency_validation.cpp
     src/testbench/transmissive_shadow_validation.cpp
     src/testbench/glass_receiver_validation.cpp
     src/testbench/chess_fixture.cpp
