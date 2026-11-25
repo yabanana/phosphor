@@ -22,13 +22,16 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <regex>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -841,4 +844,239 @@ TEST_CASE("F16 32 l: the order dump") {
     CHECK_FALSE(writeParticleOrderDump((blocker / "sub").string(), "order-9", words, failure));
     CHECK(failure.rfind("cannot create ", 0) == 0);
     fs::remove_all(folder);
+}
+
+// ---- d: the kernel text ---------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string readFile(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// Local copy of 31b's stripper: removes comments, string and character literals and preprocessor lines.
+std::string stripNonCode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool   lineStart = true;
+    size_t i = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+            lineStart = false;
+            if (c == '#') {
+                while (i < s.size() && s[i] != '\n') {
+                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
+                    ++i;
+                }
+                continue;
+            }
+        }
+        if (c == '\n') {
+            out += c;
+            lineStart = true;
+            ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
+                if (s[i] == '\n') out += '\n';
+                ++i;
+            }
+            i += 2;
+            out += ' ';
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            while (i < s.size() && s[i] != c) {
+                if (s[i] == '\\') ++i;
+                ++i;
+            }
+            ++i;
+            out += ' ';
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+std::vector<std::string> identifiers(const std::string& code) {
+    std::vector<std::string> ids;
+    std::string              current;
+    for (const char c : code) {
+        if (isIdentChar(c)) {
+            current += c;
+        } else if (!current.empty()) {
+            ids.push_back(current);
+            current.clear();
+        }
+    }
+    if (!current.empty()) ids.push_back(current);
+    return ids;
+}
+
+std::string collapse(const std::string& s) {
+    std::string out;
+    bool        space = false;
+    for (const char c : s) {
+        if (std::isspace(static_cast<unsigned char>(c)) != 0) {
+            space = !out.empty();
+            continue;
+        }
+        if (space) out += ' ';
+        space = false;
+        out += c;
+    }
+    return out;
+}
+
+// The stripped, collapsed text from the first `kernel void` to the end.
+std::string kernelText(const std::string& source) {
+    const std::string code = stripNonCode(source);
+    const size_t      at = code.find("kernel void");
+    return at == std::string::npos ? std::string() : collapse(code.substr(at));
+}
+
+// The pinned text of brief 32 item 3 (comments omitted: the comparison is on the stripped code).
+constexpr const char* kPinned = R"METAL(
+kernel void particle_order_clear(constant GPUParticleParams& p [[buffer(0)]], device uint* hist [[buffer(6)]],
+                                 device uint* header [[buffer(7)]], uint tid [[thread_position_in_grid]]) {
+    const uint groupCount = (p.capacity + PARTICLE_STEP_GROUP - 1u) >> PARTICLE_STEP_GROUP_SHIFT;
+    if (tid < groupCount * PARTICLE_SORT_SLICES) hist[tid] = 0u;
+    if (tid == 0u) {
+        header[PARTICLE_ORDER_HEADER_MIN] = 0xffffffffu;
+        header[PARTICLE_ORDER_HEADER_MAX] = 0u;
+    }
+}
+
+kernel void particle_order_keys(constant GPUParticleParams& p [[buffer(0)]], const device GPUParticle* pool [[buffer(1)]],
+                                const device uint* state [[buffer(2)]], device uint* keys [[buffer(4)]],
+                                device atomic_uint* header [[buffer(7)]], uint tid [[thread_position_in_grid]],
+                                uint lane [[thread_index_in_simdgroup]]) {
+    const uint alive = min(state[PARTICLE_STATE_ALIVE], p.capacity);
+    const bool valid = tid < alive;
+    const uint key   = valid ? particleOrderKey(pool[tid], p) : 0u;
+    if (valid) keys[tid] = key;
+    const uint lo = simd_min(valid ? key : 0xffffffffu);
+    const uint hi = simd_max(valid ? key : 0u);
+    if (lane == 0u && lo <= hi) {
+        atomic_fetch_min_explicit(&header[PARTICLE_ORDER_HEADER_MIN], lo, memory_order_relaxed);
+        atomic_fetch_max_explicit(&header[PARTICLE_ORDER_HEADER_MAX], hi, memory_order_relaxed);
+    }
+}
+
+kernel void particle_order_count(constant GPUParticleParams& p [[buffer(0)]], const device uint* state [[buffer(2)]],
+                                 const device uint* keys [[buffer(4)]], device uint* rank [[buffer(5)]],
+                                 device atomic_uint* hist [[buffer(6)]], const device uint* header [[buffer(7)]],
+                                 uint tid [[thread_position_in_grid]], uint gid [[threadgroup_position_in_grid]],
+                                 uint lid [[thread_position_in_threadgroup]]) {
+    threadgroup uint slices[1024];
+    const uint alive  = min(state[PARTICLE_STATE_ALIVE], p.capacity);
+    const uint keyMin = header[PARTICLE_ORDER_HEADER_MIN];
+    const uint shift  = particleSliceShift(keyMin, header[PARTICLE_ORDER_HEADER_MAX], p.sortSlices);
+    const uint s      = tid < alive ? particleSlice(keys[tid], keyMin, shift) : PARTICLE_ORDER_NO_SLICE;
+    slices[lid] = s;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid < alive) {
+        uint r = 0u;
+        for (uint j = 0u; j < lid && j < 1024u; ++j) r += slices[j] == s ? 1u : 0u;
+        rank[tid] = r;
+        atomic_fetch_add_explicit(&hist[gid * PARTICLE_SORT_SLICES + s], 1u, memory_order_relaxed);
+    }
+}
+
+kernel void particle_order_scan(constant GPUParticleParams& p [[buffer(0)]], device uint* hist [[buffer(6)]],
+                                device uint* header [[buffer(7)]], uint t [[thread_position_in_threadgroup]],
+                                uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup uint sums[32];
+    const uint groupCount = (p.capacity + PARTICLE_STEP_GROUP - 1u) >> PARTICLE_STEP_GROUP_SHIFT;
+    const uint s          = PARTICLE_SORT_SLICES - 1u - t;
+    uint total            = 0u;
+    for (uint g = 0u; g < groupCount && g < PARTICLE_MAX_GROUPS; ++g) {
+        const uint h = hist[g * PARTICLE_SORT_SLICES + s];
+        hist[g * PARTICLE_SORT_SLICES + s] = total;
+        total += h;
+    }
+    const uint excl = simd_prefix_exclusive_sum(total);
+    if (lane == 31u) sums[sg] = excl + total;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (sg == 0u) sums[lane] = simd_prefix_exclusive_sum(sums[lane]);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    header[PARTICLE_ORDER_HEADER_BASE + s] = sums[sg] + excl;
+}
+
+kernel void particle_order_write(constant GPUParticleParams& p [[buffer(0)]], const device uint* state [[buffer(2)]],
+                                 device uint* order [[buffer(3)]], const device uint* keys [[buffer(4)]],
+                                 const device uint* rank [[buffer(5)]], const device uint* hist [[buffer(6)]],
+                                 const device uint* header [[buffer(7)]], uint tid [[thread_position_in_grid]],
+                                 uint gid [[threadgroup_position_in_grid]]) {
+    const uint alive = min(state[PARTICLE_STATE_ALIVE], p.capacity);
+    if (tid >= alive) return;
+    const uint keyMin = header[PARTICLE_ORDER_HEADER_MIN];
+    const uint shift  = particleSliceShift(keyMin, header[PARTICLE_ORDER_HEADER_MAX], p.sortSlices);
+    const uint s      = particleSlice(keys[tid], keyMin, shift);
+    const uint pos    = header[PARTICLE_ORDER_HEADER_BASE + s] + hist[gid * PARTICLE_SORT_SLICES + s] + rank[tid];
+    if (pos < alive) order[pos] = tid;
+}
+)METAL";
+
+// Item 3's rules on the stripped file.
+std::vector<std::string> orderViolations(const std::string& source) {
+    const std::string        code = stripNonCode(source);
+    std::vector<std::string> found;
+    if (code.find('/') != std::string::npos) found.emplace_back("operator /");
+    const std::vector<std::string> ids = identifiers(code);
+    for (const char* word : {"float", "half", "double", "fast", "precise", "while", "do"})
+        if (std::find(ids.begin(), ids.end(), word) != ids.end()) found.push_back(std::string("word ") + word);
+    for (const char* field : {"position", "velocity", "age", "lifetime", "size"}) {
+        const std::regex access(std::string("\\.[ \\t\\r\\n]*") + field + "\\b");
+        if (std::regex_search(code, access)) found.push_back(std::string("field .") + field);
+    }
+    if (std::count(ids.begin(), ids.end(), "for") != 2) found.emplace_back("the number of for loops is not 2");
+    std::vector<std::string> names;
+    const std::regex         declaration("kernel[ \\t\\r\\n]+void[ \\t\\r\\n]+([A-Za-z0-9_]+)");
+    for (auto it = std::sregex_iterator(code.begin(), code.end(), declaration); it != std::sregex_iterator(); ++it) names.push_back((*it)[1]);
+    if (names != std::vector<std::string>{"particle_order_clear", "particle_order_keys", "particle_order_count", "particle_order_scan",
+                                          "particle_order_write"})
+        found.emplace_back("the kernel names");
+    // No return before the simd_* calls of keys and scan: every lane reaches them.
+    for (const char* kernel : {"particle_order_keys", "particle_order_scan"}) {
+        const size_t begin = code.find(std::string("kernel void ") + kernel);
+        if (begin == std::string::npos) continue;
+        const size_t end = code.find("kernel void ", begin + 1);
+        const std::string body = code.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
+        const size_t      simd = body.find("simd_");
+        const size_t      ret = body.find("return");
+        if (simd == std::string::npos || (ret != std::string::npos && ret < simd)) found.push_back(std::string("return before simd in ") + kernel);
+    }
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("F16 32 d: the kernel text is the brief's, and obeys the kernel rules") {
+    const std::string source = readFile(fs::path(PHOSPHOR_SOURCE_DIR) / "shaders/particle_order.metal");
+    REQUIRE_FALSE(source.empty());
+    const std::string pinned = collapse(stripNonCode(kPinned));
+    CHECK(kernelText(source) == pinned);
+    const std::vector<std::string> found = orderViolations(source);
+    for (const std::string& violation : found) MESSAGE("shaders/particle_order.metal: " << violation);
+    CHECK(found.empty());
+
+    // Canaries: a changed histogram index, a division and a float are each flagged.
+    std::string        wrongHist = source;
+    const std::string  from = "+ hist[gid * PARTICLE_SORT_SLICES + s] + rank";
+    const size_t       at = wrongHist.find(from);
+    REQUIRE(at != std::string::npos);
+    wrongHist.replace(at, from.size(), "+ hist[s] + rank");
+    CHECK(kernelText(wrongHist) != pinned);
+    CHECK_FALSE(orderViolations(source + "\nstatic uint canary(uint a) { return a / 2u; }\n").empty());
+    CHECK_FALSE(orderViolations(source + "\nstatic float canary;\n").empty());
 }

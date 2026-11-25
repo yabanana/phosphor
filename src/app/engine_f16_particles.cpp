@@ -4,7 +4,9 @@
 #include "platform/metal/particle_passes.h"
 #include "platform/metal/pipeline_cache.h"
 #include "renderer/particle_check.h"
+#include "renderer/particle_order_reference.h"
 #include "renderer/particle_step_control.h"
+#include "scene/camera.h"
 #include "testbench/testbench.h"
 
 #include <cstdio>
@@ -41,6 +43,10 @@ void Engine::prepareF16Particles(u32 slot, u64 frameIndex) {
     if (particles_ && particles_->present()) particles_->prepareFrame(slot, frameIndex);
 }
 
+void Engine::setF16ParticleView(const FrameConstants& constants) {
+    if (particles_) particles_->setOrderView(constants.view, camera_->getNear());
+}
+
 void Engine::bindF16Particles() {
     if (particles_ && particles_->present()) particles_->bindFrame(*graphExecutor_);
 }
@@ -64,13 +70,13 @@ bool Engine::checkF16Particles() {
     const ParticlePasses::CheckOutcome outcome = particles_->check(presentedFrames_);
     if (!outcome.checked) return true; // nothing was stepped this frame: no line
     // stdout: brief 31c's backend and the controls read this line.
-    std::printf("%s\n", formatParticleCheck(outcome.result).c_str());
+    std::printf("%s\n", formatParticleCheckLine(outcome.result, outcome.order).c_str());
     std::fflush(stdout);
     if (!outcome.dumpError.empty()) {
         LOG_ERROR("Particle check: --debug-particles-dump: %s", outcome.dumpError.c_str());
         return false;
     }
-    return outcome.result.pass();
+    return outcome.result.pass() && outcome.order.pass();
 }
 
 void Engine::printF16ParticleSummary() const {
@@ -82,6 +88,8 @@ void Engine::fillF16ParticleReport(ParticlesReport& report) const {
     if (!particles_) return;
     report.checks = particles_->checks();
     report.checkFailures = particles_->checkFailures();
+    report.sorted = particles_->orderRan();
+    report.slices = report.sorted ? PARTICLE_SORT_SLICES : 0u; // ticket 32
     const ParticleStepControl::Totals t = particles_->totals();
     report.aliveLast = t.aliveLast;
     report.spawnedTotal = t.spawnedTotal;
