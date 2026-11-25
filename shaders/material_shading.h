@@ -4,6 +4,9 @@
 #include "materials/exact_pragma_on.h"
 #include "renderer/lobe_guide_pack.h"
 #include "renderer/layer_blend.h"
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal module only (shaders/material_passes_decals.metal)
+#include "renderer/decal_apply.h"
+#endif
 #include "materials/exact_pragma_off.h"
 #include "pipeline/forward_variants.generated.metal.h"
 using namespace metal;
@@ -715,6 +718,9 @@ static LayerFeatureResult resolveLayerFeatures(GPUMaterialExt3 e3, const device 
     return r;
 }
 
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the parameter hook of shadeSurface (decal module only)
+#include "decal_hook.h"
+#endif
 static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &frame, const device GPUMaterial *materials,
                                   const device GPULight *lights, const device TextureHandle *textures,
                                   bool alphaTest = true, float3 sunVisibility = float3(1.0f), uint shadowLight = ~0u,
@@ -808,6 +814,9 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
                 activeBits &= ~MATERIAL_FEATURE_CLEARCOAT;
         }
     }
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)
+    if (kDecals != 0u && in.instanceSlot != ~0u) applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);
+#endif
 
     // F15.1: KHR_materials_ior + KHR_materials_specular.  Compiled only when the scene's feature
     // union has the bit (kMaterialFeatures, undefined => 0) and run only for materials that carry it.

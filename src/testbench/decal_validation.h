@@ -26,6 +26,17 @@ namespace phosphor {
 //   cost-decals        the budget room (floor, back wall, two side walls, a sun) and 64 decals of 1.0264 x 0.57735 m on the back wall
 //                      covering 25 % of a 1920 x 1080 frame; `cost-decals/bg=1` is the same room without the decals.
 //
+// F16.4 (ticket 38b1) adds the seventeen rigs of "the decal stage" (the camera (0, 2.5, 4) -> (0, 0.5, 0), environment 0, a floor 8 x 8 m
+// at y = 0 and a wall at z = -2, both a lit grey (0.5, roughness 0.8), and a sun of direction normalize(-0.4, -1.0, -0.3), intensity 3).
+// The mode suffix of a name (-unlit, -clustered, -restir, -ddgi, -rtrefl) is the runner's mode only; the scene depends on the family:
+//   decal-equals-material-<mode>      a sphere (r 0.5 at (0, 1.2, 0)) in the stage grey under one decal that carries (0.8, 0.2, 0.1),
+//                                     roughness 0.35, metallic 0, occlusion 1 at opacity 1; `-ddgi` / `-rtrefl` add a point light.
+//   decal-equals-material-<mode>-ref  the same sphere with those parameters as its MATERIAL and the decal parked at (0, -50, 0).
+//   decal-footprint                   three decals D1 (floor), D2 (wall), D3 (the floor-wall corner), opacity 1; `-half` opacity 0.5,
+//                                     `-mirrored` the floor scaled (-1, 1, 1), `-away` and `-away-unlit` each centre + (0, -50, 0),
+//                                     `-unlit` the same scene as `decal-footprint`.
+//   decal-appear                      `decal-footprint` whose decals are created by the 61st call of `update`.
+//
 // SOURCE ONLY / NOT VERIFIED on a device until the runner has captured the rigs.
 
 /// One decal of a rig: the box (centre, size, rotation) and the component.
@@ -39,7 +50,7 @@ struct DecalRigDecal {
 /// A scenario with its optional `/bg=1` field resolved.
 struct DecalScenarioSpec {
     std::string      name;           // the full scenario string
-    std::string_view base;           // one of the five names
+    std::string_view base;           // one of the 22 names
     bool             bg = false;     // cost-decals/bg=1: no decal entities
     glm::vec3        cameraPosition{0.0f};
     glm::vec3        cameraTarget{0.0f};
@@ -47,13 +58,18 @@ struct DecalScenarioSpec {
     bool             room = false;   // the cost rig's four planes and its sun
     bool             floor = false;  // the mask rigs' 8 x 8 m floor
     i32              appearAtUpdate = -1; // index of the `update` call that creates the decals (-1: they exist after setup)
+    bool             stage = false;  // the decal stage of 38b1
+    bool             mirroredFloor = false;         // the floor instance is scaled (-1, 1, 1)
+    bool             sphere = false;                // the equals rigs' sphere
+    bool             sphereDecalParameters = false; // -ref: the sphere material carries the decal's parameters
+    bool             pointLight = false;            // -ddgi, -rtrefl: one point light at (1.5, 2.0, 1.0)
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
 class DecalValidation final : public TestBench {
 public:
     explicit DecalValidation(std::string scenario);
-    /// The five names, plus `cost-decals/bg=1` (no other field, on no other rig).
+    /// The 22 names, plus `cost-decals/bg=1` (no other field, on no other rig).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
@@ -83,6 +99,7 @@ private:
     std::vector<EntityID> geometry_;
     std::vector<EntityID> decals_;
     EntityID              sun_ = INVALID_ENTITY;
+    EntityID              light_ = INVALID_ENTITY; // F16 ticket 38b1: the point light of -ddgi / -rtrefl
     i32                   updates_ = 0;
     bool                  setUp_ = false;
 };

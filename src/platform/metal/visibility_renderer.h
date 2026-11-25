@@ -93,6 +93,14 @@ class VisibilityRenderer {
     /// Graph-key value of the subsurface path: 0 none, 1 screen-space diffusion, 2 RT walk.
     [[nodiscard]] u32 subsurfaceKey() const { return subsurface_ ? (walk_ ? 2u : 1u) : 0u; }
     void setLightingTextures(rg::TextureRef sun, rg::TextureRef direct, rg::TextureRef gi, rg::TextureRef giBack = {});
+    /// F16 ticket 38b1: requests (never serves) the generic resolve with DECALS for `store`'s markers and returns its handle; the lane asks
+    /// isFinal on it.  std::logic_error unless the scene has no material feature and the resolve is the generic dispatch (not binned, tile
+    /// or adaptive).
+    pipe::PipelineHandle requestDecalResolve(const SceneStore& store);
+    /// Before prepareFrame: DecalPasses::present() of the frame (the generic resolve is then served with DECALS).
+    void setDecalsApplied(bool applied) { decalsApplied_ = applied; }
+    /// While the graph is built: the written tile masks of "Decal tile mask", invalid when decals are absent ("Material resolve" reads them).
+    void setDecalMasks(rg::BufferRef masks) { decalMasks_ = masks; }
     rg::BufferRef importPoseHistory(rg::RenderGraph& graph);
     [[nodiscard]] MTL::GPUAddress paramsAddress() const { return paramsAddress_; }
     [[nodiscard]] MTL::GPUAddress temporalAddress() const { return temporalAddress_; }
@@ -215,5 +223,7 @@ class VisibilityRenderer {
     rg::TextureRef composedColor_;
     std::array<rg::TextureRef, 6> outputs_{};
     rg::BufferRef bins_;
+    bool decalsApplied_ = false; // F16 ticket 38b1
+    rg::BufferRef decalMasks_;
 };
 } // namespace phosphor

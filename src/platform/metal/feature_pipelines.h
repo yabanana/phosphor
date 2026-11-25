@@ -67,6 +67,13 @@ public:
             (void)handleFor(cache, slot, MATERIAL_FEATURES_ALL | (mask & FEATURE_UNION_TEXTURE_TRANSFORM), makeDesc);
     }
 
+    /// F16 ticket 38b1: the handle serve() would use for (slot, mask), requested and NOT served: no fallback use is counted.  The readiness
+    /// rule of ticket 38b1 asks isFinal on it before the DECALS marker reaches serve().
+    template <typename MakeDesc>
+    pipe::PipelineHandle request(PipelineCache& cache, u32 slot, u32 mask, MakeDesc&& makeDesc) {
+        return handleFor(cache, slot, mask, makeDesc);
+    }
+
     /// Requests issued so far (tests / logs).
     [[nodiscard]] size_t requests() const { return handles_.size(); }
 
@@ -79,6 +86,7 @@ private:
             pipe::PipelineDesc desc = pipe::forward::withMaterialFeatures(makeDesc(), mask & MATERIAL_FEATURES_ALL);
             if (mask & FEATURE_UNION_TEXTURE_TRANSFORM) desc = pipe::forward::withTextureTransform(desc);
             if (mask & FEATURE_UNION_VERTEX_COLOR) desc = pipe::forward::withVertexColor(desc);
+            if (mask & FEATURE_UNION_DECALS) desc = pipe::forward::withDecals(desc); // F16 ticket 38b1 (last: the module name follows the vertex-colour twins)
             it = handles_.emplace(key, cache.request(desc)).first;
         }
         return it->second;

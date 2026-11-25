@@ -447,6 +447,7 @@ static bool runsShadeSurface(const pipe::PipelineDesc& desc) {
     for (const std::string& full : desc.functions) {
         std::string f = full; // the exact-maths module ("phx_exact::" prefix) and the vertex-colour variants ("_vc" suffix) run it too
         if (f.rfind("phx_exact::", 0) == 0) f = f.substr(11);
+        if (f.rfind("phx_decal::", 0) == 0) f = f.substr(11); // F16 ticket 38b1: the decal module runs it too
         if (f.size() > 3 && f.compare(f.size() - 3, 3, "_vc") == 0) f.resize(f.size() - 3);
         for (const char* n : names)
             if (f == n) return true;

@@ -121,6 +121,14 @@ pipe::PipelineHandle VisibilityRenderer::binPipeline(u32 mask, bool overflow) {
     }
     return it->second;
 }
+pipe::PipelineHandle VisibilityRenderer::requestDecalResolve(const SceneStore &store) {
+    // F16 ticket 38b1: slot 110 + so with so == 0 (a featureless scene has no subsurface): the descriptor equals the one serve() builds for the
+    // generic dispatch, so prepareFrame's serve() finds this very handle.
+    if (store.featureUnion() != 0u || adaptive_ || tileResolve_ || binning_)
+        throw std::logic_error("Decals: the DECALS resolve exists only for a featureless scene on the generic resolve (ticket 38b2 adds the rest)");
+    return features_.request(pipelines_, 110, store.pipelineFeatureUnion() | FEATURE_UNION_DECALS,
+                             [&] { return compute(lighting_ ? "visibility_lit_resolve" : "visibility_resolve"); });
+}
 pipe::PipelineDesc VisibilityRenderer::fallbackDesc(u32 sss) const {
     pipe::PipelineDesc d = pipe::forward::genericDesc(resolveFormat(0, lighting_));
     d.label = "Visibility indexed overflow fallback";
@@ -207,6 +215,9 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         textureTransform_ = store.textureTransformInUse();
         vertexColor_ = store.vertexColorInUse();
         const u32 shadeMask = mask | (textureTransform_ ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u) | (vertexColor_ ? FEATURE_UNION_VERTEX_COLOR : 0u);
+        if (decalsApplied_ && (mask != 0u || adaptive_ || tileResolve_ || binning_))
+            throw std::logic_error("Decals applied on a resolve path that ticket 38b1 does not decorate");
+        const u32 decalShade = shadeMask | (decalsApplied_ ? FEATURE_UNION_DECALS : 0u); // F16 ticket 38b1: the generic dispatch only
         // F15.2: a scene with features bins per feature class (the legacy normal/emission classes only serve scenes without).
         const bool featureBinsWanted = binning_ && !forceAllLobes_ && mask != 0u;
         subsurface_ = subsurfaceAllowed_ && !tileResolve_ && mask != 0u && store.volumetricSubsurface();
@@ -236,8 +247,10 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
                 return sssConstant(d);
             });
         }
-        servedGeneric_ = features_.serve(pipelines_, 110 + so, adaptive_ ? adaptivePipeline_ : generic_, shadeMask,
+        servedGeneric_ = features_.serve(pipelines_, 110 + so, adaptive_ ? adaptivePipeline_ : generic_, decalShade,
                                          [&] { return sssConstant(compute(adaptive_ ? "visibility_adaptive" : kernel)); });
+        if (decalsApplied_ && servedGeneric_ == generic_)
+            throw std::logic_error("Decals: the DECALS resolve is not final (the readiness rule serves it only once final)");
         if (pipelines_.harvesting()) {
             // F15.2 (ticket 21): the archive holds the exact-module resolve pipelines of both lighting paths, specialised and the all-lobes fallback (a scene of
             // one path is exercised by runners of the other; serve() asks for the all-lobes pipeline until the specialised one is final).
@@ -561,6 +574,7 @@ rg::TextureRef VisibilityRenderer::addResolve(rg::RenderGraph &graph, rg::Textur
                 b.read(scene_.dataRef(), Usage::ShaderRead, StageDispatch);
                 b.read(mesh_.frameListsRef(), Usage::ShaderRead, StageDispatch);
                 b.read(poses_, Usage::ShaderRead, StageDispatch);
+                if (decalMasks_.valid()) b.read(decalMasks_, Usage::ShaderRead, StageDispatch); // F16 ticket 38b1: the decal tile masks
                 if (adaptive_)
                     b.read(shadingHistoryRef_, Usage::ShaderRead, StageDispatch);
                 b.read(bins_, Usage::IndirectArgs, StageDispatch);

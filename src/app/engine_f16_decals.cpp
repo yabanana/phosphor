@@ -4,10 +4,14 @@
 #include "core/launch_options_f16.h"
 #include "diagnostics/bench_report.h"
 #include "platform/metal/decal_passes.h"
+#include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/metal_context.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/pipeline_cache.h"
+#include "platform/metal/visibility_renderer.h"
 #include "renderer/decal_mask.h"
+#include "renderer/decal_sites.h"
+#include "renderer/scene_store.h"
 #include "scene/camera.h"
 
 #include <algorithm>
@@ -23,6 +27,15 @@ void allocationExtent(u32 backingWidth, u32 backingHeight, u32 drawableWidth, u3
     const u32 scale = std::max(1u, referenceScale);
     width = backingWidth != 0 ? backingWidth : std::max(32u, drawableWidth * scale);
     height = backingHeight != 0 ? backingHeight : std::max(32u, drawableHeight * scale);
+}
+
+// F16 ticket 38b1: requests the DECALS site handles of the plan (never served here); true when every one is final.
+bool requestDecalSites(const DecalSitePlan& plan, VisibilityRenderer& visibility, DirectLightingPasses* direct, PipelineCache& pipelines,
+                       const SceneStore& store) {
+    bool resolveFinal = false, guidesFinal = false;
+    if (plan.requestResolve) resolveFinal = pipelines.isFinal(visibility.requestDecalResolve(store));
+    if (plan.requestGuides && direct) guidesFinal = pipelines.isFinal(direct->requestDecalGuides(store));
+    return decalSitesReady(plan, resolveFinal, guidesFinal);
 }
 
 } // namespace
@@ -42,6 +55,10 @@ void Engine::loadF16Decals() {
     u32 width = 0, height = 0;
     allocationExtent(renderBackingWidth_, renderBackingHeight_, context_->width(), context_->height(), options_.referenceScale, width, height);
     decals_->loadScene(*ecs_, *store_, width, height);
+    // F16 ticket 38b1: prewarm the DECALS site handles (requested, never waited for); prepareF16Decals asks isFinal every frame.
+    if (decals_->hasRows() && visibility_)
+        (void)requestDecalSites(decalSitePlan(decalSiteFacts(true, *store_, options_, directLighting_ != nullptr)), *visibility_, directLighting_.get(),
+                                *pipelines_, *store_);
 }
 
 void Engine::syncF16Decals() {
@@ -56,10 +73,25 @@ void Engine::syncF16Decals() {
 void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWidth, u32 renderHeight, float mipBias) {
     constants.decalFrame = 0; // the value of every frame without the pass: the uploaded constants stay byte-identical
     if (!decals_) return;
+    // F16 ticket 38b1: the DECALS site handles of the frame (requested, never served here) decide the presence together with 37's kernels.
+    DecalSitePlan plan;
+    bool sitesReady = false;
+    const char* unsupported = nullptr;
+    if (decals_->hasRows() && visibility_) {
+        const DecalSiteFacts facts = decalSiteFacts(true, *store_, options_, directLighting_ != nullptr);
+        plan = decalSitePlan(facts);
+        unsupported = decalSiteUnsupportedReason(facts);
+        sitesReady = requestDecalSites(plan, *visibility_, directLighting_.get(), *pipelines_, *store_);
+    }
+    decals_->setSitesReady(sitesReady, unsupported);
     const u64 events = decals_->allocationEvents();
     decals_->prepareFrame(slot, constants, camera_->getNear(), renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, mipBias);
     constants.decalFrame = decals_->frameAddress();
     if (decals_->allocationEvents() != events && measuring()) ++sceneSamples_.structureChanges; // a growth of the mask capacity
+    // The sites take the DECALS marker exactly while the pass is present: all or nothing.
+    const bool applied = decals_->present();
+    if (visibility_) visibility_->setDecalsApplied(applied);
+    if (directLighting_) directLighting_->setDecalsApplied(applied && plan.requestGuides);
 }
 
 void Engine::bindF16Decals() {
@@ -68,11 +100,16 @@ void Engine::bindF16Decals() {
 
 void Engine::addF16DecalPasses() {
     // R20: only while present() (rows and both kernels final); GraphKey::decalResources rebuilds the graph when that flips.
-    if (decals_ && decals_->present()) decals_->addToGraph(frameGraph_);
+    if (!decals_) return;
+    const bool present = decals_->present();
+    if (present) decals_->addToGraph(frameGraph_);
+    const rg::BufferRef masks = present ? decals_->masksRef() : rg::BufferRef{};
+    if (visibility_) visibility_->setDecalMasks(masks);
+    if (directLighting_) directLighting_->setDecalMasks(masks);
 }
 
 void Engine::consumeF16Decals(u32 slot) {
-    if (decals_) decals_->consume(slot);
+    if (decals_) decals_->consume(slot, mesh_ && slotMeasured_[slot] && lastMeshletCounters_.overflow != 0u); // the filter of meshlets.overflow_frames
 }
 
 bool Engine::checkF16Decals(u32 slot) {
@@ -100,6 +137,7 @@ void Engine::fillF16DecalReport(DecalsReport& report) const {
     report.deferredFramesTotal = t.deferredFramesTotal;
     report.checks = t.checks;
     report.checkFailures = t.checkFailures;
+    report.unappliedOverflowFramesTotal = t.unappliedOverflowFramesTotal;
 }
 
 } // namespace phosphor

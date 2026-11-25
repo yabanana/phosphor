@@ -22,7 +22,29 @@ namespace phosphor {
 namespace {
 
 // The names are mirrored by the runner module of brief 37b.
-constexpr std::array<std::string_view, 5> kAll{"decal-mask-64", "decal-mask-near", "decal-mask-behind", "decal-mask-appear", "cost-decals"};
+// F16 ticket 38b1: 37's five names, then the seventeen rigs of the decal stage (the mode suffix names the runner's mode only).
+constexpr std::array<std::string_view, 22> kAll{"decal-mask-64",
+                                                "decal-mask-near",
+                                                "decal-mask-behind",
+                                                "decal-mask-appear",
+                                                "cost-decals",
+                                                "decal-equals-material-unlit",
+                                                "decal-equals-material-unlit-ref",
+                                                "decal-equals-material-clustered",
+                                                "decal-equals-material-clustered-ref",
+                                                "decal-equals-material-restir",
+                                                "decal-equals-material-restir-ref",
+                                                "decal-equals-material-ddgi",
+                                                "decal-equals-material-ddgi-ref",
+                                                "decal-equals-material-rtrefl",
+                                                "decal-equals-material-rtrefl-ref",
+                                                "decal-footprint",
+                                                "decal-footprint-half",
+                                                "decal-footprint-mirrored",
+                                                "decal-footprint-away",
+                                                "decal-footprint-unlit",
+                                                "decal-footprint-away-unlit",
+                                                "decal-appear"};
 constexpr std::string_view kCost = "cost-decals";
 
 struct Parsed {
@@ -117,6 +139,125 @@ u32 addLitMaterial(GpuScene& scene, const std::string& name, float roughness, fl
     return index;
 }
 
+// ---- F16 ticket 38b1: the decal stage ------------------------------------------------------------------------------------------
+
+bool startsWith(std::string_view text, std::string_view prefix) { return text.substr(0, prefix.size()) == prefix; }
+bool endsWith(std::string_view text, std::string_view suffix) {
+    return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
+}
+bool contains(std::string_view text, std::string_view part) { return text.find(part) != std::string_view::npos; }
+
+bool isEqualsRig(std::string_view base) { return startsWith(base, "decal-equals-material-"); }
+bool isFootprintRig(std::string_view base) { return startsWith(base, "decal-footprint"); }
+bool isStageRig(std::string_view base) { return isEqualsRig(base) || isFootprintRig(base) || base == "decal-appear"; }
+
+glm::quat turn(float degrees, glm::vec3 axis) { return glm::angleAxis(glm::radians(degrees), axis); }
+
+constexpr u32 kFourChannels = DECAL_CHANNEL_BASE_COLOR | DECAL_CHANNEL_ROUGHNESS | DECAL_CHANNEL_METALLIC | DECAL_CHANNEL_OCCLUSION;
+
+DecalRigDecal stageDecal(glm::vec3 centre, glm::vec3 size, glm::quat rotation, glm::vec4 colour, u32 channels, float opacity) {
+    DecalRigDecal d;
+    d.centre = centre;
+    d.size = size;
+    d.rotation = rotation;
+    d.component.baseColorFactor = colour;
+    d.component.channels = channels;
+    d.component.opacity = opacity;
+    d.component.sortOrder = 0;
+    return d;
+}
+
+// The decal of the equals rigs (the -ref twin parks it at (0, -50, 0)): colour (0.8, 0.2, 0.1), roughness 0.35, metallic 0, occlusion 1.
+std::vector<DecalRigDecal> equalsDecals(bool ref) {
+    const glm::vec3 centre = ref ? glm::vec3(0.0f, -50.0f, 0.0f) : glm::vec3(0.0f, 1.2f, 0.0f);
+    DecalRigDecal d = stageDecal(centre, {1.1f, 1.1f, 1.1f}, turn(30.0f, {0.0f, 1.0f, 0.0f}) * turn(20.0f, {1.0f, 0.0f, 0.0f}),
+                                 {0.8f, 0.2f, 0.1f, 1.0f}, kFourChannels, 1.0f);
+    d.component.roughness = 0.35f;
+    d.component.metallic = 0.0f;
+    d.component.occlusion = 1.0f;
+    return {d};
+}
+
+// D1 on the floor, D2 on the wall, D3 across the floor-wall corner; `away` displaces every centre by (0, -50, 0).
+std::vector<DecalRigDecal> footprintDecals(float opacity, bool away) {
+    const glm::vec3 shift = away ? glm::vec3(0.0f, -50.0f, 0.0f) : glm::vec3(0.0f);
+    DecalRigDecal d1 = stageDecal(glm::vec3(0.3f, 0.0f, 0.4f) + shift, {1.5f, 1.0f, 0.6f}, turn(25.0f, {0.0f, 1.0f, 0.0f}) * turn(-90.0f, {1.0f, 0.0f, 0.0f}),
+                                  {0.1f, 0.6f, 0.9f, 1.0f}, kFourChannels, opacity);
+    d1.component.roughness = 0.2f;
+    d1.component.metallic = 1.0f;
+    d1.component.occlusion = 0.5f;
+    const DecalRigDecal d2 = stageDecal(glm::vec3(-1.5f, 1.5f, -2.0f) + shift, {1.0f, 1.0f, 0.4f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                        {0.9f, 0.8f, 0.1f, 1.0f}, DECAL_CHANNEL_BASE_COLOR, opacity);
+    const DecalRigDecal d3 = stageDecal(glm::vec3(2.0f, 0.2f, -1.9f) + shift, {1.0f, 1.0f, 1.0f}, turn(-45.0f, {1.0f, 0.0f, 0.0f}),
+                                        {0.7f, 0.1f, 0.7f, 1.0f}, DECAL_CHANNEL_BASE_COLOR, opacity);
+    return {d1, d2, d3};
+}
+
+// A stage rig's constants, derived once per flag from the name (no if / else chain with repeated bodies).
+void fillStageSpec(DecalScenarioSpec& s, std::string_view base) {
+    const bool equals = isEqualsRig(base);
+    const bool ref = equals && endsWith(base, "-ref");
+    const bool away = isFootprintRig(base) && contains(base, "-away");
+    const bool half = base == "decal-footprint-half";
+    s.stage = true;
+    s.cameraPosition = {0.0f, 2.5f, 4.0f};
+    s.cameraTarget = {0.0f, 0.5f, 0.0f};
+    s.environment = 0.0f;
+    s.mirroredFloor = base == "decal-footprint-mirrored";
+    s.sphere = equals;
+    s.sphereDecalParameters = ref;
+    s.pointLight = equals && (contains(base, "-ddgi") || contains(base, "-rtrefl"));
+    s.appearAtUpdate = base == "decal-appear" ? DecalValidation::AppearUpdate : -1;
+    s.decals = equals ? equalsDecals(ref) : footprintDecals(half ? 0.5f : 1.0f, away);
+}
+
+// A lit, single-sided library material with a base colour (the route of addLitMaterial).
+u32 addStageMaterial(GpuScene& scene, const std::string& name, glm::vec4 baseColor, float roughness, float metallic) {
+    MaterialDescription d;
+    d.base.baseColor = {baseColor.r, baseColor.g, baseColor.b, baseColor.a};
+    d.base.metallic = metallic;
+    d.base.roughness = roughness;
+    d.base.doubleSided = false;
+    d.base.unlit = false;
+    d.base.alphaMode = MaterialAlphaMode::Opaque;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
+// The instance lambda of setup with a scale.
+EntityID addStageInstance(ECS& ecs, u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
+    const EntityID e = ecs.createEntity();
+    TransformComponent transform;
+    transform.position = position;
+    transform.rotation = rotation;
+    transform.scale = scale;
+    transform.updateMatrix();
+    ecs.addComponent(e, TransformComponent(transform));
+    MeshInstanceComponent mi;
+    mi.meshHandle = mesh;
+    mi.materialIndex = material;
+    mi.setVisible(true);
+    mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+    mi.setStatic(true);
+    ecs.addComponent(e, MeshInstanceComponent(mi));
+    return e;
+}
+
+// A light entity: the position and the rotation (the light travels along its local -Z).
+EntityID addStageLight(ECS& ecs, const LightComponent& light, glm::vec3 position, glm::quat rotation) {
+    const EntityID e = ecs.createEntity();
+    TransformComponent transform;
+    transform.position = position;
+    transform.rotation = rotation;
+    transform.updateMatrix();
+    ecs.addComponent(e, TransformComponent(transform));
+    ecs.addComponent(e, LightComponent(light));
+    return e;
+}
+
 } // namespace
 
 // ---- spec ------------------------------------------------------------------------------------------------------------
@@ -142,6 +283,10 @@ DecalScenarioSpec DecalValidation::spec(std::string_view scenario) {
         s.environment = 0.5f;
         s.room = true;
         if (!p.bg) s.decals = costDecals();
+        return s;
+    }
+    if (isStageRig(p.base)) { // F16 ticket 38b1
+        fillStageSpec(s, p.base);
         return s;
     }
     s.cameraPosition = {0.0f, 2.5f, 4.0f};
@@ -233,6 +378,34 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
         light.intensity = 3.0f;
         ecs.addComponent(sun_, LightComponent(light));
     }
+    if (spec_.stage) { // F16 ticket 38b1: floor, wall, [sphere], sun, [point light] (the instances first: a light takes no store slot)
+        const u32 stage = addStageMaterial(scene, "decal-stage", {0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f);
+        const glm::vec3 one(1.0f);
+        const glm::vec3 floorScale = spec_.mirroredFloor ? glm::vec3(-1.0f, 1.0f, 1.0f) : one;
+        geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generatePlane(8.0f, 8.0f, 32, 32)), {0.0f, 0.0f, 0.0f}, identity, floorScale, stage));
+        geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generatePlane(8.0f, 4.0f, 32, 16)), {0.0f, 2.0f, -2.0f},
+                                             glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f)), one, stage));
+        if (spec_.sphere) {
+            const u32 material = spec_.sphereDecalParameters
+                                     ? addStageMaterial(scene, "decal-sphere-ref", {0.8f, 0.2f, 0.1f, 1.0f}, 0.35f, 0.0f)
+                                     : addStageMaterial(scene, "decal-sphere", {0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f);
+            geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generateSphere(0.5f, 128, 64)), {0.0f, 1.2f, 0.0f}, identity, one, material));
+        }
+        LightComponent sun;
+        sun.type = LightType::Directional;
+        sun.color = glm::vec3(1.0f);
+        sun.intensity = 3.0f;
+        // The light travels along the sun's local -Z: the direction normalize(-0.4, -1.0, -0.3).
+        sun_ = addStageLight(ecs, sun, {0.0f, 0.0f, 0.0f}, glm::quatLookAt(glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f)), glm::vec3(0.0f, 1.0f, 0.0f)));
+        if (spec_.pointLight) {
+            LightComponent point;
+            point.type = LightType::Point;
+            point.color = glm::vec3(1.0f, 0.9f, 0.8f);
+            point.intensity = 20.0f;
+            point.range = 10.0f;
+            light_ = addStageLight(ecs, point, {1.5f, 2.0f, 1.0f}, identity);
+        }
+    }
     if (spec_.appearAtUpdate < 0) createDecals(ecs);
 }
 
@@ -246,9 +419,11 @@ void DecalValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : decals_) ecs.destroyEntity(e);
     for (EntityID e : geometry_) ecs.destroyEntity(e);
     if (sun_ != INVALID_ENTITY) ecs.destroyEntity(sun_);
+    if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
     decals_.clear();
     geometry_.clear();
     sun_ = INVALID_ENTITY;
+    light_ = INVALID_ENTITY;
     updates_ = 0;
     setUp_ = false;
 }

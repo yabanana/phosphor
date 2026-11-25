@@ -42,6 +42,7 @@ public:
     };
     struct Totals {
         u64 countLast = 0, droppedLast = 0, rejectedLast = 0, tilesTouchedLast = 0, deferredFramesTotal = 0, checks = 0, checkFailures = 0;
+        u64 unappliedOverflowFramesTotal = 0; // F16 ticket 38b1 (R28)
     };
 
     /// Creates and requests nothing.
@@ -63,11 +64,18 @@ public:
     void addToGraph(rg::RenderGraph& graph);
     /// Only while present(): the physical buffers of this frame (a per-frame bind: compile resets the executor's bindings).
     void bindFrame(MetalGraphExecutor& executor);
-    /// The counter of `slot`'s previous frame (the frame completed): tiles_touched_last.
-    void consume(u32 slot);
+    /// The counter of `slot`'s previous frame (the frame completed): tiles_touched_last.  F16 ticket 38b1 (R28): a slot whose frame had the pass
+    /// and whose MEASURED frame set the meshlet overflow word (`meshletOverflow`: the indexed fallback drew it, undecorated until ticket 38c)
+    /// adds 1 to `unapplied_overflow_frames_total`.
+    void consume(u32 slot, bool meshletOverflow = false);
 
     /// Every pipeline of the readiness list is final (a null compute pipeline must never be bound).
     [[nodiscard]] bool ready() const;
+    /// F16 ticket 38b1, before prepareFrame: the DECALS site handles of the frame are final (`ready`), presence = rows, ready() and this.
+    /// `unsupported` (non-null) names why the frame's scene cannot be decorated; it is logged once per run.
+    void setSitesReady(bool ready, const char* unsupported);
+    /// The frame's decal table has a row.
+    [[nodiscard]] bool hasRows() const { return !table_.rows.empty(); }
     [[nodiscard]] bool present() const { return state_.present(); }
     /// GPU address of this frame's GPUDecalFrame, 0 when the pass is absent.
     [[nodiscard]] u64 frameAddress() const { return frameAddress_; }
@@ -113,11 +121,12 @@ private:
     DecalTable     table_;
     DecalPassState state_;
     bool           active_ = false;
+    bool           sitesReady_ = false, unsupportedWarned_ = false; // F16 ticket 38b1
 
     std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> tables_{};
     std::array<MTL::Buffer*, METAL_FRAMES_IN_FLIGHT>         rects_{}, counters_{}, masks_{}, readback_{};
     pipe::PipelineHandle                                     rectsPipeline_ = pipe::INVALID_PIPELINE, maskPipeline_ = pipe::INVALID_PIPELINE;
-    std::vector<pipe::PipelineHandle>                        readiness_; // 38b1 and 41 append to it
+    std::vector<pipe::PipelineHandle>                        readiness_; // 41 appends to it (38b1's site handles are per frame: setSitesReady)
 
     std::array<SlotRecord, METAL_FRAMES_IN_FLIGHT> records_{};
     u32                                            frameSlot_ = 0;
@@ -125,6 +134,7 @@ private:
     u64                                            allocationEvents_ = 0;
     u64                                            tilesTouchedLast_ = 0, checks_ = 0, checkFailures_ = 0;
     u64                                            countLast_ = 0, droppedLast_ = 0, rejectedLast_ = 0;
+    u64                                            unappliedOverflowFrames_ = 0; // F16 ticket 38b1
 
     rg::BufferRef masksRef_, rectsRef_, countersRef_, readbackRef_;
 };

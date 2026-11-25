@@ -117,6 +117,7 @@ add_library(phosphor_core STATIC
     src/renderer/decal_scene.cpp
     src/renderer/decal_mask.cpp
     src/renderer/decal_coverage.cpp
+    src/renderer/decal_sites.cpp
     src/renderer/scene_store.cpp
     src/renderer/transform_reference.cpp
     src/rendergraph/aliasing.cpp
