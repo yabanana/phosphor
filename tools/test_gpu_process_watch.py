@@ -102,10 +102,13 @@ class WatchProcessTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         t = self.tmp.name
-        self.fake = os.path.join(t, "f16-fake-gpu")
+        # A name of this test process only: every watch scans the whole machine, and the same test running at the same
+        # time in another worktree (a writer's ready run) starts fakes too; with one shared name they were recorded here.
+        self.fake_name = "f16-fake-gpu-%d" % os.getpid()
+        self.fake = os.path.join(t, self.fake_name)
         os.symlink("/bin/sleep", self.fake)                  # exec keeps the symlink name as comm
         self.set = os.path.join(t, "set.json")
-        json.dump({"binaries": ["f16-fake-gpu"], "binary_globs": [], "interpreters": [], "scripts": []},
+        json.dump({"binaries": [self.fake_name], "binary_globs": [], "interpreters": [], "scripts": []},
                   open(self.set, "w"))
         self.lockdir = os.path.join(t, "locks")
         self.gpulock = os.path.join(t, "gpu.lock")
@@ -120,9 +123,12 @@ class WatchProcessTest(unittest.TestCase):
             p.wait()
         self.tmp.cleanup()
 
-    def start_watch(self):
+    def start_watch(self, test_delay=None):
+        env = dict(os.environ)
+        if test_delay is not None:
+            env["F16_GPU_WATCH_TEST_DELAY"] = str(test_delay)
         r = subprocess.run([PY, "-I", WATCH, "start", "--out", self.out, "--interval", "0.2", "--set", self.set,
-                            "--lock-dir", self.lockdir], capture_output=True, text=True)
+                            "--lock-dir", self.lockdir], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def offenders(self):
@@ -140,7 +146,7 @@ class WatchProcessTest(unittest.TestCase):
         self.procs.append(p)
         self.assertTrue(wait_until(lambda: any(o["pid"] == p.pid for o in self.offenders())))
         rec = [o for o in self.offenders() if o["pid"] == p.pid][0]
-        self.assertEqual(rec["match"], "binary:f16-fake-gpu")
+        self.assertEqual(rec["match"], "binary:" + self.fake_name)
         # report: exit 1 and the record listed
         now = gpw.utc_now()
         r = subprocess.run([PY, "-I", WATCH, "report", "--since", "2020-01-01T00:00:00Z", "--until", now, self.out],
@@ -152,11 +158,35 @@ class WatchProcessTest(unittest.TestCase):
                             "--until", "2020-01-02T00:00:00Z", self.out], capture_output=True, text=True)
         self.assertEqual((r.returncode, json.loads(r.stdout)), (0, []))
 
+    def test_another_instances_fake_is_not_recorded(self):
+        # The fake of the same test running elsewhere (another worktree's ctest) has another process id in its name.
+        other = os.path.join(self.tmp.name, "f16-fake-gpu-0")
+        os.symlink("/bin/sleep", other)
+        self.start_watch()
+        p = subprocess.Popen([other, "2"])
+        self.procs.append(p)
+        mine = subprocess.Popen([self.fake, "2"])                 # control: this instance's own unlocked fake IS recorded
+        self.procs.append(mine)
+        self.assertTrue(wait_until(lambda: any(o["pid"] == mine.pid for o in self.offenders())))
+        self.assertNotIn(p.pid, [o["pid"] for o in self.offenders()])
+
+    def test_runner_acquiring_between_the_two_reads_is_not_recorded(self):
+        # The watch sleeps 0.6 s between its first lock read and its ps (test hook), so a runner that starts now very
+        # likely acquires inside that window; the second lock read after ps must exempt its child.  (Without the second
+        # read this recorded the fake in most runs: the control is in the commit message.)
+        self.start_watch(test_delay=0.6)
+        for _ in range(3):
+            h = self.heavy(2, ["sh", "-c", '%s 1 & wait' % self.fake])
+            h.wait(timeout=20)
+            time.sleep(0.3)
+        time.sleep(1.0)
+        self.assertEqual(self.offenders(), [])
+
     def test_fake_under_weight2_holder_is_not_recorded(self):
         self.start_watch()
         h = self.heavy(2, ["sh", "-c", '%s 3 & wait' % self.fake])     # grandchild of the runner
         self.assertTrue(wait_until(lambda: any(
-            "f16-fake-gpu" in l for l in subprocess.run(["ps", "-axo", "args="], capture_output=True,
+            self.fake_name in l for l in subprocess.run(["ps", "-axo", "args="], capture_output=True,
                                                          text=True).stdout.splitlines())))
         time.sleep(1.2)                                        # several polls
         self.assertEqual(self.offenders(), [])

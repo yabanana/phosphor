@@ -182,12 +182,15 @@ def watch_loop(out, interval, set_path, lock_dir):
     seen = set()
     last_beat = 0.0
     me = os.getpid()
+    test_delay = float(os.environ.get("F16_GPU_WATCH_TEST_DELAY", "0"))   # test-only: widens the window between the two reads
     while not stop:
         now = time.monotonic()
         if now - last_beat >= HEARTBEAT_EVERY:
             append(out, {"kind": "heartbeat", "seen_utc": utc_now(), "pid": me})
             last_beat = now
         exempt = read_exempt(hl, lock_dir)
+        if test_delay:
+            time.sleep(test_delay)
         for p in confirm_offenders(scan_once(gset, exempt, me), lambda: read_exempt(hl, lock_dir)):
             key = (p["pid"], p["lstart"])
             if key in seen:
