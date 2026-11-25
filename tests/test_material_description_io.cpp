@@ -71,7 +71,7 @@ TEST_CASE("material description file: save and load round-trip") {
 
     const auto doc = nlohmann::json::parse(json);
     CHECK(doc.at("schema") == "phosphor-material-description");
-    CHECK(doc.at("version") == 1);
+    CHECK(doc.at("version") == 2);
     CHECK(doc.at("materials").at(0).at("name") == "king");
     CHECK(doc.at("materials").at(0).at("volume").at("attenuationDistance") == "inf");
 
@@ -145,9 +145,9 @@ TEST_CASE("material description file: invalid files are errors") {
     CHECK_FALSE(load(R"([{"name":"a","base":{"baseColorTexture":{"texCoord":1}}}])")); // no path
     CHECK_FALSE(loadMaterialDescriptions("{not json", out, error));
     CHECK_FALSE(loadMaterialDescriptions(R"({"schema":"other","version":1,"materials":[]})", out, error));
-    CHECK_FALSE(loadMaterialDescriptions(R"({"schema":"phosphor-material-description","version":2,"materials":[]})",
+    CHECK_FALSE(loadMaterialDescriptions(R"({"schema":"phosphor-material-description","version":3,"materials":[]})",
                                          out, error));
-    CHECK(error.find("version") != std::string::npos);
+    CHECK(error.find("version 3") != std::string::npos);
 }
 
 TEST_CASE("material description file: name-keyed overrides") {
