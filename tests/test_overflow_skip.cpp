@@ -389,6 +389,16 @@ bool sameFields(const pipe::PipelineDesc& twin, const pipe::PipelineDesc& base) 
            twin.imageblockSampleLength == base.imageblockSampleLength;
 }
 
+// The skip twin of `base`; a missing twin fails the check and yields an empty descriptor (the assertions after it fail too).
+pipe::PipelineDesc twinOrFail(const pipe::PipelineDesc& base) {
+    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(base);
+    if (!twin) {
+        FAIL_CHECK("no skip twin for " << base.functions[0]);
+        return {};
+    }
+    return *twin;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -428,50 +438,46 @@ TEST_CASE("F16 13a S1: the staging rule keeps product overflow frames opaque unt
 TEST_CASE("F16 13a S2: overflowSkipDesc derives the skip twin from the served descriptor") {
     const pipe::PipelineDesc base = typedBase();
     SUBCASE("a: the unlit-lit fallback descriptor") {
-        const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(base);
-        REQUIRE(twin.has_value());
-        CHECK(twin->functions[0] == "forward_surface_tskip_vs");
-        CHECK(sameFields(*twin, base));
-        REQUIRE(twin->constantCount == 2);
-        CHECK(twin->constants[0].index == 22);
-        CHECK(twin->constants[0].type == pipe::ConstantType::UInt);
-        CHECK(twin->constants[0].bits == 5);
-        CHECK(twin->constants[1].index == 28);
-        CHECK(twin->constants[1].type == pipe::ConstantType::UInt);
-        CHECK(twin->constants[1].bits == 1); // bits 0-2 only: TRANSPARENCY_FRAGMENT absent
-        CHECK(twin->label.ends_with(" (overflow skip)"));
-        CHECK(pipe::pipelineKey(*twin) != pipe::pipelineKey(base)); // control: the twin is a different pipeline
+        const pipe::PipelineDesc twin = twinOrFail(base);
+        CHECK(twin.functions[0] == "forward_surface_tskip_vs");
+        CHECK(sameFields(twin, base));
+        REQUIRE(twin.constantCount == 2);
+        CHECK(twin.constants[0].index == 22);
+        CHECK(twin.constants[0].type == pipe::ConstantType::UInt);
+        CHECK(twin.constants[0].bits == 5);
+        CHECK(twin.constants[1].index == 28);
+        CHECK(twin.constants[1].type == pipe::ConstantType::UInt);
+        CHECK(twin.constants[1].bits == 1); // bits 0-2 only: TRANSPARENCY_FRAGMENT absent
+        CHECK(twin.label.ends_with(" (overflow skip)"));
+        CHECK(pipe::pipelineKey(twin) != pipe::pipelineKey(base)); // control: the twin is a different pipeline
     }
     SUBCASE("b: the vertex-colour chain") {
-        const pipe::PipelineDesc vc = pipe::forward::withVertexColor(base);
-        const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(vc);
-        REQUIRE(twin.has_value());
-        CHECK(twin->functions[0] == "forward_surface_tskip_vs_vc");
-        CHECK(twin->functions[1] == "forward_surface_lit_fs_vc");
+        const pipe::PipelineDesc vc   = pipe::forward::withVertexColor(base);
+        const pipe::PipelineDesc twin = twinOrFail(vc);
+        CHECK(twin.functions[0] == "forward_surface_tskip_vs_vc");
+        CHECK(twin.functions[1] == "forward_surface_lit_fs_vc");
     }
     SUBCASE("c: the material feature constant is kept") {
         pipe::PipelineDesc plain;
         plain.kind      = pipe::PipelineKind::Render;
         plain.functions = {"forward_surface_vs", "forward_di_receiver_fs", ""};
-        const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(pipe::forward::withMaterialFeatures(plain, 3u));
-        REQUIRE(twin.has_value());
-        REQUIRE(twin->constantCount == 2);
-        CHECK(twin->constants[0].index == 22);
-        CHECK(twin->constants[0].bits == 3);
-        CHECK(twin->constants[1].index == 28);
-        CHECK(twin->constants[1].bits == 1);
+        const pipe::PipelineDesc twin = twinOrFail(pipe::forward::withMaterialFeatures(plain, 3u));
+        REQUIRE(twin.constantCount == 2);
+        CHECK(twin.constants[0].index == 22);
+        CHECK(twin.constants[0].bits == 3);
+        CHECK(twin.constants[1].index == 28);
+        CHECK(twin.constants[1].bits == 1);
     }
     SUBCASE("d: a base already carrying constant 28 keeps one, set to the list bits") {
         pipe::PipelineDesc withBits = base;
         withBits.constant(28, pipe::ConstantType::UInt, 8);
-        const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(withBits);
-        REQUIRE(twin.has_value());
-        CHECK(twin->constantCount == 2); // the base's two constants (22, 28): the count does not grow
+        const pipe::PipelineDesc twin = twinOrFail(withBits);
+        CHECK(twin.constantCount == 2); // the base's two constants (22, 28): the count does not grow
         size_t found = 0;
-        for (u32 i = 0; i < twin->constantCount; ++i) {
-            if (twin->constants[i].index == 28) {
+        for (u32 i = 0; i < twin.constantCount; ++i) {
+            if (twin.constants[i].index == 28) {
                 ++found;
-                CHECK(twin->constants[i].bits == 1);
+                CHECK(twin.constants[i].bits == 1);
             }
         }
         CHECK(found == 1);
@@ -498,9 +504,8 @@ TEST_CASE("F16 13a S2: overflowSkipDesc derives the skip twin from the served de
         pipe::PipelineDesc eleven = base;
         eleven.constantCount = 0;
         for (u16 i = 0; i < 11; ++i) eleven.constant(i, pipe::ConstantType::UInt, i);
-        const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(eleven);
-        REQUIRE(twin.has_value());
-        CHECK(twin->constantCount == 12);
+        const pipe::PipelineDesc twin = twinOrFail(eleven);
+        CHECK(twin.constantCount == 12);
         pipe::PipelineDesc twelve = base;
         twelve.constantCount = 0;
         for (u16 i = 0; i < 12; ++i) twelve.constant(i, pipe::ConstantType::UInt, i);
