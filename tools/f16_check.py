@@ -17,6 +17,8 @@ Capture options: --variant overflow (appends `--debug-meshlets 1 --debug-meshlet
 `meshlets.overflow_frames` equals the frame count, every meshlet failure names "overflow" and every other self-check line says PASS),
 --family apple9 (appends `--force-family apple9`, keeps --pipeline-sync, checks `hardware.effective_capabilities`), --signal NAME
 (replaces `--capture-linear-signal hdr`), --extra ARG (repeatable; an option already in the command has its value replaced).
+A key's `omit` (list of `--option` names) removes those options and their values from the capture command (ticket 31a: the held-frame
+key runs without `--pipeline-sync`); the forced-overflow check compares `meshlets.overflow_frames` to the `--frames` value of the command.
 Key kinds with a built-in backend: support (a capture checked for validity only), script (`zsh <script> <binary> <key dir> <rig>
 [--control NAME]` inside the lock the runner holds: exit 0 = gate met, 1 = gate failed, any other = invalid run), ctest, self-check.
 Every other kind is evaluated by the KINDS of the module that adds it; a key without an evaluator fails (no evaluator for its kind).
@@ -61,7 +63,7 @@ SIGNALS = ("hdr", "indirect-diffuse", "indirect-diffuse-filtered", "direct", "sh
            "specular-filtered", "ao", "ao-filtered", "reactive", "cloud-transmittance", "opaque", "opaque-pyramid", "opaque-depth",
            "guide-albedo", "guide-normal", "guide-material", "guide-emission", "resolve-normal")
 REQUIRED_FIELDS = ("gate", "kind", "owner", "threshold", "controls", "scene", "gated")
-OPTIONAL_FIELDS = ("needs", "own_capture", "order", "extra", "rig", "script", "ctest", "self_check", "preset_dependent")
+OPTIONAL_FIELDS = ("needs", "own_capture", "order", "extra", "rig", "script", "ctest", "self_check", "preset_dependent", "omit")
 
 
 class RegistryError(RuntimeError):
@@ -153,6 +155,10 @@ def validate_key(name, spec, ticket, thresholds):
         raise RegistryError(f"{where}: scene must be a string or None")
     if not isinstance(spec["gated"], bool):
         raise RegistryError(f"{where}: gated must be a bool")
+    if "omit" in spec:
+        omit = spec["omit"]
+        if not isinstance(omit, list) or not all(isinstance(o, str) and o.startswith("--") for o in omit):
+            raise RegistryError(f"{where}: omit must be a list of option names that start with --")
 
 
 def load_registry(directory=KEYS_DIR, thresholds=None):
@@ -322,6 +328,13 @@ def capture_command(binary, spec, folder, variant=None, signal=None, family=None
     tokens = [*spec.get("extra", []), *extras]
     if tokens:
         command = replace_options(command, tokens)
+    for option in spec.get("omit", []):  # the omitted options go with their values, whether or not the key has extras
+        if option in command:
+            start = command.index(option)
+            end = start + 1
+            while end < len(command) and not command[end].startswith("--"):
+                end += 1
+            del command[start:end]
     if family == "apple9":
         command += ["--force-family", "apple9"]
     if variant == "overflow":
@@ -416,15 +429,25 @@ def validation_problems(folder, variant):
     return [f"{found['unmatched_count']} Metal validation or unexpected log message(s), first: {found['unmatched_sample'][0][:120]}"]
 
 
-def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False):
-    """Process-level evidence of one capture: exit, fallback draws, forced overflow, bench-scene presence, effective family."""
+def command_frames(command):
+    """The `--frames` value of a capture command (FRAMES when it has none)."""
+    if "--frames" in command:
+        at = command.index("--frames") + 1
+        if at < len(command) and command[at].isdigit():
+            return int(command[at])
+    return FRAMES
+
+
+def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES):
+    """Process-level evidence of one capture: exit, fallback draws, forced overflow, bench-scene presence, effective family.
+    `frames`: the `--frames` of the command (the forced-overflow check compares `meshlets.overflow_frames` to it)."""
     folder = pathlib.Path(folder)
     log = folder / "engine.log"
     text = log.read_text(errors="replace") if log.is_file() else ""
     problems = []
     report = read_report(folder)
     if variant == "overflow":
-        problems += overflow_problems(status.get("returncode"), text, report)
+        problems += overflow_problems(status.get("returncode"), text, report, frames=frames)
     elif not status.get("passed"):
         problems.append(f"capture failed: {status.get('failures')}")
     draws = fallback_draws(text)
@@ -474,7 +497,7 @@ def run_captures(registry, names, args, out, binary, suffix):
                 continue
             command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
             status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
-            problems = capture_problems(n, spec, folder, status, variant, family, validate)
+            problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command))
             if problems:
                 raise CaptureFailed(f"{n}: {'; '.join(problems)}")
 
