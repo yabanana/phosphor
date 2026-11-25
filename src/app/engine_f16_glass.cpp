@@ -7,6 +7,7 @@
 #include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/linear_capture.h"
 #include "platform/metal/opaque_depth_copy.h"
+#include "platform/metal/opaque_pyramid.h"
 #include "platform/metal/visibility_renderer.h"
 #include "renderer/guide_capture.h"
 #include "renderer/opaque_depth_copy_rules.h"
@@ -22,15 +23,21 @@ namespace phosphor {
 void Engine::initF16Glass() {
     // Creates nothing on the GPU: the argument table and the pipeline come with the first consumer bit (R20).
     if (visibility_) depthCopy_ = std::make_unique<OpaqueDepthCopy>(*context_, *pipelines_);
+    if (visibility_) opaquePyramid_ = std::make_unique<OpaquePyramid>(*context_, *pipelines_); // ticket 23: creates and requests nothing too
 }
 
-void Engine::prepareF16Glass() {
+void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     if (!depthCopy_) return;
     u32 consumers = 0;
     if (options_.debugOpaqueDepth != 0) consumers |= OpaqueDepthCopy::Debug;
     // 27b RasterVolume, 28 Liquid, 34 ParticleCollision, 35b SoftParticles add their bits here.
     depthCopy_->setConsumers(consumers);
     depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, opaqueDepthCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
+    if (opaquePyramid_) {
+        // Ticket 23: --debug-opaque-pyramid requests the pyramid; 24 ORs its routed raster-transport instances here.
+        opaquePyramid_->setRequested(options_.debugOpaquePyramid);
+        opaquePyramid_->prepareFrame(renderWidth, renderHeight, options_.debugOpaquePyramidCorrupt);
+    }
 }
 
 void Engine::addF16GlassPasses(rg::TextureRef meshletDepth) {
@@ -39,9 +46,20 @@ void Engine::addF16GlassPasses(rg::TextureRef meshletDepth) {
     // fallback; the check still compares the copy with the final version, so a forced-overflow frame must FAIL.
     const rg::TextureRef source = options_.debugOpaqueDepthCorrupt == OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH ? meshletDepth : visibility_->depth();
     depthCopy_->addToGraph(frameGraph_, source, visibility_->depth());
+    // Ticket 23: the opaque colour pyramid of the colour at this point of the frame (the capture signal opaque reads the same version).
+    opaqueColour_ = visibility_->color();
+    if (opaquePyramid_) opaquePyramid_->addToGraph(frameGraph_, opaqueColour_);
 }
 
 rg::TextureRef Engine::f16CaptureSource() const {
+    // Ticket 23: opaque = the colour the pyramid reads (it exists on every visibility frame, whether or not the pyramid does).
+    if (options_.captureLinearSignal == CAPTURE_SIGNAL_OPAQUE) return opaqueColour_;
+    if (options_.captureLinearSignal == CAPTURE_SIGNAL_OPAQUE_PYRAMID) {
+        const rg::TextureRef chain = opaquePyramid_ ? opaquePyramid_->texture() : rg::TextureRef{};
+        if (!chain.valid() && linearCapture_ && linearCapture_->active())
+            throw std::runtime_error("linear capture signal opaque-pyramid has no producer in this frame (the opaque colour pyramid is absent)");
+        return chain; // invalid on a frame that does not capture: LinearCapture::addToGraph returns before reading it
+    }
     if (options_.captureLinearSignal == CAPTURE_SIGNAL_OPAQUE_DEPTH) {
         const rg::TextureRef copy = depthCopy_ ? depthCopy_->texture() : rg::TextureRef{};
         if (!copy.valid() && linearCapture_ && linearCapture_->active())
@@ -79,6 +97,11 @@ bool Engine::checkF16Glass() {
 void Engine::fillF16GlassReport(BenchReport& report) const {
     report.transparency.opaqueDepthBytes               = depthCopy_ ? depthCopy_->bytes() : 0;
     report.transparency.opaqueDepthDeferredFramesTotal = depthCopy_ ? depthCopy_->deferredFrames() : 0;
+    report.transparency.pyramidLevels                  = opaquePyramid_ ? opaquePyramid_->levels() : 0;
+    report.transparency.pyramidWidth                   = opaquePyramid_ ? opaquePyramid_->width() : 0;
+    report.transparency.pyramidHeight                  = opaquePyramid_ ? opaquePyramid_->height() : 0;
+    report.transparency.pyramidBytes                   = opaquePyramid_ ? opaquePyramid_->bytes() : 0;
+    report.transparency.pyramidDeferredFramesTotal     = opaquePyramid_ ? opaquePyramid_->deferredFrames() : 0;
 }
 
 } // namespace phosphor

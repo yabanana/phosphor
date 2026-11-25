@@ -30,6 +30,10 @@ class LinearCapture {
         // PFM of the mean at the end): the converged image of a static scene under a one-sample-per-pixel transport.
         u32 accumulate = 0;
         bool scalar = false;
+        // F16 ticket 23 (--capture-linear-signal opaque-pyramid): the source is a mip chain read at mip `level` by
+        // capture_linear_hdr_level; prepareFrame receives the level-0 extent and the capture is sized at the level.
+        bool levelSource = false;
+        u32 level = 0;
         // Optional source-control witness, evaluated only AFTER completion.
         std::function<std::string(u32)> completedMetadata;
     };

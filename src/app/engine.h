@@ -39,6 +39,7 @@ class GpuScene;
 class KnownCostPass;
 class ImageblockProbePass;
 class OpaqueDepthCopy;
+class OpaquePyramid;
 class ParticlePasses;
 class ScenarioPasses;
 class GraphDebugPasses;
@@ -199,12 +200,14 @@ private:
     // Declared after context_ and pipelines_ (an exception later in the constructor destroys it first).
     /// F16 ticket 23b: after the start-up pipeline wait; creates the (empty) depth copy module whenever the visibility path exists.
     void initF16Glass();
-    /// Once per frame before the graph key: the consumer mask, the R20 presence and the check frame of the depth copy.
-    void prepareF16Glass();
+    /// Once per frame before the graph key: the consumer mask, the R20 presence and the check frame of the depth copy; ticket 23: the
+    /// pyramid's request, presence and level parameters at the logical render size renderWidth x renderHeight.
+    void prepareF16Glass(u32 renderWidth, u32 renderHeight);
     /// Adds the glass lane's passes, first in the F16 block of declareFrameGraph; `meshletDepth` is the depth version returned by
-    /// MeshRenderer::addRasterPasses (the source of --debug-opaque-depth-corrupt meshlet-depth).
+    /// MeshRenderer::addRasterPasses (the source of --debug-opaque-depth-corrupt meshlet-depth).  Ticket 23: then the opaque colour
+    /// pyramid of the colour at that point (kept in opaqueColour_ for the capture signal opaque).
     void addF16GlassPasses(rg::TextureRef meshletDepth);
-    /// The texture of the linear capture selected by --capture-linear-signal (this lane: opaque-depth; 38a: guide-albedo / -normal /
+    /// The texture of the linear capture selected by --capture-linear-signal (this lane: opaque-depth; 23: opaque = opaqueColour_, opaque-pyramid = the pyramid's mip chain; 38a: guide-albedo / -normal /
     /// -material / -emission through DirectLightingPasses::guideCapture, resolve-normal = the resolve's normal + roughness target);
     /// throws when a capture frame has no producer.  Every other id: the visibility colour.
     [[nodiscard]] rg::TextureRef f16CaptureSource() const;
@@ -212,6 +215,8 @@ private:
     [[nodiscard]] bool checkF16Glass();
     void fillF16GlassReport(BenchReport& report) const;
     std::unique_ptr<OpaqueDepthCopy> depthCopy_; // the opaque depth copy (ticket 23b, single owner, directive A8)
+    std::unique_ptr<OpaquePyramid> opaquePyramid_; // the opaque colour pyramid (ticket 23, single owner)
+    rg::TextureRef opaqueColour_; // the colour the pyramid reads (capture signal opaque), set by addF16GlassPasses
     // F16 section: glass end
     GiLightingEpoch surfaceLightingEpoch_;
     u64 surfaceGeometryEpoch_=1,surfaceMaterialEpoch_=1,surfaceSignalEpoch_=1;
@@ -376,6 +381,7 @@ private:
         bool imageblockProbe = false; // F16 ticket 07 (R20): both pipelines of the imageblock probe are final
         u64 depthCopyResources = 0; // F16 ticket 23b (R20): OpaqueDepthCopy::version(), flips with the copy's presence and with the check pass
         u64 particleResources = 0; // F16 ticket 31a (R20): ParticlePasses::version()
+        u64 pyramidResources = 0; // F16 ticket 23 (R20): OpaquePyramid::version(), flips with the pyramid's presence
         bool operator==(const GraphKey&) const = default;
     };
     rg::RenderGraph frameGraph_;

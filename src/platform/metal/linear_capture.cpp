@@ -2,9 +2,11 @@
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "renderer/offline_reference.h"
+#include "renderer/opaque_pyramid_rules.h"
 #include "rendergraph/pass_context.h"
 #include "core/log.h"
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <json.hpp>
@@ -55,6 +57,10 @@ LinearCapture::LinearCapture(MetalContext& context, PipelineCache& pipelines, Co
     descriptor.kind = pipe::PipelineKind::Compute;
     descriptor.label = "Linear pre-exposure HDR float32 readback";
     descriptor.functions = {"capture_linear_hdr", "", ""};
+    if (config_.levelSource) {
+        descriptor.label = "Linear pyramid level float32 readback";
+        descriptor.functions = {"capture_linear_hdr_level", "", ""};
+    }
     pipeline_ = pipelines_.request(descriptor);
     try {
         for (auto& slot : slots_) slot.table = captureTable(context_);
@@ -83,6 +89,12 @@ void LinearCapture::prepareFrame(u32 index, u64 frameIndex, u32 width, u32 heigh
     const bool sequence = !config_.sequence.empty() && frameIndex % config_.every == 0;
     const bool enabled = single || sequence;
     if (enabled && (!width || !height)) throw std::invalid_argument("Linear capture source extent is empty");
+    if (config_.levelSource && enabled) {
+        // F16 ticket 23: the caller passes the level-0 extent; the capture is sized at the level (a missing level throws).
+        const OpaquePyramidExtent levelExtent = opaquePyramidCaptureExtent(config_.level, width, height);
+        width = levelExtent.width;
+        height = levelExtent.height;
+    }
     if (active_ != enabled || (enabled && (currentWidth_ != width || currentHeight_ != height))) ++version_;
     active_ = enabled;
     prepared_ = true;
@@ -109,6 +121,14 @@ void LinearCapture::prepareFrame(u32 index, u64 frameIndex, u32 width, u32 heigh
     slot.height = height;
     slot.single = single;
     slot.sequence = sequence;
+    if (config_.levelSource) {
+        // F16 ticket 23: four scalar u32 words consumed by constant uint4 at shader slot0 of capture_linear_hdr_level.
+        const std::array<u32, 4> extentLevel{width, height, config_.level, 0};
+        auto levelUpload = context_.frameUploads().allocate(sizeof(extentLevel));
+        std::memcpy(levelUpload.cpu, extentLevel.data(), sizeof(extentLevel));
+        extentAddress_ = levelUpload.gpu;
+        return;
+    }
     // Exactly two scalar u32 words consumed by constant uint2 at shader slot0.
     const std::array<u32, 2> extent{width, height};
     auto upload = context_.frameUploads().allocate(sizeof(extent));
@@ -127,11 +147,17 @@ void LinearCapture::addToGraph(rg::RenderGraph& graph, rg::TextureRef linearHdr)
             builder.read(linearHdr, rg::Usage::ShaderRead, rg::StageDispatch);
             readbackRef_ = builder.write(readbackRef_, rg::Usage::ShaderWrite, rg::StageDispatch);
             builder.setProfileShaders("capture_linear_hdr");
+            if (config_.levelSource) builder.setProfileShaders("capture_linear_hdr_level");
         },
         [this, linearHdr](rg::PassContext& context) {
             auto& slot = slots_[currentSlot_];
             if (!active_ || slot.pending) throw std::logic_error("Linear capture encoding slot is not reusable");
             auto* source = static_cast<MTL::Texture*>(context.texture(linearHdr));
+            if (config_.levelSource && source &&
+                (config_.level >= source->mipmapLevelCount() || std::max<NS::UInteger>(source->width() >> config_.level, 1) < slot.width ||
+                 std::max<NS::UInteger>(source->height() >> config_.level, 1) < slot.height))
+                throw std::invalid_argument("Linear capture level " + std::to_string(config_.level) + " of the source does not cover the " +
+                                            std::to_string(slot.width) + "x" + std::to_string(slot.height) + " capture");
             if (!source || source->width() < slot.width || source->height() < slot.height ||
                 (source->pixelFormat() != MTL::PixelFormatRGBA16Float && source->pixelFormat() != MTL::PixelFormatRGBA32Float &&
                  !(config_.scalar && (source->pixelFormat() == MTL::PixelFormatR16Float || source->pixelFormat() == MTL::PixelFormatR32Float || source->pixelFormat() == MTL::PixelFormatR8Unorm))))
