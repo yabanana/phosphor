@@ -39,6 +39,10 @@ bool PipelineDesc::isFlexible() const {
     return false;
 }
 
+bool PipelineDesc::allowsFlexibleFallback(bool requested) const {
+    return requested && imageblockSampleLength == 0;
+}
+
 PipelineDesc PipelineDesc::flexible() const {
     PipelineDesc copy = *this;
     for (u32 i = 0; i < copy.colorCount; ++i) {

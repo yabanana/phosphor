@@ -92,6 +92,9 @@ struct PipelineDesc {
     [[nodiscard]] bool isGeneric() const { return constantCount == 0; }
     /// True if any colour output is unspecialized (a flexible pipeline).
     [[nodiscard]] bool isFlexible() const;
+    /// F16 (ticket 07): `requested` unless the descriptor declares an explicit imageblock sample length: such a pipeline is final-only
+    /// (a flexible pipeline leaves the colour format open and the sample length depends on it).
+    [[nodiscard]] bool allowsFlexibleFallback(bool requested) const;
     /// Copy with every colour output unspecialized (the flexible pipeline this
     /// one can be specialised from).
     [[nodiscard]] PipelineDesc flexible() const;

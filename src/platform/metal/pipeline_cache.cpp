@@ -566,9 +566,9 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
     // 2. Fallback (F3.2): the flexible generic pipeline specialised to this
     //    output state, usable while the full variant compiles.
     // F16 (ticket 07): a pipeline of an explicit-imageblock pass is final-only (a flexible pipeline leaves the colour format open and
-    // the sample length depends on it), whatever the caller allows and also under `fallbackOnly`.  Written without a short-circuit
-    // so that the static analyzer's path notes stay on the unchanged lines below.
-    const bool render = (desc.kind == pipe::PipelineKind::Render) & (desc.imageblockSampleLength == 0);
+    // the sample length depends on it), whatever the caller allows and also under `fallbackOnly`.
+    allowFallback = desc.allowsFlexibleFallback(allowFallback);
+    const bool render = desc.kind == pipe::PipelineKind::Render;
     if (allowFallback && render && !desc.isFlexible()) {
         u32 calls = 0;
         float ms = 0.0f;

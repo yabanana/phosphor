@@ -386,3 +386,13 @@ TEST_CASE("pipeline key f16 07: imageblockSampleLength is part of the key only w
     CHECK(ib.generic().imageblockSampleLength == 56);
     CHECK(ib.flexible().imageblockSampleLength == 56);
 }
+
+TEST_CASE("pipeline desc f16 07: a descriptor with an imageblock sample length never takes the flexible fallback") {
+    const PipelineDesc plain = baseDesc();
+    CHECK(plain.allowsFlexibleFallback(true));
+    CHECK_FALSE(plain.allowsFlexibleFallback(false));
+    PipelineDesc ib = baseDesc();
+    ib.imageblockSampleLength = 56;
+    CHECK_FALSE(ib.allowsFlexibleFallback(true));
+    CHECK_FALSE(ib.allowsFlexibleFallback(false));
+}
