@@ -239,6 +239,7 @@ TEST_CASE("F16 06: setMaterialDescription sets and clears bit 4 and keeps the ot
 namespace {
 std::vector<std::string> encodingNames(const MaterialSupportReport& r) {
     std::vector<std::string> out;
+    out.reserve(r.encodings.size());
     for (const FeatureSupport& e : r.encodings) out.push_back(e.feature);
     return out;
 }

@@ -52,12 +52,12 @@ struct World {
         TransformComponent xf{};
         xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
         xf.updateMatrix();
-        ecs.addComponent(e, std::move(xf));
+        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
         mi.setVisible(true);
-        ecs.addComponent(e, std::move(mi));
+        ecs.addComponent(e, MeshInstanceComponent(mi));
         if (own) {
             MaterialComponent mc{};
             mc.blend = blend;
