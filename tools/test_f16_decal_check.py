@@ -408,6 +408,14 @@ class PureFunctionCases(unittest.TestCase):
         image = np.array([[[0.0, 1.0, 0.5], [-1.0, 2.0, 0.0031308]]], dtype=np.float32)
         np.testing.assert_array_equal(backend.srgb8(image), [[[0, 255, 188], [0, 255, 10]]])
 
+    def test_signal_8bit_literals(self):
+        normal = np.array([[[-1.0, 0.0, 1.0], [-0.5, -0.25, 2.0]]], dtype=np.float32)
+        # guide-normal: 0.5 n + 0.5, clip, floor(255 x + 0.5), no sRGB curve
+        np.testing.assert_array_equal(backend.signal_8bit("guide-normal", normal), [[[0, 128, 255], [64, 96, 255]]])
+        colour = np.array([[[0.0, 1.0, 0.5], [-1.0, 2.0, 0.0031308]]], dtype=np.float32)
+        for signal in ("hdr", "direct", "guide-albedo", "guide-material", "guide-emission", "reactive", "resolve-normal"):
+            np.testing.assert_array_equal(backend.signal_8bit(signal, colour), backend.srgb8(colour))
+
     def test_ulp_distance(self):
         one = np.array([[[1.0, 1.0, 1.0]]], dtype=np.float32)
         two = np.array([[[np.nextafter(np.float32(1.0), np.float32(2.0)), 1.0, np.nextafter(np.float32(1.0), np.float32(0.0))]]], dtype=np.float32)
@@ -493,6 +501,19 @@ class SmallRigCases(SmallImageHarness, unittest.TestCase):
                 self.canned(f"B-{signal}", image=other)
                 self.assert_verdict(self.run_main("equal-ddgi"), 1)
                 self.assertEqual(self.summary()["pairs"][signal]["px8"], 1)
+
+    def test_guide_normal_differences_in_a_negative_component_are_seen(self):
+        self.prepare("equal-clustered")
+        base = self.image_for("equal-clustered", RIG_TABLE["equal-clustered"][2][2])  # A-guide-normal
+        first, second = base.copy(), base.copy()
+        first[3, 3, 2], second[3, 3, 2] = -0.5, -0.25  # only a negative z differs: srgb8 would clip both to 0
+        self.canned("A-guide-normal", image=first)
+        self.canned("B-guide-normal", image=second)
+        self.assert_verdict(self.run_main("equal-clustered"), 1)
+        self.assertEqual(self.summary()["pairs"]["guide-normal"]["px8"], 1)
+        self.canned("B-guide-normal", image=first)
+        self.assert_verdict(self.run_main("equal-clustered"), 0)
+        self.assertEqual(self.summary()["pairs"]["guide-normal"]["px8"], 0)
 
     def test_apple9_pair_and_the_native_run(self):
         self.prepare("equal-unlit-apple9")
