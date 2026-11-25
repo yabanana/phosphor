@@ -62,6 +62,10 @@ list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/reflection_lobe.metal
     ${CMAKE_SOURCE_DIR}/shaders/denoise_lobe.metal)
 list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact.metal)
+# F16 ticket 38b1: the decal module (its define and diagnostic pragma are in the file) is linked third, after the
+# exact module.
+list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_decals.metal)
+list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_decals.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes.metal)
 # Headers the shaders include (C++/MSL shared): an edit recompiles every shader.  F15: the list was hand-kept and

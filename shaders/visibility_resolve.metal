@@ -180,6 +180,13 @@ static void resolveVisibilityPixel(constant FrameConstants &frame, const device 
     surface.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); // ticket 13: the thickness hint in world units
     const float3 eye = float3(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);
     surface.frontFacing = dot(cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz), eye - surface.worldPos) > 0;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = pixel;
+        surface.instanceSlot = candidate.slot;
+        surface.geometricNormal = cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz);
+    }
+#endif
     const ShadingResult value = reuse ? cached : shadeSurface(surface, frame, materials, lights, textures, false,
                                                               sunVisibility, sunIndex, replaceLocal, localDirect, useGI, irradiance,omitSpecularAmbient,physicalGI,externalDiffuse,environment,sunAngularRadius,useGIBack,irradianceBack);
     cached = value;
@@ -504,6 +511,13 @@ kernel void material_lighting_guides(
     surface.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); // ticket 13: the thickness hint in world units
     const float3 eye = float3(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);
     surface.frontFacing = dot(cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz), eye - surface.worldPos) > 0;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = pixel;
+        surface.instanceSlot = candidate.slot;
+        surface.geometricNormal = cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz);
+    }
+#endif
     const ShadingResult value=shadeSurface(surface,frame,materials,lights,textures,false);
     GPUDISurface guide{};const GPUShadowSurface geometric=geometry[index];
     for(uint c=0;c<3;++c) {
