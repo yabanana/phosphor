@@ -113,8 +113,10 @@ def outside_pairs(signals):
 
 
 def inactive_runs(flag):
-    return [Run("T-hdr-inactive", FOOTPRINT_UNLIT, "hdr", extras=(flag,)), Run("T-hdr-off", FOOTPRINT_UNLIT, "hdr", extras=DECALS_OFF),
-            Run("T-hdr", FOOTPRINT_UNLIT, "hdr")]
+    # `T-hdr-off` is the SAME run with --decals off (the rig's flag stays: tile / adaptive resolve render differently from the generic one);
+    # `T-hdr` (no flag, decals on) is only the positive twin: its passes[] must list the mask pass, its image is not compared.
+    return [Run("T-hdr-inactive", FOOTPRINT_UNLIT, "hdr", extras=(flag,)),
+            Run("T-hdr-off", FOOTPRINT_UNLIT, "hdr", extras=(flag,) + DECALS_OFF), Run("T-hdr", FOOTPRINT_UNLIT, "hdr")]
 
 
 def rig(mode, runs, judge, controls=(), **params):
