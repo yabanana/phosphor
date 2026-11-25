@@ -438,7 +438,7 @@ const char* f16CaptureSignalName(u32 id) {
 }
 
 bool f16CaptureSignalHasProducer(u32 id) {
-    return id == CAPTURE_SIGNAL_OPAQUE_DEPTH || (id >= CAPTURE_SIGNAL_GUIDE_ALBEDO && id <= CAPTURE_SIGNAL_RESOLVE_NORMAL);
+    return id >= CAPTURE_SIGNAL_OPAQUE && id <= CAPTURE_SIGNAL_RESOLVE_NORMAL; // 23: 13, 14; 23b: 15; 38a: 16-20
 }
 // ---- F16 section: capture end ----------------------------------------------------------------------------------------------
 
