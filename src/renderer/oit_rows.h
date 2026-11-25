@@ -1,5 +1,11 @@
 #pragma once
-// F16 ticket 09b: the ONE source of the blending-array row insertion (red-commit stubs; the real bodies come in step 2).
+// F16 ticket 09b: the ONE source of the blending-array row insertion (decisions 01 and 02).  Shared C++ / MSL, scalars only: the
+// doctests (tests/test_oit_rows.cpp) run the functions that shaders/transparency_draw.metal compiles.  Contraction is
+// off on both sides (PHOSPHOR_FP_STRICT).  A row is (premultiplied colour r, g, b; transmittance t; reverse-Z depth z), row
+// 0 nearest; z = +0 is an empty row (colour 0, t 1).  Insertion front to back by z: a fragment whose z EQUALS a stored row's
+// goes in front of it (decision 02 answer 1, R57); with the four rows occupied the two farthest of the five merge (colour
+// near + t_near * far, transmittance t_near * t_far, the nearer depth).  Ticket 10 adds the overflow mark (the sign bit of
+// z3) and reads |z| in the comparisons.
 #include "renderer/fp_strict.h"
 #include "renderer/gpu_types.h"
 
@@ -11,6 +17,7 @@
 
 namespace phosphor {
 
+/// One blending row in float (the imageblock holds r, g, b, t as half, exact in float, and z as float).
 struct OitRow {
     float r;
     float g;
@@ -19,6 +26,7 @@ struct OitRow {
     float z;
 };
 
+/// The four rows, row 0 nearest: named members, no array (decision 01).
 struct OitRows {
     OitRow r0;
     OitRow r1;
@@ -26,20 +34,47 @@ struct OitRows {
     OitRow r3;
 };
 
+/// The empty row: colour 0, transmittance 1, depth +0 (what transparency_clear_rows writes).
 PHOSPHOR_OIT_ROWS_FN OitRow oitEmptyRow() {
-    return OitRow{};
+    PHOSPHOR_FP_STRICT
+    return OitRow{0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
 }
 
-PHOSPHOR_OIT_ROWS_FN bool oitInFront(float, float) {
-    return false;
+/// True when a fragment at depth z goes in front of a stored row at depth rowZ: nearer (reverse-Z: larger) or EQUAL (R57).
+PHOSPHOR_OIT_ROWS_FN bool oitInFront(float z, float rowZ) {
+    PHOSPHOR_FP_STRICT
+    return z >= rowZ;
 }
 
-PHOSPHOR_OIT_ROWS_FN OitRow oitMergeRows(OitRow, OitRow) {
-    return OitRow{};
+/// The farther row composited under the nearer one: colour near + t_near * far, transmittance t_near * t_far, the nearer
+/// depth.
+PHOSPHOR_OIT_ROWS_FN OitRow oitMergeRows(OitRow nearer, OitRow farther) {
+    PHOSPHOR_FP_STRICT
+    return OitRow{nearer.r + nearer.t * farther.r, nearer.g + nearer.t * farther.g, nearer.b + nearer.t * farther.b,
+                  nearer.t * farther.t, nearer.z};
 }
 
-PHOSPHOR_OIT_ROWS_FN OitRows oitInsert(OitRows rows, OitRow) {
-    return rows;
+/// Inserts fragment f into the rows: an unrolled compare-and-shift over the four rows (at each row the nearer of the carried
+/// row and the stored row stays, the other is carried on), then the carried row (the farthest of the five; the empty row
+/// when a row was free) merges into row 3.
+PHOSPHOR_OIT_ROWS_FN OitRows oitInsert(OitRows rows, OitRow f) {
+    PHOSPHOR_FP_STRICT
+    OitRows out = rows;
+    OitRow carry = f;
+    const bool in0 = oitInFront(carry.z, rows.r0.z);
+    out.r0 = in0 ? carry : rows.r0;
+    carry = in0 ? rows.r0 : carry;
+    const bool in1 = oitInFront(carry.z, rows.r1.z);
+    out.r1 = in1 ? carry : rows.r1;
+    carry = in1 ? rows.r1 : carry;
+    const bool in2 = oitInFront(carry.z, rows.r2.z);
+    out.r2 = in2 ? carry : rows.r2;
+    carry = in2 ? rows.r2 : carry;
+    const bool in3 = oitInFront(carry.z, rows.r3.z);
+    out.r3 = in3 ? carry : rows.r3;
+    carry = in3 ? rows.r3 : carry;
+    out.r3 = oitMergeRows(out.r3, carry);
+    return out;
 }
 
 } // namespace phosphor

@@ -862,3 +862,145 @@ TEST_CASE("F16 09b D6 h: preprocessor lines, token counts and the row-maths head
                                          "#ifdef __METAL_VERSION__\nout.r3 = oitMergeRows(out.r3, carry);\n#endif")));
     CHECK_FALSE(rowsHeaderOk(header + "\n// TRANSPARENCY_BLEND\n"));
 }
+
+// ===== D2: the parameter word with the skew count =================================================================================
+
+TEST_CASE("F16 09b D2: the parameter word carries the skew iteration count") {
+    GPUTransparencyParams e{};
+    e.width          = 1920;
+    e.height         = 1080;
+    e.regionWidth    = 1280;
+    e.regionHeight   = 720;
+    e.debugMode      = 1;
+    e.rows           = 4;
+    e.corrupt        = 0;
+    e.sunIndex       = 0xFFFFFFFFu;
+    e.skewIterations = 2000;
+    TransparencyFrameParams f;
+    f.width          = 1920;
+    f.height         = 1080;
+    f.regionWidth    = 1280;
+    f.regionHeight   = 720;
+    f.debugMode      = 1;
+    f.corrupt        = 0;
+    f.skewIterations = 2000;
+    const GPUTransparencyParams p = transparencyParams(f);
+    CHECK(std::memcmp(&p, &e, sizeof p) == 0);
+    // Control (code under test): without the skew count the word differs from that expectation.
+    f.skewIterations = 0;
+    const GPUTransparencyParams plain = transparencyParams(f);
+    CHECK(std::memcmp(&plain, &e, sizeof e) != 0);
+}
+
+// ===== D1b: the request list ======================================================================================================
+
+TEST_CASE("F16 09b D1b: the unlit mesh pipeline is the fourth request") {
+    const std::vector<pipe::PipelineDesc> list = transparencyRequestList();
+    REQUIRE(list.size() == 4);
+    CHECK(pipe::pipelineKey(list[3]) == pipe::pipelineKey(transparencyUnlitMeshDesc()));
+    CHECK(pipe::pipelineKey(list[2]) != pipe::pipelineKey(transparencyUnlitMeshDesc()));
+}
+
+// ===== D5: the rules through the real SceneStore ==================================================================================
+
+namespace {
+
+struct World {
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    test::NullTextureManager textures;
+};
+
+bool passWantedFor(const SceneStore& store, bool visibility, bool transparency, u32 debugMeshlets, bool* listRunsOut = nullptr) {
+    const TransparentListFacts list = transparentListFacts(visibility, transparency, store);
+    TransparencyFrameFacts f;
+    f.effective        = visibility && transparency;
+    f.blendedInstances = store.blendedInstanceCount();
+    f.listRuns         = transparentListRuns(list, debugMeshlets);
+    f.pipelinesFinal   = true;
+    if (listRunsOut) *listRunsOut = f.listRuns;
+    return transparencyPassWanted(f);
+}
+
+} // namespace
+
+TEST_CASE("F16 09b D5: no scene without an applied blended material runs the list, requests the kernels or wants the pass") {
+    SUBCASE("every procedural bench, on every frame") {
+        for (int i = 0; i < testBenchCount(); ++i) {
+            const auto type = static_cast<TestBenchType>(i);
+            CAPTURE(testBenchName(type));
+            TestBenchParams params;
+            params.instances = 1000;
+            std::unique_ptr<TestBench> bench = createTestBench(type, params);
+            REQUIRE(bench);
+            ECS ecs;
+            GpuScene scene;
+            test::NullTextureManager textures;
+            SceneStore store;
+            bench->setup(ecs, scene, textures);
+            store.sync(ecs, scene);
+            ecs.endFrame();
+            for (int frame = 0; frame < 4; ++frame) {
+                if (frame > 0) {
+                    bench->update(1.0f / 60.0f, ecs);
+                    store.sync(ecs, scene);
+                }
+                CHECK_FALSE(transparentKernelsWanted(transparentListFacts(true, true, store)));
+                for (const u32 d : {0u, 1u}) {
+                    bool runs = true;
+                    CHECK_FALSE(passWantedFor(store, true, true, d, &runs));
+                    CHECK_FALSE(runs);
+                }
+                if (frame > 0) ecs.endFrame();
+            }
+            bench->teardown(ecs, scene);
+        }
+    }
+    SUBCASE("the rigs without a blended primitive") {
+        for (const char* scenario : {"oit-backdrop", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-occluded/bg=1"}) {
+            CAPTURE(scenario);
+            World w;
+            TransparencyValidation bench(scenario);
+            bench.setup(w.ecs, w.scene, w.textures);
+            w.store.sync(w.ecs, w.scene);
+            CHECK_FALSE(transparentKernelsWanted(transparentListFacts(true, true, w.store)));
+            for (const u32 d : {0u, 1u}) {
+                bool runs = true;
+                CHECK_FALSE(passWantedFor(w.store, true, true, d, &runs));
+                CHECK_FALSE(runs);
+            }
+        }
+    }
+    SUBCASE("oit-planes-4 with the blend gate closed holds its materials: kernels requested, nothing applied") {
+        World w;
+        TransparencyValidation bench("oit-planes-4");
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.setBlendGate(false);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(w.store.blendedInstanceCount() == 0u);
+        CHECK(w.store.heldBlendMaterialCount() == 4u);
+        CHECK(w.store.heldBlendInstanceCount() == 4u);
+        CHECK(transparentKernelsWanted(transparentListFacts(true, true, w.store)));
+        for (const u32 d : {0u, 1u}) {
+            bool runs = true;
+            CHECK_FALSE(passWantedFor(w.store, true, true, d, &runs));
+            CHECK_FALSE(runs);
+        }
+    }
+    SUBCASE("oit-planes-4 with transparency off or without the visibility path never runs the list") {
+        World w;
+        TransparencyValidation bench("oit-planes-4");
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        REQUIRE(w.store.blendedInstanceCount() == 4u);
+        for (const u32 d : {0u, 1u, 1000u}) {
+            bool runs = true;
+            CHECK_FALSE(passWantedFor(w.store, true, false, d, &runs));
+            CHECK_FALSE(runs);
+            runs = true;
+            CHECK_FALSE(passWantedFor(w.store, false, true, d, &runs));
+            CHECK_FALSE(runs);
+        }
+    }
+}
