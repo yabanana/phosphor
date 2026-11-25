@@ -87,6 +87,7 @@ int passIndex(const rg::RenderGraph& g, const std::string& name) {
 
 std::vector<std::string> orderNames(const rg::RenderGraph& g, const rg::CompiledGraph& c) {
     std::vector<std::string> names;
+    names.reserve(c.order.size());
     for (u32 index : c.order) names.push_back(g.passes()[index].name);
     return names;
 }
@@ -147,7 +148,7 @@ TEST_CASE("F16 38a: the guide capture signals, their selector and their producer
         CAPTURE(row.name);
         const std::optional<u32> id = f16CaptureSignalId(row.name);
         REQUIRE(id.has_value());
-        CHECK(*id == row.id);
+        CHECK(id.value_or(~0u) == row.id);
         const char* name = f16CaptureSignalName(row.id);
         REQUIRE(name != nullptr);
         CHECK(std::string(name) == row.name);
