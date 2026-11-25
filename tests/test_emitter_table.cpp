@@ -264,3 +264,14 @@ TEST_CASE("F16.3 unslotted() is the number of emitters without a slot in the las
     table.sync(ecs, 0.0f);
     CHECK(table.unslotted() == 1u);
 }
+
+TEST_CASE("F31a a hierarchy emitter gets no slot") {
+    ECS ecs;
+    const EntityID plain = addEmitter(ecs, spec(60.0f, 1));
+    const EntityID child = addEmitter(ecs, spec(60.0f, 2));
+    ecs.addComponent(child, HierarchyComponent{plain});
+    EmitterTable table;
+    frame(table, ecs, kDt);
+    CHECK(table.slotOf(plain) == 0u); // in-test control: a plain emitter of the same sync gets a slot
+    CHECK(table.slotOf(child) == ~0u);
+}
