@@ -893,10 +893,19 @@ TEST_CASE("F16 31b: the pool dump") {
     REQUIRE(bin.size() == 196608u);
     CHECK(std::memcmp(bin.data(), run.pool.data(), bin.size()) == 0);
     CHECK(readFile(folder / "pool-s600.json") == base);
-    // Control: one changed byte differs.
-    std::string changed = bin;
-    changed[100] = static_cast<char>(changed[100] ^ 1);
-    CHECK(std::memcmp(changed.data(), run.pool.data(), changed.size()) != 0);
+    // Control (the code under test): the dump of a pool with one changed byte, read back, differs from the dump of the unchanged
+    // pool at exactly that byte offset and nowhere else.
+    std::vector<GPUParticle> mutated = run.pool;
+    auto* mutatedBytes = reinterpret_cast<unsigned char*>(mutated.data());
+    mutatedBytes[100] ^= 1u;
+    std::string mutatedError;
+    REQUIRE(writeParticleDump(folder.string(), "pool-mutated", mutated, cli, mutatedError));
+    const std::string binMutated = readFile(folder / "pool-mutated.bin");
+    REQUIRE(binMutated.size() == bin.size());
+    std::vector<size_t> differing;
+    for (size_t i = 0; i < bin.size(); ++i)
+        if (bin[i] != binMutated[i]) differing.push_back(i);
+    CHECK(differing == std::vector<size_t>{100});
 
     // An empty pool writes an empty .bin.
     std::string emptyError;
@@ -939,15 +948,49 @@ TEST_CASE("F16 31b: the pool dump") {
         return out;
     };
     const size_t emittersAt = json.find("\"emitter_words\": ");
-    const std::vector<u32> emitterWords = numbers(json.substr(emittersAt + 17, paramsAt - emittersAt - 17));
+    const std::string emitterText = json.substr(emittersAt + 17, paramsAt - emittersAt - 17);
     const std::vector<u32> paramWords = numbers(json.substr(paramsAt + 19));
-    REQUIRE(emitterWords.size() == 3u * 52u);
     REQUIRE(paramWords.size() == 64u);
-    constexpr size_t kEmitterWords = 156; // 3 emitters of 52 words
-    std::vector<u32> expectedEmitters(kEmitterWords), expectedParams(64);
-    std::memcpy(expectedEmitters.data(), table.emitters().data(), 3u * sizeof(GPUEmitter));
+    std::vector<u32> expectedParams(64);
     std::memcpy(expectedParams.data(), &params, sizeof(params));
-    CHECK(emitterWords == expectedEmitters);
+    // The grouping: one inner array per emitter, exactly 52 numbers each, equal word for word to the rig's uploaded GPUEmitter of
+    // that slot (33a, 34 and 31c index emitter_words[e][w]).  The same helper must reject a 104 + 52 split.
+    const auto groups = [](const std::string& text) {
+        std::vector<std::vector<u32>> out;
+        const std::regex inner("\\[([0-9, ]*)\\]");
+        for (auto it = std::sregex_iterator(text.begin(), text.end(), inner); it != std::sregex_iterator(); ++it) {
+            std::vector<u32> words;
+            const std::regex digits("[0-9]+");
+            const std::string body = (*it)[1].str();
+            for (auto d = std::sregex_iterator(body.begin(), body.end(), digits); d != std::sregex_iterator(); ++d)
+                words.push_back(static_cast<u32>(std::stoul((*d).str())));
+            out.push_back(words);
+        }
+        return out;
+    };
+    const auto groupingMatches = [&](const std::string& text, std::span<const GPUEmitter> emitters) {
+        const std::vector<std::vector<u32>> g = groups(text);
+        if (g.size() != emitters.size()) return false;
+        for (size_t e = 0; e < emitters.size(); ++e) {
+            std::vector<u32> expected(sizeof(GPUEmitter) / sizeof(u32));
+            std::memcpy(expected.data(), &emitters[e], sizeof(GPUEmitter));
+            if (expected.size() != 52u || g[e] != expected) return false;
+        }
+        return true;
+    };
+    CHECK(groupingMatches(emitterText, table.emitters()));
+    // Control: the same 156 numbers split 104 + 52 are rejected.
+    std::vector<u32> flat;
+    for (const std::vector<u32>& g : groups(emitterText)) flat.insert(flat.end(), g.begin(), g.end());
+    REQUIRE(flat.size() == 156u);
+    std::string split = "[[";
+    for (size_t i = 0; i < flat.size(); ++i) split += (i == 0 ? "" : (i == 104 ? "], [" : ", ")) + std::to_string(flat[i]);
+    split += "]]";
+    CHECK_FALSE(groupingMatches(split, table.emitters()));
+    // The flat numbers still equal the table (the 104 + 52 text differs from the dump only in its grouping).
+    std::vector<u32> expectedEmitters(flat.size());
+    std::memcpy(expectedEmitters.data(), table.emitters().data(), 3u * sizeof(GPUEmitter));
+    CHECK(flat == expectedEmitters);
     CHECK(paramWords == expectedParams);
     CHECK(paramWords[43] == 2u); // GPUParticleParams::corrupt, offset 172
 
