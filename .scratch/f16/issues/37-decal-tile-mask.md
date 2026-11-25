@@ -7,7 +7,7 @@ are added to it) and `tools/f16_check.py` (keys and runner); 01a — `tools/gpu_
 `tools/f16_band.py` used by the budget measurement; 01b — the base references `build/reference-f16-base` and
 `build/f16-baseline/exact` used by the identity proof
 Blocks: 38b1, 39, 41, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected) — one to one and a half agent-days, argued exception to the one-day rule (directive S14): one
+Status: written and merged, NOT verified on the device (wave 7, 2026-11-25: 7cea38dd + 5f6f918f, runner side 37b 4147440c; residues W5-R2, W7-R2, W7-R5): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — the twelve decal-mask keys with the mask control, GPU / CPU-twin agreement, absence, identity and the budget rig wait for the final battery. Planning status before writing: ready (round 3 corrected) — one to one and a half agent-days, argued exception to the one-day rule (directive S14): one
 contract (the mask pass and its frame block) whose presence rule, self-check and rigs cannot be verified apart. Named split point if the
 day is exceeded: 37a = shader, pass class, presence / readiness, frame block, rigs and the `--debug-decals` self-check (every acceptance
 item except the budget); 37b = the budget rotation on `cost-decals` and the targeted archive update (+2 descriptors). Nothing built yet.

@@ -6,7 +6,7 @@ Blocked by: 03 — owner of the option table and of the capture-signal names, id
 and `build/f16-baseline/exact` of the identity proof; 04 — `tools/f16_check.py`, whose capture-command builder passes these signals
 for the decal keys of 38b1-41 and in which this ticket registers the key `guide-capture` (verdict of the script below)
 Blocks: 38b1, 38c, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected) — half an agent-day, one result (the five capture signals and their readback proof), one owner.
+Status: written and merged, NOT verified on the device (wave 7, 2026-11-25: 4037c3d5; residues W5-R2, W7-R1, W7-R5): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — the six guide-capture keys with the pre-pack control, absence on existing runs and the validation layers wait for the final battery. Planning status before writing: ready (round 3 corrected) — half an agent-day, one result (the five capture signals and their readback proof), one owner.
 
 Objective: `--capture-linear-signal guide-albedo | guide-normal | guide-material | guide-emission | resolve-normal` export, as linear
 PFM, the per-pixel values the lighting consumed: the `GPUDISurface` record after the indexed-overflow pack, and the resolve's

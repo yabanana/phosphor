@@ -7,7 +7,7 @@ Roadmap: F16.2   Blocked by: 01a — GPU lock, the band tool's rotation (budget 
 `--variant overflow` / `--family apple9` switches; directive S5: `--variant overflow` is 04's own and waits for nothing of 13b, and
 `pyr-checker` has no transparent instance, so 13b is not an edge); 25 — the independent pyramid twin `tools/f16_raster_reference.py pyramid` that PYR-1
 compares against (decision 12: "an independent twin of the {1,3,3,1}/8 filter")   Blocks: 24, 26, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Size (directive S14, review m12; exception argued, split point named): one portable header, two
+Status: written and merged, NOT verified on the device (wave 7, 2026-11-25: 67684d27 + 706483c5; residues W5-R2, W7-R3, W7-R5): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — PYR-1 on the eight keys with the box control, the level-0 preconditions, presence / absence, identity, the budget and the archive update wait for the final battery. Planning status before writing: ready (round 3 corrected). Size (directive S14, review m12; exception argued, split point named): one portable header, two
 compute kernels of a few lines each (the Hi-Z reduce pattern), one module modelled on `hiz_builder`, one capture kernel and its size
 rule, one graph doctest; the PYR-1 key and its seven variants are runner invocations of one key kind (about 6 min GPU), the presence run
 is 20 s — about one agent-day. Split point if it overruns: the variants other than `@overflow` / `@apple9`, the presence run and the budget
