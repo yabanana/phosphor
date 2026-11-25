@@ -160,6 +160,37 @@ TEST_CASE("f16 07: set D (colour + Depth32Float) equals the colour set: depth co
     checkRows(s1Rows(), true);
 }
 
+TEST_CASE("f16 07: only Depth32Float is accepted as the depth of an explicit-imageblock pass") {
+    const auto withDepth = [](Format depthFormat) {
+        RenderGraph g;
+        g.addPass(
+            "Probe", PassType::Raster,
+            [&](PassBuilder& b) {
+                b.setTileSize(32, 16);
+                b.setStandalone();
+                b.setExplicitImageblock(48);
+                TextureRef c = b.createTexture("colour", attachmentDesc(C16));
+                b.writeColor(c, 0, LoadIntent::Clear);
+                TextureRef d = b.createTexture("depth", attachmentDesc(depthFormat));
+                b.writeDepth(d, LoadIntent::Clear);
+                b.setSideEffect();
+            },
+            nullptr);
+        return compile(g);
+    };
+    // Depth32Float costs nothing: the same group as without depth (48 + 8 = 56).
+    const CompiledGraph ok = withDepth(Format::Depth32Float);
+    REQUIRE(ok.ok);
+    REQUIRE(ok.renderGroups.size() == 1);
+    CHECK(ok.renderGroups[0].sampleLength == 56);
+    const CompiledGraph stencil = withDepth(Format::Depth32FloatStencil8);
+    REQUIRE_FALSE(stencil.ok);
+    CHECK(anyErrorContains(stencil, "pass 'Probe': depth format Depth32FloatStencil8 not measured for explicit imageblocks"));
+    const CompiledGraph d16 = withDepth(Format::Depth16Unorm);
+    REQUIRE_FALSE(d16.ok);
+    CHECK(anyErrorContains(d16, "pass 'Probe': depth format Depth16Unorm not measured for explicit imageblocks"));
+}
+
 TEST_CASE("f16 07: the refusal message carries the four numbers") {
     const CompiledGraph c = compileRow(32, 16, 60, {C16});
     REQUIRE_FALSE(c.ok);

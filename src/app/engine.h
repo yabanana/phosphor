@@ -106,7 +106,6 @@ private:
     void addF16OitPasses(u32 width, u32 height);
     /// After waitIdle(): prints `IMAGEBLOCK probe | PASS|FAIL`; false = FAIL (exit 1).
     [[nodiscard]] bool finishF16Oit();
-    std::unique_ptr<ImageblockProbePass> imageblockProbe_; // --debug-imageblock (ticket 07)
     // F16 section: oit end
     /// Simulate and render one frame; false if nothing was presented.
     bool frame(float dt);
@@ -195,6 +194,9 @@ private:
     std::unique_ptr<GraphDebugPasses>    graphDebug_; // --debug-graph-transients
     std::unique_ptr<AsyncComputeProbe>   asyncProbe_;  // --debug-async-compute
     std::unique_ptr<KnownCostPass>       knownCost_;   // --debug-gpu-cost (F4.1)
+    // F16 section: oit members begin
+    std::unique_ptr<ImageblockProbePass> imageblockProbe_; // --debug-imageblock (ticket 07); declared after context_ and pipelines_
+    // F16 section: oit members end
     std::unique_ptr<ScenarioPasses>      scenario_;    // --graph-scenario (OPT-1)
     std::unique_ptr<GpuTimestamps>       timestamps_;  // F4.1 (null with --no-gpu-timing)
     std::unique_ptr<GpuCapture>          gpuCapture_;  // F4.3 (--gpu-capture*)

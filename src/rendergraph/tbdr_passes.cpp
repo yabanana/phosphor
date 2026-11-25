@@ -300,8 +300,14 @@ RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 fir
         const std::string& name = passes[c.order[first]].name;
         std::vector<u32> colourBytes;
         for (const AttachmentPlan& a : group.attachments) {
-            if (a.depth) continue;
             const Format format = resources[a.resource].texture.format;
+            if (a.depth) {
+                if (format != Format::Depth32Float) {
+                    error = "pass '" + name + "': depth format " + formatName(format) + " not measured for explicit imageblocks";
+                    return group;
+                }
+                continue;
+            }
             if (!isMeasuredImageblockColourFormat(format)) {
                 error = "pass '" + name + "': colour format " + formatName(format) + " not measured for explicit imageblocks";
                 return group;
