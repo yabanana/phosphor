@@ -82,6 +82,11 @@ bool ParticleStepControl::consume(u32 slot, std::span<const u32> words) {
     return true;
 }
 
+// Red commit of ticket 31b: inert bodies.
+void ParticleStepControl::enableTwin(u32) {}
+const ParticleResim* ParticleStepControl::twin() const { return nullptr; }
+std::vector<u64> ParticleStepControl::droppedBySlot(std::span<const std::span<const u32>>) const { return {}; }
+
 GPUParticleParams ParticleStepControl::params(u32 capacity, u32 frameIndex) const {
     GPUParticleParams p;
     std::memset(&p, 0, sizeof(p));

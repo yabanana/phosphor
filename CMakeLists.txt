@@ -77,6 +77,7 @@ add_library(phosphor_core STATIC
     src/renderer/emitter_table.cpp
     src/renderer/particle_resim.cpp
     src/renderer/particle_step_control.cpp
+    src/renderer/particle_check.cpp
     src/renderer/history_registry.cpp
     src/renderer/exposure.cpp
     src/renderer/gpu_scene.cpp
