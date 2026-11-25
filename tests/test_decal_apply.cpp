@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cstring>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,7 +83,8 @@ TEST_CASE("F16 38b1: decalBlendRow at w = 1 is the material path bit for bit (DE
     const float matR = 0.8f * 1.0f, matG = 0.2f * 1.0f, matB = 0.1f * 1.0f;
     const float matRoughness = std::fmin(std::fmax(0.35f * 1.0f, 0.04f), 1.0f);
     const float matMetallic = std::fmin(std::fmax(0.0f * 1.0f, 0.0f), 1.0f);
-    const float matOcclusion = 1.0f + (1.0f - 1.0f) * 1.0f;
+    const float one = 1.0f, texel = 1.0f, strength = 1.0f;
+    const float matOcclusion = one + (texel - one) * strength; // mix(1, texel, strength)
     CHECK(bitsOf(out.r) == bitsOf(matR));
     CHECK(bitsOf(out.g) == bitsOf(matG));
     CHECK(bitsOf(out.b) == bitsOf(matB));
@@ -505,13 +507,14 @@ DecalSurface shaderBase(const GPUMaterial& m) {
     s.b = m.baseColor[2] * 1.0f;
     s.roughness = std::fmin(std::fmax(m.roughness * 1.0f, 0.04f), 1.0f);
     s.metallic = std::fmin(std::fmax(m.metallic * 1.0f, 0.0f), 1.0f);
-    s.occlusion = 1.0f + (1.0f - 1.0f) * m.occlusionStrength;
+    const float one = 1.0f, texel = 1.0f;
+    s.occlusion = one + (texel - one) * m.occlusionStrength; // mix(1, texel, strength)
     return s;
 }
 
 GPUMaterial recordOf(const Rig& rig, const std::string& name) {
     const std::optional<u32> index = rig.scene.findMaterial(name);
-    REQUIRE(index.has_value());
+    if (!index) throw std::logic_error("material not found in the rig: " + name);
     return rig.store.materials()[*index];
 }
 
@@ -1037,30 +1040,47 @@ void expectAccepted(const std::vector<std::string>& command, const std::string& 
     CHECK(ok);
 }
 
+// "<a> <b>" (no operator+ chains inside loops and doctest macros).
+std::string tagOf(std::string_view a, std::string_view b) {
+    std::string out(a);
+    out += ' ';
+    out += b;
+    return out;
+}
+
+std::string equalsName(char mode, bool ref) {
+    std::string name = "decal-equals-material-";
+    name += suffixOf(mode);
+    if (ref) name += "-ref";
+    return name;
+}
+
 } // namespace
 
 TEST_CASE("F16 38b1: the launcher accepts every command of the runner side (the pairs, the footprint rigs, appear, the extras)") {
     // The equals pairs: HDR in U, C, R; the four guides in C, R, D, X; `direct` in D and X.
     for (const char mode : {'U', 'C', 'R', 'D', 'X'}) {
         for (const bool ref : {false, true}) {
-            const std::string name = "decal-equals-material-" + suffixOf(mode) + (ref ? "-ref" : "");
+            const std::string name = equalsName(mode, ref);
             std::vector<std::string> signals = {"hdr"};
             if (mode != 'U') signals.insert(signals.end(), {"guide-albedo", "guide-normal", "guide-material", "guide-emission"});
             if (mode == 'D' || mode == 'X') signals.push_back("direct");
-            for (const std::string& signal : signals) expectAccepted(frozenCommand(name, mode, signal, 127, false, {}), name + " " + signal);
+            for (const std::string& signal : signals) expectAccepted(frozenCommand(name, mode, signal, 127, false, {}), tagOf(name, signal));
         }
     }
     // The footprint rigs: R, C, D, X with the guides, resolve-normal and reactive; the reference export on the DEC-2 rig.
     for (const char* name : {"decal-footprint", "decal-footprint-half", "decal-footprint-mirrored", "decal-footprint-away"}) {
         for (const char mode : {'R', 'C', 'D', 'X'}) {
-            for (const char* signal : {"guide-albedo", "guide-normal", "guide-material", "guide-emission", "resolve-normal", "reactive", "hdr"})
-                expectAccepted(frozenCommand(name, mode, signal, 127, std::string(name) == "decal-footprint" && mode == 'R', {}),
-                               std::string(name) + " " + mode + " " + signal);
+            for (const char* signal : {"guide-albedo", "guide-normal", "guide-material", "guide-emission", "resolve-normal", "reactive", "hdr"}) {
+                std::string label = tagOf(name, std::string_view(&mode, 1));
+                label = tagOf(label, signal);
+                expectAccepted(frozenCommand(name, mode, signal, 127, std::string(name) == "decal-footprint" && mode == 'R', {}), label);
+            }
         }
     }
     // The unlit rigs: HDR, reactive and the resolve normal in U; a guide capture is refused there (03's rule: the control).
     for (const char* name : {"decal-footprint-unlit", "decal-footprint-away-unlit"}) {
-        for (const char* signal : {"hdr", "reactive", "resolve-normal"}) expectAccepted(frozenCommand(name, 'U', signal, 127, false, {}), std::string(name) + " " + signal);
+        for (const char* signal : {"hdr", "reactive", "resolve-normal"}) expectAccepted(frozenCommand(name, 'U', signal, 127, false, {}), tagOf(name, signal));
         LaunchOptions o;
         std::string error;
         CHECK_FALSE(parseArgs(frozenCommand(name, 'U', "guide-albedo", 127, false, {}), o, error));
@@ -1068,15 +1088,15 @@ TEST_CASE("F16 38b1: the launcher accepts every command of the runner side (the 
     // decal-appear (R): frames 59 and 60, in guide-albedo and hdr, with its `--decals off` twin.
     for (const u32 frame : {59u, 60u}) {
         for (const char* signal : {"guide-albedo", "hdr"}) {
-            expectAccepted(frozenCommand("decal-appear", 'R', signal, frame, false, {}), std::string("decal-appear ") + signal);
-            expectAccepted(frozenCommand("decal-appear", 'R', signal, frame, false, {"--decals", "off"}), std::string("decal-appear off ") + signal);
+            expectAccepted(frozenCommand("decal-appear", 'R', signal, frame, false, {}), tagOf("decal-appear", signal));
+            expectAccepted(frozenCommand("decal-appear", 'R', signal, frame, false, {"--decals", "off"}), tagOf("decal-appear off", signal));
         }
     }
     // The extras.
     expectAccepted(frozenCommand("decal-equals-material-restir", 'R', "hdr", 127, false, {"--decals", "off"}), "decals off");
     for (const char mode : {'C', 'R', 'D', 'X'})
-        expectAccepted(frozenCommand("decal-equals-material-" + suffixOf(mode), mode, "guide-albedo", 127, false, {"--debug-decals-corrupt", "after-guides"}),
-                       std::string("after-guides ") + mode);
+        expectAccepted(frozenCommand(equalsName(mode, false), mode, "guide-albedo", 127, false, {"--debug-decals-corrupt", "after-guides"}),
+                       tagOf("after-guides", std::string_view(&mode, 1)));
     expectAccepted(frozenCommand("decal-equals-material-restir", 'R', "hdr", 127, false, {"--force-family", "apple9"}), "apple9 restir");
     expectAccepted(frozenCommand("decal-footprint", 'R', "guide-albedo", 127, false, {"--force-family", "apple9"}), "apple9 footprint");
     expectAccepted(frozenCommand("decal-equals-material-unlit", 'U', "hdr", 127, false, {"--force-family", "apple9"}), "apple9 unlit");

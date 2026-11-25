@@ -16,11 +16,14 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <fstream>
+#include <initializer_list>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace phosphor;
@@ -371,7 +374,7 @@ size_t wordCount(const std::string& code, const std::string& word) {
     return n;
 }
 
-size_t countOf(const std::string& text, const std::string& part) {
+size_t countOf(const std::string& text, std::string_view part) {
     size_t n = 0;
     for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
     return n;
@@ -516,21 +519,31 @@ bool outsideNames(const DecalBlocks& scan, const std::vector<std::string>& words
     return false;
 }
 
-bool hasBlock(const DecalBlocks& scan, const std::string& text) { return std::find(scan.blocks.begin(), scan.blocks.end(), text) != scan.blocks.end(); }
+bool hasBlock(const DecalBlocks& scan, std::string_view text) {
+    return std::any_of(scan.blocks.begin(), scan.blocks.end(), [&](const std::string& block) { return std::string_view(block) == text; });
+}
 
-const std::string kBlockInclude =
+// The text of the pieces, joined (no operator+ chains: performance-inefficient-string-concatenation).
+std::string cat(std::initializer_list<std::string_view> parts) {
+    std::string out;
+    for (const std::string_view part : parts) out.append(part);
+    return out;
+}
+
+// The blocks item 3 and item 4 of the brief give, exactly (adjacent literals: a constant expression).
+constexpr std::string_view kBlockInclude =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal module only (shaders/material_passes_decals.metal)\n"
     "#include \"renderer/decal_apply.h\"\n"
     "#endif";
-const std::string kBlockHookInclude =
+constexpr std::string_view kBlockHookInclude =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the parameter hook of shadeSurface (decal module only)\n"
     "#include \"decal_hook.h\"\n"
     "#endif";
-const std::string kBlockHookCall =
+constexpr std::string_view kBlockHookCall =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
     "    if (kDecals != 0u && in.instanceSlot != ~0u) applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);\n"
     "#endif";
-const std::string kBlockSite =
+constexpr std::string_view kBlockSite =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal inputs of SurfaceInput (decal module only)\n"
     "    if (kDecals != 0u) {\n"
     "        surface.pixel = pixel;\n"
@@ -545,8 +558,9 @@ std::vector<std::string> shadingProblems(const std::string& text) {
     const DecalBlocks scan = scanDecalBlocks(text);
     if (!scan.balanced) found.push_back("a block has no #endif");
     if (scan.blocks.size() != kShadingDecalBlocks) found.push_back("block count");
-    for (const std::string* block : {&kBlockInclude, &kBlockHookInclude, &kBlockHookCall})
-        if (!hasBlock(scan, *block)) found.push_back("missing block: " + block->substr(0, 60));
+    const std::array<std::string_view, 3> required = {kBlockInclude, kBlockHookInclude, kBlockHookCall};
+    for (const std::string_view block : required)
+        if (!hasBlock(scan, block)) found.push_back(cat({"missing block: ", block.substr(0, 60)}));
     if (outsideNames(scan, {"kDecals", "applyDecalParameters", "decal_apply.h", "decal_hook.h"})) found.push_back("a decal name outside the blocks");
     return found;
 }
@@ -567,7 +581,8 @@ std::vector<std::string> resolveProblems(const std::string& text) {
     const DecalBlocks scan = scanDecalBlocks(text);
     if (!scan.balanced) found.push_back("a block has no #endif");
     if (scan.blocks.size() != kResolveDecalBlocks) found.push_back("block count");
-    if (scan.blocks.size() >= 2 && (scan.blocks[0] != kBlockSite || scan.blocks[1] != kBlockSite)) found.push_back("the sites differ from item 4");
+    if (scan.blocks.size() >= 2 && (std::string_view(scan.blocks[0]) != kBlockSite || std::string_view(scan.blocks[1]) != kBlockSite))
+        found.push_back("the sites differ from item 4");
     if (outsideNames(scan, {"kDecals"})) found.push_back("kDecals outside the blocks");
     for (const std::string& line : outsideCode(scan))
         if (assignsSurfaceInput(line)) found.push_back("a decal input assigned outside the blocks");
@@ -588,15 +603,20 @@ std::vector<std::string> hookProblems(const std::string& text) {
 }
 
 // (d): the code lines of the decal module.
-const std::vector<std::string> kModuleCode = {"#pragma clang diagnostic ignored \"-Wmodules-import-nested-redundant\"",
-                                              "#define PHOSPHOR_DECAL_MODULE 1",
-                                              "#include <metal_stdlib>",
-                                              "namespace phx_decal {",
-                                              "#include \"visibility_resolve.metal\"",
-                                              "}"};
+constexpr std::array<std::string_view, 6> kModuleCode = {"#pragma clang diagnostic ignored \"-Wmodules-import-nested-redundant\"",
+                                                         "#define PHOSPHOR_DECAL_MODULE 1",
+                                                         "#include <metal_stdlib>",
+                                                         "namespace phx_decal {",
+                                                         "#include \"visibility_resolve.metal\"",
+                                                         "}"};
+
+bool isModuleCode(const std::vector<std::string>& lines) {
+    return lines.size() == kModuleCode.size() &&
+           std::equal(lines.begin(), lines.end(), kModuleCode.begin(), [](const std::string& line, std::string_view expected) { return std::string_view(line) == expected; });
+}
 
 // (e): item 7's line is in the body of runsShadeSurface, and only there.
-const std::string kSpecularLine = "if (f.rfind(\"phx_decal::\", 0) == 0) f = f.substr(11);";
+constexpr std::string_view kSpecularLine = "if (f.rfind(\"phx_decal::\", 0) == 0) f = f.substr(11);";
 
 bool specularLineInside(const std::string& text) {
     const size_t signature = text.find("static bool runsShadeSurface(");
@@ -638,7 +658,7 @@ TEST_CASE("F16 38b1: decal_hook.h copies values and calls the shared maths once"
 }
 
 TEST_CASE("F16 38b1: the decal module has exactly the six code lines") {
-    CHECK(codeLines(readSource("shaders/material_passes_decals.metal")) == kModuleCode);
+    CHECK(isModuleCode(codeLines(readSource("shaders/material_passes_decals.metal"))));
 }
 
 TEST_CASE("F16 38b1: the pipeline cache gives the decal-module kernels SPECULAR_MS (item 7's line sits in runsShadeSurface)") {
@@ -654,20 +674,22 @@ TEST_CASE("F16 38b1: no build file or tool defines PHOSPHOR_DECAL_MODULE (the de
 
 TEST_CASE("F16 38b1: the scanners flag their canaries") {
     // (a): a block without its #endif; a kDecals line outside every block.
-    const std::string good = "x\n" + kBlockInclude + "\ny\n" + kBlockHookInclude + "\nz\n" + kBlockHookCall + "\nw\n";
+    const std::string good = cat({"x\n", kBlockInclude, "\ny\n", kBlockHookInclude, "\nz\n", kBlockHookCall, "\nw\n"});
     CHECK(shadingProblems(good).empty());
-    const std::string unterminated = "x\n#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal module only (shaders/material_passes_decals.metal)\n"
-                                     "#include \"renderer/decal_apply.h\"\ny\n" + kBlockHookInclude + "\nz\n" + kBlockHookCall + "\n";
+    const std::string unterminated = cat({"x\n#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal module only (shaders/material_passes_decals.metal)\n",
+                                          "#include \"renderer/decal_apply.h\"\ny\n", kBlockHookInclude, "\nz\n", kBlockHookCall, "\n"});
     CHECK_FALSE(shadingProblems(unterminated).empty());
-    CHECK_FALSE(shadingProblems(good + "if (kDecals != 0u) x();\n").empty());
-    CHECK_FALSE(shadingProblems("x\n" + kBlockInclude + "\n" + kBlockHookInclude + "\n").empty()); // a block missing
-    CHECK_FALSE(shadingProblems(good + "#include \"decal_hook.h\"\n").empty());
+    CHECK_FALSE(shadingProblems(cat({good, "if (kDecals != 0u) x();\n"})).empty());
+    const std::string oneBlockMissing = cat({"x\n", kBlockInclude, "\n", kBlockHookInclude, "\n"});
+    CHECK_FALSE(shadingProblems(oneBlockMissing).empty());
+    CHECK_FALSE(shadingProblems(cat({good, "#include \"decal_hook.h\"\n"})).empty());
     // (b): the two sites; a decal input assigned outside the blocks.
-    const std::string sites = "a\n" + kBlockSite + "\nb\n" + kBlockSite + "\nc\n";
+    const std::string sites = cat({"a\n", kBlockSite, "\nb\n", kBlockSite, "\nc\n"});
     CHECK(resolveProblems(sites).empty());
-    CHECK_FALSE(resolveProblems(sites + "    surface.pixel = pixel;\n").empty());
-    CHECK_FALSE(resolveProblems("a\n" + kBlockSite + "\nb\n").empty());
-    CHECK(resolveProblems(sites + "    if (surface.pixel == pixel) {}\n").empty()); // a comparison is not an assignment
+    CHECK_FALSE(resolveProblems(cat({sites, "    surface.pixel = pixel;\n"})).empty());
+    const std::string oneSite = cat({"a\n", kBlockSite, "\nb\n"});
+    CHECK_FALSE(resolveProblems(oneSite).empty());
+    CHECK(resolveProblems(cat({sites, "    if (surface.pixel == pixel) {}\n"})).empty()); // a comparison is not an assignment
     // (c): arithmetic in the hook.
     CHECK(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); }").empty());
     CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); int c = a + b; }").empty());
@@ -675,14 +697,17 @@ TEST_CASE("F16 38b1: the scanners flag their canaries") {
     CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); }").empty());
     CHECK(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); } // a + b / c").empty()); // a comment is not code
     // (e): the specular line outside runsShadeSurface.
-    const std::string cache = "static bool runsShadeSurface(const D& d) {\n    for (;;) {\n        " + kSpecularLine + "\n    }\n    return false;\n}\n";
-    CHECK(specularLineInside(cache));
-    CHECK_FALSE(specularLineInside("static bool runsShadeSurface(const D& d) {\n    return false;\n}\n" + kSpecularLine + "\n"));
+    const std::string inside = cat({"static bool runsShadeSurface(const D& d) {\n    for (;;) {\n        ", kSpecularLine, "\n    }\n    return false;\n}\n"});
+    CHECK(specularLineInside(inside));
+    const std::string outside = cat({"static bool runsShadeSurface(const D& d) {\n    return false;\n}\n", kSpecularLine, "\n"});
+    CHECK_FALSE(specularLineInside(outside));
     CHECK_FALSE(specularLineInside("static bool other() {\n}\n"));
     // (d): a code line added to the module is a difference.
-    std::vector<std::string> extra = kModuleCode;
+    std::vector<std::string> extra;
+    for (const std::string_view line : kModuleCode) extra.emplace_back(line);
+    CHECK(isModuleCode(extra));
     extra.insert(extra.begin() + 1, "#define OTHER 1");
-    CHECK(extra != kModuleCode);
-    CHECK(codeLines("// comment\n#define PHOSPHOR_DECAL_MODULE 1 // note\n\n/* block */ namespace phx_decal {\n}\n") ==
-          std::vector<std::string>({"#define PHOSPHOR_DECAL_MODULE 1", "namespace phx_decal {", "}"}));
+    CHECK_FALSE(isModuleCode(extra));
+    const std::vector<std::string> lines = codeLines("// comment\n#define PHOSPHOR_DECAL_MODULE 1 // note\n\n/* block */ namespace phx_decal {\n}\n");
+    CHECK(lines == std::vector<std::string>({"#define PHOSPHOR_DECAL_MODULE 1", "namespace phx_decal {", "}"}));
 }
