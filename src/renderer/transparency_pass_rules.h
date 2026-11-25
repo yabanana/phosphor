@@ -10,6 +10,7 @@
 #include "pipeline/pipeline_desc.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
+#include "renderer/meshlet_layout.h"
 #include "renderer/oit_layout.h"
 #include "rendergraph/render_graph.h"
 
@@ -21,6 +22,9 @@ namespace phosphor {
 
 /// 09a's clear, resolve and composite: the first entries of the request list (later tickets append theirs).
 inline constexpr u32 TRANSPARENCY_BASE_PIPELINES = 3;
+
+/// F16 ticket 09b: index of the unlit mesh pipeline (the transparent stream) in the request list, right after 09a's three.
+inline constexpr u32 TRANSPARENCY_UNLIT_PIPELINE = TRANSPARENCY_BASE_PIPELINES;
 
 /// Tile kernel that clears the four rows.  Final-only (an explicit imageblock sample length); constant 28 = TRANSPARENCY_FRAGMENT.
 [[nodiscard]] inline pipe::PipelineDesc transparencyClearRowsDesc() {
@@ -56,6 +60,13 @@ inline constexpr u32 TRANSPARENCY_BASE_PIPELINES = 3;
     return d;
 }
 
+/// F16 ticket 09b: the transparent stream (shaders/transparency_draw.metal): object + mesh + the unlit row-insertion
+/// fragment, the meshlet limits of the visibility raster pipelines, the accumulation output, the explicit imageblock
+/// (final-only, R20) and constant 28 = TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT (directive N6).
+[[nodiscard]] inline pipe::PipelineDesc transparencyUnlitMeshDesc() {
+    return pipe::PipelineDesc{};
+}
+
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).
 [[nodiscard]] inline std::vector<pipe::PipelineDesc> transparencyRequestList() {
     return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc()};
@@ -83,6 +94,7 @@ struct TransparencyFrameParams {
     u32 regionWidth = 0, regionHeight = 0; // the logical render size, the resolve's viewport
     u32 debugMode = 0;                     // static_cast<u32>(LaunchOptions::oitDebug)
     u32 corrupt   = 0;                     // LaunchOptions::debugTransparencyCorrupt, carried unfiltered
+    u32 skewIterations = 0; // LaunchOptions::debugOitSkew (ticket 09b), 0 = off
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -114,6 +126,11 @@ public:
     [[nodiscard]] u64 deferredFrames() const { return deferred_; }
     /// Updates with present().
     [[nodiscard]] u64 presentFrames() const { return presentFrames_; }
+    /// F16 ticket 09b: the transparent draw is encoded this frame (present and its pipeline final at the last updateDraw).
+    [[nodiscard]] bool drawEncoded() const { return false; }
+    /// F16 ticket 09b: present frames whose transparent draw was skipped because it could not be encoded (R20: never a
+    /// fallback); ticket 22 adds the frames of held BLEND edits to the reported total.
+    [[nodiscard]] u64 skippedDraws() const { return 0; }
     /// passPresent and deferredFramesTotal always; rows and tile size only once the pass has been present in the run.
     void fill(TransparencyReport& t) const {
         t.passPresent         = present();
@@ -134,6 +151,9 @@ protected:
         if (present()) ++presentFrames_;
         if (present() != wasPresent) ++version_;
     }
+    /// F16 ticket 09b: once per frame after update(): the draw is encoded when present and `drawReady`; a present frame
+    /// without it counts one skipped draw.
+    void updateDraw(bool) {}
 
 private:
     bool wanted_          = false;
@@ -148,11 +168,23 @@ struct TransparencyGraphRefs {
     rg::TextureRef hdr;
 };
 
+/// F16 ticket 09b: what the transparent draw reads.  sceneData: SceneRenderer::dataRef() (instances, materials);
+/// frameLists: MeshRenderer::frameListsRef() (the transparent list, its range and arguments, written by "Meshlet
+/// candidates"); hiz: MeshRenderer::hizFinalRef() (the Hi-Z history after "Hi-Z final", invalid without two-phase
+/// culling).  Invalid refs declare nothing (09a's callers pass {}).
+struct TransparencyDrawRefs {
+    rg::BufferRef sceneData;
+    rg::BufferRef frameLists;
+    rg::TextureRef hiz;
+};
+
 /// Declares "Transparency" (standalone raster pass, tile 32 x 16, explicit imageblock; creates the accumulation, reads the depth) and
 /// "Transparency composite" (compute; reads the accumulation and the HDR, writes the next version of the same HDR).  Adds nothing and
 /// returns {} while the state is not present.
 inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const TransparencyPassState& state, rg::TextureRef hdr,
-                                                   rg::TextureRef depth, rg::ExecuteFn raster, rg::ExecuteFn composite) {
+                                                   rg::TextureRef depth, rg::ExecuteFn raster, rg::ExecuteFn composite,
+                                                   const TransparencyDrawRefs& draw = {}) {
+    (void)draw;
     TransparencyGraphRefs refs;
     if (!state.present()) return refs;
     const rg::TextureDesc depthDesc = graph.resources().at(depth.resource).texture;

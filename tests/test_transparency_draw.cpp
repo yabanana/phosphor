@@ -1,0 +1,864 @@
+// F16 ticket 09b part A: the unlit mesh pipeline descriptor and its request (D1, D1b), the parameter word (D2), the draw accounting (D3),
+// the graph reads of the transparent draw (D4), the request and presence rules through the real SceneStore (D5) and the source scans of
+// shaders/transparency_draw.metal and src/renderer/oit_rows.h against the base functions they copy (D6).  Every expected value is typed
+// from the ticket, decisions 01 / 02 / 12 or the brief (.scratch/f16/briefs/09b.md); none is produced by the code under test.  No GPU.
+#include <doctest/doctest.h>
+
+#include "core/launch_options.h"
+#include "pipeline/forward_variants.generated.h"
+#include "pipeline/pipeline_desc.h"
+#include "pipeline/pipeline_key.h"
+#include "renderer/f16_names.h"
+#include "renderer/gpu_scene.h"
+#include "renderer/gpu_types.h"
+#include "renderer/oit_layout.h"
+#include "renderer/scene_store.h"
+#include "renderer/transparency_pass_rules.h"
+#include "renderer/transparent_list.h"
+#include "rendergraph/render_graph.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "testbench/testbench.h"
+#include "testbench/transparency_validation.h"
+
+#include "null_texture_manager.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace phosphor;
+
+namespace {
+
+// --- source scan helpers (copies of tests/test_overflow_skip.cpp) ----------------------------------------------------------------
+std::string readFile(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// Removes `//` and `/* */` comments, string and character literals and preprocessor lines.  Newlines are kept.
+std::string stripNonCode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool lineStart = true;
+    size_t i = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+            lineStart = false;
+            if (c == '#') {
+                while (i < s.size() && s[i] != '\n') {
+                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
+                    ++i;
+                }
+                continue;
+            }
+        }
+        if (c == '\n') {
+            out += c;
+            lineStart = true;
+            ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
+                if (s[i] == '\n') out += '\n';
+                ++i;
+            }
+            i += 2;
+            out += ' ';
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            while (i < s.size() && s[i] != c) {
+                if (s[i] == '\\') ++i;
+                ++i;
+            }
+            ++i;
+            out += ' ';
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
+// Words of every line joined by single spaces, lines joined by single spaces, empty lines dropped.
+std::string normalise(const std::string& text) {
+    std::istringstream lines(text);
+    std::string line;
+    std::string out;
+    while (std::getline(lines, line)) {
+        std::istringstream words(line);
+        std::string word;
+        std::string trimmedLine;
+        while (words >> word) trimmedLine += (trimmedLine.empty() ? "" : " ") + word;
+        if (trimmedLine.empty()) continue;
+        out += (out.empty() ? "" : " ") + trimmedLine;
+    }
+    return out;
+}
+
+// Index of the delimiter that closes the one at `open` (`open` is a '(' or a '{'), or npos.
+size_t matching(const std::string& s, size_t open) {
+    const char o = s[open];
+    const char c = o == '(' ? ')' : '}';
+    int depth = 0;
+    for (size_t i = open; i < s.size(); ++i) {
+        if (s[i] == o) ++depth;
+        if (s[i] == c && --depth == 0) return i;
+    }
+    return std::string::npos;
+}
+
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+// The identifiers of `code`, in order.
+std::vector<std::string> identifiers(const std::string& code) {
+    std::vector<std::string> ids;
+    std::string current;
+    for (const char c : code) {
+        if (isIdentChar(c)) {
+            current += c;
+        } else if (!current.empty()) {
+            ids.push_back(current);
+            current.clear();
+        }
+    }
+    if (!current.empty()) ids.push_back(current);
+    return ids;
+}
+
+size_t countOf(const std::string& text, const std::string& needle) {
+    size_t n = 0;
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
+    return n;
+}
+
+size_t countIdent(const std::string& code, const std::string& name) {
+    const std::vector<std::string> ids = identifiers(code);
+    return static_cast<size_t>(std::count(ids.begin(), ids.end(), name));
+}
+
+// `text` with the FIRST `from` replaced by `to`; unchanged when `from` is absent (a canary that finds nothing changes nothing).
+std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
+    const size_t at = text.find(from);
+    if (at == std::string::npos) return text;
+    return text.substr(0, at) + to + text.substr(at + from.size());
+}
+
+std::string trimmed(const std::string& line) {
+    const size_t first = line.find_first_not_of(" \t\r");
+    if (first == std::string::npos) return {};
+    const size_t last = line.find_last_not_of(" \t\r");
+    return line.substr(first, last - first + 1);
+}
+
+// The trimmed lines of `text` whose first non-blank character is '#', or that start with `using namespace` when `withUsing`.
+std::vector<std::string> directiveLines(const std::string& text, bool withUsing) {
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::string t = trimmed(line);
+        if (t.empty()) continue;
+        if (t[0] == '#' || (withUsing && t.rfind("using namespace", 0) == 0)) lines.push_back(t);
+    }
+    return lines;
+}
+
+std::string repoText(const char* relative) { return readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / relative); }
+
+// Body of `head` (a struct head ending in '{'), normalised and stripped; empty when absent.
+std::string structBody(const std::string& stripped, const std::string& head) {
+    const size_t at = stripped.find(head);
+    if (at == std::string::npos) return {};
+    const size_t open  = at + head.size() - 1;
+    const size_t close = matching(stripped, open);
+    if (close == std::string::npos) return {};
+    return normalise(stripped.substr(open + 1, close - open - 1));
+}
+
+struct FnParts {
+    std::string params, body;
+};
+
+// Parameter list and body of the function whose head (ending in '(') occurs in `stripped`; empty parts when absent.
+FnParts functionParts(const std::string& stripped, const std::string& head) {
+    const size_t at = stripped.find(head);
+    if (at == std::string::npos) return {};
+    const size_t open  = at + head.size() - 1;
+    const size_t close = matching(stripped, open);
+    if (close == std::string::npos) return {};
+    const size_t brace = stripped.find('{', close);
+    if (brace == std::string::npos) return {};
+    const size_t end = matching(stripped, brace);
+    if (end == std::string::npos) return {};
+    return {normalise(stripped.substr(open + 1, close - open - 1)), normalise(stripped.substr(brace + 1, end - brace - 1))};
+}
+
+// Every definition (head through the closing brace of the body, normalised) whose head occurs in `stripped`, in order.
+std::vector<std::string> definitions(const std::string& stripped, const std::string& head) {
+    std::vector<std::string> found;
+    for (size_t at = stripped.find(head); at != std::string::npos; at = stripped.find(head, at + head.size())) {
+        const size_t open  = at + head.size() - 1;
+        const size_t close = matching(stripped, open);
+        if (close == std::string::npos) break;
+        const size_t brace = stripped.find('{', close);
+        if (brace == std::string::npos) break;
+        const size_t end = matching(stripped, brace);
+        if (end == std::string::npos) break;
+        found.push_back(normalise(stripped.substr(at, end + 1 - at)));
+    }
+    return found;
+}
+
+// `text` with `from` replaced by `to` once; the empty string when `from` does not occur exactly once (the predicate then fails).
+std::string replaceExactlyOnce(const std::string& text, const std::string& from, const std::string& to) {
+    if (countOf(text, from) != 1) return {};
+    return replaceOnce(text, from, to);
+}
+
+// --- the predicates of D6: each takes the texts; the canaries call the same predicate on a damaged copy ----------------------------
+// (a) the whole-text pin: from `constant uint OIT_SKEW_MAX` to the end.
+bool wholeTextOk(const std::string& module, const std::string& expected) {
+    const std::string stripped = stripNonCode(module);
+    const size_t at            = stripped.find("constant uint OIT_SKEW_MAX");
+    if (at == std::string::npos) return false;
+    return normalise(stripped.substr(at)) == normalise(stripNonCode(expected));
+}
+
+// (b) TransparencyVertexOut = VertexOut + volumeScale.
+bool vertexOutOk(const std::string& module, const std::string& base) {
+    const std::string m = structBody(stripNonCode(module), "struct TransparencyVertexOut {");
+    const std::string b = structBody(stripNonCode(base), "struct VertexOut {");
+    return !m.empty() && !b.empty() && m == b + " float volumeScale [[flat]];";
+}
+
+// (c) the payload.
+bool payloadOk(const std::string& module, const std::string& base) {
+    const std::string m = structBody(stripNonCode(module), "struct MeshletPayload {");
+    const std::string b = structBody(stripNonCode(base), "struct MeshletPayload {");
+    return !m.empty() && m == b;
+}
+
+// (d) the two loadMatrix definitions and hizMin.
+bool helpersOk(const std::string& module, const std::string& base) {
+    const std::string m = stripNonCode(module);
+    const std::string b = stripNonCode(base);
+    const std::vector<std::string> ml = definitions(m, "static float4x4 loadMatrix(");
+    const std::vector<std::string> bl = definitions(b, "static float4x4 loadMatrix(");
+    const std::vector<std::string> mh = definitions(m, "static float hizMin(");
+    const std::vector<std::string> bh = definitions(b, "static float hizMin(");
+    return ml.size() == 2 && ml == bl && mh.size() == 1 && mh == bh;
+}
+
+// (e) transparency_mesh = meshlet_mesh with three replacements.
+bool meshOk(const std::string& module, const std::string& base) {
+    const FnParts m = functionParts(stripNonCode(module), "void transparency_mesh(");
+    FnParts b       = functionParts(stripNonCode(base), "void meshlet_mesh(");
+    if (m.params.empty() || m.body.empty() || b.params.empty() || b.body.empty()) return false;
+    b.params = replaceExactlyOnce(b.params, "MeshletMesh out,", "TransparencyMesh out,");
+    b.body   = replaceExactlyOnce(b.body, "VertexOut o;", "TransparencyVertexOut o;");
+    b.body   = replaceExactlyOnce(b.body, "out.set_vertex(tid, o);",
+                                  "o.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); "
+                                  "out.set_vertex(tid, o);");
+    return !b.params.empty() && !b.body.empty() && m.params == b.params && m.body == b.body;
+}
+
+// (f) transparency_vs = forward_vs with materials, the volume scale and the keep test.
+bool vsOk(const std::string& module, const std::string& base) {
+    const FnParts m = functionParts(stripNonCode(module), "vertex TransparencyVertexOut transparency_vs(");
+    FnParts b       = functionParts(stripNonCode(base), "vertex PLN_OUT PLN_NAME(forward_vs)(");
+    if (m.params.empty() || m.body.empty() || b.params.empty() || b.body.empty()) return false;
+    b.params = replaceExactlyOnce(b.params, "const device GPUInstance* instances [[buffer(2)]],",
+                                  "const device GPUInstance* instances [[buffer(2)]], const device GPUMaterial* materials [[buffer(3)]],");
+    b.body   = replaceExactlyOnce(b.body, "PLN_OUT out;", "TransparencyVertexOut out;");
+    b.body   = replaceExactlyOnce(b.body, "out.color = frame.vertexColors[vertexId]; ", "");
+    b.body   = replaceExactlyOnce(
+        b.body, "return out;",
+        "out.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); "
+        "if (!candidateTransparent(materials[gi.materialIndex].flags, kTransparency)) out.position = float4(2.0f, 2.0f, 2.0f, 1.0f); "
+        "return out;");
+    return !b.params.empty() && !b.body.empty() && m.params == b.params && m.body == b.body;
+}
+
+// (g) the emulated statements of the fragment, each once and in order.
+bool fragmentStatementsOk(const std::string& module) {
+    const std::string code = normalise(stripNonCode(module));
+    const std::vector<std::string> statements = {
+        "const float2 uvDx = dfdx(in.uv);",
+        "const bool front = frontFacing != (in.mirrored != 0u);",
+        "if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();",
+        "const float a = saturate(m.baseColor[3] * float(baseTex.a));",
+        "if (a == 0.0f) discard_fragment();",
+        "for (uint i = 0u; i < n; ++i)",
+        "if (skew < 0.0f) discard_fragment();",
+        "float(half(1.0f - a))",
+        "rows.r0 = OitRow{float(ib.c0.r)",
+        "rows = oitInsert(rows, f);",
+        "out.ib.z3 = rows.r3.z;"};
+    size_t previous = 0;
+    for (const std::string& s : statements) {
+        if (countOf(code, s) != 1) return false;
+        const size_t at = code.find(s);
+        if (at < previous) return false;
+        previous = at;
+    }
+    return true;
+}
+
+// (h) preprocessor lines, include order and the counted tokens of the module.
+bool moduleScanOk(const std::string& module) {
+    const std::vector<std::string> expected = {
+        "#include <metal_stdlib>",
+        "#include \"renderer/gpu_types.h\"",
+        "#include \"renderer/meshlet_layout.h\"",
+        "#include \"renderer/meshlet_cull_math.h\"",
+        "#include \"renderer/oit_layout.h\"",
+        "#include \"renderer/transparency_bindings.h\"",
+        "#include \"renderer/transparent_candidates.h\"",
+        "#include \"renderer/oit_rows.h\"",
+        "#include \"pipeline/forward_variants.generated.metal.h\" // kTransparency (function constant 28)",
+        "using namespace metal;",
+        "using namespace phosphor;",
+        "#include \"surface_geometry.h\""};
+    if (directiveLines(module, true) != expected) return false;
+    const std::string stripped = stripNonCode(module);
+    if (countOf(stripped, "[[object]]") != 1 || countOf(stripped, "[[mesh]]") != 1) return false;
+    if (countIdent(stripped, "vertex") != 1 || countIdent(stripped, "fragment") != 1 || countIdent(stripped, "kernel") != 0) return false;
+    if (countOf(stripped, "for (") != 3) return false;
+    if (stripped.find("threadgroup_barrier") != std::string::npos || stripped.find("raster_order_group") != std::string::npos) return false;
+    return module.find("MATERIAL_FLAG_BLEND") == std::string::npos && module.find("TRANSPARENCY_BLEND") == std::string::npos;
+}
+
+// The row-maths header: no loop, no array, one comparison, the nine preprocessor lines, no blend token.
+bool rowsHeaderOk(const std::string& header) {
+    const std::vector<std::string> expected = {"#pragma once",
+                                               "#include \"renderer/fp_strict.h\"",
+                                               "#include \"renderer/gpu_types.h\"",
+                                               "#ifdef __METAL_VERSION__",
+                                               "#define PHOSPHOR_OIT_ROWS_FN static __attribute__((unused))",
+                                               "#else",
+                                               "#define PHOSPHOR_OIT_ROWS_FN [[nodiscard]] inline",
+                                               "#endif",
+                                               "#undef PHOSPHOR_OIT_ROWS_FN"};
+    if (directiveLines(header, false) != expected) return false;
+    const std::string stripped = stripNonCode(header);
+    for (const char* word : {"for", "while", "do"})
+        if (countIdent(stripped, word) != 0) return false;
+    if (stripped.find('[') != std::string::npos) return false;
+    if (countOf(stripped, "return z >= rowZ;") != 1) return false;
+    return header.find("MATERIAL_FLAG_BLEND") == std::string::npos && header.find("TRANSPARENCY_BLEND") == std::string::npos;
+}
+
+// The module text of the brief's item 2, from `constant uint OIT_SKEW_MAX` to the end.
+const char* const kExpectedFromSkew = R"msl(constant uint OIT_SKEW_MAX = 100000u; // --debug-oit-skew range of ticket 03 (the loop's hard bound)
+
+struct MeshletPayload {
+    uint slot[MESHLET_OBJECT_GROUP];
+    uint meshlet[MESHLET_OBJECT_GROUP];
+    uint decision[MESHLET_OBJECT_GROUP];
+};
+
+struct TransparencyVertexOut {
+    float4 position [[position, invariant]];
+    float3 worldPos;
+    float3 normal;
+    float4 tangent;
+    float2 uv;
+    uint   materialIndex [[flat]];
+    uint   mirrored [[flat]];
+    float volumeScale [[flat]];
+};
+
+using TransparencyMesh =
+    metal::mesh<TransparencyVertexOut, void, MESHLET_MESH_GROUP, MESHLET_MESH_GROUP, topology::triangle>;
+
+static float4x4 loadMatrix(const device float* m) {
+    return float4x4(float4(m[0],  m[1],  m[2],  m[3]),
+                    float4(m[4],  m[5],  m[6],  m[7]),
+                    float4(m[8],  m[9],  m[10], m[11]),
+                    float4(m[12], m[13], m[14], m[15]));
+}
+
+static float4x4 loadMatrix(constant float* m) {
+    return float4x4(float4(m[0],  m[1],  m[2],  m[3]),
+                    float4(m[4],  m[5],  m[6],  m[7]),
+                    float4(m[8],  m[9],  m[10], m[11]),
+                    float4(m[12], m[13], m[14], m[15]));
+}
+
+// Minimum of the pyramid texels of a footprint (at most HIZ_TEST_SPAN^2 reads).
+static float hizMin(texture2d<float, access::read> hiz, HiZFootprint f) {
+    float m = 1.0f;
+    for (uint y = f.y0; y <= f.y1 && y < f.y0 + HIZ_TEST_SPAN; ++y) {
+        for (uint x = f.x0; x <= f.x1 && x < f.x0 + HIZ_TEST_SPAN; ++x) m = min(m, hiz.read(uint2(x, y), f.level).x);
+    }
+    return m;
+}
+
+[[object]] void transparency_object(object_data MeshletPayload &payload [[payload]], mesh_grid_properties grid,
+                                    constant GPUMeshletCullParams &p [[buffer(10)]],
+                                    const device GPUMeshletDrawRange &range [[buffer(11)]],
+                                    const device GPUMeshletCandidate *list [[buffer(12)]],
+                                    const device GPUInstance *instances [[buffer(2)]],
+                                    const device GPUMaterial *materials [[buffer(3)]],
+                                    const device GPUMeshletBounds *bounds [[buffer(9)]],
+                                    texture2d<float, access::read> hiz [[texture(0)]],
+                                    uint group [[threadgroup_position_in_grid]], uint lane [[thread_index_in_threadgroup]]) {
+    const uint idx   = group * MESHLET_OBJECT_GROUP + lane;
+    const bool valid = idx < range.count;
+    uint decision    = MESHLET_DECISION_DRAWN_A;
+    GPUMeshletCandidate cand{0u, 0u};
+    if (valid) {
+        cand                             = list[range.first + idx];
+        const device GPUInstance& in     = instances[cand.slot];
+        const device GPUMeshletBounds& b = bounds[cand.meshlet];
+        const GPUWorldSphere w           = meshletWorldSphere(in.modelMatrix, b);
+        const uint cls                   = candidateCullClass(in.flags, materials[in.materialIndex].flags);
+        if ((p.flags & MESHLET_CULL_FRUSTUM) != 0u && meshletFrustumCulled(p, w)) {
+            decision = MESHLET_DECISION_FRUSTUM;
+        } else if ((p.flags & MESHLET_CULL_CONE) != 0u && cls != 2u &&
+                   meshletConeCulled(in.modelMatrix, b, p.cameraPosition)) {
+            decision = MESHLET_DECISION_CONE;
+        } else {
+            const HiZFootprint cur = hizFootprint(p.viewProj, w, p);
+            if ((p.flags & MESHLET_CULL_SIZE) != 0u && cur.usable != 0u && cur.area < p.minPixels * p.minPixels) {
+                decision = MESHLET_DECISION_SIZE;
+            } else if ((p.flags & MESHLET_CULL_OCCLUSION) != 0u && cur.usable != 0u &&
+                       hizOccluded(cur.nearestDepth, hizMin(hiz, cur))) {
+                decision = MESHLET_DECISION_OCCLUDED;
+            }
+        }
+    }
+    const bool emit = valid && decision == MESHLET_DECISION_DRAWN_A;
+    const uint pos  = simd_prefix_exclusive_sum(emit ? 1u : 0u);
+    if (emit) {
+        payload.slot[pos]     = cand.slot;
+        payload.meshlet[pos]  = cand.meshlet;
+        payload.decision[pos] = decision;
+    }
+    const uint total = simd_sum(emit ? 1u : 0u);
+    if (lane == 0u) grid.set_threadgroups_per_grid(uint3(total, 1u, 1u));
+}
+
+[[mesh]] void transparency_mesh(TransparencyMesh out, const object_data MeshletPayload& payload [[payload]],
+                           uint tid [[thread_index_in_threadgroup]], uint gid [[threadgroup_position_in_grid]],
+                           constant FrameConstants& frame [[buffer(0)]], const device GPUVertex* vertices [[buffer(1)]],
+                           const device GPUInstance* instances [[buffer(2)]],
+                           const device GPUMeshlet* meshlets [[buffer(6)]],
+                           const device uint* meshletVertices [[buffer(7)]],
+                           const device uchar* meshletTriangles [[buffer(8)]]) {
+    const GPUMeshlet m           = meshlets[payload.meshlet[gid]];
+    const device GPUInstance& gi = instances[payload.slot[gid]];
+    if (tid == 0u) out.set_primitive_count(m.triangleCount);
+    if (tid < m.vertexCount) {
+        const device GPUVertex& v = vertices[meshletVertices[m.vertexOffset + tid]];
+        const float4x4 model       = loadMatrix(gi.modelMatrix);
+        const float3x3 normalMatrix = float3x3(model[0].xyz, model[1].xyz, model[2].xyz);
+        const float4 world         = model * float4(v.px, v.py, v.pz, 1.0);
+        TransparencyVertexOut o;
+        o.position      = loadMatrix(frame.viewProjection) * world;
+        o.worldPos      = world.xyz;
+        o.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));
+        o.tangent = float4(normalMatrix * float3(v.tx, v.ty, v.tz),
+                           v.tw * ((gi.flags & INSTANCE_FLAG_MIRRORED) ? -1.0f : 1.0f));
+        o.uv            = float2(v.u, v.v);
+        o.materialIndex = gi.materialIndex;
+        o.mirrored      = (gi.flags & INSTANCE_FLAG_MIRRORED) != 0 ? 1u : 0u;
+        o.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz)));
+        out.set_vertex(tid, o);
+    }
+    if (tid < m.triangleCount) {
+        const uint base = m.triangleOffset + tid * 3u;
+        out.set_index(tid * 3u + 0u, meshletTriangles[base + 0u]);
+        out.set_index(tid * 3u + 1u, meshletTriangles[base + 1u]);
+        out.set_index(tid * 3u + 2u, meshletTriangles[base + 2u]);
+    }
+}
+
+vertex TransparencyVertexOut transparency_vs(uint vertexId                          [[vertex_id]],
+                            uint instanceId                        [[instance_id]],
+                            constant FrameConstants& frame         [[buffer(0)]],
+                            const device GPUVertex* vertices       [[buffer(1)]],
+                            const device GPUInstance* instances    [[buffer(2)]],
+                            const device GPUMaterial* materials    [[buffer(3)]],
+                            const device uint* visible             [[buffer(6)]])
+{
+    // vertex_id includes the draw's base vertex and instance_id includes the
+    // base instance: instance_id indexes the visible list, which names the slot.
+    const device GPUVertex& v    = vertices[vertexId];
+    const device GPUInstance& gi = instances[visible[instanceId]];
+
+    const float4x4 model = loadMatrix(gi.modelMatrix);
+    const float3x3 normalMatrix = float3x3(model[0].xyz, model[1].xyz, model[2].xyz);
+
+    const float4 world = model * float4(v.px, v.py, v.pz, 1.0);
+
+    TransparencyVertexOut out;
+    out.position      = loadMatrix(frame.viewProjection) * world;
+    out.worldPos      = world.xyz;
+    // Inverse-transpose direction, normalized after interpolation in the FS.
+    out.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));
+    out.tangent =
+        float4(normalMatrix * float3(v.tx, v.ty, v.tz), v.tw * ((gi.flags & INSTANCE_FLAG_MIRRORED) ? -1.0f : 1.0f));
+    out.uv            = float2(v.u, v.v);
+    out.materialIndex = gi.materialIndex;
+    out.mirrored      = (gi.flags & INSTANCE_FLAG_MIRRORED) != 0 ? 1u : 0u;
+    out.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz)));
+    // Every vertex of an instance that is NOT transparent lands on one point outside the clip volume (x > w): its triangles
+    // are rejected before rasterisation (the inverse of 13a's opaque skip).
+    if (!candidateTransparent(materials[gi.materialIndex].flags, kTransparency))
+        out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
+    return out;
+}
+
+struct TransparencyTextureHandle {
+    texture2d<float> tex;
+};
+
+struct OitOut {
+    OitBlendingArray ib [[imageblock_data]];
+};
+
+constexpr sampler kTransparencySampler(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+
+fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], bool frontFacing [[front_facing]],
+                                      OitBlendingArray ib [[imageblock_data]],
+                                      const device GPUMaterial* materials [[buffer(3)]],
+                                      const device TransparencyTextureHandle* textures [[buffer(5)]],
+                                      constant GPUTransparencyParams& p [[buffer(17)]]) {
+    // Raster derivatives first, in uniform control flow: both samples below use them.
+    const float2 uvDx = dfdx(in.uv);
+    const float2 uvDy = dfdy(in.uv);
+    // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
+    const bool front = frontFacing != (in.mirrored != 0u);
+    const device GPUMaterial& m = materials[in.materialIndex];
+    if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
+    const half4 baseTex =
+        m.baseColorTex == INVALID_TEXTURE_INDEX
+            ? half4(1.0h)
+            : half4(textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
+    const float a = saturate(m.baseColor[3] * float(baseTex.a));
+    if (a == 0.0f) discard_fragment();
+    const half4 emTex =
+        m.emissiveTex == INVALID_TEXTURE_INDEX
+            ? half4(1.0h)
+            : half4(textures[m.emissiveTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
+    const float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);
+    // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
+    // index.
+    float skew = in.position.x;
+    if ((in.materialIndex & 1u) == 0u) {
+        const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+        for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+    }
+    if (skew < 0.0f) discard_fragment(); // never true (skew >= position.x >= 0): keeps the dummy loop alive
+    // The fragment's row in the row format: colour and transmittance rounded to half, depth float.
+    const float3 premul = a * colour;
+    const OitRow f =
+        OitRow{float(half(premul.r)), float(half(premul.g)), float(half(premul.b)), float(half(1.0f - a)), in.position.z};
+    OitRows rows;
+    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
+    rows = oitInsert(rows, f);
+    OitOut out;
+    out.ib.c0 = half4(half(rows.r0.r), half(rows.r0.g), half(rows.r0.b), half(rows.r0.t));
+    out.ib.c1 = half4(half(rows.r1.r), half(rows.r1.g), half(rows.r1.b), half(rows.r1.t));
+    out.ib.c2 = half4(half(rows.r2.r), half(rows.r2.g), half(rows.r2.b), half(rows.r2.t));
+    out.ib.c3 = half4(half(rows.r3.r), half(rows.r3.g), half(rows.r3.b), half(rows.r3.t));
+    out.ib.z0 = rows.r0.z;
+    out.ib.z1 = rows.r1.z;
+    out.ib.z2 = rows.r2.z;
+    out.ib.z3 = rows.r3.z;
+    return out;
+}
+)msl";
+
+// --- D3 / D4 helpers -------------------------------------------------------------------------------------------------------------
+struct StateUnderTest : TransparencyPassState {
+    using TransparencyPassState::update;
+    using TransparencyPassState::updateDraw;
+};
+
+TransparencyFrameFacts facts(bool effective, u32 blended, bool listRuns, bool final) {
+    TransparencyFrameFacts f;
+    f.effective        = effective;
+    f.blendedInstances = blended;
+    f.listRuns         = listRuns;
+    f.pipelinesFinal   = final;
+    return f;
+}
+
+int passIndex(const rg::RenderGraph& g, const std::string& name) {
+    for (size_t i = 0; i < g.passes().size(); ++i)
+        if (g.passes()[i].name == name) return static_cast<int>(i);
+    return -1;
+}
+
+const rg::PassBarriers* barriersAt(const rg::CompiledGraph& c, u32 position) {
+    for (const rg::PassBarriers& pb : c.barriers)
+        if (pb.position == position) return &pb;
+    return nullptr;
+}
+
+// A Queue barrier at `position` whose producer side includes `after` and whose consumer side includes `before`.
+bool hasQueueBarrier(const rg::CompiledGraph& c, u32 position, rg::Stages after, rg::Stages before) {
+    const rg::PassBarriers* pb = barriersAt(c, position);
+    if (!pb) return false;
+    for (const rg::Barrier& b : pb->barriers)
+        if (b.scope == rg::BarrierScope::Queue && (b.afterStages & after) != 0 && (b.beforeStages & before) != 0) return true;
+    return false;
+}
+
+// The stand-in frame of D4: scene update and candidates (compute), the opaque visibility raster pass that reads both buffers, Hi-Z
+// final, a fog compute pass that creates the HDR, the Transparency passes with the given draw refs, and a post pass.
+enum class DrawRefsMode { Full, None, NoHiz };
+
+struct DrawGraph {
+    rg::BufferRef data, lists;
+    rg::TextureRef depth, hiz, hdr;
+    TransparencyGraphRefs refs;
+};
+
+DrawGraph buildDrawGraph(rg::RenderGraph& g, const TransparencyPassState& state, DrawRefsMode mode) {
+    DrawGraph s;
+    g.addPass("Scene update", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        s.data = b.write(b.createBuffer("Scene data", {4096}), rg::Usage::ShaderWrite, rg::StageDispatch);
+    }, {});
+    g.addPass("Meshlet candidates", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        b.read(s.data, rg::Usage::ShaderRead, rg::StageDispatch);
+        s.lists = b.write(b.createBuffer("Meshlet frame lists", {4096}), rg::Usage::ShaderWrite, rg::StageDispatch);
+    }, {});
+    g.addPass("Visibility opaque A", rg::PassType::Raster, [&](rg::PassBuilder& b) {
+        s.depth = b.createTexture("Depth", {rg::Format::Depth32Float, 1280, 720});
+        s.depth = b.writeDepth(s.depth, rg::LoadIntent::Clear, rg::ClearValue{});
+        (void)b.writeColor(b.createTexture("Visibility IDs", {rg::Format::R32Uint, 1280, 720}), 0, rg::LoadIntent::Clear, rg::ClearValue{});
+        b.read(s.data, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
+        b.read(s.lists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
+    }, {});
+    g.addPass("Hi-Z final", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        b.read(s.depth, rg::Usage::ShaderRead, rg::StageDispatch);
+        s.hiz = b.write(b.createTexture("Hi-Z history", {rg::Format::R32Float, 640, 360}), rg::Usage::ShaderWrite, rg::StageDispatch);
+    }, {});
+    g.addPass("fog", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        b.read(s.depth, rg::Usage::ShaderRead, rg::StageDispatch);
+        s.hdr = b.write(b.createTexture("HDR", {rg::Format::RGBA32Float, 1280, 720}), rg::Usage::ShaderWrite, rg::StageDispatch);
+    }, {});
+    TransparencyDrawRefs draw;
+    if (mode == DrawRefsMode::Full || mode == DrawRefsMode::NoHiz) {
+        draw.sceneData  = s.data;
+        draw.frameLists = s.lists;
+    }
+    if (mode == DrawRefsMode::Full) draw.hiz = s.hiz;
+    s.refs = addTransparencyPasses(g, state, s.hdr, s.depth, {}, {}, draw);
+    const rg::TextureRef finalHdr = s.refs.hdr.valid() ? s.refs.hdr : s.hdr;
+    g.addPass("post", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        b.read(finalHdr, rg::Usage::ShaderRead, rg::StageDispatch);
+        b.setSideEffect();
+    }, {});
+    return s;
+}
+
+} // namespace
+
+// ===== D1: the unlit mesh pipeline descriptor =====================================================================================
+
+TEST_CASE("F16 09b D1: the unlit mesh pipeline descriptor") {
+    const pipe::PipelineDesc d = transparencyUnlitMeshDesc();
+    CHECK(d.kind == pipe::PipelineKind::Mesh);
+    CHECK(d.label == "Transparency unlit");
+    CHECK(d.functions[0] == "transparency_object");
+    CHECK(d.functions[1] == "transparency_mesh");
+    CHECK(d.functions[2] == "transparency_unlit_fs");
+    CHECK(d.mesh == pipe::MeshPipelineLimits{32, 128, 384, 32});
+    CHECK(d.colorCount == 1u);
+    CHECK(d.color[0].format == rg::Format::RGBA16Float);
+    CHECK(d.imageblockSampleLength == 56u);
+    CHECK(d.constantCount == 1u);
+    CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
+    CHECK_FALSE(d.allowsFlexibleFallback(true));
+    CHECK(TRANSPARENCY_UNLIT_PIPELINE == 3u);
+    // Control (code under test): without the explicit sample length the pipeline is another one and may fall back.
+    pipe::PipelineDesc bare    = transparencyUnlitMeshDesc();
+    bare.imageblockSampleLength = 0;
+    CHECK(pipe::pipelineKey(bare) != pipe::pipelineKey(d));
+    CHECK(bare.allowsFlexibleFallback(true));
+}
+
+// ===== D3: the draw accounting ====================================================================================================
+
+TEST_CASE("F16 09b D3: the draw is encoded on present frames only and a present frame without it counts one skipped draw") {
+    StateUnderTest s;
+    s.update(facts(true, 4, true, true));
+    REQUIRE(s.present());
+    for (int i = 0; i < 5; ++i) s.updateDraw(true);
+    CHECK(s.drawEncoded());
+    CHECK(s.skippedDraws() == 0u);
+    TransparencyReport report;
+    s.fill(report);
+    CHECK(report.deferredDraws == 0u);
+    for (int i = 0; i < 3; ++i) s.updateDraw(false);
+    CHECK_FALSE(s.drawEncoded());
+    CHECK(s.skippedDraws() == 3u);
+    s.fill(report);
+    CHECK(report.deferredDraws == 3u);
+    s.updateDraw(true);
+    CHECK(s.drawEncoded());
+    CHECK(s.skippedDraws() == 3u);
+
+    // Control (code under test): a state that is not present never counts a skipped draw and never encodes.
+    StateUnderTest absent;
+    absent.update(facts(true, 0, true, true));
+    REQUIRE_FALSE(absent.present());
+    for (int i = 0; i < 10; ++i) absent.updateDraw(false);
+    CHECK(absent.skippedDraws() == 0u);
+    CHECK_FALSE(absent.drawEncoded());
+    absent.updateDraw(true);
+    CHECK_FALSE(absent.drawEncoded());
+}
+
+// ===== D4: the graph reads of the draw ============================================================================================
+
+TEST_CASE("F16 09b D4: the Transparency pass reads the scene data, the lists and the Hi-Z history") {
+    StateUnderTest state;
+    state.update(facts(true, 4, true, true));
+    REQUIRE(state.present());
+    rg::RenderGraph g;
+    const DrawGraph s = buildDrawGraph(g, state, DrawRefsMode::Full);
+    const rg::CompiledGraph c = rg::compile(g);
+    REQUIRE(c.ok);
+    const int raster = passIndex(g, "Transparency");
+    REQUIRE(raster >= 0);
+    const rg::PassNode& t = g.passes()[static_cast<size_t>(raster)];
+    REQUIRE(t.reads.size() == 4);
+    CHECK(t.reads[0].resource == s.depth.resource);
+    CHECK(t.reads[0].version == s.depth.version);
+    CHECK(t.reads[0].usage == rg::Usage::DepthRead);
+    CHECK(t.reads[0].stages == rg::StageFragment);
+    CHECK(t.reads[1].resource == s.data.resource);
+    CHECK(t.reads[1].version == s.data.version);
+    CHECK(t.reads[1].usage == rg::Usage::ShaderRead);
+    CHECK(t.reads[1].stages == (rg::StageObject | rg::StageMesh | rg::StageFragment));
+    CHECK(t.reads[2].resource == s.lists.resource);
+    CHECK(t.reads[2].version == s.lists.version);
+    CHECK(t.reads[2].usage == rg::Usage::IndirectArgs);
+    CHECK(t.reads[2].stages == (rg::StageObject | rg::StageMesh));
+    CHECK(t.reads[3].resource == s.hiz.resource);
+    CHECK(t.reads[3].version == s.hiz.version);
+    CHECK(t.reads[3].usage == rg::Usage::ShaderRead);
+    CHECK(t.reads[3].stages == rg::StageObject);
+    CHECK(t.profileShaders == std::vector<std::string>{"transparency_clear_rows", "transparency_object", "transparency_mesh",
+                                                       "transparency_unlit_fs", "transparency_fullscreen_vs", "transparency_resolve_fs"});
+    const u32 pRaster = c.position(static_cast<u32>(raster));
+    CHECK(hasQueueBarrier(c, pRaster, rg::StageDispatch, rg::StageObject));
+
+    SUBCASE("control: no draw refs keep 09a's single read and its three shader names") {
+        rg::RenderGraph g2;
+        const DrawGraph none = buildDrawGraph(g2, state, DrawRefsMode::None);
+        const rg::CompiledGraph c2 = rg::compile(g2);
+        REQUIRE(c2.ok);
+        const int r2 = passIndex(g2, "Transparency");
+        REQUIRE(r2 >= 0);
+        const rg::PassNode& t2 = g2.passes()[static_cast<size_t>(r2)];
+        REQUIRE(t2.reads.size() == 1);
+        CHECK(t2.reads[0].resource == none.depth.resource);
+        CHECK(t2.profileShaders ==
+              std::vector<std::string>{"transparency_clear_rows", "transparency_fullscreen_vs", "transparency_resolve_fs"});
+    }
+    SUBCASE("control: an invalid Hi-Z ref declares no Hi-Z read") {
+        rg::RenderGraph g3;
+        const DrawGraph noHiz = buildDrawGraph(g3, state, DrawRefsMode::NoHiz);
+        const rg::CompiledGraph c3 = rg::compile(g3);
+        REQUIRE(c3.ok);
+        const int r3 = passIndex(g3, "Transparency");
+        REQUIRE(r3 >= 0);
+        const rg::PassNode& t3 = g3.passes()[static_cast<size_t>(r3)];
+        CHECK(t3.reads.size() == 3);
+        bool readsHiz = false;
+        for (const rg::Access& a : t3.reads)
+            if (a.resource == noHiz.hiz.resource) readsHiz = true;
+        CHECK_FALSE(readsHiz);
+    }
+}
+
+// ===== D6: the source scans =======================================================================================================
+
+TEST_CASE("F16 09b D6 a: the module equals the brief's text from OIT_SKEW_MAX on") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    REQUIRE_FALSE(text.empty());
+    const std::string expected = kExpectedFromSkew;
+    CHECK(wholeTextOk(text, expected));
+    CHECK_FALSE(wholeTextOk(replaceOnce(text, "skew * 1.0001f", "skew * 1.0002f"), expected));
+}
+
+TEST_CASE("F16 09b D6 b-d: the vertex interface, the payload and the helpers equal their bases") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    const std::string base = repoText("shaders/meshlet.metal");
+    REQUIRE_FALSE(text.empty());
+    REQUIRE_FALSE(base.empty());
+    CHECK(vertexOutOk(text, base));
+    CHECK_FALSE(vertexOutOk(replaceOnce(text, "uint   mirrored [[flat]];", ""), base));
+    CHECK(payloadOk(text, base));
+    CHECK_FALSE(payloadOk(replaceOnce(text, "uint decision[MESHLET_OBJECT_GROUP];", "uint decision[1];"), base));
+    CHECK(helpersOk(text, base));
+    CHECK_FALSE(helpersOk(replaceOnce(text, "    return m;\n}", "    return 1.0f;\n}"), base));
+}
+
+TEST_CASE("F16 09b D6 e: transparency_mesh equals meshlet_mesh with the three stated replacements") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    const std::string base = repoText("shaders/meshlet.metal");
+    REQUIRE_FALSE(text.empty());
+    REQUIRE_FALSE(base.empty());
+    CHECK(meshOk(text, base));
+    CHECK_FALSE(meshOk(replaceOnce(text, "meshletTriangles[base + 1u]", "meshletTriangles[base + 2u]"), base));
+}
+
+TEST_CASE("F16 09b D6 f: transparency_vs equals forward_vs with materials, the volume scale and the keep test") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    const std::string base = repoText("shaders/forward_plain.inc");
+    REQUIRE_FALSE(text.empty());
+    REQUIRE_FALSE(base.empty());
+    CHECK(vsOk(text, base));
+    CHECK_FALSE(vsOk(replaceOnce(text, "instances[visible[instanceId]]", "instances[instanceId]"), base));
+}
+
+TEST_CASE("F16 09b D6 g: the fragment's emulated statements, each once and in order") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    REQUIRE_FALSE(text.empty());
+    CHECK(fragmentStatementsOk(text));
+    const std::string loop  = "for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;";
+    const std::string moved = replaceOnce(replaceOnce(text, loop, ""), "rows = oitInsert(rows, f);", "rows = oitInsert(rows, f); " + loop);
+    CHECK_FALSE(fragmentStatementsOk(moved));
+}
+
+TEST_CASE("F16 09b D6 h: preprocessor lines, token counts and the row-maths header") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    REQUIRE_FALSE(text.empty());
+    CHECK(moduleScanOk(text));
+    CHECK_FALSE(moduleScanOk(
+        replaceOnce(text, "rows = oitInsert(rows, f);", "#ifdef SKEW_GUARD\nrows = oitInsert(rows, f);\n#endif")));
+    CHECK_FALSE(moduleScanOk(text + "\n// TRANSPARENCY_BLEND\n"));
+
+    const std::string header = repoText("src/renderer/oit_rows.h");
+    REQUIRE_FALSE(header.empty());
+    CHECK(rowsHeaderOk(header));
+    CHECK_FALSE(rowsHeaderOk(replaceOnce(header, "return z >= rowZ;", "return z > rowZ;")));
+    CHECK_FALSE(rowsHeaderOk(replaceOnce(header, "out.r3 = oitMergeRows(out.r3, carry);",
+                                         "#ifdef __METAL_VERSION__\nout.r3 = oitMergeRows(out.r3, carry);\n#endif")));
+    CHECK_FALSE(rowsHeaderOk(header + "\n// TRANSPARENCY_BLEND\n"));
+}
