@@ -433,6 +433,8 @@ const char* f16CaptureSignalName(u32 id) {
         if (entry.id == id) return entry.name.data();
     return nullptr;
 }
+
+bool f16CaptureSignalHasProducer(u32) { return false; }
 // ---- F16 section: capture end ----------------------------------------------------------------------------------------------
 
 // ---- F16 section: export begin ---------------------------------------------------------------------------------------------
