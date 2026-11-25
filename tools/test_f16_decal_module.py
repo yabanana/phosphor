@@ -9,7 +9,7 @@ preprocessor only (`xcrun metal -E -P`):
   1  visibility_resolve.metal preprocessed without and with -DPHOSPHOR_DECAL_MODULE=1 differs by ADDED_HUNKS pure-addition hunks;
   2  every other module of cmake/App.cmake (with its flags, and in the hot-reload-probe and shader-log builds) contains no decal code;
   3  the decal module itself contains the namespace and the hook call;
-  4  the hunk parser flags a change and a deletion;
+  4  the hunk parser flags a change and a deletion.
   5  (ticket 38b2, class ExactDecalModuleText) the exact-decal module shaders/material_passes_exact_decals.metal: its flag in cmake/App.cmake,
      the #error without the safe maths mode, the namespace and the hook, and its difference from the exact module (additions only).
 """
