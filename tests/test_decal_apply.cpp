@@ -145,6 +145,136 @@ TEST_CASE("F16 38b1: the mix form p + (d - p) w is not exact at w = 1 (control o
     REQUIRE(differing > 0);
 }
 
+// ---- A2: the mask words and the row iteration ------------------------------------------------------------------------------------
+
+namespace {
+
+// An identity-box row with a colour channel only, colour (r, g, b, 1) and the opacity (w = opacity x 1).
+GPUDecal colourRow(float r, float g, float b, float opacity) {
+    GPUDecal d = identityRow(DECAL_CHANNEL_BASE_COLOR, 0.5f, 0.0f, 1.0f, opacity);
+    d.baseColor[0] = r;
+    d.baseColor[1] = g;
+    d.baseColor[2] = b;
+    return d;
+}
+
+// The expected blend of one channel, each product in its own statement (no contraction across statements).
+float blendRef(float p, float d, float w) {
+    const float k = 1.0f - w;
+    const float keep = p * k;
+    const float add = d * w;
+    return keep + add;
+}
+
+DecalVec3 originPoint() {
+    DecalVec3 p;
+    p.x = 0.0f;
+    p.y = 0.0f;
+    p.z = 0.0f;
+    return p;
+}
+
+DecalMaskPair maskOf(u32 lo, u32 hi) {
+    DecalMaskPair m;
+    m.lo = lo;
+    m.hi = hi;
+    return m;
+}
+
+const DecalSurface kStageGrey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
+
+} // namespace
+
+TEST_CASE("F16 38b1: decalMaskAt reads tile ty * tilesX + tx of a 3 x 2 frame and answers {0, 0} beyond the grid") {
+    // Six tiles of two words: tile (tx, ty) holds the words {0x(ty*3+tx+1)1, 0x(ty*3+tx+1)2}.
+    const u32 masks[12] = {0x11u, 0x12u, 0x21u, 0x22u, 0x31u, 0x32u, 0x41u, 0x42u, 0x51u, 0x52u, 0x61u, 0x62u};
+    struct Probe {
+        u32 px, py, lo, hi;
+    };
+    const Probe probes[] = {{0, 0, 0x11u, 0x12u},   {15, 15, 0x11u, 0x12u}, {16, 0, 0x21u, 0x22u}, {47, 15, 0x31u, 0x32u},
+                            {0, 16, 0x41u, 0x42u},  {16, 16, 0x51u, 0x52u}, {47, 31, 0x61u, 0x62u}, {48, 0, 0u, 0u},
+                            {0, 32, 0u, 0u},        {48, 32, 0u, 0u},       {1000, 5, 0u, 0u}};
+    for (const Probe& probe : probes) {
+        CAPTURE(probe.px);
+        CAPTURE(probe.py);
+        const DecalMaskPair m = decalMaskAt(masks, 3u, 2u, probe.px, probe.py);
+        CHECK(m.lo == probe.lo);
+        CHECK(m.hi == probe.hi);
+    }
+}
+
+TEST_CASE("F16 38b1: decalApplyConstant visits the rows of the mask in ascending bit order, bounded by count") {
+    std::array<GPUDecal, 64> rows{};
+    for (u32 i = 0; i < 64; ++i) rows[i] = colourRow(static_cast<float>(i + 1) / 64.0f, 0.25f, 0.5f, 0.5f); // all cover the origin
+    const u32 order[5] = {0, 5, 31, 32, 63};
+    const DecalMaskPair mask = maskOf((1u << 0) | (1u << 5) | (1u << 31), (1u << 0) | (1u << 31));
+
+    // The expected colour channel of the nested blends in that order (w = 0.5), and in the reverse order as the control.
+    float forward = kStageGrey.r;
+    for (const u32 i : order) forward = blendRef(forward, static_cast<float>(i + 1) / 64.0f, 0.5f);
+    float backward = kStageGrey.r;
+    for (u32 k = 5; k > 0; --k) backward = blendRef(backward, static_cast<float>(order[k - 1] + 1) / 64.0f, 0.5f);
+    CHECK(bitsOf(forward) != bitsOf(backward));
+
+    const DecalApplyResult full = decalApplyConstant(rows.data(), 64u, mask, originPoint(), kStageGrey);
+    CHECK(full.applied == 5u);
+    CHECK(bitsOf(full.surface.r) == bitsOf(forward));
+    CHECK(bitsOf(full.surface.r) != bitsOf(backward));
+
+    // count 33 stops before row 63 (bit 31 of the high word): rows 0, 5, 31, 32.
+    float firstFour = kStageGrey.r;
+    for (u32 k = 0; k < 4; ++k) firstFour = blendRef(firstFour, static_cast<float>(order[k] + 1) / 64.0f, 0.5f);
+    const DecalApplyResult limited = decalApplyConstant(rows.data(), 33u, mask, originPoint(), kStageGrey);
+    CHECK(limited.applied == 4u);
+    CHECK(bitsOf(limited.surface.r) == bitsOf(firstFour));
+
+    // A set bit with an index >= count ends the loop: bits 0 and 5, count 3 -> row 0 only.
+    const DecalApplyResult stopped = decalApplyConstant(rows.data(), 3u, maskOf((1u << 0) | (1u << 5), 0u), originPoint(), kStageGrey);
+    CHECK(stopped.applied == 1u);
+    CHECK(bitsOf(stopped.surface.r) == bitsOf(blendRef(kStageGrey.r, 1.0f / 64.0f, 0.5f)));
+
+    // count 70 reads the same 64 rows as count 64 (DECAL_MAX bounds it).
+    const DecalApplyResult beyond = decalApplyConstant(rows.data(), 70u, mask, originPoint(), kStageGrey);
+    CHECK(beyond.applied == full.applied);
+    CHECK(sameSurface(beyond.surface, full.surface));
+
+    // The high word alone: bit 31 is row 63.
+    const DecalApplyResult high = decalApplyConstant(rows.data(), 64u, maskOf(0u, 1u << 31), originPoint(), kStageGrey);
+    CHECK(high.applied == 1u);
+    CHECK(bitsOf(high.surface.r) == bitsOf(blendRef(kStageGrey.r, 1.0f, 0.5f)));
+
+    // An empty mask applies nothing; a point outside every box applies nothing.
+    const DecalApplyResult none = decalApplyConstant(rows.data(), 64u, maskOf(0u, 0u), originPoint(), kStageGrey);
+    CHECK(none.applied == 0u);
+    CHECK(sameSurface(none.surface, kStageGrey));
+    DecalVec3 outside = originPoint();
+    outside.x = 2.0f;
+    const DecalApplyResult away = decalApplyConstant(rows.data(), 64u, mask, outside, kStageGrey);
+    CHECK(away.applied == 0u);
+    CHECK(sameSurface(away.surface, kStageGrey));
+}
+
+// ---- A3: table order ---------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 38b1: two overlapping colour rows blend in table order") {
+    const GPUDecal red = colourRow(1.0f, 0.0f, 0.0f, 1.0f);   // w = 1
+    const GPUDecal blue = colourRow(0.0f, 0.0f, 1.0f, 0.5f);  // w = 0.5
+    const DecalMaskPair mask = maskOf(3u, 0u);
+    const GPUDecal redFirst[2] = {red, blue};
+    const GPUDecal blueFirst[2] = {blue, red};
+    const DecalApplyResult a = decalApplyConstant(redFirst, 2u, mask, originPoint(), kStageGrey);
+    CHECK(a.applied == 2u);
+    CHECK(bitsOf(a.surface.r) == bitsOf(0.5f)); // 0.5 red + 0.5 blue, channel-wise
+    CHECK(bitsOf(a.surface.g) == bitsOf(0.0f));
+    CHECK(bitsOf(a.surface.b) == bitsOf(0.5f));
+    const DecalApplyResult b = decalApplyConstant(blueFirst, 2u, mask, originPoint(), kStageGrey);
+    CHECK(b.applied == 2u);
+    CHECK(bitsOf(b.surface.r) == bitsOf(1.0f)); // pure red: the opaque row last
+    CHECK(bitsOf(b.surface.g) == bitsOf(0.0f));
+    CHECK(bitsOf(b.surface.b) == bitsOf(0.0f));
+    CHECK_FALSE(sameSurface(a.surface, b.surface)); // control: the two orders differ
+}
+
 // ---- A8 (red part): the bench names ------------------------------------------------------------------------------------------------
 
 namespace {

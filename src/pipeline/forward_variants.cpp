@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <stdexcept>
 #include <string>
 
 namespace phosphor::pipe::forward {
@@ -173,10 +174,26 @@ PipelineDesc withVertexColor(const PipelineDesc& desc) {
     return out;
 }
 
-// F16 ticket 38b1, RED STUBS (the portable commit replaces them).
-u16 decalsConstantIndex() { return 0; }
-std::string decalModuleKernel(const std::string& name) { return name; }
-PipelineDesc withDecals(const PipelineDesc& desc) { return desc; }
+u16 decalsConstantIndex() { return gen::kDecalsConstantIndex; }
+
+std::string decalModuleKernel(const std::string& name) {
+    if (name == "visibility_resolve" || name == "visibility_lit_resolve" || name == "material_lighting_guides")
+        return std::string(kDecalModulePrefix) + name;
+    throw std::logic_error("withDecals: '" + name + "' has no decal-module kernel (the exact module is ticket 38b2, the raster sites are ticket 38c)");
+}
+
+PipelineDesc withDecals(const PipelineDesc& desc) {
+    PipelineDesc out = desc;
+    out.functions[0] = decalModuleKernel(desc.functions[0]);
+    for (u32 i = 0; i < out.constantCount; ++i) {
+        if (out.constants[i].index == gen::kDecalsConstantIndex) {
+            out.constants[i].bits = DECALS_APPLY;
+            return out;
+        }
+    }
+    out.constant(gen::kDecalsConstantIndex, ConstantType::UInt, DECALS_APPLY);
+    return out;
+}
 
 PipelineDesc withAllLobes(const PipelineDesc& desc) { return withMaterialFeatures(desc, MATERIAL_FEATURES_ALL); }
 
