@@ -10,6 +10,8 @@ the vertex-stage skip of the three opaque overflow passes (`forward_surface_vs`)
 `OpaquePyramid::setRequested`, the pyramid this ticket requests   Blocks: 25b, 26, 26b, 43, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: ready (round 3 corrected)
 
+Orchestrator note (2026-11-25, after the merges of 09a 3cbc05bb and 13a a2cc7557; binding for this ticket's brief): the overflow skip of 13a is NOT in `forward_surface_vs` (this ticket's text below): it is in the twin vertex functions `forward_surface_tskip_vs` / `forward_surface_tskip_vs_vc` of the new module `shaders/forward_overflow_skip.{inc,metal}`; `forward_surface_vs` is unchanged. Extending `TRANSPARENT_LIST_BITS` changes 13a's doctest S5 ("bit 2 alone") through `allow_test_change`.
+
 Objective: `--transmission rt|probes|raster|auto` selects, per material, the transport of its specular transmission. A transmissive
 surface routed to the raster transport is absent from the visibility buffer and is drawn by the Transparency pass (with the unlit
 fragment of ticket 09b until ticket 26 shades it); the opaque colour pyramid is requested while a routed instance exists; the support

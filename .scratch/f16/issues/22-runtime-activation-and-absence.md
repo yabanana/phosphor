@@ -9,6 +9,8 @@ and the D2 band (22b blocked by 22a only; 45 and 46 then depend on 22b). It cove
 presence bit "blended material"; the bits "raster transport", "emitter" and "decal" are added by 24, 30 and 36 through the mechanism
 delivered here (R20).
 
+Orchestrator note (2026-11-25, after the merges of 09a 3cbc05bb and 13a a2cc7557; binding for this ticket's brief): 09a's `present()` is: effective AND blended instances > 0 AND `passReady()` AND `MeshRenderer::transparentListEnabled()` (the last operand is not in this ticket's text below); `deferred_frames_total` does not count a frame whose list does not run. 13a: this ticket ANDs `transparentOverflowReady()` of the three overflow owners into its gate, and must not call `requestTransparentOverflow` under the `overflow-opaque` control (the helper ignores twins under the control). A scene with run-time BLEND edits needs `--pipeline-sync` on `--debug-meshlets` runs until this ticket (08 and 13a).
+
 Objective: (1) absence — a scene without blended instances has no Transparency pass, no composite, no transparency pipeline request
 and no transparency allocation (its `memory.categories` equal those of the same run with `--transparency off`, where no module
 exists), checked on the visibility path (directive S9: Sponza D2, `tools/f16_exact.sh`, an F13/F14 corpus subset, F15 material
