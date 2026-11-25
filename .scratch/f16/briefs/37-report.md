@@ -156,4 +156,28 @@ RED, and the only failure in BOTH ctest runs (release: 1 of 72 failed; asan) is 
 script was not re-run after this report commit. After the one-line decision under "Blocked" it needs a new run (and the stages
 after ctest: shaders, hygiene, have not been reached yet).
 
+## Fix round 2 (commit `8a476bc7`, slot C)
+
+- `tests/test_decal_mask.cpp`, case "cost-decals covers 25 %...": a helper `costRigMismatches(rig, ySpacing)` compares, for every
+  k = 8 j + i, the box derived from `rig.table.rows[k]` (`decalBoxToWorld`: centre = translation, half extents = half the column
+  lengths) with the typed literal rectangle (centre ((i - 3.5) 1.2830, 2.81 + (j - 3.5) ySpacing, -3.0), half extents
+  (0.5132, 0.288675, 0.25)) within 1e-5 m, and `getDefaultCamera()` with (0, 1, 5) -> (0, 1, 0) EXACTLY (glm vec3 `!=`). The pixel
+  counts are computed as before. No change under `src/`.
+- Control first: with the literal spacing changed to 0.6145 and asserted to match, the case failed with
+  `CHECK( costRigMismatches(rig, 0.6145) == 0 ) ... values: CHECK( 64 == 0 )` (all 64 rows mismatch, the camera matches), i.e. it fails
+  for the centre spacing. Then the real comparison uses 0.6415 (`== 0`, passes) and a permanent control `costRigMismatches(rig,
+  0.6145) > 0` stays in the case (197 assertions pass).
+- Ready script (invoked by absolute path in slot C, `--repo` slot C), at `8a476bc7`:
+  ```
+  f16_ticket_ready: 16:23:38 lint ... 16:23:40 tidy ... 16:24:17 build f16-writer ... 16:24:27 build f16-writer-asan
+  f16_ticket_ready: 16:24:33 ctest release ... 16:28:01 ctest asan ... 16:32:20 shaders
+  f16_ticket_ready 37: RED at hygiene (writer-violation): 1 hygiene problem(s)
+     no red evidence build/f16-ready/red-37.json: run the ready script with --red at the commit that adds the tests
+  ```
+  Every real stage (lint, tidy, both builds, both ctest runs, shaders) passed. The only RED item is the missing red record: it lives in
+  slot D (`.../f16-slot-D/build/f16-ready/red-37.json`, ticket 37, sha e07ab985, failing phosphor_tests), not in slot C's build
+  directory. I did not copy it (a write into a build directory outside my instructions) nor re-run `--red` (the red commit is an
+  ancestor; a `--red` run at HEAD would be wrong). Copying that file into slot C's `build/f16-ready/` (or running the ready script from
+  slot D's tree at a commit containing this fix) should make hygiene green.
+
 The runner side (keys, backend) is brief 37b.
