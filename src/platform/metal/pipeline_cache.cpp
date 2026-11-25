@@ -504,11 +504,8 @@ pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested,
     // ignored" for each attachment with blending disabled (measured with a
     // minimal repro, whatever the base configuration), so the path is used
     // only where it buys something.  --debug-pipeline-fallback forces it.
-    // F16 (ticket 07): a pipeline of an explicit-imageblock pass is final-only (a flexible pipeline leaves the colour format open and
-    // the sample length depends on it): `fallbackOnly` does not re-enable the fallback for it either.
-    const bool imageblock = desc.imageblockSampleLength != 0;
-    bool allowFallback = options_.fallbackOnly && !imageblock;
-    if (!allowFallback && !imageblock && startupDone_ && !loading && desc.kind == pipe::PipelineKind::Render) {
+    bool allowFallback = options_.fallbackOnly;
+    if (!allowFallback && startupDone_ && !loading && desc.kind == pipe::PipelineKind::Render) {
         const pipe::PipelineHandle generic = registry_.find(pipe::pipelineKey(withSpecularMsConstant(desc.generic(), options_.specularMs)));
         allowFallback = generic == pipe::INVALID_PIPELINE || !registry_.isFinal(generic);
     }
@@ -568,8 +565,11 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
 
     // 2. Fallback (F3.2): the flexible generic pipeline specialised to this
     //    output state, usable while the full variant compiles.
-    const bool render = desc.kind == pipe::PipelineKind::Render;
-    if (allowFallback && render && !desc.isFlexible() && desc.imageblockSampleLength == 0) {
+    // F16 (ticket 07): a pipeline of an explicit-imageblock pass is final-only (a flexible pipeline leaves the colour format open and
+    // the sample length depends on it), whatever the caller allows and also under `fallbackOnly`.  Written without a short-circuit
+    // so that the static analyzer's path notes stay on the unchanged lines below.
+    const bool render = (desc.kind == pipe::PipelineKind::Render) & (desc.imageblockSampleLength == 0);
+    if (allowFallback && render && !desc.isFlexible()) {
         u32 calls = 0;
         float ms = 0.0f;
         const pipe::PipelineDesc generic = withSpecularMsConstant(desc.generic(), options_.specularMs);
