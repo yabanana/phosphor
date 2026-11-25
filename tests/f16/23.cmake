@@ -23,3 +23,16 @@ if(APPLE AND PHOSPHOR_XCRUN)
                 ${CMAKE_SOURCE_DIR}/shaders/linear_capture_level.metal)
     set_tests_properties(f16_23_msl_capture PROPERTIES LABELS "f16;23" TIMEOUT 300)
 endif()
+
+# The backend of the PYR-1 keys, its numpy evaluator and the key module: exactly 04's uv command line and guard (UV_EXECUTABLE and
+# F15_PYTHON_PROBE_RESULT exist when this file is included, see tests/f16/04.cmake).  The backend runs in process against a fake renderer
+# script of a temporary folder (no GPU, no lock); one case runs the real CPU-only `uv` evaluator command.
+if(UV_EXECUTABLE AND F15_PYTHON_PROBE_RESULT EQUAL 0)
+    add_test(NAME f16_pyramid_check_python
+        COMMAND ${UV_EXECUTABLE} run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy
+                python -I ${CMAKE_SOURCE_DIR}/tools/test_f16_pyramid_check.py)
+    set_tests_properties(f16_pyramid_check_python PROPERTIES LABELS "f16;23;python" TIMEOUT 300)
+else()
+    message(STATUS "F16 ticket 23 Python test (f16_pyramid_check_python) skipped: uv with an offline mitsuba + numpy cache is not "
+                   "available (probe exit: ${F15_PYTHON_PROBE_RESULT})")
+endif()
