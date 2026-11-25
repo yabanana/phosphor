@@ -18,6 +18,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -170,6 +171,13 @@ struct World {
     SceneStore store;
     test::NullTextureManager textures;
 };
+
+// Index of a named library material (the test fails when the bench did not create it).
+u32 libraryIndex(const GpuScene& scene, const std::string& name) {
+    const std::optional<u32> index = scene.findMaterial(name);
+    REQUIRE_MESSAGE(index.has_value(), name);
+    return index.value_or(0);
+}
 
 // SceneStore slots of the blended instances in creation order; true when they increase strictly.
 bool slotsFollowCreation(World& w, const TransparencyValidation& bench) {
@@ -423,9 +431,8 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         World w;
         TransparencyValidation bench("oit-planes-2");
         bench.setup(w.ecs, w.scene, w.textures);
-        const auto plane0 = w.scene.findMaterial("oit-plane-0"), plane1 = w.scene.findMaterial("oit-plane-1"), back = w.scene.findMaterial("oit-backdrop-a");
-        REQUIRE((plane0 && plane1 && back));
-        const GPUMaterial& g = w.scene.materials()[plane0.value()];
+        const u32 plane0 = libraryIndex(w.scene, "oit-plane-0"), plane1 = libraryIndex(w.scene, "oit-plane-1"), back = libraryIndex(w.scene, "oit-backdrop-a");
+        const GPUMaterial& g = w.scene.materials()[plane0];
         CHECK(g.baseColor[0] == 0.0f);
         CHECK(g.baseColor[1] == 0.0f);
         CHECK(g.baseColor[2] == 0.0f);
@@ -436,14 +443,14 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         CHECK((g.flags & MATERIAL_FLAG_UNLIT) != 0);
         CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
         CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
-        CHECK(w.scene.materials()[plane1.value()].baseColor[3] == 0.5f);
-        const GPUMaterial& b = w.scene.materials()[back.value()];
+        CHECK(w.scene.materials()[plane1].baseColor[3] == 0.5f);
+        const GPUMaterial& b = w.scene.materials()[back];
         CHECK((b.flags & MATERIAL_FLAG_UNLIT) != 0);
         CHECK((b.flags & MATERIAL_FLAG_BLEND) == 0);
         CHECK((b.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
         CHECK(b.baseColor[3] == 1.0f);
         CHECK(b.emissive[0] == 0.75f);
-        CHECK(w.scene.materialDescriptions()[plane0.value()].base.unlit);
+        CHECK(w.scene.materialDescriptions()[plane0].base.unlit);
         CHECK(bench.blended().size() == 2);
         CHECK(bench.backdrop().size() == 44 * 24);
         bench.teardown(w.ecs, w.scene);
@@ -453,7 +460,7 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         World w;
         TransparencyValidation bench("oit-planes-4/light=1");
         bench.setup(w.ecs, w.scene, w.textures);
-        const GPUMaterial& g = w.scene.materials()[w.scene.findMaterial("oit-plane-0").value()];
+        const GPUMaterial& g = w.scene.materials()[libraryIndex(w.scene, "oit-plane-0")];
         CHECK(g.baseColor[0] == 1.0f); // 4 / 4
         CHECK(g.baseColor[1] == 0.125f);
         CHECK(g.baseColor[2] == 0.0625f);
@@ -464,7 +471,7 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         CHECK((g.flags & MATERIAL_FLAG_UNLIT) == 0);
         CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
         CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
-        const GPUMaterial& b = w.scene.materials()[w.scene.findMaterial("oit-backdrop-a").value()];
+        const GPUMaterial& b = w.scene.materials()[libraryIndex(w.scene, "oit-backdrop-a")];
         CHECK(b.baseColor[0] == 0.75f);
         CHECK(b.baseColor[1] == 0.25f);
         CHECK(b.baseColor[2] == 0.125f);
@@ -554,7 +561,7 @@ TEST_CASE("F16 04: the quad rigs create the listing back to front (sorted), fron
     TransparencyValidation bench("oit-absorbers");
     bench.setup(w.ecs, w.scene, w.textures);
     CHECK(bench.blended().size() == 32);
-    const GPUMaterial& g = w.scene.materials()[w.scene.findMaterial("oit-quad-0").value()];
+    const GPUMaterial& g = w.scene.materials()[libraryIndex(w.scene, "oit-quad-0")];
     CHECK(g.emissive[0] == 0.0f);
     CHECK(g.emissive[1] == 0.0f);
     CHECK(g.emissive[2] == 0.0f);
@@ -568,7 +575,7 @@ TEST_CASE("F16 04: oit-occluded adds the opaque quad and /bg=1 omits every blend
     bench.setup(w.ecs, w.scene, w.textures);
     REQUIRE(bench.occluder() != INVALID_ENTITY);
     CHECK(bench.blended().size() == 4);
-    const GPUMaterial& g = w.scene.materials()[w.scene.findMaterial("oit-occluder").value()];
+    const GPUMaterial& g = w.scene.materials()[libraryIndex(w.scene, "oit-occluder")];
     CHECK((g.flags & MATERIAL_FLAG_BLEND) == 0);
     CHECK(g.emissive[0] == 0.5f);
     CHECK(g.baseColor[3] == 1.0f);
