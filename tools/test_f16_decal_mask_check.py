@@ -30,7 +30,7 @@ RIG_LINES = {
     "near": BASE.replace("decal-mask-64", "decal-mask-near"),
     "behind": BASE.replace("decal-mask-64", "decal-mask-behind"),
     "appear": BASE.replace("decal-mask-64", "decal-mask-appear").replace("--warmup 32 --frames 32", "--warmup 64 --frames 64"),
-    "appear-nosync": (BASE.replace("decal-mask-64", "decal-mask-appear").replace("--warmup 32 --frames 32", "--warmup 64 --frames 64")
+    "appear-nosync": (BASE.replace("decal-mask-64", "decal-mask-appear").replace("--warmup 32 --frames 32", "--warmup 64 --frames 536")
                       .replace(" --pipeline-sync", "") + " --no-pipeline-archive"),
     "apple9": BASE + " --force-family apple9",
     "async": BASE + " --debug-async-compute",
@@ -60,7 +60,7 @@ PIPELINES = ("PIPELINES requests 120 | archive hits 118, misses 2, unavailable 0
 PIPELINES_DRAWS_2 = PIPELINES.replace("fallbacks 0 (draws 0)", "fallbacks 3 (draws 2)")
 PIPELINES_DRAWS_3 = PIPELINES.replace("fallbacks 0 (draws 0)", "fallbacks 3 (draws 3)")
 
-TOTAL = {"appear": 128, "appear-nosync": 128}
+TOTAL = {"appear": 128, "appear-nosync": 600}  # appear-nosync: warmup 64 + 536 frames (the decal site pipelines compile cold, ticket 38b1)
 
 
 def pass_line(frame, band=0):
@@ -328,15 +328,20 @@ class DecalMaskCheck(unittest.TestCase):
         self.assert_verdict(self.run_good("appear-nosync", deferred_frames_total=0), 1)
 
     def test_nosync_prefix_shorter_than_60_is_gate_failed(self):
-        log = log_of(lines(128, absent_until=59), 0)
-        self.assert_verdict(self.run_case("appear-nosync", log, 0, default_report("appear-nosync", 69)), 1)
+        log = log_of(lines(600, absent_until=59), 0)
+        self.assert_verdict(self.run_case("appear-nosync", log, 0, default_report("appear-nosync", 541)), 1)
+
+    def test_nosync_400_absent_frames_then_pass_lines_to_599_is_met(self):
+        log = log_of(lines(600, absent_until=400), 0)
+        self.assert_verdict(self.run_case("appear-nosync", log, 0, default_report("appear-nosync", 200)), 0)
+        self.assertEqual(self.summary()["absent_frames"], list(range(400)))
 
     def test_nosync_pass_absent_pass_is_gate_failed(self):
-        text = lines(128, absent_until=62).replace(pass_line(100), absent_line(100))
+        text = lines(600, absent_until=62).replace(pass_line(100), absent_line(100))
         self.assert_verdict(self.run_case("appear-nosync", log_of(text, 0), 0, default_report("appear-nosync", 65)), 1)
 
     def test_nosync_absent_on_the_last_frame_is_gate_failed(self):
-        text = lines(127, absent_until=62) + absent_line(127)
+        text = lines(599, absent_until=62) + absent_line(599)
         self.assert_verdict(self.run_case("appear-nosync", log_of(text, 0), 0, default_report("appear-nosync", 65)), 1)
 
     def test_nosync_tolerates_fallback_draws(self):

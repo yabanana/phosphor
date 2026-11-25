@@ -43,7 +43,7 @@ RIGS = {
     "near": ["--material-scenario", "decal-mask-near"],
     "behind": ["--material-scenario", "decal-mask-behind"],
     "appear": ["--material-scenario", "decal-mask-appear", "--warmup", "64", "--frames", "64"],
-    "appear-nosync": ["--material-scenario", "decal-mask-appear", "--warmup", "64", "--frames", "64", "--no-pipeline-archive"],
+    "appear-nosync": ["--material-scenario", "decal-mask-appear", "--warmup", "64", "--frames", "536", "--no-pipeline-archive"],
     "apple9": ["--force-family", "apple9"],
     "async": ["--debug-async-compute"],
     "transients": ["--debug-graph-transients"],
@@ -65,7 +65,8 @@ EXIT_LINE = re.compile(r"^EXIT (-?\d+)$")
 
 
 def total_frames(rig):
-    return 128 if rig in APPEAR_RIGS else 64
+    # appear-nosync: 600 frames in all (warmup 64 + 536): the decal site pipelines compile cold (ticket 38b1) and must be final before the last frame
+    return 600 if rig == "appear-nosync" else 128 if rig in APPEAR_RIGS else 64
 
 
 def build_command(binary, outdir, rig, control):
