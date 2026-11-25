@@ -1,6 +1,6 @@
 # Report 38b3 (runner side of 38b1)
 
-Status: all work written and green on the Python side; the ready script is RED at its scope check only (see "Ready script"). Needs one orchestrator action: an `allow_test_change` entry for `tools/test_f16_decal_mask_check.py` (D2) in the brief's JSON, or the orchestrator's own judgement of that scope finding.
+Status: written (the ready script is GREEN at c2f26e554b; see "Ready script (final)" at the end).
 
 ## Commits (on f16/38b3, history not rewritten)
 | sha / subject | what |
@@ -46,6 +46,20 @@ Control 1 (box scaled 1.05 rasterised, judged against the unscaled polygons): D1
 
 ## What needs the GPU
 Every key on a real build and its verdict; the controls failing for their reason; the runner, `summary.json` and the 270 s budget on real runs (largest rigs run 10 renderer processes); the reference's camera against a real snapshot (and whether the engine creates the `--export-reference` folder itself: the backend removes a stale one and never creates it); the readiness commands without `--pipeline-sync`; that 600 frames of `appear-nosync` make the cold decal pipelines final.
+
+## Ready script (final)
+scope: resolved by the brief's allow_test_change (D2). The earlier RED scope run described above is superseded. `python3 -I tools/f16_ticket_ready.py 38b3 --repo SLOT` at c2f26e554b (no code or test change since), output as printed:
+
+```
+f16_ticket_ready: 19:22:23 lint: bash tools/f16_trap_lint.sh --base
+f16_ticket_ready: 19:22:23 tidy: bash tools/f16_tidy_diff.sh --base
+f16_ticket_ready: 19:22:23 build: bash tools/f16_build.sh f16-writer
+f16_ticket_ready: 19:22:24 build: bash tools/f16_build.sh f16-writer-asan
+f16_ticket_ready: 19:22:24 ctest release
+f16_ticket_ready: 19:26:16 ctest asan
+f16_ticket_ready: 19:31:03 shaders: bash tools/syntax_check_macos.sh
+f16_ticket_ready 38b3: GREEN at c2f26e554b
+```
 
 ## Rules
 No GPU process, no push / fetch / pull / `gh`, no `kill`, `sudo`, `chmod`, `sed -i`, no heredoc or here-string, no inline interpreter code; files written with Write / Edit only. Commands run: git add / commit / log / status, rg, the two uv test runs, `python3 -I` for the mask-check test, the ctest line above, the ready script (`--red` once, green stage once).
