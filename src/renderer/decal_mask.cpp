@@ -5,7 +5,6 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <stdexcept>
 #include <utility>

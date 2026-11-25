@@ -781,7 +781,18 @@ TEST_CASE("F16 37: decal-mask-64, band robustness of the check (1280x720)") {
     const auto nonEmpty = [](const DecalTileRect& r) { return r.x1 > r.x0 && r.y1 > r.y0; };
     u32 populated = 0;
     for (const DecalTileRect& r : base.rects) populated += nonEmpty(r) ? 1u : 0u;
-    CHECK(populated == 64);
+    // 62 of the 64 table rows have a non-empty rectangle: two boxes of the 8 x 8 grid project outside the frustum at 1280x720 (the
+    // brief review's independent double-precision estimate, reproduced by this stand-in).  The outermost boxes i = 0 and i = 7 of the
+    // row nearest the camera (j = 7) are k = 56 and k = 63.
+    CHECK(populated == 62);
+    std::vector<u32> emptyRows;
+    for (u32 k = 0; k < DECAL_MAX; ++k)
+        if (!nonEmpty(base.rects[k])) emptyRows.push_back(k);
+    MESSAGE("decal-mask-64 empty rectangles at 1280x720: " << (emptyRows.empty() ? 0u : emptyRows.front()) << " .. "
+                                                           << (emptyRows.empty() ? 0u : emptyRows.back()));
+    REQUIRE(emptyRows.size() == 2);
+    CHECK(emptyRows[0] == 56);
+    CHECK(emptyRows[1] == 63);
 
     // x1 grown by one tile: a superset, inside the band.
     {
