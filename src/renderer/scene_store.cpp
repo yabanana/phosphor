@@ -178,6 +178,14 @@ struct SceneStore::Impl {
     std::vector<u32> matFree_;
     u32 matHigh_ = 0, matCap_ = 0;
     u32 liveCount_ = 0, emissiveCount_ = 0;
+    // F16 (ticket 06): the BLEND flag.  Every count counts the APPLIED bit 4 of the mirror record (a held edit flips none).
+    // blendCount_ = live materials with the bit (library included), blendedInstances_ = valid slots whose material has it,
+    // heldCount_ = materials whose desired bit is held back while the gate is closed.  materialUses_ (valid slots per material)
+    // and heldBlend_ are parallel to materials_.  blendGateOpen_ is a setting: it survives clear() and rebuilds.
+    u32 blendCount_ = 0, blendedInstances_ = 0, heldCount_ = 0;
+    std::vector<u32> materialUses_;
+    std::vector<u8>  heldBlend_;
+    bool blendGateOpen_ = true;
     u32 depthCount_[SCENE_MAX_LEVELS] = {};
     u64 csrRebuilds_ = 0;
     u64 structureVersion_ = 0;
@@ -254,10 +262,14 @@ struct SceneStore::Impl {
         growVector(matStamp_, n);
         growVector(matGroup_, n);
         growVector(matTt_, n);
+        growVector(materialUses_, n);
+        growVector(heldBlend_, n);
         materials_.resize(n);
         matStamp_.resize(n, 0);
         matGroup_.resize(n, NONE);
         matTt_.resize(n, NONE);
+        materialUses_.resize(n, 0u);
+        heldBlend_.resize(n, u8{0});
         matCap_        = newCap;
         matCapChanged_ = true;
         structure_     = true; // buffer re-sized: the host re-sends it (and rebinds)
@@ -338,9 +350,34 @@ struct SceneStore::Impl {
             if (bits & (1u << f)) featureCount_[f] = u32(int(featureCount_[f]) + delta);
     }
 
-    void setMaterial(u32 idx, const GPUMaterial& gm) {
+    // F16 (ticket 06): a use of material m by a valid instance slot.  The blended-instance count follows the APPLIED bit.
+    void addUse(u32 m) {
+        ++materialUses_[m];
+        if (materials_[m].flags & MATERIAL_FLAG_BLEND) ++blendedInstances_;
+    }
+    void removeUse(u32 m) {
+        --materialUses_[m];
+        if (materials_[m].flags & MATERIAL_FLAG_BLEND) --blendedInstances_;
+    }
+
+    void setMaterial(u32 idx, const GPUMaterial& in) {
         GPUMaterial& cur = materials_[idx];
+        // BLEND gate (directive R7, driven by ticket 22): while it is closed an edit that would newly set bit 4 is held: the record
+        // is stored (and uploaded) without the bit and remembered in heldBlend_.  An edit that removes the bit, or any edit of a
+        // material that already has it applied, is never held.  The held state is settled BEFORE the no-change return, so an edit
+        // back to opaque clears it and a held edit re-applied every sync stays a no-op.
+        const bool hold = !blendGateOpen_ && (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND);
+        if (hold != (heldBlend_[idx] != 0)) {
+            heldBlend_[idx] = hold ? u8{1} : u8{0};
+            heldCount_ = hold ? heldCount_ + 1u : heldCount_ - 1u;
+        }
+        GPUMaterial gm = in;
+        if (hold) gm.flags &= ~MATERIAL_FLAG_BLEND;
         if (sameBytes(cur, gm)) return;
+        if ((cur.flags ^ gm.flags) & MATERIAL_FLAG_BLEND) {
+            if (gm.flags & MATERIAL_FLAG_BLEND) { ++blendCount_; blendedInstances_ += materialUses_[idx]; }
+            else                                { --blendCount_; blendedInstances_ -= materialUses_[idx]; }
+        }
         if (isEmissive(cur)) --emissiveCount_;
         if (isEmissive(gm)) ++emissiveCount_;
         countFeatures(cur, -1);
@@ -714,6 +751,7 @@ struct SceneStore::Impl {
         // (zeroed: never valid, never culled in, degenerate if drawn).
         SceneBucket& b = buckets_[idPos_[en.bucket]];
         const u32 hole = en.slot;
+        if (instances_[hole].flags & INSTANCE_FLAG_VALID) removeUse(instances_[hole].materialIndex); // F16 (ticket 06)
         instances_[hole]  = GPUInstance{};
         nodes_[hole]      = GPUTransformNode{};
         motions_[hole]    = GPUMotion{};
@@ -737,6 +775,8 @@ struct SceneStore::Impl {
         GPUInstance& cur = instances_[en.slot];
         if (sameBytes(cur, gi)) return;
         const bool matrixChanged = std::memcmp(cur.modelMatrix, gi.modelMatrix, sizeof(gi.modelMatrix)) != 0;
+        if (cur.flags & INSTANCE_FLAG_VALID) removeUse(cur.materialIndex); // F16 (ticket 06): the slot's use of its material moves
+        if (gi.flags & INSTANCE_FLAG_VALID) addUse(gi.materialIndex);
         cur = gi;
         markInst(en.slot);
         if (en.d.depth > 0) markDirtyParent(en.parent);      // placeholder overwrote the GPU world matrix
@@ -835,6 +875,8 @@ struct SceneStore::Impl {
         matFree_.clear();
         matHigh_ = matCap_ = 0;
         liveCount_ = emissiveCount_ = 0;
+        blendCount_ = blendedInstances_ = heldCount_ = 0; // blendGateOpen_ is a setting: kept
+        materialUses_.clear(); heldBlend_.clear();
         std::memset(depthCount_, 0, sizeof(depthCount_));
         built_ = false;
     }
@@ -868,11 +910,15 @@ struct SceneStore::Impl {
         matStamp_.assign(materials_.size(), 0);
         matGroup_.assign(materials_.size(), NONE);
         matTt_.assign(materials_.size(), NONE);
+        materialUses_.assign(materials_.size(), 0u);
+        heldBlend_.assign(materials_.size(), u8{0});
         if (extended > 0) growExt(extended + extended / 4 + 1);
-        // The store owns the feature bits and the extension index of the library records.
+        // The store owns the feature bits, the extension index and the APPLIED BLEND bit of the library records: applyLibraryMaterial ->
+        // setMaterial then counts every blended library material and applies the gate state at build (F16 ticket 06).
         for (u32 i = 0; i < materials_.size(); ++i) {
             GPUMaterial base = materials_[i];
-            base.flags &= ~((MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT) | MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM);
+            base.flags &= ~((MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT) | MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM |
+                            MATERIAL_FLAG_BLEND);
             base.extensionIndex = MATERIAL_EXTENSION_INVALID;
             base.textureTransformIndex = 0;
             materials_[i] = base;
@@ -1120,6 +1166,15 @@ struct SceneStore::Impl {
         if (rebuild) {
             build();
         } else {
+            // F16 (ticket 06): the gate opened since the last sync: apply every held BLEND edit now, so the material is marked dirty
+            // in THIS sync and the counts move (a rebuild applies everything anyway).  Closing the gate never touches a record.
+            if (blendGateOpen_ && heldCount_ > 0)
+                for (u32 i = 0; i < materials_.size(); ++i)
+                    if (heldBlend_[i]) {
+                        GPUMaterial g = materials_[i];
+                        g.flags |= MATERIAL_FLAG_BLEND;
+                        setMaterial(i, g);
+                    }
             // A runtime edit of a library material (GpuScene::setMaterialDescription): re-derive
             // the library records; unchanged ones diff to nothing (O(library), only on an edit).
             if (scene.materialEditVersion() != editVersion_) {
@@ -1209,6 +1264,11 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
                 if (!sameBytes(ext_[got + k], want[k])) return fmt("material %u: extension record %u differs", idx, k);
         }
         exp.extensionIndex = got;
+        // F16 (ticket 06): a held edit is stored without bit 4; the desired record must carry it.
+        if (heldBlend_[idx]) {
+            if (!(exp.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit without a blend record", idx);
+            exp.flags &= ~MATERIAL_FLAG_BLEND;
+        }
         if (!sameBytes(materials_[idx], exp)) return fmt("material %u differs", idx);
         return {};
     };
@@ -1398,6 +1458,24 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (i >= libRegion && !matUsed[i - libRegion] && !isZero(materials_[i])) return fmt("free material %u not zero", i);
     }
     if (emissive != emissiveCount_ || (emissive > 0) != (emissiveCount_ > 0)) return "emissive count differs";
+    // F16 (ticket 06): the BLEND counts, by brute force over the materials and the valid slots.
+    {
+        if (materialUses_.size() != materials_.size() || heldBlend_.size() != materials_.size()) return "blend tables sized wrong";
+        u32 blendMaterials = 0, blendedInstances = 0, held = 0;
+        std::vector<u32> uses(materials_.size(), 0u);
+        for (const GPUMaterial& m : materials_) blendMaterials += (m.flags & MATERIAL_FLAG_BLEND) ? 1u : 0u;
+        for (const GPUInstance& gi : instances_) {
+            if (!(gi.flags & INSTANCE_FLAG_VALID)) continue;
+            if (gi.materialIndex >= materials_.size()) return fmt("instance with material %u beyond the library", gi.materialIndex);
+            ++uses[gi.materialIndex];
+            blendedInstances += (materials_[gi.materialIndex].flags & MATERIAL_FLAG_BLEND) ? 1u : 0u;
+        }
+        for (u8 h : heldBlend_) held += h ? 1u : 0u;
+        if (blendMaterials != blendCount_) return "blend count differs";
+        if (blendedInstances != blendedInstances_) return "blended instance count differs";
+        if (uses != materialUses_) return "material use count differs";
+        if (held != heldCount_) return "held blend count differs";
+    }
     // F15.1: free and unowned extension groups are zero; the feature counters match the mirror.
     {
         std::vector<u8> freeSet(extHigh_, 0);
@@ -1492,6 +1570,16 @@ u32 SceneStore::maxDepth() const {
     return d;
 }
 bool SceneStore::hasEmissive() const { return impl_->emissiveCount_ > 0; }
+void SceneStore::setBlendGate(bool open) { impl_->blendGateOpen_ = open; }
+u32 SceneStore::blendMaterialCount() const { return impl_->blendCount_; }
+u32 SceneStore::blendedInstanceCount() const { return impl_->blendedInstances_; }
+u32 SceneStore::heldBlendMaterialCount() const { return impl_->heldCount_; }
+u32 SceneStore::heldBlendInstanceCount() const {
+    u32 n = 0;
+    for (size_t i = 0; i < impl_->heldBlend_.size(); ++i)
+        if (impl_->heldBlend_[i]) n += impl_->materialUses_[i];
+    return n;
+}
 bool SceneStore::textureTransformInUse() const { return impl_->ttCount_ > 0; }
 bool SceneStore::vertexColorInUse() const { return impl_->vertexColors_; }
 u32 SceneStore::featureUnion() const {
