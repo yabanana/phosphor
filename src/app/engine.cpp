@@ -22,6 +22,7 @@
 #include "platform/metal/particle_passes.h" // F16 ticket 31a
 #include "platform/metal/decal_passes.h" // F16 ticket 37
 #include "platform/metal/opaque_pyramid.h" // F16 ticket 23
+#include "platform/metal/transparency_passes.h" // F16 ticket 09a
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_scene_check.h"
 #include "platform/metal/async_compute_probe.h"
@@ -564,6 +565,7 @@ Engine::~Engine() {
     opaquePyramid_.reset();
     particles_.reset(); // F16 ticket 31a
     decals_.reset(); // F16 ticket 37
+    transparency_.reset(); // F16 ticket 09a: before pipelines_ and context_ are released below
     scenario_.reset();
     overlays_.reset();
     capture_.reset();
@@ -916,6 +918,7 @@ void Engine::finishBenchmark() {
         facts.heldBlendMaterials = store_->heldBlendMaterialCount();
         fillF16ReportState(options_, facts, report);
         fillF16GlassReport(report);
+        fillF16OitReport(report); // F16 ticket 09a
         fillF16ParticleReport(report.particles); // F16 ticket 31a: the six run totals (03 keeps effective, reason, capacity)
         fillF16DecalReport(report.decals); // F16 ticket 37: the seven run totals (03 keeps present, effective, reason)
         f16Memory_.fill(report.memory);
@@ -1968,6 +1971,7 @@ bool Engine::frame(float dt) {
         settings_.overlay = static_cast<int>(overlayMode_);
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
+    prepareF16Transparency(renderWidth, renderHeight); // F16 ticket 09a: presence and parameters of the Transparency passes
     const GraphKey key{width,
                        height,
                        options_.ui,
@@ -1992,7 +1996,8 @@ bool Engine::frame(float dt) {
                        imageblockProbe_ && imageblockProbe_->ready(), depthCopy_ ? depthCopy_->version() : 0,
                        particles_ ? particles_->version() : 0, decals_ ? decals_->version() : 0,
                        opaquePyramid_ ? opaquePyramid_->version() : 0,
-                       mesh_ ? mesh_->transparentListVersion() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), pyramidResources (23), transparentList (08), in the order of GraphKey
+                       mesh_ ? mesh_->transparentListVersion() : 0,
+                       transparency_ ? transparency_->version() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), pyramidResources (23), transparentList (08), transparencyResources (09a), in the order of GraphKey
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         frameFlags_ |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;
@@ -2525,6 +2530,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
             if(atmosphere_)visibility_->replaceColor(atmosphere_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth()));
             addF16GlassPasses(depth); // F16 ticket 23b: first in the F16 block (the opaque depth copy)
             addF16ParticlePasses(); // F16 ticket 31a: after the atmosphere (23b's "Opaque depth copy" goes before this line), before the reconstruction
+            addF16TransparencyPasses(); // F16 ticket 09a: after the particle passes, before the reconstruction
             rg::TextureRef reconstructed;
             // prepareFrame selected custom Float32 for unqualified radiometry
             // before this graph. Do not build or bind an apparent native path.

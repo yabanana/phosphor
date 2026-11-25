@@ -1,0 +1,65 @@
+#pragma once
+
+#include "core/types.h"
+#include "pipeline/pipeline_registry.h"
+#include "platform/metal/metal_context.h"
+#include "renderer/transparency_pass_rules.h"
+#include "rendergraph/render_graph.h"
+
+#include <vector>
+
+namespace phosphor {
+
+class PipelineCache;
+
+// ---------------------------------------------------------------------------
+// TransparencyPasses -- the Transparency pass core of the F16 transparency module (ticket 09a).
+//
+// Two passes: "Transparency" (standalone raster pass, tile 32 x 16, explicit OitBlendingArray imageblock: a tile kernel clears the four
+// rows, [ticket 09b: the transparent draws], a full-screen resolve folds them into the RGBA16Float "Transparent accumulation") and
+// "Transparency composite" (compute: the next version of the HDR, written only where a row was written).  shaders/transparency.metal.
+//
+// Construction creates and requests nothing.  The first requestAll() creates the two argument tables and requests the pipelines;
+// no GpuMemory object exists at all (the parameters are a per-frame upload, the accumulation a graph transient).  Directive R20: the
+// passes are in the graph only while present() (the content rule AND final pipelines), see TransparencyPassState.
+// ---------------------------------------------------------------------------
+
+class TransparencyPasses : public TransparencyPassState {
+public:
+    /// Creates and requests nothing.
+    TransparencyPasses(MetalContext& context, PipelineCache& pipelines);
+    ~TransparencyPasses();
+
+    TransparencyPasses(const TransparencyPasses&) = delete;
+    TransparencyPasses& operator=(const TransparencyPasses&) = delete;
+
+    /// The first call creates the argument tables and requests the module's request list; later calls request nothing.  With `loading`
+    /// every call waits for the handles (a compute request never waits by itself; a failed compile returns and passReady stays false).
+    void requestAll(bool loading);
+
+    /// The three base pipelines are final and have objects, and both tables exist.
+    [[nodiscard]] bool passReady() const;
+
+    /// Once per frame, before the graph key: updates the presence and uploads the parameters while present.
+    void prepareFrame(TransparencyFrameFacts facts, const TransparencyFrameParams& params);
+
+    /// Declares the two passes on `hdr` and `depth`; returns the HDR to use from here on (the incoming one while not present).
+    rg::TextureRef addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth);
+
+    void fillReport(TransparencyReport& report) const { fill(report); }
+
+private:
+    void encodeRaster(rg::PassContext& ctx) const;
+    void encodeComposite(rg::PassContext& ctx) const;
+
+    MetalContext&                      context_;
+    PipelineCache&                     pipelines_;
+    std::vector<pipe::PipelineHandle>  handles_;
+    MTL4::ArgumentTable*               rasterTable_    = nullptr;
+    MTL4::ArgumentTable*               compositeTable_ = nullptr;
+    MTL::GPUAddress                    paramsAddress_  = 0;
+    u32                                regionWidth_ = 0, regionHeight_ = 0;
+    rg::TextureRef                     hdrIn_, accumulation_;
+};
+
+} // namespace phosphor
