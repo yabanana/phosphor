@@ -6,7 +6,7 @@ capture-signal name `opaque-depth` and the report fields `transparency.opaque_de
 `depth-copy`, `depth-copy@overflow`, `depth-copy@overflow-control`, `depth-copy@rt`, `depth-copy@temporal`, `depth-copy@f14`,
 `depth-copy@async`, `depth-copy@transients`, `depth-copy@apple9`, each "expect PASS line" or "expect FAIL line", key kind
 `self-check`)   Blocks: 27b, 28, 34, 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected)
+Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 06f64989 + 84ff13fb; residues W5-R2, W6-R3, W6-R6): the doctest and Python gates are green on the merged tree; no box is ticked — the eight depth-copy keys with the meshlet-depth control, presence / absence, identity, the budget and the archive update wait for the final battery. Planning status before writing: ready (round 3 corrected)
 
 Objective: one compute pass "Opaque depth copy" writes the final scene depth of the frame (after the indexed overflow fallback and
 the shadow receiver prepass have written it) into an R32Float texture of the depth allocation's size, present in the graph only while

@@ -1,6 +1,6 @@
 # 05: Independent blending-array reference
 Roadmap: F16.1   Blocked by: 04 — the rigs, their snapshots, the runner hooks (`tools/f16_check.py`, which holds the GPU lock) and the coverage numbers it pins; 01a — `tools/gpu_lock.py`, imported by the runner for the five validation captures   Blocks: 09b, 10, 11, 12, 13b, 17, 19, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: ready (round 3 corrected) — nothing written yet. One agent-day.
+Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 9d302494; residues W5-R2, W6-R1, W6-R6): the Python and doctest gates are green on the merged tree; no box is ticked — the t05-on / t05-off captures, the validity check on device snapshots and the evaluation kinds on real captures wait for the final battery. The intra-instance submission-order gate line cannot be observed as written (W6-R1). Planning status before writing: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: `tools/f16_reference.py blend` computes, from a rig's exported snapshot and the engine's capture of the opaque scene, the
 exactly sorted composite of the blended primitives per pixel centre in double precision, the fragment count per pixel, the tie and
