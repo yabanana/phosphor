@@ -12,6 +12,13 @@
 // counter restarted.  The table never shrinks: the span always covers every slot used so far, invalid ones included.
 // Call sync at most once per ECS frame (before ECS::endFrame): the `removed` list is consulted on every call.
 //
+// Hierarchy and procedural motion (ticket 31a, W4-R10).  The world matrix of an entity under a HierarchyComponent or with a
+// MotionComponent exists only on the GPU (SceneStore / transform kernels) and only for instance slots, which an emitter does not
+// have: there is no resolved matrix to read here.  An entity whose ParticleEmitterComponent coexists with either component is
+// therefore not an emitter: it is never bound (no slot), an already bound one is released exactly as when it loses the component
+// (its particles die as orphans at the next step with dt > 0), and rejected() counts such entities in the last sync (one
+// LOG_WARN when the count changes to a non-zero value).  An entity without a TransformComponent keeps the identity matrix.
+//
 // Spawn clock (step contract rule 5 and 6): emitTime += double(dt) on a step with dt > 0 only, spawnCount =
 // floor(rate * emitTime) - emitted.  A call with dt <= 0 (pause, or a frame in which no step runs) keeps every emit
 // clock and spawns nothing.
@@ -54,6 +61,9 @@ public:
     [[nodiscard]] u64    emitted(u32 slot) const { return slots_.at(slot).emitted; }
     /// Emitters without a slot in the last sync (more than PARTICLE_EMITTER_SLOTS), skipped; reset at every sync.
     [[nodiscard]] u32 unslotted() const { return unslotted_; }
+    /// Entities with an emitter component and a HierarchyComponent or MotionComponent in the last sync (not emitters, see above);
+    /// reset at every sync.
+    [[nodiscard]] u32 rejected() const { return rejected_; }
     [[nodiscard]] Capacities capacities() const;
 
 private:
@@ -76,6 +86,7 @@ private:
     std::vector<EntityID>              fresh_;
     u32                                totalSpawn_ = 0;
     u32                                unslotted_ = 0;
+    u32                                rejected_ = 0;
 };
 
 } // namespace phosphor

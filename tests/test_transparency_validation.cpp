@@ -12,6 +12,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
 #include "testbench/transparency_validation.h"
+#include "testbench/particle_validation.h"
 #include "null_texture_manager.h"
 #include <algorithm>
 #include <array>
@@ -771,6 +772,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     REQUIRE(keys.size() > 60); // every key of the 39 ids and the pending rows is one line of the registry
     std::set<std::string> runnerBases, benchBases;
     for (const std::string_view name : TransparencyValidation::scenarios()) benchBases.insert(std::string(name));
+    for (const std::string_view name : ParticleValidation::scenarios()) benchBases.insert(std::string(name));
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -780,11 +782,11 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         if (key.scene.empty()) continue; // no bench scene yet ("scene": None): listed, never captured
         CAPTURE(key.name);
         CAPTURE(key.scene);
-        CHECK(TransparencyValidation::validScenario(key.scene)); // `/k=v` forms resolve; the `@variant` of a key name is not part of a scene
+        CHECK((TransparencyValidation::validScenario(key.scene) || ParticleValidation::validScenario(key.scene))); // `/k=v` forms resolve; the `@variant` of a key name is not part of a scene
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 25); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures
+    CHECK(withScene == 34); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, and nine of 31a (six count keys, three particles-budget captures)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));

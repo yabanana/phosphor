@@ -206,6 +206,7 @@ add_executable(phosphor
     src/app/engine.cpp
     src/app/engine_f16_oit.cpp
     src/app/engine_f16_glass.cpp
+    src/app/engine_f16_particles.cpp
     src/imgui/imgui_renderer.cpp
     src/imgui/ui_panels.cpp
     src/platform/metal/async_compute_probe.cpp
@@ -245,6 +246,7 @@ add_executable(phosphor
     src/platform/metal/shadow_passes.cpp
     src/platform/metal/direct_lighting_passes.cpp
     src/platform/metal/gi_passes.cpp
+    src/platform/metal/particle_passes.cpp
     src/platform/metal/reference_snapshot.cpp
     src/platform/metal/linear_capture.cpp
     src/platform/metal/metalfx_denoise.cpp

@@ -39,6 +39,7 @@ class GpuScene;
 class KnownCostPass;
 class ImageblockProbePass;
 class OpaqueDepthCopy;
+class ParticlePasses;
 class ScenarioPasses;
 class GraphDebugPasses;
 class AsyncComputeProbe;
@@ -110,6 +111,27 @@ private:
     /// F16 ticket 06: once per loaded scene, after the store's load sync: warns when blended materials will be drawn opaque.
     void warnF16OpaqueBlend();
     // F16 section: oit end
+    // F16 section: particles begin
+    /// F16 ticket 31a: constructs the particle module (no allocation, no pipeline request) when `--particles on`, `--transparency on` and the
+    /// visibility path exist; after PipelineCache::startupDone().
+    void initF16Particles();
+    /// Scene load (GPU idle): the table and clocks restart, the module activates when the scene holds an emitter.
+    void loadF16Particles();
+    /// The number of particle steps executed so far (ticket 30 rule 6), handed to the bench before its update.
+    [[nodiscard]] u64 f16ParticleStep() const;
+    /// After the scene sync, before ECS::endFrame(): activation on the first emitter, the emitter table, the step clock; a lost step exits 1.
+    void syncF16Particles(float dt);
+    /// After context_->beginFrame(): the slot's counters header, the emitter table and the step constants (only while the pass is present).
+    void prepareF16Particles(u32 slot, u64 frameIndex);
+    /// Binds the physical buffers of the "Particle step" pass (only while present).
+    void bindF16Particles();
+    /// Adds the "Particle step" pass to the frame graph while present (R20); called from declareFrameGraph.
+    void addF16ParticlePasses();
+    /// The counters of the slot's previous frame; a step the GPU did not write exits 1.
+    void consumeF16Particles(u32 slot);
+    /// The six run totals of the particles report object.
+    void fillF16ParticleReport(ParticlesReport& report) const;
+    // F16 section: particles end
     /// Simulate and render one frame; false if nothing was presented.
     bool frame(float dt);
     /// Describe the frame as a render graph and compile it; only when the
@@ -217,6 +239,9 @@ private:
     // F16 section: oit members begin
     std::unique_ptr<ImageblockProbePass> imageblockProbe_; // --debug-imageblock (ticket 07); declared after context_ and pipelines_
     // F16 section: oit members end
+    // F16 section: particles members begin
+    std::unique_ptr<ParticlePasses>      particles_;   // F16 ticket 31a; declared after context_ and pipelines_ (destroyed before them)
+    // F16 section: particles members end
     std::unique_ptr<ScenarioPasses>      scenario_;    // --graph-scenario (OPT-1)
     std::unique_ptr<GpuTimestamps>       timestamps_;  // F4.1 (null with --no-gpu-timing)
     std::unique_ptr<GpuCapture>          gpuCapture_;  // F4.3 (--gpu-capture*)
@@ -349,6 +374,7 @@ private:
         u32 subsurface=0; // F15.1 (ticket 17/18): 0 none, 1 diffuse-irradiance target + diffusion pass, 2 target + RT walk pass
         bool imageblockProbe = false; // F16 ticket 07 (R20): both pipelines of the imageblock probe are final
         u64 depthCopyResources = 0; // F16 ticket 23b (R20): OpaqueDepthCopy::version(), flips with the copy's presence and with the check pass
+        u64 particleResources = 0; // F16 ticket 31a (R20): ParticlePasses::version()
         bool operator==(const GraphKey&) const = default;
     };
     rg::RenderGraph frameGraph_;

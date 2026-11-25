@@ -3,6 +3,8 @@
 #include <doctest/doctest.h>
 
 #include "renderer/emitter_table.h"
+#include "renderer/particle_math.h"
+#include "renderer/particle_resim.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 
@@ -263,4 +265,104 @@ TEST_CASE("F16.3 unslotted() is the number of emitters without a slot in the las
     CHECK(table.unslotted() == 1u);
     table.sync(ecs, 0.0f);
     CHECK(table.unslotted() == 1u);
+}
+
+TEST_CASE("F31a a hierarchy emitter gets no slot") {
+    ECS ecs;
+    const EntityID plain = addEmitter(ecs, spec(60.0f, 1));
+    const EntityID child = addEmitter(ecs, spec(60.0f, 2));
+    ecs.addComponent(child, HierarchyComponent{plain});
+    EmitterTable table;
+    frame(table, ecs, kDt);
+    CHECK(table.slotOf(plain) == 0u); // in-test control: a plain emitter of the same sync gets a slot
+    CHECK(table.slotOf(child) == ~0u);
+}
+
+TEST_CASE("F31a W4-R10: a hierarchy emitter and a motion emitter get no slot, are counted and spawn nothing") {
+    ECS ecs;
+    const EntityID parent = addEmitter(ecs, spec(60.0f, 1));
+    const EntityID child  = addEmitter(ecs, spec(60.0f, 2));
+    ecs.addComponent(child, HierarchyComponent{parent});
+    const EntityID mover = addEmitter(ecs, spec(60.0f, 3));
+    ecs.addComponent(mover, MotionComponent{});
+    EmitterTable table;
+    const auto emitters = frame(table, ecs, kDt);
+    CHECK(table.slotOf(child) == ~0u);
+    CHECK(table.slotOf(mover) == ~0u);
+    CHECK(table.rejected() == 2u);
+    CHECK(table.unslotted() == 0u);
+    // In-test control: the plain emitter of the same sync (the parent, which has no hierarchy itself) gets a slot and spawns.
+    REQUIRE(emitters.size() == 1);
+    CHECK(table.slotOf(parent) == 0u);
+    CHECK(emitters[0].seed == 1u);
+    CHECK(table.totalSpawn() == 1u);
+
+    // A table with only rejected emitters is empty and a re-simulator step spawns nothing.
+    ECS only;
+    const EntityID a = addEmitter(only, spec(600.0f, 4));
+    only.addComponent(a, HierarchyComponent{INVALID_ENTITY});
+    const EntityID b = addEmitter(only, spec(600.0f, 5));
+    only.addComponent(b, MotionComponent{});
+    EmitterTable rejectedOnly;
+    ParticleResim sim(64);
+    for (int i = 0; i < 3; ++i) {
+        rejectedOnly.sync(only, kDt);
+        only.endFrame();
+        ParticleResim::Params p;
+        p.dt = kDt;
+        sim.step(rejectedOnly, p);
+    }
+    CHECK(rejectedOnly.emitters().empty());
+    CHECK(rejectedOnly.rejected() == 2u);
+    CHECK(rejectedOnly.totalSpawn() == 0u);
+    CHECK(sim.alive() == 0u);
+    CHECK(sim.counterSlots() == 0u);
+}
+
+TEST_CASE("F31a W4-R10: an emitter that gains a hierarchy is released, its particles die as orphans, removing it binds a new emitter") {
+    ECS ecs;
+    const EntityID parent = addEmitter(ecs, spec(60.0f, 1), {5.0f, 0.0f, 0.0f});
+    const EntityID e      = addEmitter(ecs, spec(60.0f, 2));
+    EmitterTable table;
+    ParticleResim sim(256);
+    ParticleResim::Params p;
+    p.dt = kDt;
+    for (int i = 0; i < 5; ++i) {
+        table.sync(ecs, kDt);
+        ecs.endFrame();
+        sim.step(table, p);
+    }
+    REQUIRE(table.slotOf(e) == 1u);
+    const u32 slot = table.slotOf(e);
+    const u32 gen  = table.emitters()[slot].generation;
+    u32 ofE = 0;
+    for (const GPUParticle& q : sim.pool()) ofE += particleEmitterSlot(q.emitter) == slot ? 1u : 0u;
+    CHECK(ofE == 5u);
+    CHECK(table.rejected() == 0u);
+
+    ecs.addComponent(e, HierarchyComponent{parent});
+    table.sync(ecs, kDt);
+    ecs.endFrame();
+    CHECK(table.slotOf(e) == ~0u);
+    CHECK(table.rejected() == 1u);
+    CHECK((table.emitters()[slot].flags & EMITTER_FLAG_VALID) == 0u);
+    CHECK(table.emitters()[slot].generation == gen + 1u);
+    sim.step(table, p);
+    u32 left = 0;
+    for (const GPUParticle& q : sim.pool()) left += particleEmitterSlot(q.emitter) == slot ? 1u : 0u;
+    CHECK(left == 0u); // gone after the next step
+    // In-test control: the other emitter keeps its particles.
+    u32 ofParent = 0;
+    for (const GPUParticle& q : sim.pool()) ofParent += particleEmitterSlot(q.emitter) == 0u ? 1u : 0u;
+    CHECK(ofParent > 0u);
+
+    ecs.getArray<HierarchyComponent>().remove(e);
+    table.sync(ecs, kDt);
+    ecs.endFrame();
+    CHECK(table.slotOf(e) != ~0u);
+    CHECK(table.rejected() == 0u);
+    const u32 again = table.slotOf(e);
+    CHECK((table.emitters()[again].flags & EMITTER_FLAG_VALID) != 0u);
+    CHECK(table.emitters()[again].generation != gen); // a new generation
+    CHECK(table.emitters()[again].firstBirthIndex == 0u);
 }

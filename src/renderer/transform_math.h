@@ -22,15 +22,14 @@
 //    and uploads the table; both sides then only multiply and add.
 // ---------------------------------------------------------------------------
 
+#include "renderer/fp_strict.h"
 #include "renderer/gpu_types.h"
 
 #ifdef __METAL_VERSION__
 #define PHOSPHOR_TM_THREAD thread
-#define PHOSPHOR_FP_STRICT _Pragma("METAL fp contract(off)")
 #else
 #include <cmath>
 #define PHOSPHOR_TM_THREAD
-#define PHOSPHOR_FP_STRICT _Pragma("clang fp contract(off)")
 #endif
 
 namespace phosphor {
@@ -39,7 +38,7 @@ namespace phosphor {
 /// `a` or `b`.
 inline void mat4Mul(PHOSPHOR_TM_THREAD const float* a, PHOSPHOR_TM_THREAD const float* b,
                     PHOSPHOR_TM_THREAD float* r) {
-    PHOSPHOR_FP_STRICT
+    PHOSPHOR_FP_CONTRACT_OFF // the macro of renderer/fp_strict.h: contraction off only, the pragma of this header since F5
     for (u32 j = 0; j < 4; ++j) {
         const float b0 = b[4 * j + 0], b1 = b[4 * j + 1], b2 = b[4 * j + 2], b3 = b[4 * j + 3];
         for (u32 i = 0; i < 4; ++i) {
@@ -57,7 +56,7 @@ inline void mat4Mul(PHOSPHOR_TM_THREAD const float* a, PHOSPHOR_TM_THREAD const 
 /// and the orbit is added to the translation.
 inline void motionWorld(PHOSPHOR_TM_THREAD const GPUMotion& m, float sinA, float cosA,
                         PHOSPHOR_TM_THREAD float* out) {
-    PHOSPHOR_FP_STRICT
+    PHOSPHOR_FP_CONTRACT_OFF
     const float s = sinA, c = cosA;
     for (u32 j = 0; j < 4; ++j) {
         const float x = m.base[3 * j + 0], y = m.base[3 * j + 1], z = m.base[3 * j + 2];

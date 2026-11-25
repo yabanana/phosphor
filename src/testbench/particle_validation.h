@@ -1,0 +1,131 @@
+#pragma once
+
+#include "core/types.h"
+#include "renderer/particle_resim.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "testbench/testbench.h"
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <functional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace phosphor {
+
+// F16.3 (ticket 31a) particle bench (bench 2 with --material-scenario particles-pool | particles-pool-late | particles-budget).
+// A bench class beside TransparencyValidation (ticket 04), not rows of it: its OIT tables, fixed camera and ten-name doctests are
+// frozen.  Mirrored by tools/f16_keys/31a.py (tests/test_transparency_validation.cpp compares the names).
+//   particles-pool       ticket 30's `pool` fixture (E0 / E1 / E2, rotated -90 deg about X), capacity 4096, a floor 10 x 10 m at y = 0,
+//                        camera (0, 2, 8) -> (0, 1, 0); E1 is destroyed before step n = 300 and re-created before n = 301.
+//   particles-pool-late  the same, the emitters created at frame 120 (frame-keyed: no step precedes it), the script keyed on the step
+//                        index counted from the first executed step.
+//   particles-budget     one alpha emitter (BOX centre (0, 1.5, -4), half extent (4, 2, 2), rate 32768 /s, lifetime 2 s) in front of an
+//                        unlit backdrop 12 x 7 m at z = -3, camera (0, 1.5, 6) -> (0, 1.5, 0), capacity 65536; `/bg=1`: no emitter,
+//                        `/n=1048576`: rate 524288 /s and capacity 1048576 (each field at most once, not both).
+// Every material is unlit and opaque, environment 0, no light.
+//
+// SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
+
+/// One emitter of a rig: the component and the transform of its entity.
+struct ParticleRigEmitter {
+    ParticleEmitterComponent component;
+    glm::vec3                position{0.0f};
+    glm::quat                rotation{1.0f, 0.0f, 0.0f, 0.0f};
+};
+
+/// A rig with its `/key=value` fields resolved.  Portable: the same script drives the bench and `particle_resim_cli`.
+struct ParticleRigSpec {
+    std::string                   name;       // the full scenario string
+    std::string_view              base;       // one of the three names
+    bool                          bg = false; // /bg=1: no emitter
+    bool                          bigPool = false; // /n=1048576
+    u32                           capacity = 0;  // the capacity the rig's commands use (--particle-capacity)
+    bool                          late = false;  // the emitters are created at frame 120 instead of at load
+    bool                          script = false; // the E1 destroy / create script of the `pool` fixture
+    std::vector<ParticleRigEmitter> emitters;
+    glm::vec3                     cameraPosition{0.0f};
+    glm::vec3                     cameraTarget{0.0f};
+    bool                          floor = false;    // 10 x 10 m quad at y = 0
+    bool                          backdrop = false; // 12 x 7 m quad at z = -3
+};
+
+/// The emitter script of a rig on an ECS (steps keyed on the step index of ticket 30's rule 6).
+class ParticleRigScript {
+public:
+    /// `seedOffset` is added to emitter 0's seed (the negative control of the count keys).
+    explicit ParticleRigScript(ParticleRigSpec spec, u32 seedOffset = 0);
+    /// Creates every emitter of the spec (ascending order).
+    void createEmitters(ECS& ecs);
+    /// The `pool` script: E1 destroyed before n = 300, re-created with the same parameters before n = 301; each action is applied
+    /// once even when `n` repeats (held frames).
+    void beforeStep(ECS& ecs, u64 n);
+    /// Destroys the emitters that exist.
+    void destroyEmitters(ECS& ecs);
+
+    [[nodiscard]] const ParticleRigSpec& spec() const { return spec_; }
+    [[nodiscard]] EntityID entity(u32 index) const { return entities_.at(index); }
+    [[nodiscard]] bool created() const { return created_; }
+
+private:
+    ParticleRigSpec       spec_;
+    std::vector<EntityID> entities_;
+    bool                  created_ = false;
+    bool                  destroyedE1_ = false;
+    bool                  recreatedE1_ = false;
+};
+
+class ParticleValidation final : public TestBench {
+public:
+    explicit ParticleValidation(std::string scenario);
+    /// The three names, optionally followed by `/bg=1` or `/n=1048576` on particles-budget (each at most once, not both).
+    [[nodiscard]] static bool validScenario(std::string_view scenario);
+    [[nodiscard]] static std::span<const std::string_view> scenarios();
+    /// Declared constants of a scenario (throws std::invalid_argument when unknown).
+    [[nodiscard]] static ParticleRigSpec spec(std::string_view scenario);
+
+    void setup(ECS&, GpuScene&, TextureManager&) override;
+    void update(float dt, ECS& ecs) override;
+    void teardown(ECS&, GpuScene&) override;
+    /// Rule 6 of ticket 30: the number of steps executed so far, set by the engine before `update`.  The scripts key on it.
+    void setSimulationStep(u64 n) override { step_ = n; }
+    [[nodiscard]] const char* getName() const override { return name_.c_str(); }
+    [[nodiscard]] const char* assetSource() const override { return "procedural-particle-validation-v1"; }
+    [[nodiscard]] CameraSetup getDefaultCamera() const override;
+
+    [[nodiscard]] std::string_view scenario() const { return scenario_; }
+    [[nodiscard]] const ParticleRigScript& script() const { return script_; }
+
+    /// The frame (0-based call of `update`) at which the late rig creates its emitters.
+    static constexpr u32 LateCreationFrame = 120;
+    static constexpr float Step = 1.0f / 60.0f;
+
+private:
+    std::string       scenario_, name_;
+    ParticleRigScript script_;
+    std::vector<EntityID> geometry_;
+    u64               step_ = 0;
+    u32               updates_ = 0;
+};
+
+/// The result of one CPU run of a rig (ParticleResim, ticket 30) over `steps` steps of 1/60 s.
+struct ParticleRigRun {
+    u32                         capacity = 0;
+    u64                         steps = 0;
+    u32                         alive = 0;
+    u64                         spawned = 0, dropped = 0, died = 0; // sums over the slots, cumulative
+    std::vector<ParticleResim::Counters> counters; // per slot, cumulative
+    std::vector<GPUParticle>    pool;              // the alive particles, pool order
+};
+
+/// Runs a rig on the CPU: an ECS, every rig's emitters created before step 0 (the late rig's frame 120 is the engine's only: no step
+/// precedes it), then per step n `beforeStep(n)`, `EmitterTable::sync(1/60)`, `ECS::endFrame()`, `ParticleResim::step`, `perStep`.
+/// Throws std::invalid_argument for an unknown scenario.
+[[nodiscard]] ParticleRigRun runParticleRig(std::string_view scenario, u64 steps, u32 seedOffset = 0,
+                                            const std::function<void(u64, const ParticleResim&)>& perStep = {});
+
+} // namespace phosphor
