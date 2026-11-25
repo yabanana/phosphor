@@ -704,6 +704,7 @@ TEST_CASE("F16 38b1: the scanners flag their canaries") {
     CHECK_FALSE(specularLineInside("static bool other() {\n}\n"));
     // (d): a code line added to the module is a difference.
     std::vector<std::string> extra;
+    extra.reserve(kModuleCode.size() + 1);
     for (const std::string_view line : kModuleCode) extra.emplace_back(line);
     CHECK(isModuleCode(extra));
     extra.insert(extra.begin() + 1, "#define OTHER 1");
