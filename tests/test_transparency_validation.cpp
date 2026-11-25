@@ -225,7 +225,7 @@ TEST_CASE("F16 04: name[/key=value] fields are parsed, unknown or misplaced fiel
     for (const char* bad : {"oit-planes-6/light=1", "oit-planes-8/light=1", "oit-quads/light=1", "oit-occluded/light=1", "oit-planes-4/order=sorted",
                             "oit-quads/dup=1", "oit-planes-4/dup=0", "oit-planes-4/dup=1/dup=1", "oit-planes-4/", "oit-planes-4/foo=1",
                             "oit-planes-4/dup", "oit-planes-4//dup=1", "oit-quads/order=back", "oit-quads/order=sorted/order=front", "oit-planes-5/bg=1",
-                            "oit-backdrop/dup=1"}) {
+                            "oit-backdrop/dup=1", "oit-planes-4/dup=1/light=1", "oit-planes-1/light=1/dup=1", "oit-planes-4/light=1/order=sorted"}) {
         CAPTURE(bad);
         CHECK_FALSE(TransparencyValidation::validScenario(bad));
         CHECK_THROWS(TransparencyValidation::spec(bad));
@@ -422,8 +422,15 @@ TEST_CASE("F16 04: the lit variant covers 308 408 px, one point light, no segmen
                 CHECK(glm::dot(facing, light - point) < 0.0);
             }
     }
-    // The backdrop faces the light everywhere: the light (z = -1.5) is on the camera side of the backdrop plane (z = -3).
-    CHECK(-1.5 > -3.0);
+    // The backdrop faces the light everywhere: N.L > 0 for the backdrop normal (0, 0, 1) at every backdrop pixel centre (the segment test
+    // above does not imply it: it tests plane crossings only).
+    u64 notFacing = 0;
+    for (u32 y = 0; y < 720; ++y)
+        for (u32 x = 0; x < 1280; ++x) {
+            const dvec3 backdropPoint = camera() + 8.0 * pixelDirection(x, y);
+            notFacing += glm::dot(dvec3(0.0, 0.0, 1.0), light - backdropPoint) <= 0.0;
+        }
+    CHECK(notFacing == 0);
 }
 
 TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND on the blended records; the lit variant keeps the base colour") {
@@ -567,6 +574,100 @@ TEST_CASE("F16 04: the quad rigs create the listing back to front (sorted), fron
     CHECK(g.emissive[2] == 0.0f);
     CHECK(g.baseColor[3] == 0.0625f);
     CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
+}
+
+namespace {
+// World corners of an instance of the unit quad (+-0.5, +-0.5, 0) as the bench created it (TransformComponent in the ECS).
+std::vector<glm::dvec3> instanceCorners(const ECS& ecs, EntityID e) {
+    const TransformComponent& t = ecs.getComponent<TransformComponent>(e);
+    std::vector<glm::dvec3> corners;
+    for (float sx : {-0.5f, 0.5f})
+        for (float sy : {-0.5f, 0.5f}) corners.emplace_back(t.position + t.rotation * (t.scale * glm::vec3(sx, sy, 0.0f)));
+    return corners;
+}
+
+// The test's independent plane model: the corners C +- h u +- h v, and the normal, from R = Ry(yaw) Rx(pitch) (or Rx Ry for the control).
+struct PlaneModel {
+    std::vector<dvec3> corners;
+    dvec3 normal;
+};
+PlaneModel planeModel(double yawDegrees, double pitchDegrees, double half, bool swapped) {
+    const double pi = 3.14159265358979323846, y = yawDegrees * pi / 180.0, p = pitchDegrees * pi / 180.0;
+    const glm::dmat3 ry(dvec3(std::cos(y), 0, -std::sin(y)), dvec3(0, 1, 0), dvec3(std::sin(y), 0, std::cos(y)));
+    const glm::dmat3 rx(dvec3(1, 0, 0), dvec3(0, std::cos(p), std::sin(p)), dvec3(0, -std::sin(p), std::cos(p)));
+    const glm::dmat3 r = swapped ? rx * ry : ry * rx;
+    PlaneModel m;
+    m.normal = r * dvec3(0, 0, 1);
+    for (double a : {-half, half})
+        for (double b : {-half, half}) m.corners.push_back(centre() + a * (r * dvec3(1, 0, 0)) + b * (r * dvec3(0, 1, 0)));
+    return m;
+}
+
+// Largest distance from a model corner to the nearest instance corner.
+double cornerError(const std::vector<dvec3>& model, const std::vector<glm::dvec3>& instance) {
+    double worst = 0.0;
+    for (const dvec3& c : model) {
+        double nearest = 1e30;
+        for (const glm::dvec3& i : instance) nearest = std::min(nearest, glm::length(c - i));
+        worst = std::max(worst, nearest);
+    }
+    return worst;
+}
+
+void checkPlanes(const char* scenario, u32 count, double half) {
+    World w;
+    TransparencyValidation bench(scenario);
+    bench.setup(w.ecs, w.scene, w.textures);
+    REQUIRE(bench.blended().size() == count);
+    for (size_t i = 0; i < bench.blended().size(); ++i) {
+        const u32 plane = bench.blendedListing()[i];
+        CAPTURE(scenario);
+        CAPTURE(plane);
+        const PlaneModel model = planeModel(kTable[plane].yaw, kTable[plane].pitch, half, false);
+        CHECK(cornerError(model.corners, instanceCorners(w.ecs, bench.blended()[i])) < 1e-5);
+        const TransformComponent& t = w.ecs.getComponent<TransformComponent>(bench.blended()[i]);
+        const glm::dvec3 n(t.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+        CHECK(glm::length(n - model.normal) < 1e-6);
+        // Control: the rotation composed as Rx Ry is another plane when yaw and pitch are both non-zero (P4 to P7).
+        if (plane >= 4) {
+            const PlaneModel wrong = planeModel(kTable[plane].yaw, kTable[plane].pitch, half, true);
+            CHECK(cornerError(wrong.corners, instanceCorners(w.ecs, bench.blended()[i])) > 1e-5);
+            CHECK(glm::length(n - wrong.normal) > 1e-6);
+        }
+    }
+}
+} // namespace
+
+TEST_CASE("F16 04: the bench's plane instances are the test's independent plane model, as created on the ECS") {
+    checkPlanes("oit-planes-8", 8, 20.0);
+    checkPlanes("oit-planes-4/light=1", 4, 2.0);
+}
+
+TEST_CASE("F16 04: the bench's quad instances are the world rectangles of the ticket's formula (Q0, Q1, Q63)") {
+    World w;
+    TransparencyValidation bench("oit-quads");
+    bench.setup(w.ecs, w.scene, w.textures);
+    REQUIRE(bench.blended().size() == 64);
+    const std::vector<TransparencyQuad> quads = TransparencyValidation::generateQuads(7);
+    const double tanHalf = std::tan(30.0 * 3.14159265358979323846 / 180.0);
+    for (u32 q : {0u, 1u, 63u}) {
+        CAPTURE(q);
+        REQUIRE(bench.blendedListing()[q] == q); // generated order, forward creation
+        const TransformComponent& t = w.ecs.getComponent<TransformComponent>(bench.blended()[q]);
+        const double d = quads[q].distance, m = 2.0 * d * tanHalf / 720.0;
+        const double xa = (quads[q].x0 - 640.0) * m, xb = (quads[q].x1 - 640.0) * m;
+        const double ya = 1.0 - (quads[q].y0 - 360.0) * m, yb = 1.0 - (quads[q].y1 - 360.0) * m;
+        CHECK(t.position.x == doctest::Approx(0.5 * (xa + xb)).epsilon(1e-5));
+        CHECK(t.position.y == doctest::Approx(0.5 * (ya + yb)).epsilon(1e-5));
+        CHECK(t.position.z == doctest::Approx(5.0 - d).epsilon(1e-5));
+        CHECK(t.scale.x == doctest::Approx(xb - xa).epsilon(1e-5));
+        CHECK(t.scale.y == doctest::Approx(ya - yb).epsilon(1e-5));
+        CHECK(t.scale.z == 1.0f);
+        CHECK(glm::length(t.rotation * glm::vec3(0.0f, 0.0f, 1.0f) - glm::vec3(0.0f, 0.0f, 1.0f)) < 1e-6f); // facing +Z
+        // Control: the rectangle of the next quad's distance (a different m) disagrees.
+        const double other = 2.0 * (d + 0.05) * tanHalf / 720.0;
+        CHECK(std::abs((xb - xa) / m * other - (xb - xa)) > 1e-5);
+    }
 }
 
 TEST_CASE("F16 04: oit-occluded adds the opaque quad and /bg=1 omits every blended primitive") {

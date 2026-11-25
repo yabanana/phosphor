@@ -105,6 +105,7 @@ Parsed parse(std::string_view scenario) {
         if (next == std::string_view::npos) break;
         rest = rest.substr(next + 1);
     }
+    if (out.light && (out.dup || seenOrder)) return out; // the lit variant takes neither a duplicated plane nor a quad order
     out.ok = true;
     return out;
 }
