@@ -823,8 +823,37 @@ def decal_validate_areas(snapshot, rig, reference):
             if (depth <= float(camera["near"])).any():
                 raise ReferenceRefused(f"decal {k} plane {p}: a footprint vertex is not in front of the near plane")
             xy = np.stack([camera["width"] / 2.0 + scale * (q @ r) / depth, camera["height"] / 2.0 - scale * (q @ u) / depth], axis=1)
-            footprints.append(dict({"decal": k, "plane": p}, **decal_lattice_check(count, *decal_polygon_metrics(xy))))
+            area_unclipped, perimeter_unclipped = decal_polygon_metrics(xy)
+            xy = _decal_clip_screen(xy, float(camera["width"]), float(camera["height"]))  # N counts on-screen pixel centres only
+            if len(xy) < 3:
+                if count != 0:
+                    degenerate.append({"decal": k, "plane": p, "count": count})
+                continue
+            footprints.append(dict({"decal": k, "plane": p, "area_unclipped": area_unclipped, "perimeter_unclipped": perimeter_unclipped},
+                                   **decal_lattice_check(count, *decal_polygon_metrics(xy))))
     return {"ok": all(f_["ok"] for f_ in footprints) and not degenerate, "footprints": footprints, "degenerate_violations": degenerate}
+
+
+def _decal_clip_screen(xy, width, height):
+    """Sutherland-Hodgman clip of a convex pixel-space polygon (n, 2) against the screen rectangle [0, width] x [0, height]."""
+    points = [np.asarray(v, dtype=np.float64) for v in xy]
+    for axis, limit, sign in ((0, 0.0, 1.0), (0, width, -1.0), (1, 0.0, 1.0), (1, height, -1.0)):
+        def g(p):  # <= 0 inside
+            return -sign * (p[axis] - limit)
+        clipped = []
+        for i, cur in enumerate(points):
+            prev = points[i - 1]
+            gc, gp = g(cur), g(prev)
+            if gc <= 0.0:
+                if gp > 0.0:
+                    clipped.append(prev + (cur - prev) * (gp / (gp - gc)))
+                clipped.append(cur)
+            elif gp <= 0.0:
+                clipped.append(prev + (cur - prev) * (gp / (gp - gc)))
+        points = clipped
+        if not points:
+            return np.zeros((0, 2))
+    return np.array(points).reshape(-1, 2)
 
 
 def decal_polygon_metrics(xy):

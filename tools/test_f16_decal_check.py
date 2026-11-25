@@ -82,7 +82,8 @@ def outside_rows(fp, aw, signals, snap_signal):
 
 
 def inactive_rows(flag):
-    return [row("T-hdr-inactive", FPU, "hdr", flag), row("T-hdr-off", FPU, "hdr", OFF), row("T-hdr", FPU, "hdr")]
+    # T-hdr-off is "the SAME run with --decals off": the rig's flag stays (F1 of the merge review)
+    return [row("T-hdr-inactive", FPU, "hdr", flag), row("T-hdr-off", FPU, "hdr", f"{flag} {OFF}"), row("T-hdr", FPU, "hdr")]
 
 
 def footprint_rows(scene):
@@ -407,6 +408,14 @@ class PureFunctionCases(unittest.TestCase):
         image = np.array([[[0.0, 1.0, 0.5], [-1.0, 2.0, 0.0031308]]], dtype=np.float32)
         np.testing.assert_array_equal(backend.srgb8(image), [[[0, 255, 188], [0, 255, 10]]])
 
+    def test_signal_8bit_literals(self):
+        normal = np.array([[[-1.0, 0.0, 1.0], [-0.5, -0.25, 2.0]]], dtype=np.float32)
+        # guide-normal: 0.5 n + 0.5, clip, floor(255 x + 0.5), no sRGB curve
+        np.testing.assert_array_equal(backend.signal_8bit("guide-normal", normal), [[[0, 128, 255], [64, 96, 255]]])
+        colour = np.array([[[0.0, 1.0, 0.5], [-1.0, 2.0, 0.0031308]]], dtype=np.float32)
+        for signal in ("hdr", "direct", "guide-albedo", "guide-material", "guide-emission", "reactive", "resolve-normal"):
+            np.testing.assert_array_equal(backend.signal_8bit(signal, colour), backend.srgb8(colour))
+
     def test_ulp_distance(self):
         one = np.array([[[1.0, 1.0, 1.0]]], dtype=np.float32)
         two = np.array([[[np.nextafter(np.float32(1.0), np.float32(2.0)), 1.0, np.nextafter(np.float32(1.0), np.float32(0.0))]]], dtype=np.float32)
@@ -493,6 +502,19 @@ class SmallRigCases(SmallImageHarness, unittest.TestCase):
                 self.assert_verdict(self.run_main("equal-ddgi"), 1)
                 self.assertEqual(self.summary()["pairs"][signal]["px8"], 1)
 
+    def test_guide_normal_differences_in_a_negative_component_are_seen(self):
+        self.prepare("equal-clustered")
+        base = self.image_for("equal-clustered", RIG_TABLE["equal-clustered"][2][2])  # A-guide-normal
+        first, second = base.copy(), base.copy()
+        first[3, 3, 2], second[3, 3, 2] = -0.5, -0.25  # only a negative z differs: srgb8 would clip both to 0
+        self.canned("A-guide-normal", image=first)
+        self.canned("B-guide-normal", image=second)
+        self.assert_verdict(self.run_main("equal-clustered"), 1)
+        self.assertEqual(self.summary()["pairs"]["guide-normal"]["px8"], 1)
+        self.canned("B-guide-normal", image=first)
+        self.assert_verdict(self.run_main("equal-clustered"), 0)
+        self.assertEqual(self.summary()["pairs"]["guide-normal"]["px8"], 0)
+
     def test_apple9_pair_and_the_native_run(self):
         self.prepare("equal-unlit-apple9")
         image = self.image_for("equal-unlit-apple9", RIG_TABLE["equal-unlit-apple9"][2][0])
@@ -550,6 +572,31 @@ class SmallRigCases(SmallImageHarness, unittest.TestCase):
                 other[0, 0, 0] = 0.35
                 self.canned("T-hdr-off", image=other)
                 self.assert_verdict(self.run_main(rig), 1)
+
+    def test_the_off_run_of_an_inactive_rig_carries_the_rigs_flag(self):
+        for rig, flag in (("tile-inactive", "--tile-resolve"), ("adaptive-inactive", "--adaptive-shading")):
+            with self.subTest(rig=rig):
+                self.assertEqual(" ".join(self.literal(rig, RIG_TABLE[rig][2][1])).count(f"{flag} --decals off"), 1)
+                got = {r.name: r.extras for r in backend.RIGS[rig]["runs"]}
+                self.assertEqual(got["T-hdr-off"], (flag, "--decals", "off"))
+                self.assertEqual(got["T-hdr-inactive"], (flag,))
+                self.assertEqual(got["T-hdr"], ())
+
+    def test_a_renderer_whose_image_depends_on_the_flag_is_judged_against_the_flagged_off_run(self):
+        # flag -> image X, no flag -> image Y (adaptive shading reuses shading over 2 x 2 pixels, so the two differ)
+        for rig, flag in (("tile-inactive", "--tile-resolve"), ("adaptive-inactive", "--adaptive-shading")):
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                x = self.image_for(rig, RIG_TABLE[rig][2][0])
+                y = x.copy()
+                y[2, 2, :] = 0.9
+                for run in backend.RIGS[rig]["runs"]:
+                    self.canned(run.name, image=x if flag in run.extras else y)
+                self.assert_verdict(self.run_main(rig), 0)
+                self.assertEqual(self.summary()["pairs"]["hdr"]["px8"], 0)
+                # the third, plain run is judged only as the positive twin: the pass must be listed in its passes[]; its image is not compared
+                self.canned("T-hdr", image=y * 0.5)
+                self.assert_verdict(self.run_main(rig), 0)
 
     # --- appear, overflow, same-ulp -------------------------------------------------------------------------------------------------
 

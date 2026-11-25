@@ -138,6 +138,33 @@ class DecalReferenceCases(unittest.TestCase):
         self.assertGreater(d1["count"], 15000)  # 1.5 x 1.0 m at about 4 m from a 623.5 px focal length
         self.assertLess(d1["count"], 20000)
 
+    def test_the_screen_clip_leaves_the_four_on_screen_footprints_unchanged(self):
+        # areas typed from the run before the screen clip existed (full precision), perimeters to 0.005 px
+        typed = {(0, 0): (18337.086675475235, 605.02), (1, 1): (11906.61476659088, 438.06), (2, 0): (2469.8382621232886, 261.93),
+                 (2, 1): (7527.429779275088, 351.85)}
+        for key, (area, perimeter) in typed.items():
+            f = self.find(self.validation, *key)
+            self.assertAlmostEqual(f["area"], area, delta=1e-6)
+            self.assertAlmostEqual(f["perimeter"], perimeter, delta=0.005)
+            self.assertAlmostEqual(f["area_unclipped"], f["area"], delta=1e-6)
+            self.assertAlmostEqual(f["perimeter_unclipped"], f["perimeter"], delta=1e-6)
+
+    def test_a_footprint_leaving_the_screen_satisfies_the_bound_only_when_clipped(self):
+        # the camera turned right by about 29 degrees: D2 on the wall (x -2 .. -1) is cut by the left edge of the image
+        root = write_snapshot(self.tmp / "yawed")
+        scene = json.loads((root / "scene.json").read_text())
+        direction = np.array([2.2, -2.0, -4.0]) / np.linalg.norm([2.2, -2.0, -4.0])
+        scene["camera"]["direction"] = [float(v) for v in direction]
+        (root / "scene.json").write_text(json.dumps(scene))
+        arrays = ref.decal_reference(root, "footprint")
+        result = ref.decal_validate_areas(root, "footprint", arrays)
+        cut = [f for f in result["footprints"] if f["area_unclipped"] - f["area"] > f["slack"]]
+        self.assertTrue(cut, result["footprints"])  # unclipped, the polygon's area is beyond the lattice bound of the on-screen count
+        for f in cut:
+            self.assertGreater(abs(f["count"] - f["area_unclipped"]), f["slack"], f)  # red without the clip
+        self.assertTrue(result["ok"], result)  # clipped, every footprint holds
+        self.assertEqual(result["degenerate_violations"], [])
+
     def test_record_why_the_tickets_half_percent_was_replaced(self):
         # |N - A| of D2 on the wall and of D3 on the floor exceed 0.5 % of their areas: a screen-aligned edge cannot meet the ticket's bound.
         for decal, plane in ((1, 1), (2, 0)):
