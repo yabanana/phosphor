@@ -1,5 +1,6 @@
 #pragma once
 #include "core/launch_options.h"
+#include "pipeline/pipeline_registry.h"
 #include "platform/metal/shadow_passes.h"
 #include "renderer/gpu_types.h"
 #include "rendergraph/render_graph.h"
@@ -45,6 +46,13 @@ public:
     /// F16 ticket 38a: the "Guide capture signal" texture (RGBA32Float, render extent) of --capture-linear-signal guide-* (ids 16-19);
     /// invalid when no guide capture is configured.
     [[nodiscard]] rg::TextureRef guideCapture() const;
+    /// F16 ticket 38b1: requests (never serves) the guides kernel with DECALS for `store`'s markers and returns its handle; the lane asks
+    /// isFinal on it.  std::logic_error when the scene has material features (ticket 38b2).
+    [[nodiscard]] pipe::PipelineHandle requestDecalGuides(const SceneStore& store);
+    /// Before prepareFrame: the guides kernel takes DECALS (the lane passes DecalPasses::present() of the frame, false for the after-guides control).
+    void setDecalsApplied(bool applied);
+    /// While the graph is built: the written tile masks of "Decal tile mask", invalid when decals are absent.
+    void setDecalMasks(rg::BufferRef masks);
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
 };

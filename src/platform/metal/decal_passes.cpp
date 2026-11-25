@@ -92,6 +92,14 @@ bool DecalPasses::ready() const {
     return true;
 }
 
+void DecalPasses::setSitesReady(bool ready, const char* unsupported) {
+    sitesReady_ = ready;
+    if (unsupported && !unsupportedWarned_) {
+        unsupportedWarned_ = true;
+        LOG_WARN("Decals not applied: %s (ticket 38b2); the frames count in decals.deferred_frames_total", unsupported);
+    }
+}
+
 void DecalPasses::loadScene(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight) {
     state_.reset();
     records_ = {};
@@ -123,7 +131,7 @@ void DecalPasses::prepareFrame(u32 slot, const FrameConstants& constants, float 
         allocateMasks(decalMaskWords(backingWidth, backingHeight));
         ++allocationEvents_;
     }
-    state_.update(static_cast<u32>(table_.rows.size()), ready());
+    state_.update(static_cast<u32>(table_.rows.size()), ready() && sitesReady_);
     if (!state_.present()) return;
     if (decalMaskWords(renderWidth, renderHeight) > state_.capacityWords())
         throw std::logic_error("Decal tile mask: the render area exceeds the capacity of the mask buffers");
@@ -224,13 +232,14 @@ void DecalPasses::encodeSnapshot(rg::PassContext& ctx) {
     rec.snapshot = true;
 }
 
-void DecalPasses::consume(u32 slot) {
+void DecalPasses::consume(u32 slot, bool meshletOverflow) {
     if (!active_ || slot >= counters_.size()) return;
     if (!records_[slot].encoded) {
         tilesTouchedLast_ = 0;
         return;
     }
     tilesTouchedLast_ = static_cast<const u32*>(counters_[slot]->contents())[DECAL_COUNTER_TILES];
+    if (meshletOverflow) ++unappliedOverflowFrames_;
 }
 
 bool DecalPasses::snapshotEncoded(u32 slot) const { return slot < records_.size() && records_[slot].snapshot; }
@@ -264,6 +273,7 @@ DecalPasses::Totals DecalPasses::totals() const {
     t.deferredFramesTotal  = state_.deferredFramesTotal();
     t.checks               = checks_;
     t.checkFailures        = checkFailures_;
+    t.unappliedOverflowFramesTotal = unappliedOverflowFrames_;
     return t;
 }
 

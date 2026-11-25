@@ -641,6 +641,10 @@ TEST_CASE("F16 38b1: the decal module has exactly the six code lines") {
     CHECK(codeLines(readSource("shaders/material_passes_decals.metal")) == kModuleCode);
 }
 
+TEST_CASE("F16 38b1: the pipeline cache gives the decal-module kernels SPECULAR_MS (item 7's line sits in runsShadeSurface)") {
+    CHECK(specularLineInside(readSource("src/platform/metal/pipeline_cache.cpp")));
+}
+
 TEST_CASE("F16 38b1: no build file or tool defines PHOSPHOR_DECAL_MODULE (the define lives in the module file only)") {
     for (const char* file : {"cmake/App.cmake", "CMakeLists.txt", "src/platform/metal/shader_reloader.cpp", "tools/archive_check.sh"}) {
         CAPTURE(file);
