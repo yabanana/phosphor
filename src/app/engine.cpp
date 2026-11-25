@@ -1552,7 +1552,7 @@ bool Engine::frame(float dt) {
             toggle.toBench   = static_cast<u32>(currentBench_);
             pendingSwitch_   = toggle;                            // completed after the frame (the load times stay 0)
         }
-        if (rtProxyTransition_&& !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_)) {
+        if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_)) {
             exitCode_ = 1;
             running_ = false;
         }
