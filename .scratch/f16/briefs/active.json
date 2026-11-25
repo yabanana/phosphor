@@ -2,21 +2,8 @@
   "wave": 7,
   "owner_constraint": "2026-11-25: verification at the end, minimal runs in between (residue W5-R2); tickets are merged as written, not verified",
   "writers": "up to four (owner 2026-11-25: scale when the file sets allow); slots A-D",
-  "entries": [
-    {
-      "slot": ".claude/worktrees/f16-slot-A",
-      "ticket": "08",
-      "base": "4147440c8316550bd95ca17b2bd665e011d1a224",
-      "state": "writing"
-    },
-    {
-      "slot": ".claude/worktrees/f16-slot-D",
-      "ticket": "31b",
-      "base": "5f6f918f0b1339feac4093f913868bb8f121eefa",
-      "state": "writing (engine side; runner side = brief 31c after its merge)"
-    }
-  ],
-  "next": "31c after 31b merges; 38b1 (brief in drafting); then level 8 of the index: 09a, 13a (after 08), 32, 34, 38b2, 42",
+  "entries": [],
+  "next": "briefs in drafting / review: 38b1 + 38b3 (review), 09a, 13a, 32 + 34; then 38b2, 42, 09b",
   "d2_campaign": {
     "state": "moved to the final battery by the owner's word of 2026-11-25 (W5-R2); attempt 2 VOID",
     "arms": "build/f16-band/arms/t02 (a6a838e8) and build/f16-band/arms/t44c (d0a08634), APFS clones of the slots' f16-reference builds; the slots were released to wave 5",
@@ -24,6 +11,12 @@
     "evidence": "build/f16-band/attempt2, build/f16-band/prep"
   },
   "previous_waves": [
+    {
+      "wave": "8 (first batch)",
+      "merged": "08 1516e3ee + d072f5ca; 31b 096130be + b9f4c4c8; 31c c721f9fb",
+      "tree": "b9f4c4c8",
+      "ledger": "W8-R1..R4"
+    },
     {
       "wave": 7,
       "merged": "38a 4037c3d5; 37 7cea38dd + 5f6f918f; 37b 4147440c; 23 67684d27 + 706483c5",

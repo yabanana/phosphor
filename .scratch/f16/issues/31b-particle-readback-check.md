@@ -3,7 +3,7 @@ Roadmap: F16.3   Blocked by: 31a — the pool, the counters, the step index, `pa
 (rules 1, 5, 6: pause and step clock); 03 — options `--debug-particles`, `--debug-particles-corrupt order|seed|drop`,
 `--debug-particles-dump DIR` and the report fields `particles.checks`, `check_failures`; 04 — runner keys and `THRESHOLDS["PAR-1"]`; 01a —
 GPU lock   Blocks: 32, 33a, 34, 35a, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Split of ticket 31 (directive N16): this part is the self-check and the frozen gate PAR-1.
+Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: engine side 096130be + b9f4c4c8, runner side (brief 31c) c721f9fb; residues W5-R2, W8-R2, W8-R4): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — PAR-1 on the nine keys with the three controls failing on their own field, the two corrupt pipelines, the upload-queue copy under `--debug-async-compute`, O7 on the late rig, byte-identical reruns and the validation layers wait for the final battery. Planning status before writing: ready (round 3 corrected). Split of ticket 31 (directive N16): this part is the self-check and the frozen gate PAR-1.
 
 Objective: `--debug-particles N` proves, every N frames, that the read-back pool equals the CPU re-simulation of ticket 30 at the same step
 index bit for bit (count, order, drops for every emitter; state for non-colliding emitters) and exits 1 otherwise; each corruption switch
