@@ -150,6 +150,29 @@ def append(path, record):
         os.close(fd)
 
 
+def read_exempt(hl, lock_dir):
+    """The PIDs of the live weight-2 heavy-lock runners (empty when the lock directory is missing or unreadable)."""
+    try:
+        return hl.weight2_runner_pids(lock_dir) if os.path.isdir(lock_dir) else []
+    except OSError:
+        return []
+
+
+def confirm_offenders(candidates, read_late_exempt):
+    """Drop the candidates whose runner took the weight-2 lock between this poll's lock read and its `ps`.
+
+    The loop reads the exempt runners first and scans the processes second; a runner that acquires the lock and starts
+    its child in between shows the child in `ps` without its runner in the first read (measured: 1 run in 3 of the
+    weight-2 test at load 11).  A runner holds the lock for its child's whole life, so a second lock read AFTER `ps`
+    contains it; the candidates are re-judged against that read (only when there are candidates: no cost otherwise).
+    A child that starts and exits, with its runner released, entirely between the two reads is still recorded."""
+    candidates = list(candidates)
+    if not candidates:
+        return candidates
+    late = set(read_late_exempt())
+    return [p for p in candidates if not late.intersection(p.get("chain", ()))]
+
+
 def watch_loop(out, interval, set_path, lock_dir):
     gset = load_set(set_path)
     hl = load_heavy_lock()
@@ -164,11 +187,8 @@ def watch_loop(out, interval, set_path, lock_dir):
         if now - last_beat >= HEARTBEAT_EVERY:
             append(out, {"kind": "heartbeat", "seen_utc": utc_now(), "pid": me})
             last_beat = now
-        try:
-            exempt = hl.weight2_runner_pids(lock_dir) if os.path.isdir(lock_dir) else []
-        except OSError:
-            exempt = []
-        for p in scan_once(gset, exempt, me):
+        exempt = read_exempt(hl, lock_dir)
+        for p in confirm_offenders(scan_once(gset, exempt, me), lambda: read_exempt(hl, lock_dir)):
             key = (p["pid"], p["lstart"])
             if key in seen:
                 continue

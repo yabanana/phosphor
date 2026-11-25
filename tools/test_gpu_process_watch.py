@@ -77,6 +77,27 @@ class MatchTest(unittest.TestCase):
             self.assertTrue(gpw.binary_name_matches(n, self.set), n)
 
 
+class ConfirmOffendersTest(unittest.TestCase):
+    """The second lock read after `ps` (the runner that acquired between the poll's two reads)."""
+
+    CAND = [{"pid": 900, "lstart": "x", "chain": [900, 850, 800, 1]}, {"pid": 901, "lstart": "y", "chain": [901, 1]}]
+
+    def test_runner_seen_only_by_the_late_read_exempts_its_descendant(self):
+        calls = []
+        kept = gpw.confirm_offenders(self.CAND, lambda: calls.append(1) or [800])
+        self.assertEqual([p["pid"] for p in kept], [901])
+        self.assertEqual(len(calls), 1)
+
+    def test_control_without_a_late_runner_every_candidate_is_kept(self):
+        self.assertEqual([p["pid"] for p in gpw.confirm_offenders(self.CAND, lambda: [])], [900, 901])
+        self.assertEqual([p["pid"] for p in gpw.confirm_offenders(self.CAND, lambda: [777])], [900, 901])
+
+    def test_no_candidate_no_second_lock_read(self):
+        calls = []
+        self.assertEqual(gpw.confirm_offenders([], lambda: calls.append(1) or [800]), [])
+        self.assertEqual(calls, [])
+
+
 class WatchProcessTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
