@@ -8,7 +8,7 @@
       "base": "333754a69d046fd94cba6ebbb73a697958598532",
       "brief_sha256": "86687d51e9fe50c23594bd98d1f6abd9059ed473d162b9de9896aec0d40c2269",
       "start_utc": "2026-11-25T11:21:39Z",
-      "state": "writing"
+      "state": "closed 2026-11-25: merged at 83ac299a + 117f23fb (fix tip 6e0274f1, writer ready green, tools identical to phase); written, not verified: device gates in the final battery"
     },
     {
       "slot": ".claude/worktrees/f16-slot-B",
@@ -16,7 +16,7 @@
       "base": "333754a69d046fd94cba6ebbb73a697958598532",
       "brief_sha256": "b2dd9d8cb6f3be977dd7a0bf647a91fbef2e02158ce66c7e494ca7bc57c7fabf",
       "start_utc": "2026-11-25T11:21:39Z",
-      "state": "writing"
+      "state": "closed 2026-11-25: merged at af1a1f51 + c548b794 (fix tip 5f1564ac, writer ready green, tools identical to phase); written, not verified: device gates in the final battery, the probe first"
     }
   ],
   "d2_campaign": {
@@ -47,5 +47,11 @@
         "state": "closed 2026-11-24: merged at 449e783a + bc89cf3d (fix tip fd5781a9, canonical ready green, audit 30b passed; red evidence re-recorded at ba1cf58f, W4-R8); gates green; Linux doctest run at the PR (CI core-linux)"
       }
     ]
+  },
+  "closed": {
+    "tree": "c548b794",
+    "ledger": "residues.md W5-R1..R11",
+    "slots": "A (f16/04), B (f16/07) idle; C, D new (detached, warm builds)",
+    "next": "wave 6 with up to four writers (owner 2026-11-25: scale writers when file sets allow): 05, 06, 23b then 23, 31a; 37 then 38a when a slot frees"
   }
 }
