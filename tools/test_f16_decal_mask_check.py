@@ -156,7 +156,9 @@ class DecalMaskCheck(unittest.TestCase):
     def run_good(self, rig, **override):
         log, report = good_case(rig)
         if override:
-            report = default_report(rig, report["decals"]["checks"], **override)
+            override = dict(override)
+            checks = override.pop("checks", report["decals"]["checks"])
+            report = default_report(rig, checks, **override)
         return self.run_case(rig, log, 0, report)
 
     def summary(self):
