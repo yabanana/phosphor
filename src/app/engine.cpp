@@ -20,6 +20,7 @@
 #include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/particle_passes.h" // F16 ticket 31a
+#include "platform/metal/decal_passes.h" // F16 ticket 37
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_scene_check.h"
 #include "platform/metal/async_compute_probe.h"
@@ -488,6 +489,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     initF16Oit(); // F16 ticket 07: after waitAllReady (a refused probe pipeline must not fail the start-up wait)
     initF16Glass(); // F16 ticket 23b: the opaque depth copy module (creates nothing on the GPU until a consumer bit is set)
     initF16Particles(); // F16 ticket 31a: after startupDone (the module requests its pipelines at activation, never at start-up)
+    initF16Decals(); // F16 ticket 37: same rule (the two kernels are requested at the first decal row)
     LOG_INFO("Startup pipelines ready in %.1f ms: %s", static_cast<double>(startupPipelinesMs_),
              pipe::formatPipelineStats(pipelines_->stats()).c_str());
 
@@ -558,6 +560,7 @@ Engine::~Engine() {
     imageblockProbe_.reset();
     depthCopy_.reset();
     particles_.reset(); // F16 ticket 31a
+    decals_.reset(); // F16 ticket 37
     scenario_.reset();
     overlays_.reset();
     capture_.reset();
@@ -911,6 +914,7 @@ void Engine::finishBenchmark() {
         fillF16ReportState(options_, facts, report);
         fillF16GlassReport(report);
         fillF16ParticleReport(report.particles); // F16 ticket 31a: the six run totals (03 keeps effective, reason, capacity)
+        fillF16DecalReport(report.decals); // F16 ticket 37: the seven run totals (03 keeps present, effective, reason)
         f16Memory_.fill(report.memory);
     }
     report.gpuTiming        = timestamps_ != nullptr && timestamps_->enabled();
@@ -1334,6 +1338,7 @@ void Engine::switchTestBench(TestBenchType type) {
     if(reflections_)reflections_->loadScene(*gpuScene_,*store_);
     if(referenceSnapshot_)referenceSnapshot_->loadScene(*gpuScene_,*store_,*textures_);
     loadF16Particles(); // F16 ticket 31a
+    loadF16Decals(); // F16 ticket 37
     if (options_.debugRtDeform && gpuScene_->getMeshCount()) {
         const u32 first = gpuScene_->meshInfos()[0].vertexOffset;
         const u32 end = gpuScene_->getMeshCount() > 1 ? gpuScene_->meshInfos()[1].vertexOffset
@@ -1584,6 +1589,7 @@ bool Engine::frame(float dt) {
         store_->sync(*ecs_, *gpuScene_);
         extractLights(*ecs_, lights_);
         syncF16Particles(dt); // F16 ticket 31a: before ecs_->endFrame (the emitter table reads the ECS change lists)
+        syncF16Decals(); // F16 ticket 37: the decal table (a const read of the ECS)
         if(atmosphere_) {
             const double clock=atmosphereClockSeconds(sceneTime_,presentedFrames_,options_.atmoDayLength,options_.timeJumpEveryN,options_.atmoFreezeClock);
             const auto physical=atmosphere_->prepareLighting(clock,glm::dvec3(camera_->getPosition()));
@@ -1756,6 +1762,7 @@ bool Engine::frame(float dt) {
     // Bench switch or capacity growth (prepareFrame may reallocate): staged
     // before the graph so a recompilation sees the new capacities.
     const Clock::time_point s3 = Clock::now();
+    prepareF16Decals(constants, frame.slot, renderWidth, renderHeight, temporal.mipBias); // F16 ticket 37: sets constants.decalFrame
     const u64 sceneBytes = renderer_->prepareFrame(*store_, lights_, constants, textures_->tableAddress(), sceneParams);
     constants.materialExtensions = renderer_->materialExtensionsAddress(); // F15.1: after the (re)allocation in prepareFrame
     const bool meshletCheckFrame = mesh_ && options_.debugMeshlets > 0 && (presentedFrames_ + 1) % options_.debugMeshlets == 0;
@@ -1977,7 +1984,8 @@ bool Engine::frame(float dt) {
                        linearCapture_?linearCapture_->version():0,renderWidth,renderHeight,
                        reflections_?reflections_->version():0,denoised_?denoised_->version():0,atmosphere_?atmosphere_->version():0,reflections_&&reflections_->ready(),denoisedFixture_?denoisedFixture_->version():0,denoisedFixture_&&denoisedFixture_->ready(),visibility_?visibility_->subsurfaceKey():0u,
                        imageblockProbe_ && imageblockProbe_->ready(), depthCopy_ ? depthCopy_->version() : 0,
-                       particles_ ? particles_->version() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), in the order of GraphKey
+                       particles_ ? particles_->version() : 0,
+                       decals_ ? decals_->version() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), in the order of GraphKey
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         frameFlags_ |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;
@@ -2019,6 +2027,7 @@ bool Engine::frame(float dt) {
     if(graphKey_.reflectionReady)reflections_->bindFrame(*graphExecutor_);
     if(atmosphere_)atmosphere_->bindFrame(*graphExecutor_);
     bindF16Particles(); // F16 ticket 31a
+    bindF16Decals(); // F16 ticket 37
     if(denoised_)denoised_->bindFrame(*graphExecutor_);
     if(denoisedFixture_)denoisedFixture_->bindFrame(*graphExecutor_);
     if(referenceSnapshot_)referenceSnapshot_->bindFrame(*graphExecutor_);
@@ -2061,6 +2070,7 @@ bool Engine::frame(float dt) {
     }
     if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
     if (!checkF16Glass()) exitCode_ = 1; // F16 ticket 23b: --debug-opaque-depth check frames
+    if (!checkF16Decals(frame.slot)) exitCode_ = 1; // F16 ticket 37: --debug-decals check frames
     if (lobeGuideCheckFrame) {
         // F15.1 (ticket 06): the guide and the DI surfaces of this frame against their CPU reconstruction.
         PH_ZONE("Lobe guide check");
@@ -2341,6 +2351,7 @@ void Engine::onSceneCounters(u32 slot) {
         }
     }
     consumeF16Particles(slot); // F16 ticket 31a: the slot's frame has completed
+    consumeF16Decals(slot); // F16 ticket 37: the slot's counter (tiles_touched_last)
     slotFrame_[slot]    = ~0ull;
     slotReflectionRecorded_[slot]=false;
     slotMeasured_[slot] = false;
@@ -2486,6 +2497,8 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
     } else if (!scenario_) {
         renderer_->addPassesToGraph(frameGraph_, options_.gpuDriven);
     }
+
+    addF16DecalPasses(); // F16 ticket 37: after "Scene transforms", before the geometry (only while present)
 
     if (rt_ && rt_->active()) rt_->addPassesToGraph(frameGraph_);
 

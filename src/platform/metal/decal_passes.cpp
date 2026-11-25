@@ -1,0 +1,270 @@
+#include "platform/metal/decal_passes.h"
+
+#include "core/log.h"
+#include "platform/metal/gpu_memory.h"
+#include "platform/metal/lighting_dispatch.h"
+#include "platform/metal/metal_graph_executor.h"
+#include "platform/metal/pipeline_cache.h"
+#include "platform/metal/scene_renderer.h"
+#include "renderer/decal_layout.h"
+#include "renderer/scene_store.h"
+#include "rendergraph/pass_context.h"
+#include "scene/ecs.h"
+
+#include <algorithm>
+#include <cstring>
+#include <span>
+#include <stdexcept>
+#include <string>
+
+namespace phosphor {
+
+namespace {
+
+void dispatchBarrier(MTL4::ComputeCommandEncoder* encoder) {
+    encoder->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
+}
+
+} // namespace
+
+DecalPasses::DecalPasses(MetalContext& context, PipelineCache& pipelines, SceneRenderer& scene, const Config& config)
+    : context_(context), pipelines_(pipelines), scene_(scene), config_(config) {}
+
+DecalPasses::~DecalPasses() {
+    context_.waitIdle();
+    release();
+}
+
+void DecalPasses::release() {
+    for (MTL4::ArgumentTable*& t : tables_) {
+        if (t) t->release();
+        t = nullptr;
+    }
+    for (MTL::Buffer*& b : rects_) context_.memory().release(b, MemoryCategory::Other);
+    for (MTL::Buffer*& b : counters_) context_.memory().release(b, MemoryCategory::Other);
+    for (MTL::Buffer*& b : masks_) context_.memory().release(b, MemoryCategory::Other);
+    for (MTL::Buffer*& b : readback_) context_.memory().release(b, MemoryCategory::Other);
+    rects_ = counters_ = masks_ = readback_ = {};
+    active_ = false;
+}
+
+MTL::Buffer* DecalPasses::newBuffer(u64 bytes, MTL::ResourceOptions options, const char* label) {
+    MTL::Buffer* b = context_.memory().newBuffer(std::max<u64>(bytes, 16), options, MemoryCategory::Other, label);
+    if (!b) throw std::runtime_error(std::string("Decal buffer allocation failed: ") + label);
+    return b;
+}
+
+// The mask buffers (and the readback of `--debug-decals`) hold `words` words per frame slot; the old ones are released after the frames
+// in flight complete.  Used by the activation and by a growth of the backing.
+void DecalPasses::allocateMasks(u32 words) {
+    const DecalReadbackLayout layout = decalReadbackLayout(words);
+    for (u32 slot = 0; slot < METAL_FRAMES_IN_FLIGHT; ++slot) {
+        context_.memory().release(masks_[slot], MemoryCategory::Other);
+        context_.memory().release(readback_[slot], MemoryCategory::Other);
+        masks_[slot] = newBuffer(static_cast<u64>(words) * 4u, MTL::ResourceStorageModePrivate, "Decal tile masks");
+        readback_[slot] = config_.debugDecals > 0 ? newBuffer(layout.bytes, MTL::ResourceStorageModeShared, "Decal mask readback") : nullptr;
+    }
+    state_.setCapacity(words);
+}
+
+// First row: through GpuMemory only, then the two pipeline requests (after PipelineCache::startupDone: waitAllReady never waits for
+// them).  A counted structure change: version() moves.
+void DecalPasses::activate(u32 allocationWidth, u32 allocationHeight) {
+    if (active_) return;
+    for (MTL4::ArgumentTable*& t : tables_) t = lighting::table(context_, DK_BUFFER_BIND_COUNT, 1);
+    rectsPipeline_ = pipelines_.request(lighting::kernel("decal_rects"));
+    maskPipeline_ = pipelines_.request(lighting::kernel("decal_tile_mask"));
+    readiness_ = {rectsPipeline_, maskPipeline_};
+    for (u32 slot = 0; slot < METAL_FRAMES_IN_FLIGHT; ++slot) {
+        rects_[slot] = newBuffer(static_cast<u64>(DECAL_MAX) * sizeof(DecalTileRect), MTL::ResourceStorageModePrivate, "Decal tile rects");
+        counters_[slot] = newBuffer(static_cast<u64>(DECAL_COUNTER_WORDS) * 4u, MTL::ResourceStorageModeShared, "Decal counters");
+        std::memset(counters_[slot]->contents(), 0, counters_[slot]->length());
+    }
+    allocateMasks(decalMaskWords(allocationWidth, allocationHeight));
+    active_ = true;
+    ++allocationEvents_;
+}
+
+bool DecalPasses::ready() const {
+    if (!active_) return false;
+    for (const pipe::PipelineHandle h : readiness_)
+        if (h == pipe::INVALID_PIPELINE || !pipelines_.isFinal(h)) return false;
+    return true;
+}
+
+void DecalPasses::loadScene(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight) {
+    state_.reset();
+    records_ = {};
+    tilesTouchedLast_ = 0;
+    frameAddress_ = 0;
+    extractDecals(ecs, store, table_);
+    if (!table_.rows.empty()) activate(allocationWidth, allocationHeight);
+}
+
+void DecalPasses::sync(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight) {
+    extractDecals(ecs, store, table_);
+    if (!active_ && !table_.rows.empty()) activate(allocationWidth, allocationHeight);
+}
+
+void DecalPasses::prepareFrame(u32 slot, const FrameConstants& constants, float nearPlane, u32 renderWidth, u32 renderHeight,
+                               u32 backingWidth, u32 backingHeight, float mipBias) {
+    records_[slot] = {};
+    frameAddress_ = 0;
+    frameSlot_ = slot;
+    countLast_ = table_.rows.size();
+    droppedLast_ = table_.dropped;
+    rejectedLast_ = table_.rejected;
+    if (!active_) {
+        state_.update(0, false);
+        return;
+    }
+    // Growth (never a shrink): a drawable or render size beyond the capacity of the mask buffers.
+    if (decalMaskWords(backingWidth, backingHeight) > state_.capacityWords()) {
+        allocateMasks(decalMaskWords(backingWidth, backingHeight));
+        ++allocationEvents_;
+    }
+    state_.update(static_cast<u32>(table_.rows.size()), ready());
+    if (!state_.present()) return;
+    if (decalMaskWords(renderWidth, renderHeight) > state_.capacityWords())
+        throw std::logic_error("Decal tile mask: the render area exceeds the capacity of the mask buffers");
+
+    // The slot's previous frame has completed (MetalContext::beginFrame) and its counter was consumed.
+    std::memset(counters_[slot]->contents(), 0, counters_[slot]->length());
+    const u64 rowBytes = static_cast<u64>(table_.rows.size()) * sizeof(GPUDecal);
+    auto slice = context_.frameUploads().allocate(std::max<u64>(16, rowBytes));
+    std::memcpy(slice.cpu, table_.rows.data(), static_cast<size_t>(rowBytes));
+
+    DecalFrameInputs in;
+    in.rowsAddress  = slice.gpu;
+    in.masksAddress = masks_[slot]->gpuAddress();
+    in.count        = static_cast<u32>(table_.rows.size());
+    in.width        = renderWidth;
+    in.height       = renderHeight;
+    in.mipBias      = mipBias;
+    in.corruptMask  = config_.corruptMask;
+    std::copy(std::begin(constants.viewProjection), std::end(constants.viewProjection), in.viewProjection.begin());
+    frameAddress_ = lighting::upload(context_, decalFrameBlock(in));
+
+    SlotRecord& rec = records_[slot];
+    rec.prepared      = true;
+    rec.width         = renderWidth;
+    rec.height        = renderHeight;
+    rec.viewProjection = in.viewProjection;
+    rec.eye           = {constants.cameraPosition[0], constants.cameraPosition[1], constants.cameraPosition[2]};
+    rec.nearPlane     = nearPlane;
+}
+
+MTL::ComputePipelineState* DecalPasses::kernelState(pipe::PipelineHandle handle, u32 group, const char* name) const {
+    MTL::ComputePipelineState* pso = pipelines_.compute(handle);
+    if (!pso) throw std::logic_error(std::string("Decal tile mask: no pipeline for ") + name);
+    if (pso->maxTotalThreadsPerThreadgroup() < group)
+        throw std::logic_error(std::string("Decal tile mask: ") + name + " allows fewer threads per threadgroup than " + std::to_string(group));
+    return pso;
+}
+
+void DecalPasses::addToGraph(rg::RenderGraph& graph) {
+    if (!state_.present()) return;
+    DecalGraphShape shape;
+    shape.present       = true;
+    shape.snapshot      = config_.debugDecals > 0;
+    shape.maskBytes     = masks_[0]->length();
+    shape.rectBytes     = rects_[0]->length();
+    shape.counterBytes  = counters_[0]->length();
+    shape.readbackBytes = shape.snapshot ? readback_[0]->length() : 0;
+    const DecalGraphRefs refs = addDecalMaskPasses(
+        graph, shape, [this](rg::PassContext& ctx) { encodeMask(ctx); }, [this](rg::PassContext& ctx) { encodeSnapshot(ctx); });
+    masksRef_    = refs.masks;
+    rectsRef_    = refs.rects;
+    countersRef_ = refs.counters;
+    readbackRef_ = refs.readback;
+}
+
+void DecalPasses::bindFrame(MetalGraphExecutor& executor) {
+    if (!state_.present()) return;
+    executor.bindBuffer(masksRef_, masks_[frameSlot_]);
+    executor.bindBuffer(rectsRef_, rects_[frameSlot_]);
+    executor.bindBuffer(countersRef_, counters_[frameSlot_]);
+    if (readbackRef_.valid()) executor.bindBuffer(readbackRef_, readback_[frameSlot_]);
+}
+
+void DecalPasses::encodeMask(rg::PassContext& ctx) {
+    auto* encoder = static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
+    MTL::ComputePipelineState* rectsState = kernelState(rectsPipeline_, DECAL_RECTS_GROUP, "decal_rects");
+    MTL::ComputePipelineState* maskState = kernelState(maskPipeline_, DECAL_MASK_GROUP_X * DECAL_MASK_GROUP_Y, "decal_tile_mask");
+
+    const SlotRecord& rec = records_[frameSlot_];
+    const u32 tilesX = (rec.width + DECAL_TILE - 1u) / DECAL_TILE;
+    const u32 tilesY = (rec.height + DECAL_TILE - 1u) / DECAL_TILE;
+
+    MTL4::ArgumentTable* t = tables_[frameSlot_];
+    t->setAddress(frameAddress_, DK_FRAME);
+    t->setAddress(scene_.frameConstantsAddress(), DK_FRAME_CONSTANTS);
+    t->setAddress(rects_[frameSlot_]->gpuAddress(), DK_RECTS);
+    t->setAddress(masks_[frameSlot_]->gpuAddress(), DK_MASKS);
+    t->setAddress(counters_[frameSlot_]->gpuAddress(), DK_COUNTERS);
+    encoder->setArgumentTable(t);
+
+    encoder->setComputePipelineState(rectsState);
+    encoder->dispatchThreadgroups(MTL::Size::Make(1, 1, 1), MTL::Size::Make(DECAL_RECTS_GROUP, 1, 1));
+    dispatchBarrier(encoder);
+    encoder->setComputePipelineState(maskState);
+    encoder->dispatchThreadgroups(MTL::Size::Make((tilesX + DECAL_MASK_GROUP_X - 1u) / DECAL_MASK_GROUP_X,
+                                                  (tilesY + DECAL_MASK_GROUP_Y - 1u) / DECAL_MASK_GROUP_Y, 1),
+                                  MTL::Size::Make(DECAL_MASK_GROUP_X, DECAL_MASK_GROUP_Y, 1));
+    records_[frameSlot_].encoded = true;
+}
+
+void DecalPasses::encodeSnapshot(rg::PassContext& ctx) {
+    auto* encoder = static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
+    SlotRecord& rec = records_[frameSlot_];
+    const DecalReadbackLayout layout = decalReadbackLayout(state_.capacityWords());
+    encoder->copyFromBuffer(masks_[frameSlot_], 0, readback_[frameSlot_], layout.masksOffset, static_cast<u64>(decalMaskWords(rec.width, rec.height)) * 4u);
+    encoder->copyFromBuffer(rects_[frameSlot_], 0, readback_[frameSlot_], layout.rectsOffset, static_cast<u64>(DECAL_MAX) * sizeof(DecalTileRect));
+    encoder->copyFromBuffer(counters_[frameSlot_], 0, readback_[frameSlot_], layout.counterOffset, static_cast<u64>(DECAL_COUNTER_WORDS) * 4u);
+    rec.snapshot = true;
+}
+
+void DecalPasses::consume(u32 slot) {
+    if (!active_ || slot >= counters_.size()) return;
+    if (!records_[slot].encoded) {
+        tilesTouchedLast_ = 0;
+        return;
+    }
+    tilesTouchedLast_ = static_cast<const u32*>(counters_[slot]->contents())[DECAL_COUNTER_TILES];
+}
+
+bool DecalPasses::snapshotEncoded(u32 slot) const { return slot < records_.size() && records_[slot].snapshot; }
+
+DecalCheckResult DecalPasses::check(u32 slot) {
+    if (slot != frameSlot_ || !snapshotEncoded(slot) || !readback_[slot]) throw std::logic_error("Decal check: the slot has no snapshot");
+    const SlotRecord& rec = records_[slot];
+    const DecalReadbackLayout layout = decalReadbackLayout(state_.capacityWords());
+    const u8* base = static_cast<const u8*>(readback_[slot]->contents());
+    DecalCheckInput in;
+    in.rows           = table_.rows;
+    in.viewProjection = rec.viewProjection;
+    in.eye            = rec.eye;
+    in.nearPlane      = rec.nearPlane;
+    in.width          = rec.width;
+    in.height         = rec.height;
+    in.masks          = std::span<const u32>(reinterpret_cast<const u32*>(base + layout.masksOffset), decalMaskWords(rec.width, rec.height));
+    in.counter        = reinterpret_cast<const u32*>(base + layout.counterOffset)[DECAL_COUNTER_TILES];
+    const DecalCheckResult result = checkDecalMasks(in);
+    ++checks_;
+    if (!result.pass()) ++checkFailures_;
+    return result;
+}
+
+DecalPasses::Totals DecalPasses::totals() const {
+    Totals t;
+    t.countLast            = countLast_;
+    t.droppedLast          = droppedLast_;
+    t.rejectedLast         = rejectedLast_;
+    t.tilesTouchedLast     = tilesTouchedLast_;
+    t.deferredFramesTotal  = state_.deferredFramesTotal();
+    t.checks               = checks_;
+    t.checkFailures        = checkFailures_;
+    return t;
+}
+
+} // namespace phosphor

@@ -1,0 +1,132 @@
+#pragma once
+
+#include "core/types.h"
+#include "pipeline/pipeline_registry.h"
+#include "platform/metal/metal_context.h"
+#include "renderer/decal_mask.h"
+#include "renderer/decal_scene.h"
+#include "renderer/gpu_types.h"
+#include "rendergraph/render_graph.h"
+
+#include <array>
+#include <vector>
+
+namespace phosphor {
+
+class ECS;
+class MetalGraphExecutor;
+class PipelineCache;
+class SceneRenderer;
+class SceneStore;
+
+// ---------------------------------------------------------------------------
+// DecalPasses -- the decal table and its "Decal tile mask" pass (F16 ticket 37).
+//
+// While the scene holds at least one decal row, `--decals on`, neither `--tile-resolve` nor `--adaptive-shading` (the module exists
+// only then) and both kernels of the pass are final, the compute pass writes one 64-bit mask per 16 x 16 tile of the render area
+// (shaders/decals.metal, contract renderer/decal_layout.h, portable side renderer/decal_mask.h).  Nothing is allocated, requested or
+// added to the graph until the table has a row: the activation (at scene load or at the first frame with a row) is a counted
+// structure change that creates the per-slot buffers and argument tables through GpuMemory and requests the two kernels.  Directive
+// R20: a frame with a row and a kernel that is not final has no pass, frameAddress() is 0 (no consumer applies decals) and the frame
+// is counted as deferred.
+//
+// With `--debug-decals N` the pass "Decal mask snapshot" copies the masks, the rectangles and the counter into a shared buffer; the
+// engine reads it after the frame completes and evaluates the three tests of renderer/decal_mask.h.
+// ---------------------------------------------------------------------------
+
+class DecalPasses {
+public:
+    struct Config {
+        u32  debugDecals = 0;      // --debug-decals N (0 = no snapshot)
+        bool corruptMask = false;  // --debug-decals-corrupt mask
+    };
+    struct Totals {
+        u64 countLast = 0, droppedLast = 0, rejectedLast = 0, tilesTouchedLast = 0, deferredFramesTotal = 0, checks = 0, checkFailures = 0;
+    };
+
+    /// Creates and requests nothing.
+    DecalPasses(MetalContext& context, PipelineCache& pipelines, SceneRenderer& scene, const Config& config);
+    ~DecalPasses();
+
+    DecalPasses(const DecalPasses&) = delete;
+    DecalPasses& operator=(const DecalPasses&) = delete;
+
+    /// Scene load (GPU idle): the presence restarts, the table is rebuilt, the module activates when it has a row.  The allocation size
+    /// is the largest render area the frames can take.
+    void loadScene(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight);
+    /// Every frame after the store sync: the table; activates at the first row (a counted structure change).
+    void sync(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight);
+    /// Every frame after context.beginFrame(): presence, the capacity check, the rows and the frame block of the slot.
+    void prepareFrame(u32 slot, const FrameConstants& constants, float nearPlane, u32 renderWidth, u32 renderHeight, u32 backingWidth,
+                      u32 backingHeight, float mipBias);
+    /// Only while present(): the pass (and the snapshot with --debug-decals).
+    void addToGraph(rg::RenderGraph& graph);
+    /// Only while present(): the physical buffers of this frame (a per-frame bind: compile resets the executor's bindings).
+    void bindFrame(MetalGraphExecutor& executor);
+    /// The counter of `slot`'s previous frame (the frame completed): tiles_touched_last.
+    void consume(u32 slot);
+
+    /// Every pipeline of the readiness list is final (a null compute pipeline must never be bound).
+    [[nodiscard]] bool ready() const;
+    [[nodiscard]] bool present() const { return state_.present(); }
+    /// GPU address of this frame's GPUDecalFrame, 0 when the pass is absent.
+    [[nodiscard]] u64 frameAddress() const { return frameAddress_; }
+    /// The graph key member.
+    [[nodiscard]] u64 version() const { return state_.version(); }
+    /// Buffer allocations of the module (activation and growth): the engine counts a moved value as a structure change.
+    [[nodiscard]] u64 allocationEvents() const { return allocationEvents_; }
+    [[nodiscard]] Totals totals() const;
+
+    /// For ticket 38b1: the written versions of "Decal tile masks" and "Decal counters" of the graph under construction.
+    [[nodiscard]] rg::BufferRef masksRef() const { return masksRef_; }
+    [[nodiscard]] rg::BufferRef countersRef() const { return countersRef_; }
+
+    /// Whether `slot`'s last frame encoded the snapshot.
+    [[nodiscard]] bool snapshotEncoded(u32 slot) const;
+    /// After waitIdle(), on the slot of the last prepareFrame that encoded the snapshot (std::logic_error otherwise): the three tests on
+    /// the readback; counts the check and its failure.
+    [[nodiscard]] DecalCheckResult check(u32 slot);
+
+private:
+    // What the check needs of the frame that filled a slot.
+    struct SlotRecord {
+        bool                  prepared = false, encoded = false, snapshot = false;
+        u32                   width = 0, height = 0;
+        std::array<float, 16> viewProjection{};
+        std::array<float, 3>  eye{};
+        float                 nearPlane = 0.0f;
+    };
+
+    void activate(u32 allocationWidth, u32 allocationHeight);
+    void allocateMasks(u32 words);
+    void release();
+    [[nodiscard]] MTL::Buffer* newBuffer(u64 bytes, MTL::ResourceOptions options, const char* label);
+    [[nodiscard]] MTL::ComputePipelineState* kernelState(pipe::PipelineHandle handle, u32 group, const char* name) const;
+    void encodeMask(rg::PassContext& ctx);
+    void encodeSnapshot(rg::PassContext& ctx);
+
+    MetalContext&  context_;
+    PipelineCache& pipelines_;
+    SceneRenderer& scene_;
+    Config         config_;
+
+    DecalTable     table_;
+    DecalPassState state_;
+    bool           active_ = false;
+
+    std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> tables_{};
+    std::array<MTL::Buffer*, METAL_FRAMES_IN_FLIGHT>         rects_{}, counters_{}, masks_{}, readback_{};
+    pipe::PipelineHandle                                     rectsPipeline_ = pipe::INVALID_PIPELINE, maskPipeline_ = pipe::INVALID_PIPELINE;
+    std::vector<pipe::PipelineHandle>                        readiness_; // 38b1 and 41 append to it
+
+    std::array<SlotRecord, METAL_FRAMES_IN_FLIGHT> records_{};
+    u32                                            frameSlot_ = 0;
+    u64                                            frameAddress_ = 0;
+    u64                                            allocationEvents_ = 0;
+    u64                                            tilesTouchedLast_ = 0, checks_ = 0, checkFailures_ = 0;
+    u64                                            countLast_ = 0, droppedLast_ = 0, rejectedLast_ = 0;
+
+    rg::BufferRef masksRef_, rectsRef_, countersRef_, readbackRef_;
+};
+
+} // namespace phosphor

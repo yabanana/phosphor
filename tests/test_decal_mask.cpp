@@ -28,9 +28,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <random>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -927,6 +930,116 @@ TEST_CASE("F16 37: the decal bench names, the declared environment and the unkno
     CHECK(MaterialValidation::environmentRadiance("cost-decals/bg=1") == 0.5f);
     CHECK(DecalValidation("decal-mask-64").assetSource() == std::string("procedural-decal-validation-v1"));
     CHECK(std::string(DecalValidation("decal-mask-near").getName()) == "Decal validation: decal-mask-near");
+}
+
+// ---- 13 d: the kernels' source -----------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string readSource(const std::string& relative) {
+    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
+    REQUIRE(in.good());
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// Removes `//` and `/* */` comments, string and character literals and preprocessor lines (with their backslash continuations).
+// Newlines are kept.  (The stripper of tests/test_particle_math.cpp.)
+std::string stripNonCode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool lineStart = true;
+    size_t i = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+            lineStart = false;
+            if (c == '#') {
+                while (i < s.size() && s[i] != '\n') {
+                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
+                    ++i;
+                }
+                continue;
+            }
+        }
+        if (c == '\n') {
+            out += c;
+            lineStart = true;
+            ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
+                if (s[i] == '\n') out += '\n';
+                ++i;
+            }
+            i += 2;
+            out += ' ';
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            while (i < s.size() && s[i] != c) {
+                if (s[i] == '\\') ++i;
+                ++i;
+            }
+            ++i;
+            out += ' ';
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+size_t wordCount(const std::string& code, const std::string& word) {
+    size_t n = 0;
+    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
+        if (at > 0 && isIdentChar(code[at - 1])) continue;
+        const size_t end = at + word.size();
+        if (end < code.size() && isIdentChar(code[end])) continue;
+        ++n;
+    }
+    return n;
+}
+
+// What the kernels' code must not contain: a floating-point type or library call, a division, an unbounded loop, more than the one
+// `for` of the matrix copy.  Every floating-point operation of the pass is a call of decal_math.h.
+std::vector<std::string> shaderViolations(const std::string& source) {
+    const std::string code = stripNonCode(source);
+    std::vector<std::string> found;
+    if (code.find('/') != std::string::npos) found.push_back("operator /");
+    for (const char* word : {"float", "half", "double", "fma", "sqrt", "precise", "fast", "exp", "exp2", "log", "pow", "sin", "cos", "floor",
+                             "ceil", "round", "fract", "mix", "normalize", "length", "dot", "abs", "fabs", "while", "do"})
+        if (wordCount(code, word) != 0) found.push_back(word);
+    if (wordCount(code, "for") != 1) found.push_back("for count");
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("F16 37: the decal kernels contain no floating-point type, no division, no library call and one bounded loop") {
+    const std::string source = readSource("shaders/decals.metal");
+    const std::string code = stripNonCode(source);
+    CHECK(wordCount(code, "kernel") == 2);
+    CHECK(code.find("kernel void decal_rects(") != std::string::npos);
+    CHECK(code.find("kernel void decal_tile_mask(") != std::string::npos);
+    CHECK(shaderViolations(source).empty());
+    CHECK(source.find("static_assert(sizeof(GPUDecal) == 128") != std::string::npos);
+    CHECK(source.find("static_assert(sizeof(GPUDecalFrame) == 80") != std::string::npos);
+    CHECK(source.find("static_assert(sizeof(DecalTileRect) == 16") != std::string::npos);
+}
+
+TEST_CASE("F16 37: the kernel scan flags its canaries") {
+    CHECK_FALSE(shaderViolations("void f() { for (;;) {} int a = x / 2; }").empty());
+    CHECK_FALSE(shaderViolations("void f() { for (;;) {} float y = 0; }").empty());
+    CHECK_FALSE(shaderViolations("void f() { for (;;) {} while (true) {} }").empty());
+    CHECK_FALSE(shaderViolations("void f() { int a = 1; }").empty()); // no `for` at all
+    CHECK_FALSE(shaderViolations("void f() { for (;;) {} for (;;) {} }").empty());
+    CHECK(shaderViolations("void f() { for (;;) {} } // float / while (").empty()); // a comment is not code
 }
 
 // ---- 13 j: the launcher ------------------------------------------------------------------------------------------------------------
