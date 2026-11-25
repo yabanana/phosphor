@@ -61,3 +61,6 @@ Tests only (`tests/test_overflow_skip.cpp`); no production file, no shader.
   I did NOT rerun the full ready script (the instruction allows a rerun only after a fix); the orchestrator should rerun it when the
   other slots are idle. Everything else in that run before the failure (lint, tidy, builds) was green; the ctest log lists no other failure
   (the shaders step had not run).
+- Ready script rerun at tip 5f0fe388 with the other slots idle (the earlier RED was cross-talk between worktrees on the machine-wide
+  process watch): lint, tidy, build f16-writer, build f16-writer-asan, ctest release, ctest asan, shaders (`tools/syntax_check_macos.sh`)
+  all ran; last line: `f16_ticket_ready 13a: GREEN at 5f0fe388b7`.
