@@ -571,11 +571,15 @@ TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep imageblockBytes
         RenderGraph g;
         TextureRef drawable, depthOut;
         buildEngineFrame(g, drawable, depthOut);
-        const CompiledGraph c = build(g);
-        REQUIRE_FALSE(c.renderGroups.empty());
-        for (const RenderGroup& group : c.renderGroups) {
-            CHECK(group.imageblockBytes == 0);
-            CHECK(group.sampleLength == 0);
+        // buildEngineFrame, fused and unfused (the only graph-building helper of this file; colorDesc / depthDesc / clearColor /
+        // findAttachment / build build no graph).  The graph helpers of test_render_graph.cpp are file-local (anonymous namespace).
+        for (const bool fuse : {true, false}) {
+            const CompiledGraph c = build(g, fuse);
+            REQUIRE_FALSE(c.renderGroups.empty());
+            for (const RenderGroup& group : c.renderGroups) {
+                CHECK(group.imageblockBytes == 0);
+                CHECK(group.sampleLength == 0);
+            }
         }
     }
     {
