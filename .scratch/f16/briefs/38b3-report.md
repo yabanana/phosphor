@@ -69,5 +69,19 @@ Status: written; the ready script was NOT run in this round (waiting for the orc
 - F3 (red `38b3: F3 cases (red)`, fix `38b3: F3 clip ...`). Red: `KeyError: 'area_unclipped'` in the two new tests. The projected polygon is clipped (Sutherland-Hodgman) to [0, W] x [0, H] before area and perimeter; `area_unclipped` / `perimeter_unclipped` are reported too. The four rig footprints are unchanged (A to 1e-6: 18337.086675475235, 11906.61476659088, 2469.8382621232886, 7527.429779275088; P to 0.005 px). A camera turned about 29 degrees right cuts at least one footprint: its unclipped area is beyond the slack of the on-screen count, and clipped every footprint is inside the bound (no degenerate violation).
 - Notes. (1) Snapshot runs (`+snap`, each writes `primary-surfaces.json`, about 120 MB in C / R / D / X): equal-* rigs 0; `footprint` 2 (FP albedo, AW albedo); `footprint-half` 1; `footprint-mirrored` 1; `footprint-apple9` 2; `outside-restir`, `-clustered`, `-ddgi`, `-rtrefl` 1 each; their `-resolve` rigs 1 each; `outside-unlit` 1; inactive, appear, overflow, async, transients, reactive-temporal 0; the `box-scaled` control 1, the `identity` control 0. That is 6 (DEC-2 keys) + 9 (DEC-3 keys) = 15 snapshots across the keys, plus 1 in the control. (2) `appear-nosync` at 600 frames is a frame-count proxy for a compile time: if on the device the last frame is still absent, the orchestrator raises the frame count.
 
+### Ready script (fix round)
+`python3 -I tools/f16_ticket_ready.py 38b3 --repo SLOT` at edab57d6bc (no change since), output as printed:
+
+```
+f16_ticket_ready: 20:26:21 lint: bash tools/f16_trap_lint.sh --base
+f16_ticket_ready: 20:26:21 tidy: bash tools/f16_tidy_diff.sh --base
+f16_ticket_ready: 20:26:21 build: bash tools/f16_build.sh f16-writer
+f16_ticket_ready: 20:26:21 build: bash tools/f16_build.sh f16-writer-asan
+f16_ticket_ready: 20:26:21 ctest release
+f16_ticket_ready: 20:29:49 ctest asan
+f16_ticket_ready: 20:34:17 shaders: bash tools/syntax_check_macos.sh
+f16_ticket_ready 38b3: GREEN at edab57d6bc
+```
+
 ## Rules
 No GPU process, no push / fetch / pull / `gh`, no `kill`, `sudo`, `chmod`, `sed -i`, no heredoc or here-string, no inline interpreter code; files written with Write / Edit only. Commands run: git add / commit / log / status, rg, the two uv test runs, `python3 -I` for the mask-check test, the ctest line above, the ready script (`--red` once, green stage once; not in the fix round).
