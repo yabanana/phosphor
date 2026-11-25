@@ -38,6 +38,7 @@ class GpuCapture;
 class GpuScene;
 class KnownCostPass;
 class ImageblockProbePass;
+class TransparencyPasses;
 class OpaqueDepthCopy;
 class OpaquePyramid;
 class ParticlePasses;
@@ -116,6 +117,12 @@ private:
     void loadF16TransparentList();
     /// F16 ticket 08: per frame before MeshRenderer::prepareFrame: requests the kernels for a late blended material; returns whether the transparent list runs (staging, Q20).
     [[nodiscard]] bool prepareF16TransparentList();
+    /// F16 ticket 09a: per frame before the graph key: requests the pipelines of a declared scene and updates the Transparency module's presence and parameters.
+    void prepareF16Transparency(u32 renderWidth, u32 renderHeight);
+    /// F16 ticket 09a: from declareFrameGraph, after the particle passes: adds the Transparency passes while present and replaces the visibility colour.
+    void addF16TransparencyPasses();
+    /// F16 ticket 09a: when the report is filled: the Transparency module's pass_present, deferred_frames_total, rows and tile size.
+    void fillF16OitReport(BenchReport& report) const;
     // F16 section: oit end
     // F16 section: particles begin
     /// F16 ticket 31a: constructs the particle module (no allocation, no pipeline request) when `--particles on`, `--transparency on` and the
@@ -275,6 +282,7 @@ private:
     std::unique_ptr<KnownCostPass>       knownCost_;   // --debug-gpu-cost (F4.1)
     // F16 section: oit members begin
     std::unique_ptr<ImageblockProbePass> imageblockProbe_; // --debug-imageblock (ticket 07); declared after context_ and pipelines_
+    std::unique_ptr<TransparencyPasses> transparency_; // F16 ticket 09a; declared after context_ and pipelines_ (destroyed before them)
     // F16 section: oit members end
     // F16 section: particles members begin
     std::unique_ptr<ParticlePasses>      particles_;   // F16 ticket 31a; declared after context_ and pipelines_ (destroyed before them)
@@ -418,6 +426,7 @@ private:
         u64 decalResources = 0; // F16 ticket 37 (directive R20): DecalPasses::version()
         u64 pyramidResources = 0; // F16 ticket 23 (R20): OpaquePyramid::version(), flips with the pyramid's presence
         u64 transparentList = 0; // F16 ticket 08 (directive R20): MeshRenderer::transparentListVersion()
+        u64 transparencyResources = 0; // F16 ticket 09a (directive R20): TransparencyPasses::version(), flips with the pass's presence
         bool operator==(const GraphKey&) const = default;
     };
     rg::RenderGraph frameGraph_;
