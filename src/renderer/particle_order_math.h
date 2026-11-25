@@ -14,8 +14,6 @@
 //
 // Positions are finite by ticket 30's step contract; NaN / inf depths are outside the order contract (C++ std::max(NaN, near) is NaN,
 // the fast-math MSL max is unspecified).  No division, no library call but PHOSPHOR_MAX.
-//
-// RED STUB (ticket 32 step 1): the five functions return 0 until step 2.
 // ---------------------------------------------------------------------------
 
 #include "renderer/particle_layout.h"
@@ -57,34 +55,40 @@ PHOSPHOR_GPU_CONSTANT u32 PARTICLE_ORDER_NO_SLICE = 0xffffffffu;
 PHOSPHOR_STATIC_ASSERT(PARTICLE_SORT_SLICES == PARTICLE_STEP_GROUP, "one histogram row of a group is one thread per slice in the scan");
 
 /// Item 1: d = max(((rx x + ry y) + rz z) + rw, nearPlane), contraction and reassociation off.
-PARTICLE_ORDER_FN float particleViewDepth(float, float, float, float, float, float, float, float) {
+PARTICLE_ORDER_FN float particleViewDepth(float rx, float ry, float rz, float rw, float x, float y, float z, float nearPlane) {
     PHOSPHOR_FP_STRICT
-    return 0.0f;
+    const float d = ((rx * x + ry * y) + rz * z) + rw;
+    return PHOSPHOR_MAX(d, nearPlane);
 }
 
 /// Item 2: the IEEE-754 bits of d (d >= nearPlane > 0: monotonic).
-PARTICLE_ORDER_FN u32 particleDepthKey(float) {
+PARTICLE_ORDER_FN u32 particleDepthKey(float d) {
     PHOSPHOR_FP_STRICT
-    return 0u;
+    return PARTICLE_ORDER_BITS(d);
 }
 
 /// Item 3: the smallest s in [0, 31] with (keyMax - keyMin) >> s < slices; 0 when keyMax <= keyMin (no wrap-around);
 /// slices in [2, 1024]; at most 32 iterations.
-PARTICLE_ORDER_FN u32 particleSliceShift(u32, u32, u32) {
+PARTICLE_ORDER_FN u32 particleSliceShift(u32 keyMin, u32 keyMax, u32 slices) {
     PHOSPHOR_FP_STRICT
-    return 0u;
+    if (keyMax <= keyMin) return 0u;
+    const u32 range = keyMax - keyMin;
+    for (u32 s = 0u; s < 32u; ++s)
+        if ((range >> s) < slices) return s;
+    return 31u;
 }
 
 /// Item 3: (key - keyMin) >> shift.
-PARTICLE_ORDER_FN u32 particleSlice(u32, u32, u32) {
+PARTICLE_ORDER_FN u32 particleSlice(u32 key, u32 keyMin, u32 shift) {
     PHOSPHOR_FP_STRICT
-    return 0u;
+    return (key - keyMin) >> shift;
 }
 
 /// Items 1-2 from the ONE view source (review m10): GPUParticleParams::viewRow and nearPlane of the step.
-PARTICLE_ORDER_FN u32 particleOrderKey(const PARTICLE_ORDER_DEV GPUParticle&, const PARTICLE_ORDER_CONST GPUParticleParams&) {
+PARTICLE_ORDER_FN u32 particleOrderKey(const PARTICLE_ORDER_DEV GPUParticle& q, const PARTICLE_ORDER_CONST GPUParticleParams& p) {
     PHOSPHOR_FP_STRICT
-    return 0u;
+    return particleDepthKey(particleViewDepth(p.viewRow[0], p.viewRow[1], p.viewRow[2], p.viewRow[3], q.position[0], q.position[1],
+                                              q.position[2], p.nearPlane));
 }
 
 } // namespace phosphor

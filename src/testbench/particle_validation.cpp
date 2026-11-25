@@ -12,7 +12,9 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <cmath>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -32,10 +34,12 @@ struct Parsed {
     std::string_view base;
     bool bg = false, big = false;
     bool pause = false;
+    bool orbit = false;
 };
 
 // `name[/key=value...]`: `bg=1` and `n=1048576` on particles-budget only, each at most once, not both; `pause=1` on particles-pool only,
 // at most once (ticket 31b).
+// `orbit=1` on particles-pool only, at most once, combinable with `pause=1` (ticket 32).
 Parsed parse(std::string_view scenario) {
     Parsed out;
     const size_t slash = scenario.find('/');
@@ -44,6 +48,7 @@ Parsed parse(std::string_view scenario) {
     if (it == kAll.end()) return out;
     out.base = *it; // the stable view
     bool seenBg = false, seenN = false, seenPause = false;
+    bool seenOrbit = false;
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
     while (slash != std::string_view::npos) {
         const size_t next = rest.find('/');
@@ -54,6 +59,9 @@ Parsed parse(std::string_view scenario) {
         if (key == "pause" && out.base == "particles-pool") {
             if (seenPause || value != "1") return out;
             seenPause = out.pause = true;
+        } else if (key == "orbit" && out.base == "particles-pool") {
+            if (seenOrbit || value != "1") return out;
+            seenOrbit = out.orbit = true;
         } else if (out.base == "particles-budget" && key == "bg") {
             if (seenBg || value != "1") return out;
             seenBg = out.bg = true;
@@ -197,6 +205,7 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     s.bg = p.bg;
     s.bigPool = p.big;
     s.pause = p.pause;
+    s.orbit = p.orbit;
     if (p.base == "particles-budget") {
         s.capacity = p.big ? kBigCapacity : kBudgetCapacity;
         if (!p.bg) s.emitters.push_back(budgetEmitter(p.big ? kBigRate : kBudgetRate));
@@ -307,6 +316,26 @@ void ParticleValidation::teardown(ECS& ecs, GpuScene&) {
 CameraSetup ParticleValidation::getDefaultCamera() const {
     const ParticleRigSpec& s = script_.spec();
     return {s.cameraPosition, s.cameraTarget, glm::length(s.cameraPosition - s.cameraTarget), false};
+}
+
+u32 ParticleValidation::orbitFrame(u32 frame, bool pause) {
+    if (!pause || frame <= PauseFirstFrame) return frame;
+    if (frame <= PauseFirstFrame + PauseFrames) return PauseFirstFrame;
+    return frame - PauseFrames;
+}
+
+void ParticleValidation::orbitCamera(u32 frame, bool pause, glm::vec3& position, glm::vec3& target) {
+    const double angle = 2.0 * std::numbers::pi * static_cast<double>(orbitFrame(frame, pause)) / static_cast<double>(OrbitFrames);
+    position = glm::vec3(static_cast<float>(static_cast<double>(OrbitRadius) * std::sin(angle)), 2.0f,
+                         static_cast<float>(static_cast<double>(OrbitRadius) * std::cos(angle)));
+    target = glm::vec3(0.0f, 1.0f, 0.0f);
+}
+
+bool ParticleValidation::scriptedCamera(double, glm::vec3& position, glm::vec3& target, bool& cut) const {
+    if (!script_.spec().orbit) return false;
+    orbitCamera(updates_, script_.spec().pause, position, target); // updates_ is the 0-based frame: the engine calls this before update
+    cut = false;
+    return true;
 }
 
 // ---- CPU run ---------------------------------------------------------------------------------------------------------

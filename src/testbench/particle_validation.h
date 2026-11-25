@@ -30,6 +30,8 @@ namespace phosphor {
 //   particles-pool/pause=1  (ticket 31b, particles-pool only, at most once) the same rig with TestBench::particlesPaused() true on frames
 //                        400-429: the engine passes dt = 0 to the emitter table and the step, the pool holds at step 400.  The CPU run
 //                        (runParticleRig, particle_resim_cli) is step-indexed and ignores the field.
+//   particles-pool/orbit=1  (ticket 32, particles-pool only, at most once, combinable with /pause=1) the same rig with the camera on a
+//                        circle of radius 8 m at height 2 m around (0, 1, 0), one revolution in 600 frames (the bench's scriptedCamera).
 // Every material is unlit and opaque, environment 0, no light.
 //
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
@@ -50,6 +52,7 @@ struct ParticleRigSpec {
     u32                           capacity = 0;  // the capacity the rig's commands use (--particle-capacity)
     bool                          late = false;  // the emitters are created at frame 120 instead of at load
     bool                          pause = false; // /pause=1 (particles-pool only, ticket 31b): frames 400-429 hold the clock
+    bool                          orbit = false; // /orbit=1 (particles-pool only, ticket 32): the orbit camera
     bool                          script = false; // the E1 destroy / create script of the `pool` fixture
     std::vector<ParticleRigEmitter> emitters;
     glm::vec3                     cameraPosition{0.0f};
@@ -105,6 +108,16 @@ public:
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-particle-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
+    /// Ticket 32: the orbit camera of `/orbit=1` (frame-keyed: the time is unused); false on every other rig.
+    bool scriptedCamera(double, glm::vec3& position, glm::vec3& target, bool& cut) const override;
+    /// The frame whose camera is used: `frame` without pause; with pause the camera holds the frame of 400 on frames 400-430.
+    [[nodiscard]] static u32 orbitFrame(u32 frame, bool pause);
+    /// The orbit camera of `frame` (angle = 2 pi orbitFrame / OrbitFrames, computed in double).
+    static void orbitCamera(u32 frame, bool pause, glm::vec3& position, glm::vec3& target);
+    /// One revolution of the orbit, in frames.
+    static constexpr u32 OrbitFrames = 600;
+    /// The orbit radius in metres.
+    static constexpr float OrbitRadius = 8.0f;
 
     [[nodiscard]] std::string_view scenario() const { return scenario_; }
     [[nodiscard]] const ParticleRigScript& script() const { return script_; }

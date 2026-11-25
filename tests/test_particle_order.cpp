@@ -28,7 +28,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <numbers>
 #include <span>
 #include <string>
 #include <vector>
@@ -64,9 +63,10 @@ std::array<float, 16> viewFrom(const glm::vec3& position, const glm::vec3& targe
 
 // The orbit of the ticket: radius 8 m at height 2 m around (0, 1, 0), one revolution in 600 frames, positions computed in double.
 std::array<float, 16> orbitView(u32 frame) {
-    const double angle = 2.0 * std::numbers::pi * static_cast<double>(frame) / 600.0;
-    const glm::vec3 position(static_cast<float>(8.0 * std::sin(angle)), 2.0f, static_cast<float>(8.0 * std::cos(angle)));
-    return viewFrom(position, glm::vec3(0.0f, 1.0f, 0.0f));
+    glm::vec3 position(0.0f);
+    glm::vec3 target(0.0f);
+    ParticleValidation::orbitCamera(frame, false, position, target);
+    return viewFrom(position, target);
 }
 
 GPUParticleParams paramsOf(const std::array<float, 16>& view, u32 capacity) {
@@ -624,6 +624,41 @@ TEST_CASE("F16 32 h: the Particle order pass declaration") {
     REQUIRE(pb != nullptr);
     bool found = false;
     for (const rg::Barrier& b : pb->barriers) {
+        // Two adjacent compute passes share one encoder: the barrier is encoder scope (the engine's case; barrier_plan.h).
+        if (b.scope != rg::BarrierScope::Encoder || b.afterStages != rg::StageDispatch || b.beforeStages != rg::StageDispatch) continue;
+        const bool hasPool = std::find(b.resources.begin(), b.resources.end(), pool.resource) != b.resources.end();
+        const bool hasState = std::find(b.resources.begin(), b.resources.end(), state.resource) != b.resources.end();
+        if (hasPool && hasState) found = true;
+    }
+    CHECK(found);
+}
+
+TEST_CASE("F16 32 h: the Particle order pass after another encoder gets a queue barrier Dispatch to Dispatch") {
+    rg::RenderGraph g;
+    rg::BufferRef   pool = g.importBuffer("Particle pool current", {196608}, rg::ImportContentsDefined | rg::ImportOutput);
+    rg::BufferRef   state = g.importBuffer("Particle state", {16}, rg::ImportContentsDefined | rg::ImportOutput);
+    const rg::BufferRef lists = g.importBuffer("Particle order lists", {69640}, rg::ImportContentsDefined | rg::ImportOutput);
+    g.addPass("Particle step", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        pool = b.write(pool, rg::Usage::ShaderWrite, rg::StageDispatch);
+        state = b.write(state, rg::Usage::ShaderWrite, rg::StageDispatch);
+        b.setSideEffect();
+    }, {});
+    // A raster pass between the two: the order pass starts a new compute encoder.
+    g.addPass("raster", rg::PassType::Raster, [&](rg::PassBuilder& b) {
+        (void)b.writeDepth(b.createTexture("depth", {rg::Format::Depth32Float, 64, 64, 1, 1, 1}), rg::LoadIntent::Clear);
+        b.setSideEffect();
+    }, {});
+    (void)declareParticleOrderPass(g, pool, state, lists, {});
+    const int index = passIndex(g, "Particle order");
+    REQUIRE(index >= 0);
+    const rg::CompiledGraph c = rg::compile(g);
+    REQUIRE(c.ok);
+    const u32 position = c.position(static_cast<u32>(index));
+    REQUIRE(position != ~0u);
+    const rg::PassBarriers* pb = barriersAt(c, position);
+    REQUIRE(pb != nullptr);
+    bool found = false;
+    for (const rg::Barrier& b : pb->barriers) {
         if (b.scope != rg::BarrierScope::Queue || b.afterStages != rg::StageDispatch || b.beforeStages != rg::StageDispatch) continue;
         const bool hasPool = std::find(b.resources.begin(), b.resources.end(), pool.resource) != b.resources.end();
         const bool hasState = std::find(b.resources.begin(), b.resources.end(), state.resource) != b.resources.end();
@@ -659,6 +694,58 @@ TEST_CASE("F16 32 j: the /orbit=1 field of particles-pool") {
     for (const char* bad : {"particles-pool/orbit=0", "particles-pool/orbit", "particles-pool/orbit=1/orbit=1", "particles-pool-late/orbit=1",
                             "particles-budget/orbit=1"})
         CHECK_MESSAGE(!ParticleValidation::validScenario(bad), bad);
+}
+
+namespace {
+
+bool near(const glm::vec3& a, const glm::vec3& b) { return glm::length(a - b) < 1e-5f; }
+
+} // namespace
+
+TEST_CASE("F16 32 j: the orbit camera") {
+    glm::vec3 position(0.0f);
+    glm::vec3 target(0.0f);
+    ParticleValidation::orbitCamera(0, false, position, target);
+    CHECK(near(position, glm::vec3(0.0f, 2.0f, 8.0f)));
+    CHECK(near(target, glm::vec3(0.0f, 1.0f, 0.0f)));
+    ParticleValidation::orbitCamera(150, false, position, target);
+    CHECK(near(position, glm::vec3(8.0f, 2.0f, 0.0f)));
+    ParticleValidation::orbitCamera(300, false, position, target);
+    CHECK(near(position, glm::vec3(0.0f, 2.0f, -8.0f)));
+    CHECK(near(target, glm::vec3(0.0f, 1.0f, 0.0f)));
+
+    // The pause window: frames 400-430 give frame 400's camera, 431 gives 401's.
+    glm::vec3 held(0.0f);
+    glm::vec3 unused(0.0f);
+    ParticleValidation::orbitCamera(400, true, held, unused);
+    for (u32 f = 400; f <= 430; ++f) {
+        ParticleValidation::orbitCamera(f, true, position, target);
+        CHECK(near(position, held));
+    }
+    ParticleValidation::orbitCamera(431, true, position, target);
+    ParticleValidation::orbitCamera(401, false, held, unused);
+    CHECK(near(position, held));
+    CHECK(ParticleValidation::orbitFrame(399, true) == 399u);
+    CHECK(ParticleValidation::orbitFrame(500, false) == 500u);
+
+    // The bench: a camera on the orbit rigs only (updates_ is the 0-based frame, 0 before the first update).
+    ParticleValidation orbit("particles-pool/orbit=1");
+    glm::vec3 p(0.0f);
+    glm::vec3 t(0.0f);
+    bool      cut = true;
+    CHECK(orbit.scriptedCamera(0.0, p, t, cut));
+    CHECK_FALSE(cut);
+    CHECK(near(p, glm::vec3(0.0f, 2.0f, 8.0f)));
+    ParticleValidation plain("particles-pool");
+    CHECK_FALSE(plain.scriptedCamera(0.0, p, t, cut));
+    ParticleValidation paused("particles-pool/pause=1");
+    CHECK_FALSE(paused.scriptedCamera(0.0, p, t, cut));
+
+    // The CPU run does not depend on the camera.
+    const ParticleRigRun a = runParticleRig("particles-pool/orbit=1", 600);
+    const ParticleRigRun b = runParticleRig("particles-pool", 600);
+    REQUIRE(a.pool.size() == b.pool.size());
+    CHECK(std::memcmp(a.pool.data(), b.pool.data(), a.pool.size() * sizeof(GPUParticle)) == 0);
 }
 
 // ---- k: the launcher ---------------------------------------------------------------------------------------------------------------------
