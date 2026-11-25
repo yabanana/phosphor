@@ -104,7 +104,7 @@ public:
     [[nodiscard]] u32 meshHandle() const { return mesh_; }
 
     // --- frozen data (the doctests pin every number against literals typed from the ticket) ----------------------------------
-    [[nodiscard]] static std::span<const TransparencyPlane> planeTable();       // P0..P7
+    [[nodiscard]] static std::vector<TransparencyPlane> planeTable();           // P0..P7
     /// Q0..Q63 of the generator seeded `seed` (7 for the rigs): rectangles, colours, alphas and view distances.
     [[nodiscard]] static std::vector<TransparencyQuad> generateQuads(u32 seed = 7);
     /// The blended listing of a spec as plane or quad indices: P0..Pn-1 (P0 again for /dup=1), or the quads in the declared order.

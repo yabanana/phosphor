@@ -24,15 +24,18 @@ bool  g_testEnvironment = false;
 float g_testEnvironmentRadiance = 0.0f;
 
 // The frozen plane table of the ticket (colours and alphas dyadic: exact in float32 and half).
-const std::array<TransparencyPlane, 8> kPlanes{{
-    {{4.0f, 0.5f, 0.25f}, 0.25f, +25.0f, 0.0f},
-    {{0.25f, 3.0f, 0.5f}, 0.5f, -25.0f, 0.0f},
-    {{0.5f, 0.25f, 2.0f}, 0.75f, 0.0f, +20.0f},
-    {{1.0f, 1.0f, 1.0f}, 0.375f, 0.0f, -20.0f},
-    {{2.0f, 2.0f, 0.125f}, 0.3125f, +12.0f, +12.0f},
-    {{0.125f, 2.0f, 2.0f}, 0.625f, -12.0f, -12.0f},
-    {{3.0f, 0.125f, 3.0f}, 0.1875f, +30.0f, -8.0f},
-    {{0.625f, 0.625f, 0.625f}, 0.875f, -30.0f, +8.0f},
+struct PlaneRow {
+    float r, g, b, alpha, yawDegrees, pitchDegrees;
+};
+constexpr std::array<PlaneRow, 8> kPlaneRows{{
+    {4.0f, 0.5f, 0.25f, 0.25f, +25.0f, 0.0f},
+    {0.25f, 3.0f, 0.5f, 0.5f, -25.0f, 0.0f},
+    {0.5f, 0.25f, 2.0f, 0.75f, 0.0f, +20.0f},
+    {1.0f, 1.0f, 1.0f, 0.375f, 0.0f, -20.0f},
+    {2.0f, 2.0f, 0.125f, 0.3125f, +12.0f, +12.0f},
+    {0.125f, 2.0f, 2.0f, 0.625f, -12.0f, -12.0f},
+    {3.0f, 0.125f, 3.0f, 0.1875f, +30.0f, -8.0f},
+    {0.625f, 0.625f, 0.625f, 0.875f, -30.0f, +8.0f},
 }};
 
 // The integer generator of the ticket: s <- (1664525 s + 1013904223) mod 2^32, r(n) = (s >> 16) mod n.
@@ -207,7 +210,12 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
 float TransparencyValidation::environmentRadiance(std::string_view scenario) { return validScenario(scenario) ? spec(scenario).environment : 0.0f; }
 std::string_view TransparencyValidation::toggleTarget(std::string_view scenario) { return validScenario(scenario) ? spec(scenario).toggleTarget : std::string_view{}; }
 
-std::span<const TransparencyPlane> TransparencyValidation::planeTable() { return kPlanes; }
+std::vector<TransparencyPlane> TransparencyValidation::planeTable() {
+    std::vector<TransparencyPlane> table;
+    table.reserve(kPlaneRows.size());
+    for (const PlaneRow& row : kPlaneRows) table.push_back({{row.r, row.g, row.b}, row.alpha, row.yawDegrees, row.pitchDegrees});
+    return table;
+}
 
 std::vector<TransparencyQuad> TransparencyValidation::generateQuads(u32 seed) {
     Stream g{seed};
@@ -301,14 +309,14 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         transform.rotation = rotation;
         transform.scale = scale;
         transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
+        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
         MeshInstanceComponent mi;
         mi.meshHandle = mesh_;
         mi.materialIndex = material;
         mi.setVisible(true);
         mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
         mi.setStatic(true);
-        ecs.addComponent(e, std::move(mi));
+        ecs.addComponent(e, MeshInstanceComponent(mi));
         return e;
     };
 
@@ -334,11 +342,12 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     // creation order of --debug-oit-order (one shared mesh and one bucket: the slot order, the tie order of ticket 11's sort).
     listing_ = listing(s);
     const std::vector<TransparencyQuad> quads = generateQuads(QuadSeed);
+    const std::vector<TransparencyPlane> table = planeTable();
     std::vector<u32> planeMaterial(8, ~0u), quadMaterial(QuadCount, ~0u);
     for (const u32 index : listing_) {
         if (s.quads == 0) {
             if (planeMaterial[index] == ~0u) {
-                const TransparencyPlane& p = planeTable()[index];
+                const TransparencyPlane& p = table[index];
                 planeMaterial[index] = addLibraryMaterial(scene, "oit-plane-" + std::to_string(index), s.light ? p.colour * LitColourScale : p.colour, p.alpha, s.light, true);
             }
         } else if (quadMaterial[index] == ~0u) {
@@ -351,7 +360,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         const u32 index = listing_[position];
         created.push_back(index);
         if (s.quads == 0) {
-            const TransparencyPlane& p = planeTable()[index];
+            const TransparencyPlane& p = table[index];
             const float edge = 2.0f * s.planeHalfExtent;
             blended_.push_back(instance({0.0f, CameraY, 0.0f}, planeRotation(p), {edge, edge, 1.0f}, planeMaterial[index]));
         } else {
@@ -366,13 +375,13 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         TransformComponent transform;
         transform.position = point.position;
         transform.updateMatrix();
-        ecs.addComponent(light_, std::move(transform));
+        ecs.addComponent(light_, TransformComponent(transform));
         LightComponent light;
         light.type = LightType::Point;
         light.color = glm::vec3(1.0f);
         light.intensity = point.intensity;
         light.range = point.range;
-        ecs.addComponent(light_, std::move(light));
+        ecs.addComponent(light_, LightComponent(light));
     }
 }
 

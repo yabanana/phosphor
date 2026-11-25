@@ -59,8 +59,8 @@ PlaneD planeD(double yawDegrees, double pitchDegrees, double half) {
 }
 
 std::vector<PlaneD> planes(u32 count, double half) {
-    std::vector<PlaneD> out;
-    for (u32 i = 0; i < count; ++i) out.push_back(planeD(kTable[i].yaw, kTable[i].pitch, half));
+    std::vector<PlaneD> out(count, planeD(0.0, 0.0, half));
+    for (u32 i = 0; i < count; ++i) out[i] = planeD(kTable[i].yaw, kTable[i].pitch, half);
     return out;
 }
 
@@ -120,7 +120,7 @@ struct QuadStats {
     u32 maxCount = 0;
 };
 QuadStats analyseQuads(const std::vector<TransparencyQuad>& quads, u32 count) {
-    std::vector<int> grid(721 * 1281, 0);
+    std::vector<int> grid(static_cast<size_t>(721) * 1281, 0);
     auto at = [&](i32 x, i32 y) -> int& { return grid[static_cast<size_t>(y) * 1281 + static_cast<size_t>(x)]; };
     for (u32 q = 0; q < count; ++q) {
         at(quads[q].x0, quads[q].y0) += 1;
@@ -152,13 +152,14 @@ std::vector<u32> shuffled(u32 count, u32 seed) {
     };
     std::vector<u32> p(count);
     for (u32 i = 0; i < count; ++i) p[i] = i;
-    for (u32 i = count - 1; i >= 1; --i) std::swap(p[i], p[r(i + 1)]);
+    for (u32 i = count; i-- > 1;) std::swap(p[i], p[r(i + 1)]);
     return p;
 }
 
 bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
     std::vector<const char*> argv;
+    argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
     return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
 }
@@ -424,7 +425,7 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         bench.setup(w.ecs, w.scene, w.textures);
         const auto plane0 = w.scene.findMaterial("oit-plane-0"), plane1 = w.scene.findMaterial("oit-plane-1"), back = w.scene.findMaterial("oit-backdrop-a");
         REQUIRE((plane0 && plane1 && back));
-        const GPUMaterial& g = w.scene.materials()[*plane0];
+        const GPUMaterial& g = w.scene.materials()[plane0.value()];
         CHECK(g.baseColor[0] == 0.0f);
         CHECK(g.baseColor[1] == 0.0f);
         CHECK(g.baseColor[2] == 0.0f);
@@ -435,14 +436,14 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         CHECK((g.flags & MATERIAL_FLAG_UNLIT) != 0);
         CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
         CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
-        CHECK(w.scene.materials()[*plane1].baseColor[3] == 0.5f);
-        const GPUMaterial& b = w.scene.materials()[*back];
+        CHECK(w.scene.materials()[plane1.value()].baseColor[3] == 0.5f);
+        const GPUMaterial& b = w.scene.materials()[back.value()];
         CHECK((b.flags & MATERIAL_FLAG_UNLIT) != 0);
         CHECK((b.flags & MATERIAL_FLAG_BLEND) == 0);
         CHECK((b.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
         CHECK(b.baseColor[3] == 1.0f);
         CHECK(b.emissive[0] == 0.75f);
-        CHECK(w.scene.materialDescriptions()[*plane0].base.unlit);
+        CHECK(w.scene.materialDescriptions()[plane0.value()].base.unlit);
         CHECK(bench.blended().size() == 2);
         CHECK(bench.backdrop().size() == 44 * 24);
         bench.teardown(w.ecs, w.scene);
@@ -452,7 +453,7 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         World w;
         TransparencyValidation bench("oit-planes-4/light=1");
         bench.setup(w.ecs, w.scene, w.textures);
-        const GPUMaterial& g = w.scene.materials()[*w.scene.findMaterial("oit-plane-0")];
+        const GPUMaterial& g = w.scene.materials()[w.scene.findMaterial("oit-plane-0").value()];
         CHECK(g.baseColor[0] == 1.0f); // 4 / 4
         CHECK(g.baseColor[1] == 0.125f);
         CHECK(g.baseColor[2] == 0.0625f);
@@ -463,7 +464,7 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         CHECK((g.flags & MATERIAL_FLAG_UNLIT) == 0);
         CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
         CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
-        const GPUMaterial& b = w.scene.materials()[*w.scene.findMaterial("oit-backdrop-a")];
+        const GPUMaterial& b = w.scene.materials()[w.scene.findMaterial("oit-backdrop-a").value()];
         CHECK(b.baseColor[0] == 0.75f);
         CHECK(b.baseColor[1] == 0.25f);
         CHECK(b.baseColor[2] == 0.125f);
@@ -553,7 +554,7 @@ TEST_CASE("F16 04: the quad rigs create the listing back to front (sorted), fron
     TransparencyValidation bench("oit-absorbers");
     bench.setup(w.ecs, w.scene, w.textures);
     CHECK(bench.blended().size() == 32);
-    const GPUMaterial& g = w.scene.materials()[*w.scene.findMaterial("oit-quad-0")];
+    const GPUMaterial& g = w.scene.materials()[w.scene.findMaterial("oit-quad-0").value()];
     CHECK(g.emissive[0] == 0.0f);
     CHECK(g.emissive[1] == 0.0f);
     CHECK(g.emissive[2] == 0.0f);
@@ -567,7 +568,7 @@ TEST_CASE("F16 04: oit-occluded adds the opaque quad and /bg=1 omits every blend
     bench.setup(w.ecs, w.scene, w.textures);
     REQUIRE(bench.occluder() != INVALID_ENTITY);
     CHECK(bench.blended().size() == 4);
-    const GPUMaterial& g = w.scene.materials()[*w.scene.findMaterial("oit-occluder")];
+    const GPUMaterial& g = w.scene.materials()[w.scene.findMaterial("oit-occluder").value()];
     CHECK((g.flags & MATERIAL_FLAG_BLEND) == 0);
     CHECK(g.emissive[0] == 0.5f);
     CHECK(g.baseColor[3] == 1.0f);
