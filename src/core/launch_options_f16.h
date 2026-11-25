@@ -62,6 +62,10 @@ struct F16ArgReader {
 /// `particles-budget` and its `/bg=1`, `/n=1048576` forms.
 [[nodiscard]] bool isParticleBenchScenario(std::string_view scenario);
 
+/// Whether `--material-scenario` names a scenario of the decal bench (ticket 37): `decal-mask-64`, `decal-mask-near`,
+/// `decal-mask-behind`, `decal-mask-appear`, `cost-decals` and `cost-decals/bg=1`.
+[[nodiscard]] bool isDecalBenchScenario(std::string_view scenario);
+
 /// Whether `--material-toggle-every` is accepted for a transparency-bench scenario (ticket 04): only for a name of the literal list
 /// `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle` whose spec declares a toggle target
 /// (`TransparencyValidation::toggleTarget`).

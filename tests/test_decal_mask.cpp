@@ -3,17 +3,21 @@
 // (renderer/decal_coverage.*) and the decal bench.  Every literal is typed from the ticket or the brief, never produced by the
 // code under test.
 #include "core/launch_options.h"
+#include "core/launch_options_f16.h"
+#include "null_texture_manager.h"
 #include "renderer/decal_coverage.h"
 #include "renderer/decal_layout.h"
 #include "renderer/decal_mask.h"
 #include "renderer/decal_math.h"
 #include "renderer/decal_scene.h"
 #include "renderer/f16_names.h"
+#include "renderer/gpu_scene.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/render_graph.h"
 #include "scene/camera.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
+#include "testbench/decal_validation.h"
 #include "testbench/material_validation.h"
 
 #include <doctest/doctest.h>
@@ -642,4 +646,393 @@ TEST_CASE("F16 37: decalCoverage on hand cases") {
     // The tile array must match the render size.
     std::vector<u8> wrong(15);
     CHECK_THROWS_AS((void)decalCoverage(tiny, originView(0.05), wrong), std::invalid_argument);
+}
+
+// ---- 13 i: end to end on the real bench, the CPU twin as the GPU's stand-in ----------------------------------------------------------
+
+namespace {
+
+// A bench set up on a CPU scene, its decal table extracted as the engine does.
+struct Rig {
+    GpuScene                 scene;
+    ECS                      ecs;
+    SceneStore               store;
+    test::NullTextureManager textures;
+    DecalValidation          bench;
+    DecalTable               table;
+
+    explicit Rig(const std::string& name) : bench(name) {
+        bench.setup(ecs, scene, textures);
+        resync();
+    }
+    void resync() {
+        store.sync(ecs, scene);
+        extractDecals(ecs, store, table);
+    }
+    void update(int calls) {
+        for (int i = 0; i < calls; ++i) {
+            bench.update(1.0f / 60.0f, ecs);
+            resync();
+        }
+    }
+};
+
+struct StandIn {
+    std::array<DecalTileRect, DECAL_MAX> rects{};
+    std::vector<u32>                     masks;
+    u32                                  counter = 0;
+};
+
+struct View {
+    std::array<float, 16> viewProjection{};
+    std::array<float, 3>  eye{};
+    float                 nearPlane = 0.0f;
+    u32                   width = 0, height = 0;
+};
+
+View viewOf(const DecalValidation& bench, u32 width, u32 height) {
+    const CameraSetup setup = bench.getDefaultCamera();
+    Camera camera(glm::radians(60.0f), static_cast<float>(width) / static_cast<float>(height), 0.05f, 1000.0f);
+    aim(camera, setup.position, glm::normalize(setup.target - setup.position));
+    View v;
+    v.viewProjection = floatsOf(camera.getProjection() * camera.getView());
+    v.eye = {camera.getPosition().x, camera.getPosition().y, camera.getPosition().z};
+    v.nearPlane = camera.getNear();
+    v.width = width;
+    v.height = height;
+    return v;
+}
+
+StandIn standIn(const std::vector<GPUDecal>& rows, const View& v, bool corrupt) {
+    StandIn s;
+    s.masks.assign(decalMaskWords(v.width, v.height), 0u);
+    decalMasksOnCpu(rows, v.viewProjection, v.width, v.height, corrupt, s.rects, s.masks, s.counter);
+    return s;
+}
+
+DecalCheckResult checkOf(const std::vector<GPUDecal>& rows, const View& v, const std::vector<u32>& masks, u32 counter) {
+    DecalCheckInput in;
+    in.rows = rows;
+    in.viewProjection = v.viewProjection;
+    in.eye = v.eye;
+    in.nearPlane = v.nearPlane;
+    in.width = v.width;
+    in.height = v.height;
+    in.masks = masks;
+    in.counter = counter;
+    return checkDecalMasks(in);
+}
+
+// Masks and counter rebuilt from (modified) rectangles with the shared integer function.
+StandIn rebuilt(const std::array<DecalTileRect, DECAL_MAX>& rects, u32 count, const View& v) {
+    StandIn s;
+    s.rects = rects;
+    s.masks.assign(decalMaskWords(v.width, v.height), 0u);
+    const u32 tilesX = (v.width + 15) / 16, tilesY = (v.height + 15) / 16;
+    for (u32 ty = 0; ty < tilesY; ++ty)
+        for (u32 tx = 0; tx < tilesX; ++tx) {
+            const DecalMaskPair m = decalTileMaskOf(s.rects.data(), count, tx, ty);
+            const u32 index = ty * tilesX + tx;
+            s.masks[2 * index] = m.lo;
+            s.masks[2 * index + 1] = m.hi;
+            if ((m.lo | m.hi) != 0u) ++s.counter;
+        }
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("F16 37: decal-mask-64 passes the three tests at three sizes, the corrupt control fails") {
+    Rig rig("decal-mask-64");
+    REQUIRE(rig.table.rows.size() == 64);
+    const u32 sizes[3][2] = {{1280, 720}, {1920, 1080}, {960, 540}};
+    for (const auto& size : sizes) {
+        const u32 w = size[0], h = size[1];
+        CAPTURE(w);
+        const View v = viewOf(rig.bench, w, h);
+        const StandIn good = standIn(rig.table.rows, v, false);
+        const DecalCheckResult pass = checkOf(rig.table.rows, v, good.masks, good.counter);
+        CHECK(pass.missing == 0);
+        CHECK(pass.outsideBand == 0);
+        CHECK(pass.band == 0);
+        CHECK(pass.pass());
+        CHECK(pass.nonZeroTiles > 0);
+
+        const StandIn bad = standIn(rig.table.rows, v, true);
+        const DecalCheckResult fail = checkOf(rig.table.rows, v, bad.masks, bad.counter);
+        MESSAGE("decal-mask-64 corrupt " << w << "x" << h << ": missing " << fail.missing << " outside-band " << fail.outsideBand << " band "
+                                         << fail.band << " nonzero " << fail.nonZeroTiles << " counter " << fail.counter);
+        CHECK_FALSE(fail.pass());
+        if (w != 960) CHECK(fail.outsideBand > 0); // 1280x720 and 1920x1080; 960x540 is printed only
+        CHECK(fail.counter == fail.nonZeroTiles);  // the counter counts the stored masks: the control fails by outside-band alone
+    }
+}
+
+TEST_CASE("F16 37: decal-mask-64, band robustness of the check (1280x720)") {
+    Rig rig("decal-mask-64");
+    REQUIRE(rig.table.rows.size() == 64);
+    const View v = viewOf(rig.bench, 1280, 720);
+    const u32 tilesX = 80;
+    const StandIn base = standIn(rig.table.rows, v, false);
+    const auto nonEmpty = [](const DecalTileRect& r) { return r.x1 > r.x0 && r.y1 > r.y0; };
+    u32 populated = 0;
+    for (const DecalTileRect& r : base.rects) populated += nonEmpty(r) ? 1u : 0u;
+    CHECK(populated == 64);
+
+    // x1 grown by one tile: a superset, inside the band.
+    {
+        std::array<DecalTileRect, DECAL_MAX> rects = base.rects;
+        for (DecalTileRect& r : rects)
+            if (nonEmpty(r) && r.x1 < tilesX) ++r.x1;
+        const StandIn s = rebuilt(rects, 64, v);
+        const DecalCheckResult r = checkOf(rig.table.rows, v, s.masks, s.counter);
+        CHECK(r.pass());
+        CHECK(r.missing == 0);
+        CHECK(r.band > 0);
+    }
+    // x1 shrunk by one tile, and by two: only band tiles differ (missing bits may appear: not asserted).
+    for (u32 shrink : {1u, 2u}) {
+        CAPTURE(shrink);
+        std::array<DecalTileRect, DECAL_MAX> rects = base.rects;
+        for (DecalTileRect& r : rects)
+            if (nonEmpty(r)) r.x1 = r.x1 >= r.x0 + shrink ? r.x1 - shrink : r.x0;
+        const StandIn s = rebuilt(rects, 64, v);
+        const DecalCheckResult r = checkOf(rig.table.rows, v, s.masks, s.counter);
+        CHECK(r.outsideBand == 0);
+    }
+    // x1 shrunk by three on every rectangle at least 5 tiles wide and tall: an inner tile loses its bit.
+    {
+        std::array<DecalTileRect, DECAL_MAX> rects = base.rects;
+        u32 shrunk = 0;
+        for (DecalTileRect& r : rects)
+            if (r.x1 >= r.x0 + 5 && r.y1 >= r.y0 + 5) {
+                r.x1 -= 3;
+                ++shrunk;
+            }
+        MESSAGE("decal-mask-64 shrink-by-three rectangles: " << shrunk);
+        CHECK(shrunk > 0);
+        const StandIn s = rebuilt(rects, 64, v);
+        const DecalCheckResult r = checkOf(rig.table.rows, v, s.masks, s.counter);
+        CHECK(r.outsideBand > 0);
+    }
+    // A counter off by one: a failure with nothing else wrong.
+    {
+        const DecalCheckResult r = checkOf(rig.table.rows, v, base.masks, base.counter + 1);
+        CHECK_FALSE(r.pass());
+        CHECK(r.missing == 0);
+        CHECK(r.outsideBand == 0);
+    }
+}
+
+TEST_CASE("F16 37: decal-mask-near, behind and appear") {
+    {
+        Rig rig("decal-mask-near");
+        REQUIRE(rig.table.rows.size() == 1);
+        const View v = viewOf(rig.bench, 1280, 720);
+        const StandIn s = standIn(rig.table.rows, v, false);
+        const DecalCheckResult r = checkOf(rig.table.rows, v, s.masks, s.counter);
+        CHECK(r.pass());
+        CHECK(r.nonZeroTiles == 3600);
+        CHECK(s.counter == 3600);
+    }
+    {
+        Rig rig("decal-mask-behind");
+        REQUIRE(rig.table.rows.size() == 1);
+        const View v = viewOf(rig.bench, 1280, 720);
+        const StandIn s = standIn(rig.table.rows, v, false);
+        const DecalCheckResult r = checkOf(rig.table.rows, v, s.masks, s.counter);
+        CHECK(r.pass());
+        CHECK(r.nonZeroTiles == 0);
+        CHECK(s.counter == 0);
+    }
+    {
+        Rig appear("decal-mask-appear");
+        CHECK(appear.table.rows.empty());
+        appear.update(60);
+        CHECK(appear.table.rows.empty());
+        appear.update(1);
+        REQUIRE(appear.table.rows.size() == 1);
+        Rig sixtyFour("decal-mask-64");
+        REQUIRE(sixtyFour.table.rows.size() == 64);
+        CHECK(std::memcmp(&appear.table.rows[0], &sixtyFour.table.rows[0], sizeof(GPUDecal)) == 0);
+        appear.update(39);
+        CHECK(appear.table.rows.size() == 1);
+        CHECK(appear.bench.decals().size() == 1);
+    }
+}
+
+TEST_CASE("F16 37: cost-decals covers 25 % of a 1920x1080 frame with 64 decals of 8100 pixels") {
+    Rig rig("cost-decals");
+    REQUIRE(rig.table.rows.size() == 64);
+    for (const GPUDecal& row : rig.table.rows) CHECK(row.flags == 63);
+
+    Camera camera(glm::radians(60.0f), 1920.0f / 1080.0f, 0.05f, 1000.0f);
+    aim(camera, {0.0f, 1.0f, 5.0f}, {0.0f, 0.0f, -1.0f});
+    const DecalRayBasis basis = decalRayBasis(glm::inverse(viewProjectionOf(camera)), 1920, 1080);
+    const glm::dvec3 eye(camera.getPosition());
+    std::array<u32, 64> counts{};
+    u64 total = 0;
+    for (u32 y = 0; y < 1080; ++y) {
+        for (u32 x = 0; x < 1920; ++x) {
+            const glm::dvec3 ray = rayOf(basis, x, y);
+            if (!(ray.z < 0.0)) continue;
+            const double t = (-3.0 - eye.z) / ray.z;
+            const double hx = eye.x + t * ray.x, hy = eye.y + t * ray.y;
+            const int i = static_cast<int>(std::lround(hx / 1.2830 + 3.5));
+            const int j = static_cast<int>(std::lround((hy - 2.81) / 0.6415 + 3.5));
+            if (i < 0 || i > 7 || j < 0 || j > 7) continue;
+            const double cx = (i - 3.5) * 1.2830, cy = 2.81 + (j - 3.5) * 0.6415;
+            if (std::abs(hx - cx) > 0.5132 || std::abs(hy - cy) > 0.288675) continue;
+            ++counts[static_cast<size_t>(8 * j + i)];
+            ++total;
+        }
+    }
+    for (u32 k = 0; k < 64; ++k) {
+        CAPTURE(k);
+        CHECK(counts[k] >= 7973);
+        CHECK(counts[k] <= 8228);
+    }
+    CHECK(std::abs(static_cast<double>(total) - 518400.0) <= 5184.0);
+
+    Rig background("cost-decals/bg=1");
+    CHECK(background.table.rows.empty());
+}
+
+TEST_CASE("F16 37: the decal bench names, the declared environment and the unknown forms") {
+    const auto names = DecalValidation::scenarios();
+    REQUIRE(names.size() == 5);
+    CHECK(names[0] == "decal-mask-64");
+    CHECK(names[1] == "decal-mask-near");
+    CHECK(names[2] == "decal-mask-behind");
+    CHECK(names[3] == "decal-mask-appear");
+    CHECK(names[4] == "cost-decals");
+    for (const char* valid : {"decal-mask-64", "decal-mask-near", "decal-mask-behind", "decal-mask-appear", "cost-decals", "cost-decals/bg=1"}) {
+        CAPTURE(valid);
+        CHECK(DecalValidation::validScenario(valid));
+        CHECK(isDecalBenchScenario(valid));
+        CHECK_NOTHROW((void)DecalValidation(std::string(valid)));
+    }
+    for (const char* invalid : {"", "decal-mask", "decal-mask-64/bg=1", "decal-mask-64-1080", "cost-decals/bg=2", "cost-decals/bg", "cost-decals/x=1",
+                                "cost-decals/bg=1/bg=1", "oit-backdrop", "particles-pool"}) {
+        CAPTURE(invalid);
+        CHECK_FALSE(DecalValidation::validScenario(invalid));
+        CHECK_FALSE(isDecalBenchScenario(invalid));
+    }
+    CHECK_THROWS_AS((void)DecalValidation::spec("decal-mask-64/bg=1"), std::invalid_argument);
+    CHECK(DecalValidation::environmentRadiance("cost-decals") == 0.5f);
+    CHECK(DecalValidation::environmentRadiance("cost-decals/bg=1") == 0.5f);
+    CHECK(DecalValidation::environmentRadiance("decal-mask-64") == 0.0f);
+    CHECK(DecalValidation::environmentRadiance("unknown") == 0.0f);
+    CHECK(MaterialValidation::environmentRadiance("cost-decals") == 0.5f);
+    CHECK(MaterialValidation::environmentRadiance("cost-decals/bg=1") == 0.5f);
+    CHECK(DecalValidation("decal-mask-64").assetSource() == std::string("procedural-decal-validation-v1"));
+    CHECK(std::string(DecalValidation("decal-mask-near").getName()) == "Decal validation: decal-mask-near");
+}
+
+// ---- 13 j: the launcher ------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// An option of a rig line replaces the same option of BASE in place, a new one is appended (the rule frozen by the brief).
+std::vector<std::string> applyOverride(std::vector<std::string> args, const std::vector<std::string>& override) {
+    for (size_t i = 0; i < override.size();) {
+        const std::string& option = override[i];
+        const bool hasValue = i + 1 < override.size() && override[i + 1].rfind("--", 0) != 0;
+        const auto at = std::find(args.begin(), args.end(), option);
+        if (at == args.end()) {
+            args.push_back(option);
+            if (hasValue) args.push_back(override[i + 1]);
+        } else if (hasValue) {
+            *(at + 1) = override[i + 1];
+        }
+        i += hasValue ? 2 : 1;
+    }
+    return args;
+}
+
+std::vector<std::string> rigCommand(const std::vector<std::string>& override) {
+    std::vector<std::string> a = applyOverride(baseArgs(), override);
+    a.push_back("--report");
+    a.push_back("out/report.json");
+    return a;
+}
+
+} // namespace
+
+TEST_CASE("F16 37: the twelve rig commands and the control are accepted") {
+    struct Rig12 {
+        const char*              key;
+        std::vector<std::string> override;
+    };
+    const std::vector<Rig12> rigs = {
+        {"mask-64", {}},
+        {"mask-64-1080", {"--resolution", "1920x1080"}},
+        {"near", {"--material-scenario", "decal-mask-near"}},
+        {"behind", {"--material-scenario", "decal-mask-behind"}},
+        {"appear", {"--material-scenario", "decal-mask-appear", "--warmup", "64", "--frames", "64"}},
+        {"apple9", {"--force-family", "apple9"}},
+        {"async", {"--debug-async-compute"}},
+        {"transients", {"--debug-graph-transients"}},
+        {"temporal", {"--post", "--upscaler", "temporal"}},
+        {"resize", {"--resize-every", "20"}},
+        {"scale", {"--post", "--upscaler", "native", "--render-scale", "0.75"}},
+        {"control mask", {"--debug-decals-corrupt", "mask"}},
+    };
+    for (const Rig12& rig : rigs) {
+        CAPTURE(rig.key);
+        LaunchOptions o;
+        std::string error;
+        const bool ok = parseArgs(rigCommand(rig.override), o, error);
+        CAPTURE(error);
+        CHECK(ok);
+        if (ok) CHECK(o.debugDecals == 1);
+    }
+    // appear-nosync: the token --pipeline-sync REMOVED, --no-pipeline-archive appended.
+    {
+        std::vector<std::string> a = rigCommand({"--material-scenario", "decal-mask-appear", "--warmup", "64", "--frames", "64", "--no-pipeline-archive"});
+        a.erase(std::remove(a.begin(), a.end(), std::string("--pipeline-sync")), a.end());
+        LaunchOptions o;
+        std::string error;
+        const bool ok = parseArgs(a, o, error);
+        CAPTURE(error);
+        CHECK(ok);
+    }
+    // The control mask rig carries the corrupt kind.
+    {
+        LaunchOptions o;
+        std::string error;
+        REQUIRE(parseArgs(rigCommand({"--debug-decals-corrupt", "mask"}), o, error));
+        CHECK(o.debugDecalsCorrupt == DECAL_CORRUPT_MASK);
+    }
+}
+
+TEST_CASE("F16 37: the cost arms are accepted, the declared environment needs --lighting-denoise custom, unknown forms are refused") {
+    for (const char* scenario : {"cost-decals", "cost-decals/bg=1"}) {
+        CAPTURE(scenario);
+        LaunchOptions o;
+        std::string error;
+        const bool ok = parseArgs(costArgs(scenario), o, error);
+        CAPTURE(error);
+        CHECK(ok);
+    }
+    // Mode U (--lighting-denoise off, --reflections off) with the 0.5 environment of cost-decals: refused, and the message names the fix.
+    {
+        LaunchOptions o;
+        std::string error;
+        CHECK_FALSE(parseArgs(withScenario("cost-decals"), o, error));
+        CHECK(error.find("--lighting-denoise custom") != std::string::npos);
+    }
+    // Control: the same command with a scenario that declares environment 0 is accepted.
+    {
+        LaunchOptions o;
+        std::string error;
+        CHECK(parseArgs(withScenario("decal-mask-64"), o, error));
+    }
+    for (const char* scenario : {"decal-mask-64/bg=1", "cost-decals/bg=2", "decal-mask-64-1080"}) {
+        CAPTURE(scenario);
+        LaunchOptions o;
+        std::string error;
+        CHECK_FALSE(parseArgs(withScenario(scenario), o, error));
+        CHECK(error.find("unknown scenario") != std::string::npos);
+    }
 }

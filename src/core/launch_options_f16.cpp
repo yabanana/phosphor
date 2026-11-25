@@ -5,6 +5,7 @@
 // Parsing and refusals only: no rendering code reads these fields in this ticket.
 
 #include "core/launch_options_f16.h"
+#include "testbench/decal_validation.h"
 #include "testbench/particle_validation.h"
 #include "testbench/transparency_validation.h"
 
@@ -348,6 +349,8 @@ static bool validateParticlesLane(const LaunchOptions& o, std::string& error) {
 // ---- F16 section: decals begin ---------------------------------------------------------------------------------------------
 // --decals, --debug-decals, --debug-decals-corrupt.  (`--decals on` with --tile-resolve or --adaptive-shading parses: the
 // report says why decals are inactive, directive N3.)
+
+bool isDecalBenchScenario(std::string_view scenario) { return DecalValidation::validScenario(scenario); }
 
 constexpr std::array<NamedValue, 9> kDecalCorrupt{{
     {"mask", DECAL_CORRUPT_MASK},
