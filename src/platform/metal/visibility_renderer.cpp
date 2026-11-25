@@ -1,5 +1,6 @@
 #include "platform/metal/visibility_renderer.h"
 #include "platform/metal/pipeline_cache.h"
+#include "platform/metal/overflow_skip_cache.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/gpu_memory.h"
@@ -266,6 +267,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         });
         servedFallback_ = features_.serve(pipelines_, 112 + so, subsurface_ ? fallbackSss_ : fallback_, shadeMask,
                                           [&] { return fallbackDesc(sssOutput()); });
+        servedFallback_ = serveOverflowSkip(overflowSkip_, pipelines_, servedFallback_); // F16 ticket 13a: the skip twin on a frame whose skip runs
     }
     featureBins_ = binning_ && !forceAllLobes_ && store.featureUnion() != 0u;
     if (featureBins_) {
@@ -859,4 +861,9 @@ rg::TextureRef VisibilityRenderer::addPresent(rg::RenderGraph &graph, rg::Textur
         });
     return drawable;
 }
+// F16 ticket 13a: the skip twin of the overflow fallback pipeline.
+void VisibilityRenderer::requestTransparentOverflow(bool loading) { requestOverflowSkip(overflowSkip_, pipelines_, fallback_, loading); }
+bool VisibilityRenderer::transparentOverflowReady() const { return overflowSkipReadyIn(overflowSkip_, pipelines_); }
+void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted) { overflowSkip_.setFrame(skip, control, wanted); }
+bool VisibilityRenderer::transparentOverflowServed() const { return overflowSkip_.served(); }
 } // namespace phosphor

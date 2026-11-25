@@ -53,6 +53,15 @@ public:
     [[nodiscard]] bool check(u32 slot) const;
     [[nodiscard]] GPUShadowCounters counters(u32 slot) const;
     [[nodiscard]] CacheState cacheState(u32 view) const;
+    // F16 ticket 13a: the skip twin of the "Indexed overflow receiver prepass" pipeline (transparent instances are not rasterised by this pass).
+    /// Arms the twin request of whatever this pass serves; `loading` also requests and waits for the twin of the base receiver pipeline (scene load).
+    void requestTransparentOverflow(bool loading);
+    /// False until the twin of the last served pipeline is final (true under the overflow-opaque control).
+    [[nodiscard]] bool transparentOverflowReady() const;
+    /// Before prepareFrame: the skip runs this frame, the control is active, the scene still declares or holds a blended material (false disarms).
+    void setTransparentOverflowSkip(bool skip, bool control, bool wanted);
+    /// The last prepareFrame chose the twin.
+    [[nodiscard]] bool transparentOverflowServed() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

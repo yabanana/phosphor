@@ -105,6 +105,8 @@ public:
     /// True when the handle has an object to bind now (final or a fallback).
     /// Compute pipelines have no fallback object: until they compile this is false.
     [[nodiscard]] bool available(pipe::PipelineHandle h) const { return registry_.get(h) != nullptr; }
+    /// F16 ticket 13a: the descriptor `h` was requested with (after the --specular-ms patch); a copy (the registry may grow).
+    [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const { return registry_.desc(h); }
 
     /// Frame start (render thread): apply finished compilations.  Returns the
     /// number of entries whose object changed.

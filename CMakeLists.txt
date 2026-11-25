@@ -111,6 +111,7 @@ add_library(phosphor_core STATIC
     src/renderer/meshlet_cull_reference.cpp
     src/renderer/meshlet_check.cpp
     src/renderer/transparent_list.cpp
+    src/renderer/overflow_skip.cpp
     src/renderer/scene_check.cpp
     src/renderer/material_class_export.cpp
     src/renderer/scene_extract.cpp
