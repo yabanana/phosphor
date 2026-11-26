@@ -251,6 +251,7 @@ EntityID addEmitterEntity(ECS& ecs, const ParticleRigEmitter& r) {
 bool ParticleValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
 std::span<const std::string_view> ParticleValidation::scenarios() { return kAll; }
 std::span<const std::string_view> ParticleValidation::collisionScenarios() { return kCollision; }
+std::span<const std::string_view> ParticleValidation::imageScenarios() { return {}; }
 
 ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);

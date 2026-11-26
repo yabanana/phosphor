@@ -111,6 +111,8 @@ public:
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Ticket 34: the four bounce rigs, a second name list of the same bench (run only by script keys, not in scenarios()).
     [[nodiscard]] static std::span<const std::string_view> collisionScenarios();
+    /// Ticket 33a: the two image rigs of PAR-4, a third name list of the same bench (run only by script keys, not in scenarios()).
+    [[nodiscard]] static std::span<const std::string_view> imageScenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static ParticleRigSpec spec(std::string_view scenario);
 
