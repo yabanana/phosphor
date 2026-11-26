@@ -171,8 +171,8 @@ TEST_CASE("F16 42: every word of a row changes its key (the matrix words of an a
         const u32 key = decalRowKey(withWordFlipped(attached, word), 0u);
         CHECK((key == attachedBase) == (word < 12u)); // the 12 matrix words are skipped, the 20 others count
     }
-    std::vector<u32> keys;
-    for (u32 i = 0; i < 64u; ++i) keys.push_back(decalRowKey(a, i));
+    std::array<u32, 64> keys{};
+    for (u32 i = 0; i < 64u; ++i) keys[i] = decalRowKey(a, i);
     for (size_t i = 0; i < keys.size(); ++i)
         for (size_t j = i + 1; j < keys.size(); ++j) CHECK(keys[i] != keys[j]);
     const std::array<u32, 7> grid{0u, 1u, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu, 0x56674E24u, 0x360787C2u};
