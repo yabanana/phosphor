@@ -17,9 +17,19 @@ The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU 
   appear     frame 59 byte-identical to the `--decals off` twin, frame 60 to `decal-footprint`
   overflow   forced indexed overflow: FP and AW byte-identical, unapplied_overflow_frames_total == meshlets.overflow_frames > 0
   same-ulp   the two PFMs are byte-identical
+  binning    (ticket 38b2, brief 38b4) the `--material-binning on` run against the plain one: 0 px in 8 bit, after check_binning proved from the
+             report's `rendering` object (bench_report.cpp:376-397) that the binned run was binned and the plain one generic
+  lobe-guide (ticket 38b2) the `--debug-lobe-guide 64` runs print exactly frames() // 64 LOBE-GUIDE check lines of a specialised guide
+             (lobe_guide_reference.cpp:257-265); a parsed FAIL is a failed gate (the engine's exit 1 is accepted only then); the non-check
+             forms (direct_lighting_passes.cpp:370, :374, :378) are invalid runs
+Every run of every rig is invalid when its log holds `Decals not applied:` (decal_passes.cpp:99, unreachable since ticket 38b2).
 Controls (the runner requires exit 1): decals-off, after-guides (pair of A with the switch against B), box-scaled (the footprint judge
 against the reference box scaled by 1.05; judged on max-abs only: the scaled reference is self-consistent, so validation (b) cannot
-discriminate there), identity (the outside judge over the WHOLE image).  A control that does not discriminate exits 0 (the runner flags it).
+discriminate there), identity (the outside judge over the WHOLE image), binning-no-marker (the binned run with
+PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER=1 against the plain run, hdr only: the 8-bit images must differ).  A control that does not
+discriminate exits 0 (the runner flags it).
+Environment: a run's child process gets os.environ without every PHOSPHOR_DIAGNOSTIC_* variable, then the run's own `env` pairs (only the
+no-marker control run has one), so a variable left in the orchestrator's shell never reaches a run.
 
 Exit status: 0 gate met, 1 gate failed, 2 usage, 3 invalid run (ANY exception after the argument checks included, a failed write of
 summary.json included).  Budget 270 s per invocation, 120 s per run, a busy GPU is refused.  OUTDIR/summary.json is written for 0, 1 and 3.
@@ -69,17 +79,25 @@ ATMOSPHERE = ("--atmosphere", "on", "--fog", "on", "--clouds", "on")
 OVERFLOW = ("--debug-meshlets", "1", "--debug-meshlets-corrupt", "count")
 FOOTPRINT, AWAY = "decal-footprint", "decal-footprint-away"
 FOOTPRINT_UNLIT, AWAY_UNLIT = "decal-footprint-unlit", "decal-footprint-away-unlit"
+# ticket 38b2 (brief 38b4).  Options accepted by parseLaunchOptions: --material-binning src/core/launch_options.cpp:1185-1197,
+# --debug-material-module :264-268, --debug-lobe-guide :771-773 (period 64: two checks over 128 frames, engine.cpp:1779).
+BINNING = ("--material-binning", "on")
+EXACT_ALL = ("--debug-material-module", "exact-all")
+LOBE_GUIDE = ("--debug-lobe-guide", "64")
+NO_MARKER = "PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER"  # src/renderer/decal_sites.h:89
+DIAGNOSTIC_PREFIX = "PHOSPHOR_DIAGNOSTIC_"
 
 
 class Run(typing.NamedTuple):
-    """One renderer process: `name` (also the file stem under OUTDIR), the scene, the capture signal, the frame, extra options and
-    whether it exports the reference snapshot (`--export-reference`)."""
+    """One renderer process: `name` (also the file stem under OUTDIR), the scene, the capture signal, the frame, extra options,
+    whether it exports the reference snapshot (`--export-reference`) and the environment variables (name, value pairs) it adds."""
     name: str
     scene: str
     signal: str
     frame: int = CAPTURE_FRAME
     extras: tuple = ()
     snap: bool = False
+    env: tuple = ()
 
 
 def equals_scene(kind, side):
@@ -93,6 +111,37 @@ def equal_runs(kind, signals, extras=(), tag=""):
 
 def equal_pairs(signals, tag=""):
     return [(f"A-{signal}{tag}", f"B-{signal}{tag}", signal) for signal in signals]
+
+
+def features_scene(kind, side):
+    """src/testbench/decal_validation.cpp:49-52: `decal-features-<kind>` (A) and its `-ref` twin (B); one decal row."""
+    return f"decal-features-{kind}" + ("-ref" if side == "B" else "")
+
+
+def features_runs(kind, signals, extras=(), tag=""):
+    """The `equal_runs` shape on the feature scenes."""
+    return [Run(f"{side}-{signal}{tag}", features_scene(kind, side), signal, extras=tuple(extras)) for signal in signals for side in "AB"]
+
+
+def binning_runs(scene, signals):
+    """Per signal: `BN-<signal>` (`--material-binning on`) then `GN-<signal>` (the generic dispatch)."""
+    runs = []
+    for signal in signals:
+        runs.append(Run(f"BN-{signal}", scene, signal, extras=BINNING))
+        runs.append(Run(f"GN-{signal}", scene, signal))
+    return runs
+
+
+def binning_pairs(signals):
+    return [(f"BN-{signal}", f"GN-{signal}", signal) for signal in signals]
+
+
+def exact_all_runs(signals):
+    runs = []
+    for signal in signals:
+        runs.append(Run(f"EA-{signal}", FOOTPRINT, signal, extras=EXACT_ALL))
+        runs.append(Run(f"GN-{signal}", FOOTPRINT, signal))
+    return runs
 
 
 def footprint_runs(fp_scene, with_away):
@@ -173,13 +222,45 @@ def build_rigs():
     rigs["reactive-temporal"] = rig("U", [Run("FP-reactive", FOOTPRINT_UNLIT, "reactive", extras=TEMPORAL),
                                           Run("AW-reactive", AWAY_UNLIT, "reactive", extras=TEMPORAL)], "same-ulp",
                                     identical=[("FP-reactive", "AW-reactive")])
+    add_features_rigs(rigs)
     return rigs
 
 
+def add_features_rigs(rigs):
+    """The rigs of ticket 38b2 (brief 38b4): exact-module feature scenes, binning, lobe guide, exact-all, async / transients."""
+    hdr_guides = ("hdr",) + GUIDES
+    albedo_a = features_scene("restir", "A")
+    rigs["equal-features-restir"] = rig("R", features_runs("restir", hdr_guides), "pair-px", ["decals-off", "after-guides"],
+                                        pairs=equal_pairs(hdr_guides))
+    rigs["equal-features-unlit"] = rig("U", features_runs("unlit", ("hdr",)), "pair-px", ["decals-off"], pairs=equal_pairs(("hdr",)))
+    rigs["equal-features-restir-apple9"] = rig("R", features_runs("restir", hdr_guides, APPLE9), "pair-px", pairs=equal_pairs(hdr_guides))
+    rigs["features-guides-apple9-native"] = rig(
+        "R", [Run(f"A-{g}", albedo_a, g) for g in GUIDES] + [Run(f"A-{g}-apple9", albedo_a, g, extras=APPLE9) for g in GUIDES], "same-ulp",
+        identical=[(f"A-{g}", f"A-{g}-apple9") for g in GUIDES])
+    rigs["equal-features-unlit-temporal"] = rig("U", features_runs("unlit", ("hdr",), TEMPORAL), "pair-px", pairs=equal_pairs(("hdr",)))
+    rigs["features-lobe-guide"] = rig("R", [Run("LG-A-hdr", albedo_a, "hdr", extras=LOBE_GUIDE),
+                                            Run("LG-B-hdr", features_scene("restir", "B"), "hdr", extras=LOBE_GUIDE)],
+                                      "lobe-guide", lobe_guide=True)
+    rigs["binning-unlit"] = rig("U", binning_runs(FOOTPRINT_UNLIT, ("hdr",)), "binning", ["binning-no-marker"], pairs=binning_pairs(("hdr",)))
+    rigs["binning-restir"] = rig("R", binning_runs(FOOTPRINT, hdr_guides), "binning", ["binning-no-marker"], pairs=binning_pairs(hdr_guides))
+    rigs["features-binned"] = rig("R", binning_runs(albedo_a, ("hdr", "guide-albedo")), "binning",
+                                  pairs=binning_pairs(("hdr", "guide-albedo")))
+    signals = ("guide-normal", "guide-material", "guide-emission")
+    rigs["features-binned-guides"] = rig("R", binning_runs(albedo_a, signals), "binning", pairs=binning_pairs(signals))
+    rigs["exact-all-guides"] = rig("R", exact_all_runs(("guide-albedo", "guide-normal")), "same-ulp",
+                                   identical=[("EA-guide-albedo", "GN-guide-albedo"), ("EA-guide-normal", "GN-guide-normal")])
+    rigs["exact-all-guides-material"] = rig("R", exact_all_runs(("guide-material", "guide-emission")), "same-ulp",
+                                            identical=[("EA-guide-material", "GN-guide-material"), ("EA-guide-emission", "GN-guide-emission")])
+    for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
+        rigs[f"features-{name}"] = rig("R", [Run("A-guide-albedo", albedo_a, "guide-albedo"),
+                                             Run(f"A-guide-albedo-{name}", albedo_a, "guide-albedo", extras=(flag,))], "same-ulp",
+                                       identical=[("A-guide-albedo", f"A-guide-albedo-{name}")])
+
+
 RIGS = build_rigs()
-CONTROLS = {"decals-off": ("equal-unlit", "equal-clustered", "equal-restir"),
-            "after-guides": ("equal-clustered", "equal-restir", "equal-ddgi", "equal-rtrefl"),
-            "box-scaled": ("footprint",), "identity": ("outside-restir",)}
+CONTROLS = {"decals-off": ("equal-unlit", "equal-clustered", "equal-restir", "equal-features-restir", "equal-features-unlit"),
+            "after-guides": ("equal-clustered", "equal-restir", "equal-ddgi", "equal-rtrefl", "equal-features-restir"),
+            "box-scaled": ("footprint",), "identity": ("outside-restir",), "binning-no-marker": ("binning-unlit", "binning-restir")}
 
 
 class InvalidRun(Exception):
@@ -224,6 +305,8 @@ def control_runs(rig, control):
         return [runs["A-hdr"]._replace(name="A-hdr-off", extras=DECALS_OFF), runs["B-hdr"]]
     if control == "after-guides":
         return [runs["A-guide-albedo"]._replace(name="A-guide-albedo-corrupt", extras=CORRUPT), runs["B-guide-albedo"]]
+    if control == "binning-no-marker":  # the binned run served without the marker (decal_sites.h:89), against the plain run: hdr only
+        return [runs["BN-hdr"]._replace(name="BN-hdr-nomarker", env=((NO_MARKER, "1"),)), runs["GN-hdr"]]
     if control == "box-scaled":
         return [runs["FP-guide-albedo"]]
     if control == "identity":
@@ -234,11 +317,19 @@ def control_runs(rig, control):
 def expected_count(run):
     if any(token in run.extras for token in OFF_TOKENS):
         return 0
-    return 1 if run.scene.startswith("decal-equals-material") else 3
+    return 1 if run.scene.startswith(("decal-equals-material", "decal-features-")) else 3
 
 
 def decals_active(run):
     return not any(token in run.extras for token in OFF_TOKENS)
+
+
+def child_environment(run):
+    """os.environ without every PHOSPHOR_DIAGNOSTIC_* variable (a switch left in the orchestrator's shell must not reach a run), then the
+    run's own pairs."""
+    environment = {name: value for name, value in os.environ.items() if not name.startswith(DIAGNOSTIC_PREFIX)}
+    environment.update(dict(run.env))
+    return environment
 
 
 def read_pfm(data, width, height):
@@ -313,7 +404,44 @@ def read_report_file(path):
     return document if isinstance(document, dict) else None
 
 
-def run_problems(run, returncode, text, report, pfm_error, overflow):
+# lobe_guide_reference.cpp:257-260 (formatLobeGuideCheck); the non-check forms are direct_lighting_passes.cpp:370, :374, :378
+LOBE_GUIDE_LINE = re.compile(r"^LOBE-GUIDE check frame (\d+) \| pixels (\d+) extended (\d+) base (\d+) unverified (\d+) \| (PASS|FAIL)"
+                             r"(?: \((\d+) mismatches\))?$")
+LOBE_GUIDE_PREFIX = "LOBE-GUIDE check frame "
+NOT_APPLIED = "Decals not applied:"
+
+
+def lobe_guide_lines(text):
+    """Every log line starting with the check prefix: (frame, pixels, extended, base, unverified, verdict, mismatches) when it matches
+    LOBE_GUIDE_LINE, else the raw line."""
+    lines = []
+    for line in text.splitlines():
+        if not line.startswith(LOBE_GUIDE_PREFIX):
+            continue
+        match = LOBE_GUIDE_LINE.match(line)
+        if not match:
+            lines.append(line)
+            continue
+        frame, pixels, extended, base, unverified, verdict, mismatches = match.groups()
+        lines.append((int(frame), int(pixels), int(extended), int(base), int(unverified), verdict,
+                      int(mismatches) if mismatches is not None else None))
+    return lines
+
+
+def lobe_guide_problems(lines):
+    expected = frames() // int(LOBE_GUIDE[1])
+    problems = []
+    if len(lines) != expected:
+        problems.append(f"{len(lines)} lobe guide check lines, expected {expected}")
+    for line in lines:
+        if not isinstance(line, tuple):
+            problems.append(f"not a check of a specialised guide: {line!r}")
+        elif line[1] <= 0 or line[2] <= 0:
+            problems.append(f"lobe guide check at frame {line[0]} covers {line[1]} pixels, {line[2]} extended (both must be positive)")
+    return problems
+
+
+def run_problems(run, returncode, text, report, pfm_error, overflow, lobe_guide=False):
     """Why a run is not valid evidence (empty list = valid), in the order of the brief."""
     if returncode is None:
         return [f"the renderer timed out (at most {RUN_TIMEOUT_SECONDS} s per run)"]
@@ -326,7 +454,14 @@ def run_problems(run, returncode, text, report, pfm_error, overflow):
     if overflow:
         problems += f16_check.overflow_problems(returncode, text, report, frames())
     elif returncode != 0:
-        problems.append(f"return code {returncode}, expected 0")
+        # a lobe-guide run exits 1 only through the engine's own failed check (engine.cpp:2091-2096): a parsed FAIL line must say so
+        failed = lobe_guide and returncode == 1 and any(isinstance(line, tuple) and line[5] == "FAIL" for line in lobe_guide_lines(text))
+        if not failed:
+            problems.append(f"return code {returncode}, expected 0")
+    if lobe_guide:
+        problems += lobe_guide_problems(lobe_guide_lines(text))
+    if NOT_APPLIED in text:
+        problems.append("the engine logged 'Decals not applied' (decal_passes.cpp:99, unreachable since ticket 38b2)")
     draws = f16_check.fallback_draws(text)
     if draws is None or draws > 0:
         problems.append(f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines")
@@ -348,20 +483,26 @@ def run_problems(run, returncode, text, report, pfm_error, overflow):
     return problems
 
 
+# bench_report.cpp:382, :395-397 (the `rendering` object, always present: engine.cpp:975)
+RENDERING_KEYS = ("material_binning_requested", "binned_frames_total", "generic_frames_total", "feature_binned_frames_total")
+
+
 def report_check(report):
     decals = (report or {}).get("decals") or {}
     return {"count_last": decals.get("count_last"), "deferred_frames_total": decals.get("deferred_frames_total"),
             "effective": decals.get("effective"), "inactive_reason": decals.get("inactive_reason"),
             "unapplied_overflow_frames_total": decals.get("unapplied_overflow_frames_total"),
             "overflow_frames": ((report or {}).get("meshlets") or {}).get("overflow_frames"),
-            "gpu_allocations": (report or {}).get("gpu_allocations")}
+            "gpu_allocations": (report or {}).get("gpu_allocations"),
+            "rendering": {key: ((report or {}).get("rendering") or {}).get(key) for key in RENDERING_KEYS}}
 
 
-def execute_run(binary, outdir, run, mode, timing, overflow, deadline):
+def execute_run(binary, outdir, run, mode, timing, overflow, deadline, lobe_guide=False):
     """Runs the renderer once; returns the record (with `problems`) and the run's data (None when invalid)."""
     folder = pathlib.Path(outdir)
     command = build_command(binary, outdir, run, mode, timing)
-    record = {"name": run.name, "command": command, "returncode": None, "problems": [], "report": str(folder / f"{run.name}.json")}
+    record = {"name": run.name, "command": command, "returncode": None, "problems": [], "report": str(folder / f"{run.name}.json"),
+              "env": dict(run.env)}
     busy = gpu_lock.running_gpu_processes()
     if busy:
         raise InvalidRun(f"{run.name}: another GPU process is running ({', '.join(busy)})")
@@ -375,7 +516,7 @@ def execute_run(binary, outdir, run, mode, timing, overflow, deadline):
     with log.open("wb") as output:
         try:
             record["returncode"] = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=min(RUN_TIMEOUT_SECONDS, remaining),
-                                                  check=False).returncode
+                                                  check=False, env=child_environment(run)).returncode
         except subprocess.TimeoutExpired:
             record["returncode"] = None
     text = log.read_text(errors="replace")
@@ -387,11 +528,12 @@ def execute_run(binary, outdir, run, mode, timing, overflow, deadline):
             image = read_pfm(pfm_bytes, *extent())
         except (OSError, ValueError) as error:
             pfm_error = f"{type(error).__name__}: {error}"
-    record["problems"] = run_problems(run, record["returncode"], text, report, pfm_error, overflow)
+    record["problems"] = run_problems(run, record["returncode"], text, report, pfm_error, overflow, lobe_guide)
     record["checks"] = report_check(report)
     if record["problems"]:
         return record, None
-    return record, {"pfm": image, "pfm_bytes": pfm_bytes, "report": report, "snap": str(folder / f"{run.name}-snap") if run.snap else None}
+    return record, {"pfm": image, "pfm_bytes": pfm_bytes, "report": report, "log": text,
+                    "snap": str(folder / f"{run.name}-snap") if run.snap else None}
 
 
 # --- the judges ------------------------------------------------------------------------------------------------------------------------
@@ -502,11 +644,68 @@ def judge_overflow(spec, data, summary, reasons):
         reasons.append(f"decals.deferred_frames_total is {decals.get('deferred_frames_total')!r}, expected 0")
 
 
+def is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def check_binning(runs, data):
+    """The `rendering` counters prove which resolve path the captured frames took; raises InvalidRun listing every problem.  With
+    `--material-binning` (under --pipeline-sync every request is final when it returns, pipeline_cache.cpp:489-499): requested, binned frames
+    and no generic frame; on a feature scene every binned frame is a feature-bin frame (visibility_renderer.cpp:630-633), elsewhere none is.
+    Without it: not requested, no binned frame, generic frames."""
+    problems = []
+    for run in runs:
+        rendering = (data[run.name]["report"] or {}).get("rendering")
+        if not isinstance(rendering, dict):
+            problems.append(f"{run.name}: the report has no rendering object")
+            continue
+        counters = {key: rendering.get(key) for key in RENDERING_KEYS[1:]}
+        wrong = [key for key, value in counters.items() if not is_count(value)]
+        if wrong:
+            problems.append(f"{run.name}: rendering.{', rendering.'.join(wrong)} is not an integer")
+            continue
+        binned, generic, feature = counters["binned_frames_total"], counters["generic_frames_total"], counters["feature_binned_frames_total"]
+        requested = rendering.get("material_binning_requested")
+        if BINNING[0] in run.extras:
+            if requested is not True:
+                problems.append(f"{run.name}: rendering.material_binning_requested is {requested!r}, expected true")
+            if not binned > 0:
+                problems.append(f"{run.name}: rendering.binned_frames_total is {binned}, expected > 0")
+            if generic != 0:
+                problems.append(f"{run.name}: rendering.generic_frames_total is {generic}, expected 0")
+            want = binned if run.scene.startswith("decal-features-") else 0
+            if feature != want:
+                problems.append(f"{run.name}: rendering.feature_binned_frames_total is {feature}, expected {want}")
+        else:
+            if requested is not False:
+                problems.append(f"{run.name}: rendering.material_binning_requested is {requested!r}, expected false")
+            if binned != 0:
+                problems.append(f"{run.name}: rendering.binned_frames_total is {binned}, expected 0")
+            if not generic > 0:
+                problems.append(f"{run.name}: rendering.generic_frames_total is {generic}, expected > 0")
+    if problems:
+        raise InvalidRun("binning check: " + "; ".join(problems))
+
+
+def judge_lobe_guide(spec, data, summary, reasons):
+    for run in spec["runs"]:
+        lines = lobe_guide_lines(data[run.name]["log"])
+        summary["lobe_guide"][run.name] = lines
+        for line in lines:
+            if isinstance(line, tuple) and line[5] == "FAIL":
+                reasons.append(f"{run.name}: lobe guide FAIL at frame {line[0]} ({line[6]} mismatches)")
+
+
 def judge(rig, data, summary):
     spec = RIGS[rig]
     reasons = []
     kind = spec["judge"]
-    if kind in ("pair-px", "publish"):
+    if kind == "binning":
+        check_binning(spec["runs"], data)
+        judge_pairs(spec, data, summary, reasons)
+    elif kind == "lobe-guide":
+        judge_lobe_guide(spec, data, summary, reasons)
+    elif kind in ("pair-px", "publish"):
         judge_pairs(spec, data, summary, reasons)
     elif kind == "footprint":
         judge_footprint(spec, data, summary, reasons)
@@ -522,7 +721,9 @@ def judge(rig, data, summary):
 
 def judge_control(rig, control, runs, data, summary):
     reasons = []
-    if control in ("decals-off", "after-guides"):
+    if control in ("decals-off", "after-guides", "binning-no-marker"):
+        if control == "binning-no-marker":
+            check_binning(runs, data)  # the binned path must have run in both
         first, second = runs
         result = compare_pair(data[first.name]["pfm"], data[second.name]["pfm"], first.signal)
         summary["pairs"][first.signal] = result
@@ -550,7 +751,7 @@ def run_rig(binary, outdir, rig, control, summary):
     data = {}
     for run in runs:
         record, run_data = execute_run(binary, outdir, run, spec["mode"], bool(spec.get("timing", False)), bool(spec.get("overflow", False)),
-                                       deadline)
+                                       deadline, bool(spec.get("lobe_guide", False)))
         summary["runs"].append(record)
         summary["report_checks"][run.name] = record["checks"]
         if record["problems"]:
@@ -614,7 +815,7 @@ def main(argv=None):
         return EXIT_USAGE
     binary, outdir, rig, control = parsed
     summary = {"rig": rig, "control": control, "exit": EXIT_INVALID, "reason": "", "runs": [], "pairs": {}, "identical": {},
-               "footprint": None, "outside": None, "report_checks": {}}
+               "footprint": None, "outside": None, "report_checks": {}, "lobe_guide": {}}
     run_error = write_error = None
     try:
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
