@@ -22,9 +22,9 @@ namespace phosphor {
 namespace {
 
 // The names are mirrored by the runner module of brief 37b.
-// F16 tickets 38b1 / 38b2: 37's five names, the seventeen rigs of the decal stage, then the four feature rigs (the mode suffix names the
-// runner's mode only).
-constexpr std::array<std::string_view, 26> kAll{"decal-mask-64",
+// F16 tickets 38b1 / 38b2 / 42: 37's five names, the seventeen rigs of the decal stage, the four feature rigs, then the clip rig
+// (the mode suffix names the runner's mode only).
+constexpr std::array<std::string_view, 27> kAll{"decal-mask-64",
                                                 "decal-mask-near",
                                                 "decal-mask-behind",
                                                 "decal-mask-appear",
@@ -49,7 +49,8 @@ constexpr std::array<std::string_view, 26> kAll{"decal-mask-64",
                                                 "decal-features-unlit",
                                                 "decal-features-unlit-ref",
                                                 "decal-features-restir",
-                                                "decal-features-restir-ref"};
+                                                "decal-features-restir-ref",
+                                                "decal-clip"};
 constexpr std::string_view kCost = "cost-decals";
 
 struct Parsed {
@@ -155,7 +156,7 @@ bool contains(std::string_view text, std::string_view part) { return text.find(p
 bool isEqualsRig(std::string_view base) { return startsWith(base, "decal-equals-material-"); }
 bool isFootprintRig(std::string_view base) { return startsWith(base, "decal-footprint"); }
 bool isFeaturesRig(std::string_view base) { return startsWith(base, "decal-features-"); }
-bool isStageRig(std::string_view base) { return isEqualsRig(base) || isFootprintRig(base) || base == "decal-appear" || isFeaturesRig(base); }
+bool isStageRig(std::string_view base) { return isEqualsRig(base) || isFootprintRig(base) || base == "decal-appear" || isFeaturesRig(base) || base == "decal-clip"; }
 
 glm::quat turn(float degrees, glm::vec3 axis) { return glm::angleAxis(glm::radians(degrees), axis); }
 
@@ -199,23 +200,36 @@ std::vector<DecalRigDecal> footprintDecals(float opacity, bool away) {
     return {d1, d2, d3};
 }
 
+// F16 ticket 42: decal-clip's decal at its appearance (update 60): centre (-1.0, 0, 0.6), size (1.0, 1.0, 0.6),
+// R_x(-90 deg), colour (0.9, 0.1, 0.1), roughness 0.2, metallic 0, channels colour | roughness, opacity 1.
+std::vector<DecalRigDecal> clipDecals() {
+    DecalRigDecal d = stageDecal({-1.0f, 0.0f, 0.6f}, {1.0f, 1.0f, 0.6f}, turn(-90.0f, {1.0f, 0.0f, 0.0f}),
+                                 {0.9f, 0.1f, 0.1f, 1.0f}, DECAL_CHANNEL_BASE_COLOR | DECAL_CHANNEL_ROUGHNESS, 1.0f);
+    d.component.roughness = 0.2f;
+    d.component.metallic = 0.0f;
+    return {d};
+}
+
 // A stage rig's constants, derived once per flag from the name (no if / else chain with repeated bodies).
 void fillStageSpec(DecalScenarioSpec& s, std::string_view base) {
     const bool equals = isEqualsRig(base) || isFeaturesRig(base); // F16 ticket 38b2: the feature rigs are the equals scene with a clearcoat
     const bool ref = equals && endsWith(base, "-ref");
     const bool away = isFootprintRig(base) && contains(base, "-away");
     const bool half = base == "decal-footprint-half";
+    const bool clip = base == "decal-clip"; // F16 ticket 42
     s.stage = true;
     s.cameraPosition = {0.0f, 2.5f, 4.0f};
     s.cameraTarget = {0.0f, 0.5f, 0.0f};
     s.environment = 0.0f;
     s.mirroredFloor = base == "decal-footprint-mirrored";
-    s.sphere = equals;
+    s.sphere = equals || clip;
+    s.sphereCentre = clip ? glm::vec3(-2.0f, 0.5f, -0.5f) : glm::vec3(0.0f, 1.2f, 0.0f);
     s.sphereDecalParameters = ref;
     s.sphereClearcoat = isFeaturesRig(base);
-    s.pointLight = equals && (contains(base, "-ddgi") || contains(base, "-rtrefl"));
-    s.appearAtUpdate = base == "decal-appear" ? DecalValidation::AppearUpdate : -1;
-    s.decals = equals ? equalsDecals(ref) : footprintDecals(half ? 0.5f : 1.0f, away);
+    s.pointLight = clip || (equals && (contains(base, "-ddgi") || contains(base, "-rtrefl")));
+    s.appearAtUpdate = (base == "decal-appear" || clip) ? DecalValidation::AppearUpdate : -1;
+    s.clipScript = clip;
+    s.decals = clip ? clipDecals() : (equals ? equalsDecals(ref) : footprintDecals(half ? 0.5f : 1.0f, away));
 }
 
 // A lit, single-sided library material with a base colour (the route of addLitMaterial).
@@ -402,7 +416,7 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
             const u32 material = spec_.sphereDecalParameters
                                      ? addStageMaterial(scene, "decal-sphere-ref", {0.8f, 0.2f, 0.1f, 1.0f}, 0.35f, 0.0f, spec_.sphereClearcoat)
                                      : addStageMaterial(scene, "decal-sphere", {0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f, spec_.sphereClearcoat);
-            geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generateSphere(0.5f, 128, 64)), {0.0f, 1.2f, 0.0f}, identity, one, material));
+            geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generateSphere(0.5f, 128, 64)), spec_.sphereCentre, identity, one, material));
         }
         LightComponent sun;
         sun.type = LightType::Directional;
@@ -423,12 +437,27 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
 }
 
 void DecalValidation::update(float, ECS& ecs) {
-    // decal-mask-appear: frame-keyed, the 61st call (index 60) creates the decal, once.
+    // decal-mask-appear / decal-appear / decal-clip: frame-keyed, the 61st call (index 60) creates the decals, once.
     if (spec_.appearAtUpdate >= 0 && updates_ == spec_.appearAtUpdate && decals_.empty()) createDecals(ecs);
+    if (spec_.clipScript) clipStep(ecs); // F16 ticket 42
     ++updates_;
 }
 
-float DecalValidation::clipCentreX(i32) { return 0.0f; } // RED STUB (ticket 42 step 1)
+float DecalValidation::clipCentreX(i32 update) { return -1.0f + static_cast<float>(update - AppearUpdate) / 60.0f; }
+
+// F16 ticket 42: after its appearance decal-clip's centre moves +1/60 m along x per update (frame-keyed: about 3 pixels
+// per frame at 1280x720); the update ClipDestroyUpdate destroys the entity (frames 180-239 have no decal).
+void DecalValidation::clipStep(ECS& ecs) {
+    if (decals_.empty() || updates_ <= AppearUpdate) return;
+    if (updates_ >= ClipDestroyUpdate) {
+        for (const EntityID e : decals_) ecs.destroyEntity(e);
+        decals_.clear();
+        return;
+    }
+    TransformComponent& t = ecs.getComponent<TransformComponent>(decals_.front());
+    t.position.x = clipCentreX(updates_);
+    t.updateMatrix();
+}
 
 void DecalValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : decals_) ecs.destroyEntity(e);

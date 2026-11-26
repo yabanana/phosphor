@@ -4,21 +4,37 @@
 // code under test.
 #include "core/launch_options.h"
 #include "core/launch_options_f16.h"
+#include "null_texture_manager.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_layout.h"
 #include "renderer/decal_mask.h"
+#include "renderer/decal_math.h"
 #include "renderer/decal_probe.h"
+#include "renderer/decal_scene.h"
+#include "renderer/denoise_settings.h"
+#include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
+#include "renderer/reservoir.h"
+#include "renderer/scene_extract.h"
+#include "renderer/scene_store.h"
+#include "scene/camera.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 
 #include <doctest/doctest.h>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstring>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -368,4 +384,628 @@ TEST_CASE("F16 42: the decal bench lists decal-clip last") {
     CHECK(names[26] == "decal-clip");
     CHECK(DecalValidation::validScenario("decal-clip"));
     CHECK(isDecalBenchScenario("decal-clip"));
+}
+
+// ---- rigs, cameras and rays (local copies of the helpers of tests/test_decal_apply.cpp) ------------------------------------------
+
+namespace {
+
+// The engine's camera (Camera(radians(60), aspect, 0.05, 1000)), aimed as Engine::aimCamera.
+void aim(Camera& camera, glm::vec3 position, glm::vec3 dir) {
+    camera.setPosition(position);
+    camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
+    camera.updateMatrices();
+}
+
+std::array<float, 16> floatsOf(const glm::mat4& m) {
+    std::array<float, 16> out{};
+    for (size_t c = 0; c < 4; ++c)
+        for (size_t r = 0; r < 4; ++r) out[c * 4 + r] = m[static_cast<int>(c)][static_cast<int>(r)];
+    return out;
+}
+
+// A bench set up on a CPU scene, its decal table extracted as the engine does.
+struct Rig {
+    GpuScene                 scene;
+    ECS                      ecs;
+    SceneStore               store;
+    test::NullTextureManager textures;
+    DecalValidation          bench;
+    DecalTable               table;
+
+    explicit Rig(const std::string& name) : bench(name) {
+        bench.setup(ecs, scene, textures);
+        resync();
+    }
+    void resync() {
+        store.sync(ecs, scene);
+        extractDecals(ecs, store, table);
+    }
+    void update(int calls) {
+        for (int i = 0; i < calls; ++i) {
+            bench.update(1.0f / 60.0f, ecs);
+            resync();
+        }
+    }
+};
+
+struct StandIn {
+    std::array<DecalTileRect, DECAL_MAX> rects{};
+    std::vector<u32>                     masks;
+    u32                                  counter = 0;
+};
+
+struct View {
+    std::array<float, 16> viewProjection{};
+    glm::dmat4            inverseViewProjection{1.0};
+    glm::dvec3            eye{0.0};
+    float                 nearPlane = 0.0f;
+    u32                   width = 0, height = 0;
+};
+
+View viewOf(const DecalValidation& bench, u32 width, u32 height) {
+    const CameraSetup setup = bench.getDefaultCamera();
+    Camera camera(glm::radians(60.0f), static_cast<float>(width) / static_cast<float>(height), 0.05f, 1000.0f);
+    aim(camera, setup.position, glm::normalize(setup.target - setup.position));
+    View v;
+    v.viewProjection = floatsOf(camera.getProjection() * camera.getView());
+    v.inverseViewProjection = glm::inverse(glm::dmat4(camera.getProjection() * camera.getView()));
+    v.eye = glm::dvec3(camera.getPosition());
+    v.nearPlane = camera.getNear();
+    v.width = width;
+    v.height = height;
+    return v;
+}
+
+StandIn standIn(const std::vector<GPUDecal>& rows, const View& v) {
+    StandIn s;
+    s.masks.assign(decalMaskWords(v.width, v.height), 0u);
+    decalMasksOnCpu(rows, v.viewProjection, v.width, v.height, false, s.rects, s.masks, s.counter);
+    return s;
+}
+
+constexpr u32 kTilesX = 80; // 1280 / 16
+constexpr u32 kTilesY = 45; // 720 / 16
+
+struct Ray {
+    glm::dvec3 origin, dir;
+};
+
+// The ray through the centre of pixel (x, y), double precision (the parameter t = 1 is the near plane, t > 1 lies beyond it).
+Ray pixelRay(const View& v, u32 x, u32 y) {
+    const double xNdc = 2.0 * (static_cast<double>(x) + 0.5) / static_cast<double>(v.width) - 1.0;
+    const double yNdc = 1.0 - 2.0 * (static_cast<double>(y) + 0.5) / static_cast<double>(v.height);
+    const glm::dvec4 q = v.inverseViewProjection * glm::dvec4(xNdc, yNdc, 1.0, 1.0);
+    const glm::dvec3 world = glm::dvec3(q) / q.w;
+    return {v.eye, world - v.eye};
+}
+
+// The stage planes: floor y = 0 (|x|, |z| <= 4) and wall z = -2 (|x| <= 4, 0 <= y <= 4).  plane 1 = floor, 2 = wall, 0 = none.
+struct PlaneHit {
+    u8         plane = 0;
+    double     t = 0.0;
+    glm::dvec3 point{0.0};
+};
+
+PlaneHit nearestPlane(const Ray& r) {
+    PlaneHit best;
+    if (r.dir.y != 0.0) {
+        const double t = -r.origin.y / r.dir.y;
+        const glm::dvec3 p = r.origin + t * r.dir;
+        if (t > 1.0 && std::abs(p.x) <= 4.0 && std::abs(p.z) <= 4.0) {
+            best.plane = 1;
+            best.t = t;
+            best.point = p;
+        }
+    }
+    if (r.dir.z != 0.0) {
+        const double t = (-2.0 - r.origin.z) / r.dir.z;
+        const glm::dvec3 p = r.origin + t * r.dir;
+        const bool onWall = t > 1.0 && std::abs(p.x) <= 4.0 && p.y >= 0.0 && p.y <= 4.0;
+        if (onWall && (best.plane == 0 || t < best.t)) {
+            best.plane = 2;
+            best.t = t;
+            best.point = p;
+        }
+    }
+    return best;
+}
+
+// The analytic sphere of decal-clip: centre (-2.0, 0.5, -0.5), radius 0.5.  The nearest hit beyond the near plane.
+bool hitSphere(const Ray& r, double& t) {
+    const glm::dvec3 centre(-2.0, 0.5, -0.5);
+    const double radius = 0.5;
+    const glm::dvec3 oc = r.origin - centre;
+    const double a = glm::dot(r.dir, r.dir);
+    const double b = 2.0 * glm::dot(r.dir, oc);
+    const double c = glm::dot(oc, oc) - radius * radius;
+    const double disc = b * b - 4.0 * a * c;
+    if (disc < 0.0) return false;
+    t = (-b - std::sqrt(disc)) / (2.0 * a);
+    return t > 1.0;
+}
+
+DecalVec3 floatPoint(const glm::dvec3& p) {
+    DecalVec3 out;
+    out.x = static_cast<float>(p.x);
+    out.y = static_cast<float>(p.y);
+    out.z = static_cast<float>(p.z);
+    return out;
+}
+
+// What shadeSurface derives from a featureless material record without textures: factor x texel 1.0, clamp, saturate and
+// mix(1, texel 1, occlusionStrength).
+DecalSurface shaderBase(const GPUMaterial& m) {
+    DecalSurface s;
+    s.r = m.baseColor[0] * 1.0f;
+    s.g = m.baseColor[1] * 1.0f;
+    s.b = m.baseColor[2] * 1.0f;
+    s.roughness = std::fmin(std::fmax(m.roughness * 1.0f, 0.04f), 1.0f);
+    s.metallic = std::fmin(std::fmax(m.metallic * 1.0f, 0.0f), 1.0f);
+    const float one = 1.0f, texel = 1.0f;
+    s.occlusion = one + (texel - one) * m.occlusionStrength; // mix(1, texel, strength)
+    return s;
+}
+
+GPUMaterial recordOf(const Rig& rig, const std::string& name) {
+    const std::optional<u32> index = rig.scene.findMaterial(name);
+    if (!index) throw std::logic_error("material not found in the rig: " + name);
+    return rig.store.materials()[*index];
+}
+
+u32 validInstances(const SceneStore& store) {
+    u32 n = 0;
+    for (const GPUInstance& i : store.instances()) n += (i.flags & INSTANCE_FLAG_VALID) != 0u ? 1u : 0u;
+    return n;
+}
+
+} // namespace
+
+// ---- C6: the rig ------------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 42: decal-clip declares the stage, the sphere, the point light and one scripted decal") {
+    CHECK_NOTHROW((void)DecalValidation("decal-clip"));
+    CHECK(DecalValidation::environmentRadiance("decal-clip") == 0.0f);
+    const DecalScenarioSpec s = DecalValidation::spec("decal-clip");
+    CHECK(s.stage);
+    CHECK(s.sphere);
+    CHECK(s.pointLight);
+    CHECK(s.clipScript);
+    CHECK_FALSE(s.sphereDecalParameters);
+    CHECK_FALSE(s.sphereClearcoat);
+    CHECK_FALSE(s.mirroredFloor);
+    CHECK(s.sphereCentre == glm::vec3(-2.0f, 0.5f, -0.5f));
+    CHECK(s.appearAtUpdate == 60);
+    CHECK(s.cameraPosition == glm::vec3(0.0f, 2.5f, 4.0f));
+    CHECK(s.cameraTarget == glm::vec3(0.0f, 0.5f, 0.0f));
+    CHECK(s.environment == 0.0f);
+    REQUIRE(s.decals.size() == 1);
+    const DecalRigDecal& d = s.decals[0];
+    CHECK(d.centre == glm::vec3(-1.0f, 0.0f, 0.6f));
+    CHECK(d.size == glm::vec3(1.0f, 1.0f, 0.6f));
+    const glm::quat expected = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    CHECK(d.rotation.w == expected.w);
+    CHECK(d.rotation.x == expected.x);
+    CHECK(d.rotation.y == expected.y);
+    CHECK(d.rotation.z == expected.z);
+    CHECK(d.component.baseColorFactor == glm::vec4(0.9f, 0.1f, 0.1f, 1.0f));
+    CHECK(d.component.roughness == 0.2f);
+    CHECK(d.component.metallic == 0.0f);
+    CHECK(d.component.channels == 5u);
+    CHECK(d.component.opacity == 1.0f);
+
+    const auto names = DecalValidation::scenarios();
+    REQUIRE(names.size() == 27);
+    for (size_t i = 0; i < 26; ++i) {
+        const std::string name(names[i]);
+        CAPTURE(name);
+        const DecalScenarioSpec other = DecalValidation::spec(name);
+        CHECK_FALSE(other.clipScript);
+        CHECK(other.sphereCentre == glm::vec3(0.0f, 1.2f, 0.0f));
+    }
+    CHECK(DecalValidation::clipCentreX(60) == -1.0f);
+    CHECK(DecalValidation::clipCentreX(120) == 0.0f);
+    CHECK(DecalValidation::ClipDestroyUpdate == 180);
+}
+
+TEST_CASE("F16 42: decal-clip through the real store: three instances, the sun and the point light") {
+    Rig rig("decal-clip");
+    CHECK(validInstances(rig.store) == 3u);
+    u32 sphereInstances = 0;
+    for (const GPUInstance& i : rig.store.instances()) {
+        if ((i.flags & INSTANCE_FLAG_VALID) == 0u) continue;
+        if (i.modelMatrix[12] == -2.0f && i.modelMatrix[13] == 0.5f && i.modelMatrix[14] == -0.5f) ++sphereInstances;
+    }
+    CHECK(sphereInstances == 1u);
+    std::vector<GPULight> lights;
+    extractLights(rig.ecs, lights);
+    u32 directional = 0, points = 0;
+    for (const GPULight& l : lights) {
+        directional += l.type == 0u ? 1u : 0u;
+        points += l.type == 1u ? 1u : 0u;
+        if (l.type == 0u) {
+            const glm::vec3 expected = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+            CHECK(std::abs(l.direction[0] - expected.x) <= 1e-6f);
+            CHECK(std::abs(l.direction[1] - expected.y) <= 1e-6f);
+            CHECK(std::abs(l.direction[2] - expected.z) <= 1e-6f);
+            CHECK(l.intensity == 3.0f);
+        } else {
+            CHECK(l.position[0] == 1.5f);
+            CHECK(l.position[1] == 2.0f);
+            CHECK(l.position[2] == 1.0f);
+            CHECK(l.intensity == 20.0f);
+            CHECK(l.range == 10.0f);
+        }
+    }
+    CHECK(directional == 1);
+    CHECK(points == 1);
+    CHECK(rig.store.featureUnion() == 0u);
+    const GPUMaterial grey = recordOf(rig, "decal-sphere");
+    CHECK(grey.baseColor[0] == 0.5f);
+    CHECK(grey.baseColor[1] == 0.5f);
+    CHECK(grey.baseColor[2] == 0.5f);
+    CHECK(grey.baseColor[3] == 1.0f);
+    CHECK(grey.roughness == 0.8f);
+}
+
+namespace {
+
+// Whether `p` (world) is inside the box of `row`.
+bool insideBox(const GPUDecal& row, float x, float y, float z) { return decalInside(decalLocal(row, pointAt(x, y, z))); }
+
+// The box of the decal at centre x `cx`: inside and outside points typed as offsets from the centre (cx, 0, 0.6): x half extent 0.5, world z
+// in [0.1, 1.1], world y in [-0.3, 0.3] (R_x(-90 deg) maps local y to world -z and local z to world y).
+void checkClipBox(const GPUDecal& row, float cx) {
+    CAPTURE(cx);
+    CHECK(insideBox(row, cx, 0.0f, 0.6f));
+    CHECK(insideBox(row, cx + 0.49f, 0.0f, 0.6f));
+    CHECK(insideBox(row, cx - 0.49f, 0.0f, 0.6f));
+    CHECK(insideBox(row, cx, 0.0f, 1.09f));
+    CHECK(insideBox(row, cx, 0.0f, 0.11f));
+    CHECK(insideBox(row, cx, 0.29f, 0.6f));
+    CHECK_FALSE(insideBox(row, cx + 0.51f, 0.0f, 0.6f));
+    CHECK_FALSE(insideBox(row, cx - 0.51f, 0.0f, 0.6f));
+    CHECK_FALSE(insideBox(row, cx, 0.0f, 1.11f));
+    CHECK_FALSE(insideBox(row, cx, 0.0f, 0.09f));
+    CHECK_FALSE(insideBox(row, cx, 0.31f, 0.6f));
+}
+
+} // namespace
+
+TEST_CASE("F16 42: the decal-clip script creates, moves and destroys the decal on frame-keyed updates") {
+    Rig rig("decal-clip");
+    CHECK(rig.table.rows.empty());
+    rig.update(60);
+    CHECK(rig.table.rows.empty());
+    rig.update(1); // 61 updates: frame 60
+    REQUIRE(rig.table.rows.size() == 1);
+    const GPUDecal first = rig.table.rows[0];
+    CHECK(first.flags == 5u);
+    CHECK(first.baseColor[0] == 0.9f);
+    CHECK(first.baseColor[1] == 0.1f);
+    CHECK(first.baseColor[2] == 0.1f);
+    CHECK(first.baseColor[3] == 1.0f);
+    CHECK(first.roughness == 0.2f);
+    CHECK(first.opacity == 1.0f);
+    CHECK(first.instanceSlot == 0xFFFFFFFFu);
+    checkClipBox(first, -1.0f);
+    rig.update(1); // 62 updates: frame 61
+    REQUIRE(rig.bench.decals().size() == 1);
+    CHECK(rig.ecs.getComponent<TransformComponent>(rig.bench.decals()[0]).position.x == DecalValidation::clipCentreX(61));
+    REQUIRE(rig.table.rows.size() == 1);
+    checkClipBox(rig.table.rows[0], DecalValidation::clipCentreX(61));
+    // Control: a point inside the box at frame 60 is outside the moved box (the motion is real).
+    CHECK(insideBox(first, -1.0f - 0.49f, 0.0f, 0.6f));
+    CHECK_FALSE(insideBox(rig.table.rows[0], -1.0f - 0.49f, 0.0f, 0.6f));
+    rig.update(118); // 180 updates: frame 179
+    REQUIRE(rig.table.rows.size() == 1);
+    checkClipBox(rig.table.rows[0], DecalValidation::clipCentreX(179));
+    rig.update(1); // 181 updates
+    CHECK(rig.table.rows.empty());
+    CHECK(rig.bench.decals().empty());
+    rig.update(59); // 240 updates
+    CHECK(rig.table.rows.empty());
+}
+
+// ---- C7: the key per pixel on the CPU ---------------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr u8 KindNone = 0;
+constexpr u8 KindWall = 1;
+constexpr u8 KindSphere = 2;
+constexpr u8 KindFloorOutside = 3;
+constexpr u8 KindFloorInside = 4;
+
+struct ClipFrame {
+    std::vector<u32> keys;        // the keyed key of each pixel (0 where nothing keyed)
+    std::vector<u8>  solidInside; // non-band floor pixels inside the decal footprint
+    GPUDecal         row{};
+    u64              inside = 0, sphere = 0;
+    u64              insideBad = 0, outsideBad = 0, otherBad = 0, plainBad = 0;
+};
+
+// A pixel is BAND when any of its 8 neighbours shows another class.
+bool isBand(const std::vector<u8>& kind, const View& v, u32 x, u32 y) {
+    const size_t index = static_cast<size_t>(y) * v.width + x;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const int nx = static_cast<int>(x) + dx, ny = static_cast<int>(y) + dy;
+            if (nx < 0 || ny < 0 || nx >= static_cast<int>(v.width) || ny >= static_cast<int>(v.height)) continue;
+            const size_t other = static_cast<size_t>(ny) * v.width + static_cast<size_t>(nx);
+            if (kind[other] != kind[index]) return true;
+        }
+    }
+    return false;
+}
+
+// `frame` is the frame index (the table of the rig is that of frame `frame`).
+ClipFrame analyseClip(const Rig& rig, const View& v, u32 frame) {
+    ClipFrame out;
+    REQUIRE(rig.table.rows.size() == 1);
+    out.row = rig.table.rows[0];
+    const size_t count = static_cast<size_t>(v.width) * v.height;
+    out.keys.assign(count, 0u);
+    out.solidInside.assign(count, 0);
+    std::vector<u8> kind(count, KindNone);
+    std::vector<DecalVec3> points(count);
+    const double cx = -1.0 + static_cast<double>(frame - 60u) / 60.0;
+    for (u32 y = 0; y < v.height; ++y) {
+        for (u32 x = 0; x < v.width; ++x) {
+            const size_t index = static_cast<size_t>(y) * v.width + x;
+            const Ray ray = pixelRay(v, x, y);
+            double ts = 0.0;
+            const bool onSphere = hitSphere(ray, ts);
+            const PlaneHit plane = nearestPlane(ray);
+            if (onSphere && (plane.plane == 0 || ts < plane.t)) {
+                kind[index] = KindSphere;
+                points[index] = floatPoint(ray.origin + ts * ray.dir);
+            } else if (plane.plane == 2) {
+                kind[index] = KindWall;
+                points[index] = floatPoint(plane.point);
+            } else if (plane.plane == 1) {
+                const bool in = std::abs(plane.point.x - cx) <= 0.5 && plane.point.z >= 0.1 && plane.point.z <= 1.1;
+                kind[index] = in ? KindFloorInside : KindFloorOutside;
+                points[index] = floatPoint(plane.point);
+            }
+        }
+    }
+    const StandIn s = standIn(rig.table.rows, v);
+    const DecalSurface base = shaderBase(recordOf(rig, "decal-stage"));
+    const u32 rowCount = static_cast<u32>(rig.table.rows.size());
+    const u32 expectedKey = decalKeyCombine(0u, decalRowKey(out.row, 0u));
+    for (u32 y = 0; y < v.height; ++y) {
+        for (u32 x = 0; x < v.width; ++x) {
+            const size_t index = static_cast<size_t>(y) * v.width + x;
+            if (kind[index] == KindNone) continue;
+            const DecalMaskPair mask = decalMaskAt(s.masks.data(), kTilesX, kTilesY, x, y);
+            const DecalApplyResult keyed = decalApplyConstant(rig.table.rows.data(), rowCount, mask, points[index], base, true);
+            const DecalApplyResult plain = decalApplyConstant(rig.table.rows.data(), rowCount, mask, points[index], base);
+            out.plainBad += (plain.key != 0u || plain.applied != keyed.applied || !sameSurface(plain.surface, keyed.surface)) ? 1u : 0u;
+            out.keys[index] = keyed.key;
+            if (kind[index] == KindSphere || kind[index] == KindWall) {
+                out.sphere += kind[index] == KindSphere ? 1u : 0u;
+                out.otherBad += (keyed.applied != 0u || keyed.key != 0u) ? 1u : 0u;
+                continue;
+            }
+            if (isBand(kind, v, x, y)) continue;
+            if (kind[index] == KindFloorOutside) {
+                out.outsideBad += (keyed.applied != 0u || keyed.key != 0u) ? 1u : 0u;
+                continue;
+            }
+            ++out.inside;
+            out.solidInside[index] = 1;
+            const bool colourOk = std::bit_cast<u32>(keyed.surface.r) == std::bit_cast<u32>(0.9f) &&
+                                  std::bit_cast<u32>(keyed.surface.g) == std::bit_cast<u32>(0.1f) &&
+                                  std::bit_cast<u32>(keyed.surface.b) == std::bit_cast<u32>(0.1f) &&
+                                  std::bit_cast<u32>(keyed.surface.roughness) == std::bit_cast<u32>(0.2f);
+            const bool restOk = std::bit_cast<u32>(keyed.surface.metallic) == std::bit_cast<u32>(base.metallic) &&
+                                std::bit_cast<u32>(keyed.surface.occlusion) == std::bit_cast<u32>(base.occlusion);
+            out.insideBad += (keyed.applied != 1u || keyed.key != expectedKey || keyed.key == 0u || !colourOk || !restOk) ? 1u : 0u;
+        }
+    }
+    return out;
+}
+
+constexpr std::array<u32, 4> kClipFrames{60u, 61u, 120u, 179u};
+
+// Frames 60, 61, 120 and 179 of decal-clip at 1280x720 with the engine camera (61, 62, 121 and 180 update calls), once.
+const std::array<ClipFrame, 4>& clipFrames() {
+    static const std::array<ClipFrame, 4> frames = [] {
+        Rig rig("decal-clip");
+        const View v = viewOf(rig.bench, 1280, 720);
+        std::array<ClipFrame, 4> out;
+        rig.update(61);
+        out[0] = analyseClip(rig, v, kClipFrames[0]);
+        rig.update(1);
+        out[1] = analyseClip(rig, v, kClipFrames[1]);
+        rig.update(59);
+        out[2] = analyseClip(rig, v, kClipFrames[2]);
+        rig.update(59);
+        out[3] = analyseClip(rig, v, kClipFrames[3]);
+        return out;
+    }();
+    return frames;
+}
+
+} // namespace
+
+TEST_CASE("F16 42: the decal key per pixel of decal-clip on the CPU") {
+    const std::array<ClipFrame, 4>& frames = clipFrames();
+    for (size_t i = 0; i < frames.size(); ++i) {
+        const ClipFrame& f = frames[i];
+        CAPTURE(kClipFrames[i]);
+        MESSAGE("decal-clip frame " << kClipFrames[i] << ": " << f.inside << " non-band inside pixels, " << f.sphere << " sphere pixels");
+        CHECK(f.inside > 0);
+        CHECK(f.sphere > 0);
+        CHECK(f.insideBad == 0);
+        CHECK(f.outsideBad == 0);
+        CHECK(f.otherBad == 0);
+        CHECK(f.plainBad == 0);
+    }
+    // Frames 60 -> 61: every pixel non-band inside at both has different keys (the full-footprint reset of a moving free decal).
+    u64 common = 0, same = 0;
+    for (size_t i = 0; i < frames[0].keys.size(); ++i) {
+        if (frames[0].solidInside[i] == 0 || frames[1].solidInside[i] == 0) continue;
+        ++common;
+        same += frames[0].keys[i] == frames[1].keys[i] ? 1u : 0u;
+    }
+    MESSAGE("decal-clip frames 60 / 61: " << common << " non-band inside pixels at both");
+    CHECK(common > 0);
+    CHECK(same == 0);
+    // Control: the key of a frame is not the key of its neighbour at a pixel inside both.
+    CHECK(frames[0].keys != frames[1].keys);
+}
+
+// ---- C8: the history tests through the real CPU twins -----------------------------------------------------------------------------------
+
+namespace {
+
+GPUDISurface equalGeometry(u32 revision) {
+    GPUDISurface s{};
+    s.valid = 1;
+    s.depth = 3.0f;
+    s.geometricNormal[1] = 1.0f;
+    s.shadingNormal[1] = 1.0f;
+    s.viewDirection[1] = 1.0f;
+    s.instanceSlot = 7;
+    s.instanceGeneration = 3;
+    s.roughness = 0.2f;
+    s.materialRevision = revision;
+    return s;
+}
+
+size_t firstInside(const ClipFrame& f) {
+    for (size_t i = 0; i < f.solidInside.size(); ++i)
+        if (f.solidInside[i] != 0) return i;
+    return f.solidInside.size();
+}
+
+DenoiseHistory historyOf(const GPUDISurface& s, const GPUDenoiseParams& p) {
+    const DenoiseHistory h = denoiseTemporal(s, glm::vec3(2.0f), {}, p, {}, {});
+    REQUIRE(h.valid);
+    return h;
+}
+
+constexpr float kDepthThreshold = 0.02f;
+constexpr float kNormalThreshold = 0.9f;
+
+} // namespace
+
+TEST_CASE("F16 42: the history twins reject a moving or appearing decal only with the key") {
+    const std::array<ClipFrame, 4>& frames = clipFrames();
+    const size_t i60 = firstInside(frames[0]);
+    const size_t i61 = firstInside(frames[1]);
+    REQUIRE(i60 < frames[0].keys.size());
+    REQUIRE(i61 < frames[1].keys.size());
+    const u32 key60 = frames[0].keys[i60];
+    const u32 key61 = frames[1].keys[i61];
+    REQUIRE(key60 != 0u);
+    REQUIRE(key61 != 0u);
+    const GPUDenoiseParams p = denoiseParameters(DenoiseSettings{}, 4, 4, DENOISE_SIGNAL_DI, 1, 2, 3, false);
+
+    // The B arm: the guide's word carries the key; frame 59 has no row (key 0).
+    const GPUDISurface b59 = equalGeometry(decalMaterialRevision(2u, 0u));
+    const GPUDISurface b60 = equalGeometry(decalMaterialRevision(2u, key60));
+    const GPUDISurface b61 = equalGeometry(decalMaterialRevision(2u, key61));
+    CHECK_FALSE(denoiseCompatible(b61, historyOf(b60, p), p)); // motion
+    CHECK_FALSE(denoiseCompatible(b60, historyOf(b59, p), p)); // appearance
+    CHECK_FALSE(di::compatible(b60, b61, kDepthThreshold, kNormalThreshold, true));
+    CHECK_FALSE(di::compatible(b59, b60, kDepthThreshold, kNormalThreshold, true));
+    // Control: the key acts on temporal reuse only.
+    CHECK(di::compatible(b60, b61, kDepthThreshold, kNormalThreshold, false));
+    CHECK(di::compatible(b59, b60, kDepthThreshold, kNormalThreshold, false));
+
+    // The A arm: the word is the epoch; both tests accept (what outcome A keeps, the probe's subject).
+    const GPUDISurface a59 = equalGeometry(decalMaterialRevision(2u, 0u));
+    const GPUDISurface a60 = equalGeometry(decalMaterialRevision(2u, 0u));
+    const GPUDISurface a61 = equalGeometry(decalMaterialRevision(2u, 0u));
+    CHECK(denoiseCompatible(a61, historyOf(a60, p), p));
+    CHECK(denoiseCompatible(a60, historyOf(a59, p), p));
+    CHECK(di::compatible(a60, a61, kDepthThreshold, kNormalThreshold, true));
+    CHECK(di::compatible(a59, a60, kDepthThreshold, kNormalThreshold, true));
+}
+
+TEST_CASE("F16 42: a static decal keeps its key across frames (decal-appear, frames 61 and 62)") {
+    Rig rig("decal-appear");
+    rig.update(62); // frame 61
+    REQUIRE(rig.table.rows.size() == 3);
+    const std::vector<GPUDecal> rows61 = rig.table.rows;
+    rig.update(1); // frame 62
+    REQUIRE(rig.table.rows.size() == 3);
+    const std::vector<GPUDecal> rows62 = rig.table.rows;
+    CHECK(std::memcmp(rows61.data(), rows62.data(), 3 * sizeof(GPUDecal)) == 0);
+    const DecalVec3 d1 = pointAt(0.3f, 0.0f, 0.4f);
+    const DecalMaskPair mask = maskOf(7u, 0u);
+    const DecalApplyResult k61 = decalApplyConstant(rows61.data(), 3u, mask, d1, kStageGrey, true);
+    const DecalApplyResult k62 = decalApplyConstant(rows62.data(), 3u, mask, d1, kStageGrey, true);
+    CHECK(k61.key != 0u);
+    CHECK(k62.key == k61.key);
+    const GPUDenoiseParams p = denoiseParameters(DenoiseSettings{}, 4, 4, DENOISE_SIGNAL_DI, 1, 2, 3, false);
+    const GPUDISurface s61 = equalGeometry(decalMaterialRevision(2u, k61.key));
+    const GPUDISurface s62 = equalGeometry(decalMaterialRevision(2u, k62.key));
+    CHECK(denoiseCompatible(s62, historyOf(s61, p), p));
+    CHECK(di::compatible(s61, s62, kDepthThreshold, kNormalThreshold, true));
+}
+
+// ---- C9: the stale copy through the rig -------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 42: the stale table of decal-clip lags the current one by one frame") {
+    Rig rig("decal-clip");
+    DecalStaleRows stale;
+    std::vector<std::vector<GPUDecal>> table, uploaded;
+    for (int frame = 0; frame <= 180; ++frame) {
+        rig.bench.update(1.0f / 60.0f, rig.ecs);
+        stale.remember(rig.table.rows); // the table of the previous frame, before it is rebuilt (DecalPasses::sync)
+        rig.resync();
+        table.push_back(rig.table.rows);
+        const std::span<const GPUDecal> rows = stale.rows();
+        uploaded.emplace_back(rows.begin(), rows.end());
+    }
+    const auto same = [](const std::vector<GPUDecal>& a, const std::vector<GPUDecal>& b) {
+        return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(GPUDecal)) == 0);
+    };
+    CHECK(table[60].size() == 1);
+    CHECK(uploaded[60].empty());
+    REQUIRE(uploaded[61].size() == 1);
+    CHECK(same(uploaded[61], table[60]));
+    CHECK_FALSE(same(uploaded[61], table[61])); // control: the stale row differs from the current one
+    CHECK(same(uploaded[120], table[119]));
+    CHECK(same(uploaded[179], table[178]));
+    CHECK(table[180].empty()); // presence: no pass, the stale decal is not shown
+    CHECK(same(uploaded[180], table[179]));
+}
+
+// ---- C10: the launcher accepts the frozen commands --------------------------------------------------------------------------------------
+
+namespace {
+
+void expectAccepted(std::vector<std::string> command, const std::string& label, u32 corrupt) {
+    command.emplace_back("--offscreen");
+    LaunchOptions o;
+    std::string error;
+    const bool ok = parseArgs(command, o, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK(ok);
+    CHECK(o.materialScene == "decal-clip");
+    CHECK(o.debugDecalsCorrupt == corrupt);
+}
+
+} // namespace
+
+TEST_CASE("F16 42: the launcher accepts every frozen command of the decal clip") {
+    const std::string clip = "decal-clip";
+    expectAccepted(clipCommand(clip, "custom", "1", {}), "decal-custom", DECAL_CORRUPT_NONE);
+    expectAccepted(clipCommand(clip, "off", "1", {}), "decal-raw", DECAL_CORRUPT_NONE);
+    expectAccepted(clipCommand(clip, "custom", "1", {"--debug-decals-corrupt", "stale"}), "decal-stale", DECAL_CORRUPT_STALE);
+    expectAccepted(clipCommand(clip, "custom", "1", {"--debug-decals-corrupt", "after-guides"}), "decal-after-guides", DECAL_CORRUPT_AFTER_GUIDES);
+    for (const u32 k : {0u, 15u, 63u})
+        expectAccepted(clipCommand(clip, "off", std::to_string(1000u + k), {"--reflection-samples", "8"}), "decal-control", DECAL_CORRUPT_NONE);
+    expectAccepted(unlitTemporalCommand(clip), "decal-clip-unlit-temporal", DECAL_CORRUPT_NONE);
+
+    // Control: 03's rule refuses stale with --decals off.
+    LaunchOptions o;
+    std::string error;
+    CHECK_FALSE(parseArgs(clipCommand(clip, "custom", "1", {"--debug-decals-corrupt", "stale", "--decals", "off"}), o, error));
 }

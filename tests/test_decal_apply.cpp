@@ -324,9 +324,9 @@ constexpr std::array<std::string_view, 22> kExpectedNames{"decal-mask-64",
 
 } // namespace
 
-TEST_CASE("F16 38b1: the decal bench lists the 26 names (38b1's 22 in order) and accepts the new ones") {
+TEST_CASE("F16 38b1: the decal bench lists the 27 names (38b1's 22 in order) and accepts the new ones") {
     const auto names = DecalValidation::scenarios();
-    CHECK(names.size() == 26); // F16 ticket 38b2: the four feature rigs follow (B8 checks them)
+    CHECK(names.size() == 27); // F16 tickets 38b2 / 42: the four feature rigs and decal-clip follow
     for (size_t i = 0; i < kExpectedNames.size() && i < names.size(); ++i) {
         CAPTURE(i);
         CHECK(names[i] == kExpectedNames[i]);
