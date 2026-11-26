@@ -5,6 +5,8 @@ depth-tie band uses; 31a — `particle_resim_cli` and the `particles-budget` rig
 Status: ready (round 3 corrected). Split of ticket 33 (directive N16): this part is the CPU reference, the normative appearance contract
 and the red keys; the engine raster is 33b.
 
+Orchestrator note (2026-11-26, brief 33a reviewed; binding): (1) the runner keys of PAR-4 / PAR-4b are DEFINED by this ticket (`tools/f16_keys/33a.py`, owner "33b", `ACTIVATES = []`) and stay PENDING until 33b activates them — 04's placeholders are owned by 33b; this ticket's acceptance item 3 (`--expect red`) is superseded: vacuous under the runner (a pending script key starts no backend), replaced by the backend's CPU cases of brief 33a1. (2) The rim band of PAR-4: "pixels within 1 px of any particle rim" becomes "the pixels whose square a drawn particle's rim circle crosses" (decision 12's "1-pixel band" read literally): |d - R| <= 1 would keep only 89.6 % of the dense fixture and void the gate; the crossed set is a strict subset of it on covered pixels. (3) The CLI dumps cannot feed the reference (no emitter / params words, no order file): engine-form CPU dumps are written by an export doctest. (4) The image and count commands carry `--particle-sort on` (32 is staged).
+
 Objective: `tools/f16_particles_reference.py`, written from the appearance contract below and never from the MSL, renders the read-back pool
 of a capture frame (analytic disc alpha at pixel centres, composited in the engine's draw order over the engine's `--particles off`
 background) and computes the PAR-4b reference count; its self-tests pass; the fixtures and keys exist and are red for the right reason

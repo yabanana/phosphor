@@ -12,6 +12,8 @@ directive R3): gated here, runner keys, thresholds verbatim. Directive S11: this
 moving light) and implements its `reseed` control; about one agent-day: the shader edits are two formulas and one switch, the clip is one
 group of the existing tool (most of the time is GPU time).
 
+Orchestrator note (2026-11-26, brief 33a reviewed; binding): the rim band of PAR-6 / PAR-7 is the crossed-pixel band of brief 33a's R7 ("the pixels whose square a drawn particle's rim circle crosses"), not |d - R| <= 1.
+
 Objective: with fog on, a particle carries the fog of its own distance, evaluated once per particle in the mesh stage (decision 05); with a
 soft-fade distance its opacity fades against the opaque depth copy; PAR-6 and PAR-7 hold against their references with failing controls;
 the particle clip of decision 04 item 5 (`clip-particles-light`, lit emitter under a moving light, native) passes the F13.6 thresholds
