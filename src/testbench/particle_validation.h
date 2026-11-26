@@ -45,6 +45,15 @@ namespace phosphor {
 // Two fields: ParticleRigSpec::bounceFloor / bounceMirror / bounceLit / createFrame, and `collide` for `particles-budget/collide=1`
 // (the budget emitter with EMITTER_FLAG_COLLIDE_DEPTH, thickness 0.25 m, restitution 0.5: the cost arm of ticket 34's band rotation).
 //
+// Ticket 33a (imageScenarios(), a third name list of the same bench, run only by script keys; no field): the image
+// rigs of PAR-4, static particles (BOX centre (0, 1.5, 0), rate 2 /s, lifetime 60 s, velocity 0, gravity 0, colour and
+// size constant over life) in front of the backdrop and under the camera of particles-budget, capacity 4096.
+//   particles-image-sparse  three emitters, half extent (2.5, 1.2, 1), radius 0.5 m, colours (4, 0.5, 0.5) /
+//                           (0.5, 3, 0.5) / (0.4, 0.6, 5), opacity 0.6 / 0.4 / 0.8, the third additive, seeds 21-23
+//                           (12 particles at step 120)
+//   particles-image-dense   four alpha emitters, half extent (2, 1, 1), radius 1.6 m, opacity 0.35, colours
+//                           (3, 1, 0.5) / (0.5, 2, 1) / (1, 0.5, 4) / (2, 2, 2), seeds 31-34 (16 particles at step 120)
+//
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
 
 /// One emitter of a rig: the component and the transform of its entity.

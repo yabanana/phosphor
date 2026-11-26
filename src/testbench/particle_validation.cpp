@@ -25,6 +25,7 @@ namespace {
 // The names are mirrored by tools/f16_keys/31a.py (tests/test_transparency_validation.cpp compares both).
 constexpr std::array<std::string_view, 3> kAll{"particles-pool", "particles-pool-late", "particles-budget"};
 constexpr std::array<std::string_view, 4> kCollision{"particles-bounce", "particles-bounce-lit", "particles-bounce-offscreen", "particles-bounce-late"}; // ticket 34 (not in scenarios(): script keys only)
+constexpr std::array<std::string_view, 2> kImage{"particles-image-sparse", "particles-image-dense"}; // ticket 33a (not in scenarios(): script keys only)
 
 constexpr u32 kPoolCapacity = 4096, kBudgetCapacity = 65536, kBigCapacity = 1048576;
 constexpr float kBudgetRate = 32768.0f, kBigRate = 524288.0f;
@@ -42,14 +43,16 @@ struct Parsed {
 // `name[/key=value...]`: `bg=1` and `n=1048576` on particles-budget only, each at most once, not both; `pause=1` on particles-pool only,
 // at most once (ticket 31b).
 // `orbit=1` on particles-pool only, at most once, combinable with `pause=1` (ticket 32).
+// The two image rigs of ticket 33a take no field.
 Parsed parse(std::string_view scenario) {
     Parsed out;
     const size_t slash = scenario.find('/');
     const std::string_view base = scenario.substr(0, slash);
     const auto it = std::find(kAll.begin(), kAll.end(), base);
     const auto jt = std::find(kCollision.begin(), kCollision.end(), base); // ticket 34
-    if (it == kAll.end() && jt == kCollision.end()) return out;
-    out.base = it != kAll.end() ? *it : *jt; // the stable view
+    const auto kt = std::find(kImage.begin(), kImage.end(), base); // ticket 33a
+    if (it == kAll.end() && jt == kCollision.end() && kt == kImage.end()) return out;
+    out.base = it != kAll.end() ? *it : jt != kCollision.end() ? *jt : *kt; // the stable view
     bool seenBg = false, seenN = false, seenPause = false;
     bool seenOrbit = false;
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
@@ -181,6 +184,41 @@ ParticleRigEmitter bounceEmitter(float x) {
     c.flags = EMITTER_FLAG_COLLIDE_DEPTH;
     return r;
 }
+// Ticket 33a: the static emitters of the image rigs (BOX centre (0, 1.5, 0), rate 2 /s, lifetime 60 s, no motion,
+// colour and size constant over life); sparse: three emitters of radius 0.5 m (the third additive), dense: four of
+// radius 1.6 m.
+std::vector<ParticleRigEmitter> imageEmitters(bool dense) {
+    constexpr std::array<std::array<float, 4>, 3> kSparse{
+        {{4.0f, 0.5f, 0.5f, 0.6f}, {0.5f, 3.0f, 0.5f, 0.4f}, {0.4f, 0.6f, 5.0f, 0.8f}}};
+    constexpr std::array<std::array<float, 4>, 4> kDense{
+        {{3.0f, 1.0f, 0.5f, 0.35f}, {0.5f, 2.0f, 1.0f, 0.35f}, {1.0f, 0.5f, 4.0f, 0.35f}, {2.0f, 2.0f, 2.0f, 0.35f}}};
+    const size_t count = dense ? kDense.size() : kSparse.size();
+    std::vector<ParticleRigEmitter> e(count);
+    for (size_t i = 0; i < count; ++i) {
+        ParticleRigEmitter& r = e[i];
+        r.position = {0.0f, 1.5f, 0.0f};
+        ParticleEmitterComponent& c = r.component;
+        c.shape = EMITTER_SHAPE_BOX;
+        c.shapeExtent = dense ? glm::vec3(2.0f, 1.0f, 1.0f) : glm::vec3(2.5f, 1.2f, 1.0f);
+        c.velocity = {0.0f, 0.0f, 0.0f};
+        c.spreadAngle = 0.0f;
+        c.rate = 2.0f;
+        c.lifetimeMin = 60.0f;
+        c.lifetimeMax = 60.0f;
+        c.gravityScale = 0.0f;
+        c.drag = 0.0f;
+        c.sizeStart = dense ? 1.6f : 0.5f;
+        c.sizeEnd = c.sizeStart;
+        c.speedJitter = 0.0f;
+        c.sizeJitter = 0.0f;
+        const std::array<float, 4>& k = dense ? kDense[i] : kSparse[i];
+        c.colorStart = {k[0], k[1], k[2], k[3]};
+        c.colorEnd = c.colorStart;
+        c.seed = static_cast<u32>((dense ? 31u : 21u) + i);
+        c.flags = !dense && i == 2 ? EMITTER_FLAG_ADDITIVE : 0u;
+    }
+    return e;
+}
 
 // One library material: unlit and opaque, lowered onto the emission path (lowerUnlit, as the glTF loader does for
 // KHR_materials_unlit); a local copy of the helper of transparency_validation.cpp.
@@ -251,7 +289,7 @@ EntityID addEmitterEntity(ECS& ecs, const ParticleRigEmitter& r) {
 bool ParticleValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
 std::span<const std::string_view> ParticleValidation::scenarios() { return kAll; }
 std::span<const std::string_view> ParticleValidation::collisionScenarios() { return kCollision; }
-std::span<const std::string_view> ParticleValidation::imageScenarios() { return {}; }
+std::span<const std::string_view> ParticleValidation::imageScenarios() { return kImage; }
 
 ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
@@ -288,6 +326,13 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
         s.bounceMirror = p.mirror;
         s.bounceLit = p.base == "particles-bounce-lit";
         if (p.base == "particles-bounce-late") s.createFrame = BounceLateFrame;
+    } else if (std::find(kImage.begin(), kImage.end(), p.base) != kImage.end()) {
+        // Ticket 33a: static particles in front of the backdrop of particles-budget, under its camera.
+        s.capacity = kPoolCapacity;
+        s.emitters = imageEmitters(p.base == "particles-image-dense");
+        s.cameraPosition = {0.0f, 1.5f, 6.0f};
+        s.cameraTarget = {0.0f, 1.5f, 0.0f};
+        s.backdrop = true;
     } else {
         s.capacity = kPoolCapacity;
         s.emitters = poolEmitters();
