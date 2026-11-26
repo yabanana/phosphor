@@ -6,12 +6,13 @@ The shader hook of ticket 38b1 exists only in a NEW module, shaders/material_pas
 before it includes shaders/visibility_resolve.metal in namespace phx_decal.  This test proves the structure with the compiler's
 preprocessor only (`xcrun metal -E -P`):
 
-  1  visibility_resolve.metal preprocessed without and with -DPHOSPHOR_DECAL_MODULE=1 differs by ADDED_HUNKS pure-addition hunks;
+  1  visibility_resolve.metal preprocessed without and with -DPHOSPHOR_DECAL_MODULE=1 differs by ADDED_HUNKS added and CHANGED_HUNKS changed hunks;
   2  every other module of cmake/App.cmake (with its flags, and in the hot-reload-probe and shader-log builds) contains no decal code;
   3  the decal module itself contains the namespace and the hook call;
   4  the hunk parser flags a change and a deletion.
   5  (ticket 38b2, class ExactDecalModuleText) the exact-decal module shaders/material_passes_exact_decals.metal: its flag in cmake/App.cmake,
-     the #error without the safe maths mode, the namespace and the hook, and its difference from the exact module (additions only).
+     the #error without the safe maths mode, the namespace and the hook, and its difference from the exact module (no deleted line).
+  6  (ticket 42, class HistoryKeyText) the history key: only the two decal modules fold it into the guide's material revision.
 """
 import concurrent.futures
 import re
@@ -25,8 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SHADERS = ROOT / 'shaders'
 GENERATED = ''  # set from the first argument
 
-ADDED_HUNKS = 5  # 40 and 42 change this line
-CHANGED_HUNKS = 0  # 42's #ifdef / #else blocks change this line
+ADDED_HUNKS = 6  # 38b1's five blocks and 42's ShadingResult member (40 changes this line)
+CHANGED_HUNKS = 1  # 42's #ifdef / #else guide line (visibility_resolve.metal)
 
 # The flags of cmake/App.cmake (PHOSPHOR_METAL_EXTRA_FLAGS_<module>) and of its two other libraries.
 EXACT_FLAGS = ['-fmetal-math-mode=safe', '-DPHOSPHOR_EXACT_MODULE=1', '-Wno-modules-import-nested-redundant']
@@ -99,7 +100,7 @@ class DecalModuleText(unittest.TestCase):
             self.assertEqual(changed, CHANGED_HUNKS)
             self.assertEqual(out.count('applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);'), 1)
             self.assertEqual(out.count('surface.instanceSlot = candidate.slot;'), 2)
-            self.assertEqual(out.count('static void applyDecalParameters('), 1)
+            self.assertEqual(out.count('static uint applyDecalParameters('), 1)
 
     def test_no_other_module_has_decal_code(self):
         modules = cmake_modules()
@@ -210,6 +211,83 @@ class ExactDecalModuleText(unittest.TestCase):
             text = preprocessed(self.MODULE, exact_decal_flags() + flags)
             self.assertEqual(text.count(HOOK_CALL), 1, library)
             self.assertEqual(text.count('namespace phx_exact_decal'), 1, library)
+
+
+KEY_LINE = ('guide.materialRevision=decalMaterialRevision(di.historyEpoch,value.decalKey);'
+            'guide.instanceSlot=candidate.slot;')
+BASE_LINE = 'guide.materialRevision=di.historyEpoch;guide.instanceSlot=candidate.slot;'
+KEY_NAMES = ['decalKey', 'decalRowKey', 'decalKeyCombine', 'decalMaterialRevision', 'DECAL_FRAME_FLAG_HISTORY_KEY']
+
+
+def changed_pairs(diff_text):
+    """The (old, new) line pairs of the `c` hunks of a normal-format diff: a one-line hunk `NcM` gives the `< ` and `> ` lines
+    without their prefix, any other `c` hunk gives (None, None)."""
+    lines = diff_text.splitlines()
+    pairs = []
+    i = 0
+    while i < len(lines):
+        m = HUNK.match(lines[i])
+        i += 1
+        if not m or m.group(3) != 'c':
+            continue
+        one_line = m.group(2) is None and m.group(5) is None
+        if one_line and i + 2 < len(lines) and lines[i].startswith('< ') and lines[i + 1] == '---' and lines[i + 2].startswith('> '):
+            pairs.append((lines[i][2:], lines[i + 2][2:]))
+            i += 3
+        else:
+            pairs.append((None, None))
+    return pairs
+
+
+class HistoryKeyText(unittest.TestCase):
+    def test_existing_modules_keep_the_base_line_and_name_no_key_symbol(self):
+        jobs = [('material_passes.metal', flags) for flags in LIBRARY_FLAGS.values()]
+        jobs += [('material_passes_exact.metal', EXACT_FLAGS + flags) for flags in LIBRARY_FLAGS.values()]
+
+        def one(job):
+            module, flags = job
+            text = preprocessed(module, flags)
+            return module, flags, text.count(BASE_LINE), [name for name in KEY_NAMES if name in text]
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(one, jobs))
+        self.assertEqual(len(results), 6)
+        for module, flags, base_count, names in results:
+            self.assertEqual(base_count, 1, '%s %s: the base guide line' % (module, flags))
+            self.assertEqual(names, [], '%s %s names a key symbol' % (module, flags))
+
+    def test_decal_modules_fold_the_key(self):
+        for module, flags in (('material_passes_decals.metal', []), ('material_passes_exact_decals.metal', exact_decal_flags())):
+            text = preprocessed(module, flags)
+            self.assertEqual(text.count(KEY_LINE), 1, module)
+            self.assertEqual(text.count(BASE_LINE), 0, module)
+            self.assertEqual(text.count('out.decalKey = applyDecalParameters('), 1, module)
+            self.assertEqual(text.count('uint decalKey = 0u;'), 1, module)
+            self.assertEqual(text.count('static uint applyDecalParameters('), 1, module)
+
+    def test_the_guide_line_is_the_only_changed_hunk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain, decal = Path(tmp) / 'plain.i', Path(tmp) / 'decal.i'
+            source = SHADERS / 'visibility_resolve.metal'
+            preprocess(source, [], plain)
+            preprocess(source, ['-DPHOSPHOR_DECAL_MODULE=1'], decal)
+            pairs = changed_pairs(diff_b(plain, decal)[1])
+        self.assertEqual(len(pairs), CHANGED_HUNKS)
+        old, new = pairs[0]
+        self.assertIsNotNone(old)
+        self.assertIn(BASE_LINE, old)
+        self.assertEqual(old.strip().replace(BASE_LINE, KEY_LINE, 1), new.strip(), 'only the first statement differs')
+
+    def test_changed_pairs_parser(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base, one, inserted, two = (Path(tmp) / n for n in ('base', 'one', 'inserted', 'two'))
+            base.write_text('a\nb\nc\n')
+            one.write_text('a\nz\nc\n')
+            inserted.write_text('a\nb\nx\nc\n')
+            two.write_text('a\ny\nz\n')
+            self.assertEqual(changed_pairs(diff_b(base, one)[1]), [('b', 'z')])
+            self.assertEqual(changed_pairs(diff_b(base, inserted)[1]), [])
+            self.assertEqual(changed_pairs(diff_b(base, two)[1]), [(None, None)])
 
 
 if __name__ == '__main__':

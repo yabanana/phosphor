@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -1241,7 +1242,7 @@ TEST_CASE("F16 42: the scanner finds a body by brace depth, skipping comments an
 TEST_CASE("F16 42: decal_passes.cpp keeps the stale copy before the rebuild and uploads the chosen rows (C11 d)") {
     const std::string kPassesGood = passesGood();
     CHECK(passesProblems(kPassesGood, true).empty());
-    const std::vector<std::string> real = passesProblems(readSource("src/platform/metal/decal_passes.cpp"), false);
+    const std::vector<std::string> real = passesProblems(readSource("src/platform/metal/decal_passes.cpp"), true);
     CHECK(real.empty());
     for (const std::string& p : real) MESSAGE(p);
     // Canaries.
@@ -1262,7 +1263,7 @@ TEST_CASE("F16 42: decal_passes.cpp keeps the stale copy before the rebuild and 
 TEST_CASE("F16 42: engine_f16_decals.cpp sets the stale flag before the pass is built (C11 e)") {
     const std::string kLaneGood = laneGood();
     CHECK(laneProblems(kLaneGood, true).empty());
-    const std::vector<std::string> real = laneProblems(readSource("src/app/engine_f16_decals.cpp"), false);
+    const std::vector<std::string> real = laneProblems(readSource("src/app/engine_f16_decals.cpp"), true);
     CHECK(real.empty());
     for (const std::string& p : real) MESSAGE(p);
     // Canary: the historyKey statement after the early return.
@@ -1272,4 +1273,265 @@ TEST_CASE("F16 42: engine_f16_decals.cpp sets the stale flag before the pass is 
     const std::string lateStale = replaced(replaced(kLaneGood, "    config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE;\n", ""),
                                            "config);\n}\n", "config);\n    config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE;\n}\n");
     CHECK_FALSE(laneProblems(lateStale, true).empty());
+}
+
+// ---- C11 (a)-(c): the shader edits ------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::vector<std::string> splitLines(const std::string& text) {
+    std::vector<std::string> lines;
+    std::string line;
+    for (const char c : text) {
+        if (c == '\n') {
+            lines.push_back(line);
+            line.clear();
+        } else {
+            line += c;
+        }
+    }
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
+
+std::string trimRight(std::string s) {
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
+    return s;
+}
+
+std::string trimLeft(const std::string& s) {
+    const size_t first = s.find_first_not_of(" \t");
+    return first == std::string::npos ? std::string() : s.substr(first);
+}
+
+bool startsWith(const std::string& text, const std::string& prefix) { return text.rfind(prefix, 0) == 0; }
+
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+// A whole-word occurrence count.
+size_t wordCount(const std::string& code, const std::string& word) {
+    size_t n = 0;
+    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
+        if (at > 0 && isIdentChar(code[at - 1])) continue;
+        const size_t end = at + word.size();
+        if (end < code.size() && isIdentChar(code[end])) continue;
+        ++n;
+    }
+    return n;
+}
+
+size_t countOf(const std::string& text, std::string_view part) {
+    size_t n = 0;
+    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
+    return n;
+}
+
+// The lines of `text` without comments (preprocessor lines kept), blank lines dropped, each trimmed.
+std::vector<std::string> codeLines(const std::string& text) {
+    std::string stripped;
+    size_t i = 0;
+    while (i < text.size()) {
+        const size_t next = skipNonCode(text, i);
+        if (next == i) {
+            stripped += text[i];
+            ++i;
+        } else if (text[i] == '"' || text[i] == '\'') {
+            stripped.append(text, i, next - i); // literals stay
+            i = next;
+        } else {
+            stripped += ' ';
+            i = next;
+        }
+    }
+    std::vector<std::string> out;
+    for (const std::string& line : splitLines(stripped)) {
+        const std::string t = trimRight(trimLeft(line));
+        if (!t.empty()) out.push_back(t);
+    }
+    return out;
+}
+
+// A block runs from an `#ifdef PHOSPHOR_DECAL_MODULE` line to its `#endif` (an `#else` inside belongs to it, a nested #if is counted).
+struct DecalBlocks {
+    std::vector<std::string> blocks;  // the lines of each block joined by '\n'
+    std::vector<std::string> outside; // every line outside the blocks
+    bool                     balanced = true;
+};
+
+DecalBlocks scanDecalBlocks(const std::string& text) {
+    DecalBlocks out;
+    std::string current;
+    int depth = 0;
+    bool inside = false;
+    for (const std::string& raw : splitLines(text)) {
+        const std::string line = trimRight(raw);
+        const std::string t = trimLeft(line);
+        if (!inside) {
+            if (startsWith(t, "#ifdef PHOSPHOR_DECAL_MODULE")) {
+                inside = true;
+                depth = 1;
+                current = line;
+            } else {
+                out.outside.push_back(line);
+            }
+            continue;
+        }
+        current += '\n';
+        current += line;
+        if (startsWith(t, "#if")) {
+            ++depth;
+        } else if (startsWith(t, "#endif")) {
+            --depth;
+            if (depth == 0) {
+                out.blocks.push_back(current);
+                inside = false;
+            }
+        }
+    }
+    out.balanced = !inside;
+    return out;
+}
+
+// The code lines (comments removed, preprocessor lines kept) outside every block.
+std::vector<std::string> outsideCode(const DecalBlocks& scan) {
+    std::string joined;
+    for (const std::string& line : scan.outside) {
+        joined += line;
+        joined += '\n';
+    }
+    return codeLines(joined);
+}
+
+bool outsideNames(const DecalBlocks& scan, const std::vector<std::string>& words) {
+    for (const std::string& line : outsideCode(scan))
+        for (const std::string& word : words)
+            if (wordCount(line, word) != 0) return true;
+    return false;
+}
+
+size_t blockCount(const DecalBlocks& scan, std::string_view text) {
+    return static_cast<size_t>(std::count_if(scan.blocks.begin(), scan.blocks.end(), [&](const std::string& block) { return std::string_view(block) == text; }));
+}
+
+// The base guide line of visibility_resolve.metal, the full line.
+constexpr std::string_view kBaseGuideLine =
+    "    guide.materialRevision=di.historyEpoch;guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;"
+    "guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);";
+// Item 7 (c)'s block, exactly.
+constexpr std::string_view kGuideBlock =
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the guide's material revision carries the decal key (decal module only)\n"
+    "    guide.materialRevision=decalMaterialRevision(di.historyEpoch,value.decalKey);guide.instanceSlot=candidate.slot;"
+    "guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);\n"
+    "#else\n"
+    "    guide.materialRevision=di.historyEpoch;guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;"
+    "guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);\n"
+    "#endif";
+// Item 7 (a)'s block and item 7 (b)'s block, exactly.
+constexpr std::string_view kMemberBlock =
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the decal history key of the pixel (decal module only; 0 without a keyed row)\n"
+    "    uint decalKey = 0u;\n"
+    "#endif";
+constexpr std::string_view kCallBlock =
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
+    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);\n"
+    "#endif";
+
+bool offsetInBody(const std::string& text, const Range& body, std::string_view part) {
+    const size_t at = text.find(part);
+    return body.found && at != std::string::npos && at > body.begin && at < body.end;
+}
+
+// (a) a visibility_resolve.metal text; empty = fine.
+std::vector<std::string> guideProblems(const std::string& text) {
+    std::vector<std::string> found;
+    const DecalBlocks scan = scanDecalBlocks(text);
+    if (!scan.balanced) found.emplace_back("a block has no #endif");
+    if (blockCount(scan, kGuideBlock) != 1) found.emplace_back("the guide block is not found exactly once");
+    const std::vector<std::string> lines = splitLines(std::string(kGuideBlock));
+    if (lines.size() != 5 || trimRight(lines[3]) != kBaseGuideLine) found.emplace_back("the #else line is not the base line");
+    if (countOf(text, kBaseGuideLine) != 1) found.emplace_back("the base line does not occur exactly once");
+    if (!offsetInBody(text, bodyOf(text, "kernel void material_lighting_guides("), kGuideBlock)) found.emplace_back("the block is outside material_lighting_guides");
+    if (outsideNames(scan, {"decalKey", "decalMaterialRevision"})) found.emplace_back("a key name outside the blocks");
+    return found;
+}
+
+// (b) a material_shading.h text.
+std::vector<std::string> shadingKeyProblems(const std::string& text) {
+    std::vector<std::string> found;
+    const DecalBlocks scan = scanDecalBlocks(text);
+    if (!scan.balanced) found.emplace_back("a block has no #endif");
+    if (countOf(text, kMemberBlock) != 1 || blockCount(scan, kMemberBlock) != 1) found.emplace_back("the member block is not found exactly once");
+    if (!offsetInBody(text, bodyOf(text, "struct ShadingResult"), kMemberBlock)) found.emplace_back("the member block is outside struct ShadingResult");
+    if (blockCount(scan, kCallBlock) != 1) found.emplace_back("block 3 is not item 7 (b)'s statement");
+    if (outsideNames(scan, {"decalKey"})) found.emplace_back("decalKey outside the blocks");
+    return found;
+}
+
+// (c) a decal_hook.h text.
+std::vector<std::string> hookKeyProblems(const std::string& text) {
+    std::vector<std::string> found;
+    if (countOf(text, "static uint applyDecalParameters(") != 1) found.emplace_back("the signature");
+    const std::vector<std::string> body = hostLines(text, bodyOf(text, "static uint applyDecalParameters("));
+    if (countLine(body, "return r.key;") != 1) found.emplace_back("return r.key;");
+    // A bare `return;` on a line of its own or as the body of an `if (...)` on one line (squashed: `...)return;`).
+    const size_t bare = static_cast<size_t>(std::count_if(body.begin(), body.end(), [](const std::string& l) {
+        return l == "return;" || (l.size() > 8 && l.compare(l.size() - 8, 8, ")return;") == 0);
+    }));
+    if (bare != 0) found.emplace_back("a bare return;");
+    const std::string call = squashed("decalApplyConstant(f.decals, f.count, mask, p, s, keyed)");
+    const size_t calls = static_cast<size_t>(std::count_if(body.begin(), body.end(), [&](const std::string& l) { return l.find(call) != std::string::npos; }));
+    if (calls != 1) found.emplace_back("the keyed call");
+    const std::string flag = "DECAL_FRAME_FLAG_HISTORY_KEY";
+    const size_t flags = static_cast<size_t>(std::count_if(body.begin(), body.end(), [&](const std::string& l) { return l.find(flag) != std::string::npos; }));
+    if (flags != 1) found.emplace_back("the frame flag");
+    return found;
+}
+
+std::string guideFile(std::string_view block, std::string_view other) {
+    return cat({"kernel void material_lighting_guides(constant int& a [[buffer(0)]]) {\n    int x = 0;\n", block, "\n    output[index] = guide;\n}\n",
+                "kernel void other(int b) {\n", other, "\n}\n"});
+}
+
+} // namespace
+
+TEST_CASE("F16 42: visibility_resolve.metal has the guide block, and the base line stays once (C11 a)") {
+    const std::vector<std::string> real = guideProblems(readSource("shaders/visibility_resolve.metal"));
+    CHECK(real.empty());
+    for (const std::string& p : real) MESSAGE(p);
+    CHECK(guideProblems(guideFile(kGuideBlock, "")).empty());
+    // Canaries.
+    const std::string epochXor = replaced(std::string(kGuideBlock), "#else\n    guide.materialRevision=di.historyEpoch;", "#else\n    guide.materialRevision=di.historyEpoch^1u;");
+    CHECK_FALSE(guideProblems(guideFile(epochXor, "")).empty());
+    const std::string keyedOutside = "    guide.materialRevision=decalMaterialRevision(di.historyEpoch,value.decalKey);guide.instanceSlot=candidate.slot;";
+    CHECK_FALSE(guideProblems(guideFile(keyedOutside, "")).empty());
+    const std::string unterminated = replaced(std::string(kGuideBlock), "\n#endif", "");
+    CHECK_FALSE(guideProblems(guideFile(unterminated, "")).empty());
+    CHECK_FALSE(guideProblems(guideFile(kGuideBlock, kBaseGuideLine)).empty()); // the base line duplicated after the block
+    CHECK_FALSE(guideProblems(guideFile("", kGuideBlock)).empty());            // the block moved into another function body
+}
+
+TEST_CASE("F16 42: material_shading.h has the ShadingResult member block and block 3's statement (C11 b)") {
+    const std::vector<std::string> real = shadingKeyProblems(readSource("shaders/material_shading.h"));
+    CHECK(real.empty());
+    for (const std::string& p : real) MESSAGE(p);
+    const std::string good = cat({"struct ShadingResult {\n    float a;\n", kMemberBlock, "\n};\nvoid f() {\n", kCallBlock, "\n}\n"});
+    CHECK(shadingKeyProblems(good).empty());
+    // Canaries: a nested struct before the block is still found; the block after the struct's `};`; the member without its #ifdef.
+    const std::string nested = cat({"struct ShadingResult {\n    struct Inner { uint x; };\n    Inner i;\n", kMemberBlock, "\n};\nvoid f() {\n", kCallBlock, "\n}\n"});
+    CHECK(shadingKeyProblems(nested).empty());
+    const std::string after = cat({"struct ShadingResult {\n    float a;\n};\n", kMemberBlock, "\nvoid f() {\n", kCallBlock, "\n}\n"});
+    CHECK_FALSE(shadingKeyProblems(after).empty());
+    const std::string bare = cat({"struct ShadingResult {\n    float a;\n    uint decalKey = 0u;\n};\nvoid f() {\n", kCallBlock, "\n}\n"});
+    CHECK_FALSE(shadingKeyProblems(bare).empty());
+}
+
+TEST_CASE("F16 42: decal_hook.h returns the key through the keyed call (C11 c)") {
+    const std::vector<std::string> real = hookKeyProblems(readSource("shaders/decal_hook.h"));
+    CHECK(real.empty());
+    for (const std::string& p : real) MESSAGE(p);
+    const std::string good = "static uint applyDecalParameters(int a) {\n    if (a) return 0u;\n    const bool keyed = (f.flags & DECAL_FRAME_FLAG_HISTORY_KEY) != 0u;\n"
+                             "    const DecalApplyResult r = decalApplyConstant(f.decals, f.count, mask, p, s, keyed);\n    return r.key;\n}\n";
+    CHECK(hookKeyProblems(good).empty());
+    CHECK_FALSE(hookKeyProblems(replaced(good, "return 0u;", "return;")).empty());
+    CHECK_FALSE(hookKeyProblems(replaced(good, "mask, p, s, keyed)", "mask, p, s)")).empty());
 }

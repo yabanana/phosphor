@@ -47,13 +47,16 @@ void Engine::initF16Decals() {
     // Only on the visibility path without a graph scenario, with `--decals on` and neither option that owns the shading of the
     // surface (03's report reasons "forward path", "off", "tile resolve", "adaptive shading"); nothing is allocated or requested here.
     const bool classNoMarker = decalClassNoMarker(std::getenv(kDecalClassNoMarkerDiagnostic), options_); // F16 ticket 38b2: test-only control; a misuse throws before anything is built (main prints the [ERROR] Fatal line)
+    const bool historyKey = decalHistoryKeyDiagnostic(std::getenv(kDecalHistoryKeyDiagnostic), options_); // F16 ticket 42: outcome B under test; a misuse throws before anything is built
     if (!visibility_ || scenario_ || !options_.decals || options_.tileResolve || options_.adaptiveShading) return;
     DecalPasses::Config config;
     config.debugDecals = options_.debugDecals;
     config.corruptMask = options_.debugDecalsCorrupt == DECAL_CORRUPT_MASK;
     config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE; // F16 ticket 42
+    config.historyKey = historyKey; // F16 ticket 42
     decals_ = std::make_unique<DecalPasses>(*context_, *pipelines_, *renderer_, config);
     visibility_->setDecalClassNoMarker(classNoMarker);
+    if (historyKey) LOG_INFO("Decals: the history key of ticket 42 is on (PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1)");
 }
 
 void Engine::loadF16Decals() {

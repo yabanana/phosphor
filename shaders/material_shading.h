@@ -77,6 +77,9 @@ struct ShadingResult {
     // zero for base materials and whenever kMaterialFeatures has no resolved feature.  One source for the
     // visibility resolve, the guide kernel and the indexed receivers.
     LobeParams lobes;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the decal history key of the pixel (decal module only; 0 without a keyed row)
+    uint decalKey = 0u;
+#endif
 };
 
 // --- BRDF --------------------------------------------------------------------
@@ -815,7 +818,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         }
     }
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)
-    if (kDecals != 0u && in.instanceSlot != ~0u) applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);
+    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);
 #endif
 
     // F15.1: KHR_materials_ior + KHR_materials_specular.  Compiled only when the scene's feature
