@@ -428,6 +428,8 @@ void DecalValidation::update(float, ECS& ecs) {
     ++updates_;
 }
 
+float DecalValidation::clipCentreX(i32) { return 0.0f; } // RED STUB (ticket 42 step 1)
+
 void DecalValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : decals_) ecs.destroyEntity(e);
     for (EntityID e : geometry_) ecs.destroyEntity(e);

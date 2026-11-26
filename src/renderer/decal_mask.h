@@ -60,6 +60,7 @@ struct DecalFrameInputs {
     u32                  count = 0, width = 0, height = 0;
     float                mipBias = 0.0f;
     bool                 corruptMask = false;
+    bool                 historyKey = false; // F16 ticket 42: GPUDecalFrame::flags bit 1 (DECAL_FRAME_FLAG_HISTORY_KEY)
     std::array<float, 16> viewProjection{};
 };
 

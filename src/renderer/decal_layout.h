@@ -39,6 +39,7 @@ PHOSPHOR_GPU_CONSTANT u32 DECAL_COUNTER_WORDS = 4;
 
 // --- GPUDecalFrame::flags ----------------------------------------------------------------------------------------
 PHOSPHOR_GPU_CONSTANT u32 DECAL_FRAME_FLAG_CORRUPT_MASK = 1; // bit 0: --debug-decals-corrupt mask
+PHOSPHOR_GPU_CONSTANT u32 DECAL_FRAME_FLAG_HISTORY_KEY = 2;  // bit 1: PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 (ticket 42)
 
 PHOSPHOR_STATIC_ASSERT(DECAL_MASK_WORDS == 2, "the mask kernels write a low and a high word per tile");
 

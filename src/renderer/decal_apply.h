@@ -17,6 +17,7 @@
 // without decals.
 // ---------------------------------------------------------------------------
 
+#include "renderer/decal_layout.h"
 #include "renderer/decal_math.h"
 #include "renderer/gpu_types.h"
 #ifdef __METAL_VERSION__
@@ -24,6 +25,7 @@
 #define DECAL_APPLY_DEV device
 #define DECAL_APPLY_CTZ(x) metal::ctz(x)
 #define DECAL_APPLY_CLAMP(x, lo, hi) metal::clamp((x), (lo), (hi))
+#define DECAL_APPLY_BITS(x) as_type<u32>(x)
 #else
 #include <bit>
 #include <cmath>
@@ -31,6 +33,7 @@
 #define DECAL_APPLY_DEV
 #define DECAL_APPLY_CTZ(x) static_cast<u32>(std::countr_zero(x))
 #define DECAL_APPLY_CLAMP(x, lo, hi) std::fmin(std::fmax((x), (lo)), (hi))
+#define DECAL_APPLY_BITS(x) std::bit_cast<u32>(x)
 #endif
 namespace phosphor {
 /// The channels this ticket applies (colour, roughness, metallic, occlusion).
@@ -45,7 +48,16 @@ struct DecalSurface {
 struct DecalApplyResult {
     DecalSurface surface;
     u32          applied;
+    u32          key; // F16 ticket 42: the pixel's decal history key (0: no keyed row)
 };
+// RED STUBS (ticket 42 step 1): the key maths arrives in step 2.
+PHOSPHOR_GPU_CONSTANT u32 DECAL_KEY_BASIS = 2166136261u; // FNV-1a offset basis
+PHOSPHOR_GPU_CONSTANT u32 DECAL_KEY_PRIME = 16777619u;   // FNV-1a prime
+DECAL_APPLY_FN u32 decalKeyStep(u32, u32) { return 0u; }
+DECAL_APPLY_FN u32 decalKeyFinal(u32) { return 0u; }
+DECAL_APPLY_FN u32 decalRowKey(const DECAL_APPLY_DEV GPUDecal&, u32) { return 0u; }
+DECAL_APPLY_FN u32 decalKeyCombine(u32, u32) { return 0u; }
+DECAL_APPLY_FN u32 decalMaterialRevision(u32, u32) { return 0u; }
 /// One row blended over `s` (the channels of `d.flags` only).
 DECAL_APPLY_FN DecalSurface decalBlendRow(const DECAL_APPLY_DEV GPUDecal& d, DecalSurface s) {
     PHOSPHOR_FP_STRICT
@@ -80,11 +92,12 @@ DECAL_APPLY_FN DecalMaskPair decalMaskAt(const DECAL_APPLY_DEV u32* masks, u32 t
 /// Every row of `mask` (ascending bit order) that has a channel of DECAL_APPLY_CHANNELS and contains `worldPos`, blended over `s` in
 /// table order; `applied` counts them.
 DECAL_APPLY_FN DecalApplyResult decalApplyConstant(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask,
-                                                   DecalVec3 worldPos, DecalSurface s) {
+                                                   DecalVec3 worldPos, DecalSurface s, [[maybe_unused]] bool keyed = false) {
     PHOSPHOR_FP_STRICT
     DecalApplyResult out;
     out.surface = s;
     out.applied = 0u;
+    out.key = 0u;
     const u32 n = count < DECAL_MAX ? count : DECAL_MAX;
     for (u32 word = 0u; word < DECAL_MASK_WORDS; ++word) {
         u32 bits = word == 0u ? mask.lo : mask.hi;
@@ -104,8 +117,10 @@ DECAL_APPLY_FN DecalApplyResult decalApplyConstant(const DECAL_APPLY_DEV GPUDeca
 PHOSPHOR_STATIC_ASSERT(sizeof(DecalSurface) == 24, "DecalSurface: six floats");
 PHOSPHOR_STATIC_ASSERT(DECAL_APPLY_CHANNELS == 29u, "colour, roughness, metallic, occlusion");
 PHOSPHOR_STATIC_ASSERT(DECAL_MASK_WORDS == 2u, "two mask words: rows 0-31, 32-63");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUDecal) == 128, "decalRowKey hashes the 32 words of a row");
 } // namespace phosphor
 #undef DECAL_APPLY_FN
 #undef DECAL_APPLY_DEV
 #undef DECAL_APPLY_CTZ
 #undef DECAL_APPLY_CLAMP
+#undef DECAL_APPLY_BITS
