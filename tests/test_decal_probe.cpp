@@ -33,8 +33,10 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1008,4 +1010,266 @@ TEST_CASE("F16 42: the launcher accepts every frozen command of the decal clip")
     LaunchOptions o;
     std::string error;
     CHECK_FALSE(parseArgs(clipCommand(clip, "custom", "1", {"--debug-decals-corrupt", "stale", "--decals", "off"}), o, error));
+}
+
+// ---- C11: source scans ------------------------------------------------------------------------------------------------------------------
+// Each scanner runs on the file AND on canaries that it must flag.  The scanners keep preprocessor lines.  A body is the [open, close)
+// range of RAW offsets found by brace-depth counting from the first `{` after a signature, skipping comments and string / char literals;
+// host lines are matched on the body with comments and string-literal contents removed and spaces and tabs squashed on both sides.
+
+namespace {
+
+constexpr size_t kMissing = std::string::npos;
+
+std::string readSource(const std::string& relative) {
+    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
+    REQUIRE(in.good());
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// The index after the comment or literal that starts at `i`, or `i` when none starts there.
+size_t skipNonCode(const std::string& s, size_t i) {
+    const char c = s[i];
+    const bool more = i + 1 < s.size();
+    if (c == '/' && more && s[i + 1] == '/') {
+        while (i < s.size() && s[i] != '\n') ++i;
+        return i;
+    }
+    if (c == '/' && more && s[i + 1] == '*') {
+        i += 2;
+        while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+        return std::min(i + 2, s.size());
+    }
+    if (c == '"' || c == '\'') {
+        ++i;
+        while (i < s.size() && s[i] != c) {
+            if (s[i] == '\\') ++i;
+            ++i;
+        }
+        return std::min(i + 1, s.size());
+    }
+    return i;
+}
+
+struct Range {
+    size_t begin = 0, end = 0;
+    bool   found = false;
+};
+
+// [first `{` after the first occurrence of `signature`, its matching `}`] by brace-depth counting.
+Range bodyOf(const std::string& text, std::string_view signature) {
+    Range r;
+    const size_t sig = text.find(signature);
+    if (sig == std::string::npos) return r;
+    int depth = 0;
+    size_t open = 0;
+    size_t i = sig + signature.size();
+    while (i < text.size()) {
+        const size_t next = skipNonCode(text, i);
+        if (next != i) {
+            i = next;
+            continue;
+        }
+        if (text[i] == '{') {
+            if (depth == 0) open = i;
+            ++depth;
+        } else if (text[i] == '}' && depth > 0) {
+            --depth;
+            if (depth == 0) {
+                r.begin = open;
+                r.end = i + 1;
+                r.found = true;
+                return r;
+            }
+        }
+        ++i;
+    }
+    return r;
+}
+
+std::string squashed(std::string_view s) {
+    std::string out;
+    for (const char c : s)
+        if (c != ' ' && c != '\t' && c != '\r') out += c;
+    return out;
+}
+
+// The lines of the body with comments and string-literal contents removed, spaces and tabs squashed, empty lines dropped.
+std::vector<std::string> hostLines(const std::string& text, const Range& r) {
+    std::vector<std::string> lines;
+    if (!r.found) return lines;
+    const std::string body = text.substr(r.begin, r.end - r.begin);
+    std::string line;
+    const auto flush = [&] {
+        if (!line.empty()) lines.push_back(line);
+        line.clear();
+    };
+    size_t i = 0;
+    while (i < body.size()) {
+        const char c = body[i];
+        if (c == '\n') {
+            flush();
+            ++i;
+            continue;
+        }
+        const size_t next = skipNonCode(body, i);
+        if (next != i) {
+            if (c == '"' || c == '\'') {
+                line += c;
+                line += c; // the contents are dropped
+            } else {
+                for (size_t k = i; k < next; ++k)
+                    if (body[k] == '\n') flush();
+            }
+            i = next;
+            continue;
+        }
+        if (c != ' ' && c != '\t' && c != '\r') line += c;
+        ++i;
+    }
+    flush();
+    return lines;
+}
+
+size_t countLine(const std::vector<std::string>& lines, std::string_view expected) {
+    return static_cast<size_t>(std::count(lines.begin(), lines.end(), squashed(expected)));
+}
+
+size_t firstLine(const std::vector<std::string>& lines, std::string_view expected) {
+    const auto it = std::find(lines.begin(), lines.end(), squashed(expected));
+    return it == lines.end() ? kMissing : static_cast<size_t>(it - lines.begin());
+}
+
+size_t firstPrefix(const std::vector<std::string>& lines, std::string_view prefix) {
+    const std::string wanted = squashed(prefix);
+    for (size_t i = 0; i < lines.size(); ++i)
+        if (lines[i].rfind(wanted, 0) == 0) return i;
+    return kMissing;
+}
+
+bool anyLineContains(const std::vector<std::string>& lines, std::string_view part) {
+    return std::any_of(lines.begin(), lines.end(), [&](const std::string& l) { return l.find(squashed(part)) != std::string::npos; });
+}
+
+// The text with the first `from` replaced by `to`.
+std::string replaced(const std::string& text, std::string_view from, std::string_view to) {
+    std::string out = text;
+    const size_t at = out.find(from);
+    REQUIRE(at != std::string::npos);
+    out.replace(at, from.size(), to);
+    return out;
+}
+
+// (d) decal_passes.cpp.  `withKey`: the step-5 line `in.historyKey = config_.historyKey;` is required.
+std::vector<std::string> passesProblems(const std::string& text, bool withKey) {
+    std::vector<std::string> problems;
+    const std::vector<std::string> load = hostLines(text, bodyOf(text, "void DecalPasses::loadScene("));
+    const size_t reset = firstLine(load, "stale_.reset();");
+    const size_t loadExtract = firstPrefix(load, "extractDecals(");
+    if (countLine(load, "stale_.reset();") != 1 || loadExtract == kMissing || reset > loadExtract) problems.emplace_back("loadScene: reset before extract");
+
+    const std::vector<std::string> sync = hostLines(text, bodyOf(text, "void DecalPasses::sync("));
+    const std::string remember = "if (config_.stale) stale_.remember(table_.rows);";
+    const size_t at = firstLine(sync, remember);
+    const size_t extract = firstLine(sync, "extractDecals(ecs, store, table_);");
+    if (countLine(sync, remember) != 1) problems.emplace_back("sync: remember count");
+    if (at == kMissing || extract == kMissing || at > extract) problems.emplace_back("sync: remember before extract");
+
+    const std::vector<std::string> prepare = hostLines(text, bodyOf(text, "void DecalPasses::prepareFrame("));
+    if (countLine(prepare, "const std::span<const GPUDecal> rows = uploadedRows();") != 1) problems.emplace_back("prepareFrame: rows");
+    if (countLine(prepare, "in.count = static_cast<u32>(rows.size());") != 1) problems.emplace_back("prepareFrame: count");
+    if (anyLineContains(prepare, "table_.rows.data()")) problems.emplace_back("prepareFrame: table_.rows.data()");
+    if (withKey && countLine(prepare, "in.historyKey = config_.historyKey;") != 1) problems.emplace_back("prepareFrame: historyKey");
+
+    const std::vector<std::string> check = hostLines(text, bodyOf(text, "DecalCheckResult DecalPasses::check("));
+    if (countLine(check, "in.rows = uploadedRows();") != 1) problems.emplace_back("check: rows");
+    return problems;
+}
+
+// (e) engine_f16_decals.cpp.
+std::vector<std::string> laneProblems(const std::string& text, bool withKey) {
+    std::vector<std::string> problems;
+    const std::vector<std::string> lines = hostLines(text, bodyOf(text, "void Engine::initF16Decals("));
+    const size_t stale = firstLine(lines, "config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE;");
+    const size_t make = firstLine(lines, "decals_ = std::make_unique<DecalPasses>(*context_, *pipelines_, *renderer_, config);");
+    if (stale == kMissing || make == kMissing || stale > make) problems.emplace_back("stale before make_unique");
+    if (withKey) {
+        const size_t key = firstLine(lines, "const bool historyKey = decalHistoryKeyDiagnostic(std::getenv(kDecalHistoryKeyDiagnostic), options_);");
+        const size_t early = firstPrefix(lines, "if (!visibility_ ||");
+        const size_t config = firstLine(lines, "config.historyKey = historyKey;");
+        if (key == kMissing || early == kMissing || key > early) problems.emplace_back("historyKey statement before the early return");
+        if (config == kMissing || make == kMissing || config > make) problems.emplace_back("config.historyKey before make_unique");
+    }
+    return problems;
+}
+
+// The text of the pieces, joined (no operator+ chains: performance-inefficient-string-concatenation).
+std::string cat(std::initializer_list<std::string_view> parts) {
+    std::string out;
+    for (const std::string_view part : parts) out.append(part);
+    return out;
+}
+
+std::string passesGood() {
+    return "void DecalPasses::loadScene(const ECS& ecs) {\n    stale_.reset();\n    state_.reset();\n    extractDecals(ecs, store, table_);\n}\n"
+    "void DecalPasses::sync(const ECS& ecs) {\n    if (config_.stale) stale_.remember(table_.rows); // c\n    extractDecals(ecs, store, table_);\n}\n"
+    "void DecalPasses::prepareFrame(u32 slot) {\n    if (a) {\n        b = 1;\n    }\n    const std::span<const GPUDecal> rows = uploadedRows();\n"
+    "    in.count        = static_cast<u32>(rows.size());\n    in.historyKey   = config_.historyKey; // c\n}\n"
+    "DecalCheckResult DecalPasses::check(u32 slot) {\n    in.rows           = uploadedRows(); // c\n}\n";
+}
+
+std::string laneGood() {
+    return "void Engine::initF16Decals() {\n    const bool historyKey = decalHistoryKeyDiagnostic(std::getenv(kDecalHistoryKeyDiagnostic), options_); // c\n"
+    "    if (!visibility_ || scenario_) return;\n    config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE;\n"
+    "    config.historyKey = historyKey;\n    decals_ = std::make_unique<DecalPasses>(*context_, *pipelines_, *renderer_, config);\n}\n";
+}
+
+} // namespace
+
+TEST_CASE("F16 42: the scanner finds a body by brace depth, skipping comments and literals") {
+    const std::string text = "void f(int a) {\n  if (a) { b(); }\n  // } not the end\n  const char* s = \"}\"; /* } */\n  c();\n}\nvoid g() { d(); }\n";
+    const std::vector<std::string> lines = hostLines(text, bodyOf(text, "void f("));
+    CHECK(countLine(lines, "c();") == 1);
+    CHECK(countLine(lines, "d();") == 0);
+    CHECK(countLine(lines, "if (a) { b(); }") == 1);
+    CHECK(anyLineContains(lines, "constchar*s=\"\";"));
+    CHECK_FALSE(bodyOf(text, "void h(").found);
+}
+
+TEST_CASE("F16 42: decal_passes.cpp keeps the stale copy before the rebuild and uploads the chosen rows (C11 d)") {
+    const std::string kPassesGood = passesGood();
+    CHECK(passesProblems(kPassesGood, true).empty());
+    const std::vector<std::string> real = passesProblems(readSource("src/platform/metal/decal_passes.cpp"), false);
+    CHECK(real.empty());
+    for (const std::string& p : real) MESSAGE(p);
+    // Canaries.
+    const std::string lateRemember = replaced(replaced(kPassesGood, "    if (config_.stale) stale_.remember(table_.rows); // c\n", ""), "    extractDecals(ecs, store, table_);\n}\nvoid DecalPasses::prepareFrame",
+                                              "    extractDecals(ecs, store, table_);\n    if (config_.stale) stale_.remember(table_.rows);\n}\nvoid DecalPasses::prepareFrame");
+    CHECK_FALSE(passesProblems(lateRemember, true).empty());
+    const std::string tableData = replaced(kPassesGood, "        b = 1;\n", "        std::memcpy(s, table_.rows.data(), n);\n");
+    CHECK_FALSE(passesProblems(tableData, true).empty());
+    const std::string inString = replaced(kPassesGood, "    if (config_.stale) stale_.remember(table_.rows); // c\n", "    log(\"if (config_.stale) stale_.remember(table_.rows);\");\n");
+    CHECK_FALSE(passesProblems(inString, true).empty());
+    const std::string noReset = replaced(kPassesGood, "    stale_.reset();\n", "");
+    CHECK_FALSE(passesProblems(noReset, true).empty());
+    const std::string noKey = replaced(kPassesGood, "    in.historyKey   = config_.historyKey; // c\n", "");
+    CHECK_FALSE(passesProblems(noKey, true).empty());
+    CHECK(passesProblems(noKey, false).empty());
+}
+
+TEST_CASE("F16 42: engine_f16_decals.cpp sets the stale flag before the pass is built (C11 e)") {
+    const std::string kLaneGood = laneGood();
+    CHECK(laneProblems(kLaneGood, true).empty());
+    const std::vector<std::string> real = laneProblems(readSource("src/app/engine_f16_decals.cpp"), false);
+    CHECK(real.empty());
+    for (const std::string& p : real) MESSAGE(p);
+    // Canary: the historyKey statement after the early return.
+    const std::string statement = "    const bool historyKey = decalHistoryKeyDiagnostic(std::getenv(kDecalHistoryKeyDiagnostic), options_); // c\n";
+    const std::string late = replaced(replaced(kLaneGood, statement, ""), "    config.stale", cat({"    if (!visibility_ || scenario_) return;\n", statement, "    config.stale"}));
+    CHECK_FALSE(laneProblems(late, true).empty());
+    const std::string lateStale = replaced(replaced(kLaneGood, "    config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE;\n", ""),
+                                           "config);\n}\n", "config);\n    config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE;\n}\n");
+    CHECK_FALSE(laneProblems(lateStale, true).empty());
 }

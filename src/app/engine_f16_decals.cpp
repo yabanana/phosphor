@@ -2,6 +2,7 @@
 // 38b1 / 38c / 41 extend it).
 #include "app/engine.h"
 #include "core/launch_options_f16.h"
+#include "core/log.h"
 #include "diagnostics/bench_report.h"
 #include "platform/metal/decal_passes.h"
 #include "platform/metal/direct_lighting_passes.h"
@@ -10,6 +11,7 @@
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/visibility_renderer.h"
 #include "renderer/decal_mask.h"
+#include "renderer/decal_probe.h"
 #include "renderer/decal_sites.h"
 #include "renderer/scene_store.h"
 #include "scene/camera.h"
@@ -49,6 +51,7 @@ void Engine::initF16Decals() {
     DecalPasses::Config config;
     config.debugDecals = options_.debugDecals;
     config.corruptMask = options_.debugDecalsCorrupt == DECAL_CORRUPT_MASK;
+    config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE; // F16 ticket 42
     decals_ = std::make_unique<DecalPasses>(*context_, *pipelines_, *renderer_, config);
     visibility_->setDecalClassNoMarker(classNoMarker);
 }
