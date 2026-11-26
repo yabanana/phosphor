@@ -271,10 +271,30 @@ bool meshOk(const std::string& module, const std::string& base) {
     if (m.params.empty() || m.body.empty() || b.params.empty() || b.body.empty()) return false;
     b.params = replaceExactlyOnce(b.params, "MeshletMesh out,", "TransparencyMesh out,");
     b.body   = replaceExactlyOnce(b.body, "VertexOut o;", "TransparencyVertexOut o;");
+    b.body   = replaceExactlyOnce(b.body, "o.position = loadMatrix(frame.viewProjection) * world;",
+                                  "o.position = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);");
     b.body   = replaceExactlyOnce(b.body, "out.set_vertex(tid, o);",
                                   "o.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); "
                                   "out.set_vertex(tid, o);");
     return !b.params.empty() && !b.body.empty() && m.params == b.params && m.body == b.body;
+}
+
+// (g') the clip position of the transparent mesh stage is the product the visibility mesh stage writes its depth with.
+std::string withoutSpaces(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (const char c : text)
+        if (c != ' ') out += c;
+    return out;
+}
+
+bool positionOk(const std::string& module, const std::string& base) {
+    const FnParts m = functionParts(stripNonCode(module), "void transparency_mesh(");
+    const FnParts v = functionParts(stripNonCode(base), "visibility_mesh(");
+    if (m.body.empty() || v.body.empty()) return false;
+    const std::string product = "loadMatrix(frame.viewProjection)*model*float4(v.px,v.py,v.pz,";
+    return withoutSpaces(m.body).find(product + "1.0)") != std::string::npos &&
+           withoutSpaces(v.body).find(product + "1)") != std::string::npos;
 }
 
 // (f) transparency_vs = forward_vs with materials, the volume scale and the keep test.
@@ -341,6 +361,17 @@ bool moduleScanOk(const std::string& module) {
     if (countOf(stripped, "for (") != 3) return false;
     if (stripped.find("threadgroup_barrier") != std::string::npos || stripped.find("raster_order_group") != std::string::npos) return false;
     return module.find("MATERIAL_FLAG_BLEND") == std::string::npos && module.find("TRANSPARENCY_BLEND") == std::string::npos;
+}
+
+// The half conversions of the fragment: every colour channel goes through oitHalfRange (3 for the fragment row, 12 for the write-back),
+// the four transmittances do not.
+bool halfRangeOk(const std::string& module) {
+    const std::string stripped = stripNonCode(module);
+    if (countOf(stripped, "half(oitHalfRange(") != 15 || countOf(stripped, "half(premul") != 0) return false;
+    if (countOf(stripped, "half(rows.r") != 4) return false;
+    for (int k = 0; k < 4; ++k)
+        if (countOf(stripped, "half(rows.r" + std::to_string(k) + ".t)") != 1) return false;
+    return true;
 }
 
 // The row-maths header: no loop, no array, one comparison, the nine preprocessor lines, no blend token.
@@ -470,7 +501,7 @@ static float hizMin(texture2d<float, access::read> hiz, HiZFootprint f) {
         const float3x3 normalMatrix = float3x3(model[0].xyz, model[1].xyz, model[2].xyz);
         const float4 world         = model * float4(v.px, v.py, v.pz, 1.0);
         TransparencyVertexOut o;
-        o.position      = loadMatrix(frame.viewProjection) * world;
+        o.position      = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);
         o.worldPos      = world.xyz;
         o.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));
         o.tangent = float4(normalMatrix * float3(v.tx, v.ty, v.tz),
@@ -569,7 +600,8 @@ fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], boo
     // The fragment's row in the row format: colour and transmittance rounded to half, depth float.
     const float3 premul = a * colour;
     const OitRow f =
-        OitRow{float(half(premul.r)), float(half(premul.g)), float(half(premul.b)), float(half(1.0f - a)), in.position.z};
+        OitRow{float(half(oitHalfRange(premul.r))), float(half(oitHalfRange(premul.g))), float(half(oitHalfRange(premul.b))),
+               float(half(1.0f - a)), in.position.z};
     OitRows rows;
     rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
     rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
@@ -577,10 +609,10 @@ fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], boo
     rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
     rows = oitInsert(rows, f);
     OitOut out;
-    out.ib.c0 = half4(half(rows.r0.r), half(rows.r0.g), half(rows.r0.b), half(rows.r0.t));
-    out.ib.c1 = half4(half(rows.r1.r), half(rows.r1.g), half(rows.r1.b), half(rows.r1.t));
-    out.ib.c2 = half4(half(rows.r2.r), half(rows.r2.g), half(rows.r2.b), half(rows.r2.t));
-    out.ib.c3 = half4(half(rows.r3.r), half(rows.r3.g), half(rows.r3.b), half(rows.r3.t));
+    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
     out.ib.z0 = rows.r0.z;
     out.ib.z1 = rows.r1.z;
     out.ib.z2 = rows.r2.z;
@@ -828,6 +860,17 @@ TEST_CASE("F16 09b D6 e: transparency_mesh equals meshlet_mesh with the three st
     CHECK_FALSE(meshOk(replaceOnce(text, "meshletTriangles[base + 1u]", "meshletTriangles[base + 2u]"), base));
 }
 
+TEST_CASE("F16 09b D6 g': transparency_mesh positions its vertices with the product the visibility pass wrote the depth with") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    const std::string base = repoText("shaders/meshlet.metal");
+    REQUIRE_FALSE(text.empty());
+    REQUIRE_FALSE(base.empty());
+    CHECK(positionOk(text, base));
+    CHECK_FALSE(positionOk(replaceOnce(text, "loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);",
+                                       "loadMatrix(frame.viewProjection) * world;"),
+                           base));
+}
+
 TEST_CASE("F16 09b D6 f: transparency_vs equals forward_vs with materials, the volume scale and the keep test") {
     const std::string text = repoText("shaders/transparency_draw.metal");
     const std::string base = repoText("shaders/forward_plain.inc");
@@ -844,6 +887,14 @@ TEST_CASE("F16 09b D6 g: the fragment's emulated statements, each once and in or
     const std::string loop  = "for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;";
     const std::string moved = replaceOnce(replaceOnce(text, loop, ""), "rows = oitInsert(rows, f);", "rows = oitInsert(rows, f); " + loop);
     CHECK_FALSE(fragmentStatementsOk(moved));
+}
+
+TEST_CASE("F16 09b D6 i: every colour channel the fragment converts to half is clamped to the half range") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    REQUIRE_FALSE(text.empty());
+    CHECK(halfRangeOk(text));
+    CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(rows.r3.b))", "half(rows.r3.b)")));
+    CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(premul.r))", "half(premul.r)")));
 }
 
 TEST_CASE("F16 09b D6 h: preprocessor lines, token counts and the row-maths header") {

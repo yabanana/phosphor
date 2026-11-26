@@ -40,6 +40,14 @@ PHOSPHOR_OIT_ROWS_FN OitRow oitEmptyRow() {
     return OitRow{0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
 }
 
+/// Clamps a colour channel to the largest finite half (65504), written as an explicit select (as 09a's clamp): half(x) of
+/// x >= 65520 is +inf, and a nearer row with transmittance 0 would then give 0 * inf = NaN in the resolve and the merge.  Colour
+/// and alpha are never negative, so there is no lower clamp.  A NaN input compares false and so also returns 65504.
+PHOSPHOR_OIT_ROWS_FN float oitHalfRange(float x) {
+    PHOSPHOR_FP_STRICT
+    return x < 65504.0f ? x : 65504.0f;
+}
+
 /// True when a fragment at depth z goes in front of a stored row at depth rowZ: nearer (reverse-Z: larger) or EQUAL (R57).
 PHOSPHOR_OIT_ROWS_FN bool oitInFront(float z, float rowZ) {
     PHOSPHOR_FP_STRICT

@@ -273,6 +273,41 @@ TEST_CASE("F16 09b R7: the merge is not contracted into a fused multiply-add") {
     CHECK(merged.z == 0.5f);
 }
 
+TEST_CASE("F16 09b R8: oitHalfRange keeps a colour channel inside the half range, so a zero transmittance never meets an infinity") {
+    CHECK(oitHalfRange(65520.0f) == 65504.0f);
+    CHECK(oitHalfRange(1e9f) == 65504.0f);
+    CHECK(oitHalfRange(65504.0f) == 65504.0f);
+    CHECK(oitHalfRange(0.5f) == 0.5f);
+    CHECK(oitHalfRange(0.0f) == 0.0f);
+    CHECK_FALSE(std::signbit(oitHalfRange(0.0f)));
+
+    const float inf = std::numeric_limits<float>::infinity();
+    const OitRow nearer = row(0.0f, 0.0f, 0.0f, 0.0f, 0.5f);
+    SUBCASE("resolve") {
+        const float bright = oitHalfRange(1e9f);
+        OitAccum a         = oitResolveBegin();
+        a                  = oitResolveStep(a, nearer.r, nearer.g, nearer.b, nearer.t);
+        a                  = oitResolveStep(a, bright, bright, bright, 0.5f);
+        CHECK(a.r == 0.0f);
+        CHECK(a.g == 0.0f);
+        CHECK(a.b == 0.0f);
+        // Control (code under test): the unclamped infinity gives NaN, which the clamp prevents.
+        OitAccum n = oitResolveBegin();
+        n          = oitResolveStep(n, nearer.r, nearer.g, nearer.b, nearer.t);
+        n          = oitResolveStep(n, inf, inf, inf, 0.5f);
+        CHECK(std::isnan(n.r));
+    }
+    SUBCASE("merge") {
+        const float bright   = oitHalfRange(1e9f);
+        const OitRow merged  = oitMergeRows(nearer, row(bright, bright, bright, 0.5f, 0.25f));
+        CHECK(merged.r == 0.0f);
+        CHECK(merged.g == 0.0f);
+        CHECK(merged.b == 0.0f);
+        const OitRow control = oitMergeRows(nearer, row(inf, inf, inf, 0.5f, 0.25f));
+        CHECK(std::isnan(control.r));
+    }
+}
+
 // ===== V1: the fragment, emulated =================================================================================================
 
 TEST_CASE("F16 09b V1: the fragment of the unlit stream") {
