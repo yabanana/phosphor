@@ -2,7 +2,7 @@
 Roadmap: F16.2   Blocked by: — (a CPU tool on the existing snapshot export of `--export-reference` and on PFM captures; no engine
 code, no GPU process, no runner key: it can start at once; the comparison with the engine's pyramid is ticket 23's PYR-1 gate, directive
 R5 / glass review m4)   Blocks: 23, 25b, 26, 27, 27b, 28, 29, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Split already made: the rigs, the red runner keys and the measured residual of the declared terms are
+Status: written and merged, CPU-verified in wave 1 (d3a1daba, status commit 749debc7); residue W7-R3 closed by brief 25c (768c9605, 2026-11-26; residue W9-R3); device items (depth cross-check on a real capture, mirrored export, render cost) wait for 25b / 26 / 27b. Planning status before writing: ready (round 3 corrected). Split already made: the rigs, the red runner keys and the measured residual of the declared terms are
 ticket 25b; this ticket is the CPU tool only (about one agent-day).
 
 Objective: `tools/f16_raster_reference.py`, written from this text and decision 07 / 12 and never from the MSL, evaluates the declared
