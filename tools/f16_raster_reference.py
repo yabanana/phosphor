@@ -24,8 +24,9 @@ ticket 28) and ior < 1 are refused; transparent surfaces without transmission ar
 Usage (uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_raster_reference.py ...):
   pyramid SRC.pfm --out DIR            write the twin chain as DIR/level<k>.pfm
   pyramid --compare DIR                level<k>.pfm of the engine (and optionally DIR/opaque.pfm for level 0): per level the
-                                       maximum relative difference (floor 2^-14) and the texels above 2^-10 of the twin of the
-                                       engine's own previous level
+                                       maximum relative difference and the texels above the threshold of the twin of the engine's
+                                       own previous level (relative threshold and floor: gates.pyr1 of tools/f16_thresholds.json,
+                                       read at call time)
   render SNAPSHOT --specular-ms on|off --out DIR [--opaque PFM] [--depth PFM] [--control NAME ...]
                                        writes render.pfm, mask.pfm, roi.pfm, unrefracted.pfm, report.json
   selftest [--control NAME] [--only S1,S6]
@@ -56,6 +57,9 @@ EXIT_MULTI_SURFACE, EXIT_UNSUPPORTED = 16, 17
 
 INVALID = 0xFFFFFFFF
 FLAG_BLEND, FLAG_SCENE_THICKNESS = 1 << 4, 1 << 5
+THRESHOLDS_PATH = HERE / "f16_thresholds.json"
+# Model and tool constants that stay here (not decision-12 thresholds): FOREGROUND_MARGIN, EDGE_BAND (decision 07), MAX_HITS, SURFACE_LIMIT
+# (ticket 25's refusal rule), EROSION (the 2-pixel ROI band), TOLERANCE / ABS_FLOOR (self-test tolerance, a property of the tool).
 EROSION = tr.EROSION
 FOREGROUND_MARGIN = 1e-3
 EDGE_BAND = 0.05
@@ -63,8 +67,6 @@ MAX_HITS = 6
 SURFACE_LIMIT = 0.10
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 KERNEL = np.array([1.0, 3.0, 3.0, 1.0], dtype=np.float32) / np.float32(8.0)
-FLOOR = 2.0 ** -14
-PYR_THRESHOLD = 2.0 ** -10
 CONTROLS = ("lod-zero", "no-offset", "no-foreground-test", "edge-clamp", "tint-removed", "attenuation-distance-doubled",
             "thickness-from-hint", "coverage-ignored", "background-env")
 
@@ -116,24 +118,48 @@ def build_pyramid(image):
     return levels
 
 
-def relative_difference(engine, twin):
+def pyr1_gate():
+    """{"relative", "floor"} of gates.pyr1 in the file named by THRESHOLDS_PATH (read at every call)."""
+    try:
+        gate = json.loads(pathlib.Path(THRESHOLDS_PATH).read_text())["gates"]["pyr1"]
+        values = {key: float(gate[key]) for key in ("relative", "floor")}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise Refusal(EXIT_USAGE, f"gates.pyr1 of {THRESHOLDS_PATH} is missing or unreadable ({type(exc).__name__})")
+    if not all(math.isfinite(v) and v > 0 for v in values.values()):
+        raise Refusal(EXIT_USAGE, f"gates.pyr1 of {THRESHOLDS_PATH}: relative and floor must be positive and finite")
+    return values
+
+
+def threshold_label(relative):
+    mantissa, exponent = math.frexp(relative)
+    return f"2^{exponent - 1}" if mantissa == 0.5 else format(relative, "g")
+
+
+def relative_difference(engine, twin, floor):
     a, b = np.asarray(engine, dtype=np.float64), np.asarray(twin, dtype=np.float64)
-    return np.abs(a - b) / np.maximum(np.abs(b), FLOOR)
+    return np.abs(a - b) / np.maximum(np.abs(b), floor)
 
 
-def compare_chain(engine_levels, source=None):
-    """Rows (level, max relative difference, texels above 2^-10) of the engine levels against the twin applied to the engine's own
-    previous level; level 0 against the clamped source rounded to half (0 ULP: the count is the number of differing texels)."""
+def _texels(flags):
+    """Number of texels with any flagged channel (elements when there is no channel axis)."""
+    return int(np.count_nonzero(flags.any(axis=2) if flags.ndim == 3 else flags))
+
+
+def compare_chain(engine_levels, source=None, gate=None):
+    """Rows (level, max relative difference, texels above the PYR-1 relative threshold) of the engine levels against the twin applied
+    to the engine's own previous level; level 0 against the clamped source rounded to half (0 ULP: the count is the number of
+    differing texels).  The threshold and the floor come from `gate` (default: pyr1_gate())."""
+    gate = pyr1_gate() if gate is None else gate
     rows = []
     first = np.asarray(engine_levels[0])
     reference = source_level(source) if source is not None else source_level(first)
-    diff = relative_difference(first, reference)
-    rows.append((0, float(diff.max()), int(np.count_nonzero(first.astype(np.float32) != reference.astype(np.float32)))))
+    diff = relative_difference(first, reference, gate["floor"])
+    rows.append((0, float(diff.max()), _texels(first.astype(np.float32) != reference.astype(np.float32))))
     for k in range(1, len(engine_levels)):
         engine = np.asarray(engine_levels[k])
         twin = reduce_level(np.asarray(engine_levels[k - 1]).astype(np.float16), engine.shape[1], engine.shape[0])
-        diff = relative_difference(engine, twin)
-        rows.append((k, float(diff.max()), int(np.count_nonzero(diff > PYR_THRESHOLD))))
+        diff = relative_difference(engine, twin, gate["floor"])
+        rows.append((k, float(diff.max()), _texels(diff > gate["relative"])))
     return rows
 
 
@@ -658,11 +684,13 @@ def command_pyramid(args):
         if len(levels) < 2:
             raise Refusal(EXIT_USAGE, "need level0.pfm and level1.pfm in the directory")
         source = read_pfm(folder / "opaque.pfm") if (folder / "opaque.pfm").is_file() else None
-        rows = compare_chain(levels, source)
+        gate = pyr1_gate()
+        rows = compare_chain(levels, source, gate)
+        label = threshold_label(gate["relative"])
         if source is not None:
             print(f"level 0 vs clamped source rounded to half: max_rel={rows[0][1]:.6e} differing_texels={rows[0][2]}")
         for level, max_rel, count in rows[1:]:
-            print(f"level {level}: max_rel={max_rel:.6e} above_2^-10={count} texels={levels[level].shape[0] * levels[level].shape[1]}")
+            print(f"level {level}: max_rel={max_rel:.6e} above_{label}={count} texels={levels[level].shape[0] * levels[level].shape[1]}")
         return 0
     if not args.source or not args.out:
         raise Refusal(EXIT_USAGE, "pyramid needs SRC.pfm and --out DIR, or --compare DIR")
@@ -913,7 +941,7 @@ def s1(ctx):
         boxed.append(acc.astype(np.float16))
     rows = compare_chain(boxed)
     ok &= rows[1][2] > 0
-    notes.append(f"compare twin 0, box control {rows[1][2]} texels above 2^-10 on level 1")
+    notes.append(f"compare twin 0, box control {rows[1][2]} texels above {threshold_label(pyr1_gate()['relative'])} on level 1")
     return Check(1, bool(ok), "; ".join(notes))
 
 
