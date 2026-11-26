@@ -182,7 +182,12 @@ private:
 /// F16 ticket 09b (part B): the skipped-draw warning fires once per episode, an episode being consecutive frames that want
 /// the pass (TransparencyPassState::wanted()) but encode no transparent draw; any other frame ends it (08's deferredWarned_
 /// rule). `warned` is the caller's episode flag.
-[[nodiscard]] inline bool transparencySkipWarning(bool, bool, bool&) { return false; }
+[[nodiscard]] inline bool transparencySkipWarning(bool wanted, bool drawEncoded, bool& warned) {
+    const bool skipped = wanted && !drawEncoded;
+    const bool warn    = skipped && !warned;
+    warned             = skipped;
+    return warn;
+}
 
 struct TransparencyGraphRefs {
     rg::TextureRef accumulation;

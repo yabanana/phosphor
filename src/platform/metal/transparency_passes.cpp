@@ -1,7 +1,10 @@
 #include "platform/metal/transparency_passes.h"
+#include "core/log.h"
 #include "platform/metal/lighting_dispatch.h"
+#include "platform/metal/mesh_renderer.h"
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/render_state_tracker.h"
+#include "renderer/meshlet_layout.h"
 #include "renderer/transparency_bindings.h"
 #include "rendergraph/pass_context.h"
 
@@ -34,12 +37,21 @@ TransparencyPasses::~TransparencyPasses() {
     context_.waitIdle();
     if (rasterTable_) rasterTable_->release();
     if (compositeTable_) compositeTable_->release();
+    if (depthTest_) depthTest_->release();
 }
 
 void TransparencyPasses::requestAll(bool loading) {
     if (handles_.empty()) {
         rasterTable_    = makeTable(context_, TF_BUFFER_BIND_COUNT, TF_TEXTURE_BIND_COUNT, "Transparency arguments");
         compositeTable_ = makeTable(context_, TF_BUFFER_BIND_COUNT, TF_COMPOSITE_TEXTURE_BIND_COUNT, "Transparency composite arguments");
+        // F16 ticket 09b: the transparent draw's depth test against the opaque depth, read-only (pattern
+        // direct_lighting_passes.cpp).
+        MTL::DepthStencilDescriptor* depthDesc = MTL::DepthStencilDescriptor::alloc()->init();
+        depthDesc->setDepthCompareFunction(MTL::CompareFunctionGreaterEqual);
+        depthDesc->setDepthWriteEnabled(false);
+        depthTest_ = context_.device()->newDepthStencilState(depthDesc);
+        depthDesc->release();
+        if (!depthTest_) throw std::runtime_error("Failed to create the Transparency depth state");
         const std::vector<pipe::PipelineDesc> list = transparencyRequestList();
         for (const pipe::PipelineDesc& d : list) handles_.push_back(pipelines_.request(d, loading));
     }
@@ -61,16 +73,24 @@ bool TransparencyPasses::passReady() const {
 void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const TransparencyFrameParams& params) {
     facts.pipelinesFinal = passReady();
     update(facts);
+    // F16 ticket 09b: the draw is encoded only when it can be (R20: never a fallback); a present frame without it counts a
+    // skipped draw; a frame that wants the pass but encodes no draw (draw skipped, or pass deferred by 09a's pipelines)
+    // warns once per episode.
+    updateDraw(drawReady());
+    if (transparencySkipWarning(wanted(), drawEncoded(), skipWarned_))
+        LOG_WARN(
+            "Transparent draw skipped: the Transparency pass or its draw is not ready; blended instances are not drawn");
     regionWidth_  = params.regionWidth;
     regionHeight_ = params.regionHeight;
     paramsAddress_ = present() ? lighting::upload(context_, transparencyParams(params)) : 0;
 }
 
-rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth) {
+rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth,
+                                              const TransparencyDrawRefs& draw) {
     hdrIn_ = hdr;
     const TransparencyGraphRefs refs =
         addTransparencyPasses(graph, *this, hdr, depth, [this](rg::PassContext& ctx) { encodeRaster(ctx); },
-                              [this](rg::PassContext& ctx) { encodeComposite(ctx); });
+                              [this](rg::PassContext& ctx) { encodeComposite(ctx); }, draw);
     accumulation_ = refs.accumulation;
     return refs.hdr.valid() ? refs.hdr : hdr;
 }
@@ -86,6 +106,7 @@ void TransparencyPasses::encodeRaster(rg::PassContext& ctx) const {
     enc->setRenderPipelineState(pipelines_.render(handles_[0]));
     enc->dispatchThreadsPerTile(MTL::Size::Make(OIT_TILE_WIDTH, OIT_TILE_HEIGHT, 1));
     // 09b: winding CCW, the transparent draw(s), winding CW -- between the clear and the resolve (ticket 09b, directive R10)
+    if (drawEncoded()) encodeTransparentDraws(enc); // F16 ticket 09b
     enc->setRenderPipelineState(pipelines_.render(handles_[1]));
     metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0});
     enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
@@ -100,6 +121,35 @@ void TransparencyPasses::encodeComposite(rg::PassContext& ctx) const {
     compositeTable_->setTexture(acc->gpuResourceID(), TF_COMPOSITE_ACC);
     lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), pipelines_, handles_[2], compositeTable_,
                        u32(hdr->width()), u32(hdr->height()));
+}
+
+// --- F16 ticket 09b: the transparent stream ---
+
+bool TransparencyPasses::drawReady() const {
+    if (handles_.size() <= TRANSPARENCY_UNLIT_PIPELINE || !depthTest_ || !mesh_ || !mesh_->transparentDrawReady())
+        return false;
+    const pipe::PipelineHandle h = handles_[TRANSPARENCY_UNLIT_PIPELINE];
+    return pipelines_.isFinal(h) && pipelines_.render(h) != nullptr;
+}
+
+void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc) const {
+    // drawEncoded() implies drawReady() at prepareFrame and present(), hence this frame's transparent list (directive R20).
+    MTL::RenderPipelineState* unlit = pipelines_.render(handles_[TRANSPARENCY_UNLIT_PIPELINE]);
+    const MTL::GPUAddress args = mesh_ ? mesh_->transparentArgsAddress() : 0;
+    if (!unlit || !depthTest_ || args == 0)
+        throw std::logic_error("Transparent draw encoded without its pipeline, depth state or arguments (directive R20)");
+    mesh_->bindTransparentDraw(rasterTable_);
+    // Directive R10: the winding is set once before the first transparent draw and restored once after the last; the cull
+    // mode is never touched (Metal's default None: back faces reach the fragment, which discards those of single-sided
+    // materials). The depth state stays for 09a's resolve: its triangle at z = 1 passes GreaterEqual on every pixel.
+    enc->setFrontFacingWinding(MTL::WindingCounterClockwise);
+    metal_state::setDepthStencil(enc, depthTest_);
+    metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0});
+    enc->setRenderPipelineState(unlit);
+    enc->setArgumentTable(rasterTable_, MTL::RenderStageObject | MTL::RenderStageMesh | MTL::RenderStageFragment);
+    enc->drawMeshThreadgroups(args, MTL::Size::Make(MESHLET_OBJECT_GROUP, 1, 1), MTL::Size::Make(MESHLET_MESH_GROUP, 1, 1));
+    // 13b (the indexed draw) and 33b (the particle draw) encode here, before the winding is restored.
+    enc->setFrontFacingWinding(MTL::WindingClockwise);
 }
 
 } // namespace phosphor

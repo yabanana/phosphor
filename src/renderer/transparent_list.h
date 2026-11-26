@@ -60,7 +60,8 @@ struct TransparentListFacts {
 /// applied (applied bits only, directive R7).  The engine ANDs the kernels' readiness (directive R20).
 [[nodiscard]] bool transparentListWanted(const TransparentListFacts& facts);
 
-/// The list runs when wanted and (staging, Q20) the run is a self-check run.
+/// The list runs when wanted. F16 ticket 09b deleted 08's staging operand: debugMeshlets no longer changes the result (kept so that
+/// the callers and 13a's tests compile unchanged).
 [[nodiscard]] bool transparentListRuns(const TransparentListFacts& facts, u32 debugMeshlets);
 
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:

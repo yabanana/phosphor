@@ -11,6 +11,7 @@
 namespace phosphor {
 
 class PipelineCache;
+class MeshRenderer;
 
 // ---------------------------------------------------------------------------
 // TransparencyPasses -- the Transparency pass core of the F16 transparency module (ticket 09a).
@@ -44,13 +45,18 @@ public:
     void prepareFrame(TransparencyFrameFacts facts, const TransparencyFrameParams& params);
 
     /// Declares the two passes on `hdr` and `depth`; returns the HDR to use from here on (the incoming one while not present).
-    rg::TextureRef addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth);
+    /// F16 ticket 09b: draw = the transparent draw's reads (TransparencyDrawRefs).
+    rg::TextureRef addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth, const TransparencyDrawRefs& draw = {});
 
     void fillReport(TransparencyReport& report) const { fill(report); }
+    /// F16 ticket 09b: the MeshRenderer whose transparent list the pass draws (not owned; set once after construction).
+    void setDrawSource(const MeshRenderer* mesh) { mesh_ = mesh; }
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
     void encodeComposite(rg::PassContext& ctx) const;
+    [[nodiscard]] bool drawReady() const;
+    void encodeTransparentDraws(MTL4::RenderCommandEncoder* enc) const;
 
     MetalContext&                      context_;
     PipelineCache&                     pipelines_;
@@ -60,6 +66,9 @@ private:
     MTL::GPUAddress                    paramsAddress_  = 0;
     u32                                regionWidth_ = 0, regionHeight_ = 0;
     rg::TextureRef                     hdrIn_, accumulation_;
+    const MeshRenderer*                mesh_ = nullptr; // F16 ticket 09b
+    MTL::DepthStencilState*            depthTest_ = nullptr; // F16 ticket 09b: GreaterEqual, no write; created by the first requestAll
+    bool                               skipWarned_ = false; // F16 ticket 09b: the skipped-draw warning, once per episode
 };
 
 } // namespace phosphor

@@ -822,7 +822,7 @@ TEST_CASE("F16 09a G: the 04 rigs, request and presence rules") {
         CHECK(w.store.blendedInstanceCount() > 0);
         CHECK(passWantedFor(w.store, true, 1));
         CHECK(passWantedFor(w.store, true, 1000));
-        CHECK_FALSE(passWantedFor(w.store, true, 0)); // 08's staging carries over
+        CHECK(passWantedFor(w.store, true, 0)); // F16 ticket 09b deleted 08's staging operand: product frames have the pass
         CHECK_FALSE(passWantedFor(w.store, false, 1));
         CHECK_FALSE(passWantedFor(w.store, false, 1000));
     }

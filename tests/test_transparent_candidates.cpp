@@ -659,24 +659,24 @@ TEST_CASE("F16 08 T9: shaders/meshlet_transparent.metal has the three kernels, t
     CHECK(breaches(stripNonCode("// MATERIAL_FLAG_BLEND float\nuint f = 0u;")).empty());
 }
 
-TEST_CASE("F16 08 T10: the staging rule runs the list only on self-check runs") {
+TEST_CASE("F16 08 T10: since ticket 09b the list runs whenever it is wanted, whatever --debug-meshlets says") {
     TransparentListFacts on;
     on.visibility = true;
     on.transparency = true;
     on.blendMaterials = 1;
     on.blendedInstances = 1;
     REQUIRE(transparentListWanted(on));
-    CHECK_FALSE(transparentListRuns(on, 0));
+    CHECK(transparentListRuns(on, 0));
     CHECK(transparentListRuns(on, 1));
     CHECK(transparentListRuns(on, 1000));
     TransparentListFacts off = on;
     off.blendedInstances = 0;
     REQUIRE_FALSE(transparentListWanted(off));
     for (const u32 debugMeshlets : {0u, 1u, 1000u}) CHECK_FALSE(transparentListRuns(off, debugMeshlets));
-    // Control: the unstaged rule (transparentListWanted) is true where the staged one is false.
-    CHECK(transparentListWanted(on));
-    CHECK_FALSE(transparentListRuns(on, 0));
-    CHECK(transparentListWanted(on) != transparentListRuns(on, 0));
+    // Control: the facts still decide (the forward path and --transparency off never run the list, on any run).
+    TransparentListFacts disabled = on;
+    disabled.transparency = false;
+    for (const u32 debugMeshlets : {0u, 1u, 1000u}) CHECK_FALSE(transparentListRuns(disabled, debugMeshlets));
 }
 
 TEST_CASE("F16 08 T3: property, the split of 10000 random scenes against the unsplit reference") {

@@ -171,4 +171,36 @@ GPUTransparentCounters MeshRenderer::transparentCounters(u32 slot) const {
     return c;
 }
 
+// --- F16 ticket 09b (part B): the transparent draw of TransparencyPasses ------------------------------------------------
+
+bool MeshRenderer::transparentDrawReady() const {
+    const TransparentFrameSet& t = tFrames_[frame_.slot];
+    return frame_.transparentList && ready() && scene_.kernelsReady() && t.candidates != nullptr && t.range != nullptr &&
+           t.args != nullptr && scene_.vertexBuffer() != nullptr && hiz_->history() != nullptr;
+}
+
+void MeshRenderer::bindTransparentDraw(MTL4::ArgumentTable* table) const {
+    if (!table || !transparentDrawReady())
+        throw std::logic_error("Transparent draw bound without this frame's transparent list, the meshlet geometry or the "
+                               "Hi-Z history (directive R20)");
+    const TransparentFrameSet& t = tFrames_[frame_.slot];
+    table->setAddress(scene_.frameConstantsAddress(), MR_FRAME);
+    table->setAddress(scene_.vertexBuffer()->gpuAddress(), MR_VERTICES);
+    table->setAddress(scene_.buffers().instances()->gpuAddress(), MR_INSTANCES);
+    table->setAddress(scene_.buffers().materials()->gpuAddress(), MR_MATERIALS);
+    table->setAddress(scene_.textureTableAddress(), MR_TEXTURES);
+    table->setAddress(meshlets_->gpuAddress(), MR_MESHLETS);
+    table->setAddress(meshletVertices_->gpuAddress(), MR_MESHLET_VERTICES);
+    table->setAddress(meshletTriangles_->gpuAddress(), MR_MESHLET_TRIANGLES);
+    table->setAddress(bounds_->gpuAddress(), MR_BOUNDS);
+    table->setAddress(params_, MR_PARAMS);
+    table->setAddress(t.range->gpuAddress(), MR_RANGE);
+    table->setAddress(t.candidates->gpuAddress(), MR_LIST);
+    table->setTexture(hiz_->history()->gpuResourceID(), MR_TEX_HIZ);
+}
+
+MTL::GPUAddress MeshRenderer::transparentArgsAddress() const {
+    return transparentDrawReady() ? tFrames_[frame_.slot].args->gpuAddress() : 0;
+}
+
 } // namespace phosphor
