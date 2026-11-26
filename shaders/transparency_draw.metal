@@ -138,7 +138,7 @@ static float hizMin(texture2d<float, access::read> hiz, HiZFootprint f) {
         const float3x3 normalMatrix = float3x3(model[0].xyz, model[1].xyz, model[2].xyz);
         const float4 world         = model * float4(v.px, v.py, v.pz, 1.0);
         TransparencyVertexOut o;
-        o.position      = loadMatrix(frame.viewProjection) * world;
+        o.position      = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);
         o.worldPos      = world.xyz;
         o.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));
         o.tangent = float4(normalMatrix * float3(v.tx, v.ty, v.tz),
@@ -237,7 +237,8 @@ fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], boo
     // The fragment's row in the row format: colour and transmittance rounded to half, depth float.
     const float3 premul = a * colour;
     const OitRow f =
-        OitRow{float(half(premul.r)), float(half(premul.g)), float(half(premul.b)), float(half(1.0f - a)), in.position.z};
+        OitRow{float(half(oitHalfRange(premul.r))), float(half(oitHalfRange(premul.g))), float(half(oitHalfRange(premul.b))),
+               float(half(1.0f - a)), in.position.z};
     OitRows rows;
     rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
     rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
@@ -245,10 +246,10 @@ fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], boo
     rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
     rows = oitInsert(rows, f);
     OitOut out;
-    out.ib.c0 = half4(half(rows.r0.r), half(rows.r0.g), half(rows.r0.b), half(rows.r0.t));
-    out.ib.c1 = half4(half(rows.r1.r), half(rows.r1.g), half(rows.r1.b), half(rows.r1.t));
-    out.ib.c2 = half4(half(rows.r2.r), half(rows.r2.g), half(rows.r2.b), half(rows.r2.t));
-    out.ib.c3 = half4(half(rows.r3.r), half(rows.r3.g), half(rows.r3.b), half(rows.r3.t));
+    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
     out.ib.z0 = rows.r0.z;
     out.ib.z1 = rows.r1.z;
     out.ib.z2 = rows.r2.z;
