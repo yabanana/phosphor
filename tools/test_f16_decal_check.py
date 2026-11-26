@@ -130,6 +130,61 @@ RIG_TABLE = {
                                 row("FP-guide-albedo-transients", FP, "guide-albedo", "--debug-graph-transients")]),
     "reactive-temporal": ("U", False, [row("FP-reactive", FPU, "reactive", TEMPORAL), row("AW-reactive", AWU, "reactive", TEMPORAL)]),
 }
+
+# --- ticket 38b2 (brief 38b4): the exact-module, binning, lobe-guide and exact-all rigs, typed from the brief -------------------------
+# scenes: src/testbench/decal_validation.cpp:49-52 (A = decal-features-<kind>, B = the -ref twin; one decal row)
+FEATURES = ("decal-features-restir", "decal-features-unlit")
+BIN, EXACT_ALL, LOBE = "--material-binning on", "--debug-material-module exact-all", "--debug-lobe-guide 64"
+ASYNC_FLAG, TRANSIENTS_FLAG = "--debug-async-compute", "--debug-graph-transients"
+
+
+def fs_scene(kind, side):
+    return f"decal-features-{kind}" + ("-ref" if side == "B" else "")
+
+
+def feature_rows(kind, signals, extras="", tag=""):
+    rows = []
+    for signal in signals:
+        rows.append(row(f"A-{signal}{tag}", fs_scene(kind, "A"), signal, extras))
+        rows.append(row(f"B-{signal}{tag}", fs_scene(kind, "B"), signal, extras))
+    return rows
+
+
+def binning_rows(scene, signals):
+    rows = []
+    for signal in signals:
+        rows.append(row(f"BN-{signal}", scene, signal, BIN))
+        rows.append(row(f"GN-{signal}", scene, signal))
+    return rows
+
+
+def exact_all_rows(signals):
+    rows = []
+    for signal in signals:
+        rows.append(row(f"EA-{signal}", FP, signal, EXACT_ALL))
+        rows.append(row(f"GN-{signal}", FP, signal))
+    return rows
+
+
+RIG_TABLE.update({
+    "equal-features-restir": ("R", False, feature_rows("restir", ["hdr"] + GUIDES)),
+    "equal-features-unlit": ("U", False, feature_rows("unlit", ["hdr"])),
+    "equal-features-restir-apple9": ("R", False, feature_rows("restir", ["hdr"] + GUIDES, APPLE9)),
+    "features-guides-apple9-native": ("R", False, [row(f"A-{g}", fs_scene("restir", "A"), g) for g in GUIDES] +
+                                      [row(f"A-{g}-apple9", fs_scene("restir", "A"), g, APPLE9) for g in GUIDES]),
+    "equal-features-unlit-temporal": ("U", False, feature_rows("unlit", ["hdr"], TEMPORAL)),
+    "features-lobe-guide": ("R", False, [row("LG-A-hdr", fs_scene("restir", "A"), "hdr", LOBE), row("LG-B-hdr", fs_scene("restir", "B"), "hdr", LOBE)]),
+    "binning-unlit": ("U", False, binning_rows(FPU, ["hdr"])),
+    "binning-restir": ("R", False, binning_rows(FP, ["hdr"] + GUIDES)),
+    "features-binned": ("R", False, binning_rows(FEATURES[0], ["hdr", "guide-albedo"])),
+    "features-binned-guides": ("R", False, binning_rows(FEATURES[0], ["guide-normal", "guide-material", "guide-emission"])),
+    "exact-all-guides": ("R", False, exact_all_rows(["guide-albedo", "guide-normal"])),
+    "exact-all-guides-material": ("R", False, exact_all_rows(["guide-material", "guide-emission"])),
+    "features-async": ("R", False, [row("A-guide-albedo", fs_scene("restir", "A"), "guide-albedo"),
+                                    row("A-guide-albedo-async", fs_scene("restir", "A"), "guide-albedo", ASYNC_FLAG)]),
+    "features-transients": ("R", False, [row("A-guide-albedo", fs_scene("restir", "A"), "guide-albedo"),
+                                         row("A-guide-albedo-transients", fs_scene("restir", "A"), "guide-albedo", TRANSIENTS_FLAG)]),
+})
 SMALL_RIGS = [r for r in RIG_TABLE if not r.startswith(("footprint", "outside"))]
 FOOTPRINT_RIGS = [r for r in RIG_TABLE if r.startswith("footprint")]
 OUTSIDE_RIGS = [r for r in RIG_TABLE if r.startswith("outside")]
@@ -143,6 +198,15 @@ for _kind, _mode in (("clustered", "C"), ("restir", "R"), ("ddgi", "D"), ("rtref
                                                           row("B-guide-albedo", eq_scene(_kind, "B"), "guide-albedo")]
 CONTROL_TABLE[("footprint", "box-scaled")] = [row("FP-guide-albedo", FP, "guide-albedo", snap=True)]
 CONTROL_TABLE[("outside-restir", "identity")] = [row("FP-guide-albedo", FP, "guide-albedo"), row("AW-guide-albedo", AW, "guide-albedo")]
+# ticket 38b2 (brief 38b4): the 38b1 control shapes on the feature scenes, and binning-no-marker (FPU / FP, the binned run without the marker)
+CONTROL_TABLE[("equal-features-restir", "decals-off")] = [row("A-hdr-off", fs_scene("restir", "A"), "hdr", OFF),
+                                                          row("B-hdr", fs_scene("restir", "B"), "hdr")]
+CONTROL_TABLE[("equal-features-restir", "after-guides")] = [row("A-guide-albedo-corrupt", fs_scene("restir", "A"), "guide-albedo", CORRUPT),
+                                                            row("B-guide-albedo", fs_scene("restir", "B"), "guide-albedo")]
+CONTROL_TABLE[("equal-features-unlit", "decals-off")] = [row("A-hdr-off", fs_scene("unlit", "A"), "hdr", OFF),
+                                                         row("B-hdr", fs_scene("unlit", "B"), "hdr")]
+CONTROL_TABLE[("binning-unlit", "binning-no-marker")] = [row("BN-hdr-nomarker", FPU, "hdr", BIN), row("GN-hdr", FPU, "hdr")]
+CONTROL_TABLE[("binning-restir", "binning-no-marker")] = [row("BN-hdr-nomarker", FP, "hdr", BIN), row("GN-hdr", FP, "hdr")]
 CONTROL_MODE = {"decals-off": None, "after-guides": None, "box-scaled": "R", "identity": "R"}
 
 # key -> (gate, threshold, rig, controls, gated): the table of item 3, typed
@@ -180,14 +244,47 @@ KEY_TABLE = {
     "decal-footprint-reactive-temporal": (None, None, "reactive-temporal", [], True),
 }
 
+# key -> (gate, threshold, rig, controls, gated) of the module 38b2 (brief 38b4, item 1), typed
+KEY_TABLE_38B2 = {
+    "dec-equal-features": ("DEC-1", "dec1", "equal-features-restir", ["decals-off", "after-guides"], True),
+    "dec-equal-features@unlit": ("DEC-1", "dec1", "equal-features-unlit", ["decals-off"], True),
+    "dec-equal-features@apple9": ("DEC-1", "dec1", "equal-features-restir-apple9", [], True),
+    "decal-features-unlit-temporal": ("DEC-1", "dec1", "equal-features-unlit-temporal", [], True),
+    "decal-features-guides@apple9": (None, None, "features-guides-apple9-native", [], True),
+    "decal-features-lobe-guide": (None, None, "features-lobe-guide", [], True),
+    "decal-binning-unlit": (None, None, "binning-unlit", ["binning-no-marker"], True),
+    "decal-binning-restir": (None, None, "binning-restir", ["binning-no-marker"], True),
+    "decal-features-binned": (None, None, "features-binned", [], True),
+    "decal-features-binned@guides": (None, None, "features-binned-guides", [], True),
+    "decal-exact-all-guides": (None, None, "exact-all-guides", [], True),
+    "decal-exact-all-guides@material": (None, None, "exact-all-guides-material", [], True),
+    "decal-features-async": (None, None, "features-async", [], True),
+    "decal-features-transients": (None, None, "features-transients", [], True),
+}
+
 PIPELINES = "PIPELINES requests 120 | hits 118 | fallbacks 0 (draws 0) | compiled 2\n"
 OVERFLOW_SUMMARY = "MESHLETS checks 128 | failures 128 | FAIL\n"
 TILE_UNIT = {"name": "Decal tile mask", "queue": "graphics", "fused": False, "passes": ["Decal tile mask"], "shaders": []}
 OTHER_UNIT = {"name": "Forward", "queue": "graphics", "fused": True, "passes": ["Opaque", "Sky"], "shaders": []}
 
+# The engine's own forms (ticket 38b2, brief 38b4 "Engine forms"); the fake renderer prints exactly these.
+# lobe_guide_reference.cpp:257-265 (formatLobeGuideCheck: header, then "\n  <detail>" per first mismatch), printed by direct_lighting_passes.cpp:393;
+# 16 x 8 = 128 pixels (the small-image harness)
+LOBE_PASS = "LOBE-GUIDE check frame {frame} | pixels 128 extended 24 base 104 unverified 0 | PASS"
+LOBE_FAIL = ("LOBE-GUIDE check frame {frame} | pixels 128 extended 24 base 104 unverified 0 | FAIL (3 mismatches)\n"
+             "  pixel (1,2) material 2: word 3 got 0x00000001 want 0x00000002 | ior got 1.5 want 1.5")
+# direct_lighting_passes.cpp:370, :374, :378
+LOBE_NO_GUIDE = "LOBE-GUIDE check frame {frame} | scene has no material features: guide not allocated | PASS"
+LOBE_NO_SNAPSHOT = "LOBE-GUIDE check frame {frame} | FAIL (snapshot pass did not run)"
+LOBE_SKIP = "LOBE-GUIDE check frame {frame} | skipped: producers not specialised yet (base fallback) | SKIP"
+# decal_passes.cpp:99 through LOG_WARN (log.h:19-22: "[LEVEL] [%Y-%m-%d %H:%M:%S] <file>:<line>: <message>"); only the substring is matched
+NOT_APPLIED = ("[WARN] [2026-11-25 12:00:00] src/platform/metal/decal_passes.cpp:99: Decals not applied: the scene has material features "
+               "(exact-module resolve) (ticket 38b2); the frames count in decals.deferred_frames_total")
+
 FAKE_RENDERER = """#!/bin/sh
 here="$(dirname "$0")"
 { printf '%s\\n' "$@"; printf '===\\n'; } >> "$here/calls.txt"
+printf '%s %s\\n' "${PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER-unset}" "${PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE-unset}" >> "$here/envs.txt"
 previous=""
 pfm=""
 report=""
@@ -286,10 +383,17 @@ class Harness:
         reason = "tile resolve" if tile else "adaptive shading" if adaptive else "off" if off else ""
         overflow = rig == "overflow-undecorated"
         passes = [OTHER_UNIT] + ([TILE_UNIT] if rig in ("tile-inactive", "adaptive-inactive") and name == "T-hdr" else [])
+        # the engine's `rendering` object: bench_report.cpp:376-397, counters visibility_renderer.cpp:632-654 (a binned run counts binned frames,
+        # a feature scene's bins count both; the generic dispatch only generic)
+        binned, features = "--material-binning" in tokens, scene.startswith("decal-features-")
+        rendering = {"material_binning_requested": binned, "binned_frames_total": 128 if binned else 0,
+                     "generic_frames_total": 0 if binned else 128,
+                     "feature_binned_frames_total": 128 if binned and features else 0}
         return {"gpu_allocations": 0, "hardware": {"effective_capabilities": "apple9" if "apple9" in tokens else "apple10"},
-                "meshlets": {"overflow_frames": 128 if overflow else 0}, "passes": passes,
+                "meshlets": {"overflow_frames": 128 if overflow else 0}, "passes": passes, "rendering": rendering,
                 "decals": {"present": True, "requested": not off, "effective": not inactive, "inactive_reason": reason,
-                           "count_last": 0 if inactive else (1 if scene.startswith("decal-equals-material") else 3),
+                           "count_last": 0 if inactive else (
+                               1 if scene.startswith(("decal-equals-material", "decal-features-")) else 3),
                            "deferred_frames_total": 0, "unapplied_overflow_frames_total": 128 if overflow else 0}}
 
     def canned(self, name, image=None, log=None, exit_code=None, report=None, report_update=None, pfm=None, snapshot=None):
@@ -302,8 +406,7 @@ class Harness:
             (folder / "capture.pfm").write_bytes(pfm)
         else:
             os.symlink(self.image_path(self.image_for(self.rig, run) if image is None else image), folder / "capture.pfm")
-        (folder / "log.txt").write_text(log if log is not None else (OVERFLOW_SUMMARY if overflow else "") + PIPELINES +
-                                        f"EXIT {1 if overflow else 0}\n")
+        (folder / "log.txt").write_text(log if log is not None else self.log_for(self.rig, run))
         (folder / "exit.txt").write_text(str(exit_code if exit_code is not None else (1 if overflow else 0)))
         document = report if report is not None else merge(self.report_for(self.rig, run), report_update or {})
         (folder / "report.json").write_text(json.dumps(document))
@@ -318,6 +421,20 @@ class Harness:
             self.canned(name)
         shutil.rmtree(self.outdir, ignore_errors=True)
         (self.tmp / "calls.txt").unlink(missing_ok=True)
+        (self.tmp / "envs.txt").unlink(missing_ok=True)
+
+    def log_for(self, rig, run):
+        """The default log of a run: the overflow summary of its rig, the two lobe-guide checks (frames 63 and 127: `(presentedFrames_ + 1) % 64`
+        over 128 frames, engine.cpp:1779) when `--debug-lobe-guide` is among its extras, the PIPELINES line and the EXIT line."""
+        overflow = rig == "overflow-undecorated"
+        lobe = "".join(LOBE_PASS.format(frame=frame) + "\n" for frame in (63, 127)) if "--debug-lobe-guide" in run[4].split() else ""
+        return (OVERFLOW_SUMMARY if overflow else "") + lobe + PIPELINES + f"EXIT {1 if overflow else 0}\n"
+
+    def envs(self):
+        """The (control variable, guide-capture variable) pair each renderer call saw, one tuple per call."""
+        path = self.tmp / "envs.txt"
+        text = path.read_text() if path.exists() else ""
+        return [tuple(line.split(" ")) for line in text.splitlines()]
 
     # --- running ------------------------------------------------------------------------------------------------------------------
 
@@ -1014,7 +1131,7 @@ class StaticCases(unittest.TestCase):
 
     def test_every_backend_rig_has_a_key(self):
         registry = f16_check.load_registry()
-        rigs = {spec["rig"] for name, spec in registry.keys.items() if spec["module"] == "38b1"}
+        rigs = {spec["rig"] for name, spec in registry.keys.items() if spec["module"] in ("38b1", "38b2")}
         self.assertEqual(rigs, set(backend.RIGS))
 
     def test_the_key_module_holds_no_numpy_and_no_number(self):
@@ -1025,6 +1142,287 @@ class StaticCases(unittest.TestCase):
         self.assertEqual(len(lines), 31)
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'))
+
+
+NO_MARKER = "PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER"  # decal_sites.h:89
+GUIDE_CAPTURE = "PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE"  # ticket 38a's switch, never to reach a run
+BINNING_RIGS = ["binning-unlit", "binning-restir", "features-binned", "features-binned-guides"]
+
+
+class ExactModuleAndBinningCases(SmallImageHarness, unittest.TestCase):
+    """Ticket 38b2, runner side (brief 38b4): the environment rule, the binning, lobe-guide and warning judges, the identity rigs."""
+
+    def run_one(self, rig, name, expected, control=None, **canned_arguments):
+        """Prepare `rig`, replace the canned outputs of run `name`, run, and assert the verdict; returns the summary reason."""
+        self.prepare(rig, control)
+        self.canned(name, **canned_arguments)
+        self.assert_verdict(self.run_main(rig, control), expected)
+        return self.summary()["reason"]
+
+    def bit_changed(self, rig, name):
+        run = self.rows[name]
+        return next_float(self.image_for(rig, run), 2, 3, 1)
+
+    # --- the child environment (item 4) ---------------------------------------------------------------------------------------------
+
+    def test_no_run_of_any_rig_carries_an_environment(self):
+        for rig, spec in backend.RIGS.items():
+            for run in spec["runs"]:
+                with self.subTest(rig=rig, run=run.name):
+                    self.assertEqual(run.env, ())
+
+    def test_the_no_marker_control_sets_the_variable_on_its_first_run_only(self):
+        for rig in ("binning-unlit", "binning-restir"):
+            with self.subTest(rig=rig):
+                runs = backend.control_runs(rig, "binning-no-marker")
+                self.assertEqual([r.env for r in runs], [((NO_MARKER, "1"),), ()])
+
+    def test_the_no_marker_variable_reaches_one_run_only(self):
+        self.prepare("binning-unlit", "binning-no-marker")
+        self.run_main("binning-unlit", "binning-no-marker")
+        self.assertEqual(self.envs(), [("1", "unset"), ("unset", "unset")])
+        self.assertEqual(self.summary()["runs"][0]["env"], {NO_MARKER: "1"})
+        self.assertEqual(self.summary()["runs"][1]["env"], {})
+        self.prepare("binning-unlit")
+        self.run_main("binning-unlit")
+        self.assertEqual(self.envs(), [("unset", "unset")] * 2)
+
+    def test_a_variable_left_in_the_shell_never_reaches_a_run(self):
+        with mock.patch.dict(os.environ, {NO_MARKER: "1", GUIDE_CAPTURE: "pre-pack"}):
+            for rig in ("equal-features-restir", "equal-unlit"):
+                with self.subTest(rig=rig):
+                    self.prepare(rig)
+                    self.assert_verdict(self.run_main(rig), 0)
+                    self.assertEqual(self.envs(), [("unset", "unset")] * len(RIG_TABLE[rig][2]))
+            self.prepare("binning-restir", "binning-no-marker")
+            self.run_main("binning-restir", "binning-no-marker")
+            self.assertEqual(self.envs(), [("1", "unset"), ("unset", "unset")])
+
+    # --- the binning-no-marker control (item 3) -------------------------------------------------------------------------------------
+
+    def test_the_no_marker_control_discriminating_and_not(self):
+        for rig in ("binning-unlit", "binning-restir"):
+            with self.subTest(rig=rig):
+                self.prepare(rig, "binning-no-marker")
+                image = self.image_for(rig, self.rows["BN-hdr-nomarker"])
+                other = image.copy()
+                other[1, 1, 1] = 0.9
+                self.canned("BN-hdr-nomarker", image=other)
+                self.assert_verdict(self.run_main(rig, "binning-no-marker"), 1)
+                self.assertIn("the control fails the gate", self.summary()["reason"])
+                self.assertEqual(self.summary()["pairs"]["hdr"]["px8"], 1)
+                self.prepare(rig, "binning-no-marker")
+                self.assert_verdict(self.run_main(rig, "binning-no-marker"), 0)
+                self.assertIn("did not discriminate", self.summary()["reason"])
+                self.run_one(rig, "BN-hdr-nomarker", 3, "binning-no-marker", report_update={"rendering": {"binned_frames_total": 0}})
+                self.assertIn("BN-hdr-nomarker", self.summary()["reason"])
+
+    def test_the_no_marker_control_is_a_usage_error_elsewhere(self):
+        self.prepare("equal-unlit")
+        for rig in ("equal-unlit", "features-binned", "features-binned-guides", "equal-features-restir"):
+            with self.subTest(rig=rig):
+                self.assertEqual(self.run_main(rig, "binning-no-marker"), 2)
+        self.assertEqual(self.calls(), [])
+
+    # --- the binning check (item 5) -------------------------------------------------------------------------------------------------
+
+    def test_every_binning_rig_is_met_and_publishes_the_rendering_counters(self):
+        for rig in BINNING_RIGS:
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                self.assert_verdict(self.run_main(rig), 0)
+                checks = self.summary()["report_checks"]
+                for name, run in self.rows.items():
+                    self.assertEqual(checks[name]["rendering"]["material_binning_requested"], name.startswith("BN-"))
+                    self.assertEqual(checks[name]["rendering"]["binned_frames_total"], 128 if name.startswith("BN-") else 0)
+
+    def test_the_binning_check_rejects_every_wrong_counter(self):
+        cases = (("binning-unlit", "BN-hdr", {"binned_frames_total": 0}),
+                 ("binning-unlit", "BN-hdr", {"generic_frames_total": 1}),
+                 ("binning-unlit", "GN-hdr", {"binned_frames_total": 128}),
+                 ("binning-unlit", "GN-hdr", {"generic_frames_total": 0}),
+                 ("binning-unlit", "BN-hdr", {"material_binning_requested": False}),
+                 ("features-binned", "BN-hdr", {"feature_binned_frames_total": 127}),
+                 ("binning-unlit", "BN-hdr", {"feature_binned_frames_total": 128}))
+        for rig, name, update in cases:
+            with self.subTest(rig=rig, run=name, update=update):
+                reason = self.run_one(rig, name, 3, report_update={"rendering": update})
+                self.assertIn(name, reason)
+
+    def test_a_report_without_the_rendering_object_is_invalid(self):
+        self.prepare("binning-unlit")
+        report = self.report_for("binning-unlit", self.rows["BN-hdr"])
+        del report["rendering"]
+        self.canned("BN-hdr", report=report)
+        self.assert_verdict(self.run_main("binning-unlit"), 3)
+        self.assertIn("BN-hdr", self.summary()["reason"])
+        self.run_one("binning-unlit", "BN-hdr", 3, report_update={"rendering": {"binned_frames_total": "128"}})
+
+    def test_a_binned_pixel_difference_fails_the_binning_gate(self):
+        self.prepare("binning-restir")
+        image = self.image_for("binning-restir", self.rows["BN-guide-albedo"])
+        other = image.copy()
+        other[3, 3, 0] = 0.9
+        self.canned("BN-guide-albedo", image=other)
+        self.assert_verdict(self.run_main("binning-restir"), 1)
+        self.assertEqual(self.summary()["pairs"]["guide-albedo"]["px8"], 1)
+
+    # --- the lobe-guide judge (item 6) ----------------------------------------------------------------------------------------------
+
+    def lobe_log(self, *lines, exit_code=0):
+        return "".join(line + "\n" for line in lines) + PIPELINES + f"EXIT {exit_code}\n"
+
+    def test_the_lobe_guide_rig_is_met_and_publishes_the_check_lines(self):
+        self.prepare("features-lobe-guide")
+        self.assert_verdict(self.run_main("features-lobe-guide"), 0)
+        entries = self.summary()["lobe_guide"]
+        self.assertEqual(sorted(entries), ["LG-A-hdr", "LG-B-hdr"])
+        for name in entries:
+            self.assertEqual([entry[0] for entry in entries[name]], [63, 127])
+            self.assertEqual([entry[5] for entry in entries[name]], ["PASS", "PASS"])
+
+    def test_a_lobe_guide_fail_line_fails_the_gate_when_the_engine_exits_1(self):
+        log = self.lobe_log(LOBE_PASS.format(frame=63), LOBE_FAIL.format(frame=127), exit_code=1)
+        reason = self.run_one("features-lobe-guide", "LG-B-hdr", 1, log=log, exit_code=1)
+        self.assertIn("FAIL", reason)
+        self.assertIn("LG-B-hdr", reason)
+
+    def test_a_non_check_lobe_guide_log_is_invalid(self):
+        pass63, pass127 = LOBE_PASS.format(frame=63), LOBE_PASS.format(frame=127)
+        cases = {
+            "one check only": self.lobe_log(pass63),
+            "guide not allocated": self.lobe_log(LOBE_NO_GUIDE.format(frame=63), LOBE_NO_GUIDE.format(frame=127)),
+            "skipped": self.lobe_log(LOBE_SKIP.format(frame=63), LOBE_SKIP.format(frame=127)),
+            "no extended pixel": self.lobe_log(pass63.replace("extended 24", "extended 0"), pass127),
+            "no pixel": self.lobe_log(pass63.replace("pixels 128", "pixels 0"), pass127),
+            "three checks": self.lobe_log(pass63, pass127, pass127),
+            "no check": self.lobe_log(),
+        }
+        for label, log in cases.items():
+            with self.subTest(case=label):
+                self.run_one("features-lobe-guide", "LG-A-hdr", 3, log=log)
+
+    def test_exit_1_without_a_parsed_fail_is_invalid(self):
+        pass63, pass127 = LOBE_PASS.format(frame=63), LOBE_PASS.format(frame=127)
+        cases = {
+            "snapshot pass did not run": self.lobe_log(LOBE_NO_SNAPSHOT.format(frame=63), LOBE_NO_SNAPSHOT.format(frame=127), exit_code=1),
+            "two passes": self.lobe_log(pass63, pass127, exit_code=1),
+        }
+        for label, log in cases.items():
+            with self.subTest(case=label):
+                self.run_one("features-lobe-guide", "LG-B-hdr", 3, log=log, exit_code=1)
+
+    def test_a_lobe_guide_log_on_another_rig_is_not_required(self):
+        self.prepare("equal-features-unlit")
+        self.assert_verdict(self.run_main("equal-features-unlit"), 0)
+        self.assertEqual(self.summary()["lobe_guide"], {})
+
+    # --- the warning and the report rows ------------------------------------------------------------------------------------------
+
+    def test_a_decals_not_applied_warning_makes_any_run_invalid(self):
+        for rig in ("equal-features-unlit", "equal-unlit"):
+            with self.subTest(rig=rig):
+                reason = self.run_one(rig, "A-hdr", 3, log=NOT_APPLIED + "\n" + PIPELINES + "EXIT 0\n")
+                self.assertIn("Decals not applied", reason)
+
+    def test_the_feature_scenes_hold_one_decal_row(self):
+        self.run_one("equal-features-unlit", "A-hdr", 3, report_update={"decals": {"count_last": 3}})
+
+    def test_deferred_frames_and_the_apple9_capability_are_checked_on_the_new_rigs(self):
+        self.run_one("binning-unlit", "BN-hdr", 3, report_update={"decals": {"deferred_frames_total": 1}})
+        self.run_one("features-guides-apple9-native", "A-guide-albedo-apple9", 3,
+                     report_update={"hardware": {"effective_capabilities": "apple10"}})
+
+    # --- the identity rigs ----------------------------------------------------------------------------------------------------------
+
+    def test_a_one_bit_change_fails_every_identity_rig(self):
+        for rig, name in (("exact-all-guides", "EA-guide-normal"), ("exact-all-guides-material", "EA-guide-emission"),
+                          ("features-guides-apple9-native", "A-guide-material-apple9"), ("features-async", "A-guide-albedo-async"),
+                          ("features-transients", "A-guide-albedo-transients")):
+            with self.subTest(rig=rig, run=name):
+                self.prepare(rig)
+                self.canned(name, image=self.bit_changed(rig, name))
+                self.assert_verdict(self.run_main(rig), 1)
+                self.assertFalse(all(self.summary()["identical"].values()))
+
+    def test_the_identity_rigs_without_a_difference_are_met(self):
+        for rig in ("exact-all-guides", "exact-all-guides-material", "features-guides-apple9-native", "features-async", "features-transients"):
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                self.assert_verdict(self.run_main(rig), 0)
+                self.assertTrue(self.summary()["identical"])
+                self.assertTrue(all(self.summary()["identical"].values()))
+
+    def test_the_recorded_commands_carry_the_new_options(self):
+        expectations = (("binning-unlit", "BN-hdr", ["--material-binning", "on"]), ("exact-all-guides", "EA-guide-albedo", ["--debug-material-module", "exact-all"]),
+                        ("features-lobe-guide", "LG-A-hdr", ["--debug-lobe-guide", "64"]),
+                        ("features-guides-apple9-native", "A-guide-albedo-apple9", ["--force-family", "apple9"]))
+        for rig, name, tokens in expectations:
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                self.run_main(rig)
+                call = self.calls()[[r[0] for r in RIG_TABLE[rig][2]].index(name)]
+                at = call.index(tokens[0])
+                self.assertEqual(call[at:at + 2], tokens)
+
+
+class ExactModuleStaticCases(unittest.TestCase):
+    def test_registry_lists_the_fourteen_keys_of_the_module_38b2(self):
+        registry = f16_check.load_registry()
+        ours = {name for name, spec in registry.keys.items() if spec["module"] == "38b2"}
+        self.assertEqual(ours, set(KEY_TABLE_38B2))
+        self.assertEqual(len(ours), 14)
+        self.assertEqual({name for name, spec in registry.keys.items() if spec["owner"] == "38b2"}, ours)
+        for name, (gate, threshold, rig, controls, gated) in KEY_TABLE_38B2.items():
+            with self.subTest(key=name):
+                spec = registry.keys[name]
+                self.assertIn(name, registry.activated)
+                self.assertEqual((spec["gate"], spec["kind"], spec["owner"], spec["threshold"], spec["controls"], spec["scene"], spec["gated"]),
+                                 (gate, "script", "38b2", threshold, controls, None, gated))
+                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_decal_check.sh", rig))
+                self.assertIn(rig, backend.RIGS)
+                for control in spec["controls"]:
+                    self.assertIn(rig, backend.CONTROLS[control])
+                self.assertEqual(spec["controls"], list(backend.RIGS[rig]["controls"]))
+                self.assertFalse([v for v in spec.values() if isinstance(v, (int, float)) and not isinstance(v, bool)])
+                self.assertEqual(f16_check.key_state(registry, name), "active")
+
+    def test_the_rigs_of_the_two_modules_are_disjoint(self):
+        registry = f16_check.load_registry()
+        first = {spec["rig"] for spec in registry.keys.values() if spec["module"] == "38b1"}
+        second = {spec["rig"] for spec in registry.keys.values() if spec["module"] == "38b2"}
+        self.assertEqual(first & second, set())
+        self.assertEqual(first | second, set(backend.RIGS))
+
+    def test_the_key_module_38b2_holds_no_numpy_and_no_number(self):
+        text = (HERE / "f16_keys" / "38b2.py").read_text()
+        self.assertNotIn("import numpy", text)
+        self.assertFalse([line for line in text.splitlines() if line.startswith(("import ", "from "))])
+        lines = [line for line in text.splitlines() if line.startswith('    "')]
+        self.assertEqual(len(lines), 14)
+        for line in lines:
+            self.assertLess(line.index('"kind"'), line.index('"scene"'))
+
+    def test_every_pair_and_identity_names_runs_of_its_rig(self):
+        # judge_pairs skips a missing pair: zero comparisons would meet the gate
+        for rig, spec in backend.RIGS.items():
+            with self.subTest(rig=rig):
+                names = {run.name for run in spec["runs"]}
+                for pair in spec.get("pairs", []):
+                    self.assertLessEqual({pair[0], pair[1]}, names)
+                for pair in spec.get("identical", []):
+                    self.assertLessEqual(set(pair), names)
+                if "pairs" in spec:
+                    self.assertEqual({pair[2] for pair in spec["pairs"]}, {run.signal for run in spec["runs"]})
+
+    def test_no_run_combines_exact_all_with_decals_off(self):
+        runs = [(rig, run) for rig, spec in backend.RIGS.items() for run in spec["runs"]]
+        runs += [(f"{rig}/{control}", run) for control, rigs in backend.CONTROLS.items() for rig in rigs
+                 for run in backend.control_runs(rig, control)]
+        self.assertGreater(len(runs), 100)
+        for label, run in runs:
+            with self.subTest(rig=label, run=run.name):
+                self.assertFalse("exact-all" in run.extras and "--decals" in run.extras)
 
 
 if __name__ == "__main__":
