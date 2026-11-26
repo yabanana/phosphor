@@ -195,6 +195,24 @@ public:
     /// Frames on which the list was wanted but the kernels were not final (blended instances stayed in the opaque list).
     [[nodiscard]] u64 transparentDeferredFrames() const { return transparentDeferredFrames_; }
 
+    // --- F16 ticket 09b (part B): the transparent draw (TransparencyPasses encodes it) -----------------------------------
+    /// This frame's transparent list, range and arguments were written by the transparent kernels: the list runs
+    /// (frame_.transparentList, 08's rule AND its kernels final) and encodeCandidates' own condition holds (ready() and the
+    /// scene kernels), so the draw never reads stale arguments of an earlier frame of this slot; the meshlet vertex buffer
+    /// and the Hi-Z history exist (bindTransparentDraw never throws when this holds).
+    [[nodiscard]] bool transparentDrawReady() const;
+    /// Sets the slots the transparent stream reads on `table` for this frame: MR_FRAME, MR_VERTICES, MR_INSTANCES,
+    /// MR_MATERIALS, MR_TEXTURES, MR_MESHLETS, MR_MESHLET_VERTICES, MR_MESHLET_TRIANGLES, MR_BOUNDS, MR_PARAMS, MR_RANGE /
+    /// MR_LIST = this frame's transparent range and candidates, texture MR_TEX_HIZ = the Hi-Z history.  std::logic_error
+    /// unless transparentDrawReady() (directive R20).
+    void bindTransparentDraw(MTL4::ArgumentTable* table) const;
+    /// GPU address of this frame's transparent draw arguments (the object grid, TRANSPARENT_ARGS_WORDS u32); 0 unless
+    /// transparentDrawReady().
+    [[nodiscard]] MTL::GPUAddress transparentArgsAddress() const;
+    /// The Hi-Z history after "Hi-Z final" (the pyramid of this frame's final opaque depth) with two-phase culling; invalid
+    /// otherwise.
+    [[nodiscard]] rg::TextureRef hizFinalRef() const { return twoPhase() ? hizHistoryRef_ : rg::TextureRef{}; }
+
 private:
     void ensureCapacity(u64 capacity, u32 slotCount);
     void releaseFrames();

@@ -7,6 +7,7 @@
 #include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/pipeline_cache.h"
+#include "platform/metal/scene_renderer.h"
 #include "platform/metal/shadow_passes.h"
 #include "platform/metal/transparency_passes.h"
 #include "platform/metal/visibility_renderer.h"
@@ -28,6 +29,7 @@ void Engine::initF16Oit() {
     // F16 ticket 09a: the Transparency module exists on the visibility path with --transparency on; it creates and requests nothing until
     // a scene declares (or holds) a blended material.
     if (visibility_ && options_.transparency) transparency_ = std::make_unique<TransparencyPasses>(*context_, *pipelines_);
+    if (transparency_) transparency_->setDrawSource(mesh_.get()); // F16 ticket 09b: the transparent list's draw bindings
     if (options_.debugImageblock == 0) return;
     // The declaration alone, compiled on the CPU before any pipeline is requested: a declaration that does not fit (N = 60: 68 B per
     // sample) is refused by the graph compiler with the four numbers, the run exits 1 before the first frame and the GPU is never asked.
@@ -91,7 +93,7 @@ bool Engine::prepareF16TransparentList() {
         mesh_->requestTransparentKernels(false);
         if (mesh_->transparentAllocations() != before && measuring()) ++sceneSamples_.structureChanges;
     }
-    return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 08 staging (Q20): 09b drops the operand
+    return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
 }
 
 void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
@@ -102,7 +104,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     TransparencyFrameFacts facts;
     facts.effective = options_.visibility && options_.transparency;
     facts.blendedInstances = store_->blendedInstanceCount();
-    // Ticket 08's list this frame, its staging included (09b deletes 08's operand; then the pass follows the product list).
+    // Ticket 08's list this frame (since ticket 09b it runs on product frames too: the pass follows the product list).
     facts.listRuns = mesh_ && mesh_->transparentListEnabled();
     TransparencyFrameParams params;
     params.width = renderBackingWidth_;
@@ -111,13 +113,20 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     params.regionHeight = renderHeight;
     params.debugMode = static_cast<u32>(options_.oitDebug);
     params.corrupt = options_.debugTransparencyCorrupt;
+    params.skewIterations = options_.debugOitSkew; // F16 ticket 09b (decision 02 answer 2)
     transparency_->prepareFrame(facts, params);
 }
 
 void Engine::addF16TransparencyPasses() {
     // Only while present (R20: no pass without final pipelines, never a pass that records nothing).
     if (!transparency_ || !transparency_->present() || !visibility_) return;
-    visibility_->replaceColor(transparency_->addToGraph(frameGraph_, visibility_->color(), visibility_->depth()));
+    // F16 ticket 09b: the transparent draw reads the scene data, the meshlet frame lists (the transparent list, its range
+    // and arguments) and, with two-phase culling, the Hi-Z history after "Hi-Z final".
+    TransparencyDrawRefs draw;
+    draw.sceneData  = renderer_->dataRef();
+    draw.frameLists = mesh_ ? mesh_->frameListsRef() : rg::BufferRef{};
+    draw.hiz        = mesh_ ? mesh_->hizFinalRef() : rg::TextureRef{};
+    visibility_->replaceColor(transparency_->addToGraph(frameGraph_, visibility_->color(), visibility_->depth(), draw));
 }
 
 void Engine::fillF16OitReport(BenchReport& report) const {

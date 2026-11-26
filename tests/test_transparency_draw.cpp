@@ -1055,3 +1055,248 @@ TEST_CASE("F16 09b D5: no scene without an applied blended material runs the lis
         }
     }
 }
+
+// ===== 09b1 (part B): the unstaging, the host scans and the warning rule ==========================================================
+
+// D5c: the unstaging through the real SceneStore (red on the staged rule).
+TEST_CASE("F16 09b1 D5c: product frames of the blended rigs run the list and want the pass; 13a's staging operand stays") {
+    for (const char* scenario : {"oit-planes-1", "oit-planes-4", "oit-quads", "oit-occluded"}) {
+        CAPTURE(scenario);
+        World w;
+        TransparencyValidation bench(scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        REQUIRE(w.store.blendedInstanceCount() > 0u);
+        const TransparentListFacts f = transparentListFacts(true, true, w.store);
+        CHECK(transparentListRuns(f, 0));
+        TransparencyFrameFacts pass;
+        pass.effective        = true;
+        pass.blendedInstances = w.store.blendedInstanceCount();
+        pass.listRuns         = transparentListRuns(f, 0);
+        pass.pipelinesFinal   = true;
+        CHECK(transparencyPassWanted(pass));
+        // The interim, separately: 13a's own operand keeps the overflow skip off on product frames and on for self-check runs.
+        CHECK_FALSE(overflowSkipRuns(transparentListRuns(f, 0), 0));
+        CHECK(overflowSkipRuns(transparentListRuns(f, 1), 1));
+        // Control: with --transparency off the facts still decide.
+        const TransparentListFacts off = transparentListFacts(true, false, w.store);
+        CHECK_FALSE(transparentListRuns(off, 0));
+        CHECK_FALSE(transparentListRuns(off, 1));
+    }
+}
+
+namespace {
+
+std::string noWs(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (const char c : s) {
+        if (std::isspace(static_cast<unsigned char>(c)) == 0) out += c;
+    }
+    return out;
+}
+
+// Comments, strings and preprocessor lines removed, then every whitespace character removed.
+std::string codeOf(const char* relative) { return noWs(stripNonCode(repoText(relative))); }
+
+// Body (between the braces) of the function whose whitespace-free head ends in '{'; empty when absent.
+std::string bodyAfter(const std::string& code, const std::string& head) {
+    const size_t at = code.find(head);
+    if (at == std::string::npos) return {};
+    const size_t open  = at + head.size() - 1;
+    const size_t close = matching(code, open);
+    if (close == std::string::npos) return {};
+    return code.substr(open + 1, close - open - 1);
+}
+
+// Every needle occurs exactly once in `hay`, and in the given order.
+bool inOrderOnce(const std::string& hay, const std::vector<std::string>& needles) {
+    size_t previous = 0;
+    for (const std::string& n : needles) {
+        if (countOf(hay, n) != 1) return false;
+        const size_t at = hay.find(n);
+        if (at < previous) return false;
+        previous = at + n.size();
+    }
+    return true;
+}
+
+bool eachOnce(const std::string& hay, const std::vector<std::string>& needles) {
+    for (const std::string& n : needles) {
+        if (countOf(hay, n) != 1) return false;
+    }
+    return true;
+}
+
+// `code` with the one occurrence of `from` replaced by `to` (the anchor is required to exist exactly once).
+std::string damage(const std::string& code, const std::string& from, const std::string& to) {
+    REQUIRE(countOf(code, from) == 1);
+    return replaceOnce(code, from, to);
+}
+
+const char* const DRAW_CALL = "if(drawEncoded())encodeTransparentDraws(enc);";
+
+bool encodeRasterOk(const std::string& code) {
+    const std::string body = bodyAfter(code, "voidTransparencyPasses::encodeRaster(rg::PassContext&ctx)const{");
+    if (body.empty() || countOf(code, DRAW_CALL) != 1) return false;
+    return inOrderOnce(body, {"dispatchThreadsPerTile(", DRAW_CALL, "setRenderPipelineState(pipelines_.render(handles_[1]))"});
+}
+
+std::vector<std::string> drawSequence() {
+    return {"mesh_->bindTransparentDraw(rasterTable_);",
+            "enc->setFrontFacingWinding(MTL::WindingCounterClockwise);",
+            "metal_state::setDepthStencil(enc,depthTest_);",
+            "enc->setArgumentTable(rasterTable_,MTL::RenderStageObject|MTL::RenderStageMesh|MTL::RenderStageFragment);",
+            "enc->drawMeshThreadgroups(args,",
+            "enc->setFrontFacingWinding(MTL::WindingClockwise);"};
+}
+
+bool encodeDrawsOk(const std::string& code) {
+    const std::string body =
+        bodyAfter(code, "voidTransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder*enc)const{");
+    if (body.empty() || countOf(code, "setCullMode") != 0) return false;
+    const std::vector<std::string> sequence = drawSequence();
+    return eachOnce(code, sequence) && inOrderOnce(body, sequence);
+}
+
+bool prepareFrameOk(const std::string& code) {
+    const std::string body = bodyAfter(
+        code, "voidTransparencyPasses::prepareFrame(TransparencyFrameFactsfacts,constTransparencyFrameParams&params){");
+    return !body.empty() && inOrderOnce(body, {"update(facts);", "updateDraw(drawReady());",
+                                               "if(transparencySkipWarning(wanted(),drawEncoded(),skipWarned_))"});
+}
+
+bool drawReadyOk(const std::string& code) {
+    const std::string body = bodyAfter(code, "boolTransparencyPasses::drawReady()const{");
+    return !body.empty() && body.find("mesh_->transparentDrawReady()") != std::string::npos;
+}
+
+const char* const SKIP_WARNING =
+    "Transparent draw skipped: the Transparency pass or its draw is not ready; blended instances are not drawn";
+
+bool warningTextOk(const std::string& raw) { return countOf(raw, SKIP_WARNING) == 1; }
+
+bool meshReadyOk(const std::string& code) {
+    const std::string body = bodyAfter(code, "boolMeshRenderer::transparentDrawReady()const{");
+    return !body.empty() && body.find("ready()&&scene_.kernelsReady()") != std::string::npos;
+}
+
+std::vector<std::string> slotLines() {
+    return {",MR_FRAME);",
+            ",MR_VERTICES);",
+            ",MR_INSTANCES);",
+            ",MR_MATERIALS);",
+            ",MR_TEXTURES);",
+            ",MR_MESHLETS);",
+            ",MR_MESHLET_VERTICES);",
+            ",MR_MESHLET_TRIANGLES);",
+            ",MR_BOUNDS);",
+            ",MR_PARAMS);",
+            "t.range->gpuAddress(),MR_RANGE);",
+            "t.candidates->gpuAddress(),MR_LIST);",
+            "hiz_->history()->gpuResourceID(),MR_TEX_HIZ);"};
+}
+
+bool bindOk(const std::string& code) {
+    const std::string body = bodyAfter(code, "voidMeshRenderer::bindTransparentDraw(MTL4::ArgumentTable*table)const{");
+    return !body.empty() && eachOnce(body, slotLines());
+}
+
+bool argsAddressOk(const std::string& code) {
+    const std::string body = bodyAfter(code, "MTL::GPUAddressMeshRenderer::transparentArgsAddress()const{");
+    return !body.empty() && body.find("returntransparentDrawReady()?") != std::string::npos;
+}
+
+bool laneOk(const std::string& code) {
+    return eachOnce(code, {"returntransparentListRuns(facts,options_.debugMeshlets);", "params.skewIterations=options_.debugOitSkew;",
+                           "transparency_->setDrawSource(mesh_.get());",
+                           "transparency_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth(),draw)"});
+}
+
+} // namespace
+
+TEST_CASE("F16 09b1 D7 a: encodeRaster encodes the draw once, between the clear and the resolve") {
+    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    REQUIRE(code.find("voidTransparencyPasses::encodeRaster(") != std::string::npos);
+    CHECK(encodeRasterOk(code));
+    // Canary: the call moved after the resolve's pipeline state.
+    const std::string moved = damage(damage(code, DRAW_CALL, ""), "enc->drawPrimitives(", std::string(DRAW_CALL) + "enc->drawPrimitives(");
+    CHECK_FALSE(encodeRasterOk(moved));
+    // Canary: the call twice.
+    CHECK_FALSE(encodeRasterOk(damage(code, DRAW_CALL, std::string(DRAW_CALL) + DRAW_CALL)));
+}
+
+TEST_CASE("F16 09b1 D7 b: encodeTransparentDraws binds, sets the winding once, the depth state, the table and draws") {
+    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    REQUIRE(code.find("voidTransparencyPasses::encodeTransparentDraws(") != std::string::npos);
+    CHECK(encodeDrawsOk(code));
+    // Canary: the clockwise restore moved before the draw.
+    const std::string restore = "enc->setFrontFacingWinding(MTL::WindingClockwise);";
+    const std::string early   = damage(damage(code, restore, ""), "enc->drawMeshThreadgroups(args,", restore + "enc->drawMeshThreadgroups(args,");
+    CHECK_FALSE(encodeDrawsOk(early));
+    // Canary (the ticket's R10 control, on the CPU): a cull-mode call after the bind.
+    const std::string bind = "mesh_->bindTransparentDraw(rasterTable_);";
+    CHECK_FALSE(encodeDrawsOk(damage(code, bind, bind + "enc->setCullMode(MTL::CullModeNone);")));
+    // Canary: the depth state call removed.
+    CHECK_FALSE(encodeDrawsOk(damage(code, "metal_state::setDepthStencil(enc,depthTest_);", "")));
+}
+
+TEST_CASE("F16 09b1 D7 c: prepareFrame updates, then the draw accounting, then the warning; drawReady asks the mesh renderer") {
+    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    REQUIRE(code.find("voidTransparencyPasses::prepareFrame(") != std::string::npos);
+    CHECK(prepareFrameOk(code));
+    // Canary: updateDraw before update.
+    const std::string early = damage(damage(code, "updateDraw(drawReady());", ""), "update(facts);", "updateDraw(drawReady());update(facts);");
+    CHECK_FALSE(prepareFrameOk(early));
+    REQUIRE(code.find("boolTransparencyPasses::drawReady()const{") != std::string::npos);
+    CHECK(drawReadyOk(code));
+    // Canary: the mesh renderer's operand removed.
+    CHECK_FALSE(drawReadyOk(damage(code, "mesh_->transparentDrawReady()", "true")));
+    // The warning text, once, on the raw file (the stripper empties strings).
+    const std::string raw = repoText("src/platform/metal/transparency_passes.cpp");
+    CHECK(warningTextOk(raw));
+    CHECK_FALSE(warningTextOk(replaceOnce(raw, "Transparent draw skipped:", "Transparent draw skippd:")));
+}
+
+TEST_CASE("F16 09b1 D7 d: the MeshRenderer accessors") {
+    const std::string code = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
+    REQUIRE(code.find("boolMeshRenderer::transparentDrawReady()const{") != std::string::npos);
+    CHECK(meshReadyOk(code));
+    // Canary: encodeCandidates' own condition (the scene kernels) removed.
+    CHECK_FALSE(meshReadyOk(damage(code, "ready()&&scene_.kernelsReady()", "ready()")));
+    REQUIRE(code.find("voidMeshRenderer::bindTransparentDraw(") != std::string::npos);
+    CHECK(bindOk(code));
+    // Canary: one of the thirteen slot lines removed.
+    CHECK_FALSE(bindOk(damage(code, "table->setAddress(bounds_->gpuAddress(),MR_BOUNDS);", "")));
+    REQUIRE(code.find("MTL::GPUAddressMeshRenderer::transparentArgsAddress()const{") != std::string::npos);
+    CHECK(argsAddressOk(code));
+    CHECK_FALSE(argsAddressOk(damage(code, "returntransparentDrawReady()?", "return")));
+}
+
+TEST_CASE("F16 09b1 D7 e: the lane hands the draw source, the skew count and the draw refs over") {
+    const std::string code = codeOf("src/app/engine_f16_oit.cpp");
+    CHECK(laneOk(code));
+    // Canary: the skew line removed.
+    CHECK_FALSE(laneOk(damage(code, "params.skewIterations=options_.debugOitSkew;", "")));
+}
+
+// D8: the warning rule.
+TEST_CASE("F16 09b1 D8: the skipped-draw warning fires once per episode") {
+    const std::array<bool, 7> wanted      = {true, true, true, true, true, false, true};
+    const std::array<bool, 7> encoded     = {false, false, false, true, false, false, false};
+    const std::array<bool, 7> expectedWarn = {true, false, false, false, true, false, true};
+    bool warned = false;
+    for (size_t i = 0; i < wanted.size(); ++i) {
+        CAPTURE(i);
+        CHECK(transparencySkipWarning(wanted[i], encoded[i], warned) == expectedWarn[i]);
+    }
+    // Controls (code under test): a frame that skips nothing never warns from a fresh flag; an episode in progress stays quiet.
+    bool fresh = false;
+    CHECK_FALSE(transparencySkipWarning(false, false, fresh));
+    CHECK_FALSE(fresh);
+    CHECK_FALSE(transparencySkipWarning(true, true, fresh));
+    CHECK_FALSE(fresh);
+    bool inEpisode = true;
+    CHECK_FALSE(transparencySkipWarning(true, false, inEpisode));
+    CHECK(inEpisode);
+}

@@ -69,7 +69,7 @@ bool transparentListWanted(const TransparentListFacts& facts) {
 }
 
 bool transparentListRuns(const TransparentListFacts& facts, u32 debugMeshlets) {
-    return transparentListWanted(facts) && debugMeshlets > 0; // F16 ticket 08 staging: until 09b draws the list it runs only on self-check runs (product frames keep 06's image); 09b deletes the second operand.
+    return transparentListWanted(facts); // F16 ticket 09b: 08's staging operand is deleted (the list runs on product frames; the second parameter no longer changes the result).
 }
 
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
