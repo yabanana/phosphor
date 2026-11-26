@@ -15,6 +15,11 @@
 // DECAL_MAX; the first set bit at or beyond the bound ends the loop.  Ticket 41 adds the attachment test inside the row loop.  A
 // pixel that no row covers gets `applied == 0`: the hook then writes nothing, so a pixel outside every decal is the pixel of a frame
 // without decals.
+//
+// F16 ticket 42: the decal history key of outcome B.  Under DECAL_FRAME_FLAG_HISTORY_KEY (the test-only switch
+// PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1) decalApplyConstant also folds a hash of every covering row into `key`, which the guides kernel
+// folds into the guide's materialRevision so that both history tests reject where a decal appeared, changed or moved.  Rows without an
+// apply channel never key; ticket 39's texture alpha joins `w`; ticket 41's slot test precedes the box test.
 // ---------------------------------------------------------------------------
 
 #include "renderer/decal_layout.h"
@@ -50,14 +55,59 @@ struct DecalApplyResult {
     u32          applied;
     u32          key; // F16 ticket 42: the pixel's decal history key (0: no keyed row)
 };
-// RED STUBS (ticket 42 step 1): the key maths arrives in step 2.
 PHOSPHOR_GPU_CONSTANT u32 DECAL_KEY_BASIS = 2166136261u; // FNV-1a offset basis
 PHOSPHOR_GPU_CONSTANT u32 DECAL_KEY_PRIME = 16777619u;   // FNV-1a prime
-DECAL_APPLY_FN u32 decalKeyStep(u32, u32) { return 0u; }
-DECAL_APPLY_FN u32 decalKeyFinal(u32) { return 0u; }
-DECAL_APPLY_FN u32 decalRowKey(const DECAL_APPLY_DEV GPUDecal&, u32) { return 0u; }
-DECAL_APPLY_FN u32 decalKeyCombine(u32, u32) { return 0u; }
-DECAL_APPLY_FN u32 decalMaterialRevision(u32, u32) { return 0u; }
+/// One FNV-1a step: fold the 32-bit `word` into the running hash `h`.
+DECAL_APPLY_FN u32 decalKeyStep(u32 h, u32 word) {
+    PHOSPHOR_FP_STRICT
+    return (h ^ word) * DECAL_KEY_PRIME;
+}
+/// The murmur3 finaliser (avalanche); decalKeyFinal(0) == 0.
+DECAL_APPLY_FN u32 decalKeyFinal(u32 h) {
+    PHOSPHOR_FP_STRICT
+    h ^= h >> 16;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    h *= 0xC2B2AE35u;
+    h ^= h >> 16;
+    return h;
+}
+/// The key of one row: FNV-1a over the row index and then the 32 words of the row in declaration order (floats as their bit
+/// patterns), finalised by the murmur3 mixer.  A row with DECAL_FLAG_ATTACHED (ticket 41) skips the 12 words of `worldToDecal`, so it
+/// keeps its key while its instance moves (a change of its local transform is then not a revision: declared).
+DECAL_APPLY_FN u32 decalRowKey(const DECAL_APPLY_DEV GPUDecal& d, u32 index) {
+    PHOSPHOR_FP_STRICT
+    u32 h = decalKeyStep(DECAL_KEY_BASIS, index);
+    if ((d.flags & DECAL_FLAG_ATTACHED) == 0u)
+        for (u32 i = 0u; i < 12u; ++i) h = decalKeyStep(h, DECAL_APPLY_BITS(d.worldToDecal[i]));
+    for (u32 i = 0u; i < 4u; ++i) h = decalKeyStep(h, DECAL_APPLY_BITS(d.baseColor[i]));
+    for (u32 i = 0u; i < 3u; ++i) h = decalKeyStep(h, DECAL_APPLY_BITS(d.emissive[i]));
+    h = decalKeyStep(h, DECAL_APPLY_BITS(d.opacity));
+    h = decalKeyStep(h, DECAL_APPLY_BITS(d.normalScale));
+    h = decalKeyStep(h, DECAL_APPLY_BITS(d.roughness));
+    h = decalKeyStep(h, DECAL_APPLY_BITS(d.metallic));
+    h = decalKeyStep(h, DECAL_APPLY_BITS(d.occlusion));
+    h = decalKeyStep(h, d.reserved[0]);
+    h = decalKeyStep(h, d.reserved[1]);
+    h = decalKeyStep(h, d.baseColorTex);
+    h = decalKeyStep(h, d.normalTex);
+    h = decalKeyStep(h, d.ormTex);
+    h = decalKeyStep(h, d.emissiveTex);
+    h = decalKeyStep(h, d.flags);
+    h = decalKeyStep(h, d.instanceSlot);
+    return decalKeyFinal(h);
+}
+/// Folds a row key into the pixel's key in visit order; never returns 0 (0 = "no keyed row").  Two different row sets collide with
+/// probability 2^-31 (declared).
+DECAL_APPLY_FN u32 decalKeyCombine(u32 key, u32 rowKey) {
+    PHOSPHOR_FP_STRICT
+    return decalKeyFinal(decalKeyStep(key, rowKey)) | 1u;
+}
+/// The guide's material revision: the epoch itself without a keyed row (key 0).
+DECAL_APPLY_FN u32 decalMaterialRevision(u32 historyEpoch, u32 key) {
+    PHOSPHOR_FP_STRICT
+    return historyEpoch ^ key;
+}
 /// One row blended over `s` (the channels of `d.flags` only).
 DECAL_APPLY_FN DecalSurface decalBlendRow(const DECAL_APPLY_DEV GPUDecal& d, DecalSurface s) {
     PHOSPHOR_FP_STRICT
@@ -90,9 +140,10 @@ DECAL_APPLY_FN DecalMaskPair decalMaskAt(const DECAL_APPLY_DEV u32* masks, u32 t
     return m;
 }
 /// Every row of `mask` (ascending bit order) that has a channel of DECAL_APPLY_CHANNELS and contains `worldPos`, blended over `s` in
-/// table order; `applied` counts them.
+/// table order; `applied` counts them.  With `keyed`, every row that passed the box test with w = opacity x baseColor.a > 0 folds
+/// decalRowKey(row, i) into `key` (decalKeyCombine, visit order); without it `key` stays 0.
 DECAL_APPLY_FN DecalApplyResult decalApplyConstant(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask,
-                                                   DecalVec3 worldPos, DecalSurface s, [[maybe_unused]] bool keyed = false) {
+                                                   DecalVec3 worldPos, DecalSurface s, bool keyed = false) {
     PHOSPHOR_FP_STRICT
     DecalApplyResult out;
     out.surface = s;
@@ -110,6 +161,7 @@ DECAL_APPLY_FN DecalApplyResult decalApplyConstant(const DECAL_APPLY_DEV GPUDeca
             if (!decalInside(decalLocal(row, worldPos))) continue;
             out.surface = decalBlendRow(row, out.surface);
             ++out.applied;
+            if (keyed && row.opacity * row.baseColor[3] > 0.0f) out.key = decalKeyCombine(out.key, decalRowKey(row, i));
         }
     }
     return out;

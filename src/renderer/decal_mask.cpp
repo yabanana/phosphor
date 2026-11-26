@@ -40,7 +40,7 @@ GPUDecalFrame decalFrameBlock(const DecalFrameInputs& in) {
     block.count     = in.count;
     block.tilesX    = tileCount(in.width);
     block.tilesY    = tileCount(in.height);
-    block.flags     = in.corruptMask ? DECAL_FRAME_FLAG_CORRUPT_MASK : 0u;
+    block.flags     = (in.corruptMask ? DECAL_FRAME_FLAG_CORRUPT_MASK : 0u) | (in.historyKey ? DECAL_FRAME_FLAG_HISTORY_KEY : 0u);
     block.width     = in.width;
     block.height    = in.height;
     block.mipScale  = std::exp2(in.mipBias);

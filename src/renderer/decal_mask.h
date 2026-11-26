@@ -64,7 +64,8 @@ struct DecalFrameInputs {
     std::array<float, 16> viewProjection{};
 };
 
-/// The frame block: both addresses, the count, the tile grid of the render size, the flags, the size, mipScale = exp2(mipBias) and the
+/// The frame block: both addresses, the count, the tile grid of the render size, the flags (bit 0 DECAL_FRAME_FLAG_CORRUPT_MASK, bit 1
+/// DECAL_FRAME_FLAG_HISTORY_KEY of ticket 42), the size, mipScale = exp2(mipBias) and the
 /// ray basis of decalRayBasis(inverse(viewProjection)) (one double inverse per frame).
 [[nodiscard]] GPUDecalFrame decalFrameBlock(const DecalFrameInputs& inputs);
 
