@@ -76,5 +76,8 @@
         }
       ]
     }
+  ],
+  "decisions": [
+    "2026-11-26, owner ('va bene'): brief 10's R4 adopted — overflow counters in per-slot buffers zeroed by the CPU (ticket 37's pattern) instead of the ticket's single persistent buffer; record it as a binding note in ticket 10 when brief 10 is reviewed and committed."
   ]
 }
