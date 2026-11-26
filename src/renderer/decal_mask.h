@@ -60,10 +60,12 @@ struct DecalFrameInputs {
     u32                  count = 0, width = 0, height = 0;
     float                mipBias = 0.0f;
     bool                 corruptMask = false;
+    bool                 historyKey = false; // F16 ticket 42: GPUDecalFrame::flags bit 1 (DECAL_FRAME_FLAG_HISTORY_KEY)
     std::array<float, 16> viewProjection{};
 };
 
-/// The frame block: both addresses, the count, the tile grid of the render size, the flags, the size, mipScale = exp2(mipBias) and the
+/// The frame block: both addresses, the count, the tile grid of the render size, the flags (bit 0 DECAL_FRAME_FLAG_CORRUPT_MASK, bit 1
+/// DECAL_FRAME_FLAG_HISTORY_KEY of ticket 42), the size, mipScale = exp2(mipBias) and the
 /// ray basis of decalRayBasis(inverse(viewProjection)) (one double inverse per frame).
 [[nodiscard]] GPUDecalFrame decalFrameBlock(const DecalFrameInputs& inputs);
 

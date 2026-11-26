@@ -526,7 +526,11 @@ kernel void material_lighting_guides(
         guide.viewDirection[c]=normalize(eye-surface.worldPos)[c];
     }
     guide.depth=geometric.viewDepth;guide.roughness=value.roughness;guide.metallic=value.metallic;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the guide's material revision carries the decal key (decal module only)
+    guide.materialRevision=decalMaterialRevision(di.historyEpoch,value.decalKey);guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);
+#else
     guide.materialRevision=di.historyEpoch;guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);
+#endif
     guide.pad[1]=packEmission(value.emission.x,value.emission.y,value.emission.z);
     output[index]=guide;
     if(kMaterialFeatures!=0u)lobeGuide[index]=lobeGuideRecord(value,di.flags);

@@ -101,6 +101,7 @@ void DecalPasses::setSitesReady(bool ready, const char* unsupported) {
 }
 
 void DecalPasses::loadScene(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight) {
+    stale_.reset();
     state_.reset();
     records_ = {};
     tilesTouchedLast_ = 0;
@@ -110,6 +111,7 @@ void DecalPasses::loadScene(const ECS& ecs, const SceneStore& store, u32 allocat
 }
 
 void DecalPasses::sync(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight) {
+    if (config_.stale) stale_.remember(table_.rows); // F16 ticket 42: the table of the previous frame, before it is rebuilt
     extractDecals(ecs, store, table_);
     if (!active_ && !table_.rows.empty()) activate(allocationWidth, allocationHeight);
 }
@@ -138,18 +140,21 @@ void DecalPasses::prepareFrame(u32 slot, const FrameConstants& constants, float 
 
     // The slot's previous frame has completed (MetalContext::beginFrame) and its counter was consumed.
     std::memset(counters_[slot]->contents(), 0, counters_[slot]->length());
-    const u64 rowBytes = static_cast<u64>(table_.rows.size()) * sizeof(GPUDecal);
+    // F16 ticket 42: the previous frame's table with --debug-decals-corrupt stale.
+    const std::span<const GPUDecal> rows = uploadedRows();
+    const u64 rowBytes = static_cast<u64>(rows.size()) * sizeof(GPUDecal);
     auto slice = context_.frameUploads().allocate(std::max<u64>(16, rowBytes));
-    std::memcpy(slice.cpu, table_.rows.data(), static_cast<size_t>(rowBytes));
+    std::memcpy(slice.cpu, rows.data(), static_cast<size_t>(rowBytes));
 
     DecalFrameInputs in;
     in.rowsAddress  = slice.gpu;
     in.masksAddress = masks_[slot]->gpuAddress();
-    in.count        = static_cast<u32>(table_.rows.size());
+    in.count        = static_cast<u32>(rows.size());
     in.width        = renderWidth;
     in.height       = renderHeight;
     in.mipBias      = mipBias;
     in.corruptMask  = config_.corruptMask;
+    in.historyKey   = config_.historyKey; // F16 ticket 42
     std::copy(std::begin(constants.viewProjection), std::end(constants.viewProjection), in.viewProjection.begin());
     frameAddress_ = lighting::upload(context_, decalFrameBlock(in));
 
@@ -250,7 +255,7 @@ DecalCheckResult DecalPasses::check(u32 slot) {
     const DecalReadbackLayout layout = decalReadbackLayout(state_.capacityWords());
     const u8* base = static_cast<const u8*>(readback_[slot]->contents());
     DecalCheckInput in;
-    in.rows           = table_.rows;
+    in.rows           = uploadedRows(); // F16 ticket 42: the rows the masks were built from
     in.viewProjection = rec.viewProjection;
     in.eye            = rec.eye;
     in.nearPlane      = rec.nearPlane;
@@ -263,6 +268,8 @@ DecalCheckResult DecalPasses::check(u32 slot) {
     if (!result.pass()) ++checkFailures_;
     return result;
 }
+
+std::span<const GPUDecal> DecalPasses::uploadedRows() const { return config_.stale ? stale_.rows() : std::span<const GPUDecal>(table_.rows); }
 
 DecalPasses::Totals DecalPasses::totals() const {
     Totals t;

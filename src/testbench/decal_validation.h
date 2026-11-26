@@ -38,6 +38,8 @@ namespace phosphor {
 //   decal-appear                      `decal-footprint` whose decals are created by the 61st call of `update`.
 // F16.4 (ticket 38b2) adds decal-features-{unlit,unlit-ref,restir,restir-ref}: the equals scene of its side with a clearcoat (factor 1,
 // roughness 0.1, no texture) on the sphere material of BOTH sides (the feature union is the clearcoat: the exact-module resolve), no point light.
+// F16.4 (ticket 42) adds `decal-clip`: the decal stage with the sphere (r 0.5) at (-2.0, 0.5, -0.5), the -ddgi point light and one decal
+// whose script is frame-keyed: created by update 60 at (-1.0, 0, 0.6), moved +1/60 m along x per update, destroyed by update 180.
 //
 // SOURCE ONLY / NOT VERIFIED on a device until the runner has captured the rigs.
 
@@ -52,7 +54,7 @@ struct DecalRigDecal {
 /// A scenario with its optional `/bg=1` field resolved.
 struct DecalScenarioSpec {
     std::string      name;           // the full scenario string
-    std::string_view base;           // one of the 26 names
+    std::string_view base;           // one of the 27 names
     bool             bg = false;     // cost-decals/bg=1: no decal entities
     glm::vec3        cameraPosition{0.0f};
     glm::vec3        cameraTarget{0.0f};
@@ -62,17 +64,19 @@ struct DecalScenarioSpec {
     i32              appearAtUpdate = -1; // index of the `update` call that creates the decals (-1: they exist after setup)
     bool             stage = false;  // the decal stage of 38b1
     bool             mirroredFloor = false;         // the floor instance is scaled (-1, 1, 1)
-    bool             sphere = false;                // the equals rigs' sphere
+    bool             sphere = false;                // the equals rigs' sphere and decal-clip's
     bool             sphereDecalParameters = false; // -ref: the sphere material carries the decal's parameters
-    bool             pointLight = false;            // -ddgi, -rtrefl: one point light at (1.5, 2.0, 1.0)
+    bool             pointLight = false;            // -ddgi, -rtrefl, decal-clip: one point light at (1.5, 2.0, 1.0)
     bool             sphereClearcoat = false;       // F16 ticket 38b2: decal-features-*: the sphere carries a clearcoat (factor 1, roughness 0.1)
+    glm::vec3        sphereCentre{0.0f, 1.2f, 0.0f}; // F16 ticket 42: the sphere's centre (decal-clip: (-2.0, 0.5, -0.5))
+    bool             clipScript = false;             // F16 ticket 42: decal-clip: the decal moves from update 61 and is destroyed by update ClipDestroyUpdate
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
 class DecalValidation final : public TestBench {
 public:
     explicit DecalValidation(std::string scenario);
-    /// The 26 names, plus `cost-decals/bg=1` (no other field, on no other rig).
+    /// The 27 names, plus `cost-decals/bg=1` (no other field, on no other rig).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
@@ -93,9 +97,13 @@ public:
 
     /// The `update` call (0-based) that creates the decals of `decal-mask-appear`.
     static constexpr i32 AppearUpdate = 60;
+    static constexpr i32 ClipDestroyUpdate = 180; // F16 ticket 42: the update call (0-based) that destroys decal-clip's decal
+    /// F16 ticket 42: decal-clip's centre x at an update index 60 ... 179.
+    [[nodiscard]] static float clipCentreX(i32 update);
 
 private:
     void createDecals(ECS& ecs);
+    void clipStep(ECS& ecs); // F16 ticket 42
 
     std::string           scenario_, name_;
     DecalScenarioSpec     spec_;

@@ -4,11 +4,13 @@
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/metal_context.h"
 #include "renderer/decal_mask.h"
+#include "renderer/decal_probe.h"
 #include "renderer/decal_scene.h"
 #include "renderer/gpu_types.h"
 #include "rendergraph/render_graph.h"
 
 #include <array>
+#include <span>
 #include <vector>
 
 namespace phosphor {
@@ -39,6 +41,8 @@ public:
     struct Config {
         u32  debugDecals = 0;      // --debug-decals N (0 = no snapshot)
         bool corruptMask = false;  // --debug-decals-corrupt mask
+        bool stale = false;        // F16 ticket 42: --debug-decals-corrupt stale (frame n uploads the table of frame n-1)
+        bool historyKey = false;   // F16 ticket 42: PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 (GPUDecalFrame::flags bit 1)
     };
     struct Totals {
         u64 countLast = 0, droppedLast = 0, rejectedLast = 0, tilesTouchedLast = 0, deferredFramesTotal = 0, checks = 0, checkFailures = 0;
@@ -112,6 +116,8 @@ private:
     [[nodiscard]] MTL::ComputePipelineState* kernelState(pipe::PipelineHandle handle, u32 group, const char* name) const;
     void encodeMask(rg::PassContext& ctx);
     void encodeSnapshot(rg::PassContext& ctx);
+    /// F16 ticket 42: the previous frame's rows with stale, else the table's.
+    [[nodiscard]] std::span<const GPUDecal> uploadedRows() const;
 
     MetalContext&  context_;
     PipelineCache& pipelines_;
@@ -119,6 +125,7 @@ private:
     Config         config_;
 
     DecalTable     table_;
+    DecalStaleRows stale_; // F16 ticket 42
     DecalPassState state_;
     bool           active_ = false;
     bool           sitesReady_ = false, unsupportedWarned_ = false; // F16 ticket 38b1
