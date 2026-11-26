@@ -25,7 +25,7 @@ import time
 import unittest
 from unittest import mock
 
-HERE =pathlib.Path(__file__).resolve().parent
+HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
