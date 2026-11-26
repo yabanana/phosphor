@@ -271,10 +271,30 @@ bool meshOk(const std::string& module, const std::string& base) {
     if (m.params.empty() || m.body.empty() || b.params.empty() || b.body.empty()) return false;
     b.params = replaceExactlyOnce(b.params, "MeshletMesh out,", "TransparencyMesh out,");
     b.body   = replaceExactlyOnce(b.body, "VertexOut o;", "TransparencyVertexOut o;");
+    b.body   = replaceExactlyOnce(b.body, "o.position = loadMatrix(frame.viewProjection) * world;",
+                                  "o.position = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);");
     b.body   = replaceExactlyOnce(b.body, "out.set_vertex(tid, o);",
                                   "o.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); "
                                   "out.set_vertex(tid, o);");
     return !b.params.empty() && !b.body.empty() && m.params == b.params && m.body == b.body;
+}
+
+// (g') the clip position of the transparent mesh stage is the product the visibility mesh stage writes its depth with.
+std::string withoutSpaces(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (const char c : text)
+        if (c != ' ') out += c;
+    return out;
+}
+
+bool positionOk(const std::string& module, const std::string& base) {
+    const FnParts m = functionParts(stripNonCode(module), "void transparency_mesh(");
+    const FnParts v = functionParts(stripNonCode(base), "visibility_mesh(");
+    if (m.body.empty() || v.body.empty()) return false;
+    const std::string product = "loadMatrix(frame.viewProjection)*model*float4(v.px,v.py,v.pz,";
+    return withoutSpaces(m.body).find(product + "1.0)") != std::string::npos &&
+           withoutSpaces(v.body).find(product + "1)") != std::string::npos;
 }
 
 // (f) transparency_vs = forward_vs with materials, the volume scale and the keep test.
@@ -470,7 +490,7 @@ static float hizMin(texture2d<float, access::read> hiz, HiZFootprint f) {
         const float3x3 normalMatrix = float3x3(model[0].xyz, model[1].xyz, model[2].xyz);
         const float4 world         = model * float4(v.px, v.py, v.pz, 1.0);
         TransparencyVertexOut o;
-        o.position      = loadMatrix(frame.viewProjection) * world;
+        o.position      = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);
         o.worldPos      = world.xyz;
         o.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));
         o.tangent = float4(normalMatrix * float3(v.tx, v.ty, v.tz),
@@ -826,6 +846,17 @@ TEST_CASE("F16 09b D6 e: transparency_mesh equals meshlet_mesh with the three st
     REQUIRE_FALSE(base.empty());
     CHECK(meshOk(text, base));
     CHECK_FALSE(meshOk(replaceOnce(text, "meshletTriangles[base + 1u]", "meshletTriangles[base + 2u]"), base));
+}
+
+TEST_CASE("F16 09b D6 g': transparency_mesh positions its vertices with the product the visibility pass wrote the depth with") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    const std::string base = repoText("shaders/meshlet.metal");
+    REQUIRE_FALSE(text.empty());
+    REQUIRE_FALSE(base.empty());
+    CHECK(positionOk(text, base));
+    CHECK_FALSE(positionOk(replaceOnce(text, "loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);",
+                                       "loadMatrix(frame.viewProjection) * world;"),
+                           base));
 }
 
 TEST_CASE("F16 09b D6 f: transparency_vs equals forward_vs with materials, the volume scale and the keep test") {
