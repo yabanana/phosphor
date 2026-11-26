@@ -23,8 +23,9 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
-HERE = pathlib.Path(__file__).resolve().parent
+HERE =pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
@@ -313,6 +314,204 @@ class Snapshots(unittest.TestCase):
             self.assertLess(float(np.abs(analytic.t[sel, 0] - mitsuba.t[sel, 0]).max()), 2e-3)
             dots = np.abs(np.sum(analytic.normal[sel, 0] * mitsuba.normal[sel, 0], axis=1))
             self.assertGreater(float(dots.min()), 0.999)
+
+
+# --- brief 25c: PYR-1 numbers from the threshold file, texel counts, depth cross-check, volume orientation ---------------------
+
+def threshold_copy(folder, name, edit):
+    """A temporary copy of the real threshold file, edited by `edit`; returns its path."""
+    data = json.loads((HERE / "f16_thresholds.json").read_text())
+    edit(data)
+    path = pathlib.Path(folder) / name
+    path.write_text(json.dumps(data))
+    return path
+
+
+def constant_chain():
+    """Seven levels of 36 x 64 where every texel is 0.5, with the top texel moved by 2^-6 on all three channels."""
+    chain = rr.build_pyramid(np.full((36, 64, 3), 0.5, np.float32))
+    assert len(chain) == 7 and all(np.all(level == np.float16(0.5)) for level in chain)
+    chain[6][0, 0, :] = np.float16(0.515625)
+    return chain
+
+
+def write_chain(folder, chain):
+    folder = pathlib.Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for k, level in enumerate(chain):
+        write_pfm(folder / f"level{k}.pfm", level.astype(np.float32))
+    return folder
+
+
+def patched(path):
+    return mock.patch.object(rr, "THRESHOLDS_PATH", path, create=True)
+
+
+def column_major(matrix):
+    return np.asarray(matrix, dtype=np.float64).reshape(-1, order="F").tolist()
+
+
+class Residues25c(unittest.TestCase):
+    def test_pyr1_numbers_come_from_the_threshold_file(self):
+        chain = constant_chain()
+        rows = rr.compare_chain(chain)
+        self.assertEqual([tuple(r) for r in rows[1:6]], [(k, 0.0, 0) for k in range(1, 6)])
+        self.assertEqual(tuple(rows[6]), (6, 0.03125, 1))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = threshold_copy(tmp, "relative-high.json", lambda d: d["gates"]["pyr1"].__setitem__("relative", 0.03125))
+            with patched(path):
+                self.assertEqual(tuple(rr.compare_chain(chain)[6]), (6, 0.03125, 0))
+            path = threshold_copy(tmp, "relative-low.json", lambda d: d["gates"]["pyr1"].__setitem__("relative", 0.015625))
+            with patched(path):
+                self.assertEqual(rr.compare_chain(chain)[6][2], 1)
+            path = threshold_copy(tmp, "floor-high.json", lambda d: d["gates"]["pyr1"].__setitem__("floor", 4.0))
+            with patched(path):
+                self.assertEqual(rr.compare_chain(chain)[6][1], 0.00390625)
+
+    def test_compare_counts_texels(self):
+        constant = np.full((36, 64, 3), 0.5, np.float32)
+        twin = rr.build_pyramid(constant)
+        twin[0][0, 0, :] = np.float16(0.515625)
+        rows = rr.compare_chain(twin, source=constant)
+        self.assertEqual(tuple(rows[0]), (0, 0.03125, 1))
+
+    def test_missing_pyr1_gate_is_refused(self):
+        chain = constant_chain()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            path = threshold_copy(tmp, "no-pyr1.json", lambda d: d["gates"].pop("pyr1"))
+            folder = write_chain(tmp / "chain", chain)
+            with patched(path):
+                with self.assertRaises(rr.Refusal) as caught:
+                    rr.compare_chain(chain)
+                self.assertEqual(caught.exception.code, rr.EXIT_USAGE)
+                self.assertIn("gates.pyr1", str(caught.exception))
+                code, _, _ = run(["pyramid", "--compare", str(folder)])
+                self.assertEqual(code, 2)
+
+    def test_cli_label_follows_the_threshold(self):
+        chain = constant_chain()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = write_chain(tmp / "chain", chain)
+            path = threshold_copy(tmp, "relative-2-11.json", lambda d: d["gates"]["pyr1"].__setitem__("relative", 2.0 ** -11))
+            with patched(path):
+                code, out, _ = run(["pyramid", "--compare", str(folder)])
+            self.assertEqual(code, 0)
+            self.assertIn("level 6: max_rel=3.125000e-02 above_2^-11=1 texels=1", out.splitlines())
+            path = threshold_copy(tmp, "relative-0009.json", lambda d: d["gates"]["pyr1"].__setitem__("relative", 0.0009))
+            with patched(path):
+                code, out, _ = run(["pyramid", "--compare", str(folder)])
+            self.assertEqual(code, 0)
+            self.assertIn("level 6: max_rel=3.125000e-02 above_0.0009=1 texels=1", out.splitlines())
+            code, out, _ = run(["pyramid", "--compare", str(folder)])
+            self.assertEqual(code, 0)
+            self.assertIn("level 6: max_rel=3.125000e-02 above_2^-10=1 texels=1", out.splitlines())
+            self.assertEqual([int(r[0]) for r in LEVEL_LINE.findall(out)], list(range(1, 7)))
+
+    # --- depth cross-check (C2) ---
+
+    def depth_snapshot(self, tmp):
+        folder = pane_snapshot(tmp / "snap")
+        data = json.loads((folder / "scene.json").read_text())
+        cam = data["camera"]
+        self.assertEqual(cam["position"], [0, 1, 5.5])
+        self.assertEqual(cam["direction"], [0, 0, -1])
+        self.assertEqual(cam["fov_y_radians"], math.radians(60))
+        self.assertEqual(cam["near"], 0.1)
+        self.assertEqual((cam["width"], cam["height"]), (320, 180))
+        scale = 180 / (2 * math.tan(math.radians(30)))
+        x = (np.arange(320) + 0.5 - 160) / scale
+        y = (90 - (np.arange(180) + 0.5)) / scale
+        columns, rows = np.abs(8.5 * x) <= 4.5, np.abs(8.5 * y) <= 3.0
+        self.assertEqual((int(columns.sum()), int(rows.sum())), (166, 110))
+        inside = rows[:, None] & columns[None, :]
+        self.assertEqual(int(inside.sum()), 18260)
+        return folder, inside
+
+    def write_depth(self, path, inside, value):
+        plane = np.where(inside, np.float32(value), np.float32(0.0)).astype(np.float32)
+        write_pfm(path, np.repeat(plane[..., None], 3, axis=2))
+        return path
+
+    def depth_value(self, folder, out, depth):
+        code, text, err = run(["render", str(folder), "--out", str(out), "--specular-ms", "on", "--depth", str(depth)])
+        self.assertEqual(code, 0, text + err)
+        report = json.loads((out / "report.json").read_text())
+        return report["depth_cross_check_max_relative"]
+
+    def test_depth_cross_check_matches_the_closed_form(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder, inside = self.depth_snapshot(tmp)
+            depth = self.write_depth(tmp / "depth.pfm", inside, np.float32(0.1 / 8.5))
+            value = self.depth_value(folder, tmp / "out", depth)
+            self.assertIsInstance(value, float)
+            self.assertLessEqual(value, 1e-6)
+
+    def test_depth_cross_check_controls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder, inside = self.depth_snapshot(tmp)
+            view = self.write_depth(tmp / "view.pfm", inside, 8.5)
+            value = self.depth_value(folder, tmp / "out-view", view)
+            self.assertLess(abs(value / 721.5 - 1), 1e-5, value)
+            raw = self.write_depth(tmp / "raw.pfm", inside, np.float32(0.1 / 8.5))
+            edit_scene(folder, lambda d: d["camera"].__setitem__("near", 0.05))
+            value = self.depth_value(folder, tmp / "out-near", raw)
+            self.assertLess(abs(value - 1.0), 1e-5, value)
+
+    # --- orientation of the Mitsuba path on a volume (C3) ---
+
+    def volume_snapshot(self, folder):
+        glass = fx.glass(shape="cube", center=(0, 1, 0), scale=(0.9, 0.9, 0.5), yaw=30.0, thickness=0.5, base=(0.9, 0.8, 0.7))
+        fx.write_snapshot(folder, [glass], [(0.0, 1.0, -3.0, 9.0, 6.0)], sky=0.5, width=320, height=180)
+        return pathlib.Path(folder)
+
+    def reference_analysis(self, folder):
+        data = json.loads((folder / "scene.json").read_text())
+        scene = rr.scene_from_snapshot(folder, data)
+        world = [np.asarray(i["world"], dtype=np.float64).reshape(4, 4, order="F") for i in data["instances"]]
+        prims = [{"kind": "box", "instance": 0, "world": world[0]}, {"kind": "quad", "instance": 1, "world": world[1]}]
+        return scene, world[0], rr.analyse(scene, rr.AnalyticCaster(prims))
+
+    def test_mitsuba_volume_orientation_plain_and_mirrored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            plain = self.volume_snapshot(tmp / "plain")
+            scene, matrix, reference = self.reference_analysis(plain)
+            self.assertEqual(int(reference.mask.sum()), 798)
+            mirrored = self.volume_snapshot(tmp / "mirrored")
+            edit_scene(mirrored, lambda d: d["instances"][0].__setitem__("world", column_major(matrix @ np.diag([-1.0, 1.0, 1.0, 1.0]))))
+            for folder in (plain, mirrored):
+                data = json.loads((folder / "scene.json").read_text())
+                analysis = rr.analyse(rr.scene_from_snapshot(folder, data), rr.MitsubaCaster(folder, data, 4))
+                self.assertTrue(np.array_equal(analysis.mask, reference.mask), folder.name)
+                self.assertEqual(int(analysis.mask.sum()), 798)
+                self.assertEqual(int(analysis.dropped.sum()), 0)
+                self.assertEqual(int(reference.dropped.sum()), 0)
+                self.assertLessEqual(float(np.abs(analysis.t - reference.t).max()), 1e-5, folder.name)
+                dots = np.sum(analysis.normal * reference.normal, axis=1)
+                self.assertGreaterEqual(float(dots.min()), 0.999, folder.name)
+
+    def test_control_inward_normals_move_the_entry_point(self):
+        class Inward(rr.MitsubaCaster):
+            def hits(self, origin, dirs, max_hits, stop=None):
+                out = super().hits(origin, dirs, max_hits, stop)
+                valid = out.inst >= 0
+                out.normal[valid] = -out.normal[valid]
+                out.back[valid] = ~out.back[valid]
+                return out
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = self.volume_snapshot(tmp / "plain")
+            scene, _, reference = self.reference_analysis(folder)
+            data = json.loads((folder / "scene.json").read_text())
+            analysis = rr.analyse(scene, Inward(folder, data, 4))
+            self.assertTrue(np.array_equal(analysis.mask, reference.mask))
+            self.assertEqual(int(analysis.mask.sum()), 798)
+            self.assertGreater(float(np.median(np.abs(analysis.t - reference.t))), 0.1)
 
 
 if __name__ == "__main__":
