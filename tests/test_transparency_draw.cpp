@@ -363,6 +363,17 @@ bool moduleScanOk(const std::string& module) {
     return module.find("MATERIAL_FLAG_BLEND") == std::string::npos && module.find("TRANSPARENCY_BLEND") == std::string::npos;
 }
 
+// The half conversions of the fragment: every colour channel goes through oitHalfRange (3 for the fragment row, 12 for the write-back),
+// the four transmittances do not.
+bool halfRangeOk(const std::string& module) {
+    const std::string stripped = stripNonCode(module);
+    if (countOf(stripped, "half(oitHalfRange(") != 15 || countOf(stripped, "half(premul") != 0) return false;
+    if (countOf(stripped, "half(rows.r") != 4) return false;
+    for (int k = 0; k < 4; ++k)
+        if (countOf(stripped, "half(rows.r" + std::to_string(k) + ".t)") != 1) return false;
+    return true;
+}
+
 // The row-maths header: no loop, no array, one comparison, the nine preprocessor lines, no blend token.
 bool rowsHeaderOk(const std::string& header) {
     const std::vector<std::string> expected = {"#pragma once",
@@ -589,7 +600,8 @@ fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], boo
     // The fragment's row in the row format: colour and transmittance rounded to half, depth float.
     const float3 premul = a * colour;
     const OitRow f =
-        OitRow{float(half(premul.r)), float(half(premul.g)), float(half(premul.b)), float(half(1.0f - a)), in.position.z};
+        OitRow{float(half(oitHalfRange(premul.r))), float(half(oitHalfRange(premul.g))), float(half(oitHalfRange(premul.b))),
+               float(half(1.0f - a)), in.position.z};
     OitRows rows;
     rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
     rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
@@ -597,10 +609,10 @@ fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], boo
     rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
     rows = oitInsert(rows, f);
     OitOut out;
-    out.ib.c0 = half4(half(rows.r0.r), half(rows.r0.g), half(rows.r0.b), half(rows.r0.t));
-    out.ib.c1 = half4(half(rows.r1.r), half(rows.r1.g), half(rows.r1.b), half(rows.r1.t));
-    out.ib.c2 = half4(half(rows.r2.r), half(rows.r2.g), half(rows.r2.b), half(rows.r2.t));
-    out.ib.c3 = half4(half(rows.r3.r), half(rows.r3.g), half(rows.r3.b), half(rows.r3.t));
+    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
     out.ib.z0 = rows.r0.z;
     out.ib.z1 = rows.r1.z;
     out.ib.z2 = rows.r2.z;
@@ -875,6 +887,14 @@ TEST_CASE("F16 09b D6 g: the fragment's emulated statements, each once and in or
     const std::string loop  = "for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;";
     const std::string moved = replaceOnce(replaceOnce(text, loop, ""), "rows = oitInsert(rows, f);", "rows = oitInsert(rows, f); " + loop);
     CHECK_FALSE(fragmentStatementsOk(moved));
+}
+
+TEST_CASE("F16 09b D6 i: every colour channel the fragment converts to half is clamped to the half range") {
+    const std::string text = repoText("shaders/transparency_draw.metal");
+    REQUIRE_FALSE(text.empty());
+    CHECK(halfRangeOk(text));
+    CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(rows.r3.b))", "half(rows.r3.b)")));
+    CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(premul.r))", "half(premul.r)")));
 }
 
 TEST_CASE("F16 09b D6 h: preprocessor lines, token counts and the row-maths header") {

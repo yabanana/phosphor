@@ -40,6 +40,10 @@ PHOSPHOR_OIT_ROWS_FN OitRow oitEmptyRow() {
     return OitRow{0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
 }
 
+PHOSPHOR_OIT_ROWS_FN float oitHalfRange(float x) {
+    return x;
+}
+
 /// True when a fragment at depth z goes in front of a stored row at depth rowZ: nearer (reverse-Z: larger) or EQUAL (R57).
 PHOSPHOR_OIT_ROWS_FN bool oitInFront(float z, float rowZ) {
     PHOSPHOR_FP_STRICT
