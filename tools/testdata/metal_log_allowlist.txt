@@ -18,6 +18,6 @@ Validation Enabled
 ^\[WARN\].*compiler service interrupted, retry
 ^\[WARN\].*blended materials rendered opaque: [0-9]+ instance\(s\) \(--transparency off\)$
 ^\[WARN\].*blended materials rendered opaque: [0-9]+ instance\(s\) \(legacy forward path\)$
-^\[WARN\].*Transparent draw skipped:
-^TRANSPARENCY-GATE held-frames
-^TRANSPARENCY-ACTIVATION frame
+^\[WARN\].*Transparent draw skipped: 
+^TRANSPARENCY-GATE held-frames 
+^TRANSPARENCY-ACTIVATION frame 
