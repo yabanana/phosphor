@@ -18,6 +18,16 @@ f16_ticket_ready: lint, tidy, build f16-writer, build f16-writer-asan, ctest rel
 f16_ticket_ready 14a: GREEN at 1867e32545
 ```
 
+## Addendum: gate 14A-DELETED-LINES fix (orchestrator message 3)
+`transparency_passes.h` showed 7 deleted lines instead of 5: my H3 edit had trimmed the alignment spaces of the untouched member line
+`    MetalContext&                      context_;` (117). Restored byte for byte from the base in commit `5a21ccd0`
+("14a: restore the context_ member alignment (H3 leaves that line unchanged)"); `git diff --numstat b3bb4812` of the file is now 40 added / 5 deleted.
+No other change. Ready rerun (lint, tidy, builds, ctest release and asan, shaders):
+```
+f16_ticket_ready 14a: GREEN at 5a21ccd06e
+```
+
+
 ## Deviations
 T4's source-scan test lines (09b2 D7 b', 13b P2 b/c, 24 R11(c)) were applied in the step-2 commit rather than step 3 (same files as step-2 lines); green after step 3. No rule broken. Nothing I am unsure of.
 
