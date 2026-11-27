@@ -875,6 +875,15 @@ SCENARIOS = {
                                       "terms": "sun 25 degrees from the vertical, RT sun shadows, clear and absorbing glass spheres: "
                                                "QUALITATIVE gate (0 < mean transmittance < 1, chroma follows the tint); the numbers against the declared "
                                                "straight-line model are reported, never gated (caustics are excluded)"},
+    # F16 ticket 18a (brief 18a1): SHD-1, the coverage shadow of blended panes (MATERIAL_FLAG_BLEND, decision 10) under RT sun shadows.
+    # Truth: the analytic product of (1 - a) along the straight shadow ray (decision 12), the declared model of tools/f15_shadow_reference.py
+    # (--no-ground-truth).  Bench scene outside TransmissiveShadowValidation::scenarios() (blendedScenarios(), brief 18a R9); `@csm` is 18b's.
+    "coverage-shadow-panes-sun@rt": {"kind": "transmissive-shadow-ratio", "rt": True, "shadows": "rt", "reflections": "off", "denoise": "off",
+                                     "accumulate": SHADOW_ACCUMULATE, "envelope": "rt", "controls": ["caster-opaque"],
+                                     "reference_args": ["--no-ground-truth"],
+                                     "terms": "sun 20 degrees from the vertical, RT sun shadows, legacy lighting, no denoiser: blended panes of "
+                                              "coverage 0.25 / 0.5 / 0.75 / 1 and a mirrored pane with the 0.2 / 0.8 alpha checker over a diffuse "
+                                              "floor; per caster region T = 1 - a against the analytic product (F16 ticket 18a, SHD-1)"},
     "specular-grid-point@clustered": {"kind": "direct", "lighting": "clustered", "visibility": "rays", "denoise": "off",
                                       "terminator_band": 2,
                                       "controls": ["specular-ignored", "f90-one", "specular-weight-not-on-f0"],
