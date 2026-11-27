@@ -357,12 +357,17 @@ const char* const EXPECTED_ARGS =
 
 // The body of transparency_lit_fs, whitespace-free (the brief's item S2).
 const char* const EXPECTED_BODY =
-    "constfloat2uvDx=dfdx(in.uv);constfloat2uvDy=dfdy(in.uv);constboolfront=frontFacing!=(in.mirrored!=0u);"
+    "constfloat2uvDx=dfdx(in.uv);constfloat2uvDy=dfdy(in.uv);constfloat3giGeometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
+    "constboolfront=frontFacing!=(in.mirrored!=0u);"
     "if((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();"
+    "constboolgi=(p.flags&TRANSPARENCY_PARAM_GI)!=0u;float3giE=float3(0.0f);"
+    "if(gi){constfloat3eye(frame.cameraPosition[0],frame.cameraPosition[1],frame.cameraPosition[2]);float3giNormal=giGeometric;"
+    "if(dot(giNormal,eye-in.worldPos)<0.0f)giNormal=-giNormal;if(p.corrupt==TRANSPARENCY_CORRUPT_GI_NORMAL)giNormal=-giNormal;"
+    "giE=giIrradiance(in.worldPos,giNormal,probeGrid,probeStates,irradiance,moments,true);}"
     "constSurfaceInputsurface{in.worldPos,in.normal,in.tangent,in.uv,uvDx,uvDy,in.materialIndex,in.mirrored,frontFacing,"
     "in.volumeScale};"
     "constShadingResultvalue=shadeSurface(surface,frame,materials,lights,textures,false,float3(1.0f),p.sunIndex,false,"
-    "float3(0.0f),false,float3(0.0f),false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,"
+    "float3(0.0f),gi,giE,false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,"
     "float3(p.environment[0],p.environment[1],p.environment[2]),p.sunAngularRadius);"
     "if(saturate(value.alpha)==0.0f)discard_fragment();constTransparencyRowrow=transparencyRow(value);"
     "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"

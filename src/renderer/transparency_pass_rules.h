@@ -250,6 +250,8 @@ struct TransparencyFrameParams {
     TransparencyReactive reactive = TransparencyReactive::Off; // F16 ticket 20a: the composite's rule this frame (transparencyReactiveMode)
     // F16 ticket 15b: the hard cascade lookup of the CSM pair (TransparencyPasses::sunCsm()); it reads shadowParamsAddress too.
     bool  sunCsm = false;                      // TRANSPARENCY_PARAM_SUN_CSM in transparencyLitParams
+    // F16 ticket 16: the lit fragments' DDGI lookup (TransparencyPasses::giLookup(): a GI module exists).
+    bool  gi = false;                          // TRANSPARENCY_PARAM_GI in transparencyLitParams
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -424,6 +426,15 @@ struct TransparencyGraphRefs {
     rg::TextureRef reactive; // F16 ticket 20a: "Reactive mask with transparents", the composite's write (invalid without draw.reactive)
 };
 
+/// F16 ticket 16: the graph resources of the lit fragments' DDGI lookup, GiPasses::readResources() of this graph: `states` ("DDGI
+/// states", last written by "DDGI classify and relocate"), `irradiance` and `moments` ("DDGI current irradiance" / "DDGI current
+/// distance", written this frame by "DDGI irradiance and moments atlases").  Invalid refs declare nothing.
+struct TransparencyGiRefs {
+    rg::BufferRef  states;
+    rg::TextureRef irradiance;
+    rg::TextureRef moments;
+};
+
 /// F16 ticket 09b: what the transparent draw reads.  sceneData: SceneRenderer::dataRef() (instances, materials);
 /// frameLists: MeshRenderer::frameListsRef() (the transparent list, its range and arguments, written by "Meshlet
 /// candidates"); hiz: MeshRenderer::hizFinalRef() (the Hi-Z history after "Hi-Z final", invalid without two-phase
@@ -456,6 +467,8 @@ struct TransparencyDrawRefs {
     /// "CSM cascade N" render passes, or by "Compose nearest shadow depth N" with the shadow cache), read by its fragment at
     /// StageFragment in the "Transparency" pass; invalid refs declare nothing.
     std::array<rg::TextureRef, 4> cascadeMaps{};
+    /// F16 ticket 16: the lit fragments' DDGI lookup (TransparencyGiRefs), read at StageFragment; invalid refs declare nothing.
+    TransparencyGiRefs gi;
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),
