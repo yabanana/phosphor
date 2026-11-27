@@ -615,6 +615,19 @@ void SceneRenderer::encodeDrawBuild(MTL4::ComputeCommandEncoder* enc) const {
     enc->setArgumentTable(t);
     enc->dispatchThreads(threads1D(commandCount_), MTL::Size::Make(SCENE_DRAW_GROUP, 1, 1));
     count(0, 3);
+    // F16 ticket 13b (directive S7): the every-frame transparent ICB, while selected: the same kernel a second time into its
+    // own ICB, draw arguments and counters, with the gate forced to the constant-1 word (every visible instance, every
+    // frame); the opaque dispatch above keeps the meshlet gate and the arguments of the host self-check.
+    if (fs.tIcb) {
+        dispatchBarrier(enc);
+        t->setAddress(fs.tContainer->gpuAddress(), SB_DRAW_ICB);
+        t->setAddress(fs.tDrawArgs->gpuAddress(), SB_DRAW_ARGS);
+        t->setAddress(fs.tCounters->gpuAddress(), SB_DRAW_COUNTERS);
+        t->setAddress(drawGateOpen_->gpuAddress(), SB_DRAW_GATE);
+        enc->setArgumentTable(t);
+        enc->dispatchThreads(threads1D(commandCount_), MTL::Size::Make(SCENE_DRAW_GROUP, 1, 1));
+        count(0, 3);
+    }
 }
 
 u32 SceneRenderer::encodeFallbackClass(MTL4::RenderCommandEncoder* enc, u32 cullClass) const {
@@ -636,6 +649,52 @@ void SceneRenderer::encode(MTL4::RenderCommandEncoder* enc, u32 chunk, u32 chunk
 
 void SceneRenderer::encodeOverlay(MTL4::RenderCommandEncoder* enc, pipe::PipelineHandle pipeline, bool depthTest, MTL::DepthStencilState* depthOverride) const {
     encodeForward(enc, pipelines_.render(pipeline), depthTest ? (depthOverride ? depthOverride : depthState_) : nullptr, 0, 1, 0);
+}
+
+// --- F16 ticket 13b: the indexed transparent draw's ICB execution ---
+
+void SceneRenderer::encodeIcb(MTL4::RenderCommandEncoder* enc, MTL::RenderPipelineState* pipeline, MTL::DepthStencilState* depth,
+                              MTL4::ArgumentTable* table, MTL::Viewport viewport, bool transparentIcb) const {
+    if (!pipeline || !table || !icbReady(transparentIcb)) return;
+    const GpuSceneBuffers::FrameSet& fs = buffers_.frame(frame_.slot);
+    MTL::IndirectCommandBuffer* icb = transparentIcb ? fs.tIcb : fs.icb;
+    u32 n = 2;
+    enc->setRenderPipelineState(pipeline);
+    if (depth && metal_state::setDepthStencil(enc, depth)) ++n;
+    enc->setArgumentTable(table, MTL::RenderStageVertex | MTL::RenderStageFragment);
+    if (metal_state::setViewport(enc, viewport)) ++n;
+    // Directive R10: no winding and no cull mode (the caller's state, inherited by the commands); one execution per
+    // non-empty class range in class order, never an indirect execution range.
+    const auto ranges = store_->classRanges();
+    for (u32 c = 0; c < SCENE_CULL_CLASSES; ++c) {
+        const SceneStore::ClassRange& r = ranges[c];
+        if (r.commandCount == 0) continue;
+        // F16-EXCEPTION(13b): the Transparency pass is a standalone render pass, never split or resumed in another command buffer; a direct range.
+        // nosemgrep: execute-commands-in-buffer
+        enc->executeCommandsInBuffer(icb, NS::Range::Make(r.firstCommand, r.commandCount));
+        ++n;
+    }
+    count(0, n);
+}
+
+void SceneRenderer::bindIcbInputs(MTL4::ArgumentTable* table) const {
+    if (!table || !store_ || buffers_.empty() || !vertexBuffer_)
+        throw std::logic_error("ICB inputs bound without the scene buffers (ticket 13b)");
+    const GpuSceneBuffers::FrameSet& fs = buffers_.frame(frame_.slot);
+    table->setAddress(frameConstants_, BindFrame);
+    table->setAddress(vertexBuffer_->gpuAddress(), BindVertices);
+    table->setAddress(buffers_.instances()->gpuAddress(), BindInstances);
+    table->setAddress(buffers_.materials()->gpuAddress(), BindMaterials);
+    table->setAddress(textureTable_, BindTextures);
+    table->setAddress(frame_.mode == GpuDrivenMode::On ? fs.visible->gpuAddress() : buffers_.identity()->gpuAddress(),
+                      BindVisible);
+}
+
+bool SceneRenderer::icbReady(bool transparentIcb) const {
+    if (!store_ || buffers_.empty() || !vertexBuffer_ || !indexBuffer_ || frame_.mode != GpuDrivenMode::On || !kernelsReady())
+        return false;
+    const GpuSceneBuffers::FrameSet& fs = buffers_.frame(frame_.slot);
+    return transparentIcb ? fs.tIcb != nullptr : fs.icb != nullptr;
 }
 
 void SceneRenderer::encodeForward(MTL4::RenderCommandEncoder* enc, MTL::RenderPipelineState* pipeline,

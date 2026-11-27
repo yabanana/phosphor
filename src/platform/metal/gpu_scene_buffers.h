@@ -56,6 +56,12 @@ public:
         MTL::Buffer*                counters  = nullptr; // shared GPUSceneCounters
         MTL::IndirectCommandBuffer* icb       = nullptr;
         MTL::Buffer*                container = nullptr; // shared, the ICB's resource ID
+        // F16 ticket 13b (directive S7): the every-frame transparent ICB set (the Scene ICB's layout), only while
+        // setTransparentIcb(true); its draw arguments and counters are written by Draw build and read by nobody.
+        MTL::IndirectCommandBuffer* tIcb       = nullptr;
+        MTL::Buffer*                tContainer = nullptr; // shared, tIcb's resource ID
+        MTL::Buffer*                tDrawArgs  = nullptr; // shared
+        MTL::Buffer*                tCounters  = nullptr; // shared GPUSceneCounters (never cleared: unread)
     };
 
     explicit GpuSceneBuffers(MetalContext& context);
@@ -103,6 +109,10 @@ public:
     /// Incremented when a buffer is (re)allocated (render graph key, bindings).
     [[nodiscard]] u64 version() const { return version_; }
     [[nodiscard]] bool empty() const { return instances_ == nullptr; }
+    /// F16 ticket 13b (directive S7): the every-frame transparent ICB set follows the command capacity from the next
+    /// reserve() on (structure time: never in a measured frame, O7); false (the default) allocates nothing.
+    void setTransparentIcb(bool on) { transparentIcb_ = on; }
+    [[nodiscard]] bool transparentIcb() const { return transparentIcb_; }
 
 private:
     /// Grow every buffer to fit `store`; true if anything was (re)allocated.
@@ -142,6 +152,8 @@ private:
     u32 queueStride_ = 0;
     u64 version_     = 0;
     bool forceFull_  = false; // a persistent buffer was reallocated: next stageFrame() re-sends everything
+    bool transparentIcb_ = false; // F16 ticket 13b (directive S7)
+    u32  tIcbCap_ = 0;         // F16 ticket 13b: the command capacity the transparent ICB set was sized for
 
     std::array<Scatter, kScatters> scatters_{};
     std::vector<Copy>      copies_;

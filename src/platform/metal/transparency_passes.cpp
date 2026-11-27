@@ -6,6 +6,7 @@
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/render_state_tracker.h"
+#include "platform/metal/scene_renderer.h"
 #include "renderer/meshlet_layout.h"
 #include "renderer/oit_composite_math.h"
 #include "renderer/transparency_bindings.h"
@@ -42,6 +43,7 @@ TransparencyPasses::~TransparencyPasses() {
     if (rasterTable_) rasterTable_->release();
     if (compositeTable_) compositeTable_->release();
     if (depthTest_) depthTest_->release();
+    if (indexedTable_) indexedTable_->release(); // F16 ticket 13b
     for (MTL::Buffer*& b : counters_) context_.memory().release(b, MemoryCategory::Other); // F16 ticket 10
 }
 
@@ -49,6 +51,8 @@ void TransparencyPasses::requestAll(bool loading) {
     if (handles_.empty()) {
         rasterTable_    = makeTable(context_, TF_BUFFER_BIND_COUNT, TF_TEXTURE_BIND_COUNT, "Transparency arguments");
         compositeTable_ = makeTable(context_, TF_BUFFER_BIND_COUNT, TF_COMPOSITE_TEXTURE_BIND_COUNT, "Transparency composite arguments");
+        // F16 ticket 13b: ticket 02's indexed argument table (the indexed overflow draw: Vertex, Fragment).
+        indexedTable_   = makeTable(context_, TF_BUFFER_BIND_COUNT, TF_TEXTURE_BIND_COUNT, "Transparency indexed arguments");
         // F16 ticket 09b: the transparent draw's depth test against the opaque depth, read-only (pattern
         // direct_lighting_passes.cpp).
         MTL::DepthStencilDescriptor* depthDesc = MTL::DepthStencilDescriptor::alloc()->init();
@@ -148,7 +152,7 @@ bool TransparencyPasses::drawReady() const {
     if (handles_.size() <= TRANSPARENCY_UNLIT_PIPELINE || !depthTest_ || !mesh_ || !mesh_->transparentDrawReady())
         return false;
     const pipe::PipelineHandle h = handles_[TRANSPARENCY_UNLIT_PIPELINE];
-    return pipelines_.isFinal(h) && pipelines_.render(h) != nullptr;
+    return pipelines_.isFinal(h) && pipelines_.render(h) != nullptr && indexedReady(); // F16 ticket 13b: both draws or neither
 }
 
 void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc) const {
@@ -164,10 +168,13 @@ void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc)
     enc->setFrontFacingWinding(MTL::WindingCounterClockwise);
     metal_state::setDepthStencil(enc, depthTest_);
     metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0});
-    enc->setRenderPipelineState(unlit);
-    enc->setArgumentTable(rasterTable_, MTL::RenderStageObject | MTL::RenderStageMesh | MTL::RenderStageFragment);
-    enc->drawMeshThreadgroups(args, MTL::Size::Make(MESHLET_OBJECT_GROUP, 1, 1), MTL::Size::Make(MESHLET_MESH_GROUP, 1, 1));
+    if (!indexedEveryFrame_) { // F16 ticket 13b (directive S7): the every-frame ICB replaces the meshlet draw
+        enc->setRenderPipelineState(unlit);
+        enc->setArgumentTable(rasterTable_, MTL::RenderStageObject | MTL::RenderStageMesh | MTL::RenderStageFragment);
+        enc->drawMeshThreadgroups(args, MTL::Size::Make(MESHLET_OBJECT_GROUP, 1, 1), MTL::Size::Make(MESHLET_MESH_GROUP, 1, 1));
+    }
     // 13b (the indexed draw) and 33b (the particle draw) encode here, before the winding is restored.
+    encodeIndexedDraw(enc); // F16 ticket 13b: the indexed overflow draw (OVF-1), inside the CCW bracket
     enc->setFrontFacingWinding(MTL::WindingClockwise);
 }
 
@@ -191,6 +198,37 @@ void TransparencyPasses::consume(u32 slot) {
     const u32* words   = counted ? static_cast<const u32*>(counters_[slot]->contents()) : nullptr;
     recordCounters(counted, words != nullptr ? words[OIT_COUNTER_COVERED] : 0u,
                    words != nullptr ? words[OIT_COUNTER_OVERFLOW] : 0u);
+}
+
+// --- F16 ticket 13b: the indexed overflow draw ---
+
+bool TransparencyPasses::indexedReady() const {
+    if (handles_.size() <= TRANSPARENCY_INDEXED_PIPELINE || !indexedTable_ || !scene_ || !scene_->icbReady(indexedEveryFrame_))
+        return false;
+    const pipe::PipelineHandle h = handles_[TRANSPARENCY_INDEXED_PIPELINE];
+    return pipelines_.isFinal(h) && pipelines_.render(h) != nullptr;
+}
+
+void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) const {
+    // R16: the overflow fallback did not serve its skip twin this frame, so an overflow frame draws the blended instances
+    // opaque there (13a's warning): the indexed draw is not encoded (never twice).  Directive S7 keeps it (the only transparent
+    // draw).  Nothing below has run, so rasterTable_ still holds the Fragment stage for the resolve.
+    if (!indexedOverflowAllowed_ && !indexedEveryFrame_) return;
+    // drawEncoded() implies indexedReady() at prepareFrame (directive R20): the pipeline is final and the frame's ICB exists.
+    MTL::RenderPipelineState* indexed = pipelines_.render(handles_[TRANSPARENCY_INDEXED_PIPELINE]);
+    if (!indexed || !scene_ || !indexedTable_ || !depthTest_)
+        throw std::logic_error("Indexed transparent draw encoded without its pipeline, scene, table or depth state (directive R20)");
+    // Ticket 02's indexed table: the slots the forward pass binds (0, 1, 2, 3, 5, 6) and the parameters (17); 4 (lights) and
+    // 8 (TF_INDEXED_ADMITTED, ticket 12) stay unbound, 16 (TF_COUNTERS) is the resolve's.
+    scene_->bindIcbInputs(indexedTable_);
+    indexedTable_->setAddress(paramsAddress_, TF_PARAMS);
+    // Directives N9 / R10: no winding (the caller's CCW bracket) and no cull mode (Metal's default None); the depth state and
+    // the region viewport are the mesh draw's (tracked: no redundant call).
+    scene_->encodeIcb(enc, indexed, depthTest_, indexedTable_,
+                      MTL::Viewport{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0}, indexedEveryFrame_);
+    // Ticket 10: the resolve reads TF_COUNTERS from the table bound at the Fragment stage and the indexed table leaves slot
+    // 16 unbound, so the Transparency arguments go back to the Fragment stage before the resolve's pipeline state.
+    enc->setArgumentTable(rasterTable_, MTL::RenderStageFragment);
 }
 
 } // namespace phosphor
