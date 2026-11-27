@@ -28,17 +28,14 @@ struct TransparencyReadiness {
 
 /// Ticket 22's transparencyReady(): every member is true.
 [[nodiscard]] inline bool transparencyReady(const TransparencyReadiness& r) {
-    (void)r;
-    return false; // red stub
+    return r.pass && r.lit && r.kernels && r.overflowFallback && r.overflowReceivers && r.overflowMaterials && r.coverageSun &&
+           r.coverageMap;
 }
 
 /// The gate of one sync: closed without the Transparency module (--transparency off, the forward path: ticket 06's whole-run rule),
 /// open under the control --debug-transparency-corrupt blend-gate-off (ticket 03), otherwise transparencyReady(r).
 [[nodiscard]] inline bool blendGateOpen(bool module, bool gateOffControl, const TransparencyReadiness& r) {
-    (void)module;
-    (void)gateOffControl;
-    (void)r;
-    return false; // red stub
+    return module && (gateOffControl || transparencyReady(r));
 }
 
 /// The run's gate counters (the TRANSPARENCY-GATE line).  The held frames are TransparencyPassState::heldFrames().
@@ -50,41 +47,42 @@ struct BlendGateCounters {
 
     /// After each per-frame sync.
     void sync(bool gateOpen, u32 heldBefore, u32 heldAfter) {
-        (void)gateOpen;
-        (void)heldBefore;
-        (void)heldAfter; // red stub
+        if (gateOpen && heldBefore > 0u && heldAfter == 0u) ++applies;
     }
     /// Once per frame, after TransparencyPasses::prepareFrame.
     void frame(u32 blendedInstances, bool passPresent, bool coverageSunReady) {
-        (void)blendedInstances;
-        (void)passPresent;
-        (void)coverageSunReady; // red stub
+        if (blendedInstances == 0u) return;
+        if (!passPresent) ++appliedAbsentFrames;
+        if (!coverageSunReady) ++uncoveredBlendFrames;
     }
 };
 
 /// Whether the end-of-run line is printed: a held frame, any counter, or the gate-off control (whose line is its evidence).
 [[nodiscard]] inline bool blendGateLineWanted(const BlendGateCounters& c, u64 heldFrames, bool gateOffControl) {
-    (void)c;
-    (void)heldFrames;
-    (void)gateOffControl;
-    return false; // red stub
+    return gateOffControl || heldFrames > 0u || c.applies > 0u || c.appliedAbsentFrames > 0u || c.uncoveredBlendFrames > 0u ||
+           c.activationAllocations > 0u;
 }
 
 /// "TRANSPARENCY-GATE held-frames H | applies A | applied-absent-frames X | uncovered-blend-frames U | activation-allocations N"
 [[nodiscard]] inline std::string blendGateLine(const BlendGateCounters& c, u64 heldFrames) {
-    (void)c;
-    (void)heldFrames;
-    return ""; // red stub
+    char buf[256] = {};
+    std::snprintf(buf, sizeof(buf),
+                  "TRANSPARENCY-GATE held-frames %llu | applies %llu | applied-absent-frames %llu | uncovered-blend-frames %llu | "
+                  "activation-allocations %llu",
+                  static_cast<unsigned long long>(heldFrames), static_cast<unsigned long long>(c.applies),
+                  static_cast<unsigned long long>(c.appliedAbsentFrames), static_cast<unsigned long long>(c.uncoveredBlendFrames),
+                  static_cast<unsigned long long>(c.activationAllocations));
+    return buf;
 }
 
 /// "TRANSPARENCY-ACTIVATION frame F | allocations N | measured 0|1": F = the 0-based index of the marked frame among ALL produced
 /// frames (Engine::presentedFrames_ while it was produced, warm-up included), N = the GPU allocations from that frame's
 /// beginF16BlendSync to the next one (or to the end of the run), measured = Engine::measuring() on that frame.
 [[nodiscard]] inline std::string activationLine(u64 frame, u64 allocations, bool measured) {
-    (void)frame;
-    (void)allocations;
-    (void)measured;
-    return ""; // red stub
+    char buf[160] = {};
+    std::snprintf(buf, sizeof(buf), "TRANSPARENCY-ACTIVATION frame %llu | allocations %llu | measured %u",
+                  static_cast<unsigned long long>(frame), static_cast<unsigned long long>(allocations), measured ? 1u : 0u);
+    return buf;
 }
 
 } // namespace phosphor

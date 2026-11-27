@@ -141,7 +141,7 @@ TEST_CASE("F16 04: transparencyToggleAccepted is true only for the four toggle r
         CHECK(transparencyToggleAccepted(rig, true));
         CHECK_FALSE(transparencyToggleAccepted(rig, false));
     }
-    for (const char* other : {"oit-planes-4", "oit-backdrop", "specular-grid-env", "", "activation-toggle/bg=1", "decal-toggle2"}) {
+    for (const char* other : {"oit-planes-4", "oit-backdrop", "specular-grid-env", "", "activation-toggle2/bg=1", "decal-toggle2"}) {
         CAPTURE(other);
         CHECK_FALSE(transparencyToggleAccepted(other, true));
         CHECK_FALSE(transparencyToggleAccepted(other, false));

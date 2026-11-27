@@ -280,10 +280,12 @@ const char* transmissionTransportName(TransmissionTransport transport) {
 bool isTransparencyBenchScenario(std::string_view scenario) { return TransparencyValidation::validScenario(scenario); }
 
 bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget) {
-    // The four toggle rigs of the F16 option table (ticket 03); 22, 24, 27b and 38c add them to the bench with their targets.
+    // The four toggle rigs of the F16 option table (ticket 03), compared by base name (ticket 22: activation-toggle/declared=1 toggles
+    // too); 22, 24, 27b and 38c add them to the bench with their targets, and the target decides (a static reference has none).
     constexpr std::array<std::string_view, 4> kToggleRigs{"activation-toggle", "route-toggle", "ras-volume-toggle", "decal-toggle"};
+    const std::string_view base = scenario.substr(0, scenario.find('/'));
     for (const std::string_view rig : kToggleRigs)
-        if (scenario == rig) return hasToggleTarget;
+        if (base == rig) return hasToggleTarget;
     return false;
 }
 // ---- F16 section: transparency end -----------------------------------------------------------------------------------------

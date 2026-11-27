@@ -141,6 +141,7 @@ TransparentListFacts transparentListFacts(bool visibility, bool transparency, co
     f.blendedInstances   = store.blendedInstanceCount();
     f.rasterTransportInstances = store.rasterTransportInstances();
     f.routeAll                 = store.transmissionRouteAll();
+    f.pendingRasterTransportInstances = store.pendingRasterTransportInstances();
     return f;
 }
 
@@ -162,8 +163,9 @@ u32 transparentListBits(const TransparentListFacts& facts) {
 }
 
 u32 transparentGateBits(const TransparentListFacts& facts) {
-    (void)facts;
-    return 0u; // red stub
+    return facts.visibility && facts.transparency
+               ? transparencyListBits(true, facts.rasterTransportInstances + facts.pendingRasterTransportInstances, facts.routeAll)
+               : 0u;
 }
 
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {

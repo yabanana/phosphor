@@ -1057,7 +1057,7 @@ constexpr const char* kOverflowBlock =
     "if(shadows_)shadows_->prewarmTransparentOverflow(gate);if(directLighting_)directLighting_->prewarmTransparentOverflow(gate);}";
 
 const std::vector<std::string>& transparencyFrameNeedles() {
-    static const std::vector<std::string> needles = {"if(version!=f16TransparencyVersion_&&measuring()&&!pendingSwitch_){frameFlags_|=FrameBenchSwitch;",
+    static const std::vector<std::string> needles = {"if(version!=f16TransparencyVersion_&&measuring()&&!pendingSwitch_&&f16Activated_){frameFlags_|=FrameBenchSwitch;",
                                                      "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();"};
     return needles;
 }
@@ -1164,8 +1164,11 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     // (g) noteF16TransparencyFrame.
     const std::string transparencyFrame = bodyAfter(lane, "voidEngine::noteF16TransparencyFrame(){");
     CHECK(inOrderOnce(transparencyFrame, transparencyFrameNeedles()));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&!pendingSwitch_", ""), transparencyFrameNeedles()));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&f16Activated_", ""), transparencyFrameNeedles()));
+    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&!pendingSwitch_&&f16Activated_", "&&f16Activated_"), transparencyFrameNeedles()));
+    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&!pendingSwitch_&&f16Activated_", "&&!pendingSwitch_"), transparencyFrameNeedles())); // A2
+    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();",
+                                   "if(version!=f16TransparencyVersion_)markF16ActivationFrame();"),
+                            transparencyFrameNeedles()));
     // (h) noteF16BlendSync.
     const std::string syncBody = bodyAfter(lane, "voidEngine::noteF16BlendSync(){");
     const std::vector<std::string> syncNeedles = {"transparency_->noteHeldFrame(held>0u);", "if(held>0u){frameFlags_|=FrameHeldBlend;markF16ActivationFrame();}"};
