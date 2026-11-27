@@ -40,6 +40,9 @@ namespace phosphor {
 // roughness 0.1, no texture) on the sphere material of BOTH sides (the feature union is the clearcoat: the exact-module resolve), no point light.
 // F16.4 (ticket 42) adds `decal-clip`: the decal stage with the sphere (r 0.5) at (-2.0, 0.5, -0.5), the -ddgi point light and one decal
 // whose script is frame-keyed: created by update 60 at (-1.0, 0, 0.6), moved +1/60 m along x per update, destroyed by update 180.
+// F16 ticket 38c adds `decal-footprint-vc` (`decal-footprint` whose floor mesh carries COLOR_0 = (1, 1, 1, 1) on every vertex) and `decal-toggle`
+// (`decal-footprint` without decals at setup; its three decals are created by the update that completes every Nth call under
+// `--material-toggle-every N` and destroyed by the next such update).
 //
 // SOURCE ONLY / NOT VERIFIED on a device until the runner has captured the rigs.
 
@@ -54,7 +57,7 @@ struct DecalRigDecal {
 /// A scenario with its optional `/bg=1` field resolved.
 struct DecalScenarioSpec {
     std::string      name;           // the full scenario string
-    std::string_view base;           // one of the 27 names
+    std::string_view base;           // one of the 29 names
     bool             bg = false;     // cost-decals/bg=1: no decal entities
     glm::vec3        cameraPosition{0.0f};
     glm::vec3        cameraTarget{0.0f};
@@ -80,7 +83,7 @@ class DecalValidation final : public TestBench {
 public:
     /// `toggleEvery` > 0 (--material-toggle-every) only for a rig with a toggle target (std::invalid_argument otherwise).
     explicit DecalValidation(std::string scenario, u32 toggleEvery = 0);
-    /// The 27 names, plus `cost-decals/bg=1` (no other field, on no other rig).
+    /// The 29 names, plus `cost-decals/bg=1` (no other field, on no other rig).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).

@@ -4,19 +4,28 @@
 // brief (.scratch/f16/briefs/38c.md), never produced by the code under test.
 #include "core/launch_options.h"
 #include "core/launch_options_f16.h"
+#include "null_texture_manager.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
+#include "renderer/decal_scene.h"
 #include "renderer/decal_sites.h"
+#include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/overflow_skip.h"
+#include "renderer/scene_store.h"
 #include "renderer/transparent_candidates.h"
+#include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 
 #include <doctest/doctest.h>
 
+#include <glm/glm.hpp>
+
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -397,4 +406,239 @@ TEST_CASE("F16 38c O5: the decal bench lists decal-footprint-vc and decal-toggle
         CHECK(DecalValidation::validScenario(text));
         CHECK(isDecalBenchScenario(text));
     }
+}
+
+// ---- O5: the rigs ------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// A bench set up on a CPU scene, its decal table extracted as the engine does (the helper of tests/test_decal_apply.cpp).
+struct Rig {
+    GpuScene                 scene;
+    ECS                      ecs;
+    SceneStore               store;
+    test::NullTextureManager textures;
+    DecalValidation          bench;
+    DecalTable               table;
+
+    explicit Rig(const std::string& name, u32 toggleEvery = 0) : bench(name, toggleEvery) {
+        bench.setup(ecs, scene, textures);
+        resync();
+    }
+    void resync() {
+        store.sync(ecs, scene);
+        extractDecals(ecs, store, table);
+    }
+    void update(u32 calls) {
+        for (u32 i = 0; i < calls; ++i) {
+            bench.update(1.0f / 60.0f, ecs);
+            resync();
+        }
+    }
+};
+
+u32 validInstances(const SceneStore& store) {
+    u32 n = 0;
+    for (const GPUInstance& i : store.instances()) n += (i.flags & INSTANCE_FLAG_VALID) != 0u ? 1u : 0u;
+    return n;
+}
+
+bool sameRows(const DecalTable& a, const DecalTable& b) {
+    if (a.rows.size() != b.rows.size()) return false;
+    for (size_t i = 0; i < a.rows.size(); ++i)
+        if (std::memcmp(&a.rows[i], &b.rows[i], sizeof(GPUDecal)) != 0) return false;
+    return true;
+}
+
+bool sameComponent(const DecalComponent& a, const DecalComponent& b) {
+    return a.baseColorFactor == b.baseColorFactor && a.emissiveFactor == b.emissiveFactor && a.roughness == b.roughness && a.metallic == b.metallic &&
+           a.occlusion == b.occlusion && a.normalScale == b.normalScale && a.opacity == b.opacity && a.channels == b.channels && a.sortOrder == b.sortOrder;
+}
+
+} // namespace
+
+TEST_CASE("F16 38c O5: the specs of decal-footprint-vc and decal-toggle") {
+    const DecalScenarioSpec footprint = DecalValidation::spec("decal-footprint");
+    REQUIRE(footprint.decals.size() == 3);
+    for (const std::string_view name : {"decal-footprint-vc", "decal-toggle"}) {
+        const std::string text(name);
+        CAPTURE(text);
+        const DecalScenarioSpec spec = DecalValidation::spec(text);
+        CHECK(spec.stage);
+        CHECK(spec.cameraPosition == glm::vec3(0.0f, 2.5f, 4.0f));
+        CHECK(spec.cameraTarget == glm::vec3(0.0f, 0.5f, 0.0f));
+        CHECK(spec.environment == 0.0f);
+        CHECK_FALSE(spec.sphere);
+        CHECK_FALSE(spec.pointLight);
+        CHECK_FALSE(spec.mirroredFloor);
+        REQUIRE(spec.decals.size() == 3);
+        for (size_t i = 0; i < 3; ++i) {
+            CHECK(spec.decals[i].centre == footprint.decals[i].centre);
+            CHECK(spec.decals[i].size == footprint.decals[i].size);
+            CHECK(spec.decals[i].rotation == footprint.decals[i].rotation);
+            CHECK(sameComponent(spec.decals[i].component, footprint.decals[i].component));
+        }
+    }
+    CHECK(DecalValidation::spec("decal-footprint-vc").floorVertexColor);
+    CHECK_FALSE(DecalValidation::spec("decal-footprint-vc").toggle);
+    CHECK(DecalValidation::spec("decal-footprint-vc").toggleTarget.empty());
+    CHECK_FALSE(DecalValidation::spec("decal-toggle").floorVertexColor);
+    CHECK(DecalValidation::spec("decal-toggle").toggle);
+    CHECK(DecalValidation::spec("decal-toggle").toggleTarget == "decal entities");
+    CHECK(DecalValidation::toggleTarget("decal-toggle") == "decal entities");
+    const auto names = DecalValidation::scenarios();
+    REQUIRE(names.size() == 29);
+    for (size_t i = 0; i < 27; ++i) {
+        const std::string text(names[i]);
+        CAPTURE(text);
+        const DecalScenarioSpec spec = DecalValidation::spec(text);
+        CHECK_FALSE(spec.floorVertexColor);
+        CHECK_FALSE(spec.toggle);
+        CHECK(spec.toggleTarget.empty());
+        CHECK(DecalValidation::toggleTarget(text).empty());
+    }
+    CHECK(DecalValidation::toggleTarget("unknown").empty());
+}
+
+TEST_CASE("F16 38c O5: decal-footprint-vc carries white vertex colours on the floor only, through the real store") {
+    const Rig vc("decal-footprint-vc");
+    const Rig plain("decal-footprint");
+    CHECK(validInstances(vc.store) == 2u);
+    CHECK(vc.store.vertexColorInUse());
+    CHECK(vc.store.pipelineFeatureUnion() == FEATURE_UNION_VERTEX_COLOR);
+    REQUIRE(vc.scene.vertexColors().size() == 1650u); // 33 x 33 floor + 33 x 17 wall
+    for (const glm::vec4& c : vc.scene.vertexColors()) CHECK(c == glm::vec4(1.0f));
+    CHECK(sameRows(vc.table, plain.table));
+    CHECK(vc.table.rows.size() == 3u);
+    // Control: the plain rig has no vertex-colour stream.
+    CHECK_FALSE(plain.store.vertexColorInUse());
+    CHECK(plain.scene.vertexColors().empty());
+}
+
+TEST_CASE("F16 38c O5: decal-toggle creates its three decals at update N and destroys them at 2N") {
+    const Rig plain("decal-footprint");
+    REQUIRE(plain.table.rows.size() == 3u);
+    Rig rig("decal-toggle", 20);
+    CHECK(rig.table.rows.empty());
+    rig.update(19);
+    CHECK(rig.table.rows.empty());
+    CHECK_FALSE(rig.bench.takeToggleEvent());
+    rig.update(1);
+    CHECK(sameRows(rig.table, plain.table));
+    CHECK(rig.bench.takeToggleEvent());
+    CHECK_FALSE(rig.bench.takeToggleEvent());
+    rig.update(20);
+    CHECK(rig.table.rows.empty());
+    CHECK(rig.bench.takeToggleEvent());
+    rig.update(20);
+    CHECK(rig.table.rows.size() == 3u);
+    // Without --material-toggle-every the rig never toggles.
+    Rig still("decal-toggle");
+    still.update(100);
+    CHECK(still.table.rows.empty());
+    CHECK_FALSE(still.bench.takeToggleEvent());
+    CHECK_THROWS_AS(DecalValidation("decal-footprint", 20), std::invalid_argument);
+    CHECK_THROWS_AS(DecalValidation("decal-appear", 1), std::invalid_argument);
+    CHECK_NOTHROW(DecalValidation("decal-toggle", 20));
+}
+
+// ---- O6: the launcher --------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    std::vector<const char*> argv;
+    argv.reserve(args.size());
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+}
+
+std::vector<std::string> frozenBase(const std::string& scenario) {
+    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
+            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
+}
+
+std::vector<std::string> modeArgs(char mode) {
+    if (mode == 'U')
+        return {"--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+    return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+}
+
+// The frozen command of brief 38c1: the base, the mode, the extras (appended; an option already present has its value replaced) and the capture tail.
+std::vector<std::string> frozenCommand(const std::string& scenario, char mode, const std::string& signal, const std::vector<std::string>& extra) {
+    std::vector<std::string> a = frozenBase(scenario);
+    const std::vector<std::string> m = modeArgs(mode);
+    a.insert(a.end(), m.begin(), m.end());
+    for (size_t i = 0; i < extra.size();) {
+        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
+        const auto at = std::find(a.begin(), a.end(), extra[i]);
+        if (at == a.end()) {
+            a.push_back(extra[i]);
+            if (hasValue) a.push_back(extra[i + 1]);
+        } else if (hasValue) {
+            *(at + 1) = extra[i + 1];
+        }
+        i += hasValue ? 2 : 1;
+    }
+    const std::vector<std::string> tail = {"--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", signal, "--report", "out/report.json"};
+    a.insert(a.end(), tail.begin(), tail.end());
+    return a;
+}
+
+void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
+    LaunchOptions o;
+    std::string error;
+    const bool ok = parseArgs(command, o, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK(ok);
+}
+
+// The activation command of brief 38c1 (the script adds the frame counts and the trace).
+std::vector<std::string> activationCommand(const std::vector<std::string>& extra) {
+    std::vector<std::string> a = {"--scene", "procedural", "--bench", "2", "--material-scenario", "decal-toggle", "--material-toggle-every", "150",
+                                  "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir",
+                                  "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--resolution", "1920x1080",
+                                  "--frames", "600", "--warmup", "120", "--no-vsync", "--no-ui", "--frame-trace"};
+    a.insert(a.end(), extra.begin(), extra.end());
+    return a;
+}
+
+} // namespace
+
+TEST_CASE("F16 38c O6: the launcher accepts every command of the runner side") {
+    expectAccepted(frozenCommand("decal-footprint-unlit", 'U', "hdr", {}), "U footprint-unlit");
+    for (const char* signal : {"hdr", "resolve-normal", "reactive"}) expectAccepted(frozenCommand("decal-footprint-unlit", 'U', signal, {}), signal);
+    for (const char* scenario : {"decal-footprint", "decal-footprint-half", "decal-footprint-mirrored", "decal-footprint-vc", "decal-equals-material-restir",
+                                 "decal-equals-material-restir-ref", "decal-features-restir"})
+        for (const char* signal : {"hdr", "guide-albedo", "guide-material", "guide-normal", "guide-emission", "resolve-normal"})
+            expectAccepted(frozenCommand(scenario, 'R', signal, {}), scenario);
+    const std::vector<std::vector<std::string>> extras = {{"--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"},
+                                                          {"--debug-decals-corrupt", "no-overflow"},
+                                                          {"--debug-decals-corrupt", "no-overflow", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"},
+                                                          {"--force-family", "apple9"},
+                                                          {"--debug-async-compute"},
+                                                          {"--debug-graph-transients"},
+                                                          {"--export-reference", "out/ref", "--export-reference-frame", "127"}};
+    for (const std::vector<std::string>& extra : extras) {
+        expectAccepted(frozenCommand("decal-footprint", 'R', "hdr", extra), "R extras");
+        expectAccepted(frozenCommand("decal-footprint-unlit", 'U', "hdr", extra), "U extras");
+    }
+    expectAccepted(frozenCommand("decal-footprint", 'R', "hdr", {"--atmosphere", "on", "--fog", "on", "--clouds", "on"}), "atmosphere");
+    expectAccepted(frozenCommand("decal-footprint-unlit", 'U', "hdr", {"--post", "--upscaler", "temporal"}), "temporal");
+    expectAccepted(frozenCommand("decal-features-restir", 'R', "hdr", {"--debug-lobe-guide", "64"}), "lobe guide");
+    expectAccepted(activationCommand({}), "activation");
+    expectAccepted(activationCommand({"--pipeline-sync", "--no-pipeline-archive"}), "activation control");
+    expectAccepted(activationCommand({"--pipeline-sync"}), "activation pipeline-sync");
+}
+
+TEST_CASE("F16 38c O6: the toggle option is refused on a decal rig without a toggle target, and decal-toggle is a toggle rig") {
+    LaunchOptions o;
+    std::string error;
+    CHECK_FALSE(parseArgs(frozenCommand("decal-footprint", 'R', "hdr", {"--material-toggle-every", "150"}), o, error));
+    CHECK(error.find("--material-toggle-every") != std::string::npos);
+    CHECK(transparencyToggleAccepted("decal-toggle", !DecalValidation::toggleTarget("decal-toggle").empty()));
+    CHECK_FALSE(transparencyToggleAccepted("decal-toggle", false));
 }
