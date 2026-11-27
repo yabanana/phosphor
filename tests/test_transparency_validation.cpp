@@ -776,6 +776,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     for (const std::string_view name : TransparencyValidation::litScenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : TransparencyValidation::litVariantScenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : TransparencyValidation::litShadowScenarios()) benchBases.insert(std::string(name));
+    benchBases.insert(std::string(TransparencyValidation::PartialRenderRig)); // F16 ticket 12 (brief 12b): the partial-render rig, not one of the ten names
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -789,7 +790,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 80); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them)
+    CHECK(withScene == 86); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
