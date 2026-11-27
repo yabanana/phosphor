@@ -113,11 +113,29 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return pipe::forward::servedDesc(d, transparencyLitMask(featureUnion)); // F16 ticket 14b: lobes, then the two markers
 }
 
-[[nodiscard]] inline pipe::PipelineDesc transparencyLitRtDesc(pipe::PipelineDesc lit, const char*) { return lit; }
+/// F16 ticket 15a: the RT twin of a lit descriptor (`lit` = transparencyLitMeshDesc or transparencyLitIndexedDesc): the fragment
+/// transparency_lit_rt_fs (shaders/transparency_lit_rt.metal) in place of transparency_lit_fs, any suffix kept (14b's `_vc` twin:
+/// transparency_lit_rt_fs_vc), rt_alpha_lite statically linked into the fragment stage (its payload is RtPayloadLite: blended hits
+/// are rejected, ticket 18a) and `label`; every other field (stages, constants 28 / 22 / 26 / 27, imageblock, ICB support) is the lit
+/// descriptor's, so 14b's servedDesc composition is inherited.
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitRtDesc(pipe::PipelineDesc lit, const char* label) {
+    static constexpr std::string_view kLitFragment = "transparency_lit_fs";
+    std::string& fragment = lit.functions[lit.kind == pipe::PipelineKind::Mesh ? 2u : 1u];
+    fragment.replace(0, kLitFragment.size(), "transparency_lit_rt_fs");
+    lit.label           = label;
+    lit.linkedFunctions = {"rt_alpha_lite"};
+    return lit;
+}
 
-[[nodiscard]] inline pipe::PipelineDesc transparencyLitRtMeshDesc(u32, u32 = TRANSPARENCY_BLEND) { return pipe::PipelineDesc{}; }
+/// F16 ticket 15a: the RT pair, requested by TransparencyPasses::requestLit / prewarmLit in place of the lit pair while the sun ray
+/// is on.
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitRtMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
+    return transparencyLitRtDesc(transparencyLitMeshDesc(featureUnion, listBits), "Transparency lit rt");
+}
 
-[[nodiscard]] inline pipe::PipelineDesc transparencyLitRtIndexedDesc(u32, u32 = TRANSPARENCY_BLEND) { return pipe::PipelineDesc{}; }
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitRtIndexedDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
+    return transparencyLitRtDesc(transparencyLitIndexedDesc(featureUnion, listBits), "Transparency lit rt indexed");
+}
 
 /// F16 ticket 12 (--debug-oit-burst; decision 03's 16-varying geometry): the transparent stream with the burst stages of
 /// shaders/transparency_burst.metal -- 09b's object stage, transparency_mesh_burst (transparency_mesh plus twelve float4 outputs)
@@ -221,6 +239,8 @@ struct TransparencyFrameParams {
     p.environment[1]   = f.environment[1];
     p.environment[2]   = f.environment[2];
     p.sunAngularRadius = f.sunAngularRadius;
+    // F16 ticket 15a: the RT pair traces the sun ray; --debug-transparency-corrupt visibility (LIT-2's control) clears the bit.
+    if (f.sunRay && f.corrupt != TRANSPARENCY_CORRUPT_VISIBILITY) p.flags |= TRANSPARENCY_PARAM_SUN_RT;
     return p;
 }
 
@@ -434,6 +454,12 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.sceneLists.valid())
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
                                     "transparency_vs,transparency_fullscreen_vs,transparency_resolve_fs");
+            // F16 ticket 15a: the RT pair traces from its fragment (the consumer side of the "RT TLAS" queue barrier is Fragment).
+            if (draw.traceReads) {
+                draw.traceReads(b);
+                b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_rt_fs,"
+                                    "transparency_vs,transparency_fullscreen_vs,transparency_resolve_fs");
+            }
         },
         std::move(raster));
     graph.addPass(
