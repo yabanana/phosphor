@@ -1215,7 +1215,6 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(meshHolds(damage(meshCode, "tPrewarmBits_=listBits;", "kTCandCount_=tPrewarm_[0];tPrewarmBits_=listBits;")));
     // (l) the six owner wrappers.
     const std::string visibility = codeOf("src/platform/metal/visibility_renderer.cpp");
-    const std::string shadows    = shadowCode;
     const std::string lighting   = codeOf("src/platform/metal/direct_lighting_passes.cpp");
     const std::string visibilityPrewarm = "OverflowSkipCacheAdapteradapter(pipelines_);overflowSkip_.prewarm(adapter,listBits);";
     const std::string visibilityReady   = "constOverflowSkipCacheAdapteradapter(pipelines_);returnoverflowSkip_.readyFor(adapter,listBits);";
@@ -1225,8 +1224,8 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     const std::string lightingReady     = "constOverflowSkipCacheAdapteradapter(impl_->p);returnimpl_->overflowSkip.readyFor(adapter,listBits);";
     CHECK(bodyAfter(visibility, "voidVisibilityRenderer::prewarmTransparentOverflow(u32listBits){") == visibilityPrewarm);
     CHECK(bodyAfter(visibility, "boolVisibilityRenderer::transparentOverflowReadyFor(u32listBits)const{") == visibilityReady);
-    CHECK(bodyAfter(shadows, "voidShadowPasses::prewarmTransparentOverflow(u32listBits){") == shadowsPrewarm);
-    CHECK(bodyAfter(shadows, "boolShadowPasses::transparentOverflowReadyFor(u32listBits)const{") == shadowsReady);
+    CHECK(bodyAfter(shadowCode, "voidShadowPasses::prewarmTransparentOverflow(u32listBits){") == shadowsPrewarm);
+    CHECK(bodyAfter(shadowCode, "boolShadowPasses::transparentOverflowReadyFor(u32listBits)const{") == shadowsReady);
     CHECK(bodyAfter(lighting, "voidDirectLightingPasses::prewarmTransparentOverflow(u32listBits){") == lightingPrewarm);
     CHECK(bodyAfter(lighting, "boolDirectLightingPasses::transparentOverflowReadyFor(u32listBits)const{") == lightingReady);
     CHECK_FALSE(bodyAfter(damage(visibility, ".prewarm(adapter,listBits);", ".request(adapter,listBits);"),
