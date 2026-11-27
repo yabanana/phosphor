@@ -1300,3 +1300,93 @@ TEST_CASE("F16 09b1 D8: the skipped-draw warning fires once per episode") {
     CHECK_FALSE(transparencySkipWarning(true, false, inEpisode));
     CHECK(inEpisode);
 }
+
+// --- F16 brief 09b2: D7 e' and D7 b', the lines D7 e and D7 b do not pin (review of brief 09b1, residue W9-R3) ---------------
+namespace {
+
+const char* const LANE_REF_SCENE = "draw.sceneData=renderer_->dataRef();";
+const char* const LANE_REF_LISTS = "draw.frameLists=mesh_?mesh_->frameListsRef():rg::BufferRef{};";
+const char* const LANE_REF_HIZ   = "draw.hiz=mesh_?mesh_->hizFinalRef():rg::TextureRef{};";
+const char* const LANE_ADD =
+    "visibility_->replaceColor(transparency_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth(),draw));";
+
+// The three draw refs, each once in the file and each member written once, between the declaration and the call that hands
+// them over (an invalid ref declares no read: without the Hi-Z ref the Transparency pass has no barrier after "Hi-Z final").
+bool laneRefsOk(const std::string& code) {
+    const std::string body = bodyAfter(code, "voidEngine::addF16TransparencyPasses(){");
+    if (body.empty()) return false;
+    const std::vector<std::string> sequence = {"TransparencyDrawRefsdraw;", LANE_REF_SCENE, LANE_REF_LISTS, LANE_REF_HIZ,
+                                               LANE_ADD};
+    return eachOnce(code, sequence) && inOrderOnce(body, sequence) &&
+           eachOnce(body, {"draw.sceneData=", "draw.frameLists=", "draw.hiz="});
+}
+
+const char* const DRAW_UNLIT_DECL  = "MTL::RenderPipelineState*unlit=pipelines_.render(handles_[TRANSPARENCY_UNLIT_PIPELINE]);";
+const char* const DRAW_UNLIT_STATE = "enc->setRenderPipelineState(unlit);";
+const char* const DRAW_VIEWPORT =
+    "metal_state::setViewport(enc,MTL::Viewport{0.0,0.0,double(regionWidth_),double(regionHeight_),0.0,1.0});";
+const char* const DRAW_MESH = "enc->drawMeshThreadgroups(args,";
+
+// No `needle` in `body` between the end of the first `from` and the start of the first `to`; false when either is absent or
+// `to` starts before `from` ends.
+bool noneBetween(const std::string& body, const std::string& from, const std::string& to, const std::string& needle) {
+    const size_t a = body.find(from);
+    const size_t b = body.find(to);
+    if (a == std::string::npos || b == std::string::npos || b < a + from.size()) return false;
+    return body.substr(a + from.size(), b - a - from.size()).find(needle) == std::string::npos;
+}
+
+// encodeTransparentDraws sets the unlit pipeline (declared from its own handle) and the region viewport once each, before the
+// mesh draw, and nothing replaces either between its call and the draw.  The viewport text is also 09a's resolve viewport in
+// encodeRaster, so it is checked in the function body, never counted in the file.
+bool drawStateOk(const std::string& code) {
+    const std::string body =
+        bodyAfter(code, "voidTransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder*enc)const{");
+    if (body.empty() || countOf(code, DRAW_UNLIT_DECL) != 1 || countOf(code, DRAW_UNLIT_STATE) != 1) return false;
+    return inOrderOnce(body, {DRAW_UNLIT_DECL, DRAW_UNLIT_STATE, DRAW_MESH}) && inOrderOnce(body, {DRAW_VIEWPORT, DRAW_MESH}) &&
+           noneBetween(body, DRAW_UNLIT_STATE, DRAW_MESH, "setRenderPipelineState(") &&
+           noneBetween(body, DRAW_VIEWPORT, DRAW_MESH, "setViewport(");
+}
+
+} // namespace
+
+TEST_CASE("F16 09b2 D7 e': the lane sets the three draw refs once each before it hands them to the Transparency pass") {
+    const std::string code = codeOf("src/app/engine_f16_oit.cpp");
+    REQUIRE(code.find("voidEngine::addF16TransparencyPasses(){") != std::string::npos);
+    CHECK(laneRefsOk(code));
+    // Canaries: each ref removed (dropping the Hi-Z ref removes the only Dispatch -> Object barrier after "Hi-Z final").
+    CHECK_FALSE(laneRefsOk(damage(code, LANE_REF_SCENE, "")));
+    CHECK_FALSE(laneRefsOk(damage(code, LANE_REF_LISTS, "")));
+    CHECK_FALSE(laneRefsOk(damage(code, LANE_REF_HIZ, "")));
+    // Canaries: each ref replaced by an invalid handle while its line stays.
+    CHECK_FALSE(laneRefsOk(damage(code, LANE_REF_SCENE, "draw.sceneData=rg::BufferRef{};")));
+    CHECK_FALSE(laneRefsOk(damage(code, LANE_REF_LISTS, "draw.frameLists=rg::BufferRef{};")));
+    CHECK_FALSE(laneRefsOk(damage(code, LANE_REF_HIZ, "draw.hiz=rg::TextureRef{};")));
+    // Canary: the Hi-Z ref set after the call that hands the refs over.
+    const std::string late = damage(damage(code, LANE_REF_HIZ, ""), LANE_ADD, std::string(LANE_ADD) + LANE_REF_HIZ);
+    CHECK_FALSE(laneRefsOk(late));
+    // Canary: the Hi-Z ref overwritten before the call.
+    CHECK_FALSE(laneRefsOk(damage(code, LANE_ADD, std::string("draw.hiz=rg::TextureRef{};") + LANE_ADD)));
+}
+
+TEST_CASE("F16 09b2 D7 b': encodeTransparentDraws sets the unlit pipeline and the region viewport before the mesh draw") {
+    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    REQUIRE(code.find("voidTransparencyPasses::encodeTransparentDraws(") != std::string::npos);
+    CHECK(drawStateOk(code));
+    const std::string depth   = "metal_state::setDepthStencil(enc,depthTest_);";
+    const std::string restore = "enc->setFrontFacingWinding(MTL::WindingClockwise);";
+    // Canaries: the unlit pipeline state removed, replaced by the clear pipeline, set after the draw, replaced before the draw.
+    CHECK_FALSE(drawStateOk(damage(code, DRAW_UNLIT_STATE, "")));
+    CHECK_FALSE(drawStateOk(damage(code, DRAW_UNLIT_STATE, "enc->setRenderPipelineState(pipelines_.render(handles_[0]));")));
+    CHECK_FALSE(drawStateOk(damage(damage(code, DRAW_UNLIT_STATE, ""), restore, std::string(DRAW_UNLIT_STATE) + restore)));
+    CHECK_FALSE(drawStateOk(damage(code, DRAW_MESH, "enc->setRenderPipelineState(pipelines_.render(handles_[1]));" + std::string(DRAW_MESH))));
+    // Canary: the unlit declaration takes the clear pipeline's handle.
+    CHECK_FALSE(drawStateOk(damage(code, DRAW_UNLIT_DECL, "MTL::RenderPipelineState*unlit=pipelines_.render(handles_[0]);")));
+    // Canaries: the region viewport removed, transposed, set after the draw, replaced before the draw (anchored on the depth
+    // state: the same viewport text is the resolve's in encodeRaster).
+    CHECK_FALSE(drawStateOk(damage(code, depth + DRAW_VIEWPORT, depth)));
+    CHECK_FALSE(drawStateOk(damage(code, depth + DRAW_VIEWPORT,
+                                   depth + "metal_state::setViewport(enc,MTL::Viewport{0.0,0.0,double(regionHeight_),double(regionWidth_),0.0,1.0});")));
+    CHECK_FALSE(drawStateOk(damage(damage(code, depth + DRAW_VIEWPORT, depth), restore, DRAW_VIEWPORT + restore)));
+    CHECK_FALSE(drawStateOk(damage(code, DRAW_MESH, "metal_state::setViewport(enc,MTL::Viewport{0.0,0.0,1.0,1.0,0.0,1.0});" + std::string(DRAW_MESH))));
+}
