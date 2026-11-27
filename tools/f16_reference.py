@@ -1408,6 +1408,47 @@ def decal_attached_validate(snapshot, rig, positions=None):
     return {"ok": bool(ok), "validation_a": validation_a, "validation_b": validation_b}
 
 
+# --- normal decal reference (ticket 40, brief 40b) -----------------------------------------------------------------------------------
+# STUBS of the red commit (brief 40b step 1): the section is written in step 2.
+DECAL_NORMAL_TN = (164, 151, 247)
+DECAL_NORMAL_MAP = (140, 128, 250)
+DECAL_NORMAL_MIN_Z = 1e-3
+DECAL_NORMAL_PATCH_X = (-1.3, 1.3)
+DECAL_NORMAL_SPHERE = ((0.0, 1.2, 0.0), 1.0)
+DECAL_NORMAL_FACING_MIN = 0.3
+DECAL_NORMAL_RIGS = {
+    "normal-plane": {"centre": (0.0, 0.0, 0.5), "size": (4.0, 2.0, 0.6), "rotation": (30.0, -90.0), "opacity": 1.0, "surface": "floor"},
+    "normal-plane-half": {"centre": (0.0, 0.0, 0.5), "size": (4.0, 2.0, 0.6), "rotation": (30.0, -90.0), "opacity": 0.5, "surface": "floor"},
+    "normal-plane-mirrored": {"centre": (0.0, 0.0, 0.5), "size": (4.0, 2.0, 0.6), "rotation": (30.0, -90.0), "opacity": 1.0, "surface": "floor"},
+    "normal-sphere": {"centre": (0.0, 1.2, 0.0), "size": (2.2, 2.2, 2.2), "rotation": (0.0, 0.0), "opacity": 1.0, "surface": "sphere"},
+}
+DECAL_NORMAL_RIG_NAMES = tuple(DECAL_NORMAL_RIGS)
+
+
+def decal_normal_gradient(rig):
+    raise ReferenceRefused("not written")
+
+
+def _decal_normal_bend(n, n0, gradient):
+    raise ReferenceRefused("not written")
+
+
+def _decal_class_band(key):
+    raise ReferenceRefused("not written")
+
+
+def decal_normal_surfaces(snapshot, rig):
+    raise ReferenceRefused("not written")
+
+
+def decal_normal_reference(snapshot, rig, away=None):
+    raise ReferenceRefused("not written")
+
+
+def decal_normal_validate(snapshot, rig, away):
+    raise ReferenceRefused("not written")
+
+
 # --- command line -------------------------------------------------------------------------------------------------------------
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
