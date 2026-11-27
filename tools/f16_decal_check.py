@@ -15,7 +15,7 @@ The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU 
   inactive   tile / adaptive resolve: HDR 0 px against `--decals off`, decals.effective false with the rig's reason, no "Decal tile mask"
              in passes[] (the third, plain run must list it: the positive twin)
   appear     frame 59 byte-identical to the `--decals off` twin, frame 60 to `decal-footprint`
-  overflow   forced indexed overflow: FP and AW byte-identical, unapplied_overflow_frames_total == meshlets.overflow_frames > 0
+  overflow   forced indexed overflow under ticket 38c's control --debug-decals-corrupt no-overflow (the raster sites served without DECALS): FP and AW byte-identical, unapplied_overflow_frames_total == meshlets.overflow_frames > 0
   same-ulp   the two PFMs are byte-identical
   binning    (ticket 38b2, brief 38b4) the `--material-binning on` run against the plain one: 0 px in 8 bit, after check_binning proved from the
              report's `rendering` object (bench_report.cpp:376-397) that the binned run was binned and the plain one generic
@@ -77,6 +77,7 @@ CORRUPT = ("--debug-decals-corrupt", "after-guides")
 TEMPORAL = ("--post", "--upscaler", "temporal")
 ATMOSPHERE = ("--atmosphere", "on", "--fog", "on", "--clouds", "on")
 OVERFLOW = ("--debug-meshlets", "1", "--debug-meshlets-corrupt", "count")
+NO_OVERFLOW = ("--debug-decals-corrupt", "no-overflow")  # ticket 38c's control (src/core/launch_options_f16.cpp:358): raster sites without DECALS
 FOOTPRINT, AWAY = "decal-footprint", "decal-footprint-away"
 FOOTPRINT_UNLIT, AWAY_UNLIT = "decal-footprint-unlit", "decal-footprint-away-unlit"
 # ticket 38b2 (brief 38b4).  Options accepted by parseLaunchOptions: --material-binning src/core/launch_options.cpp:1185-1197,
@@ -212,8 +213,8 @@ def build_rigs():
                                Run("AP-guide-albedo-f59-off", "decal-appear", "guide-albedo", 59, DECALS_OFF),
                                Run("FP-guide-albedo-f60", FOOTPRINT, "guide-albedo", 60)], "appear",
                          identical=[("AP-guide-albedo-f59", "AP-guide-albedo-f59-off"), ("AP-guide-albedo-f60", "FP-guide-albedo-f60")])
-    rigs["overflow-undecorated"] = rig("R", [Run("FP-guide-albedo", FOOTPRINT, "guide-albedo", extras=OVERFLOW),
-                                             Run("AW-guide-albedo", AWAY, "guide-albedo", extras=OVERFLOW)], "overflow",
+    rigs["overflow-undecorated"] = rig("R", [Run("FP-guide-albedo", FOOTPRINT, "guide-albedo", extras=OVERFLOW + NO_OVERFLOW),
+                                             Run("AW-guide-albedo", AWAY, "guide-albedo", extras=OVERFLOW + NO_OVERFLOW)], "overflow",
                                        identical=[("FP-guide-albedo", "AW-guide-albedo")], overflow=True, subject="FP-guide-albedo")
     for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
         rigs[name] = rig("R", [Run("FP-guide-albedo", FOOTPRINT, "guide-albedo"),
