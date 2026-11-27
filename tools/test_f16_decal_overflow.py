@@ -239,7 +239,7 @@ class PlanFormCases(unittest.TestCase):
 
     def test_an_unknown_comparator_form_is_an_invalid_run(self):
         p = overflow.plan("decal-footprint", None)
-        with mock.patch.dict(overflow.SCENES, {"decal-footprint": ("footprint", "normal")}), self.assertRaises(overflow.InvalidRun):
+        with mock.patch.dict(overflow.SCENES, {"decal-footprint": ("footprint", "polar")}), self.assertRaises(overflow.InvalidRun):
             overflow.judge(p, {}, {})
 
     def test_the_budget_is_the_decal_backends(self):
@@ -561,6 +561,111 @@ class TexturedJudgeCases(unittest.TestCase):
         self.data["O-guide-albedo"]["pfm"] = image
         with self.assertRaises(overflow.InvalidRun):
             self.judge()
+
+
+class NormalPlanCases(unittest.TestCase):  # ticket 40 (brief 40b)
+    """P7: the plans of the normal form."""
+
+    def test_p7_the_plan_of_the_normal_scenes(self):
+        for scene in ("decal-normal-plane", "decal-normal-sphere"):
+            with self.subTest(scene=scene):
+                p = overflow.plan(scene, None)
+                self.assertEqual((p["mode"], p["verdict"], p["snap"]), ("R", "dec6", "M-guide-normal"))
+                self.assertEqual([r.name for r in p["runs"]], LIT_NAMES)
+                self.assertEqual([r.name for r in p["runs"] if r.snap], ["M-guide-normal"])
+                for run in p["runs"]:
+                    expected = literal(run.name, scene, run.signal, "R", OVERFLOW_ARGS if run.name.startswith("O-") else "", snap=run.name == "M-guide-normal")
+                    self.assertEqual(dc.build_command(BINARY, OUT, run, "R", False), expected, run.name)
+                self.assertEqual(overflow.SCENES[scene], (None, "normal"))
+
+    def test_p7_the_control_plan_is_one_pair_on_guide_normal(self):
+        for scene in ("decal-normal-plane", "decal-normal-sphere"):
+            with self.subTest(scene=scene):
+                p = overflow.plan(scene, "no-overflow")
+                self.assertEqual([(r.name, extras_of(r), r.snap) for r in p["runs"]],
+                                 [("M-guide-normal", "", True), ("O-guide-normal-noov", f"{OVERFLOW_ARGS} {NO_OVERFLOW_ARGS}", False)])
+                self.assertEqual(p["pairs"], [("guide-normal", "M-guide-normal", "O-guide-normal-noov")])
+                self.assertEqual(p["overflow_runs"], {"O-guide-normal-noov"})
+                self.assertEqual(p["snap"], "M-guide-normal")
+
+    def test_p7_a_form_is_a_value_error(self):
+        for rig in ("decal-normal-plane+hdr", "decal-normal-sphere+fog", "decal-normal-plane+pair"):
+            with self.subTest(rig=rig), self.assertRaises(ValueError):
+                overflow.plan(rig, None)
+
+
+class NormalJudgeCases(unittest.TestCase):
+    """P8: `judge_normal` through direct `judge` calls on synthetic data; `decal_normal_surfaces` is patched to return typed masks (a 16 x 8
+    image: the footprint is the 8 x 4 block at the top left, its band the first row of it)."""
+    HEIGHT, WIDTH = 8, 16
+
+    def setUp(self):
+        self.plan = overflow.plan("decal-normal-plane", None)
+        self.inside = np.zeros((self.HEIGHT, self.WIDTH), dtype=bool)
+        self.inside[0:8, 0:4] = True
+        self.band = np.zeros((self.HEIGHT, self.WIDTH), dtype=bool)
+        self.band[0, 0:2] = True
+        self.data = {}
+        for run in self.plan["runs"]:
+            image = np.zeros((self.HEIGHT, self.WIDTH, 3), dtype=np.float32) + np.array(SIGNAL_VALUE.get(run.signal, (0.0, 0.0, 0.0)), dtype=np.float32)
+            self.data[run.name] = {"pfm": image, "pfm_bytes": b"", "snap": "/fake/snap", "report": {"decals": {"unapplied_overflow_frames_total": 0}}}
+
+    def judge(self, plan=None):
+        fake = {"inside": self.inside, "band": self.band, "facing": np.ones((self.HEIGHT, self.WIDTH))}
+        summary = {"signals": {}, "lobe_guide": {}}
+        with mock.patch.object(f16_reference, "decal_normal_surfaces", mock.Mock(return_value=fake)) as patched, \
+                mock.patch.object(overflow, "roi", side_effect=AssertionError("roi() must not be called")):
+            code, reasons = overflow.judge(plan or self.plan, self.data, summary)
+        patched.assert_called_once_with("/fake/snap", "normal-plane" if plan is None else "normal-sphere")
+        return code, reasons, summary
+
+    def turn(self, name, y, x, degrees):
+        image = np.array(self.data[name]["pfm"])
+        t = float(np.radians(degrees))
+        image[y, x] = (float(np.sin(t)), float(np.cos(t)), 0.0)  # the typed (0, 1, 0) turned about z
+        self.data[name]["pfm"] = image
+
+    def test_p8_equal_captures_are_met_and_the_numbers_are_published(self):
+        code, reasons, summary = self.judge()
+        self.assertEqual((code, reasons), (0, []))
+        self.assertEqual(summary["roi"], {"footprint": 32, "roi": 30, "band": 2})
+        self.assertEqual(summary["signals"]["guide-normal"]["max_angle_degrees"], 0.0)
+        self.assertIn("hdr", summary["signals"])  # the other signals are published, not judged
+
+    def test_p8_0_1_degrees_on_one_roi_pixel_is_met_and_0_3_degrees_fails(self):
+        self.turn("O-guide-normal", 3, 2, 0.1)
+        code, reasons, summary = self.judge()
+        self.assertEqual((code, reasons), (0, []))
+        self.assertAlmostEqual(summary["signals"]["guide-normal"]["max_angle_degrees"], 0.1, places=4)
+        self.turn("O-guide-normal", 3, 2, 0.3)
+        code, reasons, _ = self.judge()
+        self.assertEqual(code, 1)
+        self.assertIn("guide-normal max angle", reasons[0])
+
+    def test_p8_the_band_is_not_judged(self):
+        self.turn("O-guide-normal", 0, 1, 5.0)  # a band pixel
+        code, reasons, _ = self.judge()
+        self.assertEqual((code, reasons), (0, []))
+
+    def test_p8_below_90_percent_is_void(self):
+        image = np.array(self.data["O-guide-normal"]["pfm"])
+        image[1:5, 0:4] = 0.0  # 16 of the 32 footprint pixels are invalid in the overflow capture; the band (2) is then 12.5 % of what remains
+        self.data["O-guide-normal"]["pfm"] = image
+        with self.assertRaises(overflow.InvalidRun):
+            self.judge()
+
+    def test_p8_the_sphere_uses_its_own_rig(self):
+        p = overflow.plan("decal-normal-sphere", None)
+        for run in p["runs"]:
+            self.data[run.name] = self.data[next(r.name for r in self.plan["runs"] if r.signal == run.signal and r.name[0] == run.name[0])]
+        code, reasons, summary = self.judge(p)
+        self.assertEqual((code, reasons), (0, []))
+        self.assertIn("facing_subset_max_angle_degrees", summary["signals"]["guide-normal"])
+
+    def test_p8_an_unknown_form_keeps_the_invalid_run(self):
+        with mock.patch.dict(overflow.SCENES, {"decal-normal-plane": (None, "polar")}), self.assertRaises(overflow.InvalidRun) as caught:
+            overflow.judge(self.plan, {}, {})
+        self.assertIn("no ticket writes it", str(caught.exception))
 
 
 class EndToEndCases(Harness):

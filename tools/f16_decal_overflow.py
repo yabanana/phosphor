@@ -14,7 +14,12 @@ transients, lobe-guide, apple9, pair, temporal.  M-runs are the meshlet path (no
   +pair / +temporal  A (scene) and B (scene-ref) under forced overflow; judge pair
   --control no-overflow  (lit, no form) M-guide-albedo, M-guide-material, O-guide-albedo-noov, O-guide-material-noov (`NO_OVERFLOW`); dec6
   decal-textured (form "textured", no FORM): the lit plan or the control plan plus `M-shadow-position` (snap, signal shadow-position, last)
+  decal-normal-plane / decal-normal-sphere (form "normal", no FORM; ticket 40, brief 40b): the lit plan with M-guide-normal as the snapping run; the
+                  control plan is M-guide-normal (snap) and O-guide-normal-noov (forced, `NO_OVERFLOW`), one pair on guide-normal
 Comparator table (every number goes into summary["signals"]):
+  normal    (ticket 40, brief 40b) max angle in degrees of guide-normal M against O over inside the footprint minus the band, both captures
+            non-zero <= dec6.normal_degrees; masks from f16_reference.decal_normal_surfaces of the M-guide-normal snapshot; void below 90 % of
+            the footprint valid in both captures (roi() unused); the sphere's facing >= 0.3 subset is published, not judged
   textured  (ticket 39, brief 39b; scene decal-textured, no form, plan plus the run M-shadow-position that snaps) mean |M - O| per channel of
             guide-albedo (r, g, b) and guide-material (roughness, metallic, occlusion) over each decal footprint and their union <=
             dec6.textured_mean_abs; plane and inside bits from the textured reference; void below 90 % of the footprint (no band, roi() unused)
@@ -68,6 +73,8 @@ SCENES = {  # scene -> (rig of tools/f16_reference.py for the band and the footp
     "decal-textured": (None, "textured"),  # ticket 39 (brief 39b): the plane of each pixel comes from the M-shadow-position capture
     "decal-attached": ("attached", "constant"),  # ticket 41 (brief 41b): the band and footprints come from decal_attached_reference
     "decal-order": ("order", "constant"),  # ticket 41 (brief 41b): the order rig of tools/f16_reference.py
+    "decal-normal-plane": (None, "normal"),  # ticket 40 (brief 40b): the masks come from f16_reference.decal_normal_surfaces of the M-guide-normal snapshot
+    "decal-normal-sphere": (None, "normal"),  # ticket 40 (brief 40b)
 }
 FORMS = ("hdr", "material", "fog", "async", "transients", "lobe-guide", "apple9", "pair", "temporal")
 FORM_EXTRAS = {"fog": dc.ATMOSPHERE, "async": ASYNC, "transients": TRANSIENTS, "lobe-guide": dc.LOBE_GUIDE}
@@ -103,6 +110,9 @@ def plan(rig, control=None):
     textured = SCENES[scene][1] == "textured"  # ticket 39 (brief 39b)
     if textured and form is not None:
         raise ValueError(f"{scene} is defined without a form only (ticket 39: the textured comparator reads the M-shadow-position capture)")
+    normal = SCENES[scene][1] == "normal"  # ticket 40 (brief 40b)
+    if normal and form is not None:  # ticket 40 (brief 40b)
+        raise ValueError(f"{scene} is defined without a form only (ticket 40: the normal comparator reads the M-guide-normal capture and snapshot)")
     if control is not None and (control not in CONTROLS or form is not None or not lit):
         raise ValueError(f"the control {control!r} is defined for a lit rig without a form only")
     if form in ("hdr", "material", "fog", "async", "transients", "apple9") and not lit:
@@ -137,6 +147,11 @@ def plan(rig, control=None):
             add(f"B-{signal}", scene + "-ref", signal, run_extras, forced=True)
             result["pairs"].append((signal, f"A-{signal}", f"B-{signal}"))
         return result
+    if control and normal:  # ticket 40 (brief 40b): one pair on guide-normal, the meshlet run snaps
+        add("M-guide-normal", scene, "guide-normal", (), snap=True)
+        add("O-guide-normal-noov", scene, "guide-normal", dc.OVERFLOW + NO_OVERFLOW, forced=True)
+        result["pairs"].append(("guide-normal", "M-guide-normal", "O-guide-normal-noov"))
+        return result
     if control:
         for signal in GATE_SIGNALS:
             add(f"M-{signal}", scene, signal, (), snap=signal == "guide-albedo" and reference is not None)
@@ -157,6 +172,7 @@ def plan(rig, control=None):
     result["verdict"] = {"hdr": "hdr", "material": "material"}.get(form, "hdr" if not lit else "dec6")
     for signal in SIGNALS["lit" if lit else "U"]:
         snap = (signal == ("guide-albedo" if lit else "hdr")) and reference is not None
+        snap = snap or (normal and signal == "guide-normal")  # ticket 40 (brief 40b): the normal scenes snap M-guide-normal
         add(f"M-{signal}", scene, signal, extras, snap=snap)
         add(f"O-{signal}", scene, signal, extras + dc.OVERFLOW, forced=True)
         result["pairs"].append((signal, f"M-{signal}", f"O-{signal}"))
@@ -355,14 +371,50 @@ def judge_textured(p, data, summary, reasons):
         summary["signals"][signal] = entry
 
 
+def judge_normal(p, data, summary, reasons):
+    """ticket 40 (brief 40b): the normal form of DEC-6.  The masks come from f16_reference.decal_normal_surfaces of the M-guide-normal snapshot
+    (rig normal-sphere on decal-normal-sphere, normal-plane otherwise); ROI = inside the footprint, outside the band and non-zero in both captures
+    of the guide-normal pair; void below 90 % of the footprint pixels valid in both captures; max angle of M against O over the ROI <=
+    dec6.normal_degrees.  The sphere's facing >= 0.3 subset is published, not judged; the other signals are published with report_signal.
+    Never calls roi(): its capture_band works on guide-albedo."""
+    limit = dc.threshold("dec6", "normal_degrees")
+    sphere = p["scene"].startswith("decal-normal-sphere")
+    surfaces = f16_reference.decal_normal_surfaces(data[p["snap"]]["snap"], "normal-sphere" if sphere else "normal-plane")
+    pair = next(item for item in p["pairs"] if item[0] == "guide-normal")
+    m, o = data[pair[1]]["pfm"], data[pair[2]]["pfm"]
+    footprint = (np.asarray(surfaces["inside"]) != 0) & nonzero(m) & nonzero(o)
+    band = np.asarray(surfaces["band"]) != 0
+    region = footprint & ~band
+    if not footprint.any() or region.sum() < VOID_FRACTION * footprint.sum():
+        raise InvalidRun(f"the ROI holds {int(region.sum())} of {int(footprint.sum())} footprint pixels valid in both captures "
+                         f"(void below {VOID_FRACTION:.0%})")
+    summary["roi"] = {"footprint": int(footprint.sum()), "roi": int(region.sum()), "band": int((footprint & band).sum())}
+    for signal, m_name, o_name in p["pairs"]:
+        a, b = data[m_name]["pfm"], data[o_name]["pfm"]
+        if signal != "guide-normal":
+            summary["signals"][signal] = report_signal(signal, a, b, region)
+            continue
+        worst, mean = angles(a, b, region)
+        entry = {"max_angle_degrees": worst, "mean_angle_degrees": mean, "judged": True, "bound": limit}
+        if sphere:
+            entry["facing_subset_max_angle_degrees"], _ = angles(a, b, region & (np.asarray(surfaces["facing"]) >= f16_reference.DECAL_NORMAL_FACING_MIN))
+        summary["signals"][signal] = entry
+        if worst is None:
+            raise InvalidRun(f"{o_name}: no ROI pixel is non-zero in both normal captures")
+        if not worst <= limit:
+            reasons.append(f"{o_name}: guide-normal max angle {worst} degrees inside the ROI (at most {limit})")
+
+
 def judge(p, data, summary):
     """(exit, reasons) of a plan whose runs all executed validly."""
     reasons = []
     form = SCENES[p["scene"]][1]  # ticket 39 (brief 39b): dispatch on the form BEFORE roi() is called
-    if form not in ("constant", "textured"):
-        raise InvalidRun(f"the comparator form {form!r} of {p['scene']} is not written here (ticket 40)")
+    if form not in ("constant", "textured", "normal"):  # ticket 40 (brief 40b): "normal" is written; any other form is not
+        raise InvalidRun(f"the comparator form {form!r} of {p['scene']} is not written here (no ticket writes it)")
     if form == "textured":
         judge_textured(p, data, summary, reasons)
+    elif form == "normal":  # ticket 40 (brief 40b): before roi() is called
+        judge_normal(p, data, summary, reasons)
     else:
         masks = roi(p, data)
         if masks is None:

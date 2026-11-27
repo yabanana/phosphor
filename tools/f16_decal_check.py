@@ -324,6 +324,8 @@ def expected_count(run):
         return 0 if run.scene.startswith("decal-attached-orphan") else 1
     if run.scene == "cost-decals/attached=1":  # ticket 41 (brief 41b): the 64 cost decals attached to the back wall
         return 64
+    if run.scene.startswith("decal-normal-"):  # ticket 40 (brief 40 "Frozen for brief 40b"): one normal decal
+        return 1
     return 1 if run.scene.startswith(("decal-equals-material", "decal-features-")) else 3
 
 

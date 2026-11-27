@@ -1408,6 +1408,180 @@ def decal_attached_validate(snapshot, rig, positions=None):
     return {"ok": bool(ok), "validation_a": validation_a, "validation_b": validation_b}
 
 
+# --- normal decal reference (ticket 40, brief 40b) -----------------------------------------------------------------------------------
+# STUBS of the red commit (brief 40b step 1): the section is written in step 2.
+DECAL_NORMAL_TN = (164, 151, 247)
+DECAL_NORMAL_MAP = (140, 128, 250)
+DECAL_NORMAL_MIN_Z = 1e-3
+DECAL_NORMAL_PATCH_X = (-1.3, 1.3)
+DECAL_NORMAL_SPHERE = ((0.0, 1.2, 0.0), 1.0)
+DECAL_NORMAL_FACING_MIN = 0.3
+DECAL_NORMAL_RIGS = {
+    "normal-plane": {"centre": (0.0, 0.0, 0.5), "size": (4.0, 2.0, 0.6), "rotation": (30.0, -90.0), "opacity": 1.0, "surface": "floor"},
+    "normal-plane-half": {"centre": (0.0, 0.0, 0.5), "size": (4.0, 2.0, 0.6), "rotation": (30.0, -90.0), "opacity": 0.5, "surface": "floor"},
+    "normal-plane-mirrored": {"centre": (0.0, 0.0, 0.5), "size": (4.0, 2.0, 0.6), "rotation": (30.0, -90.0), "opacity": 1.0, "surface": "floor"},
+    "normal-sphere": {"centre": (0.0, 1.2, 0.0), "size": (2.2, 2.2, 2.2), "rotation": (0.0, 0.0), "opacity": 1.0, "surface": "sphere"},
+}
+DECAL_NORMAL_RIG_NAMES = tuple(DECAL_NORMAL_RIGS)
+
+
+def _decal_normal_rig(rig):
+    if rig not in DECAL_NORMAL_RIGS:
+        raise ReferenceRefused(f"unknown normal decal rig {rig!r} (one of {', '.join(DECAL_NORMAL_RIG_NAMES)})")
+    return DECAL_NORMAL_RIGS[rig]
+
+
+def _decal_normal_rotation(spec):
+    """R = R_y R_x with the expressions of `decal_rig` (so the box test cannot flip a boundary pixel against 38b3's code)."""
+    cy, sy = math.cos(math.radians(spec["rotation"][0])), math.sin(math.radians(spec["rotation"][0]))
+    cx, sx = math.cos(math.radians(spec["rotation"][1])), math.sin(math.radians(spec["rotation"][1]))
+    ry = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]])
+    rx = np.array([[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]])
+    return ry @ rx
+
+
+def decal_normal_gradient(rig):
+    """G = w (g.x X - g.y Y) of the rig's decal: tn = 2 TN / 255 - 1, g = tn.xy / max(tn.z, 1e-3) (normalScale 1), X / Y the unit local x / y axes
+    (R e_x, R e_y), w = opacity (src/renderer/decal_math.h decalNormalGradient, decalProjectGradient; brief 40 "Frozen for brief 40b")."""
+    spec = _decal_normal_rig(rig)
+    tn = 2.0 * np.array(DECAL_NORMAL_TN, dtype=np.float64) / 255.0 - 1.0
+    g = tn[:2] / max(tn[2], DECAL_NORMAL_MIN_Z)
+    rotation = _decal_normal_rotation(spec)
+    return spec["opacity"] * (g[0] * rotation[:, 0] - g[1] * rotation[:, 1])
+
+
+def _decal_normal_bend(n, n0, gradient):
+    """normalize(n / max(n . n0, 1e-3) + gradient - n0 (n0 . gradient)) over the last axis (src/renderer/decal_apply.h decalBendNormal)."""
+    n, n0, gradient = (np.asarray(v, dtype=np.float64) for v in (n, n0, gradient))
+    unit = n / np.maximum((n * n0).sum(axis=-1, keepdims=True), DECAL_NORMAL_MIN_Z)
+    bent = unit + gradient - n0 * (n0 * gradient).sum(axis=-1, keepdims=True)
+    return bent / np.linalg.norm(bent, axis=-1, keepdims=True)
+
+
+def _decal_class_band(key):
+    """True where the 8-neighbourhood (edge padded) holds another class than the pixel: 38b3's band rule."""
+    key = np.asarray(key)
+    padded = np.pad(key, 1, mode="edge")
+    band = np.zeros(key.shape, dtype=bool)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy or dx:
+                band |= padded[1 + dy:1 + dy + key.shape[0], 1 + dx:1 + dx + key.shape[1]] != key
+    return band
+
+
+def decal_normal_surfaces(snapshot, rig):
+    """Per pixel of the snapshot camera: `surface` (-1 none, 0 floor, 1 wall, 2 sphere of a "sphere" rig: the nearest positive root beyond
+    near, nearer than the floor / wall hit), `point`, the analytic `n0`, `facing` (n0 . normalize(eye - point)), `inside` (the rig's box test),
+    `band` (8-neighbourhood class change of (surface, inside)) and `patch` (floor pixels of a plane rig: 0 x < -1.3, 1 x < 1.3, 2 beyond)."""
+    spec = _decal_normal_rig(rig)
+    camera = decal_read_camera(snapshot)
+    plane, point = _decal_hits(camera)
+    surface = plane.astype(np.int64)
+    eye = np.asarray(camera["position"], dtype=np.float64)
+    n0 = np.where((surface == 0)[..., None], np.array([0.0, 1.0, 0.0]), np.where((surface == 1)[..., None], np.array([0.0, 0.0, 1.0]), 0.0))
+    if spec["surface"] == "sphere":
+        f, r, u, scale = _decal_basis(camera)
+        w, h = int(camera["width"]), int(camera["height"])
+        x = (np.arange(w) + 0.5 - w / 2.0) / scale
+        y = (h / 2.0 - np.arange(h) - 0.5) / scale
+        d = f[None, None, :] + x[None, :, None] * r[None, None, :] + y[:, None, None] * u[None, None, :]
+        centre, radius = np.array(DECAL_NORMAL_SPHERE[0]), DECAL_NORMAL_SPHERE[1]
+        a = (d * d).sum(axis=2)
+        b = (d * (eye - centre)).sum(axis=2)
+        c = float(((eye - centre) ** 2).sum()) - radius * radius
+        disc = b * b - a * c
+        near = float(camera["near"])
+        with np.errstate(invalid="ignore", divide="ignore"):
+            root = np.sqrt(np.where(disc >= 0.0, disc, np.nan))
+            t1, t2 = (-b - root) / a, (-b + root) / a
+            t = np.where(t1 > near, t1, np.where(t2 > near, t2, np.nan))
+            t_other = np.where(surface >= 0, ((point - eye) * d).sum(axis=2) / a, np.inf)
+        hit = np.isfinite(t) & (t < t_other)
+        sphere_point = eye + np.nan_to_num(t)[..., None] * d
+        surface = np.where(hit, 2, surface)
+        point = np.where(hit[..., None], sphere_point, point)
+        n0 = np.where(hit[..., None], (sphere_point - centre) / radius, n0)
+    to_eye = eye - point
+    norm = np.linalg.norm(to_eye, axis=2, keepdims=True)
+    facing = np.where(surface >= 0, (n0 * to_eye / np.where(norm > 0, norm, 1.0)).sum(axis=2), 0.0)
+    rotation = _decal_normal_rotation(spec)
+    local = ((point - np.array(spec["centre"])) @ rotation) / np.array(spec["size"])
+    inside = (surface >= 0) & (np.abs(local) <= 0.5).all(axis=2)
+    band = _decal_class_band(((surface + 1) << 8) | inside.astype(np.int64))
+    patch = np.full(surface.shape, -1, dtype=np.int64)
+    if spec["surface"] == "floor":
+        floor = surface == 0
+        patch = np.where(floor, np.where(point[..., 0] < DECAL_NORMAL_PATCH_X[0], 0, np.where(point[..., 0] < DECAL_NORMAL_PATCH_X[1], 1, 2)), -1)
+    return {"surface": surface, "point": point, "n0": n0, "facing": facing, "inside": inside, "band": band, "patch": patch}
+
+
+def _decal_unit_or_zero(image):
+    image = np.asarray(image, dtype=np.float64)
+    norm = np.linalg.norm(image, axis=-1, keepdims=True)
+    return np.where(norm > 0, image / np.where(norm > 0, norm, 1.0), 0.0), norm[..., 0] > 0
+
+
+def decal_normal_reference(snapshot, rig, away=None):
+    """The keys of `decal_normal_surfaces` plus `normal` (H, W, 3): the bend of A with G inside the footprint (A elsewhere), A = normalize(away)
+    where given (the receiver's relief, the declared engine input) else the analytic n0; N0 = (0, 1, 0) on the floor, A on the sphere (the
+    engine's N0 there), the analytic n0 on the wall.  `roi` = inside & ~band & a surface (& facing >= 0.3 on a sphere rig) (& A non-zero)."""
+    spec = _decal_normal_rig(rig)
+    s = decal_normal_surfaces(snapshot, rig)
+    gradient = decal_normal_gradient(rig)
+    if away is None:
+        receiver, present = np.asarray(s["n0"], dtype=np.float64), s["surface"] >= 0
+    else:
+        receiver, present = _decal_unit_or_zero(away)
+    present = present & (s["surface"] >= 0)
+    n0 = np.where((s["surface"] == 2)[..., None], receiver, s["n0"])
+    normal = np.where(present[..., None], receiver, 0.0)
+    bent = present & s["inside"]
+    if bent.any():
+        normal[bent] = _decal_normal_bend(receiver[bent], n0[bent], gradient)
+    roi = s["inside"] & ~s["band"] & (s["surface"] >= 0) & present
+    if spec["surface"] == "sphere":
+        roi &= s["facing"] >= DECAL_NORMAL_FACING_MIN
+    return dict(s, normal=normal, roi=roi)
+
+
+def _decal_angle_degrees(a, b):
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    cosine = (a * b).sum(axis=-1) / (np.linalg.norm(a, axis=-1) * np.linalg.norm(b, axis=-1))
+    return np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0)))
+
+
+def decal_normal_validate(snapshot, rig, away):
+    """The validations of the `-away` capture (reported, never judged): per item `{"degrees": max over the pixels, "pixels": n}` or None.
+    plain: floor patch 0 against (0, 1, 0); mapped: patch 1 against the closed form normalize(tm.x (1, 0, 0) + tm.y (0, 0, -1) + tm.z (0, 1, 0))
+    (tangent (1, 0, 0), bitangent cross(N, T) = (0, 0, -1)); rotated: patch 2, the smaller angle to that closed form turned by +90 and -90 degrees
+    about +Y; sphere: against the radial n0.  mapped / rotated are None on the mirrored rig (a mirrored patch has the mirrored frame), sphere
+    None on the plane rigs."""
+    spec = _decal_normal_rig(rig)
+    s = decal_normal_surfaces(snapshot, rig)
+    receiver, present = _decal_unit_or_zero(away)
+    roi = s["inside"] & ~s["band"] & (s["surface"] >= 0) & present
+    if spec["surface"] == "sphere":
+        roi &= s["facing"] >= DECAL_NORMAL_FACING_MIN
+
+    def summary(mask, angle):
+        return {"degrees": float(angle[mask].max()) if mask.any() else None, "pixels": int(mask.sum())}
+
+    result = {"plain": None, "mapped": None, "rotated": None, "sphere": None}
+    if spec["surface"] == "sphere":
+        result["sphere"] = summary(roi, _decal_angle_degrees(receiver, s["n0"]))
+        return result
+    tm = 2.0 * np.array(DECAL_NORMAL_MAP, dtype=np.float64) / 255.0 - 1.0
+    closed = tm[0] * np.array([1.0, 0.0, 0.0]) + tm[1] * np.array([0.0, 0.0, -1.0]) + tm[2] * np.array([0.0, 1.0, 0.0])
+    plain = roi & (s["patch"] == 0)
+    result["plain"] = summary(plain, _decal_angle_degrees(receiver, np.array([0.0, 1.0, 0.0])))
+    if rig != "normal-plane-mirrored":
+        result["mapped"] = summary(roi & (s["patch"] == 1), _decal_angle_degrees(receiver, closed))
+        plus, minus = np.array([closed[2], closed[1], -closed[0]]), np.array([-closed[2], closed[1], closed[0]])
+        result["rotated"] = summary(roi & (s["patch"] == 2), np.minimum(_decal_angle_degrees(receiver, plus), _decal_angle_degrees(receiver, minus)))
+    return result
+
+
 # --- command line -------------------------------------------------------------------------------------------------------------
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1424,13 +1598,15 @@ def build_parser():
     v.add_argument("--opaque-snapshot", type=pathlib.Path, default=None)
     d = sub.add_parser("decal")
     d.add_argument("snapshot", type=pathlib.Path)
-    d.add_argument("--rig", choices=DECAL_RIG_NAMES + DECAL_TEXTURED_RIG_NAMES + DECAL_ORDER_RIG_NAMES + DECAL_ATTACHED_RIG_NAMES, required=True)  # ticket 39 (brief 39b); ticket 41 (brief 41b)
+    d.add_argument("--rig", choices=DECAL_RIG_NAMES + DECAL_TEXTURED_RIG_NAMES + DECAL_ORDER_RIG_NAMES + DECAL_ATTACHED_RIG_NAMES + DECAL_NORMAL_RIG_NAMES, required=True)  # ticket 39 (brief 39b); ticket 41 (brief 41b); ticket 40 (brief 40b)
     d.add_argument("--scale", type=float, default=1.0)
     d.add_argument("--out", type=pathlib.Path, required=True)
     d.add_argument("--textured", action="store_true")  # ticket 39 (brief 39b): the textured reference needs the three options below
     d.add_argument("--positions", type=pathlib.Path, default=None)
     d.add_argument("--valid", type=pathlib.Path, default=None)
     d.add_argument("--mip-scale", type=float, default=1.0)
+    d.add_argument("--normal", action="store_true")  # ticket 40 (brief 40b): the normal reference needs --away
+    d.add_argument("--away", type=pathlib.Path, default=None)  # ticket 40 (brief 40b): the guide-normal capture of the `-away` scene
     return parser
 
 
@@ -1443,6 +1619,22 @@ def main(argv=None):
             s = result.summary
             print(json.dumps({"covered_pixels": s["covered_pixels"], "excluded_fraction": s["excluded_fraction"], "overflow_pixels": s["overflow_pixels"],
                               "summary": str(pathlib.Path(args.out) / "summary.json"), "tie_pixels": s["tie_pixels"]}, sort_keys=True))
+            return 0
+        if args.command == "decal" and args.normal:  # ticket 40 (brief 40b)
+            if args.rig not in DECAL_NORMAL_RIG_NAMES:
+                raise ReferenceRefused(f"--normal needs a normal rig ({', '.join(DECAL_NORMAL_RIG_NAMES)}), not {args.rig!r}")
+            if args.away is None:
+                raise ReferenceRefused("--normal needs --away")
+            away = read_pfm(args.away)
+            reference = decal_normal_reference(args.snapshot, args.rig, away)
+            validation = decal_normal_validate(args.snapshot, args.rig, away)
+            out = pathlib.Path(args.out)
+            out.mkdir(parents=True, exist_ok=True)
+            np.savez(out / "decal-normal.npz", **reference)
+            summary = {"rig": args.rig, "validation": validation, "roi_pixels": int(reference["roi"].sum()),
+                       "inside_pixels": int(reference["inside"].sum()), "band_pixels": int(reference["band"].sum())}
+            (out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+            print(json.dumps({"rig": args.rig, "summary": str(out / "summary.json")}, sort_keys=True))
             return 0
         if args.command == "decal" and args.textured:  # ticket 39 (brief 39b)
             if args.rig not in DECAL_TEXTURED_RIG_NAMES:
