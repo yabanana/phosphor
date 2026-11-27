@@ -23,6 +23,9 @@
 // Pixel convention: NDC y up, pixel (0, 0) at the top left: px = (x/w * 0.5 + 0.5) W, py = (0.5 - y/w * 0.5) H.
 //
 // First MSL consumer: shaders/decals.metal (ticket 37).
+//
+// F16 ticket 39: decalFacingNormal / decalPositionGradients / decalUvGradients give the analytic per-pixel UV gradients of a decal from the
+// ray basis of the frame block and the plane of the geometric normal; no raster derivative is used anywhere in this header.
 // ---------------------------------------------------------------------------
 
 #include "renderer/cull_math.h"
@@ -250,6 +253,110 @@ DECAL_FN DecalMaskPair decalCorruptMask(u32 tileIndex, DecalMaskPair m) {
     else if (m.hi != 0u)
         m.hi &= m.hi - 1u;
     return m;
+}
+
+/// F16 ticket 39: |n . D| below this fraction of |D| (n the unit normal, D = P - eye) is a grazing view of the plane.
+PHOSPHOR_GPU_CONSTANT float DECAL_GRAZING_COS = 1.0e-4f;
+
+/// F16 ticket 39: the world-position gradients per pixel of the surface a pixel shows.
+struct DecalPositionGradients {
+    DecalVec3 dPdx, dPdy; // d(world position) per pixel along +x and +y (y down); zero when grazing
+    DecalVec3 normal;     // the unit geometric normal facing the eye (dot(normal, P - eye) <= 0); zero for a degenerate input
+    u32       grazing;    // 1: no usable plane (grazing view, zero or non-finite normal, P at the eye)
+};
+
+/// F16 ticket 39: the UV gradients of one decal per pixel (mipScale included).
+struct DecalUvGradients {
+    DecalUv dx, dy;
+};
+
+DECAL_FN float decalDot(DecalVec3 a, DecalVec3 b) {
+    PHOSPHOR_FP_STRICT
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+/// F16 ticket 39 (ticket 38c R4): `n` scaled to unit length and flipped to face the eye (dot(result, d) <= 0, d = P - eye); (0, 0, 0)
+/// when |n| is 0 or (on the CPU; the fast module keeps nnan / ninf) not finite.  The resolve's cross(w1 - w0, w2 - w0) and the raster
+/// cross(dfdx, dfdy) give the same normal.
+DECAL_FN DecalVec3 decalFacingNormal(DecalVec3 n, DecalVec3 d) {
+    PHOSPHOR_FP_STRICT
+    DecalVec3 out;
+    out.x = 0.0f;
+    out.y = 0.0f;
+    out.z = 0.0f;
+    const float len = PHOSPHOR_SQRT(decalDot(n, n));
+    if (!(len > 0.0f && len <= 3.0e38f)) return out;
+    const float inv = (decalDot(n, d) > 0.0f ? -1.0f : 1.0f) / len;
+    out.x = n.x * inv;
+    out.y = n.y * inv;
+    out.z = n.z * inv;
+    return out;
+}
+
+/// F16 ticket 39: the gradients of the plane through `p` with normal `ng` (any length, any orientation) seen through 02's pixel-centre
+/// rays r = ray00 + px rayDx + py rayDy (no half-pixel term), D = p - eye, n = decalFacingNormal(ng, D):
+///   s = (D . r) / (r . r),  dP/dx = s rayDx - D (n . (s rayDx)) / (n . D),  the same for y.
+/// Grazing (gradients zero, `grazing` 1) unless |D| > 0 and |n . D| >= DECAL_GRAZING_COS |D| (a zero normal is grazing; a non-finite one
+/// too on the CPU - the fast decal module keeps nnan / ninf, so on the GPU the inputs are finite by construction, never tested there).
+/// No raster derivative is used anywhere in these functions.
+DECAL_FN DecalPositionGradients decalPositionGradients(DecalVec3 p, DecalVec3 ng, u32 px, u32 py, DecalVec3 eye, DecalVec3 ray00,
+                                                       DecalVec3 rayDx, DecalVec3 rayDy) {
+    PHOSPHOR_FP_STRICT
+    DecalPositionGradients g;
+    g.dPdx.x = 0.0f;
+    g.dPdx.y = 0.0f;
+    g.dPdx.z = 0.0f;
+    g.dPdy = g.dPdx;
+    g.grazing = 1u;
+    DecalVec3 d;
+    d.x = p.x - eye.x;
+    d.y = p.y - eye.y;
+    d.z = p.z - eye.z;
+    g.normal = decalFacingNormal(ng, d);
+    const float lenD = PHOSPHOR_SQRT(decalDot(d, d));
+    const float nd = decalDot(g.normal, d);
+    if (!(lenD > 0.0f && PHOSPHOR_ABS(nd) >= DECAL_GRAZING_COS * lenD)) return g;
+    const float fx = static_cast<float>(px);
+    const float fy = static_cast<float>(py);
+    DecalVec3 r;
+    r.x = ray00.x + fx * rayDx.x + fy * rayDy.x;
+    r.y = ray00.y + fx * rayDx.y + fy * rayDy.y;
+    r.z = ray00.z + fx * rayDx.z + fy * rayDy.z;
+    const float s = decalDot(d, r) / decalDot(r, r);
+    DecalVec3 ax, ay;
+    ax.x = s * rayDx.x;
+    ax.y = s * rayDx.y;
+    ax.z = s * rayDx.z;
+    ay.x = s * rayDy.x;
+    ay.y = s * rayDy.y;
+    ay.z = s * rayDy.z;
+    const float kx = decalDot(g.normal, ax) / nd;
+    const float ky = decalDot(g.normal, ay) / nd;
+    g.dPdx.x = ax.x - d.x * kx;
+    g.dPdx.y = ax.y - d.y * kx;
+    g.dPdx.z = ax.z - d.z * kx;
+    g.dPdy.x = ay.x - d.x * ky;
+    g.dPdy.y = ay.y - d.y * ky;
+    g.dPdy.z = ay.z - d.z * ky;
+    g.grazing = 0u;
+    return g;
+}
+
+/// F16 ticket 39: the UV gradients of row `d`: (row0.xyz . dP, row1.xyz . dP) x mipScale (uv = decal.xy + 0.5: the translation drops out);
+/// one box per pixel, dx = (1, 0) and dy = (0, 1) WITHOUT mipScale (the coarsest level of a square texture), when `g` is grazing.
+DECAL_FN DecalUvGradients decalUvGradients(const DECAL_DEV GPUDecal& d, DecalPositionGradients g, float mipScale) {
+    PHOSPHOR_FP_STRICT
+    DecalUvGradients out;
+    out.dx.u = 1.0f;
+    out.dx.v = 0.0f;
+    out.dy.u = 0.0f;
+    out.dy.v = 1.0f;
+    if (g.grazing != 0u) return out;
+    out.dx.u = (d.worldToDecal[0] * g.dPdx.x + d.worldToDecal[1] * g.dPdx.y + d.worldToDecal[2] * g.dPdx.z) * mipScale;
+    out.dx.v = (d.worldToDecal[4] * g.dPdx.x + d.worldToDecal[5] * g.dPdx.y + d.worldToDecal[6] * g.dPdx.z) * mipScale;
+    out.dy.u = (d.worldToDecal[0] * g.dPdy.x + d.worldToDecal[1] * g.dPdy.y + d.worldToDecal[2] * g.dPdy.z) * mipScale;
+    out.dy.v = (d.worldToDecal[4] * g.dPdy.x + d.worldToDecal[5] * g.dPdy.y + d.worldToDecal[6] * g.dPdy.z) * mipScale;
+    return out;
 }
 
 #ifndef __METAL_VERSION__

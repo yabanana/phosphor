@@ -818,7 +818,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         }
     }
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)
-    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);
+    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);
 #endif
 
     // F15.1: KHR_materials_ior + KHR_materials_specular.  Compiled only when the scene's feature

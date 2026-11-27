@@ -15,6 +15,7 @@ preprocessor only (`xcrun metal -E -P`):
   6  (ticket 42, class HistoryKeyText) the history key: only the two decal modules fold it into the guide's material revision.
   7  (ticket 38c, class ForwardDecalText) forward.metal and the overflow-skip stage in the decal module: the three site blocks of forward_surface.inc exist
      only there.
+  8  (ticket 39, class TexturedDecalText) the texture fetch and the quad-derivative control block exist only in the decal modules.
 """
 import concurrent.futures
 import re
@@ -28,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SHADERS = ROOT / 'shaders'
 GENERATED = ''  # set from the first argument
 
-ADDED_HUNKS = 6  # 38b1's five blocks and 42's ShadingResult member (40 changes this line)
+ADDED_HUNKS = 7  # 38b1's five blocks, 42's ShadingResult member and 39's quad-derivative control block (40 changes this line)
 CHANGED_HUNKS = 1  # 42's #ifdef / #else guide line (visibility_resolve.metal)
 
 # The flags of cmake/App.cmake (PHOSPHOR_METAL_EXTRA_FLAGS_<module>) and of its two other libraries.
@@ -100,7 +101,7 @@ class DecalModuleText(unittest.TestCase):
             self.assertEqual(deleted, 0, 'a deleted line: the decal blocks must only add')
             self.assertEqual(added, ADDED_HUNKS)
             self.assertEqual(changed, CHANGED_HUNKS)
-            self.assertEqual(out.count('applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);'), 1)
+            self.assertEqual(out.count('applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);'), 1)
             self.assertEqual(out.count('surface.instanceSlot = candidate.slot;'), 2)
             self.assertEqual(out.count('static uint applyDecalParameters('), 1)
 
@@ -135,7 +136,7 @@ class DecalModuleText(unittest.TestCase):
             preprocess(SHADERS / 'material_passes_decals.metal', [], out)
             text = out.read_text()
         self.assertIn('namespace phx_decal', text)
-        self.assertEqual(text.count('applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);'), 1)
+        self.assertEqual(text.count('applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);'), 1)
 
     def test_hunk_parser(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -155,7 +156,7 @@ class DecalModuleText(unittest.TestCase):
 
 EXACT_DECAL_EXTRA_HUNKS = 1  # the module's diagnostic pragma, kept by the preprocessor
 PRECISE = 'using metal::precise::sqrt;'  # a using-declaration of materials/exact_math_begin.h
-HOOK_CALL = 'applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);'
+HOOK_CALL = 'applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);'
 
 
 def exact_decal_flags(text=None):
@@ -328,6 +329,29 @@ class ForwardDecalText(unittest.TestCase):
             for statement in SITE_STATEMENTS:
                 self.assertEqual(text.count(statement), 0, '%s: %s' % (library, statement))
             self.assertEqual(text.count(SKIP_ENTRY), 0, library)
+
+
+FETCH_LINE = 'table[index].tex.sample(kDecalSampler, float2(uv.u, uv.v), gradient2d(float2(dx.u, dx.v), float2(dy.u, dy.v)));'
+QUAD_LINE = 'if ((kDecals & DECALS_DEBUG_QUAD_DERIVATIVES) != 0u && frame.decalFrame != nullptr) {'
+LOOP_CALL = 'decalApply(f.decals, f.count, mask, p, s, keyed, g, f.mipScale, fetch);'
+
+
+class TexturedDecalText(unittest.TestCase):
+    def test_decal_modules_hold_the_texture_fetch_the_loop_call_and_the_control_block(self):
+        for module, flags in (('material_passes_decals.metal', []), ('material_passes_exact_decals.metal', exact_decal_flags())):
+            text = preprocessed(module, flags)
+            self.assertEqual(text.count(FETCH_LINE), 1, module)
+            self.assertEqual(text.count(QUAD_LINE), 1, module)
+            self.assertEqual(text.count(LOOP_CALL), 1, module)
+            self.assertEqual(text.count(HOOK_CALL), 1, module)
+
+    def test_base_modules_hold_none_of_them(self):
+        jobs = [('material_passes.metal', flags) for flags in LIBRARY_FLAGS.values()]
+        jobs += [('material_passes_exact.metal', EXACT_FLAGS + flags) for flags in LIBRARY_FLAGS.values()]
+        for module, flags in jobs:
+            text = preprocessed(module, flags)
+            for line in (FETCH_LINE, QUAD_LINE, LOOP_CALL, HOOK_CALL):
+                self.assertEqual(text.count(line), 0, '%s %s: %s' % (module, flags, line))
 
 
 if __name__ == '__main__':

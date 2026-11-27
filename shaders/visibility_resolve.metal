@@ -533,6 +533,32 @@ kernel void material_lighting_guides(
 #endif
     guide.pad[1]=packEmission(value.emission.x,value.emission.y,value.emission.z);
     output[index]=guide;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 39: --debug-decals-corrupt quad-derivatives (DECALS bit 9, test only): 2x2-quad UV differences
+    if ((kDecals & DECALS_DEBUG_QUAD_DERIVATIVES) != 0u && frame.decalFrame != nullptr) {
+        const device GPUDecalFrame& qf = frame.decalFrame[0];
+        const uint2 quadX = uint2(min(pixel.x ^ 1u, p.width - 1u), pixel.y);
+        const uint2 quadY = uint2(pixel.x, min(pixel.y ^ 1u, p.height - 1u));
+        const GPUShadowSurface sx = geometry[quadX.y * p.width + quadX.x];
+        const GPUShadowSurface sy = geometry[quadY.y * p.width + quadY.x];
+        const DecalVec3 qp = {surface.worldPos.x, surface.worldPos.y, surface.worldPos.z};
+        const DecalVec3 qx = {sx.position[0], sx.position[1], sx.position[2]};
+        const DecalVec3 qy = {sy.position[0], sy.position[1], sy.position[2]};
+        const DecalPositionGradients qg = decalQuadGradients(qp, qx, sx.valid, qy, sy.valid);
+        DecalTextureFetch qfetch;
+        qfetch.table = textures;
+        const DecalApplyResult qr = decalApply(qf.decals, qf.count, decalMaskAt(qf.tileMasks, qf.tilesX, qf.tilesY, pixel.x, pixel.y), qp,
+                                               decalFactorSurface(materials[instance.materialIndex]), false, qg, qf.mipScale, qfetch);
+        if (qr.applied != 0u) {
+            guide.albedo[0] = qr.surface.r;
+            guide.albedo[1] = qr.surface.g;
+            guide.albedo[2] = qr.surface.b;
+            guide.roughness = qr.surface.roughness;
+            guide.metallic = qr.surface.metallic;
+            guide.pad[0] = as_type<uint>(qr.surface.occlusion);
+            output[index] = guide;
+        }
+    }
+#endif
     if(kMaterialFeatures!=0u)lobeGuide[index]=lobeGuideRecord(value,di.flags);
     const float3 objectPoint=float3(v0.px,v0.py,v0.pz)*weights.x+float3(v1.px,v1.py,v1.pz)*weights.y+float3(v2.px,v2.py,v2.pz)*weights.z;
     const device GPUInstance& old=previousInstances[candidate.slot];

@@ -319,7 +319,7 @@ TEST_CASE("F16 38b1: decalSitesReady needs every requested handle final") {
 namespace {
 
 constexpr u32 kShadingDecalBlocks = 4; // material_shading.h: 38b1's three, 42's ShadingResult member (40 changes this line)
-constexpr u32 kResolveDecalBlocks = 3; // visibility_resolve.metal: 38b1's two sites, 42's guide line
+constexpr u32 kResolveDecalBlocks = 4; // visibility_resolve.metal: 38b1's two sites, 42's guide line, 39's quad-derivative control
 
 std::string readSource(const std::string& relative) {
     std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
@@ -537,7 +537,7 @@ constexpr std::string_view kBlockHookInclude =
     "#endif";
 constexpr std::string_view kBlockHookCall =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
-    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);\n"
+    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);\n"
     "#endif";
 constexpr std::string_view kBlockSite =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal inputs of SurfaceInput (decal module only)\n"
@@ -558,6 +558,33 @@ constexpr std::string_view kBlockGuideRevision =
     "#else\n"
     "    guide.materialRevision=di.historyEpoch;guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;"
     "guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);\n"
+    "#endif";
+constexpr std::string_view kBlockQuadControl =
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 39: --debug-decals-corrupt quad-derivatives (DECALS bit 9, test only): 2x2-quad UV differences\n"
+    "    if ((kDecals & DECALS_DEBUG_QUAD_DERIVATIVES) != 0u && frame.decalFrame != nullptr) {\n"
+    "        const device GPUDecalFrame& qf = frame.decalFrame[0];\n"
+    "        const uint2 quadX = uint2(min(pixel.x ^ 1u, p.width - 1u), pixel.y);\n"
+    "        const uint2 quadY = uint2(pixel.x, min(pixel.y ^ 1u, p.height - 1u));\n"
+    "        const GPUShadowSurface sx = geometry[quadX.y * p.width + quadX.x];\n"
+    "        const GPUShadowSurface sy = geometry[quadY.y * p.width + quadY.x];\n"
+    "        const DecalVec3 qp = {surface.worldPos.x, surface.worldPos.y, surface.worldPos.z};\n"
+    "        const DecalVec3 qx = {sx.position[0], sx.position[1], sx.position[2]};\n"
+    "        const DecalVec3 qy = {sy.position[0], sy.position[1], sy.position[2]};\n"
+    "        const DecalPositionGradients qg = decalQuadGradients(qp, qx, sx.valid, qy, sy.valid);\n"
+    "        DecalTextureFetch qfetch;\n"
+    "        qfetch.table = textures;\n"
+    "        const DecalApplyResult qr = decalApply(qf.decals, qf.count, decalMaskAt(qf.tileMasks, qf.tilesX, qf.tilesY, pixel.x, pixel.y), qp,\n"
+    "                                               decalFactorSurface(materials[instance.materialIndex]), false, qg, qf.mipScale, qfetch);\n"
+    "        if (qr.applied != 0u) {\n"
+    "            guide.albedo[0] = qr.surface.r;\n"
+    "            guide.albedo[1] = qr.surface.g;\n"
+    "            guide.albedo[2] = qr.surface.b;\n"
+    "            guide.roughness = qr.surface.roughness;\n"
+    "            guide.metallic = qr.surface.metallic;\n"
+    "            guide.pad[0] = as_type<uint>(qr.surface.occlusion);\n"
+    "            output[index] = guide;\n"
+    "        }\n"
+    "    }\n"
     "#endif";
 
 // (a): the problems of a material_shading.h text; empty = fine.
@@ -606,7 +633,7 @@ std::vector<std::string> hookProblems(const std::string& text) {
     for (const char* word : {"mix", "clamp", "saturate", "fma", "select"})
         if (wordCount(code, word) != 0) found.push_back(word);
     if (countOf(code, "decalMaskAt(") != 1) found.push_back("decalMaskAt count");
-    if (countOf(code, "decalApplyConstant(") != 1) found.push_back("decalApplyConstant count");
+    if (countOf(code, "decalApply(") != 1 || countOf(code, "decalApplyConstant(") != 0) found.push_back("decalApply count");
     return found;
 }
 
@@ -708,18 +735,19 @@ TEST_CASE("F16 38b1: the scanners flag their canaries") {
     CHECK_FALSE(shadingProblems(oneBlockMissing).empty());
     CHECK_FALSE(shadingProblems(cat({good, "#include \"decal_hook.h\"\n"})).empty());
     // (b): the two sites; a decal input assigned outside the blocks.
-    const std::string sites = cat({"a\n", kBlockSite, "\nb\n", kBlockSite, "\nc\n", kBlockGuideRevision, "\nd\n"});
+    const std::string sites = cat({"a\n", kBlockSite, "\nb\n", kBlockSite, "\nc\n", kBlockGuideRevision, "\nd\n", kBlockQuadControl, "\ne\n"});
     CHECK(resolveProblems(sites).empty());
     CHECK_FALSE(resolveProblems(cat({sites, "    surface.pixel = pixel;\n"})).empty());
     const std::string oneSite = cat({"a\n", kBlockSite, "\nb\n"});
     CHECK_FALSE(resolveProblems(oneSite).empty());
     CHECK(resolveProblems(cat({sites, "    if (surface.pixel == pixel) {}\n"})).empty()); // a comparison is not an assignment
     // (c): arithmetic in the hook.
-    CHECK(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); }").empty());
-    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); int c = a + b; }").empty());
-    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); x = mix(a, b, c); }").empty());
+    CHECK(hookProblems("void f() { decalMaskAt(a); decalApply(b); }").empty());
+    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApply(b); int c = a + b; }").empty());
+    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApply(b); x = mix(a, b, c); }").empty());
     CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); }").empty());
-    CHECK(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); } // a + b / c").empty()); // a comment is not code
+    CHECK(hookProblems("void f() { decalMaskAt(a); decalApply(b); } // a + b / c").empty()); // a comment is not code
+    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); }").empty()); // F16 ticket 39: the hook calls the textured loop
     // (e): the specular line outside runsShadeSurface.
     const std::string inside = cat({"static bool runsShadeSurface(const D& d) {\n    for (;;) {\n        ", kSpecularLine, "\n    }\n    return false;\n}\n"});
     CHECK(specularLineInside(inside));

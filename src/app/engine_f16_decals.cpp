@@ -4,6 +4,7 @@
 #include "core/launch_options_f16.h"
 #include "core/log.h"
 #include "diagnostics/bench_report.h"
+#include "pipeline/forward_variants.h"
 #include "platform/metal/decal_passes.h"
 #include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/metal_context.h"
@@ -65,6 +66,9 @@ void Engine::initF16Decals() {
     visibility_->setDecalOverflowNoMarker(overflowNoMarker);
     if (overflowNoMarker) LOG_INFO("Decals: the overflow fallback and the DI receivers are served without DECALS (--debug-decals-corrupt no-overflow, ticket 38c)");
     if (historyKey) LOG_INFO("Decals: the history key of ticket 42 is on (PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1)");
+    const bool quadDerivatives = options_.debugDecalsCorrupt == DECAL_CORRUPT_QUAD_DERIVATIVES; // F16 ticket 39: test-only control
+    pipe::forward::setDecalDebugBits(quadDerivatives ? DECALS_DEBUG_QUAD_DERIVATIVES : 0u);
+    if (quadDerivatives) LOG_INFO("Decals: the guides kernel applies decals with 2x2-quad UV differences (--debug-decals-corrupt quad-derivatives, ticket 39)");
 }
 
 void Engine::loadF16Decals() {
