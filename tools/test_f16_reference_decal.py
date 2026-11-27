@@ -342,5 +342,136 @@ class DecalReferenceCases(unittest.TestCase):
             self.assertFalse(used & {"CAMERA_KEYS", "THRESHOLDS_PATH"}, name)
 
 
+# --- attached and ordered decals (ticket 41, brief 41b) ------------------------------------------------------------------------------
+import test_f16_decal_attach as attached_fixture  # noqa: E402  (the synthetic fixture: closed form typed there)
+
+
+def write_pfm_file(path, image):
+    image = np.asarray(image, dtype=np.float32)
+    header = f"PF\n{image.shape[1]} {image.shape[0]}\n-1.0\n".encode()
+    pathlib.Path(path).write_bytes(header + np.ascontiguousarray(image[::-1], dtype="<f4").tobytes())
+
+
+class AttachedReferenceCases(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-reference-attached-test-"))
+        cls.snapshots = {kind: attached_fixture.write_snapshot(cls.tmp / kind, 127, kind) for kind in ("attached", "hier", "mirrored")}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_closed_form_matches_the_ticket_numbers_at_frame_127(self):
+        self.assertAlmostEqual(attached_fixture.angle_of(127), 2.13841, places=4)  # the ticket's "Fixture"
+        ref_matrix, angle = ref._decal_panel_closed_form("attached", 127)
+        self.assertAlmostEqual(angle, 2.13841, places=4)
+        np.testing.assert_allclose(ref_matrix[:3, 3], (-0.10752, 0.3, 0.16864), atol=1e-4)  # 0.2 (cos a, 0, sin a), hand arithmetic
+
+    def test_validation_a_accepts_each_variant_and_rejects_the_wrong_frame_and_the_missing_mirror(self):
+        for kind, rig in (("attached", "attached"), ("hier", "attached-hier"), ("mirrored", "attached-mirrored")):
+            with self.subTest(rig=rig):
+                result = ref.decal_attached_validate(self.snapshots[kind], rig)
+                self.assertTrue(result["ok"], result)
+                self.assertLessEqual(result["validation_a"]["max_difference"], 1e-5)
+                self.assertEqual(result["validation_a"]["frame"], 127)
+                self.assertIsNone(result["validation_b"])
+        wrong_frame = attached_fixture.write_snapshot(self.tmp / "wrong-frame", 127, "attached", panel=attached_fixture.panel_world(100, "attached"))
+        self.assertFalse(ref.decal_attached_validate(wrong_frame, "attached")["ok"])
+        self.assertFalse(ref.decal_attached_validate(self.snapshots["mirrored"], "attached")["ok"])  # judged without the mirror factor
+        self.assertFalse(ref.decal_attached_validate(self.snapshots["attached"], "attached-mirrored")["ok"])
+        self.assertFalse(ref.decal_attached_validate(self.snapshots["attached"], "attached-hier")["ok"])
+
+    def positions_of(self, rig, kind, bump=None):
+        reference = ref.decal_attached_reference(self.snapshots[kind], rig)
+        plane = np.asarray(reference["plane"]).astype(np.int64)
+        panel = attached_fixture.panel_world(127, kind)
+        positions = np.zeros((attached_fixture.H, attached_fixture.W, 3), dtype=np.float64)
+        rows, columns = np.nonzero((plane == 2) & (np.asarray(reference["band"]) == 0))
+        normal = panel[:3, 2] / np.linalg.norm(panel[:3, 2])
+        for row, column in zip(rows, columns):
+            positions[row, column] = panel[:3, 3] + 0.3 * panel[:3, 0] * ((column % 7) - 3) / 7.0 + 0.3 * panel[:3, 1] * ((row % 5) - 2) / 5.0
+        if bump is not None:
+            positions[rows[0], columns[0]] += bump * normal
+        return positions
+
+    def test_validation_b_accepts_points_on_the_plane_and_rejects_a_pixel_moved_by_2e_minus_4(self):
+        for kind, rig in (("attached", "attached"), ("hier", "attached-hier"), ("mirrored", "attached-mirrored")):
+            with self.subTest(rig=rig):
+                result = ref.decal_attached_validate(self.snapshots[kind], rig, self.positions_of(rig, kind))
+                self.assertTrue(result["ok"], result)
+                self.assertLessEqual(result["validation_b"]["max_distance"], 1e-4)
+                self.assertGreater(result["validation_b"]["pixels"], 100)
+        moved = ref.decal_attached_validate(self.snapshots["attached"], "attached", self.positions_of("attached", "attached", bump=2e-4))
+        self.assertFalse(moved["ok"])
+        self.assertAlmostEqual(moved["validation_b"]["max_distance"], 2e-4, delta=1e-6)
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.decal_attached_validate(self.snapshots["attached"], "attached", np.zeros((attached_fixture.H, attached_fixture.W, 3)))
+
+    def test_the_slot_rule_the_box_scale_and_the_refusals(self):
+        scaled = ref.decal_reference(self.snapshots["attached"], "attached", 1.05)
+        plain = ref.decal_reference(self.snapshots["attached"], "attached")
+        self.assertGreater(int((np.asarray(scaled["inside"]) != 0).sum()), int((np.asarray(plain["inside"]) != 0).sum()))
+        for kind, rig in (("hier", "attached-hier"), ("mirrored", "attached-mirrored")):
+            arrays = ref.decal_reference(self.snapshots[kind], rig)
+            plane = np.asarray(arrays["plane"]).astype(np.int64)
+            self.assertTrue((np.asarray(arrays["foreign"]) != 0).any(), rig)
+            self.assertFalse((np.asarray(arrays["inside"]) != 0)[plane != 2].any(), rig)
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.decal_reference(self.snapshots["attached"], "attached-nonsense")
+        missing = attached_fixture.write_snapshot(self.tmp / "no-panel", 127, "attached")
+        scene = json.loads((missing / "scene.json").read_text())
+        scene["instances"] = [i for i in scene["instances"] if i["mesh"] != 3]
+        (missing / "scene.json").write_text(json.dumps(scene))
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.decal_reference(missing, "attached")
+        scene["instances"].append(dict(scene["instances"][0], mesh=3, world=[1.0] * 16))  # not affine
+        (missing / "scene.json").write_text(json.dumps(scene))
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.decal_reference(missing, "attached")
+
+    def test_the_order_rigs_are_blended_in_list_order_by_the_plain_reference(self):
+        snapshot = write_snapshot(self.tmp / "order")
+        plain, swapped = ref.decal_reference(snapshot, "order"), ref.decal_reference(snapshot, "order-swapped")
+        inside = np.asarray(plain["inside"]).astype(np.int64)
+        ab = (inside == 0b011) & (np.asarray(plain["band"]) == 0)
+        self.assertTrue(ab.any())
+        np.testing.assert_allclose(np.asarray(plain["albedo"])[ab][0], (0.1, 0.1, 0.9), atol=1e-12)  # B over A
+        np.testing.assert_allclose(np.asarray(swapped["albedo"])[ab][0], (0.9, 0.1, 0.1), atol=1e-12)  # A over B
+        bc = (inside == 0b110) & (np.asarray(plain["band"]) == 0)
+        self.assertTrue(bc.any())
+        np.testing.assert_allclose(np.asarray(plain["albedo"])[bc][0], 0.5 * np.array((0.1, 0.1, 0.9)) + 0.5 * np.array((0.1, 0.9, 0.1)), atol=1e-12)
+        self.assertTrue(ref.decal_validate_areas(snapshot, "order", plain)["ok"])
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ref.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_command_line_of_the_attached_and_order_rigs(self):
+        positions = self.tmp / "positions.pfm"
+        write_pfm_file(positions, self.positions_of("attached", "attached"))
+        out = self.tmp / "out-attached"
+        code, stdout, _ = self.run_main(["decal", str(self.snapshots["attached"]), "--rig", "attached", "--positions", str(positions), "--out", str(out)])
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(stdout.strip().splitlines()[-1])["ok"])
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertEqual((summary["rig"], summary["ok"]), ("attached", True))
+        self.assertGreater(summary["foreign_pixels"], 0)
+        self.assertGreater(summary["covered_pixels"], 0)
+        with np.load(out / "decal.npz") as archive:
+            self.assertEqual(set(archive.files), {"albedo", "material", "inside", "plane", "band", "foreign"})
+        code, _, _ = self.run_main(["decal", str(self.snapshots["mirrored"]), "--rig", "attached", "--out", str(self.tmp / "out-bad")])
+        self.assertEqual(code, 1)  # validation (a) fails: the mirrored matrix against the plain closed form
+        code, _, err = self.run_main(["decal", str(self.snapshots["attached"]), "--rig", "attached", "--textured", "--out", str(self.tmp / "out-t")])
+        self.assertEqual(code, 2)
+        self.assertIn("refused", err)
+        order_out = self.tmp / "out-order"
+        code, _, _ = self.run_main(["decal", str(write_snapshot(self.tmp / "order-cli")), "--rig", "order", "--out", str(order_out)])
+        self.assertEqual(code, 0)
+        self.assertIn("footprints", json.loads((order_out / "summary.json").read_text()))  # the plain branch
+
+
 if __name__ == "__main__":
     unittest.main()

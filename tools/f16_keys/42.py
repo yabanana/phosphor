@@ -46,7 +46,9 @@ HISTORY_KEY_LINE = "Decals: the history key of ticket 42 is on (PHOSPHOR_DIAGNOS
 KEYED_CASES = ("decal-custom-key", "decal-stale-key")
 INFORMATION_CASES = ("decal-raw", "decal-after-guides")
 UNLIT_CASE = "decal-clip-unlit-temporal"
-CASE_NAMES = ("decal-custom", "decal-stale", "decal-custom-key", "decal-stale-key", "decal-raw", "decal-after-guides", UNLIT_CASE)
+ATTACHED_CASE = "decal-attached"  # ticket 41 (brief 41b): information (another scene), never compared
+CASE_NAMES = ("decal-custom", "decal-stale", "decal-custom-key", "decal-stale-key", "decal-raw", "decal-after-guides", UNLIT_CASE,
+              ATTACHED_CASE)  # ticket 41 (brief 41b): ATTACHED_CASE appended last
 OUTCOMES = {
     "stop-control": "STOP: the converged control is not converged; raise F16_CLIP_DECAL_SEEDS (32, then 64) in a new out.",
     "stop-stale": "STOP: a stale-decal control (stale-clip or decal-stale) does not exceed the ghost bound; the fixture cannot discriminate.",
@@ -247,6 +249,10 @@ def _table(ctx):
             row["frames"] = len(list((case_dir / "linear").glob("frame-*.pfm")))
             row["note"] = ("information: unlit against the lit control, not compared "
                            "(no_reactive_rule_for_moving_decals_metalfx_temporal)")
+            continue
+        if name == ATTACHED_CASE:  # ticket 41 (brief 41b)
+            row["frames"] = len(list((case_dir / "linear").glob("frame-*.pfm")))
+            row["note"] = "information: the attached panel of ticket 41 (another scene), not compared with the decal-clip control"
             continue
         if name in reused:
             row["rois"], row["passed"] = reused[name]["rois"], reused[name]["passed"]

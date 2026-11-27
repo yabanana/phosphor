@@ -320,6 +320,10 @@ def expected_count(run):
         return 0
     if run.scene.startswith("decal-textured"):  # ticket 39 (brief 39 "Frozen for brief 39b"): 4 decals, 1 in the 1x1 rigs
         return 1 if run.scene.startswith("decal-textured-1x1-") else 4
+    if run.scene.startswith("decal-attached"):  # ticket 41 (brief 41b): one decal (decal_validation.cpp:328-331); rejected, no row, on the orphan rigs from frame 60
+        return 0 if run.scene.startswith("decal-attached-orphan") else 1
+    if run.scene == "cost-decals/attached=1":  # ticket 41 (brief 41b): the 64 cost decals attached to the back wall
+        return 64
     return 1 if run.scene.startswith(("decal-equals-material", "decal-features-")) else 3
 
 
@@ -412,6 +416,7 @@ LOBE_GUIDE_LINE = re.compile(r"^LOBE-GUIDE check frame (\d+) \| pixels (\d+) ext
                              r"(?: \((\d+) mismatches\))?$")
 LOBE_GUIDE_PREFIX = "LOBE-GUIDE check frame "
 NOT_APPLIED = "Decals not applied:"
+DECALS_FAIL_LINE = re.compile(r"^DECALS (check|rows) frame \d+ \| FAIL ")  # ticket 41 (brief 41b): decal_mask.cpp:205-209, :273-276
 
 
 def lobe_guide_lines(text):
@@ -444,7 +449,7 @@ def lobe_guide_problems(lines):
     return problems
 
 
-def run_problems(run, returncode, text, report, pfm_error, overflow, lobe_guide=False):
+def run_problems(run, returncode, text, report, pfm_error, overflow, lobe_guide=False, decal_check=False):  # ticket 41 (brief 41b): decal_check
     """Why a run is not valid evidence (empty list = valid), in the order of the brief."""
     if returncode is None:
         return [f"the renderer timed out (at most {RUN_TIMEOUT_SECONDS} s per run)"]
@@ -459,6 +464,7 @@ def run_problems(run, returncode, text, report, pfm_error, overflow, lobe_guide=
     elif returncode != 0:
         # a lobe-guide run exits 1 only through the engine's own failed check (engine.cpp:2091-2096): a parsed FAIL line must say so
         failed = lobe_guide and returncode == 1 and any(isinstance(line, tuple) and line[5] == "FAIL" for line in lobe_guide_lines(text))
+        failed = failed or (decal_check and returncode == 1 and any(DECALS_FAIL_LINE.match(line) for line in text.splitlines()))  # ticket 41 (brief 41b): a --debug-decals run exits 1 only through its own failed check (engine.cpp:2094)
         if not failed:
             problems.append(f"return code {returncode}, expected 0")
     if lobe_guide:
@@ -500,7 +506,7 @@ def report_check(report):
             "rendering": {key: ((report or {}).get("rendering") or {}).get(key) for key in RENDERING_KEYS}}
 
 
-def execute_run(binary, outdir, run, mode, timing, overflow, deadline, lobe_guide=False):
+def execute_run(binary, outdir, run, mode, timing, overflow, deadline, lobe_guide=False, decal_check=False):  # ticket 41 (brief 41b): decal_check
     """Runs the renderer once; returns the record (with `problems`) and the run's data (None when invalid)."""
     folder = pathlib.Path(outdir)
     command = build_command(binary, outdir, run, mode, timing)
@@ -531,7 +537,7 @@ def execute_run(binary, outdir, run, mode, timing, overflow, deadline, lobe_guid
             image = read_pfm(pfm_bytes, *extent())
         except (OSError, ValueError) as error:
             pfm_error = f"{type(error).__name__}: {error}"
-    record["problems"] = run_problems(run, record["returncode"], text, report, pfm_error, overflow, lobe_guide)
+    record["problems"] = run_problems(run, record["returncode"], text, report, pfm_error, overflow, lobe_guide, decal_check)  # ticket 41 (brief 41b)
     record["checks"] = report_check(report)
     if record["problems"]:
         return record, None
