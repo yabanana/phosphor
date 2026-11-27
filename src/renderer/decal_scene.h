@@ -55,8 +55,9 @@ enum class DecalRejectReason : u32 {
     SingularMatrix = 0, // |det| of the box matrix below 1e-12
     Hierarchy      = 1, // the entity has a HierarchyComponent: its world matrix exists only on the GPU
     Motion         = 2, // the entity has a MotionComponent: same
-    Attached       = 3, // attachedTo is set (made live by ticket 41)
-    NoTransform    = 4  // the entity has no TransformComponent: no box
+    AttachedStale  = 3, // ticket 41: attachedTo is dead or recycled (incarnation mismatch)
+    NoTransform    = 4, // the entity has no TransformComponent: no box
+    AttachedNoSlot = 5  // ticket 41: the attached instance has no scene-store slot
 };
 
 /// One entry of the once-per-entity-and-reason warning memory.
@@ -82,8 +83,7 @@ private:
     bool                                warnedOverflow_ = false; // the final "counted but not logged" warning was issued
 };
 
-/// Rebuilds `table` from the const ECS (marks nothing).  `store` is read only from ticket 41 (slotOf); it is a parameter now so
-/// the signature does not change.
+/// Rebuilds `table` from the const ECS (marks nothing).  `store` gives the slot of an attached instance (ticket 41).
 void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table);
 
 /// F16 ticket 41: attaches `decal` to the instance entity `instance`: attachedTo = instance, attachedIncarnation = ecs.incarnation(instance).

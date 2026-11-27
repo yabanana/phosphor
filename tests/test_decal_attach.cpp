@@ -1,6 +1,8 @@
 // F16 ticket 41 (engine side): decals attached to instances ("Decal rows"), the slot filter of the hook and the overlap order.  Portable
 // doctests, no GPU.  Every expected literal is typed from the ticket or the brief (.scratch/f16/briefs/41.md), never produced by the code
 // under test.
+#include "core/launch_options.h"
+#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_layout.h"
@@ -11,6 +13,8 @@
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include "renderer/scene_store.h"
+#include "renderer/transform_math.h"
+#include "renderer/transform_reference.h"
 #include "rendergraph/render_graph.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
@@ -29,6 +33,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <memory>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -91,6 +96,13 @@ int passIndex(const rg::RenderGraph& g, const std::string& name) {
     for (size_t i = 0; i < g.passes().size(); ++i)
         if (g.passes()[i].name == name) return static_cast<int>(i);
     return -1;
+}
+
+bool sameRowsOf(const DecalTable& a, const DecalTable& b) {
+    if (a.rows.size() != b.rows.size()) return false;
+    for (size_t i = 0; i < a.rows.size(); ++i)
+        if (std::memcmp(&a.rows[i], &b.rows[i], sizeof(GPUDecal)) != 0) return false;
+    return true;
 }
 
 bool sameMask(DecalMaskPair a, u32 lo, u32 hi) { return a.lo == lo && a.hi == hi; }
@@ -684,4 +696,434 @@ TEST_CASE("F16 41 T13a: decalResolveRowsOnCpu and checkDecalRows on synthetic ro
     counted.rejected = 1;
     counted.counter = 2;
     CHECK(formatDecalRowsCheck(7, counted) == "DECALS rows frame 7 | FAIL attached 1 mismatched 0 rejected 1 counter 2");
+}
+
+// ---- T6: the order rule (DEC-9 on the CPU) ------------------------------------------------------------------------------------------
+
+namespace {
+
+struct Rgb {
+    float r, g, b;
+};
+
+// The colour decalApplyConstant gives the grey surface at `p` over the three rows of `table`, all three mask bits set.
+Rgb colourAt(const DecalTable& table, DecalVec3 p) {
+    const DecalSurface grey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
+    const DecalApplyResult r = decalApplyConstant(table.rows.data(), 3, DecalMaskPair{0b111u, 0u}, p, grey, false);
+    return {r.surface.r, r.surface.g, r.surface.b};
+}
+
+bool sameColour(Rgb a, Rgb b) {
+    return std::fabs(a.r - b.r) <= 1e-6f && std::fabs(a.g - b.g) <= 1e-6f && std::fabs(a.b - b.b) <= 1e-6f;
+}
+
+constexpr DecalVec3 kPointAB{0.0f, 0.0f, 0.15f};   // A and B, not C
+constexpr DecalVec3 kPointBC{0.5f, 0.0f, 0.7f};    // B and C, not A
+constexpr DecalVec3 kPointABC{0.0f, 0.0f, 0.6f};   // all three
+
+} // namespace
+
+TEST_CASE("F16 41 T6: the overlap order is (sortOrder, entity id), independent of the component creation order") {
+    struct Variant {
+        const char*                name;
+        std::array<size_t, 3>      permutation; // the component array holds decals()[permutation[i]] at index i (typed)
+    };
+    const std::array<Variant, 8> variants = {{{"decal-order", {0, 1, 2}},
+                                              {"decal-order-o0", {0, 1, 2}},
+                                              {"decal-order-o1", {2, 1, 0}},
+                                              {"decal-order-o2", {0, 2, 1}},
+                                              {"decal-order-o3", {1, 0, 2}},
+                                              {"decal-order-o4", {1, 2, 0}},
+                                              {"decal-order-o5", {2, 0, 1}},
+                                              {"decal-order-o6", {1, 0, 2}}}};
+    std::vector<std::unique_ptr<Rig>> rigs;
+    for (const Variant& v : variants) rigs.push_back(std::make_unique<Rig>(v.name));
+    for (size_t k = 0; k < variants.size(); ++k) {
+        const Rig& rig = *rigs[k];
+        CAPTURE(variants[k].name);
+        REQUIRE(rig.table.rows.size() == 3);
+        CHECK(rig.table.rejected == 0u);
+        const std::span<const EntityID> ids = rig.bench.decals();
+        REQUIRE(ids.size() == 3);
+        CHECK(ids[0] < ids[1]);
+        CHECK(ids[1] < ids[2]);
+        CHECK(std::memcmp(ids.data(), rigs[0]->bench.decals().data(), 3 * sizeof(EntityID)) == 0);
+        CHECK(sameRowsOf(rig.table, rigs[0]->table));
+        const std::span<const EntityID> componentOrder = rig.ecs.getArray<DecalComponent>().entities();
+        REQUIRE(componentOrder.size() == 3);
+        for (size_t i = 0; i < 3; ++i) CHECK(componentOrder[i] == ids[variants[k].permutation[i]]);
+    }
+
+    // The table colours of the forward rig (A red, B blue, C green in table order).
+    const Rig& forward = *rigs[1];
+    CHECK(sameColour({forward.table.rows[0].baseColor[0], forward.table.rows[0].baseColor[1], forward.table.rows[0].baseColor[2]}, {0.9f, 0.1f, 0.1f}));
+    CHECK(sameColour({forward.table.rows[1].baseColor[0], forward.table.rows[1].baseColor[1], forward.table.rows[1].baseColor[2]}, {0.1f, 0.1f, 0.9f}));
+    CHECK(sameColour({forward.table.rows[2].baseColor[0], forward.table.rows[2].baseColor[1], forward.table.rows[2].baseColor[2]}, {0.1f, 0.9f, 0.1f}));
+
+    // DEC-9 on the CPU: the same colours for every creation order, B on top of A where both cover, B / C blended 50 % where C covers.
+    for (const std::unique_ptr<Rig>& rig : rigs) {
+        CHECK(sameColour(colourAt(rig->table, kPointAB), {0.1f, 0.1f, 0.9f}));
+        CHECK(sameColour(colourAt(rig->table, kPointBC), {0.1f, 0.5f, 0.5f}));
+        CHECK(sameColour(colourAt(rig->table, kPointABC), {0.1f, 0.5f, 0.5f}));
+    }
+
+    // -swapped: A sorts after B.
+    const Rig swapped("decal-order-swapped");
+    CHECK(sameColour(colourAt(swapped.table, kPointAB), {0.9f, 0.1f, 0.1f}));
+    CHECK(sameColour(colourAt(swapped.table, kPointBC), {0.1f, 0.5f, 0.5f}));
+
+    // Control (--debug-decals-corrupt order): the kept rows in component order.
+    Rig forwardControl("decal-order-o0");
+    forwardControl.table.creationOrderControl = true;
+    extractDecals(forwardControl.ecs, forwardControl.store, forwardControl.table);
+    REQUIRE(forwardControl.table.rows.size() == 3);
+    CHECK(forwardControl.table.rows[0].baseColor[0] == 0.9f);
+    CHECK(forwardControl.table.rows[1].baseColor[2] == 0.9f);
+    CHECK(forwardControl.table.rows[2].baseColor[1] == 0.9f);
+    Rig reversed("decal-order-o1");
+    reversed.table.creationOrderControl = true;
+    extractDecals(reversed.ecs, reversed.store, reversed.table);
+    REQUIRE(reversed.table.rows.size() == 3);
+    CHECK(reversed.table.rows[0].baseColor[1] == 0.9f); // C
+    CHECK(reversed.table.rows[1].baseColor[2] == 0.9f); // B
+    CHECK(reversed.table.rows[2].baseColor[0] == 0.9f); // A
+    CHECK(sameColour(colourAt(reversed.table, kPointAB), {0.9f, 0.1f, 0.1f}));
+    CHECK(sameColour(colourAt(reversed.table, kPointBC), {0.1f, 0.1f, 0.9f}));
+}
+
+// ---- T7: the incarnation rule -------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal") {
+    Rig orphan("decal-attached-orphan");
+    orphan.update(60);
+    CHECK(orphan.table.rows.size() == 1);
+    CHECK(orphan.table.rejected == 0u);
+    const EntityID panel = orphan.bench.attachTarget();
+    orphan.update(1);
+    CHECK(orphan.table.rows.empty());
+    CHECK(orphan.table.rejected == 1u);
+    CHECK(orphan.ecs.incarnation(panel) == 0u);
+    orphan.update(10);
+    CHECK(orphan.table.rows.empty());
+    CHECK(orphan.table.rejected == 1u);
+    CHECK(orphan.ecs.incarnation(panel) == 0u);
+
+    Rig reuse("decal-attached-orphan-reuse");
+    reuse.update(62);
+    const EntityID reusedId = reuse.bench.attachTarget();
+    CHECK(reuse.table.rows.empty());
+    CHECK(reuse.table.rejected == 1u);
+    CHECK(reuse.store.slotOf(reusedId) != ~0u);
+    CHECK(reuse.ecs.incarnation(reusedId) != 0u);
+    const TransformComponent& quad = reuse.ecs.getArray<TransformComponent>().get(reusedId);
+    CHECK(quad.position == glm::vec3(2.0f, 0.01f, 1.0f));
+
+    // Synthetic: attachedTo set by hand (incarnation 0), attached to an entity without a store slot, and the control with a mesh.
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
+    const u32 mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 material = scene.addMaterial(placeholder, MaterialDescription{}, "t7", MaterialSupportReport{});
+    const auto addTransform = [&ecs]() {
+        const EntityID e = ecs.createEntity();
+        TransformComponent t;
+        t.updateMatrix();
+        ecs.addComponent(e, TransformComponent(t));
+        return e;
+    };
+    const EntityID withMesh = addTransform();
+    MeshInstanceComponent mi;
+    mi.meshHandle = mesh;
+    mi.materialIndex = material;
+    mi.setVisible(true);
+    mi.setCastsShadows(true);
+    mi.setStatic(true);
+    ecs.addComponent(withMesh, MeshInstanceComponent(mi));
+    const EntityID bare = addTransform();
+    store.sync(ecs, scene);
+    REQUIRE(store.slotOf(withMesh) != ~0u);
+    REQUIRE(store.slotOf(bare) == ~0u);
+
+    const auto addDecal = [&](const EntityID target, const bool viaAttach) {
+        const EntityID d = addTransform();
+        DecalComponent c;
+        if (viaAttach) {
+            attachDecal(c, ecs, target);
+        } else {
+            c.attachedTo = target;
+        }
+        ecs.addComponent(d, DecalComponent(c));
+    };
+    DecalTable table;
+    addDecal(withMesh, false);
+    extractDecals(ecs, store, table);
+    CHECK(table.rows.empty());
+    CHECK(table.rejected == 1u);
+    addDecal(bare, true);
+    extractDecals(ecs, store, table);
+    CHECK(table.rows.empty());
+    CHECK(table.rejected == 2u);
+    addDecal(withMesh, true); // the control
+    extractDecals(ecs, store, table);
+    CHECK(table.rows.size() == 1);
+    CHECK(table.attached == 1u);
+    CHECK(table.rejected == 2u);
+}
+
+// ---- T8: the rigs through the store -------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool contains(std::span<const u32> values, u32 v) { return std::find(values.begin(), values.end(), v) != values.end(); }
+
+u32 validCount(const SceneStore& store) {
+    u32 n = 0;
+    for (const GPUInstance& i : store.instances()) n += (i.flags & INSTANCE_FLAG_VALID) != 0u ? 1u : 0u;
+    return n;
+}
+
+std::vector<float> worldsAt(const SceneStore& store, double seconds) {
+    std::array<float, SCENE_MOTION_CLASSES * 2> sinCos{};
+    motionSinCosTable(seconds, sinCos.data());
+    std::vector<float> worlds;
+    referenceWorlds(store, sinCos.data(), worlds);
+    return worlds;
+}
+
+} // namespace
+
+TEST_CASE("F16 41 T8: the attached rigs build the post, the panel and their motion through the real store") {
+    const Rig plain("decal-attached");
+    CHECK(validCount(plain.store) == 4u);
+    const u32 panelSlot = plain.store.slotOf(plain.bench.attachTarget());
+    const u32 postSlot = plain.store.slotOf(plain.bench.post());
+    REQUIRE(panelSlot != ~0u);
+    REQUIRE(postSlot != ~0u);
+    CHECK(contains(plain.store.motionSlots(), panelSlot));
+    CHECK(plain.store.instances()[postSlot].meshIndex == 2u);
+    CHECK(plain.store.instances()[panelSlot].meshIndex == 3u);
+    const u32 panelMaterial = plain.store.instances()[panelSlot].materialIndex;
+    CHECK((plain.scene.materials()[panelMaterial].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u);
+    const u32 postMaterial = plain.store.instances()[postSlot].materialIndex;
+    CHECK((plain.scene.materials()[postMaterial].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u);
+
+    const Rig hier("decal-attached-hier");
+    const u32 hierPanel = hier.store.slotOf(hier.bench.attachTarget());
+    const u32 hierPost = hier.store.slotOf(hier.bench.post());
+    CHECK(validCount(hier.store) == 4u);
+    CHECK(contains(hier.store.motionSlots(), hierPost));
+    CHECK(contains(hier.store.childSlots(), hierPanel));
+    CHECK_FALSE(contains(hier.store.motionSlots(), hierPanel));
+
+    const Rig mirrored("decal-attached-mirrored");
+    const u32 mirroredPanel = mirrored.store.slotOf(mirrored.bench.attachTarget());
+    CHECK((mirrored.store.instances()[mirroredPanel].flags & INSTANCE_FLAG_MIRRORED) != 0u);
+    CHECK((plain.store.instances()[panelSlot].flags & INSTANCE_FLAG_MIRRORED) == 0u);
+
+    for (const std::string_view name : {"decal-attached", "decal-attached-hier", "decal-attached-mirrored", "decal-attached-away", "decal-attached-unlit",
+                                        "decal-attached-away-unlit", "decal-attached-orphan", "decal-attached-orphan-reuse", "decal-order", "decal-order-o3",
+                                        "decal-order-swapped", "decal-order-away"}) {
+        const std::string text(name);
+        CAPTURE(text);
+        const DecalScenarioSpec spec = DecalValidation::spec(text);
+        CHECK(spec.stage);
+        CHECK(spec.cameraPosition == glm::vec3(0.0f, 2.5f, 4.0f));
+        CHECK(spec.cameraTarget == glm::vec3(0.0f, 0.5f, 0.0f));
+        CHECK(spec.environment == 0.0f);
+        CHECK_FALSE(spec.sphere);
+        CHECK_FALSE(spec.pointLight);
+        CHECK_FALSE(spec.mirroredFloor);
+        CHECK_FALSE(spec.receiverBox);
+        CHECK(spec.decalTextures == DecalTextureSet::None);
+        CHECK(spec.appearAtUpdate < 0);
+    }
+
+    // The budget variant: 64 decals attached to the back wall, local transforms landing on the free decals.
+    const Rig attachedCost("cost-decals/attached=1");
+    const Rig freeCost("cost-decals");
+    REQUIRE(attachedCost.table.rows.size() == 64);
+    REQUIRE(freeCost.table.rows.size() == 64);
+    CHECK(attachedCost.table.attached == 64u);
+    CHECK(freeCost.table.attached == 0u);
+    const u32 wallSlot = attachedCost.store.slotOf(attachedCost.bench.attachTarget());
+    REQUIRE(wallSlot != ~0u);
+    for (const GPUDecal& row : attachedCost.table.rows) {
+        CHECK(row.instanceSlot == wallSlot);
+        CHECK(row.flags == (freeCost.table.rows[0].flags | DECAL_FLAG_ATTACHED));
+    }
+    const DecalScenarioSpec costSpec = DecalValidation::spec("cost-decals/attached=1");
+    REQUIRE(costSpec.decals.size() == 64);
+    CHECK(std::fabs(costSpec.decals[0].centre.x - (-4.4905f)) <= 1e-4f);
+    CHECK(std::fabs(costSpec.decals[0].centre.y - 0.0f) <= 1e-4f);
+    CHECK(std::fabs(costSpec.decals[0].centre.z - 3.43525f) <= 1e-4f);
+    const std::vector<float> worlds = worldsAt(attachedCost.store, 0.0);
+    std::vector<GPUDecal> resolved(64);
+    CHECK(decalResolveRowsOnCpu(attachedCost.table.rows, attachedCost.store.instances(), worlds, resolved) == 0u);
+    u32 off = 0;
+    for (size_t i = 0; i < 64; ++i)
+        for (size_t k = 0; k < 12; ++k)
+            if (!within(static_cast<double>(resolved[i].worldToDecal[k]), static_cast<double>(freeCost.table.rows[i].worldToDecal[k]), 1e-5)) ++off;
+    CHECK(off == 0u);
+}
+
+// ---- T9: the moving receiver -------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 41 T9: the resolved row follows the panel over 128 frames") {
+    struct Expect {
+        const char* name;
+        float       z;
+    };
+    for (const Expect& e : {Expect{"decal-attached", 0.1686370f}, Expect{"decal-attached-mirrored", 0.1686370f}, Expect{"decal-attached-hier", -0.1686370f}}) {
+        const Rig rig(e.name);
+        CAPTURE(e.name);
+        REQUIRE(rig.table.rows.size() == 1);
+        const u32 panelSlot = rig.store.slotOf(rig.bench.attachTarget());
+        const std::vector<float> at128 = worldsAt(rig.store, 128.0 / 60.0);
+        CHECK(std::fabs(at128[16 * panelSlot + 12] - (-0.1075247f)) <= 2e-6f);
+        CHECK(std::fabs(at128[16 * panelSlot + 13] - 0.3f) <= 2e-6f);
+        CHECK(std::fabs(at128[16 * panelSlot + 14] - e.z) <= 2e-6f);
+
+        u32 bad = 0;
+        for (u32 f = 0; f < 128u; ++f) {
+            const std::vector<float> worlds = worldsAt(rig.store, static_cast<double>(f + 1u) / 60.0);
+            std::array<GPUDecal, 1> resolved{};
+            if (decalResolveRowsOnCpu(rig.table.rows, rig.store.instances(), worlds, resolved) != 0u) ++bad;
+            const auto inside = [&](const glm::vec3& p) { return decalInside(decalLocal(resolved[0], DecalVec3{p.x, p.y, p.z})); };
+            for (const float x : {-0.1f, 0.1f})
+                for (const float z : {-0.1f, 0.1f})
+                    for (const float y : {0.3f, 0.54f})
+                        if (!inside(glm::vec3(x, y, z))) ++bad;
+            if (inside(glm::vec3(0.0f))) ++bad; // the floor origin
+            const glm::mat4 panelWorld = glm::make_mat4(&worlds[16 * panelSlot]);
+            if (!inside(glm::vec3(panelWorld * glm::vec4(0.35f, 0.0f, 0.0f, 1.0f)))) ++bad;
+            if (inside(glm::vec3(panelWorld * glm::vec4(0.45f, 0.0f, 0.0f, 1.0f)))) ++bad;
+        }
+        CHECK(bad == 0u);
+    }
+}
+
+// ---- T13 (b): the twin on decal-attached ---------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 41 T13b: the twin of decal-attached puts the panel centre at the decal origin") {
+    const Rig rig("decal-attached");
+    const u32 panelSlot = rig.store.slotOf(rig.bench.attachTarget());
+    const std::vector<float> worlds = worldsAt(rig.store, 128.0 / 60.0);
+    std::array<GPUDecal, 1> resolved{};
+    REQUIRE(rig.table.rows.size() == 1);
+    CHECK(decalResolveRowsOnCpu(rig.table.rows, rig.store.instances(), worlds, resolved) == 0u);
+    const DecalVec3 centre = decalLocal(resolved[0], DecalVec3{worlds[16 * panelSlot + 12], worlds[16 * panelSlot + 13], worlds[16 * panelSlot + 14]});
+    CHECK(std::fabs(centre.x) <= 1e-5f);
+    CHECK(std::fabs(centre.y) <= 1e-5f);
+    CHECK(std::fabs(centre.z) <= 1e-5f);
+    const DecalRowsCheck check = checkDecalRows(rig.table.rows, resolved, rig.store.instances(), worlds, 0);
+    CHECK(check.pass());
+    CHECK(check.attached == 1u);
+}
+
+// ---- T14: the launcher --------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    std::vector<const char*> argv;
+    argv.reserve(args.size());
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+}
+
+std::vector<std::string> frozenBase(const std::string& scenario) {
+    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
+            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
+}
+
+std::vector<std::string> modeArgs(char mode) {
+    if (mode == 'U')
+        return {"--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+    return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+}
+
+// The frozen command of brief 41b: the base, the mode, the extras (appended; an option already present has its value replaced) and the capture tail.
+std::vector<std::string> frozenCommand(const std::string& scenario, char mode, const std::string& signal, const std::vector<std::string>& extra) {
+    std::vector<std::string> a = frozenBase(scenario);
+    const std::vector<std::string> m = modeArgs(mode);
+    a.insert(a.end(), m.begin(), m.end());
+    for (size_t i = 0; i < extra.size();) {
+        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
+        const auto at = std::find(a.begin(), a.end(), extra[i]);
+        if (at == a.end()) {
+            a.push_back(extra[i]);
+            if (hasValue) a.push_back(extra[i + 1]);
+        } else if (hasValue) {
+            *(at + 1) = extra[i + 1];
+        }
+        i += hasValue ? 2 : 1;
+    }
+    const std::vector<std::string> tail = {"--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", signal, "--report", "out/report.json"};
+    a.insert(a.end(), tail.begin(), tail.end());
+    return a;
+}
+
+void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
+    LaunchOptions o;
+    std::string error;
+    const bool ok = parseArgs(command, o, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK(ok);
+}
+
+char modeOf(const std::string& name) { return name.size() >= 6 && name.compare(name.size() - 6, 6, "-unlit") == 0 ? 'U' : 'R'; }
+
+} // namespace
+
+TEST_CASE("F16 41 T14: the launcher accepts every command of the runner side") {
+    const auto names = DecalValidation::scenarios();
+    REQUIRE(names.size() == 54);
+    std::vector<std::string> scenarios;
+    for (size_t i = 36; i < names.size(); ++i) scenarios.emplace_back(names[i]);
+    scenarios.emplace_back("cost-decals/attached=1");
+    for (const std::string& name : scenarios) {
+        CAPTURE(name);
+        CHECK(isDecalBenchScenario(name));
+    }
+    for (size_t i = 36; i < names.size(); ++i) {
+        const std::string name(names[i]);
+        const char mode = modeOf(name);
+        expectAccepted(frozenCommand(name, mode, "hdr", {}), name);
+        expectAccepted(frozenCommand(name, mode, "hdr", {"--export-reference", "out/ref", "--export-reference-frame", "127"}), name + " reference");
+        const std::vector<std::vector<std::string>> extras = {{"--debug-decals-corrupt", "order"},
+                                                              {"--debug-decals-corrupt", "attach"},
+                                                              {"--debug-decals", "1"},
+                                                              {"--debug-decals", "1", "--debug-decals-corrupt", "attach"},
+                                                              {"--force-family", "apple9"},
+                                                              {"--debug-async-compute"},
+                                                              {"--debug-graph-transients"},
+                                                              {"--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"}};
+        for (const std::vector<std::string>& extra : extras) expectAccepted(frozenCommand(name, mode, "hdr", extra), name + " extra");
+        if (mode == 'U') expectAccepted(frozenCommand(name, mode, "hdr", {"--post", "--upscaler", "temporal"}), name + " temporal");
+    }
+    for (const char* signal : {"hdr", "resolve-normal", "guide-albedo", "guide-material", "guide-normal", "guide-emission"})
+        expectAccepted(frozenCommand("decal-attached", 'R', signal, {}), signal);
+    // The cost command of the budget variant.
+    expectAccepted({"--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt",
+                    "--lighting", "restir", "--gi", "ddgi", "--gi-grid", "16x8x16", "--gi-rays", "64", "--reflections", "off", "--ao", "off",
+                    "--lighting-denoise", "custom", "--fog", "on", "--post", "--upscaler", "native", "--resolution", "1920x1080", "--frames", "256",
+                    "--warmup", "384", "--fixed-timestep", "--offscreen", "--no-ui", "--no-vsync", "--gpu-timing-serial", "--pipeline-sync",
+                    "--material-scenario", "cost-decals/attached=1", "--report", "out/report.json"},
+                   "cost attached");
+    // The readiness command (no --pipeline-sync, with --no-pipeline-archive).
+    expectAccepted({"--scene", "procedural", "--bench", "2", "--material-scenario", "decal-attached", "--render-path", "visibility", "--geometry-path", "mesh",
+                    "--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off",
+                    "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
+                    "--no-pipeline-archive", "--debug-decals", "1", "--report", "out/attached-nosync.json"},
+                   "readiness");
+    // Control: a name outside the family is refused.
+    LaunchOptions o;
+    std::string error;
+    CHECK_FALSE(parseArgs(frozenCommand("decal-order-o7", 'R', "hdr", {}), o, error));
 }
