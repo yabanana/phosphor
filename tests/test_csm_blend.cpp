@@ -282,6 +282,6 @@ TEST_CASE("F16 18b: the launcher accepts every command of the runner side and re
     {
         Args off = {"--shadows", "off"};
         append(off, control);
-        expectRefused(f15CsmCommand(off), "caster-opaque without shadows", "requires --shadows rt|csm");
+        expectRefused(ghostCsmCommand("blend-ghost", off), "caster-opaque without shadows", "requires --shadows rt|csm");
     }
 }
