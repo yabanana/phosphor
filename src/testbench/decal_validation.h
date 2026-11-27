@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/types.h"
+#include "renderer/gpu_types.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/testbench.h"
@@ -54,6 +55,9 @@ struct DecalRigDecal {
     DecalComponent component;
 };
 
+/// F16 ticket 39: the textures a rig binds on its decals.
+enum class DecalTextureSet : u8 { None, Procedural, White1x1 }; // Procedural = T1 base colour + alpha and T2 ORM, 256 x 256; White1x1 = a 1 x 1 white base colour and a 1 x 1 white ORM
+
 /// A scenario with its optional `/bg=1` field resolved.
 struct DecalScenarioSpec {
     std::string      name;           // the full scenario string
@@ -76,6 +80,9 @@ struct DecalScenarioSpec {
     bool             floorVertexColor = false; // F16 ticket 38c: decal-footprint-vc: COLOR_0 = (1, 1, 1, 1) on the floor mesh
     bool             toggle = false;           // F16 ticket 38c: decal-toggle: no decals at setup, toggled by update
     std::string_view toggleTarget;             // F16 ticket 38c: "decal entities" on decal-toggle, else empty
+    bool             tex = false;              // F16 ticket 39: cost-decals/tex=1
+    DecalTextureSet  decalTextures = DecalTextureSet::None; // F16 ticket 39
+    bool             receiverBox = false;      // F16 ticket 39: the decal-textured family's 1.0 x 0.5 x 1.0 box
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
@@ -127,6 +134,8 @@ private:
     bool                  setUp_ = false;
     u32                   toggleEvery_ = 0;       // F16 ticket 38c
     bool                  toggleEvent_ = false;   // F16 ticket 38c
+    u32                   baseTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 39
+    u32                   ormTexture_ = INVALID_TEXTURE_INDEX;  // F16 ticket 39
 };
 
 } // namespace phosphor

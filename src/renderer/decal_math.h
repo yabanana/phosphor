@@ -252,6 +252,57 @@ DECAL_FN DecalMaskPair decalCorruptMask(u32 tileIndex, DecalMaskPair m) {
     return m;
 }
 
+/// F16 ticket 39: |n . D| below this fraction of |D| (n the unit normal, D = P - eye) is a grazing view of the plane.
+PHOSPHOR_GPU_CONSTANT float DECAL_GRAZING_COS = 1.0e-4f;
+
+/// F16 ticket 39: the world-position gradients per pixel of the surface a pixel shows.
+struct DecalPositionGradients {
+    DecalVec3 dPdx, dPdy; // d(world position) per pixel along +x and +y (y down); zero when grazing
+    DecalVec3 normal;     // the unit geometric normal facing the eye (dot(normal, P - eye) <= 0); zero for a degenerate input
+    u32       grazing;    // 1: no usable plane (grazing view, zero or non-finite normal, P at the eye)
+};
+
+/// F16 ticket 39: the UV gradients of one decal per pixel (mipScale included).
+struct DecalUvGradients {
+    DecalUv dx, dy;
+};
+
+// RED STUBS (F16 ticket 39, step 1): inert, replaced by the maths in step 2.
+DECAL_FN float decalDot(DecalVec3, DecalVec3) {
+    PHOSPHOR_FP_STRICT
+    return 0.0f;
+}
+
+DECAL_FN DecalVec3 decalFacingNormal(DecalVec3, DecalVec3) {
+    PHOSPHOR_FP_STRICT
+    DecalVec3 out;
+    out.x = 0.0f;
+    out.y = 0.0f;
+    out.z = 0.0f;
+    return out;
+}
+
+DECAL_FN DecalPositionGradients decalPositionGradients(DecalVec3, DecalVec3, u32, u32, DecalVec3, DecalVec3, DecalVec3, DecalVec3) {
+    PHOSPHOR_FP_STRICT
+    DecalPositionGradients g;
+    g.dPdx.x = 0.0f;
+    g.dPdx.y = 0.0f;
+    g.dPdx.z = 0.0f;
+    g.dPdy = g.dPdx;
+    g.normal = g.dPdx;
+    g.grazing = 0u;
+    return g;
+}
+
+DECAL_FN DecalUvGradients decalUvGradients(const DECAL_DEV GPUDecal&, DecalPositionGradients, float) {
+    PHOSPHOR_FP_STRICT
+    DecalUvGradients out;
+    out.dx.u = 0.0f;
+    out.dx.v = 0.0f;
+    out.dy = out.dx;
+    return out;
+}
+
 #ifndef __METAL_VERSION__
 /// Three rows (4 floats each) of the inverse affine matrix of the column-major box matrix, computed in double, and the
 /// determinant of its 3x3 part (the caller rejects |det| < 1e-12; the rows are zero then).  C++ only.

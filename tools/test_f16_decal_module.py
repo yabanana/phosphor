@@ -15,6 +15,7 @@ preprocessor only (`xcrun metal -E -P`):
   6  (ticket 42, class HistoryKeyText) the history key: only the two decal modules fold it into the guide's material revision.
   7  (ticket 38c, class ForwardDecalText) forward.metal and the overflow-skip stage in the decal module: the three site blocks of forward_surface.inc exist
      only there.
+  8  (ticket 39, class TexturedDecalText) the texture fetch and the quad-derivative control block exist only in the decal modules.
 """
 import concurrent.futures
 import re
@@ -328,6 +329,19 @@ class ForwardDecalText(unittest.TestCase):
             for statement in SITE_STATEMENTS:
                 self.assertEqual(text.count(statement), 0, '%s: %s' % (library, statement))
             self.assertEqual(text.count(SKIP_ENTRY), 0, library)
+
+
+FETCH_LINE = 'table[index].tex.sample(kDecalSampler, float2(uv.u, uv.v), gradient2d(float2(dx.u, dx.v), float2(dy.u, dy.v)));'
+LOOP_CALL = 'decalApply(f.decals, f.count, mask, p, s, keyed, g, f.mipScale, fetch);'
+
+
+class TexturedDecalText(unittest.TestCase):
+    def test_decal_modules_hold_the_texture_fetch_and_the_loop_call(self):
+        for module, flags in (('material_passes_decals.metal', []), ('material_passes_exact_decals.metal', exact_decal_flags())):
+            text = preprocessed(module, flags)
+            self.assertEqual(text.count(FETCH_LINE), 1, module)
+            self.assertEqual(text.count(LOOP_CALL), 1, module)
+            self.assertEqual(text.count(HOOK_CALL), 1, module)
 
 
 if __name__ == '__main__':

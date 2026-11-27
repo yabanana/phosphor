@@ -31,6 +31,7 @@
 #define DECAL_APPLY_CTZ(x) metal::ctz(x)
 #define DECAL_APPLY_CLAMP(x, lo, hi) metal::clamp((x), (lo), (hi))
 #define DECAL_APPLY_BITS(x) as_type<u32>(x)
+#define DECAL_APPLY_THREAD thread
 #else
 #include <bit>
 #include <cmath>
@@ -39,6 +40,7 @@
 #define DECAL_APPLY_CTZ(x) static_cast<u32>(std::countr_zero(x))
 #define DECAL_APPLY_CLAMP(x, lo, hi) std::fmin(std::fmax((x), (lo)), (hi))
 #define DECAL_APPLY_BITS(x) std::bit_cast<u32>(x)
+#define DECAL_APPLY_THREAD
 #endif
 namespace phosphor {
 /// The channels this ticket applies (colour, roughness, metallic, occlusion).
@@ -55,6 +57,11 @@ struct DecalApplyResult {
     u32          applied;
     u32          key; // F16 ticket 42: the pixel's decal history key (0: no keyed row)
 };
+/// F16 ticket 39: one filtered texel, linear values (the sampler decodes sRGB).
+struct DecalTexel {
+    float r, g, b, a;
+};
+PHOSPHOR_GPU_CONSTANT u32 DECAL_ORM_CHANNELS = DECAL_CHANNEL_ROUGHNESS | DECAL_CHANNEL_METALLIC | DECAL_CHANNEL_OCCLUSION;
 PHOSPHOR_GPU_CONSTANT u32 DECAL_KEY_BASIS = 2166136261u; // FNV-1a offset basis
 PHOSPHOR_GPU_CONSTANT u32 DECAL_KEY_PRIME = 16777619u;   // FNV-1a prime
 /// One FNV-1a step: fold the 32-bit `word` into the running hash `h`.
@@ -125,6 +132,72 @@ DECAL_APPLY_FN DecalSurface decalBlendRow(const DECAL_APPLY_DEV GPUDecal& d, Dec
     if ((d.flags & DECAL_CHANNEL_OCCLUSION) != 0u) s.occlusion = s.occlusion * k + d.occlusion * w;
     return s;
 }
+/// F16 ticket 39: (1, 1, 1, 1), the texel of a row without texture: the textured blend is then decalBlendRow bit for bit.
+DECAL_APPLY_FN DecalTexel decalWhiteTexel() {
+    PHOSPHOR_FP_STRICT
+    DecalTexel t;
+    t.r = 1.0f;
+    t.g = 1.0f;
+    t.b = 1.0f;
+    t.a = 1.0f;
+    return t;
+}
+/// F16 ticket 39: the fetch of decalApplyConstant: white for every index (the gradients are not read).
+struct DecalWhiteTexels {
+    DecalTexel sample(u32, DecalUv, DecalUv, DecalUv) const { return decalWhiteTexel(); }
+};
+// RED STUBS (F16 ticket 39, step 1): inert, replaced by the textured blend in step 2.
+DECAL_APPLY_FN float decalRowWeight(const DECAL_APPLY_DEV GPUDecal& d, DecalTexel) {
+    PHOSPHOR_FP_STRICT
+    return d.opacity * d.baseColor[3];
+}
+DECAL_APPLY_FN DecalSurface decalBlendRowTexel(const DECAL_APPLY_DEV GPUDecal& d, DecalSurface s, DecalTexel, DecalTexel) {
+    PHOSPHOR_FP_STRICT
+    return decalBlendRow(d, s);
+}
+/// F16 ticket 39: gradients that decalUvGradients maps to one box per pixel (grazing 1, everything else zero).
+DECAL_APPLY_FN DecalPositionGradients decalNoGradients() {
+    PHOSPHOR_FP_STRICT
+    DecalPositionGradients g;
+    g.dPdx.x = 0.0f;
+    g.dPdx.y = 0.0f;
+    g.dPdx.z = 0.0f;
+    g.dPdy = g.dPdx;
+    g.normal = g.dPdx;
+    g.grazing = 1u;
+    return g;
+}
+/// F16 ticket 39: decalPositionGradients with the ray basis of the frame block `f` (ticket 37's writer: decalFrameBlock).
+DECAL_APPLY_FN DecalPositionGradients decalFrameGradients(const DECAL_APPLY_DEV GPUDecalFrame& f, DecalVec3 p, DecalVec3 ng, DecalVec3 eye,
+                                                          u32 px, u32 py) {
+    PHOSPHOR_FP_STRICT
+    DecalVec3 ray00, rayDx, rayDy;
+    ray00.x = f.ray00[0];
+    ray00.y = f.ray00[1];
+    ray00.z = f.ray00[2];
+    rayDx.x = f.rayDx[0];
+    rayDx.y = f.rayDx[1];
+    rayDx.z = f.rayDx[2];
+    rayDy.x = f.rayDy[0];
+    rayDy.y = f.rayDy[1];
+    rayDy.z = f.rayDy[2];
+    return decalPositionGradients(p, ng, px, py, eye, ray00, rayDx, rayDy);
+}
+DECAL_APPLY_FN DecalPositionGradients decalQuadGradients(DecalVec3, DecalVec3, u32, DecalVec3, u32) {
+    PHOSPHOR_FP_STRICT
+    return decalNoGradients();
+}
+DECAL_APPLY_FN DecalSurface decalFactorSurface(const DECAL_APPLY_DEV GPUMaterial&) {
+    PHOSPHOR_FP_STRICT
+    DecalSurface s;
+    s.r = 0.0f;
+    s.g = 0.0f;
+    s.b = 0.0f;
+    s.roughness = 0.0f;
+    s.metallic = 0.0f;
+    s.occlusion = 0.0f;
+    return s;
+}
 /// The two mask words of the tile holding pixel (px, py); {0, 0} outside the tile grid.
 DECAL_APPLY_FN DecalMaskPair decalMaskAt(const DECAL_APPLY_DEV u32* masks, u32 tilesX, u32 tilesY, u32 px, u32 py) {
     PHOSPHOR_FP_STRICT
@@ -166,6 +239,13 @@ DECAL_APPLY_FN DecalApplyResult decalApplyConstant(const DECAL_APPLY_DEV GPUDeca
     }
     return out;
 }
+// RED STUB (F16 ticket 39, step 1): the base loop, replaced by the template row loop in step 2.
+template <typename Fetch>
+DECAL_APPLY_FN DecalApplyResult decalApply(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask, DecalVec3 worldPos, DecalSurface s,
+                                           bool keyed, DecalPositionGradients, float, DECAL_APPLY_THREAD const Fetch&) {
+    PHOSPHOR_FP_STRICT
+    return decalApplyConstant(rows, count, mask, worldPos, s, keyed);
+}
 PHOSPHOR_STATIC_ASSERT(sizeof(DecalSurface) == 24, "DecalSurface: six floats");
 PHOSPHOR_STATIC_ASSERT(DECAL_APPLY_CHANNELS == 29u, "colour, roughness, metallic, occlusion");
 PHOSPHOR_STATIC_ASSERT(DECAL_MASK_WORDS == 2u, "two mask words: rows 0-31, 32-63");
@@ -176,3 +256,4 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUDecal) == 128, "decalRowKey hashes the 32 words
 #undef DECAL_APPLY_CTZ
 #undef DECAL_APPLY_CLAMP
 #undef DECAL_APPLY_BITS
+#undef DECAL_APPLY_THREAD
