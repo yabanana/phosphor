@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import array
 import base64
+import hashlib
 import json
 import math
 import os
@@ -62,8 +63,11 @@ def vertex_color(i, j):
     return (i / N, j / N, float((i + j) % 2), 1.0)
 
 
-def scene(kind, colors=True):
-    """kind: unlit | lit | lit-white | cutout; colors False strips COLOR_0 (the control)."""
+def scene(kind, colors=True, alpha_mode=None, base_alpha=None, plane=True):
+    """kind: unlit | lit | lit-white | cutout; colors False strips COLOR_0 (the control).  F16 ticket 14b (the `write` mode only; the defaults
+    give the F15 document byte for byte): alpha_mode "opaque" | "blend" sets the material's glTF alphaMode, base_alpha the base colour
+    factor's alpha, plane False keeps only the culled triangle in the index accessor (the backdrop-only twin: every vertex stays, so the
+    corpus rig, which frames the bounds of every vertex position, src/renderer/gpu_scene.cpp:106-108, keeps the same camera)."""
     positions, cols, uvs = [], [], []
     for j in range(N + 1):
         for i in range(N + 1):
@@ -101,6 +105,10 @@ def scene(kind, colors=True):
         mat["alphaCutoff"] = 0.5
         mat["extensions"] = {"KHR_materials_unlit": {}}
         extras = {"extensionsUsed": ["KHR_materials_unlit"]}
+    if alpha_mode is not None:  # F16 ticket 14b
+        mat["alphaMode"] = alpha_mode.upper()
+    if base_alpha is not None:  # F16 ticket 14b
+        mat["pbrMetallicRoughness"]["baseColorFactor"] = [1, 1, 1, float(base_alpha)]
     attrs = {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}
     accessors = [{"bufferView": 0, "componentType": 5126, "count": nv, "type": "VEC3", "min": [-SIZE / 2, -SIZE / 2, -0.5], "max": [3.1, 3.1, 0]},
                  {"bufferView": 1, "componentType": 5126, "count": nv, "type": "VEC3"},
@@ -117,7 +125,20 @@ def scene(kind, colors=True):
            "buffers": [{"byteLength": len(blob), "uri": "data:application/octet-stream;base64," + base64.b64encode(blob).decode()}],
            "bufferViews": views, "accessors": accessors}
     doc.update(extras)
+    if not plane:  # F16 ticket 14b: the last three indices are the culled triangle's
+        accessors[3]["byteOffset"] = 2 * (len(indices) - 3)
+        accessors[3]["count"] = 3
     return doc
+
+
+# F16 ticket 14b: the cases the `write` mode writes (the scene() cases of CASES) and the text of one document.
+WRITE_CASES = ("unlit", "unlit-control", "lit", "lit-white", "cutout", "cutout-control")
+
+
+def scene_text(case, alpha_mode=None, base_alpha=None, plane=True):
+    """The JSON text `run` writes for CASES[case] (json.dumps of scene()), with the write mode's options."""
+    kind, colors = CASES[case]
+    return json.dumps(scene(kind, colors, alpha_mode, base_alpha, plane))
 
 
 def scene_shadow(colors):
@@ -530,11 +551,29 @@ def shadow_scores(out, mode):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["run", "verify"])
+    parser.add_argument("mode", choices=["run", "verify", "write"])
     parser.add_argument("out", type=pathlib.Path)
     parser.add_argument("binary", type=pathlib.Path, nargs="?", default=REPO / "build/release/phosphor")
     parser.add_argument("--paths", help="comma list of the paths to capture / verify (default: every path; the mirror and shadow cases belong to `mesh`)")
+    # F16 ticket 14b: `write OUTDIR --case NAME [--alpha-mode opaque|blend] [--base-alpha A] [--no-plane]` writes OUTDIR/plane.gltf (no GPU).
+    parser.add_argument("--case", choices=WRITE_CASES, help="write: the scene case")
+    parser.add_argument("--alpha-mode", choices=["opaque", "blend"], help="write: the plane material's glTF alphaMode")
+    parser.add_argument("--base-alpha", type=float, help="write: the base colour factor's alpha (default 1)")
+    parser.add_argument("--no-plane", action="store_true", help="write: the backdrop-only twin (the coloured plane removed)")
     args = parser.parse_args()
+    write_options = args.case is not None or args.alpha_mode is not None or args.base_alpha is not None or args.no_plane
+    if args.mode != "write" and write_options:
+        parser.error("--case, --alpha-mode, --base-alpha and --no-plane belong to the write mode")
+    if args.mode == "write":
+        if args.case is None or args.paths:
+            parser.error("write needs --case and takes no --paths")
+        if args.case.startswith("cutout") and args.alpha_mode is not None:
+            parser.error("--alpha-mode does not apply to the cutout cases (alphaMode MASK)")
+        args.out.mkdir(parents=True, exist_ok=True)
+        text = scene_text(args.case, args.alpha_mode, args.base_alpha, not args.no_plane)
+        (args.out / "plane.gltf").write_text(text)
+        print(f"{args.out / 'plane.gltf'} sha256 {hashlib.sha256(text.encode()).hexdigest()}")
+        return 0
     if args.paths:
         for name in list(PATHS):
             if name not in args.paths.split(","):

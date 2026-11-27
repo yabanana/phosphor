@@ -28,14 +28,15 @@ def _directions(width, height):
     return np.broadcast_to(sx[None, :], (height, width)), np.broadcast_to(sy[:, None], (height, width))
 
 
-def grid_mask(width=1280, height=720):
-    """True where the ray from (0, 2, 5.5) hits one of the 35 spheres of radius 0.4 at (-3 + column, row, 0)."""
+def grid_mask(width=1280, height=720, columns=range(7)):
+    """True where the ray from (0, 2, 5.5) hits one of the 35 spheres of radius 0.4 at (-3 + column, row, 0).  F16 ticket 14b: only the
+    spheres of `columns` (lit-features: 1..5, specular-grid-sun's five; lit-textured-tt: column 0); the default is ticket 14a's 35."""
     sx, sy = _directions(width, height)
     origin = np.array([0.0, 2.0, 5.5])
     a = sx * sx + sy * sy + 1.0
     mask = np.zeros((height, width), dtype=bool)
     for row in range(5):
-        for column in range(7):
+        for column in columns:
             oc = origin - np.array([-3.0 + column, float(row), 0.0])
             b = oc[0] * sx + oc[1] * sy - oc[2]
             c = float(oc @ oc) - SPHERE_RADIUS * SPHERE_RADIUS
@@ -43,6 +44,18 @@ def grid_mask(width=1280, height=720):
             root = (-b - np.sqrt(np.maximum(disc, 0.0))) / a
             mask |= (disc >= 0.0) & (root > 0.0)
     return mask
+
+
+def plane_mask(width, height, distance, centre, half_extent=2.0):
+    """F16 ticket 14b: True where the world point under the pixel centre on z = 0 lies on the COLOR_0 plane of
+    tools/f15_vertex_color_check.py (|x| <= half_extent and |y| <= half_extent, SIZE / 2 = 2 m), for the head-on corpus rig of camera
+    distance `distance` looking at `centre` (the engine log's CORPUS_RIG line): the generator's world_of_pixel, vectorised."""
+    depth = distance + centre[2]
+    half_h = depth * TAN_HALF_FOV
+    half_w = half_h * width / height
+    x = centre[0] + ((np.arange(width, dtype=np.float64) + 0.5) / width * 2.0 - 1.0) * half_w
+    y = centre[1] + (1.0 - (np.arange(height, dtype=np.float64) + 0.5) / height * 2.0) * half_h
+    return (np.abs(y)[:, None] <= half_extent) & (np.abs(x)[None, :] <= half_extent)
 
 
 def pane_mask(width=1280, height=720):
