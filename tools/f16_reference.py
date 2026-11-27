@@ -659,6 +659,8 @@ DECAL_RIGS = {"footprint": (1.0, (0.0, 0.0, 0.0)), "footprint-half": (0.5, (0.0,
 
 def decal_rig(rig, scale=1.0):
     """The decals of a rig: dicts with centre, rotation matrix, full extent (size x scale), opacity, colour and the other parameters."""
+    if rig in DECAL_ORDER_RIGS:  # ticket 41 (brief 41b)
+        return _decal_order_rig(rig, scale)  # ticket 41 (brief 41b)
     if rig not in DECAL_RIGS:
         raise ReferenceRefused(f"unknown decal rig {rig!r} (one of {', '.join(DECAL_RIG_NAMES)})")
     opacity, offset = DECAL_RIGS[rig]
@@ -768,6 +770,8 @@ def decal_reference(snapshot, rig, scale=1.0):
     roughness 0.8, metallic 0, occlusion 1) outside every box, zeros where a ray hits no plane.
     Returns albedo (H, W, 3), material (H, W, 3) = (roughness, metallic, occlusion), inside (bit k = decal k), plane (-1 none, 0 floor,
     1 wall) and band (1 where the 8-neighbourhood holds another (plane, inside) class: within one pixel of a footprint or plane boundary)."""
+    if rig in DECAL_ATTACHED_RIG_NAMES:  # ticket 41 (brief 41b)
+        return decal_attached_reference(snapshot, rig, scale)  # ticket 41 (brief 41b)
     camera = decal_read_camera(snapshot)
     decals = decal_rig(rig, scale)
     plane, point = _decal_hits(camera)
@@ -1219,6 +1223,191 @@ def decal_textured_validate(snapshot, mip_scale, table=None):
     return {"pixel": [i, j], "lod_centre": lod_centre, "lod_hand": lod_hand, "ok": bool(abs(lod_centre - lod_hand) <= 0.01)}
 
 
+# --- attached and ordered decal reference (ticket 41, brief 41b) ---------------------------------------------------------------------
+# Order rigs: the three overlapping decals A, B, C of src/testbench/decal_validation.cpp:335-345 (world, R_x(-90 deg), 1.2 x 1.2 x 0.6, colour
+# channel only); `sort` is the sort order of the plain rigs, `sort_swapped` that of `-swapped`; the table is drawn by (sort, id).
+DECAL_ORDER_TABLE = (
+    {"id": 0, "centre": (-0.2, 0.0, 0.4), "size": (1.2, 1.2, 0.6), "rotation": (0.0, -90.0), "colour": (0.9, 0.1, 0.1), "opacity": 1.0,
+     "channels": ("colour",), "sort": 0, "sort_swapped": 1},
+    {"id": 1, "centre": (0.3, 0.0, 0.6), "size": (1.2, 1.2, 0.6), "rotation": (0.0, -90.0), "colour": (0.1, 0.1, 0.9), "opacity": 1.0,
+     "channels": ("colour",), "sort": 1, "sort_swapped": 0},
+    {"id": 2, "centre": (0.0, 0.0, 0.9), "size": (1.2, 1.2, 0.6), "rotation": (0.0, -90.0), "colour": (0.1, 0.9, 0.1), "opacity": 0.5,
+     "channels": ("colour",), "sort": 1, "sort_swapped": 1},
+)
+DECAL_ORDER_RIGS = {"order": (False, (0.0, 0.0, 0.0)), "order-swapped": (True, (0.0, 0.0, 0.0)), "order-away": (False, (0.0, -50.0, 0.0))}
+DECAL_ORDER_RIG_NAMES = tuple(DECAL_ORDER_RIGS)
+DECAL_ATTACHED_RIG_NAMES = ("attached", "attached-hier", "attached-mirrored", "attached-away")
+DECAL_ATTACHED_SIZE = (0.8, 0.8, 0.5)  # decal_validation.cpp:328-331: size of the decal local to the panel
+DECAL_ATTACHED_COLOUR = (0.1, 0.8, 0.2)
+DECAL_ATTACHED_AWAY_CENTRE = (0.0, 0.0, -50.0)
+DECAL_PANEL_MESH, DECAL_POST_MESH = 3, 2  # mesh handles of the panel and the post (brief 41 "Frozen for brief 41b")
+DECAL_POST_HALF = (0.1, 0.5, 0.1)
+DECAL_PANEL_HALF = 0.5
+DECAL_SURFACE_PANEL, DECAL_SURFACE_POST = 2, 3
+DECAL_CLASS_40_SPEED = 0.05 + 1.5 * 40.0 / 63.0  # transform_math.h:78-81, class 40 (even: forward)
+DECAL_ATTACHED_MATRIX_TOLERANCE = 1e-5
+DECAL_ATTACHED_PLANE_TOLERANCE = 1e-4
+
+
+def _decal_order_rig(rig, scale=1.0):
+    """The three boxes of an order rig in the dict form of `decal_rig`, sorted by (sort order, id)."""
+    swapped, offset = DECAL_ORDER_RIGS[rig]
+    key = "sort_swapped" if swapped else "sort"
+    boxes = []
+    for row in sorted(DECAL_ORDER_TABLE, key=lambda r: (r[key], r["id"])):
+        cy, sy = math.cos(math.radians(row["rotation"][0])), math.sin(math.radians(row["rotation"][0]))
+        cx, sx = math.cos(math.radians(row["rotation"][1])), math.sin(math.radians(row["rotation"][1]))
+        ry = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]])
+        rx = np.array([[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]])
+        boxes.append({"id": row["id"], "centre": np.array(row["centre"]) + np.array(offset), "rotation": ry @ rx,
+                      "extent": np.array(row["size"]) * float(scale), "opacity": row["opacity"], "colour": row["colour"],
+                      "channels": row["channels"]})
+    return boxes
+
+
+def _decal_instances(snapshot):
+    manifest = pathlib.Path(snapshot) / "scene.json"
+    if not manifest.is_file():
+        raise ReferenceRefused(f"{snapshot}: no scene.json")
+    return json.loads(manifest.read_text())
+
+
+def _decal_matrix_of_mesh(data, mesh):
+    """The 4 x 4 world matrix of the one instance with mesh index `mesh` (column-major `world`, GPUInstance::modelMatrix)."""
+    found = [i for i in data.get("instances", []) if i.get("mesh") == mesh]
+    if len(found) != 1:
+        raise ReferenceRefused(f"{len(found)} instances with mesh {mesh}, expected exactly one")
+    world = found[0].get("world")
+    if not isinstance(world, list) or len(world) != 16:
+        raise ReferenceRefused(f"the instance of mesh {mesh} has no 16-float world matrix")
+    matrix = np.array(world, dtype=np.float64).reshape(4, 4, order="F")
+    if not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-9):
+        raise ReferenceRefused(f"the world matrix of mesh {mesh} is not affine (last row {matrix[3].tolist()})")
+    return matrix
+
+
+def _decal_slab(origin, direction, half):
+    """(entry t (H, W), hit (H, W)) of rays origin + t direction against the box |x_k| <= half[k] (slab method)."""
+    half = np.asarray(half, dtype=np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t1 = (-half - origin) / direction
+        t2 = (half - origin) / direction
+    low, high = np.minimum(t1, t2), np.maximum(t1, t2)
+    zero = direction == 0.0
+    inside = np.abs(origin) <= half
+    low = np.where(zero, np.where(inside, -np.inf, np.inf), low)
+    high = np.where(zero, np.where(inside, np.inf, -np.inf), high)
+    t_in, t_out = low.max(axis=2), high.min(axis=2)
+    return t_in, (t_in <= t_out) & (t_out > 0.0)
+
+
+def decal_attached_reference(snapshot, rig, scale=1.0):
+    """The expected guide images of an attached rig (decal LOCAL to the panel of the fixture, ticket 41) from the exported snapshot.
+
+    Rays as `decal_reference` (one per pixel centre); surfaces: floor 0, wall 1 (the stage rectangles), the panel quad (|u|, |v| <= 0.5 in
+    its local XY plane, through the inverse of its matrix, mesh 3) 2, the post box (|x| <= 0.1, |y| <= 0.5, |z| <= 0.1 in its local frame,
+    mesh 2) 3; the nearest hit with t > near.  The decal box (panel matrix x T(local centre) x diag(0.8, 0.8, 0.5) x scale) decorates ONLY
+    panel pixels (the slot rule by surface identity); `foreign` is 1 on post pixels whose world point is inside that box.
+    Returns albedo, material, inside, plane (= surface id, -1 none), band over the (surface, inside) class and foreign."""
+    if rig not in DECAL_ATTACHED_RIG_NAMES:
+        raise ReferenceRefused(f"unknown attached decal rig {rig!r} (one of {', '.join(DECAL_ATTACHED_RIG_NAMES)})")
+    camera = decal_read_camera(snapshot)
+    data = _decal_instances(snapshot)
+    panel = _decal_matrix_of_mesh(data, DECAL_PANEL_MESH)
+    post = _decal_matrix_of_mesh(data, DECAL_POST_MESH)
+    centre = np.array(DECAL_ATTACHED_AWAY_CENTRE if rig == "attached-away" else (0.0, 0.0, 0.0))
+    extent = np.array(DECAL_ATTACHED_SIZE) * float(scale)
+    plane, point = _decal_hits(camera)
+    f, r, u, focal = _decal_basis(camera)
+    w, h = int(camera["width"]), int(camera["height"])
+    x = (np.arange(w) + 0.5 - w / 2.0) / focal
+    y = (h / 2.0 - np.arange(h) - 0.5) / focal
+    d = f[None, None, :] + x[None, :, None] * r[None, None, :] + y[:, None, None] * u[None, None, :]
+    eye = np.asarray(camera["position"], dtype=np.float64)
+    near = float(camera["near"])
+    t_stage = np.where(plane >= 0, (point - eye) @ f, np.inf)
+    panel_inverse, post_inverse = np.linalg.inv(panel), np.linalg.inv(post)
+    origin = (panel_inverse @ np.append(eye, 1.0))[:3]
+    local_d = d @ panel_inverse[:3, :3].T
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t_panel = -origin[2] / local_d[..., 2]
+    hit_uv = origin[None, None, :] + t_panel[..., None] * local_d
+    ok_panel = ((local_d[..., 2] != 0) & (t_panel > near) & (np.abs(hit_uv[..., 0]) <= DECAL_PANEL_HALF)
+                & (np.abs(hit_uv[..., 1]) <= DECAL_PANEL_HALF))
+    t_panel = np.where(ok_panel, t_panel, np.inf)
+    post_origin = (post_inverse @ np.append(eye, 1.0))[:3]
+    t_post, ok_post = _decal_slab(post_origin, d @ post_inverse[:3, :3].T, DECAL_POST_HALF)
+    t_post = np.where(ok_post & (t_post > near), t_post, np.inf)
+    times = np.stack([t_stage, t_panel, t_post])
+    which, nearest = times.argmin(axis=0), times.min(axis=0)
+    hit = np.isfinite(nearest)
+    surface = np.where(hit, np.where(which == 0, plane, which + 1), -1)
+    world_point = eye[None, None, :] + np.where(hit, nearest, 0.0)[..., None] * d
+    local = ((np.concatenate([world_point, np.ones(world_point.shape[:2] + (1,))], axis=2) @ panel_inverse.T)[..., :3] - centre) / extent
+    in_box = (np.abs(local) <= 0.5).all(axis=2)
+    mask = (surface == DECAL_SURFACE_PANEL) & in_box
+    foreign = (surface == DECAL_SURFACE_POST) & in_box
+    albedo = np.where(hit[..., None], DECAL_STAGE["albedo"], 0.0) * np.ones(3)
+    material = np.where(hit[..., None], np.array([DECAL_STAGE["roughness"], DECAL_STAGE["metallic"], DECAL_STAGE["occlusion"]]), 0.0)
+    albedo[mask] = albedo[mask] * 0.0 + np.array(DECAL_ATTACHED_COLOUR)  # opacity 1: w = 1
+    inside = mask.astype(np.int64)
+    key = ((surface + 1) << 8) | inside
+    padded = np.pad(key, 1, mode="edge")
+    band = np.zeros(key.shape, dtype=bool)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy or dx:
+                band |= padded[1 + dy:1 + dy + key.shape[0], 1 + dx:1 + dx + key.shape[1]] != key
+    return {"albedo": albedo, "material": material, "inside": inside.astype(np.float64), "plane": surface.astype(np.float64),
+            "band": band.astype(np.float64), "foreign": foreign.astype(np.float64)}
+
+
+def _decal_panel_closed_form(rig, frame):
+    """The 4 x 4 panel matrix of the fixture at `frame` (ticket 41 "Fixture"; motionWorld, transform_math.h:57-72)."""
+    a = (frame + 1) / 60.0 * DECAL_CLASS_40_SPEED
+    c, s = math.cos(a), math.sin(a)
+    ry = np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+    rx = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])  # R_x(-90 deg)
+    rotation = ry @ rx
+    if rig == "attached-mirrored":
+        rotation = rotation @ np.diag([-1.0, 1.0, 1.0])  # the panel's local scale (-1, 1, 1), applied first
+    z = -0.2 * s if rig == "attached-hier" else 0.2 * s
+    matrix = np.eye(4)
+    matrix[:3, :3] = rotation
+    matrix[:3, 3] = (0.2 * c, 0.3, z)
+    return matrix, a
+
+
+def decal_attached_validate(snapshot, rig, positions=None):
+    """Validations (a) and (b) of the attached reference: (a) the panel matrix of the snapshot against the closed form at the snapshot's
+    frame (12 affine entries within DECAL_ATTACHED_MATRIX_TOLERANCE); (b) with `positions` (float (H, W, 3), top row first, the
+    shadow-position capture) the distance of every captured panel point outside the band to the panel plane within
+    DECAL_ATTACHED_PLANE_TOLERANCE metres (no such pixel: ReferenceRefused)."""
+    if rig not in DECAL_ATTACHED_RIG_NAMES:
+        raise ReferenceRefused(f"unknown attached decal rig {rig!r} (one of {', '.join(DECAL_ATTACHED_RIG_NAMES)})")
+    data = _decal_instances(snapshot)
+    frame = data.get("frame")
+    if not isinstance(frame, int) or isinstance(frame, bool):
+        raise ReferenceRefused(f"{snapshot}: scene.json has no integer frame")
+    panel = _decal_matrix_of_mesh(data, DECAL_PANEL_MESH)
+    expected, angle = _decal_panel_closed_form(rig, frame)
+    difference = float(np.abs(panel[:3, :4] - expected[:3, :4]).max())
+    validation_a = {"max_difference": difference, "frame": frame, "angle": angle}
+    ok = difference <= DECAL_ATTACHED_MATRIX_TOLERANCE
+    validation_b = None
+    if positions is not None:
+        reference = decal_attached_reference(snapshot, rig)
+        points = np.asarray(positions, dtype=np.float64)
+        pixels = (np.asarray(reference["plane"]) == DECAL_SURFACE_PANEL) & (np.asarray(reference["band"]) == 0) & (points != 0).any(axis=2)
+        if not pixels.any():
+            raise ReferenceRefused("no panel pixel outside the band with a non-zero position capture")
+        normal = panel[:3, 2] / np.linalg.norm(panel[:3, 2])
+        distance = np.abs((points[pixels] - panel[:3, 3]) @ normal)
+        validation_b = {"max_distance": float(distance.max()), "pixels": int(pixels.sum())}
+        ok = ok and validation_b["max_distance"] <= DECAL_ATTACHED_PLANE_TOLERANCE
+    return {"ok": bool(ok), "validation_a": validation_a, "validation_b": validation_b}
+
+
 # --- command line -------------------------------------------------------------------------------------------------------------
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1235,7 +1424,7 @@ def build_parser():
     v.add_argument("--opaque-snapshot", type=pathlib.Path, default=None)
     d = sub.add_parser("decal")
     d.add_argument("snapshot", type=pathlib.Path)
-    d.add_argument("--rig", choices=DECAL_RIG_NAMES + DECAL_TEXTURED_RIG_NAMES, required=True)  # ticket 39 (brief 39b)
+    d.add_argument("--rig", choices=DECAL_RIG_NAMES + DECAL_TEXTURED_RIG_NAMES + DECAL_ORDER_RIG_NAMES + DECAL_ATTACHED_RIG_NAMES, required=True)  # ticket 39 (brief 39b); ticket 41 (brief 41b)
     d.add_argument("--scale", type=float, default=1.0)
     d.add_argument("--out", type=pathlib.Path, required=True)
     d.add_argument("--textured", action="store_true")  # ticket 39 (brief 39b): the textured reference needs the three options below
@@ -1272,6 +1461,18 @@ def main(argv=None):
             summary = {"rig": args.rig, "mip_scale": args.mip_scale, "ok": validation["ok"], "validation_c": validation,
                        "planes": {name: int((plane == k).sum()) for k, name in enumerate(names)}, "no_plane": int((valid & (plane < 0)).sum()),
                        "covered_pixels": int((reference["inside"] != 0).sum())}
+            (out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+            print(json.dumps({"ok": validation["ok"], "rig": args.rig, "summary": str(out / "summary.json")}, sort_keys=True))
+            return 0 if validation["ok"] else 1
+        if args.command == "decal" and args.rig in DECAL_ATTACHED_RIG_NAMES:  # ticket 41 (brief 41b)
+            reference = decal_reference(args.snapshot, args.rig, args.scale)
+            validation = decal_attached_validate(args.snapshot, args.rig, read_pfm(args.positions) if args.positions else None)
+            out = pathlib.Path(args.out)
+            out.mkdir(parents=True, exist_ok=True)
+            np.savez(out / "decal.npz", **reference)
+            summary = {"rig": args.rig, "scale": args.scale, "ok": validation["ok"], "validation_a": validation["validation_a"],
+                       "validation_b": validation["validation_b"], "covered_pixels": int((reference["inside"] != 0).sum()),
+                       "foreign_pixels": int((reference["foreign"] != 0).sum())}
             (out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
             print(json.dumps({"ok": validation["ok"], "rig": args.rig, "summary": str(out / "summary.json")}, sort_keys=True))
             return 0 if validation["ok"] else 1
