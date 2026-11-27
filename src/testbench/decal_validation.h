@@ -111,6 +111,12 @@ struct DecalScenarioSpec {
     i32              reuseAtUpdate = -1;       // -orphan-reuse: the update call that creates the quad reusing the panel's EntityID
     bool             attachToWall = false;     // cost-decals/attached=1: the 64 decals attached to the back wall (local transforms)
     std::vector<u32> componentOrder;           // decal-order*: the order in which the DecalComponents are added (indices into decals); empty = with each entity
+    bool             normal = false; // F16 ticket 40: cost-decals/normal=1 (T1, T2 and TN on the 64 decals)
+    bool             decalNormalMap = false; // F16 ticket 40: TN (4 x 4 linear, every texel (164, 151, 247, 255)) on every decal's normal slot
+    bool             floorPatches = false; // F16 ticket 40: decal-normal-plane*: the floor as three patches (plain, normal map, normal map with a per-slot transform)
+    float            sphereRadius = 0.5f; // F16 ticket 40: 1 on decal-normal-sphere*
+    u32              sphereSlices = 128; // F16 ticket 40: 256 on decal-normal-sphere*
+    u32              sphereStacks = 64; // F16 ticket 40: 128 on decal-normal-sphere*
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
@@ -174,6 +180,9 @@ private:
     u32                   ormTexture_ = INVALID_TEXTURE_INDEX;  // F16 ticket 39
     EntityID              post_ = INVALID_ENTITY, attachTarget_ = INVALID_ENTITY;
     u32                   stageMaterial_ = 0, reuseMesh_ = 0; // F16 ticket 41
+    u32                   normalTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 40: TN
+    u32                   materialNormalTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 40: the patches' normal map
+    u32                   whiteTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 40: the rotated patch's plain base colour
 };
 
 } // namespace phosphor

@@ -450,6 +450,41 @@ DECAL_FN DecalResolvedRow decalResolveRow(GPUDecal row, const DECAL_DEV GPUInsta
     return out;
 }
 
+/// F16 ticket 40: below this tangent-space z a decal normal texel keeps a bounded gradient (the rule of layer_blend.h:151); also the floor of the
+/// receiver term n . n0 of decalBendNormal (renderer/decal_apply.h).
+PHOSPHOR_GPU_CONSTANT float DECAL_NORMAL_MIN_Z = 1.0e-3f;
+
+/// F16 ticket 40 (red stub): replaced by the real axis in the maths step.
+DECAL_FN DecalVec3 decalAxis(const DECAL_DEV GPUDecal& d, u32 r) {
+    PHOSPHOR_FP_STRICT
+    (void)d;
+    (void)r;
+    DecalVec3 a;
+    a.x = 0.0f;
+    a.y = 0.0f;
+    a.z = 0.0f;
+    return a;
+}
+
+/// F16 ticket 40 (red stub).
+DECAL_FN DecalVec3 decalNormalGradient(DecalVec3 tn, const DECAL_DEV GPUDecal& d) {
+    PHOSPHOR_FP_STRICT
+    (void)tn;
+    (void)d;
+    DecalVec3 g;
+    g.x = 0.0f;
+    g.y = 0.0f;
+    g.z = 0.0f;
+    return g;
+}
+
+/// F16 ticket 40 (red stub).
+DECAL_FN DecalVec3 decalProjectGradient(DecalVec3 g, DecalVec3 n0) {
+    PHOSPHOR_FP_STRICT
+    (void)n0;
+    return g;
+}
+
 #ifndef __METAL_VERSION__
 /// Three rows (4 floats each) of the inverse affine matrix of the column-major box matrix, computed in double, and the
 /// determinant of its 3x3 part (the caller rejects |det| < 1e-12; the rows are zero then).  C++ only.

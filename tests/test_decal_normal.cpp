@@ -1,0 +1,592 @@
+// F16 ticket 40 (engine side): decal normals as volume gradients and decal emission.  Portable doctests (no GPU): the gradient maths of
+// decal_math.h, the normal and emission channels of the one row loop of decal_apply.h, the rigs of the decal bench, the launcher forms the runner
+// will use, and the source scans of the decal module.  Every literal is typed from the ticket or the brief (.scratch/f16/briefs/40.md), never
+// produced by the code under test.
+#include "core/launch_options.h"
+#include "core/launch_options_f16.h"
+#include "null_texture_manager.h"
+#include "pipeline/forward_variants.h"
+#include "pipeline/pipeline_desc.h"
+#include "renderer/decal_apply.h"
+#include "renderer/decal_mask.h"
+#include "renderer/decal_math.h"
+#include "renderer/decal_scene.h"
+#include "renderer/gpu_scene.h"
+#include "renderer/gpu_types.h"
+#include "renderer/scene_store.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "testbench/decal_validation.h"
+
+#include <doctest/doctest.h>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstddef>
+#include <fstream>
+#include <random>
+#include <span>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace phosphor;
+
+namespace {
+
+// The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
+std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
+
+bool near(float a, float b, float tolerance) { return std::abs(a - b) <= tolerance; }
+
+bool nearVec(DecalVec3 v, float x, float y, float z, float tolerance) { return near(v.x, x, tolerance) && near(v.y, y, tolerance) && near(v.z, z, tolerance); }
+
+bool sameBits(float a, float b) { return std::bit_cast<u32>(a) == std::bit_cast<u32>(b); }
+
+bool sameVecBits(DecalVec3 a, DecalVec3 b) { return sameBits(a.x, b.x) && sameBits(a.y, b.y) && sameBits(a.z, b.z); }
+
+glm::dvec3 dv(DecalVec3 v) { return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z)}; }
+
+DecalVec3 fv(glm::dvec3 v) { return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)}; }
+
+// The decal row of the typed fixtures: the rows of worldToDecal are axis_r / size_r (translation 0), colour (1, 1, 1, 1), opacity 1, normalScale 1,
+// no texture, no slot.
+GPUDecal rowFrom(DecalVec3 x, DecalVec3 y, DecalVec3 z, float sx, float sy, float sz, u32 flags) {
+    GPUDecal d{};
+    const std::array<DecalVec3, 3> axes = {x, y, z};
+    const std::array<float, 3> sizes = {sx, sy, sz};
+    for (u32 r = 0; r < 3u; ++r) {
+        d.worldToDecal[4u * r] = axes[r].x / sizes[r];
+        d.worldToDecal[4u * r + 1u] = axes[r].y / sizes[r];
+        d.worldToDecal[4u * r + 2u] = axes[r].z / sizes[r];
+        d.worldToDecal[4u * r + 3u] = 0.0f;
+    }
+    for (float& c : d.baseColor) c = 1.0f;
+    d.opacity = 1.0f;
+    d.normalScale = 1.0f;
+    d.baseColorTex = INVALID_TEXTURE_INDEX;
+    d.normalTex = INVALID_TEXTURE_INDEX;
+    d.ormTex = INVALID_TEXTURE_INDEX;
+    d.emissiveTex = INVALID_TEXTURE_INDEX;
+    d.instanceSlot = 0xFFFFFFFFu;
+    d.flags = flags;
+    return d;
+}
+
+// The plane decal of decal-normal-plane: R_y(30) R_x(-90) applied to the unit axes, size (4, 2, 0.6).
+GPUDecal planeRow(u32 flags) {
+    return rowFrom({0.8660254f, 0.0f, -0.5f}, {-0.5f, 0.0f, -0.8660254f}, {0.0f, 1.0f, 0.0f}, 4.0f, 2.0f, 0.6f, flags);
+}
+
+// The decal of decal-normal-sphere: identity axes, size 2.2.
+GPUDecal identityRow(u32 flags) { return rowFrom({1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, 2.2f, 2.2f, 2.2f, flags); }
+
+// TN: every texel (164, 151, 247, 255), linear: the decoded tangent-space normal is t * 2 - 1.
+DecalTexel tnTexel() { return {164.0f / 255.0f, 151.0f / 255.0f, 247.0f / 255.0f, 1.0f}; }
+
+DecalVec3 decode(DecalTexel t) { return {t.r * 2.0f - 1.0f, t.g * 2.0f - 1.0f, t.b * 2.0f - 1.0f}; }
+
+glm::dvec3 randomUnit(std::mt19937& rng) {
+    std::normal_distribution<double> gauss(0.0, 1.0);
+    glm::dvec3 v{0.0};
+    while (glm::length(v) < 1.0e-3) v = {gauss(rng), gauss(rng), gauss(rng)};
+    return glm::normalize(v);
+}
+
+// A unit vector orthogonal to the unit `n` (any rotation in its tangent plane).
+glm::dvec3 randomTangent(std::mt19937& rng, glm::dvec3 n) {
+    glm::dvec3 t{0.0};
+    while (glm::length(t) < 1.0e-3) {
+        const glm::dvec3 v = randomUnit(rng);
+        t = v - n * glm::dot(n, v);
+    }
+    return glm::normalize(t);
+}
+
+glm::dvec3 widen(glm::dvec3 v) { return dv(fv(v)); }
+
+// --- the recording fetch of T5 --------------------------------------------------------------------------------------------------------
+
+struct RecordedCall {
+    u32     index;
+    DecalUv uv, dx, dy;
+};
+
+// 7 = base (0.75, 0.25, 1, baseAlpha), 9 = ORM (0.5, 0.625, 1, 1), 11 = normal TN, 13 = emissive (0.5, 0.25, 1, 1).
+struct RecordingFetch {
+    std::vector<RecordedCall>* calls;
+    float                      baseAlpha;
+    DecalTexel sample(u32 index, DecalUv uv, DecalUv dx, DecalUv dy) const {
+        calls->push_back({index, uv, dx, dy});
+        if (index == 7u) return {0.75f, 0.25f, 1.0f, baseAlpha};
+        if (index == 11u) return tnTexel();
+        if (index == 13u) return {0.5f, 0.25f, 1.0f, 1.0f};
+        return {0.5f, 0.625f, 1.0f, 1.0f};
+    }
+};
+
+struct CountingFetch {
+    std::size_t* calls;
+    DecalTexel sample(u32, DecalUv, DecalUv, DecalUv) const {
+        ++*calls;
+        return {0.25f, 0.5f, 0.75f, 0.5f};
+    }
+};
+
+DecalSurface typedSurface() {
+    DecalSurface s{};
+    s.r = 0.5f;
+    s.g = 0.5f;
+    s.b = 0.5f;
+    s.roughness = 0.75f;
+    s.metallic = 0.0f;
+    s.occlusion = 1.0f;
+    return s;
+}
+
+bool sameSurfaceBits(const DecalSurface& a, const DecalSurface& b) {
+    return sameBits(a.r, b.r) && sameBits(a.g, b.g) && sameBits(a.b, b.b) && sameBits(a.roughness, b.roughness) && sameBits(a.metallic, b.metallic) &&
+           sameBits(a.occlusion, b.occlusion);
+}
+
+// The box of 39's T6: size (2, 2, 2) at the origin without rotation; the row carries the typed constants of T5.
+GPUDecal boxRow(u32 flags) {
+    GPUDecal d{};
+    d.worldToDecal[0] = 0.5f;
+    d.worldToDecal[5] = 0.5f;
+    d.worldToDecal[10] = 0.5f;
+    for (float& c : d.baseColor) c = 1.0f;
+    d.opacity = 1.0f;
+    d.roughness = 1.0f;
+    d.metallic = 1.0f;
+    d.occlusion = 1.0f;
+    d.normalScale = 1.0f;
+    d.emissive[0] = 2.0f;
+    d.emissive[1] = 1.0f;
+    d.emissive[2] = 0.5f;
+    d.flags = flags;
+    d.baseColorTex = INVALID_TEXTURE_INDEX;
+    d.normalTex = INVALID_TEXTURE_INDEX;
+    d.ormTex = INVALID_TEXTURE_INDEX;
+    d.emissiveTex = INVALID_TEXTURE_INDEX;
+    d.instanceSlot = 0xFFFFFFFFu;
+    return d;
+}
+
+GPUDecal randomRow(std::mt19937& rng) {
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f), scale(0.2f, 1.5f), shift(-0.5f, 0.5f);
+    std::uniform_int_distribution<u32> flags(0, 63);
+    GPUDecal d{};
+    d.worldToDecal[0] = scale(rng) * (unit(rng) < 0.5f ? -1.0f : 1.0f);
+    d.worldToDecal[3] = shift(rng);
+    d.worldToDecal[5] = scale(rng);
+    d.worldToDecal[7] = shift(rng);
+    d.worldToDecal[10] = scale(rng);
+    d.worldToDecal[11] = shift(rng);
+    for (float& c : d.baseColor) c = unit(rng);
+    d.opacity = unit(rng);
+    d.roughness = unit(rng);
+    d.metallic = unit(rng);
+    d.occlusion = unit(rng);
+    d.flags = flags(rng);
+    d.baseColorTex = INVALID_TEXTURE_INDEX;
+    d.normalTex = INVALID_TEXTURE_INDEX;
+    d.ormTex = INVALID_TEXTURE_INDEX;
+    d.emissiveTex = INVALID_TEXTURE_INDEX;
+    return d;
+}
+
+} // namespace
+
+// ---- T1 (red): the volume gradient ------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 40 T1: decalAxis, decalNormalGradient and decalProjectGradient") {
+    const GPUDecal plane = planeRow(DECAL_CHANNEL_NORMAL);
+    CHECK(nearVec(decalAxis(plane, 0u), 0.8660254f, 0.0f, -0.5f, 1.0e-6f));
+    CHECK(nearVec(decalAxis(plane, 1u), -0.5f, 0.0f, -0.8660254f, 1.0e-6f));
+    CHECK(nearVec(decalAxis(plane, 2u), 0.0f, 1.0f, 0.0f, 1.0e-6f));
+    const GPUDecal empty{};
+    for (u32 r = 0; r < 3u; ++r) {
+        const DecalVec3 a = decalAxis(empty, r);
+        CHECK(a.x == 0.0f);
+        CHECK(a.y == 0.0f);
+        CHECK(a.z == 0.0f);
+    }
+
+    // The flat texel (0, 0, 1): exactly (0, 0, 0) on 100 random rows.
+    std::mt19937 rng = seededRng(40);
+    std::uniform_real_distribution<float> axisValue(-1.0f, 1.0f), size(0.5f, 3.0f);
+    u32 nonZero = 0;
+    for (u32 i = 0; i < 100u; ++i) {
+        const GPUDecal row = rowFrom({axisValue(rng), axisValue(rng), axisValue(rng)}, {axisValue(rng), axisValue(rng), axisValue(rng)},
+                                     {axisValue(rng), axisValue(rng), axisValue(rng)}, size(rng), size(rng), size(rng), DECAL_CHANNEL_NORMAL);
+        const DecalVec3 g = decalNormalGradient({0.0f, 0.0f, 1.0f}, row);
+        if (g.x != 0.0f || g.y != 0.0f || g.z != 0.0f) ++nonZero;
+    }
+    CHECK(nonZero == 0u);
+
+    // TN on the plane row and on the identity row.
+    const DecalVec3 tn = decode(tnTexel());
+    CHECK(nearVec(decalNormalGradient(tn, plane), 0.3628446f, 0.0f, 0.0175866f, 1.0e-6f));
+    const GPUDecal identity = identityRow(DECAL_CHANNEL_NORMAL);
+    CHECK(nearVec(decalNormalGradient(tn, identity), 0.3054394f, -0.1966528f, 0.0f, 1.0e-6f));
+    GPUDecal doubled = plane;
+    doubled.normalScale = 2.0f;
+    CHECK(nearVec(decalNormalGradient(tn, doubled), 0.7256892f, 0.0f, 0.0351732f, 1.0e-6f));
+    // tn.z = 1e-4 keeps the bound (the rule of layer_blend.h:151).
+    CHECK(nearVec(decalNormalGradient({0.5f, 0.0f, 1.0e-4f}, identity), 500.0f, 0.0f, 0.0f, 1.0e-3f));
+
+    // The axes property: 1000 random cases, the receiver's own tangent frame.
+    std::uniform_real_distribution<float> xy(-0.49f, 0.49f), z(0.3f, 1.0f), normalScale(0.5f, 2.0f);
+    std::uniform_int_distribution<int> coin(0, 1);
+    double worstAxes = 0.0;
+    for (u32 i = 0; i < 1000u; ++i) {
+        const glm::dvec3 n = widen(randomUnit(rng));
+        const glm::dvec3 t = widen(randomTangent(rng, n));
+        const double handedness = coin(rng) == 1 ? 1.0 : -1.0;
+        const glm::dvec3 b = widen(glm::cross(n, t) * handedness);
+        const DecalVec3 xAxis = fv(t), yAxis = fv(-b);
+        const DecalVec3 zAxis = fv(glm::cross(dv(xAxis), dv(yAxis)));
+        GPUDecal row = rowFrom(xAxis, yAxis, zAxis, size(rng), size(rng), size(rng), DECAL_CHANNEL_NORMAL);
+        const float s = normalScale(rng);
+        row.normalScale = s;
+        const DecalVec3 texel{xy(rng), xy(rng), z(rng)};
+        const DecalVec3 nf = fv(n);
+        const DecalVec3 got = decalBendNormal(nf, nf, decalNormalGradient(texel, row));
+        const glm::dvec3 ref = glm::normalize(dv(xAxis) * (static_cast<double>(s) * static_cast<double>(texel.x)) -
+                                              dv(yAxis) * (static_cast<double>(s) * static_cast<double>(texel.y)) +
+                                              dv(nf) * static_cast<double>(texel.z));
+        const glm::dvec3 diff = dv(got) - ref;
+        worstAxes = std::max(worstAxes, std::max(std::abs(diff.x), std::max(std::abs(diff.y), std::abs(diff.z))));
+    }
+    CHECK(worstAxes <= 1.0e-6);
+
+    // decalProjectGradient: orthogonal to n0, and the identity on a gradient already orthogonal to it.
+    double worstOrthogonal = 0.0, worstKept = 0.0;
+    std::uniform_real_distribution<float> component(-0.8f, 0.8f);
+    for (u32 i = 0; i < 1000u; ++i) {
+        const glm::dvec3 n0 = widen(randomUnit(rng));
+        const DecalVec3 g{component(rng), component(rng), component(rng)};
+        const DecalVec3 t = decalProjectGradient(g, fv(n0));
+        worstOrthogonal = std::max(worstOrthogonal, std::abs(glm::dot(dv(t), n0)));
+        const glm::dvec3 orthogonalG = widen(randomTangent(rng, n0) * 0.5);
+        const DecalVec3 kept = decalProjectGradient(fv(orthogonalG), fv(n0));
+        const glm::dvec3 d = dv(kept) - orthogonalG;
+        worstKept = std::max(worstKept, std::max(std::abs(d.x), std::max(std::abs(d.y), std::abs(d.z))));
+    }
+    CHECK(worstOrthogonal <= 1.0e-6);
+    CHECK(worstKept <= 1.0e-7);
+}
+
+// ---- T2 (red): the bend -----------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 40 T2: decalBendNormal") {
+    std::mt19937 rng = seededRng(41);
+    std::uniform_real_distribution<float> any(-2.0f, 2.0f);
+    u32 changed = 0;
+    for (u32 i = 0; i < 1000u; ++i) {
+        const DecalVec3 n{any(rng), any(rng), any(rng)}, n0{any(rng), any(rng), any(rng)};
+        const DecalVec3 got = decalBendNormal(n, n0, {0.0f, 0.0f, 0.0f});
+        if (!sameVecBits(got, n)) ++changed;
+    }
+    CHECK(changed == 0u);
+
+    // The plain patch of decal-normal-plane: n = n0 = (0, 1, 0), the plane's gradient.
+    CHECK(nearVec(decalBendNormal({0.0f, 1.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.3628446f, 0.0f, 0.0175866f}), 0.3410390f, 0.9399038f, 0.0165297f, 1.0e-6f));
+    // A sphere pixel 30 degrees off the projector axis.
+    const float root3Over2 = std::sqrt(3.0f) / 2.0f;
+    CHECK(nearVec(decalBendNormal({0.5f, 0.0f, root3Over2}, {0.5f, 0.0f, root3Over2}, {0.3054394f, -0.1966528f, 0.0f}), 0.6924353f, -0.1867688f, 0.6968865f,
+                  1.0e-6f));
+
+    // The receiver's own relief: the decal adds to it, whatever tangent frame built n.
+    std::uniform_real_distribution<float> tangentComponent(-0.6f, 0.6f), cosine(0.4f, 1.0f), gradient(-0.8f, 0.8f);
+    double worst = 0.0;
+    for (u32 i = 0; i < 10000u; ++i) {
+        const glm::dvec3 n0 = widen(randomUnit(rng));
+        const glm::dvec3 t = randomTangent(rng, n0);
+        const glm::dvec3 b = glm::cross(n0, t);
+        const double a = static_cast<double>(tangentComponent(rng)), bb = static_cast<double>(tangentComponent(rng)), c = static_cast<double>(cosine(rng));
+        const glm::dvec3 n = widen(glm::normalize(t * a + b * bb + n0 * c));
+        const glm::dvec3 g = widen({static_cast<double>(gradient(rng)), static_cast<double>(gradient(rng)), static_cast<double>(gradient(rng))});
+        const DecalVec3 got = decalBendNormal(fv(n), fv(n0), fv(g));
+        const glm::dvec3 ref = glm::normalize(n0 + (t * a + b * bb) / c + g - n0 * glm::dot(n0, g));
+        const glm::dvec3 d = dv(got) - ref;
+        worst = std::max(worst, std::max(std::abs(d.x), std::max(std::abs(d.y), std::abs(d.z))));
+    }
+    CHECK(worst <= 2.0e-6);
+
+    // The clamp: n . n0 = 5e-4 divides by 1e-3.
+    double worstClamp = 0.0;
+    for (u32 i = 0; i < 200u; ++i) {
+        const glm::dvec3 n0 = widen(randomUnit(rng));
+        const glm::dvec3 t = randomTangent(rng, n0);
+        const glm::dvec3 n = widen(n0 * 5.0e-4 + t * std::sqrt(1.0 - 2.5e-7));
+        const glm::dvec3 g = widen({static_cast<double>(gradient(rng)), static_cast<double>(gradient(rng)), static_cast<double>(gradient(rng))});
+        const DecalVec3 got = decalBendNormal(fv(n), fv(n0), fv(g));
+        const glm::dvec3 ref = glm::normalize(n / 1.0e-3 + g - n0 * glm::dot(n0, g));
+        const glm::dvec3 d = dv(got) - ref;
+        worstClamp = std::max(worstClamp, std::max(std::abs(d.x), std::max(std::abs(d.y), std::abs(d.z))));
+    }
+    CHECK(worstClamp <= 1.0e-5);
+}
+
+// ---- T3 (red): the control ----------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 40 T3: decalLerpNormal, the control DEC-4 must fail") {
+    const DecalTexel white{1.0f, 1.0f, 1.0f, 1.0f};
+    std::mt19937 rng = seededRng(42);
+    std::uniform_real_distribution<float> any(-2.0f, 2.0f);
+    u32 changed = 0;
+    for (u32 i = 0; i < 100u; ++i) {
+        const DecalVec3 n{any(rng), any(rng), any(rng)};
+        if (!sameVecBits(decalLerpNormal(n, decalNoShade()), n)) ++changed;
+    }
+    CHECK(changed == 0u);
+
+    const DecalShade sphere = decalShadeRow(identityRow(DECAL_CHANNEL_NORMAL), decalNoShade(), white, tnTexel(), white);
+    const float root3Over2 = std::sqrt(3.0f) / 2.0f;
+    const DecalVec3 slanted = decalLerpNormal({0.5f, 0.0f, root3Over2}, sphere);
+    CHECK(nearVec(slanted, 0.2870837f, -0.1848347f, 0.9399039f, 1.0e-6f));
+    CHECK(nearVec(decalLerpNormal({0.0f, 0.0f, 1.0f}, sphere), 0.2870837f, -0.1848347f, 0.9399039f, 1.0e-6f));
+    const DecalVec3 bend = decalBendNormal({0.5f, 0.0f, root3Over2}, {0.5f, 0.0f, root3Over2}, {0.3054394f, -0.1966528f, 0.0f});
+    const double cosine = glm::dot(dv(slanted), dv(bend));
+    const double degrees = std::acos(std::min(cosine, 1.0)) * 180.0 / 3.14159265358979323846;
+    CHECK(std::abs(degrees - 27.34) <= 0.1);
+    CHECK(degrees > 0.2);
+
+    // On the aligned plane the control may agree.
+    const DecalShade plane = decalShadeRow(planeRow(DECAL_CHANNEL_NORMAL), decalNoShade(), white, tnTexel(), white);
+    const DecalVec3 up{0.0f, 1.0f, 0.0f};
+    const DecalVec3 lerp = decalLerpNormal(up, plane);
+    const DecalVec3 aligned = decalBendNormal(up, up, plane.gradient);
+    CHECK(nearVec(lerp, aligned.x, aligned.y, aligned.z, 1.0e-6f));
+}
+
+// ---- T4 (red): the sums --------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 40 T4: decalShadeRow and decalAddEmission") {
+    const DecalTexel white{1.0f, 1.0f, 1.0f, 1.0f}, flat{0.5f, 0.5f, 1.0f, 1.0f};
+    DecalShade input = decalNoShade();
+    input.gradient = {0.25f, -0.5f, 0.125f};
+    input.axis = {0.0f, 0.5f, 0.75f};
+    const GPUDecal emissive = boxRow(DECAL_CHANNEL_EMISSION);
+    {
+        const DecalShade s = decalShadeRow(emissive, decalNoShade(), white, flat, white);
+        CHECK(s.emission.x == 2.0f);
+        CHECK(s.emission.y == 1.0f);
+        CHECK(s.emission.z == 0.5f);
+        const DecalShade kept = decalShadeRow(emissive, input, white, flat, white);
+        CHECK(sameVecBits(kept.gradient, input.gradient));
+        CHECK(sameVecBits(kept.axis, input.axis));
+    }
+    {
+        GPUDecal half = emissive;
+        half.opacity = 0.5f;
+        const DecalShade s = decalShadeRow(half, decalNoShade(), white, flat, DecalTexel{0.5f, 0.25f, 1.0f, 1.0f});
+        CHECK(s.emission.x == 0.5f);
+        CHECK(s.emission.y == 0.125f);
+        CHECK(s.emission.z == 0.25f);
+        const DecalShade alpha = decalShadeRow(emissive, decalNoShade(), DecalTexel{1.0f, 1.0f, 1.0f, 0.5f}, flat, white);
+        CHECK(alpha.emission.x == 1.0f);
+        CHECK(alpha.emission.y == 0.5f);
+        CHECK(alpha.emission.z == 0.25f);
+    }
+    {
+        // A normal-only row adds w Z to the axis and leaves the emission alone.
+        DecalShade startWithEmission = input;
+        startWithEmission.emission = {0.5f, 0.25f, 0.125f};
+        const DecalShade s = decalShadeRow(planeRow(DECAL_CHANNEL_NORMAL), startWithEmission, white, tnTexel(), white);
+        CHECK(sameVecBits(s.emission, startWithEmission.emission));
+        CHECK(nearVec(s.axis, 0.0f, 1.5f, 0.75f, 1.0e-6f));
+        const DecalShade zero = decalShadeRow(planeRow(DECAL_CHANNEL_NORMAL), decalNoShade(), white, tnTexel(), white);
+        CHECK(nearVec(zero.axis, 0.0f, 1.0f, 0.0f, 1.0e-6f));
+    }
+    {
+        // Both channels, then a second row: the sums in table order.
+        const GPUDecal first = boxRow(DECAL_CHANNEL_NORMAL | DECAL_CHANNEL_EMISSION);
+        GPUDecal second = boxRow(DECAL_CHANNEL_EMISSION);
+        second.emissive[0] = 1.0f;
+        second.emissive[1] = 1.0f;
+        second.emissive[2] = 1.0f;
+        const DecalShade a = decalShadeRow(first, decalNoShade(), white, flat, white);
+        const DecalShade b = decalShadeRow(second, a, white, flat, white);
+        CHECK(b.emission.x == 3.0f);
+        CHECK(b.emission.y == 2.0f);
+        CHECK(b.emission.z == 1.5f);
+    }
+    std::mt19937 rng = seededRng(43);
+    std::uniform_real_distribution<float> any(-4.0f, 4.0f);
+    u32 changed = 0;
+    for (u32 i = 0; i < 1000u; ++i) {
+        DecalVec3 c{any(rng), any(rng), any(rng)};
+        if (i == 0u) c.x = -0.0f;
+        if (!sameVecBits(decalAddEmission(c, {0.0f, 0.0f, 0.0f}), c)) ++changed;
+    }
+    CHECK(changed == 0u);
+    const DecalVec3 sum = decalAddEmission({0.25f, 0.5f, 0.75f}, {2.0f, 1.0f, 0.5f});
+    CHECK(sum.x == 2.25f);
+    CHECK(sum.y == 1.5f);
+    CHECK(sum.z == 1.25f);
+}
+
+// ---- T5 (red): the loop -------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emission rows") {
+    constexpr u32 kNormal = DECAL_CHANNEL_NORMAL, kEmission = DECAL_CHANNEL_EMISSION;
+    constexpr u32 kFour = DECAL_CHANNEL_BASE_COLOR | DECAL_CHANNEL_ROUGHNESS | DECAL_CHANNEL_METALLIC | DECAL_CHANNEL_OCCLUSION;
+    const DecalMaskPair one{1u, 0u};
+    const DecalVec3 point{0.5f, -0.25f, 0.0f};
+    DecalPositionGradients g{};
+    g.dPdx = {0.01f, 0.0f, 0.0f};
+    g.dPdy = {0.0f, 0.02f, 0.0f};
+    g.grazing = 0u;
+    const auto run = [&](const GPUDecal& row, float baseAlpha, bool keyed, std::vector<RecordedCall>& calls) {
+        const RecordingFetch fetch{&calls, baseAlpha};
+        return decalApply(&row, 1u, one, point, typedSurface(), keyed, g, 0.5f, fetch);
+    };
+    const auto sameCall = [](const RecordedCall& c) {
+        return near(c.uv.u, 0.75f, 1.0e-7f) && near(c.uv.v, 0.375f, 1.0e-7f) && near(c.dx.u, 0.0025f, 1.0e-7f) && near(c.dx.v, 0.0f, 1.0e-7f) &&
+               near(c.dy.u, 0.0f, 1.0e-7f) && near(c.dy.v, 0.005f, 1.0e-7f);
+    };
+    {
+        GPUDecal row = boxRow(kNormal);
+        row.normalTex = 11u;
+        std::vector<RecordedCall> calls;
+        const DecalApplyResult r = run(row, 1.0f, true, calls);
+        REQUIRE(calls.size() == 1u);
+        CHECK(calls[0].index == 11u);
+        CHECK(sameCall(calls[0]));
+        CHECK(r.applied == 0u);
+        CHECK(r.key == 0u);
+        CHECK(sameSurfaceBits(r.surface, typedSurface()));
+        const DecalVec3 expected = decalNormalGradient(decode(tnTexel()), row);
+        CHECK(nearVec(r.shade.gradient, expected.x, expected.y, expected.z, 1.0e-7f));
+    }
+    {
+        GPUDecal row = boxRow(kEmission);
+        row.emissiveTex = 13u;
+        std::vector<RecordedCall> calls;
+        const DecalApplyResult r = run(row, 1.0f, true, calls);
+        REQUIRE(calls.size() == 1u);
+        CHECK(calls[0].index == 13u);
+        CHECK(r.shade.emission.x == 1.0f);
+        CHECK(r.shade.emission.y == 0.25f);
+        CHECK(r.shade.emission.z == 0.5f);
+        CHECK(r.applied == 0u);
+        CHECK(r.key == 0u);
+    }
+    {
+        GPUDecal row = boxRow(kFour | kNormal | kEmission);
+        row.baseColorTex = 7u;
+        row.ormTex = 9u;
+        row.normalTex = 11u;
+        row.emissiveTex = 13u;
+        std::vector<RecordedCall> calls;
+        const DecalApplyResult r = run(row, 0.5f, true, calls);
+        REQUIRE(calls.size() == 4u);
+        CHECK(calls[0].index == 7u);
+        CHECK(calls[1].index == 9u);
+        CHECK(calls[2].index == 11u);
+        CHECK(calls[3].index == 13u);
+        for (const RecordedCall& c : calls) CHECK(sameCall(c));
+        CHECK(r.applied == 1u);
+        CHECK(r.key == decalKeyCombine(0u, decalRowKey(row, 0u)));
+    }
+    {
+        std::vector<RecordedCall> calls;
+        const DecalApplyResult r = run(boxRow(kNormal), 1.0f, false, calls);
+        CHECK(calls.empty());
+        CHECK(r.shade.gradient.x == 0.0f);
+        CHECK(r.shade.gradient.y == 0.0f);
+        CHECK(r.shade.gradient.z == 0.0f);
+        CHECK(r.shade.axis.x == 0.0f);
+        CHECK(r.shade.axis.y == 0.0f);
+        CHECK(r.shade.axis.z == 1.0f);
+        const DecalApplyResult e = run(boxRow(kEmission), 1.0f, false, calls);
+        CHECK(calls.empty());
+        CHECK(e.shade.emission.x == 2.0f);
+        CHECK(e.shade.emission.y == 1.0f);
+        CHECK(e.shade.emission.z == 0.5f);
+    }
+    {
+        GPUDecal row = boxRow(DECAL_CHANNEL_BASE_COLOR);
+        row.baseColorTex = 7u;
+        row.normalTex = 11u;
+        row.emissiveTex = 13u;
+        std::vector<RecordedCall> calls;
+        (void)run(row, 1.0f, false, calls);
+        REQUIRE(calls.size() == 1u);
+        CHECK(calls[0].index == 7u);
+    }
+    {
+        GPUDecal row = boxRow(kNormal | kEmission);
+        row.baseColorTex = 7u;
+        row.normalTex = 11u;
+        row.emissiveTex = 13u;
+        std::vector<RecordedCall> calls;
+        const DecalApplyResult r = run(row, 0.0f, true, calls);
+        REQUIRE(calls.size() == 3u);
+        CHECK(calls[0].index == 7u);
+        CHECK(calls[1].index == 11u);
+        CHECK(calls[2].index == 13u);
+        CHECK(r.shade.gradient.x == 0.0f);
+        CHECK(r.shade.gradient.y == 0.0f);
+        CHECK(r.shade.gradient.z == 0.0f);
+        CHECK(r.shade.axis.x == 0.0f);
+        CHECK(r.shade.axis.y == 0.0f);
+        CHECK(r.shade.axis.z == 0.0f);
+        CHECK(r.shade.emission.x == 0.0f);
+        CHECK(r.shade.emission.y == 0.0f);
+        CHECK(r.shade.emission.z == 0.0f);
+        CHECK(r.key == 0u);
+    }
+
+    // 10 000 random cases: no texture anywhere, so the constant path is the loop and the gradient is zero.
+    std::mt19937 rng = seededRng(44);
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f), coordinate(-1.0f, 1.0f);
+    std::uniform_int_distribution<u32> word(0u, 0xFFFFFFFFu), count(0u, 70u);
+    std::uniform_int_distribution<int> coin(0, 1);
+    std::size_t calls = 0;
+    const CountingFetch counting{&calls};
+    u32 differing = 0, gradientNonZero = 0;
+    for (u32 i = 0; i < 10000u; ++i) {
+        std::vector<GPUDecal> rows;
+        rows.reserve(DECAL_MAX);
+        for (u32 k = 0; k < DECAL_MAX; ++k) rows.push_back(randomRow(rng));
+        const DecalMaskPair mask{word(rng), word(rng)};
+        const u32 n = count(rng);
+        const DecalVec3 p{coordinate(rng), coordinate(rng), coordinate(rng)};
+        DecalSurface s{};
+        s.r = unit(rng);
+        s.g = unit(rng);
+        s.b = unit(rng);
+        s.roughness = unit(rng);
+        s.metallic = unit(rng);
+        s.occlusion = unit(rng);
+        const bool keyed = coin(rng) == 1;
+        DecalPositionGradients gr{};
+        gr.dPdx = {coordinate(rng), coordinate(rng), coordinate(rng)};
+        gr.dPdy = {coordinate(rng), coordinate(rng), coordinate(rng)};
+        gr.grazing = word(rng) & 1u;
+        const DecalApplyResult looped = decalApply(rows.data(), n, mask, p, s, keyed, gr, unit(rng) * 4.0f, counting);
+        const DecalApplyResult constant = decalApplyConstant(rows.data(), n, mask, p, s, keyed);
+        if (!sameSurfaceBits(looped.surface, constant.surface) || looped.applied != constant.applied || looped.key != constant.key) ++differing;
+        if (looped.shade.gradient.x != 0.0f || looped.shade.gradient.y != 0.0f || looped.shade.gradient.z != 0.0f) ++gradientNonZero;
+    }
+    CHECK(differing == 0u);
+    CHECK(calls == 0u);
+    CHECK(gradientNonZero == 0u);
+}
+
+// ---- T6 (red part): the rigs ---------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 40 T6: the decal bench lists 66 names, the twelve of ticket 40 last") {
+    const std::span<const std::string_view> names = DecalValidation::scenarios();
+    REQUIRE(names.size() == 66);
+}
