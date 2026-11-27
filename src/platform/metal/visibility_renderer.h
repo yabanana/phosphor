@@ -62,7 +62,7 @@ class VisibilityRenderer {
     [[nodiscard]] const std::array<u32, ExposureBins> &checkedHistogramLow() const { return checkedHistogramLow_; }
     [[nodiscard]] const std::array<u32, ExposureBins> &checkedHistogramHigh() const { return checkedHistogramHigh_; }
     void addPoseSnapshot(rg::RenderGraph &graph);
-    void resetGraphRefs() { poses_ = {}; composedColor_ = {}; }
+    void resetGraphRefs() { poses_ = {}; composedColor_ = {}; composedReactive_ = {}; }
     // environment: the scene's declared isotropic radiance, used by the F13
     // path (flag 16) for ambient fallbacks. Background: pixels without geometry.
     void prepareLighting(u32 flags, u32 sunIndex, std::array<float, 3> environment = {}, float sunAngularRadius = 0);
@@ -124,12 +124,13 @@ class VisibilityRenderer {
     // Post-lighting selection must never retarget the already-declared resolve
     // writes. Encode callbacks bind outputs_ after the whole graph is built.
     void replaceColor(rg::TextureRef value) { composedColor_=value; }
+    void replaceReactive(rg::TextureRef value) { composedReactive_ = value; } // F16 ticket 20a: the Transparency composite's "Reactive mask with transparents"
     [[nodiscard]] rg::TextureRef color() const { return composedColor_.valid() ? composedColor_ : outputs_[0]; }
     [[nodiscard]] rg::TextureRef visibility() const { return visibility_; }
     [[nodiscard]] rg::TextureRef normalRoughness() const { return outputs_[1]; }
     [[nodiscard]] rg::TextureRef diffuseAlbedo() const { return outputs_[2]; }
     [[nodiscard]] rg::TextureRef specularAlbedo() const { return outputs_[3]; }
-    [[nodiscard]] rg::TextureRef reactiveMask() const { return outputs_[5]; }
+    [[nodiscard]] rg::TextureRef reactiveMask() const { return composedReactive_.valid() ? composedReactive_ : outputs_[5]; } // F16 ticket 20a
     [[nodiscard]] rg::TextureRef depth() const { return depth_; }
     [[nodiscard]] rg::TextureRef motion() const { return outputs_[4]; }
     // F16 ticket 13a: the skip twin of the "Visibility overflow fallback" pipeline (transparent instances are not rasterised by this pass).
@@ -253,6 +254,7 @@ class VisibilityRenderer {
     std::array<pipe::PipelineHandle, VISIBILITY_CLASSES> resolve_{};
     rg::TextureRef visibility_, depth_;
     rg::TextureRef composedColor_;
+    rg::TextureRef composedReactive_; // F16 ticket 20a
     std::array<rg::TextureRef, 6> outputs_{};
     rg::BufferRef bins_;
     bool decalsApplied_ = false; // F16 ticket 38b1

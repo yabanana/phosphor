@@ -90,6 +90,18 @@ PHOSPHOR_OIT_FN float oitCompositeChannel(float in, float t, float c) {
     return v > 0.0f ? v : 0.0f;
 }
 
+/// F16 ticket 20a: the reactive mask of a pixel under blended coverage (decision 04, owner items B2 / B3).  `existing` is the incoming
+/// mask, `t` the accumulated transmittance (prod T of the rows; 1 where no row was written and where only additive rows were), `limit`
+/// GPUTransparencyParams::reactiveLimit.  MetalFX temporal (coverage false): max(existing, min(1 - t, limit)); MetalFX temporal
+/// denoised (coverage true): 1 where 1 - t > 0, else existing.  Selects only (no max / min call): the same bits in C++ and MSL.
+PHOSPHOR_OIT_FN float oitReactiveValue(float existing, float t, float limit, bool coverage) {
+    PHOSPHOR_FP_STRICT
+    const float covered = 1.0f - t;
+    const float capped  = covered < limit ? covered : limit;
+    const float raised  = coverage ? (covered > 0.0f ? 1.0f : 0.0f) : capped;
+    return raised > existing ? raised : existing;
+}
+
 } // namespace phosphor
 
 #undef PHOSPHOR_OIT_FN

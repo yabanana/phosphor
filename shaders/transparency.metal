@@ -5,11 +5,15 @@
 // then writes the next HDR version, and ONLY at pixels a row was written to (the accumulation is not the identity (0, 0, 0, 1)), so a
 // frame with the pass and no transparent draw keeps every bit of the incoming HDR.  The arithmetic is shared with the C++ doctests
 // (renderer/oit_composite_math.h).  No loop anywhere.  Bindings: the resolve reads GPUTransparencyParams at buffer(17) (TF_PARAMS); the
-// composite table has the HDR at texture(0) and the accumulation at texture(1) (TF_COMPOSITE_HDR, TF_COMPOSITE_ACC), no buffer.  The
-// pipelines carry function constant 28 = TRANSPARENCY_FRAGMENT, which no function here reads.
+// composite table has the HDR at texture(0) and the accumulation at texture(1) (TF_COMPOSITE_HDR, TF_COMPOSITE_ACC); since ticket 20a also
+// buffer(17) and texture(3) / texture(4) (below).  The pipelines carry function constant 28 = TRANSPARENCY_FRAGMENT, which no
+// function here reads.
 // F16 ticket 10: the resolve also counts the covered and the overflow-marked pixels of the frame into the frame slot's
 // counters at buffer(16) (TF_COUNTERS: one SIMD-group sum and at most two relaxed atomics per SIMD-group, helper lanes
 // excluded) and draws the overflow mask with --oit-debug overflow (renderer/oit_composite_math.h).
+// F16 ticket 20a: the composite table also binds GPUTransparencyParams at buffer(17) and the reactive mask in / out at texture(3) /
+// texture(4).  With TRANSPARENCY_PARAM_REACTIVE the composite writes "Reactive mask with transparents" at every pixel of the dispatch;
+// without it the kernel touches neither texture.
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/oit_layout.h"
@@ -22,7 +26,8 @@ using namespace phosphor;
 static_assert(sizeof(OitBlendingArray) == 48, "OitBlendingArray layout (OIT_EXPLICIT_BYTES)");
 static_assert(sizeof(GPUTransparencyParams) == 144, "GPUTransparencyParams layout (PHOSPHOR_STATIC_ASSERT is empty in MSL)");
 static_assert(TF_PARAMS == 17 && TF_COMPOSITE_HDR == 0 && TF_COMPOSITE_ACC == 1 && OIT_DEBUG_ROWS == 1u &&
-                  OIT_DEBUG_OVERFLOW == 2u && TF_COUNTERS == 16 && OIT_COUNTER_COVERED == 0u && OIT_COUNTER_OVERFLOW == 1u,
+                  OIT_DEBUG_OVERFLOW == 2u && TF_COUNTERS == 16 && OIT_COUNTER_COVERED == 0u && OIT_COUNTER_OVERFLOW == 1u &&
+                  TF_COMPOSITE_REACTIVE_IN == 3 && TF_COMPOSITE_REACTIVE_OUT == 4,
               "slots, debug modes and counter words (attribute slots are literals)");
 
 struct TransparencyFullscreenOut {
@@ -83,6 +88,9 @@ fragment half4 transparency_resolve_fs(OitBlendingArray ib [[imageblock_data]],
 
 kernel void transparency_composite(texture2d<float, access::read_write> hdr [[texture(0)]],
                                    texture2d<half, access::read> acc [[texture(1)]],
+                                   texture2d<float, access::read> reactiveIn [[texture(3)]],
+                                   texture2d<float, access::write> reactiveOut [[texture(4)]],
+                                   constant GPUTransparencyParams& params [[buffer(17)]],
                                    uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= hdr.get_width() || gid.y >= hdr.get_height() || gid.x >= acc.get_width() || gid.y >= acc.get_height())
         return;
@@ -91,6 +99,11 @@ kernel void transparency_composite(texture2d<float, access::read_write> hdr [[te
     const float g = float(c.g);
     const float b = float(c.b);
     const float t = float(c.a);
+    // F16 ticket 20a: the reactive mask with transparents, at every pixel while the flag is set (uncovered: t == 1 copies `existing`).
+    if ((params.flags & TRANSPARENCY_PARAM_REACTIVE) != 0u && gid.x < reactiveOut.get_width() && gid.y < reactiveOut.get_height()) {
+        const bool coverage = (params.flags & TRANSPARENCY_PARAM_REACTIVE_COVERAGE) != 0u;
+        reactiveOut.write(float4(oitReactiveValue(reactiveIn.read(gid).r, t, params.reactiveLimit, coverage), 0.0f, 0.0f, 0.0f), gid);
+    }
     if (oitCompositeIdentity(r, g, b, t)) return; // uncovered: no write, every bit of the incoming HDR kept
     const float4 v = hdr.read(gid);
     hdr.write(float4(oitCompositeChannel(v.r, t, r), oitCompositeChannel(v.g, t, g), oitCompositeChannel(v.b, t, b),

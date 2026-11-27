@@ -63,6 +63,13 @@ public:
     /// Declares the two passes on `hdr` and `depth`; returns the HDR to use from here on (the incoming one while not present).
     /// F16 ticket 09b: draw = the transparent draw's reads (TransparencyDrawRefs).
     rg::TextureRef addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth, const TransparencyDrawRefs& draw = {});
+    /// F16 ticket 20a: the composite raises the reactive mask this frame: present() and the frame's rule (TransparencyFrameParams::reactive,
+    /// stored by prepareFrame) is not Off.  The graph key needs no member: the rule is a launch constant or follows
+    /// MetalfxDenoise::version(), and presence is version().
+    [[nodiscard]] bool reactiveWritten() const { return present() && reactive_ != TransparencyReactive::Off; }
+    /// F16 ticket 20a: "Reactive mask with transparents" of the current graph (invalid when the composite does not write it); the lane
+    /// hands it to VisibilityRenderer::replaceReactive.
+    [[nodiscard]] rg::TextureRef reactiveOut() const { return reactiveOut_; }
 
     void fillReport(TransparencyReport& report) const { fill(report); }
     /// F16 ticket 09b: the MeshRenderer whose transparent list the pass draws (not owned; set once after construction).
@@ -171,6 +178,8 @@ private:
     MTL::GPUAddress                    paramsAddress_  = 0;
     u32                                regionWidth_ = 0, regionHeight_ = 0;
     rg::TextureRef                     hdrIn_, accumulation_;
+    rg::TextureRef                     reactiveIn_, reactiveOut_; // F16 ticket 20a: the composite's reactive mask in / out (current graph)
+    TransparencyReactive               reactive_ = TransparencyReactive::Off; // F16 ticket 20a: the frame's rule (prepareFrame)
     const MeshRenderer*                mesh_ = nullptr; // F16 ticket 09b
     MTL::DepthStencilState*            depthTest_ = nullptr; // F16 ticket 09b: GreaterEqual, no write; created by the first requestAll
     bool                               skipWarned_ = false; // F16 ticket 09b: the skipped-draw warning, once per episode
