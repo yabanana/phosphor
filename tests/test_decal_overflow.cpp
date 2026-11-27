@@ -26,7 +26,9 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -641,4 +643,99 @@ TEST_CASE("F16 38c O6: the toggle option is refused on a decal rig without a tog
     CHECK(error.find("--material-toggle-every") != std::string::npos);
     CHECK(transparencyToggleAccepted("decal-toggle", !DecalValidation::toggleTarget("decal-toggle").empty()));
     CHECK_FALSE(transparencyToggleAccepted("decal-toggle", false));
+}
+
+// ---- O7: source scans --------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string readSource(const std::string& relative) {
+    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+std::string trimmedLine(const std::string& line) {
+    const size_t first = line.find_first_not_of(" \t\r");
+    if (first == std::string::npos) return {};
+    const size_t last = line.find_last_not_of(" \t\r");
+    return line.substr(first, last - first + 1);
+}
+
+std::vector<std::string> trimmedLines(const std::string& text) {
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) lines.push_back(trimmedLine(line));
+    return lines;
+}
+
+size_t countOf(const std::string& text, const std::string& needle) {
+    size_t n = 0;
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
+    return n;
+}
+
+// The line without its `//` comment (no string literal of the scanned lines holds two slashes).
+std::string withoutLineComment(const std::string& line) {
+    const size_t at = line.find("//");
+    return trimmedLine(at == std::string::npos ? line : line.substr(0, at));
+}
+
+// Item 1's block, typed (trimmed lines, the opening line with its comment).
+const std::array<std::string, 7> kSiteBlock = {"#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38c: the decal inputs of SurfaceInput (decal module only)",
+                                               "if (kDecals != 0u) {",
+                                               "surface.pixel = uint2(in.position.xy);",
+                                               "surface.instanceSlot = in.instanceSlot;",
+                                               "surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));",
+                                               "}",
+                                               "#endif"};
+
+bool blockAt(const std::vector<std::string>& lines, size_t at) {
+    if (at + kSiteBlock.size() > lines.size()) return false;
+    for (size_t i = 0; i < kSiteBlock.size(); ++i)
+        if (lines[at + i] != kSiteBlock[i]) return false;
+    return true;
+}
+
+// forward_surface.inc: the block exactly three times, and the three statements (comments stripped) only inside the blocks.
+bool siteBlocksOk(const std::string& text) {
+    const std::vector<std::string> lines = trimmedLines(text);
+    size_t blocks = 0;
+    std::string outside;
+    for (size_t i = 0; i < lines.size();) {
+        if (blockAt(lines, i)) {
+            ++blocks;
+            i += kSiteBlock.size();
+            continue;
+        }
+        outside.append(withoutLineComment(lines[i]));
+        outside.push_back('\n');
+        ++i;
+    }
+    if (blocks != 3u) return false;
+    return countOf(outside, "surface.pixel =") == 0 && countOf(outside, "surface.instanceSlot =") == 0 && countOf(outside, "surface.geometricNormal =") == 0;
+}
+
+} // namespace
+
+TEST_CASE("F16 38c O7 (a): forward_surface.inc holds the three site blocks and no other site statement") {
+    const std::string text = readSource("shaders/forward_surface.inc");
+    REQUIRE_FALSE(text.empty());
+    CHECK(siteBlocksOk(text));
+    // The three statements, comments stripped, occur exactly three times each in the whole file.
+    std::string code;
+    for (const std::string& line : trimmedLines(text)) code.append(withoutLineComment(line)).push_back('\n');
+    CHECK(countOf(code, "surface.pixel =") == 3u);
+    CHECK(countOf(code, "surface.instanceSlot =") == 3u);
+    CHECK(countOf(code, "surface.geometricNormal =") == 3u);
+    // Canary: a fourth statement outside a block is rejected.
+    CHECK_FALSE(siteBlocksOk(text + "\n    surface.instanceSlot = in.instanceSlot;\n"));
+    // Canary: a block without its #endif is rejected.
+    const size_t endif = text.find("}\n#endif\n", text.find("PHOSPHOR_DECAL_MODULE // F16 ticket 38c"));
+    REQUIRE(endif != std::string::npos);
+    std::string broken = text;
+    broken.erase(endif + 2, std::string("#endif\n").size());
+    CHECK_FALSE(siteBlocksOk(broken));
 }
