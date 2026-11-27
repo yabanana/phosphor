@@ -318,7 +318,7 @@ TEST_CASE("F16 38b1: decalSitesReady needs every requested handle final") {
 
 namespace {
 
-constexpr u32 kShadingDecalBlocks = 4; // material_shading.h: 38b1's three, 42's ShadingResult member (40 changes this line)
+constexpr u32 kShadingDecalBlocks = 6; // material_shading.h: 38b1's three, 42's ShadingResult member, 40's normal and emission blocks
 constexpr u32 kResolveDecalBlocks = 4; // visibility_resolve.metal: 38b1's two sites, 42's guide line, 39's quad-derivative control
 
 std::string readSource(const std::string& relative) {
@@ -537,7 +537,8 @@ constexpr std::string_view kBlockHookInclude =
     "#endif";
 constexpr std::string_view kBlockHookCall =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
-    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);\n"
+    "    DecalShade decalShade = decalNoShade(); // F16 ticket 40: the decals' normal gradient and emission sums (zero without such a row)\n"
+    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);\n"
     "#endif";
 constexpr std::string_view kBlockSite =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal inputs of SurfaceInput (decal module only)\n"
@@ -585,6 +586,15 @@ constexpr std::string_view kBlockQuadControl =
     "            output[index] = guide;\n"
     "        }\n"
     "    }\n"
+    "#endif";
+constexpr std::string_view kBlockNormalStep =
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' volume gradient bends the shading normal after the material's (decal module only)\n"
+    "    if (kDecals != 0u) N = applyDecalNormal(decalShade, N0, N, (kDecals & DECALS_DEBUG_NORMAL_LERP) != 0u);\n"
+    "#endif";
+constexpr std::string_view kBlockEmission =
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' emission joins the colour, never the DI emission (decal module only)\n"
+    "    if (kDecals != 0u) out.color = applyDecalEmission(decalShade, out.color);\n"
+    "    if ((kDecals & DECALS_DEBUG_EMISSION_GUIDE) != 0u) out.emission = applyDecalEmission(decalShade, out.emission); // test only: E2's control\n"
     "#endif";
 
 // (a): the problems of a material_shading.h text; empty = fine.
@@ -725,7 +735,8 @@ TEST_CASE("F16 38b1: no build file or tool defines PHOSPHOR_DECAL_MODULE (the de
 
 TEST_CASE("F16 38b1: the scanners flag their canaries") {
     // (a): a block without its #endif; a kDecals line outside every block.
-    const std::string good = cat({"x\n", kBlockInclude, "\nv\n", kBlockShadingKey, "\ny\n", kBlockHookInclude, "\nz\n", kBlockHookCall, "\nw\n"});
+    const std::string good = cat({"x\n", kBlockInclude, "\nv\n", kBlockShadingKey, "\ny\n", kBlockHookInclude, "\nz\n", kBlockHookCall, "\nw\n", kBlockNormalStep, "\nq\n",
+                                  kBlockEmission, "\nr\n"});
     CHECK(shadingProblems(good).empty());
     const std::string unterminated = cat({"x\n#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal module only (shaders/material_passes_decals.metal)\n",
                                           "#include \"renderer/decal_apply.h\"\ny\n", kBlockHookInclude, "\nz\n", kBlockHookCall, "\n"});

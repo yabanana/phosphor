@@ -10,7 +10,8 @@
 // texture; never `mix`: p + (d - p) w is not exact at w = 1).  At w = 1 the products are p * 0 = +0 and d * 1 = d, so the sum is d bit for bit (also under any contraction:
 // fma(p, 0, d) = d), which is what the material path computes for a material carrying the same parameters (factor x 1.0).  Roughness
 // is re-clamped to [0.04, 1] and metallic to [0, 1] after each blend (as material_shading.h does for the base parameters); occlusion
-// and colour are not clamped.  The NORMAL and EMISSION channels change nothing here (ticket 40).
+// and colour are not clamped.  F16 ticket 40: the NORMAL and EMISSION rows are visited, sampled and summed into DecalApplyResult::shade by
+// decalShadeRow; they change no base parameter, do not count in `applied` and never key.
 //
 // A row is visited in ascending bit order of the tile mask (word 0 = rows 0-31, word 1 = rows 32-63), bounded by `count` and
 // DECAL_MAX; the first set bit at or beyond the bound ends the loop.  Ticket 41's slot test is decalSlotMask, applied by the hook to the tile mask
@@ -48,16 +49,24 @@ namespace phosphor {
 /// The channels this ticket applies (colour, roughness, metallic, occlusion).
 PHOSPHOR_GPU_CONSTANT u32 DECAL_APPLY_CHANNELS =
     DECAL_CHANNEL_BASE_COLOR | DECAL_CHANNEL_ROUGHNESS | DECAL_CHANNEL_METALLIC | DECAL_CHANNEL_OCCLUSION;
+/// F16 ticket 40: the channels a row is visited for: the four of DECAL_APPLY_CHANNELS, the normal and the emission.
+PHOSPHOR_GPU_CONSTANT u32 DECAL_VISIT_CHANNELS = DECAL_APPLY_CHANNELS | DECAL_CHANNEL_NORMAL | DECAL_CHANNEL_EMISSION;
 PHOSPHOR_GPU_CONSTANT float DECAL_ROUGHNESS_MIN = 0.04f;
 /// The base parameters a decal changes.
 struct DecalSurface {
     float r, g, b;
     float roughness, metallic, occlusion;
 };
+/// F16 ticket 40: what the row loop gives shadeSurface besides the base parameters: the summed volume gradient of the normal rows, the summed
+/// emission of the emission rows, and the summed projector axis of the normal rows (read only by the normal-lerp control).
+struct DecalShade {
+    DecalVec3 gradient, emission, axis;
+};
 struct DecalApplyResult {
     DecalSurface surface;
     u32          applied;
     u32          key; // F16 ticket 42: the pixel's decal history key (0: no keyed row)
+    DecalShade   shade; // F16 ticket 40: the normal and emission sums (decalShadeRow)
 };
 /// F16 ticket 39: one filtered texel, linear values (the sampler decodes sRGB).
 struct DecalTexel {
@@ -171,6 +180,114 @@ DECAL_APPLY_FN DecalSurface decalBlendRowTexel(const DECAL_APPLY_DEV GPUDecal& d
     if ((d.flags & DECAL_CHANNEL_OCCLUSION) != 0u) s.occlusion = s.occlusion * k + (d.occlusion * orm.r) * w;
     return s;
 }
+/// F16 ticket 40: (0.5, 0.5, 1, 1), the normal texel of a row without normal texture: tangent-space (0, 0, 1), no bend.
+DECAL_APPLY_FN DecalTexel decalFlatNormalTexel() {
+    PHOSPHOR_FP_STRICT
+    DecalTexel t;
+    t.r = 0.5f;
+    t.g = 0.5f;
+    t.b = 1.0f;
+    t.a = 1.0f;
+    return t;
+}
+/// F16 ticket 40: a DecalShade of zeros (no normal and no emission row).
+DECAL_APPLY_FN DecalShade decalNoShade() {
+    PHOSPHOR_FP_STRICT
+    DecalShade s;
+    s.gradient.x = 0.0f;
+    s.gradient.y = 0.0f;
+    s.gradient.z = 0.0f;
+    s.emission = s.gradient;
+    s.axis = s.gradient;
+    return s;
+}
+/// F16 ticket 40: row `d`'s share of the sums, with w = decalRowWeight(d, base) (decision 09: the decal alpha scales the gradient and the
+/// emission): with DECAL_CHANNEL_NORMAL, gradient += decalNormalGradient(2 normal.rgb - 1, d) x w and axis += decalAxis(d, 2) x w; with
+/// DECAL_CHANNEL_EMISSION, emission += (emissive x emission.rgb) x w.  A field of a channel the row does not carry is returned bit for bit.
+DECAL_APPLY_FN DecalShade decalShadeRow(const DECAL_APPLY_DEV GPUDecal& d, DecalShade s, DecalTexel base, DecalTexel normal, DecalTexel emission) {
+    PHOSPHOR_FP_STRICT
+    const float w = decalRowWeight(d, base);
+    if ((d.flags & DECAL_CHANNEL_NORMAL) != 0u) {
+        DecalVec3 tn;
+        tn.x = normal.r * 2.0f - 1.0f;
+        tn.y = normal.g * 2.0f - 1.0f;
+        tn.z = normal.b * 2.0f - 1.0f;
+        const DecalVec3 g = decalNormalGradient(tn, d);
+        const DecalVec3 z = decalAxis(d, 2u);
+        s.gradient.x = s.gradient.x + g.x * w;
+        s.gradient.y = s.gradient.y + g.y * w;
+        s.gradient.z = s.gradient.z + g.z * w;
+        s.axis.x = s.axis.x + z.x * w;
+        s.axis.y = s.axis.y + z.y * w;
+        s.axis.z = s.axis.z + z.z * w;
+    }
+    if ((d.flags & DECAL_CHANNEL_EMISSION) != 0u) {
+        s.emission.x = s.emission.x + (d.emissive[0] * emission.r) * w;
+        s.emission.y = s.emission.y + (d.emissive[1] * emission.g) * w;
+        s.emission.z = s.emission.z + (d.emissive[2] * emission.b) * w;
+    }
+    return s;
+}
+/// F16 ticket 40 (DEC-4): the receiver's shading normal `n` (unit, after the material's normal map) bent by the decals' summed volume gradient
+/// `g`: normalize(n / max(n . n0, DECAL_NORMAL_MIN_Z) + decalProjectGradient(g, n0)), n0 the unit shading normal before the material's map.
+/// n / (n . n0) = n0 + the material's own surface gradient whatever tangent frame built n (that frame is orthogonal to n0): the decal ADDS to
+/// the receiver's relief (decision 09).  `n` bit for bit when g is (0, 0, 0) or the sum has no length.
+DECAL_APPLY_FN DecalVec3 decalBendNormal(DecalVec3 n, DecalVec3 n0, DecalVec3 g) {
+    PHOSPHOR_FP_STRICT
+    if (g.x == 0.0f && g.y == 0.0f && g.z == 0.0f) return n;
+    const float c = decalDot(n, n0);
+    const float k = 1.0f / (c > DECAL_NORMAL_MIN_Z ? c : DECAL_NORMAL_MIN_Z);
+    const DecalVec3 t = decalProjectGradient(g, n0);
+    DecalVec3 v;
+    v.x = n.x * k + t.x;
+    v.y = n.y * k + t.y;
+    v.z = n.z * k + t.z;
+    const float len = PHOSPHOR_SQRT(decalDot(v, v));
+    if (!(len > 0.0f)) return n;
+    const float inv = 1.0f / len;
+    v.x = v.x * inv;
+    v.y = v.y * inv;
+    v.z = v.z * inv;
+    return v;
+}
+/// F16 ticket 40, test only (--debug-decals-corrupt normal-lerp, DECALS bit 8): the "blend with the projector direction" practice DEC-4's
+/// control must fail.  The decal's normal in world space t = normalize(s.gradient + s.axis) (one row: normalize(g.x X - g.y Y + Z), its
+/// tangent-space normal through the projector frame), mixed into `n` with w = min(|s.axis|, 1): normalize(n (1 - w) + t w).  `n` bit for bit
+/// when no normal row covers the pixel (s.axis zero).
+DECAL_APPLY_FN DecalVec3 decalLerpNormal(DecalVec3 n, DecalShade s) {
+    PHOSPHOR_FP_STRICT
+    const float a = PHOSPHOR_SQRT(decalDot(s.axis, s.axis));
+    if (!(a > 0.0f)) return n;
+    const float w = a < 1.0f ? a : 1.0f;
+    DecalVec3 t;
+    t.x = s.gradient.x + s.axis.x;
+    t.y = s.gradient.y + s.axis.y;
+    t.z = s.gradient.z + s.axis.z;
+    const float tl = PHOSPHOR_SQRT(decalDot(t, t));
+    if (!(tl > 0.0f)) return n;
+    const float ti = 1.0f / tl;
+    const float k = 1.0f - w;
+    DecalVec3 m;
+    m.x = n.x * k + (t.x * ti) * w;
+    m.y = n.y * k + (t.y * ti) * w;
+    m.z = n.z * k + (t.z * ti) * w;
+    const float ml = PHOSPHOR_SQRT(decalDot(m, m));
+    if (!(ml > 0.0f)) return n;
+    const float mi = 1.0f / ml;
+    m.x = m.x * mi;
+    m.y = m.y * mi;
+    m.z = m.z * mi;
+    return m;
+}
+/// F16 ticket 40 (DEC-7): `c` + `e` per channel (the decals' emission joins the colour); `c` bit for bit when `e` is (0, 0, 0).
+DECAL_APPLY_FN DecalVec3 decalAddEmission(DecalVec3 c, DecalVec3 e) {
+    PHOSPHOR_FP_STRICT
+    if (e.x == 0.0f && e.y == 0.0f && e.z == 0.0f) return c;
+    c.x = c.x + e.x;
+    c.y = c.y + e.y;
+    c.z = c.z + e.z;
+    return c;
+}
 /// F16 ticket 39: gradients that decalUvGradients maps to one box per pixel (grazing 1, everything else zero).
 DECAL_APPLY_FN DecalPositionGradients decalNoGradients() {
     PHOSPHOR_FP_STRICT
@@ -279,6 +396,9 @@ DECAL_APPLY_FN DecalMaskPair decalSlotMask(const DECAL_APPLY_DEV GPUDecal* rows,
 /// covering row that has one, the ORM texture only when the row has a roughness, metallic or occlusion channel; a row without texture
 /// uses the white texel and no fetch.  With `keyed`, every row that passed the box test with w = decalRowWeight > 0 (texture alpha
 /// included) folds decalRowKey(row, i) into `key` (decalKeyCombine, visit order); without it `key` stays 0.
+/// F16 ticket 40: a row with the normal or emission channel is visited too and its sums go to `shade` (decalShadeRow); they change no base
+/// parameter, do not count in `applied` and never key.  The normal texture is sampled only for a row with the normal channel, the emissive
+/// texture only for a row with the emission channel; without a texture the flat normal texel / the white texel and no fetch.
 template <typename Fetch>
 DECAL_APPLY_FN DecalApplyResult decalApply(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask, DecalVec3 worldPos, DecalSurface s,
                                            bool keyed, DecalPositionGradients g, float mipScale, DECAL_APPLY_THREAD const Fetch& fetch) {
@@ -287,6 +407,7 @@ DECAL_APPLY_FN DecalApplyResult decalApply(const DECAL_APPLY_DEV GPUDecal* rows,
     out.surface = s;
     out.applied = 0u;
     out.key = 0u;
+    out.shade = decalNoShade();
     const u32 n = count < DECAL_MAX ? count : DECAL_MAX;
     for (u32 word = 0u; word < DECAL_MASK_WORDS; ++word) {
         u32 bits = word == 0u ? mask.lo : mask.hi;
@@ -295,19 +416,27 @@ DECAL_APPLY_FN DecalApplyResult decalApply(const DECAL_APPLY_DEV GPUDecal* rows,
             bits &= bits - 1u;
             if (i >= n) return out;
             const DECAL_APPLY_DEV GPUDecal& row = rows[i];
-            if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue;
+            if ((row.flags & DECAL_VISIT_CHANNELS) == 0u) continue;
             const DecalVec3 local = decalLocal(row, worldPos);
             if (!decalInside(local)) continue;
             DecalTexel base = decalWhiteTexel();
             DecalTexel orm = decalWhiteTexel();
+            DecalTexel normal = decalFlatNormalTexel();
+            DecalTexel emission = decalWhiteTexel();
             const bool sampleOrm = row.ormTex != INVALID_TEXTURE_INDEX && (row.flags & DECAL_ORM_CHANNELS) != 0u;
-            if (row.baseColorTex != INVALID_TEXTURE_INDEX || sampleOrm) {
+            const bool sampleNormal = row.normalTex != INVALID_TEXTURE_INDEX && (row.flags & DECAL_CHANNEL_NORMAL) != 0u;
+            const bool sampleEmission = row.emissiveTex != INVALID_TEXTURE_INDEX && (row.flags & DECAL_CHANNEL_EMISSION) != 0u;
+            if (row.baseColorTex != INVALID_TEXTURE_INDEX || sampleOrm || sampleNormal || sampleEmission) {
                 const DecalUv uv = decalUv(local);
                 const DecalUvGradients dg = decalUvGradients(row, g, mipScale);
                 if (row.baseColorTex != INVALID_TEXTURE_INDEX) base = fetch.sample(row.baseColorTex, uv, dg.dx, dg.dy);
                 if (sampleOrm) orm = fetch.sample(row.ormTex, uv, dg.dx, dg.dy);
+                if (sampleNormal) normal = fetch.sample(row.normalTex, uv, dg.dx, dg.dy);
+                if (sampleEmission) emission = fetch.sample(row.emissiveTex, uv, dg.dx, dg.dy);
             }
             out.surface = decalBlendRowTexel(row, out.surface, base, orm);
+            out.shade = decalShadeRow(row, out.shade, base, normal, emission);
+            if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue; // F16 ticket 40: a normal / emission-only row neither counts nor keys
             ++out.applied;
             if (keyed && decalRowWeight(row, base) > 0.0f) out.key = decalKeyCombine(out.key, decalRowKey(row, i));
         }
@@ -316,6 +445,8 @@ DECAL_APPLY_FN DecalApplyResult decalApply(const DECAL_APPLY_DEV GPUDecal* rows,
 }
 /// The constant path (ticket 38b1): decalApply with the white fetch and no gradients.  A row without texture multiplies by the white
 /// texel's 1.0f, which is exact, so this is the old constant loop bit for bit (any index: the white fetch ignores it).
+/// F16 ticket 40: its white fetch hands a row with a normal texture the white texel (tangent-space (1, 1, 1)), so the constant path is the
+/// evidence of the surface, `applied` and key only (no shader calls it).
 DECAL_APPLY_FN DecalApplyResult decalApplyConstant(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask,
                                                    DecalVec3 worldPos, DecalSurface s, bool keyed = false) {
     PHOSPHOR_FP_STRICT
@@ -326,6 +457,8 @@ PHOSPHOR_STATIC_ASSERT(sizeof(DecalSurface) == 24, "DecalSurface: six floats");
 PHOSPHOR_STATIC_ASSERT(DECAL_ORM_CHANNELS == 28u, "roughness, metallic, occlusion");
 PHOSPHOR_STATIC_ASSERT(sizeof(DecalTexel) == 16, "DecalTexel: four floats");
 PHOSPHOR_STATIC_ASSERT(DECAL_APPLY_CHANNELS == 29u, "colour, roughness, metallic, occlusion");
+PHOSPHOR_STATIC_ASSERT(DECAL_VISIT_CHANNELS == 63u, "the six DECAL_CHANNEL_* bits");
+PHOSPHOR_STATIC_ASSERT(sizeof(DecalShade) == 36, "three DecalVec3");
 PHOSPHOR_STATIC_ASSERT(DECAL_MASK_WORDS == 2u, "two mask words: rows 0-31, 32-63");
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUDecal) == 128, "decalRowKey hashes the 32 words of a row");
 } // namespace phosphor

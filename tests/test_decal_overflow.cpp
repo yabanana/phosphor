@@ -399,7 +399,7 @@ TEST_CASE("F16 38c O4: no skip twin for the exact-decal stages, the unused forwa
 
 TEST_CASE("F16 38c O5: the decal bench lists decal-footprint-vc and decal-toggle after decal-clip") {
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54); // F16 tickets 39 / 41: its seven rigs and 41's eighteen follow decal-toggle
+    REQUIRE(names.size() == 66); // F16 tickets 39 / 41: its seven rigs and 41's eighteen follow decal-toggle; 40's twelve follow
     CHECK(names[27] == "decal-footprint-vc");
     CHECK(names[28] == "decal-toggle");
     for (const std::string_view name : {"decal-footprint-vc", "decal-toggle"}) {
@@ -489,7 +489,7 @@ TEST_CASE("F16 38c O5: the specs of decal-footprint-vc and decal-toggle") {
     CHECK(DecalValidation::spec("decal-toggle").toggleTarget == "decal entities");
     CHECK(DecalValidation::toggleTarget("decal-toggle") == "decal entities");
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54); // F16 tickets 39 / 41: its seven rigs and 41's eighteen follow decal-toggle
+    REQUIRE(names.size() == 66); // F16 tickets 39 / 41: its seven rigs and 41's eighteen follow decal-toggle; 40's twelve follow
     for (size_t i = 0; i < 27; ++i) {
         const std::string text(names[i]);
         CAPTURE(text);

@@ -558,7 +558,7 @@ TEST_CASE("F16 38b2: decalClassNoMarker accepts only 1, only where the decal mod
 
 TEST_CASE("F16 38b2: the decal bench lists the four feature rigs after the 22") {
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54); // F16 tickets 42 / 38c / 39 / 41: decal-clip, 38c's two rigs, 39's seven and 41's eighteen follow the four feature rigs
+    REQUIRE(names.size() == 66); // F16 tickets 42 / 38c / 39 / 41: decal-clip, 38c's two rigs, 39's seven and 41's eighteen follow the four feature rigs; 40's twelve follow
     CHECK(names[22] == "decal-features-unlit");
     CHECK(names[23] == "decal-features-unlit-ref");
     CHECK(names[24] == "decal-features-restir");
@@ -660,7 +660,7 @@ TEST_CASE("F16 38b2: the spec flags of the four feature rigs, and sphereClearcoa
         CHECK(spec.decals.size() == 1);
     }
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54); // F16 tickets 42 / 38c / 39 / 41: decal-clip, 38c's two rigs, 39's seven and 41's eighteen follow the four feature rigs
+    REQUIRE(names.size() == 66); // F16 tickets 42 / 38c / 39 / 41: decal-clip, 38c's two rigs, 39's seven and 41's eighteen follow the four feature rigs; 40's twelve follow
     for (size_t i = 0; i < 22; ++i) {
         const std::string name(names[i]);
         CAPTURE(name);

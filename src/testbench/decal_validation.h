@@ -66,6 +66,17 @@ namespace phosphor {
 //                     `-away` shifts every centre by (0, -50, 0).
 //   cost-decals/attached=1  cost-decals whose 64 decals are attached to the back wall (their transforms made local to it).
 //
+// F16 ticket 40 adds eight normal rigs and four emission rigs (the stage of 38b1; the mode suffix names the runner's mode only) and
+// `cost-decals/normal=1`.
+//   decal-normal-plane*   the floor as three patches at y = 0 (x in [-4, -1.3] plain, [-1.3, 1.3] with a constant normal map (140, 128, 250), [1.3, 4]
+//                         the same map with a per-slot rotation pi / 2 on the normal slot beside a white base-colour texture) and one decal
+//                         (centre (0, 0, 0.5), size (4, 2, 0.6), R_y(30) R_x(-90), normal channel only, TN, normalScale 1): `-half` opacity 0.5,
+//                         `-mirrored` scales each patch (-1, 1, 1), `-away` moves the decal by (0, -50, 0), `-rtrefl` is the runner's mode only.
+//   TN                    a 4 x 4 linear texture, every texel (164, 151, 247, 255).
+//   decal-normal-sphere*  a sphere of radius 1 at (0, 1.2, 0) (256 x 128) and one decal (centre (0, 1.2, 0), size 2.2, identity, TN), `-away`.
+//   decal-emission*       decal-footprint's decals with D1 (centre (0.3, 0, 0.4)) emission only (2, 1, 0.5); `-away` moves D1 alone by (0, -50, 0).
+//   cost-decals/normal=1  cost-decals with T1, T2 and TN bound on its 64 decals (bindless 4, 5, 6).
+//
 // SOURCE ONLY / NOT VERIFIED on a device until the runner has captured the rigs.
 
 /// One decal of a rig: the box (centre, size, rotation) and the component.
@@ -82,7 +93,7 @@ enum class DecalTextureSet : u8 { None, Procedural, White1x1 }; // Procedural = 
 /// A scenario with its optional `/bg=1` field resolved.
 struct DecalScenarioSpec {
     std::string      name;           // the full scenario string
-    std::string_view base;           // one of the 54 names
+    std::string_view base;           // one of the 66 names
     bool             bg = false;     // cost-decals/bg=1: no decal entities
     glm::vec3        cameraPosition{0.0f};
     glm::vec3        cameraTarget{0.0f};
@@ -111,6 +122,12 @@ struct DecalScenarioSpec {
     i32              reuseAtUpdate = -1;       // -orphan-reuse: the update call that creates the quad reusing the panel's EntityID
     bool             attachToWall = false;     // cost-decals/attached=1: the 64 decals attached to the back wall (local transforms)
     std::vector<u32> componentOrder;           // decal-order*: the order in which the DecalComponents are added (indices into decals); empty = with each entity
+    bool             normal = false; // F16 ticket 40: cost-decals/normal=1 (T1, T2 and TN on the 64 decals)
+    bool             decalNormalMap = false; // F16 ticket 40: TN (4 x 4 linear, every texel (164, 151, 247, 255)) on every decal's normal slot
+    bool             floorPatches = false; // F16 ticket 40: decal-normal-plane*: the floor as three patches (plain, normal map, normal map with a per-slot transform)
+    float            sphereRadius = 0.5f; // F16 ticket 40: 1 on decal-normal-sphere*
+    u32              sphereSlices = 128; // F16 ticket 40: 256 on decal-normal-sphere*
+    u32              sphereStacks = 64; // F16 ticket 40: 128 on decal-normal-sphere*
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
@@ -118,12 +135,12 @@ class DecalValidation final : public TestBench {
 public:
     /// `toggleEvery` > 0 (--material-toggle-every) only for a rig with a toggle target (std::invalid_argument otherwise).
     explicit DecalValidation(std::string scenario, u32 toggleEvery = 0);
-    /// The 54 names, plus `cost-decals/bg=1`, `cost-decals/tex=1` and `cost-decals/attached=1` (exactly one field, on no other rig).
+    /// The 66 names, plus `cost-decals/bg=1`, `cost-decals/tex=1`, `cost-decals/attached=1` and `cost-decals/normal=1` (exactly one field, on no other rig).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static DecalScenarioSpec spec(std::string_view scenario);
-    /// The environment the scenario declares: 0.5 for every cost-decals form (the bare rig, bg=1, tex=1, attached=1), else 0 (0 when unknown).
+    /// The environment the scenario declares: 0.5 for every cost-decals form (the bare rig, bg=1, tex=1, attached=1, normal=1), else 0 (0 when unknown).
     [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
     /// F16 ticket 38c: "decal entities" for decal-toggle, empty for every other or unknown name.
@@ -174,6 +191,9 @@ private:
     u32                   ormTexture_ = INVALID_TEXTURE_INDEX;  // F16 ticket 39
     EntityID              post_ = INVALID_ENTITY, attachTarget_ = INVALID_ENTITY;
     u32                   stageMaterial_ = 0, reuseMesh_ = 0; // F16 ticket 41
+    u32                   normalTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 40: TN
+    u32                   materialNormalTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 40: the patches' normal map
+    u32                   whiteTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 40: the rotated patch's plain base colour
 };
 
 } // namespace phosphor
