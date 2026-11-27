@@ -710,13 +710,13 @@ DrawGraph buildDrawGraph(rg::RenderGraph& g, const TransparencyPassState& state,
 
 // ===== D1: the unlit mesh pipeline descriptor =====================================================================================
 
-TEST_CASE("F16 09b D1: the unlit mesh pipeline descriptor") {
-    const pipe::PipelineDesc d = transparencyUnlitMeshDesc();
+TEST_CASE("F16 09b D1 (ticket 14a: lit replaces unlit): the transparent mesh pipeline descriptor") {
+    const pipe::PipelineDesc d = transparencyLitMeshDesc(0u);
     CHECK(d.kind == pipe::PipelineKind::Mesh);
-    CHECK(d.label == "Transparency unlit");
+    CHECK(d.label == "Transparency lit");
     CHECK(d.functions[0] == "transparency_object");
     CHECK(d.functions[1] == "transparency_mesh");
-    CHECK(d.functions[2] == "transparency_unlit_fs");
+    CHECK(d.functions[2] == "transparency_lit_fs");
     CHECK(d.mesh == pipe::MeshPipelineLimits{32, 128, 384, 32});
     CHECK(d.colorCount == 1u);
     CHECK(d.color[0].format == rg::Format::RGBA16Float);
@@ -724,9 +724,9 @@ TEST_CASE("F16 09b D1: the unlit mesh pipeline descriptor") {
     CHECK(d.constantCount == 1u);
     CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
     CHECK_FALSE(d.allowsFlexibleFallback(true));
-    CHECK(TRANSPARENCY_UNLIT_PIPELINE == 3u);
+    CHECK_FALSE(d.indirectCommandBuffers); // F16 ticket 14a: TRANSPARENCY_UNLIT_PIPELINE is gone (the lit pair is requested per union and bits)
     // Control (code under test): without the explicit sample length the pipeline is another one and may fall back.
-    pipe::PipelineDesc bare    = transparencyUnlitMeshDesc();
+    pipe::PipelineDesc bare    = transparencyLitMeshDesc(0u);
     bare.imageblockSampleLength = 0;
     CHECK(pipe::pipelineKey(bare) != pipe::pipelineKey(d));
     CHECK(bare.allowsFlexibleFallback(true));
@@ -795,7 +795,7 @@ TEST_CASE("F16 09b D4: the Transparency pass reads the scene data, the lists and
     CHECK(t.reads[3].usage == rg::Usage::ShaderRead);
     CHECK(t.reads[3].stages == rg::StageObject);
     CHECK(t.profileShaders == std::vector<std::string>{"transparency_clear_rows", "transparency_object", "transparency_mesh",
-                                                       "transparency_unlit_fs", "transparency_fullscreen_vs", "transparency_resolve_fs"});
+                                                       "transparency_lit_fs", "transparency_fullscreen_vs", "transparency_resolve_fs"});
     const u32 pRaster = c.position(static_cast<u32>(raster));
     CHECK(hasQueueBarrier(c, pRaster, rg::StageDispatch, rg::StageObject));
 
@@ -945,11 +945,11 @@ TEST_CASE("F16 09b D2: the parameter word carries the skew iteration count") {
 
 // ===== D1b: the request list ======================================================================================================
 
-TEST_CASE("F16 09b D1b: the unlit mesh pipeline is the fourth request") {
+TEST_CASE("F16 09b D1b (ticket 14a): the request list is 09a's three; the lit pair is requested per feature union and bits") {
     const std::vector<pipe::PipelineDesc> list = transparencyRequestList();
-    REQUIRE(list.size() == 5); // F16 ticket 13b appends transparencyIndexedDesc()
-    CHECK(pipe::pipelineKey(list[3]) == pipe::pipelineKey(transparencyUnlitMeshDesc()));
-    CHECK(pipe::pipelineKey(list[2]) != pipe::pipelineKey(transparencyUnlitMeshDesc()));
+    REQUIRE(list.size() == 3);
+    CHECK(pipe::pipelineKey(list[2]) == pipe::pipelineKey(transparencyCompositeDesc()));
+    CHECK(pipe::pipelineKey(list[2]) != pipe::pipelineKey(transparencyLitMeshDesc(0u)));
 }
 
 // ===== D5: the rules through the real SceneStore ==================================================================================
@@ -1321,8 +1321,8 @@ bool laneRefsOk(const std::string& code) {
            eachOnce(body, {"draw.sceneData=", "draw.frameLists=", "draw.hiz="});
 }
 
-const char* const DRAW_UNLIT_DECL  = "MTL::RenderPipelineState*unlit=pipelines_.render(handles_[TRANSPARENCY_UNLIT_PIPELINE]);";
-const char* const DRAW_UNLIT_STATE = "enc->setRenderPipelineState(unlit);";
+const char* const DRAW_UNLIT_DECL  = "MTL::RenderPipelineState*lit=pipelines_.render(litMeshHandle());"; // F16 ticket 14a: the lit pipeline
+const char* const DRAW_UNLIT_STATE = "enc->setRenderPipelineState(lit);";
 const char* const DRAW_VIEWPORT =
     "metal_state::setViewport(enc,MTL::Viewport{0.0,0.0,double(regionWidth_),double(regionHeight_),0.0,1.0});";
 const char* const DRAW_MESH = "enc->drawMeshThreadgroups(args,";
@@ -1381,7 +1381,7 @@ TEST_CASE("F16 09b2 D7 b': encodeTransparentDraws sets the unlit pipeline and th
     CHECK_FALSE(drawStateOk(damage(damage(code, DRAW_UNLIT_STATE, ""), restore, std::string(DRAW_UNLIT_STATE) + restore)));
     CHECK_FALSE(drawStateOk(damage(code, DRAW_MESH, "enc->setRenderPipelineState(pipelines_.render(handles_[1]));" + std::string(DRAW_MESH))));
     // Canary: the unlit declaration takes the clear pipeline's handle.
-    CHECK_FALSE(drawStateOk(damage(code, DRAW_UNLIT_DECL, "MTL::RenderPipelineState*unlit=pipelines_.render(handles_[0]);")));
+    CHECK_FALSE(drawStateOk(damage(code, DRAW_UNLIT_DECL, "MTL::RenderPipelineState*lit=pipelines_.render(handles_[0]);")));
     // Canaries: the region viewport removed, transposed, set after the draw, replaced before the draw (anchored on the depth
     // state: the same viewport text is the resolve's in encodeRaster).
     CHECK_FALSE(drawStateOk(damage(code, depth + DRAW_VIEWPORT, depth)));

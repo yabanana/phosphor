@@ -7,6 +7,7 @@
 #include "core/types.h"
 #include "diagnostics/bench_report.h"
 #include "pipeline/forward_variants.generated.h"
+#include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
@@ -25,9 +26,6 @@ namespace phosphor {
 
 /// 09a's clear, resolve and composite: the first entries of the request list (later tickets append theirs).
 inline constexpr u32 TRANSPARENCY_BASE_PIPELINES = 3;
-
-/// F16 ticket 09b: index of the unlit mesh pipeline (the transparent stream) in the request list, right after 09a's three.
-inline constexpr u32 TRANSPARENCY_UNLIT_PIPELINE = TRANSPARENCY_BASE_PIPELINES;
 
 /// F16 ticket 14a: the zero buffer the lit fragment's dummy buffer slots (TF_SHADOW .. TF_FOG_CELLS) are bound to: 1 KiB holds each
 /// parameter block a later ticket binds there.
@@ -70,39 +68,36 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return d;
 }
 
-/// F16 ticket 09b: the transparent stream (shaders/transparency_draw.metal): object + mesh + the unlit row-insertion
-/// fragment, the meshlet limits of the visibility raster pipelines, the accumulation output, the explicit imageblock
-/// (final-only, R20) and constant 28 = the frame's list bits | TRANSPARENCY_FRAGMENT (directive N6; F16 ticket 24: `listBits` is the
-/// frame's transparentListBits, TRANSPARENCY_BLEND without a routed instance: 9; bit 3 is added here).
-[[nodiscard]] inline pipe::PipelineDesc transparencyUnlitMeshDesc(u32 listBits = TRANSPARENCY_BLEND) {
+/// F16 ticket 14a: the transparent stream (09b's object and mesh stages, shaders/transparency_draw.metal) with the lit
+/// fragment (shaders/transparency_lit.metal): 09b's meshlet limits, the accumulation output, the explicit imageblock (final-only,
+/// R20), constant 28 = the frame's list bits | TRANSPARENCY_FRAGMENT (directive N6; ticket 24: `listBits` is the frame's
+/// transparentListBits, TRANSPARENCY_BLEND without a routed instance: 9), then MATERIAL_FEATURES = the scene's lobe union through
+/// withMaterialFeatures (union 0: no constant 22; the object stage is never renamed into the exact module).
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Mesh;
-    d.label     = "Transparency unlit";
-    d.functions = {"transparency_object", "transparency_mesh", "transparency_unlit_fs"};
+    d.label     = "Transparency lit";
+    d.functions = {"transparency_object", "transparency_mesh", "transparency_lit_fs"};
     d.mesh      = {MESHLET_OBJECT_GROUP, MESHLET_MESH_GROUP, MESHLET_PAYLOAD_BYTES, MESHLET_OBJECT_GROUP};
     d.output(0, rg::Format::RGBA16Float);
     d.imageblockSampleLength = OIT_SAMPLE_BYTES;
     d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits | TRANSPARENCY_FRAGMENT);
-    return d;
+    return pipe::forward::withMaterialFeatures(d, featureUnion & MATERIAL_FEATURES_ALL);
 }
 
-/// F16 ticket 13b: index of the indexed transparent draw's pipeline in the request list, right after 09b's unlit mesh one.
-inline constexpr u32 TRANSPARENCY_INDEXED_PIPELINE = TRANSPARENCY_UNLIT_PIPELINE + 1;
-
-/// F16 ticket 13b (OVF-1): the indexed transparent draw of the Transparency pass, executed from the F5 ICB (ICB commands
-/// inherit the pipeline: indirectCommandBuffers): transparency_vs (forward_vs's maths, keeps only transparent instances)
-/// and 09b's unlit row-insertion fragment, the accumulation output, the explicit imageblock (final-only, R20) and
-/// constant 28 = the frame's list bits | TRANSPARENCY_FRAGMENT (directive N6; F16 ticket 24: `listBits`, 9 without a routed instance).
-[[nodiscard]] inline pipe::PipelineDesc transparencyIndexedDesc(u32 listBits = TRANSPARENCY_BLEND) {
+/// F16 ticket 14a: 13b's indexed overflow draw (OVF-1) with the lit fragment: transparency_vs (forward_vs's maths, keeps only
+/// transparent instances) executed from the F5 ICB (ICB commands inherit the pipeline: indirectCommandBuffers), the accumulation
+/// output, the explicit imageblock (final-only, R20), constant 28 as the mesh pipeline's and the same lobe union.
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitIndexedDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Render;
-    d.label     = "Transparency indexed";
-    d.functions = {"transparency_vs", "transparency_unlit_fs", ""};
+    d.label     = "Transparency lit indexed";
+    d.functions = {"transparency_vs", "transparency_lit_fs", ""};
     d.output(0, rg::Format::RGBA16Float);
     d.indirectCommandBuffers = true;
     d.imageblockSampleLength = OIT_SAMPLE_BYTES;
     d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits | TRANSPARENCY_FRAGMENT);
-    return d;
+    return pipe::forward::withMaterialFeatures(d, featureUnion & MATERIAL_FEATURES_ALL);
 }
 
 /// F16 ticket 13b (R16, no double draw): whether the indexed overflow draw may run this frame.  A frame whose overflow skip
@@ -114,10 +109,11 @@ inline constexpr u32 TRANSPARENCY_INDEXED_PIPELINE = TRANSPARENCY_UNLIT_PIPELINE
     return !skip || control || fallbackServed;
 }
 
-/// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).
-[[nodiscard]] inline std::vector<pipe::PipelineDesc> transparencyRequestList(u32 listBits = TRANSPARENCY_BLEND) {
-    return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc(),
-            transparencyUnlitMeshDesc(listBits), transparencyIndexedDesc(listBits)}; // F16 ticket 13b appends the indexed draw; 24 the list bits
+/// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).  F16 ticket 14a:
+/// the lit draw pipelines depend on the scene's feature union and the frame's list bits and are requested per (union, bits) by
+/// TransparencyPasses::requestLit; 09a's three carry no list bits.
+[[nodiscard]] inline std::vector<pipe::PipelineDesc> transparencyRequestList() {
+    return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc()};
 }
 
 /// The facts of one frame.  effective: visibility path and --transparency on; blendedInstances: SceneStore::blendedInstanceCount()
@@ -172,13 +168,29 @@ struct TransparencyFrameParams {
     return p;
 }
 
-// F16 ticket 14a: inert stubs at the red commit (the real maths arrive with the portable step).
-[[nodiscard]] inline pipe::PipelineDesc transparencyLitMeshDesc(u32, u32 = TRANSPARENCY_BLEND) { return pipe::PipelineDesc{}; }
-[[nodiscard]] inline pipe::PipelineDesc transparencyLitIndexedDesc(u32, u32 = TRANSPARENCY_BLEND) { return pipe::PipelineDesc{}; }
-[[nodiscard]] inline GPUTransparencyParams transparencyLitParams(GPUTransparencyParams p, const TransparencyFrameParams&, u32) {
+/// F16 ticket 14a: the lit fragment's fields of the parameter word (02's offsets): lightLimit (84) = TRANSPARENT_LIGHT_LIMIT,
+/// sunIndex (88) = the sun's index in the bound light list, the TRANSPARENCY_PARAM_PHYSICAL_GI bit of flags (80), environment
+/// (96) and sunAngularRadius (128) as the resolve receives them.  Every other field is `p`'s.
+[[nodiscard]] inline GPUTransparencyParams transparencyLitParams(GPUTransparencyParams p, const TransparencyFrameParams& f,
+                                                                 u32 sunIndex) {
+    p.lightLimit       = TRANSPARENT_LIGHT_LIMIT;
+    p.sunIndex         = sunIndex;
+    p.flags           |= f.physicalGI ? TRANSPARENCY_PARAM_PHYSICAL_GI : 0u;
+    p.environment[0]   = f.environment[0];
+    p.environment[1]   = f.environment[1];
+    p.environment[2]   = f.environment[2];
+    p.sunAngularRadius = f.sunAngularRadius;
     return p;
 }
-[[nodiscard]] inline FrameConstants transparentFrameConstants(const FrameConstants&, u32) { return FrameConstants{}; }
+
+/// F16 ticket 14a: the FrameConstants the lit fragment reads with a selected light list: the scene renderer's uploaded record
+/// (SceneRenderer::frameConstantsData(), so every field it sets and every field later tickets append is carried) with lightCount
+/// replaced by the selected count.
+[[nodiscard]] inline FrameConstants transparentFrameConstants(const FrameConstants& sceneRecord, u32 lightCount) {
+    FrameConstants copy = sceneRecord;
+    copy.lightCount     = lightCount;
+    return copy;
+}
 
 /// R20 presence accounting.  `update` is called once per frame, before the graph key is built.
 class TransparencyPassState {
@@ -332,10 +344,10 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.counters.valid()) refs.counters = b.write(draw.counters, rg::Usage::ShaderWrite, rg::StageFragment);
             b.setProfileShaders("transparency_clear_rows,transparency_fullscreen_vs,transparency_resolve_fs");
             if (draw.frameLists.valid())
-                b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_unlit_fs,"
+                b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
                                     "transparency_fullscreen_vs,transparency_resolve_fs");
             if (draw.sceneLists.valid())
-                b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_unlit_fs,"
+                b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
                                     "transparency_vs,transparency_fullscreen_vs,transparency_resolve_fs");
         },
         std::move(raster));

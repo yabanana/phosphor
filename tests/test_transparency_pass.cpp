@@ -536,7 +536,7 @@ TEST_CASE("F16 09a C: the three pipeline descriptors") {
     CHECK(composite.constants[0] == constant28);
 
     const std::vector<pipe::PipelineDesc> list = transparencyRequestList();
-    REQUIRE(list.size() == 5); // F16 ticket 09b appends transparencyUnlitMeshDesc() (doctest D1b), 13b transparencyIndexedDesc()
+    REQUIRE(list.size() == 3); // F16 ticket 14a: the lit pair is requested per feature union and list bits by requestLit (doctest D1b)
     CHECK(pipe::pipelineKey(list[0]) == pipe::pipelineKey(clear));
     CHECK(pipe::pipelineKey(list[1]) == pipe::pipelineKey(resolve));
     CHECK(pipe::pipelineKey(list[2]) == pipe::pipelineKey(composite));

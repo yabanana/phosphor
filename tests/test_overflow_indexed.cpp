@@ -351,7 +351,7 @@ const char* const CW_RESTORE   = "enc->setFrontFacingWinding(MTL::WindingClockwi
 bool drawsBracketOk(const std::string& code) {
     const std::string body = bodyAfter(code, DRAWS_HEAD);
     if (body.empty() || countOf(code, INDEXED_CALL) != 1 || countOf(code, "executeCommandsInBuffer") != 0) return false;
-    return inOrderOnce(body, {"if(!indexedEveryFrame_){enc->setRenderPipelineState(unlit);", "enc->drawMeshThreadgroups(args,",
+    return inOrderOnce(body, {"if(!indexedEveryFrame_){enc->setRenderPipelineState(lit);", "enc->drawMeshThreadgroups(args,",
                               INDEXED_CALL, CW_RESTORE});
 }
 
@@ -360,7 +360,7 @@ bool readinessOk(const std::string& code) {
     const std::string indexed = bodyAfter(code, "boolTransparencyPasses::indexedReady()const{");
     if (ready.empty() || indexed.empty() || !endsWith(ready, "&&indexedReady();")) return false;
     return indexed.find("scene_->icbReady(indexedEveryFrame_)") != std::string::npos &&
-           indexed.find("handles_[TRANSPARENCY_INDEXED_PIPELINE]") != std::string::npos &&
+           indexed.find("litIndexedHandle()") != std::string::npos && // F16 ticket 14a: the drawn lit pair's indexed pipeline
            indexed.find("returnpipelines_.isFinal(h)&&pipelines_.render(h)!=nullptr;") != std::string::npos;
 }
 
@@ -487,11 +487,11 @@ bool laneS7Ok(const std::string& code) {
 // ===== I1: the indexed pipeline descriptor ========================================================================================
 
 TEST_CASE("F16 13b I1: the indexed pipeline descriptor and its request") {
-    const pipe::PipelineDesc d = transparencyIndexedDesc();
+    const pipe::PipelineDesc d = transparencyLitIndexedDesc(0u); // F16 ticket 14a: the lit fragment replaces the unlit one
     CHECK(d.kind == pipe::PipelineKind::Render);
-    CHECK(d.label == "Transparency indexed");
+    CHECK(d.label == "Transparency lit indexed");
     CHECK(d.functions[0] == "transparency_vs");
-    CHECK(d.functions[1] == "transparency_unlit_fs");
+    CHECK(d.functions[1] == "transparency_lit_fs");
     CHECK(d.functions[2] == "");
     CHECK(d.indirectCommandBuffers);
     CHECK(d.colorCount == 1u);
@@ -501,18 +501,18 @@ TEST_CASE("F16 13b I1: the indexed pipeline descriptor and its request") {
     CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
     CHECK(d.mesh == pipe::MeshPipelineLimits{});
     CHECK_FALSE(d.allowsFlexibleFallback(true));
-    CHECK(TRANSPARENCY_INDEXED_PIPELINE == 4u);
+    CHECK(pipe::pipelineKey(d) != pipe::pipelineKey(transparencyLitMeshDesc(0u))); // F16 ticket 14a: two pipelines of one lit pair
     const std::vector<pipe::PipelineDesc> list = transparencyRequestList();
-    REQUIRE(list.size() == 5);
-    CHECK(pipe::pipelineKey(list[4]) == pipe::pipelineKey(transparencyIndexedDesc()));
-    CHECK(pipe::pipelineKey(list[3]) == pipe::pipelineKey(transparencyUnlitMeshDesc()));
+    REQUIRE(list.size() == 3); // F16 ticket 14a: the lit pair is requested per feature union and list bits by requestLit
+    for (const pipe::PipelineDesc& entry : list) CHECK(pipe::pipelineKey(entry) != pipe::pipelineKey(d));
+    CHECK(pipe::pipelineKey(list[2]) == pipe::pipelineKey(transparencyCompositeDesc()));
     // OVF-1's same-fragment argument: the indexed draw's fragment is the meshlet draw's.
-    CHECK(transparencyIndexedDesc().functions[1] == transparencyUnlitMeshDesc().functions[2]);
+    CHECK(transparencyLitIndexedDesc(0u).functions[1] == transparencyLitMeshDesc(0u).functions[2]);
     // Control (code under test): without the ICB flag the key differs ('|icb'); without the sample length a flexible fallback is allowed.
-    pipe::PipelineDesc noIcb = transparencyIndexedDesc();
+    pipe::PipelineDesc noIcb = transparencyLitIndexedDesc(0u);
     noIcb.indirectCommandBuffers = false;
     CHECK(pipe::pipelineKey(noIcb) != pipe::pipelineKey(d));
-    pipe::PipelineDesc bare = transparencyIndexedDesc();
+    pipe::PipelineDesc bare = transparencyLitIndexedDesc(0u);
     bare.imageblockSampleLength = 0;
     CHECK(bare.allowsFlexibleFallback(true));
 }
@@ -589,7 +589,7 @@ TEST_CASE("F16 13b I3: the Transparency pass reads the scene frame lists at the 
         CHECK(t.reads[4].usage == rg::Usage::IndirectArgs);
         CHECK(t.reads[4].stages == rg::StageVertex);
         CHECK(t.profileShaders == std::vector<std::string>{"transparency_clear_rows", "transparency_object", "transparency_mesh",
-                                                           "transparency_unlit_fs", "transparency_vs", "transparency_fullscreen_vs",
+                                                           "transparency_lit_fs", "transparency_vs", "transparency_fullscreen_vs",
                                                            "transparency_resolve_fs"});
         const u32 pRaster = c.position(static_cast<u32>(raster));
         // F5 rule, spike S5: "Draw build" (compute) -> the ICB consumer waits at the Vertex stage.
@@ -610,7 +610,7 @@ TEST_CASE("F16 13b I3: the Transparency pass reads the scene frame lists at the 
             if (a.resource == s.sceneLists.resource) readsSceneLists = true;
         CHECK_FALSE(readsSceneLists);
         CHECK(t.profileShaders == std::vector<std::string>{"transparency_clear_rows", "transparency_object", "transparency_mesh",
-                                                           "transparency_unlit_fs", "transparency_fullscreen_vs",
+                                                           "transparency_lit_fs", "transparency_fullscreen_vs",
                                                            "transparency_resolve_fs"});
     }
 }
