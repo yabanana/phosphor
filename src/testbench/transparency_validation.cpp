@@ -6,6 +6,7 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 #include "scene/texture_manager.h"
+#include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -18,6 +19,14 @@ namespace {
 constexpr std::array<std::string_view, 10> kAll{"oit-backdrop", "oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4",
                                                 "oit-planes-6", "oit-planes-8",  "oit-quads",    "oit-absorbers", "oit-occluded"};
 constexpr std::string_view kTestEnvironmentRig = "oit-test-environment";
+// F16 ticket 14a: the lit rigs (bases outside the ten; mirrored by tools/f16_keys/14a.py).
+constexpr std::array<std::string_view, 6> kLit{"lit-grid-opaque", "lit-grid-alpha1", "lit-grid-half", "lit-limit-12", "lit-limit-8ref", "lit-limit-7ref"};
+// Metallic per grid row and roughness per grid column of the lit-grid rigs; the hue k / 12 colours of lit-limit's point lights.
+constexpr std::array<float, 5> kLitMetallic{0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+constexpr std::array<float, 7> kLitRoughness{0.1f, 0.2f, 0.35f, 0.5f, 0.7f, 0.85f, 1.0f};
+constexpr std::array<std::array<float, 3>, 12> kLitHue{{{1.0f, 0.0f, 0.0f}, {1.0f, 0.5f, 0.0f}, {1.0f, 1.0f, 0.0f}, {0.5f, 1.0f, 0.0f},
+                                                        {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f, 0.5f}, {0.0f, 1.0f, 1.0f}, {0.0f, 0.5f, 1.0f},
+                                                        {0.0f, 0.0f, 1.0f}, {0.5f, 0.0f, 1.0f}, {1.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.5f}}};
 
 // Test seam of ScopedTestEnvironment (single threaded by contract).
 bool  g_testEnvironment = false;
@@ -69,6 +78,23 @@ std::string_view routeStable(std::string_view base) {
                                         TransparencyValidation::RouteMixed, TransparencyValidation::RouteToggle})
         if (name == base) return name;
     return {};
+}
+
+// F16 ticket 14a: the stable view of a lit rig name, empty when `base` is not one.
+std::string_view litStable(std::string_view base) {
+    for (const std::string_view name : kLit)
+        if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 14a: the direction a directional or spot light travels is local -Z of its transform (glass_receiver_validation.cpp's helper).
+glm::quat orientLight(glm::vec3 towardLight) {
+    const glm::vec3 direction = -glm::normalize(towardLight);
+    const glm::vec3 forward(0.0f, 0.0f, -1.0f);
+    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
+    if (cosine > 0.999999f) return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    if (cosine < -0.999999f) return glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
 }
 
 // F16 ticket 11: the N of /n=N -- decimal digits without a leading zero, 1 ... TransparencyValidation::LatticeQuadMax.
@@ -123,6 +149,16 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (const std::string_view litBase = litStable(base); !litBase.empty()) {
+        // F16 ticket 14a: the lit rigs take `/bg=1` (lit-grid-half only, at most once) and nothing else.
+        out.base = litBase;
+        if (slash != std::string_view::npos) {
+            if (scenario.substr(slash + 1) != "bg=1" || litBase != "lit-grid-half") return out;
+            out.bg = true;
+        }
+        out.ok = true;
+        return out;
+    }
     if (std::find(kAll.begin(), kAll.end(), base) == kAll.end()) return out;
     for (std::string_view name : kAll)
         if (name == base) out.base = name; // the stable view
@@ -166,6 +202,7 @@ Parsed parse(std::string_view scenario) {
 std::string_view stableBase(std::string_view base) {
     if (base == TransparencyValidation::PyramidRig) return TransparencyValidation::PyramidRig;
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
+    if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
     for (std::string_view name : kAll)
         if (name == base) return name;
     return kAll[0];
@@ -226,6 +263,22 @@ u32 addRouteMaterial(GpuScene& scene, const std::string& name, bool doubleSided,
     return index;
 }
 
+// F16 ticket 14a: a lit, single-sided library material through the description route (the placeholder record first, as addRouteMaterial).
+u32 addLitMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, float alpha, float metallic, float roughness, bool blend) {
+    MaterialDescription d;
+    d.base.baseColor = {colour.x, colour.y, colour.z, alpha};
+    d.base.metallic = metallic;
+    d.base.roughness = roughness;
+    d.base.doubleSided = false;
+    d.base.unlit = false;
+    d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -258,6 +311,7 @@ TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder or
 
 bool TransparencyValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
 std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
+std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
 
 TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
@@ -288,6 +342,15 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.mirror      = p.mirror;
         s.environment = RouteEnvironment;
         if (route == RouteToggle) s.toggleTarget = RouteToggleTarget;
+    }
+    if (!litStable(p.base).empty()) { // F16 ticket 14a
+        const bool grid = p.base.rfind("lit-grid-", 0) == 0;
+        s.lit      = grid ? TransparencyScenarioSpec::Lit::Grid : TransparencyScenarioSpec::Lit::Limit;
+        s.litBlend = p.base != "lit-grid-opaque";
+        s.litAlpha = p.base == "lit-grid-half" ? 0.5f : 1.0f;
+        if (p.base == "lit-limit-12") s.litLights = 12;
+        if (p.base == "lit-limit-8ref") s.litLights = 8;
+        if (p.base == "lit-limit-7ref") s.litLights = 7;
     }
     if (p.light) {
         MaterialPointLight light;
@@ -407,7 +470,7 @@ glm::vec3 TransparencyValidation::backdropColour(u32 column, u32 row) {
 }
 
 void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!blended_.empty() || !backdrop_.empty() || !route_.empty() || occluder_ != INVALID_ENTITY || light_ != INVALID_ENTITY)
+    if (!blended_.empty() || !backdrop_.empty() || !route_.empty() || !lit_.empty() || occluder_ != INVALID_ENTITY || light_ != INVALID_ENTITY)
         throw std::logic_error("Transparency fixture already set up");
     textures.createDefaultTextures(); // idempotent; the materials reference none of them
     const TransparencyScenarioSpec s = spec(scenario_);
@@ -508,6 +571,73 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         }
         return;
     }
+    if (s.lit != TransparencyScenarioSpec::Lit::None) {
+        // F16 ticket 14a: the lit rigs.  Instances first (no light takes a SceneStore slot), then the lights, in the brief's order.
+        auto litInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            transform.scale = scale;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle = mesh;
+            mi.materialIndex = material;
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            into.push_back(e);
+        };
+        auto litLight = [&](LightType type, glm::vec3 position, glm::quat rotation, glm::vec3 colour, float intensity, float range, float inner,
+                            float outer) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = rotation;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform));
+            LightComponent light;
+            light.type = type;
+            light.color = colour;
+            light.intensity = intensity;
+            light.range = range;
+            light.innerConeAngle = inner;
+            light.outerConeAngle = outer;
+            ecs.addComponent(e, LightComponent(light));
+            lit_.push_back(e);
+        };
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        if (s.lit == TransparencyScenarioSpec::Lit::Grid) {
+            if (!s.bg) {
+                const MeshData sphereMesh = ProceduralMeshes::generateSphere(MaterialValidation::SphereRadius, MaterialValidation::SphereSlices,
+                                                                              MaterialValidation::SphereStacks);
+                const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+                for (u32 row = 0; row < 5; ++row)
+                    for (u32 column = 0; column < 7; ++column) {
+                        const u32 material = addLitMaterial(scene, "lit-sphere-" + std::to_string(row) + "-" + std::to_string(column),
+                                                            glm::vec3(0.8f, 0.35f, 0.15f), s.litAlpha, kLitMetallic[row], kLitRoughness[column], s.litBlend);
+                        litInstance(sphere, {-3.0f + float(column), float(row), 0.0f}, glm::vec3(1.0f), material, s.litBlend ? blended_ : lit_);
+                    }
+            }
+            const u32 backPlane = addLitMaterial(scene, "lit-back-plane", glm::vec3(LitBackPlaneAlbedo), 1.0f, 0.0f, 1.0f, false);
+            litInstance(mesh_, {0.0f, LitGridCameraY, LitBackPlaneZ}, {LitBackPlaneWidth, LitBackPlaneHeight, 1.0f}, backPlane, lit_);
+            litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(-0.8f, 0.35f, -0.3f))), glm::vec3(1.0f), 3.0f, 10.0f,
+                     0.0f, 0.7854f);
+            litLight(LightType::Point, {-2.0f, 2.0f, 3.0f}, identity, {1.0f, 0.8f, 0.6f}, 20.0f, 12.0f, 0.0f, 0.7854f);
+            litLight(LightType::Point, {2.5f, 3.5f, 2.5f}, identity, {0.6f, 0.8f, 1.0f}, 20.0f, 12.0f, 0.0f, 0.7854f);
+            litLight(LightType::Spot, {0.0f, 5.0f, 3.0f}, orientLight({0.0f, 3.0f, 3.0f}), glm::vec3(1.0f), 40.0f, 15.0f, glm::radians(20.0f),
+                     glm::radians(30.0f));
+        } else {
+            const u32 pane = addLitMaterial(scene, "lit-pane", glm::vec3(LitPaneAlbedo), 1.0f, 0.0f, LitPaneRoughness, true);
+            litInstance(mesh_, {0.0f, LitPaneY, 0.0f}, {LitPaneSide, LitPaneSide, 1.0f}, pane, blended_);
+            for (u32 k = 0; k < s.litLights; ++k)
+                litLight(LightType::Point, {(k % 2 == 1 ? -1.0f : 1.0f) * 0.3f * float(k + 1), LitPaneY, 1.0f}, identity,
+                         {kLitHue[k][0], kLitHue[k][1], kLitHue[k][2]}, LitLimitIntensity, LitLimitRange, 0.0f, 0.7854f);
+        }
+        return;
+    }
     // Opaque backdrop: 44 x 24 cells of 0.4 m centred on (0, 1) at z = -3, two checker colours (unlit; lit with /light=1).
     const u32 materialA = addLibraryMaterial(scene, "oit-backdrop-a", backdropColour(0, 0), 1.0f, s.light, false);
     const u32 materialB = addLibraryMaterial(scene, "oit-backdrop-b", backdropColour(1, 0), 1.0f, s.light, false);
@@ -587,6 +717,8 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : backdrop_) ecs.destroyEntity(e);
     for (EntityID e : route_) ecs.destroyEntity(e); // F16 ticket 24
     route_.clear();
+    for (EntityID e : lit_) ecs.destroyEntity(e); // F16 ticket 14a
+    lit_.clear();
     if (occluder_ != INVALID_ENTITY) ecs.destroyEntity(occluder_);
     if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
     blended_.clear();
@@ -596,6 +728,10 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
 }
 
 CameraSetup TransparencyValidation::getDefaultCamera() const {
+    if (const TransparencyScenarioSpec::Lit lit = spec(scenario_).lit; lit != TransparencyScenarioSpec::Lit::None) { // F16 ticket 14a
+        if (lit == TransparencyScenarioSpec::Lit::Grid) return {{0.0f, LitGridCameraY, LitGridCameraZ}, {0.0f, LitGridCameraY, 0.0f}, LitGridCameraZ, false};
+        return {{0.0f, LitPaneY, LitPaneCameraZ}, {0.0f, LitPaneY, 0.0f}, LitPaneCameraZ, false};
+    }
     if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }

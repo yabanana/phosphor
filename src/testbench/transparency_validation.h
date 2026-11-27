@@ -60,6 +60,11 @@ struct TransparencyScenarioSpec {
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
+    enum class Lit { None, Grid, Limit };
+    Lit  lit = Lit::None;        // F16 ticket 14a: the lit rigs (lit-grid-*: sphere grid; lit-limit-N: one pane and N point lights)
+    float litAlpha = 1.0f;       // the grid spheres' base alpha
+    bool litBlend = false;       // the grid spheres and the pane are blended (false: lit-grid-opaque)
+    u32  litLights = 0;          // lit-limit-N: N point lights
     float planeHalfExtent = 20.0f;
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
@@ -75,6 +80,9 @@ public:
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     /// The ten names (never the test environment rig).
     [[nodiscard]] static std::span<const std::string_view> scenarios();
+    /// F16 ticket 14a: the six lit rigs (lit-grid-opaque, lit-grid-alpha1, lit-grid-half, lit-limit-12, lit-limit-8ref, lit-limit-7ref),
+    /// bases like pyr-checker: valid scenarios, not among the ten.
+    [[nodiscard]] static std::span<const std::string_view> litScenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static TransparencyScenarioSpec spec(std::string_view scenario);
     /// Radiance of the scene's declared isotropic environment (0 for an unknown scenario).
@@ -173,11 +181,20 @@ public:
     static constexpr float RouteMixedPaneY = 2.3f, RouteMixedAlpha = 0.5f;
     static constexpr std::string_view RouteToggleTarget = "route-toggle pane entity material";
 
+    // F16 ticket 14a: the lit rigs.  lit-grid-*: the 7 x 5 sphere grid of the material bench (radius MaterialValidation::SphereRadius,
+    // spacing 1 m) from (0, LitGridCameraY, LitGridCameraZ) in front of a back plane at LitBackPlaneZ; lit-limit-N: one blended pane
+    // seen from (0, LitPaneY, LitPaneCameraZ) with N point lights.
+    static constexpr float LitGridCameraY = 2.0f, LitGridCameraZ = 5.5f;
+    static constexpr float LitBackPlaneZ = -2.0f, LitBackPlaneWidth = 18.0f, LitBackPlaneHeight = 10.0f, LitBackPlaneAlbedo = 0.2f;
+    static constexpr float LitPaneY = 1.5f, LitPaneSide = 3.0f, LitPaneCameraZ = 4.0f, LitPaneAlbedo = 0.8f, LitPaneRoughness = 0.5f;
+    static constexpr float LitLimitIntensity = 5.0f, LitLimitRange = 10.0f;
+
 private:
     std::string scenario_, name_;
     OitOrder order_;
     std::vector<EntityID> blended_, backdrop_;
     std::vector<EntityID> route_;
+    std::vector<EntityID> lit_; // F16 ticket 14a: the lit rigs' entities that are not in blended_ (back plane, opaque spheres, lights)
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
     std::vector<u32> listing_;
