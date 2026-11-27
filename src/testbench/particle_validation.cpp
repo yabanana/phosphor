@@ -38,12 +38,13 @@ struct Parsed {
     bool collide = false, mirror = false, onscreen = false;
     bool pause = false;
     bool orbit = false;
+    bool imageLate = false; // F16 ticket 33b: /late=1 on the image rigs
 };
 
 // `name[/key=value...]`: `bg=1` and `n=1048576` on particles-budget only, each at most once, not both; `pause=1` on particles-pool only,
 // at most once (ticket 31b).
 // `orbit=1` on particles-pool only, at most once, combinable with `pause=1` (ticket 32).
-// The two image rigs of ticket 33a take no field.
+// The two image rigs of ticket 33a take one field, `late=1` (ticket 33b: the emitters created at frame 60), at most once.
 Parsed parse(std::string_view scenario) {
     Parsed out;
     const size_t slash = scenario.find('/');
@@ -55,6 +56,7 @@ Parsed parse(std::string_view scenario) {
     out.base = it != kAll.end() ? *it : jt != kCollision.end() ? *jt : *kt; // the stable view
     bool seenBg = false, seenN = false, seenPause = false;
     bool seenOrbit = false;
+    bool seenLate = false; // F16 ticket 33b
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
     bool seenCollide = false, seenMirror = false, seenOnscreen = false;
     while (slash != std::string_view::npos) {
@@ -84,6 +86,9 @@ Parsed parse(std::string_view scenario) {
         } else if (key == "onscreen" && out.base == "particles-bounce-offscreen") {
             if (seenOnscreen || value != "1") return out;
             seenOnscreen = out.onscreen = true;
+        } else if (key == "late" && kt != kImage.end()) { // F16 ticket 33b: particles-image-late
+            if (seenLate || value != "1") return out;
+            seenLate = out.imageLate = true;
         } else {
             return out;
         }
@@ -330,6 +335,7 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
         // Ticket 33a: static particles in front of the backdrop of particles-budget, under its camera.
         s.capacity = kPoolCapacity;
         s.emitters = imageEmitters(p.base == "particles-image-dense");
+        if (p.imageLate) s.createFrame = ImageLateFrame; // F16 ticket 33b: the emitters are created at frame 60 (ticket 34's mechanism)
         s.cameraPosition = {0.0f, 1.5f, 6.0f};
         s.cameraTarget = {0.0f, 1.5f, 0.0f};
         s.backdrop = true;

@@ -82,6 +82,7 @@ struct TransparencyScenarioSpec {
     u32  partialBursts = 0;  // BurstCount; 0 with /bursts=0 or /bg=1; BurstCount + 1 with /over=1
     bool partialFar = false; // false with /no-far=1 or /bg=1
     bool partialNear = false; // false with /bg=1
+    bool partialParticles = false; // F16 ticket 33b: /particles=1 adds 31a's particles-budget emitter (the particles-cap rig)
 };
 
 class TransparencyValidation final : public TestBench {

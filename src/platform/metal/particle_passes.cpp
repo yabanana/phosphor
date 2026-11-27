@@ -11,6 +11,8 @@
 #include "renderer/particle_check.h"
 #include "renderer/particle_collide.h"
 #include "renderer/particle_collision_rules.h"
+#include "renderer/particle_draw_layout.h" // F16 ticket 33b
+#include "renderer/particle_draw_rules.h"  // F16 ticket 33b
 #include "renderer/particle_layout.h"
 #include "renderer/particle_order_math.h"
 #include "renderer/particle_order_reference.h"
@@ -74,6 +76,11 @@ struct ParticlePasses::Impl {
     bool                                                     orderRanLast = false;
     rg::BufferRef                                            orderRef{};
     MTL::Buffer*                                             orderCheck = nullptr; // ticket 32
+    // F16 ticket 33b: "Particle draw arguments" and its kernel (renderer/particle_draw_layout.h).
+    pipe::PipelineHandle                                     drawArgs = pipe::INVALID_PIPELINE;
+    std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> drawTables{};
+    u64                                                      drawOffset = 0; // bytes, in "Particle order lists"
+    MTL::GPUAddress                                          drawPool = 0;   // the pool this frame's step writes
 
     // Ticket 31b: the check, the dump and the corruption switches (all off without --debug-particles*).
     bool              checkEnabled = false;
@@ -137,6 +144,10 @@ struct ParticlePasses::Impl {
             if (t) t->release();
             t = nullptr;
         }
+        for (MTL4::ArgumentTable*& t : drawTables) { // F16 ticket 33b
+            if (t) t->release();
+            t = nullptr;
+        }
         context.memory().release(orderLists, MemoryCategory::Scene);
         orderLists = nullptr;
         pools = {};
@@ -182,7 +193,8 @@ struct ParticlePasses::Impl {
         if (orderMode == ParticleOrderMode::Sorted) {
             // Ticket 32: the order lists, one table per frame slot and the five pipelines (they join the readiness list: R20).
             orderLayout = particleOrderLayout(capacity);
-            orderLists = newBuffer(orderLayout.bytes, MTL::ResourceStorageModePrivate, MemoryCategory::Scene, "Particle order lists");
+            orderLists = newBuffer(particleDrawRegionOffset(capacity, true) + PARTICLE_DRAW_REGION_BYTES, MTL::ResourceStorageModePrivate,
+                                   MemoryCategory::Scene, "Particle order lists"); // F16 ticket 33b: + "Particle draw arguments"
             for (MTL4::ArgumentTable*& t : orderTables) t = lighting::table(context, PO_BUFFER_BIND_COUNT, 1);
             orderClear = pipelines.request(lighting::kernel("particle_order_clear"));
             orderKeys = pipelines.request(lighting::kernel("particle_order_keys"));
@@ -191,9 +203,10 @@ struct ParticlePasses::Impl {
             orderWrite = pipelines.request(lighting::kernel("particle_order_write"));
             for (const pipe::PipelineHandle h : {orderClear, orderKeys, orderCount, orderScan, orderWrite}) readiness.push_back(h);
         } else if (orderMode == ParticleOrderMode::Identity) {
-            // Ticket 32: the identity list, written once (33b imports it; nothing reads it yet).
+            // Ticket 32: the identity list, written once; F16 ticket 33b: "Particle draw arguments" follows it ("Particle step" writes it).
             const u64 bytes = static_cast<u64>(capacity) * sizeof(u32);
-            orderLists = newBuffer(bytes, MTL::ResourceStorageModePrivate, MemoryCategory::Scene, "Particle order lists");
+            orderLists = newBuffer(particleDrawRegionOffset(capacity, false) + PARTICLE_DRAW_REGION_BYTES, MTL::ResourceStorageModePrivate,
+                                   MemoryCategory::Scene, "Particle order lists"); // F16 ticket 33b: + "Particle draw arguments"
             const UploadRing::Slice staging = context.stagingAllocate(bytes);
             std::vector<u32> identity(capacity, 0u);
             for (u32 i = 0; i < capacity; ++i) identity[i] = i;
@@ -205,8 +218,29 @@ struct ParticlePasses::Impl {
             });
             context.flushUploads();
         }
+        // F16 ticket 33b: "Particle draw arguments" zeroed (a frame before the first step draws nothing), one table per frame slot and the
+        // argument kernel, which joins the readiness list (directive R20).
+        drawOffset = particleDrawRegionOffset(capacity, orderMode == ParticleOrderMode::Sorted);
+        zeroDrawRegion();
+        for (MTL4::ArgumentTable*& t : drawTables) t = lighting::table(context, PD_BUFFER_BIND_COUNT, 1);
+        drawArgs = pipelines.request(lighting::kernel("particle_draw_args"));
+        readiness.push_back(drawArgs);
         active = true;
         control.noteActivated();
+    }
+
+    // F16 ticket 33b: "Particle draw arguments" = 0 through the upload queue (the identity list's pattern above): no threadgroup, count 0.
+    void zeroDrawRegion() {
+        if (!orderLists) throw std::logic_error("Particle draw arguments without the order lists (F16 ticket 33b)");
+        const UploadRing::Slice staging = context.stagingAllocate(PARTICLE_DRAW_REGION_BYTES);
+        std::memset(staging.cpu, 0, PARTICLE_DRAW_REGION_BYTES);
+        MTL::Buffer* const dst = orderLists;
+        const u64          offset = drawOffset;
+        context.commitResidency();
+        context.enqueueUpload([staging, dst, offset](MTL4::ComputeCommandEncoder* encoder) {
+            encoder->copyFromBuffer(staging.buffer, staging.offset, dst, offset, PARTICLE_DRAW_REGION_BYTES);
+        });
+        context.flushUploads();
     }
 
     [[nodiscard]] bool ready() const {
@@ -246,11 +280,13 @@ struct ParticlePasses::Impl {
         if (collides) fillParticleCollisionParams(params, collisionViewProjection.data(), collisionWidth, collisionHeight, collisionGuide); // ticket 34
         params.corrupt = corruptOption; // 0 without the switch: the upload is the base's; no step kernel reads it (33b and 35b do)
         if (orderMode == ParticleOrderMode::Sorted) fillParticleOrderParams(params, orderView.data(), orderNear);
+        if (orderMode != ParticleOrderMode::Sorted) fillParticleViewParams(params, orderView.data(), orderNear); // F16 ticket 33b (33a R4)
         orderRanLast = orderMode == ParticleOrderMode::Sorted; // ticket 32
         if (checkEnabled) lastParams = params;
         paramsAddress = lighting::upload(context, params);
         frameSlot = slot;
         frameSource = control.sourcePool();
+        drawPool = pools[frameSource ^ 1u]->gpuAddress(); // F16 ticket 33b: the pool this frame's step writes, which the draw reads
         control.recordSlot(slot); // flips the pool for the next step
     }
 
@@ -263,6 +299,12 @@ struct ParticlePasses::Impl {
         scratchRef = graph.importBuffer("Particle scratch", {scratch->length()}, ImportOutput);
         stateRef = graph.importBuffer("Particle state", {state->length()}, ImportContentsDefined | ImportOutput);
         countersRef = graph.importBuffer("Particle counters", {counters[0]->length()}, ImportPerFrame | ImportOutput);
+        // F16 ticket 33b: with --particle-sort off "Particle step" writes "Particle draw arguments" after the persistent identity list (its
+        // first access waits for the previous frame, barrier_plan.h); with --particle-sort on "Particle order" writes them.
+        const BufferRef identityLists =
+            orderMode == ParticleOrderMode::Identity
+                ? graph.importBuffer("Particle order lists", {orderLists->length()}, ImportContentsDefined | ImportOutput)
+                : BufferRef{};
         graph.addPass(
             std::string(f16::pass::kParticleStep), PassType::Compute,
             [&](PassBuilder& b) {
@@ -280,7 +322,7 @@ struct ParticlePasses::Impl {
                         throw std::logic_error("Particle step: the depth collision has no opaque depth copy or the guide does not match the step constants");
                     declareParticleCollisionReads(b, depthCopyRef, collisionGuide ? guideRef : rg::TextureRef{});
                 }
-                b.setSideEffect(); // until 33b reads the pool
+                if (identityLists.valid()) orderRef = b.write(identityLists, Usage::ShaderWrite, StageDispatch); // F16 ticket 33b: the args
                 b.setProfileShaders("particle_update,particle_compact_scan,particle_compact_write,particle_spawn");
                 if (collides) b.setProfileShaders("particle_update_depth,particle_compact_scan,particle_compact_write,particle_spawn"); // ticket 34
             },
@@ -299,7 +341,7 @@ struct ParticlePasses::Impl {
         executor.bindBuffer(scratchRef, scratch);
         executor.bindBuffer(stateRef, state);
         executor.bindBuffer(countersRef, counters[frameSlot]);
-        if (orderMode == ParticleOrderMode::Sorted) executor.bindBuffer(orderRef, orderLists);
+        if (orderMode != ParticleOrderMode::None) executor.bindBuffer(orderRef, orderLists); // ticket 32; F16 ticket 33b: the identity list too
     }
 
     // A kernel dispatched with a full group needs a pipeline that allows that many threads (the F5 cull kernels assume 1024).
@@ -364,6 +406,23 @@ struct ParticlePasses::Impl {
         const u32 spawnGroups = (spawnThreads + PARTICLE_SPAWN_GROUP - 1u) / PARTICLE_SPAWN_GROUP;
         encoder->setComputePipelineState(spawnState);
         encoder->dispatchThreadgroups(MTL::Size::Make(spawnGroups, 1, 1), MTL::Size::Make(PARTICLE_SPAWN_GROUP, 1, 1));
+        if (orderMode == ParticleOrderMode::Identity) encodeDrawArgs(encoder); // F16 ticket 33b: --particle-sort off: the kernel ends the step
+    }
+
+    // F16 ticket 33b: particle_draw_args (one thread) after a Dispatch -> Dispatch barrier: it reads PARTICLE_STATE_ALIVE (the spawn wrote
+    // it) and writes the indirect mesh arguments and the range record of the draw.
+    void encodeDrawArgs(MTL4::ComputeCommandEncoder* encoder) {
+        MTL::ComputePipelineState* argsState = kernelState(drawArgs, 1u, "particle_draw_args");
+        MTL4::ArgumentTable*       t = drawTables[frameSlot];
+        const MTL::GPUAddress      lists = orderLists->gpuAddress();
+        t->setAddress(state->gpuAddress(), PD_STATE);
+        t->setAddress(lists + drawOffset, PD_ARGS);
+        t->setAddress(lists + drawOffset + PARTICLE_DRAW_RANGE_OFFSET, PD_RANGE);
+        t->setAddress(paramsAddress, PD_PARAMS);
+        dispatchBarrier(encoder);
+        encoder->setArgumentTable(t);
+        encoder->setComputePipelineState(argsState);
+        encoder->dispatchThreadgroups(MTL::Size::Make(1, 1, 1), MTL::Size::Make(1, 1, 1));
     }
 
     [[nodiscard]] bool consumeCounters(u32 slot) {
@@ -476,6 +535,7 @@ struct ParticlePasses::Impl {
         dispatchBarrier(encoder);
         encoder->setComputePipelineState(writeState);
         encoder->dispatchThreadgroups(groups, group);
+        encodeDrawArgs(encoder); // F16 ticket 33b: the argument kernel ends "Particle order"
     }
 
     // Ticket 32: reads the list (and, Sorted, the two bound words) back after check()'s waitIdle, through the upload queue like the pool.
@@ -541,5 +601,20 @@ rg::BufferRef ParticlePasses::stateRef() const { return impl_->stateRef; }
 rg::BufferRef ParticlePasses::orderRef() const { return impl_->orderRef; }
 bool ParticlePasses::orderRan() const { return impl_->orderRanLast; }
 u32 ParticlePasses::capacity() const { return impl_->capacity; }
+ParticlePasses::DrawRefs ParticlePasses::drawRefs() const { return DrawRefs{impl_->currentRef, impl_->orderRef}; } // F16 ticket 33b
+
+ParticlePasses::DrawBindings ParticlePasses::drawBindings() const { // F16 ticket 33b
+    const Impl&  m = *impl_;
+    DrawBindings b;
+    if (!present() || m.orderLists == nullptr) return b;
+    const MTL::GPUAddress lists = m.orderLists->gpuAddress();
+    b.pool     = m.drawPool;
+    b.order    = lists + m.orderLayout.order; // ticket 32's order region (0); the identity list starts the buffer too
+    b.args     = lists + m.drawOffset;
+    b.range    = lists + m.drawOffset + PARTICLE_DRAW_RANGE_OFFSET;
+    b.params   = m.paramsAddress;
+    b.emitters = m.emittersAddress;
+    return b;
+}
 
 } // namespace phosphor

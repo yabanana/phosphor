@@ -13,6 +13,7 @@ namespace phosphor {
 
 class PipelineCache;
 class MeshRenderer;
+class ParticlePasses; // F16 ticket 33b
 class MetalGraphExecutor;
 class SceneRenderer;
 
@@ -100,6 +101,15 @@ public:
     /// and, under --debug-oit-burst, the burst pipeline of `listBits` is final with an object (the gate's readiness; litReady() is
     /// the drawn pair's).
     [[nodiscard]] bool litReadyFor(u32 featureUnion, u32 listBits) const;
+    /// F16 ticket 33b: the particle module whose pool the particle draw reads (not owned; set once by the particle lane, initF16Particles,
+    /// which runs after initF16Oit).
+    void setParticleSource(const ParticlePasses* particles) { particleSource_ = particles; }
+    /// F16 ticket 33b: called by the lanes while the particle module is active: requestAll(loading) (09a's three: an emitter-only scene has
+    /// no other request site), then once the particle draw pipeline (particleDrawMeshDesc) and the drawn counters (one shared buffer of
+    /// PARTICLE_DRAWN_WORDS words per frame slot); with `loading` the call waits for the particle draw pipeline.
+    void requestParticles(bool loading);
+    /// F16 ticket 33b: particles.drawn_last -- word 0 of the drawn counter of the last completed frame (0 for a frame without the draw).
+    [[nodiscard]] u64 particleDrawnLast() const { return particleDrawnLast_; }
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -108,6 +118,12 @@ private:
     void encodeTransparentDraws(MTL4::RenderCommandEncoder* enc) const;
     [[nodiscard]] bool indexedReady() const;
     void encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) const;
+    // F16 ticket 33b (transparency_passes_particles.cpp): the particle draw.
+    [[nodiscard]] bool particleDrawReady() const;
+    void encodeParticleDraw(MTL4::RenderCommandEncoder* enc) const;
+    void bindParticleFrame(MetalGraphExecutor& executor, u32 slot);
+    void consumeParticle(u32 slot);
+    void releaseParticles();
     // F16 ticket 14a (transparency_passes_lit.cpp): the lit pipelines of one (feature union, list bits).
     struct LitPipelines {
         u32                  mask    = 0;
@@ -159,6 +175,12 @@ private:
     u32                                burstBits_ = 0;            // F16 ticket 12: the list bits it was requested with
     pipe::PipelineHandle               burstPrewarm_ = pipe::INVALID_PIPELINE; // F16 ticket 22: the burst pipeline of burstPrewarmBits_
     u32                                burstPrewarmBits_ = 0;    // F16 ticket 22: 0 = none prewarmed
+    const ParticlePasses*              particleSource_ = nullptr; // F16 ticket 33b: the pool the particle draw reads (not owned)
+    pipe::PipelineHandle               particleMesh_ = pipe::INVALID_PIPELINE; // F16 ticket 33b: particle_mesh / particle_fs
+    std::array<MTL::Buffer*, METAL_FRAMES_IN_FLIGHT> particleDrawn_{};   // F16 ticket 33b: TF_PARTICLE_DRAWN, one shared buffer per frame slot
+    std::array<bool, METAL_FRAMES_IN_FLIGHT>         particleCounted_{}; // F16 ticket 33b: the slot's frame encoded the particle draw
+    rg::BufferRef                      particleDrawnRef_;         // F16 ticket 33b: the import of the current graph
+    u64                                particleDrawnLast_ = 0;    // F16 ticket 33b: particles.drawn_last
 };
 
 } // namespace phosphor

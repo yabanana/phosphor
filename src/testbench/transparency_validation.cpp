@@ -1,4 +1,5 @@
 #include "testbench/transparency_validation.h"
+#include "testbench/particle_validation.h" // F16 ticket 33b: the particles-budget emitter of the particles-cap rig
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
@@ -84,6 +85,7 @@ struct Parsed {
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
     bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
+    bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -208,6 +210,7 @@ Parsed parse(std::string_view scenario) {
         // F16 ticket 12: oit-partial-render takes `/bursts=0`, `/no-far=1` or `/over=1` (at most one of them) and `/bg=1`, each once.
         out.base = TransparencyValidation::PartialRenderRig;
         bool seenVariant = false, seenBg = false;
+        bool seenParticles = false; // F16 ticket 33b: `/particles=1`, at most once, with any other field
         std::string_view partialRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
         while (slash != std::string_view::npos) {
             const size_t partialNext = partialRest.find('/');
@@ -220,6 +223,10 @@ Parsed parse(std::string_view scenario) {
                 if (seenVariant) return out;
                 seenVariant = true;
                 out.partial = field == "bursts=0" ? PartialVariant::NoBursts : field == "no-far=1" ? PartialVariant::NoFar : PartialVariant::Over;
+            } else if (field == "particles=1") { // F16 ticket 33b
+                if (seenParticles) return out;
+                seenParticles = true;
+                out.partialParticles = true;
             } else {
                 return out;
             }
@@ -515,6 +522,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.partialBursts = p.bg || p.partial == PartialVariant::NoBursts ? 0u : p.partial == PartialVariant::Over ? BurstCount + 1u : BurstCount;
         s.partialFar    = !p.bg && p.partial != PartialVariant::NoFar;
         s.partialNear   = !p.bg;
+        s.partialParticles = p.partialParticles; // F16 ticket 33b
     }
     if (!p.activation.empty()) { // F16 ticket 22
         s.activation = p.activation;
@@ -1053,6 +1061,19 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         if (s.partialNear) {
             const TransparencyQuad q = partialNearQuad();
             blended_.push_back(placeQuad(q, addLibraryMaterial(scene, "oit-partial-near", q.colour, q.alpha, false, true)));
+        }
+        if (s.partialParticles) {
+            // F16 ticket 33b: the particles-cap rig -- 31a's particles-budget emitter, created after every instance (an emitter entity takes
+            // no SceneStore slot); teardown destroys lit_ (every entity outside blended_).
+            const ParticleRigEmitter budget = ParticleValidation::spec("particles-budget").emitters.at(0);
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = budget.position;
+            transform.rotation = budget.rotation;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform));
+            ecs.addComponent(e, ParticleEmitterComponent(budget.component));
+            lit_.push_back(e);
         }
         return;
     }

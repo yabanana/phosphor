@@ -1,10 +1,12 @@
 // F16 particle lane: the Engine members of the particle pool (ticket 31a first: the "Particle step" pass).
 #include "app/engine.h"
 #include "core/log.h"
+#include "platform/metal/mesh_renderer.h"       // F16 ticket 33b: setParticleCapacity
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/particle_passes.h"
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/shadow_passes.h"
+#include "platform/metal/transparency_passes.h" // F16 ticket 33b: the particle draw
 #include "renderer/particle_check.h"
 #include "renderer/particle_order_reference.h"
 #include "renderer/particle_step_control.h"
@@ -21,10 +23,16 @@ void Engine::initF16Particles() {
     // 03's report reason "transparency off", no launch refusal).  No visibility path: no module either (03's reason "forward path").
     if (!visibility_ || scenario_ || !options_.particles || !options_.transparency) return;
     particles_ = std::make_unique<ParticlePasses>(*context_, *pipelines_, options_);
+    if (transparency_) transparency_->setParticleSource(particles_.get()); // F16 ticket 33b: the pool the particle draw reads (initF16Oit ran before)
 }
 
 void Engine::loadF16Particles() {
     if (particles_) particles_->loadScene(*ecs_);
+    // F16 ticket 33b: the pool's static reservation out of the 4 M cap (ticket 12, directive R12), set once the pool exists.
+    if (particles_ && mesh_ && particles_->capacity() != mesh_->particleCapacity()) mesh_->setParticleCapacity(particles_->capacity());
+    // F16 ticket 33b: a scene loaded with an emitter (the module active) prewarms the Transparency pass and the particle draw, waited for
+    // (decision 11 R7: a declared scene never defers); the module stays active after its first emitter, so later loads find them final.
+    if (particles_ && transparency_ && particles_->capacity() != 0u) transparency_->requestParticles(true);
 }
 
 u64 Engine::f16ParticleStep() const { return particles_ ? particles_->stepIndex() : 0; }
@@ -40,6 +48,8 @@ void Engine::syncF16Particles(float dt) {
         LOG_ERROR("Particle step: a step was lost (the frame that advanced the step clock was never submitted)");
         exitCode_ = 1;
     }
+    // F16 ticket 33b: the first run-time emitter activates the pool (a counted structure change): its reservation from this frame on.
+    if (mesh_ && particles_->capacity() != mesh_->particleCapacity()) mesh_->setParticleCapacity(particles_->capacity());
 }
 
 void Engine::prepareF16Particles(u32 slot, u64 frameIndex) {
@@ -96,6 +106,7 @@ void Engine::printF16ParticleSummary() const {
 
 void Engine::fillF16ParticleReport(ParticlesReport& report) const {
     if (!particles_) return;
+    if (transparency_) report.drawnLast = transparency_->particleDrawnLast(); // F16 ticket 33b: particles.drawn_last (03's field)
     report.checks = particles_->checks();
     report.checkFailures = particles_->checkFailures();
     report.sorted = particles_->orderRan();

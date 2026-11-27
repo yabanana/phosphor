@@ -45,12 +45,18 @@ class PipelineCache;
 // of two kernels (shaders/particles_corrupt.metal), `seed` uploads the emitter table with seed + 1.  Nothing of it exists without
 // the flags.
 //
-// Ticket 32 (depth ordering; staging R2: only with an explicit --particle-sort, see particleOrderMode): with `--particle-sort on` a
+// Ticket 32 (depth ordering; on by default since ticket 33b, owner decision E3, see particleOrderMode): with `--particle-sort on` a
 // "Particle order" pass follows the step and writes the draw-order list (pool indices, back to front by view-depth slice) into the
 // private buffer "Particle order lists" (renderer/particle_order_reference.h, five kernels in shaders/particle_order.metal); the view
 // comes from setOrderView (FrameConstants::view and the near plane) through GPUParticleParams::viewRow.  With `--particle-sort off`
 // the buffer holds the identity list and no pass exists.  --debug-particles N adds a sort field to the check line (the list read back
 // and compared with particleOrderReference) and --debug-particles-dump DIR writes `order-<frame>.bin`.
+//
+// Ticket 33b (the particle raster): "Particle order lists" ends with "Particle draw arguments" (renderer/particle_draw_layout.h, zeroed at
+// activation), written by the one-thread kernel particle_draw_args (shaders/particles_raster.metal, in the readiness list) as the last
+// dispatch of "Particle order" (--particle-sort on) or of "Particle step" (--particle-sort off, which then imports the identity list); the
+// near cull's view words reach the step constants in every mode.  The Transparency pass draws the pool while present() (drawRefs(),
+// drawBindings()); no pass of this module has a side effect any more (the Transparency pass reads their outputs).
 // ---------------------------------------------------------------------------
 
 class ParticlePasses {
@@ -112,11 +118,30 @@ public:
     /// For the consumers (31b, 32, 33b, 34): "Particle pool current" and "Particle state" of the graph under construction.
     [[nodiscard]] rg::BufferRef poolRef() const;
     [[nodiscard]] rg::BufferRef stateRef() const;
-    /// 33b: the order list written by "Particle order" in this graph; invalid unless the pass is in it.
+    /// The order lists written in the graph under construction ("Particle order" with --particle-sort on, "Particle step" with off: ticket
+    /// 33b).  Never reset: valid only in a graph built while present(); every consumer gates on present() (ticket 33b, orchestrator note 2).
     [[nodiscard]] rg::BufferRef orderRef() const;
     /// The last encoded step ran the order pass: report `particles.sorted`.
     [[nodiscard]] bool orderRan() const;
     [[nodiscard]] u32 capacity() const;
+
+    /// F16 ticket 33b: what the particle draw reads in the graph under construction ("Particle pool current" and "Particle order lists" as
+    /// this graph's step / order pass wrote them).  Valid only in a graph built while present().
+    struct DrawRefs {
+        rg::BufferRef pool;
+        rg::BufferRef lists;
+    };
+    [[nodiscard]] DrawRefs drawRefs() const;
+    /// F16 ticket 33b: the GPU addresses of this frame's particle draw, set by prepareFrame while present() (all 0 otherwise).
+    struct DrawBindings {
+        MTL::GPUAddress pool     = 0; // the pool this frame's step writes
+        MTL::GPUAddress order    = 0; // the draw-order list (ticket 32; the identity list with --particle-sort off)
+        MTL::GPUAddress args     = 0; // "Particle draw arguments": the indirect mesh arguments
+        MTL::GPUAddress range    = 0; // GPUParticleDrawRange
+        MTL::GPUAddress params   = 0; // this frame's GPUParticleParams upload (viewRow, nearPlane, emitterCount, corrupt)
+        MTL::GPUAddress emitters = 0; // this frame's GPUEmitter upload
+    };
+    [[nodiscard]] DrawBindings drawBindings() const;
 
 private:
     struct Impl;

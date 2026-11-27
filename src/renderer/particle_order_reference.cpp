@@ -21,7 +21,6 @@ constexpr u64 alignUp256(u64 value) { return (value + 255u) / 256u * 256u; }
 } // namespace
 
 ParticleOrderMode particleOrderMode(const LaunchOptions& o) {
-    if (!o.particleSortGiven) return ParticleOrderMode::None; // F16 ticket 32 staging (R2)
     return o.particleSort ? ParticleOrderMode::Sorted : ParticleOrderMode::Identity;
 }
 
@@ -151,7 +150,6 @@ rg::BufferRef declareParticleOrderPass(rg::RenderGraph& graph, rg::BufferRef poo
             b.read(pool, rg::Usage::ShaderRead, rg::StageDispatch);
             b.read(state, rg::Usage::ShaderRead, rg::StageDispatch);
             out = b.write(orderLists, rg::Usage::ShaderWrite, rg::StageDispatch);
-            b.setSideEffect(); // until 33b reads the list
             b.setProfileShaders("particle_order_clear,particle_order_keys,particle_order_count,particle_order_scan,particle_order_write");
         },
         std::move(encode));

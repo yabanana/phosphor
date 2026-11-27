@@ -555,7 +555,7 @@ TEST_CASE("F16 32 g: particleOrderMode through the launcher") {
     LaunchOptions options;
     std::string   error;
     REQUIRE_MESSAGE(parseArgs(noSortRig(), options, error), error);
-    CHECK(particleOrderMode(options) == ParticleOrderMode::None);
+    CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted); // F16 ticket 33b: owner decision E3, the staging of ticket 32 R2 is gone
 
     std::vector<std::string> on = rigBase("particles-pool", "600", "0", "600", true);
     LaunchOptions            sorted;
@@ -606,7 +606,7 @@ TEST_CASE("F16 32 h: the Particle order pass declaration") {
     CHECK(std::string(f16::pass::kParticleOrder) == "Particle order");
     const rg::PassNode& p = g.passes()[static_cast<size_t>(index)];
     CHECK(p.type == rg::PassType::Compute);
-    CHECK(p.sideEffect);
+    CHECK_FALSE(p.sideEffect); // F16 ticket 33b: the Transparency pass reads the list (the import is an output: never culled)
     REQUIRE(p.reads.size() == 2u);
     CHECK(p.reads[0].usage == rg::Usage::ShaderRead);
     CHECK(p.reads[0].stages == rg::StageDispatch);
@@ -796,7 +796,7 @@ TEST_CASE("F16 32 k: the launcher accepts the rig commands") {
     {
         std::vector<std::string> def = finish(rigBase("particles-pool", "600", "0", "600", true), {"--dump-graph", "/tmp/f16-32/graph.dot"});
         removeOption(def, "--particle-sort", true);
-        rigs.push_back({"default", def, ParticleOrderMode::None});
+        rigs.push_back({"default", def, ParticleOrderMode::Sorted}); // F16 ticket 33b: sorting is on by default (owner decision E3)
     }
     for (const Rig& rig : rigs) {
         CAPTURE(rig.name);
