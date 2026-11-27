@@ -1273,7 +1273,7 @@ class VariantRigs(Base):
 
     def test_late_gate_failures(self):
         scene = Scene()
-        self.assert_verdict(self.run_case("late", late_canned(scene, cli_pool=scene.files["pool-119.bin"][:-4] + b"\x00\x00\x00\x00")), 1)
+        self.assert_verdict(self.run_case("late", late_canned(scene, cli_pool=bytes([scene.files["pool-119.bin"][0] ^ 1]) + scene.files["pool-119.bin"][1:])), 1)
         self.assertIn("pool", self.reason())
         self.assert_verdict(self.run_case("late", late_canned(scene, deferred_frames=0)), 1)
         self.assertIn("deferred_frames_total", self.reason())
