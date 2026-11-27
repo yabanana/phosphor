@@ -68,6 +68,13 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return d;
 }
 
+/// F16 ticket 14b: the part of a pipeline feature union (SceneStore::pipelineFeatureUnion) that specialises the lit pair: the lobe
+/// bits (MATERIAL_FEATURES, ticket 14a) and the TEXTURE_TRANSFORM / VERTEX_COLOR markers; never FEATURE_UNION_DECALS (no decals on
+/// blended surfaces: the decal modules have no transparent stage).
+[[nodiscard]] inline u32 transparencyLitMask(u32 pipelineUnion) {
+    return pipelineUnion & MATERIAL_FEATURES_ALL; // F16 ticket 14b: inert stub of the red step (H1 replaces it)
+}
+
 /// F16 ticket 14a: the transparent stream (09b's object and mesh stages, shaders/transparency_draw.metal) with the lit
 /// fragment (shaders/transparency_lit.metal): 09b's meshlet limits, the accumulation output, the explicit imageblock (final-only,
 /// R20), constant 28 = the frame's list bits | TRANSPARENCY_FRAGMENT (directive N6; ticket 24: `listBits` is the frame's
