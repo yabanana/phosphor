@@ -161,6 +161,11 @@ u32 transparentListBits(const TransparentListFacts& facts) {
     return transparencyListBits(transparentKernelsWanted(facts), facts.rasterTransportInstances, facts.routeAll);
 }
 
+u32 transparentGateBits(const TransparentListFacts& facts) {
+    (void)facts;
+    return 0u; // red stub
+}
+
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
     const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;
     return (allocated || listRuns) && differs;

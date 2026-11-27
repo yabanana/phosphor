@@ -66,6 +66,9 @@ struct TransparencyScenarioSpec {
     float litAlpha = 1.0f;       // the grid spheres' base alpha
     bool litBlend = false;       // the grid spheres and the pane are blended (false: lit-grid-opaque)
     u32  litLights = 0;          // lit-limit-N: N point lights
+    std::string_view activation; // F16 ticket 22: activation-toggle | tiny-quad, empty otherwise
+    bool declared = false;       // F16 ticket 22: activation-toggle/declared=1: an unused library material with alphaMode BLEND
+    std::string_view state;      // F16 ticket 22: opaque | blend | absent for activation-toggle/state=..., empty otherwise
     float planeHalfExtent = 20.0f;
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
@@ -79,7 +82,8 @@ struct TransparencyScenarioSpec {
 
 class TransparencyValidation final : public TestBench {
 public:
-    /// `toggleEvery` > 0 only for a rig with a toggle target (route-toggle), std::invalid_argument otherwise.
+    /// `toggleEvery` > 0 only for a rig with a toggle target (route-toggle, activation-toggle and activation-toggle/declared=1),
+    /// std::invalid_argument otherwise.
     explicit TransparencyValidation(std::string scenario, OitOrder order = {}, u32 toggleEvery = 0);
     /// True for the ten names, optionally followed by `/order=sorted|front` (oit-quads, oit-absorbers), `/dup=1` (plane rigs),
     /// `/bg=1` (any), `/light=1` (oit-planes-1..4); and for the test environment rig while a ScopedTestEnvironment is alive.
@@ -124,6 +128,12 @@ public:
     [[nodiscard]] u32 meshHandle() const { return mesh_; }
     /// F16 ticket 24: pane, slab, sphere (route-mixed: + the blended pane), in creation order.
     [[nodiscard]] std::span<const EntityID> routeObjects() const { return route_; }
+    /// F16 ticket 22: the 5 x 4 sphere grid (row by row from the lower left), the pane (INVALID_ENTITY for state=absent and the tiny-quad
+    /// rigs), the tiny quad (INVALID_ENTITY for /bg=1 and the activation rigs) and the sun of the activation rigs.
+    [[nodiscard]] std::span<const EntityID> activationSpheres() const { return spheres_; }
+    [[nodiscard]] EntityID activationPane() const { return pane_; }
+    [[nodiscard]] EntityID tinyQuad() const { return quad_; }
+    [[nodiscard]] EntityID sun() const { return sun_; }
 
     // --- frozen data (the doctests pin every number against literals typed from the ticket) ----------------------------------
     [[nodiscard]] static std::vector<TransparencyPlane> planeTable();           // P0..P7
@@ -214,12 +224,35 @@ public:
     /// last triangle is removed.
     [[nodiscard]] static MeshData burstGrid();
 
+    // F16 ticket 22: the activation rigs (not among the ten names).  activation-toggle: a 5 x 4 grid of opaque lit spheres at z =
+    // ActivationSphereZ behind a lit single-sided pane whose ENTITY material flips OPAQUE <-> BLEND every N updates (only `blend`
+    // changes), one sun; /declared=1 adds an unused library material with alphaMode BLEND (the pane's description); /state=opaque |
+    // blend | absent are the static references (pane opaque, pane blended, no pane).  tiny-quad: the spheres and the sun with one
+    // unlit blended quad of TinyQuadSize metres (64 x 64 px at 1920 x 1080 and 5 m); /bg=1 without it.  Camera (0, ActivationCameraY,
+    // ActivationCameraZ) -> (0, ActivationCameraY, 0), vertical field of view 60 degrees, environment 0.
+    static constexpr std::string_view ActivationToggle = "activation-toggle", TinyQuad = "tiny-quad";
+    static constexpr std::string_view ActivationToggleTarget = "activation-toggle pane entity material";
+    static constexpr float ActivationCameraY = 1.5f, ActivationCameraZ = 5.0f;
+    static constexpr u32 ActivationColumns = 5, ActivationRows = 4;
+    static constexpr float ActivationSphereRadius = 0.4f, ActivationSpacing = 1.0f, ActivationSphereZ = -2.0f;
+    static constexpr float ActivationGridX0 = -2.0f, ActivationGridY0 = 0.0f;
+    static constexpr u32 ActivationSphereSlices = 48, ActivationSphereStacks = 24;
+    static constexpr float ActivationSphereBase = 0.7f, ActivationSphereRoughness = 0.5f;
+    static constexpr float ActivationPaneWidth = 2.0f, ActivationPaneHeight = 1.5f;
+    static constexpr float ActivationPaneR = 0.2f, ActivationPaneG = 0.5f, ActivationPaneB = 0.9f;
+    static constexpr float ActivationPaneAlpha = 0.5f, ActivationPaneRoughness = 0.3f;
+    static constexpr float ActivationSunIrradiance = 3.0f;
+    static constexpr float ActivationSunX = 0.4f, ActivationSunY = 0.7f, ActivationSunZ = 0.6f; // towards the sun (normalised)
+    static constexpr float TinyQuadSize = 0.342f;
+
 private:
     std::string scenario_, name_;
     OitOrder order_;
     std::vector<EntityID> blended_, backdrop_;
     std::vector<EntityID> route_;
     std::vector<EntityID> lit_; // F16 ticket 14a: the lit rigs' entities that are not in blended_ (back plane, opaque spheres, lights)
+    std::vector<EntityID> spheres_; // F16 ticket 22
+    EntityID pane_ = INVALID_ENTITY, quad_ = INVALID_ENTITY, sun_ = INVALID_ENTITY; // F16 ticket 22
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
     std::vector<u32> listing_;

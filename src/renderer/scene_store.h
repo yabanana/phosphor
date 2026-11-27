@@ -194,6 +194,10 @@ public:
     [[nodiscard]] bool routedToRasterTransport(u32 index) const;
     /// F16 (ticket 24): routing is enabled and routes every transmissive material (--transmission raster).
     [[nodiscard]] bool transmissionRouteAll() const;
+    /// F16 (ticket 22): valid instance slots whose material is HELD by the BLEND gate and becomes a raster-transport material once the
+    /// held bit is applied (routing enabled; renderer/transmission_route.h rasterTransportMaterial of the mirror record with
+    /// MATERIAL_FLAG_BLEND set, and not routed now); 0 while routing is disabled or nothing is held.  Computed on demand.
+    [[nodiscard]] u32 pendingRasterTransportInstances() const;
     /// F15.1: OR of the feature bits (MaterialFeature bit values, unshifted) of
     /// the live materials; 0 for a scene without features (Sponza, benches).
     [[nodiscard]] u32 featureUnion() const;

@@ -1617,6 +1617,7 @@ bool SceneStore::routedToRasterTransport(u32 index) const {
     return index < impl_->materials_.size() && impl_->routed(impl_->materials_[index]);
 }
 bool SceneStore::transmissionRouteAll() const { return impl_->routingEnabled_ && impl_->routeAll_; }
+u32 SceneStore::pendingRasterTransportInstances() const { return 0; }
 bool SceneStore::textureTransformInUse() const { return impl_->ttCount_ > 0; }
 bool SceneStore::vertexColorInUse() const { return impl_->vertexColors_; }
 u32 SceneStore::featureUnion() const {

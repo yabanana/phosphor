@@ -95,6 +95,7 @@ struct TransparentListFacts {
     u32 blendMaterials = 0, heldBlendMaterials = 0, blendedInstances = 0;
     u32 rasterTransportInstances = 0; // F16 ticket 24: SceneStore::rasterTransportInstances()
     bool routeAll = false;            // F16 ticket 24: SceneStore::transmissionRouteAll()
+    u32 pendingRasterTransportInstances = 0; // F16 ticket 22: SceneStore::pendingRasterTransportInstances()
 };
 
 [[nodiscard]] TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store);
@@ -117,6 +118,12 @@ struct TransparentListFacts {
 /// facts.rasterTransportInstances, facts.routeAll); 0 when the list machinery is not wanted, TRANSPARENT_LIST_BITS without a routed
 /// instance.  Every list pipeline of the frame is requested and served with this value (the kernels, the skip twins, the draws).
 [[nodiscard]] u32 transparentListBits(const TransparentListFacts& facts);
+
+/// F16 ticket 22: the list bits the BLEND gate checks readiness for (renderer/blend_gate.h): the bits the frame carries once every held
+/// BLEND edit is applied and the list machinery is wanted -- transparencyListBits(true, rasterTransportInstances +
+/// pendingRasterTransportInstances, routeAll) on the visibility path with --transparency on, else 0.  It equals transparentListBits
+/// whenever the machinery is wanted and no held edit becomes routed.
+[[nodiscard]] u32 transparentGateBits(const TransparentListFacts& facts);
 
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
 /// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /

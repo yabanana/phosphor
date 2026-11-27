@@ -117,6 +117,13 @@ public:
         if (listBits != 0u) listBits_ = listBits;
     }
     [[nodiscard]] u32 listBits() const { return listBits_; }
+    /// F16 ticket 22: requests (never serves) the twin of the last base this pass was given to serve, with `listBits` (the gate bits
+    /// of a held BLEND edit); the twin is cached, so serve() finds it once the bits are applied.  Nothing when the owner is not armed,
+    /// under the control, before the first serve or for 0.
+    void prewarm(OverflowSkipCache& cache, u32 listBits);
+    /// F16 ticket 22: the gate's readiness for `listBits`: the control, or the cached twin of the last served base with those bits
+    /// is valid and final.  Unlike ready() it does not depend on the armed state (a disarmed owner keeps its cached twins).
+    [[nodiscard]] bool readyFor(const OverflowSkipCache& cache, u32 listBits) const;
 
 private:
     [[nodiscard]] pipe::PipelineHandle twinOf(OverflowSkipCache& cache, pipe::PipelineHandle base);

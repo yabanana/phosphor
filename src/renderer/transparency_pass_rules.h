@@ -141,6 +141,7 @@ struct TransparencyFrameFacts {
     u32  rasterTransportInstances = 0; // F16 ticket 24: SceneStore::rasterTransportInstances()
     bool listRuns         = false;
     bool pipelinesFinal   = false;
+    bool forcePresent     = false; // F16 ticket 22: --debug-transparency-corrupt always-present (the absence control): wanted without content
 };
 
 /// The content rule: the pass is wanted when effective, a blended instance is applied and the transparent list runs (a frame whose list
@@ -228,6 +229,12 @@ public:
     /// F16 ticket 09b: present frames whose transparent draw was skipped because it could not be encoded (R20: never a
     /// fallback); ticket 22 adds the frames of held BLEND edits to the reported total.
     [[nodiscard]] u64 skippedDraws() const { return skippedDraws_; }
+    /// F16 ticket 22: once per frame after the per-frame sync, `held` = SceneStore::heldBlendMaterialCount() > 0 (a BLEND edit held by
+    /// the gate); the held frames join the skipped draws in transparency.deferred_draws (03's field, directive R7).
+    void noteHeldFrame(bool held) {
+        (void)held; // red stub
+    }
+    [[nodiscard]] u64 heldFrames() const { return 0; } // red stub
     /// F16 ticket 10: covered / overflow pixels of the last frame whose counters were read (0 and 0 for a frame without the
     /// pass) and the largest overflow count of the run.
     [[nodiscard]] u64 coveredPixelsLast() const { return coveredLast_; }

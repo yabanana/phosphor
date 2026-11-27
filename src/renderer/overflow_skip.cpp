@@ -131,4 +131,15 @@ bool OverflowSkipPipelines::ready(const OverflowSkipCache& cache) const {
     return overflowSkipReady(control_, valid, valid && cache.isFinal(lastTwin_));
 }
 
+void OverflowSkipPipelines::prewarm(OverflowSkipCache& cache, u32 listBits) {
+    (void)cache;
+    (void)listBits; // red stub
+}
+
+bool OverflowSkipPipelines::readyFor(const OverflowSkipCache& cache, u32 listBits) const {
+    (void)cache;
+    (void)listBits;
+    return false; // red stub
+}
+
 } // namespace phosphor
