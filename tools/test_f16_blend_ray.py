@@ -98,6 +98,24 @@ RIG_TABLE["ghost-lights"] = (
     {"transparency-off": [A("pane-off", GHOST_PANE, "ghost-A", TRANSPARENCY_OFF, capture=False, snap=True),
                           A("none", GHOST_NONE, "ghost-A", capture=False, snap=True)]})
 RIG_TABLE["ghost-checks"] = ("checks", [A("pane-debug-rt", GHOST_PANE, "ghost-A", ("--debug-rt", "1"), capture=False, contract="debug-rt")], {})
+# brief 18b1 (item 3): the CSM rigs
+CACHE = ("--shadow-cache", "on")
+GHOST_CSM = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere on "
+             "--atmo-freeze-clock --fog on --clouds off")
+RIG_TABLE["coverage-csm"] = ("shd2", [A("coverage", PANES, "f15csm")], {"caster-opaque": [A("coverage", PANES, "f15csm", CASTER_OPAQUE)]})
+RIG_TABLE["coverage-csm-cache"] = ("shd2", [A("coverage", PANES, "f15csm", CACHE)],
+                                   {"caster-opaque": [A("coverage", PANES, "f15csm", CACHE + CASTER_OPAQUE)]})
+RIG_TABLE["coverage-csm-apple9"] = ("shd2", [A("coverage", PANES, "f15csm", APPLE9)],
+                                    {"caster-opaque": [A("coverage", PANES, "f15csm", CASTER_OPAQUE + APPLE9)]})
+RIG_TABLE["coverage-csm-async"] = ("ulp", [A("coverage-async", PANES, "f15csm", ASYNC), A("coverage", PANES, "f15csm")],
+                                   {"caster-opaque": [A("coverage-async-opaque", PANES, "f15csm", ASYNC + CASTER_OPAQUE),
+                                                      A("coverage", PANES, "f15csm")]})
+RIG_TABLE["coverage-csm-transients"] = ("ulp", [A("coverage-transients", PANES, "f15csm", TRANSIENTS), A("coverage", PANES, "f15csm")],
+                                        {"caster-opaque": [A("coverage-transients-opaque", PANES, "f15csm", TRANSIENTS + CASTER_OPAQUE),
+                                                           A("coverage", PANES, "f15csm")]})
+RIG_TABLE["ghost-csm"] = ("ulp", [A("pane", GHOST_PANE, "ghost-csm"), A("none", GHOST_NONE, "ghost-csm")],
+                          {"caster-opaque": [A("pane-opaque", GHOST_PANE, "ghost-csm", CASTER_OPAQUE), A("none", GHOST_NONE, "ghost-csm")]})
+CSM_RIGS = ("coverage-csm", "coverage-csm-cache", "coverage-csm-apple9", "coverage-csm-async", "coverage-csm-transients", "ghost-csm")
 
 
 def tokens(template, scene, mode=None):
@@ -788,6 +806,53 @@ class MainCases(Harness):
         self.assertTrue(self.stdout.startswith("blend ray rig ghost-A: invalid run: pane: "), self.stdout)
         summary = self.summary()
         self.assertEqual(sorted(summary), ["control", "exit", "judge", "reason", "rig", "runs"])
+
+
+class CsmCases(Harness):
+    """Brief 18b1: C1 the commands of the CSM rigs, C2 the `ghost-csm` rig, C3 `shd2` end to end, C4 the `ulp` rig `coverage-csm-async`."""
+
+    def test_c1_the_commands(self):
+        expected = f15_check.capture_command(BINARY, "coverage-shadow-panes-sun@csm", OUT / "coverage")
+        self.assertEqual(command_of("coverage-csm", None, "coverage"), expected)
+        joined = " ".join(expected)
+        for needle in ("--rt off", "--shadows csm", "--lighting-denoise off", "--capture-linear-accumulate 8", "--capture-linear-signal hdr"):
+            self.assertIn(needle, joined)
+        for control in (None, "caster-opaque"):  # --shadow-cache on: src/core/launch_options.cpp:599-602
+            command = command_of("coverage-csm-cache", control, "coverage")
+            self.assertEqual(command.count("--shadow-cache"), 1)
+            self.assertEqual(command[command.index("--shadow-cache") + 1], "on")
+            self.assertLess(command.index("--shadow-cache"), command.index("--capture-linear"))
+            self.assertEqual(command.count("--pipeline-sync"), 1)
+        for rig in CSM_RIGS:
+            for arm in blend.plan(rig, "caster-opaque")["arms"]:
+                command = blend.build_command(BINARY, OUT, arm)
+                self.assertEqual(command.count("--debug-transparency-corrupt"), 1 if "caster-opaque" in arm.extras else 0, (rig, arm.name))
+                if "caster-opaque" in arm.extras:
+                    self.assertEqual(command[command.index("--debug-transparency-corrupt") + 1], "caster-opaque")
+        for control in (None, "caster-opaque"):
+            for arm in blend.plan("coverage-csm-apple9", control)["arms"]:
+                command = blend.build_command(BINARY, OUT, arm)
+                self.assertEqual(command.count("--force-family"), 1)
+                self.assertEqual(command[command.index("--force-family") + 1], "apple9")
+        for name, scene in (("pane", GHOST_PANE), ("none", GHOST_NONE)):
+            command = command_of("ghost-csm", None, name)
+            self.assertEqual(command, [str(BINARY)] + captured(GHOST.format(scene=scene).split() + GHOST_CSM.split(), name, 63))
+            self.assertNotIn("--rt on", " ".join(command))
+            self.assertIn("--rt off", " ".join(command))
+        self.assertEqual(command_of("ghost-csm", "caster-opaque", "pane-opaque"),
+                         [str(BINARY)] + captured(GHOST.format(scene=GHOST_PANE).split() + GHOST_CSM.split() + list(CASTER_OPAQUE),
+                                                  "pane-opaque", 63))
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            renderer = tmp / "phosphor-fake"
+            renderer.write_text("#!/bin/sh\necho called >> \"$(dirname \"$0\")/calls.txt\"\n")
+            os.chmod(renderer, 0o755)
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = blend.main([str(renderer), str(tmp / "o"), "coverage-csm", "--control", "tlas-opaque"])
+            self.assertEqual(code, 2)
+            self.assertIn("tlas-opaque", err.getvalue())
+            self.assertFalse((tmp / "calls.txt").exists())
 
 
 if __name__ == "__main__":
