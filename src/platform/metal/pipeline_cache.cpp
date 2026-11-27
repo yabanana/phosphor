@@ -443,7 +443,7 @@ static bool runsShadeSurface(const pipe::PipelineDesc& desc) {
     static constexpr const char* names[] = {"forward_fs",         "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs", "forward_surface_fs",
                                             "forward_surface_lit_fs", "forward_di_receiver_fs",  "forward_di_receiver_guide_fs", "forward_di_receiver_guide_norog_fs",
                                             "visibility_resolve", "visibility_lit_resolve",     "visibility_adaptive",
-                                            "visibility_tile",    "material_lighting_guides"};
+                                            "visibility_tile",    "material_lighting_guides", "transparency_lit_fs"}; // F16 ticket 14a: the lit Transparency fragment
     for (const std::string& full : desc.functions) {
         std::string f = full; // the exact-maths module ("phx_exact::" prefix) and the vertex-colour variants ("_vc" suffix) run it too
         if (f.rfind("phx_exact::", 0) == 0) f = f.substr(11);

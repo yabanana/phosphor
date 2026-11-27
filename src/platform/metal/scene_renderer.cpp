@@ -233,6 +233,7 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     frameConstantsData.materialExtensions = materialExtensionsAddress();
     frameConstantsData.vertexColors = vertexColorsAddress(); // F15 closure (COLOR_0): 0 without a stream
     const MTL::GPUAddress frameConstants = put(&frameConstantsData, sizeof(frameConstantsData));
+    frameConstantsData_ = frameConstantsData; // F16 ticket 14a: the uploaded record (frameConstantsData())
     GPULight noLight{};
     const MTL::GPUAddress lightsAddress =
         lights.empty() ? put(&noLight, sizeof(noLight)) : put(lights.data(), lights.size_bytes());

@@ -459,6 +459,7 @@ void VisibilityRenderer::prepareSubsurfaceWalk(u32 slot) {
 void VisibilityRenderer::prepareLighting(u32 flags, u32 sunIndex, std::array<float, 3> environment, float sunAngularRadius) {
     const GPUResolveLightingParams p{flags, sunIndex, params_.width, params_.height, {environment[0], environment[1], environment[2]}, sunAngularRadius};
     auto u = context_.frameUploads().allocate(sizeof p); std::memcpy(u.cpu, &p, sizeof p); lightingAddress_ = u.gpu;
+    lightingRecord_ = p; // F16 ticket 14a: lightingParams()
 }
 void VisibilityRenderer::setLightingTextures(rg::TextureRef sun, rg::TextureRef direct, rg::TextureRef gi, rg::TextureRef giBack) {
     sun_ = sun; direct_ = direct; indirect_ = gi; indirectBack_ = giBack.valid() ? giBack : gi; // F15 closure ticket 19: E(-N) companion (gi itself when the scene has none: bound, never read)

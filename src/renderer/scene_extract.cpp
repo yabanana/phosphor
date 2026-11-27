@@ -75,6 +75,52 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
     }
 }
 
+bool selectTransparentLights(std::span<const GPULight> lights, glm::vec3 camera, u32 limit, u32 sunIn, bool dropSun,
+                             std::vector<GPULight>& out, u32& sunOut) {
+    out.clear();
+    const u32 count = static_cast<u32>(lights.size());
+    u32 dropped = 0xFFFFFFFFu;
+    if (dropSun) {
+        if (sunIn < count) {
+            dropped = sunIn;
+        } else {
+            for (u32 i = 0; i < count; ++i) {
+                if (lights[i].type == LIGHT_DIRECTIONAL) {
+                    dropped = i;
+                    break;
+                }
+            }
+        }
+    }
+    u32 locals = 0;
+    for (const GPULight& light : lights)
+        if (light.type != LIGHT_DIRECTIONAL) ++locals;
+    if (dropped == 0xFFFFFFFFu && locals <= limit) {
+        sunOut = sunIn;
+        return false;
+    }
+    sunOut = 0xFFFFFFFFu;
+    for (u32 i = 0; i < count; ++i) {
+        if (lights[i].type != LIGHT_DIRECTIONAL || i == dropped) continue;
+        if (i == sunIn) sunOut = static_cast<u32>(out.size());
+        out.push_back(lights[i]);
+    }
+    std::vector<std::pair<float, u32>> nearest; // (squared distance, list index): the pair order breaks ties by index
+    nearest.reserve(locals);
+    for (u32 i = 0; i < count; ++i) {
+        if (lights[i].type == LIGHT_DIRECTIONAL || i == dropped) continue;
+        const glm::vec3 d = glm::vec3(lights[i].position[0], lights[i].position[1], lights[i].position[2]) - camera;
+        nearest.emplace_back(glm::dot(d, d), i);
+    }
+    std::sort(nearest.begin(), nearest.end());
+    const size_t keep = std::min<size_t>(nearest.size(), limit);
+    for (size_t k = 0; k < keep; ++k) {
+        if (nearest[k].second == sunIn) sunOut = static_cast<u32>(out.size());
+        out.push_back(lights[nearest[k].second]);
+    }
+    return true;
+}
+
 
 void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out) {
     PH_ZONE("Scene extract");

@@ -3,6 +3,9 @@
 #include "core/types.h"
 #include "renderer/gpu_types.h"
 
+#include <glm/glm.hpp>
+
+#include <span>
 #include <vector>
 
 namespace phosphor {
@@ -56,6 +59,15 @@ GPUMaterial toGPUMaterial(const MaterialComponent& material);
 /// Gather the lights of the ECS (const access: marks nothing) into `out`
 /// (cleared first); same output as the light loop of extractFrameScene.
 void extractLights(const ECS& ecs, std::vector<GPULight>& out);
+
+/// F16 ticket 14a: the light list of the lit transparent fragments (at most `limit` local lights, unshadowed).  Returns false when
+/// the engine's list is bound unchanged -- at most `limit` local lights and no sun dropped: `out` is cleared, `sunOut` = `sunIn`.
+/// Otherwise returns true and fills `out` (cleared first): every directional light in list order (not counted), then the `limit`
+/// local lights nearest to `camera` (squared distance, ties by list index), nearest first; `sunOut` = the index of record `sunIn`
+/// in `out`, 0xFFFFFFFF when it is not there.  `dropSun` (--debug-transparency-corrupt sun) leaves the sun record out: record
+/// `sunIn` when it indexes `lights`, else the first directional light (ShadowPasses' choice, shadow_passes.cpp).
+bool selectTransparentLights(std::span<const GPULight> lights, glm::vec3 camera, u32 limit, u32 sunIn, bool dropSun,
+                             std::vector<GPULight>& out, u32& sunOut);
 
 /// Gather visible instances, materials and lights from the ECS.
 ///

@@ -91,8 +91,9 @@ void Engine::loadF16TransparentList() {
     // Prewarm: the scene load waits for the final kernels.
     if (transparentKernelsWanted(facts)) mesh_->requestTransparentKernels(true);
     if (transparentKernelsWanted(facts)) mesh_->retargetTransparentKernels(transparentListBits(facts), true); // F16 ticket 24: the kernels of the scene's list bits, waited for
-    if (transparency_) transparency_->setListBits(transparentListBits(facts)); // F16 ticket 24: before requestAll (its list carries the bits)
+    if (transparency_) transparency_->setListBits(transparentListBits(facts)); // F16 ticket 24: before requestAll / requestLit (14a: the lit pair carries the bits)
     if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestAll(true); // F16 ticket 09a: prewarm, a declared scene never defers (decision 11, R7)
+    if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->featureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7)
 }
 
 bool Engine::prepareF16TransparentList() {
@@ -113,6 +114,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     // A material that becomes blended at run time requests on its first frame (planner decision 2; 22 drives the gate).
     transparency_->setListBits(transparentListBits(list)); // F16 ticket 24
     if (transparentKernelsWanted(list)) transparency_->requestAll(false);
+    if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->featureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair
     TransparencyFrameFacts facts;
     facts.effective = options_.visibility && options_.transparency;
     facts.blendedInstances = store_->blendedInstanceCount();
@@ -127,6 +129,21 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     params.debugMode = static_cast<u32>(options_.oitDebug);
     params.corrupt = options_.debugTransparencyCorrupt;
     params.skewIterations = options_.debugOitSkew; // F16 ticket 09b (decision 02 answer 2)
+    // F16 ticket 14a: the lit fragment's light list (the engine's, as SceneRenderer uploaded it) and the lighting words the resolve
+    // receives (VisibilityRenderer::prepareLighting; without a lighting module: no sun, no physical GI, environment 0).
+    const FrameConstants& sceneConstants = renderer_->frameConstantsData();
+    params.lights                = lights_;
+    params.camera                = {sceneConstants.cameraPosition[0], sceneConstants.cameraPosition[1], sceneConstants.cameraPosition[2]};
+    params.sceneConstants        = &sceneConstants;
+    params.sceneConstantsAddress = renderer_->frameConstantsAddress();
+    params.sceneLightsAddress    = renderer_->lightsAddress();
+    if (shadows_ && visibility_) {
+        const GPUResolveLightingParams& resolve = visibility_->lightingParams();
+        params.sunIndex         = shadows_->sunIndex();
+        params.physicalGI       = (resolve.flags & 16u) != 0u; // the resolve's bit 16 (engine.cpp composes it; visibility_resolve.metal reads it)
+        params.environment      = {resolve.environment[0], resolve.environment[1], resolve.environment[2]};
+        params.sunAngularRadius = resolve.sunAngularRadius;
+    }
     transparency_->prepareFrame(facts, params);
     // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
     // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes

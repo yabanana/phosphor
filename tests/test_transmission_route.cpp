@@ -682,23 +682,23 @@ TEST_CASE("F16 24 R5: the descriptors take the frame's list bits and keep the ba
     CHECK(twinSeven->indirectCommandBuffers == twinOne->indirectCommandBuffers);
     CHECK(twinSeven->imageblockSampleLength == twinOne->imageblockSampleLength);
 
-    // The Transparency draws: bit 3 is added to the frame's bits.
-    CHECK(pipe::canonicalString(transparencyUnlitMeshDesc()) == pipe::canonicalString(transparencyUnlitMeshDesc(1u)));
-    CHECK(pipe::canonicalString(transparencyIndexedDesc()) == pipe::canonicalString(transparencyIndexedDesc(1u)));
-    CHECK(listBitsOf(transparencyUnlitMeshDesc()) == 9u);
-    CHECK(listBitsOf(transparencyUnlitMeshDesc(3u)) == 11u);
-    CHECK(listBitsOf(transparencyUnlitMeshDesc(7u)) == 15u);
-    CHECK(listBitsOf(transparencyIndexedDesc()) == 9u);
-    CHECK(listBitsOf(transparencyIndexedDesc(3u)) == 11u);
-    CHECK(listBitsOf(transparencyIndexedDesc(7u)) == 15u);
+    // The Transparency draws: bit 3 is added to the frame's bits (F16 ticket 14a: the lit pair replaces the unlit and indexed draws).
+    CHECK(pipe::canonicalString(transparencyLitMeshDesc(0u)) == pipe::canonicalString(transparencyLitMeshDesc(0u, 1u)));
+    CHECK(pipe::canonicalString(transparencyLitIndexedDesc(0u)) == pipe::canonicalString(transparencyLitIndexedDesc(0u, 1u)));
+    CHECK(listBitsOf(transparencyLitMeshDesc(0u)) == 9u);
+    CHECK(listBitsOf(transparencyLitMeshDesc(0u, 3u)) == 11u);
+    CHECK(listBitsOf(transparencyLitMeshDesc(MATERIAL_FEATURE_CLEARCOAT, 7u)) == 15u);
+    CHECK(listBitsOf(transparencyLitIndexedDesc(0u)) == 9u);
+    CHECK(listBitsOf(transparencyLitIndexedDesc(0u, 3u)) == 11u);
+    CHECK(listBitsOf(transparencyLitIndexedDesc(MATERIAL_FEATURE_CLEARCOAT, 7u)) == 15u);
 
-    const std::vector<pipe::PipelineDesc> base5  = transparencyRequestList();
-    const std::vector<pipe::PipelineDesc> seven = transparencyRequestList(7u);
-    REQUIRE(seven.size() == base5.size());
-    CHECK(seven.size() == 5u);
-    for (size_t i = 0; i < 3; ++i) CHECK(pipe::canonicalString(seven[i]) == pipe::canonicalString(base5[i]));
-    CHECK(pipe::canonicalString(seven[3]) == pipe::canonicalString(transparencyUnlitMeshDesc(7u)));
-    CHECK(pipe::canonicalString(seven[4]) == pipe::canonicalString(transparencyIndexedDesc(7u)));
+    // F16 ticket 14a: 09a's three carry no list bits (constant 28 = TRANSPARENCY_FRAGMENT only); the lit pair takes them.
+    const std::vector<pipe::PipelineDesc> base3 = transparencyRequestList();
+    REQUIRE(base3.size() == 3u);
+    for (const pipe::PipelineDesc& d : base3) CHECK(listBitsOf(d) == 8u);
+    // Control (code under test): the lit pair's key follows the bits for one union.
+    CHECK(pipe::canonicalString(transparencyLitMeshDesc(MATERIAL_FEATURE_CLEARCOAT, 7u)) !=
+          pipe::canonicalString(transparencyLitMeshDesc(MATERIAL_FEATURE_CLEARCOAT)));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1091,16 +1091,16 @@ TEST_CASE("F16 24 R11: TransparencyPasses replaces the draw handles and requests
 
     const std::string setBits = bodyAfter(code, "voidTransparencyPasses::setListBits(u32bits){");
     REQUIRE_FALSE(setBits.empty());
-    const std::vector<std::string> handles{"handles_[TRANSPARENCY_UNLIT_PIPELINE]=pipelines_.request(transparencyUnlitMeshDesc(bits));",
-                                           "handles_[TRANSPARENCY_INDEXED_PIPELINE]=pipelines_.request(transparencyIndexedDesc(bits));"};
+    // F16 ticket 14a: setListBits only selects the drawn lit pair (requestLit requests it with the caller's loading flag).
+    const std::vector<std::string> handles{"if(bits==0u||bits==listBits_)return;", "listBits_=bits;"};
     CHECK(eachOnce(setBits, handles));
     CHECK_FALSE(eachOnce(damage(setBits, handles[1], ""), handles));
 
     const std::string all = bodyAfter(code, "voidTransparencyPasses::requestAll(boolloading){");
     REQUIRE_FALSE(all.empty());
-    CHECK(countOf(all, "transparencyRequestList(listBits_)") == 1);
-    CHECK(countOf(all, "transparencyRequestList()") == 0);
-    CHECK(countOf(damage(all, "transparencyRequestList(listBits_)", "transparencyRequestList()"), "transparencyRequestList(listBits_)") == 0);
+    CHECK(countOf(all, "transparencyRequestList()") == 1); // F16 ticket 14a: 09a's three carry no list bits
+    CHECK(countOf(all, "listBits_") == 0);
+    CHECK(countOf(damage(all, "transparencyRequestList()", "transparencyRequestList(listBits_)"), "listBits_") == 1);
 }
 
 TEST_CASE("F16 24 R11: the three owners forward the bits before their unchanged call") {
