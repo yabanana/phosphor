@@ -772,7 +772,7 @@ class Matrix(Env):
 class FrozenCommandLines(Env):
     def hitch_expected(self, folder, tail=()):
         out = str(self.out)
-        return [str(self.binary), "--frames", "600", "--warmup", "120", "--no-vsync", "--no-ui", "--frame-trace", f"{out}/{folder}/trace.csv",
+        return ["--frames", "600", "--warmup", "120", "--no-vsync", "--no-ui", "--frame-trace", f"{out}/{folder}/trace.csv",
                 "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1920x1080",
                 "--fixed-timestep", "--lighting-seed", "1", "--material-scenario", "activation-toggle", "--material-toggle-every", "150",
                 "--report", f"{out}/{folder}/report.json", *tail]
@@ -798,7 +798,7 @@ class FrozenCommandLines(Env):
                 "report": report_of(deferred_draws=5, deferred_frames_total=0), "log": [gate_line()]}
         self.run_rig("sequence", {"runs": {**late, "seq720": good}})
         out = str(self.out)
-        expected = [str(self.binary), "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh",
+        expected = ["--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh",
                     "--resolution", "960x540", "--fixed-timestep", "--lighting-seed", "1", "--material-scenario", "activation-toggle",
                     "--frames", "720", "--warmup", "0", "--material-toggle-every", "240", "--no-ui", "--no-vsync", "--capture-sequence",
                     f"{out}/seq", "--frame-trace", f"{out}/trace.csv", "--report", f"{out}/report.json"]
@@ -809,7 +809,7 @@ class FrozenCommandLines(Env):
     def test_references_argv(self):
         self.run_rig("sequence", {"runs": sequence_case()})
         out = str(self.out)
-        expected = [str(self.binary), "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh",
+        expected = ["--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh",
                     "--resolution", "960x540", "--fixed-timestep", "--lighting-seed", "1", "--material-scenario",
                     "activation-toggle/state=blend", "--frames", "8", "--warmup", "0", "--pipeline-sync", "--no-ui", "--no-vsync",
                     "--capture-sequence", f"{out}/ref-blend"]
@@ -819,7 +819,7 @@ class FrozenCommandLines(Env):
         twin = {"twin-refit": {"images": ["twin-a"] * 48}, "twin-rebuild": {"images": ["twin-a"] * 48}}
         self.run_rig("matrix-rt", {"runs": {"main": hitch_run(), **twin}})
         out = str(self.out)
-        expected = [str(self.binary), "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh",
+        expected = ["--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh",
                     "--resolution", "960x540", "--fixed-timestep", "--lighting-seed", "1", "--material-scenario", "activation-toggle",
                     "--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "ddgi", "--frames", "48", "--warmup", "0",
                     "--material-toggle-every", "16", "--pipeline-sync", "--no-ui", "--no-vsync", "--capture-sequence", f"{out}/twin-rebuild",
