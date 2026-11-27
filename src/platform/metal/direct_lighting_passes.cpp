@@ -368,6 +368,8 @@ void DirectLightingPasses::requestTransparentOverflow(bool loading, u32 listBits
 bool DirectLightingPasses::transparentOverflowReady() const { return overflowSkipReadyIn(impl_->overflowSkip, impl_->p); }
 void DirectLightingPasses::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { impl_->overflowSkip.setListBits(listBits); impl_->overflowSkip.setFrame(skip, control, wanted); }
 bool DirectLightingPasses::transparentOverflowServed() const { return impl_->overflowSkip.served(); }
+void DirectLightingPasses::prewarmTransparentOverflow(u32 listBits) { OverflowSkipCacheAdapter adapter(impl_->p); impl_->overflowSkip.prewarm(adapter, listBits); }
+bool DirectLightingPasses::transparentOverflowReadyFor(u32 listBits) const { const OverflowSkipCacheAdapter adapter(impl_->p); return impl_->overflowSkip.readyFor(adapter, listBits); }
 rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
 void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }
 pipe::PipelineHandle DirectLightingPasses::requestDecalGuides(const SceneStore& store) { return impl_->requestDecalGuides(store); }

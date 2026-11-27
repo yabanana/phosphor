@@ -912,4 +912,6 @@ void VisibilityRenderer::requestTransparentOverflow(bool loading, u32 listBits) 
 bool VisibilityRenderer::transparentOverflowReady() const { return overflowSkipReadyIn(overflowSkip_, pipelines_); }
 void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { overflowSkip_.setListBits(listBits); overflowSkip_.setFrame(skip, control, wanted); }
 bool VisibilityRenderer::transparentOverflowServed() const { return overflowSkip_.served(); }
+void VisibilityRenderer::prewarmTransparentOverflow(u32 listBits) { OverflowSkipCacheAdapter adapter(pipelines_); overflowSkip_.prewarm(adapter, listBits); }
+bool VisibilityRenderer::transparentOverflowReadyFor(u32 listBits) const { const OverflowSkipCacheAdapter adapter(pipelines_); return overflowSkip_.readyFor(adapter, listBits); }
 } // namespace phosphor

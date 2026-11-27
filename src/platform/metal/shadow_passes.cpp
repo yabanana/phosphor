@@ -110,6 +110,7 @@ struct ShadowPasses::Impl {
     // F15 ticket 24: kernels[Sun] is the lite RT pipeline; sunServed is what the scene's feature union selects (full while it has transmission).
     TransmissionPipelines transmitPipes; pipe::PipelineHandle sunServed{},temporalServed{}; bool temporalGlass=false; bool coverageSun=false; // F16 ticket 18a: the last prepare served the full sun kernel or requested no blended caster
     bool coverageMap=false; // F16 ticket 18b: the last prepare requested no blended caster on the cascaded path, or both transmittance-map pipelines were final
+    pipe::PipelineHandle sunGlass=pipe::INVALID_PIPELINE; // F16 ticket 22: the prewarmed full-payload sun kernel (prewarmCoverageSun)
     std::array<rg::BufferRef,4> tileRefs{},expectedRefs{};
     rg::BufferRef classificationRef{};
     Impl(MetalContext& context,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,
@@ -310,13 +311,13 @@ struct ShadowPasses::Impl {
     // F15 closure (ticket 15): the two transmittance map pipelines (one RGBA32Float target: RGB sum, alpha maximum), requested once, on the first
     // frame whose scene has a transmissive caster on the cascaded path without the static cache.
     bool transmitRequested=false;
-    void requestTransmitPipelines() {
+    void requestTransmitPipelines(bool loading=false) {
         if(transmitRequested)return;transmitRequested=true;
         pipe::PipelineDesc d=pipe::PipelineDesc{};d.kind=pipe::PipelineKind::Render;d.label="CSM transmittance indexed casters";
         d.functions={"shadow_transmit_vertex","shadow_transmit_fragment",""};
-        d.output(0,rg::Format::RGBA32Float,pipe::ColorOutput::Blend::TransmittanceMap);transmitIndexed=pipelines.request(d);
+        d.output(0,rg::Format::RGBA32Float,pipe::ColorOutput::Blend::TransmittanceMap);transmitIndexed=pipelines.request(d,loading);
         d.kind=pipe::PipelineKind::Mesh;d.label="CSM transmittance mesh casters";
-        d.functions={"","shadow_transmit_mesh","shadow_transmit_fragment"};d.mesh.meshThreads=128;transmitMesh=pipelines.request(d);
+        d.functions={"","shadow_transmit_mesh","shadow_transmit_fragment"};d.mesh.meshThreads=128;transmitMesh=pipelines.request(d,loading);
     }
     bool transmitReady()const{return pipelines.isFinal(transmitIndexed)||pipelines.available(transmitIndexed);}
     void planCache() {
@@ -699,8 +700,14 @@ void ShadowPasses::requestTransparentOverflow(bool loading,u32 listBits){impl_->
 bool ShadowPasses::transparentOverflowReady()const{return overflowSkipReadyIn(impl_->overflowSkip,impl_->pipelines);}
 void ShadowPasses::setTransparentOverflowSkip(bool skip,bool control,bool wanted,u32 listBits){impl_->overflowSkip.setListBits(listBits);impl_->overflowSkip.setFrame(skip,control,wanted);}
 bool ShadowPasses::transparentOverflowServed()const{return impl_->overflowSkip.served();}
+void ShadowPasses::prewarmTransparentOverflow(u32 listBits){OverflowSkipCacheAdapter adapter(impl_->pipelines);impl_->overflowSkip.prewarm(adapter,listBits);}
+bool ShadowPasses::transparentOverflowReadyFor(u32 listBits)const{const OverflowSkipCacheAdapter adapter(impl_->pipelines);return impl_->overflowSkip.readyFor(adapter,listBits);}
 bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
 bool ShadowPasses::coverageMapReady()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||impl_->coverageMap;} // F16 ticket 18b
+void ShadowPasses::prewarmCoverageSun(bool loading){if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel("shadow_sun_rt",true),loading);if(loading)impl_->pipelines.waitReady(impl_->sunGlass);} // F16 ticket 22
+bool ShadowPasses::coverageSunPrewarmed()const{return !impl_->sunConsumer||(impl_->sunGlass!=pipe::INVALID_PIPELINE&&impl_->pipelines.isFinal(impl_->sunGlass));} // F16 ticket 22
+void ShadowPasses::prewarmCoverageMap(bool loading){if(impl_->settings.mode!=ShadowTechnique::Cascaded)return;impl_->requestTransmitPipelines(loading);if(loading){impl_->pipelines.waitReady(impl_->transmitIndexed);impl_->pipelines.waitReady(impl_->transmitMesh);}} // F16 ticket 22
+bool ShadowPasses::coverageMapPrewarmed()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||(impl_->transmitRequested&&impl_->pipelines.isFinal(impl_->transmitIndexed)&&impl_->pipelines.isFinal(impl_->transmitMesh));} // F16 ticket 22
 GPUShadowCounters ShadowPasses::counters(u32 slot)const{return *static_cast<const GPUShadowCounters*>(impl_->slots.at(slot).counters->contents());}
 ShadowPasses::CacheState ShadowPasses::cacheState(u32 viewID)const {
     CacheState state{};state.enabled=impl_->settings.staticCache;state.updateBudget=impl_->settings.cacheUpdateBudget;

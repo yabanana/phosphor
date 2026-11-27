@@ -4,6 +4,7 @@
 #include "core/types.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/f16_report_state.h"
+#include "renderer/blend_gate.h"
 #include "diagnostics/frame_trace.h"
 #include "diagnostics/pass_timings.h"
 #include "diagnostics/tracy_gpu.h"
@@ -136,6 +137,24 @@ private:
     /// F16 ticket 10: when a frame slot's frame has completed (onSceneCounters): that frame's covered / overflow pixel
     /// counts.
     void consumeF16Transparency(u32 slot);
+    /// F16 ticket 22: the BLEND gate of this frame's sync (renderer/blend_gate.h): closed without the module, open under blend-gate-off,
+    /// otherwise transparencyReady over the gate bits (renderer/transparent_list.h transparentGateBits).
+    [[nodiscard]] bool f16BlendGateOpen() const;
+    /// F16 ticket 22: right before the per-frame SceneStore::sync: lists the previous frame if marked, sets the gate, remembers the
+    /// held count.
+    void beginF16BlendSync();
+    /// F16 ticket 22: first statement of prepareF16Transparency (module present): a held frame (deferred_draws, FrameHeldBlend), an apply.
+    void noteF16BlendSync();
+    /// F16 ticket 22: after the lane's run-time requests: when they allocated since `before`, the frame is marked (its whole-frame
+    /// allocations are listed); `structureChange` also counts a measured structure change.
+    void noteF16ActivationAllocations(u64 before, bool structureChange);
+    /// F16 ticket 22: last statement of prepareF16Transparency: the apply frame's switch record and the per-frame gate counters.
+    void noteF16TransparencyFrame();
+    /// F16 ticket 22: marks the frame being produced: flushF16ActivationFrame lists its whole-frame GPU allocations.
+    void markF16ActivationFrame();
+    /// F16 ticket 22: prints the TRANSPARENCY-ACTIVATION line of a marked frame (allocations since its beginF16BlendSync, when
+    /// non-zero), counts them, and starts the next frame's window.
+    void flushF16ActivationFrame();
     // F16 section: oit end
     // F16 section: particles begin
     /// F16 ticket 31a: constructs the particle module (no allocation, no pipeline request) when `--particles on`, `--transparency on` and the
@@ -301,6 +320,15 @@ private:
     // F16 section: oit members begin
     std::unique_ptr<ImageblockProbePass> imageblockProbe_; // --debug-imageblock (ticket 07); declared after context_ and pipelines_
     std::unique_ptr<TransparencyPasses> transparency_; // F16 ticket 09a; declared after context_ and pipelines_ (destroyed before them)
+    BlendGateCounters f16Gate_{};      // F16 ticket 22: the TRANSPARENCY-GATE counters
+    u64  f16TransparencyVersion_ = 0;  // F16 ticket 22: TransparencyPasses::version() at the previous frame
+    u64  f16FrameAllocations_ = 0;     // F16 ticket 22: GPU allocations (memory + temporal workers) at this frame's beginF16BlendSync
+    u64  f16ActivationFrame_ = 0;      // F16 ticket 22: presentedFrames_ of the marked frame
+    u32  f16HeldBefore_ = 0;           // F16 ticket 22: SceneStore::heldBlendMaterialCount() before this frame's sync
+    bool f16GateOpen_ = false;         // F16 ticket 22: the gate of this frame's sync
+    bool f16ActivationPending_ = false;  // F16 ticket 22: the frame since the last beginF16BlendSync is marked
+    bool f16ActivationMeasured_ = false; // F16 ticket 22: measuring() on the marked frame
+    bool f16Activated_ = false;        // F16 ticket 22: a frame of this run was marked (presence changes are listed from then on)
     // F16 section: oit members end
     // F16 section: particles members begin
     std::unique_ptr<ParticlePasses>      particles_;   // F16 ticket 31a; declared after context_ and pipelines_ (destroyed before them)

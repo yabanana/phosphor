@@ -64,6 +64,10 @@ public:
     void setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits);
     /// The last prepareFrame chose the twin.
     [[nodiscard]] bool transparentOverflowServed() const;
+    /// F16 ticket 22: requests (never serves) the skip twin of the last served pipeline with `listBits` (the gate bits of a held edit).
+    void prewarmTransparentOverflow(u32 listBits);
+    /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
+    [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
     /// F16 ticket 18a (R7 hook of ticket 22's readiness set): no RT sun kernel exists (no --shadows rt), or the last prepareFrame requested no
     /// blended caster or served the full-payload sun kernel (false before the first prepareFrame).
     [[nodiscard]] bool coverageSunReady() const;
@@ -71,6 +75,20 @@ public:
     /// caster or found both transmittance-map pipelines final (directive R20: a fallback is not ready), so the map can draw a blended caster's
     /// coverage (false before the first prepareFrame on the cascaded path).
     [[nodiscard]] bool coverageMapReady() const;
+    /// F16 ticket 22: requests, once, the full-payload RT sun kernel that prepareFrame serves to blended casters (ticket 18a: the
+    /// handle TransmissionPipelines::serve finds, the cache dedupes by key); `loading` also waits for it (scene load).  Nothing
+    /// without an RT sun kernel (no --shadows rt).  Called by the lane while the scene declares or holds a blended material.
+    void prewarmCoverageSun(bool loading);
+    /// F16 ticket 22: no RT sun kernel exists, or the prewarmed full-payload sun kernel is final (the BLEND gate's coverage readiness:
+    /// the first frame of an applied blended caster then serves it and coverageSunReady() holds on that frame).
+    [[nodiscard]] bool coverageSunPrewarmed() const;
+    /// F16 ticket 22: on the cascaded path (--shadows csm), requests ticket 18b's two transmittance-map pipelines (the idempotent request
+    /// prepareFrame makes for a blended caster); `loading` requests them as loading requests and waits for both (scene load).  Nothing
+    /// off the cascaded path.  Called by the lane while the scene declares or holds a blended material.
+    void prewarmCoverageMap(bool loading);
+    /// F16 ticket 22: not the cascaded path, or both transmittance-map pipelines are requested and final (the BLEND gate's coverage-map
+    /// readiness with coverageMapReady(): the first frame of an applied blended caster then draws its coverage into the map).
+    [[nodiscard]] bool coverageMapPrewarmed() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
