@@ -280,8 +280,79 @@ TEST_CASE("F16 03 support: the materials JSON is v3 with a systems array, per-ma
 }
 
 TEST_CASE("F16 03 support: the entries of the older features are untouched by the new ids") {
-    // The F15 transmission entry keeps its string (44b edits it, not this ticket): the old CSM static-cache id is still there.
+    // F16 ticket 44b (D02): the F15 transmission entry no longer declares the CSM static-cache id (the transmittance map is drawn every
+    // frame with --shadow-cache on since the F15 closure); its whole id list is checked by the case "F16 44b support" below.
     const std::string transmission = currentSupportTable().features[static_cast<u32>(MaterialFeature::Transmission)].approximation;
-    CHECK(transmission.find("csm_static_cache_keeps_casters_opaque") != std::string::npos);
+    CHECK(transmission.find("csm_static_cache_keeps_casters_opaque") == std::string::npos);
     CHECK(transmission.find("rt_shadow_rays_attenuate_through_glass_straight_line") != std::string::npos);
+}
+
+namespace {
+
+/// True when the F15 transmission entry of `t` is Approximated and holds exactly the twelve ids of F16 ticket 44b, in order.
+bool transmissionEntryCurrent(const MaterialSupportTable& t) {
+    const FeatureSupportEntry& entry = t.features[static_cast<u32>(MaterialFeature::Transmission)];
+    const IdList expected = {"rt_refraction_one_fresnel_chosen_sample",
+                             "rt_off_probes_environment_along_refracted_ray",
+                             "factor_at_visible_surface_only",
+                             "at_most_4_interface_events",
+                             "schlick_fresnel",
+                             "caustics_excluded",
+                             "secondary_gi_and_probe_hits_ignore_transmission",
+                             "ao_fog_reconnection_sky_rays_see_glass_opaque",
+                             "rt_shadow_rays_attenuate_through_glass_straight_line",
+                             "csm_shadows_one_transmittance_layer_per_texel",
+                             "csm_transmittance_map_ignores_color0_alpha",
+                             "csm_fog_ignores_glass_in_transmittance_map"};
+    return entry.level == SupportLevel::Approximated && split(entry.approximation) == expected;
+}
+
+} // namespace
+
+TEST_CASE("F16 44b support: the F15 transmission entry holds its ids in order, the static-cache id replaced by the COLOR_0 and CSM fog limits of the transmittance map") {
+    const MaterialSupportTable& real = currentSupportTable();
+    CHECK(transmissionEntryCurrent(real));
+
+    const IdList ids = {"rt_refraction_one_fresnel_chosen_sample",
+                        "rt_off_probes_environment_along_refracted_ray",
+                        "factor_at_visible_surface_only",
+                        "at_most_4_interface_events",
+                        "schlick_fresnel",
+                        "caustics_excluded",
+                        "secondary_gi_and_probe_hits_ignore_transmission",
+                        "ao_fog_reconnection_sky_rays_see_glass_opaque",
+                        "rt_shadow_rays_attenuate_through_glass_straight_line",
+                        "csm_shadows_one_transmittance_layer_per_texel",
+                        "csm_transmittance_map_ignores_color0_alpha",
+                        "csm_fog_ignores_glass_in_transmittance_map"};
+    REQUIRE(ids.size() == 12u);
+    const std::vector<std::pair<std::string, std::string>> entries = tableEntries(real);
+    for (const std::string& id : ids) {
+        CAPTURE(id);
+        size_t holders = 0;
+        for (const auto& [name, joined] : entries) {
+            const IdList split_ids = split(joined);
+            if (std::find(split_ids.begin(), split_ids.end(), id) != split_ids.end()) ++holders;
+        }
+        CHECK(holders == 1u);
+    }
+
+    // Controls, built from the real table: the stale id appended, and the last id dropped.
+    const std::string realString = real.features[static_cast<u32>(MaterialFeature::Transmission)].approximation;
+    MaterialSupportTable withStale = real;
+    std::string staleString = realString;
+    staleString.append(";csm_static_cache_keeps_casters_opaque");
+    withStale.features[static_cast<u32>(MaterialFeature::Transmission)].approximation = staleString.c_str();
+    CHECK_FALSE(transmissionEntryCurrent(withStale));
+
+    MaterialSupportTable withoutLast = real;
+    const IdList realIds = split(realString);
+    REQUIRE(realIds.size() >= 2u);
+    std::string shortened;
+    for (size_t i = 0; i + 1u < realIds.size(); ++i) {
+        if (i > 0u) shortened.push_back(';');
+        shortened.append(realIds[i]);
+    }
+    withoutLast.features[static_cast<u32>(MaterialFeature::Transmission)].approximation = shortened.c_str();
+    CHECK_FALSE(transmissionEntryCurrent(withoutLast));
 }
