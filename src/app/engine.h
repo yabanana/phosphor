@@ -145,6 +145,9 @@ private:
     void beginF16BlendSync();
     /// F16 ticket 22: first statement of prepareF16Transparency (module present): a held frame (deferred_draws, FrameHeldBlend), an apply.
     void noteF16BlendSync();
+    /// F16 ticket 22c: Engine::frame returns after the sync without its drawable (prepareF16Transparency does not run): counts that
+    /// sync's apply; the iteration produces no frame, so it is neither a held frame nor marked.
+    void noteF16UnacquiredSync();
     /// F16 ticket 22: after the lane's run-time requests: when they allocated since `before`, the frame is marked (its whole-frame
     /// allocations are listed); `structureChange` also counts a measured structure change.
     void noteF16ActivationAllocations(u64 before, bool structureChange);

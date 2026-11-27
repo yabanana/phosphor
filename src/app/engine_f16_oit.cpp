@@ -253,6 +253,13 @@ void Engine::noteF16BlendSync() {
     f16Gate_.sync(f16GateOpen_, f16HeldBefore_, held);
 }
 
+void Engine::noteF16UnacquiredSync() {
+    // F16 ticket 22c: Engine::frame returned after this frame's sync without a drawable, so prepareF16Transparency (and
+    // noteF16BlendSync) did not run: the apply of that sync is counted here.  The iteration produces no frame (no trace row, its flags
+    // dropped, presentedFrames_ unchanged): it is neither a held frame (deferred_draws, FrameHeldBlend) nor marked.
+    if (transparency_) f16Gate_.sync(f16GateOpen_, f16HeldBefore_, store_->heldBlendMaterialCount());
+}
+
 void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {
     // F16 ticket 22 (decision 11): the lane's run-time requests allocated (08's lists, 10's counters, 14a's dummies): this frame is
     // listed with its whole-frame allocations (flushF16ActivationFrame); `structureChange` also counts a measured structure change.

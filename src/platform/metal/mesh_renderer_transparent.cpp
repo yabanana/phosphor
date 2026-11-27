@@ -52,6 +52,8 @@ void MeshRenderer::retargetTransparentKernels(u32 listBits, bool loading) {
                                                                                 {&kTOrderSort_, KERNEL_TRANSPARENT_ORDER_SORT},
                                                                                 {&kTOrderPrefix_, KERNEL_TRANSPARENT_ORDER_PREFIX},
                                                                                 {&kTOrderWrite_, KERNEL_TRANSPARENT_ORDER_WRITE}}};
+    // F16 ticket 22c: the set this retarget replaces stays known (the BLEND gate's readiness of a later flip back to its bits).
+    tKnown_.remember(tKernelBits_, {kTCandCount_, kTCandScan_, kTCandWrite_, kTOrderSort_, kTOrderPrefix_, kTOrderWrite_});
     for (const auto& k : kernels) *k.first = pipelines_.request(transparentCandidateKernelDesc(k.second, listBits), loading);
     if (loading) {
         for (const auto& k : kernels) pipelines_.waitReady(*k.first);
@@ -84,13 +86,17 @@ void MeshRenderer::prewarmTransparentKernels(u32 listBits) {
                                            KERNEL_TRANSPARENT_ORDER_PREFIX, KERNEL_TRANSPARENT_ORDER_WRITE};
     for (size_t i = 0; i < names.size(); ++i) tPrewarm_[i] = pipelines_.request(transparentCandidateKernelDesc(names[i], listBits));
     tPrewarmBits_ = listBits;
+    tKnown_.remember(listBits, tPrewarm_); // F16 ticket 22c: the prewarmed set stays known after a later prewarm
 }
 
 bool MeshRenderer::transparentKernelsReadyFor(u32 listBits) const {
     if (listBits == tKernelBits_) return transparentKernelsReady();
-    if (listBits == 0u || listBits != tPrewarmBits_ || !tCandTable_) return false;
-    for (size_t i = 0; i < tPrewarm_.size(); ++i) {
-        const pipe::PipelineHandle h = tPrewarm_[i];
+    // F16 ticket 22c: any set this run requested with these bits (ticket 22 read the prewarm only, so a flip back to the bits a retarget
+    // replaced was held one frame).
+    const TransparentKernelSets::Set* set = tKnown_.find(listBits);
+    if (set == nullptr || !tCandTable_) return false;
+    for (size_t i = 0; i < set->size(); ++i) {
+        const pipe::PipelineHandle h = (*set)[i];
         if (h == pipe::INVALID_PIPELINE || !pipelines_.isFinal(h)) return false;
         const MTL::ComputePipelineState* state = pipelines_.compute(h);
         const NS::UInteger need = i < 3 ? NS::UInteger{MESHLET_SCAN_GROUP} : NS::UInteger{TRANSPARENT_ORDER_THREADS};

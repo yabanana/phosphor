@@ -1650,6 +1650,7 @@ bool Engine::frame(float dt) {
     const bool acquired = context_->beginFrame(frame);
     frameWait_ = Clock::now() - waitStart;
     if (!acquired) {
+        noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
         pool->release();
         return false;
     }
