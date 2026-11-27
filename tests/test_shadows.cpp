@@ -317,7 +317,7 @@ TEST_CASE("CSM transmittance map: which casters leave the opaque depth maps") {
     CHECK_FALSE(shadowCasterTransmissive(0u, 0u, 0.0f));                                  // opaque
     CHECK_FALSE(shadowCasterTransmissive(MATERIAL_FEATURE_VOLUME << MATERIAL_FEATURE_SHIFT, 0u, 0.0f)); // volume without transmission
     CHECK_FALSE(shadowCasterTransmissive(transmissive, MATERIAL_EXTENSION_INVALID, 0.0f)); // no extension records: nothing to read
-    CHECK_FALSE(shadowCasterTransmissive(transmissive, 0u, 0.5f));                         // alpha-masked: an opaque-masked caster (as in RT)
+    CHECK(shadowCasterTransmissive(transmissive, 0u, 0.5f));                               // alpha-masked: transmissive too (F16 ticket 44a, as RT)
 }
 
 TEST_CASE("CSM transmittance map: receiver behind the nearest transmissive depth") {
