@@ -57,6 +57,7 @@ struct TransparencyScenarioSpec {
     bool bg = false;             // /bg=1: no blended primitive
     bool light = false;          // /light=1: lit materials, planes of half extent 2 m, one point light
     bool pyramidChecker = false; // F16 ticket 23: the pyr-checker rig (no blended primitive)
+    bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     float planeHalfExtent = 20.0f;
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
@@ -108,6 +109,11 @@ public:
     [[nodiscard]] static std::vector<TransparencyPlane> planeTable();           // P0..P7
     /// Q0..Q63 of the generator seeded `seed` (7 for the rigs): rectangles, colours, alphas and view distances.
     [[nodiscard]] static std::vector<TransparencyQuad> generateQuads(u32 seed = 7);
+    /// F16 ticket 11 (oit-quads/n=N, the sort limit and its cost): `count` quads of LatticeQuadSize px on the LatticeCell-px
+    /// lattice of the image, cell (r(LatticeColumns), r(LatticeRows)) of the generator seeded QuadSeed for quad k in order,
+    /// colour and alpha of generateQuads(QuadSeed)[k % QuadCount], view distance 3 + 0.05 pi(k) with pi the Fisher-Yates
+    /// permutation of `count` drawn from the same generator after the cells.
+    [[nodiscard]] static std::vector<TransparencyQuad> latticeQuads(u32 count);
     /// The blended listing of a spec as plane or quad indices: P0..Pn-1 (P0 again for /dup=1), or the quads in the declared order.
     [[nodiscard]] static std::vector<u32> listing(const TransparencyScenarioSpec& spec);
     /// The creation order of a listing of `count` entries: indices into the listing (identity, reversed, or the Fisher-Yates
@@ -128,6 +134,8 @@ public:
     static constexpr int CheckerColumns = 44, CheckerRows = 24;
     static constexpr float PlaneHalfExtent = 20.0f, LitPlaneHalfExtent = 2.0f;
     static constexpr u32 QuadCount = 64, QuadSeed = 7;
+    // F16 ticket 11: oit-quads/n=N, N in [1, LatticeQuadMax]; 80 x 45 cells of 16 px cover the 1280 x 720 image.
+    static constexpr u32 LatticeQuadMax = 4096, LatticeCell = 16, LatticeQuadSize = 8, LatticeColumns = 80, LatticeRows = 45;
     /// The opaque quad of oit-occluded: pixels (320, 160)-(960, 560) at view distance 4.5 m, colour (0.5, 0.5, 0.5).
     [[nodiscard]] static TransparencyQuad occluderQuad();
     // The lit variant: one white point light, 20 W/sr, range 100 m, at (0, 1, -1.5); the planes' colours are divided by 4.

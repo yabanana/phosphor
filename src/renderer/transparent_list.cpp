@@ -3,6 +3,10 @@
 #include "pipeline/forward_variants.generated.h"
 #include "renderer/scene_store.h"
 #include "renderer/transparent_candidates.h"
+#include "renderer/transparent_order_math.h"
+
+#include <algorithm>
+#include <numeric>
 
 namespace phosphor {
 
@@ -48,6 +52,17 @@ MeshletSplitRef buildSplitCandidatesReference(std::span<const GPUInstance> insta
     r.transparent.total     = static_cast<u32>(r.transparent.list.size());
     r.transparent.ranges[0] = {0, r.transparent.total, TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A};
     return r;
+}
+
+// --- F16 ticket 11: the back-to-front order of the transparent list (RED STUBS) ---
+
+TransparentOrderRef transparentOrderReference(const MeshletListRef&, std::span<const GPUInstance>, std::span<const GPUMeshInfo>,
+                                              const GPUMeshletCullParams&) {
+    return {};
+}
+
+MeshletListRef orderTransparentList(const TransparentOrderRef&, std::span<const GPUInstance>, std::span<const GPUMeshInfo>) {
+    return {};
 }
 
 TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store) {

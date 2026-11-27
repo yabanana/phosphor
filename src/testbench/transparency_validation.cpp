@@ -244,6 +244,8 @@ std::vector<TransparencyQuad> TransparencyValidation::generateQuads(u32 seed) {
     return quads;
 }
 
+std::vector<TransparencyQuad> TransparencyValidation::latticeQuads(u32) { return {}; } // RED STUB
+
 TransparencyQuad TransparencyValidation::occluderQuad() {
     TransparencyQuad q;
     q.x0 = 320;
