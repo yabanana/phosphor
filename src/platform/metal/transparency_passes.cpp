@@ -9,6 +9,7 @@
 #include "platform/metal/scene_renderer.h"
 #include "renderer/meshlet_layout.h"
 #include "renderer/oit_composite_math.h"
+#include "renderer/particle_draw_rules.h" // F16 ticket 33b: importParticleDrawn
 #include "renderer/transparency_bindings.h"
 #include "rendergraph/pass_context.h"
 
@@ -46,6 +47,7 @@ TransparencyPasses::~TransparencyPasses() {
     if (indexedTable_) indexedTable_->release(); // F16 ticket 13b
     for (MTL::Buffer*& b : counters_) context_.memory().release(b, MemoryCategory::Other); // F16 ticket 10
     releaseLit(); // F16 ticket 14a: the lit fragment's dummy bindings
+    releaseParticles(); // F16 ticket 33b: the drawn counters
 }
 
 void TransparencyPasses::requestAll(bool loading) {
@@ -101,6 +103,7 @@ void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const Transp
     if (transparencySkipWarning(wanted(), drawEncoded(), skipWarned_))
         LOG_WARN(
             "Transparent draw skipped: the Transparency pass or its draw is not ready; blended instances are not drawn");
+    updateParticleDraw(particleDrawReady()); // F16 ticket 33b: the particle draw is encoded only when it can be (R20), else counted
     regionWidth_  = params.regionWidth;
     regionHeight_ = params.regionHeight;
     paramsAddress_ = present() ? lighting::upload(context_, prepareLights(params)) : 0; // F16 ticket 14a: light list and lit fields
@@ -113,6 +116,10 @@ rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::Textur
     TransparencyDrawRefs reads = draw;
     reads.counters             = present() ? importTransparencyCounters(graph) : rg::BufferRef{};
     countersRef_               = reads.counters;
+    // F16 ticket 33b: the frame slot's drawn counter, written by particle_mesh (bound per frame by bindFrame), while the particle draw is in
+    // the pass.
+    reads.particleDrawn = particlesPresent() ? importParticleDrawn(graph) : rg::BufferRef{};
+    particleDrawnRef_   = reads.particleDrawn;
     const TransparencyGraphRefs refs =
         addTransparencyPasses(graph, *this, hdr, depth, [this](rg::PassContext& ctx) { encodeRaster(ctx); },
                               [this](rg::PassContext& ctx) { encodeComposite(ctx); }, reads);
@@ -136,6 +143,7 @@ void TransparencyPasses::encodeRaster(rg::PassContext& ctx) const {
     enc->dispatchThreadsPerTile(MTL::Size::Make(OIT_TILE_WIDTH, OIT_TILE_HEIGHT, 1));
     // 09b: winding CCW, the transparent draw(s), winding CW -- between the clear and the resolve (ticket 09b, directive R10)
     if (drawEncoded()) encodeTransparentDraws(enc); // F16 ticket 09b
+    if (particleDrawEncoded()) encodeParticleDraw(enc); // F16 ticket 33b: after the surface draws and their winding bracket, before the resolve
     enc->setRenderPipelineState(pipelines_.render(handles_[1]));
     metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0});
     enc->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
@@ -178,7 +186,7 @@ void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc)
         enc->setArgumentTable(rasterTable_, MTL::RenderStageObject | MTL::RenderStageMesh | MTL::RenderStageFragment);
         enc->drawMeshThreadgroups(args, MTL::Size::Make(MESHLET_OBJECT_GROUP, 1, 1), MTL::Size::Make(MESHLET_MESH_GROUP, 1, 1));
     }
-    // 13b (the indexed draw) and 33b (the particle draw) encode here, before the winding is restored.
+    // 13b (the indexed draw) encodes here, before the winding is restored; ticket 33b's particle draw follows the bracket (encodeRaster).
     encodeIndexedDraw(enc); // F16 ticket 13b: the indexed overflow draw (OVF-1), inside the CCW bracket
     enc->setFrontFacingWinding(MTL::WindingClockwise);
 }
@@ -189,6 +197,7 @@ void TransparencyPasses::bindFrame(MetalGraphExecutor& executor, u32 slot) {
     if (slot >= counters_.size()) throw std::logic_error("Transparency counters: frame slot out of range (ticket 10)");
     frameSlot_     = slot;
     counted_[slot] = present();
+    bindParticleFrame(executor, slot); // F16 ticket 33b: zeroes and binds the slot's drawn counter while the particle draw is in the pass
     if (!present()) return;
     if (!counters_[slot] || !countersRef_.valid())
         throw std::logic_error("Transparency pass present without its counter buffer or its graph import (ticket 10)");
@@ -203,6 +212,7 @@ void TransparencyPasses::consume(u32 slot) {
     const u32* words   = counted ? static_cast<const u32*>(counters_[slot]->contents()) : nullptr;
     recordCounters(counted, words != nullptr ? words[OIT_COUNTER_COVERED] : 0u,
                    words != nullptr ? words[OIT_COUNTER_OVERFLOW] : 0u);
+    consumeParticle(slot); // F16 ticket 33b: particles.drawn_last
 }
 
 // --- F16 ticket 13b: the indexed overflow draw ---

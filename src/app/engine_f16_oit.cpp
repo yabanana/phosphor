@@ -7,6 +7,7 @@
 #include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/metal_graph_executor.h"
+#include "platform/metal/particle_passes.h" // F16 ticket 33b
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/shadow_passes.h"
@@ -23,6 +24,7 @@
 
 #include <cstdio>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -135,12 +137,14 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     if (list.heldBlendMaterials > 0u) transparency_->prewarmLit(store_->pipelineFeatureUnion(), transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit; ticket 14b: requestLit's union
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageSun(false); // F16 ticket 22: the full-payload RT sun kernel (item 5a), requested once
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageMap(false); // F16 ticket 22: 18b's transmittance-map pipelines (item 5b), requested once
+    if (particles_ && particles_->capacity() != 0u) transparency_->requestParticles(false); // F16 ticket 33b: an active particle module: 09a's three, the particle draw and its counters, requested once
     noteF16ActivationAllocations(allocationsBefore, true); // F16 ticket 22: 10's counters and 14a's dummies at the first activation
     TransparencyFrameFacts facts;
     facts.effective = options_.visibility && options_.transparency;
     facts.blendedInstances = store_->blendedInstanceCount();
     facts.rasterTransportInstances = list.rasterTransportInstances; // F16 ticket 24: the presence set gains the routed instances
     facts.forcePresent = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT; // F16 ticket 22: the absence control
+    facts.particleEmitters = particles_ && particles_->present(); // F16 ticket 33b: the presence set gains "emitter" (the particle passes are in this graph)
     // Ticket 08's list this frame (since ticket 09b it runs on product frames too: the pass follows the product list).
     facts.listRuns = mesh_ && mesh_->transparentListEnabled();
     TransparencyFrameParams params;
@@ -188,6 +192,15 @@ void Engine::addF16TransparencyPasses() {
     draw.hiz        = mesh_ ? mesh_->hizFinalRef() : rg::TextureRef{};
     // F16 ticket 13b: the indexed overflow draw executes the F5 ICB written by "Draw build" (IndirectArgs at Vertex).
     draw.sceneLists = renderer_->frameListsRef();
+    // F16 ticket 33b: while the particle draw is part of the pass, it reads the pool and the order lists the particle passes of this graph
+    // wrote (TransparencyPasses imports the frame slot's drawn counter).
+    if (particles_ && transparency_->particlesPresent()) {
+        const ParticlePasses::DrawRefs particle = particles_->drawRefs();
+        if (!particle.pool.valid() || !particle.lists.valid())
+            throw std::logic_error("Particle draw without this graph's particle pool or order lists (F16 ticket 33b)");
+        draw.particlePool  = particle.pool;
+        draw.particleLists = particle.lists;
+    }
     visibility_->replaceColor(transparency_->addToGraph(frameGraph_, visibility_->color(), visibility_->depth(), draw));
 }
 
@@ -300,7 +313,9 @@ void Engine::noteF16TransparencyFrame() {
     // frame's graph recompile; a scene that never edits BLEND at run time and allocates nothing in the lane is never listed.
     if (version != f16TransparencyVersion_ && f16Activated_) markF16ActivationFrame();
     f16TransparencyVersion_ = version;
-    f16Gate_.frame(store_->blendedInstanceCount(), transparency_->present(), !shadows_ || shadows_->coverageSunReady());
+    // F16 ticket 33b: blended instances are applied-absent unless the SURFACE part of the pass is present (an emitter alone keeps the pass
+    // present without them); without an emitter present() implies wanted(), so the argument is the base's.
+    f16Gate_.frame(store_->blendedInstanceCount(), transparency_->present() && transparency_->wanted(), !shadows_ || shadows_->coverageSunReady());
 }
 
 void Engine::loadF16OverflowSkip() {
