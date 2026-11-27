@@ -6,6 +6,8 @@ Blocked by: every other ticket of the index — 01a, 01b, 02, 03, 04, 05, 06, 07
 status line; 21 is OUT of F16 (owner B3) and is not a dependency; 29 and 44a/44b/44c are IN (owner C3, J2).
 Blocks: no ticket (reverse of the Blocked-by lines, regenerated in round 4); then the phase PR (merge only on the owner's word); F17 is not authorised.
 Status: ready (round 3 corrected) — nothing run. Declared size: TWO agent-days, argued exception to the one-day rule (directive S14):
+
+Orchestrator note (2026-11-27, brief 42b; binding for this ticket): the key `clip-decal` (`tools/f16_keys/42.py`, active) is native-only and is judged from `<out>/clip-decal`, which only the decal clip invocations fill (`tools/f16_clip_check.py --run --only decal-seeds-<b>` per seed block, then `--only decal`, each after a battery pause and the free-space check of brief 42b). Run those invocations BEFORE row 18 (`f16_check --run --expect green`), or row 18 sees an empty folder; row 19 (`--family apple9`) writes to another out folder where the key is invalid — exclude the key there with `--only` lists or record it as N/A (ticket 42's path matrix: Apple9 N/A for the clip). Also: `gpu_allocations` of the clips is not 0 under the frozen `--warmup 0` (F15 equivalents 77-82): O7 for the clip is an open declared deviation, not a failure.
 the battery of record and the audit must read one set of hashes, so they are one result. Named split point: 46a = the battery (rows
 1–26 on one binary, with its record); 46b = the residue audit and the handoff written from 46a's record (46b is blocked by 46a only). Model: `.scratch/f15/issues/24-phase-closure.md` and the
 "Closure verification" table of `docs/F15_HANDOFF.md:274-305`, with its two declared limits removed (the forced-Apple9 step without
