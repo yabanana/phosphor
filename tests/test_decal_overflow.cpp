@@ -684,18 +684,18 @@ std::string withoutLineComment(const std::string& line) {
 }
 
 // Item 1's block, typed (trimmed lines, the opening line with its comment).
-const std::array<std::string, 7> kSiteBlock = {"#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38c: the decal inputs of SurfaceInput (decal module only)",
-                                               "if (kDecals != 0u) {",
-                                               "surface.pixel = uint2(in.position.xy);",
-                                               "surface.instanceSlot = in.instanceSlot;",
-                                               "surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));",
-                                               "}",
-                                               "#endif"};
+constexpr std::array<std::string_view, 7> kSiteBlock = {"#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38c: the decal inputs of SurfaceInput (decal module only)",
+                                                        "if (kDecals != 0u) {",
+                                                        "surface.pixel = uint2(in.position.xy);",
+                                                        "surface.instanceSlot = in.instanceSlot;",
+                                                        "surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));",
+                                                        "}",
+                                                        "#endif"};
 
 bool blockAt(const std::vector<std::string>& lines, size_t at) {
     if (at + kSiteBlock.size() > lines.size()) return false;
     for (size_t i = 0; i < kSiteBlock.size(); ++i)
-        if (lines[at + i] != kSiteBlock[i]) return false;
+        if (std::string_view(lines[at + i]) != kSiteBlock[i]) return false;
     return true;
 }
 
