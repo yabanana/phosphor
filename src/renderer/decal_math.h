@@ -29,6 +29,8 @@
 //
 // F16 ticket 41 adds the attached-row resolve (first MSL consumer: decal_rows_resolve in shaders/decals.metal; CPU twin
 // decalResolveRowsOnCpu, renderer/decal_mask.h).
+//
+// F16 ticket 40 adds decalAxis, decalNormalGradient and decalProjectGradient (the decal normal as a volume gradient, decision 09).
 // ---------------------------------------------------------------------------
 
 #include "renderer/cull_math.h"
@@ -454,35 +456,50 @@ DECAL_FN DecalResolvedRow decalResolveRow(GPUDecal row, const DECAL_DEV GPUInsta
 /// receiver term n . n0 of decalBendNormal (renderer/decal_apply.h).
 PHOSPHOR_GPU_CONSTANT float DECAL_NORMAL_MIN_Z = 1.0e-3f;
 
-/// F16 ticket 40 (red stub): replaced by the real axis in the maths step.
+/// F16 ticket 40: the unit world direction of row `r` (0, 1 or 2) of `d.worldToDecal`: the decal's local x, y or z axis (a row is
+/// axis_r / size_r); (0, 0, 0) for a row without length.
 DECAL_FN DecalVec3 decalAxis(const DECAL_DEV GPUDecal& d, u32 r) {
     PHOSPHOR_FP_STRICT
-    (void)d;
-    (void)r;
+    const u32 at = 4u * r;
     DecalVec3 a;
-    a.x = 0.0f;
-    a.y = 0.0f;
-    a.z = 0.0f;
+    a.x = d.worldToDecal[at];
+    a.y = d.worldToDecal[at + 1u];
+    a.z = d.worldToDecal[at + 2u];
+    const float len = PHOSPHOR_SQRT(decalDot(a, a));
+    const float inv = len > 0.0f ? 1.0f / len : 0.0f;
+    a.x = a.x * inv;
+    a.y = a.y * inv;
+    a.z = a.z * inv;
     return a;
 }
 
-/// F16 ticket 40 (red stub).
+/// F16 ticket 40 (DEC-4): the volume gradient of the tangent-space normal `tn` of decal `d`: g = (tn.x, tn.y) / max(tn.z, DECAL_NORMAL_MIN_Z)
+/// x normalScale, G = g.x X - g.y Y with X = decalAxis(d, 0), Y = decalAxis(d, 1).  uv = decal.xy + 0.5: +u runs along X and the glTF
+/// bitangent (towards decreasing v) along -Y, so the convention n ~ N + g.x T + g.y B of layer_blend.h:29-34 becomes n ~ N + G.  A flat texel
+/// (0, 0, 1) gives (0, 0, 0).
 DECAL_FN DecalVec3 decalNormalGradient(DecalVec3 tn, const DECAL_DEV GPUDecal& d) {
     PHOSPHOR_FP_STRICT
-    (void)tn;
-    (void)d;
+    const float z = tn.z > DECAL_NORMAL_MIN_Z ? tn.z : DECAL_NORMAL_MIN_Z;
+    const float gx = (tn.x / z) * d.normalScale;
+    const float gy = (tn.y / z) * d.normalScale;
+    const DecalVec3 x = decalAxis(d, 0u);
+    const DecalVec3 y = decalAxis(d, 1u);
     DecalVec3 g;
-    g.x = 0.0f;
-    g.y = 0.0f;
-    g.z = 0.0f;
+    g.x = gx * x.x - gy * y.x;
+    g.y = gx * x.y - gy * y.y;
+    g.z = gx * x.z - gy * y.z;
     return g;
 }
 
-/// F16 ticket 40 (red stub).
+/// F16 ticket 40: g - n0 (n0 . g), the part of the volume gradient `g` tangent to the surface of unit normal `n0` (Mikkelsen 2020, Listing 8).
 DECAL_FN DecalVec3 decalProjectGradient(DecalVec3 g, DecalVec3 n0) {
     PHOSPHOR_FP_STRICT
-    (void)n0;
-    return g;
+    const float k = decalDot(n0, g);
+    DecalVec3 t;
+    t.x = g.x - n0.x * k;
+    t.y = g.y - n0.y * k;
+    t.z = g.z - n0.z * k;
+    return t;
 }
 
 #ifndef __METAL_VERSION__

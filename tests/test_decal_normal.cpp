@@ -104,7 +104,7 @@ glm::dvec3 randomTangent(std::mt19937& rng, glm::dvec3 n) {
     glm::dvec3 t{0.0};
     while (glm::length(t) < 1.0e-3) {
         const glm::dvec3 v = randomUnit(rng);
-        t = v - n * glm::dot(n, v);
+        t = v - n * (glm::dot(n, v) / glm::dot(n, n)); // n is a float-rounded unit vector: |n|^2 is 1 only to ~1e-7
     }
     return glm::normalize(t);
 }
@@ -278,7 +278,7 @@ TEST_CASE("F16 40 T1: decalAxis, decalNormalGradient and decalProjectGradient") 
         const glm::dvec3 orthogonalG = widen(randomTangent(rng, n0) * 0.5);
         const DecalVec3 kept = decalProjectGradient(fv(orthogonalG), fv(n0));
         const glm::dvec3 d = dv(kept) - orthogonalG;
-        worstKept = std::max(worstKept, std::max(std::abs(d.x), std::max(std::abs(d.y), std::abs(d.z))));
+        worstKept =std::max(worstKept, std::max(std::abs(d.x), std::max(std::abs(d.y), std::abs(d.z))));
     }
     CHECK(worstOrthogonal <= 1.0e-6);
     CHECK(worstKept <= 1.0e-7);

@@ -282,6 +282,8 @@ GPUDecal randomRow(std::mt19937& rng, bool anyIndex) {
     d.flags = flags(rng);
     d.baseColorTex = INVALID_TEXTURE_INDEX;
     d.ormTex = INVALID_TEXTURE_INDEX;
+    d.normalTex = INVALID_TEXTURE_INDEX; // F16 ticket 40: no row of the random cases has a texture
+    d.emissiveTex = INVALID_TEXTURE_INDEX;
     if (anyIndex) {
         const u32 a = pick(rng), b = pick(rng);
         d.baseColorTex = a == 0u ? 0u : (a == 1u ? INVALID_TEXTURE_INDEX : any(rng));
