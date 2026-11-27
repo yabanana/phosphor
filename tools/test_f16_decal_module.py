@@ -101,7 +101,7 @@ class DecalModuleText(unittest.TestCase):
             self.assertEqual(deleted, 0, 'a deleted line: the decal blocks must only add')
             self.assertEqual(added, ADDED_HUNKS)
             self.assertEqual(changed, CHANGED_HUNKS)
-            self.assertEqual(out.count('applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);'), 1)
+            self.assertEqual(out.count('applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);'), 1)
             self.assertEqual(out.count('surface.instanceSlot = candidate.slot;'), 2)
             self.assertEqual(out.count('static uint applyDecalParameters('), 1)
 
@@ -136,7 +136,7 @@ class DecalModuleText(unittest.TestCase):
             preprocess(SHADERS / 'material_passes_decals.metal', [], out)
             text = out.read_text()
         self.assertIn('namespace phx_decal', text)
-        self.assertEqual(text.count('applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);'), 1)
+        self.assertEqual(text.count('applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);'), 1)
 
     def test_hunk_parser(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,7 +156,7 @@ class DecalModuleText(unittest.TestCase):
 
 EXACT_DECAL_EXTRA_HUNKS = 1  # the module's diagnostic pragma, kept by the preprocessor
 PRECISE = 'using metal::precise::sqrt;'  # a using-declaration of materials/exact_math_begin.h
-HOOK_CALL = 'applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);'
+HOOK_CALL = 'applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);'
 
 
 def exact_decal_flags(text=None):

@@ -537,7 +537,7 @@ constexpr std::string_view kBlockHookInclude =
     "#endif";
 constexpr std::string_view kBlockHookCall =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
-    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);\n"
+    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);\n"
     "#endif";
 constexpr std::string_view kBlockSite =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal inputs of SurfaceInput (decal module only)\n"
@@ -606,7 +606,7 @@ std::vector<std::string> hookProblems(const std::string& text) {
     for (const char* word : {"mix", "clamp", "saturate", "fma", "select"})
         if (wordCount(code, word) != 0) found.push_back(word);
     if (countOf(code, "decalMaskAt(") != 1) found.push_back("decalMaskAt count");
-    if (countOf(code, "decalApplyConstant(") != 1) found.push_back("decalApplyConstant count");
+    if (countOf(code, "decalApply(") != 1 || countOf(code, "decalApplyConstant(") != 0) found.push_back("decalApply count");
     return found;
 }
 
@@ -715,11 +715,12 @@ TEST_CASE("F16 38b1: the scanners flag their canaries") {
     CHECK_FALSE(resolveProblems(oneSite).empty());
     CHECK(resolveProblems(cat({sites, "    if (surface.pixel == pixel) {}\n"})).empty()); // a comparison is not an assignment
     // (c): arithmetic in the hook.
-    CHECK(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); }").empty());
-    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); int c = a + b; }").empty());
-    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); x = mix(a, b, c); }").empty());
+    CHECK(hookProblems("void f() { decalMaskAt(a); decalApply(b); }").empty());
+    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApply(b); int c = a + b; }").empty());
+    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApply(b); x = mix(a, b, c); }").empty());
     CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); }").empty());
-    CHECK(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); } // a + b / c").empty()); // a comment is not code
+    CHECK(hookProblems("void f() { decalMaskAt(a); decalApply(b); } // a + b / c").empty()); // a comment is not code
+    CHECK_FALSE(hookProblems("void f() { decalMaskAt(a); decalApplyConstant(b); }").empty()); // F16 ticket 39: the hook calls the textured loop
     // (e): the specular line outside runsShadeSurface.
     const std::string inside = cat({"static bool runsShadeSurface(const D& d) {\n    for (;;) {\n        ", kSpecularLine, "\n    }\n    return false;\n}\n"});
     CHECK(specularLineInside(inside));

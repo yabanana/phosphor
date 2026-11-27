@@ -26,10 +26,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <limits>
 #include <random>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -883,6 +886,163 @@ TEST_CASE("F16 39 T8: decal-textured through the real store, its procedural text
             CHECK(row.ormTex == INVALID_TEXTURE_INDEX);
         }
     }
+}
+
+// ---- T11: source scans ---------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string readSource(const std::string& relative) {
+    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
+    REQUIRE(in.good());
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+std::string trimmed(const std::string& s) {
+    const size_t first = s.find_first_not_of(" \t\r");
+    if (first == std::string::npos) return {};
+    return s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
+}
+
+// The lines of `text` without comments (preprocessor lines kept), blank lines dropped, each trimmed.
+std::vector<std::string> codeLines(const std::string& text) {
+    std::string stripped;
+    bool        inString = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (inString) {
+            stripped += c;
+            inString = c != '"';
+        } else if (c == '"') {
+            inString = true;
+            stripped += c;
+        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
+            while (i < text.size() && text[i] != '\n') ++i;
+            stripped += '\n';
+        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < text.size() && !(text[i] == '*' && text[i + 1] == '/')) ++i;
+            ++i;
+            stripped += ' ';
+        } else {
+            stripped += c;
+        }
+    }
+    std::vector<std::string> out;
+    std::istringstream       in(stripped);
+    std::string              line;
+    while (std::getline(in, line)) {
+        const std::string t = trimmed(line);
+        if (!t.empty()) out.push_back(t);
+    }
+    return out;
+}
+
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+// A whole-word occurrence count.
+size_t wordCount(const std::string& code, const std::string& word) {
+    size_t n = 0;
+    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
+        if (at > 0 && isIdentChar(code[at - 1])) continue;
+        const size_t end = at + word.size();
+        if (end < code.size() && isIdentChar(code[end])) continue;
+        ++n;
+    }
+    return n;
+}
+
+size_t countOf(const std::string& text, const std::string& part) {
+    size_t n = 0;
+    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
+    return n;
+}
+
+std::string joined(const std::vector<std::string>& lines) {
+    std::string out;
+    for (const std::string& l : lines) {
+        out += l;
+        out += '\n';
+    }
+    return out;
+}
+
+size_t linesEqual(const std::vector<std::string>& lines, const std::string& wanted) {
+    return static_cast<size_t>(std::count(lines.begin(), lines.end(), wanted));
+}
+
+// (a) the problems of a decal_hook.h text.
+std::vector<std::string> hookTextureProblems(const std::string& text) {
+    std::vector<std::string> found;
+    const std::vector<std::string> lines = codeLines(text);
+    const std::string code = joined(lines);
+    if (linesEqual(lines, "#include \"decal_texture.h\"") != 1) found.emplace_back("the include");
+    if (countOf(code, "DecalTextureTable textures") != 1) found.emplace_back("the table parameter");
+    if (countOf(code, "decalFrameGradients(f, p, n, eye, in.pixel.x, in.pixel.y)") != 1) found.emplace_back("the gradients call");
+    if (countOf(code, "fetch.table = textures;") != 1) found.emplace_back("the table copy");
+    if (countOf(code, "decalApplyConstant(") != 0) found.emplace_back("the constant call");
+    return found;
+}
+
+const std::string kSamplerLine = "constexpr sampler kDecalSampler(filter::linear, mip_filter::linear, address::clamp_to_edge);";
+const std::string kSampleLine = "const float4 t = table[index].tex.sample(kDecalSampler, float2(uv.u, uv.v), gradient2d(float2(dx.u, dx.v), float2(dy.u, dy.v)));";
+
+// (b) the problems of a decal_texture.h text.
+std::vector<std::string> textureFileProblems(const std::string& text) {
+    std::vector<std::string> found;
+    const std::vector<std::string> lines = codeLines(text);
+    const std::string code = joined(lines);
+    if (linesEqual(lines, kSamplerLine) != 1) found.emplace_back("the sampler line");
+    if (linesEqual(lines, kSampleLine) != 1) found.emplace_back("the sample line");
+    if (countOf(code, ".sample(") != 1) found.emplace_back("sample count");
+    for (const char* word : {"max_anisotropy", "bias", "level", "dfdx", "dfdy", "fwidth"})
+        if (wordCount(code, word) != 0) found.emplace_back(word);
+    return found;
+}
+
+// (d) the problems of a decal_math.h / decal_apply.h text; `oneLoop` also demands DECAL_APPLY_CTZ( once outside its #define lines.
+std::vector<std::string> derivativeProblems(const std::string& text, bool oneLoop) {
+    std::vector<std::string> found;
+    const std::vector<std::string> lines = codeLines(text);
+    const std::string code = joined(lines);
+    for (const char* word : {"dfdx", "dfdy", "fwidth", "quad_shuffle", "log2", "level", "bias"})
+        if (wordCount(code, word) != 0) found.emplace_back(word);
+    if (oneLoop) {
+        std::string outside;
+        for (const std::string& l : lines)
+            if (l.rfind("#define", 0) != 0) outside += l + '\n';
+        if (countOf(outside, "DECAL_APPLY_CTZ(") != 1) found.emplace_back("loop count");
+    }
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("F16 39 T11: the hook, the texture file and the maths headers hold the declared texture text") {
+    const std::string hook = readSource("shaders/decal_hook.h");
+    CHECK(hookTextureProblems(hook).empty());
+    // Canaries: the include missing, the 38b1 call.
+    CHECK_FALSE(hookTextureProblems(std::string(hook).replace(hook.find("#include \"decal_texture.h\""), 26, "#include \"other.h\"  ")).empty());
+    CHECK_FALSE(hookTextureProblems(std::string(hook).replace(hook.find("decalApply(f.decals"), 11, "decalApplyConstant(")).empty());
+
+    const std::string texture = readSource("shaders/decal_texture.h");
+    CHECK(textureFileProblems(texture).empty());
+    CHECK_FALSE(textureFileProblems(std::string(texture).replace(texture.find("clamp_to_edge);"), 15, "clamp_to_edge, max_anisotropy(8));")).empty());
+    CHECK_FALSE(textureFileProblems(texture + "const float4 u = table[index].tex.sample(kDecalSampler, float2(0.0f), bias(0.5));\n").empty());
+
+    const std::string math = readSource("src/renderer/decal_math.h");
+    const std::string apply = readSource("src/renderer/decal_apply.h");
+    CHECK(derivativeProblems(math, false).empty());
+    CHECK(derivativeProblems(apply, true).empty());
+    // Canaries.
+    const std::string twoLoops = apply + "static u32 g = DECAL_APPLY_CTZ(bits);\n";
+    CHECK_FALSE(derivativeProblems(twoLoops, true).empty());
+    CHECK_FALSE(derivativeProblems(apply + "const float lod = log2(rho);\n", true).empty());
+    CHECK_FALSE(derivativeProblems(apply + "t.sample(s, uv, level(lod));\n", true).empty());
+    CHECK_FALSE(derivativeProblems(apply + "t.sample(s, uv, bias(0.5f));\n", true).empty());
+    CHECK_FALSE(derivativeProblems(math + "float a = dfdx(p.x) + fwidth(p.y);\n", false).empty());
 }
 
 // ---- T9: the launcher ----------------------------------------------------------------------------------------------------------------

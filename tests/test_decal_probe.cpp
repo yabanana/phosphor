@@ -1433,7 +1433,7 @@ constexpr std::string_view kMemberBlock =
     "#endif";
 constexpr std::string_view kCallBlock =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
-    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, baseColor, roughness, metallic, occlusion);\n"
+    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);\n"
     "#endif";
 
 bool offsetInBody(const std::string& text, const Range& body, std::string_view part) {
@@ -1478,7 +1478,7 @@ std::vector<std::string> hookKeyProblems(const std::string& text) {
         return l == "return;" || (l.size() > 8 && l.compare(l.size() - 8, 8, ")return;") == 0);
     }));
     if (bare != 0) found.emplace_back("a bare return;");
-    const std::string call = squashed("decalApplyConstant(f.decals, f.count, mask, p, s, keyed)");
+    const std::string call = squashed("decalApply(f.decals, f.count, mask, p, s, keyed, g, f.mipScale, fetch)");
     const size_t calls = static_cast<size_t>(std::count_if(body.begin(), body.end(), [&](const std::string& l) { return l.find(call) != std::string::npos; }));
     if (calls != 1) found.emplace_back("the keyed call");
     const std::string flag = "DECAL_FRAME_FLAG_HISTORY_KEY";
@@ -1530,8 +1530,8 @@ TEST_CASE("F16 42: decal_hook.h returns the key through the keyed call (C11 c)")
     CHECK(real.empty());
     for (const std::string& p : real) MESSAGE(p);
     const std::string good = "static uint applyDecalParameters(int a) {\n    if (a) return 0u;\n    const bool keyed = (f.flags & DECAL_FRAME_FLAG_HISTORY_KEY) != 0u;\n"
-                             "    const DecalApplyResult r = decalApplyConstant(f.decals, f.count, mask, p, s, keyed);\n    return r.key;\n}\n";
+                             "    const DecalApplyResult r = decalApply(f.decals, f.count, mask, p, s, keyed, g, f.mipScale, fetch);\n    return r.key;\n}\n";
     CHECK(hookKeyProblems(good).empty());
     CHECK_FALSE(hookKeyProblems(replaced(good, "return 0u;", "return;")).empty());
-    CHECK_FALSE(hookKeyProblems(replaced(good, "mask, p, s, keyed)", "mask, p, s)")).empty());
+    CHECK_FALSE(hookKeyProblems(replaced(good, "s, keyed, g,", "s, g,")).empty());
 }
