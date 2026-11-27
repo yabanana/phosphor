@@ -153,6 +153,7 @@ struct TransparencyFrameFacts {
     bool listRuns         = false;
     bool pipelinesFinal   = false;
     bool forcePresent     = false; // F16 ticket 22: --debug-transparency-corrupt always-present (the absence control): wanted without content
+    bool particleEmitters = false; // F16 ticket 33b: ParticlePasses::present() (an emitter, the particle passes in this graph): the presence set gains "emitter"
 };
 
 /// The content rule: the pass is wanted when effective, a blended instance is applied and the transparent list runs (a frame whose list
@@ -247,6 +248,10 @@ public:
         if (held) ++heldFrames_;
     }
     [[nodiscard]] u64 heldFrames() const { return heldFrames_; }
+    /// F16 ticket 33b (inert stubs of the red commit).
+    [[nodiscard]] bool particlesWanted() const { return false; }
+    [[nodiscard]] bool particlesPresent() const { return false; }
+    [[nodiscard]] bool particleDrawEncoded() const { return false; }
     /// F16 ticket 10: covered / overflow pixels of the last frame whose counters were read (0 and 0 for a frame without the
     /// pass) and the largest overflow count of the run.
     [[nodiscard]] u64 coveredPixelsLast() const { return coveredLast_; }
@@ -282,6 +287,7 @@ protected:
         drawEncoded_ = present() && drawReady;
         if (present() && !drawReady) ++skippedDraws_;
     }
+    void updateParticleDraw(bool) {} // F16 ticket 33b (inert stub of the red commit)
     /// F16 ticket 10: once per completed frame slot, in frame order.  `counted`: that frame recorded the pass (its counters
     /// were zeroed and bound); its two words become the last values, a frame without the pass gives 0 and 0; the maximum
     /// keeps the largest overflow count of the run.
@@ -319,6 +325,7 @@ struct TransparencyGraphRefs {
     rg::TextureRef accumulation;
     rg::TextureRef hdr;
     rg::BufferRef  counters; // F16 ticket 10: the version "Transparency" wrote (invalid without draw.counters)
+    rg::BufferRef  particleDrawn; // F16 ticket 33b: the version "Transparency" wrote (invalid without draw.particleDrawn)
 };
 
 /// F16 ticket 09b: what the transparent draw reads.  sceneData: SceneRenderer::dataRef() (instances, materials);
@@ -336,6 +343,12 @@ struct TransparencyDrawRefs {
     /// written by "Draw build"), read by the indexed draw as IndirectArgs at StageVertex (the F5 rule, spike S5); with it the
     /// scene data is also read at StageVertex.  Invalid declares nothing.
     rg::BufferRef sceneLists;
+    /// F16 ticket 33b: the particle draw -- ParticlePasses::drawRefs() ("Particle pool current" and "Particle order lists", which hold the
+    /// draw-order list and "Particle draw arguments"; written by "Particle step" / "Particle order" this frame, read at Object|Mesh) and the
+    /// frame slot's drawn counter (importParticleDrawn, written at StageMesh).  Invalid declares nothing.
+    rg::BufferRef particlePool;
+    rg::BufferRef particleLists;
+    rg::BufferRef particleDrawn;
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),
