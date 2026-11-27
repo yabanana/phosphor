@@ -73,7 +73,12 @@ kernel void rt_write_instances(const device GPUInstance* instances [[buffer(0)]]
             // function (every other ray type accepts them there at once, rt_alpha_generic).
             const bool transmissive = (material.flags & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u &&
                                       material.extensionIndex != MATERIAL_EXTENSION_INVALID;
-            d.options |= (material.alphaCutoff <= 0.0f && !transmissive) ? 4u : 8u;
+            // F16 ticket 18a (decision 10): a blended instance (MATERIAL_FLAG_BLEND) is non-opaque whatever its cutoff: every ray decides in the
+            // intersection function (rtBlendHit / rt_alpha_lite).  Under the SHD-3 control RT_CORRUPT_BLEND_OPAQUE
+            // (--debug-transparency-corrupt tlas-opaque) it gets the Opaque option (4) instead, whatever its cutoff or transmission; any other
+            // instance keeps the F15 rule.
+            const bool blend = (material.flags & MATERIAL_FLAG_BLEND) != 0u;
+            d.options |= (blend ? p.corruption == RT_CORRUPT_BLEND_OPAQUE : (material.alphaCutoff <= 0.0f && !transmissive)) ? 4u : 8u;
             if (p.corruption == RT_CORRUPT_TRANSFORM) d.transform[9] += 100000.0f;
             if (p.corruption == RT_CORRUPT_MASK) d.mask = 0u;
             if (p.corruption == RT_CORRUPT_BLAS) {

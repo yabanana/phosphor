@@ -112,6 +112,92 @@ inline bool rtAlphaMaskedTest(uint primitive, float2 bary, float distance, ray_d
     return alpha >= m.alphaCutoff;
 }
 
+// F16 ticket 18a: the duplicate filter of a blended hit on a RT_PROBE_SHADOW_TRANSMITTED ray, a copy of rtAccumulateTransmittance's
+// four filter lines (that function stays byte-identical to F15, so a scene without blended materials keeps the base AIR, gate 18A-BASE-AIR).
+// Records (slot, primitive) in the payload's bounded glass list and returns true when the pair was already accounted on this ray and the
+// filter is on (the caller then adds nothing).  Used only by rtBlendHit.
+inline bool rtBlendSeen(uint primitive, uint slot, ray_data RtPayload& payload, uint transmittanceFlags) {
+    bool seen = false;
+    for (uint i = 0; i < payload.listCount; ++i) seen |= all(payload.listed[i] == uint2(slot, primitive));
+    if (!seen && payload.listCount < kRtTransmitList) payload.listed[payload.listCount++] = uint2(slot, primitive);
+    return seen && (transmittanceFlags & RT_TRANSMITTANCE_NO_DEDUP) == 0u;
+}
+
+// F16 ticket 18a: the coverage alpha of one hit = base alpha x base-colour texture alpha (the slot's transform; the cone LOD only for a
+// primary ray with a cone, level 0 otherwise) x COLOR_0 alpha x layer coverage.  A copy of rtAlphaMaskedTest's arithmetic after its
+// primitive test, each comparison with the cutoff removed (the test_rt_blend.cpp scan keeps the two bodies in step); rtAlphaMaskedTest stays
+// byte-identical to F15 (gate 18A-BASE-AIR).  Used only by rtBlendHit; the caller has checked primitive < mesh.indexCount / 3.
+template<typename Payload>
+inline float rtCoverageAlpha(uint primitive, float2 bary, float distance, ray_data Payload& payload, const device GPUMaterial& m,
+                             const device GPUInstance& instance, const device GPURtMesh& mesh, const device RtTextureHandle* textures,
+                             const device GPUVertex* vertices, const device uint* indices,
+                             const device GPUMaterialExtRecord* extensions, const device GPUMaterial* materials,
+                             GPUVertexColorPtr vertexColors) {
+    float colorAlpha = 1.0f;
+    if (vertexColors != nullptr) {
+        const uint cbase = mesh.indexOffset + 3u * primitive;
+        colorAlpha = (vertexColors[mesh.vertexOffset + indices[cbase]] * (1.0f - bary.x - bary.y) + vertexColors[mesh.vertexOffset + indices[cbase + 1u]] * bary.x +
+                      vertexColors[mesh.vertexOffset + indices[cbase + 2u]] * bary.y).a;
+    }
+    // F15.4 (ticket 23): a layer stack's coverage is its own alpha x the blended layer alpha (level 0), tested against the stack's cutoff.
+    if ((m.flags & (MATERIAL_FEATURE_LAYERS << MATERIAL_FEATURE_SHIFT)) != 0u && extensions != nullptr && m.extensionIndex != MATERIAL_EXTENSION_INVALID) {
+        const uint sbase = mesh.indexOffset + 3u * primitive;
+        const device GPUVertex& sv0 = vertices[mesh.vertexOffset + indices[sbase]];
+        const device GPUVertex& sv1 = vertices[mesh.vertexOffset + indices[sbase + 1u]];
+        const device GPUVertex& sv2 = vertices[mesh.vertexOffset + indices[sbase + 2u]];
+        const float2 suv = float2(sv0.u, sv0.v) * (1.0f - bary.x - bary.y) + float2(sv1.u, sv1.v) * bary.x + float2(sv2.u, sv2.v) * bary.y;
+        float own = m.baseColor[3];
+        if (m.baseColorTex != INVALID_TEXTURE_INDEX)
+            own *= float(half(textures[m.baseColorTex].tex.sample(kRtAlphaSampler, texXfSlotUv(extensions, m.flags, m.textureTransformIndex, TT_SLOT_BASE_COLOR, suv), level(0)).a));
+        own *= layerCoverage<RtTextureHandle, LayerAlphaLevel0>(m, materials, textures, suv, float2(0.0f), float2(0.0f), extensions);
+        return own * colorAlpha;
+    }
+    if (m.baseColorTex == INVALID_TEXTURE_INDEX) return m.baseColor[3] * colorAlpha;
+    const uint base = mesh.indexOffset + 3u * primitive;
+    const device GPUVertex& v0 = vertices[mesh.vertexOffset + indices[base]];
+    const device GPUVertex& v1 = vertices[mesh.vertexOffset + indices[base + 1u]];
+    const device GPUVertex& v2 = vertices[mesh.vertexOffset + indices[base + 2u]];
+    // F15.1 (ticket 22): the base colour slot's KHR_texture_transform moves the vertex uvs (affine: the interpolation and the cone LOD
+    // follow); a material without one keeps every value as it was.
+    const float2 uv0 = texXfSlotUv(extensions, m.flags, m.textureTransformIndex, TT_SLOT_BASE_COLOR, float2(v0.u, v0.v)),
+                 uv1 = texXfSlotUv(extensions, m.flags, m.textureTransformIndex, TT_SLOT_BASE_COLOR, float2(v1.u, v1.v)),
+                 uv2 = texXfSlotUv(extensions, m.flags, m.textureTransformIndex, TT_SLOT_BASE_COLOR, float2(v2.u, v2.v));
+    const float2 uv = uv0 * (1.0f - bary.x - bary.y) + uv1 * bary.x + uv2 * bary.y;
+    const auto texture = textures[m.baseColorTex].tex;
+    float lod = 0.0f;
+    if (payload.type == RT_PROBE_PRIMARY && payload.coneWidth > 0.0f) {
+        lod = rtConeLod(payload.coneWidth, distance,
+                        rtWorldPoint(instance, rtPosition(v0)), rtWorldPoint(instance, rtPosition(v1)),
+                        rtWorldPoint(instance, rtPosition(v2)), uv0, uv1, uv2,
+                        uint2(texture.get_width(), texture.get_height()));
+    }
+    const float alpha = m.baseColor[3] * float(half(texture.sample(kRtAlphaSampler, uv, level(lod)).a)) * colorAlpha;
+    return alpha;
+}
+
+// F16 ticket 18a (decision 10): a hit on an instance whose material has MATERIAL_FLAG_BLEND, decided before every other rule (a blended AND
+// transmissive material is blended only: coverage, never the glass transmittance).  A RT_PROBE_SHADOW_TRANSMITTED ray accumulates the
+// coverage ln(1 - a) into the three channels (the duplicate filter of glass included) and continues; a <= 0 adds nothing (exactly), a >= 1 is
+// a blocker.  Every other ray type rejects the hit: the surface does not exist for it.  The SHD-1 control RT_TRANSMITTANCE_BLEND_OPAQUE
+// (--debug-transparency-corrupt caster-opaque) accepts the hit for every ray type.  Never counts an opaque alpha test.
+inline bool rtBlendHit(uint primitive, uint slot, float2 bary, float distance, ray_data RtPayload& payload, const device GPUMaterial& m,
+                       const device GPUInstance& instance, const device GPURtMesh* meshes, const device RtTextureHandle* textures,
+                       const device GPUVertex* vertices, const device uint* indices, const device GPUMaterialExtRecord* extensions,
+                       const device GPUMaterial* materials, constant GPURtParams& params) {
+    if ((params.transmittanceFlags & RT_TRANSMITTANCE_BLEND_OPAQUE) != 0u) return true;
+    if (payload.type != RT_PROBE_SHADOW_TRANSMITTED) return false;
+    const device GPURtMesh& mesh = meshes[instance.meshIndex];
+    if (primitive >= mesh.indexCount / 3u) return false;
+    const float a = rtCoverageAlpha(primitive, bary, distance, payload, m, instance, mesh, textures, vertices, indices, extensions, materials,
+                                    params.vertexColors);
+    if (a >= 1.0f) return true;
+    if (!(a > 0.0f)) return false;
+    if (rtBlendSeen(primitive, slot, payload, params.transmittanceFlags)) return false;
+    const float ln = log(max(1.0f - a, 1e-6f));
+    payload.lnTransmittance[0] += ln; payload.lnTransmittance[1] += ln; payload.lnTransmittance[2] += ln;
+    return false;
+}
+
 [[intersection(triangle, triangle_data, instancing)]]
 bool rt_alpha_generic(uint primitive [[primitive_id]], uint slot [[user_instance_id]],
                        float2 bary [[barycentric_coord]], float distance [[distance]],
@@ -129,6 +215,8 @@ bool rt_alpha_generic(uint primitive [[primitive_id]], uint slot [[user_instance
     const device GPUInstance& instance = instances[slot];
     if (instance.meshIndex >= params.meshCount || instance.materialIndex >= params.materialCount) return false;
     const device GPUMaterial& m = materials[instance.materialIndex];
+    // F16 ticket 18a (decision 10): the blended rule comes first (rtBlendHit).  The marked line is the only statement of the branch.
+    if ((m.flags & MATERIAL_FLAG_BLEND) != 0u) return rtBlendHit(primitive, slot, bary, distance, payload, m, instance, meshes, textures, vertices, indices, extensions, materials, params); // 18A-BRANCH
     // F15.1 (ticket 14): a transmissive instance is non-opaque only so that transmittance rays see it.
     const bool transmissive = (m.flags & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u &&
                               m.extensionIndex != MATERIAL_EXTENSION_INVALID;
@@ -181,6 +269,9 @@ bool rt_alpha_lite(uint primitive [[primitive_id]], uint slot [[user_instance_id
     const device GPUInstance& instance = instances[slot];
     if (instance.meshIndex >= params.meshCount || instance.materialIndex >= params.materialCount) return false;
     const device GPUMaterial& m = materials[instance.materialIndex];
+    // F16 ticket 18a (decision 10): a blended hit does not exist for the lite rays (AO, froxel fog, the lite sun kernel and walk, base RT
+    // reflections); the SHD-1 control RT_TRANSMITTANCE_BLEND_OPAQUE makes it a blocker.  The marked line is the only statement of the branch.
+    if ((m.flags & MATERIAL_FLAG_BLEND) != 0u) return (params.transmittanceFlags & RT_TRANSMITTANCE_BLEND_OPAQUE) != 0u; // 18A-BRANCH
     if (m.alphaCutoff <= 0.0f) {
         const bool transmissive = (m.flags & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u &&
                                   m.extensionIndex != MATERIAL_EXTENSION_INVALID;

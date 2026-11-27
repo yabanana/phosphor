@@ -34,6 +34,8 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -652,4 +654,165 @@ TEST_CASE("F16 18a: the launcher accepts every command of the runner side and re
     expectAccepted(coverageCommand("coverage-shadow-panes-sun", {"--rt", "off", "--shadows", "csm"}), "rt off csm without the control");
     expectRefused(coverageCommand("coverage-shadow-panes-sun", {"--shadows", "off", "--debug-transparency-corrupt", "caster-opaque"}),
                   "caster-opaque without shadows", "requires --shadows rt|csm");
+}
+
+// ---- T9 source scans --------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string readSource(const std::string& relative) {
+    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+size_t countOf(const std::string& text, const std::string& needle) {
+    size_t n = 0;
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
+    return n;
+}
+
+std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
+    const size_t at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    std::string out = text;
+    out.replace(at, from.size(), to);
+    return out;
+}
+
+std::string stripLineComments(const std::string& text) {
+    std::string out;
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(start, end - start);
+        const size_t comment = line.find("//");
+        if (comment != std::string::npos) line.erase(comment);
+        out += line;
+        out += '\n';
+        start = end + 1;
+    }
+    return out;
+}
+
+// From the first occurrence of `signature` to the next closing brace at column 0 (the whole function text); empty when absent.
+std::string functionText(const std::string& text, const std::string& signature) {
+    const size_t at = text.find(signature);
+    if (at == std::string::npos) return {};
+    const size_t close = text.find("\n}\n", at);
+    if (close == std::string::npos) return {};
+    return text.substr(at, close + 3 - at);
+}
+
+std::vector<std::string> linesOf(const std::string& text) {
+    std::vector<std::string> lines;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        lines.push_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+    return lines;
+}
+
+std::string lineContaining(const std::string& text, const std::string& marker) {
+    const size_t at = text.find(marker);
+    if (at == std::string::npos) return {};
+    const size_t begin = text.rfind('\n', at);
+    const size_t end = text.find('\n', at);
+    return text.substr(begin == std::string::npos ? 0 : begin + 1, (end == std::string::npos ? text.size() : end) - (begin == std::string::npos ? 0 : begin + 1));
+}
+
+// The rule scan of shaders/rt_intersections.metal (T9 e).
+bool intersectionRulesHold(const std::string& raw) {
+    const std::string text = stripLineComments(raw);
+    if (countOf(raw, "// 18A-BRANCH") != 2u) return false;
+    const std::string generic = functionText(text, "bool rt_alpha_generic(");
+    const std::string lite = functionText(text, "bool rt_alpha_lite(");
+    const std::string blend = functionText(text, "inline bool rtBlendHit(");
+    if (generic.empty() || lite.empty() || blend.empty()) return false;
+    // The marked lines: one statement each, on a single line.
+    bool genericMarked = false, liteMarked = false;
+    size_t at = raw.find("// 18A-BRANCH");
+    while (at != std::string::npos) {
+        const size_t lineBreak = raw.rfind('\n', at);
+        const size_t begin = lineBreak == std::string::npos ? 0u : lineBreak + 1u;
+        const std::string marked = raw.substr(begin, raw.find('\n', at) - begin);
+        if (marked.find("MATERIAL_FLAG_BLEND") != std::string::npos && marked.find("return rtBlendHit(") != std::string::npos) genericMarked = true;
+        if (marked.find("MATERIAL_FLAG_BLEND") != std::string::npos && marked.find("return (params.transmittanceFlags") != std::string::npos) liteMarked = true;
+        at = raw.find("// 18A-BRANCH", at + 1);
+    }
+    if (!genericMarked || !liteMarked) return false;
+    if (countOf(generic, "rtBlendHit(") != 1u) return false;
+    const size_t call = generic.find("rtBlendHit(");
+    const size_t transmissive = generic.find("const bool transmissive");
+    if (transmissive == std::string::npos || call > transmissive) return false;
+    if (countOf(lite, "MATERIAL_FLAG_BLEND") != 1u) return false;
+    const size_t liteTest = lite.find("MATERIAL_FLAG_BLEND");
+    const size_t liteCutoff = lite.find("if (m.alphaCutoff <= 0.0f)");
+    if (liteCutoff == std::string::npos || liteTest > liteCutoff) return false;
+    if (blend.find("opaqueAlphaTests") != std::string::npos) return false;
+    if (countOf(text, "rtCoverageAlpha(") != 2u || countOf(blend, "rtCoverageAlpha(") != 1u) return false;
+    if (countOf(text, "rtBlendSeen(") != 2u || countOf(blend, "rtBlendSeen(") != 1u) return false;
+    if (blend.find("rtAlphaMaskedTest(") != std::string::npos || blend.find("rtAccumulateTransmittance(") != std::string::npos) return false;
+    if (countOf(raw, "seen |= all(payload.listed[i]") != 2u) return false;
+    return countOf(raw, "if (seen && (transmittanceFlags & RT_TRANSMITTANCE_NO_DEDUP) == 0u) return;") == 1u;
+}
+
+// The drift scan (T9 f): the cut-out test's body, each cutoff comparison removed, equals the coverage copy line for line.
+bool coverageCopyInStep(const std::string& raw) {
+    const std::string masked = functionText(raw, "inline bool rtAlphaMaskedTest(");
+    const std::string coverage = functionText(raw, "inline float rtCoverageAlpha(");
+    if (masked.empty() || coverage.empty()) return false;
+    const std::string primitiveLine = "    if (primitive >= mesh.indexCount / 3u) return false;\n";
+    const size_t from = masked.find(primitiveLine);
+    const std::string signatureEnd = "GPUVertexColorPtr vertexColors) {\n";
+    const size_t copyFrom = coverage.find(signatureEnd);
+    if (from == std::string::npos || copyFrom == std::string::npos) return false;
+    std::string body = masked.substr(from + primitiveLine.size());
+    if (countOf(body, " >= m.alphaCutoff") != 3u) return false;
+    std::string stripped;
+    const std::string cut = " >= m.alphaCutoff";
+    for (size_t at = 0; at < body.size();) {
+        if (body.compare(at, cut.size(), cut) == 0) at += cut.size();
+        else stripped += body[at++];
+    }
+    const std::vector<std::string> a = linesOf(stripped), b = linesOf(coverage.substr(copyFrom + signatureEnd.size()));
+    return a.size() > 30u && a == b;
+}
+
+} // namespace
+
+TEST_CASE("F16 18a: the blended-hit rules sit in the intersection functions as prescribed") {
+    const std::string raw = readSource("shaders/rt_intersections.metal");
+    REQUIRE_FALSE(raw.empty());
+    CHECK(intersectionRulesHold(raw));
+    // Canary: the generic call moved after the glass test.
+    {
+        const std::string line = lineContaining(raw, "return rtBlendHit(");
+        REQUIRE_FALSE(line.empty());
+        std::string moved = replaceOnce(raw, line + "\n", "");
+        moved = replaceOnce(moved, "    if (m.alphaCutoff <= 0.0f) {\n        if (transmissive && payload.type", line + "\n    if (m.alphaCutoff <= 0.0f) {\n        if (transmissive && payload.type");
+        CHECK_FALSE(intersectionRulesHold(moved));
+    }
+    // Canary: rtBlendHit counts an opaque alpha test.
+    CHECK_FALSE(intersectionRulesHold(replaceOnce(raw, "    payload.lnTransmittance[0] += ln;", "    ++payload.opaqueAlphaTests; payload.lnTransmittance[0] += ln;")));
+    // Canary: the generic branch split over two lines, the marker on the second only (the earlier draft's form).
+    CHECK_FALSE(intersectionRulesHold(replaceOnce(raw, "if ((m.flags & MATERIAL_FLAG_BLEND) != 0u) return rtBlendHit(", "if ((m.flags & MATERIAL_FLAG_BLEND) != 0u)\n        return rtBlendHit(")));
+    // Canary: rtAccumulateTransmittance calls rtBlendSeen.
+    CHECK_FALSE(intersectionRulesHold(replaceOnce(raw, "const device GPUMaterialExtRecord* extensions, uint transmittanceFlags) {\n",
+                                                  "const device GPUMaterialExtRecord* extensions, uint transmittanceFlags) {\n    (void)rtBlendSeen(primitive, slot, payload, transmittanceFlags);\n")));
+}
+
+TEST_CASE("F16 18a: the coverage copy stays in step with the cut-out test") {
+    const std::string raw = readSource("shaders/rt_intersections.metal");
+    REQUIRE_FALSE(raw.empty());
+    CHECK(coverageCopyInStep(raw));
+    CHECK_FALSE(coverageCopyInStep(replaceOnce(raw, "return m.baseColor[3] * colorAlpha;", "return m.baseColor[3];")));
+    CHECK_FALSE(coverageCopyInStep(replaceOnce(raw,
+        "    const float alpha = m.baseColor[3] * float(half(texture.sample(kRtAlphaSampler, uv, level(lod)).a)) * colorAlpha;\n    return alpha;\n}",
+        "    return m.baseColor[3] * float(half(texture.sample(kRtAlphaSampler, uv, level(lod)).a)) * colorAlpha;\n}")));
 }
