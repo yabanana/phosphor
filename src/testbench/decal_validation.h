@@ -45,6 +45,16 @@ namespace phosphor {
 // (`decal-footprint` without decals at setup; its three decals are created by the update that completes every Nth call under
 // `--material-toggle-every N` and destroyed by the next such update).
 //
+// F16 ticket 39 adds the seven textured rigs and `cost-decals/tex=1`.  The decal-textured family (the stage of 38b1 plus a receiver box
+// 1.0 x 0.5 x 1.0 m, x in [1.7, 2.7], z in [-0.2, 0.8], stage grey) carries four decals D0 .. D3 (sort orders 0 .. 3, factors 1, opacity 1,
+// channels colour | roughness | metallic | occlusion) that bind two 256 x 256 procedural textures: T1 (sRGB base colour + alpha, a ripple
+// c = 0.5 + 0.25 s(u) s(v), alpha 1 - smoothstep(0.42, 0.48, |(u, v) - 0.5|)) and T2 (linear ORM: R = 0.5 + 0.5 u, G = 0.2 + 0.6 v, B = u >= 0.5).
+// D0 (1.8, 0, 3.2) 3.2 x 3.2 magnified, D1 (0, 0, 0.5) 2 x 2 turned 20 degrees, D2 (-1.5, 0, -1.2) 3 x 3 on the far floor and the wall foot, D3
+// (2.2, 0.3, 0.5) 1.6 x 1.6 x 1.4 over the box (the depth edge); T1 / T2 are at bindless indices 4 / 5.  `-mirrored` scales the floor
+// (-1, 1, 1), `-away` shifts the four centres by (0, -50, 0), `-unlit` / `-clustered` are the runner's modes of the same scene.
+// `decal-textured-1x1-unlit` / `-restir` are 38b1's equals scene with a 1 x 1 white base colour and a 1 x 1 white ORM on the decal.
+// `cost-decals/tex=1` is `cost-decals` with T1 and T2 bound on its 64 decals.
+//
 // SOURCE ONLY / NOT VERIFIED on a device until the runner has captured the rigs.
 
 /// One decal of a rig: the box (centre, size, rotation) and the component.
@@ -61,7 +71,7 @@ enum class DecalTextureSet : u8 { None, Procedural, White1x1 }; // Procedural = 
 /// A scenario with its optional `/bg=1` field resolved.
 struct DecalScenarioSpec {
     std::string      name;           // the full scenario string
-    std::string_view base;           // one of the 29 names
+    std::string_view base;           // one of the 36 names
     bool             bg = false;     // cost-decals/bg=1: no decal entities
     glm::vec3        cameraPosition{0.0f};
     glm::vec3        cameraTarget{0.0f};
@@ -90,7 +100,7 @@ class DecalValidation final : public TestBench {
 public:
     /// `toggleEvery` > 0 (--material-toggle-every) only for a rig with a toggle target (std::invalid_argument otherwise).
     explicit DecalValidation(std::string scenario, u32 toggleEvery = 0);
-    /// The 29 names, plus `cost-decals/bg=1` (no other field, on no other rig).
+    /// The 36 names, plus `cost-decals/bg=1` and `cost-decals/tex=1` (exactly one field, on no other rig).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).

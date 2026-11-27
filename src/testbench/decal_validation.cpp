@@ -14,7 +14,9 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
+#include <vector>
 #include <utility>
 
 namespace phosphor {
@@ -23,8 +25,10 @@ namespace {
 
 // The names are mirrored by the runner module of brief 37b.
 // F16 tickets 38b1 / 38b2 / 42 / 38c: 37's five names, the seventeen rigs of the decal stage, the four feature rigs, the clip rig, then the
-// vertex-colour footprint and the toggle rig of ticket 38c (the mode suffix names the runner's mode only).
-constexpr std::array<std::string_view, 29> kAll{"decal-mask-64",
+// vertex-colour footprint and the toggle rig of ticket 38c, then the seven textured rigs of ticket 39 (the decal-textured family: four
+// textured decals over a receiver box, its mirrored / away / unlit / clustered variants and the two 1 x 1 white-texture rigs; the mode
+// suffix names the runner's mode only).
+constexpr std::array<std::string_view, 36> kAll{"decal-mask-64",
                                                 "decal-mask-near",
                                                 "decal-mask-behind",
                                                 "decal-mask-appear",
@@ -52,16 +56,24 @@ constexpr std::array<std::string_view, 29> kAll{"decal-mask-64",
                                                 "decal-features-restir-ref",
                                                 "decal-clip",
                                                 "decal-footprint-vc",
-                                                "decal-toggle"};
+                                                "decal-toggle",
+                                                "decal-textured",
+                                                "decal-textured-mirrored",
+                                                "decal-textured-away",
+                                                "decal-textured-unlit",
+                                                "decal-textured-clustered",
+                                                "decal-textured-1x1-unlit",
+                                                "decal-textured-1x1-restir"};
 constexpr std::string_view kCost = "cost-decals";
 
 struct Parsed {
     bool             ok = false;
     std::string_view base;
     bool             bg = false;
+    bool             tex = false; // F16 ticket 39
 };
 
-// `name`, or `cost-decals/bg=1` (the only field, on the only rig that takes one).
+// `name`, or `cost-decals/bg=1` or `cost-decals/tex=1` (exactly one field, on the only rig that takes one).
 Parsed parse(std::string_view scenario) {
     Parsed out;
     const size_t slash = scenario.find('/');
@@ -70,8 +82,10 @@ Parsed parse(std::string_view scenario) {
     if (it == kAll.end()) return out;
     out.base = *it; // the stable view
     if (slash != std::string_view::npos) {
-        if (out.base != kCost || scenario.substr(slash + 1) != "bg=1") return out;
-        out.bg = true;
+        const std::string_view field = scenario.substr(slash + 1);
+        if (out.base != kCost || (field != "bg=1" && field != "tex=1")) return out;
+        out.bg = field == "bg=1";
+        out.tex = field == "tex=1";
     }
     out.ok = true;
     return out;
@@ -158,7 +172,11 @@ bool contains(std::string_view text, std::string_view part) { return text.find(p
 bool isEqualsRig(std::string_view base) { return startsWith(base, "decal-equals-material-"); }
 bool isFootprintRig(std::string_view base) { return startsWith(base, "decal-footprint"); }
 bool isFeaturesRig(std::string_view base) { return startsWith(base, "decal-features-"); }
-bool isStageRig(std::string_view base) { return isEqualsRig(base) || isFootprintRig(base) || base == "decal-appear" || isFeaturesRig(base) || base == "decal-clip" || base == "decal-toggle"; }
+bool isTexturedRig(std::string_view base) { return startsWith(base, "decal-textured"); } // F16 ticket 39
+bool isStageRig(std::string_view base) {
+    return isEqualsRig(base) || isFootprintRig(base) || base == "decal-appear" || isFeaturesRig(base) || base == "decal-clip" || base == "decal-toggle" ||
+           isTexturedRig(base);
+}
 
 glm::quat turn(float degrees, glm::vec3 axis) { return glm::angleAxis(glm::radians(degrees), axis); }
 
@@ -202,6 +220,76 @@ std::vector<DecalRigDecal> footprintDecals(float opacity, bool away) {
     return {d1, d2, d3};
 }
 
+// F16 ticket 39: the four decals of the decal-textured family, table order D0 .. D3 (sort orders 0 .. 3), colour factor (1, 1, 1, 1),
+// roughness = metallic = occlusion = 1, opacity 1, channels colour | roughness | metallic | occlusion; `away` displaces every centre by
+// (0, -50, 0).  D0 is the magnified decal (review R23), D3 sits over the receiver box.
+std::vector<DecalRigDecal> texturedDecals(bool away) {
+    const glm::vec3 shift = away ? glm::vec3(0.0f, -50.0f, 0.0f) : glm::vec3(0.0f);
+    const glm::vec3 x(1.0f, 0.0f, 0.0f), y(0.0f, 1.0f, 0.0f);
+    std::vector<DecalRigDecal> out;
+    out.push_back(stageDecal(glm::vec3(1.8f, 0.0f, 3.2f) + shift, {3.2f, 3.2f, 0.6f}, turn(-90.0f, x), {1.0f, 1.0f, 1.0f, 1.0f}, kFourChannels, 1.0f));
+    out.push_back(stageDecal(glm::vec3(0.0f, 0.0f, 0.5f) + shift, {2.0f, 2.0f, 0.6f}, turn(20.0f, y) * turn(-90.0f, x), {1.0f, 1.0f, 1.0f, 1.0f},
+                             kFourChannels, 1.0f));
+    out.push_back(stageDecal(glm::vec3(-1.5f, 0.0f, -1.2f) + shift, {3.0f, 3.0f, 0.6f}, turn(-90.0f, x), {1.0f, 1.0f, 1.0f, 1.0f}, kFourChannels, 1.0f));
+    out.push_back(stageDecal(glm::vec3(2.2f, 0.3f, 0.5f) + shift, {1.6f, 1.6f, 1.4f}, turn(-90.0f, x), {1.0f, 1.0f, 1.0f, 1.0f}, kFourChannels, 1.0f));
+    i32 order = 0;
+    for (DecalRigDecal& d : out) {
+        d.component.roughness = 1.0f;
+        d.component.metallic = 1.0f;
+        d.component.occlusion = 1.0f;
+        d.component.sortOrder = order++;
+    }
+    return out;
+}
+
+// F16 ticket 39: the procedural textures, generated in double at the texel centres u = (x + 0.5) / 256, v = (y + 0.5) / 256, each channel
+// quantised to 8 bits, row y = v (row 0 = v near 0, the engine's top-left UV origin).
+constexpr u32 kTextureSize = 256;
+
+u8 quantise(double c) { return static_cast<u8>(std::lround(std::clamp(c, 0.0, 1.0) * 255.0)); }
+
+double smoothstep(double e0, double e1, double x) {
+    const double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+double ripple(double t) { return std::clamp(4.0 * std::sin(8.0 * std::numbers::pi * t), -1.0, 1.0); }
+
+// T1 (sRGB): c = 0.5 + 0.25 s(u) s(v): R = c, G = 1 - c, B = 0.5, A = 1 - smoothstep(0.42, 0.48, hypot(u - 0.5, v - 0.5)).
+std::vector<u8> baseColourTexture() {
+    std::vector<u8> bytes;
+    bytes.reserve(static_cast<size_t>(kTextureSize) * kTextureSize * 4u);
+    for (u32 y = 0; y < kTextureSize; ++y) {
+        for (u32 x = 0; x < kTextureSize; ++x) {
+            const double u = (static_cast<double>(x) + 0.5) / static_cast<double>(kTextureSize);
+            const double v = (static_cast<double>(y) + 0.5) / static_cast<double>(kTextureSize);
+            const double c = 0.5 + 0.25 * ripple(u) * ripple(v);
+            bytes.push_back(quantise(c));
+            bytes.push_back(quantise(1.0 - c));
+            bytes.push_back(quantise(0.5));
+            bytes.push_back(quantise(1.0 - smoothstep(0.42, 0.48, std::hypot(u - 0.5, v - 0.5))));
+        }
+    }
+    return bytes;
+}
+
+// T2 (linear ORM): R = 0.5 + 0.5 u, G = 0.2 + 0.6 v, B = u >= 0.5 ? 1 : 0, A = 1.
+std::vector<u8> ormTexture() {
+    std::vector<u8> bytes;
+    bytes.reserve(static_cast<size_t>(kTextureSize) * kTextureSize * 4u);
+    for (u32 y = 0; y < kTextureSize; ++y) {
+        for (u32 x = 0; x < kTextureSize; ++x) {
+            const double u = (static_cast<double>(x) + 0.5) / static_cast<double>(kTextureSize);
+            const double v = (static_cast<double>(y) + 0.5) / static_cast<double>(kTextureSize);
+            bytes.push_back(quantise(0.5 + 0.5 * u));
+            bytes.push_back(quantise(0.2 + 0.6 * v));
+            bytes.push_back(quantise(u >= 0.5 ? 1.0 : 0.0));
+            bytes.push_back(quantise(1.0));
+        }
+    }
+    return bytes;
+}
+
 // F16 ticket 42: decal-clip's decal at its appearance (update 60): centre (-1.0, 0, 0.6), size (1.0, 1.0, 0.6),
 // R_x(-90 deg), colour (0.9, 0.1, 0.1), roughness 0.2, metallic 0, channels colour | roughness, opacity 1.
 std::vector<DecalRigDecal> clipDecals() {
@@ -214,16 +302,20 @@ std::vector<DecalRigDecal> clipDecals() {
 
 // A stage rig's constants, derived once per flag from the name (no if / else chain with repeated bodies).
 void fillStageSpec(DecalScenarioSpec& s, std::string_view base) {
-    const bool equals = isEqualsRig(base) || isFeaturesRig(base); // F16 ticket 38b2: the feature rigs are the equals scene with a clearcoat
+    const bool oneByOne = startsWith(base, "decal-textured-1x1-"); // F16 ticket 39: the equals scene with 1 x 1 white textures
+    const bool textured = isTexturedRig(base) && !oneByOne;
+    const bool equals = isEqualsRig(base) || isFeaturesRig(base) || oneByOne; // F16 ticket 38b2: the feature rigs are the equals scene with a clearcoat
     const bool ref = equals && endsWith(base, "-ref");
-    const bool away = isFootprintRig(base) && contains(base, "-away");
+    const bool away = (isFootprintRig(base) || textured) && contains(base, "-away");
     const bool half = base == "decal-footprint-half";
     const bool clip = base == "decal-clip"; // F16 ticket 42
     s.stage = true;
     s.cameraPosition = {0.0f, 2.5f, 4.0f};
     s.cameraTarget = {0.0f, 0.5f, 0.0f};
     s.environment = 0.0f;
-    s.mirroredFloor = base == "decal-footprint-mirrored";
+    s.mirroredFloor = base == "decal-footprint-mirrored" || base == "decal-textured-mirrored";
+    s.receiverBox = textured;
+    s.decalTextures = textured ? DecalTextureSet::Procedural : (oneByOne ? DecalTextureSet::White1x1 : DecalTextureSet::None);
     s.sphere = equals || clip;
     s.sphereCentre = clip ? glm::vec3(-2.0f, 0.5f, -0.5f) : glm::vec3(0.0f, 1.2f, 0.0f);
     s.sphereDecalParameters = ref;
@@ -234,7 +326,7 @@ void fillStageSpec(DecalScenarioSpec& s, std::string_view base) {
     s.floorVertexColor = base == "decal-footprint-vc"; // F16 ticket 38c
     s.toggle = base == "decal-toggle";
     s.toggleTarget = s.toggle ? std::string_view("decal entities") : std::string_view{};
-    s.decals = clip ? clipDecals() : (equals ? equalsDecals(ref) : footprintDecals(half ? 0.5f : 1.0f, away));
+    s.decals = clip ? clipDecals() : (equals ? equalsDecals(ref) : (textured ? texturedDecals(away) : footprintDecals(half ? 0.5f : 1.0f, away)));
 }
 
 // A lit, single-sided library material with a base colour (the route of addLitMaterial).
@@ -309,7 +401,9 @@ DecalScenarioSpec DecalValidation::spec(std::string_view scenario) {
     s.name = std::string(scenario);
     s.base = p.base;
     s.bg = p.bg;
+    s.tex = p.tex;
     if (p.base == kCost) {
+        s.decalTextures = p.tex ? DecalTextureSet::Procedural : DecalTextureSet::None; // F16 ticket 39: the decals of tex=1 are costDecals()
         s.cameraPosition = {0.0f, 1.0f, 5.0f};
         s.cameraTarget = {0.0f, 1.0f, 0.0f};
         s.environment = 0.5f;
@@ -365,7 +459,12 @@ void DecalValidation::createDecals(ECS& ecs) {
         transform.scale = d.size;
         transform.updateMatrix();
         ecs.addComponent(e, TransformComponent(transform));
-        ecs.addComponent(e, DecalComponent(d.component));
+        DecalComponent component = d.component;
+        if (spec_.decalTextures != DecalTextureSet::None) { // F16 ticket 39
+            component.baseColorTexIndex = baseTexture_;
+            component.ormTexIndex = ormTexture_;
+        }
+        ecs.addComponent(e, DecalComponent(component));
         decals_.push_back(e);
     }
 }
@@ -375,6 +474,16 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
     setUp_ = true;
     updates_ = 0;
     textures.createDefaultTextures(); // idempotent; the materials reference none of them
+    if (spec_.decalTextures == DecalTextureSet::Procedural) { // F16 ticket 39: T1 then T2 (consecutive bindless indices)
+        const std::vector<u8> base = baseColourTexture();
+        const std::vector<u8> orm = ormTexture();
+        baseTexture_ = textures.loadTextureFromMemory(base.data(), kTextureSize, kTextureSize, 4, true);
+        ormTexture_ = textures.loadTextureFromMemory(orm.data(), kTextureSize, kTextureSize, 4, false);
+    } else if (spec_.decalTextures == DecalTextureSet::White1x1) {
+        const std::array<u8, 4> white{255, 255, 255, 255};
+        baseTexture_ = textures.loadTextureFromMemory(white.data(), 1, 1, 4, true);
+        ormTexture_ = textures.loadTextureFromMemory(white.data(), 1, 1, 4, false);
+    }
 
     // Local copy of the instance lambda of 04 / 31a.
     const auto instance = [&](u32 mesh, glm::vec3 position, glm::quat rotation, u32 material) {
@@ -434,6 +543,8 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
                                                                    floorMesh.indices, floorColours), {0.0f, 0.0f, 0.0f}, identity, floorScale, stage));
         geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generatePlane(8.0f, 4.0f, 32, 16)), {0.0f, 2.0f, -2.0f},
                                              glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f)), one, stage));
+        if (spec_.receiverBox)
+            geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generateCube(0.5f)), {2.2f, 0.25f, 0.3f}, identity, {1.0f, 0.5f, 1.0f}, stage)); // F16 ticket 39: the step of D3 (stage grey)
         if (spec_.sphere) {
             const u32 material = spec_.sphereDecalParameters
                                      ? addStageMaterial(scene, "decal-sphere-ref", {0.8f, 0.2f, 0.1f, 1.0f}, 0.35f, 0.0f, spec_.sphereClearcoat)
@@ -505,6 +616,8 @@ void DecalValidation::teardown(ECS& ecs, GpuScene&) {
     light_ = INVALID_ENTITY;
     updates_ = 0;
     setUp_ = false;
+    baseTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 39: the textures stay in the manager, as every bench's
+    ormTexture_ = INVALID_TEXTURE_INDEX;
 }
 
 CameraSetup DecalValidation::getDefaultCamera() const {

@@ -2,6 +2,7 @@
 // textured blend and the one row loop of decal_apply.h, the rigs and procedural textures of the decal bench, the descriptor of the
 // quad-derivative control, the launcher, and the source scans of the decal module.  Every literal is typed from the ticket or the brief
 // (.scratch/f16/briefs/39.md), never produced by the code under test.
+#include "core/launch_options.h"
 #include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
 #include "renderer/decal_apply.h"
@@ -882,4 +883,101 @@ TEST_CASE("F16 39 T8: decal-textured through the real store, its procedural text
             CHECK(row.ormTex == INVALID_TEXTURE_INDEX);
         }
     }
+}
+
+// ---- T9: the launcher ----------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    std::vector<const char*> argv;
+    argv.reserve(args.size());
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+}
+
+std::vector<std::string> frozenBase(const std::string& scenario) {
+    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
+            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
+}
+
+// The modes of 38b1's runner (tools/f16_decal_check.py): U legacy lighting, C clustered, R restir.
+std::vector<std::string> modeArgs(char mode) {
+    if (mode == 'U')
+        return {"--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+    if (mode == 'C')
+        return {"--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+    return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+}
+
+// The frozen command: the base, the mode, the extras (appended; an option already present has its value replaced) and the capture tail.
+std::vector<std::string> frozenCommand(const std::string& scenario, char mode, const std::string& signal, const std::vector<std::string>& extra) {
+    std::vector<std::string> a = frozenBase(scenario);
+    const std::vector<std::string> m = modeArgs(mode);
+    a.insert(a.end(), m.begin(), m.end());
+    for (size_t i = 0; i < extra.size();) {
+        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
+        const auto at = std::find(a.begin(), a.end(), extra[i]);
+        if (at == a.end()) {
+            a.push_back(extra[i]);
+            if (hasValue) a.push_back(extra[i + 1]);
+        } else if (hasValue) {
+            *(at + 1) = extra[i + 1];
+        }
+        i += hasValue ? 2 : 1;
+    }
+    const std::vector<std::string> tail = {"--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", signal, "--report", "out/report.json"};
+    a.insert(a.end(), tail.begin(), tail.end());
+    return a;
+}
+
+void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
+    LaunchOptions o;
+    std::string error;
+    const bool ok = parseArgs(command, o, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK(ok);
+}
+
+} // namespace
+
+TEST_CASE("F16 39 T9: the launcher accepts every command of the runner side and refuses the two misuses") {
+    for (const char* signal : {"hdr", "guide-albedo", "guide-material", "shadow-position"}) expectAccepted(frozenCommand("decal-textured", 'R', signal, {}), signal);
+    const std::vector<std::vector<std::string>> extras = {{"--debug-decals-corrupt", "quad-derivatives"},
+                                                          {"--export-reference", "out/snap", "--export-reference-frame", "127"},
+                                                          {"--force-family", "apple9"},
+                                                          {"--debug-async-compute"},
+                                                          {"--debug-graph-transients"},
+                                                          {"--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"},
+                                                          {"--debug-decals-corrupt", "no-overflow"},
+                                                          {"--debug-decals-corrupt", "no-overflow", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"}};
+    for (const std::vector<std::string>& extra : extras) {
+        expectAccepted(frozenCommand("decal-textured", 'R', "guide-albedo", extra), "R extras");
+        expectAccepted(frozenCommand("decal-textured-away", 'R', "hdr", extra), "R away extras");
+    }
+    expectAccepted(frozenCommand("decal-textured", 'R', "shadow-position", {"--export-reference", "out/snap", "--export-reference-frame", "127"}), "shadow-position export");
+    for (const char* scenario : {"decal-textured-mirrored", "decal-textured-1x1-restir"}) expectAccepted(frozenCommand(scenario, 'R', "guide-albedo", {}), scenario);
+    expectAccepted(frozenCommand("decal-textured-clustered", 'C', "guide-albedo", {}), "C clustered");
+    expectAccepted(frozenCommand("decal-textured-unlit", 'U', "hdr", {}), "U unlit");
+    expectAccepted(frozenCommand("decal-textured-unlit", 'U', "hdr", {"--post", "--upscaler", "temporal"}), "U temporal");
+    expectAccepted(frozenCommand("decal-textured-1x1-unlit", 'U', "hdr", {}), "U 1x1");
+    // The budget command of ticket 37 (Commands, budget) with the tex=1 arm.
+    expectAccepted({"--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt",
+                    "--lighting", "restir", "--gi", "ddgi", "--gi-grid", "16x8x16", "--gi-rays", "64", "--reflections", "off", "--ao", "off",
+                    "--lighting-denoise", "custom", "--fog", "on", "--post", "--upscaler", "native", "--resolution", "1920x1080", "--frames", "256",
+                    "--warmup", "384", "--fixed-timestep", "--offscreen", "--no-ui", "--no-vsync", "--gpu-timing-serial", "--pipeline-sync",
+                    "--material-scenario", "cost-decals/tex=1", "--report", "out/report.json"},
+                   "cost tex");
+
+    LaunchOptions o;
+    std::string error;
+    CHECK_FALSE(parseArgs(frozenCommand("decal-textured", 'R', "hdr", {"--debug-decals-corrupt", "quad-derivatives", "--decals", "off"}), o, error));
+    CHECK(error.find("--debug-decals-corrupt") != std::string::npos);
+    LaunchOptions u;
+    std::string uError;
+    CHECK_FALSE(parseArgs(frozenCommand("decal-textured-unlit", 'U', "shadow-position", {}), u, uError));
+    CHECK(uError.find("Receiver guide capture requires a lighting producer") != std::string::npos);
 }
