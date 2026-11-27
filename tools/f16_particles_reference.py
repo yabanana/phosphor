@@ -10,8 +10,10 @@ Contract (float64 from the float32 words of the dump):
   f = age / lifetime while age < lifetime, else 1;  (colour, opacity) = mix(colorStart, colorEnd, f), mix(a, b, f) = a + (b - a) f;
   R = size * mix(1, sizeEnd / sizeStart, f) (size when sizeStart <= 0);  a pixel centre at (u, v) = ((i + 0.5 - cx) / R, (j + 0.5 - cy) / R)
   is covered when u u + v v < 1 with coverage w = (1 - u u - v v)^2;  a = opacity w;  alpha: image = colour a + (1 - a) image;
-  additive (EMITTER_FLAG_ADDITIVE): image = colour a + image;  particles are composited in the draw order (the order file) over the
-  engine's `--particles off` capture; the PAR-4b count is the alive particles whose centre view depth is at or beyond the near plane.
+  additive (EMITTER_FLAG_ADDITIVE): image = colour a + image;  particles are composited back to front by view depth, ties by their
+  position in the order file (ticket 33b: the engine's blending rows sort by depth whatever the submission order, so with
+  --particle-sort off the order file's identity is no composite order), over the engine's `--particles off` capture; the PAR-4b count
+  is the alive particles whose centre view depth is at or beyond the near plane.
 The slice rule of ticket 32 is recomputed from the dump (float32 depth, key = its bits, shift, slice) for the depth-tie band.
 
 Usage:
@@ -151,7 +153,10 @@ def read_dump(directory, frame):
     order = None
     order_path = folder / f"order-{frame}.bin"
     if order_path.is_file():
-        order = np.frombuffer(order_path.read_bytes(), dtype="<u4").copy()
+        raw_order = order_path.read_bytes()
+        if len(raw_order) % 4 != 0:  # ticket 33b: a truncated file is a refusal, never a ValueError of np.frombuffer
+            raise ReferenceRefused(f"{order_path}: {len(raw_order)} bytes, not a whole number of u32 entries")
+        order = np.frombuffer(raw_order, dtype="<u4").copy()
         _check_order(order, alive, str(order_path))
     return {"frame": frame, "step": int(info.get("step", 0)), "alive": alive, "capacity": int(info.get("capacity", 0)), "pool": pool,
             "emitters": emitters, "params": params, "order": order}
@@ -376,7 +381,8 @@ class RenderResult:
 
 
 def render(dump, camera, background, control=None):
-    """Composites every drawn particle in the draw order over `background`; see the module text."""
+    """Composites every drawn particle back to front by view depth (ties by the dump order's position; pool order with the control) over
+    `background`; see the module text."""
     if control not in (None, "pool-order"):
         raise ReferenceRefused(f"unknown control {control!r}")
     background = np.asarray(background, dtype=np.float64)
@@ -392,6 +398,9 @@ def render(dump, camera, background, control=None):
         order = np.arange(alive)
     look_ = look(dump)
     scr = screen(dump, camera)
+    if control is None:
+        # Ticket 33b (orchestrator note of 2026-11-27): back to front by view depth, a stable sort of the dump order (ties keep it).
+        order = order[np.argsort(-scr["depth"][order], kind="stable")]
     info = slices(dump, camera)
     image = background.copy()
     counts = np.zeros((height, width), dtype=np.int32)
@@ -445,7 +454,7 @@ def render(dump, camera, background, control=None):
                "pixels_over_rows": over, "fraction_over_rows": over / ncovered if ncovered else 0.0,
                "same_slice_pairs": pairs["same_slice_pairs"], "slices": pairs["slices"],
                "radius_px_min": float(radii.min()) if radii.size else None, "radius_px_max": float(radii.max()) if radii.size else None,
-               "order": "dump" if control is None else "pool",
+               "order": "dump" if control is None else "pool", "composite": "depth" if control is None else "pool",
                "order_matches_rule": None if dump["order"] is None else bool(np.array_equal(dump["order"], rule)),
                "control": control, "view_source": info["source"], "jitter": [float(v) for v in (camera.get("jitter_pixels") or [0.0, 0.0])]}
     return RenderResult(image, counts, covered_mask, rim_mask, tie_mask, roi, summary)
