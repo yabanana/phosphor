@@ -114,7 +114,7 @@ private:
     void bindLitSlots(MTL4::ArgumentTable* table) const;
     void releaseLit();
 
-    MetalContext&                    context_;
+    MetalContext&                      context_;
     PipelineCache&                     pipelines_;
     std::vector<pipe::PipelineHandle>  handles_;
     MTL4::ArgumentTable*               rasterTable_    = nullptr;
