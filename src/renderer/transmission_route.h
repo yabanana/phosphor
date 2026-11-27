@@ -23,11 +23,27 @@ namespace phosphor {
 #define PHOSPHOR_TR_FN [[nodiscard]] inline constexpr
 #endif
 
-PHOSPHOR_TR_FN bool transmissiveFeature(u32) { return false; }
-PHOSPHOR_TR_FN bool transmissiveMaterial(u32, u32) { return false; }
-PHOSPHOR_TR_FN bool rasterTransportMaterial(u32, u32, bool) { return false; }
-PHOSPHOR_TR_FN bool rasterTransportCandidate(u32, u32) { return false; }
-PHOSPHOR_TR_FN u32 transparencyListBits(bool, u32, bool) { return 0u; }
+PHOSPHOR_TR_FN bool transmissiveFeature(u32 materialFlags) {
+    return (materialFlags & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u;
+}
+PHOSPHOR_TR_FN bool transmissiveMaterial(u32 materialFlags, u32 extensionIndex) {
+    return transmissiveFeature(materialFlags) && extensionIndex != MATERIAL_EXTENSION_INVALID;
+}
+PHOSPHOR_TR_FN bool rasterTransportMaterial(u32 materialFlags, u32 extensionIndex, bool routeAll) {
+    return transmissiveMaterial(materialFlags, extensionIndex) &&
+           ((materialFlags & (MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS)) != 0u || routeAll);
+}
+PHOSPHOR_TR_FN bool rasterTransportCandidate(u32 materialFlags, u32 transparencyBits) {
+    return (transparencyBits & TRANSPARENCY_RASTER_TRANSPORT) != 0u && transmissiveFeature(materialFlags) &&
+           ((materialFlags & (MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS)) != 0u ||
+            (transparencyBits & TRANSPARENCY_ROUTE_TRANSMISSIVE) != 0u);
+}
+PHOSPHOR_TR_FN u32 transparencyListBits(bool listWanted, u32 rasterTransportInstances, bool routeAll) {
+    return !listWanted ? 0u
+           : rasterTransportInstances == 0u
+               ? TRANSPARENCY_BLEND
+               : (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT | (routeAll ? TRANSPARENCY_ROUTE_TRANSMISSIVE : 0u));
+}
 
 #undef PHOSPHOR_TR_FN
 

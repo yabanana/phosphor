@@ -63,8 +63,9 @@ inline constexpr u32 TRANSPARENCY_UNLIT_PIPELINE = TRANSPARENCY_BASE_PIPELINES;
 
 /// F16 ticket 09b: the transparent stream (shaders/transparency_draw.metal): object + mesh + the unlit row-insertion
 /// fragment, the meshlet limits of the visibility raster pipelines, the accumulation output, the explicit imageblock
-/// (final-only, R20) and constant 28 = TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT (directive N6).
-[[nodiscard]] inline pipe::PipelineDesc transparencyUnlitMeshDesc() {
+/// (final-only, R20) and constant 28 = the frame's list bits | TRANSPARENCY_FRAGMENT (directive N6; F16 ticket 24: `listBits` is the
+/// frame's transparentListBits, TRANSPARENCY_BLEND without a routed instance: 9; bit 3 is added here).
+[[nodiscard]] inline pipe::PipelineDesc transparencyUnlitMeshDesc(u32 listBits = TRANSPARENCY_BLEND) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Mesh;
     d.label     = "Transparency unlit";
@@ -72,8 +73,7 @@ inline constexpr u32 TRANSPARENCY_UNLIT_PIPELINE = TRANSPARENCY_BASE_PIPELINES;
     d.mesh      = {MESHLET_OBJECT_GROUP, MESHLET_MESH_GROUP, MESHLET_PAYLOAD_BYTES, MESHLET_OBJECT_GROUP};
     d.output(0, rg::Format::RGBA16Float);
     d.imageblockSampleLength = OIT_SAMPLE_BYTES;
-    d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt,
-               TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT);
+    d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits | TRANSPARENCY_FRAGMENT);
     return d;
 }
 
@@ -83,8 +83,8 @@ inline constexpr u32 TRANSPARENCY_INDEXED_PIPELINE = TRANSPARENCY_UNLIT_PIPELINE
 /// F16 ticket 13b (OVF-1): the indexed transparent draw of the Transparency pass, executed from the F5 ICB (ICB commands
 /// inherit the pipeline: indirectCommandBuffers): transparency_vs (forward_vs's maths, keeps only transparent instances)
 /// and 09b's unlit row-insertion fragment, the accumulation output, the explicit imageblock (final-only, R20) and
-/// constant 28 = TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT (directive N6).
-[[nodiscard]] inline pipe::PipelineDesc transparencyIndexedDesc() {
+/// constant 28 = the frame's list bits | TRANSPARENCY_FRAGMENT (directive N6; F16 ticket 24: `listBits`, 9 without a routed instance).
+[[nodiscard]] inline pipe::PipelineDesc transparencyIndexedDesc(u32 listBits = TRANSPARENCY_BLEND) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Render;
     d.label     = "Transparency indexed";
@@ -92,8 +92,7 @@ inline constexpr u32 TRANSPARENCY_INDEXED_PIPELINE = TRANSPARENCY_UNLIT_PIPELINE
     d.output(0, rg::Format::RGBA16Float);
     d.indirectCommandBuffers = true;
     d.imageblockSampleLength = OIT_SAMPLE_BYTES;
-    d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt,
-               TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT);
+    d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits | TRANSPARENCY_FRAGMENT);
     return d;
 }
 
@@ -107,9 +106,9 @@ inline constexpr u32 TRANSPARENCY_INDEXED_PIPELINE = TRANSPARENCY_UNLIT_PIPELINE
 }
 
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).
-[[nodiscard]] inline std::vector<pipe::PipelineDesc> transparencyRequestList() {
+[[nodiscard]] inline std::vector<pipe::PipelineDesc> transparencyRequestList(u32 listBits = TRANSPARENCY_BLEND) {
     return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc(),
-            transparencyUnlitMeshDesc(), transparencyIndexedDesc()}; // F16 ticket 13b appends the indexed draw
+            transparencyUnlitMeshDesc(listBits), transparencyIndexedDesc(listBits)}; // F16 ticket 13b appends the indexed draw; 24 the list bits
 }
 
 /// The facts of one frame.  effective: visibility path and --transparency on; blendedInstances: SceneStore::blendedInstanceCount()
@@ -124,9 +123,10 @@ struct TransparencyFrameFacts {
 };
 
 /// The content rule: the pass is wanted when effective, a blended instance is applied and the transparent list runs (a frame whose list
-/// does not run keeps the blended instances in the opaque list).  Later content kinds OR their own terms here.
+/// does not run keeps the blended instances in the opaque list).  Later content kinds OR their own terms here: ticket 24's
+/// presence set gains the raster-transport instance (SceneStore::rasterTransportInstances()).
 [[nodiscard]] inline bool transparencyPassWanted(const TransparencyFrameFacts& f) {
-    return f.effective && f.blendedInstances > 0 && f.listRuns;
+    return f.effective && (f.blendedInstances > 0 || f.rasterTransportInstances > 0) && f.listRuns;
 }
 
 /// Sizes and switches of one frame's parameter word.

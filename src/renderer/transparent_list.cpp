@@ -10,12 +10,12 @@
 
 namespace phosphor {
 
-pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel, u32) {
+pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel, u32 listBits) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Compute;
     d.label     = kernel;
     d.functions = {kernel, "", ""};
-    d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, TRANSPARENT_LIST_BITS);
+    d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits);
     return d;
 }
 
@@ -110,18 +110,21 @@ TransparentListFacts transparentListFacts(bool visibility, bool transparency, co
 }
 
 bool transparentKernelsWanted(const TransparentListFacts& facts) {
-    return facts.visibility && facts.transparency && u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} > 0;
+    return facts.visibility && facts.transparency &&
+           (u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} > 0 || facts.rasterTransportInstances > 0);
 }
 
 bool transparentListWanted(const TransparentListFacts& facts) {
-    return facts.visibility && facts.transparency && facts.blendedInstances > 0;
+    return facts.visibility && facts.transparency && (facts.blendedInstances > 0 || facts.rasterTransportInstances > 0);
 }
 
 bool transparentListRuns(const TransparentListFacts& facts, u32 debugMeshlets) {
     return transparentListWanted(facts); // F16 ticket 09b: 08's staging operand is deleted (the list runs on product frames; the second parameter no longer changes the result).
 }
 
-u32 transparentListBits(const TransparentListFacts&) { return 0u; }
+u32 transparentListBits(const TransparentListFacts& facts) {
+    return transparencyListBits(transparentKernelsWanted(facts), facts.rasterTransportInstances, facts.routeAll);
+}
 
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
     const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;

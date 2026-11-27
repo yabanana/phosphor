@@ -6,11 +6,16 @@
 #include <doctest/doctest.h>
 
 #include "core/launch_options.h"
+#include "pipeline/pipeline_desc.h"
+#include "pipeline/pipeline_key.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
+#include "renderer/material_support.h"
+#include "renderer/overflow_skip.h"
 #include "renderer/scene_store.h"
 #include "renderer/transmission_route.h"
+#include "renderer/transparency_pass_rules.h"
 #include "renderer/transparent_candidates.h"
 #include "renderer/transparent_list.h"
 #include "scene/components.h"
@@ -20,16 +25,21 @@
 
 #include "null_texture_manager.h"
 
+#include <json.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -529,6 +539,440 @@ TEST_CASE("F16 24 R3: the routed counts follow every instance and material write
         CHECK(bruteRt(late, false).instances == 4u); // e0, e1, e2, e3 (e5 is Opaque without routeAll)
         CHECK(late.verifyAgainstEcs(w.ecs, w.scene) == "raster-transport instance count differs");
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// R4: the list facts and bits.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 24 R4: the list facts carry the routed counts and the bits follow them") {
+    // A store with only a routed glass instance (no blended material).
+    World glass;
+    const u32 glassMaterial = glass.library("glass", false, true, false);
+    glass.instance(glassMaterial);
+    // A store with only a blended non-transmissive instance.
+    World blended;
+    blended.instance(blended.library("blended", true, false, false));
+
+    SceneStore routed;
+    routed.setTransmissionRouting(true, true);
+    routed.sync(glass.ecs, glass.scene);
+    const TransparentListFacts routedFacts = transparentListFacts(true, true, routed);
+    CHECK(routedFacts.rasterTransportInstances == 1u);
+    CHECK(routedFacts.routeAll);
+    CHECK(routedFacts.blendedInstances == 0u);
+    CHECK(routedFacts.blendMaterials == 0u);
+    CHECK(transparentKernelsWanted(routedFacts));
+    CHECK(transparentListWanted(routedFacts));
+    CHECK(transparentListBits(routedFacts) == 7u);
+    CHECK(transparentListBits(transparentListFacts(false, true, routed)) == 0u);
+    CHECK(transparentListBits(transparentListFacts(true, false, routed)) == 0u);
+
+    SceneStore unrouted;
+    unrouted.setTransmissionRouting(true, false);
+    unrouted.sync(glass.ecs, glass.scene);
+    const TransparentListFacts unroutedFacts = transparentListFacts(true, true, unrouted);
+    CHECK(unroutedFacts.rasterTransportInstances == 0u);
+    CHECK_FALSE(unroutedFacts.routeAll);
+    CHECK_FALSE(transparentKernelsWanted(unroutedFacts));
+    CHECK_FALSE(transparentListWanted(unroutedFacts));
+    CHECK(transparentListBits(unroutedFacts) == 0u);
+
+    SceneStore blendedOnly;
+    blendedOnly.setTransmissionRouting(true, false);
+    blendedOnly.sync(blended.ecs, blended.scene);
+    const TransparentListFacts blendedFacts = transparentListFacts(true, true, blendedOnly);
+    CHECK(blendedFacts.blendedInstances == 1u);
+    CHECK(transparentListBits(blendedFacts) == 1u);
+    CHECK(transparentListBits(blendedFacts) == TRANSPARENT_LIST_BITS);
+    CHECK(transparentListBits(transparentListFacts(true, false, blendedOnly)) == 0u);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// R5: the descriptors.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+pipe::PipelineDesc typedBase() {
+    pipe::PipelineDesc d;
+    d.kind                   = pipe::PipelineKind::Render;
+    d.label                  = "Visibility overflow fallback";
+    d.functions              = {"forward_surface_vs", "forward_surface_lit_fs", ""};
+    d.indirectCommandBuffers = true;
+    d.imageblockSampleLength = 16;
+    d.linkedFunctions        = {"linkedA", "linkedB"};
+    d.output(0, rg::Format::RGBA16Float).output(1, rg::Format::RGBA16Float);
+    d.constant(22, pipe::ConstantType::UInt, 5);
+    return d;
+}
+
+// The bits of the constant `index`, or ~0u when absent; `count` receives how many constants carry that index.
+u32 constantBits(const pipe::PipelineDesc& d, u32 index, u32& count) {
+    u32 bits = 0xFFFFFFFFu;
+    count    = 0;
+    for (u32 i = 0; i < d.constantCount; ++i) {
+        if (d.constants[i].index != index) continue;
+        bits = d.constants[i].bits;
+        ++count;
+    }
+    return bits;
+}
+
+u32 listBitsOf(const pipe::PipelineDesc& d) {
+    u32 count = 0;
+    const u32 bits = constantBits(d, 28u, count);
+    CHECK(count == 1u);
+    return bits;
+}
+
+} // namespace
+
+TEST_CASE("F16 24 R5: the descriptors take the frame's list bits and keep the base for bit 1") {
+    for (const char* kernel : {KERNEL_MESHLET_TCAND_COUNT, KERNEL_MESHLET_TCAND_SCAN, KERNEL_MESHLET_TCAND_WRITE, KERNEL_TRANSPARENT_ORDER_SORT,
+                               KERNEL_TRANSPARENT_ORDER_PREFIX, KERNEL_TRANSPARENT_ORDER_WRITE}) {
+        const std::string name = kernel;
+        CAPTURE(name);
+        const pipe::PipelineDesc base = transparentCandidateKernelDesc(kernel);
+        const pipe::PipelineDesc one  = transparentCandidateKernelDesc(kernel, 1u);
+        CHECK(pipe::canonicalString(base) == pipe::canonicalString(one));
+        CHECK(base.label == one.label);
+        CHECK(base.constantCount == 1u);
+        CHECK(listBitsOf(base) == 1u);
+        for (const u32 bits : {3u, 7u}) {
+            const pipe::PipelineDesc d = transparentCandidateKernelDesc(kernel, bits);
+            CAPTURE(bits);
+            CHECK(d.constantCount == 1u);
+            CHECK(d.constants[0].index == 28u);
+            CHECK(d.constants[0].type == pipe::ConstantType::UInt);
+            CHECK(listBitsOf(d) == bits);
+            CHECK(d.label == base.label);
+            CHECK(d.functions == base.functions);
+            CHECK(d.kind == base.kind);
+            CHECK(pipe::canonicalString(d) != pipe::canonicalString(base));
+        }
+    }
+
+    // The skip twin.
+    const pipe::PipelineDesc base = typedBase();
+    const std::optional<pipe::PipelineDesc> twinDefault = overflowSkipDesc(base);
+    const std::optional<pipe::PipelineDesc> twinOne     = overflowSkipDesc(base, 1u);
+    const std::optional<pipe::PipelineDesc> twinSeven   = overflowSkipDesc(base, 7u);
+    REQUIRE(twinDefault.has_value());
+    REQUIRE(twinOne.has_value());
+    REQUIRE(twinSeven.has_value());
+    CHECK(pipe::canonicalString(*twinDefault) == pipe::canonicalString(*twinOne));
+    REQUIRE(twinSeven->constantCount == twinOne->constantCount);
+    CHECK(twinSeven->constantCount == 2u);
+    CHECK(twinSeven->constants[twinSeven->constantCount - 1u].index == 28u);
+    CHECK(twinSeven->constants[twinSeven->constantCount - 1u].type == pipe::ConstantType::UInt);
+    CHECK(twinSeven->constants[twinSeven->constantCount - 1u].bits == 7u);
+    CHECK(listBitsOf(*twinOne) == 1u);
+    for (u32 i = 0; i + 1u < twinSeven->constantCount; ++i) {
+        CHECK(twinSeven->constants[i].index == twinOne->constants[i].index);
+        CHECK(twinSeven->constants[i].bits == twinOne->constants[i].bits);
+    }
+    CHECK(twinSeven->label == twinOne->label);
+    CHECK(twinSeven->functions == twinOne->functions);
+    CHECK(twinSeven->linkedFunctions == twinOne->linkedFunctions);
+    CHECK(twinSeven->kind == twinOne->kind);
+    CHECK(twinSeven->indirectCommandBuffers == twinOne->indirectCommandBuffers);
+    CHECK(twinSeven->imageblockSampleLength == twinOne->imageblockSampleLength);
+
+    // The Transparency draws: bit 3 is added to the frame's bits.
+    CHECK(pipe::canonicalString(transparencyUnlitMeshDesc()) == pipe::canonicalString(transparencyUnlitMeshDesc(1u)));
+    CHECK(pipe::canonicalString(transparencyIndexedDesc()) == pipe::canonicalString(transparencyIndexedDesc(1u)));
+    CHECK(listBitsOf(transparencyUnlitMeshDesc()) == 9u);
+    CHECK(listBitsOf(transparencyUnlitMeshDesc(3u)) == 11u);
+    CHECK(listBitsOf(transparencyUnlitMeshDesc(7u)) == 15u);
+    CHECK(listBitsOf(transparencyIndexedDesc()) == 9u);
+    CHECK(listBitsOf(transparencyIndexedDesc(3u)) == 11u);
+    CHECK(listBitsOf(transparencyIndexedDesc(7u)) == 15u);
+
+    const std::vector<pipe::PipelineDesc> base5  = transparencyRequestList();
+    const std::vector<pipe::PipelineDesc> seven = transparencyRequestList(7u);
+    REQUIRE(seven.size() == base5.size());
+    CHECK(seven.size() == 5u);
+    for (size_t i = 0; i < 3; ++i) CHECK(pipe::canonicalString(seven[i]) == pipe::canonicalString(base5[i]));
+    CHECK(pipe::canonicalString(seven[3]) == pipe::canonicalString(transparencyUnlitMeshDesc(7u)));
+    CHECK(pipe::canonicalString(seven[4]) == pipe::canonicalString(transparencyIndexedDesc(7u)));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// R6: the presence set.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+struct StateUnderTest : TransparencyPassState {
+    using TransparencyPassState::update;
+};
+
+TransparencyFrameFacts routedFacts(u32 blended, u32 routed, bool listRuns, bool final) {
+    TransparencyFrameFacts f;
+    f.effective                = true;
+    f.blendedInstances         = blended;
+    f.rasterTransportInstances = routed;
+    f.listRuns                 = listRuns;
+    f.pipelinesFinal           = final;
+    return f;
+}
+
+} // namespace
+
+TEST_CASE("F16 24 R6: a routed-only scene wants the Transparency pass") {
+    CHECK(transparencyPassWanted(routedFacts(0, 3, true, true)));
+    CHECK_FALSE(transparencyPassWanted(routedFacts(0, 0, true, true)));
+    CHECK_FALSE(transparencyPassWanted(routedFacts(0, 3, false, true)));
+    CHECK(transparencyPassWanted(routedFacts(2, 0, true, true))); // the base rule is unchanged
+
+    StateUnderTest state;
+    state.update(routedFacts(0, 3, true, false));
+    CHECK(state.wanted());
+    CHECK_FALSE(state.present());
+    CHECK(state.deferredFrames() == 1u);
+    CHECK(state.version() == 0u);
+    state.update(routedFacts(0, 3, true, true));
+    CHECK(state.present());
+    CHECK(state.version() == 1u);
+    state.update(routedFacts(0, 0, true, true));
+    CHECK_FALSE(state.present());
+    CHECK(state.version() == 2u);
+    CHECK(state.deferredFrames() == 1u);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// R7: the skip twins per bits.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+class FakeCache final : public OverflowSkipCache {
+public:
+    std::vector<pipe::PipelineDesc> descs;
+    std::set<pipe::PipelineHandle> finals;
+    std::unordered_map<pipe::PipelineKey, pipe::PipelineHandle> byKey;
+    std::vector<pipe::PipelineDesc> asked;
+    u32 requests = 0, waits = 0;
+    pipe::PipelineHandle lastRequested = pipe::INVALID_PIPELINE;
+
+    pipe::PipelineHandle addBase(const pipe::PipelineDesc& d) {
+        descs.push_back(d);
+        return static_cast<pipe::PipelineHandle>(descs.size() - 1);
+    }
+    [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const override { return descs.at(h); }
+    pipe::PipelineHandle request(const pipe::PipelineDesc& desc) override {
+        ++requests;
+        asked.push_back(desc);
+        const pipe::PipelineKey key = pipe::pipelineKey(desc);
+        const auto known            = byKey.find(key);
+        if (known != byKey.end()) {
+            lastRequested = known->second;
+            return known->second;
+        }
+        const pipe::PipelineHandle h = addBase(desc);
+        byKey.emplace(key, h);
+        lastRequested = h;
+        return h;
+    }
+    void waitReady(pipe::PipelineHandle h) override {
+        ++waits;
+        finals.insert(h);
+    }
+    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return finals.count(h) != 0; }
+};
+
+} // namespace
+
+TEST_CASE("F16 24 R7: the skip twins are requested and served per list bits; 0 is ignored") {
+    FakeCache cache;
+    const pipe::PipelineHandle base = cache.addBase(typedBase());
+    OverflowSkipPipelines owner("test pass");
+    CHECK(owner.listBits() == 1u);
+
+    owner.setListBits(7u);
+    owner.request(cache, base, true);
+    REQUIRE(cache.requests == 1u);
+    CHECK(pipe::canonicalString(cache.asked[0]).find("c28:u=7") != std::string::npos);
+    CHECK(listBitsOf(cache.asked[0]) == 7u);
+    const pipe::PipelineHandle twin7 = cache.lastRequested;
+    CHECK(cache.isFinal(twin7));
+    CHECK(cache.waits == 1u);
+    CHECK(owner.lookups() == 1u);
+
+    owner.setListBits(1u);
+    owner.setFrame(true, false, true);
+    const pipe::PipelineHandle first = owner.serve(cache, base);
+    CHECK(cache.requests == 2u);
+    CHECK(listBitsOf(cache.asked[1]) == 1u);
+    CHECK(owner.lookups() == 2u);
+    CHECK(first == base); // the bits-1 twin is not final: a counted miss, the base is encoded
+    CHECK_FALSE(owner.served());
+    CHECK(owner.misses() == 1u);
+
+    owner.setListBits(7u);
+    const pipe::PipelineHandle second = owner.serve(cache, base);
+    CHECK(cache.requests == 2u);
+    CHECK(owner.served());
+    CHECK(second == twin7);
+    CHECK(owner.lookups() == 2u);
+
+    owner.setListBits(0u);
+    CHECK(owner.listBits() == 7u);
+    const pipe::PipelineHandle third = owner.serve(cache, base);
+    CHECK(cache.requests == 2u);
+    CHECK(third == twin7);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// R8: the support transport.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// A verbatim copy of the BASE supportToJson (material_support.cpp at this brief's base) and the file-local helpers it uses.
+bool hasExtension(const std::vector<std::string>& list, const char* name) {
+    return std::find(list.begin(), list.end(), name) != list.end();
+}
+
+using LevelCounts = std::array<u32, 3>;
+
+void addUnknown(std::vector<std::string>& unknown, const std::vector<std::string>& more) {
+    for (const auto& e : more)
+        if (!hasExtension(unknown, e.c_str())) unknown.push_back(e);
+}
+
+std::string baseSupportToJson(const std::vector<MaterialSupportReport>& materials,
+                              const std::vector<std::string>& assetUnknown) {
+    using Json = nlohmann::json;
+    auto supportJson = [](const FeatureSupport& f) {
+        Json e;
+        e["feature"]       = f.feature;
+        e["support"]       = supportLevelName(f.level);
+        e["approximation"] = f.approximation;
+        e["source"]        = f.source;
+        e["label"]         = inputLabelName(f.label);
+        return e;
+    };
+    auto countsJson = [](const LevelCounts& c) {
+        return Json{{"implemented", c[0]}, {"approximated", c[1]}, {"unsupported", c[2]}};
+    };
+    Json root;
+    root["schema"] = "phosphor.materials.v3"; // v3 (F16 ticket 03): root `systems` (particles, decals); per-material keys are the v2 keys
+    root["count"]  = materials.size();
+    LevelCounts base{}, features{}, encodings{};
+    Json list = Json::array();
+    std::vector<std::string> unknown = assetUnknown;
+    for (const auto& m : materials) {
+        Json mj;
+        mj["name"] = m.name;
+        if (m.valid()) {
+            ++base[static_cast<size_t>(m.base.level)];
+            mj["base"] = supportJson(m.base);
+        }
+        Json fj = Json::array(), ej = Json::array();
+        for (const auto& f : m.features) {
+            ++features[static_cast<size_t>(f.level)];
+            fj.push_back(supportJson(f));
+        }
+        for (const auto& f : m.encodings) {
+            ++encodings[static_cast<size_t>(f.level)];
+            ej.push_back(supportJson(f));
+        }
+        mj["features"]           = std::move(fj);
+        mj["encodings"]          = std::move(ej);
+        mj["unknown_extensions"] = m.unknownExtensions;
+        mj["warnings"]           = m.warnings;
+        addUnknown(unknown, m.unknownExtensions);
+        list.push_back(std::move(mj));
+    }
+    root["base"]                     = countsJson(base);
+    root["features"]                 = countsJson(features);
+    root["encodings"]                = countsJson(encodings);
+    root["unknown_extensions"]       = unknown;
+    root["asset_unknown_extensions"] = assetUnknown;
+    root["materials"]                = std::move(list);
+    {
+        // F16: particles and decals are not materials; their declared approximations live in a systems section.
+        const MaterialSupportTable& table = currentSupportTable();
+        Json systems = Json::array();
+        const auto addSystem = [&](const char* name, const FeatureSupportEntry& entry) {
+            systems.push_back(Json{{"system", name}, {"support", supportLevelName(entry.level)}, {"approximation", entry.approximation}});
+        };
+        addSystem("particles", table.systems.particles);
+        addSystem("decals", table.systems.decals);
+        root["systems"] = std::move(systems);
+    }
+    return root.dump(2);
+}
+
+MaterialSupportReport reportOf(const std::string& name, bool transmission) {
+    MaterialDescription d;
+    if (transmission) d.transmission = TransmissionBlock{1.0f};
+    MaterialSourceInfo info;
+    info.name = name;
+    return buildSupportReport(d, info);
+}
+
+const FeatureSupport* transmissionFeature(const MaterialSupportReport& r) {
+    for (const FeatureSupport& f : r.features)
+        if (f.feature == std::string(featureName(MaterialFeature::Transmission))) return &f;
+    return nullptr;
+}
+
+size_t transportKeys(const std::string& json) { return countOf(json, "\"transport\""); }
+
+} // namespace
+
+TEST_CASE("F16 24 R8: the transport is attached at report time and omitted when empty") {
+    const std::vector<std::string> none;
+    const MaterialSupportReport plain = reportOf("plain", false);
+    const MaterialSupportReport glass = reportOf("glass", true);
+    REQUIRE(plain.valid());
+    REQUIRE(glass.valid());
+    REQUIRE(transmissionFeature(glass) != nullptr);
+    CHECK(transmissionFeature(plain) == nullptr);
+
+    // A report without transmission serialises exactly as the base serialiser does.
+    CHECK(supportToJson({plain}, none) == baseSupportToJson({plain}, none));
+    CHECK(transportKeys(supportToJson({plain}, none)) == 0u);
+
+    const std::string originalApproximation = transmissionFeature(glass)->approximation;
+    const std::string rasterIds             = currentSupportTable().rasterTransport.approximation;
+    REQUIRE_FALSE(rasterIds.empty());
+    CHECK(rasterIds != originalApproximation);
+
+    const std::vector<u8> one{1};
+    const std::vector<u8> zero{0};
+    const std::vector<MaterialSupportReport> routed = withTransmissionTransport({glass}, one, "probes");
+    REQUIRE(routed.size() == 1u);
+    REQUIRE(transmissionFeature(routed[0]) != nullptr);
+    CHECK(transmissionFeature(routed[0])->transport == "raster");
+    CHECK(transmissionFeature(routed[0])->approximation == rasterIds);
+
+    const std::vector<MaterialSupportReport> unrouted = withTransmissionTransport({glass}, zero, "probes");
+    REQUIRE(transmissionFeature(unrouted[0]) != nullptr);
+    CHECK(transmissionFeature(unrouted[0])->transport == "probes");
+    CHECK(transmissionFeature(unrouted[0])->approximation == originalApproximation);
+
+    // Beyond routed.size(), an invalid report and the other features are copied unchanged but for the transmission entry's transport.
+    const std::vector<MaterialSupportReport> beyond = withTransmissionTransport({plain, glass}, one, "rt");
+    CHECK(transmissionFeature(beyond[1])->transport == "rt");
+    CHECK(beyond[0].features.size() == plain.features.size());
+    const MaterialSupportReport invalid;
+    const std::vector<MaterialSupportReport> withInvalid = withTransmissionTransport({invalid}, one, "rt");
+    CHECK_FALSE(withInvalid[0].valid());
+
+    // The JSON of the routed report has exactly one "transport" key more than the base serialiser's, the others none.
+    const std::string routedJson = supportToJson(routed, none);
+    CHECK(transportKeys(routedJson) == transportKeys(baseSupportToJson(routed, none)) + 1u);
+    CHECK(transportKeys(baseSupportToJson(routed, none)) == 0u);
+    CHECK(transportKeys(supportToJson({plain}, none)) == transportKeys(baseSupportToJson({plain}, none)));
+
+    // Control: a serialiser that writes "" for an empty transport differs from the base on the non-transmissive report.
+    nlohmann::json emptyWriter = nlohmann::json::parse(baseSupportToJson({plain}, none));
+    for (nlohmann::json& m : emptyWriter["materials"]) m["base"]["transport"] = "";
+    CHECK(emptyWriter.dump(2) != baseSupportToJson({plain}, none));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

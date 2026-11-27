@@ -83,11 +83,12 @@ struct TransparentListFacts {
 
 /// Request rule: the three kernels are requested (and the lists allocated) when visibility and transparency are on and the
 /// scene DECLARES or HOLDS a blended material (library included, never applied instances: a material that becomes blended
-/// at run time must find its kernels final).  The engine ANDs the kernels' readiness (directive R20).
+/// at run time must find its kernels final) or (ticket 24) has a live raster-transport instance.  The engine ANDs the kernels'
+/// readiness (directive R20).
 [[nodiscard]] bool transparentKernelsWanted(const TransparentListFacts& facts);
 
 /// Enable rule: visibility and transparency are on and at least one valid instance references a material whose BLEND bit is
-/// applied (applied bits only, directive R7).  The engine ANDs the kernels' readiness (directive R20).
+/// applied (applied bits only, directive R7) or (ticket 24) a live instance is routed to the raster transport.  The engine ANDs the kernels' readiness (directive R20).
 [[nodiscard]] bool transparentListWanted(const TransparentListFacts& facts);
 
 /// The list runs when wanted. F16 ticket 09b deleted 08's staging operand: debugMeshlets no longer changes the result (kept so that

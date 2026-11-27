@@ -6,7 +6,8 @@
 //   cull class    candidateCullClass: double-sided material -> 2, else mirrored instance -> 1, else 0.  The same rule
 //                 as shaders/meshlet.metal (slotClass) and renderer/meshlet_cull_reference.cpp; doctest T2 pins it.
 //   transparent   candidateTransparent: the slot's material is blended (MATERIAL_FLAG_BLEND) and the constant 28 of the
-//                 kernel (TRANSPARENT_LIST_BITS) carries TRANSPARENCY_BLEND.  Ticket 24 extends it.
+//                 kernel (TRANSPARENT_LIST_BITS) carries TRANSPARENCY_BLEND, or (ticket 24) the material is a raster-transport
+//                 candidate for the constant (renderer/transmission_route.h rasterTransportCandidate).
 //   grids         candidateObjectGroups / candidateDirectGridX / candidateDirectGridY: the object grid (one group of
 //                 MESHLET_OBJECT_GROUP candidates) and the direct 2D mesh grid (x <= MESHLET_DIRECT_GRID_X) of one draw.
 //   overflow      candidateTransparentCapacity / candidateListsOverflow: the JOINT gate (either list over its capacity);
@@ -18,6 +19,7 @@
 
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/transmission_route.h"
 
 namespace phosphor {
 
@@ -29,7 +31,7 @@ using TcU64 = u64;
 #define PHOSPHOR_TC_FN [[nodiscard]] inline constexpr
 #endif
 
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_LIST_BITS = TRANSPARENCY_BLEND; // constant 28 of the three kernels (24 extends)
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_LIST_BITS = TRANSPARENCY_BLEND; // the list bits of a frame without a routed instance (ticket 24: transparencyListBits)
 PHOSPHOR_GPU_CONSTANT u32 MESHLET_CORRUPT_ID = 1;      // GPUMeshletCullParams::corruptId: --debug-meshlets-corrupt id
 PHOSPHOR_GPU_CONSTANT u32 MESHLET_CORRUPT_TCOUNT = 2;  // tcount: only the new kernels ever see it
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_RANGE_CLASS = 2; // informational class word of the one range (09b derives classes)
@@ -43,7 +45,8 @@ PHOSPHOR_TC_FN u32 candidateCullClass(u32 instanceFlags, u32 materialFlags) {
                                                               : ((instanceFlags & INSTANCE_FLAG_MIRRORED) != 0u ? 1u : 0u);
 }
 PHOSPHOR_TC_FN bool candidateTransparent(u32 materialFlags, u32 transparencyBits) {
-    return (transparencyBits & TRANSPARENCY_BLEND) != 0u && (materialFlags & MATERIAL_FLAG_BLEND) != 0u;
+    return ((transparencyBits & TRANSPARENCY_BLEND) != 0u && (materialFlags & MATERIAL_FLAG_BLEND) != 0u) ||
+           rasterTransportCandidate(materialFlags, transparencyBits); // F16 ticket 24: the routed instances
 }
 PHOSPHOR_TC_FN u32 candidateObjectGroups(u32 count) { return (count + MESHLET_OBJECT_GROUP - 1u) / MESHLET_OBJECT_GROUP; }
 PHOSPHOR_TC_FN u32 candidateDirectGridX(u32 count) { return count < MESHLET_DIRECT_GRID_X ? count : MESHLET_DIRECT_GRID_X; }
@@ -64,6 +67,7 @@ PHOSPHOR_STATIC_ASSERT(MESHLET_CORRUPT_TCOUNT == 2u, "tcount is corruptId 2");
 PHOSPHOR_STATIC_ASSERT(TRANSPARENT_ARGS_WORDS == 2u * TRANSPARENT_ARGS_DIRECT, "object grid then direct grid");
 PHOSPHOR_STATIC_ASSERT(TRANSPARENT_GROUP_SUM_CHANNELS == 5u, "02's MB_GROUP_SUMS layout with the list");
 PHOSPHOR_STATIC_ASSERT(MESHLET_DIRECT_GRID_X == 32768u, "direct 2D mesh grid width");
+PHOSPHOR_STATIC_ASSERT(TRANSPARENT_LIST_BITS == TRANSPARENCY_BLEND, "the list bits without a routed instance");
 
 #undef PHOSPHOR_TC_FN
 

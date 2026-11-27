@@ -196,7 +196,7 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     // ---- candidates ---------------------------------------------------------------------
     // F16 ticket 08: with the list the opaque list is the split one; without it no meshlet of the frame may be transparent.
     const MeshletSplitRef split = buildSplitCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount,
-                                                                TRANSPARENT_LIST_BITS);
+                                                                in.transparencyBits);
     const MeshletListRef cand = in.transparentList ? split.opaque
                                                    : buildCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags,
                                                                               in.slotCount);

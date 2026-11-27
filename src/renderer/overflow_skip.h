@@ -48,8 +48,9 @@ inline constexpr const char* OVERFLOW_PASS_MATERIAL_RECEIVERS = "Indexed overflo
 /// (-> OVERFLOW_SKIP_DECAL_VS_VC: both stages of a decorated twin come from the decal module); otherwise a copy with that
 /// vertex stage, the label + " (overflow skip)" and the transparency constant (index 28) = TRANSPARENT_LIST_BITS, set in
 /// place when present and appended otherwise (PipelineDesc::constant throws std::logic_error at the 12-constant limit:
-/// propagated, never dropped).  Every other field is the base's.
-[[nodiscard]] std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& base);
+/// propagated, never dropped).  Every other field is the base's.  The constant is `listBits` (TRANSPARENT_LIST_BITS by default;
+/// F16 ticket 24: the frame's transparentListBits).
+[[nodiscard]] std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& base, u32 listBits = TRANSPARENCY_BLEND);
 
 /// What a pass encodes this frame: the base pipeline, its skip twin, or the base after a miss (the skip runs but the twin
 /// is not final or does not exist).
@@ -112,13 +113,16 @@ public:
     /// F16 ticket 24: the list bits of the twins requested from now on (the frame's transparentListBits); a change requests the twins of
     /// the new value once, earlier ones stay cached.  0 is ignored (no list machinery this frame: the lane disarms the owners through
     /// wanted), as TransparencyPasses::setListBits.
-    void setListBits(u32) {}
-    [[nodiscard]] u32 listBits() const { return TRANSPARENCY_BLEND; }
+    void setListBits(u32 listBits) {
+        if (listBits != 0u) listBits_ = listBits;
+    }
+    [[nodiscard]] u32 listBits() const { return listBits_; }
 
 private:
     [[nodiscard]] pipe::PipelineHandle twinOf(OverflowSkipCache& cache, pipe::PipelineHandle base);
     const char* pass_;
-    std::unordered_map<pipe::PipelineHandle, pipe::PipelineHandle> twins_;
+    std::unordered_map<u64, pipe::PipelineHandle> twins_; // key (listBits << 32) | base handle (F16 ticket 24)
+    u32 listBits_ = TRANSPARENCY_BLEND; // F16 ticket 24: TRANSPARENT_LIST_BITS until the lane sets the frame's bits
     pipe::PipelineHandle lastTwin_ = pipe::INVALID_PIPELINE;
     u64 misses_ = 0, warnings_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
