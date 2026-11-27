@@ -2,6 +2,8 @@
 // renderer/rt_blend_rules.h, the readback check, the RT proxy, the light list, the four bench rigs, the launcher forms the runner side relies
 // on and the source scans of the shader and host edits.  Every literal is typed from the ticket or the brief, never produced by the code
 // under test.
+#include "core/launch_options.h"
+#include "null_texture_manager.h"
 #include "renderer/gpu_types.h"
 #include "renderer/local_light_scene.h"
 #include "renderer/rt_blend_rules.h"
@@ -28,8 +30,10 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -408,4 +412,244 @@ TEST_CASE("F16 18a: the four blended-instance rigs exist as valid scenarios outs
         expectVec(camera.position, 0.0f, 1.6181139f, 3.9780876f);
         CHECK(camera.target == glm::vec3(0.0f, 1.2f, 0.0f));
     }
+}
+
+// ---- T7 ---------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// A bench set up on a CPU scene and synced into a store, as the engine does.
+struct BenchRig {
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    test::NullTextureManager textures;
+    TransmissiveShadowValidation bench;
+    explicit BenchRig(const std::string& name, bool gateOpen = true) : bench(name) {
+        store.setBlendGate(gateOpen);
+        bench.setup(ecs, scene, textures);
+        store.sync(ecs, scene);
+    }
+    [[nodiscard]] std::vector<u32> validSlots() const {
+        std::vector<u32> slots;
+        const auto instances = store.instances();
+        for (u32 i = 0; i < instances.size(); ++i)
+            if ((instances[i].flags & INSTANCE_FLAG_VALID) != 0u) slots.push_back(i);
+        return slots;
+    }
+    [[nodiscard]] size_t lights() const {
+        LocalLightScene l;
+        l.rebuild(scene, store, {});
+        return l.lights.size();
+    }
+};
+
+} // namespace
+
+TEST_CASE("F16 18a: the rigs build through the real store with the typed counts, checker and slot layout") {
+    struct Row {
+        const char* name;
+        u32 instances, blended;
+    };
+    const std::array<Row, 4> rows{Row{"coverage-shadow-panes-sun", 6u, 5u}, Row{"coverage-shadow-opaque-twin", 6u, 4u}, Row{"blend-ghost", 7u, 1u},
+                                  Row{"blend-ghost-none", 6u, 0u}};
+    for (const Row& row : rows) {
+        const BenchRig rig(row.name);
+        CAPTURE(row.name);
+        CHECK(rig.store.instanceCount() == row.instances);
+        CHECK(rig.validSlots().size() == row.instances);
+        CHECK(rig.store.blendedInstanceCount() == row.blended);
+    }
+
+    // The checker upload (the only 64 x 64 upload) and the mirrored pane.
+    {
+        const BenchRig rig("coverage-shadow-panes-sun");
+        const test::NullTextureManager::Upload* checker = nullptr;
+        size_t count = 0;
+        for (const auto& upload : rig.textures.uploads)
+            if (upload.width == 64u && upload.height == 64u) {
+                checker = &upload;
+                ++count;
+            }
+        REQUIRE(count == 1u);
+        REQUIRE(checker != nullptr);
+        CHECK_FALSE(checker->sRGB);
+        const auto texel = [&](u32 x, u32 y, u32 channel) { return checker->rgba[(static_cast<size_t>(y) * 64u + x) * 4u + channel]; };
+        CHECK(texel(0, 0, 3) == 51);
+        CHECK(texel(8, 0, 3) == 204);
+        CHECK(texel(0, 8, 3) == 204);
+        CHECK(texel(8, 8, 3) == 51);
+        CHECK(texel(0, 0, 0) == 255);
+        CHECK(texel(8, 0, 1) == 255);
+        CHECK(texel(0, 8, 2) == 255);
+        u32 mirrored = 0;
+        for (const u32 slot : rig.validSlots()) {
+            const GPUInstance& i = rig.store.instances()[slot];
+            if ((i.flags & INSTANCE_FLAG_MIRRORED) == 0u) continue;
+            ++mirrored;
+            CHECK(rig.store.materials()[i.materialIndex].baseColorTex != INVALID_TEXTURE_INDEX); // the checker pane
+        }
+        CHECK(mirrored == 1u);
+    }
+
+    const BenchRig ghost("blend-ghost");
+    const BenchRig none("blend-ghost-none");
+    const std::vector<u32> ghostSlots = ghost.validSlots(), noneSlots = none.validSlots();
+    REQUIRE(ghostSlots.size() == 7u);
+    REQUIRE(noneSlots.size() == 6u);
+    CHECK(ghost.store.slotCapacity() == 192u);
+    CHECK(none.store.slotCapacity() == 128u);
+    // The pane: the highest valid slot, in the third bucket region, with the typed material and matrix.
+    const u32 paneSlot = ghostSlots.back();
+    CHECK(paneSlot >= 128u);
+    for (size_t k = 0; k + 1 < ghostSlots.size(); ++k) CHECK(ghostSlots[k] < 128u);
+    {
+        const GPUInstance& pane = ghost.store.instances()[paneSlot];
+        const GPUMaterial& material = ghost.store.materials()[pane.materialIndex];
+        CHECK((material.flags & MATERIAL_FLAG_BLEND) != 0u);
+        CHECK((material.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u);
+        CHECK(material.emissive[0] == 2.0f);
+        CHECK(material.emissive[1] == 2.0f);
+        CHECK(material.emissive[2] == 2.0f);
+        CHECK(material.baseColor[3] == 0.0f);
+        // (0, 1, 0, 0) -> (0, 0, 1, 0): the second column of the column-major matrix.
+        CHECK(pane.modelMatrix[4] == doctest::Approx(0.0f).epsilon(1e-5));
+        CHECK(pane.modelMatrix[5] == doctest::Approx(0.0f).epsilon(1e-5));
+        CHECK(pane.modelMatrix[6] == doctest::Approx(1.0f).epsilon(1e-5));
+        CHECK(pane.modelMatrix[7] == doctest::Approx(0.0f).epsilon(1e-5));
+        CHECK((pane.flags & INSTANCE_FLAG_MIRRORED) == 0u);
+    }
+    // Every slot of blend-ghost-none is byte-equal in blend-ghost, and so is the material each references.
+    for (const u32 slot : noneSlots) {
+        CAPTURE(slot);
+        const GPUInstance& a = none.store.instances()[slot];
+        const GPUInstance& b = ghost.store.instances()[slot];
+        CHECK(std::memcmp(&a, &b, sizeof(GPUInstance)) == 0);
+        REQUIRE(a.materialIndex == b.materialIndex);
+        CHECK(std::memcmp(&none.store.materials()[a.materialIndex], &ghost.store.materials()[b.materialIndex], sizeof(GPUMaterial)) == 0);
+    }
+    // The buckets: the pane's is last (cull class None, plane mesh).
+    const auto noneBuckets = none.store.gpuBuckets();
+    const auto ghostBuckets = ghost.store.gpuBuckets();
+    REQUIRE(ghostBuckets.size() == noneBuckets.size() + 1u);
+    CHECK(std::memcmp(noneBuckets.data(), ghostBuckets.data(), noneBuckets.size() * sizeof(GPUDrawBucket)) == 0);
+    // The light list: the blended emissive pane is not a light; with the gate closed before the build it is (the base's list of the rig).
+    CHECK(ghost.lights() == 0u);
+    CHECK(none.lights() == 0u);
+    const BenchRig held("blend-ghost", false);
+    CHECK(held.lights() == 2u);
+}
+
+// ---- T8 ---------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    std::vector<const char*> argv;
+    argv.reserve(args.size());
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+}
+
+using Args = std::vector<std::string>;
+
+void append(Args& a, const Args& more) { a.insert(a.end(), more.begin(), more.end()); }
+
+// Appends the extras; an option already present has its value replaced (a flag without a value is appended once).
+void apply(Args& a, const Args& extra) {
+    for (size_t i = 0; i < extra.size();) {
+        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
+        const auto at = std::find(a.begin(), a.end(), extra[i]);
+        if (at == a.end()) {
+            a.push_back(extra[i]);
+            if (hasValue) a.push_back(extra[i + 1]);
+        } else if (hasValue) {
+            *(at + 1) = extra[i + 1];
+        }
+        i += hasValue ? 2u : 1u;
+    }
+}
+
+Args coverageCommand(const std::string& scenario, const Args& extra) {
+    Args a = {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+              "--rt", "on", "--shadows", "rt", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off",
+              "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
+              "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
+    apply(a, extra);
+    return a;
+}
+
+Args ghostCommand(const std::string& scenario, char mode, const Args& extra) {
+    Args a = {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+              "--resolution", "1280x720", "--frames", "64", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
+              "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
+    if (mode == 'A')
+        append(a, {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "ddgi", "--gi-grid", "16x8x16", "--gi-rays", "64", "--reflections", "rt",
+                   "--ao", "rtao", "--lighting-denoise", "custom", "--atmosphere", "on", "--atmo-freeze-clock", "--fog", "on", "--clouds", "off"});
+    else if (mode == 'B')
+        append(a, {"--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "cache", "--reflections", "rt", "--ao", "rtao", "--lighting-denoise",
+                   "custom"});
+    else
+        append(a, {"--rt", "on", "--shadows", "rt", "--lighting", "brute", "--gi", "restir", "--reflections", "rt", "--ao", "rtao", "--lighting-denoise",
+                   "custom"});
+    apply(a, extra);
+    return a;
+}
+
+bool accepted(const Args& command, std::string& error) {
+    LaunchOptions o;
+    return parseArgs(command, o, error);
+}
+
+void expectAccepted(const Args& command, const std::string& label) {
+    std::string error;
+    const bool ok = accepted(command, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK(ok);
+}
+
+void expectRefused(const Args& command, const std::string& label, const std::string& fragment) {
+    std::string error;
+    const bool ok = accepted(command, error);
+    CAPTURE(label);
+    CHECK_FALSE(ok);
+    CHECK(error.find(fragment) != std::string::npos);
+}
+
+} // namespace
+
+TEST_CASE("F16 18a: the launcher accepts every command of the runner side and refuses the declared ones") {
+    for (const char* scenario : {"coverage-shadow-panes-sun", "coverage-shadow-opaque-twin"}) {
+        expectAccepted(coverageCommand(scenario, {}), "coverage plain");
+        expectAccepted(coverageCommand(scenario, {"--debug-rt", "1", "--frames", "16"}), "coverage debug-rt");
+        for (const char* probe : {"primary", "shadow", "ao", "diffuse"})
+            expectAccepted(coverageCommand(scenario, {"--debug-rt", "1", "--rt-probe", probe, "--frames", "16"}), probe);
+    }
+    expectAccepted(coverageCommand("coverage-shadow-panes-sun", {"--debug-transparency-corrupt", "caster-opaque"}), "caster-opaque");
+    for (const char* corrupt : {"transform", "mask", "blas"})
+        expectAccepted(coverageCommand("coverage-shadow-panes-sun", {"--debug-rt", "1", "--frames", "16", "--debug-rt-corrupt", corrupt}), corrupt);
+    expectAccepted(coverageCommand("coverage-shadow-panes-sun", {"--shadows", "off"}), "twin control shadows off");
+    expectAccepted(coverageCommand("coverage-shadow-opaque-twin", {"--shadows", "off"}), "twin shadows off");
+
+    for (const char* scenario : {"blend-ghost", "blend-ghost-none"}) {
+        for (const char mode : {'A', 'B', 'C'}) {
+            expectAccepted(ghostCommand(scenario, mode, {}), "ghost mode");
+            expectAccepted(ghostCommand(scenario, mode, {"--debug-transparency-corrupt", "tlas-opaque"}), "ghost tlas-opaque");
+            expectAccepted(ghostCommand(scenario, mode, {"--debug-async-compute"}), "ghost async");
+        }
+        expectAccepted(ghostCommand(scenario, 'A', {"--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"}), "ghost forced overflow");
+        expectAccepted(ghostCommand(scenario, 'A', {"--force-family", "apple9"}), "ghost apple9");
+        expectAccepted(ghostCommand(scenario, 'A', {"--debug-graph-transients"}), "ghost transients");
+        expectAccepted(ghostCommand(scenario, 'A', {"--debug-rt", "1"}), "ghost debug-rt");
+    }
+
+    // Refusals: each differs from an accepted command by the named options only.
+    expectRefused(ghostCommand("blend-ghost", 'C', {"--force-family", "apple9"}), "mode C apple9", "ReSTIR GI requires the full T2 preset");
+    expectRefused(coverageCommand("coverage-shadow-panes-sun", {"--rt", "off", "--shadows", "csm", "--debug-transparency-corrupt", "tlas-opaque"}),
+                  "tlas-opaque without rt", "requires --rt on");
+    expectAccepted(coverageCommand("coverage-shadow-panes-sun", {"--rt", "off", "--shadows", "csm"}), "rt off csm without the control");
+    expectRefused(coverageCommand("coverage-shadow-panes-sun", {"--shadows", "off", "--debug-transparency-corrupt", "caster-opaque"}),
+                  "caster-opaque without shadows", "requires --shadows rt|csm");
 }

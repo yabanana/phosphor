@@ -21,6 +21,8 @@ constexpr std::array<std::string_view, 5> kAll{"transmissive-shadow-pane-sun", "
                                                "transmissive-shadow-point", "transmissive-shadow-curved"};
 constexpr std::array<std::string_view, 6> kIndirect{"transmissive-shadow-gi-pane", "transmissive-shadow-gi-open", "transmissive-shadow-refl-pane",
                                                     "transmissive-shadow-refl-open", "transmissive-shadow-sss-pane", "transmissive-shadow-sss-open"};
+// F16 ticket 18a: the rigs of the ray rules of blended instances (not in kAll: the planar keys keep their five names).
+constexpr std::array<std::string_view, 4> kBlended{"coverage-shadow-panes-sun", "coverage-shadow-opaque-twin", "blend-ghost", "blend-ghost-none"};
 constexpr float pi = 3.14159265358979323846f;
 
 glm::quat orientLight(glm::vec3 towardLight) {
@@ -80,6 +82,23 @@ glm::vec3 towardSun(float degreesFromVertical) {
     // glass on the screen, so the camera never looks at the floor through a caster.
     const float a = glm::radians(degreesFromVertical);
     return {0.0f, std::cos(a), -std::sin(a)};
+}
+
+// F16 ticket 18a: a horizontal blended pane (glTF BLEND, double sided, base colour white with alpha 'alpha').
+ShadowCaster blendPane(float x, float alpha, bool checker) {
+    ShadowCaster c = thinPane(x, 1.2f, glm::vec3(1.0f));
+    c.blend = true;
+    c.alpha = alpha;
+    c.checker = checker;
+    return c;
+}
+// F16 ticket 18a: one wall of the room (the cube mesh has half extent SlabHalfExtent = 0.5, so the scale is the size).
+ShadowCaster roomBox(glm::vec3 centre, glm::vec3 size, glm::vec3 base) {
+    ShadowCaster c = opaqueSlab(0.0f, 0.0f, 1.0f, 1.0f);
+    c.glass.center = centre;
+    c.glass.scale = size;
+    c.opaqueBase = base;
+    return c;
 }
 
 // F15.1 (ticket 14, round 3): the huge pane of the indirect fixtures.  60 m above the origin (the probe rays reach 100 m but the grid of the
@@ -205,6 +224,60 @@ std::vector<ShadowScenarioSpec> specs() {
         s.towardSun = {0.0f, std::cos(glm::radians(30.0f)), std::sin(glm::radians(30.0f))};
         all.push_back(std::move(s));
     }
+    // F16 ticket 18a: the rigs of the ray rules of blended instances.
+    // 8. coverage-shadow-panes-sun: four blended panes of coverage 0.25 / 0.5 / 0.75 / 1.0 and a mirrored 1.0 pane with the alpha checker
+    //    (0.2 / 0.8) under the sun; coverage-shadow-opaque-twin: the alpha-1 pane (index 3) authored opaque.
+    for (const bool twin : {false, true}) {
+        ShadowScenarioSpec s;
+        s.name = twin ? "coverage-shadow-opaque-twin" : "coverage-shadow-panes-sun";
+        s.casters = {blendPane(-3.2f, 0.25f, false), blendPane(-1.6f, 0.5f, false), blendPane(0.0f, 0.75f, false), blendPane(1.6f, 1.0f, false),
+                     blendPane(3.2f, 1.0f, true)};
+        s.casters[4].glass.scale = {-1.2f, 1.0f, 1.2f}; // mirrored
+        if (twin) {
+            ShadowCaster opaque = blendPane(1.6f, 1.0f, false);
+            opaque.blend = false;
+            opaque.opaque = true;
+            opaque.opaqueBase = glm::vec3(1.0f);
+            s.casters[3] = opaque;
+        }
+        s.sun = true;
+        s.sunIrradiance = 3.0f;
+        s.towardSun = towardSun(20.0f);
+        s.cameraTarget = {0.0f, 0.4f, 0.0f};
+        s.cameraDistance = 6.0f;
+        s.cameraElevationDegrees = 35.0f;
+        all.push_back(std::move(s));
+    }
+    // 9. blend-ghost: the room (five opaque boxes), an opaque sphere and LAST an invisible (alpha 0) emissive pane facing +Z; blend-ghost-none
+    //    is the same room without the pane.
+    for (const bool withPane : {true, false}) {
+        ShadowScenarioSpec s;
+        s.name = withPane ? "blend-ghost" : "blend-ghost-none";
+        s.floorPlane = false;
+        s.casters = TransmissiveShadowValidation::roomCasters();
+        ShadowCaster sphere = opaqueSlab(0.0f, 0.0f, 1.0f, 1.0f);
+        sphere.glass.shape = GlassObject::Shape::Sphere;
+        sphere.glass.center = {0.8f, 0.5f, 0.0f};
+        sphere.glass.scale = glm::vec3(1.25f); // radius 0.5 = 1.25 x TransmissionValidation::SphereRadius (0.4)
+        s.casters.push_back(sphere);
+        if (withPane) {
+            ShadowCaster pane = thinPane(0.0f, 2.0f, glm::vec3(0.8f));
+            pane.glass.center = {0.0f, 1.5f, 0.5f};
+            pane.blend = true;
+            pane.alpha = 0.0f;
+            pane.emissive = glm::vec3(2.0f);
+            // local +Y -> world +Z (the pane faces +z); local Z -> world -Y: y in [0.5, 2.5]
+            pane.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0));
+            s.casters.push_back(pane);
+        }
+        s.sun = true;
+        s.sunIrradiance = 3.0f;
+        s.towardSun = glm::normalize(glm::vec3(0.0f, 0.35f, 0.94f));
+        s.cameraTarget = {0.0f, 1.2f, 0.0f};
+        s.cameraDistance = 4.0f;
+        s.cameraElevationDegrees = 6.0f;
+        all.push_back(std::move(s));
+    }
     return all;
 }
 const std::vector<ShadowScenarioSpec>& table() {
@@ -218,13 +291,18 @@ TransmissiveShadowValidation::TransmissiveShadowValidation(std::string scenario)
     name_ = "Transmissive shadow validation: " + scenario_;
 }
 bool TransmissiveShadowValidation::validScenario(std::string_view scenario) {
-    return std::find(kAll.begin(), kAll.end(), scenario) != kAll.end() || std::find(kIndirect.begin(), kIndirect.end(), scenario) != kIndirect.end();
+    return std::find(kAll.begin(), kAll.end(), scenario) != kAll.end() || std::find(kIndirect.begin(), kIndirect.end(), scenario) != kIndirect.end() ||
+           std::find(kBlended.begin(), kBlended.end(), scenario) != kBlended.end();
 }
 std::span<const std::string_view> TransmissiveShadowValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransmissiveShadowValidation::indirectScenarios() { return kIndirect; }
-// RED STUBS (18a step 1).
-std::span<const std::string_view> TransmissiveShadowValidation::blendedScenarios() { return {}; }
-std::vector<ShadowCaster> TransmissiveShadowValidation::roomCasters() { return {}; }
+std::span<const std::string_view> TransmissiveShadowValidation::blendedScenarios() { return kBlended; }
+std::vector<ShadowCaster> TransmissiveShadowValidation::roomCasters() {
+    // Interior x in [-2, 2], y in [0, 3], z in [-2, 2], walls 0.1 m, front open: floor, ceiling, back, left, right.
+    return {roomBox({0.0f, -0.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}), roomBox({0.0f, 3.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}),
+            roomBox({0.0f, 1.5f, -2.05f}, {4.2f, 3.0f, 0.1f}, {0.7f, 0.7f, 0.7f}), roomBox({-2.05f, 1.5f, 0.0f}, {0.1f, 3.0f, 4.0f}, {0.8f, 0.1f, 0.1f}),
+            roomBox({2.05f, 1.5f, 0.0f}, {0.1f, 3.0f, 4.0f}, {0.1f, 0.8f, 0.1f})};
+}
 const ShadowScenarioSpec& TransmissiveShadowValidation::spec(std::string_view scenario) {
     for (const auto& s : table())
         if (s.name == scenario) return s;
@@ -241,7 +319,16 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
     const u32 cubeMesh = upload(ProceduralMeshes::generateCube(SlabHalfExtent));
     const u32 planeMesh = upload(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
     u32 materialIndex = 0;
-    {
+    // F16 ticket 18a: the alpha checker (64 x 64 RGBA8, linear, rgb 255) only when a caster of the spec wants it.
+    u32 checkerTexture = INVALID_TEXTURE_INDEX;
+    if (std::any_of(s.casters.begin(), s.casters.end(), [](const ShadowCaster& c) { return c.checker; })) {
+        std::vector<u8> rgba(static_cast<size_t>(CheckerSide) * CheckerSide * 4, 255);
+        for (u32 y = 0; y < CheckerSide; ++y)
+            for (u32 x = 0; x < CheckerSide; ++x)
+                rgba[(static_cast<size_t>(y) * CheckerSide + x) * 4 + 3] = ((x / CheckerCell) + (y / CheckerCell)) % 2 == 0 ? CheckerAlphaLow : CheckerAlphaHigh;
+        checkerTexture = textures.loadTextureFromMemory(rgba.data(), CheckerSide, CheckerSide, 4, false);
+    }
+    if (s.floorPlane) {
         floor_ = ecs.createEntity();
         TransformComponent transform;
         transform.position = {0.0f, 0.0f, 0.0f};
@@ -268,6 +355,7 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
         TransformComponent transform;
         transform.position = g.center;
         transform.scale = g.scale;
+        transform.rotation = caster.rotation;
         transform.updateMatrix();
         ecs.addComponent(e, std::move(transform));
         MeshInstanceComponent instance;
@@ -298,10 +386,19 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
             material.baseColorFactor = glm::vec4(1.0f);
             material.metallicFactor = 1.0f;
             material.roughnessFactor = 0.02f; // below the engine's mirror band (0.1): the ideal mirror direction
-        } else if (caster.opaque) {
-            material.baseColorFactor = glm::vec4(0.5f, 0.5f, 0.5f, 1.0f);
+        } else if (caster.blend) {
+            material.baseColorFactor = glm::vec4(g.baseColor, caster.alpha);
             material.metallicFactor = 0.0f;
             material.roughnessFactor = 1.0f;
+            material.emissiveFactor = caster.emissive;
+            material.blend = true;
+            material.doubleSided = g.doubleSided;
+            if (caster.checker) material.baseColorTexIndex = checkerTexture;
+        } else if (caster.opaque) {
+            material.baseColorFactor = glm::vec4(caster.opaqueBase, 1.0f);
+            material.metallicFactor = 0.0f;
+            material.roughnessFactor = 1.0f;
+            material.doubleSided = g.doubleSided;
         } else {
             auto description = std::make_shared<MaterialDescription>();
             description->specular.emplace();
