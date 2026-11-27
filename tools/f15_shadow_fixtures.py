@@ -72,11 +72,32 @@ SCENARIOS = {
         sun=(to_sun(25.0), 3.0), points=[]),
 }
 
+# F16 ticket 18a (brief 18a1): the coverage rigs of TransmissiveShadowValidation::blendedScenarios() (bench :227-250).
+CHECKER_SIDE, CHECKER_CELL, CHECKER_ALPHA_LOW, CHECKER_ALPHA_HIGH = 64, 8, 51, 204  # TransmissiveShadowValidation::Checker*, transmissive_shadow_validation.h:100-101
+CHECKER_TEXTURE_ID = 1  # any id the materials reference; the engine's index is not pinned
+COVERAGE_CAMERA = dict(elevation=35.0, distance=6.0, target=(0.0, 0.4, 0.0))
+
+
+def coverage_pane(x, alpha, checker=False, mirrored=False):
+    return dict(caster("pane", x, CASTER_HEIGHT, (-1.2 if mirrored else 1.2, 1.0, 1.2), double_sided=True), coverage=True, alpha=alpha,
+                checker=checker)
+
+
+_COVERAGE_PANES = [coverage_pane(-3.2, 0.25), coverage_pane(-1.6, 0.5), coverage_pane(0.0, 0.75), coverage_pane(1.6, 1.0),
+                   coverage_pane(3.2, 1.0, checker=True, mirrored=True)]
+COVERAGE_SCENARIOS = {
+    "coverage-shadow-panes-sun": dict(casters=list(_COVERAGE_PANES), sun=(to_sun(20.0), 3.0), points=[]),
+    "coverage-shadow-opaque-twin": dict(
+        casters=_COVERAGE_PANES[:3] + [dict(caster("pane", 1.6, CASTER_HEIGHT, (1.2, 1.0, 1.2), double_sided=True, opaque=True),
+                                            opaque_base=(1.0, 1.0, 1.0))] + _COVERAGE_PANES[4:],
+        sun=(to_sun(20.0), 3.0), points=[]),
+}
+
 
 def write_snapshot(folder, name, width=320, height=180, elevation=38.0, distance=6.2, target=(0.0, 0.0, 0.3)):
     """scene.json + PLYs of one scenario (a floor, the casters, the light); a smaller frame than the bench's 1280x720 keeps the
     Mitsuba tests quick while the world-space geometry stays identical."""
-    spec = SCENARIOS[name]
+    spec = SCENARIOS[name] if name in SCENARIOS else COVERAGE_SCENARIOS[name]
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     tf.write_ply(folder / "mesh_0.ply", tf.sphere_mesh())
@@ -92,9 +113,14 @@ def write_snapshot(folder, name, width=320, height=180, elevation=38.0, distance
     instances.append({"slot": 0, "generation": 1, "flags": 3, "mesh": 2, "material": 0,
                       "world": tf.world_words((0, 0, 0), (FLOOR_SIZE, 1.0, FLOOR_SIZE), identity)})
     for g in spec["casters"]:
-        if g["opaque"]:
-            materials.append({"base": [0.5, 0.5, 0.5, 1], "emissive": [0, 0, 0], "metallic": 0.0, "roughness": 1.0,
-                              "normal_scale": 1, "occlusion_strength": 1, "alpha_cutoff": 0, "flags": 0,
+        if g.get("coverage"):  # a blended pane (bench :389-396): white base colour with alpha, BLEND | double sided
+            materials.append({"base": [1, 1, 1, g["alpha"]], "emissive": [0, 0, 0], "metallic": 0.0, "roughness": 1.0,
+                              "normal_scale": 1, "occlusion_strength": 1, "alpha_cutoff": 0, "flags": 16 | 1,
+                              "textures": [CHECKER_TEXTURE_ID if g.get("checker") else INVALID] + [INVALID] * 4,
+                              "feature_bits": 0, "extension_index": -1})
+        elif g["opaque"]:
+            materials.append({"base": [*g.get("opaque_base", (0.5, 0.5, 0.5)), 1], "emissive": [0, 0, 0], "metallic": 0.0, "roughness": 1.0,
+                              "normal_scale": 1, "occlusion_strength": 1, "alpha_cutoff": 0, "flags": 1 if g["double_sided"] else 0,
                               "textures": [INVALID] * 5, "feature_bits": 0, "extension_index": -1})
         else:
             feature_bits = 32 | (64 if g["thickness"] > 0 else 0) | (1 if g["ior"] != 1.5 else 0)
@@ -125,8 +151,21 @@ def write_snapshot(folder, name, width=320, height=180, elevation=38.0, distance
         lights.append({"type": 1, "position": list(position_), "direction": [0, 0, -1], "color": [1, 1, 1],
                        "intensity": intensity, "range": light_range, "inner": 0, "outer": 0})
         sampled.append({"type": 1, "position": list(position_)})
+    textures = []
+    if any(g.get("checker") for g in spec["casters"]):
+        import f12_reference
+        import numpy as np
+        low, high = CHECKER_ALPHA_LOW / 255, CHECKER_ALPHA_HIGH / 255
+        alpha = np.zeros((CHECKER_SIDE, CHECKER_SIDE, 3), dtype=np.float32)
+        for y in range(CHECKER_SIDE):  # row y = 0 first
+            for x in range(CHECKER_SIDE):
+                alpha[y, x, :] = low if ((x // CHECKER_CELL) + (y // CHECKER_CELL)) % 2 == 0 else high
+        f12_reference.write_pfm(folder / f"texture_{CHECKER_TEXTURE_ID}.pfm", np.ones((CHECKER_SIDE, CHECKER_SIDE, 3), dtype=np.float32))
+        f12_reference.write_pfm(folder / f"alpha_{CHECKER_TEXTURE_ID}.pfm", alpha)
+        textures.append({"id": CHECKER_TEXTURE_ID, "width": CHECKER_SIDE, "height": CHECKER_SIDE, "rgb": f"texture_{CHECKER_TEXTURE_ID}.pfm",
+                         "alpha": f"alpha_{CHECKER_TEXTURE_ID}.pfm", "source_srgb": False, "mip_chain_complete": False, "mips": []})
     scene = {"schema": 1, "state": "UNVERIFIED_REFERENCE_EXPORT", "linear": True, "units": "metres", "frame": 0,
-             "revisions": [0, 0, 0], "camera": camera, "sky": [0.0] * 3, "sun_angular_radius": SUN_RADIUS, "textures": [],
+             "revisions": [0, 0, 0], "camera": camera, "sky": [0.0] * 3, "sun_angular_radius": SUN_RADIUS, "textures": textures,
              "materials": materials, "material_extensions": {"version": 1, "records_per_material": 4, "records": records},
              "mesh_version": 2, "meshes": ["mesh_0.ply", "mesh_1.ply", "mesh_2.ply"], "instances": instances,
              "lights": lights, "sampled_lights": sampled}
