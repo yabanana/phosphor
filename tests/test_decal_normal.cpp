@@ -1238,3 +1238,106 @@ TEST_CASE("F16 40 T8: the shading blocks, the hook and the loop carry ticket 40'
     applyOnly.replace(visitAt, visitTest.size(), "if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue;");
     CHECK_FALSE(loopShadeProblems(applyOnly).empty());
 }
+
+// ---- T8 (d): the lane --------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr std::string_view kQuadBitsLine = "pipe::forward::setDecalDebugBits(quadDerivatives ? DECALS_DEBUG_QUAD_DERIVATIVES : 0u);";
+constexpr std::string_view kShadeBitsLine = "pipe::forward::setDecalDebugBits(pipe::forward::decalDebugBits() | shadeBits);";
+
+// Ticket 40's setDecalDebugBits line once, inside Engine::initF16Decals, after 39's line.
+bool shadeLanePlacementOk(const std::string& text) {
+    const std::vector<std::string> lines = codeLines(text);
+    size_t shade = 0, shadeAt = lines.size(), quadAt = lines.size();
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i] == kShadeBitsLine) {
+            ++shade;
+            shadeAt = i;
+        }
+        if (lines[i] == kQuadBitsLine) quadAt = i;
+    }
+    const size_t begin = lineContaining(lines, "void Engine::initF16Decals()");
+    if (shade != 1u || quadAt == lines.size() || begin == lines.size()) return false;
+    size_t end = lines.size();
+    for (size_t i = begin + 1; i < lines.size() && end == lines.size(); ++i)
+        if (lines[i].rfind("void Engine::", 0) == 0) end = i;
+    return shadeAt > quadAt && quadAt > begin && shadeAt < end;
+}
+
+} // namespace
+
+TEST_CASE("F16 40 T8 (d): the control bits are set after 39's line inside initF16Decals") {
+    const std::string lane = readSource("src/app/engine_f16_decals.cpp");
+    CHECK(shadeLanePlacementOk(lane));
+    std::string before = lane;
+    const std::string shadeStatement = "    pipe::forward::setDecalDebugBits(pipe::forward::decalDebugBits() | shadeBits);\n";
+    const size_t shadeAt = before.find(shadeStatement);
+    REQUIRE(shadeAt != std::string::npos);
+    before.erase(shadeAt, shadeStatement.size());
+    const std::string quadStatement = "    pipe::forward::setDecalDebugBits(quadDerivatives ? DECALS_DEBUG_QUAD_DERIVATIVES : 0u);\n";
+    const size_t quadAt = before.find(quadStatement);
+    REQUIRE(quadAt != std::string::npos);
+    before.insert(quadAt, shadeStatement);
+    CHECK_FALSE(shadeLanePlacementOk(before));
+    std::string twice = lane;
+    twice.insert(shadeAt, shadeStatement);
+    CHECK_FALSE(shadeLanePlacementOk(twice));
+}
+
+// ---- T9: the control bits reach the guides twin only ----------------------------------------------------------------------------------------
+
+namespace {
+
+// Sets the test-only debug bits and restores 0 when the scope ends.
+class DecalDebugBitsGuard {
+public:
+    explicit DecalDebugBitsGuard(u32 bits) { pipe::forward::setDecalDebugBits(bits); }
+    ~DecalDebugBitsGuard() { pipe::forward::setDecalDebugBits(0u); }
+    DecalDebugBitsGuard(const DecalDebugBitsGuard&) = delete;
+    DecalDebugBitsGuard& operator=(const DecalDebugBitsGuard&) = delete;
+};
+
+pipe::PipelineDesc computeDesc(const std::string& name) {
+    pipe::PipelineDesc d;
+    d.kind = pipe::PipelineKind::Compute;
+    d.label = name;
+    d.functions = {name, "", ""};
+    return d;
+}
+
+// The value of constant 29 (0xFFFFFFFF when absent).
+u32 constant29(const pipe::PipelineDesc& d) {
+    u32 bits = 0xFFFFFFFFu;
+    for (u32 i = 0; i < d.constantCount; ++i)
+        if (d.constants[i].index == 29) bits = d.constants[i].bits;
+    return bits;
+}
+
+} // namespace
+
+TEST_CASE("F16 40 T9: the normal-lerp and emission-guide bits reach constant 29 of the guides-kernel twin only") {
+    const pipe::PipelineDesc guides = computeDesc("material_lighting_guides");
+    const pipe::PipelineDesc resolve = computeDesc("visibility_lit_resolve");
+    {
+        const pipe::PipelineDesc plainGuides = pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS);
+        CHECK(constant29(plainGuides) == 1u);
+        CHECK(constant29(pipe::forward::servedDesc(resolve, FEATURE_UNION_DECALS)) == 1u);
+    }
+    {
+        const DecalDebugBitsGuard guard(DECALS_DEBUG_NORMAL_LERP);
+        const pipe::PipelineDesc twin = pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS);
+        CHECK(twin.functions[0] == "phx_decal::material_lighting_guides");
+        CHECK(constant29(twin) == 257u);
+        CHECK(constant29(pipe::forward::servedDesc(resolve, FEATURE_UNION_DECALS)) == 1u);
+    }
+    {
+        const DecalDebugBitsGuard guard(DECALS_DEBUG_EMISSION_GUIDE);
+        const pipe::PipelineDesc twin = pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS);
+        CHECK(twin.functions[0] == "phx_decal::material_lighting_guides");
+        CHECK(constant29(twin) == 1025u);
+        CHECK(constant29(pipe::forward::servedDesc(resolve, FEATURE_UNION_DECALS)) == 1u);
+    }
+    CHECK(pipe::forward::decalDebugBits() == 0u);
+    CHECK(constant29(pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS)) == 1u);
+}
