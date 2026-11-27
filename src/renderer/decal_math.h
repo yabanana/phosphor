@@ -26,6 +26,9 @@
 //
 // F16 ticket 39: decalFacingNormal / decalPositionGradients / decalUvGradients give the analytic per-pixel UV gradients of a decal from the
 // ray basis of the frame block and the plane of the geometric normal; no raster derivative is used anywhere in this header.
+//
+// F16 ticket 41 adds the attached-row resolve (first MSL consumer: decal_rows_resolve in shaders/decals.metal; CPU twin
+// decalResolveRowsOnCpu, renderer/decal_mask.h).
 // ---------------------------------------------------------------------------
 
 #include "renderer/cull_math.h"
@@ -368,19 +371,51 @@ struct DecalAffine {
     float det;
 };
 
-/// F16 ticket 41: red-commit stub (zero rows).
-DECAL_FN DecalAffine decalInverseAffine(DecalMat4) {
+/// F16 ticket 41: the inverse of the affine part of the column-major matrix `m` as three rows, in float by the adjugate (the formulas of
+/// decalWorldToLocalRows), and the determinant of its 3x3 part.  The rows are zero when !(|det| >= 1e-12).
+DECAL_FN DecalAffine decalInverseAffine(DecalMat4 m) {
+    PHOSPHOR_FP_STRICT
+    const float a00 = m.m[0], a10 = m.m[1], a20 = m.m[2];
+    const float a01 = m.m[4], a11 = m.m[5], a21 = m.m[6];
+    const float a02 = m.m[8], a12 = m.m[9], a22 = m.m[10];
+    const float tx = m.m[12], ty = m.m[13], tz = m.m[14];
+    const float c00 = a11 * a22 - a12 * a21;
+    const float c01 = a12 * a20 - a10 * a22;
+    const float c02 = a10 * a21 - a11 * a20;
     DecalAffine out;
-    for (u32 k = 0u; k < 12u; ++k) out.r[k] = 0.0f;
-    out.det = 0.0f;
+    for (u32 k = 0; k < 12u; ++k) out.r[k] = 0.0f;
+    out.det = a00 * c00 + a01 * c01 + a02 * c02;
+    if (!(PHOSPHOR_ABS(out.det) >= 1.0e-12f)) return out;
+    const float inv = 1.0f / out.det;
+    const float i00 = c00 * inv, i01 = (a02 * a21 - a01 * a22) * inv, i02 = (a01 * a12 - a02 * a11) * inv;
+    const float i10 = c01 * inv, i11 = (a00 * a22 - a02 * a20) * inv, i12 = (a02 * a10 - a00 * a12) * inv;
+    const float i20 = c02 * inv, i21 = (a01 * a20 - a00 * a21) * inv, i22 = (a00 * a11 - a01 * a10) * inv;
+    out.r[0] = i00;
+    out.r[1] = i01;
+    out.r[2] = i02;
+    out.r[3] = -(i00 * tx + i01 * ty + i02 * tz);
+    out.r[4] = i10;
+    out.r[5] = i11;
+    out.r[6] = i12;
+    out.r[7] = -(i10 * tx + i11 * ty + i12 * tz);
+    out.r[8] = i20;
+    out.r[9] = i21;
+    out.r[10] = i22;
+    out.r[11] = -(i20 * tx + i21 * ty + i22 * tz);
     return out;
 }
 
-/// F16 ticket 41: red-commit stub (zero rows).
-DECAL_FN DecalAffine decalComposeRows(DecalAffine, DecalAffine) {
+/// F16 ticket 41: `local` after `inverse` (three affine rows each): out(P) = local(inverse(P)), every sum left to right; det = inverse.det.
+DECAL_FN DecalAffine decalComposeRows(DecalAffine local, DecalAffine inverse) {
+    PHOSPHOR_FP_STRICT
     DecalAffine out;
-    for (u32 k = 0u; k < 12u; ++k) out.r[k] = 0.0f;
-    out.det = 0.0f;
+    for (u32 row = 0u; row < 3u; ++row) {
+        const u32 base = 4u * row;
+        const float l0 = local.r[base], l1 = local.r[base + 1u], l2 = local.r[base + 2u], l3 = local.r[base + 3u];
+        for (u32 col = 0u; col < 4u; ++col) out.r[base + col] = l0 * inverse.r[col] + l1 * inverse.r[4u + col] + l2 * inverse.r[8u + col];
+        out.r[base + 3u] = out.r[base + 3u] + l3;
+    }
+    out.det = inverse.det;
     return out;
 }
 
@@ -390,11 +425,28 @@ struct DecalResolvedRow {
     u32      rejected;
 };
 
-/// F16 ticket 41: red-commit stub (the input row, not rejected).
-DECAL_FN DecalResolvedRow decalResolveRow(GPUDecal row, const DECAL_DEV GPUInstance&) {
+/// F16 ticket 41: the world-space row of an attached decal (kernel decal_rows_resolve and its CPU twin).  `row.worldToDecal` maps instance
+/// space to decal space; the result maps world space to decal space: decalComposeRows(row, decalInverseAffine(instance.modelMatrix)).  An
+/// instance without INSTANCE_FLAG_VALID or with a singular matrix keeps the matrix words, loses the DECAL_CHANNELS_ALL bits and sets
+/// `rejected`.  Every other word is copied.
+DECAL_FN DecalResolvedRow decalResolveRow(GPUDecal row, const DECAL_DEV GPUInstance& instance) {
+    PHOSPHOR_FP_STRICT
     DecalResolvedRow out;
     out.row = row;
     out.rejected = 0u;
+    DecalMat4 m;
+    for (u32 k = 0u; k < 16u; ++k) m.m[k] = instance.modelMatrix[k];
+    const DecalAffine inverse = decalInverseAffine(m);
+    if ((instance.flags & INSTANCE_FLAG_VALID) == 0u || !(PHOSPHOR_ABS(inverse.det) >= 1.0e-12f)) {
+        out.row.flags = row.flags & ~DECAL_CHANNELS_ALL;
+        out.rejected = 1u;
+        return out;
+    }
+    DecalAffine local;
+    for (u32 k = 0u; k < 12u; ++k) local.r[k] = row.worldToDecal[k];
+    local.det = 1.0f;
+    const DecalAffine world = decalComposeRows(local, inverse);
+    for (u32 k = 0u; k < 12u; ++k) out.row.worldToDecal[k] = world.r[k];
     return out;
 }
 
