@@ -337,5 +337,243 @@ def main(argv=None, groups=None):
         return EXIT_INTERNAL
 
 
+# --- clip group decal (F16 ticket 42, runner side: brief 42b) ---------------------------------------------------------------------
+# The decal temporal probe: the rig `decal-clip` (a colour / roughness decal that appears at update 60, moves 3 px per frame and is
+# destroyed at update 180) judged on its HDR linear sequence against the per-frame converged control of the same configuration
+# (denoiser off, 8 reflection samples, N seeds, halves A / B).  Arm A = the product (`decal-custom`); arm B = the fallback of brief 42
+# behind PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 (`decal-custom-key`); controls: 04's `stale-clip`, the engine's stale decal
+# (`decal-stale`, `decal-stale-key`).  The group `decal` and its seed blocks are registered HERE (the module docstring above predates
+# them).  The control seeds are captured in blocks of 8 (disk: brief 42b R8), one invocation each, every `decal-seeds-<b>` BEFORE
+# `decal`: `f16_clip_check.py --run --only decal-seeds-<b> --out <f16_check out>/clip-decal` (b = 0 ... N / 8 - 1), then `--only decal`
+# with the same `--out`.  The key `clip-decal` of tools/f16_keys/42.py judges `decal-stale` and the B arm.  The ROIs are computed from
+# the rig's constants (analytic camera, floor footprint of the swept decal, analytic sphere, wall strip) before any run.
+import math  # noqa: E402
+import os  # noqa: E402
+
+DECAL_GROUP, DECAL_OWNER, DECAL_SCENARIO = "decal", "42", "decal-clip"
+DECAL_WIDTH, DECAL_HEIGHT, DECAL_FRAMES = 1280, 720, 240
+DECAL_APPEAR, DECAL_DISAPPEAR = 60, 180            # DecalValidation::AppearUpdate / ClipDestroyUpdate (decal_validation.h:99-100)
+DECAL_EYE, DECAL_TARGET, DECAL_UP = (0.0, 2.5, 4.0), (0.0, 0.5, 0.0), (0.0, 1.0, 0.0)   # decal_validation.cpp:221-222
+DECAL_FOV_Y_DEGREES = 60.0                         # the engine camera (src/app/engine.cpp:462)
+DECAL_SPHERE_CENTRE, DECAL_SPHERE_RADIUS = (-2.0, 0.5, -0.5), 0.5   # decal_validation.cpp:226, :419
+DECAL_SWEEP_X = (-1.5, -1.0 + 119.0 / 60.0 + 0.5)  # footprint x at frames 60 and 179: clipCentreX (decal_validation.cpp:446) -+ 0.5
+DECAL_SWEEP_Z = (0.1, 1.1)                         # centre z 0.6 -+ the local y half size 0.5 turned onto world z by R_x(-90 deg) (:206)
+DECAL_WALL_X, DECAL_WALL_Y, DECAL_WALL_Z = (-2.0, 2.0), (0.0, 1.0), -2.0   # the ticket's wall strip (wall plane :413-414)
+DECAL_PATH_MARGIN, DECAL_SILHOUETTE_BAND = 4, 2    # the ticket's "plus 4 pixels" and "minus a 2-pixel silhouette band"
+DECAL_ROI_SCALE = 1.0                              # predeclared radiance scale (R2)
+DECAL_EVENT_WINDOW, DECAL_EVENT_STABLE = 16, 2     # the F15 clip events (tools/f15_clip_check.py:156)
+DECAL_SEEDS_VARIABLE, DECAL_SEED_COUNTS, DECAL_SEED_BASE = "F16_CLIP_DECAL_SEEDS", (16, 32, 64), 1000
+DECAL_SEED_BLOCK = 8                               # seeds per --run invocation (even: fold_seed's halves keep the global parity; R8)
+DECAL_HISTORY_KEY_VARIABLE = "PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY"   # src/renderer/decal_probe.h:40
+# Renderer switches read from the environment (src: getenv of PHOSPHOR_DIAGNOSTIC_* and PHOSPHOR_METALFX_UNVERIFIED /
+# PHOSPHOR_METALFX_DENOISED_PLAIN_RELEASE, metalfx_lifetime.cpp:75, :182): refused while set (R10)
+DECAL_REFUSED_PREFIXES = ("PHOSPHOR_DIAGNOSTIC_", "PHOSPHOR_METALFX_")
+DECAL_CANDIDATE, DECAL_UNLIT_CASE = "decal-custom", "decal-clip-unlit-temporal"
+# (name, --lighting-denoise, --lighting-seed, extra tokens, case env): brief 42's frozen cases (tests/test_decal_probe.cpp:1000-1013)
+DECAL_CASES = (
+    ("decal-custom", "custom", "1", (), {}),
+    ("decal-stale", "custom", "1", ("--debug-decals-corrupt", "stale"), {}),
+    ("decal-custom-key", "custom", "1", (), {DECAL_HISTORY_KEY_VARIABLE: "1"}),
+    ("decal-stale-key", "custom", "1", ("--debug-decals-corrupt", "stale"), {DECAL_HISTORY_KEY_VARIABLE: "1"}),
+    ("decal-raw", "off", "1", (), {}),
+    ("decal-after-guides", "custom", "1", ("--debug-decals-corrupt", "after-guides"), {}),
+)
+
+
+def decal_seed_count(text):
+    """The control seed count N of the environment variable: unset or empty -> 16; "16", "32", "64" -> that int; else None."""
+    if text is None or text == "":
+        return DECAL_SEED_COUNTS[0]
+    return int(text) if text in tuple(str(n) for n in DECAL_SEED_COUNTS) else None
+
+
+def decal_environment_problems(environ):
+    """Refused renderer switches in `environ` (sorted) and an invalid seed count (R10, R9)."""
+    problems = [f"{name} is set in the environment (run_cases passes it to every renderer process: unset it)"
+                for name in sorted(environ) if name.startswith(DECAL_REFUSED_PREFIXES)]
+    if decal_seed_count(environ.get(DECAL_SEEDS_VARIABLE)) is None:
+        problems.append(f"{DECAL_SEEDS_VARIABLE} must be 16, 32 or 64 (got {environ.get(DECAL_SEEDS_VARIABLE)!r})")
+    return problems
+
+
+def _decal_camera():
+    """(eye, right, up, forward) of the rig's camera, as glm::lookAt builds it (right = forward x world up, up = right x forward)."""
+    def sub(a, b): return tuple(x - y for x, y in zip(a, b))
+    def cross(a, b): return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    def unit(a):
+        length = math.sqrt(sum(x * x for x in a))
+        return tuple(x / length for x in a)
+    forward = unit(sub(DECAL_TARGET, DECAL_EYE))
+    right = unit(cross(forward, DECAL_UP))
+    return DECAL_EYE, right, cross(right, forward), forward
+
+
+def decal_project(point, width, height):
+    """Continuous pixel coordinates (x right, y down; pixel (i, j) covers [i, i + 1) x [j, j + 1)) of a world point."""
+    eye, right, up, forward = _decal_camera()
+    d = tuple(p - e for p, e in zip(point, eye))
+    x, y, z = (sum(a * b for a, b in zip(d, axis)) for axis in (right, up, forward))
+    tan_half = math.tan(math.radians(DECAL_FOV_Y_DEGREES) / 2.0)
+    return ((x / (z * tan_half * width / height)) * 0.5 + 0.5) * width, (0.5 - 0.5 * y / (z * tan_half)) * height
+
+
+def decal_sphere_hit(px, py, width, height):
+    """True when the ray through the centre of pixel (px, py) hits the analytic sphere."""
+    eye, right, up, forward = _decal_camera()
+    tan_half = math.tan(math.radians(DECAL_FOV_Y_DEGREES) / 2.0)
+    nx, ny = (px + 0.5) / width * 2.0 - 1.0, 1.0 - (py + 0.5) / height * 2.0
+    d = tuple(f + nx * tan_half * width / height * r + ny * tan_half * u for f, r, u in zip(forward, right, up))
+    length = math.sqrt(sum(v * v for v in d))
+    d = tuple(v / length for v in d)
+    oc = tuple(e - c for e, c in zip(eye, DECAL_SPHERE_CENTRE))
+    b = sum(a * v for a, v in zip(oc, d))
+    return b * b - (sum(a * a for a in oc) - DECAL_SPHERE_RADIUS ** 2) > 0.0
+
+
+def decal_sphere_right_edge(width, height):
+    """Exact right edge (continuous x) of the sphere's silhouette: the screen column whose plane through the eye is tangent to it."""
+    eye, right, _, forward = _decal_camera()
+    c = tuple(s - e for s, e in zip(DECAL_SPHERE_CENTRE, eye))
+    cr, cf = sum(a * b for a, b in zip(c, right)), sum(a * b for a, b in zip(c, forward))
+    r2 = DECAL_SPHERE_RADIUS ** 2
+    a = (cf * cr + math.sqrt(r2) * math.sqrt(cf * cf + cr * cr - r2)) / (cf * cf - r2)
+    tan_half = math.tan(math.radians(DECAL_FOV_Y_DEGREES) / 2.0)
+    return (a / (tan_half * width / height) * 0.5 + 0.5) * width
+
+
+def decal_rois(width, height):
+    """The three frozen ROI rectangles [x, y, w, h] of the decal clip at `width` x `height` (R1 of brief 42b)."""
+    corners = [decal_project((x, 0.0, z), width, height) for x in DECAL_SWEEP_X for z in DECAL_SWEEP_Z]
+    x0 = math.floor(min(c[0] for c in corners)) - DECAL_PATH_MARGIN
+    x1 = math.ceil(max(c[0] for c in corners)) + DECAL_PATH_MARGIN
+    y0 = math.floor(min(c[1] for c in corners)) - DECAL_PATH_MARGIN
+    y1 = math.ceil(max(c[1] for c in corners)) + DECAL_PATH_MARGIN
+    path = [x0, y0, x1 - x0, y1 - y0]
+    band = DECAL_SILHOUETTE_BAND
+    def interior(px, py):
+        return all(decal_sphere_hit(px + i, py + j, width, height) for i in range(-band, band + 1) for j in range(-band, band + 1))
+    cx, cy = decal_project(DECAL_SPHERE_CENTRE, width, height)
+    px, py = math.floor(cx), math.floor(cy)
+    if not interior(px, py):
+        raise ValueError(f"the sphere has no interior pixel at {width}x{height}")
+    half = 0
+    while all(interior(px + i, py + j) for i in range(-half - 1, half + 2) for j in range(-half - 1, half + 2)
+              if max(abs(i), abs(j)) == half + 1):
+        half += 1
+    far = [px - half, py - half, 2 * half + 1, 2 * half + 1]
+    wall = {(x, y): decal_project((x, y, DECAL_WALL_Z), width, height) for x in DECAL_WALL_X for y in DECAL_WALL_Y}
+    lo_x, hi_x = DECAL_WALL_X
+    lo_y, hi_y = DECAL_WALL_Y
+    wx0 = max(math.ceil(max(wall[(lo_x, lo_y)][0], wall[(lo_x, hi_y)][0])), math.ceil(decal_sphere_right_edge(width, height)) + band)
+    wx1 = math.floor(min(wall[(hi_x, lo_y)][0], wall[(hi_x, hi_y)][0]))
+    wy0 = math.ceil(max(wall[(lo_x, hi_y)][1], wall[(hi_x, hi_y)][1]))
+    wy1 = math.floor(min(wall[(lo_x, lo_y)][1], wall[(hi_x, lo_y)][1]))
+    rois = {"R_path": path, "R_far": far, "R_wall": [wx0, wy0, wx1 - wx0, wy1 - wy0]}
+    for name, (x, y, w, h) in rois.items():
+        if w < 1 or h < 1 or x < 0 or y < 0 or x + w > width or y + h > height:
+            raise ValueError(f"ROI {name} {[x, y, w, h]} is empty or outside {width}x{height}")
+    return rois
+
+
+def decal_config(width=DECAL_WIDTH, height=DECAL_HEIGHT, appear=DECAL_APPEAR, disappear=DECAL_DISAPPEAR):
+    """The frozen ROI configuration of the decal clip; events apply to all three ROIs (R3)."""
+    rois = decal_rois(width, height)
+    return enforce_thresholds(make_config(
+        [make_roi("R_path", DECAL_ROI_SCALE, xywh=rois["R_path"], require_change=True),
+         make_roi("R_far", DECAL_ROI_SCALE, xywh=rois["R_far"], require_change=False),
+         make_roi("R_wall", DECAL_ROI_SCALE, xywh=rois["R_wall"], require_change=False)],
+        [{"name": f"appear-{appear}", "frame": appear, "window": DECAL_EVENT_WINDOW, "stable_frames": DECAL_EVENT_STABLE},
+         {"name": f"disappear-{disappear}", "frame": disappear, "window": DECAL_EVENT_WINDOW, "stable_frames": DECAL_EVENT_STABLE}]))
+
+
+def decal_clip_command(binary, folder, denoise, seed, extra=(), width=DECAL_WIDTH, height=DECAL_HEIGHT, frames=DECAL_FRAMES):
+    """The frozen lit command of brief 42 (tests/test_decal_probe.cpp:271-293 builders), `--offscreen` last."""
+    folder = pathlib.Path(folder)
+    return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", DECAL_SCENARIO, "--render-path", "visibility",
+            "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "ddgi", "--reflections", "rt",
+            "--ao", "rtao", "--lighting-denoise", denoise, "--atmosphere", "on", "--fog", "on", "--clouds", "on", "--post",
+            "--upscaler", "native", "--resolution", f"{width}x{height}", "--frames", str(frames), "--warmup", "0", "--fixed-timestep",
+            "--lighting-seed", seed, "--no-ui", "--no-vsync", "--no-gpu-timing", "--debug-lighting", "1", "--pipeline-sync",
+            "--capture-linear-sequence", str(folder / "linear"), "--capture-linear-signal", "hdr", "--report", str(folder / "report.json"),
+            *extra, "--offscreen"]
+
+
+def decal_unlit_temporal_command(binary, folder, width=DECAL_WIDTH, height=DECAL_HEIGHT, frames=DECAL_FRAMES):
+    """The frozen unlit temporal-upscaler command of brief 42 (information only), `--offscreen` last."""
+    folder = pathlib.Path(folder)
+    return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", DECAL_SCENARIO, "--render-path", "visibility",
+            "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off",
+            "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "temporal", "--resolution", f"{width}x{height}",
+            "--frames", str(frames), "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
+            "--no-gpu-timing", "--pipeline-sync", "--capture-linear-sequence", str(folder / "linear"), "--capture-linear-signal", "hdr",
+            "--report", str(folder / "report.json"), "--offscreen"]
+
+
+def _decal_check_arguments(appear, disappear, frames):
+    if not 0 < appear < disappear < frames:
+        raise ValueError(f"decal clip: need 0 < appear < disappear < frames (got {appear}, {disappear}, {frames})")
+
+
+def _decal_refuse_environment():
+    problems = decal_environment_problems(os.environ)
+    if problems:
+        raise ValueError("clip group decal: " + "; ".join(problems))
+
+
+def decal_group(seeds=DECAL_SEED_COUNTS[0], width=DECAL_WIDTH, height=DECAL_HEIGHT, frames=DECAL_FRAMES, appear=DECAL_APPEAR,
+                disappear=DECAL_DISAPPEAR):
+    """The product and information cases, judged against the control the seed blocks built (no seed folded here)."""
+    _decal_check_arguments(appear, disappear, frames)
+    if seeds < 2 or seeds % 2:
+        raise ValueError(f"decal clip: seeds must be even and at least 2 (got {seeds})")
+
+    def cases(out, binary):
+        _decal_refuse_environment()
+        root = pathlib.Path(out) / DECAL_GROUP
+        table = [{"name": name, "folder": str(root / name), "env": dict(env),
+                  "command": decal_clip_command(binary, root / name, denoise, seed, extra, width, height, frames)}
+                 for name, denoise, seed, extra, env in DECAL_CASES]
+        table.append({"name": DECAL_UNLIT_CASE, "folder": str(root / DECAL_UNLIT_CASE), "env": {},
+                      "command": decal_unlit_temporal_command(binary, root / DECAL_UNLIT_CASE, width, height, frames)})
+        return table
+
+    return ClipGroup(name=DECAL_GROUP, owner=DECAL_OWNER, cases=cases, config=lambda: decal_config(width, height, appear, disappear),
+                     control="control", candidates=(DECAL_CANDIDATE,), negative_delay=1, control_seeds=seeds, seeds=(), frames=frames)
+
+
+def decal_seed_group(first, count, width=DECAL_WIDTH, height=DECAL_HEIGHT, frames=DECAL_FRAMES, appear=DECAL_APPEAR,
+                     disappear=DECAL_DISAPPEAR):
+    """One block of control seeds `decal-control-<first>` ...; a block starts on an even seed so that run()'s per-group index keeps the
+    parity of the seed (seed k lands in half A exactly when k is even, fold_seed)."""
+    _decal_check_arguments(appear, disappear, frames)
+    if first < 0 or first % 2 or count < 2 or count % 2:
+        raise ValueError(f"decal clip: a seed block starts on an even seed and holds an even count (got first {first}, count {count})")
+    names = tuple(f"decal-control-{k}" for k in range(first, first + count))
+
+    def cases(out, binary):
+        _decal_refuse_environment()
+        root = pathlib.Path(out) / DECAL_GROUP
+        return [{"name": name, "folder": str(root / name), "env": {},
+                 "command": decal_clip_command(binary, root / name, "off", str(DECAL_SEED_BASE + first + i), ("--reflection-samples", "8"),
+                                               width, height, frames)}
+                for i, name in enumerate(names)]
+
+    return ClipGroup(name=DECAL_GROUP, owner=DECAL_OWNER, cases=cases, config=lambda: decal_config(width, height, appear, disappear),
+                     control="control", candidates=(), negative_delay=1, control_seeds=count, seeds=names, frames=frames)
+
+
+def decal_groups(seeds=DECAL_SEED_COUNTS[0], block=DECAL_SEED_BLOCK, width=DECAL_WIDTH, height=DECAL_HEIGHT, frames=DECAL_FRAMES,
+                 appear=DECAL_APPEAR, disappear=DECAL_DISAPPEAR):
+    """`decal-seeds-<b>` (one block each) followed by `decal`; every entry shares the folder <out>/decal."""
+    if block < 2 or block % 2 or seeds % block:
+        raise ValueError(f"decal clip: block must be even, at least 2 and divide seeds (got seeds {seeds}, block {block})")
+    groups = {f"decal-seeds-{b}": decal_seed_group(b * block, block, width, height, frames, appear, disappear) for b in range(seeds // block)}
+    groups[DECAL_GROUP] = decal_group(seeds, width, height, frames, appear, disappear)
+    return groups
+
+
+CLIP_GROUPS.update(decal_groups(decal_seed_count(os.environ.get(DECAL_SEEDS_VARIABLE)) or DECAL_SEED_COUNTS[0]))
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -68,8 +68,8 @@ class Thresholds(unittest.TestCase):
         tighter["rois"][0]["thresholds"]["linear_rmse_p95_max"] = 0.01
         f16_clip_check.enforce_thresholds(tighter)
 
-    def test_the_registry_is_empty_on_this_tree(self):
-        self.assertEqual(f16_clip_check.CLIP_GROUPS, {})
+    def test_the_registry_holds_the_merged_groups(self):
+        self.assertEqual(sorted(f16_clip_check.CLIP_GROUPS), ["decal", "decal-seeds-0", "decal-seeds-1"])  # F16 ticket 42 (brief 42b; F16_CLIP_DECAL_SEEDS unset); 20b, 26b and 35b add theirs
 
 
 class Judge(unittest.TestCase):
