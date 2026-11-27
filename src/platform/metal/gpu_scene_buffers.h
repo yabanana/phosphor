@@ -153,6 +153,7 @@ private:
     u64 version_     = 0;
     bool forceFull_  = false; // a persistent buffer was reallocated: next stageFrame() re-sends everything
     bool transparentIcb_ = false; // F16 ticket 13b (directive S7)
+    u32  tIcbCap_ = 0;         // F16 ticket 13b: the command capacity the transparent ICB set was sized for
 
     std::array<Scatter, kScatters> scatters_{};
     std::vector<Copy>      copies_;

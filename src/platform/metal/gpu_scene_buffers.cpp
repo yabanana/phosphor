@@ -55,8 +55,15 @@ void GpuSceneBuffers::releaseAll() {
         }
         m.release(f.icb, MemoryCategory::Scene);
         f.icb = nullptr;
+        for (MTL::Buffer** b : {&f.tContainer, &f.tDrawArgs, &f.tCounters}) { // F16 ticket 13b (directive S7)
+            m.release(*b, MemoryCategory::Scene);
+            *b = nullptr;
+        }
+        m.release(f.tIcb, MemoryCategory::Scene);
+        f.tIcb = nullptr;
     }
     slotCap_ = materialCap_ = extensionCap_ = bucketCap_ = commandCap_ = childCap_ = motionCap_ = queueStride_ = motionParentCap_ = 0;
+    tIcbCap_ = 0; // F16 ticket 13b
 }
 
 void GpuSceneBuffers::clear() {
@@ -138,6 +145,35 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
             if (!f.container) f.container = sharedBuffer(sizeof(MTL::ResourceID), "Scene ICB container");
             const MTL::ResourceID id = f.icb->gpuResourceID();
             std::memcpy(f.container->contents(), &id, sizeof(id));
+        }
+        d->release();
+    }
+    // F16 ticket 13b (directive S7): the every-frame transparent ICB set, the Scene ICB's descriptor, only while selected;
+    // it follows the command capacity (allocated at structure time, never in a measured frame: O7).
+    if (transparentIcb_ && tIcbCap_ != commandCap_) {
+        tIcbCap_ = commandCap_;
+        MTL::IndirectCommandBufferDescriptor* d = MTL::IndirectCommandBufferDescriptor::alloc()->init();
+        d->setCommandTypes(MTL::IndirectCommandTypeDrawIndexed);
+        d->setInheritPipelineState(true);
+        d->setInheritBuffers(true);
+        d->setInheritDepthStencilState(true);
+        d->setInheritCullMode(true);
+        d->setInheritFrontFacingWinding(true);
+        d->setInheritDepthBias(true);
+        d->setInheritDepthClipMode(true);
+        d->setInheritTriangleFillMode(true);
+        d->setMaxVertexBufferBindCount(0);
+        d->setMaxFragmentBufferBindCount(0);
+        for (u32 s = 0; s < METAL_FRAMES_IN_FLIGHT; ++s) {
+            FrameSet& f = frames_[s];
+            swap(f.tDrawArgs, sharedBuffer(u64(commandCap_) * 2 * sizeof(u32), "Transparent ICB draw arguments"));
+            if (!f.tCounters) swap(f.tCounters, sharedBuffer(sizeof(GPUSceneCounters), "Transparent ICB counters"));
+            m.release(f.tIcb, MemoryCategory::Scene);
+            f.tIcb = m.newIndirectCommandBuffer(d, commandCap_, MTL::ResourceStorageModePrivate, MemoryCategory::Scene,
+                                                "Transparent ICB");
+            if (!f.tContainer) f.tContainer = sharedBuffer(sizeof(MTL::ResourceID), "Transparent ICB container");
+            const MTL::ResourceID id = f.tIcb->gpuResourceID();
+            std::memcpy(f.tContainer->contents(), &id, sizeof(id));
         }
         d->release();
     }

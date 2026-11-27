@@ -32,6 +32,12 @@ void Engine::initF16Oit() {
     if (visibility_ && options_.transparency) transparency_ = std::make_unique<TransparencyPasses>(*context_, *pipelines_);
     if (transparency_) transparency_->setDrawSource(mesh_.get()); // F16 ticket 09b: the transparent list's draw bindings
     if (transparency_) transparency_->setIndexedSource(renderer_.get()); // F16 ticket 13b: the F5 ICB of the indexed overflow draw
+    // F16 ticket 13b (directive S7): --debug-transparency-indexed selects the every-frame transparent ICB (allocated by the
+    // scene build, dispatched by "Draw build") in place of the meshlet transparent draw; without it nothing is allocated.
+    if (transparency_ && renderer_ && options_.debugTransparencyIndexed) {
+        renderer_->setTransparentIcb(true);
+        transparency_->setIndexedEveryFrame(true);
+    }
     if (options_.debugImageblock == 0) return;
     // The declaration alone, compiled on the CPU before any pipeline is requested: a declaration that does not fit (N = 60: 68 B per
     // sample) is refused by the graph compiler with the four numbers, the run exits 1 before the first frame and the GPU is never asked.
