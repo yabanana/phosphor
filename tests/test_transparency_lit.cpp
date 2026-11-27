@@ -229,14 +229,15 @@ TEST_CASE("F16 14a L1: the lit mesh pipeline descriptor, for union 0 and for a f
     CHECK(d.constantCount == 1u);
     CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
     CHECK_FALSE(d.allowsFlexibleFallback(true));
-    // A feature union with a marker bit: MATERIAL_FEATURES (22) = the lobe bits only (14b adds the markers); the object stage keeps
-    // its name (no exact-module rename).
+    // A feature union with a marker bit: MATERIAL_FEATURES (22) = the lobe bits, then (ticket 14b) TEXTURE_TRANSFORM (26) for the
+    // marker; the object stage keeps its name (no exact-module rename).
     const pipe::PipelineDesc f = transparencyLitMeshDesc(MATERIAL_FEATURE_SPECULAR_IOR | FEATURE_UNION_TEXTURE_TRANSFORM);
     CHECK(f.functions[0] == "transparency_object");
     CHECK(f.functions[2] == "transparency_lit_fs");
-    REQUIRE(f.constantCount == 2u);
+    REQUIRE(f.constantCount == 3u);
     CHECK(f.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
     CHECK(f.constants[1] == pipe::FunctionConstant{22, pipe::ConstantType::UInt, 1});
+    CHECK(f.constants[2] == pipe::FunctionConstant{26, pipe::ConstantType::UInt, 1}); // F16 ticket 14b
     // Control (code under test): the union is part of the key.
     CHECK(pipe::pipelineKey(f) != pipe::pipelineKey(d));
     // Ticket 24's list bits: constant 28 = bits | 8 (11 with a routed instance, 15 with --transmission raster), the union kept.

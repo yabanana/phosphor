@@ -72,7 +72,7 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
 /// bits (MATERIAL_FEATURES, ticket 14a) and the TEXTURE_TRANSFORM / VERTEX_COLOR markers; never FEATURE_UNION_DECALS (no decals on
 /// blended surfaces: the decal modules have no transparent stage).
 [[nodiscard]] inline u32 transparencyLitMask(u32 pipelineUnion) {
-    return pipelineUnion & MATERIAL_FEATURES_ALL; // F16 ticket 14b: inert stub of the red step (H1 replaces it)
+    return pipelineUnion & (MATERIAL_FEATURES_ALL | FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
 }
 
 /// F16 ticket 14a: the transparent stream (09b's object and mesh stages, shaders/transparency_draw.metal) with the lit
@@ -80,6 +80,9 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
 /// R20), constant 28 = the frame's list bits | TRANSPARENCY_FRAGMENT (directive N6; ticket 24: `listBits` is the frame's
 /// transparentListBits, TRANSPARENCY_BLEND without a routed instance: 9), then MATERIAL_FEATURES = the scene's lobe union through
 /// withMaterialFeatures (union 0: no constant 22; the object stage is never renamed into the exact module).
+/// F16 ticket 14b: the union is transparencyLitMask(featureUnion), composed by servedDesc (FeaturePipelines' order): the lobe bits as
+/// above, then TEXTURE_TRANSFORM = 1 for the texture-transform marker and VERTEX_COLOR = 1 with both stages renamed to their _vc twins
+/// (shaders/transparency_lit_vc.metal) for the vertex-colour marker.  Without a marker the descriptor is 14a's byte for byte.
 [[nodiscard]] inline pipe::PipelineDesc transparencyLitMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Mesh;
@@ -89,12 +92,13 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     d.output(0, rg::Format::RGBA16Float);
     d.imageblockSampleLength = OIT_SAMPLE_BYTES;
     d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits | TRANSPARENCY_FRAGMENT);
-    return pipe::forward::withMaterialFeatures(d, featureUnion & MATERIAL_FEATURES_ALL);
+    return pipe::forward::servedDesc(d, transparencyLitMask(featureUnion)); // F16 ticket 14b: lobes, then the two markers
 }
 
 /// F16 ticket 14a: 13b's indexed overflow draw (OVF-1) with the lit fragment: transparency_vs (forward_vs's maths, keeps only
 /// transparent instances) executed from the F5 ICB (ICB commands inherit the pipeline: indirectCommandBuffers), the accumulation
 /// output, the explicit imageblock (final-only, R20), constant 28 as the mesh pipeline's and the same lobe union.
+/// F16 ticket 14b: and the same markers (transparency_vs_vc with transparency_lit_fs_vc for the vertex-colour marker).
 [[nodiscard]] inline pipe::PipelineDesc transparencyLitIndexedDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Render;
@@ -104,7 +108,7 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     d.indirectCommandBuffers = true;
     d.imageblockSampleLength = OIT_SAMPLE_BYTES;
     d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits | TRANSPARENCY_FRAGMENT);
-    return pipe::forward::withMaterialFeatures(d, featureUnion & MATERIAL_FEATURES_ALL);
+    return pipe::forward::servedDesc(d, transparencyLitMask(featureUnion)); // F16 ticket 14b: lobes, then the two markers
 }
 
 /// F16 ticket 12 (--debug-oit-burst; decision 03's 16-varying geometry): the transparent stream with the burst stages of
