@@ -59,7 +59,21 @@ struct Parsed {
     std::string_view base;
     TransparencyScenarioSpec::QuadOrder quadOrder = TransparencyScenarioSpec::QuadOrder::Generated;
     bool dup = false, bg = false, light = false;
+    u32 latticeQuads = 0; // F16 ticket 11: the N of /n=N (0 = the 64 generated quads)
 };
+
+// F16 ticket 11: the N of /n=N -- decimal digits without a leading zero, 1 ... TransparencyValidation::LatticeQuadMax.
+bool parseQuadCount(std::string_view value, u32& out) {
+    if (value.empty() || value.size() > 4 || value[0] == '0') return false;
+    u32 n = 0;
+    for (const char c : value) {
+        if (c < '0' || c > '9') return false;
+        n = n * 10u + static_cast<u32>(c - '0');
+    }
+    if (n > TransparencyValidation::LatticeQuadMax) return false;
+    out = n;
+    return true;
+}
 
 bool isPlaneRig(std::string_view base) { return base.rfind("oit-planes-", 0) == 0 || base == "oit-occluded"; }
 bool isLitRig(std::string_view base) { return base.size() == 12 && base.rfind("oit-planes-", 0) == 0 && base.back() >= '1' && base.back() <= '4'; }
@@ -86,6 +100,7 @@ Parsed parse(std::string_view scenario) {
     for (std::string_view name : kAll)
         if (name == base) out.base = name; // the stable view
     bool seenOrder = false, seenDup = false, seenBg = false, seenLight = false;
+    bool seenCount = false; // F16 ticket 11: /n=N
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
     while (slash != std::string_view::npos) {
         const size_t next = rest.find('/');
@@ -106,6 +121,9 @@ Parsed parse(std::string_view scenario) {
             if ((key == "dup" && !isPlaneRig(base)) || (key == "light" && !isLitRig(base))) return out;
             seen = true;
             flag = true;
+        } else if (key == "n") { // F16 ticket 11: N lattice quads on oit-quads (the sort limit and its cost)
+            if (seenCount || base != "oit-quads" || !parseQuadCount(value, out.latticeQuads)) return out;
+            seenCount = true;
         } else {
             return out;
         }
@@ -113,6 +131,7 @@ Parsed parse(std::string_view scenario) {
         rest = rest.substr(next + 1);
     }
     if (out.light && (out.dup || seenOrder)) return out; // the lit variant takes neither a duplicated plane nor a quad order
+    if (seenCount && seenOrder) return out; // F16 ticket 11: /n=N rigs keep the generated order
     out.ok = true;
     return out;
 }
@@ -196,6 +215,10 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     s.planes = planeCountOf(p.base);
     s.occluder = p.base == "oit-occluded";
     if (p.base == "oit-quads") s.quads = QuadCount;
+    if (p.latticeQuads != 0) { // F16 ticket 11
+        s.quads = p.latticeQuads;
+        s.latticeQuads = true;
+    }
     if (p.base == "oit-absorbers") {
         s.quads = QuadCount / 2;
         s.absorbers = true;
@@ -244,7 +267,25 @@ std::vector<TransparencyQuad> TransparencyValidation::generateQuads(u32 seed) {
     return quads;
 }
 
-std::vector<TransparencyQuad> TransparencyValidation::latticeQuads(u32) { return {}; } // RED STUB
+std::vector<TransparencyQuad> TransparencyValidation::latticeQuads(u32 count) {
+    Stream g{QuadSeed};
+    const std::vector<TransparencyQuad> palette = generateQuads(QuadSeed);
+    std::vector<TransparencyQuad> quads(count);
+    for (u32 k = 0; k < count; ++k) {
+        const u32 column = g.r(LatticeColumns);
+        const u32 row = g.r(LatticeRows);
+        TransparencyQuad& q = quads[k];
+        q.x0 = static_cast<i32>(LatticeCell * column);
+        q.y0 = static_cast<i32>(LatticeCell * row);
+        q.x1 = q.x0 + static_cast<i32>(LatticeQuadSize);
+        q.y1 = q.y0 + static_cast<i32>(LatticeQuadSize);
+        q.colour = palette[k % QuadCount].colour;
+        q.alpha = palette[k % QuadCount].alpha;
+    }
+    const std::vector<u32> permutation = fisherYates(count, g);
+    for (u32 k = 0; k < count; ++k) quads[k].distance = 3.0f + 0.05f * static_cast<float>(permutation[k]);
+    return quads;
+}
 
 TransparencyQuad TransparencyValidation::occluderQuad() {
     TransparencyQuad q;
@@ -358,9 +399,9 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     // Blended primitives: one library material per plane or quad, created in the order of the listing, instantiated in the
     // creation order of --debug-oit-order (one shared mesh and one bucket: the slot order, the tie order of ticket 11's sort).
     listing_ = listing(s);
-    const std::vector<TransparencyQuad> quads = generateQuads(QuadSeed);
+    const std::vector<TransparencyQuad> quads = s.latticeQuads ? latticeQuads(s.quads) : generateQuads(QuadSeed); // F16 ticket 11: /n=N
     const std::vector<TransparencyPlane> table = planeTable();
-    std::vector<u32> planeMaterial(8, ~0u), quadMaterial(QuadCount, ~0u);
+    std::vector<u32> planeMaterial(8, ~0u), quadMaterial(std::max(QuadCount, s.quads), ~0u); // F16 ticket 11: one per lattice quad
     for (const u32 index : listing_) {
         if (s.quads == 0) {
             if (planeMaterial[index] == ~0u) {

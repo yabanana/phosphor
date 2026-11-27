@@ -54,15 +54,47 @@ MeshletSplitRef buildSplitCandidatesReference(std::span<const GPUInstance> insta
     return r;
 }
 
-// --- F16 ticket 11: the back-to-front order of the transparent list (RED STUBS) ---
+// --- F16 ticket 11: the back-to-front order of the transparent list ---
 
-TransparentOrderRef transparentOrderReference(const MeshletListRef&, std::span<const GPUInstance>, std::span<const GPUMeshInfo>,
-                                              const GPUMeshletCullParams&) {
-    return {};
+TransparentOrderRef transparentOrderReference(const MeshletListRef& transparent, std::span<const GPUInstance> instances,
+                                              std::span<const GPUMeshInfo> meshes, const GPUMeshletCullParams& params) {
+    TransparentOrderRef r;
+    for (const GPUMeshletCandidate& c : transparent.list)
+        if (r.slots.empty() || r.slots.back() != c.slot) r.slots.push_back(c.slot);
+    const u32 count = static_cast<u32>(r.slots.size());
+    r.overLimit     = transparentOrderOverLimit(count);
+    r.slotOrder     = transparentOrderKeepsSlotOrder(count, params.flags);
+    r.keys.reserve(r.slots.size());
+    for (const u32 s : r.slots)
+        r.keys.push_back(transparentOrderKey(instances[s].modelMatrix, meshes[instances[s].meshIndex].boundingSphere, params.viewProj));
+    if (r.slotOrder) return r;
+    std::vector<u32> index(r.slots.size());
+    std::iota(index.begin(), index.end(), 0u);
+    std::sort(index.begin(), index.end(), [&r](u32 a, u32 b) {
+        return transparentOrderLess(r.keys[a], r.slots[a], r.keys[b], r.slots[b]);
+    });
+    TransparentOrderRef sorted;
+    sorted.overLimit = r.overLimit;
+    sorted.slotOrder = r.slotOrder;
+    sorted.slots.reserve(index.size());
+    sorted.keys.reserve(index.size());
+    for (const u32 i : index) {
+        sorted.slots.push_back(r.slots[i]);
+        sorted.keys.push_back(r.keys[i]);
+    }
+    return sorted;
 }
 
-MeshletListRef orderTransparentList(const TransparentOrderRef&, std::span<const GPUInstance>, std::span<const GPUMeshInfo>) {
-    return {};
+MeshletListRef orderTransparentList(const TransparentOrderRef& order, std::span<const GPUInstance> instances,
+                                    std::span<const GPUMeshInfo> meshes) {
+    MeshletListRef r;
+    for (const u32 s : order.slots) {
+        const GPUMeshInfo& mesh = meshes[instances[s].meshIndex];
+        for (u32 j = 0; j < mesh.meshletCount; ++j) r.list.push_back({s, mesh.meshletOffset + j});
+    }
+    r.total     = static_cast<u32>(r.list.size());
+    r.ranges[0] = {0, r.total, TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A};
+    return r;
 }
 
 TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store) {

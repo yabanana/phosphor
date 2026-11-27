@@ -778,7 +778,7 @@ TEST_CASE("F16 11 A5: one region across the cull classes, ties by slot") {
     const TransparentOrderRef ref = transparentOrderReference(split.transparent, instances, meshes, params);
     REQUIRE(ref.slots.size() == 4u);
     REQUIRE(ref.keys.size() == 4u);
-    CHECK(ref.keys[0] == ref.keys[3]); // slot 0 and its twin have the same centre
+    CHECK(ref.keys[2] == ref.keys[3]); // ref.slots is {1, 2, 0, 3}: slot 0 and its twin slot 3 have the same centre
     CHECK(ref.slots == std::vector<u32>{1u, 2u, 0u, 3u});
     std::vector<u32> classes;
     for (const u32 s : ref.slots)
