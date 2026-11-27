@@ -891,13 +891,16 @@ TEST_CASE("F16 22 G8: the activation rigs, their names, their data and their sto
     const std::array<u32, 7> blendMaterials = {0, 1, 0, 1, 0, 1, 0};
     const std::array<u32, 7> blendedCounts  = {0, 0, 0, 1, 0, 1, 0};
     for (size_t k = 0; k < valid.size(); ++k) {
-        CAPTURE(valid[k]);
+        const std::string rigName = valid[k];
+        CAPTURE(rigName);
         Rig rig(valid[k], 0u);
         syncRig(rig.w);
         CHECK(rig.w.store.instanceCount() == instances[k]);
         CHECK(rig.w.store.blendMaterialCount() == blendMaterials[k]);
         CHECK(rig.w.store.blendedInstanceCount() == blendedCounts[k]);
-        CHECK(rig.w.store.featureUnion() == 0u);
+        // The brief typed 0 for every rig; the unlit tiny quad (04's addLibraryMaterial, lowerUnlit adds a specular block of factor 0:
+        // src/renderer/material_description.cpp:66-70) carries MATERIAL_FEATURE_SPECULAR_IOR (1), the other six rigs 0 (report, deviation D1).
+        CHECK(rig.w.store.featureUnion() == (rigName == "tiny-quad" ? MATERIAL_FEATURE_SPECULAR_IOR : 0u));
     }
     {
         Rig rig("activation-toggle", 0u);

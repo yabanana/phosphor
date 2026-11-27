@@ -157,11 +157,11 @@ TEST_CASE("F16 04: --material-toggle-every is refused for a rig without a toggle
         CHECK(error.find("--material-toggle-every") != std::string::npos);
         CHECK(error.find("--material-scenario") != std::string::npos);
     }
-    {   // The toggle rigs are added by 22, 24, 27b and 38c: until then the scenario is unknown.
+    {   // The toggle rigs exist since 22 (activation-toggle), 24, 27b and 38c: the rule accepts a rig with a target.
         LaunchOptions o;
         std::string error;
-        CHECK_FALSE(parseArgs({"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "activation-toggle"}, o, error));
-        CHECK(error.find("--material-scenario: unknown scenario") != std::string::npos);
+        CHECK(parseArgs({"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "activation-toggle"}, o, error));
+        CHECK(o.materialToggleEvery == 20u);
     }
     {   // The specular-grid acceptance is unchanged.
         LaunchOptions o;
