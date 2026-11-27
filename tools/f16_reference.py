@@ -871,6 +871,66 @@ def decal_lattice_check(count, area, perimeter):
     return {"count": int(count), "area": area, "perimeter": perimeter, "slack": slack, "ok": bool(area - slack <= count <= area + slack)}
 
 
+# --- textured decal reference (ticket 39, brief 39b) --------------------------------------------------------------------------------
+# STUBS of the red commit (brief 39b step 1): the section is written in step 2.
+DECAL_TEXTURED_TABLE = (  # D0-D3 of the `decal-textured` family (src/testbench/decal_validation.cpp:226-243); rotation = (R_y, R_x) degrees
+    {"centre": (1.8, 0.0, 3.2), "size": (3.2, 3.2, 0.6), "rotation": (0.0, -90.0), "colour": (1.0, 1.0, 1.0), "roughness": 1.0, "metallic": 1.0,
+     "occlusion": 1.0, "channels": DECAL_ALL_CHANNELS, "alpha": 1.0, "opacity": 1.0},
+    {"centre": (0.0, 0.0, 0.5), "size": (2.0, 2.0, 0.6), "rotation": (20.0, -90.0), "colour": (1.0, 1.0, 1.0), "roughness": 1.0, "metallic": 1.0,
+     "occlusion": 1.0, "channels": DECAL_ALL_CHANNELS, "alpha": 1.0, "opacity": 1.0},
+    {"centre": (-1.5, 0.0, -1.2), "size": (3.0, 3.0, 0.6), "rotation": (0.0, -90.0), "colour": (1.0, 1.0, 1.0), "roughness": 1.0, "metallic": 1.0,
+     "occlusion": 1.0, "channels": DECAL_ALL_CHANNELS, "alpha": 1.0, "opacity": 1.0},
+    {"centre": (2.2, 0.3, 0.5), "size": (1.6, 1.6, 1.4), "rotation": (0.0, -90.0), "colour": (1.0, 1.0, 1.0), "roughness": 1.0, "metallic": 1.0,
+     "occlusion": 1.0, "channels": DECAL_ALL_CHANNELS, "alpha": 1.0, "opacity": 1.0},
+)
+DECAL_TEXTURED_RIGS = {"textured": (0, 0, 0), "textured-away": (0, -50, 0)}
+DECAL_TEXTURED_RIG_NAMES = tuple(DECAL_TEXTURED_RIGS)
+
+
+def _decal_read_pfm(path):
+    raise ReferenceRefused("not written")
+
+
+def decal_textured_textures(snapshot):
+    raise ReferenceRefused("not written")
+
+
+def decal_surfaces(positions, valid, camera):
+    raise ReferenceRefused("not written")
+
+
+def _decal_plane_hit(eye, d, normal, offset):
+    raise ReferenceRefused("not written")
+
+
+def _decal_position_gradients(eye, ray_dx, ray_dy, normal, t, point):
+    raise ReferenceRefused("not written")
+
+
+def _decal_uv_gradients(dpdx, dpdy, rotation, extent, grazing):
+    raise ReferenceRefused("not written")
+
+
+def _decal_lod(gradients, width, height, mip_scale, grazing):
+    raise ReferenceRefused("not written")
+
+
+def _decal_sample(chain, u, v, lod):
+    raise ReferenceRefused("not written")
+
+
+def _decal_depth_edges(depth, ok):
+    raise ReferenceRefused("not written")
+
+
+def decal_textured_reference(snapshot, positions, valid, rig, mip_scale, table=None, textures=None):
+    raise ReferenceRefused("not written")
+
+
+def decal_textured_validate(snapshot, mip_scale, table=None):
+    raise ReferenceRefused("not written")
+
+
 # --- command line -------------------------------------------------------------------------------------------------------------
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
