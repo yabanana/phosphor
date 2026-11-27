@@ -1,0 +1,61 @@
+// F16 ticket 14a: transparency_lit_fs, the one fragment of every transparent pipeline of the "Transparency" pass (the mesh draw
+// of transparency_object / transparency_mesh in shaders/transparency_draw.metal, and 13b's indexed draw of transparency_vs).  It
+// shades the blended surface with the opaque path's shadeSurface (shaders/material_shading.h, called, not changed): every
+// directional light and at most TRANSPARENT_LIGHT_LIMIT local lights (unshadowed; the host binds the selected list and its
+// FrameConstants), the ambient terms the resolve owns (GPUTransparencyParams: the physical-GI bit, the environment, the sun's
+// angular radius) and the emission; then it inserts the row (a * C, 1 - a, z) with oitInsert (renderer/oit_rows.h) and writes
+// the rows back as 09b's unlit fragment does.  Sun visibility 1 and GI off (15a / 15b, 16), no fog (17).  Its own module: every
+// existing module's AIR stays byte-identical; compiled with the common flags (fast maths, like the plain resolve, decision 06
+// "Module").  The only loop is 09b's skew loop (bounded by OIT_SKEW_MAX); no barrier, no wait.
+// The pragma below silences only the static helpers of material_shading.h this module does not call (the precedent of
+// forward_overflow_skip.metal).
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-function"
+#include "material_shading.h"
+#pragma clang diagnostic pop
+#include "transparency_shading.h"
+
+constant uint OIT_SKEW_MAX = 100000u; // --debug-oit-skew range of ticket 03 (the loop's hard bound), as transparency_draw.metal
+
+fragment OitOut transparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)) {
+    // Raster derivatives first, in uniform control flow (09b's order): shadeSurface samples with them.  No mip bias (brief 14a, R6).
+    const float2 uvDx = dfdx(in.uv);
+    const float2 uvDy = dfdy(in.uv);
+    // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
+    const bool front = frontFacing != (in.mirrored != 0u);
+    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
+    const SurfaceInput surface{in.worldPos, in.normal, in.tangent, in.uv, uvDx, uvDy,
+                               in.materialIndex, in.mirrored, frontFacing, in.volumeScale};
+    const ShadingResult value =
+        shadeSurface(surface, frame, materials, lights, textures, false, float3(1.0f), p.sunIndex, false, float3(0.0f), false,
+                     float3(0.0f), false, (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u, false,
+                     float3(p.environment[0], p.environment[1], p.environment[2]), p.sunAngularRadius);
+    if (saturate(value.alpha) == 0.0f) discard_fragment(); // as the unlit fragment's a == 0: no coverage, no row
+    const TransparencyRow row = transparencyRow(value);
+    // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+    // access, on materials of even index.
+    float skew = in.position.x;
+    if ((in.materialIndex & 1u) == 0u) {
+        const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+        for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+    }
+    if (skew < 0.0f) discard_fragment(); // never true (skew >= position.x >= 0): keeps the dummy loop alive
+    const OitRow f =
+        OitRow{float(row.premul.r), float(row.premul.g), float(row.premul.b), float(row.transmittance), in.position.z};
+    OitRows rows;
+    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
+    rows = oitInsert(rows, f);
+    OitOut out;
+    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+    out.ib.z0 = rows.r0.z;
+    out.ib.z1 = rows.r1.z;
+    out.ib.z2 = rows.r2.z;
+    out.ib.z3 = rows.r3.z;
+    return out;
+}

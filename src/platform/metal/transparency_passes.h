@@ -24,7 +24,8 @@ class SceneRenderer;
 // "Transparency composite" (compute: the next version of the HDR, written only where a row was written).  shaders/transparency.metal.
 //
 // Construction creates and requests nothing.  The first requestAll() creates the two argument tables and requests the pipelines;
-// its only GpuMemory objects are ticket 10's counter buffers (the parameters are a per-frame upload, the accumulation a
+// its GpuMemory objects are ticket 10's counter buffers and, from requestLit, ticket 14a's dummy bindings (the parameters are
+// a per-frame upload, the accumulation a
 // graph transient).  Directive R20: the
 // passes are in the graph only while present() (the content rule AND final pipelines), see TransparencyPassState.
 // ---------------------------------------------------------------------------
@@ -42,10 +43,10 @@ public:
     /// every call waits for the handles (a compute request never waits by itself; a failed compile returns and passReady stays false).
     void requestAll(bool loading);
 
-    /// F16 ticket 24: the frame's list bits (transparentListBits), set by the lane before every requestAll.  Before the first request
-    /// it is stored (requestAll requests the list with it); afterwards a change requests the unlit and indexed draws of the new value
-    /// and replaces their handles in place (drawReady and the encoders read those handles: a non-final new draw skips the draw, counted,
-    /// R20).  0 is ignored (the module draws nothing that frame).
+    /// F16 ticket 24: the frame's list bits (transparentListBits), set by the lane before every requestAll.  F16 ticket 14a: it only
+    /// stores the value, which selects the drawn lit pair (union, bits); requestLit, called right after at both lane sites, requests
+    /// that pair with the caller's `loading` (the load waits for it, decision 11 R7) and drawReady and the encoders read it (a
+    /// non-final pair skips the draw, counted, R20).  0 is ignored (the module draws nothing that frame).
     void setListBits(u32 bits);
     [[nodiscard]] u32 listBits() const { return listBits_; }
 
@@ -78,6 +79,15 @@ public:
     /// F16 ticket 13b (R16): this frame's transparencyIndexedOverflowAllowed(...), set by the lane before the frame is
     /// encoded; false skips the indexed overflow draw (never under directive S7, where it is the only transparent draw).
     void setIndexedOverflowAllowed(bool allowed) { indexedOverflowAllowed_ = allowed; }
+    /// F16 ticket 14a: called right after every requestAll.  The first call creates the lit fragment's dummy bindings (a
+    /// TRANSPARENCY_LIT_ZERO_BYTES zero buffer for TF_SHADOW .. TF_FOG_CELLS, a 1x1 RGBA16Float texture for TF_TEX_IRRADIANCE /
+    /// TF_TEX_MOMENTS, a 1x1 Depth32Float texture for TF_TEX_CASCADE0..3); every call makes `featureUnion & MATERIAL_FEATURES_ALL`
+    /// the drawn union and requests the lit mesh and indexed pipelines of (that union, listBits()) once per pair.  With `loading`
+    /// both are requested as loading requests and waited for.
+    void requestLit(bool loading, u32 featureUnion);
+    /// F16 ticket 14a: the drawn pair's lit mesh AND indexed pipelines are final with objects and the dummies exist (final-only,
+    /// R20; ticket 22 composes its readiness with it).
+    [[nodiscard]] bool litReady() const;
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -86,8 +96,25 @@ private:
     void encodeTransparentDraws(MTL4::RenderCommandEncoder* enc) const;
     [[nodiscard]] bool indexedReady() const;
     void encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) const;
+    // F16 ticket 14a (transparency_passes_lit.cpp): the lit pipelines of one (feature union, list bits).
+    struct LitPipelines {
+        u32                  mask    = 0;
+        u32                  bits    = 0;
+        pipe::PipelineHandle mesh    = pipe::INVALID_PIPELINE;
+        pipe::PipelineHandle indexed = pipe::INVALID_PIPELINE;
+    };
+    /// The pair of (litMask_, listBits_), null before it is requested.
+    [[nodiscard]] const LitPipelines* litPipelines() const;
+    [[nodiscard]] pipe::PipelineHandle litMeshHandle() const;
+    [[nodiscard]] pipe::PipelineHandle litIndexedHandle() const;
+    /// While present: selects the transparent light list, uploads it and its FrameConstants copy when it differs from the
+    /// engine's (else binds the scene renderer's), and returns the parameter word with the lit fields.
+    [[nodiscard]] GPUTransparencyParams prepareLights(const TransparencyFrameParams& params);
+    /// Binds MR_FRAME, MR_LIGHTS and the dummies into `table` (the meshlet draw's rasterTable_ and 13b's indexedTable_).
+    void bindLitSlots(MTL4::ArgumentTable* table) const;
+    void releaseLit();
 
-    MetalContext&                      context_;
+    MetalContext&                    context_;
     PipelineCache&                     pipelines_;
     std::vector<pipe::PipelineHandle>  handles_;
     MTL4::ArgumentTable*               rasterTable_    = nullptr;
@@ -107,6 +134,14 @@ private:
     bool                               indexedEveryFrame_ = false; // F16 ticket 13b (directive S7)
     bool                               indexedOverflowAllowed_ = true; // F16 ticket 13b (R16): set every frame by the lane
     u32                                listBits_ = TRANSPARENCY_BLEND; // F16 ticket 24
+    std::vector<LitPipelines>          lit_;                      // F16 ticket 14a: one pair per requested (union, bits)
+    u32                                litMask_ = 0;              // F16 ticket 14a: the union of the last requestLit (drawn)
+    MTL::Buffer*                       litZeros_  = nullptr;      // F16 ticket 14a: TF_SHADOW .. TF_FOG_CELLS
+    MTL::Texture*                      litColour_ = nullptr;      // F16 ticket 14a: TF_TEX_IRRADIANCE, TF_TEX_MOMENTS
+    MTL::Texture*                      litDepth_  = nullptr;      // F16 ticket 14a: TF_TEX_CASCADE0..3
+    MTL::GPUAddress                    litFrameAddress_  = 0;     // F16 ticket 14a: MR_FRAME of this frame's transparent draws
+    MTL::GPUAddress                    litLightsAddress_ = 0;     // F16 ticket 14a: MR_LIGHTS of this frame's transparent draws
+    std::vector<GPULight>              litLights_;                // F16 ticket 14a: the selected list (capacity kept)
 };
 
 } // namespace phosphor

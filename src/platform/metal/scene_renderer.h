@@ -151,6 +151,9 @@ public:
     u32 encodeFallbackClass(MTL4::RenderCommandEncoder* encoder, u32 cullClass) const;
     [[nodiscard]] MTL::GPUAddress frameConstantsAddress() const { return frameConstants_; }
     [[nodiscard]] MTL::GPUAddress lightsAddress() const { return lightsAddress_; }
+    /// F16 ticket 14a: the FrameConstants record uploaded at frameConstantsAddress() this frame (the engine's constants with
+    /// materialExtensions and vertexColors set): the source of the transparent fragments' copy.
+    [[nodiscard]] const FrameConstants& frameConstantsData() const { return frameConstantsData_; }
     [[nodiscard]] MTL::GPUAddress textureTableAddress() const { return textureTable_; }
     /// F15: the DFG table as a buffer (FrameConstants::dfgTable).
     [[nodiscard]] MTL::GPUAddress dfgTableAddress() const { return dfgTable_->gpuAddress(); }
@@ -245,6 +248,7 @@ private:
     MTL::GPUAddress drawGate_     = 0;
     MTL::GPUAddress frameConstants_ = 0;
     MTL::GPUAddress lightsAddress_  = 0;
+    FrameConstants  frameConstantsData_{}; // F16 ticket 14a: the record uploaded at frameConstants_
     MTL::GPUAddress textureTable_   = 0;
     u32             variantIndex_   = 0;
 

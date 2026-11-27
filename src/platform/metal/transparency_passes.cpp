@@ -45,6 +45,7 @@ TransparencyPasses::~TransparencyPasses() {
     if (depthTest_) depthTest_->release();
     if (indexedTable_) indexedTable_->release(); // F16 ticket 13b
     for (MTL::Buffer*& b : counters_) context_.memory().release(b, MemoryCategory::Other); // F16 ticket 10
+    releaseLit(); // F16 ticket 14a: the lit fragment's dummy bindings
 }
 
 void TransparencyPasses::requestAll(bool loading) {
@@ -67,7 +68,7 @@ void TransparencyPasses::requestAll(bool loading) {
         for (MTL::Buffer*& b : counters_)
             b = context_.memory().newBuffer(static_cast<u64>(OIT_COUNTER_WORDS) * sizeof(u32),
                                             MTL::ResourceStorageModeShared, MemoryCategory::Other, "Transparency counters");
-        const std::vector<pipe::PipelineDesc> list = transparencyRequestList(listBits_); // F16 ticket 24: the frame's list bits
+        const std::vector<pipe::PipelineDesc> list = transparencyRequestList(); // F16 ticket 14a: 09a's three (the lit pair: requestLit)
         for (const pipe::PipelineDesc& d : list) handles_.push_back(pipelines_.request(d, loading));
     }
     if (loading) {
@@ -77,11 +78,7 @@ void TransparencyPasses::requestAll(bool loading) {
 
 void TransparencyPasses::setListBits(u32 bits) {
     if (bits == 0u || bits == listBits_) return;
-    listBits_ = bits;
-    if (handles_.size() > TRANSPARENCY_UNLIT_PIPELINE)
-        handles_[TRANSPARENCY_UNLIT_PIPELINE] = pipelines_.request(transparencyUnlitMeshDesc(bits));
-    if (handles_.size() > TRANSPARENCY_INDEXED_PIPELINE)
-        handles_[TRANSPARENCY_INDEXED_PIPELINE] = pipelines_.request(transparencyIndexedDesc(bits));
+    listBits_ = bits; // F16 ticket 14a: selects the drawn lit pair; requestLit, right after it, requests that pair with its loading flag
 }
 
 bool TransparencyPasses::passReady() const {
@@ -106,7 +103,7 @@ void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const Transp
             "Transparent draw skipped: the Transparency pass or its draw is not ready; blended instances are not drawn");
     regionWidth_  = params.regionWidth;
     regionHeight_ = params.regionHeight;
-    paramsAddress_ = present() ? lighting::upload(context_, transparencyParams(params)) : 0;
+    paramsAddress_ = present() ? lighting::upload(context_, prepareLights(params)) : 0; // F16 ticket 14a: light list and lit fields
 }
 
 rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth,
@@ -158,19 +155,18 @@ void TransparencyPasses::encodeComposite(rg::PassContext& ctx) const {
 // --- F16 ticket 09b: the transparent stream ---
 
 bool TransparencyPasses::drawReady() const {
-    if (handles_.size() <= TRANSPARENCY_UNLIT_PIPELINE || !depthTest_ || !mesh_ || !mesh_->transparentDrawReady())
-        return false;
-    const pipe::PipelineHandle h = handles_[TRANSPARENCY_UNLIT_PIPELINE];
-    return pipelines_.isFinal(h) && pipelines_.render(h) != nullptr && indexedReady(); // F16 ticket 13b: both draws or neither
+    if (!depthTest_ || !mesh_ || !mesh_->transparentDrawReady()) return false;
+    return litReady() && indexedReady(); // F16 ticket 14a: the drawn lit pair and the dummies; 13b: both draws or neither
 }
 
 void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc) const {
     // drawEncoded() implies drawReady() at prepareFrame and present(), hence this frame's transparent list (directive R20).
-    MTL::RenderPipelineState* unlit = pipelines_.render(handles_[TRANSPARENCY_UNLIT_PIPELINE]);
+    MTL::RenderPipelineState* lit = pipelines_.render(litMeshHandle()); // F16 ticket 14a: the lit fragment's mesh pipeline
     const MTL::GPUAddress args = mesh_ ? mesh_->transparentArgsAddress() : 0;
-    if (!unlit || !depthTest_ || args == 0)
+    if (!lit || !depthTest_ || args == 0)
         throw std::logic_error("Transparent draw encoded without its pipeline, depth state or arguments (directive R20)");
     mesh_->bindTransparentDraw(rasterTable_);
+    bindLitSlots(rasterTable_); // F16 ticket 14a: the lit fragment's frame constants, lights and dummy bindings
     // Directive R10: the winding is set once before the first transparent draw and restored once after the last; the cull
     // mode is never touched (Metal's default None: back faces reach the fragment, which discards those of single-sided
     // materials). The depth state stays for 09a's resolve: its triangle at z = 1 passes GreaterEqual on every pixel.
@@ -178,7 +174,7 @@ void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc)
     metal_state::setDepthStencil(enc, depthTest_);
     metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0});
     if (!indexedEveryFrame_) { // F16 ticket 13b (directive S7): the every-frame ICB replaces the meshlet draw
-        enc->setRenderPipelineState(unlit);
+        enc->setRenderPipelineState(lit);
         enc->setArgumentTable(rasterTable_, MTL::RenderStageObject | MTL::RenderStageMesh | MTL::RenderStageFragment);
         enc->drawMeshThreadgroups(args, MTL::Size::Make(MESHLET_OBJECT_GROUP, 1, 1), MTL::Size::Make(MESHLET_MESH_GROUP, 1, 1));
     }
@@ -212,9 +208,8 @@ void TransparencyPasses::consume(u32 slot) {
 // --- F16 ticket 13b: the indexed overflow draw ---
 
 bool TransparencyPasses::indexedReady() const {
-    if (handles_.size() <= TRANSPARENCY_INDEXED_PIPELINE || !indexedTable_ || !scene_ || !scene_->icbReady(indexedEveryFrame_))
-        return false;
-    const pipe::PipelineHandle h = handles_[TRANSPARENCY_INDEXED_PIPELINE];
+    if (!indexedTable_ || !scene_ || !scene_->icbReady(indexedEveryFrame_)) return false;
+    const pipe::PipelineHandle h = litIndexedHandle(); // F16 ticket 14a: the drawn pair's lit indexed pipeline
     return pipelines_.isFinal(h) && pipelines_.render(h) != nullptr;
 }
 
@@ -224,13 +219,14 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
     // draw).  Nothing below has run, so rasterTable_ still holds the Fragment stage for the resolve.
     if (!indexedOverflowAllowed_ && !indexedEveryFrame_) return;
     // drawEncoded() implies indexedReady() at prepareFrame (directive R20): the pipeline is final and the frame's ICB exists.
-    MTL::RenderPipelineState* indexed = pipelines_.render(handles_[TRANSPARENCY_INDEXED_PIPELINE]);
+    MTL::RenderPipelineState* indexed = pipelines_.render(litIndexedHandle()); // F16 ticket 14a: the lit indexed pipeline
     if (!indexed || !scene_ || !indexedTable_ || !depthTest_)
         throw std::logic_error("Indexed transparent draw encoded without its pipeline, scene, table or depth state (directive R20)");
-    // Ticket 02's indexed table: the slots the forward pass binds (0, 1, 2, 3, 5, 6) and the parameters (17); 4 (lights) and
-    // 8 (TF_INDEXED_ADMITTED, ticket 12) stay unbound, 16 (TF_COUNTERS) is the resolve's.
+    // Ticket 02's indexed table: the slots the forward pass binds (0, 1, 2, 3, 5, 6) and the parameters (17); 8
+    // (TF_INDEXED_ADMITTED, ticket 12) stays unbound, 16 (TF_COUNTERS) is the resolve's.
     scene_->bindIcbInputs(indexedTable_);
     indexedTable_->setAddress(paramsAddress_, TF_PARAMS);
+    bindLitSlots(indexedTable_); // F16 ticket 14a: MR_FRAME (the copy), MR_LIGHTS (4) and the dummies, after the forward slots
     // Directives N9 / R10: no winding (the caller's CCW bracket) and no cull mode (Metal's default None); the depth state and
     // the region viewport are the mesh draw's (tracked: no redundant call).
     scene_->encodeIcb(enc, indexed, depthTest_, indexedTable_,

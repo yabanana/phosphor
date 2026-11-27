@@ -66,6 +66,9 @@ class VisibilityRenderer {
     // environment: the scene's declared isotropic radiance, used by the F13
     // path (flag 16) for ambient fallbacks. Background: pixels without geometry.
     void prepareLighting(u32 flags, u32 sunIndex, std::array<float, 3> environment = {}, float sunAngularRadius = 0);
+    /// F16 ticket 14a: the lighting record of the last prepareLighting (value-initialised before the first): the words the
+    /// transparent fragments copy (bit 16, the environment, the sun's angular radius).
+    [[nodiscard]] const GPUResolveLightingParams& lightingParams() const { return lightingRecord_; }
     void setBackground(std::array<float, 3> radiance) { background_ = radiance; }
     /// F15.1 (ticket 17): called before prepareFrame.  allowed = the resolve owns the diffuse term (no external diffuse composite); the camera
     /// is the unjittered reverse-Z infinite projection (tan of the half field of view per axis).  The screen-space diffusion of volumetric
@@ -168,6 +171,7 @@ class VisibilityRenderer {
     bool lighting_ = false;
     MTL::DepthStencilState* lightingFallbackDepth_ = nullptr;
     MTL::GPUAddress lightingAddress_ = 0;
+    GPUResolveLightingParams lightingRecord_{}; // F16 ticket 14a: lightingParams()
     rg::TextureRef sun_, direct_, indirect_, indirectBack_;
     bool tileResolve_ = false;
     bool adaptive_ = false;
