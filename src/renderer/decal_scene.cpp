@@ -133,6 +133,10 @@ void extractDecals(const ECS& ecs, const SceneStore& /*store*/, DecalTable& tabl
     for (u32 i = 0; i < heapSize; ++i) table.rows.push_back(heap[i].row);
 }
 
+void attachDecal(DecalComponent&, const ECS&, EntityID) {
+    // F16 ticket 41: red-commit stub (the decal stays free).
+}
+
 DecalRayBasis decalRayBasis(const glm::dmat4& invViewProjection, u32 width, u32 height) {
     DecalRayBasis basis{};
     if (width == 0 || height == 0) return basis;

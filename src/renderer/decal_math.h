@@ -359,6 +359,45 @@ DECAL_FN DecalUvGradients decalUvGradients(const DECAL_DEV GPUDecal& d, DecalPos
     return out;
 }
 
+/// F16 ticket 41: the six DECAL_CHANNEL_* bits (decalResolveRow clears them on a rejected row).
+PHOSPHOR_GPU_CONSTANT u32 DECAL_CHANNELS_ALL = 63u;
+
+/// F16 ticket 41: three affine rows (the layout of GPUDecal::worldToDecal) and, for an inverse, the determinant of the inverted matrix.
+struct DecalAffine {
+    float r[12];
+    float det;
+};
+
+/// F16 ticket 41: red-commit stub (zero rows).
+DECAL_FN DecalAffine decalInverseAffine(DecalMat4) {
+    DecalAffine out;
+    for (u32 k = 0u; k < 12u; ++k) out.r[k] = 0.0f;
+    out.det = 0.0f;
+    return out;
+}
+
+/// F16 ticket 41: red-commit stub (zero rows).
+DECAL_FN DecalAffine decalComposeRows(DecalAffine, DecalAffine) {
+    DecalAffine out;
+    for (u32 k = 0u; k < 12u; ++k) out.r[k] = 0.0f;
+    out.det = 0.0f;
+    return out;
+}
+
+/// F16 ticket 41: a row and whether the resolve rejected it.
+struct DecalResolvedRow {
+    GPUDecal row;
+    u32      rejected;
+};
+
+/// F16 ticket 41: red-commit stub (the input row, not rejected).
+DECAL_FN DecalResolvedRow decalResolveRow(GPUDecal row, const DECAL_DEV GPUInstance&) {
+    DecalResolvedRow out;
+    out.row = row;
+    out.rejected = 0u;
+    return out;
+}
+
 #ifndef __METAL_VERSION__
 /// Three rows (4 floats each) of the inverse affine matrix of the column-major box matrix, computed in double, and the
 /// determinant of its 3x3 part (the caller rejects |det| < 1e-12; the rows are zero then).  C++ only.

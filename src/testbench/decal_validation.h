@@ -93,6 +93,13 @@ struct DecalScenarioSpec {
     bool             tex = false;              // F16 ticket 39: cost-decals/tex=1
     DecalTextureSet  decalTextures = DecalTextureSet::None; // F16 ticket 39
     bool             receiverBox = false;      // F16 ticket 39: the decal-textured family's 1.0 x 0.5 x 1.0 box
+    bool             attachedPanel = false;    // F16 ticket 41: decal-attached*: the post, the moving panel and the decal attached to the panel
+    bool             panelHierarchy = false;   // -hier: the post is the motion root, the panel its HierarchyComponent child
+    bool             panelMirrored = false;    // -mirrored: the panel scaled (-1, 1, 1)
+    i32              destroyPanelAtUpdate = -1; // -orphan*: the update call (0-based) that destroys the panel
+    i32              reuseAtUpdate = -1;       // -orphan-reuse: the update call that creates the quad reusing the panel's EntityID
+    bool             attachToWall = false;     // cost-decals/attached=1: the 64 decals attached to the back wall (local transforms)
+    std::vector<u32> componentOrder;           // decal-order*: the order in which the DecalComponents are added (indices into decals); empty = with each entity
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
@@ -122,6 +129,10 @@ public:
     /// The decal entities that exist now (creation order).
     [[nodiscard]] std::span<const EntityID> decals() const { return decals_; }
     [[nodiscard]] const DecalScenarioSpec& scenarioSpec() const { return spec_; }
+
+    /// F16 ticket 41: red-commit stubs (INVALID_ENTITY).
+    [[nodiscard]] EntityID attachTarget() const { return INVALID_ENTITY; }
+    [[nodiscard]] EntityID post() const { return INVALID_ENTITY; }
 
     /// The `update` call (0-based) that creates the decals of `decal-mask-appear`.
     static constexpr i32 AppearUpdate = 60;

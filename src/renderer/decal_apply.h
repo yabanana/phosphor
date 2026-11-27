@@ -248,6 +248,11 @@ DECAL_APPLY_FN DecalMaskPair decalMaskAt(const DECAL_APPLY_DEV u32* masks, u32 t
     m.hi = masks[first + 1u];
     return m;
 }
+/// F16 ticket 41: red-commit stub (returns `mask`).
+DECAL_APPLY_FN DecalMaskPair decalSlotMask(const DECAL_APPLY_DEV GPUDecal*, u32, DecalMaskPair mask, u32, bool) {
+    PHOSPHOR_FP_STRICT
+    return mask;
+}
 /// THE decal row loop (ticket 39; ticket 41 inserts its slot test right before the box test).  Every row of `mask` (ascending bit order)
 /// that has a channel of DECAL_APPLY_CHANNELS and contains `worldPos`, blended over `s` in table order; `applied` counts them.  A row
 /// whose base colour or ORM texture index is not INVALID_TEXTURE_INDEX gets its texels from `fetch.sample(index, uv, dx, dy)` with
