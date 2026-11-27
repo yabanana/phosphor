@@ -130,15 +130,15 @@ class Registry(Env):
         owned = {n for n, s in self.registry.keys.items() if s["owner"] == "10"}
         self.assertEqual(owned, set(NINE))
 
-    def test_b_the_gate_table_shows_oit_3_and_oit_4_active_and_oit_5_pending(self):
+    def test_b_the_gate_table_shows_oit_3_and_oit_4_active_and_oit_5_active_with_ticket_11(self):
         table = f16_check.gate_table(self.registry)
         self.assertTrue(table["OIT-3"]["active"])
         self.assertEqual(set(table["OIT-3"]["keys"]), {"oit-quads@count", "oit-quads@overflow-view"})
         self.assertTrue(table["OIT-4"]["active"])
         self.assertEqual(set(table["OIT-4"]["keys"]), {"oit-absorbers", "oit-absorbers/order=sorted", "oit-absorbers/order=front"})
-        self.assertFalse(table["OIT-5"]["active"])
-        self.assertEqual(set(table["OIT-5"]["keys"]), {"oit-quads/order=sorted", "oit-quads"})
-        self.assertEqual(f16_check.key_state(self.registry, "oit-quads"), "pending")
+        self.assertTrue(table["OIT-5"]["active"])  # F16 ticket 11 (brief 11b) activates oit-quads and adds its control
+        self.assertEqual(set(table["OIT-5"]["keys"]), {"oit-quads/order=sorted", "oit-quads", "oit-quads@unsorted"})
+        self.assertEqual(f16_check.key_state(self.registry, "oit-quads"), "active")
         self.assertEqual(self.registry.keys["oit-quads"]["owner"], "11")
         self.assertEqual(f16_check.key_state(self.registry, "oit-quads/order=sorted"), "active")
 
@@ -147,8 +147,9 @@ class Registry(Env):
         gates_without = active_gates(without)
         self.assertNotIn("OIT-3", gates_without)
         self.assertNotIn("OIT-4", gates_without)
+        self.assertNotIn("OIT-5", gates_without)  # F16 ticket 11: oit-quads/order=sorted (owner 10) is pending without 10.py
         real = active_gates(self.registry)
-        self.assertEqual(gates_without | {"OIT-3", "OIT-4"}, real)
+        self.assertEqual(gates_without | {"OIT-3", "OIT-4", "OIT-5"}, real)
         self.assertFalse(without.activated & set(NINE))
         with self.assertRaises(f16_check.RegistryError):
             f16_check.select(without, ["oit-quads@overflow-view"])
@@ -185,12 +186,12 @@ class PlanMode(Env):
         for need in PLANES:
             self.assertEqual(plan[need]["capture"], literal(need, out / need), need)
 
-    def test_e_the_count_key_is_active_and_its_need_is_pending_on_ticket_11(self):
+    def test_e_the_count_key_is_active_and_its_need_is_active_with_ticket_11(self):
         code, lines, document, out = self.plan("oit-quads@count")
         self.assertEqual(code, 0, self.stderr)
         self.assertIn("# oit-quads@count: active (ticket 10, gate OIT-3)", lines)
-        self.assertIn("# oit-quads: pending (ticket 11, gate OIT-5)", lines)
-        self.assertEqual(document["plan"]["oit-quads"]["state"], "pending")
+        self.assertIn("# oit-quads: active (ticket 11, gate OIT-5)", lines)
+        self.assertEqual(document["plan"]["oit-quads"]["state"], "active")
 
 
 class ModuleText(unittest.TestCase):
