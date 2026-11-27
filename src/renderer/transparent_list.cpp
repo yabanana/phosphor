@@ -125,7 +125,7 @@ bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u6
 }
 
 bool overflowSkipRuns(bool listRan, u32 debugMeshlets) {
-    return listRan && debugMeshlets > 0; // F16 ticket 13a staging: until 13b draws the transparent instances indexed, a product overflow frame keeps drawing them opaque (never lost); 13b deletes the second operand.
+    return listRan; // F16 ticket 13b: 13a's staging operand is deleted (the Transparency pass draws the blended instances of an overflow frame indexed; the second parameter no longer changes the result).
 }
 
 } // namespace phosphor

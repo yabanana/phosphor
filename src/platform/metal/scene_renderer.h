@@ -114,6 +114,24 @@ public:
     /// F4.7: the same draws (same bindings, viewport, cull state, ICB) with
     /// another pipeline.  With `depthTest` the reverse-Z depth state is used.
     void encodeOverlay(MTL4::RenderCommandEncoder* encoder, pipe::PipelineHandle pipeline, bool depthTest, MTL::DepthStencilState* depthOverride = nullptr) const;
+    /// F16 ticket 13b (directive N9): the GPU-driven branch of encodeForward with the CALLER's pipeline, table, depth state
+    /// and viewport: sets the pipeline, binds `table` for Vertex | Fragment, sets `depth` (when non-null) and `viewport`
+    /// through the tracked helpers, and executes the three class ranges of the frame's ICB in class order (one
+    /// executeCommandsInBuffer per non-empty range, never an indirect execution range).  It sets NO winding and NO cull
+    /// mode (directive R10: the caller's state).  `transparentIcb`: the every-frame transparent ICB of directive S7 instead
+    /// of the F5 ICB.  Encodes nothing unless icbReady(transparentIcb).
+    void encodeIcb(MTL4::RenderCommandEncoder* encoder, MTL::RenderPipelineState* pipeline, MTL::DepthStencilState* depth,
+                   MTL4::ArgumentTable* table, MTL::Viewport viewport, bool transparentIcb = false) const;
+    /// F16 ticket 13b: the ICB's inherited buffers on `table`, at the forward slots and with the addresses prepareFrame bound
+    /// for the forward pass: frame constants (0), vertices (1), instances (2), materials (3), the texture table (5) and the
+    /// frame's visible list (6).  Lights (4), 7 and 8 are not set.  std::logic_error without the scene buffers.
+    void bindIcbInputs(MTL4::ArgumentTable* table) const;
+    /// F16 ticket 13b: this frame's ICB can be executed: the scene is prepared in gpu-driven mode with its geometry, its
+    /// kernels are final (Draw build rewrote every command this frame) and the ICB (`transparentIcb`: directive S7's)
+    /// exists for the frame's slot.
+    [[nodiscard]] bool icbReady(bool transparentIcb) const;
+    /// F16 ticket 13b (directive S7): allocate (at the next scene build) and dispatch the every-frame transparent ICB.
+    void setTransparentIcb(bool on) { buffers_.setTransparentIcb(on); }
 
     // --- F6 mesh path -------------------------------------------------------------
     /// Address of the draw gate word for this frame's Draw build (default: a

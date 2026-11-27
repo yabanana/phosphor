@@ -31,6 +31,7 @@ void Engine::initF16Oit() {
     // a scene declares (or holds) a blended material.
     if (visibility_ && options_.transparency) transparency_ = std::make_unique<TransparencyPasses>(*context_, *pipelines_);
     if (transparency_) transparency_->setDrawSource(mesh_.get()); // F16 ticket 09b: the transparent list's draw bindings
+    if (transparency_) transparency_->setIndexedSource(renderer_.get()); // F16 ticket 13b: the F5 ICB of the indexed overflow draw
     if (options_.debugImageblock == 0) return;
     // The declaration alone, compiled on the CPU before any pipeline is requested: a declaration that does not fit (N = 60: 68 B per
     // sample) is refused by the graph compiler with the four numbers, the run exits 1 before the first frame and the GPU is never asked.
@@ -116,6 +117,13 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     params.corrupt = options_.debugTransparencyCorrupt;
     params.skewIterations = options_.debugOitSkew; // F16 ticket 09b (decision 02 answer 2)
     transparency_->prepareFrame(facts, params);
+    // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
+    // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes
+    // colour) served its skip twin this frame.
+    const bool skip = mesh_ && visibility_ && overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets);
+    const bool control = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
+    const bool fallbackServed = visibility_ && visibility_->transparentOverflowServed();
+    transparency_->setIndexedOverflowAllowed(transparencyIndexedOverflowAllowed(skip, control, fallbackServed));
 }
 
 void Engine::addF16TransparencyPasses() {
@@ -127,6 +135,8 @@ void Engine::addF16TransparencyPasses() {
     draw.sceneData  = renderer_->dataRef();
     draw.frameLists = mesh_ ? mesh_->frameListsRef() : rg::BufferRef{};
     draw.hiz        = mesh_ ? mesh_->hizFinalRef() : rg::TextureRef{};
+    // F16 ticket 13b: the indexed overflow draw executes the F5 ICB written by "Draw build" (IndirectArgs at Vertex).
+    draw.sceneLists = renderer_->frameListsRef();
     visibility_->replaceColor(transparency_->addToGraph(frameGraph_, visibility_->color(), visibility_->depth(), draw));
 }
 
@@ -163,7 +173,7 @@ void Engine::prepareF16OverflowSkip() {
         if (shadows_) shadows_->requestTransparentOverflow(false);
         if (directLighting_) directLighting_->requestTransparentOverflow(false);
     }
-    const bool skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets); // 13b drops the operand
+    const bool skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets); // F16 ticket 13b: the operand is deleted (the skip runs whenever the list ran)
     visibility_->setTransparentOverflowSkip(skip, control, wanted);
     if (shadows_) shadows_->setTransparentOverflowSkip(skip, control, wanted);
     if (directLighting_) directLighting_->setTransparentOverflowSkip(skip, control, wanted);

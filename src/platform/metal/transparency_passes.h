@@ -14,6 +14,7 @@ namespace phosphor {
 class PipelineCache;
 class MeshRenderer;
 class MetalGraphExecutor;
+class SceneRenderer;
 
 // ---------------------------------------------------------------------------
 // TransparencyPasses -- the Transparency pass core of the F16 transparency module (ticket 09a).
@@ -61,12 +62,23 @@ public:
     /// F16 ticket 10: the slot's frame has completed (Engine::onSceneCounters): its covered / overflow pixel counts become
     /// the report's last values (0 and 0 for a frame without the pass).
     void consume(u32 slot);
+    /// F16 ticket 13b: the SceneRenderer whose F5 ICB the indexed transparent draw executes (not owned; set once after
+    /// construction, as setDrawSource).
+    void setIndexedSource(const SceneRenderer* scene) { scene_ = scene; }
+    /// F16 ticket 13b (directive S7): draw the transparent instances through the every-frame transparent ICB instead of the
+    /// meshlet draw (--debug-transparency-indexed, or a fallback that takes it); run-constant.
+    void setIndexedEveryFrame(bool on) { indexedEveryFrame_ = on; }
+    /// F16 ticket 13b (R16): this frame's transparencyIndexedOverflowAllowed(...), set by the lane before the frame is
+    /// encoded; false skips the indexed overflow draw (never under directive S7, where it is the only transparent draw).
+    void setIndexedOverflowAllowed(bool allowed) { indexedOverflowAllowed_ = allowed; }
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
     void encodeComposite(rg::PassContext& ctx) const;
     [[nodiscard]] bool drawReady() const;
     void encodeTransparentDraws(MTL4::RenderCommandEncoder* enc) const;
+    [[nodiscard]] bool indexedReady() const;
+    void encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) const;
 
     MetalContext&                      context_;
     PipelineCache&                     pipelines_;
@@ -83,6 +95,10 @@ private:
     std::array<bool, METAL_FRAMES_IN_FLIGHT>         counted_{};  // F16 ticket 10: the slot's frame recorded the pass
     rg::BufferRef                      countersRef_;              // F16 ticket 10: the import of the current graph
     u32                                frameSlot_ = 0;            // F16 ticket 10: the slot of the frame being recorded
+    const SceneRenderer*               scene_ = nullptr;           // F16 ticket 13b: the F5 ICB of the indexed draw
+    MTL4::ArgumentTable*               indexedTable_ = nullptr;    // F16 ticket 13b: "Transparency indexed arguments"
+    bool                               indexedEveryFrame_ = false; // F16 ticket 13b (directive S7)
+    bool                               indexedOverflowAllowed_ = true; // F16 ticket 13b (R16): set every frame by the lane
 };
 
 } // namespace phosphor
