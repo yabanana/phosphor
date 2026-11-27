@@ -171,6 +171,88 @@ class SurfaceCases(TempCase):
         np.testing.assert_array_equal(ref._decal_class_band(np.zeros((5, 5), dtype=np.int64)), np.zeros((5, 5), dtype=bool))
 
 
+PATCH_NORMALS = {0: (0.0, 1.0, 0.0), 1: (0.1015129, 0.9948259, -0.0040605), 2: (-0.0040605, 0.9948259, -0.1015129)}  # plain, map, map turned +90 about Y
+
+
+class NormalReferenceCases(TempCase):
+    def setUp(self):
+        super().setUp()
+        self.snap = write_scene(self.tmp / "snap", STAGE_CAMERA)
+
+    def away_image(self):
+        surfaces = ref.decal_normal_surfaces(self.snap, "normal-plane")
+        image = np.zeros((HEIGHT, WIDTH, 3), dtype=np.float32)
+        for patch, normal in PATCH_NORMALS.items():
+            image[(surfaces["surface"] == 0) & (surfaces["patch"] == patch)] = normal
+        image[surfaces["surface"] == 1] = (0.0, 0.0, 1.0)
+        return image
+
+    def test_p1_the_reference_bends_the_analytic_normal_inside_the_footprint_only(self):
+        reference = ref.decal_normal_reference(self.snap, "normal-plane")
+        centre = project((0.0, 0.0, 0.5))
+        self.assertTrue(bool(reference["roi"][centre]))
+        np.testing.assert_allclose(reference["normal"][centre], (0.3410390, 0.9399038, 0.0165297), atol=1e-6, rtol=0)
+        outside = project((-2.5, 0.0, 0.5))
+        self.assertFalse(bool(reference["roi"][outside]))
+        np.testing.assert_allclose(reference["normal"][outside], (0.0, 1.0, 0.0), atol=1e-12, rtol=0)
+        np.testing.assert_allclose(reference["normal"][0, 0], (0.0, 0.0, 0.0), atol=0, rtol=0)  # no surface: zero
+
+    def test_p1_the_away_capture_is_the_receiver_and_a_zero_pixel_leaves_the_roi(self):
+        away = self.away_image()
+        reference = ref.decal_normal_reference(self.snap, "normal-plane", away)
+        free = ref.decal_normal_reference(self.snap, "normal-plane")
+        mapped = np.nonzero(reference["roi"] & (reference["patch"] == 1))
+        self.assertGreater(len(mapped[0]), 0)
+        y, x = mapped[0][0], mapped[1][0]
+        np.testing.assert_allclose(reference["normal"][y, x], (0.4215270, 0.9067332, 0.0122454), atol=1e-6, rtol=0)
+        away[y, x] = 0.0
+        self.assertFalse(bool(ref.decal_normal_reference(self.snap, "normal-plane", away)["roi"][y, x]))
+        self.assertTrue(bool(free["roi"][y, x]))
+
+    def test_p1_on_the_sphere_n0_is_the_away_capture(self):
+        surfaces = ref.decal_normal_surfaces(self.snap, "normal-sphere")
+        tilted = np.zeros((HEIGHT, WIDTH, 3), dtype=np.float32)
+        tilted[surfaces["surface"] == 2] = (0.0, 0.0, 1.0)  # not the radial direction: the engine's N0 is whatever the capture says
+        reference = ref.decal_normal_reference(self.snap, "normal-sphere", tilted)
+        front = project((0.0, 1.2, 1.0))
+        self.assertTrue(bool(reference["roi"][front]))
+        # normalize((0, 0, 1) + (0.3054393, -0.1966527, 0)) by hand: the length is sqrt(1.131969) = 1.063939
+        np.testing.assert_allclose(reference["normal"][front], (0.28708, -0.18485, 0.93990), atol=1e-4, rtol=0)
+        self.assertTrue(bool((reference["roi"][surfaces["facing"] < 0.3]).sum() == 0))
+
+    def test_p1_the_validations_of_a_perfect_away_capture_are_zero_and_the_mirrored_rig_skips_the_frame(self):
+        validation = ref.decal_normal_validate(self.snap, "normal-plane", self.away_image())
+        for item in ("plain", "mapped", "rotated"):
+            self.assertGreater(validation[item]["pixels"], 0, item)
+            self.assertLess(validation[item]["degrees"], 1e-4, item)
+        self.assertIsNone(validation["sphere"])
+        mirrored = ref.decal_normal_validate(self.snap, "normal-plane-mirrored", self.away_image())
+        self.assertIsNone(mirrored["mapped"])
+        self.assertIsNone(mirrored["rotated"])
+        self.assertGreater(mirrored["plain"]["pixels"], 0)
+        wrong = self.away_image()
+        wrong[...] = (0.0, 1.0, 0.0)
+        self.assertGreater(ref.decal_normal_validate(self.snap, "normal-plane", wrong)["mapped"]["degrees"], 5.0)  # tm tilts by 5.8 degrees
+
+    def test_p1_the_command_line(self):
+        away = self.tmp / "away.pfm"
+        write_pfm(away, self.away_image())
+        out = self.tmp / "out"
+
+        def run(*argv):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return ref.main(["decal", str(self.snap), "--out", str(out), *argv])
+
+        self.assertEqual(run("--rig", "normal-plane"), 2)  # a normal rig without --normal
+        self.assertEqual(run("--rig", "normal-plane", "--normal"), 2)  # no --away
+        self.assertEqual(run("--rig", "footprint", "--normal", "--away", str(away)), 2)  # another rig
+        self.assertEqual(run("--rig", "normal-plane", "--normal", "--away", str(away)), 0)
+        self.assertTrue((out / "decal-normal.npz").is_file())
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertGreater(summary["roi_pixels"], 0)
+        self.assertEqual(summary["rig"], "normal-plane")
+
+
 # --- P4 the plans ----------------------------------------------------------------------------------------------------------------------
 BINARY, OUT = pathlib.Path("/fake/phosphor-binary"), pathlib.Path("/fake/out")
 BASE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --resolution 1280x720 "
