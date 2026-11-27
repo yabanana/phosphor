@@ -636,7 +636,15 @@ TEST_CASE("F16 33b G2: the compiled barriers of the particle draw") {
         if (hasLists && hasPool) listsAndPool = true;
     }
     CHECK(listsAndPool);
-    for (const rg::Barrier& b : here->barriers) CHECK((b.afterStages & (rg::StageFragment | rg::StageTile)) == 0);
+    // The depth the pass reads comes from a raster pass, so the planner's merged queue barrier legitimately has a Fragment producer for
+    // THAT resource: the rule (no fragment / tile producer for the particle resources) is checked on the barriers whose every resource
+    // is a particle resource, and the particle resources' producer ("Particle step") is a compute pass.
+    for (const rg::Barrier& b : here->barriers) {
+        bool onlyParticle = !b.resources.empty();
+        for (const u32 r : b.resources) onlyParticle = onlyParticle && (r == s.particleLists.resource || r == s.pool.resource);
+        if (onlyParticle) CHECK((b.afterStages & (rg::StageFragment | rg::StageTile)) == 0);
+    }
+    CHECK(g.passes()[static_cast<size_t>(passIndex(g, "Particle step"))].type == rg::PassType::Compute);
     for (const rg::PassBarriers& pb : c.barriers)
         for (const rg::Barrier& b : pb.barriers)
             CHECK(std::find(b.resources.begin(), b.resources.end(), s.drawn.resource) == b.resources.end());

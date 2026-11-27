@@ -64,8 +64,9 @@ struct ParticleGridArgs {
 /// The 2D grid of `n` drawn entries: groups = ceil(n / PARTICLE_GROUP), {min(groups, PARTICLE_GRID_X_MAX), ceil(groups /
 /// PARTICLE_GRID_X_MAX), 1}; n = 0 gives {0, 0, 1} (nothing is launched).  Shifts and masks only (no overflow for any u32 n).
 PARTICLE_DRAW_FN ParticleGridArgs particleGridArgs(u32 n) {
-    (void)n;
-    return ParticleGridArgs{0u, 0u, 0u}; // F16 ticket 33b: inert stub of the red commit
+    const u32 groups = (n >> PARTICLE_GROUP_SHIFT) + ((n & (PARTICLE_GROUP - 1u)) != 0u ? 1u : 0u);
+    const u32 rows   = (groups >> PARTICLE_GRID_X_SHIFT) + ((groups & (PARTICLE_GRID_X_MAX - 1u)) != 0u ? 1u : 0u);
+    return ParticleGridArgs{groups < PARTICLE_GRID_X_MAX ? groups : PARTICLE_GRID_X_MAX, rows, 1u};
 }
 
 PHOSPHOR_STATIC_ASSERT((1u << PARTICLE_GROUP_SHIFT) == PARTICLE_GROUP, "particle mesh group shift");

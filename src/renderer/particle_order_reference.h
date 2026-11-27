@@ -23,9 +23,8 @@ namespace phosphor {
 enum class ParticleOrderMode : u8 { None, Sorted, Identity };
 enum class ParticleOrderDirection : u8 { BackToFront, FrontToBack };
 
-/// R2 STAGING: Sorted only with an explicit `--particle-sort on`, Identity with `--particle-sort off`, None when not given.
-/// Body, exactly two statements (33b deletes the first):
-///   if (!o.particleSortGiven) return ParticleOrderMode::None; // F16 ticket 32 staging (R2)
+/// Owner decision E3 (ticket 33b removed ticket 32's R2 staging): Sorted with `--particle-sort on`, the default, and Identity with
+/// `--particle-sort off`; None is no longer returned.  Body, exactly one statement:
 ///   return o.particleSort ? ParticleOrderMode::Sorted : ParticleOrderMode::Identity;
 [[nodiscard]] ParticleOrderMode particleOrderMode(const LaunchOptions& o);
 

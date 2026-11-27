@@ -54,6 +54,9 @@ namespace phosphor {
 //   particles-image-dense   four alpha emitters, half extent (2, 1, 1), radius 1.6 m, opacity 0.35, colours
 //                           (3, 1, 0.5) / (0.5, 2, 1) / (1, 0.5, 4) / (2, 2, 2), seeds 31-34 (16 particles at step 120)
 //
+// Ticket 33b: `late=1` on either image rig (at most once): the same rig with the emitters created at frame 60
+// (ParticleRigSpec::createFrame = ImageLateFrame, frame-keyed: no step precedes it), the fixture of the key particles-image-late.
+//
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
 
 /// One emitter of a rig: the component and the transform of its entity.
@@ -158,6 +161,8 @@ public:
     static constexpr u32 PauseFrames = 30;
     /// Ticket 34: the frame at which particles-bounce-late creates its emitter.
     static constexpr u32 BounceLateFrame = 60;
+    /// F16 ticket 33b: the frame at which `particles-image-sparse/late=1` (and the dense twin) creates its emitters (the late image key).
+    static constexpr u32 ImageLateFrame = 60;
     static constexpr float Step = 1.0f / 60.0f;
 
 private:

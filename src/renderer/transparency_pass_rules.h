@@ -230,10 +230,13 @@ public:
     /// The pipelines were final at the last update.
     [[nodiscard]] bool ready() const { return ready_; }
     /// The passes are in this frame's graph: wanted && ready.
-    [[nodiscard]] bool present() const { return wanted_ && ready_; }
+    /// F16 ticket 33b: or particlesWanted() && ready (an emitter alone makes the pass present).
+    [[nodiscard]] bool present() const { return (wanted_ || particles_) && ready_; }
     /// +1 at every update that changes present(); starts at 0.  The graph-key member.
+    /// F16 ticket 33b: also +1 when particlesPresent() changes (the particle reads and the drawn counter enter or leave the graph).
     [[nodiscard]] u64 version() const { return version_; }
     /// Updates with wanted && !ready.
+    /// F16 ticket 33b: or particlesWanted() && !ready.
     [[nodiscard]] u64 deferredFrames() const { return deferred_; }
     /// Updates with present().
     [[nodiscard]] u64 presentFrames() const { return presentFrames_; }
@@ -248,10 +251,12 @@ public:
         if (held) ++heldFrames_;
     }
     [[nodiscard]] u64 heldFrames() const { return heldFrames_; }
-    /// F16 ticket 33b (inert stubs of the red commit).
-    [[nodiscard]] bool particlesWanted() const { return false; }
-    [[nodiscard]] bool particlesPresent() const { return false; }
-    [[nodiscard]] bool particleDrawEncoded() const { return false; }
+    /// F16 ticket 33b: the particle term of the presence set at the last update (effective && TransparencyFrameFacts::particleEmitters).
+    [[nodiscard]] bool particlesWanted() const { return particles_; }
+    /// F16 ticket 33b: the particle draw is part of this frame's pass (present and an emitter): its reads and the drawn counter are declared.
+    [[nodiscard]] bool particlesPresent() const { return present() && particles_; }
+    /// F16 ticket 33b: the particle draw is encoded this frame (particlesPresent and its pipeline final at the last updateParticleDraw).
+    [[nodiscard]] bool particleDrawEncoded() const { return particleDrawEncoded_; }
     /// F16 ticket 10: covered / overflow pixels of the last frame whose counters were read (0 and 0 for a frame without the
     /// pass) and the largest overflow count of the run.
     [[nodiscard]] u64 coveredPixelsLast() const { return coveredLast_; }
@@ -275,19 +280,26 @@ public:
 protected:
     void update(const TransparencyFrameFacts& facts) {
         const bool wasPresent = present();
+        const bool wasParticles = particlesPresent(); // F16 ticket 33b
         wanted_               = transparencyPassWanted(facts);
+        particles_            = facts.effective && facts.particleEmitters; // F16 ticket 33b: the presence set gains "emitter"
         ready_                = facts.pipelinesFinal;
-        if (wanted_ && !ready_) ++deferred_;
+        if ((wanted_ || particles_) && !ready_) ++deferred_; // F16 ticket 33b: an emitter waits for the pass's pipelines too
         if (present()) ++presentFrames_;
-        if (present() != wasPresent) ++version_;
+        if (present() != wasPresent || particlesPresent() != wasParticles) ++version_; // F16 ticket 33b: the particle reads move the graph
     }
     /// F16 ticket 09b: once per frame after update(): the draw is encoded when present and `drawReady`; a present frame
     /// without it counts one skipped draw.
     void updateDraw(bool drawReady) {
-        drawEncoded_ = present() && drawReady;
-        if (present() && !drawReady) ++skippedDraws_;
+        drawEncoded_ = present() && wanted_ && drawReady; // F16 ticket 33b: the surface draw needs the surface content (wanted)
+        if (present() && wanted_ && !drawReady) ++skippedDraws_;
     }
-    void updateParticleDraw(bool) {} // F16 ticket 33b (inert stub of the red commit)
+    /// F16 ticket 33b: once per frame after updateDraw(): the particle draw is encoded when particlesPresent() and `drawReady`; a frame
+    /// whose pass holds the particle draw but cannot encode it counts one skipped draw (transparency.deferred_draws, directive R20).
+    void updateParticleDraw(bool drawReady) {
+        particleDrawEncoded_ = particlesPresent() && drawReady;
+        if (particlesPresent() && !drawReady) ++skippedDraws_;
+    }
     /// F16 ticket 10: once per completed frame slot, in frame order.  `counted`: that frame recorded the pass (its counters
     /// were zeroed and bound); its two words become the last values, a frame without the pass gives 0 and 0; the maximum
     /// keeps the largest overflow count of the run.
@@ -306,6 +318,8 @@ private:
     bool drawEncoded_     = false;
     u64  skippedDraws_    = 0;
     u64  heldFrames_      = 0; // F16 ticket 22
+    bool particles_       = false; // F16 ticket 33b: the particle term of the last update
+    bool particleDrawEncoded_ = false; // F16 ticket 33b
     u64  coveredLast_     = 0; // F16 ticket 10
     u64  overflowLast_    = 0;
     u64  overflowMax_     = 0;
@@ -393,6 +407,12 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             // F16 ticket 10: the resolve fragment adds into the frame slot's counters; nothing in the frame reads them (the
             // CPU reads the slot after its frame completed), so no barrier follows.
             if (draw.counters.valid()) refs.counters = b.write(draw.counters, rg::Usage::ShaderWrite, rg::StageFragment);
+            // F16 ticket 33b: the particle draw (one indirect mesh draw after the surface draws, no object stage): its indirect arguments,
+            // its draw-order list and the pool are compute outputs read at Object|Mesh, never Vertex (CLAUDE.md F6, meshlet_layout.h); the
+            // drawn counter is written at the mesh stage and read only by the CPU after the frame (no barrier follows).
+            if (draw.particleLists.valid()) b.read(draw.particleLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
+            if (draw.particlePool.valid()) b.read(draw.particlePool, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
+            if (draw.particleDrawn.valid()) refs.particleDrawn = b.write(draw.particleDrawn, rg::Usage::ShaderWrite, rg::StageMesh);
             b.setProfileShaders("transparency_clear_rows,transparency_fullscreen_vs,transparency_resolve_fs");
             if (draw.frameLists.valid())
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
