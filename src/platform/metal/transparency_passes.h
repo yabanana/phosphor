@@ -88,6 +88,10 @@ public:
     /// F16 ticket 14a: the drawn pair's lit mesh AND indexed pipelines are final with objects and the dummies exist (final-only,
     /// R20; ticket 22 composes its readiness with it).
     [[nodiscard]] bool litReady() const;
+    /// F16 ticket 12 (--debug-oit-burst, run-constant, set once after construction): requestLit also requests the burst pipeline
+    /// (transparencyBurstMeshDesc of the frame's list bits), litMeshHandle() returns it and litReady() requires it final: the
+    /// transparent stream is drawn with the 16-float4-varying burst stages (decision 03's fixture).
+    void setBurst(bool on) { burst_ = on; }
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -142,6 +146,9 @@ private:
     MTL::GPUAddress                    litFrameAddress_  = 0;     // F16 ticket 14a: MR_FRAME of this frame's transparent draws
     MTL::GPUAddress                    litLightsAddress_ = 0;     // F16 ticket 14a: MR_LIGHTS of this frame's transparent draws
     std::vector<GPULight>              litLights_;                // F16 ticket 14a: the selected list (capacity kept)
+    bool                               burst_ = false;            // F16 ticket 12: --debug-oit-burst
+    pipe::PipelineHandle               burstMesh_ = pipe::INVALID_PIPELINE; // F16 ticket 12: the burst pipeline
+    u32                                burstBits_ = 0;            // F16 ticket 12: the list bits it was requested with
 };
 
 } // namespace phosphor

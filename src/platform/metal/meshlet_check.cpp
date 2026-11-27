@@ -76,6 +76,7 @@ MeshletCheckResult MeshletChecker::check(const MeshRenderer& mesh, const SceneRe
         in.transparentRange      = static_cast<const GPUMeshletDrawRange*>(tf.range->contents());
         in.transparentArgs       = static_cast<const u32*>(tf.args->contents());
         in.transparentCounters   = mesh.transparentCounters(slot);
+        in.transparentTriangleBudget = in.params.transparentTriangleBudget; // F16 ticket 12: the frame's budget
     }
     auto floats = [](const MTL::Buffer* buf) {
         return std::span<const float>(static_cast<const float*>(const_cast<MTL::Buffer*>(buf)->contents()), buf->length() / 4);

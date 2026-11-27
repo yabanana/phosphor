@@ -177,6 +177,7 @@ public:
         MTL::Buffer* groupSums = nullptr;  // groups x 5 x 4 B, MB_GROUP_SUMS of the new kernels
         MTL::Buffer* order = nullptr;      // F16 ticket 11: slot cap x 8 B, MB_T_ORDER ((key, slot) pairs); groupSums + 4 B (the slot total)
         MTL::Buffer* prefix = nullptr;     // F16 ticket 11: slot cap x 4 B, MB_T_PREFIX
+        MTL::Buffer* admitted = nullptr;   // F16 ticket 12: slot cap x 4 B, MB_T_ADMITTED (1 = drawn, 0 = skipped by the cap)
     };
     /// Requests the three kernels (constant 28) and allocates the lists; nothing unless the visibility path.  With `loading` the
     /// call waits for the final pipelines (the scene load); idempotent, also called at run time for a late blended material.
@@ -218,6 +219,10 @@ public:
     /// GPU address of this frame's transparent draw arguments (the object grid, TRANSPARENT_ARGS_WORDS u32); 0 unless
     /// transparentDrawReady().
     [[nodiscard]] MTL::GPUAddress transparentArgsAddress() const;
+    /// F16 ticket 12: sets TF_INDEXED_ADMITTED on `table` (13b's indexed table) to this frame's admission words (MB_T_ADMITTED, by
+    /// scene-store slot), which transparent_order_prefix wrote in "Meshlet candidates".  std::logic_error unless
+    /// transparentDrawReady() and the words exist (directive R20).
+    void bindTransparentAdmission(MTL4::ArgumentTable* table) const;
     /// The Hi-Z history after "Hi-Z final" (the pyramid of this frame's final opaque depth) with two-phase culling; invalid
     /// otherwise.
     [[nodiscard]] rg::TextureRef hizFinalRef() const { return twoPhase() ? hizHistoryRef_ : rg::TextureRef{}; }
@@ -228,6 +233,23 @@ public:
     void consumeTransparentOrder(u32 slot);
     /// Frames whose transparent list exceeded the sort limit (transparency.unsorted_frames_total).
     [[nodiscard]] u64 transparentUnsortedFrames() const { return transparentUnsortedFrames_; }
+
+    // --- F16 ticket 12: the counted 4 M triangle cap of the Transparency pass (decision 03) ---------------------------------
+    /// The structure-time particle pool capacity whose 2 triangles per particle are reserved out of the cap (ticket 33b calls it at
+    /// pool allocation; default 0).  The budget written on the frames that run the list is transparentTriangleBudget(capacity).
+    void setParticleCapacity(u32 capacity) { particleCapacity_ = capacity; }
+    [[nodiscard]] u32 particleCapacity() const { return particleCapacity_; }
+    /// The cap counters of one completed frame (GPUTransparentCounters::trianglesDrawn, trianglesCapped, instancesCapped).
+    struct TransparentCap {
+        u32 trianglesDrawn = 0, trianglesCapped = 0, instancesCapped = 0;
+    };
+    /// The slot's frame has completed (Engine::onSceneCounters, right after consumeTransparentOrder): when that frame ran the
+    /// transparent kernels, its cap counters become transparentCapLast() and a frame with a skipped instance counts once.
+    void consumeTransparentCap(u32 slot);
+    /// The counters of the last completed frame that ran the list (transparency.triangles_last, capped_triangles, capped_instances).
+    [[nodiscard]] TransparentCap transparentCapLast() const { return tCapLast_; }
+    /// Completed frames with at least one instance skipped by the cap (transparency.capped_frames_total).
+    [[nodiscard]] u64 transparentCappedFrames() const { return transparentCappedFrames_; }
 
 private:
     void ensureCapacity(u64 capacity, u32 slotCount);
@@ -321,6 +343,11 @@ private:
     std::array<bool, METAL_FRAMES_IN_FLIGHT> tOrderPending_{};
     u64 transparentUnsortedFrames_ = 0;
     bool tOrderThreadsWarned_ = false; // F16 ticket 11: the one-time warning of an order kernel below 1024 threads
+    // F16 ticket 12: the particle reservation, the slots whose recorded frame ran the list (cap counters to read), the last counters.
+    u32 particleCapacity_ = 0;
+    std::array<bool, METAL_FRAMES_IN_FLIGHT> tCapPending_{};
+    TransparentCap tCapLast_{};
+    u64 transparentCappedFrames_ = 0;
 };
 
 } // namespace phosphor

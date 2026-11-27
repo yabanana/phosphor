@@ -56,6 +56,13 @@ void TransparencyPasses::requestLit(bool loading, u32 featureUnion) {
         pipelines_.waitReady(pair->mesh);
         pipelines_.waitReady(pair->indexed);
     }
+    // F16 ticket 12 (--debug-oit-burst, run-constant): the burst pipeline of the frame's list bits, requested with the caller's loading
+    // flag and waited for at the load like the pair (decision 11 R7); final-only (an explicit imageblock: no flexible fallback).
+    if (burst_ && (burstMesh_ == pipe::INVALID_PIPELINE || burstBits_ != listBits_)) {
+        burstMesh_ = pipelines_.request(transparencyBurstMeshDesc(listBits_), loading);
+        burstBits_ = listBits_;
+    }
+    if (burst_ && loading) pipelines_.waitReady(burstMesh_);
 }
 
 const TransparencyPasses::LitPipelines* TransparencyPasses::litPipelines() const {
@@ -65,6 +72,7 @@ const TransparencyPasses::LitPipelines* TransparencyPasses::litPipelines() const
 }
 
 pipe::PipelineHandle TransparencyPasses::litMeshHandle() const {
+    if (burst_) return burstMesh_; // F16 ticket 12: --debug-oit-burst draws the transparent stream with the burst pipeline
     const LitPipelines* pair = litPipelines();
     return pair != nullptr ? pair->mesh : pipe::INVALID_PIPELINE;
 }
@@ -77,6 +85,8 @@ pipe::PipelineHandle TransparencyPasses::litIndexedHandle() const {
 bool TransparencyPasses::litReady() const {
     const LitPipelines* pair = litPipelines();
     if (pair == nullptr || !litZeros_ || !litColour_ || !litDepth_) return false;
+    // F16 ticket 12 (--debug-oit-burst): the burst pipeline replaces the lit mesh pipeline of the transparent stream; final-only too.
+    if (burst_ && !(pipelines_.isFinal(burstMesh_) && pipelines_.render(burstMesh_) != nullptr)) return false;
     return pipelines_.isFinal(pair->mesh) && pipelines_.render(pair->mesh) != nullptr && pipelines_.isFinal(pair->indexed) &&
            pipelines_.render(pair->indexed) != nullptr;
 }

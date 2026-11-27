@@ -1381,9 +1381,9 @@ TEST_CASE("F16 12 P4: the module binds the admission words and switches to the b
     const std::string header = codeOf("src/platform/metal/transparency_passes.h");
     CHECK(moduleHostOk(passes, lit, header));
     // Canaries.
-    CHECK_FALSE(moduleHostOk(damage(passes, "mesh_->bindTransparentAdmission(indexedTable_);",
-                                    "enc->setArgumentTable(rasterTable_,MTL::RenderStageFragment);mesh_->bindTransparentAdmission(indexedTable_);"),
-                             lit, header));
+    const std::string admission = "mesh_->bindTransparentAdmission(indexedTable_);";
+    const std::string rebind    = "enc->setArgumentTable(rasterTable_,MTL::RenderStageFragment);";
+    CHECK_FALSE(moduleHostOk(replaceOnce(damage(passes, admission, ""), rebind, rebind + admission), lit, header));
     CHECK_FALSE(moduleHostOk(passes, damage(lit, "if(burst_)returnburstMesh_;", ""), header));
     CHECK_FALSE(moduleHostOk(passes, damage(lit, "transparencyBurstMeshDesc(listBits_),loading)", "transparencyBurstMeshDesc(listBits_),false)"), header));
 }

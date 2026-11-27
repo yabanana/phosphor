@@ -163,6 +163,7 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
                             const device GPUVertex* vertices       [[buffer(1)]],
                             const device GPUInstance* instances    [[buffer(2)]],
                             const device GPUMaterial* materials    [[buffer(3)]],
+                            const device uint* admitted            [[buffer(8)]], // F16 ticket 12: TF_INDEXED_ADMITTED
                             const device uint* visible             [[buffer(6)]])
 {
     // vertex_id includes the draw's base vertex and instance_id includes the
@@ -189,6 +190,10 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
     // Every vertex of an instance that is NOT transparent lands on one point outside the clip volume (x > w): its triangles
     // are rejected before rasterisation (the inverse of 13a's opaque skip).
     if (!candidateTransparent(materials[gi.materialIndex].flags, kTransparency))
+        out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
+    // F16 ticket 12: so does every vertex of a transparent instance the counted cap skipped this frame (its admission word, by
+    // scene-store slot, is 0), so the cap also holds when the transparent instances are drawn indexed.
+    else if (admitted[visible[instanceId]] == 0u)
         out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
     return out;
 }
