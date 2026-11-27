@@ -77,6 +77,28 @@ bool MeshRenderer::transparentKernelsReady() const {
     return true;
 }
 
+void MeshRenderer::prewarmTransparentKernels(u32 listBits) {
+    if (kTCandCount_ == pipe::INVALID_PIPELINE || listBits == 0u || listBits == tKernelBits_ || listBits == tPrewarmBits_) return;
+    const std::array<const char*, 6> names{KERNEL_MESHLET_TCAND_COUNT,    KERNEL_MESHLET_TCAND_SCAN,
+                                           KERNEL_MESHLET_TCAND_WRITE,    KERNEL_TRANSPARENT_ORDER_SORT,
+                                           KERNEL_TRANSPARENT_ORDER_PREFIX, KERNEL_TRANSPARENT_ORDER_WRITE};
+    for (size_t i = 0; i < names.size(); ++i) tPrewarm_[i] = pipelines_.request(transparentCandidateKernelDesc(names[i], listBits));
+    tPrewarmBits_ = listBits;
+}
+
+bool MeshRenderer::transparentKernelsReadyFor(u32 listBits) const {
+    if (listBits == tKernelBits_) return transparentKernelsReady();
+    if (listBits == 0u || listBits != tPrewarmBits_ || !tCandTable_) return false;
+    for (size_t i = 0; i < tPrewarm_.size(); ++i) {
+        const pipe::PipelineHandle h = tPrewarm_[i];
+        if (h == pipe::INVALID_PIPELINE || !pipelines_.isFinal(h)) return false;
+        const MTL::ComputePipelineState* state = pipelines_.compute(h);
+        const NS::UInteger need = i < 3 ? NS::UInteger{MESHLET_SCAN_GROUP} : NS::UInteger{TRANSPARENT_ORDER_THREADS};
+        if (!state || state->maxTotalThreadsPerThreadgroup() < need) return false;
+    }
+    return true;
+}
+
 void MeshRenderer::ensureTransparentFrames() {
     if (capacity_ == 0 || !frames_[0].candidates) return; // the base lists define the sizes: nothing to size before them
     if (tCapacity_ == capacity_ && tSlotCap_ == slotCap_ && tFrames_[0].candidates) return;

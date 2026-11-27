@@ -50,6 +50,10 @@ public:
     void setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits);
     /// The last prepareFrame chose the twin.
     [[nodiscard]] bool transparentOverflowServed() const;
+    /// F16 ticket 22: requests (never serves) the skip twin of the last served pipeline with `listBits` (the gate bits of a held edit).
+    void prewarmTransparentOverflow(u32 listBits);
+    /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
+    [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
     /// --debug-lobe-guide: reads back the slot's guide and DI surfaces (frame complete) and compares them with the CPU
     /// reconstruction; prints the LOBE-GUIDE line; false = FAIL.
     /// With --debug-lobe-guide-dump FILE also FILE.surfaces: the frame's DI surfaces (F16 ticket 38a).

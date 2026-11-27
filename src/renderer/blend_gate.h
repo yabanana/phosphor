@@ -1,0 +1,88 @@
+#pragma once
+// ---------------------------------------------------------------------------
+// F16 ticket 22 -- the BLEND gate of the run-time activation (directive R7, decision 11) and its counters.  SceneStore holds the gate
+// (ticket 06's hook, setBlendGate); the engine sets it before every per-frame sync from the readiness below, composed by the OIT lane
+// (src/app/engine_f16_oit.cpp) from the modules that own the pipelines: a held BLEND edit is applied only by a sync whose readiness is
+// complete, so its first frame binds final pipelines only (directive R20).  Portable: no Metal or Apple header.
+// ---------------------------------------------------------------------------
+#include "core/types.h"
+
+#include <cstdio>
+#include <string>
+
+namespace phosphor {
+
+/// Readiness of the pipelines a held BLEND edit needs, for the frame's gate bits (transparentGateBits, renderer/transparent_list.h)
+/// and the scene's feature union.  Every member defaults to false; the lane reports an absent owner as true.
+struct TransparencyReadiness {
+    bool pass              = false; // TransparencyPasses::passReady(): 09a's clear, resolve and composite and the argument tables
+    bool lit               = false; // TransparencyPasses::litReadyFor(union, bits): 14a's lit mesh and indexed pair and its dummies
+    bool kernels           = false; // MeshRenderer::transparentKernelsReadyFor(bits): 08's candidate and 11's order kernels
+    bool overflowFallback  = false; // VisibilityRenderer::transparentOverflowReadyFor(bits) (13a's skip twin)
+    bool overflowReceivers = false; // ShadowPasses::transparentOverflowReadyFor(bits) (true without a shadow module)
+    bool overflowMaterials = false; // DirectLightingPasses::transparentOverflowReadyFor(bits) (true without a DI module)
+    bool coverageSun       = false; // ShadowPasses::coverageSunPrewarmed(): 18a's full-payload RT sun kernel is final (true without one)
+    bool coverageMap       = false; // ShadowPasses::coverageMapReady() && coverageMapPrewarmed(): 18b's transmittance-map pipelines
+                                    // are final (true without a shadow module or off the cascaded path)
+};
+
+/// Ticket 22's transparencyReady(): every member is true.
+[[nodiscard]] inline bool transparencyReady(const TransparencyReadiness& r) {
+    return r.pass && r.lit && r.kernels && r.overflowFallback && r.overflowReceivers && r.overflowMaterials && r.coverageSun &&
+           r.coverageMap;
+}
+
+/// The gate of one sync: closed without the Transparency module (--transparency off, the forward path: ticket 06's whole-run rule),
+/// open under the control --debug-transparency-corrupt blend-gate-off (ticket 03), otherwise transparencyReady(r).
+[[nodiscard]] inline bool blendGateOpen(bool module, bool gateOffControl, const TransparencyReadiness& r) {
+    return module && (gateOffControl || transparencyReady(r));
+}
+
+/// The run's gate counters (the TRANSPARENCY-GATE line).  The held frames are TransparencyPassState::heldFrames().
+struct BlendGateCounters {
+    u64 applies               = 0; // syncs that applied held edits: gate open, a held edit before the sync, none after it
+    u64 appliedAbsentFrames   = 0; // frames with an applied blended instance while the Transparency pass is absent (R20)
+    u64 uncoveredBlendFrames  = 0; // frames with an applied blended instance while ShadowPasses::coverageSunReady() is false
+    u64 activationAllocations = 0; // the sum of the TRANSPARENCY-ACTIVATION lines: whole-frame GPU allocations of the marked frames
+
+    /// After each per-frame sync.
+    void sync(bool gateOpen, u32 heldBefore, u32 heldAfter) {
+        if (gateOpen && heldBefore > 0u && heldAfter == 0u) ++applies;
+    }
+    /// Once per frame, after TransparencyPasses::prepareFrame.
+    void frame(u32 blendedInstances, bool passPresent, bool coverageSunReady) {
+        if (blendedInstances == 0u) return;
+        if (!passPresent) ++appliedAbsentFrames;
+        if (!coverageSunReady) ++uncoveredBlendFrames;
+    }
+};
+
+/// Whether the end-of-run line is printed: a held frame, any counter, or the gate-off control (whose line is its evidence).
+[[nodiscard]] inline bool blendGateLineWanted(const BlendGateCounters& c, u64 heldFrames, bool gateOffControl) {
+    return gateOffControl || heldFrames > 0u || c.applies > 0u || c.appliedAbsentFrames > 0u || c.uncoveredBlendFrames > 0u ||
+           c.activationAllocations > 0u;
+}
+
+/// "TRANSPARENCY-GATE held-frames H | applies A | applied-absent-frames X | uncovered-blend-frames U | activation-allocations N"
+[[nodiscard]] inline std::string blendGateLine(const BlendGateCounters& c, u64 heldFrames) {
+    char buf[256] = {};
+    std::snprintf(buf, sizeof(buf),
+                  "TRANSPARENCY-GATE held-frames %llu | applies %llu | applied-absent-frames %llu | uncovered-blend-frames %llu | "
+                  "activation-allocations %llu",
+                  static_cast<unsigned long long>(heldFrames), static_cast<unsigned long long>(c.applies),
+                  static_cast<unsigned long long>(c.appliedAbsentFrames), static_cast<unsigned long long>(c.uncoveredBlendFrames),
+                  static_cast<unsigned long long>(c.activationAllocations));
+    return buf;
+}
+
+/// "TRANSPARENCY-ACTIVATION frame F | allocations N | measured 0|1": F = the 0-based index of the marked frame among ALL produced
+/// frames (Engine::presentedFrames_ while it was produced, warm-up included), N = the GPU allocations from that frame's
+/// beginF16BlendSync to the next one (or to the end of the run), measured = Engine::measuring() on that frame.
+[[nodiscard]] inline std::string activationLine(u64 frame, u64 allocations, bool measured) {
+    char buf[160] = {};
+    std::snprintf(buf, sizeof(buf), "TRANSPARENCY-ACTIVATION frame %llu | allocations %llu | measured %u",
+                  static_cast<unsigned long long>(frame), static_cast<unsigned long long>(allocations), measured ? 1u : 0u);
+    return buf;
+}
+
+} // namespace phosphor

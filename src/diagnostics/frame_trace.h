@@ -36,6 +36,7 @@ enum FrameFlags : u32 {
     FrameGraphCompile  = 1u << 2, // render graph recompiled
     FramePipelineSwap  = 1u << 3, // the pipeline cache swapped objects at frame start
     FrameFallbackDraw  = 1u << 4, // some pass drew with a fallback pipeline
+    FrameHeldBlend     = 1u << 5, // F16 ticket 22: a BLEND edit was held by the gate at the end of this frame's sync
 };
 
 struct FrameRecord {

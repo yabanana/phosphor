@@ -649,12 +649,12 @@ const std::vector<RefuseRow>& refusals() {
         {"capture opaque without visibility", {"--capture-linear-signal", "opaque", "--capture-linear", "c.pfm", "--frames", "4"}, {}},
         {"capture opaque-depth without visibility", {"--capture-linear-signal", "opaque-depth", "--capture-linear", "c.pfm", "--frames", "4"}, {}},
         // The material-toggle rule (ticket 04): a transparency-bench scenario without a toggle target (oit-planes-4) is refused, the
-        // message names both options; the four toggle rigs (activation-toggle, ...) are added by 22, 24, 27b and 38c, so until then
-        // the scenario itself is unknown (the launcher's message names --material-scenario).
+        // message names both options; the toggle rigs (activation-toggle, ...) take the option only with a toggle target, so a static
+        // reference such as activation-toggle/state=opaque is refused the same way.
         {"material-toggle-every with a rig that has no toggle target", {"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "oit-planes-4"},
          {"--material-toggle-every", "--material-scenario"}},
-        {"material-toggle-every with activation-toggle (22 declares it)",
-         {"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "activation-toggle"}, {"--material-scenario"}},
+        {"material-toggle-every with activation-toggle/state=opaque (a static reference, no toggle target)",
+         {"--bench", "2", "--material-toggle-every", "20", "--material-scenario", "activation-toggle/state=opaque"}, {"--material-toggle-every", "--material-scenario"}},
     };
     return table;
 }

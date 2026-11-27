@@ -92,6 +92,14 @@ public:
     /// (transparencyBurstMeshDesc of the frame's list bits), litMeshHandle() returns it and litReady() requires it final: the
     /// transparent stream is drawn with the 16-float4-varying burst stages (decision 03's fixture).
     void setBurst(bool on) { burst_ = on; }
+    /// F16 ticket 22: requests (never selects) the lit pair of (`featureUnion & MATERIAL_FEATURES_ALL`, `listBits`), the gate bits of
+    /// a held BLEND edit, once per pair (it joins lit_: requestLit finds it once the bits are applied), and under ticket 12's
+    /// --debug-oit-burst the burst pipeline of `listBits`.  Nothing before the first requestLit (the dummies are its) or for 0.
+    void prewarmLit(u32 featureUnion, u32 listBits);
+    /// F16 ticket 22: the lit pair of (`featureUnion & MATERIAL_FEATURES_ALL`, `listBits`) is final with objects, the dummies exist
+    /// and, under --debug-oit-burst, the burst pipeline of `listBits` is final with an object (the gate's readiness; litReady() is
+    /// the drawn pair's).
+    [[nodiscard]] bool litReadyFor(u32 featureUnion, u32 listBits) const;
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -149,6 +157,8 @@ private:
     bool                               burst_ = false;            // F16 ticket 12: --debug-oit-burst
     pipe::PipelineHandle               burstMesh_ = pipe::INVALID_PIPELINE; // F16 ticket 12: the burst pipeline
     u32                                burstBits_ = 0;            // F16 ticket 12: the list bits it was requested with
+    pipe::PipelineHandle               burstPrewarm_ = pipe::INVALID_PIPELINE; // F16 ticket 22: the burst pipeline of burstPrewarmBits_
+    u32                                burstPrewarmBits_ = 0;    // F16 ticket 22: 0 = none prewarmed
 };
 
 } // namespace phosphor

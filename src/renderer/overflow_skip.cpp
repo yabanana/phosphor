@@ -76,11 +76,15 @@ MeshletCheckResult withOverflowSkipCheck(MeshletCheckResult r, const OverflowSki
 }
 
 pipe::PipelineHandle OverflowSkipPipelines::twinOf(OverflowSkipCache& cache, pipe::PipelineHandle base) {
-    const u64 key = (u64{listBits_} << 32) | u64{base};
+    return twinFor(cache, base, listBits_);
+}
+
+pipe::PipelineHandle OverflowSkipPipelines::twinFor(OverflowSkipCache& cache, pipe::PipelineHandle base, u32 listBits) {
+    const u64 key = (u64{listBits} << 32) | u64{base};
     const auto known = twins_.find(key);
     if (known != twins_.end()) return known->second;
     const pipe::PipelineDesc desc = cache.descriptor(base);
-    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(desc, listBits_);
+    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(desc, listBits);
     if (!twin && !unknownWarned_) {
         LOG_WARN("%s: no overflow-skip twin for the vertex stage %s", pass_, desc.functions[0].c_str());
         unknownWarned_ = true;
@@ -104,6 +108,7 @@ void OverflowSkipPipelines::request(OverflowSkipCache& cache, pipe::PipelineHand
 }
 
 pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe::PipelineHandle base) {
+    lastBase_ = base; // F16 ticket 22: readyFor / prewarm
     served_   = false;
     lastTwin_ = armed_ && !control_ && base != pipe::INVALID_PIPELINE ? twinOf(cache, base) : pipe::INVALID_PIPELINE;
     const bool valid = lastTwin_ != pipe::INVALID_PIPELINE;
@@ -129,6 +134,18 @@ pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe
 bool OverflowSkipPipelines::ready(const OverflowSkipCache& cache) const {
     const bool valid = lastTwin_ != pipe::INVALID_PIPELINE;
     return overflowSkipReady(control_, valid, valid && cache.isFinal(lastTwin_));
+}
+
+void OverflowSkipPipelines::prewarm(OverflowSkipCache& cache, u32 listBits) {
+    if (!armed_ || control_ || listBits == 0u || lastBase_ == pipe::INVALID_PIPELINE) return;
+    twinFor(cache, lastBase_, listBits); // requested and cached in twins_, never served here
+}
+
+bool OverflowSkipPipelines::readyFor(const OverflowSkipCache& cache, u32 listBits) const {
+    if (control_) return true;
+    if (lastBase_ == pipe::INVALID_PIPELINE) return false;
+    const auto known = twins_.find((u64{listBits} << 32) | u64{lastBase_});
+    return known != twins_.end() && known->second != pipe::INVALID_PIPELINE && cache.isFinal(known->second);
 }
 
 } // namespace phosphor

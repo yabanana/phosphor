@@ -1329,7 +1329,8 @@ void Engine::switchTestBench(TestBenchType type) {
     // F5.1: full build of the persistent scene, uploaded through staging.
     store_->clear();
     // F16 ticket 06 (R7): the BLEND gate is closed for the whole run with --transparency off and on the legacy forward path (bit 4 never
-    // reaches the GPU there); otherwise open until ticket 22 replaces the open case by its readiness wiring.
+    // reaches the GPU there); otherwise open for the build (ticket 22: build-time materials are applied and prewarmed, a declared scene never
+    // defers) and set before every later sync from the readiness of what a held edit needs (beginF16BlendSync).
     store_->setBlendGate(options_.visibility && options_.transparency);
     store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
     store_->sync(*ecs_, *gpuScene_);
@@ -1597,6 +1598,7 @@ bool Engine::frame(float dt) {
     if (checkScene && options_.debugGpuSceneCorrupt == SceneCorruption::Touch) corruptUntrackedTransform(*ecs_);
     {
         PH_ZONE("Scene sync");
+        beginF16BlendSync(); // F16 ticket 22 (directive R7): the BLEND gate of this sync, from the readiness of the pipelines a held edit needs
         store_->sync(*ecs_, *gpuScene_);
         extractLights(*ecs_, lights_);
         syncF16Particles(dt); // F16 ticket 31a: before ecs_->endFrame (the emitter table reads the ECS change lists)

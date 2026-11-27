@@ -143,4 +143,40 @@ void TransparencyPasses::releaseLit() {
     litDepth_  = nullptr;
 }
 
+// --- F16 ticket 22: the gate's prewarm and readiness of a (union, bits) pair other than the drawn one ---
+
+void TransparencyPasses::prewarmLit(u32 featureUnion, u32 listBits) {
+    if (!litZeros_ || listBits == 0u) return;
+    // Ticket 12 (--debug-oit-burst): the burst pipeline replaces the lit mesh pipeline of the transparent stream, for the gate bits too.
+    if (burst_ && listBits != burstBits_ && listBits != burstPrewarmBits_) {
+        burstPrewarm_     = pipelines_.request(transparencyBurstMeshDesc(listBits));
+        burstPrewarmBits_ = listBits;
+    }
+    const u32 mask = featureUnion & MATERIAL_FEATURES_ALL;
+    for (const LitPipelines& known : lit_)
+        if (known.mask == mask && known.bits == listBits) return;
+    LitPipelines pair;
+    pair.mask    = mask;
+    pair.bits    = listBits;
+    pair.mesh    = pipelines_.request(transparencyLitMeshDesc(mask, listBits));
+    pair.indexed = pipelines_.request(transparencyLitIndexedDesc(mask, listBits));
+    lit_.push_back(pair);
+}
+
+bool TransparencyPasses::litReadyFor(u32 featureUnion, u32 listBits) const {
+    if (!litZeros_ || !litColour_ || !litDepth_) return false;
+    if (burst_) { // ticket 12: the burst pipeline of these bits, final-only like the pair (requestLit's handle or the prewarmed one)
+        pipe::PipelineHandle burst = pipe::INVALID_PIPELINE;
+        if (listBits == burstBits_) burst = burstMesh_;
+        else if (listBits == burstPrewarmBits_) burst = burstPrewarm_;
+        if (burst == pipe::INVALID_PIPELINE || !pipelines_.isFinal(burst) || pipelines_.render(burst) == nullptr) return false;
+    }
+    const u32 mask = featureUnion & MATERIAL_FEATURES_ALL;
+    for (const LitPipelines& known : lit_)
+        if (known.mask == mask && known.bits == listBits)
+            return pipelines_.isFinal(known.mesh) && pipelines_.render(known.mesh) != nullptr && pipelines_.isFinal(known.indexed) &&
+                   pipelines_.render(known.indexed) != nullptr;
+    return false;
+}
+
 } // namespace phosphor

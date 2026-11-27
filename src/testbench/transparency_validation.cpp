@@ -73,6 +73,7 @@ struct Parsed {
     u32 latticeQuads = 0; // F16 ticket 11: the N of /n=N (0 = the 64 generated quads)
     bool mirror = false;  // F16 ticket 24: /mirror=1 on route-glass and route-twin-blend
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
+    std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -87,6 +88,13 @@ std::string_view routeStable(std::string_view base) {
 std::string_view litStable(std::string_view base) {
     for (const std::string_view name : kLit)
         if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 22: the stable view of an activation-toggle state, empty for anything else.
+std::string_view stableState(std::string_view v) {
+    for (const std::string_view name : {std::string_view("opaque"), std::string_view("blend"), std::string_view("absent")})
+        if (name == v) return name;
     return {};
 }
 
@@ -187,6 +195,25 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (base == TransparencyValidation::ActivationToggle || base == TransparencyValidation::TinyQuad) {
+        // F16 ticket 22: at most ONE field: declared=1 and state=opaque|blend|absent (activation-toggle), bg=1 (tiny-quad).
+        const bool toggle = base == TransparencyValidation::ActivationToggle;
+        out.activation    = toggle ? TransparencyValidation::ActivationToggle : TransparencyValidation::TinyQuad;
+        out.base          = out.activation;
+        if (slash == std::string_view::npos) {
+            out.ok = true;
+            return out;
+        }
+        const std::string_view field = scenario.substr(slash + 1);
+        if (toggle && field == "declared=1") out.declared = true;
+        else if (toggle && field.rfind("state=", 0) == 0) {
+            out.state = stableState(field.substr(6));
+            if (out.state.empty()) return out;
+        } else if (!toggle && field == "bg=1") out.bg = true;
+        else return out;
+        out.ok = true;
+        return out;
+    }
     if (std::find(kAll.begin(), kAll.end(), base) == kAll.end()) return out;
     for (std::string_view name : kAll)
         if (name == base) out.base = name; // the stable view
@@ -232,6 +259,8 @@ std::string_view stableBase(std::string_view base) {
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
     if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
+    if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
+    if (base == TransparencyValidation::TinyQuad) return TransparencyValidation::TinyQuad;
     for (std::string_view name : kAll)
         if (name == base) return name;
     return kAll[0];
@@ -386,6 +415,13 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.partialBursts = p.bg || p.partial == PartialVariant::NoBursts ? 0u : p.partial == PartialVariant::Over ? BurstCount + 1u : BurstCount;
         s.partialFar    = !p.bg && p.partial != PartialVariant::NoFar;
         s.partialNear   = !p.bg;
+    }
+    if (!p.activation.empty()) { // F16 ticket 22
+        s.activation = p.activation;
+        s.declared   = p.declared;
+        s.state      = p.state;
+        s.bg         = p.bg;
+        if (p.activation == ActivationToggle && p.state.empty()) s.toggleTarget = ActivationToggleTarget;
     }
     if (p.light) {
         MaterialPointLight light;
@@ -570,7 +606,8 @@ glm::vec3 TransparencyValidation::backdropColour(u32 column, u32 row) {
 }
 
 void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!blended_.empty() || !backdrop_.empty() || !route_.empty() || !lit_.empty() || occluder_ != INVALID_ENTITY || light_ != INVALID_ENTITY)
+    if (!blended_.empty() || !backdrop_.empty() || !route_.empty() || !lit_.empty() || occluder_ != INVALID_ENTITY || light_ != INVALID_ENTITY ||
+        !spheres_.empty() || pane_ != INVALID_ENTITY || quad_ != INVALID_ENTITY || sun_ != INVALID_ENTITY)
         throw std::logic_error("Transparency fixture already set up");
     textures.createDefaultTextures(); // idempotent; the materials reference none of them
     const TransparencyScenarioSpec s = spec(scenario_);
@@ -738,6 +775,62 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         }
         return;
     }
+    if (!s.activation.empty()) {
+        // F16 ticket 22: the activation rigs.  20 opaque lit spheres (row 0..3, column 0..4), the declared unused BLEND material, the pane
+        // (an entity material that update() flips) or the tiny quad, then the sun (a light entity takes no SceneStore slot).
+        const MeshData sphereMesh = ProceduralMeshes::generateSphere(ActivationSphereRadius, ActivationSphereSlices, ActivationSphereStacks);
+        const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+        const u32 sphereMaterial = addLitMaterial(scene, "activation-sphere", glm::vec3(ActivationSphereBase), 1.0f, 0.0f, ActivationSphereRoughness, false);
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        spheres_.reserve(static_cast<size_t>(ActivationColumns) * ActivationRows);
+        for (u32 row = 0; row < ActivationRows; ++row)
+            for (u32 column = 0; column < ActivationColumns; ++column) {
+                const EntityID e = ecs.createEntity();
+                TransformComponent transform;
+                transform.position = {ActivationGridX0 + float(column) * ActivationSpacing, ActivationGridY0 + float(row) * ActivationSpacing, ActivationSphereZ};
+                transform.rotation = identity;
+                transform.scale    = glm::vec3(1.0f);
+                transform.updateMatrix();
+                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                MeshInstanceComponent mi;
+                mi.meshHandle    = sphere;
+                mi.materialIndex = sphereMaterial;
+                mi.setVisible(true);
+                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+                mi.setStatic(true);
+                ecs.addComponent(e, MeshInstanceComponent(mi));
+                spheres_.push_back(e);
+            }
+        if (s.declared)
+            addLitMaterial(scene, "activation-declared", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, 0.0f,
+                           ActivationPaneRoughness, true); // never referenced
+        if (s.activation == ActivationToggle && s.state != "absent") {
+            pane_ = instance({0.0f, ActivationCameraY, 0.0f}, identity, {ActivationPaneWidth, ActivationPaneHeight, 1.0f}, 0);
+            MaterialComponent material;
+            material.baseColorFactor = glm::vec4(ActivationPaneR, ActivationPaneG, ActivationPaneB, ActivationPaneAlpha);
+            material.metallicFactor  = 0.0f;
+            material.roughnessFactor = ActivationPaneRoughness;
+            material.doubleSided     = false;
+            material.blend           = s.state == "blend";
+            material.extension       = nullptr;
+            ecs.addComponent(pane_, std::move(material));
+        }
+        if (s.activation == TinyQuad && !s.bg) {
+            const u32 quadMaterial = addLibraryMaterial(scene, "tiny-quad", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, false, true);
+            quad_ = instance({0.0f, ActivationCameraY, 0.0f}, identity, {TinyQuadSize, TinyQuadSize, 1.0f}, quadMaterial);
+        }
+        sun_ = ecs.createEntity();
+        TransformComponent sunTransform;
+        sunTransform.rotation = orientLight(glm::vec3(ActivationSunX, ActivationSunY, ActivationSunZ));
+        sunTransform.updateMatrix();
+        ecs.addComponent(sun_, TransformComponent(sunTransform));
+        LightComponent sun;
+        sun.type      = LightType::Directional;
+        sun.color     = glm::vec3(1.0f);
+        sun.intensity = ActivationSunIrradiance;
+        ecs.addComponent(sun_, LightComponent(sun));
+        return;
+    }
     // Opaque backdrop: 44 x 24 cells of 0.4 m centred on (0, 1) at z = -3, two checker colours (unlit; lit with /light=1).
     const u32 materialA = addLibraryMaterial(scene, "oit-backdrop-a", backdropColour(0, 0), 1.0f, s.light, false);
     const u32 materialB = addLibraryMaterial(scene, "oit-backdrop-b", backdropColour(1, 0), 1.0f, s.light, false);
@@ -841,6 +934,14 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
 }
 
 void TransparencyValidation::update(float, ECS& ecs) {
+    // F16 ticket 22: activation-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
+    if (toggleEvery_ != 0 && pane_ != INVALID_ENTITY) {
+        if (++updates_ % toggleEvery_ != 0) return;
+        MaterialComponent& m = ecs.getComponent<MaterialComponent>(pane_); // mutable access marks the change
+        m.blend              = !m.blend;
+        toggleEvent_         = true;
+        return;
+    }
     // F16 ticket 24: route-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
     if (toggleEvery_ == 0 || route_.empty() || spec(scenario_).route != RouteToggle) return;
     if (++updates_ % toggleEvery_ != 0) return;
@@ -858,6 +959,12 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     lit_.clear();
     if (occluder_ != INVALID_ENTITY) ecs.destroyEntity(occluder_);
     if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
+    for (EntityID e : spheres_) ecs.destroyEntity(e); // F16 ticket 22
+    spheres_.clear();
+    if (pane_ != INVALID_ENTITY) ecs.destroyEntity(pane_);
+    if (quad_ != INVALID_ENTITY) ecs.destroyEntity(quad_);
+    if (sun_ != INVALID_ENTITY) ecs.destroyEntity(sun_);
+    pane_ = quad_ = sun_ = INVALID_ENTITY;
     blended_.clear();
     backdrop_.clear();
     listing_.clear();
@@ -865,6 +972,7 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
 }
 
 CameraSetup TransparencyValidation::getDefaultCamera() const {
+    if (!spec(scenario_).activation.empty()) return {{0.0f, ActivationCameraY, ActivationCameraZ}, {0.0f, ActivationCameraY, 0.0f}, ActivationCameraZ, false}; // F16 ticket 22
     if (const TransparencyScenarioSpec::Lit lit = spec(scenario_).lit; lit != TransparencyScenarioSpec::Lit::None) { // F16 ticket 14a
         if (lit == TransparencyScenarioSpec::Lit::Grid) return {{0.0f, LitGridCameraY, LitGridCameraZ}, {0.0f, LitGridCameraY, 0.0f}, LitGridCameraZ, false};
         return {{0.0f, LitPaneY, LitPaneCameraZ}, {0.0f, LitPaneY, 0.0f}, LitPaneCameraZ, false};

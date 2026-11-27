@@ -1617,6 +1617,17 @@ bool SceneStore::routedToRasterTransport(u32 index) const {
     return index < impl_->materials_.size() && impl_->routed(impl_->materials_[index]);
 }
 bool SceneStore::transmissionRouteAll() const { return impl_->routingEnabled_ && impl_->routeAll_; }
+u32 SceneStore::pendingRasterTransportInstances() const {
+    if (impl_->heldCount_ == 0u || !impl_->routingEnabled_) return 0;
+    u32 n = 0;
+    for (size_t i = 0; i < impl_->heldBlend_.size(); ++i) {
+        if (!impl_->heldBlend_[i] || impl_->materialUses_[i] == 0u) continue;
+        GPUMaterial applied = impl_->materials_[i];
+        applied.flags |= MATERIAL_FLAG_BLEND;
+        if (!impl_->routed(impl_->materials_[i]) && impl_->routed(applied)) n += impl_->materialUses_[i];
+    }
+    return n;
+}
 bool SceneStore::textureTransformInUse() const { return impl_->ttCount_ > 0; }
 bool SceneStore::vertexColorInUse() const { return impl_->vertexColors_; }
 u32 SceneStore::featureUnion() const {

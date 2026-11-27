@@ -141,13 +141,15 @@ struct TransparencyFrameFacts {
     u32  rasterTransportInstances = 0; // F16 ticket 24: SceneStore::rasterTransportInstances()
     bool listRuns         = false;
     bool pipelinesFinal   = false;
+    bool forcePresent     = false; // F16 ticket 22: --debug-transparency-corrupt always-present (the absence control): wanted without content
 };
 
 /// The content rule: the pass is wanted when effective, a blended instance is applied and the transparent list runs (a frame whose list
 /// does not run keeps the blended instances in the opaque list).  Later content kinds OR their own terms here: ticket 24's
-/// presence set gains the raster-transport instance (SceneStore::rasterTransportInstances()).
+/// presence set gains the raster-transport instance (SceneStore::rasterTransportInstances()).  F16 ticket 22: forcePresent (the
+/// always-present control) makes it wanted without content.
 [[nodiscard]] inline bool transparencyPassWanted(const TransparencyFrameFacts& f) {
-    return f.effective && (f.blendedInstances > 0 || f.rasterTransportInstances > 0) && f.listRuns;
+    return f.effective && (f.forcePresent || ((f.blendedInstances > 0 || f.rasterTransportInstances > 0) && f.listRuns));
 }
 
 /// Sizes and switches of one frame's parameter word.
@@ -228,6 +230,12 @@ public:
     /// F16 ticket 09b: present frames whose transparent draw was skipped because it could not be encoded (R20: never a
     /// fallback); ticket 22 adds the frames of held BLEND edits to the reported total.
     [[nodiscard]] u64 skippedDraws() const { return skippedDraws_; }
+    /// F16 ticket 22: once per frame after the per-frame sync, `held` = SceneStore::heldBlendMaterialCount() > 0 (a BLEND edit held by
+    /// the gate); the held frames join the skipped draws in transparency.deferred_draws (03's field, directive R7).
+    void noteHeldFrame(bool held) {
+        if (held) ++heldFrames_;
+    }
+    [[nodiscard]] u64 heldFrames() const { return heldFrames_; }
     /// F16 ticket 10: covered / overflow pixels of the last frame whose counters were read (0 and 0 for a frame without the
     /// pass) and the largest overflow count of the run.
     [[nodiscard]] u64 coveredPixelsLast() const { return coveredLast_; }
@@ -237,7 +245,7 @@ public:
     void fill(TransparencyReport& t) const {
         t.passPresent         = present();
         t.deferredFramesTotal = deferred_;
-        t.deferredDraws       = skippedDraws_; // F16 ticket 09b (22 adds the held frames)
+        t.deferredDraws       = skippedDraws_ + heldFrames_; // F16 ticket 09b's skipped draws + ticket 22's held frames (R7)
         t.coveredPixelsLast   = coveredLast_;  // F16 ticket 10: the resolve's counters
         t.overflowPixelsLast  = overflowLast_;
         t.overflowPixelsMax   = overflowMax_;
@@ -280,6 +288,7 @@ private:
     u64  presentFrames_   = 0;
     bool drawEncoded_     = false;
     u64  skippedDraws_    = 0;
+    u64  heldFrames_      = 0; // F16 ticket 22
     u64  coveredLast_     = 0; // F16 ticket 10
     u64  overflowLast_    = 0;
     u64  overflowMax_     = 0;

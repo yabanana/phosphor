@@ -67,9 +67,9 @@ struct F16ArgReader {
 /// `decal-mask-behind`, `decal-mask-appear`, `cost-decals` and `cost-decals/bg=1`.
 [[nodiscard]] bool isDecalBenchScenario(std::string_view scenario);
 
-/// Whether `--material-toggle-every` is accepted for a transparency-bench scenario (ticket 04): only for a name of the literal list
-/// `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle` whose spec declares a toggle target
-/// (`TransparencyValidation::toggleTarget`).
+/// Whether `--material-toggle-every` is accepted for a transparency-bench scenario (ticket 04): only for a scenario whose base name (the
+/// text before the first `/`) is one of the literal list `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle` and
+/// whose spec declares a toggle target (`TransparencyValidation::toggleTarget`).
 [[nodiscard]] bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget);
 
 } // namespace phosphor

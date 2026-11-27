@@ -10,8 +10,10 @@
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/shadow_passes.h"
+#include "platform/metal/temporal_worker.h"
 #include "platform/metal/transparency_passes.h"
 #include "platform/metal/visibility_renderer.h"
+#include "renderer/blend_gate.h"
 #include "renderer/meshlet_check.h"
 #include "renderer/oit_layout.h"
 #include "renderer/overflow_skip.h"
@@ -66,6 +68,13 @@ void Engine::addF16OitPasses(u32 width, u32 height) {
 }
 
 bool Engine::finishF16Oit() {
+    flushF16ActivationFrame(); // F16 ticket 22: the last marked frame's allocations (no later beginF16BlendSync reads them)
+    // F16 ticket 22: the gate's counters (only when the gate held, applied or counted something, or under the gate-off control).
+    if (transparency_ && blendGateLineWanted(f16Gate_, transparency_->heldFrames(),
+                                             options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF)) {
+        std::printf("%s\n", blendGateLine(f16Gate_, transparency_->heldFrames()).c_str());
+        std::fflush(stdout);
+    }
     if (!imageblockProbe_) return true;
     const ImageblockProbePass::Result r = imageblockProbe_->verify();
     const u64 presented = presentedFrames_;
@@ -93,8 +102,10 @@ void Engine::loadF16TransparentList() {
     if (transparentKernelsWanted(facts)) mesh_->requestTransparentKernels(true);
     if (transparentKernelsWanted(facts)) mesh_->retargetTransparentKernels(transparentListBits(facts), true); // F16 ticket 24: the kernels of the scene's list bits, waited for
     if (transparency_) transparency_->setListBits(transparentListBits(facts)); // F16 ticket 24: before requestAll / requestLit (14a: the lit pair carries the bits)
-    if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestAll(true); // F16 ticket 09a: prewarm, a declared scene never defers (decision 11, R7)
+    if (transparency_ && (transparentKernelsWanted(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) transparency_->requestAll(true); // F16 ticket 09a: prewarm, a declared scene never defers (decision 11, R7); ticket 22: the always-present control requests 09a's three
     if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->featureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7)
+    if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageSun(true); // F16 ticket 22: the full-payload RT sun kernel of blended casters, waited for (item 5a)
+    if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageMap(true); // F16 ticket 22: 18b's transmittance-map pipelines, waited for (item 5b)
 }
 
 bool Engine::prepareF16TransparentList() {
@@ -102,24 +113,34 @@ bool Engine::prepareF16TransparentList() {
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     if (transparentKernelsWanted(facts)) { // a material that becomes blended at run time (22 drives the gate)
         const u64 before = mesh_->transparentAllocations();
+        const u64 allocationsBefore = context_->memory().allocationCount(); // F16 ticket 22: did the lane's requests allocate (the frame is listed)
         mesh_->requestTransparentKernels(false);
         mesh_->retargetTransparentKernels(transparentListBits(facts), false); // F16 ticket 24
+        if (facts.heldBlendMaterials > 0u) mesh_->prewarmTransparentKernels(transparentGateBits(facts)); // F16 ticket 22: the kernels of the gate bits of a held edit (never swapped in)
         if (mesh_->transparentAllocations() != before && measuring()) ++sceneSamples_.structureChanges;
+        noteF16ActivationAllocations(allocationsBefore, false); // F16 ticket 22 (08 counted the structure change above)
     }
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
 }
 
 void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     if (!transparency_) return;
+    noteF16BlendSync(); // F16 ticket 22: the held frame and the apply of this frame's sync
     const TransparentListFacts list = transparentListFacts(options_.visibility, options_.transparency, *store_);
     // A material that becomes blended at run time requests on its first frame (planner decision 2; 22 drives the gate).
+    const u64 allocationsBefore = context_->memory().allocationCount(); // F16 ticket 22
     transparency_->setListBits(transparentListBits(list)); // F16 ticket 24
     if (transparentKernelsWanted(list)) transparency_->requestAll(false);
     if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->featureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair
+    if (list.heldBlendMaterials > 0u) transparency_->prewarmLit(store_->featureUnion(), transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit
+    if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageSun(false); // F16 ticket 22: the full-payload RT sun kernel (item 5a), requested once
+    if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageMap(false); // F16 ticket 22: 18b's transmittance-map pipelines (item 5b), requested once
+    noteF16ActivationAllocations(allocationsBefore, true); // F16 ticket 22: 10's counters and 14a's dummies at the first activation
     TransparencyFrameFacts facts;
     facts.effective = options_.visibility && options_.transparency;
     facts.blendedInstances = store_->blendedInstanceCount();
     facts.rasterTransportInstances = list.rasterTransportInstances; // F16 ticket 24: the presence set gains the routed instances
+    facts.forcePresent = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT; // F16 ticket 22: the absence control
     // Ticket 08's list this frame (since ticket 09b it runs on product frames too: the pass follows the product list).
     facts.listRuns = mesh_ && mesh_->transparentListEnabled();
     TransparencyFrameParams params;
@@ -153,6 +174,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     const bool control = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
     const bool fallbackServed = visibility_ && visibility_->transparentOverflowServed();
     transparency_->setIndexedOverflowAllowed(transparencyIndexedOverflowAllowed(skip, control, fallbackServed));
+    noteF16TransparencyFrame(); // F16 ticket 22: the apply record and the per-frame gate counters
 }
 
 void Engine::addF16TransparencyPasses() {
@@ -190,6 +212,97 @@ void Engine::consumeF16Transparency(u32 slot) {
     if (transparency_) transparency_->consume(slot);
 }
 
+bool Engine::f16BlendGateOpen() const {
+    // F16 ticket 22 (directive R7): a held BLEND edit is applied only when every pipeline its frames bind is final, for the gate
+    // bits (the bits once the held edits apply) and the scene's feature union.  13a's overflow-opaque control serves the base
+    // pipelines by design: its passes are ready.
+    const bool overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
+    TransparencyReadiness r;
+    if (transparency_ && mesh_) {
+        const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
+        const u32 bits = transparentGateBits(facts);
+        const u32 featureUnion = store_->featureUnion();
+        r.pass              = transparency_->passReady();
+        r.lit               = transparency_->litReadyFor(featureUnion, bits);
+        r.kernels           = mesh_->transparentKernelsReadyFor(bits);
+        r.overflowFallback  = overflowControl || !visibility_ || visibility_->transparentOverflowReadyFor(bits);
+        r.overflowReceivers = overflowControl || !shadows_ || shadows_->transparentOverflowReadyFor(bits);
+        r.overflowMaterials = overflowControl || !directLighting_ || directLighting_->transparentOverflowReadyFor(bits);
+        r.coverageSun       = !shadows_ || shadows_->coverageSunPrewarmed();
+        r.coverageMap       = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
+    }
+    return blendGateOpen(transparency_ != nullptr, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r);
+}
+
+void Engine::beginF16BlendSync() {
+    // F16 ticket 22: right before the per-frame SceneStore::sync (after PipelineCache::beginFrame made this frame's compiles visible).
+    flushF16ActivationFrame(); // the previous frame's whole-frame allocations, its graph compile included, when the lane marked it
+    f16GateOpen_   = f16BlendGateOpen();
+    f16HeldBefore_ = store_->heldBlendMaterialCount();
+    store_->setBlendGate(f16GateOpen_);
+}
+
+void Engine::noteF16BlendSync() {
+    // F16 ticket 22: a frame whose sync ends with a held edit is a held frame (transparency.deferred_draws, FrameHeldBlend).
+    const u32 held = store_->heldBlendMaterialCount();
+    transparency_->noteHeldFrame(held > 0u);
+    if (held > 0u) {
+        frameFlags_ |= FrameHeldBlend;
+        markF16ActivationFrame();
+    }
+    f16Gate_.sync(f16GateOpen_, f16HeldBefore_, held);
+}
+
+void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {
+    // F16 ticket 22 (decision 11): the lane's run-time requests allocated (08's lists, 10's counters, 14a's dummies): this frame is
+    // listed with its whole-frame allocations (flushF16ActivationFrame); `structureChange` also counts a measured structure change.
+    if (context_->memory().allocationCount() == before) return;
+    markF16ActivationFrame();
+    if (structureChange && measuring()) ++sceneSamples_.structureChanges;
+}
+
+void Engine::markF16ActivationFrame() {
+    // F16 ticket 22: the frame being produced is listed at the next beginF16BlendSync (or at the end of the run).
+    f16Activated_ = true;
+    if (f16ActivationPending_) return;
+    f16ActivationPending_  = true;
+    f16ActivationFrame_    = presentedFrames_;
+    f16ActivationMeasured_ = measuring();
+}
+
+void Engine::flushF16ActivationFrame() {
+    // F16 ticket 22 (decision 11, orchestrator decision): the GPU allocations from the marked frame's beginF16BlendSync to now --
+    // the rest of its sync and prepare, its graph compile (transient heap growth) and encode, and the next frame up to its sync --
+    // listed when non-zero and counted; the report's own sum (gpu_allocations, engine.cpp:883-884) is the same expression.
+    const u64 now = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
+    if (f16ActivationPending_ && now != f16FrameAllocations_) {
+        f16Gate_.activationAllocations += now - f16FrameAllocations_;
+        std::printf("%s\n", activationLine(f16ActivationFrame_, now - f16FrameAllocations_, f16ActivationMeasured_).c_str());
+        std::fflush(stdout);
+    }
+    f16ActivationPending_ = false;
+    f16FrameAllocations_  = now;
+}
+
+void Engine::noteF16TransparencyFrame() {
+    // F16 ticket 22: a presence change without a bench toggle event in this frame (the frame the gate applies a held edit) is recorded
+    // like the toggle (fromBench == toBench, FrameBenchSwitch), so analyzeHitches covers the frames after it (the SWITCH line).
+    const u64 version = transparency_->version();
+    if (version != f16TransparencyVersion_ && measuring() && !pendingSwitch_ && f16Activated_) {
+        frameFlags_ |= FrameBenchSwitch;
+        SwitchRecord apply;
+        apply.frame     = static_cast<u32>(samples_.size()); // the frame being produced
+        apply.fromBench = static_cast<u32>(currentBench_);
+        apply.toBench   = static_cast<u32>(currentBench_);
+        pendingSwitch_  = apply; // completed after the frame (the load times stay 0)
+    }
+    // A presence change after the run's first marked frame (a held edit, or lane requests that allocated) is listed too: the apply
+    // frame's graph recompile; a scene that never edits BLEND at run time and allocates nothing in the lane is never listed.
+    if (version != f16TransparencyVersion_ && f16Activated_) markF16ActivationFrame();
+    f16TransparencyVersion_ = version;
+    f16Gate_.frame(store_->blendedInstanceCount(), transparency_->present(), !shadows_ || shadows_->coverageSunReady());
+}
+
 void Engine::loadF16OverflowSkip() {
     if (!mesh_ || !visibility_ || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE) return;
     if (!transparentKernelsWanted(transparentListFacts(options_.visibility, options_.transparency, *store_))) return;
@@ -210,6 +323,12 @@ void Engine::prepareF16OverflowSkip() {
         visibility_->requestTransparentOverflow(false, bits); // a material that becomes blended at run time (22 drives the gate)
         if (shadows_) shadows_->requestTransparentOverflow(false, bits);
         if (directLighting_) directLighting_->requestTransparentOverflow(false, bits);
+        if (facts.heldBlendMaterials > 0u) { // F16 ticket 22: the twins of the gate bits of a held edit (never served here)
+            const u32 gate = transparentGateBits(facts);
+            visibility_->prewarmTransparentOverflow(gate);
+            if (shadows_) shadows_->prewarmTransparentOverflow(gate);
+            if (directLighting_) directLighting_->prewarmTransparentOverflow(gate);
+        }
     }
     const bool skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets); // F16 ticket 13b: the operand is deleted (the skip runs whenever the list ran)
     visibility_->setTransparentOverflowSkip(skip, control, wanted, bits);

@@ -190,6 +190,13 @@ public:
     [[nodiscard]] u32 transparentSlotBits(u32 slot) const { return tSlotBits_[slot]; }
     /// The three kernels are final, runnable with 1024 threads, and their table exists.
     [[nodiscard]] bool transparentKernelsReady() const;
+    /// F16 ticket 22: requests (never swaps in) the six list kernels with `listBits` (the gate bits of a held BLEND edit that becomes
+    /// routed), so the retarget that follows the applied edit finds them final.  A no-op before the first request, for 0 and for the
+    /// bits already requested or prewarmed.
+    void prewarmTransparentKernels(u32 listBits);
+    /// F16 ticket 22: the six kernels of `listBits` are final, runnable with their thread counts, and the table exists: the current
+    /// handles when `listBits` is the bits they were requested with (transparentKernelsReady), the prewarmed ones otherwise.
+    [[nodiscard]] bool transparentKernelsReadyFor(u32 listBits) const;
     /// This frame runs the transparent kernels (FrameParams::transparentList and transparentKernelsReady()).
     [[nodiscard]] bool transparentListEnabled() const { return frame_.transparentList; }
     /// The frame slot ran the transparent kernels (for the self-check readback).
@@ -332,6 +339,8 @@ private:
     std::array<bool, METAL_FRAMES_IN_FLIGHT> tSlotEnabled_{};
     u32 tKernelBits_ = TRANSPARENCY_BLEND; // F16 ticket 24: the bits of kTCand*_ / kTOrder*_
     std::array<u32, METAL_FRAMES_IN_FLIGHT> tSlotBits_{}; // F16 ticket 24
+    std::array<pipe::PipelineHandle, 6> tPrewarm_{}; // F16 ticket 22: the six kernels of tPrewarmBits_ (read only while tPrewarmBits_ != 0)
+    u32 tPrewarmBits_ = 0; // F16 ticket 22: 0 = nothing prewarmed
     u64 tCapacity_ = 0;
     u32 tSlotCap_ = 0;
     u64 transparentListVersion_ = 0, transparentAllocations_ = 0, transparentDeferredFrames_ = 0;
