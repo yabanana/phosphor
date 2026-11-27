@@ -17,8 +17,10 @@
 #include "rendergraph/render_graph.h"
 
 #include <array>
+#include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -111,6 +113,12 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return pipe::forward::servedDesc(d, transparencyLitMask(featureUnion)); // F16 ticket 14b: lobes, then the two markers
 }
 
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitRtDesc(pipe::PipelineDesc lit, const char*) { return lit; }
+
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitRtMeshDesc(u32, u32 = TRANSPARENCY_BLEND) { return pipe::PipelineDesc{}; }
+
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitRtIndexedDesc(u32, u32 = TRANSPARENCY_BLEND) { return pipe::PipelineDesc{}; }
+
 /// F16 ticket 12 (--debug-oit-burst; decision 03's 16-varying geometry): the transparent stream with the burst stages of
 /// shaders/transparency_burst.metal -- 09b's object stage, transparency_mesh_burst (transparency_mesh plus twelve float4 outputs)
 /// and transparency_burst_fs (09b's unlit row insertion that keeps them live) -- with 09b's meshlet limits, the accumulation output,
@@ -181,6 +189,9 @@ struct TransparencyFrameParams {
     const FrameConstants* sceneConstants = nullptr; // SceneRenderer::frameConstantsData(): the record uploaded at the address below
     u64   sceneConstantsAddress = 0;           // SceneRenderer::frameConstantsAddress()
     u64   sceneLightsAddress    = 0;           // SceneRenderer::lightsAddress()
+    // F16 ticket 15a: the sun ray of the RT pair (TransparencyPasses::sunRay()) and the shadow module's parameters (TF_SHADOW).
+    bool  sunRay = false;                      // TRANSPARENCY_PARAM_SUN_RT in transparencyLitParams
+    u64   shadowParamsAddress = 0;             // ShadowPasses::readResources().params, 0 without a shadow module
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -363,6 +374,9 @@ struct TransparencyDrawRefs {
     rg::BufferRef particlePool;
     rg::BufferRef particleLists;
     rg::BufferRef particleDrawn;
+    /// F16 ticket 15a: the RT pair's trace reads (AccelerationStructures::declareTraceReads at StageFragment: the TLAS, every BLAS,
+    /// the scene data, the vertex / index / mesh tables), declared in the "Transparency" pass; empty declares nothing.
+    std::function<void(rg::PassBuilder&)> traceReads;
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),
