@@ -50,6 +50,9 @@ namespace {
 
 // ---- helpers --------------------------------------------------------------------------------------------------------------------
 
+// The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
+std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
+
 DecalMat4 matrixOf(const glm::mat4& m) {
     DecalMat4 out{};
     std::memcpy(out.m, glm::value_ptr(m), sizeof(out.m));
@@ -171,8 +174,7 @@ struct Rig {
 // ---- T1 (red): maths --------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 41 T1: decalInverseAffine agrees with the double inverse and decalComposeRows is the composition") {
-    const u32 seed = 41;
-    std::mt19937 rng(seed);
+    std::mt19937 rng = seededRng(41);
     u32 badRows = 0, badDet = 0, badCompose = 0;
     for (u32 n = 0; n < 2000u; ++n) {
         const DecalMat4 m = matrixOf(randomTrs(rng, 0.2f, 3.0f, 10.0f, true));
@@ -222,8 +224,7 @@ TEST_CASE("F16 41 T1: decalInverseAffine agrees with the double inverse and deca
 // ---- T2 (red): decalResolveRow ------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 41 T2: decalResolveRow composes the instance world matrix and rejects an invalid or singular instance") {
-    const u32 seed = 42;
-    std::mt19937 rng(seed);
+    std::mt19937 rng = seededRng(42);
     u32 bad = 0, badWords = 0, badRejected = 0;
     for (u32 n = 0; n < 200u; ++n) {
         const glm::mat4 world = randomTrs(rng, 0.6f, 1.8f, 2.0f, true);
@@ -311,8 +312,7 @@ TEST_CASE("F16 41 T3: decalSlotMask removes the attached rows of other slots and
     CHECK(sameMask(decalSlotMask(rows.data(), 2, atBound, 7u, true), 0b100u, 0u));
 
     // Random equivalence with the test's own filter, and with the application of a copy whose foreign rows lost their channels.
-    const u32 seed = 41;
-    std::mt19937 rng(seed);
+    std::mt19937 rng = seededRng(41);
     std::uniform_int_distribution<u32> countOf(0u, DECAL_MAX), slotOf(0u, 3u), word(0u, 0xFFFFFFFFu);
     std::uniform_real_distribution<float> unit(0.05f, 1.0f), offset(-1.0f, 1.0f);
     std::bernoulli_distribution half(0.5);
@@ -622,8 +622,7 @@ TEST_CASE("F16 41 T12: decalFrameBlock sets bit 2 for the slot test and keeps th
 // ---- T13 (a): the twin and the check ------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 41 T13a: decalResolveRowsOnCpu and checkDecalRows on synthetic rows") {
-    const u32 seed = 43;
-    std::mt19937 rng(seed);
+    std::mt19937 rng = seededRng(43);
     std::array<GPUInstance, 2> instances{};
     std::array<float, 32> worlds{};
     for (size_t k = 0; k < 2; ++k) {
@@ -740,6 +739,7 @@ TEST_CASE("F16 41 T6: the overlap order is (sortOrder, entity id), independent o
                                               {"decal-order-o5", {2, 0, 1}},
                                               {"decal-order-o6", {1, 0, 2}}}};
     std::vector<std::unique_ptr<Rig>> rigs;
+    rigs.reserve(variants.size());
     for (const Variant& v : variants) rigs.push_back(std::make_unique<Rig>(v.name));
     for (size_t k = 0; k < variants.size(); ++k) {
         const Rig& rig = *rigs[k];
@@ -889,7 +889,7 @@ u32 validCount(const SceneStore& store) {
 }
 
 std::vector<float> worldsAt(const SceneStore& store, double seconds) {
-    std::array<float, SCENE_MOTION_CLASSES * 2> sinCos{};
+    std::array<float, size_t{SCENE_MOTION_CLASSES} * 2u> sinCos{};
     motionSinCosTable(seconds, sinCos.data());
     std::vector<float> worlds;
     referenceWorlds(store, sinCos.data(), worlds);
@@ -985,9 +985,10 @@ TEST_CASE("F16 41 T9: the resolved row follows the panel over 128 frames") {
         REQUIRE(rig.table.rows.size() == 1);
         const u32 panelSlot = rig.store.slotOf(rig.bench.attachTarget());
         const std::vector<float> at128 = worldsAt(rig.store, 128.0 / 60.0);
-        CHECK(std::fabs(at128[16 * panelSlot + 12] - (-0.1075247f)) <= 2e-6f);
-        CHECK(std::fabs(at128[16 * panelSlot + 13] - 0.3f) <= 2e-6f);
-        CHECK(std::fabs(at128[16 * panelSlot + 14] - e.z) <= 2e-6f);
+        const size_t panelBase = size_t{16} * panelSlot;
+        CHECK(std::fabs(at128[panelBase + 12] - (-0.1075247f)) <= 2e-6f);
+        CHECK(std::fabs(at128[panelBase + 13] - 0.3f) <= 2e-6f);
+        CHECK(std::fabs(at128[panelBase + 14] - e.z) <= 2e-6f);
 
         u32 bad = 0;
         for (u32 f = 0; f < 128u; ++f) {
@@ -1000,7 +1001,7 @@ TEST_CASE("F16 41 T9: the resolved row follows the panel over 128 frames") {
                     for (const float y : {0.3f, 0.54f})
                         if (!inside(glm::vec3(x, y, z))) ++bad;
             if (inside(glm::vec3(0.0f))) ++bad; // the floor origin
-            const glm::mat4 panelWorld = glm::make_mat4(&worlds[16 * panelSlot]);
+            const glm::mat4 panelWorld = glm::make_mat4(&worlds[panelBase]);
             if (!inside(glm::vec3(panelWorld * glm::vec4(0.35f, 0.0f, 0.0f, 1.0f)))) ++bad;
             if (inside(glm::vec3(panelWorld * glm::vec4(0.45f, 0.0f, 0.0f, 1.0f)))) ++bad;
         }
@@ -1017,7 +1018,8 @@ TEST_CASE("F16 41 T13b: the twin of decal-attached puts the panel centre at the 
     std::array<GPUDecal, 1> resolved{};
     REQUIRE(rig.table.rows.size() == 1);
     CHECK(decalResolveRowsOnCpu(rig.table.rows, rig.store.instances(), worlds, resolved) == 0u);
-    const DecalVec3 centre = decalLocal(resolved[0], DecalVec3{worlds[16 * panelSlot + 12], worlds[16 * panelSlot + 13], worlds[16 * panelSlot + 14]});
+    const size_t panelBase = size_t{16} * panelSlot;
+    const DecalVec3 centre = decalLocal(resolved[0], DecalVec3{worlds[panelBase + 12], worlds[panelBase + 13], worlds[panelBase + 14]});
     CHECK(std::fabs(centre.x) <= 1e-5f);
     CHECK(std::fabs(centre.y) <= 1e-5f);
     CHECK(std::fabs(centre.z) <= 1e-5f);
