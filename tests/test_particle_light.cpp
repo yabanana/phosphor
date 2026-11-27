@@ -1097,8 +1097,7 @@ bool modulePinsOk(const std::string& code) {
                               "t->setAddress(pools[frameSource^1u]->gpuAddress(),PL_POOL);", "t->setAddress(state->gpuAddress(),PL_STATE);",
                               "t->setAddress(litRecords->gpuAddress(),PL_LIT);", "lightConsumer->bind(t,PL_TLAS,PL_IFT);",
                               "encoder->setArgumentTable(t);", "encoder->setComputePipelineState(lightState);",
-                              "encoder->dispatchThreadgroups(MTL::Size::Make((capacity+PARTICLE_LIGHT_GROUP-1u)/PARTICLE_LIGHT_GROUP,1,1),"
-                              "MTL::Size::Make(PARTICLE_LIGHT_GROUP,1,1));"}))
+                              "encoder->dispatchThreadgroups(MTL::Size::Make((capacity+PARTICLE_LIGHT_GROUP-1u)/PARTICLE_LIGHT_GROUP,1,1),MTL::Size::Make(PARTICLE_LIGHT_GROUP,1,1));"}))
         return false;
     return eachOnce(code, {"lightPlain=pipelines.request(particleLightKernelDesc(false));",
                            "lightTraced=pipelines.request(particleLightKernelDesc(true));",
@@ -1107,8 +1106,7 @@ bool modulePinsOk(const std::string& code) {
                            "b.lit=m.graphLit&&m.litRecords?m.litRecords->gpuAddress():0;",
                            "if(graphLit&&checkLit)encoder->copyFromBuffer(litRecords,0,checkLit,0,static_cast<u64>(copied)*sizeof(GPUParticleLit));",
                            "(void)writeParticleLitDump(dumpDirectory,",
-                           "voidParticlePasses::setLightingFrame(std::span<constGPULight>lights,conststd::array<float,3>&environment,u32slotCapacity)"
-                           "{if(!impl_->lit)return;impl_->lightLights.assign(lights.begin(),lights.end());"});
+                           "voidParticlePasses::setLightingFrame(std::span<constGPULight>lights,conststd::array<float,3>&environment,u32slotCapacity){if(!impl_->lit)return;impl_->lightLights.assign(lights.begin(),lights.end());"});
 }
 } // namespace
 
