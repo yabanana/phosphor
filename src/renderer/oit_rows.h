@@ -4,8 +4,8 @@
 // off on both sides (PHOSPHOR_FP_STRICT).  A row is (premultiplied colour r, g, b; transmittance t; reverse-Z depth z), row
 // 0 nearest; z = +0 is an empty row (colour 0, t 1).  Insertion front to back by z: a fragment whose z EQUALS a stored row's
 // goes in front of it (decision 02 answer 1, R57); with the four rows occupied the two farthest of the five merge (colour
-// near + t_near * far, transmittance t_near * t_far, the nearer depth).  Ticket 10 adds the overflow mark (the sign bit of
-// z3) and reads |z| in the comparisons.
+// near + t_near * far, transmittance t_near * t_far, the nearer depth).  F16 ticket 10: a merge whose carried row is not the
+// empty row (a real overflow) sets the overflow mark, the sign bit of z3; the mark is sticky and every comparison reads |z|.
 #include "renderer/fp_strict.h"
 #include "renderer/gpu_types.h"
 
@@ -54,9 +54,11 @@ PHOSPHOR_OIT_ROWS_FN bool oitInFront(float z, float rowZ) {
     return z >= rowZ;
 }
 
-/// F16 ticket 10: a stored depth without the overflow mark, |z|.
+/// F16 ticket 10: a stored depth without the overflow mark, |z|.  Only z3 carries the mark (a negative depth: fragment
+/// depths are > 0 under the reverse-Z infinite projection and the empty row is +0, so the sign bit is free); -0 stays -0.
 PHOSPHOR_OIT_ROWS_FN float oitRowDepth(float z) {
-    return z;
+    PHOSPHOR_FP_STRICT
+    return z < 0.0f ? -z : z;
 }
 
 /// The farther row composited under the nearer one: colour near + t_near * far, transmittance t_near * t_far, the nearer
@@ -70,8 +72,14 @@ PHOSPHOR_OIT_ROWS_FN OitRow oitMergeRows(OitRow nearer, OitRow farther) {
 /// Inserts fragment f into the rows: an unrolled compare-and-shift over the four rows (at each row the nearer of the carried
 /// row and the stored row stays, the other is carried on), then the carried row (the farthest of the five; the empty row
 /// when a row was free) merges into row 3.
+/// F16 ticket 10: the compare-and-shift and the merge read |z3|; a merge whose carried row is not the empty row
+/// (carry.z != 0: the four rows were occupied, a real overflow) marks the pixel, and a marked pixel stays marked whichever
+/// row moves into row 3 (z3 leaves negative).  Colours, transmittances and |z| are those of the unmarked insertion, bit
+/// for bit.
 PHOSPHOR_OIT_ROWS_FN OitRows oitInsert(OitRows rows, OitRow f) {
     PHOSPHOR_FP_STRICT
+    const bool marked = rows.r3.z < 0.0f;
+    rows.r3.z = oitRowDepth(rows.r3.z);
     OitRows out = rows;
     OitRow carry = f;
     const bool in0 = oitInFront(carry.z, rows.r0.z);
@@ -86,7 +94,9 @@ PHOSPHOR_OIT_ROWS_FN OitRows oitInsert(OitRows rows, OitRow f) {
     const bool in3 = oitInFront(carry.z, rows.r3.z);
     out.r3 = in3 ? carry : rows.r3;
     carry = in3 ? rows.r3 : carry;
+    const bool overflow = carry.z != 0.0f;
     out.r3 = oitMergeRows(out.r3, carry);
+    out.r3.z = (marked || overflow) ? -out.r3.z : out.r3.z;
     return out;
 }
 

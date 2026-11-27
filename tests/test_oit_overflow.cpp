@@ -800,7 +800,7 @@ TEST_CASE("F16 10 O4: OIT-4 on the absorber rig in its three orders") {
     const std::array<const char*, 3> rigs = {"oit-absorbers", "oit-absorbers/order=sorted", "oit-absorbers/order=front"};
     for (const char* rig : rigs) {
         const RigPreview p = previewRig(rig, 1u, 8u, true);
-        MESSAGE("O4 " << rig << ": covered " << p.covered << ", marked " << p.marked << ", rows-minus-one " << p.rowsMinusOne << ", ROI "
+        MESSAGE("O4 " << std::string(rig) << ": covered " << p.covered << ", marked " << p.marked << ", rows-minus-one " << p.rowsMinusOne << ", ROI "
                       << p.roiPixels << ", p99 " << p.engine.p99 << ", max " << p.engine.maxE << ", control p99 " << p.control.p99
                       << ", control max " << p.control.maxE);
         CHECK(p.covered == 744960u);
@@ -816,7 +816,7 @@ TEST_CASE("F16 10 O5: OIT-5 on the quad rig sorted and front, and the unsorted a
     const std::array<const char*, 2> rigs = {"oit-quads/order=sorted", "oit-quads/order=front"};
     for (const char* rig : rigs) {
         const RigPreview p = previewRig(rig, 5u, 64u, false);
-        MESSAGE("O5 " << rig << ": covered " << p.covered << ", marked " << p.marked << ", rows-minus-one " << p.rowsMinusOne << ", ROI "
+        MESSAGE("O5 " << std::string(rig) << ": covered " << p.covered << ", marked " << p.marked << ", rows-minus-one " << p.rowsMinusOne << ", ROI "
                       << p.roiPixels << ", p99 " << p.engine.p99 << ", max " << p.engine.maxE);
         CHECK(p.covered == 812544u);
         CHECK(p.marked == 401920u);
