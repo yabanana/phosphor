@@ -120,28 +120,230 @@ def _load(ref, folder, name, others):
     return images, None
 
 
-def _stub(context, name, spec, folder):
-    return {"pass": False, "reason": "stub", "controls": {}}
+def _inputs(ref, name, spec, folder, needs):
+    """(problem, data): the own capture, snapshot and report of `folder`, the thresholds and the images of `needs` (in order)."""
+    folder = pathlib.Path(folder)
+    for path in (folder / "engine.pfm", folder / "snapshot"):
+        if not path.exists():
+            return {"pass": False, "reason": f"missing {path}: select {name}", "controls": {}}, None
+    images, problem = _load(ref, folder, name, needs)
+    if problem:
+        return problem, None
+    report_path = folder / "report.json"
+    if not report_path.is_file():
+        return {"pass": False, "reason": f"missing {report_path}: select {name}", "controls": {}}, None
+    thresholds = ref.load_thresholds()
+    data = {"candidate": ref.read_pfm(folder / "engine.pfm"), "snapshot": folder / "snapshot", "thresholds": thresholds,
+            "report": json.loads(report_path.read_text()), "images": [images[need] for need in needs],
+            "paths": [sibling(folder, name, need) / "engine.pfm" for need in needs], "rig": spec["scene"].split("/")[0]}
+    if spec["threshold"]:
+        data["gate"] = thresholds["gates"][spec["threshold"]]
+    return None, data
+
+
+def _routing(compare, data, expected_zero=False):
+    """RB22: (routed, expected, ok); the routed count of the own report against the rig's pane count (0 for the residual)."""
+    routed = data["report"]["transparency"]["raster_transport_instances"]
+    expected = 0 if expected_zero else len(compare.PANES[data["rig"]])
+    return routed, expected, routed == expected
+
+
+def _line(name, m, dropped, misses):
+    print(f"{name}: mask {m['mask_pixels']} band {m['band_pixels']} roi {m['roi_pixels']} kept {m['kept_fraction']:.4f} "
+          f"dropped {dropped} misses {misses}")
 
 
 def ras1_model(context, name, spec, folder):
-    return _stub(context, name, spec, folder)
+    """RAS-1: the engine's hdr capture against the raster reference fed with the opaque capture of the same run (need 0).  Routing and
+    backdrop coverage are checked for a rig of compare.PANES only; any other rig records "not checked" for both (RB22)."""
+    np, ref, compare = _tools()
+    folder = pathlib.Path(folder)
+    try:
+        needs = spec.get("needs", [])
+        problem, data = _inputs(ref, name, spec, folder, needs)
+        if problem:
+            return _finish(folder, problem)
+        thresholds, g, candidate, rig = data["thresholds"], data["gate"], data["candidate"], data["rig"]
+        main = compare.raster_reference(data["snapshot"], data["paths"][0], folder / "reference")
+        m, e = compare.ras_metric(candidate, main["image"], main["roi"], main["mask"], thresholds)
+        reasons = []
+        known = rig in compare.PANES
+        result = {"pass": False, **m, "dropped_pixels": main["report"]["dropped_pixels"],
+                  "unrefracted_pixels": main["report"].get("unrefracted_pixels", 0)}
+        passed = (not m["void"]) and m["mean"] <= g["mean"] and m["p99"] <= g["p99"]
+        if m["void"]:
+            reasons.append(f"the ROI keeps {m['kept_fraction']:.4f} of the mask (void)")
+        if known:
+            height, width = candidate.shape[:2]
+            misses = compare.backdrop_misses(main["roi"], "wide" if rig == "ras-budget-pane" else "narrow")
+            routed, expected, routing_ok = _routing(compare, data)
+            result.update({"backdrop_misses": misses, "raster_transport_instances": routed, "routing": "ok" if routing_ok else "mismatch",
+                           "per_pane": compare.per_pane(e, main["roi"], compare.pane_map(rig, width, height))})
+            if misses:
+                reasons.append(f"{misses} ROI pixels see no backdrop")
+            if not routing_ok:
+                reasons.append(f"raster_transport_instances {routed}, expected {expected}")
+            passed = passed and misses == 0 and routing_ok
+        else:
+            misses = "n/a"
+            result.update({"backdrop_misses": "not checked", "routing": "not checked",
+                           "raster_transport_instances": data["report"]["transparency"].get("raster_transport_instances")})
+        if m["mean"] > g["mean"] or m["p99"] > g["p99"]:
+            reasons.append(f"RAS-1: mean {m['mean']:.6f} (gate {g['mean']}), p99 {m['p99']:.6f} (gate {g['p99']})")
+        controls = {}
+        for control in spec["controls"]:
+            r = compare.raster_reference(data["snapshot"], data["paths"][0], folder / f"control-{control}", control)
+            cm, _ = compare.ras_metric(candidate, r["image"], main["roi"], main["mask"], thresholds)
+            controls[control] = {"fails_gate": bool(cm["mean"] > g["mean"] or cm["p99"] > g["p99"]), "mean": cm["mean"], "p99": cm["p99"]}
+        result["pass"] = bool(passed)
+        result["controls"] = controls
+        if not passed:
+            result["reason"] = "; ".join(reasons) if reasons else "RAS-1 not met"
+        _line(name, m, main["report"]["dropped_pixels"], misses)
+        return _finish(folder, result)
+    except Exception as error:  # noqa: BLE001 - any failure after the argument checks is an invalid run
+        raise RuntimeError(f"ras1-model: invalid run: {type(error).__name__}: {error}") from error
+
+
+def _physics(compare, name, data, folder, m, e, n, roi, controls, extra_ok, extra_reasons, pair, misses, mask_note):
+    """The shared tail of the two RAS-2 kinds: verdict, reasons and the result dict."""
+    g = data["gate"]
+    routed, expected, routing_ok = _routing(compare, data)
+    height, width = data["candidate"].shape[:2]
+    result = {"pass": False, **m, "backdrop_misses": misses, "raster_transport_instances": routed, "routing": "ok" if routing_ok else "mismatch",
+              "per_pane": compare.per_pane(e, roi, compare.pane_map(data["rig"], width, height)), "controls": controls,
+              "noise": {**n, **pair}}
+    passed = ((not m["void"]) and (not n["noisy"]) and extra_ok and misses == 0 and routing_ok and m["mean"] <= g["mean"] and m["p95"] <= g["p95"])
+    reasons = list(extra_reasons)
+    if m["void"]:
+        reasons.append(f"the ROI keeps {m['kept_fraction']:.4f} of the mask (void)")
+    if misses:
+        reasons.append(f"{misses} ROI pixels see no backdrop")
+    if not routing_ok:
+        reasons.append(f"raster_transport_instances {routed}, expected {expected}")
+    if m["mean"] > g["mean"] or m["p95"] > g["p95"]:
+        reasons.append(f"RAS-2: mean {m['mean']:.6f} (gate {g['mean']}), p95 {m['p95']:.6f} (gate {g['p95']})")
+    result["pass"] = bool(passed)
+    if not passed:
+        result["reason"] = "; ".join(reasons) if reasons else "RAS-2 not met"
+    return result
 
 
 def ras2_mitsuba(context, name, spec, folder):
-    return _stub(context, name, spec, folder)
+    """RAS-2 against Mitsuba (seeds 1 and 2: the noise rule), and the F15 RT capture (need 0) against the same Mitsuba image (RB12)."""
+    np, ref, compare = _tools()
+    folder = pathlib.Path(folder)
+    try:
+        problem, data = _inputs(ref, name, spec, folder, spec.get("needs", []))
+        if problem:
+            return _finish(folder, problem)
+        thresholds, g, candidate = data["thresholds"], data["gate"], data["candidate"]
+        s1 = compare.mitsuba_reference(data["snapshot"], folder / "mitsuba-seed1", 1, ["transmission-not-tinted"])
+        s2 = compare.mitsuba_reference(data["snapshot"], folder / "mitsuba-seed2", 2, [])
+        roi, mask = s1["masks"]["roi"], s1["masks"]["glass"]
+        n = compare.noise(s2["image"], s1["image"], roi, g, thresholds)
+        m, e = compare.ras_metric(candidate, s1["image"], roi, mask, thresholds)
+        agree = compare.references_agree(data["images"][0], s1["image"], s1["masks"], s1["report"]["objects"])
+        misses = compare.backdrop_misses(roi, "narrow")
+        c, _ = compare.ras_metric(candidate, s1["controls"]["transmission-not-tinted"], roi, mask, thresholds)
+        controls = {"transmission-not-tinted": {"fails_gate": bool(c["mean"] > g["mean"] or c["p95"] > g["p95"]), "mean": c["mean"], "p95": c["p95"]}}
+        reasons = []
+        if n["noisy"]:
+            reasons.append("the Mitsuba pair is noisy (seeds 1 / 2 above a third of the gate): raise the Mitsuba sample count (x4)")
+        if not agree["pass"]:
+            reasons.append("the two physical references disagree: explain before judging")
+        result = _physics(compare, name, data, folder, m, e, n, roi, controls, agree["pass"], reasons,
+                          {"pair": "mitsuba seeds 1 / 2", "spp": compare.MITSUBA_SPP}, misses, "glass")
+        result["references_agree"] = agree
+        _line(name, m, "n/a", misses)
+        return _finish(folder, result)
+    except Exception as error:  # noqa: BLE001 - any failure after the argument checks is an invalid run
+        raise RuntimeError(f"ras2-mitsuba: invalid run: {type(error).__name__}: {error}") from error
 
 
 def ras2_rt(context, name, spec, folder):
-    return _stub(context, name, spec, folder)
+    """RAS-2 against the engine's F15 RT transport (needs: seed 1, seed 2, the untinted control capture)."""
+    np, ref, compare = _tools()
+    folder = pathlib.Path(folder)
+    try:
+        problem, data = _inputs(ref, name, spec, folder, spec.get("needs", []))
+        if problem:
+            return _finish(folder, problem)
+        thresholds, g, candidate = data["thresholds"], data["gate"], data["candidate"]
+        seed1, seed2, untinted = data["images"]
+        height, width = candidate.shape[:2]
+        pmap = compare.pane_map("ras-thin-smooth", width, height)
+        roi, mask = compare.erode_same(pmap), pmap >= 0
+        n = compare.noise(seed2, seed1, roi, g, thresholds)
+        m, e = compare.ras_metric(candidate, seed1, roi, mask, thresholds)
+        misses = compare.backdrop_misses(roi, "narrow")
+        c, _ = compare.ras_metric(candidate, untinted, roi, mask, thresholds)
+        controls = {"transmission-not-tinted": {"fails_gate": bool(c["mean"] > g["mean"] or c["p95"] > g["p95"]), "mean": c["mean"], "p95": c["p95"]}}
+        reasons = []
+        if n["noisy"]:
+            reasons.append("the RT pair is noisy (seeds 1 / 2 above a third of the gate): raise --capture-linear-accumulate / --frames")
+        result = _physics(compare, name, data, folder, m, e, n, roi, controls, True, reasons,
+                          {"pair": "F15 RT transport, --lighting-seed 1 / 2"}, misses, "pane map")
+        _line(name, m, "n/a", misses)
+        return _finish(folder, result)
+    except Exception as error:  # noqa: BLE001 - any failure after the argument checks is an invalid run
+        raise RuntimeError(f"ras2-rt: invalid run: {type(error).__name__}: {error}") from error
 
 
 def ras_residual(context, name, spec, folder):
-    return _stub(context, name, spec, folder)
+    """The residual of the declared reflection and weight terms (RB17): the exact-module capture (own) and the fast-module capture
+    (need 0) against the tool's `background-env` image fed with need 1 (the opaque capture); report-only."""
+    np, ref, compare = _tools()
+    folder = pathlib.Path(folder)
+    try:
+        problem, data = _inputs(ref, name, spec, folder, spec.get("needs", []))
+        if problem:
+            return _finish(folder, problem)
+        thresholds, g, candidate, rig = data["thresholds"], data["gate"], data["candidate"], data["rig"]
+        fast = data["images"][0]
+        r = compare.raster_reference(data["snapshot"], data["paths"][1], folder / "reference", "background-env")
+        height, width = candidate.shape[:2]
+        pmap = compare.pane_map(rig, width, height)
+        out = {}
+        for label, image in (("exact", candidate), ("fast", fast)):
+            m, e = compare.ras_metric(image, r["image"], r["roi"], r["mask"], thresholds)
+            out[label] = {"pooled": m, "per_pane": compare.per_pane(e, r["roi"], pmap)}
+        within = all(p["mean"] < g["mean"] and p["p99"] < g["p99"] for p in out["exact"]["per_pane"])
+        routed, expected, routing_ok = _routing(compare, data, expected_zero=True)
+        misses = compare.backdrop_misses(r["roi"], "narrow")
+        passed = bool(within and routing_ok)
+        result = {"pass": passed, "exact": out["exact"], "fast": out["fast"], "raster_transport_instances": routed,
+                  "backdrop_misses": misses, "controls": {}}
+        reasons = []
+        if not within:
+            reasons.append("the residual of the declared terms reaches the RAS-1 bounds: correct the reference before ticket 26")
+        if not routing_ok:
+            reasons.append(f"raster_transport_instances {routed}, expected {expected}")
+        if reasons:
+            result["reason"] = "; ".join(reasons)
+        _line(name, out["exact"]["pooled"], r["report"]["dropped_pixels"], misses)
+        return _finish(folder, result)
+    except Exception as error:  # noqa: BLE001 - any failure after the argument checks is an invalid run
+        raise RuntimeError(f"ras-residual: invalid run: {type(error).__name__}: {error}") from error
 
 
 def ras_bg_absence(context, name, spec, folder):
-    return _stub(context, name, spec, folder)
+    """The `/bg=1` twin of the budget rig: no Transparency pass and no pyramid (reads the own report.json only)."""
+    folder = pathlib.Path(folder)
+    try:
+        path = folder / "report.json"
+        if not path.is_file():
+            return _finish(folder, {"pass": False, "reason": f"missing {path}: select {name}", "controls": {}})
+        transparency = json.loads(path.read_text())["transparency"]
+        pass_present, pyramid_bytes = transparency["pass_present"], transparency["pyramid_bytes"]
+        passed = bool(pass_present is False and pyramid_bytes == 0)
+        result = {"pass": passed, "pass_present": pass_present, "pyramid_bytes": pyramid_bytes}
+        if not passed:
+            result["reason"] = f"pass_present {pass_present}, pyramid_bytes {pyramid_bytes}: the scene without glass must have neither"
+        print(f"{name}: pass_present {pass_present} pyramid_bytes {pyramid_bytes}")
+        return _finish(folder, result)
+    except Exception as error:  # noqa: BLE001 - any failure after the argument checks is an invalid run
+        raise RuntimeError(f"ras-bg-absence: invalid run: {type(error).__name__}: {error}") from error
 
 
 KINDS = {"ras1-model": ras1_model, "ras2-mitsuba": ras2_mitsuba, "ras2-rt": ras2_rt, "ras-residual": ras_residual,
