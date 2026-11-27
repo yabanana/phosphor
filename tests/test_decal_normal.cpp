@@ -586,7 +586,352 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
 
 // ---- T6 (red part): the rigs ---------------------------------------------------------------------------------------------------------------
 
+namespace {
+
+// A bench set up on a CPU scene, its decal table extracted as the engine does (the helper of tests/test_decal_texture.cpp).
+struct Rig {
+    GpuScene                 scene;
+    ECS                      ecs;
+    SceneStore               store;
+    test::NullTextureManager textures;
+    DecalValidation          bench;
+    DecalTable               table;
+
+    explicit Rig(const std::string& name) : bench(name, 0) {
+        bench.setup(ecs, scene, textures);
+        store.sync(ecs, scene);
+        extractDecals(ecs, store, table);
+    }
+};
+
+std::vector<GPUInstance> validInstances(const SceneStore& store) {
+    std::vector<GPUInstance> out;
+    for (const GPUInstance& i : store.instances())
+        if ((i.flags & INSTANCE_FLAG_VALID) != 0u) out.push_back(i);
+    return out;
+}
+
+bool nearQuat(glm::quat a, glm::quat b) {
+    return std::abs(a.w - b.w) <= 1.0e-6f && std::abs(a.x - b.x) <= 1.0e-6f && std::abs(a.y - b.y) <= 1.0e-6f && std::abs(a.z - b.z) <= 1.0e-6f;
+}
+
+constexpr std::array<std::string_view, 12> kNew{"decal-normal-plane",         "decal-normal-plane-half",   "decal-normal-plane-mirrored",
+                                                "decal-normal-plane-away",    "decal-normal-plane-mirrored-away", "decal-normal-plane-rtrefl",
+                                                "decal-normal-sphere",        "decal-normal-sphere-away",  "decal-emission",
+                                                "decal-emission-away",        "decal-emission-unlit",      "decal-emission-away-unlit"};
+
+struct PlaneCase {
+    std::string_view name;
+    float            opacity;
+    bool             mirrored;
+    float            shiftY;
+};
+
+void checkPlaneSpec(const PlaneCase& c) {
+    const DecalScenarioSpec spec = DecalValidation::spec(c.name);
+    CAPTURE(c.name);
+    CHECK(spec.stage);
+    CHECK(spec.cameraPosition == glm::vec3(0.0f, 2.5f, 4.0f));
+    CHECK(spec.cameraTarget == glm::vec3(0.0f, 0.5f, 0.0f));
+    CHECK(spec.environment == 0.0f);
+    CHECK(spec.floorPatches);
+    CHECK(spec.decalNormalMap);
+    CHECK(spec.mirroredFloor == c.mirrored);
+    CHECK_FALSE(spec.sphere);
+    CHECK(spec.decalTextures == DecalTextureSet::None);
+    REQUIRE(spec.decals.size() == 1u);
+    const DecalRigDecal& d = spec.decals[0];
+    CHECK(d.centre == glm::vec3(0.0f, c.shiftY, 0.5f));
+    CHECK(d.size == glm::vec3(4.0f, 2.0f, 0.6f));
+    CHECK(nearQuat(d.rotation, glm::angleAxis(glm::radians(30.0f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f))));
+    CHECK(d.component.channels == 2u);
+    CHECK(d.component.opacity == c.opacity);
+    CHECK(d.component.normalScale == 1.0f);
+    CHECK(d.component.baseColorFactor == glm::vec4(1.0f));
+}
+
+void checkSphereSpec(std::string_view name, float shiftY) {
+    const DecalScenarioSpec spec = DecalValidation::spec(name);
+    CAPTURE(name);
+    CHECK(spec.stage);
+    CHECK(spec.sphere);
+    CHECK(spec.sphereRadius == 1.0f);
+    CHECK(spec.sphereSlices == 256u);
+    CHECK(spec.sphereStacks == 128u);
+    CHECK(spec.sphereCentre == glm::vec3(0.0f, 1.2f, 0.0f));
+    CHECK_FALSE(spec.floorPatches);
+    CHECK(spec.decalNormalMap);
+    REQUIRE(spec.decals.size() == 1u);
+    const DecalRigDecal& d = spec.decals[0];
+    CHECK(std::abs(d.centre.x) <= 1.0e-5f);
+    CHECK(std::abs(d.centre.y - (1.2f + shiftY)) <= 1.0e-5f);
+    CHECK(std::abs(d.centre.z) <= 1.0e-5f);
+    CHECK(d.size == glm::vec3(2.2f, 2.2f, 2.2f));
+    CHECK(nearQuat(d.rotation, glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
+    CHECK(d.component.channels == 2u);
+}
+
+void checkEmissionSpec(std::string_view name, float shiftY) {
+    const DecalScenarioSpec spec = DecalValidation::spec(name);
+    CAPTURE(name);
+    CHECK(spec.stage);
+    REQUIRE(spec.decals.size() == 3u);
+    CHECK(spec.decals[0].centre == glm::vec3(0.3f, shiftY, 0.4f));
+    CHECK(spec.decals[0].component.channels == 32u);
+    CHECK(spec.decals[0].component.emissiveFactor == glm::vec3(2.0f, 1.0f, 0.5f));
+    CHECK(spec.decals[0].component.opacity == 1.0f);
+    CHECK(spec.decals[1].centre == glm::vec3(-1.5f, 1.5f, -2.0f));
+    CHECK(spec.decals[1].component.channels == 1u);
+    CHECK(spec.decals[2].centre == glm::vec3(2.0f, 0.2f, -1.9f));
+    CHECK(spec.decals[2].component.channels == 1u);
+}
+
+using Texel = std::array<u8, 4>;
+
+bool allTexels(const test::NullTextureManager::Upload& upload, Texel texel) {
+    if (upload.width != 4u || upload.height != 4u || upload.rgba.size() != 64u) return false;
+    for (size_t i = 0; i < 16u; ++i)
+        for (size_t c = 0; c < 4u; ++c)
+            if (upload.rgba[i * 4u + c] != texel[c]) return false;
+    return true;
+}
+
+} // namespace
+
 TEST_CASE("F16 40 T6: the decal bench lists 66 names, the twelve of ticket 40 last") {
     const std::span<const std::string_view> names = DecalValidation::scenarios();
     REQUIRE(names.size() == 66);
+    for (size_t k = 0; k < kNew.size(); ++k) {
+        const std::string text(kNew[k]);
+        CAPTURE(text);
+        CHECK(names[54 + k] == kNew[k]);
+        CHECK(DecalValidation::validScenario(text));
+        CHECK(isDecalBenchScenario(text));
+    }
+    CHECK(DecalValidation::validScenario("cost-decals/normal=1"));
+    for (const char* bad : {"cost-decals/normal=2", "cost-decals/normal", "cost-decals/normal=1/tex=1", "decal-normal-plane/normal=1", "decal-emission-x"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(DecalValidation::validScenario(bad));
+    }
+    CHECK(DecalValidation::environmentRadiance("cost-decals/normal=1") == 0.5f);
+}
+
+TEST_CASE("F16 40 T6: the specs of the normal and emission rigs") {
+    checkPlaneSpec({"decal-normal-plane", 1.0f, false, 0.0f});
+    checkPlaneSpec({"decal-normal-plane-rtrefl", 1.0f, false, 0.0f});
+    checkPlaneSpec({"decal-normal-plane-half", 0.5f, false, 0.0f});
+    checkPlaneSpec({"decal-normal-plane-mirrored", 1.0f, true, 0.0f});
+    checkPlaneSpec({"decal-normal-plane-away", 1.0f, false, -50.0f});
+    checkPlaneSpec({"decal-normal-plane-mirrored-away", 1.0f, true, -50.0f});
+    checkSphereSpec("decal-normal-sphere", 0.0f);
+    checkSphereSpec("decal-normal-sphere-away", -50.0f);
+    checkEmissionSpec("decal-emission", 0.0f);
+    checkEmissionSpec("decal-emission-unlit", 0.0f);
+    checkEmissionSpec("decal-emission-away", -50.0f);
+    checkEmissionSpec("decal-emission-away-unlit", -50.0f);
+
+    const std::span<const std::string_view> names = DecalValidation::scenarios();
+    REQUIRE(names.size() == 66);
+    for (size_t i = 0; i < 54; ++i) {
+        const std::string text(names[i]);
+        CAPTURE(text);
+        const DecalScenarioSpec spec = DecalValidation::spec(text);
+        CHECK_FALSE(spec.floorPatches);
+        CHECK_FALSE(spec.decalNormalMap);
+        CHECK_FALSE(spec.normal);
+        CHECK(spec.sphereRadius == 0.5f);
+        CHECK(spec.sphereSlices == 128u);
+        CHECK(spec.sphereStacks == 64u);
+    }
+    const DecalScenarioSpec cost = DecalValidation::spec("cost-decals/normal=1");
+    CHECK(cost.room);
+    CHECK(cost.normal);
+    CHECK(cost.decalNormalMap);
+    CHECK(cost.decalTextures == DecalTextureSet::Procedural);
+    CHECK(cost.decals.size() == 64u);
+}
+
+TEST_CASE("F16 40 T6: the rigs through the real store") {
+    {
+        const Rig rig("decal-normal-plane");
+        const std::vector<GPUInstance> instances = validInstances(rig.store);
+        CHECK(instances.size() == 4u);
+        REQUIRE(rig.textures.uploads.size() == 7u);
+        CHECK(allTexels(rig.textures.uploads[4], {164, 151, 247, 255}));
+        CHECK(allTexels(rig.textures.uploads[5], {140, 128, 250, 255}));
+        CHECK(allTexels(rig.textures.uploads[6], {255, 255, 255, 255}));
+        CHECK_FALSE(rig.textures.uploads[4].sRGB);
+        CHECK_FALSE(rig.textures.uploads[5].sRGB);
+        CHECK(rig.textures.uploads[6].sRGB);
+        CHECK(rig.store.textureTransformInUse());
+        u32 transformed = 0, mapped = 0;
+        for (const GPUMaterial& m : rig.store.materials()) {
+            if (m.normalTex != 5u) continue;
+            ++mapped;
+            if ((m.flags & MATERIAL_FLAG_TEXTURE_TRANSFORM) != 0u) ++transformed;
+        }
+        CHECK(transformed == 1u);
+        CHECK(mapped == 2u);
+        REQUIRE(rig.table.rows.size() == 1u);
+        const GPUDecal& row = rig.table.rows[0];
+        CHECK(row.flags == 2u);
+        CHECK(row.normalTex == 4u);
+        CHECK(row.baseColorTex == INVALID_TEXTURE_INDEX);
+        CHECK(row.ormTex == INVALID_TEXTURE_INDEX);
+        CHECK(row.emissiveTex == INVALID_TEXTURE_INDEX);
+        CHECK(row.normalScale == 1.0f);
+        CHECK(nearVec(decalLocal(row, {0.0f, 0.0f, 0.5f}), 0.0f, 0.0f, 0.0f, 1.0e-5f));
+    }
+    {
+        const Rig rig("decal-normal-plane-mirrored");
+        const std::vector<GPUInstance> instances = validInstances(rig.store);
+        REQUIRE(instances.size() == 4u);
+        u32 mirrored = 0, walls = 0;
+        for (const GPUInstance& i : instances) {
+            const bool isWall = i.modelMatrix[13] == 2.0f; // the wall is the one instance at height 2 (the patches lie at y = 0)
+            walls += isWall ? 1u : 0u;
+            if ((i.flags & INSTANCE_FLAG_MIRRORED) != 0u) {
+                ++mirrored;
+                CHECK_FALSE(isWall);
+            }
+        }
+        CHECK(mirrored == 3u);
+        CHECK(walls == 1u);
+    }
+    {
+        const Rig rig("decal-normal-sphere");
+        CHECK(validInstances(rig.store).size() == 3u);
+        CHECK(rig.textures.uploads.size() == 5u);
+        REQUIRE(rig.table.rows.size() == 1u);
+        CHECK(rig.table.rows[0].normalTex == 4u);
+    }
+    {
+        const Rig rig("decal-emission");
+        REQUIRE(rig.table.rows.size() == 3u);
+        CHECK(rig.table.rows[0].flags == 32u);
+        CHECK(rig.table.rows[0].emissive[0] == 2.0f);
+        CHECK(rig.table.rows[0].emissive[1] == 1.0f);
+        CHECK(rig.table.rows[0].emissive[2] == 0.5f);
+        CHECK_FALSE(rig.store.textureTransformInUse());
+        CHECK(rig.textures.uploads.size() == 4u);
+    }
+    {
+        const Rig rig("cost-decals/normal=1");
+        CHECK(rig.textures.uploads.size() == 7u);
+        REQUIRE(rig.table.rows.size() == 64u);
+        for (const GPUDecal& row : rig.table.rows) {
+            CHECK(row.baseColorTex == 4u);
+            CHECK(row.ormTex == 5u);
+            CHECK(row.normalTex == 6u);
+        }
+    }
+    // Controls: the texture rig keeps its normal slot empty, the footprint rig uploads the four default textures.
+    {
+        const Rig rig("cost-decals/tex=1");
+        REQUIRE(rig.table.rows.size() == 64u);
+        for (const GPUDecal& row : rig.table.rows) CHECK(row.normalTex == INVALID_TEXTURE_INDEX);
+        const Rig footprint("decal-footprint");
+        CHECK(footprint.textures.uploads.size() == 4u);
+    }
+}
+
+// ---- T7: the launcher accepts every command of the runner side ---------------------------------------------------------------------------
+
+namespace {
+
+bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    std::vector<const char*> argv;
+    argv.reserve(args.size());
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+}
+
+std::vector<std::string> frozenBase(const std::string& scenario) {
+    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
+            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
+}
+
+// The modes of 38b1's runner (tools/f16_decal_check.py): U legacy lighting, C clustered, R restir, X restir with RT reflections and RTAO.
+std::vector<std::string> modeArgs(char mode) {
+    if (mode == 'U')
+        return {"--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+    if (mode == 'C')
+        return {"--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+    if (mode == 'X')
+        return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "rt", "--ao", "rtao", "--lighting-denoise", "custom"};
+    return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
+}
+
+// The frozen command: the base, the mode, the extras (appended; an option already present has its value replaced) and the capture tail.
+std::vector<std::string> frozenCommand(const std::string& scenario, char mode, const std::string& signal, const std::vector<std::string>& extra) {
+    std::vector<std::string> a = frozenBase(scenario);
+    const std::vector<std::string> m = modeArgs(mode);
+    a.insert(a.end(), m.begin(), m.end());
+    for (size_t i = 0; i < extra.size();) {
+        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
+        const auto at = std::find(a.begin(), a.end(), extra[i]);
+        if (at == a.end()) {
+            a.push_back(extra[i]);
+            if (hasValue) a.push_back(extra[i + 1]);
+        } else if (hasValue) {
+            *(at + 1) = extra[i + 1];
+        }
+        i += hasValue ? 2 : 1;
+    }
+    const std::vector<std::string> tail = {"--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", signal, "--report", "out/report.json"};
+    a.insert(a.end(), tail.begin(), tail.end());
+    return a;
+}
+
+void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
+    LaunchOptions o;
+    std::string error;
+    const bool ok = parseArgs(command, o, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK(ok);
+}
+
+} // namespace
+
+TEST_CASE("F16 40 T7: the launcher accepts every command of the runner side and refuses the control without decals") {
+    const std::array<std::string_view, 8> restirRigs{"decal-normal-plane",        "decal-normal-plane-half", "decal-normal-plane-mirrored", "decal-normal-plane-away",
+                                                     "decal-normal-plane-mirrored-away", "decal-normal-sphere", "decal-normal-sphere-away", "decal-emission"};
+    for (const std::string_view rig : restirRigs)
+        for (const char* signal : {"guide-normal", "resolve-normal", "guide-emission", "hdr"}) expectAccepted(frozenCommand(std::string(rig), 'R', signal, {}), std::string(rig) + " " + signal);
+    expectAccepted(frozenCommand("decal-emission-away", 'R', "guide-emission", {}), "emission-away R");
+    for (const char* signal : {"guide-normal", "resolve-normal", "guide-emission", "hdr"}) expectAccepted(frozenCommand("decal-normal-plane-rtrefl", 'X', signal, {}), std::string("X ") + signal);
+    expectAccepted(frozenCommand("decal-emission-unlit", 'U', "hdr", {}), "U emission");
+    expectAccepted(frozenCommand("decal-emission-away-unlit", 'U', "hdr", {}), "U emission away");
+    expectAccepted(frozenCommand("decal-emission-unlit", 'U', "hdr", {"--post", "--upscaler", "temporal"}), "U temporal");
+
+    const std::vector<std::vector<std::string>> extras = {{"--debug-decals-corrupt", "normal-lerp"},
+                                                          {"--debug-decals-corrupt", "emission-guide"},
+                                                          {"--reflections", "ssr", "--lighting-denoise", "custom"},
+                                                          {"--force-family", "apple9"},
+                                                          {"--debug-async-compute"},
+                                                          {"--debug-graph-transients"},
+                                                          {"--atmosphere", "on", "--fog", "on", "--clouds", "on"},
+                                                          {"--export-reference", "out/snap", "--export-reference-frame", "127"},
+                                                          {"--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"},
+                                                          {"--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--debug-decals-corrupt", "no-overflow"}};
+    for (const std::vector<std::string>& extra : extras) {
+        expectAccepted(frozenCommand("decal-normal-plane", 'R', "guide-normal", extra), "R plane extras");
+        expectAccepted(frozenCommand("decal-normal-sphere-away", 'R', "resolve-normal", extra), "R sphere extras");
+        expectAccepted(frozenCommand("decal-emission", 'R', "guide-emission", extra), "R emission extras");
+    }
+    // The budget command of ticket 37 (Commands, budget) with the normal=1 arm.
+    expectAccepted({"--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt",
+                    "--lighting", "restir", "--gi", "ddgi", "--gi-grid", "16x8x16", "--gi-rays", "64", "--reflections", "off", "--ao", "off",
+                    "--lighting-denoise", "custom", "--fog", "on", "--post", "--upscaler", "native", "--resolution", "1920x1080", "--frames", "256",
+                    "--warmup", "384", "--fixed-timestep", "--offscreen", "--no-ui", "--no-vsync", "--gpu-timing-serial", "--pipeline-sync",
+                    "--material-scenario", "cost-decals/normal=1", "--report", "out/report.json"},
+                   "cost normal");
+
+    LaunchOptions o;
+    std::string error;
+    CHECK_FALSE(parseArgs(frozenCommand("decal-normal-plane", 'R', "hdr", {"--debug-decals-corrupt", "normal-lerp", "--decals", "off"}), o, error));
+    CHECK(error.find("--debug-decals-corrupt") != std::string::npos);
 }

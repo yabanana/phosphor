@@ -357,9 +357,9 @@ TEST_CASE("F16 41 T3: decalSlotMask removes the attached rows of other slots and
 
 // ---- T4 (red): names ----------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 41 T4: the decal bench lists 54 names, the eighteen of ticket 41 last") {
+TEST_CASE("F16 41 T4: the decal bench lists 66 names, the eighteen of ticket 41 at 36 .. 53") {
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54);
+    REQUIRE(names.size() == 66); // F16 ticket 40: its twelve rigs follow
     const std::array<std::string_view, 18> typed = {"decal-attached",       "decal-attached-hier",     "decal-attached-mirrored",
                                                     "decal-attached-away",  "decal-attached-unlit",    "decal-attached-away-unlit",
                                                     "decal-attached-orphan", "decal-attached-orphan-reuse", "decal-order",
@@ -1088,7 +1088,7 @@ char modeOf(const std::string& name) { return name.size() >= 6 && name.compare(n
 
 TEST_CASE("F16 41 T14: the launcher accepts every command of the runner side") {
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54);
+    REQUIRE(names.size() == 66); // F16 ticket 40: its twelve rigs follow
     std::vector<std::string> scenarios;
     for (size_t i = 36; i < names.size(); ++i) scenarios.emplace_back(names[i]);
     scenarios.emplace_back("cost-decals/attached=1");

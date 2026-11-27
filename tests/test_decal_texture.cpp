@@ -737,7 +737,7 @@ Texel texelAt(const test::NullTextureManager::Upload& upload, size_t x, size_t y
 
 TEST_CASE("F16 39 T8: the decal bench lists the seven textured rigs after decal-toggle") {
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54); // F16 ticket 41: its eighteen rigs follow
+    REQUIRE(names.size() == 66); // F16 ticket 41: its eighteen rigs follow; 40's twelve follow
     constexpr std::array<std::string_view, 7> kNew{"decal-textured",          "decal-textured-mirrored",  "decal-textured-away",
                                                    "decal-textured-unlit",    "decal-textured-clustered", "decal-textured-1x1-unlit",
                                                    "decal-textured-1x1-restir"};
@@ -801,7 +801,7 @@ TEST_CASE("F16 39 T8: the specs of the textured rigs") {
     }
 
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54); // F16 ticket 41: its eighteen rigs follow
+    REQUIRE(names.size() == 66); // F16 ticket 41: its eighteen rigs follow; 40's twelve follow
     for (size_t i = 0; i < 29; ++i) {
         const std::string text(names[i]);
         CAPTURE(text);

@@ -383,7 +383,7 @@ TEST_CASE("F16 42: decalFrameBlock sets bit 1 for the history key") {
 
 TEST_CASE("F16 42: the decal bench lists decal-clip at position 26") {
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54); // F16 tickets 38c / 39 / 41: 38c's two rigs, 39's seven and 41's eighteen follow decal-clip
+    REQUIRE(names.size() == 66); // F16 tickets 38c / 39 / 41: 38c's two rigs, 39's seven and 41's eighteen follow decal-clip; 40's twelve follow
     CHECK(names[26] == "decal-clip");
     CHECK(DecalValidation::validScenario("decal-clip"));
     CHECK(isDecalBenchScenario("decal-clip"));
@@ -598,7 +598,7 @@ TEST_CASE("F16 42: decal-clip declares the stage, the sphere, the point light an
     CHECK(d.component.opacity == 1.0f);
 
     const auto names = DecalValidation::scenarios();
-    REQUIRE(names.size() == 54); // F16 tickets 38c / 39 / 41: 38c's two rigs, 39's seven and 41's eighteen follow decal-clip
+    REQUIRE(names.size() == 66); // F16 tickets 38c / 39 / 41: 38c's two rigs, 39's seven and 41's eighteen follow decal-clip; 40's twelve follow
     for (size_t i = 0; i < 26; ++i) {
         const std::string name(names[i]);
         CAPTURE(name);
