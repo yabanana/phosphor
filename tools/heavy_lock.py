@@ -76,8 +76,12 @@ def live_pending(d):
                         pass
                 continue
             try:
-                data = json.loads(open(path).read() or "{}")
+                # read through the fd already open: the owner may unlink its marker (acquired) right after the lock test,
+                # and reopening by name then raised FileNotFoundError out of `status` (residue W10-R2)
+                data = json.loads(os.pread(fd, 65536, 0) or b"{}")
             except ValueError:
+                data = {}
+            if not isinstance(data, dict):
                 data = {}
             data.setdefault("pid", int(name.split(".")[0]) if name.split(".")[0].isdigit() else None)
             out.append(data)

@@ -143,6 +143,23 @@ class HeavyLockTest(unittest.TestCase):
         finally:
             os.close(fd)
 
+    def test_status_survives_a_marker_dropped_after_the_lock_test(self):
+        # W10-R2: the owner unlinks its pending marker when it acquires; status must not reopen it by name
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("heavy_lock_under_test", TOOL)
+        hl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hl)
+        d = hl.lock_dir(self.dir)
+        marker = os.path.join(d, "pending", "4242.json")
+        with open(marker, "w") as f:
+            f.write(json.dumps({"pid": 4242, "holder": "W"}))
+
+        def held_then_dropped(fd, shared=False):
+            os.unlink(marker)                 # the owner held the lock at the test, then acquired and dropped it
+            return False
+        hl.try_flock = held_then_dropped
+        self.assertEqual([p.get("holder") for p in hl.live_pending(d)], ["W"])
+
     def test_try_busy_returns_4_and_free_returns_child_code(self):
         self.assertEqual(self.run_cli(1, "free", ["sh", "-c", "exit 7"], ["--try"]), 7)
         fa = self.flag("a")
