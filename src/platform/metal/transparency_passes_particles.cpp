@@ -45,7 +45,7 @@ void TransparencyPasses::encodeParticleDraw(MTL4::RenderCommandEncoder* enc) con
     MTL::RenderPipelineState* pso = pipelines_.render(particleMesh_);
     const ParticlePasses::DrawBindings b = particleSource_ ? particleSource_->drawBindings() : ParticlePasses::DrawBindings{};
     MTL::Buffer* const drawn = particleDrawn_[frameSlot_];
-    if (!pso || !depthTest_ || !drawn || litFrameAddress_ == 0 || b.pool == 0 || b.order == 0 || b.args == 0 || b.range == 0 ||
+    if (!enc || !pso || !depthTest_ || !drawn || litFrameAddress_ == 0 || b.pool == 0 || b.order == 0 || b.args == 0 || b.range == 0 ||
         b.params == 0 || b.emitters == 0)
         throw std::logic_error("Particle draw encoded without its pipeline, depth state, counter, frame constants or particle bindings "
                                "(directive R20, F16 ticket 33b)");

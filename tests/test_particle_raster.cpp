@@ -258,6 +258,9 @@ std::vector<std::string> finish(std::vector<std::string> args, const std::vector
     return args;
 }
 
+// The fixtures name their seeds; a function parameter keeps the fixed sequence reproducible (as tests/test_oit_rows.cpp).
+std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
+
 // The model of MSL's half(x): round to nearest even, the result as a float.
 float toHalf(float x) {
     const u32 bits = std::bit_cast<u32>(x);
@@ -853,7 +856,7 @@ TEST_CASE("F16 33b M2: the drawn count of a pool half behind the camera") {
     for (size_t i = 0; i < identity.size(); ++i) identity[i] = static_cast<u32>(i);
     std::vector<u32> shuffled = identity;
     const u32 seed            = 33;
-    std::mt19937 rng(seed);
+    std::mt19937 rng = seededRng(seed);
     std::shuffle(shuffled.begin(), shuffled.end(), rng);
     const auto drawnThrough = [&](const std::vector<u32>& order) {
         return [&pool, &order](u32 e) {
