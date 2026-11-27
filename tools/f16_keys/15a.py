@@ -79,8 +79,41 @@ def _load(ref, folder, name, others):
 
 
 def lit2_pair(context, name, spec, folder):
-    """red stub"""
-    return {"pass": False, "reason": "stub", "controls": {}}
+    """LIT-2: the blended alpha-1 pane against the opaque pane (reference) on the visible pane minus the silhouette and umbra-boundary bands;
+    the `visibility` control capture (the visibility ray left out of the transparent lit fragment) must exceed the gate; the opaque
+    capture of frame 126 against the reference (frame 127) must be below a third of the gate (temporal noise of the opaque sun ray, which
+    is seeded per frame: shaders/shadows.metal:564)."""
+    np, ref, compare = _tools()
+    folder = pathlib.Path(folder)
+    try:
+        needs = ["lit-shadow-opaque@rt", "lit-shadow-opaque-f126@rt", "lit-shadow-alpha1@rt", "lit-shadow-alpha1@rt@visibility"]
+        images, problem = _load(ref, folder, name, needs)
+        if problem:
+            return _finish(folder, problem)
+        reference, f126, candidate, control = (images[need] for need in needs)
+        if not (reference.shape == f126.shape == candidate.shape == control.shape):
+            raise ValueError(f"lit2-pair: the captures differ in size ({reference.shape}, {f126.shape}, {candidate.shape}, {control.shape})")
+        height, width = reference.shape[:2]
+        thresholds = ref.load_thresholds()
+        visible, shadow = compare.shadow_rig(width, height)
+        g = thresholds["gates"][spec["threshold"]]
+        n = compare.lit2(f126, reference, visible, shadow, thresholds)
+        noisy = bool(n["p99"] > g["p99"] / 3 or n["max"] > g["max"] / 3)
+        m = compare.lit2(candidate, reference, visible, shadow, thresholds)
+        passed = (not m["void"]) and (not noisy) and m["p99"] <= g["p99"] and m["max"] <= g["max"]
+        c = compare.lit2(control, reference, visible, shadow, thresholds)
+        result = {"pass": bool(passed), **m, "noise": {"p99": n["p99"], "max": n["max"], "noisy": noisy},
+                  "controls": {"visibility": {"fails_gate": bool(c["max"] > g["max"]), "max": c["max"]}}}
+        if not passed:
+            reason = (f"LIT-2: p99 {m['p99']:.6f} (gate {g['p99']}), max {m['max']:.6f} (gate {g['max']}), "
+                      f"kept fraction {m['kept_fraction']:.4f}" + (" (void)" if m["void"] else ""))
+            if noisy:
+                reason += (f"; the opaque reference is noisy (frames 126 / 127: p99 {n['p99']:.6f}, max {n['max']:.6f}, limit a third of the "
+                           f"gate): raise --frames")
+            result["reason"] = reason
+        return _finish(folder, result)
+    except Exception as error:  # noqa: BLE001 - any failure after the argument checks is an invalid run
+        raise RuntimeError(f"lit2-pair: invalid run: {type(error).__name__}: {error}") from error
 
 
 KINDS = {"lit2-pair": lit2_pair}
