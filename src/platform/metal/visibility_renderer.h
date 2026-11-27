@@ -108,6 +108,8 @@ class VisibilityRenderer {
     void setDecalsApplied(bool applied) { decalsApplied_ = applied; }
     /// While the graph is built: the written tile masks of "Decal tile mask", invalid when decals are absent ("Material resolve" reads them).
     void setDecalMasks(rg::BufferRef masks) { decalMasks_ = masks; }
+    /// While the graph is built: "Decal rows (resolved)", invalid without the pass (ticket 41).
+    void setDecalRows(rg::BufferRef rows) { decalRows_ = rows; }
     /// TEST ONLY, the negative control of the binning comparison: the legacy classes are served without DECALS on a decorated frame; their
     /// twins are still requested and awaited.
     void setDecalClassNoMarker(bool on) { decalClassNoMarker_ = on; }
@@ -251,6 +253,7 @@ class VisibilityRenderer {
     rg::BufferRef bins_;
     bool decalsApplied_ = false; // F16 ticket 38b1
     rg::BufferRef decalMasks_;
+    rg::BufferRef decalRows_; // F16 ticket 41
     bool decalClassNoMarker_ = false; // F16 ticket 38b2 (test only)
     bool decalOverflowNoMarker_ = false; // F16 ticket 38c (test only)
     bool transparencyEffective_ = false; // F16 ticket 18a

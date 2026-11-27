@@ -60,12 +60,16 @@ void Engine::initF16Decals() {
     config.corruptMask = options_.debugDecalsCorrupt == DECAL_CORRUPT_MASK;
     config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE; // F16 ticket 42
     config.historyKey = historyKey; // F16 ticket 42
+    config.creationOrder = options_.debugDecalsCorrupt == DECAL_CORRUPT_ORDER; // F16 ticket 41
+    config.noSlotTest = options_.debugDecalsCorrupt == DECAL_CORRUPT_ATTACH;   // F16 ticket 41
     decals_ = std::make_unique<DecalPasses>(*context_, *pipelines_, *renderer_, config);
     visibility_->setDecalClassNoMarker(classNoMarker);
     const bool overflowNoMarker = options_.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW; // F16 ticket 38c: test-only control (the raster overflow sites without DECALS)
     visibility_->setDecalOverflowNoMarker(overflowNoMarker);
     if (overflowNoMarker) LOG_INFO("Decals: the overflow fallback and the DI receivers are served without DECALS (--debug-decals-corrupt no-overflow, ticket 38c)");
     if (historyKey) LOG_INFO("Decals: the history key of ticket 42 is on (PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1)");
+    if (config.creationOrder) LOG_INFO("Decals: the decal table is left in component creation order (--debug-decals-corrupt order, ticket 41)");
+    if (config.noSlotTest) LOG_INFO("Decals: the attachment slot test is skipped (--debug-decals-corrupt attach, ticket 41)");
     const bool quadDerivatives = options_.debugDecalsCorrupt == DECAL_CORRUPT_QUAD_DERIVATIVES; // F16 ticket 39: test-only control
     pipe::forward::setDecalDebugBits(quadDerivatives ? DECALS_DEBUG_QUAD_DERIVATIVES : 0u);
     if (quadDerivatives) LOG_INFO("Decals: the guides kernel applies decals with 2x2-quad UV differences (--debug-decals-corrupt quad-derivatives, ticket 39)");
@@ -127,6 +131,9 @@ void Engine::addF16DecalPasses() {
     const rg::BufferRef masks = present ? decals_->masksRef() : rg::BufferRef{};
     if (visibility_) visibility_->setDecalMasks(masks);
     if (directLighting_) directLighting_->setDecalMasks(masks);
+    const rg::BufferRef rows = present ? decals_->rowsRef() : rg::BufferRef{}; // F16 ticket 41: "Decal rows (resolved)", invalid without the pass
+    if (visibility_) visibility_->setDecalRows(rows);
+    if (directLighting_) directLighting_->setDecalRows(rows);
 }
 
 void Engine::consumeF16Decals(u32 slot) {
@@ -146,7 +153,14 @@ bool Engine::checkF16Decals(u32 slot) {
     const DecalCheckResult result = decals_->check(slot);
     std::printf("%s\n", formatDecalCheck(presentedFrames_, result).c_str());
     std::fflush(stdout);
-    return result.pass();
+    bool pass = result.pass();
+    if (decals_->rowsSnapshotEncoded(slot)) { // F16 ticket 41: the resolved rows against the CPU twin
+        const DecalRowsCheck rows = decals_->checkRows(slot, *store_, motionSinCos_.data());
+        std::printf("%s\n", formatDecalRowsCheck(presentedFrames_, rows).c_str());
+        std::fflush(stdout);
+        pass = pass && rows.pass();
+    }
+    return pass;
 }
 
 void Engine::fillF16DecalReport(DecalsReport& report) const {

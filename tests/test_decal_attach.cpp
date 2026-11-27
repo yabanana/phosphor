@@ -1298,3 +1298,137 @@ TEST_CASE("F16 41 T15b: the hook filters the mask through decalSlotMask behind t
     const std::string base = "static uint applyDecalParameters() {\n    const DecalMaskPair mask = decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y);\n}\n";
     CHECK_FALSE(hookSlotProblems(base).empty());
 }
+
+// ---- T15 (c)-(e): the host and lane scans --------------------------------------------------------------------------------------------
+
+namespace {
+
+// Removes `//` and `/* */` comments only (string literals stay: the scans below look for `lighting::kernel("decal_rows_resolve")`).
+std::string stripComments(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    size_t i = 0;
+    while (i < s.size()) {
+        if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) ++i;
+            i += 2;
+            out += ' ';
+        } else {
+            out += s[i++];
+        }
+    }
+    return out;
+}
+
+size_t positionOf(const std::string& text, const std::string& needle) { return text.find(needle); }
+
+// T15 (c): decal_passes.cpp.
+std::vector<std::string> passesProblems(const std::string& source) {
+    const std::string code = stripComments(source);
+    std::vector<std::string> problems;
+    const std::string activate = bodyAfter(code, "void DecalPasses::activateRows()");
+    if (countOf(activate, "lighting::kernel(\"decal_rows_resolve\")") != 1) problems.emplace_back("activateRows: the kernel request");
+    if (countOf(activate, "readiness_.push_back(rowsPipeline_)") != 1) problems.emplace_back("activateRows: the readiness push");
+    const std::string prepare = bodyAfter(code, "void DecalPasses::prepareFrame(");
+    const std::string presence = "state_.setRowsPresent(state_.present() && hasAttachedRow(uploadedRows()));";
+    if (countOf(prepare, presence) != 1) problems.emplace_back("prepareFrame: the rows presence");
+    const size_t update = positionOf(prepare, "state_.update(static_cast<u32>");
+    if (update == std::string::npos || positionOf(prepare, presence) == std::string::npos || positionOf(prepare, presence) < update)
+        problems.emplace_back("prepareFrame: the presence precedes the update");
+    const std::string encode = bodyAfter(code, "void DecalPasses::encodeRows(");
+    if (countOf(encode, "DR_INSTANCES") != 1) problems.emplace_back("encodeRows: DR_INSTANCES");
+    if (countOf(encode, "scene_.buffers().instances()->gpuAddress()") != 1) problems.emplace_back("encodeRows: the instance buffer");
+    return problems;
+}
+
+// T15 (d): engine_f16_decals.cpp.
+std::vector<std::string> lanePassesProblems(const std::string& source) {
+    const std::string code = stripComments(source);
+    std::vector<std::string> problems;
+    if (countOf(code, "checkRows(slot, *store_, motionSinCos_.data())") != 1) problems.emplace_back("checkRows");
+    if (countOf(code, "setDecalRows(rows)") != 2) problems.emplace_back("setDecalRows");
+    return problems;
+}
+
+std::vector<std::string> linesOf(const std::string& text) {
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) lines.push_back(line);
+    return lines;
+}
+
+// T15 (e): visibility_renderer.cpp: each rows read once, on the line after its pass's masks read.
+std::vector<std::string> visibilityProblems(const std::string& source) {
+    std::vector<std::string> problems;
+    const std::string dispatchRead = "if (decalRows_.valid()) b.read(decalRows_, Usage::ShaderRead, StageDispatch);";
+    const std::string fragmentRead = "if (decalRows_.valid()) b.read(decalRows_, Usage::ShaderRead, StageFragment);";
+    if (countOf(source, dispatchRead) != 1) problems.emplace_back("the Dispatch rows read");
+    if (countOf(source, fragmentRead) != 1) problems.emplace_back("the Fragment rows read");
+    const std::vector<std::string> lines = linesOf(source);
+    bool dispatchOk = false, fragmentOk = false;
+    for (size_t i = 0; i + 1 < lines.size(); ++i) {
+        if (lines[i].find("b.read(decalMasks_, Usage::ShaderRead, StageDispatch);") != std::string::npos &&
+            lines[i + 1].find(dispatchRead) != std::string::npos)
+            dispatchOk = true;
+        if (lines[i].find("b.read(decalMasks_, Usage::ShaderRead, StageFragment);") != std::string::npos &&
+            lines[i + 1].find(fragmentRead) != std::string::npos)
+            fragmentOk = true;
+    }
+    if (!dispatchOk) problems.emplace_back("the Dispatch read is not right after the masks read of Material resolve");
+    if (!fragmentOk) problems.emplace_back("the Fragment read is not right after the masks read of the overflow fallback");
+    return problems;
+}
+
+// T15 (e): direct_lighting_passes.cpp: the guides line holds the Dispatch read, the receivers line the Fragment read.
+std::vector<std::string> directProblems(const std::string& source) {
+    std::vector<std::string> problems;
+    const std::string dispatchRead = "if(decalRows.valid())b.read(decalRows,Usage::ShaderRead,StageDispatch);";
+    const std::string fragmentRead = "if(decalRows.valid())b.read(decalRows,Usage::ShaderRead,StageFragment);";
+    if (countOf(source, dispatchRead) != 1) problems.emplace_back("the Dispatch rows read");
+    if (countOf(source, fragmentRead) != 1) problems.emplace_back("the Fragment rows read");
+    if (lineHolding(source, "\"Pre-resolve material lighting guides\"").find(dispatchRead) == std::string::npos) problems.emplace_back("guides line");
+    if (lineHolding(source, "\"Indexed overflow material receivers\"").find(fragmentRead) == std::string::npos) problems.emplace_back("receivers line");
+    return problems;
+}
+
+std::string swapped(std::string text, const std::string& a, const std::string& b) {
+    const std::string marker = "\x01";
+    size_t at = 0;
+    while ((at = text.find(a, at)) != std::string::npos) text.replace(at, a.size(), marker);
+    while ((at = text.find(b)) != std::string::npos) text.replace(at, b.size(), a);
+    while ((at = text.find(marker)) != std::string::npos) text.replace(at, 1, b);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("F16 41 T15c: decal_passes.cpp activates the rows pass, joins readiness and binds the instance buffer") {
+    const std::string source = readSource("src/platform/metal/decal_passes.cpp");
+    CHECK(passesProblems(source).empty());
+    // Canary: activateRows without the readiness push.
+    CHECK_FALSE(passesProblems(replacedOnce(source, "    readiness_.push_back(rowsPipeline_);\n", "")).empty());
+    // Canary: the presence decided before the update.
+    CHECK_FALSE(passesProblems(replacedOnce(replacedOnce(source, "    state_.setRowsPresent(state_.present() && hasAttachedRow(uploadedRows()));", ""),
+                                            "    state_.update(static_cast<u32>(table_.rows.size()), ready() && sitesReady_);",
+                                            "    state_.setRowsPresent(state_.present() && hasAttachedRow(uploadedRows()));\n    state_.update(static_cast<u32>(table_.rows.size()), ready() && sitesReady_);"))
+                    .empty());
+}
+
+TEST_CASE("F16 41 T15d: the lane calls the rows check and gives both readers the rows") {
+    const std::string source = readSource("src/app/engine_f16_decals.cpp");
+    CHECK(lanePassesProblems(source).empty());
+    CHECK_FALSE(lanePassesProblems(replacedOnce(source, "    if (directLighting_) directLighting_->setDecalRows(rows);\n", "")).empty());
+}
+
+TEST_CASE("F16 41 T15e: the readers declare the resolved rows next to their mask reads") {
+    const std::string visibility = readSource("src/platform/metal/visibility_renderer.cpp");
+    CHECK(visibilityProblems(visibility).empty());
+    CHECK_FALSE(visibilityProblems(swapped(visibility, "b.read(decalRows_, Usage::ShaderRead, StageDispatch);", "b.read(decalRows_, Usage::ShaderRead, StageFragment);")).empty());
+    const std::string direct = readSource("src/platform/metal/direct_lighting_passes.cpp");
+    CHECK(directProblems(direct).empty());
+    CHECK_FALSE(directProblems(swapped(direct, "b.read(decalRows,Usage::ShaderRead,StageDispatch);", "b.read(decalRows,Usage::ShaderRead,StageFragment);")).empty());
+}

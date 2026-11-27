@@ -620,6 +620,7 @@ rg::TextureRef VisibilityRenderer::addResolve(rg::RenderGraph &graph, rg::Textur
                 b.read(mesh_.frameListsRef(), Usage::ShaderRead, StageDispatch);
                 b.read(poses_, Usage::ShaderRead, StageDispatch);
                 if (decalMasks_.valid()) b.read(decalMasks_, Usage::ShaderRead, StageDispatch); // F16 ticket 38b1: the decal tile masks
+                if (decalRows_.valid()) b.read(decalRows_, Usage::ShaderRead, StageDispatch); // F16 ticket 41: the resolved decal rows
                 if (adaptive_)
                     b.read(shadingHistoryRef_, Usage::ShaderRead, StageDispatch);
                 b.read(bins_, Usage::IndirectArgs, StageDispatch);
@@ -681,6 +682,7 @@ rg::TextureRef VisibilityRenderer::addResolve(rg::RenderGraph &graph, rg::Textur
             scene_.declareDrawReads(b);
             b.read(poses_, Usage::ShaderRead, StageVertex);
             if (decalMasks_.valid()) b.read(decalMasks_, Usage::ShaderRead, StageFragment); // F16 ticket 38c: the decal tile masks (overflow colour fragments)
+            if (decalRows_.valid()) b.read(decalRows_, Usage::ShaderRead, StageFragment); // F16 ticket 41: the resolved decal rows
             if (lighting_) for (auto ref : {sun_, direct_, indirect_, indirectBack_}) b.read(ref, Usage::ShaderRead, StageFragment);
             b.setProfileShaders(lighting_ ? "forward_surface_vs,forward_surface_lit_fs" : "forward_vs,forward_surface_fs");
         },
