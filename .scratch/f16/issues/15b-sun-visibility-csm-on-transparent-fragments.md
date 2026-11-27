@@ -162,3 +162,16 @@ dependency), M2/A6, N10, A11, N17 (01a/01b, 04).
 ## Round 4 changes (planner, targeted review)
 
 - Round 4 m5: precondition before LIT-2 is read: the `shadow` signal equals exactly 1 on the unoccluded part of the opaque reference pane (PCSS blocker search and filter, `shaders/shadows.metal:404-424`); a failing precondition voids the run, not the gate.
+
+Orchestrator note (2026-11-27, brief 15b, after 15a's merge ffbe66ec; binding for this ticket's brief and for 16 / 17 / 19 / 26):
+LEDGERED CHOICE against this ticket's "`shaders/transparency.metal` `transparency_lit_fs` ... No new entry point, no new pipeline
+descriptor": the hard CSM lookup lives in its own module `shaders/transparency_lit_csm.metal` (`transparency_lit_csm_fs`,
+`transparency_lit_csm_fs_vc`; header `shaders/shadow_csm_lookup.h`) with its own pipeline pair (`transparencyLitCsmMeshDesc` /
+`transparencyLitCsmIndexedDesc`), selected once per run in `requestLit` / `prewarmLit` before 15a's RT pair. TRIO RULE: the
+sun-visibility source is a per-run pipeline pair (lit 14a / RT 15a / CSM 15b); orthogonal terms (16 GI, 17 fog, 26) are runtime flags
+inserted identically into all six bodies (lit, lit_vc, rt, rt_vc, csm, csm_vc); sibling host statements are pinned in order, never by
+adjacency to another ticket's statements; merge order 15a -> 15b -> 16, 16 re-anchors on 15b. Reasons: an in-body CSM branch collides
+with 15a's merged twin construction and changes 14a / 14b / 15a test lines; the modes are exclusive per run; CSM never runs with GI
+(`--gi` requires `--rt on`). Costs, accepted: two more archive descriptors per (union, list bits) in the constant-28 class (decision
+13's +8 % archive row, W10-R5), six bodies kept in step by the P1 pins of 15a and 15b, the cascade maps' longer lifetime in the
+transient heap (brief 15b R8, judged against decision 13's 20 MiB row).
