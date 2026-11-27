@@ -57,6 +57,18 @@ namespace phosphor {
 // Ticket 33b: `late=1` on either image rig (at most once): the same rig with the emitters created at frame 60
 // (ParticleRigSpec::createFrame = ImageLateFrame, frame-keyed: no step precedes it), the fixture of the key particles-image-late.
 //
+// F16 ticket 35a (litScenarios(), a fourth name list of the same bench, run only by script keys): the lit rigs of PAR-5, one static lit
+// emitter each (33a's static rule: lifetime 60 s, no motion; colour 0.9, opacity 0.8, EMITTER_FLAG_LIT), capacity 4096, lit opaque
+// single-sided materials (metallic 0, roughness 1, no emission).
+//   particles-lit-sun  BOX centre (0, 1, 0), half extent (2, 0, 1), rate 12 /s, radius 0.4 m, seed 51 (24 particles at step 120); a floor
+//                      20 x 20 m at y = 0 and a blocker box 1.5 x 0.2 x 3 m at (-1, 2.5, 0), both of base colour 0.02; one directional
+//                      sun, direction normalize(0.2, -1, 0.1), colour 1, intensity 10; environment 0; camera (0, 3.5, 5) -> (0, 1, 0).
+//                      `late=1` (at most once): the emitter created at frame 60 (LitLateFrame), the fixture of particles-lit-sun-late.
+//   particles-lit-gi   the open DDGI furnace: BOX centre (0, 1.8, 0), half extent (0.9, 0.45, 0), rate 3 /s, radius 0.3 m, seed 52 (12 at
+//                      step 256); two walls 0.1 x 1.2 x 2.4 m of base colour 1 at (-1.8, 1.8, 0) and (1.8, 1.8, 0); no floor, no light;
+//                      declared environment 0.5 (environmentRadiance); camera (0, 1.8, 3) -> (0, 1.8, 0).
+// `particles-budget/lit=1` (at most once, not with bg=1): the budget emitter with EMITTER_FLAG_LIT (the lit cost arm of the band rotation).
+//
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
 
 /// One emitter of a rig: the component and the transform of its entity.
