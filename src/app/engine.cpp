@@ -1331,6 +1331,7 @@ void Engine::switchTestBench(TestBenchType type) {
     // F16 ticket 06 (R7): the BLEND gate is closed for the whole run with --transparency off and on the legacy forward path (bit 4 never
     // reaches the GPU there); otherwise open until ticket 22 replaces the open case by its readiness wiring.
     store_->setBlendGate(options_.visibility && options_.transparency);
+    store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
     store_->sync(*ecs_, *gpuScene_);
     warnF16OpaqueBlend();
     gpuScene_->sealMaterialLibrary(); // later description edits reach the GPU through SceneStore deltas (F15.1)

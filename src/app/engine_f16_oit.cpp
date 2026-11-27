@@ -90,6 +90,8 @@ void Engine::loadF16TransparentList() {
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     // Prewarm: the scene load waits for the final kernels.
     if (transparentKernelsWanted(facts)) mesh_->requestTransparentKernels(true);
+    if (transparentKernelsWanted(facts)) mesh_->retargetTransparentKernels(transparentListBits(facts), true); // F16 ticket 24: the kernels of the scene's list bits, waited for
+    if (transparency_) transparency_->setListBits(transparentListBits(facts)); // F16 ticket 24: before requestAll (its list carries the bits)
     if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestAll(true); // F16 ticket 09a: prewarm, a declared scene never defers (decision 11, R7)
 }
 
@@ -99,6 +101,7 @@ bool Engine::prepareF16TransparentList() {
     if (transparentKernelsWanted(facts)) { // a material that becomes blended at run time (22 drives the gate)
         const u64 before = mesh_->transparentAllocations();
         mesh_->requestTransparentKernels(false);
+        mesh_->retargetTransparentKernels(transparentListBits(facts), false); // F16 ticket 24
         if (mesh_->transparentAllocations() != before && measuring()) ++sceneSamples_.structureChanges;
     }
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
@@ -108,10 +111,12 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     if (!transparency_) return;
     const TransparentListFacts list = transparentListFacts(options_.visibility, options_.transparency, *store_);
     // A material that becomes blended at run time requests on its first frame (planner decision 2; 22 drives the gate).
+    transparency_->setListBits(transparentListBits(list)); // F16 ticket 24
     if (transparentKernelsWanted(list)) transparency_->requestAll(false);
     TransparencyFrameFacts facts;
     facts.effective = options_.visibility && options_.transparency;
     facts.blendedInstances = store_->blendedInstanceCount();
+    facts.rasterTransportInstances = list.rasterTransportInstances; // F16 ticket 24: the presence set gains the routed instances
     // Ticket 08's list this frame (since ticket 09b it runs on product frames too: the pass follows the product list).
     facts.listRuns = mesh_ && mesh_->transparentListEnabled();
     TransparencyFrameParams params;
@@ -163,26 +168,28 @@ void Engine::consumeF16Transparency(u32 slot) {
 void Engine::loadF16OverflowSkip() {
     if (!mesh_ || !visibility_ || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE) return;
     if (!transparentKernelsWanted(transparentListFacts(options_.visibility, options_.transparency, *store_))) return;
+    const u32 bits = transparentListBits(transparentListFacts(options_.visibility, options_.transparency, *store_)); // F16 ticket 24: the twins of the scene's list bits
     // Prewarm (ticket 13a, R7): the twins of the three passes' base pipelines, waited for at the load.
-    visibility_->requestTransparentOverflow(true);
-    if (shadows_) shadows_->requestTransparentOverflow(true);
-    if (directLighting_) directLighting_->requestTransparentOverflow(true);
+    visibility_->requestTransparentOverflow(true, bits);
+    if (shadows_) shadows_->requestTransparentOverflow(true, bits);
+    if (directLighting_) directLighting_->requestTransparentOverflow(true, bits);
 }
 
 void Engine::prepareF16OverflowSkip() {
     if (!mesh_ || !visibility_) return;
     const bool control = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
+    const u32 bits = transparentListBits(facts); // F16 ticket 24
     const bool wanted = !control && transparentKernelsWanted(facts); // false disarms the owners (M7)
     if (wanted) {
-        visibility_->requestTransparentOverflow(false); // a material that becomes blended at run time (22 drives the gate)
-        if (shadows_) shadows_->requestTransparentOverflow(false);
-        if (directLighting_) directLighting_->requestTransparentOverflow(false);
+        visibility_->requestTransparentOverflow(false, bits); // a material that becomes blended at run time (22 drives the gate)
+        if (shadows_) shadows_->requestTransparentOverflow(false, bits);
+        if (directLighting_) directLighting_->requestTransparentOverflow(false, bits);
     }
     const bool skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets); // F16 ticket 13b: the operand is deleted (the skip runs whenever the list ran)
-    visibility_->setTransparentOverflowSkip(skip, control, wanted);
-    if (shadows_) shadows_->setTransparentOverflowSkip(skip, control, wanted);
-    if (directLighting_) directLighting_->setTransparentOverflowSkip(skip, control, wanted);
+    visibility_->setTransparentOverflowSkip(skip, control, wanted, bits);
+    if (shadows_) shadows_->setTransparentOverflowSkip(skip, control, wanted, bits);
+    if (directLighting_) directLighting_->setTransparentOverflowSkip(skip, control, wanted, bits);
 }
 
 MeshletCheckResult Engine::checkF16OverflowSkip(MeshletCheckResult r) const {

@@ -684,9 +684,9 @@ rg::TextureRef ShadowPasses::zeroLighting()const{return impl_->zeroRef;}
 u32 ShadowPasses::sunIndex()const{return impl_->selectedSun;}
 u64 ShadowPasses::version()const{return impl_->graphVersion;}
 // F16 ticket 13a: the skip twin of the indexed overflow receiver prepass pipeline.
-void ShadowPasses::requestTransparentOverflow(bool loading){requestOverflowSkip(impl_->overflowSkip,impl_->pipelines,impl_->receiver,loading);}
+void ShadowPasses::requestTransparentOverflow(bool loading,u32 listBits){impl_->overflowSkip.setListBits(listBits);requestOverflowSkip(impl_->overflowSkip,impl_->pipelines,impl_->receiver,loading);}
 bool ShadowPasses::transparentOverflowReady()const{return overflowSkipReadyIn(impl_->overflowSkip,impl_->pipelines);}
-void ShadowPasses::setTransparentOverflowSkip(bool skip,bool control,bool wanted){impl_->overflowSkip.setFrame(skip,control,wanted);}
+void ShadowPasses::setTransparentOverflowSkip(bool skip,bool control,bool wanted,u32 listBits){impl_->overflowSkip.setListBits(listBits);impl_->overflowSkip.setFrame(skip,control,wanted);}
 bool ShadowPasses::transparentOverflowServed()const{return impl_->overflowSkip.served();}
 bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
 GPUShadowCounters ShadowPasses::counters(u32 slot)const{return *static_cast<const GPUShadowCounters*>(impl_->slots.at(slot).counters->contents());}

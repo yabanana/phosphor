@@ -19,6 +19,7 @@
 #include <cassert>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 
 namespace phosphor {
 
@@ -40,6 +41,21 @@ void MeshRenderer::requestTransparentKernels(bool loading) {
         for (pipe::PipelineHandle h : {kTOrderSort_, kTOrderPrefix_, kTOrderWrite_}) pipelines_.waitReady(h); // F16 ticket 11
     }
     ensureTransparentFrames();
+}
+
+void MeshRenderer::retargetTransparentKernels(u32 listBits, bool loading) {
+    if (kTCandCount_ == pipe::INVALID_PIPELINE || listBits == 0u || listBits == tKernelBits_) return;
+    const std::array<std::pair<pipe::PipelineHandle*, const char*>, 6> kernels{{{&kTCandCount_, KERNEL_MESHLET_TCAND_COUNT},
+                                                                                {&kTCandScan_, KERNEL_MESHLET_TCAND_SCAN},
+                                                                                {&kTCandWrite_, KERNEL_MESHLET_TCAND_WRITE},
+                                                                                {&kTOrderSort_, KERNEL_TRANSPARENT_ORDER_SORT},
+                                                                                {&kTOrderPrefix_, KERNEL_TRANSPARENT_ORDER_PREFIX},
+                                                                                {&kTOrderWrite_, KERNEL_TRANSPARENT_ORDER_WRITE}}};
+    for (const auto& k : kernels) *k.first = pipelines_.request(transparentCandidateKernelDesc(k.second, listBits), loading);
+    if (loading) {
+        for (const auto& k : kernels) pipelines_.waitReady(*k.first);
+    }
+    tKernelBits_ = listBits;
 }
 
 bool MeshRenderer::transparentKernelsReady() const {
@@ -113,6 +129,7 @@ void MeshRenderer::releaseTransparentFrames() {
 }
 
 void MeshRenderer::prepareTransparentList(const FrameParams& params) {
+    tSlotBits_[params.slot] = tKernelBits_; // F16 ticket 24: the bits this slot's kernels run with
     frame_.transparentList = params.transparentList && transparentKernelsReady();
     // An allocated set follows the base capacities in the SAME frame as ensureCapacity, whether or not the list runs (one graph
     // key bump and one counted structure change for one event).

@@ -905,8 +905,8 @@ rg::TextureRef VisibilityRenderer::addPresent(rg::RenderGraph &graph, rg::Textur
     return drawable;
 }
 // F16 ticket 13a: the skip twin of the overflow fallback pipeline.
-void VisibilityRenderer::requestTransparentOverflow(bool loading) { requestOverflowSkip(overflowSkip_, pipelines_, fallback_, loading); }
+void VisibilityRenderer::requestTransparentOverflow(bool loading, u32 listBits) { overflowSkip_.setListBits(listBits); requestOverflowSkip(overflowSkip_, pipelines_, fallback_, loading); }
 bool VisibilityRenderer::transparentOverflowReady() const { return overflowSkipReadyIn(overflowSkip_, pipelines_); }
-void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted) { overflowSkip_.setFrame(skip, control, wanted); }
+void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { overflowSkip_.setListBits(listBits); overflowSkip_.setFrame(skip, control, wanted); }
 bool VisibilityRenderer::transparentOverflowServed() const { return overflowSkip_.served(); }
 } // namespace phosphor

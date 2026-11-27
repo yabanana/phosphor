@@ -69,6 +69,7 @@ MeshletCheckResult MeshletChecker::check(const MeshRenderer& mesh, const SceneRe
     // F16 ticket 08: the transparent list of the frame, when this slot ran the transparent kernels.
     const MeshRenderer::TransparentFrameSet& tf = mesh.transparentFrame(slot);
     in.transparentList = mesh.transparentSlotEnabled(slot) && tf.candidates && tf.range && tf.args && tf.counters;
+    in.transparencyBits = mesh.transparentSlotBits(slot); // F16 ticket 24
     if (in.transparentList) {
         in.transparentCandidates = {static_cast<const GPUMeshletCandidate*>(tf.candidates->contents()),
                                     static_cast<size_t>(tf.candidates->length() / sizeof(GPUMeshletCandidate))};

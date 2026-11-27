@@ -1075,8 +1075,15 @@ TEST_CASE("F16 24 R11: MeshRenderer retargets the six kernels and records the bi
     CHECK(prepare.rfind(first, 0) == 0);
     CHECK(countOf(prepare, first) == 1);
     // Canary: the statement moved after `frame_.transparentList=`.
-    const std::string moved = replaceOnce(damage(prepare, first, ""), "frame_.transparentList=", first + "frame_.transparentList=");
+    const std::string without = damage(prepare, first, "");
+    const size_t assignAt     = without.find("frame_.transparentList=");
+    REQUIRE(assignAt != std::string::npos);
+    const size_t assignEnd = without.find(';', assignAt);
+    REQUIRE(assignEnd != std::string::npos);
+    const std::string moved = without.substr(0, assignEnd + 1) + first + without.substr(assignEnd + 1);
+    CHECK(countOf(moved, first) == 1);
     CHECK_FALSE(moved.rfind(first, 0) == 0);
+    CHECK(moved.find(first) > moved.find("frame_.transparentList="));
 }
 
 TEST_CASE("F16 24 R11: TransparencyPasses replaces the draw handles and requests its list with the bits") {
