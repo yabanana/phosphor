@@ -67,6 +67,8 @@ public:
     void setDecalsApplied(bool applied);
     /// While the graph is built: the written tile masks of "Decal tile mask", invalid when decals are absent.
     void setDecalMasks(rg::BufferRef masks);
+    /// While the graph is built: "Decal rows (resolved)", invalid without the pass (ticket 41).
+    void setDecalRows(rg::BufferRef rows);
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
 };

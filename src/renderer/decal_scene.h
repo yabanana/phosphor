@@ -18,6 +18,7 @@ namespace phosphor {
 
 class ECS;
 class SceneStore;
+struct DecalComponent;
 
 /// Words of one frame slot's tile-mask buffer for a `width` x `height` render area (ticket 37): DECAL_MASK_WORDS per 16 x 16 tile,
 /// DECAL_MASK_WORDS * ceil(width / 16) * ceil(height / 16).
@@ -45,6 +46,7 @@ struct DecalRayBasis {
 struct DecalKey {
     i32       sortOrder = 0;
     EntityID  entity    = INVALID_ENTITY;
+    u32       arrayIndex = 0; // F16 ticket 41: index of the DecalComponent in its dense array (creation order)
     GPUDecal  row{};
 };
 
@@ -53,8 +55,9 @@ enum class DecalRejectReason : u32 {
     SingularMatrix = 0, // |det| of the box matrix below 1e-12
     Hierarchy      = 1, // the entity has a HierarchyComponent: its world matrix exists only on the GPU
     Motion         = 2, // the entity has a MotionComponent: same
-    Attached       = 3, // attachedTo is set (made live by ticket 41)
-    NoTransform    = 4  // the entity has no TransformComponent: no box
+    AttachedStale  = 3, // ticket 41: attachedTo is dead or recycled (incarnation mismatch)
+    NoTransform    = 4, // the entity has no TransformComponent: no box
+    AttachedNoSlot = 5  // ticket 41: the attached instance has no scene-store slot
 };
 
 /// One entry of the once-per-entity-and-reason warning memory.
@@ -68,6 +71,8 @@ struct DecalTable {
     std::vector<GPUDecal> rows;     // at most DECAL_MAX, ascending (sortOrder, entity id)
     u32                   dropped  = 0; // valid decals beyond DECAL_MAX
     u32                   rejected = 0; // see DecalRejectReason
+    u32                   attached = 0; // F16 ticket 41: rows with DECAL_FLAG_ATTACHED
+    bool                  creationOrderControl = false; // F16 ticket 41: --debug-decals-corrupt order: the kept rows in component (creation) order instead of (sortOrder, entity id)
 
 private:
     friend void extractDecals(const ECS&, const SceneStore&, DecalTable&);
@@ -78,8 +83,10 @@ private:
     bool                                warnedOverflow_ = false; // the final "counted but not logged" warning was issued
 };
 
-/// Rebuilds `table` from the const ECS (marks nothing).  `store` is read only from ticket 41 (slotOf); it is a parameter now so
-/// the signature does not change.
+/// Rebuilds `table` from the const ECS (marks nothing).  `store` gives the slot of an attached instance (ticket 41).
 void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table);
+
+/// F16 ticket 41: attaches `decal` to the instance entity `instance`: attachedTo = instance, attachedIncarnation = ecs.incarnation(instance).
+void attachDecal(DecalComponent& decal, const ECS& ecs, EntityID instance);
 
 } // namespace phosphor

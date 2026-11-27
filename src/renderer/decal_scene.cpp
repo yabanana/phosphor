@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "renderer/decal_math.h"
+#include "renderer/scene_store.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 
@@ -13,7 +14,7 @@ namespace phosphor {
 
 namespace {
 
-// The six DECAL_CHANNEL_* bits; DECAL_FLAG_ATTACHED stays 0 until ticket 41.
+// The six DECAL_CHANNEL_* bits; DECAL_FLAG_ATTACHED is set by fillRow for an attached decal (ticket 41).
 constexpr u32 kChannelMask = DECAL_CHANNEL_BASE_COLOR | DECAL_CHANNEL_NORMAL | DECAL_CHANNEL_ROUGHNESS | DECAL_CHANNEL_METALLIC |
                              DECAL_CHANNEL_OCCLUSION | DECAL_CHANNEL_EMISSION;
 
@@ -29,13 +30,14 @@ const char* reasonName(DecalRejectReason r) {
         case DecalRejectReason::SingularMatrix: return "singular box matrix";
         case DecalRejectReason::Hierarchy:      return "entity has a HierarchyComponent (world matrix only on the GPU)";
         case DecalRejectReason::Motion:         return "entity has a MotionComponent (world matrix only on the GPU)";
-        case DecalRejectReason::Attached:       return "attachedTo is set (attachment arrives with ticket 41)";
+        case DecalRejectReason::AttachedStale:  return "the attached instance was destroyed or its id recycled (incarnation mismatch)";
         case DecalRejectReason::NoTransform:    return "entity has no TransformComponent";
+        case DecalRejectReason::AttachedNoSlot: return "the attached instance has no scene-store slot";
     }
     return "unknown";
 }
 
-void fillRow(GPUDecal& row, const DecalRows& inverse, const DecalComponent& dc) {
+void fillRow(GPUDecal& row, const DecalRows& inverse, const DecalComponent& dc, u32 instanceSlot) {
     row = GPUDecal{};
     std::memcpy(row.worldToDecal, inverse.rows, sizeof(row.worldToDecal));
     row.baseColor[0] = dc.baseColorFactor.r;
@@ -56,13 +58,13 @@ void fillRow(GPUDecal& row, const DecalRows& inverse, const DecalComponent& dc) 
     row.normalTex    = dc.normalTexIndex;
     row.ormTex       = dc.ormTexIndex;
     row.emissiveTex  = dc.emissiveTexIndex;
-    row.flags        = dc.channels & kChannelMask;
-    row.instanceSlot = 0xFFFFFFFFu;
+    row.flags        = (dc.channels & kChannelMask) | (instanceSlot != 0xFFFFFFFFu ? DECAL_FLAG_ATTACHED : 0u);
+    row.instanceSlot = instanceSlot;
 }
 
 } // namespace
 
-void extractDecals(const ECS& ecs, const SceneStore& /*store*/, DecalTable& table) {
+void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table) {
     const auto& decals     = ecs.getArray<DecalComponent>();
     const auto& transforms = ecs.getArray<TransformComponent>();
     const auto& hierarchy  = ecs.getArray<HierarchyComponent>();
@@ -72,6 +74,7 @@ void extractDecals(const ECS& ecs, const SceneStore& /*store*/, DecalTable& tabl
     if (table.rows.capacity() < DECAL_MAX) table.rows.reserve(DECAL_MAX);
     table.dropped  = 0;
     table.rejected = 0;
+    table.attached = 0;
 
     auto& heap = table.heap_;
     u32   heapSize = 0;
@@ -100,7 +103,15 @@ void extractDecals(const ECS& ecs, const SceneStore& /*store*/, DecalTable& tabl
 
         if (hierarchy.has(entity)) { reject(entity, DecalRejectReason::Hierarchy); continue; }
         if (motion.has(entity)) { reject(entity, DecalRejectReason::Motion); continue; }
-        if (dc.attachedTo != INVALID_ENTITY) { reject(entity, DecalRejectReason::Attached); continue; }
+        u32 slot = 0xFFFFFFFFu; // F16 ticket 41: the store slot of an attached instance, else none
+        if (dc.attachedTo != INVALID_ENTITY) {
+            if (dc.attachedIncarnation == 0 || ecs.incarnation(dc.attachedTo) != dc.attachedIncarnation) {
+                reject(entity, DecalRejectReason::AttachedStale); // 0 = never attached through attachDecal: no lookup (an id never created would throw)
+                continue;
+            }
+            slot = store.slotOf(dc.attachedTo);
+            if (slot == 0xFFFFFFFFu || slot >= store.slotCapacity()) { reject(entity, DecalRejectReason::AttachedNoSlot); continue; }
+        }
         if (!transforms.has(entity)) { reject(entity, DecalRejectReason::NoTransform); continue; }
 
         DecalMat4 box;
@@ -111,15 +122,16 @@ void extractDecals(const ECS& ecs, const SceneStore& /*store*/, DecalTable& tabl
         DecalKey candidate;
         candidate.sortOrder = dc.sortOrder;
         candidate.entity    = entity;
+        candidate.arrayIndex = i;
 
         const auto heapEnd = [&] { return heap.begin() + heapSize; };
         if (heapSize < DECAL_MAX) {
-            fillRow(candidate.row, inverse, dc);
+            fillRow(candidate.row, inverse, dc, slot);
             heap[heapSize++] = candidate;
             std::push_heap(heap.begin(), heapEnd(), keyLess);
         } else if (keyLess(candidate, heap.front())) {
             // Smaller than the current largest kept key: it replaces it (the evicted one is dropped).
-            fillRow(candidate.row, inverse, dc);
+            fillRow(candidate.row, inverse, dc, slot);
             std::pop_heap(heap.begin(), heapEnd(), keyLess);
             heap[heapSize - 1] = candidate;
             std::push_heap(heap.begin(), heapEnd(), keyLess);
@@ -129,8 +141,19 @@ void extractDecals(const ECS& ecs, const SceneStore& /*store*/, DecalTable& tabl
         }
     }
 
-    std::sort_heap(heap.begin(), heap.begin() + heapSize, keyLess);
-    for (u32 i = 0; i < heapSize; ++i) table.rows.push_back(heap[i].row);
+    if (table.creationOrderControl)
+        std::sort(heap.begin(), heap.begin() + heapSize, [](const DecalKey& a, const DecalKey& b) { return a.arrayIndex < b.arrayIndex; });
+    else
+        std::sort_heap(heap.begin(), heap.begin() + heapSize, keyLess);
+    for (u32 i = 0; i < heapSize; ++i) {
+        table.rows.push_back(heap[i].row);
+        if ((heap[i].row.flags & DECAL_FLAG_ATTACHED) != 0u) ++table.attached;
+    }
+}
+
+void attachDecal(DecalComponent& decal, const ECS& ecs, EntityID instance) {
+    decal.attachedTo = instance;
+    decal.attachedIncarnation = ecs.incarnation(instance);
 }
 
 DecalRayBasis decalRayBasis(const glm::dmat4& invViewProjection, u32 width, u32 height) {

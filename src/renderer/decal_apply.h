@@ -13,14 +13,15 @@
 // and colour are not clamped.  The NORMAL and EMISSION channels change nothing here (ticket 40).
 //
 // A row is visited in ascending bit order of the tile mask (word 0 = rows 0-31, word 1 = rows 32-63), bounded by `count` and
-// DECAL_MAX; the first set bit at or beyond the bound ends the loop.  Ticket 41 adds the attachment test inside the row loop.  A
+// DECAL_MAX; the first set bit at or beyond the bound ends the loop.  Ticket 41's slot test is decalSlotMask, applied by the hook to the tile mask
+// before the row loop.  A
 // pixel that no row covers gets `applied == 0`: the hook then writes nothing, so a pixel outside every decal is the pixel of a frame
 // without decals.
 //
 // F16 ticket 42: the decal history key of outcome B.  Under DECAL_FRAME_FLAG_HISTORY_KEY (the test-only switch
 // PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1) the row loop also folds a hash of every covering row into `key`, which the guides kernel
 // folds into the guide's materialRevision so that both history tests reject where a decal appeared, changed or moved.  Rows without an
-// apply channel never key; ticket 39's texture alpha joins `w`; ticket 41's slot test precedes the box test.
+// apply channel never key; ticket 39's texture alpha joins `w`; ticket 41's slot test (decalSlotMask) precedes the box test, so a foreign slot's attached row neither blends nor keys.
 // ---------------------------------------------------------------------------
 
 #include "renderer/decal_layout.h"
@@ -248,7 +249,30 @@ DECAL_APPLY_FN DecalMaskPair decalMaskAt(const DECAL_APPLY_DEV u32* masks, u32 t
     m.hi = masks[first + 1u];
     return m;
 }
-/// THE decal row loop (ticket 39; ticket 41 inserts its slot test right before the box test).  Every row of `mask` (ascending bit order)
+/// F16 ticket 41: `mask` without the rows of attached decals (DECAL_FLAG_ATTACHED) whose instanceSlot is not `instanceSlot`, when
+/// `slotTest` (GPUDecalFrame::flags DECAL_FRAME_FLAG_SLOT_TEST): an attached decal decorates only the pixels of its instance.  Rows
+/// 0 .. n - 1 are visited in table order, n = min(count, DECAL_MAX) as in decalApply; a bit at or beyond n is never visited and is kept
+/// (decalApply's loop ends there).  A removed row is never visited by decalApply: it neither blends nor keys (ticket 42: the slot test
+/// precedes the box test).  Integer only, a plain bounded loop without a bit scan (39's T11 pins the row loop's single bit scan).
+DECAL_APPLY_FN DecalMaskPair decalSlotMask(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask, u32 instanceSlot, bool slotTest) {
+    PHOSPHOR_FP_STRICT
+    DecalMaskPair out = mask;
+    if (!slotTest) return out;
+    const u32 n = count < DECAL_MAX ? count : DECAL_MAX;
+    for (u32 i = 0u; i < n; ++i) {
+        const u32 bit = 1u << (i & 31u);
+        const u32 word = i < 32u ? out.lo : out.hi;
+        if ((word & bit) == 0u) continue;
+        const DECAL_APPLY_DEV GPUDecal& row = rows[i];
+        if ((row.flags & DECAL_FLAG_ATTACHED) == 0u || row.instanceSlot == instanceSlot) continue;
+        if (i < 32u)
+            out.lo &= ~bit;
+        else
+            out.hi &= ~bit;
+    }
+    return out;
+}
+/// THE decal row loop (ticket 39; ticket 41's slot test is decalSlotMask, applied to the mask before this loop).  Every row of `mask` (ascending bit order)
 /// that has a channel of DECAL_APPLY_CHANNELS and contains `worldPos`, blended over `s` in table order; `applied` counts them.  A row
 /// whose base colour or ORM texture index is not INVALID_TEXTURE_INDEX gets its texels from `fetch.sample(index, uv, dx, dy)` with
 /// uv = decal.xy + 0.5 and the analytic UV gradients of `g` (decalUvGradients, mipScale included): the base colour texture for every

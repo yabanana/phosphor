@@ -1,5 +1,6 @@
 #include "testbench/decal_validation.h"
 
+#include "renderer/decal_scene.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
@@ -27,8 +28,8 @@ namespace {
 // F16 tickets 38b1 / 38b2 / 42 / 38c: 37's five names, the seventeen rigs of the decal stage, the four feature rigs, the clip rig, then the
 // vertex-colour footprint and the toggle rig of ticket 38c, then the seven textured rigs of ticket 39 (the decal-textured family: four
 // textured decals over a receiver box, its mirrored / away / unlit / clustered variants and the two 1 x 1 white-texture rigs; the mode
-// suffix names the runner's mode only).
-constexpr std::array<std::string_view, 36> kAll{"decal-mask-64",
+// suffix names the runner's mode only), then ticket 41's eight attached and ten order rigs.
+constexpr std::array<std::string_view, 54> kAll{"decal-mask-64",
                                                 "decal-mask-near",
                                                 "decal-mask-behind",
                                                 "decal-mask-appear",
@@ -63,7 +64,25 @@ constexpr std::array<std::string_view, 36> kAll{"decal-mask-64",
                                                 "decal-textured-unlit",
                                                 "decal-textured-clustered",
                                                 "decal-textured-1x1-unlit",
-                                                "decal-textured-1x1-restir"};
+                                                "decal-textured-1x1-restir",
+                                                "decal-attached",
+                                                "decal-attached-hier",
+                                                "decal-attached-mirrored",
+                                                "decal-attached-away",
+                                                "decal-attached-unlit",
+                                                "decal-attached-away-unlit",
+                                                "decal-attached-orphan",
+                                                "decal-attached-orphan-reuse",
+                                                "decal-order",
+                                                "decal-order-o0",
+                                                "decal-order-o1",
+                                                "decal-order-o2",
+                                                "decal-order-o3",
+                                                "decal-order-o4",
+                                                "decal-order-o5",
+                                                "decal-order-o6",
+                                                "decal-order-swapped",
+                                                "decal-order-away"};
 constexpr std::string_view kCost = "cost-decals";
 
 struct Parsed {
@@ -71,9 +90,10 @@ struct Parsed {
     std::string_view base;
     bool             bg = false;
     bool             tex = false; // F16 ticket 39
+    bool             attached = false; // F16 ticket 41
 };
 
-// `name`, or `cost-decals/bg=1` or `cost-decals/tex=1` (exactly one field, on the only rig that takes one).
+// `name`, or `cost-decals/bg=1`, `cost-decals/tex=1` or `cost-decals/attached=1` (exactly one field, on the only rig that takes one).
 Parsed parse(std::string_view scenario) {
     Parsed out;
     const size_t slash = scenario.find('/');
@@ -83,9 +103,10 @@ Parsed parse(std::string_view scenario) {
     out.base = *it; // the stable view
     if (slash != std::string_view::npos) {
         const std::string_view field = scenario.substr(slash + 1);
-        if (out.base != kCost || (field != "bg=1" && field != "tex=1")) return out;
+        if (out.base != kCost || (field != "bg=1" && field != "tex=1" && field != "attached=1")) return out;
         out.bg = field == "bg=1";
         out.tex = field == "tex=1";
+        out.attached = field == "attached=1";
     }
     out.ok = true;
     return out;
@@ -173,9 +194,11 @@ bool isEqualsRig(std::string_view base) { return startsWith(base, "decal-equals-
 bool isFootprintRig(std::string_view base) { return startsWith(base, "decal-footprint"); }
 bool isFeaturesRig(std::string_view base) { return startsWith(base, "decal-features-"); }
 bool isTexturedRig(std::string_view base) { return startsWith(base, "decal-textured"); } // F16 ticket 39
+bool isAttachedRig(std::string_view base) { return startsWith(base, "decal-attached"); } // F16 ticket 41
+bool isOrderRig(std::string_view base) { return startsWith(base, "decal-order"); }       // F16 ticket 41
 bool isStageRig(std::string_view base) {
     return isEqualsRig(base) || isFootprintRig(base) || base == "decal-appear" || isFeaturesRig(base) || base == "decal-clip" || base == "decal-toggle" ||
-           isTexturedRig(base);
+           isTexturedRig(base) || isAttachedRig(base) || isOrderRig(base);
 }
 
 glm::quat turn(float degrees, glm::vec3 axis) { return glm::angleAxis(glm::radians(degrees), axis); }
@@ -300,6 +323,41 @@ std::vector<DecalRigDecal> clipDecals() {
     return {d};
 }
 
+// F16 ticket 41: the decal of the attached family, LOCAL to the panel (identity rotation: it projects along the panel's local Z); `away`
+// puts it 50 m behind the panel.
+std::vector<DecalRigDecal> attachedDecals(bool away) {
+    const glm::vec3 centre = away ? glm::vec3(0.0f, 0.0f, -50.0f) : glm::vec3(0.0f);
+    return {stageDecal(centre, {0.8f, 0.8f, 0.5f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {0.1f, 0.8f, 0.2f, 1.0f}, DECAL_CHANNEL_BASE_COLOR, 1.0f)};
+}
+
+// F16 ticket 41: the three overlapping decals A, B, C of the order family (world, R_x(-90 deg), 1.2 x 1.2 x 0.6, colour only); `swapped`
+// exchanges the sort orders of A and B, `away` shifts every centre by (0, -50, 0).
+std::vector<DecalRigDecal> orderDecals(bool swapped, bool away) {
+    const glm::vec3 shift = away ? glm::vec3(0.0f, -50.0f, 0.0f) : glm::vec3(0.0f);
+    const glm::quat flat = turn(-90.0f, {1.0f, 0.0f, 0.0f});
+    DecalRigDecal a = stageDecal(glm::vec3(-0.2f, 0.0f, 0.4f) + shift, {1.2f, 1.2f, 0.6f}, flat, {0.9f, 0.1f, 0.1f, 1.0f}, DECAL_CHANNEL_BASE_COLOR, 1.0f);
+    DecalRigDecal b = stageDecal(glm::vec3(0.3f, 0.0f, 0.6f) + shift, {1.2f, 1.2f, 0.6f}, flat, {0.1f, 0.1f, 0.9f, 1.0f}, DECAL_CHANNEL_BASE_COLOR, 1.0f);
+    DecalRigDecal c = stageDecal(glm::vec3(0.0f, 0.0f, 0.9f) + shift, {1.2f, 1.2f, 0.6f}, flat, {0.1f, 0.9f, 0.1f, 1.0f}, DECAL_CHANNEL_BASE_COLOR, 0.5f);
+    a.component.sortOrder = swapped ? 1 : 0;
+    b.component.sortOrder = swapped ? 0 : 1;
+    c.component.sortOrder = 1;
+    return {a, b, c};
+}
+
+struct OrderEntry {
+    std::string_view   suffix;
+    std::array<u32, 3> order;
+};
+// The creation orders of the order rigs (R7: -o0 ... -o5 are the six permutations, -o6 repeats -o3); every other name is forward.
+constexpr std::array<OrderEntry, 6> kOrders{{{"-o1", {2, 1, 0}}, {"-o2", {0, 2, 1}}, {"-o3", {1, 0, 2}}, {"-o4", {1, 2, 0}}, {"-o5", {2, 0, 1}}, {"-o6", {1, 0, 2}}}};
+
+std::vector<u32> componentOrderOf(std::string_view base) {
+    std::vector<u32> order = {0, 1, 2};
+    for (const OrderEntry& e : kOrders)
+        if (endsWith(base, e.suffix)) order.assign(e.order.begin(), e.order.end());
+    return order;
+}
+
 // A stage rig's constants, derived once per flag from the name (no if / else chain with repeated bodies).
 void fillStageSpec(DecalScenarioSpec& s, std::string_view base) {
     const bool oneByOne = startsWith(base, "decal-textured-1x1-"); // F16 ticket 39: the equals scene with 1 x 1 white textures
@@ -309,6 +367,10 @@ void fillStageSpec(DecalScenarioSpec& s, std::string_view base) {
     const bool away = (isFootprintRig(base) || textured) && contains(base, "-away");
     const bool half = base == "decal-footprint-half";
     const bool clip = base == "decal-clip"; // F16 ticket 42
+    const bool attached = isAttachedRig(base); // F16 ticket 41
+    const bool order = isOrderRig(base);
+    const bool shifted = (attached || order) && contains(base, "-away");
+    const bool orphan = attached && contains(base, "-orphan");
     s.stage = true;
     s.cameraPosition = {0.0f, 2.5f, 4.0f};
     s.cameraTarget = {0.0f, 0.5f, 0.0f};
@@ -326,11 +388,21 @@ void fillStageSpec(DecalScenarioSpec& s, std::string_view base) {
     s.floorVertexColor = base == "decal-footprint-vc"; // F16 ticket 38c
     s.toggle = base == "decal-toggle";
     s.toggleTarget = s.toggle ? std::string_view("decal entities") : std::string_view{};
-    s.decals = clip ? clipDecals() : (equals ? equalsDecals(ref) : (textured ? texturedDecals(away) : footprintDecals(half ? 0.5f : 1.0f, away)));
+    s.attachedPanel = attached; // F16 ticket 41
+    s.panelHierarchy = attached && endsWith(base, "-hier");
+    s.panelMirrored = attached && endsWith(base, "-mirrored");
+    s.destroyPanelAtUpdate = orphan ? DecalValidation::OrphanUpdate : -1;
+    s.reuseAtUpdate = orphan && endsWith(base, "-orphan-reuse") ? DecalValidation::ReuseUpdate : -1;
+    if (order) s.componentOrder = componentOrderOf(base);
+    s.decals = attached ? attachedDecals(shifted)
+                        : (order ? orderDecals(base == "decal-order-swapped", shifted)
+                                 : (clip ? clipDecals()
+                                         : (equals ? equalsDecals(ref) : (textured ? texturedDecals(away) : footprintDecals(half ? 0.5f : 1.0f, away)))));
 }
 
 // A lit, single-sided library material with a base colour (the route of addLitMaterial).
-u32 addStageMaterial(GpuScene& scene, const std::string& name, glm::vec4 baseColor, float roughness, float metallic, bool clearcoat = false) {
+u32 addStageMaterial(GpuScene& scene, const std::string& name, glm::vec4 baseColor, float roughness, float metallic, bool clearcoat = false,
+                     bool doubleSided = false) {
     MaterialDescription d;
     if (clearcoat) { // F16 ticket 38b2: factor 1, roughness 0.1, no texture (the exact-module resolve then serves the scene)
         ClearcoatBlock coat;
@@ -341,7 +413,7 @@ u32 addStageMaterial(GpuScene& scene, const std::string& name, glm::vec4 baseCol
     d.base.baseColor = {baseColor.r, baseColor.g, baseColor.b, baseColor.a};
     d.base.metallic = metallic;
     d.base.roughness = roughness;
-    d.base.doubleSided = false;
+    d.base.doubleSided = doubleSided;
     d.base.unlit = false;
     d.base.alphaMode = MaterialAlphaMode::Opaque;
     GPUMaterial placeholder{};
@@ -409,6 +481,15 @@ DecalScenarioSpec DecalValidation::spec(std::string_view scenario) {
         s.environment = 0.5f;
         s.room = true;
         if (!p.bg) s.decals = costDecals();
+        if (p.attached) { // F16 ticket 41: the 64 decals made local to the back wall (position P, rotation R of setup), attached to it
+            const glm::vec3 wallPosition(0.0f, 4.0f, -3.0f);
+            const glm::quat wallRotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+            for (DecalRigDecal& d : s.decals) {
+                d.centre = glm::inverse(wallRotation) * (d.centre - wallPosition);
+                d.rotation = glm::inverse(wallRotation) * d.rotation;
+            }
+            s.attachToWall = true;
+        }
         return s;
     }
     if (isStageRig(p.base)) { // F16 ticket 38b1
@@ -450,7 +531,27 @@ bool DecalValidation::takeToggleEvent() {
     return event;
 }
 
+// F16 ticket 41: the entities first, in the order of `spec_.decals` (ids ascend A < B < C), then the components in the order of
+// `spec_.componentOrder` (the order rigs bind no texture).
+void DecalValidation::createOrderedDecals(ECS& ecs) {
+    for (const DecalRigDecal& d : spec_.decals) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = d.centre;
+        transform.rotation = d.rotation;
+        transform.scale = d.size;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform));
+        decals_.push_back(e);
+    }
+    for (const u32 k : spec_.componentOrder) ecs.addComponent(decals_[k], DecalComponent(spec_.decals[k].component));
+}
+
 void DecalValidation::createDecals(ECS& ecs) {
+    if (!spec_.componentOrder.empty()) {
+        createOrderedDecals(ecs);
+        return;
+    }
     for (const DecalRigDecal& d : spec_.decals) {
         const EntityID e = ecs.createEntity();
         TransformComponent transform;
@@ -464,6 +565,7 @@ void DecalValidation::createDecals(ECS& ecs) {
             component.baseColorTexIndex = baseTexture_;
             component.ormTexIndex = ormTexture_;
         }
+        if (attachTarget_ != INVALID_ENTITY) attachDecal(component, ecs, attachTarget_); // F16 ticket 41
         ecs.addComponent(e, DecalComponent(component));
         decals_.push_back(e);
     }
@@ -519,6 +621,7 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
                                      glm::angleAxis(glm::radians(-90.0f), zAxis), material));
         geometry_.push_back(instance(upload(ProceduralMeshes::generatePlane(8.0f, 9.0f, 1, 1)), {6.0f, 4.0f, 1.5f},
                                      glm::angleAxis(glm::radians(90.0f), zAxis), material));
+        if (spec_.attachToWall) attachTarget_ = geometry_[1]; // F16 ticket 41: the back wall (the second room instance)
         // The sun, created after every instance (a light entity takes no SceneStore slot).
         sun_ = ecs.createEntity();
         const glm::vec3 towardSun = glm::normalize(glm::vec3(-0.45f, 0.55f, 0.70f));
@@ -545,6 +648,28 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
                                              glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f)), one, stage));
         if (spec_.receiverBox)
             geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generateCube(0.5f)), {2.2f, 0.25f, 0.3f}, identity, {1.0f, 0.5f, 1.0f}, stage)); // F16 ticket 39: the step of D3 (stage grey)
+        if (spec_.attachedPanel) { // F16 ticket 41: the post, then the moving panel the decal attaches to (mesh handles post 2, panel 3, quad 4)
+            stageMaterial_ = stage;
+            MeshData postMesh = ProceduralMeshes::generateCube(0.5f);
+            for (glm::vec3& position : postMesh.positions) position *= glm::vec3(0.2f, 1.0f, 0.2f);
+            post_ = addStageInstance(ecs, upload(postMesh), spec_.panelHierarchy ? glm::vec3(0.0f) : glm::vec3(0.0f, 0.5f, 0.0f), identity, one, stage);
+            geometry_.push_back(post_);
+            if (spec_.panelHierarchy) ecs.addComponent(post_, MotionComponent{glm::vec3(0.0f, 0.5f, 0.0f), 0.0f, 0.0f, 0.0f, 40u});
+            MeshData panelMesh = ProceduralMeshes::generatePlane(1.0f, 1.0f, 8, 8); // turned so that its normal is local +Z
+            for (glm::vec3& position : panelMesh.positions) position = glm::vec3(position.x, -position.z, 0.0f);
+            for (glm::vec3& normal : panelMesh.normals) normal = glm::vec3(0.0f, 0.0f, 1.0f);
+            const u32 panelMaterial = addStageMaterial(scene, "decal-panel", {0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f, false, true);
+            const EntityID panel = addStageInstance(ecs, upload(panelMesh), spec_.panelHierarchy ? glm::vec3(0.2f, -0.2f, 0.0f) : glm::vec3(0.0f),
+                                                    turn(-90.0f, {1.0f, 0.0f, 0.0f}), spec_.panelMirrored ? glm::vec3(-1.0f, 1.0f, 1.0f) : one,
+                                                    panelMaterial);
+            geometry_.push_back(panel);
+            attachTarget_ = panel;
+            if (spec_.panelHierarchy)
+                ecs.addComponent(panel, HierarchyComponent{post_});
+            else
+                ecs.addComponent(panel, MotionComponent{glm::vec3(0.0f, 0.3f, 0.0f), 0.2f, 0.0f, 0.0f, 40u});
+            if (spec_.reuseAtUpdate >= 0) reuseMesh_ = upload(ProceduralMeshes::generatePlane(0.5f, 0.5f, 1, 1));
+        }
         if (spec_.sphere) {
             const u32 material = spec_.sphereDecalParameters
                                      ? addStageMaterial(scene, "decal-sphere-ref", {0.8f, 0.2f, 0.1f, 1.0f}, 0.35f, 0.0f, spec_.sphereClearcoat)
@@ -570,6 +695,15 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
 }
 
 void DecalValidation::update(float, ECS& ecs) {
+    if (updates_ == spec_.destroyPanelAtUpdate) { // F16 ticket 41: decal-attached-orphan*: the panel dies (attachTarget_ keeps its id)
+        ecs.destroyEntity(attachTarget_);
+        std::erase(geometry_, attachTarget_);
+    }
+    if (updates_ == spec_.reuseAtUpdate) { // F16 ticket 41: decal-attached-orphan-reuse: a quad takes the panel's recycled EntityID
+        const EntityID quad = addStageInstance(ecs, reuseMesh_, {2.0f, 0.01f, 1.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::vec3(1.0f), stageMaterial_);
+        if (quad != attachTarget_) throw std::logic_error("decal-attached-orphan-reuse: the quad did not reuse the panel's EntityID");
+        geometry_.push_back(quad);
+    }
     // decal-mask-appear / decal-appear / decal-clip: frame-keyed, the 61st call (index 60) creates the decals, once.
     if (spec_.appearAtUpdate >= 0 && updates_ == spec_.appearAtUpdate && decals_.empty()) createDecals(ecs);
     if (spec_.clipScript) clipStep(ecs); // F16 ticket 42
@@ -614,6 +748,8 @@ void DecalValidation::teardown(ECS& ecs, GpuScene&) {
     geometry_.clear();
     sun_ = INVALID_ENTITY;
     light_ = INVALID_ENTITY;
+    post_ = INVALID_ENTITY; // F16 ticket 41
+    attachTarget_ = INVALID_ENTITY;
     updates_ = 0;
     setUp_ = false;
     baseTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 39: the textures stay in the manager, as every bench's

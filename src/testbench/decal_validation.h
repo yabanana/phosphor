@@ -55,6 +55,17 @@ namespace phosphor {
 // `decal-textured-1x1-unlit` / `-restir` are 38b1's equals scene with a 1 x 1 white base colour and a 1 x 1 white ORM on the decal.
 // `cost-decals/tex=1` is `cost-decals` with T1 and T2 bound on its 64 decals.
 //
+// F16 ticket 41 adds eight attached and ten order rigs (the stage of 38b1 without sphere, light or receiver box) and `cost-decals/attached=1`.
+//   decal-attached*   a post (box 0.2 x 1.0 x 0.2 m centred (0, 0.5, 0)), a moving panel (quad 1 x 1, normal local +Z, double sided, grey)
+//                     and one decal (0.8 x 0.8 x 0.5 m, colour (0.1, 0.8, 0.2), opacity 1) attached to the panel with a LOCAL transform;
+//                     `-hier` makes the panel a hierarchy child of a moving post, `-mirrored` scales the panel (-1, 1, 1), `-away` and
+//                     `-away-unlit` put the decal 50 m behind the panel, `-orphan` destroys the panel at update 60 and `-orphan-reuse`
+//                     then creates a quad that takes its EntityID at update 61 (`-unlit` is the runner's mode only).
+//   decal-order*      three decals A, B, C that overlap (A and B sort 0 and 1, C sort 1 with opacity 0.5), their components added in the
+//                     seven orders of the family (-o0 ... -o6; `decal-order` is the forward one), `-swapped` swaps the sort orders of A and B,
+//                     `-away` shifts every centre by (0, -50, 0).
+//   cost-decals/attached=1  cost-decals whose 64 decals are attached to the back wall (their transforms made local to it).
+//
 // SOURCE ONLY / NOT VERIFIED on a device until the runner has captured the rigs.
 
 /// One decal of a rig: the box (centre, size, rotation) and the component.
@@ -71,7 +82,7 @@ enum class DecalTextureSet : u8 { None, Procedural, White1x1 }; // Procedural = 
 /// A scenario with its optional `/bg=1` field resolved.
 struct DecalScenarioSpec {
     std::string      name;           // the full scenario string
-    std::string_view base;           // one of the 36 names
+    std::string_view base;           // one of the 54 names
     bool             bg = false;     // cost-decals/bg=1: no decal entities
     glm::vec3        cameraPosition{0.0f};
     glm::vec3        cameraTarget{0.0f};
@@ -93,6 +104,13 @@ struct DecalScenarioSpec {
     bool             tex = false;              // F16 ticket 39: cost-decals/tex=1
     DecalTextureSet  decalTextures = DecalTextureSet::None; // F16 ticket 39
     bool             receiverBox = false;      // F16 ticket 39: the decal-textured family's 1.0 x 0.5 x 1.0 box
+    bool             attachedPanel = false;    // F16 ticket 41: decal-attached*: the post, the moving panel and the decal attached to the panel
+    bool             panelHierarchy = false;   // -hier: the post is the motion root, the panel its HierarchyComponent child
+    bool             panelMirrored = false;    // -mirrored: the panel scaled (-1, 1, 1)
+    i32              destroyPanelAtUpdate = -1; // -orphan*: the update call (0-based) that destroys the panel
+    i32              reuseAtUpdate = -1;       // -orphan-reuse: the update call that creates the quad reusing the panel's EntityID
+    bool             attachToWall = false;     // cost-decals/attached=1: the 64 decals attached to the back wall (local transforms)
+    std::vector<u32> componentOrder;           // decal-order*: the order in which the DecalComponents are added (indices into decals); empty = with each entity
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
@@ -100,12 +118,12 @@ class DecalValidation final : public TestBench {
 public:
     /// `toggleEvery` > 0 (--material-toggle-every) only for a rig with a toggle target (std::invalid_argument otherwise).
     explicit DecalValidation(std::string scenario, u32 toggleEvery = 0);
-    /// The 36 names, plus `cost-decals/bg=1` and `cost-decals/tex=1` (exactly one field, on no other rig).
+    /// The 54 names, plus `cost-decals/bg=1`, `cost-decals/tex=1` and `cost-decals/attached=1` (exactly one field, on no other rig).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static DecalScenarioSpec spec(std::string_view scenario);
-    /// The environment the scenario declares: 0.5 for both cost-decals forms, else 0 (0 when unknown).
+    /// The environment the scenario declares: 0.5 for every cost-decals form (the bare rig, bg=1, tex=1, attached=1), else 0 (0 when unknown).
     [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
     /// F16 ticket 38c: "decal entities" for decal-toggle, empty for every other or unknown name.
@@ -123,9 +141,16 @@ public:
     [[nodiscard]] std::span<const EntityID> decals() const { return decals_; }
     [[nodiscard]] const DecalScenarioSpec& scenarioSpec() const { return spec_; }
 
+    /// F16 ticket 41: the instance the decals attach to (the panel, or the back wall of `cost-decals/attached=1`, else INVALID_ENTITY; the
+    /// panel id stays after its destruction) and decal-attached's post.
+    [[nodiscard]] EntityID attachTarget() const { return attachTarget_; }
+    [[nodiscard]] EntityID post() const { return post_; }
+
     /// The `update` call (0-based) that creates the decals of `decal-mask-appear`.
     static constexpr i32 AppearUpdate = 60;
     static constexpr i32 ClipDestroyUpdate = 180; // F16 ticket 42: the update call (0-based) that destroys decal-clip's decal
+    static constexpr i32 OrphanUpdate = 60;       // F16 ticket 41: the update call (0-based) that destroys the panel of decal-attached-orphan*
+    static constexpr i32 ReuseUpdate = 61;        // F16 ticket 41: the update call that creates the quad reusing the panel's EntityID
     /// F16 ticket 42: decal-clip's centre x at an update index 60 ... 179.
     [[nodiscard]] static float clipCentreX(i32 update);
 
@@ -133,6 +158,7 @@ private:
     void createDecals(ECS& ecs);
     void clipStep(ECS& ecs); // F16 ticket 42
     void toggleStep(ECS& ecs); // F16 ticket 38c
+    void createOrderedDecals(ECS& ecs); // F16 ticket 41
 
     std::string           scenario_, name_;
     DecalScenarioSpec     spec_;
@@ -146,6 +172,8 @@ private:
     bool                  toggleEvent_ = false;   // F16 ticket 38c
     u32                   baseTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 39
     u32                   ormTexture_ = INVALID_TEXTURE_INDEX;  // F16 ticket 39
+    EntityID              post_ = INVALID_ENTITY, attachTarget_ = INVALID_ENTITY;
+    u32                   stageMaterial_ = 0, reuseMesh_ = 0; // F16 ticket 41
 };
 
 } // namespace phosphor

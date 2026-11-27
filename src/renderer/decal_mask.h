@@ -36,19 +36,28 @@ public:
         capacityWords_ = words;
         ++version_;
     }
+    /// F16 ticket 41: the "Decal rows" pass is present (callers pass present() && an attached row); +1 on every flip.
+    void setRowsPresent(bool on) {
+        if (on == rowsPresent_) return;
+        rowsPresent_ = on;
+        ++version_;
+    }
     /// Scene load: not present; capacity and totals are kept.
     void reset() {
         if (present_) ++version_;
         present_ = false;
+        rowsPresent_ = false;
     }
 
     [[nodiscard]] bool present() const { return present_; }
+    [[nodiscard]] bool rowsPresent() const { return rowsPresent_; }
     [[nodiscard]] u64  version() const { return version_; }
     [[nodiscard]] u64  deferredFramesTotal() const { return deferred_; }
     [[nodiscard]] u32  capacityWords() const { return capacityWords_; }
 
 private:
     bool present_       = false;
+    bool rowsPresent_   = false; // F16 ticket 41
     u64  version_       = 0;
     u64  deferred_      = 0;
     u32  capacityWords_ = 0;
@@ -61,11 +70,12 @@ struct DecalFrameInputs {
     float                mipBias = 0.0f;
     bool                 corruptMask = false;
     bool                 historyKey = false; // F16 ticket 42: GPUDecalFrame::flags bit 1 (DECAL_FRAME_FLAG_HISTORY_KEY)
+    bool                 slotTest = false;   // F16 ticket 41: GPUDecalFrame::flags bit 2 (DECAL_FRAME_FLAG_SLOT_TEST)
     std::array<float, 16> viewProjection{};
 };
 
 /// The frame block: both addresses, the count, the tile grid of the render size, the flags (bit 0 DECAL_FRAME_FLAG_CORRUPT_MASK, bit 1
-/// DECAL_FRAME_FLAG_HISTORY_KEY of ticket 42), the size, mipScale = exp2(mipBias) and the
+/// DECAL_FRAME_FLAG_HISTORY_KEY of ticket 42, bit 2 DECAL_FRAME_FLAG_SLOT_TEST of ticket 41), the size, mipScale = exp2(mipBias) and the
 /// ray basis of decalRayBasis(inverse(viewProjection)) (one double inverse per frame).
 [[nodiscard]] GPUDecalFrame decalFrameBlock(const DecalFrameInputs& inputs);
 
@@ -79,14 +89,23 @@ struct DecalReadbackLayout {
 struct DecalGraphShape {
     bool present = false, snapshot = false;
     u64  maskBytes = 0, rectBytes = 0, counterBytes = 0, readbackBytes = 0;
+    /// F16 ticket 41: `rows` adds the compute pass "Decal rows" before the mask pass (it reads `sceneData`, the version "Scene transforms"
+    /// wrote, and writes "Decal rows (resolved)" of `resolvedBytes`); with `snapshot` the snapshot also copies the resolved rows into
+    /// "Decal rows readback" of `rowsReadbackBytes`.
+    bool          rows = false;
+    u64           resolvedBytes = 0, rowsReadbackBytes = 0;
+    rg::BufferRef sceneData{}; // F16 ticket 41
 };
 /// The written versions of the pass's resources (invalid when the pass is absent; `readback` only with a snapshot).
 struct DecalGraphRefs {
     rg::BufferRef masks, rects, counters, readback;
+    rg::BufferRef resolved, rowsReadback; // F16 ticket 41
 };
 /// Declares "Decal tile mask" (compute) and, with `snapshot`, "Decal mask snapshot" (blit) right after it.  Nothing is added, and no
 /// resource imported, unless `shape.present`.  The counters are an output import: the pass stays live until a consumer reads the masks.
-DecalGraphRefs addDecalMaskPasses(rg::RenderGraph& graph, const DecalGraphShape& shape, rg::ExecuteFn mask, rg::ExecuteFn snapshot);
+/// With `shape.rows` (ticket 41) the compute pass "Decal rows" comes first.
+DecalGraphRefs addDecalMaskPasses(rg::RenderGraph& graph, const DecalGraphShape& shape, rg::ExecuteFn mask, rg::ExecuteFn snapshot,
+                                  rg::ExecuteFn rows = {});
 
 /// The CPU mirror of the two kernels, statement for statement.  `rects` holds DECAL_MAX entries, `masks` decalMaskWords(width, height)
 /// words (std::invalid_argument otherwise); `counter` = tiles whose stored mask is non-zero.
@@ -122,5 +141,25 @@ struct DecalCheckResult {
 [[nodiscard]] std::string formatDecalCheck(u64 frame, const DecalCheckResult& result);
 /// `DECALS check frame 3 | absent`: a check frame on which the pass was not in the graph; not counted as a check.
 [[nodiscard]] std::string formatDecalAbsent(u64 frame);
+
+/// F16 ticket 41: the CPU twin of decal_rows_resolve: out[i] = decalResolveRow(rows[i], instance) for every attached row, where `instance` is
+/// instances[slot] with its modelMatrix replaced by worlds[16 slot .. 16 slot + 15] (referenceWorlds of the frame); every other row is copied.
+/// std::invalid_argument when out.size() != rows.size(), std::logic_error for an attached slot outside `instances` or `worlds`.  Returns the
+/// rejected rows.
+u32 decalResolveRowsOnCpu(std::span<const GPUDecal> rows, std::span<const GPUInstance> instances, std::span<const float> worlds,
+                          std::span<GPUDecal> out);
+struct DecalRowsCheck {
+    u64 attached = 0, mismatched = 0;
+    u32 rejected = 0, counter = 0;
+    /// mismatched == 0 and the GPU counter equals the twin's rejected rows.
+    [[nodiscard]] bool pass() const { return mismatched == 0 && counter == rejected; }
+};
+/// F16 ticket 41: `resolved` (the readback of "Decal rows (resolved)") against the twin of `uploaded`: a twin row that is attached and not
+/// rejected matches when its 12 matrix words are within 1e-5 x max(1, |twin|) of the twin's and its other 80 bytes are equal; every other
+/// row matches when its 128 bytes are equal.  `counter` = the word DECAL_COUNTER_ROWS_REJECTED.  std::invalid_argument when the spans differ in size.
+[[nodiscard]] DecalRowsCheck checkDecalRows(std::span<const GPUDecal> uploaded, std::span<const GPUDecal> resolved,
+                                            std::span<const GPUInstance> instances, std::span<const float> worlds, u32 counter);
+/// `DECALS rows frame 3 | PASS attached 1 mismatched 0 rejected 0 counter 0` (`| FAIL` when the check fails).
+[[nodiscard]] std::string formatDecalRowsCheck(u64 frame, const DecalRowsCheck& result);
 
 } // namespace phosphor
