@@ -151,7 +151,7 @@ class SurfaceCases(unittest.TestCase):
         self.assertEqual(planes, [-1] * 7)  # 3e-3 off its own plane: more than the 2e-3 tolerance
         # view depth (P - eye) . f of the origin: (0, -2.5, -4) . (0, -2, -4) / sqrt(20) = 21 / sqrt(20)
         planes, depth = self.classify([(0.0, 0.0, 0.0)])
-        self.assertAlmostEqual(float(depth), 4.69574275, places=6)
+        self.assertAlmostEqual(float(depth[0]), 4.69574275, places=6)
 
     def test_p2_a_box_face_is_a_rectangle_widened_by_the_tolerance(self):
         planes, _ = self.classify([(1.7, 0.25, 0.8 + 3e-3), (1.7, 0.25, 0.8 + 1e-3), (1.7, 0.25, -0.2 - 3e-3), (1.7, 0.25, -0.2 - 1e-3),
