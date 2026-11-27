@@ -1313,7 +1313,12 @@ const char* const LANE_ADD =
 // The three draw refs, each once in the file and each member written once, between the declaration and the call that hands
 // them over (an invalid ref declares no read: without the Hi-Z ref the Transparency pass has no barrier after "Hi-Z final").
 bool laneRefsOk(const std::string& code) {
-    return laneOk(code); // red stub (brief 09b2 step 1): the merged D7 e predicate
+    const std::string body = bodyAfter(code, "voidEngine::addF16TransparencyPasses(){");
+    if (body.empty()) return false;
+    const std::vector<std::string> sequence = {"TransparencyDrawRefsdraw;", LANE_REF_SCENE, LANE_REF_LISTS, LANE_REF_HIZ,
+                                               LANE_ADD};
+    return eachOnce(code, sequence) && inOrderOnce(body, sequence) &&
+           eachOnce(body, {"draw.sceneData=", "draw.frameLists=", "draw.hiz="});
 }
 
 const char* const DRAW_UNLIT_DECL  = "MTL::RenderPipelineState*unlit=pipelines_.render(handles_[TRANSPARENCY_UNLIT_PIPELINE]);";
@@ -1322,11 +1327,25 @@ const char* const DRAW_VIEWPORT =
     "metal_state::setViewport(enc,MTL::Viewport{0.0,0.0,double(regionWidth_),double(regionHeight_),0.0,1.0});";
 const char* const DRAW_MESH = "enc->drawMeshThreadgroups(args,";
 
+// No `needle` in `body` between the end of the first `from` and the start of the first `to`; false when either is absent or
+// `to` starts before `from` ends.
+bool noneBetween(const std::string& body, const std::string& from, const std::string& to, const std::string& needle) {
+    const size_t a = body.find(from);
+    const size_t b = body.find(to);
+    if (a == std::string::npos || b == std::string::npos || b < a + from.size()) return false;
+    return body.substr(a + from.size(), b - a - from.size()).find(needle) == std::string::npos;
+}
+
 // encodeTransparentDraws sets the unlit pipeline (declared from its own handle) and the region viewport once each, before the
 // mesh draw, and nothing replaces either between its call and the draw.  The viewport text is also 09a's resolve viewport in
 // encodeRaster, so it is checked in the function body, never counted in the file.
 bool drawStateOk(const std::string& code) {
-    return encodeDrawsOk(code); // red stub (brief 09b2 step 1): the merged D7 b predicate
+    const std::string body =
+        bodyAfter(code, "voidTransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder*enc)const{");
+    if (body.empty() || countOf(code, DRAW_UNLIT_DECL) != 1 || countOf(code, DRAW_UNLIT_STATE) != 1) return false;
+    return inOrderOnce(body, {DRAW_UNLIT_DECL, DRAW_UNLIT_STATE, DRAW_MESH}) && inOrderOnce(body, {DRAW_VIEWPORT, DRAW_MESH}) &&
+           noneBetween(body, DRAW_UNLIT_STATE, DRAW_MESH, "setRenderPipelineState(") &&
+           noneBetween(body, DRAW_VIEWPORT, DRAW_MESH, "setViewport(");
 }
 
 } // namespace
