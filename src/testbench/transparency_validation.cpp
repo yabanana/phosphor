@@ -209,6 +209,16 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (base == TransparencyValidation::PaneRoom) {
+        // F16 ticket 20a: pane-room takes `/bg=1` (no pane) and nothing else (the whole rest after the first `/`).
+        out.base = TransparencyValidation::PaneRoom;
+        if (slash != std::string_view::npos) {
+            if (scenario.substr(slash + 1) == "bg=1") out.bg = true;
+            else return out;
+        }
+        out.ok = true;
+        return out;
+    }
     if (const std::string_view route = routeStable(base); !route.empty()) {
         // F16 ticket 24: the route rigs take `/mirror=1` (route-glass and route-twin-blend only, at most once) and nothing else.
         out.base = route;
@@ -374,6 +384,7 @@ Parsed parse(std::string_view scenario) {
 
 std::string_view stableBase(std::string_view base) {
     if (base == TransparencyValidation::PyramidRig) return TransparencyValidation::PyramidRig;
+    if (base == TransparencyValidation::PaneRoom) return TransparencyValidation::PaneRoom; // F16 ticket 20a
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
     if (const std::string_view shadow = litShadowStable(base); !shadow.empty()) return shadow; // F16 ticket 15a
@@ -538,6 +549,23 @@ u32 addRasterGlass(GpuScene& scene, const RasterPane& pane, bool untinted) {
     return index;
 }
 
+// F16 ticket 20a: an unlit blended pane of pane-room through the description route (KHR_materials_unlit lowered onto the emission
+// path, as addLibraryMaterial) with its own double-sided flag (pane A single-sided, pane B double-sided).
+u32 addPaneMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, float alpha, bool doubleSided) {
+    MaterialDescription d;
+    d.base.baseColor = {colour.x, colour.y, colour.z, alpha};
+    d.base.metallic = 0.0f;
+    d.base.roughness = 1.0f;
+    d.base.doubleSided = doubleSided;
+    d.base.unlit = true;
+    d.base.alphaMode = MaterialAlphaMode::Blend;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -600,6 +628,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     s.bg = p.bg;
     s.light = p.light;
     s.pyramidChecker = p.base == PyramidRig;
+    s.paneRoom = p.base == PaneRoom; // F16 ticket 20a
     s.quadOrder = p.quadOrder;
     s.planes = planeCountOf(p.base);
     s.occluder = p.base == "oit-occluded";
@@ -872,6 +901,53 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         return e;
     };
 
+    if (s.paneRoom) {
+        // F16 ticket 20a: pane-room.  The 256 floor checks row by row from (-8, -8), the back wall (both in backdrop_), the two panes
+        // unless /bg=1 (A then B, in blended_), then the sun and the point light (lit_; a light takes no SceneStore slot).
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+        const u32 dark   = addLitMaterial(scene, "pane-room-check-dark", glm::vec3(PaneRoomCheckDark), 1.0f, 0.0f, PaneRoomRoughness, false);
+        const u32 bright = addLitMaterial(scene, "pane-room-check-bright", glm::vec3(PaneRoomCheckBright), 1.0f, 0.0f, PaneRoomRoughness, false);
+        const u32 wall   = addLitMaterial(scene, "pane-room-wall", glm::vec3(PaneRoomWallBase), 1.0f, 0.0f, PaneRoomRoughness, false);
+        const float origin = -0.5f * float(PaneRoomChecks) * PaneRoomCheck; // -8 m: the floor is centred on the origin
+        backdrop_.reserve(static_cast<size_t>(PaneRoomChecks) * PaneRoomChecks + 1u);
+        for (u32 row = 0; row < PaneRoomChecks; ++row)
+            for (u32 column = 0; column < PaneRoomChecks; ++column)
+                backdrop_.push_back(instance({origin + (float(column) + 0.5f) * PaneRoomCheck, 0.0f, origin + (float(row) + 0.5f) * PaneRoomCheck}, up,
+                                             {PaneRoomCheck, PaneRoomCheck, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
+        backdrop_.push_back(instance({0.0f, 0.5f * PaneRoomWallHeight, PaneRoomWallZ}, identity, {PaneRoomWallWidth, PaneRoomWallHeight, 1.0f}, wall));
+        if (!s.bg) {
+            const u32 paneA = addPaneMaterial(scene, "pane-room-pane-a", glm::vec3(PaneAR, PaneAG, PaneAB), PaneAAlpha, false);
+            const u32 paneB = addPaneMaterial(scene, "pane-room-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true);
+            blended_.push_back(instance({PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f}, paneA));
+            blended_.push_back(instance({PaneBX, PaneBY, PaneBZ}, glm::angleAxis(glm::radians(PaneBYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)),
+                                        {PaneBSide, PaneBSide, 1.0f}, paneB));
+        }
+        const EntityID sun = ecs.createEntity();
+        TransformComponent sunTransform;
+        sunTransform.rotation = orientLight(glm::vec3(PaneRoomSunX, PaneRoomSunY, PaneRoomSunZ));
+        sunTransform.updateMatrix();
+        ecs.addComponent(sun, TransformComponent(sunTransform));
+        LightComponent sunLight;
+        sunLight.type      = LightType::Directional;
+        sunLight.color     = glm::vec3(1.0f);
+        sunLight.intensity = PaneRoomSunIrradiance;
+        ecs.addComponent(sun, LightComponent(sunLight));
+        lit_.push_back(sun);
+        const EntityID point = ecs.createEntity();
+        TransformComponent pointTransform;
+        pointTransform.position = {PaneRoomPointX, PaneRoomPointY, PaneRoomPointZ};
+        pointTransform.updateMatrix();
+        ecs.addComponent(point, TransformComponent(pointTransform));
+        LightComponent pointLight;
+        pointLight.type      = LightType::Point;
+        pointLight.color     = glm::vec3(1.0f);
+        pointLight.intensity = PaneRoomPointIntensity;
+        pointLight.range     = PaneRoomPointRange;
+        ecs.addComponent(point, LightComponent(pointLight));
+        lit_.push_back(point);
+        return;
+    }
     if (s.pyramidChecker) {
         // Ticket 23's rig: 24 x 16 unlit opaque cells at z = -3, colour 2.0 when column + row is even, else 1.0 (06's description route).
         const u32 bright = addLibraryMaterial(scene, "pyr-checker-bright", glm::vec3(PyramidBright), 1.0f, false, false);
@@ -1321,6 +1397,7 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
         if (lit == TransparencyScenarioSpec::Lit::Grid) return {{0.0f, LitGridCameraY, LitGridCameraZ}, {0.0f, LitGridCameraY, 0.0f}, LitGridCameraZ, false};
         return {{0.0f, LitPaneY, LitPaneCameraZ}, {0.0f, LitPaneY, 0.0f}, LitPaneCameraZ, false};
     }
+    if (spec(scenario_).paneRoom) return {{0.0f, PaneRoomCameraY, PaneRoomCameraZ}, {0.0f, PaneRoomTargetY, 0.0f}, PaneRoomCameraDistance, false}; // F16 ticket 20a
     if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty() || !spec(scenario_).raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }

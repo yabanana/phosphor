@@ -96,10 +96,10 @@ PHOSPHOR_OIT_FN float oitCompositeChannel(float in, float t, float c) {
 /// denoised (coverage true): 1 where 1 - t > 0, else existing.  Selects only (no max / min call): the same bits in C++ and MSL.
 PHOSPHOR_OIT_FN float oitReactiveValue(float existing, float t, float limit, bool coverage) {
     PHOSPHOR_FP_STRICT
-    (void)t;
-    (void)limit;
-    (void)coverage;
-    return existing;
+    const float covered = 1.0f - t;
+    const float capped  = covered < limit ? covered : limit;
+    const float raised  = coverage ? (covered > 0.0f ? 1.0f : 0.0f) : capped;
+    return raised > existing ? raised : existing;
 }
 
 } // namespace phosphor
