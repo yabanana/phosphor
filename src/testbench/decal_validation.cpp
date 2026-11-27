@@ -22,9 +22,9 @@ namespace phosphor {
 namespace {
 
 // The names are mirrored by the runner module of brief 37b.
-// F16 tickets 38b1 / 38b2 / 42: 37's five names, the seventeen rigs of the decal stage, the four feature rigs, then the clip rig
-// (the mode suffix names the runner's mode only).
-constexpr std::array<std::string_view, 27> kAll{"decal-mask-64",
+// F16 tickets 38b1 / 38b2 / 42 / 38c: 37's five names, the seventeen rigs of the decal stage, the four feature rigs, the clip rig, then the
+// vertex-colour footprint and the toggle rig of ticket 38c (the mode suffix names the runner's mode only).
+constexpr std::array<std::string_view, 29> kAll{"decal-mask-64",
                                                 "decal-mask-near",
                                                 "decal-mask-behind",
                                                 "decal-mask-appear",
@@ -50,7 +50,9 @@ constexpr std::array<std::string_view, 27> kAll{"decal-mask-64",
                                                 "decal-features-unlit-ref",
                                                 "decal-features-restir",
                                                 "decal-features-restir-ref",
-                                                "decal-clip"};
+                                                "decal-clip",
+                                                "decal-footprint-vc",
+                                                "decal-toggle"};
 constexpr std::string_view kCost = "cost-decals";
 
 struct Parsed {
@@ -156,7 +158,7 @@ bool contains(std::string_view text, std::string_view part) { return text.find(p
 bool isEqualsRig(std::string_view base) { return startsWith(base, "decal-equals-material-"); }
 bool isFootprintRig(std::string_view base) { return startsWith(base, "decal-footprint"); }
 bool isFeaturesRig(std::string_view base) { return startsWith(base, "decal-features-"); }
-bool isStageRig(std::string_view base) { return isEqualsRig(base) || isFootprintRig(base) || base == "decal-appear" || isFeaturesRig(base) || base == "decal-clip"; }
+bool isStageRig(std::string_view base) { return isEqualsRig(base) || isFootprintRig(base) || base == "decal-appear" || isFeaturesRig(base) || base == "decal-clip" || base == "decal-toggle"; }
 
 glm::quat turn(float degrees, glm::vec3 axis) { return glm::angleAxis(glm::radians(degrees), axis); }
 
@@ -229,6 +231,9 @@ void fillStageSpec(DecalScenarioSpec& s, std::string_view base) {
     s.pointLight = clip || (equals && (contains(base, "-ddgi") || contains(base, "-rtrefl")));
     s.appearAtUpdate = (base == "decal-appear" || clip) ? DecalValidation::AppearUpdate : -1;
     s.clipScript = clip;
+    s.floorVertexColor = base == "decal-footprint-vc"; // F16 ticket 38c
+    s.toggle = base == "decal-toggle";
+    s.toggleTarget = s.toggle ? std::string_view("decal entities") : std::string_view{};
     s.decals = clip ? clipDecals() : (equals ? equalsDecals(ref) : footprintDecals(half ? 0.5f : 1.0f, away));
 }
 
@@ -334,8 +339,21 @@ DecalScenarioSpec DecalValidation::spec(std::string_view scenario) {
 
 // ---- bench -----------------------------------------------------------------------------------------------------------
 
-DecalValidation::DecalValidation(std::string scenario) : scenario_(std::move(scenario)), spec_(spec(scenario_)) { // throws for an unknown name
+DecalValidation::DecalValidation(std::string scenario, u32 toggleEvery)
+    : scenario_(std::move(scenario)), spec_(spec(scenario_)), toggleEvery_(toggleEvery) { // throws for an unknown name
     name_ = "Decal validation: " + scenario_;
+    if (toggleEvery_ > 0u && spec_.toggleTarget.empty())
+        throw std::invalid_argument("decal toggling (--material-toggle-every) needs a decal rig with a toggle target: " + scenario_);
+}
+
+std::string_view DecalValidation::toggleTarget(std::string_view scenario) {
+    return validScenario(scenario) ? spec(scenario).toggleTarget : std::string_view{};
+}
+
+bool DecalValidation::takeToggleEvent() {
+    const bool event = toggleEvent_;
+    toggleEvent_ = false;
+    return event;
 }
 
 void DecalValidation::createDecals(ECS& ecs) {
@@ -409,7 +427,11 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
         const u32 stage = addStageMaterial(scene, "decal-stage", {0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f);
         const glm::vec3 one(1.0f);
         const glm::vec3 floorScale = spec_.mirroredFloor ? glm::vec3(-1.0f, 1.0f, 1.0f) : one;
-        geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generatePlane(8.0f, 8.0f, 32, 32)), {0.0f, 0.0f, 0.0f}, identity, floorScale, stage));
+        const MeshData floorMesh = ProceduralMeshes::generatePlane(8.0f, 8.0f, 32, 32);
+        const std::vector<glm::vec4> floorColours =
+            spec_.floorVertexColor ? std::vector<glm::vec4>(floorMesh.positions.size(), glm::vec4(1.0f)) : std::vector<glm::vec4>{};
+        geometry_.push_back(addStageInstance(ecs, scene.uploadMesh(floorMesh.positions, floorMesh.normals, floorMesh.tangents, floorMesh.uvs,
+                                                                   floorMesh.indices, floorColours), {0.0f, 0.0f, 0.0f}, identity, floorScale, stage));
         geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generatePlane(8.0f, 4.0f, 32, 16)), {0.0f, 2.0f, -2.0f},
                                              glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f)), one, stage));
         if (spec_.sphere) {
@@ -433,14 +455,27 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
             light_ = addStageLight(ecs, point, {1.5f, 2.0f, 1.0f}, identity);
         }
     }
-    if (spec_.appearAtUpdate < 0) createDecals(ecs);
+    if (spec_.appearAtUpdate < 0 && !spec_.toggle) createDecals(ecs);
 }
 
 void DecalValidation::update(float, ECS& ecs) {
     // decal-mask-appear / decal-appear / decal-clip: frame-keyed, the 61st call (index 60) creates the decals, once.
     if (spec_.appearAtUpdate >= 0 && updates_ == spec_.appearAtUpdate && decals_.empty()) createDecals(ecs);
     if (spec_.clipScript) clipStep(ecs); // F16 ticket 42
+    if (spec_.toggle && toggleEvery_ > 0u && (static_cast<u32>(updates_) + 1u) % toggleEvery_ == 0u)
+        toggleStep(ecs); // F16 ticket 38c: the Nth, 2Nth, ... call (MaterialValidation's schedule)
     ++updates_;
+}
+
+// F16 ticket 38c: decal-toggle: the decals are created when none exist and destroyed otherwise; every toggle raises the event.
+void DecalValidation::toggleStep(ECS& ecs) {
+    if (decals_.empty()) {
+        createDecals(ecs);
+    } else {
+        for (const EntityID e : decals_) ecs.destroyEntity(e);
+        decals_.clear();
+    }
+    toggleEvent_ = true;
 }
 
 float DecalValidation::clipCentreX(i32 update) { return -1.0f + static_cast<float>(update - AppearUpdate) / 60.0f; }

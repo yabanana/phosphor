@@ -13,6 +13,8 @@ preprocessor only (`xcrun metal -E -P`):
   5  (ticket 38b2, class ExactDecalModuleText) the exact-decal module shaders/material_passes_exact_decals.metal: its flag in cmake/App.cmake,
      the #error without the safe maths mode, the namespace and the hook, and its difference from the exact module (no deleted line).
   6  (ticket 42, class HistoryKeyText) the history key: only the two decal modules fold it into the guide's material revision.
+  7  (ticket 38c, class ForwardDecalText) forward.metal and the overflow-skip stage in the decal module: the three site blocks of forward_surface.inc exist
+     only there.
 """
 import concurrent.futures
 import re
@@ -288,6 +290,44 @@ class HistoryKeyText(unittest.TestCase):
             self.assertEqual(changed_pairs(diff_b(base, one)[1]), [('b', 'z')])
             self.assertEqual(changed_pairs(diff_b(base, inserted)[1]), [])
             self.assertEqual(changed_pairs(diff_b(base, two)[1]), [(None, None)])
+
+
+FORWARD_ADDED_HUNKS = 10  # 38c's three forward_surface.inc blocks x two instantiations + material_shading.h's four (38b1's three, 42's member); 40 changes this line
+SITE_STATEMENTS = ('surface.pixel = uint2(in.position.xy);', 'surface.instanceSlot = in.instanceSlot;',
+                   'surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));')
+SKIP_ENTRY = 'forward_surface_tskip_vs'  # 38c: the decal module's two skip entry points (plain, _vc)
+
+
+class ForwardDecalText(unittest.TestCase):
+    def test_forward_metal_differs_by_pure_additions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain, decal = Path(tmp) / 'plain.i', Path(tmp) / 'decal.i'
+            source = SHADERS / 'forward.metal'
+            preprocess(source, [], plain)
+            preprocess(source, ['-DPHOSPHOR_DECAL_MODULE=1'], decal)
+            code, out = diff_b(plain, decal)
+            plain_text, decal_text = plain.read_text(), decal.read_text()
+        self.assertEqual(code, 1, 'the decal define changed nothing')
+        self.assertEqual(hunks(out), (FORWARD_ADDED_HUNKS, 0, 0))
+        for statement in SITE_STATEMENTS:
+            self.assertEqual(plain_text.count(statement), 0, statement)
+            self.assertEqual(decal_text.count(statement), 6, statement)
+
+    def test_decal_module_holds_the_sites_and_the_skip_stage(self):
+        for library, flags in LIBRARY_FLAGS.items():
+            text = preprocessed('material_passes_decals.metal', flags)
+            for statement in SITE_STATEMENTS:
+                self.assertEqual(text.count(statement), 6, '%s: %s' % (library, statement))
+            self.assertEqual(text.count(SKIP_ENTRY), 2, library)
+            self.assertEqual(text.count('namespace phx_decal'), 1, library)
+            self.assertEqual(text.count(HOOK_CALL), 1, library)
+
+    def test_base_module_holds_no_site_and_no_skip_stage(self):
+        for library, flags in LIBRARY_FLAGS.items():
+            text = preprocessed('material_passes.metal', flags)
+            for statement in SITE_STATEMENTS:
+                self.assertEqual(text.count(statement), 0, '%s: %s' % (library, statement))
+            self.assertEqual(text.count(SKIP_ENTRY), 0, library)
 
 
 if __name__ == '__main__':

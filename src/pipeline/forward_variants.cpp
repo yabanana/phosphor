@@ -5,9 +5,11 @@
 #include "renderer/scene_extract.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace phosphor::pipe::forward {
 
@@ -176,6 +178,24 @@ PipelineDesc withVertexColor(const PipelineDesc& desc) {
 
 u16 decalsConstantIndex() { return gen::kDecalsConstantIndex; }
 
+namespace {
+// F16 ticket 38c: the indexed-overflow pairs of shaders/forward_surface.inc that the decal module compiles (forward.metal in
+// shaders/material_passes_decals.metal): forward_surface_vs with the two overflow colour fragments and the three receiver fragments,
+// or the same five with their _vc twins (applyVertexColorTwins renames both stages together).
+constexpr std::array<std::string_view, 5> kDecalRasterFragments{"forward_surface_fs", "forward_surface_lit_fs", "forward_di_receiver_fs",
+                                                                "forward_di_receiver_guide_fs", "forward_di_receiver_guide_norog_fs"};
+bool decalRasterPair(const std::string& vertex, const std::string& fragment) {
+    const bool vc = vertex == "forward_surface_vs_vc";
+    if (!vc && vertex != "forward_surface_vs") return false;
+    for (const std::string_view f : kDecalRasterFragments) {
+        std::string name(f);
+        if (vc) name.append("_vc");
+        if (fragment == name) return true;
+    }
+    return false;
+}
+} // namespace
+
 std::string decalModuleKernel(const std::string& name) {
     // The test-only exact-all mode maps the plain resolve names into the exact module first (as inExactModuleIfAllScenes does).
     const std::string mapped = exactModuleAllScenes() ? exactModuleKernel(name) : name;
@@ -185,16 +205,23 @@ std::string decalModuleKernel(const std::string& name) {
     // The plain names go to the fast decal module; the guides kernel runs fast maths in every scene.
     if (mapped == "visibility_resolve" || mapped == "visibility_lit_resolve" || mapped == "material_lighting_guides")
         return std::string(kDecalModulePrefix) + mapped;
-    throw std::logic_error("withDecals: '" + name + "' has no decal-module kernel (the raster sites are ticket 38c)");
+    throw std::logic_error("withDecals: '" + name + "' has no decal-module kernel (raster pipelines map through withDecals' indexed-overflow pairs)");
 }
 
 PipelineDesc withDecals(const PipelineDesc& desc) {
-    // F7 / F8: metal-tt cannot relocate private metadata between material modules, so a pipeline takes all its functions from one module.
-    if (!desc.functions[1].empty() || !desc.functions[2].empty() || !desc.linkedFunctions.empty())
-        throw std::logic_error("withDecals: '" + desc.functions[0] +
-                               "' has more than one function: a pipeline takes all its functions from one module (ticket 38c maps the raster pipelines)");
     PipelineDesc out = desc;
-    out.functions[0] = decalModuleKernel(desc.functions[0]);
+    if (desc.kind == PipelineKind::Render && desc.functions[2].empty() && desc.linkedFunctions.empty() &&
+        decalRasterPair(desc.functions[0], desc.functions[1])) {
+        // F16 ticket 38c: an indexed-overflow pipeline takes its vertex AND fragment stage from the decal module.
+        out.functions[0] = std::string(kDecalModulePrefix) + desc.functions[0];
+        out.functions[1] = std::string(kDecalModulePrefix) + desc.functions[1];
+    } else {
+        // F7 / F8: metal-tt cannot relocate private metadata between material modules, so a pipeline takes all its functions from one module.
+        if (!desc.functions[1].empty() || !desc.functions[2].empty() || !desc.linkedFunctions.empty())
+            throw std::logic_error("withDecals: '" + desc.functions[0] + "' / '" + desc.functions[1] +
+                                   "' is neither a single kernel nor an indexed-overflow pair of forward_surface.inc: a pipeline takes all its functions from one module");
+        out.functions[0] = decalModuleKernel(desc.functions[0]);
+    }
     for (u32 i = 0; i < out.constantCount; ++i) {
         if (out.constants[i].index == gen::kDecalsConstantIndex) {
             out.constants[i].bits = DECALS_APPLY;

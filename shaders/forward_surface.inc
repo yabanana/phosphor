@@ -144,6 +144,13 @@ fragment ForwardSurfaceOutput SFV_NAME(forward_surface_fs)(SFV_OUT in [[stage_in
 #if SFV_VC
     surface.vertexColor = in.color; // F15 closure (COLOR_0)
 #endif
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38c: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = uint2(in.position.xy);
+        surface.instanceSlot = in.instanceSlot;
+        surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));
+    }
+#endif
     const ShadingResult value = shadeSurface(surface, frame, materials, lights, textures);
     if (value.alpha < materials[in.materialIndex].alphaCutoff)
         discard_fragment();
@@ -183,6 +190,13 @@ fragment ForwardLitSurfaceOutput SFV_NAME(forward_surface_lit_fs)(SFV_OUT in [[s
 #if SFV_VC
     surface.vertexColor = in.color; // F15 closure (COLOR_0)
 #endif
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38c: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = uint2(in.position.xy);
+        surface.instanceSlot = in.instanceSlot;
+        surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));
+    }
+#endif
     const ShadingResult value = shadeSurface(surface, frame, materials, lights, textures, true,
         (lighting.flags & 1u) ? lightingTextures[0].tex.read(uint2(in.position.xy)).xyz : float3(1.0f), lighting.sunIndex,
         (lighting.flags & 2u) != 0, (lighting.flags & 2u) ? lightingTextures[1].tex.read(uint2(in.position.xy)).xyz : float3(0),
@@ -213,6 +227,13 @@ static ShadingResult diReceiverResolve(SFV_OUT in, bool frontFacing, constant Fr
                          dfdy(in.uv)*exp2(temporal.mipBias),in.materialIndex,in.mirrored,frontFacing,in.volumeScale};
 #if SFV_VC
     surface.vertexColor = in.color; // F15 closure (COLOR_0)
+#endif
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38c: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = uint2(in.position.xy);
+        surface.instanceSlot = in.instanceSlot;
+        surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));
+    }
 #endif
     const auto value=shadeSurface(surface,frame,materials,lights,textures,true);
     if(value.alpha<materials[in.materialIndex].alphaCutoff)discard_fragment();

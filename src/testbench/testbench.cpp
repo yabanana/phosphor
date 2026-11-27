@@ -68,7 +68,7 @@ std::unique_ptr<TestBench> createTestBench(TestBenchType type, const TestBenchPa
             if(TransmissionValidation::validScenario(params.materialScenario))return std::make_unique<TransmissionValidation>(params.materialScenario, params.transmissionMotion);
             if(TransparencyValidation::validScenario(params.materialScenario))return std::make_unique<TransparencyValidation>(params.materialScenario, params.oitOrder);
             if(ParticleValidation::validScenario(params.materialScenario))return std::make_unique<ParticleValidation>(params.materialScenario);
-            if(DecalValidation::validScenario(params.materialScenario))return std::make_unique<DecalValidation>(params.materialScenario);
+            if(DecalValidation::validScenario(params.materialScenario))return std::make_unique<DecalValidation>(params.materialScenario, params.materialToggleEvery);
             if(TransmissiveShadowValidation::validScenario(params.materialScenario))return std::make_unique<TransmissiveShadowValidation>(params.materialScenario);
             if(GlassReceiverValidation::validScenario(params.materialScenario))return std::make_unique<GlassReceiverValidation>(params.materialScenario);
             if(!params.materialScenario.empty()){auto bench=std::make_unique<MaterialValidation>(params.materialScenario, params.materialToggleEvery);bench->setMotion(params.materialMotion);return bench;}

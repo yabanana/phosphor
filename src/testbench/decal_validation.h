@@ -40,6 +40,9 @@ namespace phosphor {
 // roughness 0.1, no texture) on the sphere material of BOTH sides (the feature union is the clearcoat: the exact-module resolve), no point light.
 // F16.4 (ticket 42) adds `decal-clip`: the decal stage with the sphere (r 0.5) at (-2.0, 0.5, -0.5), the -ddgi point light and one decal
 // whose script is frame-keyed: created by update 60 at (-1.0, 0, 0.6), moved +1/60 m along x per update, destroyed by update 180.
+// F16 ticket 38c adds `decal-footprint-vc` (`decal-footprint` whose floor mesh carries COLOR_0 = (1, 1, 1, 1) on every vertex) and `decal-toggle`
+// (`decal-footprint` without decals at setup; its three decals are created by the update that completes every Nth call under
+// `--material-toggle-every N` and destroyed by the next such update).
 //
 // SOURCE ONLY / NOT VERIFIED on a device until the runner has captured the rigs.
 
@@ -54,7 +57,7 @@ struct DecalRigDecal {
 /// A scenario with its optional `/bg=1` field resolved.
 struct DecalScenarioSpec {
     std::string      name;           // the full scenario string
-    std::string_view base;           // one of the 27 names
+    std::string_view base;           // one of the 29 names
     bool             bg = false;     // cost-decals/bg=1: no decal entities
     glm::vec3        cameraPosition{0.0f};
     glm::vec3        cameraTarget{0.0f};
@@ -70,13 +73,17 @@ struct DecalScenarioSpec {
     bool             sphereClearcoat = false;       // F16 ticket 38b2: decal-features-*: the sphere carries a clearcoat (factor 1, roughness 0.1)
     glm::vec3        sphereCentre{0.0f, 1.2f, 0.0f}; // F16 ticket 42: the sphere's centre (decal-clip: (-2.0, 0.5, -0.5))
     bool             clipScript = false;             // F16 ticket 42: decal-clip: the decal moves from update 61 and is destroyed by update ClipDestroyUpdate
+    bool             floorVertexColor = false; // F16 ticket 38c: decal-footprint-vc: COLOR_0 = (1, 1, 1, 1) on the floor mesh
+    bool             toggle = false;           // F16 ticket 38c: decal-toggle: no decals at setup, toggled by update
+    std::string_view toggleTarget;             // F16 ticket 38c: "decal entities" on decal-toggle, else empty
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
 class DecalValidation final : public TestBench {
 public:
-    explicit DecalValidation(std::string scenario);
-    /// The 27 names, plus `cost-decals/bg=1` (no other field, on no other rig).
+    /// `toggleEvery` > 0 (--material-toggle-every) only for a rig with a toggle target (std::invalid_argument otherwise).
+    explicit DecalValidation(std::string scenario, u32 toggleEvery = 0);
+    /// The 29 names, plus `cost-decals/bg=1` (no other field, on no other rig).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
@@ -84,7 +91,11 @@ public:
     /// The environment the scenario declares: 0.5 for both cost-decals forms, else 0 (0 when unknown).
     [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
+    /// F16 ticket 38c: "decal entities" for decal-toggle, empty for every other or unknown name.
+    [[nodiscard]] static std::string_view toggleTarget(std::string_view scenario);
+
     void setup(ECS&, GpuScene&, TextureManager&) override;
+    bool takeToggleEvent() override;
     void update(float dt, ECS& ecs) override;
     void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
@@ -104,6 +115,7 @@ public:
 private:
     void createDecals(ECS& ecs);
     void clipStep(ECS& ecs); // F16 ticket 42
+    void toggleStep(ECS& ecs); // F16 ticket 38c
 
     std::string           scenario_, name_;
     DecalScenarioSpec     spec_;
@@ -113,6 +125,8 @@ private:
     EntityID              light_ = INVALID_ENTITY; // F16 ticket 38b1: the point light of -ddgi / -rtrefl
     i32                   updates_ = 0;
     bool                  setUp_ = false;
+    u32                   toggleEvery_ = 0;       // F16 ticket 38c
+    bool                  toggleEvent_ = false;   // F16 ticket 38c
 };
 
 } // namespace phosphor

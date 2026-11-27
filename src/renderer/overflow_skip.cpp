@@ -14,6 +14,8 @@ std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& bas
     const char* twinVertex    = nullptr;
     if (vertex == "forward_surface_vs") twinVertex = OVERFLOW_SKIP_VS;
     else if (vertex == "forward_surface_vs_vc") twinVertex = OVERFLOW_SKIP_VS_VC;
+    else if (vertex == "phx_decal::forward_surface_vs") twinVertex = OVERFLOW_SKIP_DECAL_VS; // F16 ticket 38c: the decal module's skip stage
+    else if (vertex == "phx_decal::forward_surface_vs_vc") twinVertex = OVERFLOW_SKIP_DECAL_VS_VC;
     if (twinVertex == nullptr) return std::nullopt;
     pipe::PipelineDesc twin = base;
     twin.functions[0]       = twinVertex;

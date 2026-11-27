@@ -69,8 +69,9 @@ public:
     /// Only while present(): the physical buffers of this frame (a per-frame bind: compile resets the executor's bindings).
     void bindFrame(MetalGraphExecutor& executor);
     /// The counter of `slot`'s previous frame (the frame completed): tiles_touched_last.  F16 ticket 38b1 (R28): a slot whose frame had the pass
-    /// and whose MEASURED frame set the meshlet overflow word (`meshletOverflow`: the indexed fallback drew it, undecorated until ticket 38c)
-    /// adds 1 to `unapplied_overflow_frames_total`.
+    /// and whose MEASURED frame set the meshlet overflow word (`meshletOverflow`) adds 1 to `unapplied_overflow_frames_total`.  Since ticket
+    /// 38c the argument is true only for a measured overflow frame served under `--debug-decals-corrupt no-overflow` (the overflow fallback and
+    /// the DI receivers are then undecorated); without the control a decorated frame is decorated on every path and the counter stays 0.
     void consume(u32 slot, bool meshletOverflow = false);
 
     /// Every pipeline of the readiness list is final (a null compute pipeline must never be bound).

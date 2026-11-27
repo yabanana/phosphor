@@ -97,4 +97,9 @@ bool decalClassNoMarker(const char* value, const LaunchOptions& options) {
     return true;
 }
 
+const char* receiverFragment(u32 servedMask, bool noRog) {
+    if (servedMask == FEATURE_UNION_DECALS) return "forward_di_receiver_fs";
+    return noRog ? "forward_di_receiver_guide_norog_fs" : "forward_di_receiver_guide_fs";
+}
+
 } // namespace phosphor

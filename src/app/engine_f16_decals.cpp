@@ -32,12 +32,17 @@ void allocationExtent(u32 backingWidth, u32 backingHeight, u32 drawableWidth, u3
     height = backingHeight != 0 ? backingHeight : std::max(32u, drawableHeight * scale);
 }
 
-// F16 ticket 38b1: requests the DECALS site handles of the plan (never served here); true when every one is final.
+// F16 tickets 38b1 / 38c: requests the DECALS site handles of the plan (never served here); true when every one is final.  The raster twins are
+// included: the overflow fallbacks through requestDecalResolve, the DI receivers beside the guides kernel.
 bool requestDecalSites(const DecalSitePlan& plan, VisibilityRenderer& visibility, DirectLightingPasses* direct, PipelineCache& pipelines,
                        const SceneStore& store) {
     bool resolveFinal = false, guidesFinal = false;
     if (plan.requestResolve) resolveFinal = visibility.requestDecalResolve(store);
-    if (plan.requestGuides && direct) guidesFinal = pipelines.isFinal(direct->requestDecalGuides(store));
+    if (plan.requestGuides && direct) {
+        const pipe::PipelineHandle guides = direct->requestDecalGuides(store);
+        const pipe::PipelineHandle receivers = direct->requestDecalReceiver(store); // F16 ticket 38c: the DI receivers (slot 201)
+        guidesFinal = pipelines.isFinal(guides) && pipelines.isFinal(receivers);
+    }
     return decalSitesReady(plan, resolveFinal, guidesFinal);
 }
 
@@ -56,6 +61,9 @@ void Engine::initF16Decals() {
     config.historyKey = historyKey; // F16 ticket 42
     decals_ = std::make_unique<DecalPasses>(*context_, *pipelines_, *renderer_, config);
     visibility_->setDecalClassNoMarker(classNoMarker);
+    const bool overflowNoMarker = options_.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW; // F16 ticket 38c: test-only control (the raster overflow sites without DECALS)
+    visibility_->setDecalOverflowNoMarker(overflowNoMarker);
+    if (overflowNoMarker) LOG_INFO("Decals: the overflow fallback and the DI receivers are served without DECALS (--debug-decals-corrupt no-overflow, ticket 38c)");
     if (historyKey) LOG_INFO("Decals: the history key of ticket 42 is on (PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1)");
 }
 
@@ -118,7 +126,8 @@ void Engine::addF16DecalPasses() {
 }
 
 void Engine::consumeF16Decals(u32 slot) {
-    if (decals_) decals_->consume(slot, mesh_ && slotMeasured_[slot] && lastMeshletCounters_.overflow != 0u); // the filter of meshlets.overflow_frames
+    if (decals_)
+        decals_->consume(slot, mesh_ && slotMeasured_[slot] && lastMeshletCounters_.overflow != 0u && options_.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW); // F16 ticket 38c (R28 closed): an overflow frame is undecorated only under the no-overflow control
 }
 
 bool Engine::checkF16Decals(u32 slot) {

@@ -30,6 +30,11 @@ namespace phosphor {
 inline constexpr const char* OVERFLOW_SKIP_VS = "forward_surface_tskip_vs";
 /// Vertex function of the skip twin of `forward_surface_vs_vc`.
 inline constexpr const char* OVERFLOW_SKIP_VS_VC = "forward_surface_tskip_vs_vc";
+/// F16 ticket 38c: vertex function of the skip twin of the decal-module stage phx_decal::forward_surface_vs (the decal module's copy
+/// of forward_overflow_skip.inc).
+inline constexpr const char* OVERFLOW_SKIP_DECAL_VS = "phx_decal::forward_surface_tskip_vs";
+/// F16 ticket 38c: vertex function of the skip twin of phx_decal::forward_surface_vs_vc.
+inline constexpr const char* OVERFLOW_SKIP_DECAL_VS_VC = "phx_decal::forward_surface_tskip_vs_vc";
 /// Graph pass name of the visibility overflow fallback (the owner's pass; the engine's meshlet check names it).
 inline constexpr const char* OVERFLOW_PASS_FALLBACK = "Visibility overflow fallback";
 /// Graph pass name of the indexed overflow receiver prepass (shadows).
@@ -38,7 +43,9 @@ inline constexpr const char* OVERFLOW_PASS_RECEIVER_PREPASS = "Indexed overflow 
 inline constexpr const char* OVERFLOW_PASS_MATERIAL_RECEIVERS = "Indexed overflow material receivers";
 
 /// The skip twin of a served descriptor: std::nullopt unless `base` is a Render pipeline whose vertex stage is
-/// `forward_surface_vs` (-> OVERFLOW_SKIP_VS) or `forward_surface_vs_vc` (-> OVERFLOW_SKIP_VS_VC); otherwise a copy with that
+/// `forward_surface_vs` (-> OVERFLOW_SKIP_VS) or `forward_surface_vs_vc` (-> OVERFLOW_SKIP_VS_VC), or (F16 ticket 38c) the decal
+/// module's `phx_decal::forward_surface_vs` (-> OVERFLOW_SKIP_DECAL_VS) or `phx_decal::forward_surface_vs_vc`
+/// (-> OVERFLOW_SKIP_DECAL_VS_VC: both stages of a decorated twin come from the decal module); otherwise a copy with that
 /// vertex stage, the label + " (overflow skip)" and the transparency constant (index 28) = TRANSPARENT_LIST_BITS, set in
 /// place when present and appended otherwise (PipelineDesc::constant throws std::logic_error at the 12-constant limit:
 /// propagated, never dropped).  Every other field is the base's.

@@ -112,12 +112,14 @@ inline constexpr std::string_view kExactDecalModulePrefix = "phx_exact_decal::";
 /// `phx_exact::visibility_resolve` / `..._lit_resolve` (feature scenes, every class bin) map to the exact-decal module; the plain resolve
 /// names to the decal module (to the exact-decal module under the test-only exact-all mode); `material_lighting_guides` always to the decal
 /// module.  ANY other name (an already-prefixed name, `phx_exact::material_lighting_guides`, `visibility_adaptive`, `visibility_tile`, a
-/// forward fragment) throws std::logic_error naming it (the raster sites are ticket 38c).
+/// forward fragment) throws std::logic_error naming it (raster pipelines map through withDecals' indexed-overflow pairs).
 [[nodiscard]] std::string decalModuleKernel(const std::string& name);
-/// `desc` with its first function mapped through decalModuleKernel and constant 29 = DECALS_APPLY (an existing constant 29 is replaced in
-/// place, the order of the other constants is kept).  The label is unchanged.  A descriptor with a second or third function or a linked
-/// function throws std::logic_error: a pipeline takes all its functions from one module (F7 / F8: metal-tt cannot relocate private metadata
-/// between material modules).
+/// `desc` with constant 29 = DECALS_APPLY (an existing constant 29 is replaced in place, the order of the other constants is kept) and
+/// its functions mapped into the decal module: a single kernel through decalModuleKernel; a Render descriptor whose stages are an
+/// indexed-overflow pair (F16 ticket 38c: `forward_surface_vs[_vc]` with `forward_surface_[lit_]fs`, `forward_di_receiver_fs`,
+/// `forward_di_receiver_guide[_norog]_fs` of the same suffix, no third or linked function) gets BOTH stages prefixed with `phx_decal::`.
+/// Anything else with a second or third function or a linked function throws std::logic_error: a pipeline takes all its functions from
+/// one module (F7 / F8: metal-tt cannot relocate private metadata between material modules).  The label is unchanged.
 [[nodiscard]] PipelineDesc withDecals(const PipelineDesc& desc);
 /// F16 ticket 38b2: the descriptor FeaturePipelines serves for a served mask: MATERIAL_FEATURES = mask & ALL through withMaterialFeatures,
 /// then TEXTURE_TRANSFORM, VERTEX_COLOR and, last, DECALS (the module rename follows the exact-module rename and the vertex-colour twins).
