@@ -258,6 +258,7 @@ TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder or
 
 bool TransparencyValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
 std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
+std::span<const std::string_view> TransparencyValidation::litScenarios() { return {}; }
 
 TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);

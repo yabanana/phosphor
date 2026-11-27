@@ -773,6 +773,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     std::set<std::string> runnerBases, benchBases;
     for (const std::string_view name : TransparencyValidation::scenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : ParticleValidation::scenarios()) benchBases.insert(std::string(name));
+    for (const std::string_view name : TransparencyValidation::litScenarios()) benchBases.insert(std::string(name));
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -786,9 +787,198 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 56); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures)
+    CHECK(withScene == 65); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
     CHECK(runnerBases.count("oit-planes-5") == 0);
+}
+
+// --- F16 14a1: the lit rigs of ticket 14a (numbers typed from the brief and the ticket) -----------------------------------------------
+#include "renderer/scene_extract.h"
+#include <cstring>
+
+namespace {
+struct LitRow {
+    const char* name;
+    TransparencyScenarioSpec::Lit lit;
+    bool blend;
+    float alpha;
+    u32 lights;
+};
+constexpr LitRow kLitRows[6] = {
+    {"lit-grid-opaque", TransparencyScenarioSpec::Lit::Grid, false, 1.0f, 0},
+    {"lit-grid-alpha1", TransparencyScenarioSpec::Lit::Grid, true, 1.0f, 0},
+    {"lit-grid-half", TransparencyScenarioSpec::Lit::Grid, true, 0.5f, 0},
+    {"lit-limit-12", TransparencyScenarioSpec::Lit::Limit, true, 1.0f, 12},
+    {"lit-limit-8ref", TransparencyScenarioSpec::Lit::Limit, true, 1.0f, 8},
+    {"lit-limit-7ref", TransparencyScenarioSpec::Lit::Limit, true, 1.0f, 7},
+};
+
+// The hue k / 12 colours of the limit rig's point lights (the brief's table).
+constexpr float kLitHue[12][3] = {{1, 0, 0}, {1, 0.5f, 0}, {1, 1, 0}, {0.5f, 1, 0}, {0, 1, 0}, {0, 1, 0.5f},
+                                  {0, 1, 1}, {0, 0.5f, 1}, {0, 0, 1}, {0.5f, 0, 1}, {1, 0, 1}, {1, 0, 0.5f}};
+
+std::vector<GPULight> litLights(World& w) {
+    w.store.sync(w.ecs, w.scene);
+    std::vector<GPULight> lights;
+    extractLights(w.ecs, lights);
+    return lights;
+}
+
+// The instance whose transform position equals `at` (exact), or INVALID_ENTITY.
+EntityID instanceAt(World& w, glm::vec3 at) {
+    const auto& instances = std::as_const(w.ecs).getArray<MeshInstanceComponent>();
+    for (u32 i = 0; i < instances.size(); ++i) {
+        const EntityID e = instances.entities()[i];
+        if (std::as_const(w.ecs).getComponent<TransformComponent>(e).position == at) return e;
+    }
+    return INVALID_ENTITY;
+}
+
+u32 instanceCount(World& w) { return std::as_const(w.ecs).getArray<MeshInstanceComponent>().size(); }
+} // namespace
+
+TEST_CASE("F16 14a1 R1: the lit rigs are bench scenes outside the ten OIT names") {
+    const auto lit = TransparencyValidation::litScenarios();
+    REQUIRE(lit.size() == 6);
+    for (size_t i = 0; i < 6; ++i) {
+        CAPTURE(kLitRows[i].name);
+        CHECK(lit[i] == kLitRows[i].name);
+        CHECK(TransparencyValidation::validScenario(kLitRows[i].name));
+        CHECK(TransparencyValidation::spec(kLitRows[i].name).base == kLitRows[i].name); // RB11: not kAll[0]
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(kLitRows[i].name);
+        CHECK(s.lit == kLitRows[i].lit);
+        CHECK(s.litBlend == kLitRows[i].blend);
+        CHECK(s.litAlpha == kLitRows[i].alpha);
+        CHECK(s.litLights == kLitRows[i].lights);
+        CHECK(s.route.empty());
+        CHECK(s.toggleTarget.empty());
+        CHECK(s.environment == 0.0f);
+        const auto ten = TransparencyValidation::scenarios();
+        CHECK(std::find(ten.begin(), ten.end(), lit[i]) == ten.end());
+    }
+    CHECK(TransparencyValidation::validScenario("lit-grid-half/bg=1"));
+    CHECK(TransparencyValidation::spec("lit-grid-half/bg=1").base == "lit-grid-half");
+    CHECK(TransparencyValidation::spec("lit-grid-half/bg=1").bg);
+    for (const char* bad : {"lit-grid-alpha1/bg=1", "lit-grid-opaque/light=1", "lit-limit-12/bg=1", "lit-limit-9", "lit-grid", "lit-grid-half/bg=0",
+                            "lit-grid-half/bg=1/bg=1", "lit-grid-half/"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(TransparencyValidation::validScenario(bad));
+    }
+    CHECK(TransparencyValidation::scenarios().size() == 10);
+    // Control: the ten and 24's route rigs keep their own stable bases.
+    CHECK(TransparencyValidation::spec("oit-backdrop").base == "oit-backdrop");
+    CHECK(TransparencyValidation::spec("route-glass").base == "route-glass");
+    CHECK(TransparencyValidation::spec("oit-backdrop").lit == TransparencyScenarioSpec::Lit::None);
+}
+
+TEST_CASE("F16 14a1 R2: lit-grid builds 35 single-sided spheres, the back plane, four lights in order and the camera") {
+    for (const char* name : {"lit-grid-alpha1", "lit-grid-opaque", "lit-grid-half"}) {
+        CAPTURE(name);
+        World w;
+        TransparencyValidation bench(name);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 36);
+        CHECK(bench.blended().size() == (std::string_view(name) == "lit-grid-opaque" ? 0u : 35u));
+        const EntityID sphere = instanceAt(w, {1.0f, 2.0f, 0.0f}); // row 2, column 4
+        REQUIRE(sphere != INVALID_ENTITY);
+        const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(sphere).materialIndex;
+        CHECK(index == libraryIndex(w.scene, "lit-sphere-2-4"));
+        const GPUMaterial& g = w.scene.materials()[index];
+        CHECK(g.roughness == 0.7f);
+        CHECK(g.metallic == 0.5f);
+        CHECK(g.baseColor[0] == 0.8f);
+        CHECK(g.baseColor[1] == 0.35f);
+        CHECK(g.baseColor[2] == 0.15f);
+        CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0);
+        CHECK((g.flags & MATERIAL_FLAG_UNLIT) == 0);
+        CHECK(((g.flags & MATERIAL_FLAG_BLEND) != 0) == (std::string_view(name) != "lit-grid-opaque"));
+        CHECK(g.baseColor[3] == (std::string_view(name) == "lit-grid-half" ? 0.5f : 1.0f));
+        const EntityID plane = instanceAt(w, {0.0f, 2.0f, -2.0f});
+        REQUIRE(plane != INVALID_ENTITY);
+        const GPUMaterial& p = w.scene.materials()[libraryIndex(w.scene, "lit-back-plane")];
+        CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(plane).materialIndex == libraryIndex(w.scene, "lit-back-plane"));
+        CHECK((p.flags & MATERIAL_FLAG_BLEND) == 0);
+        CHECK(p.baseColor[0] == 0.2f);
+        CHECK(p.baseColor[1] == 0.2f);
+        CHECK(p.baseColor[2] == 0.2f);
+        const std::vector<GPULight> lights = litLights(w);
+        REQUIRE(lights.size() == 4);
+        CHECK(lights[0].type == 0);
+        CHECK(lights[1].type == 1);
+        CHECK(lights[2].type == 1);
+        CHECK(lights[3].type == 2);
+        CHECK(lights[0].intensity == 3.0f);
+        CHECK(lights[1].intensity == 20.0f);
+        CHECK(lights[2].intensity == 20.0f);
+        CHECK(lights[3].intensity == 40.0f);
+        CHECK(lights[3].outerCone == glm::radians(30.0f));
+        CHECK(lights[3].innerCone == glm::radians(20.0f));
+        const glm::vec3 expected = -glm::normalize(glm::vec3(-0.8f, 0.35f, -0.3f));
+        for (int c = 0; c < 3; ++c) CHECK(std::abs(lights[0].direction[c] - expected[c]) < 1e-6f);
+        const CameraSetup camera = bench.getDefaultCamera();
+        CHECK(camera.position == glm::vec3(0.0f, 2.0f, 5.5f));
+        CHECK(camera.target == glm::vec3(0.0f, 2.0f, 0.0f));
+        CHECK(camera.distance == 5.5f);
+        bench.teardown(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 0);
+        CHECK(litLights(w).empty());
+    }
+    // Control: /bg=1 omits the spheres, keeps the plane and the four lights.
+    World w;
+    TransparencyValidation bench("lit-grid-half/bg=1");
+    bench.setup(w.ecs, w.scene, w.textures);
+    w.store.sync(w.ecs, w.scene);
+    CHECK(instanceCount(w) == 1);
+    CHECK(bench.blended().empty());
+    CHECK(litLights(w).size() == 4);
+}
+
+TEST_CASE("F16 14a1 R3: lit-limit-N builds the pane and N point lights in increasing camera distance") {
+    std::vector<GPULight> records[3];
+    const u32 counts[3] = {12, 8, 7};
+    const char* names[3] = {"lit-limit-12", "lit-limit-8ref", "lit-limit-7ref"};
+    for (int s = 0; s < 3; ++s) {
+        CAPTURE(names[s]);
+        World w;
+        TransparencyValidation bench(names[s]);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 1);
+        REQUIRE(bench.blended().size() == 1);
+        const GPUMaterial& g = w.scene.materials()[std::as_const(w.ecs).getComponent<MeshInstanceComponent>(bench.blended()[0]).materialIndex];
+        CHECK((g.flags & MATERIAL_FLAG_BLEND) != 0);
+        CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0);
+        CHECK(g.roughness == 0.5f);
+        CHECK(g.baseColor[0] == 0.8f);
+        CHECK(g.metallic == 0.0f);
+        records[s] = litLights(w);
+        REQUIRE(records[s].size() == counts[s]);
+        float previous = -1.0f;
+        for (u32 k = 0; k < counts[s]; ++k) {
+            const GPULight& l = records[s][k];
+            CHECK(l.type == 1);
+            CHECK(l.position[0] == (k % 2 == 1 ? -1.0f : 1.0f) * 0.3f * float(k + 1));
+            CHECK(l.position[1] == 1.5f);
+            CHECK(l.position[2] == 1.0f);
+            CHECK(l.intensity == 5.0f);
+            CHECK(l.range == 10.0f);
+            CHECK(l.color[0] == kLitHue[k][0]);
+            CHECK(l.color[1] == kLitHue[k][1]);
+            CHECK(l.color[2] == kLitHue[k][2]);
+            const float d2 = l.position[0] * l.position[0] + (l.position[1] - 1.5f) * (l.position[1] - 1.5f) + (l.position[2] - 4.0f) * (l.position[2] - 4.0f);
+            CHECK(d2 > previous);
+            previous = d2;
+        }
+        const CameraSetup camera = bench.getDefaultCamera();
+        CHECK(camera.position == glm::vec3(0.0f, 1.5f, 4.0f));
+        CHECK(camera.target == glm::vec3(0.0f, 1.5f, 0.0f));
+    }
+    CHECK(std::memcmp(records[0].data(), records[1].data(), 7 * sizeof(GPULight)) == 0);
+    CHECK(std::memcmp(records[0].data(), records[2].data(), 7 * sizeof(GPULight)) == 0);
+    CHECK(std::memcmp(records[0].data(), records[1].data(), 8 * sizeof(GPULight)) == 0); // the ticket's "same eight GPULight records"
+    // Control: record 7 of lit-limit-12 differs from record 6.
+    CHECK(std::memcmp(&records[0][7], &records[0][6], sizeof(GPULight)) != 0);
 }
