@@ -103,7 +103,7 @@ void Engine::loadF16TransparentList() {
     if (transparentKernelsWanted(facts)) mesh_->retargetTransparentKernels(transparentListBits(facts), true); // F16 ticket 24: the kernels of the scene's list bits, waited for
     if (transparency_) transparency_->setListBits(transparentListBits(facts)); // F16 ticket 24: before requestAll / requestLit (14a: the lit pair carries the bits)
     if (transparency_ && (transparentKernelsWanted(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) transparency_->requestAll(true); // F16 ticket 09a: prewarm, a declared scene never defers (decision 11, R7); ticket 22: the always-present control requests 09a's three
-    if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->featureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7)
+    if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->pipelineFeatureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7); ticket 14b: the pipeline union (COLOR_0 / KHR_texture_transform markers)
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageSun(true); // F16 ticket 22: the full-payload RT sun kernel of blended casters, waited for (item 5a)
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageMap(true); // F16 ticket 22: 18b's transmittance-map pipelines, waited for (item 5b)
 }
@@ -131,8 +131,8 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     const u64 allocationsBefore = context_->memory().allocationCount(); // F16 ticket 22
     transparency_->setListBits(transparentListBits(list)); // F16 ticket 24
     if (transparentKernelsWanted(list)) transparency_->requestAll(false);
-    if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->featureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair
-    if (list.heldBlendMaterials > 0u) transparency_->prewarmLit(store_->featureUnion(), transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit
+    if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->pipelineFeatureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair; ticket 14b: markers included
+    if (list.heldBlendMaterials > 0u) transparency_->prewarmLit(store_->pipelineFeatureUnion(), transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit; ticket 14b: requestLit's union
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageSun(false); // F16 ticket 22: the full-payload RT sun kernel (item 5a), requested once
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageMap(false); // F16 ticket 22: 18b's transmittance-map pipelines (item 5b), requested once
     noteF16ActivationAllocations(allocationsBefore, true); // F16 ticket 22: 10's counters and 14a's dummies at the first activation
@@ -221,7 +221,7 @@ bool Engine::f16BlendGateOpen() const {
     if (transparency_ && mesh_) {
         const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
         const u32 bits = transparentGateBits(facts);
-        const u32 featureUnion = store_->featureUnion();
+        const u32 featureUnion = store_->pipelineFeatureUnion(); // F16 ticket 14b: the union requestLit and prewarmLit take (markers included)
         r.pass              = transparency_->passReady();
         r.lit               = transparency_->litReadyFor(featureUnion, bits);
         r.kernels           = mesh_->transparentKernelsReadyFor(bits);

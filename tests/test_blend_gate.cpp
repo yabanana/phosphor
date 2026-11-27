@@ -1018,8 +1018,8 @@ const std::vector<std::string>& frameOrder() {
         "noteF16BlendSync();",
         "constu64allocationsBefore=context_->memory().allocationCount();",
         "transparency_->setListBits(transparentListBits(list));",
-        "transparency_->requestAll(false);if(transparentKernelsWanted(list))transparency_->requestLit(false,store_->featureUnion());",
-        "if(list.heldBlendMaterials>0u)transparency_->prewarmLit(store_->featureUnion(),transparentGateBits(list));",
+        "transparency_->requestAll(false);if(transparentKernelsWanted(list))transparency_->requestLit(false,store_->pipelineFeatureUnion());",
+        "if(list.heldBlendMaterials>0u)transparency_->prewarmLit(store_->pipelineFeatureUnion(),transparentGateBits(list));",
         "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageSun(false);",
         "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageMap(false);",
         "noteF16ActivationAllocations(allocationsBefore,true);",
@@ -1049,7 +1049,7 @@ const std::vector<std::string>& overflowOrder() {
 const std::vector<std::string>& loadOrder() {
     static const std::vector<std::string> order = {
         "if(transparency_&&(transparentKernelsWanted(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestAll(true);",
-        "if(transparency_&&transparentKernelsWanted(facts))transparency_->requestLit(true,store_->featureUnion());",
+        "if(transparency_&&transparentKernelsWanted(facts))transparency_->requestLit(true,store_->pipelineFeatureUnion());",
         "if(shadows_&&transparentKernelsWanted(facts))shadows_->prewarmCoverageSun(true);",
         "if(shadows_&&transparentKernelsWanted(facts))shadows_->prewarmCoverageMap(true);"};
     return order;
@@ -1160,7 +1160,7 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     const std::string loadBody = bodyAfter(lane, "voidEngine::loadF16TransparentList(){");
     CHECK(inOrderOnce(loadBody, loadOrder()));
     CHECK_FALSE(inOrderOnce(damage(loadBody, loadOrder()[1],
-                                   "if(transparency_&&(transparentKernelsWanted(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestLit(true,store_->featureUnion());"),
+                                   "if(transparency_&&(transparentKernelsWanted(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestLit(true,store_->pipelineFeatureUnion());"),
                             loadOrder()));
     CHECK_FALSE(inOrderOnce(damage(loadBody, "prewarmCoverageSun(true)", "prewarmCoverageSun(false)"), loadOrder()));
     CHECK_FALSE(inOrderOnce(damage(loadBody, "prewarmCoverageMap(true)", "prewarmCoverageMap(false)"), loadOrder()));
