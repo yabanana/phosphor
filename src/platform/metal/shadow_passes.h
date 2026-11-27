@@ -62,6 +62,9 @@ public:
     void setTransparentOverflowSkip(bool skip, bool control, bool wanted);
     /// The last prepareFrame chose the twin.
     [[nodiscard]] bool transparentOverflowServed() const;
+    /// F16 ticket 18a (R7 hook of ticket 22's readiness set): no RT sun kernel exists (no --shadows rt), or the last prepareFrame requested no
+    /// blended caster or served the full-payload sun kernel (false before the first prepareFrame).
+    [[nodiscard]] bool coverageSunReady() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -13,6 +13,7 @@
 #include "renderer/shadow_layout.h"
 #include "renderer/shadow_dispatch.h"
 #include "renderer/shadow_math.h"
+#include "renderer/rt_blend_rules.h"
 #include "renderer/cull_math.h"
 #include "core/log.h"
 #include "renderer/transform_math.h"
@@ -107,7 +108,7 @@ struct ShadowPasses::Impl {
     MTL::Texture* dummyTransmit=nullptr;
     bool hasTransmissive=false, dummyTransmitZeroed=false, hasFeatureCasters=false; // F15.1 (ticket 16): a caster with a material extension record exists
     // F15 ticket 24: kernels[Sun] is the lite RT pipeline; sunServed is what the scene's feature union selects (full while it has transmission).
-    TransmissionPipelines transmitPipes; pipe::PipelineHandle sunServed{},temporalServed{}; bool temporalGlass=false;
+    TransmissionPipelines transmitPipes; pipe::PipelineHandle sunServed{},temporalServed{}; bool temporalGlass=false; bool coverageSun=false; // F16 ticket 18a: the last prepare served the full sun kernel or requested no blended caster
     std::array<rg::BufferRef,4> tileRefs{},expectedRefs{};
     rg::BufferRef classificationRef{};
     Impl(MetalContext& context,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,
@@ -437,7 +438,12 @@ struct ShadowPasses::Impl {
         }
         if(settings.staticCache)planCache();
         if(sunConsumer){
-            sunServed=transmitPipes.serve(pipelines,0,kernels[Sun],(store.featureUnion()&MATERIAL_FEATURE_TRANSMISSION)!=0u,[&]{return lighting::kernel("shadow_sun_rt",true);});
+            // F16 ticket 18a: the full-payload kernel also serves a scene whose instances request MATERIAL_FLAG_BLEND (applied or held by the blend
+            // gate), so the lite kernel, which cannot attenuate, never traces a blended caster once the full kernel is final (22's readiness).
+            const bool effective=options.visibility&&options.transparency;
+            const u32 blended=store.blendedInstanceCount(),held=effective?store.heldBlendInstanceCount():0u;
+            sunServed=transmitPipes.serve(pipelines,0,kernels[Sun],transmittedShadowCasters(store.featureUnion(),effective,blended,held),[&]{return lighting::kernel("shadow_sun_rt",true);});
+            coverageSun=!blendedCastersRequested(effective,blended,held)||sunServed!=kernels[Sun];
             sunConsumer->prepare(f.slot,sunServed);
         }
     }
@@ -682,6 +688,7 @@ void ShadowPasses::requestTransparentOverflow(bool loading){requestOverflowSkip(
 bool ShadowPasses::transparentOverflowReady()const{return overflowSkipReadyIn(impl_->overflowSkip,impl_->pipelines);}
 void ShadowPasses::setTransparentOverflowSkip(bool skip,bool control,bool wanted){impl_->overflowSkip.setFrame(skip,control,wanted);}
 bool ShadowPasses::transparentOverflowServed()const{return impl_->overflowSkip.served();}
+bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
 GPUShadowCounters ShadowPasses::counters(u32 slot)const{return *static_cast<const GPUShadowCounters*>(impl_->slots.at(slot).counters->contents());}
 ShadowPasses::CacheState ShadowPasses::cacheState(u32 viewID)const {
     CacheState state{};state.enabled=impl_->settings.staticCache;state.updateBudget=impl_->settings.cacheUpdateBudget;

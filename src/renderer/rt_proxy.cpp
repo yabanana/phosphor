@@ -363,7 +363,8 @@ std::vector<u32> rtProxyProtectedMeshes(u32 meshCount, std::span<const GPUInstan
             // Emission is factor * texture. GltfLoader binds the default white
             // texture when emissiveTexture is absent; that valid index alone
             // must not protect every non-emissive mesh in the scene.
-            protect = material.alphaCutoff > 0 || std::any_of(material.emissive, material.emissive + 3,
+            // F16 ticket 18a: a blended material too (its coverage reads the full mesh's uvs).
+            protect = material.alphaCutoff > 0 || (material.flags & MATERIAL_FLAG_BLEND) != 0u || std::any_of(material.emissive, material.emissive + 3,
                 [](float factor) { return !std::isfinite(factor) || factor != 0.0f; });
         }
         if (protect) protectedMeshes.push_back(instance.meshIndex);
