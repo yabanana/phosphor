@@ -2,6 +2,7 @@
 
 #include "core/oit_order.h"
 #include "core/types.h"
+#include "scene/procedural.h"
 #include "testbench/material_validation.h"
 #include "testbench/testbench.h"
 #include <glm/glm.hpp>
@@ -69,6 +70,11 @@ struct TransparencyScenarioSpec {
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
     std::vector<MaterialPointLight> pointLights;
+    // F16 ticket 12: oit-partial-render (TransparencyValidation::PartialRenderRig): P_far, `partialBursts` burst instances, P_near.
+    bool partialRender = false;
+    u32  partialBursts = 0;  // BurstCount; 0 with /bursts=0 or /bg=1; BurstCount + 1 with /over=1
+    bool partialFar = false; // false with /no-far=1 or /bg=1
+    bool partialNear = false; // false with /bg=1
 };
 
 class TransparencyValidation final : public TestBench {
@@ -188,6 +194,25 @@ public:
     static constexpr float LitBackPlaneZ = -2.0f, LitBackPlaneWidth = 18.0f, LitBackPlaneHeight = 10.0f, LitBackPlaneAlbedo = 0.2f;
     static constexpr float LitPaneY = 1.5f, LitPaneSide = 3.0f, LitPaneCameraZ = 4.0f, LitPaneAlbedo = 0.8f, LitPaneRoughness = 0.5f;
     static constexpr float LitLimitIntensity = 5.0f, LitLimitRange = 10.0f;
+
+    // F16 ticket 12: the partial-render fixture (decision 03; not one of the ten names), the camera and backdrop of the ten rigs.  P_far:
+    // a screen-filling quad (partialFarQuad) at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances
+    // of ONE grid mesh (burstGrid) covering the screen at 3 m (partialBurstQuad), identical transforms, alpha 0 (every fragment
+    // discarded, every triangle binned); P_near: a screen-filling quad at 2 m, colour (0.25, 1.5, 3), alpha 0.25.  Every material
+    // lowered unlit, blended, double-sided; created in the order P_far, bursts, P_near (--debug-oit-order does not apply).
+    // `/bursts=0`, `/no-far=1`, `/over=1` (BurstCount + 1 bursts): at most one of them; `/bg=1`: the backdrop only.
+    static constexpr std::string_view PartialRenderRig = "oit-partial-render";
+    static constexpr u32 BurstColumns = 1024, BurstRows = 512, BurstCount = 4;
+    static constexpr u32 BurstTriangles = 2u * BurstColumns * BurstRows - 1u;    // 1 048 575
+    static constexpr u32 BurstVertices  = (BurstColumns + 1u) * (BurstRows + 1u); // 525 825
+    [[nodiscard]] static TransparencyQuad partialFarQuad();
+    [[nodiscard]] static TransparencyQuad partialBurstQuad();
+    [[nodiscard]] static TransparencyQuad partialNearQuad();
+    /// The burst grid: the unit square (-0.5..0.5 in x and y, z = 0, normal +Z, tangent (1, 0, 0, 1), V = 0 at the top, as the rigs'
+    /// unit quad) cut into BurstColumns x BurstRows quads; quad (i, j) (j upwards, row-major) is the two counter-clockwise triangles
+    /// (a, b, c), (a, c, d) of a = j (BurstColumns + 1) + i, b = a + 1, c = a + BurstColumns + 2, d = a + BurstColumns + 1; the very
+    /// last triangle is removed.
+    [[nodiscard]] static MeshData burstGrid();
 
 private:
     std::string scenario_, name_;

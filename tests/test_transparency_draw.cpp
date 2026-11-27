@@ -311,6 +311,12 @@ bool vsOk(const std::string& module, const std::string& base) {
         "out.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); "
         "if (!candidateTransparent(materials[gi.materialIndex].flags, kTransparency)) out.position = float4(2.0f, 2.0f, 2.0f, 1.0f); "
         "return out;");
+    // F16 ticket 12: the admission word of TF_INDEXED_ADMITTED and the reject of a skipped transparent instance.
+    b.params = replaceExactlyOnce(b.params, "const device GPUMaterial* materials [[buffer(3)]],",
+                                  "const device GPUMaterial* materials [[buffer(3)]], const device uint* admitted [[buffer(8)]],");
+    b.body   = replaceExactlyOnce(b.body, "out.position = float4(2.0f, 2.0f, 2.0f, 1.0f); return out;",
+                                  "out.position = float4(2.0f, 2.0f, 2.0f, 1.0f); else if (admitted[visible[instanceId]] == 0u) "
+                                  "out.position = float4(2.0f, 2.0f, 2.0f, 1.0f); return out;");
     return !b.params.empty() && !b.body.empty() && m.params == b.params && m.body == b.body;
 }
 
@@ -526,6 +532,7 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
                             const device GPUVertex* vertices       [[buffer(1)]],
                             const device GPUInstance* instances    [[buffer(2)]],
                             const device GPUMaterial* materials    [[buffer(3)]],
+                            const device uint* admitted            [[buffer(8)]], // F16 ticket 12: TF_INDEXED_ADMITTED
                             const device uint* visible             [[buffer(6)]])
 {
     // vertex_id includes the draw's base vertex and instance_id includes the
@@ -552,6 +559,10 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
     // Every vertex of an instance that is NOT transparent lands on one point outside the clip volume (x > w): its triangles
     // are rejected before rasterisation (the inverse of 13a's opaque skip).
     if (!candidateTransparent(materials[gi.materialIndex].flags, kTransparency))
+        out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
+    // F16 ticket 12: so does every vertex of a transparent instance the counted cap skipped this frame (its admission word, by
+    // scene-store slot, is 0), so the cap also holds when the transparent instances are drawn indexed.
+    else if (admitted[visible[instanceId]] == 0u)
         out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
     return out;
 }

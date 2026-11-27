@@ -4,6 +4,7 @@
 #include "renderer/scene_store.h"
 #include "renderer/transparent_candidates.h"
 #include "renderer/transparent_order_math.h"
+#include "renderer/transparent_cap_math.h"
 
 #include <algorithm>
 #include <numeric>
@@ -96,6 +97,15 @@ MeshletListRef orderTransparentList(const TransparentOrderRef& order, std::span<
     r.ranges[0] = {0, r.total, TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A};
     return r;
 }
+
+TransparentAdmission transparentAdmission(std::span<const u32> /*triangles*/, u32 /*budget*/) { return TransparentAdmission{}; }
+
+std::vector<u32> transparentOrderTriangles(const TransparentOrderRef& /*order*/, std::span<const GPUInstance> /*instances*/,
+                                           std::span<const GPUMeshInfo> /*meshes*/) {
+    return {};
+}
+
+TransparentOrderRef admittedTransparentOrder(const TransparentOrderRef& order, u32 /*first*/) { return order; }
 
 TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store) {
     TransparentListFacts f;

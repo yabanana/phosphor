@@ -580,7 +580,7 @@ TEST_CASE("F16 13b I3: the Transparency pass reads the scene frame lists at the 
         CHECK(t.reads[1].stages == (rg::StageObject | rg::StageMesh | rg::StageFragment | rg::StageVertex));
         CHECK(t.reads[2].resource == s.lists.resource);
         CHECK(t.reads[2].usage == rg::Usage::IndirectArgs);
-        CHECK(t.reads[2].stages == (rg::StageObject | rg::StageMesh));
+        CHECK(t.reads[2].stages == (rg::StageObject | rg::StageMesh | rg::StageVertex)); // F16 ticket 12: transparency_vs reads MB_T_ADMITTED
         CHECK(t.reads[3].resource == s.hiz.resource);
         CHECK(t.reads[3].usage == rg::Usage::ShaderRead);
         CHECK(t.reads[3].stages == rg::StageObject);

@@ -426,6 +426,11 @@ TransparencyQuad TransparencyValidation::occluderQuad() {
     return q;
 }
 
+TransparencyQuad TransparencyValidation::partialFarQuad() { return TransparencyQuad{}; }
+TransparencyQuad TransparencyValidation::partialBurstQuad() { return TransparencyQuad{}; }
+TransparencyQuad TransparencyValidation::partialNearQuad() { return TransparencyQuad{}; }
+MeshData TransparencyValidation::burstGrid() { return MeshData{}; }
+
 std::vector<u32> TransparencyValidation::listing(const TransparencyScenarioSpec& s) {
     std::vector<u32> out;
     if (s.bg) return out;

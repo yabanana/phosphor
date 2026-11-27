@@ -1158,7 +1158,7 @@ TEST_CASE("F16 11 P2: shaders/meshlet_transparent_order.metal has the three kern
         "for(uintj=0;j<w;++j)tCandidates[pos+j]=GPUMeshletCandidate{slot,first+j};",
         "if(p.corruptId==MESHLET_CORRUPT_ID&&pos==0u){"};
     CHECK(inOrderOnce(writeBody, writeNeedles));
-    CHECK(countOf(code, "threadgroup_barrier(") == 7u);
+    CHECK(countOf(code, "threadgroup_barrier(") == 13u); // F16 ticket 12 adds the cap's six barriers to transparent_order_prefix
     const std::vector<std::string> ids = identifiers(stripNonCode(raw));
     for (const char* forbidden : {"while", "do", "float", "half"}) {
         CAPTURE(forbidden);
