@@ -6,12 +6,14 @@
 #include "renderer/transparency_pass_rules.h"
 #include "rendergraph/render_graph.h"
 
+#include <array>
 #include <vector>
 
 namespace phosphor {
 
 class PipelineCache;
 class MeshRenderer;
+class MetalGraphExecutor;
 
 // ---------------------------------------------------------------------------
 // TransparencyPasses -- the Transparency pass core of the F16 transparency module (ticket 09a).
@@ -21,7 +23,8 @@ class MeshRenderer;
 // "Transparency composite" (compute: the next version of the HDR, written only where a row was written).  shaders/transparency.metal.
 //
 // Construction creates and requests nothing.  The first requestAll() creates the two argument tables and requests the pipelines;
-// no GpuMemory object exists at all (the parameters are a per-frame upload, the accumulation a graph transient).  Directive R20: the
+// its only GpuMemory objects are ticket 10's counter buffers (the parameters are a per-frame upload, the accumulation a
+// graph transient).  Directive R20: the
 // passes are in the graph only while present() (the content rule AND final pipelines), see TransparencyPassState.
 // ---------------------------------------------------------------------------
 
@@ -51,6 +54,13 @@ public:
     void fillReport(TransparencyReport& report) const { fill(report); }
     /// F16 ticket 09b: the MeshRenderer whose transparent list the pass draws (not owned; set once after construction).
     void setDrawSource(const MeshRenderer* mesh) { mesh_ = mesh; }
+    /// F16 ticket 10: every frame after prepareFrame, before the graph executes.  While present: zeroes the frame slot's
+    /// counter buffer (its previous frame has completed, MetalContext::beginFrame), binds it to the graph import and marks
+    /// the slot counted; otherwise marks the slot not counted.
+    void bindFrame(MetalGraphExecutor& executor, u32 slot);
+    /// F16 ticket 10: the slot's frame has completed (Engine::onSceneCounters): its covered / overflow pixel counts become
+    /// the report's last values (0 and 0 for a frame without the pass).
+    void consume(u32 slot);
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -69,6 +79,10 @@ private:
     const MeshRenderer*                mesh_ = nullptr; // F16 ticket 09b
     MTL::DepthStencilState*            depthTest_ = nullptr; // F16 ticket 09b: GreaterEqual, no write; created by the first requestAll
     bool                               skipWarned_ = false; // F16 ticket 09b: the skipped-draw warning, once per episode
+    std::array<MTL::Buffer*, METAL_FRAMES_IN_FLIGHT> counters_{}; // F16 ticket 10: one shared buffer per frame slot
+    std::array<bool, METAL_FRAMES_IN_FLIGHT>         counted_{};  // F16 ticket 10: the slot's frame recorded the pass
+    rg::BufferRef                      countersRef_;              // F16 ticket 10: the import of the current graph
+    u32                                frameSlot_ = 0;            // F16 ticket 10: the slot of the frame being recorded
 };
 
 } // namespace phosphor
