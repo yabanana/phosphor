@@ -3,12 +3,15 @@
 // under test.
 #include "null_texture_manager.h"
 #include "renderer/decal_apply.h"
+#include "renderer/decal_layout.h"
+#include "renderer/decal_mask.h"
 #include "renderer/decal_math.h"
 #include "renderer/decal_scene.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include "renderer/scene_store.h"
+#include "rendergraph/render_graph.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"
@@ -27,6 +30,8 @@
 #include <cstddef>
 #include <cstring>
 #include <random>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -75,6 +80,18 @@ glm::dvec3 applyRows(const float* r, const glm::dvec3& p) {
 }
 
 bool within(double a, double b, double tolerance) { return std::fabs(a - b) <= tolerance * std::max(1.0, std::fabs(b)); }
+
+size_t passesNamed(const rg::RenderGraph& g, const std::string& name) {
+    size_t n = 0;
+    for (const rg::PassNode& p : g.passes()) n += p.name == name ? 1 : 0;
+    return n;
+}
+
+int passIndex(const rg::RenderGraph& g, const std::string& name) {
+    for (size_t i = 0; i < g.passes().size(); ++i)
+        if (g.passes()[i].name == name) return static_cast<int>(i);
+    return -1;
+}
 
 bool sameMask(DecalMaskPair a, u32 lo, u32 hi) { return a.lo == lo && a.hi == hi; }
 
@@ -412,4 +429,259 @@ TEST_CASE("F16 41 T5: an attached decal becomes an attached row with the slot of
         CAPTURE(k);
         CHECK(away.table.rows[0].worldToDecal[8 + k] == row2[k]);
     }
+}
+
+// ---- T10: DecalPassState with rows ------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 41 T10: DecalPassState counts the rows presence in its version") {
+    DecalPassState s;
+    CHECK(s.version() == 0u);
+    s.update(1, true); // present flips on
+    CHECK(s.present());
+    CHECK(s.version() == 1u);
+    s.setRowsPresent(true);
+    CHECK(s.rowsPresent());
+    CHECK(s.version() == 2u);
+    s.setRowsPresent(true); // no flip
+    CHECK(s.version() == 2u);
+    s.setRowsPresent(false);
+    CHECK_FALSE(s.rowsPresent());
+    CHECK(s.version() == 3u);
+    s.setRowsPresent(true);
+    CHECK(s.version() == 4u);
+    s.update(0, true); // present flips off ...
+    CHECK(s.version() == 5u);
+    s.setRowsPresent(s.present() && true); // ... and the caller's rows flag with it
+    CHECK(s.version() == 6u);
+    CHECK_FALSE(s.rowsPresent());
+    s.update(1, true);
+    CHECK(s.version() == 7u);
+    s.setRowsPresent(true);
+    CHECK(s.version() == 8u);
+    s.reset(); // one bump for present, none for the rows
+    CHECK(s.version() == 9u);
+    CHECK_FALSE(s.present());
+    CHECK_FALSE(s.rowsPresent());
+}
+
+// ---- T11: the graph -----------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+const rg::ResourceNode& resourceOf(const rg::RenderGraph& g, const rg::Access& a) { return g.resources()[a.resource]; }
+
+} // namespace
+
+TEST_CASE("F16 41 T11: Decal rows precedes the mask pass, reads the scene data and writes the resolved rows") {
+    rg::RenderGraph g;
+    rg::BufferRef scene = g.importBuffer("Scene data", {4096}, rg::ImportPerFrame);
+    g.addPass("Scene transforms", rg::PassType::Compute, [&](rg::PassBuilder& b) { scene = b.write(scene, rg::Usage::ShaderWrite, rg::StageDispatch); }, {});
+    DecalGraphShape shape;
+    shape.present = true;
+    shape.snapshot = true;
+    shape.maskBytes = 28800;
+    shape.rectBytes = 1024;
+    shape.counterBytes = 16;
+    shape.readbackBytes = 66320;
+    shape.rows = true;
+    shape.resolvedBytes = 8192;
+    shape.rowsReadbackBytes = 8192;
+    shape.sceneData = scene;
+    const DecalGraphRefs refs = addDecalMaskPasses(g, shape, {}, {}, {});
+    CHECK(refs.resolved.valid());
+    CHECK(refs.rowsReadback.valid());
+    REQUIRE(g.passes().size() == 4);
+    const int transforms = passIndex(g, "Scene transforms");
+    const int rowsIndex = passIndex(g, "Decal rows");
+    const int maskIndex = passIndex(g, "Decal tile mask");
+    const int snapshotIndex = passIndex(g, "Decal mask snapshot");
+    REQUIRE(transforms >= 0);
+    REQUIRE(rowsIndex >= 0);
+    REQUIRE(maskIndex >= 0);
+    REQUIRE(snapshotIndex >= 0);
+    CHECK(rowsIndex == transforms + 1);
+    CHECK(maskIndex == rowsIndex + 1);
+    CHECK(snapshotIndex == maskIndex + 1);
+
+    const rg::PassNode& rowsPass = g.passes()[static_cast<size_t>(rowsIndex)];
+    CHECK(rowsPass.type == rg::PassType::Compute);
+    REQUIRE(rowsPass.reads.size() == 1);
+    CHECK(resourceOf(g, rowsPass.reads[0]).name == "Scene data");
+    CHECK(rowsPass.reads[0].usage == rg::Usage::ShaderRead);
+    CHECK(rowsPass.reads[0].stages == rg::StageDispatch);
+    REQUIRE(rowsPass.writes.size() == 2);
+    CHECK(resourceOf(g, rowsPass.writes[0]).name == "Decal rows (resolved)");
+    CHECK(resourceOf(g, rowsPass.writes[0]).importFlags == rg::ImportPerFrame);
+    CHECK(resourceOf(g, rowsPass.writes[0]).buffer.size == 8192);
+    CHECK(resourceOf(g, rowsPass.writes[1]).name == "Decal counters");
+    for (const rg::Access& a : rowsPass.writes) {
+        CHECK(a.usage == rg::Usage::ShaderWrite);
+        CHECK(a.stages == rg::StageDispatch);
+    }
+
+    const rg::PassNode& maskPass = g.passes()[static_cast<size_t>(maskIndex)];
+    REQUIRE(maskPass.reads.size() == 1);
+    CHECK(resourceOf(g, maskPass.reads[0]).name == "Decal rows (resolved)");
+    CHECK(maskPass.reads[0].usage == rg::Usage::ShaderRead);
+    CHECK(maskPass.reads[0].stages == rg::StageDispatch);
+    CHECK(maskPass.writes.size() == 3);
+
+    const rg::PassNode& snapshot = g.passes()[static_cast<size_t>(snapshotIndex)];
+    CHECK(snapshot.reads.size() == 4);
+    for (const rg::Access& a : snapshot.reads) {
+        CHECK(a.usage == rg::Usage::CopySrc);
+        CHECK(a.stages == rg::StageBlit);
+    }
+    REQUIRE(snapshot.writes.size() == 2);
+    u32 maskReadback = 0, rowsReadback = 0;
+    for (const rg::Access& a : snapshot.writes) {
+        const rg::ResourceNode& r = resourceOf(g, a);
+        CHECK(r.importFlags == (rg::ImportPerFrame | rg::ImportOutput));
+        if (r.name == "Decal mask readback") ++maskReadback;
+        if (r.name == "Decal rows readback") {
+            ++rowsReadback;
+            CHECK(r.buffer.size == 8192);
+        }
+    }
+    CHECK(maskReadback == 1u);
+    CHECK(rowsReadback == 1u);
+
+    const rg::CompiledGraph c = rg::compile(g);
+    REQUIRE(c.ok);
+    const u32 transformsPosition = c.position(static_cast<u32>(transforms));
+    const u32 rowsPosition = c.position(static_cast<u32>(rowsIndex));
+    const u32 maskPosition = c.position(static_cast<u32>(maskIndex));
+    REQUIRE(transformsPosition != ~0u);
+    REQUIRE(rowsPosition != ~0u);
+    REQUIRE(maskPosition != ~0u);
+    CHECK(transformsPosition < rowsPosition);
+    CHECK(rowsPosition < maskPosition);
+    const rg::PassBarriers* pb = nullptr;
+    for (const rg::PassBarriers& candidate : c.barriers)
+        if (candidate.position == maskPosition) pb = &candidate;
+    REQUIRE(pb != nullptr);
+    bool dispatchToDispatch = false;
+    for (const rg::Barrier& b : pb->barriers)
+        if ((b.afterStages & rg::StageDispatch) != 0 && (b.beforeStages & rg::StageDispatch) != 0) dispatchToDispatch = true;
+    CHECK(dispatchToDispatch);
+
+    // Control: without `rows` the shape is 37's single pass (no read, three writes) and nothing of ticket 41 is declared.
+    rg::RenderGraph plain;
+    DecalGraphShape none = shape;
+    none.rows = false;
+    none.snapshot = false;
+    const DecalGraphRefs plainRefs = addDecalMaskPasses(plain, none, {}, {}, {});
+    REQUIRE(plain.passes().size() == 1);
+    CHECK(plain.passes()[0].reads.empty());
+    CHECK(plain.passes()[0].writes.size() == 3);
+    CHECK_FALSE(plainRefs.resolved.valid());
+    CHECK_FALSE(plainRefs.rowsReadback.valid());
+    CHECK(passesNamed(plain, "Decal rows") == 0);
+}
+
+// ---- T12: the frame block -----------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 41 T12: decalFrameBlock sets bit 2 for the slot test and keeps the rows address") {
+    DecalFrameInputs in;
+    in.rowsAddress = 0x1234000u;
+    in.masksAddress = 0x5678000u;
+    in.count = 3;
+    in.width = 64;
+    in.height = 64;
+    in.viewProjection = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    in.slotTest = true;
+    CHECK(decalFrameBlock(in).flags == 4u);
+    in.corruptMask = true;
+    CHECK(decalFrameBlock(in).flags == 5u);
+    in.corruptMask = false;
+    in.historyKey = true;
+    CHECK(decalFrameBlock(in).flags == 6u);
+    in.corruptMask = true;
+    CHECK(decalFrameBlock(in).flags == 7u);
+    CHECK(decalFrameBlock(in).decals == 0x1234000u);
+    in.slotTest = false;
+    CHECK(decalFrameBlock(in).flags == 3u);
+    CHECK(decalFrameBlock(in).decals == 0x1234000u);
+}
+
+// ---- T13 (a): the twin and the check ------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 41 T13a: decalResolveRowsOnCpu and checkDecalRows on synthetic rows") {
+    const u32 seed = 43;
+    std::mt19937 rng(seed);
+    std::array<GPUInstance, 2> instances{};
+    std::array<float, 32> worlds{};
+    for (size_t k = 0; k < 2; ++k) {
+        const glm::mat4 w = randomTrs(rng, 0.6f, 1.8f, 2.0f, true);
+        instances[k].flags = INSTANCE_FLAG_VALID;
+        std::memcpy(&worlds[16 * k], glm::value_ptr(w), 16 * sizeof(float));
+    }
+    std::array<GPUDecal, 3> rows{};
+    for (GPUDecal& r : rows) r = freeRow();
+    rows[0].flags = DECAL_CHANNEL_BASE_COLOR | DECAL_FLAG_ATTACHED;
+    rows[0].instanceSlot = 0u;
+    rows[0].worldToDecal[0] = 1.25f;
+    rows[0].worldToDecal[3] = 0.5f;
+    rows[1].flags = DECAL_CHANNEL_BASE_COLOR | DECAL_CHANNEL_ROUGHNESS | DECAL_FLAG_ATTACHED;
+    rows[1].instanceSlot = 1u;
+    rows[1].worldToDecal[5] = 2.0f;
+    rows[1].opacity = 0.5f;
+    std::array<GPUDecal, 3> twin{};
+    CHECK(decalResolveRowsOnCpu(rows, instances, worlds, twin) == 0u);
+    for (size_t k = 0; k < 2; ++k) {
+        GPUInstance withWorld = instances[k];
+        std::memcpy(withWorld.modelMatrix, &worlds[16 * k], 16 * sizeof(float));
+        const DecalResolvedRow expected = decalResolveRow(rows[k], withWorld);
+        CHECK(expected.rejected == 0u);
+        CHECK(std::memcmp(&twin[k], &expected.row, sizeof(GPUDecal)) == 0);
+    }
+    CHECK(std::memcmp(&twin[2], &rows[2], sizeof(GPUDecal)) == 0);
+    const DecalRowsCheck good = checkDecalRows(rows, twin, instances, worlds, 0);
+    CHECK(good.pass());
+    CHECK(good.attached == 2u);
+    CHECK(good.mismatched == 0u);
+    CHECK(good.rejected == 0u);
+
+    // Canaries that must fail.
+    std::array<GPUDecal, 3> bumped = twin;
+    bumped[0].worldToDecal[0] += 1e-3f;
+    CHECK_FALSE(checkDecalRows(rows, bumped, instances, worlds, 0).pass());
+    std::array<GPUDecal, 3> otherByte = twin;
+    otherByte[1].opacity = 0.75f;
+    CHECK_FALSE(checkDecalRows(rows, otherByte, instances, worlds, 0).pass());
+    std::array<GPUDecal, 3> freeChanged = twin;
+    freeChanged[2].roughness = 0.9f;
+    CHECK_FALSE(checkDecalRows(rows, freeChanged, instances, worlds, 0).pass());
+    CHECK_FALSE(checkDecalRows(rows, twin, instances, worlds, 1).pass());
+    CHECK_THROWS_AS((void)checkDecalRows(rows, std::span<const GPUDecal>(twin).first(2), instances, worlds, 0), std::invalid_argument);
+    std::array<GPUDecal, 2> shortOut{};
+    CHECK_THROWS_AS((void)decalResolveRowsOnCpu(rows, instances, worlds, shortOut), std::invalid_argument);
+    std::array<GPUDecal, 3> outside = rows;
+    outside[1].instanceSlot = 5u;
+    CHECK_THROWS_AS((void)checkDecalRows(outside, twin, instances, worlds, 0), std::logic_error);
+    CHECK_THROWS_AS((void)decalResolveRowsOnCpu(outside, instances, worlds, twin), std::logic_error);
+
+    // Slot 1 invalid: the twin rejects one row and the check passes only with counter 1.
+    std::array<GPUInstance, 2> broken = instances;
+    broken[1].flags = 0u;
+    std::array<GPUDecal, 3> twinBroken{};
+    CHECK(decalResolveRowsOnCpu(rows, broken, worlds, twinBroken) == 1u);
+    CHECK(twinBroken[1].flags == 256u);
+    CHECK(checkDecalRows(rows, twinBroken, broken, worlds, 1).pass());
+    CHECK_FALSE(checkDecalRows(rows, twinBroken, broken, worlds, 0).pass());
+    CHECK(checkDecalRows(rows, twinBroken, broken, worlds, 1).rejected == 1u);
+
+    // The formatter's typed text.
+    DecalRowsCheck passing;
+    passing.attached = 1;
+    CHECK(formatDecalRowsCheck(3, passing) == "DECALS rows frame 3 | PASS attached 1 mismatched 0 rejected 0 counter 0");
+    DecalRowsCheck failing;
+    failing.attached = 2;
+    failing.mismatched = 1;
+    CHECK(formatDecalRowsCheck(12, failing) == "DECALS rows frame 12 | FAIL attached 2 mismatched 1 rejected 0 counter 0");
+    DecalRowsCheck counted;
+    counted.attached = 1;
+    counted.rejected = 1;
+    counted.counter = 2;
+    CHECK(formatDecalRowsCheck(7, counted) == "DECALS rows frame 7 | FAIL attached 1 mismatched 0 rejected 1 counter 2");
 }
