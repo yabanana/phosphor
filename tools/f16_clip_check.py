@@ -520,6 +520,16 @@ def _decal_refuse_environment():
         raise ValueError("clip group decal: " + "; ".join(problems))
 
 
+DECAL_ATTACHED_CASE, DECAL_ATTACHED_SCENARIO = "decal-attached", "decal-attached"  # F16 ticket 41 (brief 41b): information case
+
+
+def decal_attached_clip_command(binary, folder, width=DECAL_WIDTH, height=DECAL_HEIGHT, frames=DECAL_FRAMES):  # F16 ticket 41 (brief 41b)
+    """The lit command of the decal clip on the attached-panel scene of ticket 41 (information only)."""
+    command = decal_clip_command(binary, folder, "custom", "1", (), width, height, frames)
+    command[command.index("--material-scenario") + 1] = DECAL_ATTACHED_SCENARIO
+    return command
+
+
 def decal_group(seeds=DECAL_SEED_COUNTS[0], width=DECAL_WIDTH, height=DECAL_HEIGHT, frames=DECAL_FRAMES, appear=DECAL_APPEAR,
                 disappear=DECAL_DISAPPEAR):
     """The product and information cases, judged against the control the seed blocks built (no seed folded here)."""
@@ -535,6 +545,8 @@ def decal_group(seeds=DECAL_SEED_COUNTS[0], width=DECAL_WIDTH, height=DECAL_HEIG
                  for name, denoise, seed, extra, env in DECAL_CASES]
         table.append({"name": DECAL_UNLIT_CASE, "folder": str(root / DECAL_UNLIT_CASE), "env": {},
                       "command": decal_unlit_temporal_command(binary, root / DECAL_UNLIT_CASE, width, height, frames)})
+        table.append({"name": DECAL_ATTACHED_CASE, "folder": str(root / DECAL_ATTACHED_CASE), "env": {},  # ticket 41 (brief 41b)
+                      "command": decal_attached_clip_command(binary, root / DECAL_ATTACHED_CASE, width, height, frames)})
         return table
 
     return ClipGroup(name=DECAL_GROUP, owner=DECAL_OWNER, cases=cases, config=lambda: decal_config(width, height, appear, disappear),

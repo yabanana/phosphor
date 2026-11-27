@@ -37,7 +37,7 @@ ROI_NAMES = ["R_far", "R_path", "R_wall"]
 SHARED = ("decal-custom", "decal-stale", "decal-custom-key", "decal-stale-key")
 INFORMATION = ("decal-raw", "decal-after-guides")
 UNLIT = "decal-clip-unlit-temporal"
-CASE_ORDER = ["decal-custom", "decal-stale", "decal-custom-key", "decal-stale-key", "decal-raw", "decal-after-guides", UNLIT]
+CASE_ORDER = ["decal-custom", "decal-stale", "decal-custom-key", "decal-stale-key", "decal-raw", "decal-after-guides", UNLIT, "decal-attached"]
 REGISTRATION = "CLIP_GROUPS.update(decal_groups(decal_seed_count(os.environ.get(DECAL_SEEDS_VARIABLE)) or DECAL_SEED_COUNTS[0]))"
 SECTION_HEADER = "# --- clip group decal (F16 ticket 42, runner side: brief 42b) ---"
 
@@ -298,7 +298,7 @@ class Environment(Tmp):
             self.assertEqual(sorted(k for k in groups if k.startswith("decal")),
                              ["decal", "decal-seeds-0", "decal-seeds-1", "decal-seeds-2", "decal-seeds-3"])
             self.assertEqual(groups["decal"].control_seeds, 32)
-            self.assertEqual(sum(len(groups[k].cases(self.tmp / "o", "/b/phosphor")) for k in groups if k.startswith("decal")), 39)
+            self.assertEqual(sum(len(groups[k].cases(self.tmp / "o", "/b/phosphor")) for k in groups if k.startswith("decal")), 40)
 
     def test_an_invalid_seed_count_is_a_usage_error_before_any_process(self):
         self.addCleanup(importlib.reload, f16_clip_check)
@@ -326,12 +326,12 @@ class Environment(Tmp):
     def test_plan_mode_on_a_clean_environment(self):
         code, stdout, _ = invoke(self.tmp / "o1", self.binary, FakeCapture(), None, "--only", "decal")
         self.assertEqual(code, 0)
-        self.assertIn("NOT_EXECUTED: planned 7 cases of 1 clip groups", stdout)
+        self.assertIn("NOT_EXECUTED: planned 8 cases of 1 clip groups", stdout)
         code, stdout, _ = invoke(self.tmp / "o2", self.binary, FakeCapture(), None, "--only", "decal", "--only", "decal-seeds-0",
                                  "--only", "decal-seeds-1")
         self.assertEqual(code, 0)
-        self.assertIn("NOT_EXECUTED: planned 23 cases of 3 clip groups", stdout)
-        self.assertEqual(len(json.loads((self.tmp / "o2" / "plan.json").read_text())["cases"]), 23)
+        self.assertIn("NOT_EXECUTED: planned 24 cases of 3 clip groups", stdout)
+        self.assertEqual(len(json.loads((self.tmp / "o2" / "plan.json").read_text())["cases"]), 24)
 
 
 class Runs(Tmp):
@@ -369,7 +369,7 @@ class Runs(Tmp):
         fake = FakeCapture()
         code, _, _ = invoke(self.tmp / "out", self.binary, fake, small_groups(), "--run", "--only", "decal")
         self.assertEqual(code, 6)
-        self.assertEqual(len(fake.calls), 7)  # the block order is binding: the seven captures ran first
+        self.assertEqual(len(fake.calls), 8)  # the block order is binding: the eight captures ran first
 
     def test_a_busy_gpu_refuses_before_any_process(self):
         fake = FakeCapture()

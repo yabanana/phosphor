@@ -66,6 +66,8 @@ SCENES = {  # scene -> (rig of tools/f16_reference.py for the band and the footp
     "decal-equals-material-unlit": (None, "constant"),
     "decal-features-restir": (None, "constant"),
     "decal-textured": (None, "textured"),  # ticket 39 (brief 39b): the plane of each pixel comes from the M-shadow-position capture
+    "decal-attached": ("attached", "constant"),  # ticket 41 (brief 41b): the band and footprints come from decal_attached_reference
+    "decal-order": ("order", "constant"),  # ticket 41 (brief 41b): the order rig of tools/f16_reference.py
 }
 FORMS = ("hdr", "material", "fog", "async", "transients", "lobe-guide", "apple9", "pair", "temporal")
 FORM_EXTRAS = {"fog": dc.ATMOSPHERE, "async": ASYNC, "transients": TRANSIENTS, "lobe-guide": dc.LOBE_GUIDE}
