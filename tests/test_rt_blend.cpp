@@ -219,14 +219,14 @@ struct LightRig {
         const EntityID e = ecs.createEntity();
         TransformComponent transform;
         transform.updateMatrix();
-        ecs.addComponent(e, transform);
+        ecs.addComponent(e, TransformComponent(transform));
         MeshInstanceComponent mesh;
         mesh.meshHandle = planeMesh;
         mesh.materialIndex = materials++;
         mesh.setVisible(true);
         mesh.setCastsShadows(true);
         mesh.setStatic(true);
-        ecs.addComponent(e, mesh);
+        ecs.addComponent(e, MeshInstanceComponent(mesh));
         MaterialComponent material;
         material.emissiveFactor = glm::vec3(2.0f);
         material.blend = blend;
