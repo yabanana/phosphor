@@ -149,6 +149,33 @@ struct Rig {
             if ((m.flags & kTransmission) != 0u && m.extensionIndex != MATERIAL_EXTENSION_INVALID && m.alphaCutoff == cutoff) ++n;
         return n;
     }
+    // Over every valid slot, casting or not (the receiver-own term reads the material of any visible receiver): the number of slots whose
+    // material is transmissive (bit and valid group) with a cutoff above zero.
+    [[nodiscard]] u32 maskedTransmissiveSlots() const {
+        u32 n = 0;
+        const auto instances = store.instances();
+        const auto materials = store.materials();
+        for (const u32 slot : validSlots()) {
+            const u32 index = instances[slot].materialIndex;
+            if (index >= materials.size()) continue;
+            const GPUMaterial& m = materials[index];
+            if ((m.flags & kTransmission) != 0u && m.extensionIndex != MATERIAL_EXTENSION_INVALID && m.alphaCutoff > 0.0f) ++n;
+        }
+        return n;
+    }
+    // Over every valid slot: the number whose predicate value differs from the typed base expression.
+    [[nodiscard]] u32 differingSlots() const {
+        u32 n = 0;
+        const auto instances = store.instances();
+        const auto materials = store.materials();
+        for (const u32 slot : validSlots()) {
+            const u32 index = instances[slot].materialIndex;
+            if (index >= materials.size()) continue;
+            const GPUMaterial& m = materials[index];
+            if (shadowCasterTransmissive(m.flags, m.extensionIndex, m.alphaCutoff) != baseRule(m.flags, m.extensionIndex, m.alphaCutoff)) ++n;
+        }
+        return n;
+    }
 };
 
 } // namespace
@@ -178,6 +205,122 @@ TEST_CASE("F16 44a: the defect through the real store, a masked glass pane is a 
     CHECK(rig.castScan(false) == 3u);
     // Control, the defect's witness: the base expression sees none of them after the edit.
     CHECK(rig.castScan(true) == 0u);
+}
+
+// ---- T5 ---------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+template <class Bench>
+void expectIdentityClass(const std::span<const std::string_view>& names) {
+    for (const std::string_view name : names) {
+        CAPTURE(name);
+        const Rig<Bench> rig{std::string(name)};
+        CHECK(rig.maskedTransmissiveSlots() == 0u);
+        CHECK(rig.differingSlots() == 0u);
+        CHECK(rig.castScan(false) == rig.castScan(true));
+    }
+}
+
+} // namespace
+
+TEST_CASE("F16 44a: the F15 transmissive-shadow and glass-receiver rigs have no masked transmissive slot") {
+    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::scenarios());
+    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::indirectScenarios());
+    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::blendedScenarios());
+    expectIdentityClass<GlassReceiverValidation>(GlassReceiverValidation::scenarios());
+}
+
+// ---- T4 ---------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    std::vector<const char*> argv;
+    argv.reserve(args.size());
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+}
+
+using Args = std::vector<std::string>;
+
+void append(Args& a, const Args& more) { a.insert(a.end(), more.begin(), more.end()); }
+
+// Appends the extras; an option already present has its value replaced (a flag without a value is appended once).
+void apply(Args& a, const Args& extra) {
+    for (size_t i = 0; i < extra.size();) {
+        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
+        const auto at = std::find(a.begin(), a.end(), extra[i]);
+        if (at == a.end()) {
+            a.push_back(extra[i]);
+            if (hasValue) a.push_back(extra[i + 1]);
+        } else if (hasValue) {
+            *(at + 1) = extra[i + 1];
+        }
+        i += hasValue ? 2u : 1u;
+    }
+}
+
+// The csm capture command of the fixture (tools/f15_transport_check.py, arm csm, masked pane), typed in full without the binary.
+Args csmCommand() {
+    return {"--bench", "4", "--scene", "SCENE/scene.gltf", "--corpus-rig", "0,0", "--render-path", "visibility", "--geometry-path", "mesh",
+            "--rt", "on", "--shadows", "csm", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise",
+            "custom", "--post", "--tonemap", "aces", "--upscaler", "native", "--resolution", "1024x768", "--warmup", "48", "--frames", "64",
+            "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--capture", "OUT/engine.png", "--report",
+            "OUT/report.json", "--capture-linear", "OUT/engine.pfm", "--capture-linear-frame", "63", "--capture-linear-accumulate", "16",
+            "--capture-linear-signal", "hdr", "--shadow-map-size", "8192"};
+}
+
+Args rtCommand() {
+    Args a = csmCommand();
+    a.resize(a.size() - 2u); // without the trailing --shadow-map-size 8192
+    apply(a, {"--shadows", "rt"});
+    return a;
+}
+
+void expectAccepted(const Args& command, const std::string& label) {
+    LaunchOptions o;
+    std::string error;
+    const bool ok = parseArgs(command, o, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK(ok);
+}
+
+void expectRefused(const Args& command, const std::string& label, const std::string& fragment) {
+    LaunchOptions o;
+    std::string error;
+    const bool ok = parseArgs(command, o, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK_FALSE(ok);
+    CHECK(error.find(fragment) != std::string::npos);
+}
+
+} // namespace
+
+TEST_CASE("F16 44a: the launcher accepts every capture command of the CSM arms and refuses the declared ones") {
+    expectAccepted(csmCommand(), "csm");
+    expectAccepted(rtCommand(), "rt");
+    const std::array<Args, 4> extras{Args{"--shadow-cache", "on"}, Args{"--force-family", "apple9"}, Args{"--debug-async-compute"},
+                                     Args{"--debug-graph-transients"}};
+    for (const Args& extra : extras) {
+        Args command = csmCommand();
+        append(command, extra);
+        expectAccepted(command, extra.front());
+    }
+    Args legacy = csmCommand();
+    apply(legacy, {"--rt", "off", "--lighting", "legacy"});
+    expectAccepted(legacy, "csm-legacy");
+
+    // Refusals: each differs from an accepted command by the named options only.
+    Args restored = legacy;
+    apply(restored, {"--lighting", "restir"});
+    expectRefused(restored, "csm-legacy with restir", "RT sun, local visibility and GI require --rt on");
+    Args cacheOnRt = rtCommand();
+    append(cacheOnRt, {"--shadow-cache", "on"});
+    expectRefused(cacheOnRt, "rt with the shadow cache", "--shadow-cache on requires --shadows csm");
 }
 
 // ---- T6 source scans --------------------------------------------------------------------------------------------------------------
