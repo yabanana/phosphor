@@ -671,6 +671,7 @@ TEST_CASE("F16 11 A3: the bitonic network sorts every size, ties by slot, and fa
         }
         bitonic(keys, slots, 1024u, false);
         std::vector<Pair> pairs;
+        pairs.reserve(TRANSPARENT_SORT_MAX);
         for (u32 i = 0; i < TRANSPARENT_SORT_MAX; ++i) pairs.emplace_back(keys[i], slots[i]);
         CHECK_FALSE(std::is_sorted(pairs.begin(), pairs.end(), pairLess));
     }
@@ -781,6 +782,7 @@ TEST_CASE("F16 11 A5: one region across the cull classes, ties by slot") {
     CHECK(ref.keys[2] == ref.keys[3]); // ref.slots is {1, 2, 0, 3}: slot 0 and its twin slot 3 have the same centre
     CHECK(ref.slots == std::vector<u32>{1u, 2u, 0u, 3u});
     std::vector<u32> classes;
+    classes.reserve(ref.slots.size());
     for (const u32 s : ref.slots)
         classes.push_back(candidateCullClass(instances[s].flags, materials[instances[s].materialIndex].flags));
     CHECK(classes == std::vector<u32>{1u, 2u, 0u, 1u});
@@ -847,12 +849,14 @@ TEST_CASE("F16 11 A6: the rigs through the real SceneStore and the rig camera") 
             if (c.order.kind == OitOrderKind::Forward) {
                 // The ticket's negative control on the CPU: ties broken by DESCENDING slot give the descending slots.
                 std::vector<Pair> pairs;
+                pairs.reserve(r.ref.slots.size());
                 for (size_t i = 0; i < r.ref.slots.size(); ++i) pairs.emplace_back(r.ref.keys[i], r.ref.slots[i]);
                 std::stable_sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) {
                     if (a.first != b.first) return a.first < b.first;
                     return a.second > b.second;
                 });
                 std::vector<u32> descending;
+                descending.reserve(pairs.size());
                 for (const Pair& p : pairs) descending.push_back(p.second);
                 CHECK(std::is_sorted(descending.begin(), descending.end(), std::greater<u32>()));
                 CHECK(descending != r.ref.slots);
