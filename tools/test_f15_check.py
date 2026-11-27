@@ -2237,5 +2237,70 @@ class RtWalkKeys(unittest.TestCase):
         self.assertTrue(check.evaluate_subsurface(np, reference, reference, masks, spheres)["pass"])
 
 
+# F16 ticket 24 (brief 24b1, directive R14): --engine-arg of the capture commands and the manifest.
+def base_capture_command(binary, name, folder, seed=1):
+    """The exact single GPU process of one scenario; CPU-side everything else."""
+    last = str(check.FRAMES - 1)
+    lighting = check.SCENARIOS[name].get("lighting", "legacy")
+    return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", check.bench_scenario(name),
+            "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off" if lighting == "legacy" and not check.SCENARIOS[name].get("rt") else "on",
+            "--shadows", check.SCENARIOS[name].get("shadows", "off"),
+            "--lighting", lighting, "--gi", check.SCENARIOS[name].get("gi", "off"), "--reflections", check.SCENARIOS[name].get("reflections", "ssr"), "--ao", "off",
+            "--lighting-denoise", check.SCENARIOS[name].get("denoise", "custom"), "--reflection-samples", "8",
+            "--lighting-seed", str(seed),
+            "--post", "--upscaler", "native", "--resolution", check.RESOLUTION, "--frames", str(check.FRAMES),
+            "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", *([] if (check.SCENARIOS[name].get("legacy_environment") or not check.SCENARIOS[name].get("lighting_checks", True)) else ["--debug-lighting", "1"]),
+            # Synchronous pipelines: a cold compiler cache must never let a capture use a fallback variant (a fallback-served capture once
+            # equalled the base model, ticket 17); fallback_draws() rejects any capture whose log still reports fallback draws.
+            "--pipeline-sync", *(["--reflection-capture-probe"] if check.SCENARIOS[name].get("probe") else []),
+            "--specular-ms", "on" if check.SCENARIOS[name].get("specular_ms", True) else "off",  # ADR-0007: the Kulla-Conty lobe, the engine default
+            "--capture-linear", str(folder / "engine.pfm"), "--capture-linear-frame", last,
+            *(["--capture-linear-accumulate", str(check.SCENARIOS[name]["accumulate"])] if check.SCENARIOS[name].get("accumulate") else []),
+            *check.SCENARIOS[name].get("engine_args", []),
+            "--capture-linear-signal", "hdr",
+            *(["--export-reference", str(folder / "snapshot"), "--export-reference-frame", last] if check.SCENARIOS[name].get("snapshot", True) else []),
+            *(["--terrain-textures", str(check.terrain_materials_dir() or "build/terrain-materials")] if check.SCENARIOS[name].get("cc0") else []),
+            *(["--legacy-environment"] if check.SCENARIOS[name].get("legacy_environment") else []),
+            *(["--reflection-probe", str(check.write_constant_probe(folder / "probe", check.SCENARIOS[name]["probe_constant"]))] if check.SCENARIOS[name].get("probe_constant") else []),
+            "--report", str(folder / "report.json")]
+
+
+class EngineArgs(unittest.TestCase):
+    def test_capture_command_without_engine_args_is_the_base_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for n in check.SCENARIOS:
+                with self.subTest(scenario=n):
+                    folder = pathlib.Path(tmp) / n
+                    self.assertEqual(check.capture_command("phosphor", n, folder), base_capture_command("phosphor", n, folder))
+
+    def test_engine_args_go_once_right_before_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for n in check.SCENARIOS:
+                with self.subTest(scenario=n):
+                    folder = pathlib.Path(tmp) / n
+                    base = base_capture_command("phosphor", n, folder)
+                    self.assertNotIn("--transmission", base)
+                    at = base.index("--report")
+                    expected = base[:at] + ["--transmission", "raster"] + base[at:]
+                    command = check.capture_command("phosphor", n, folder, engine_args=("--transmission", "raster"))
+                    self.assertEqual(command, expected)
+                    self.assertEqual(command.count("--transmission"), 1)
+
+    def test_manifest_records_engine_args_only_when_given(self):
+        from unittest import mock
+        with mock.patch.object(check, "command_text", return_value=""):
+            plain = check.build_manifest(pathlib.Path("/x/phosphor"), pathlib.Path("/x/m.metallib"), ["transmission-rtoff"], 1)
+            given = check.build_manifest(pathlib.Path("/x/phosphor"), pathlib.Path("/x/m.metallib"), ["transmission-rtoff"], 1,
+                                         engine_args=["--transmission", "raster"])
+        self.assertNotIn("engine_args", plain)
+        self.assertEqual(given["engine_args"], ["--transmission", "raster"])
+        self.assertEqual(sorted(set(given) - {"engine_args"}), sorted(plain))  # created_utc is compared by key only
+
+    def test_parser_accepts_the_option_twice(self):
+        parsed = check.build_parser().parse_args(["--engine-arg=--transmission", "--engine-arg=raster"])
+        self.assertEqual(parsed.engine_arg, ["--transmission", "raster"])
+        self.assertEqual(check.build_parser().parse_args([]).engine_arg, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
