@@ -148,6 +148,10 @@ void applyVertexColorTwins(PipelineDesc& out) {
     const bool visibility = out.functions[1] == "visibility_mesh";
     const bool shadowMesh = out.functions[1] == "shadow_depth_mesh" || out.functions[1] == "shadow_cache_depth_mesh";
     const bool meshForward = out.functions[2] == "forward_fs" && out.functions[1].rfind("meshlet_mesh", 0) == 0;
+    // F16 ticket 14b: the two lit pipelines of the Transparency pass (09b's mesh stage or 13b's indexed stage with 14a's fragment)
+    // rename both stages to their twins of shaders/transparency_lit_vc.metal; the object stage emits no vertex and keeps its name.
+    const bool transparentMesh    = out.functions[1] == "transparency_mesh" && out.functions[2] == "transparency_lit_fs";
+    const bool transparentIndexed = vertexStage == "transparency_vs" && out.functions[1] == "transparency_lit_fs";
     static const char* const suffixed[] = {"forward_vs", "forward_fs", "forward_surface_vs", "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs",
                                            "forward_surface_fs", "forward_surface_lit_fs", "forward_di_receiver_fs", "forward_di_receiver_guide_fs",
                                            "forward_di_receiver_guide_norog_fs", "reflection_probe_capture_vs", "reflection_probe_capture_fs", "shadow_depth_vertex", "shadow_depth_fragment",
@@ -159,6 +163,8 @@ void applyVertexColorTwins(PipelineDesc& out) {
                 if (f == name) f += "_vc";
         if (shadowMesh && (f == out.functions[1] || f == "shadow_depth_fragment" || f == "shadow_cache_depth_fragment")) f += "_vc";
         if (meshForward && (f == out.functions[1] || f == "forward_fs")) f += "_vc"; // the meshlet forward pipeline: mesh stage + forward_fs
+        if (transparentMesh && (f == "transparency_mesh" || f == "transparency_lit_fs")) f += "_vc";   // F16 ticket 14b
+        if (transparentIndexed && (f == "transparency_vs" || f == "transparency_lit_fs")) f += "_vc"; // F16 ticket 14b
         if (visibility) {
             if (f == "visibility_mesh") f = "visibility_mesh_vc";
             for (const char* name : alpha)

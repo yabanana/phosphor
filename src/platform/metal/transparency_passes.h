@@ -81,7 +81,7 @@ public:
     void setIndexedOverflowAllowed(bool allowed) { indexedOverflowAllowed_ = allowed; }
     /// F16 ticket 14a: called right after every requestAll.  The first call creates the lit fragment's dummy bindings (a
     /// TRANSPARENCY_LIT_ZERO_BYTES zero buffer for TF_SHADOW .. TF_FOG_CELLS, a 1x1 RGBA16Float texture for TF_TEX_IRRADIANCE /
-    /// TF_TEX_MOMENTS, a 1x1 Depth32Float texture for TF_TEX_CASCADE0..3); every call makes `featureUnion & MATERIAL_FEATURES_ALL`
+    /// TF_TEX_MOMENTS, a 1x1 Depth32Float texture for TF_TEX_CASCADE0..3); every call makes `transparencyLitMask(featureUnion)` (14b)
     /// the drawn union and requests the lit mesh and indexed pipelines of (that union, listBits()) once per pair.  With `loading`
     /// both are requested as loading requests and waited for.
     void requestLit(bool loading, u32 featureUnion);
@@ -92,11 +92,11 @@ public:
     /// (transparencyBurstMeshDesc of the frame's list bits), litMeshHandle() returns it and litReady() requires it final: the
     /// transparent stream is drawn with the 16-float4-varying burst stages (decision 03's fixture).
     void setBurst(bool on) { burst_ = on; }
-    /// F16 ticket 22: requests (never selects) the lit pair of (`featureUnion & MATERIAL_FEATURES_ALL`, `listBits`), the gate bits of
+    /// F16 ticket 22: requests (never selects) the lit pair of (`transparencyLitMask(featureUnion)` (14b),`listBits`), the gate bits of
     /// a held BLEND edit, once per pair (it joins lit_: requestLit finds it once the bits are applied), and under ticket 12's
     /// --debug-oit-burst the burst pipeline of `listBits`.  Nothing before the first requestLit (the dummies are its) or for 0.
     void prewarmLit(u32 featureUnion, u32 listBits);
-    /// F16 ticket 22: the lit pair of (`featureUnion & MATERIAL_FEATURES_ALL`, `listBits`) is final with objects, the dummies exist
+    /// F16 ticket 22: the lit pair of (`transparencyLitMask(featureUnion)` (14b), `listBits`) is final with objects, the dummies exist
     /// and, under --debug-oit-burst, the burst pipeline of `listBits` is final with an object (the gate's readiness; litReady() is
     /// the drawn pair's).
     [[nodiscard]] bool litReadyFor(u32 featureUnion, u32 listBits) const;

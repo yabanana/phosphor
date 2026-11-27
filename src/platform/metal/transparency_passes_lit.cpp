@@ -40,7 +40,7 @@ void TransparencyPasses::requestLit(bool loading, u32 featureUnion) {
         litColour_ = litDummyTexture(context_, MTL::PixelFormatRGBA16Float, "Transparency lit dummy colour");
         litDepth_  = litDummyTexture(context_, MTL::PixelFormatDepth32Float, "Transparency lit dummy depth");
     }
-    litMask_ = featureUnion & MATERIAL_FEATURES_ALL;
+    litMask_ = transparencyLitMask(featureUnion); // F16 ticket 14b: the lobe bits and the TEXTURE_TRANSFORM / VERTEX_COLOR markers
     if (litPipelines() == nullptr) {
         // One pair per (union, list bits) (ticket 24's bits, set by setListBits right before): a change of either requests its
         // pair with the caller's loading flag (a load request: the load below waits for it, decision 11 R7); pairs stay cached.
@@ -152,7 +152,7 @@ void TransparencyPasses::prewarmLit(u32 featureUnion, u32 listBits) {
         burstPrewarm_     = pipelines_.request(transparencyBurstMeshDesc(listBits));
         burstPrewarmBits_ = listBits;
     }
-    const u32 mask = featureUnion & MATERIAL_FEATURES_ALL;
+    const u32 mask = transparencyLitMask(featureUnion); // F16 ticket 14b: requestLit's mask (the gate's pair is the pair the frame draws)
     for (const LitPipelines& known : lit_)
         if (known.mask == mask && known.bits == listBits) return;
     LitPipelines pair;
@@ -171,7 +171,7 @@ bool TransparencyPasses::litReadyFor(u32 featureUnion, u32 listBits) const {
         else if (listBits == burstPrewarmBits_) burst = burstPrewarm_;
         if (burst == pipe::INVALID_PIPELINE || !pipelines_.isFinal(burst) || pipelines_.render(burst) == nullptr) return false;
     }
-    const u32 mask = featureUnion & MATERIAL_FEATURES_ALL;
+    const u32 mask = transparencyLitMask(featureUnion); // F16 ticket 14b: requestLit's mask (the gate's pair is the pair the frame draws)
     for (const LitPipelines& known : lit_)
         if (known.mask == mask && known.bits == listBits)
             return pipelines_.isFinal(known.mesh) && pipelines_.render(known.mesh) != nullptr && pipelines_.isFinal(known.indexed) &&
