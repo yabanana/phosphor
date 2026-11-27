@@ -63,6 +63,8 @@ std::vector<u32> fisherYates(u32 count, Stream& stream) {
     return permutation;
 }
 
+enum class PartialVariant : u8 { Cap, NoBursts, NoFar, Over }; // F16 ticket 12: the fields of oit-partial-render
+
 struct Parsed {
     bool ok = false;
     std::string_view base;
@@ -70,6 +72,7 @@ struct Parsed {
     bool dup = false, bg = false, light = false;
     u32 latticeQuads = 0; // F16 ticket 11: the N of /n=N (0 = the 64 generated quads)
     bool mirror = false;  // F16 ticket 24: /mirror=1 on route-glass and route-twin-blend
+    PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -159,6 +162,31 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (base == TransparencyValidation::PartialRenderRig) {
+        // F16 ticket 12: oit-partial-render takes `/bursts=0`, `/no-far=1` or `/over=1` (at most one of them) and `/bg=1`, each once.
+        out.base = TransparencyValidation::PartialRenderRig;
+        bool seenVariant = false, seenBg = false;
+        std::string_view partialRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
+        while (slash != std::string_view::npos) {
+            const size_t partialNext = partialRest.find('/');
+            const std::string_view field = partialRest.substr(0, partialNext);
+            if (field == "bg=1") {
+                if (seenBg) return out;
+                seenBg = true;
+                out.bg = true;
+            } else if (field == "bursts=0" || field == "no-far=1" || field == "over=1") {
+                if (seenVariant) return out;
+                seenVariant = true;
+                out.partial = field == "bursts=0" ? PartialVariant::NoBursts : field == "no-far=1" ? PartialVariant::NoFar : PartialVariant::Over;
+            } else {
+                return out;
+            }
+            if (partialNext == std::string_view::npos) break;
+            partialRest = partialRest.substr(partialNext + 1);
+        }
+        out.ok = true;
+        return out;
+    }
     if (std::find(kAll.begin(), kAll.end(), base) == kAll.end()) return out;
     for (std::string_view name : kAll)
         if (name == base) out.base = name; // the stable view
@@ -203,6 +231,7 @@ std::string_view stableBase(std::string_view base) {
     if (base == TransparencyValidation::PyramidRig) return TransparencyValidation::PyramidRig;
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
+    if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
     for (std::string_view name : kAll)
         if (name == base) return name;
     return kAll[0];
@@ -352,6 +381,12 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         if (p.base == "lit-limit-8ref") s.litLights = 8;
         if (p.base == "lit-limit-7ref") s.litLights = 7;
     }
+    if (p.base == PartialRenderRig) { // F16 ticket 12
+        s.partialRender = true;
+        s.partialBursts = p.bg || p.partial == PartialVariant::NoBursts ? 0u : p.partial == PartialVariant::Over ? BurstCount + 1u : BurstCount;
+        s.partialFar    = !p.bg && p.partial != PartialVariant::NoFar;
+        s.partialNear   = !p.bg;
+    }
     if (p.light) {
         MaterialPointLight light;
         light.position = lightPosition();
@@ -426,14 +461,74 @@ TransparencyQuad TransparencyValidation::occluderQuad() {
     return q;
 }
 
-TransparencyQuad TransparencyValidation::partialFarQuad() { return TransparencyQuad{}; }
-TransparencyQuad TransparencyValidation::partialBurstQuad() { return TransparencyQuad{}; }
-TransparencyQuad TransparencyValidation::partialNearQuad() { return TransparencyQuad{}; }
-MeshData TransparencyValidation::burstGrid() { return MeshData{}; }
+TransparencyQuad TransparencyValidation::partialFarQuad() {
+    TransparencyQuad q;
+    q.x1       = static_cast<i32>(ImageWidth);
+    q.y1       = static_cast<i32>(ImageHeight);
+    q.colour   = {2.0f, 0.5f, 0.25f};
+    q.alpha    = 0.5f;
+    q.distance = 4.0f;
+    return q;
+}
+
+TransparencyQuad TransparencyValidation::partialBurstQuad() {
+    TransparencyQuad q;
+    q.x1       = static_cast<i32>(ImageWidth);
+    q.y1       = static_cast<i32>(ImageHeight);
+    q.colour   = {1.0f, 1.0f, 1.0f};
+    q.alpha    = 0.0f;
+    q.distance = 3.0f;
+    return q;
+}
+
+TransparencyQuad TransparencyValidation::partialNearQuad() {
+    TransparencyQuad q;
+    q.x1       = static_cast<i32>(ImageWidth);
+    q.y1       = static_cast<i32>(ImageHeight);
+    q.colour   = {0.25f, 1.5f, 3.0f};
+    q.alpha    = 0.25f;
+    q.distance = 2.0f;
+    return q;
+}
+
+MeshData TransparencyValidation::burstGrid() {
+    MeshData m;
+    const u32 columns = BurstColumns + 1u;
+    m.positions.reserve(BurstVertices);
+    m.uvs.reserve(BurstVertices);
+    for (u32 j = 0; j <= BurstRows; ++j) {
+        for (u32 i = 0; i <= BurstColumns; ++i) {
+            const float u = static_cast<float>(i) / static_cast<float>(BurstColumns);
+            const float v = static_cast<float>(j) / static_cast<float>(BurstRows);
+            m.positions.emplace_back(u - 0.5f, v - 0.5f, 0.0f);
+            m.uvs.emplace_back(u, 1.0f - v); // V = 0 at the top, as unitQuad
+        }
+    }
+    m.normals.assign(BurstVertices, glm::vec3(0.0f, 0.0f, 1.0f));
+    m.tangents.assign(BurstVertices, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+    m.indices.reserve(size_t{3} * BurstTriangles + 3u);
+    for (u32 j = 0; j < BurstRows; ++j) {
+        for (u32 i = 0; i < BurstColumns; ++i) {
+            const u32 a = j * columns + i;
+            const u32 b = a + 1u;
+            const u32 c = a + columns + 1u;
+            const u32 d = a + columns;
+            m.indices.insert(m.indices.end(), {a, b, c, a, c, d}); // counter-clockwise about +Z
+        }
+    }
+    m.indices.resize(size_t{3} * BurstTriangles); // the very last triangle removed
+    return m;
+}
 
 std::vector<u32> TransparencyValidation::listing(const TransparencyScenarioSpec& s) {
     std::vector<u32> out;
     if (s.bg) return out;
+    if (s.partialRender) { // F16 ticket 12: 0 = P_far, 1 + k = burst k, 1 + partialBursts = P_near, in creation order
+        if (s.partialFar) out.push_back(0);
+        for (u32 k = 0; k < s.partialBursts; ++k) out.push_back(1u + k);
+        if (s.partialNear) out.push_back(1u + s.partialBursts);
+        return out;
+    }
     for (u32 i = 0; i < s.planes; ++i) out.push_back(i);
     if (s.dup && s.planes > 0) out.push_back(0);
     if (s.quads > 0) {
@@ -659,6 +754,43 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (s.occluder) {
         const TransparencyQuad q = occluderQuad();
         occluder_ = placeQuad(q, addLibraryMaterial(scene, "oit-occluder", q.colour, q.alpha, s.light, false));
+    }
+    if (s.partialRender) {
+        // F16 ticket 12: P_far, the bursts (ONE grid mesh, identical transforms: equal sort keys, ties by slot), P_near, created in
+        // that order (the submission order after ticket 11's sort); /bg=1 creates none of them.
+        listing_ = listing(s);
+        if (s.partialFar) {
+            const TransparencyQuad q = partialFarQuad();
+            blended_.push_back(placeQuad(q, addLibraryMaterial(scene, "oit-partial-far", q.colour, q.alpha, false, true)));
+        }
+        if (s.partialBursts > 0) {
+            const MeshData grid   = burstGrid();
+            const u32 gridMesh    = scene.uploadMesh(grid.positions, grid.normals, grid.tangents, grid.uvs, grid.indices);
+            const TransparencyQuad q = partialBurstQuad();
+            const u32 material    = addLibraryMaterial(scene, "oit-partial-burst", q.colour, q.alpha, false, true);
+            const WorldRect r     = quadWorldRect(q);
+            for (u32 k = 0; k < s.partialBursts; ++k) {
+                const EntityID e = ecs.createEntity();
+                TransformComponent transform;
+                transform.position = r.centre;
+                transform.scale    = {r.size.x, r.size.y, 1.0f};
+                transform.updateMatrix();
+                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                MeshInstanceComponent mi;
+                mi.meshHandle    = gridMesh;
+                mi.materialIndex = material;
+                mi.setVisible(true);
+                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+                mi.setStatic(true);
+                ecs.addComponent(e, MeshInstanceComponent(mi));
+                blended_.push_back(e);
+            }
+        }
+        if (s.partialNear) {
+            const TransparencyQuad q = partialNearQuad();
+            blended_.push_back(placeQuad(q, addLibraryMaterial(scene, "oit-partial-near", q.colour, q.alpha, false, true)));
+        }
+        return;
     }
 
     // Blended primitives: one library material per plane or quad, created in the order of the listing, instantiated in the
