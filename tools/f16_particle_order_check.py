@@ -6,7 +6,8 @@
 The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_particle_order_check.sh while it holds the GPU lock, so this
 file takes no lock.  It runs ONE renderer process of the rig (TWO for `rt` and `overflow`: the plain `orbit` command into OUTDIR/base
 first, whose order lists the second run must reproduce byte for byte) and judges the `PARTICLES` lines of the log, the report fields of
-ticket 03, the dump of `--debug-particles-dump` (`pool-<f>.bin`, `order-<f>.bin`) and, for the two rigs without ordering, the graph.
+ticket 03, the dump of `--debug-particles-dump` (`pool-<f>.bin`, `order-<f>.bin`) and, for `sort-off` and `default`, the graph (ticket 33b:
+`default` -- no --particle-sort -- is sorted since owner decision E3; its graph must hold `Particle order`).
 
   RIG  orbit | still | overflow | apple9 | rt | async | transients | late | late-async | budget | sort-off | default
 
@@ -65,7 +66,7 @@ RIGS = {
     "sort-off": {"scene": "particles-pool", "frames": 600, "warmup": 0, "interval": 600, "tokens": ["--particle-sort", "off"],
                  "remove": [], "graph": True, "mode": "identity", "expected": "regular"},
     "default": {"scene": "particles-pool", "frames": 600, "warmup": 0, "interval": 600, "tokens": [],
-                "remove": ["--particle-sort"], "graph": True, "mode": "none", "expected": "regular"},
+                "remove": ["--particle-sort"], "graph": True, "mode": "sorted", "expected": "regular"},  # ticket 33b: sorted by default (E3)
 }
 BASE_RIGS = ("rt", "overflow")  # their second run must reproduce the plain orbit run's order lists
 BASE_RIG = "orbit"
@@ -362,8 +363,8 @@ def gate_reasons(rig, outdir, parsed, report, base_outdir):
         text = graph.read_text(errors="replace") if graph.is_file() else None
         if text is None:
             reasons.append("graph.dot is missing")
-        elif not graph_has_pass(text, "Particle step") or graph_has_pass(text, "Particle order"):
-            reasons.append("graph.dot must contain `Particle step` and not `Particle order`")
+        elif not graph_has_pass(text, "Particle step") or graph_has_pass(text, "Particle order") != (mode == "sorted"):  # ticket 33b
+            reasons.append("graph.dot must contain `Particle step` and " + ("`Particle order`" if mode == "sorted" else "not `Particle order`"))
     if rig == "budget" and report.get("gpu_allocations") != 0:
         reasons.append(f"gpu_allocations is {report.get('gpu_allocations')!r}, expected 0")
     if rig == "late-async":
