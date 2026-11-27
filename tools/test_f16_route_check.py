@@ -229,7 +229,8 @@ class RouteCheck(unittest.TestCase):
         return int(count.read_text()) if count.exists() else 0
 
     def recorded_argv(self, n):
-        return (self.case / f"argv{n}.txt").read_text().splitlines()
+        # the fake records "$@", which has no argv[0]: the renderer path is the command's first word
+        return [str(self.renderer)] + (self.case / f"argv{n}.txt").read_text().splitlines()
 
     # --- the commands -------------------------------------------------------------------------------------------------------
 
