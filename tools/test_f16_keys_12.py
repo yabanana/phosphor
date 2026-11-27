@@ -447,7 +447,7 @@ class Evaluators(Env):
         for label in ("no cap image", "no snapshot", "no backdrop image", "no no-far log", "size mismatch"):
             case = next(c for c in cases if c[0] == label)
             with self.subTest("controls " + label):
-                self.assertEqual(self.exact(case[1])["controls"], {})
+                self.assertEqual(self.exact(case[1]())["controls"], {})
         refused = self.exact(self.fixture(lit_near=True))
         self.assertTrue(refused["reason"].startswith("reference refused"))
 
