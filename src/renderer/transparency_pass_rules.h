@@ -80,19 +80,36 @@ inline constexpr u32 TRANSPARENCY_UNLIT_PIPELINE = TRANSPARENCY_BASE_PIPELINES;
 /// F16 ticket 13b: index of the indexed transparent draw's pipeline in the request list, right after 09b's unlit mesh one.
 inline constexpr u32 TRANSPARENCY_INDEXED_PIPELINE = TRANSPARENCY_UNLIT_PIPELINE + 1;
 
-/// F16 ticket 13b (inert stub at the red commit; step 2 writes the descriptor).
+/// F16 ticket 13b (OVF-1): the indexed transparent draw of the Transparency pass, executed from the F5 ICB (ICB commands
+/// inherit the pipeline: indirectCommandBuffers): transparency_vs (forward_vs's maths, keeps only transparent instances)
+/// and 09b's unlit row-insertion fragment, the accumulation output, the explicit imageblock (final-only, R20) and
+/// constant 28 = TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT (directive N6).
 [[nodiscard]] inline pipe::PipelineDesc transparencyIndexedDesc() {
-    return pipe::PipelineDesc{};
+    pipe::PipelineDesc d;
+    d.kind      = pipe::PipelineKind::Render;
+    d.label     = "Transparency indexed";
+    d.functions = {"transparency_vs", "transparency_unlit_fs", ""};
+    d.output(0, rg::Format::RGBA16Float);
+    d.indirectCommandBuffers = true;
+    d.imageblockSampleLength = OIT_SAMPLE_BYTES;
+    d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt,
+               TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT);
+    return d;
 }
 
-/// F16 ticket 13b (inert stub at the red commit; step 2 writes the rule).
-[[nodiscard]] inline bool transparencyIndexedOverflowAllowed(bool, bool, bool) {
-    return true;
+/// F16 ticket 13b (R16, no double draw): whether the indexed overflow draw may run this frame.  A frame whose overflow skip
+/// does not run has nothing for it to draw (true); under 13a's overflow-opaque control the opaque overflow passes serve their
+/// base pipelines by design (true: OVF-1's negative control); otherwise only when the visibility overflow fallback, the
+/// only overflow pass that writes colour, served its skip twin (false: the frame keeps 13a's staged behaviour, the blended
+/// instances drawn opaque once, as 13a's warning says).
+[[nodiscard]] inline bool transparencyIndexedOverflowAllowed(bool skip, bool control, bool fallbackServed) {
+    return !skip || control || fallbackServed;
 }
 
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).
 [[nodiscard]] inline std::vector<pipe::PipelineDesc> transparencyRequestList() {
-    return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc(), transparencyUnlitMeshDesc()};
+    return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc(),
+            transparencyUnlitMeshDesc(), transparencyIndexedDesc()}; // F16 ticket 13b appends the indexed draw
 }
 
 /// The facts of one frame.  effective: visibility path and --transparency on; blendedInstances: SceneStore::blendedInstanceCount()
@@ -275,9 +292,13 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             // F16 ticket 09b: the transparent draw's reads (mesh arguments and object-stage reads of compute data at
             // Object|Mesh, never Vertex: CLAUDE.md F6); every producer is a compute pass earlier in the frame.
             if (draw.sceneData.valid())
-                b.read(draw.sceneData, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh | rg::StageFragment);
+                b.read(draw.sceneData, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh | rg::StageFragment |
+                       (draw.sceneLists.valid() ? rg::StageVertex : rg::StageNone)); // F16 ticket 13b: transparency_vs
             if (draw.frameLists.valid()) b.read(draw.frameLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
             if (draw.hiz.valid()) b.read(draw.hiz, rg::Usage::ShaderRead, rg::StageObject);
+            // F16 ticket 13b: the indexed draw executes the F5 ICB written by "Draw build" (compute): a draw consuming
+            // compute-written indirect arguments waits at the Vertex stage (CLAUDE.md F5; never Object | Mesh for an ICB).
+            if (draw.sceneLists.valid()) b.read(draw.sceneLists, rg::Usage::IndirectArgs, rg::StageVertex);
             // F16 ticket 10: the resolve fragment adds into the frame slot's counters; nothing in the frame reads them (the
             // CPU reads the slot after its frame completed), so no barrier follows.
             if (draw.counters.valid()) refs.counters = b.write(draw.counters, rg::Usage::ShaderWrite, rg::StageFragment);
@@ -285,6 +306,9 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.frameLists.valid())
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_unlit_fs,"
                                     "transparency_fullscreen_vs,transparency_resolve_fs");
+            if (draw.sceneLists.valid())
+                b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_unlit_fs,"
+                                    "transparency_vs,transparency_fullscreen_vs,transparency_resolve_fs");
         },
         std::move(raster));
     graph.addPass(
