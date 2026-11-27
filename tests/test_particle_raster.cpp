@@ -1096,7 +1096,8 @@ bool rasterShaderRawOk(const std::string& raw) {
                                         "#include \"renderer/oit_rows.h\"",
                                         "#include \"renderer/particle_appearance.h\"",
                                         "#include \"renderer/particle_draw_layout.h\"",
-                                        "#include \"renderer/particle_layout.h\""};
+                                        "#include \"renderer/particle_layout.h\"",
+                                        "#include \"renderer/particle_light_math.h\""};
     return includes == want && raw.find("forward_variants") == std::string::npos;
 }
 } // namespace

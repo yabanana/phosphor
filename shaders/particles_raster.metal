@@ -10,8 +10,11 @@
 //   particle_fs         the analytic soft disc: a fragment outside the disc or of opacity 0 is discarded (the rows stay unchanged); else
 //                       particleRow rounded to half (oitHalfRange on every colour channel, the transmittance not clamped) is inserted into
 //                       the blending rows with 09b's oitInsert (renderer/oit_rows.h) at the fragment's reverse-Z depth.
-// Unlit, unfogged, no soft fade (tickets 35a / 35b extend particle_mesh / particle_fs).  No function constant, no barrier, no wait; the
-// only loop is the four corners of a quad.
+// Unfogged, no soft fade (ticket 35b extends particle_mesh / particle_fs).  No function constant, no barrier, no wait; the only loop is
+// the four corners of a quad.
+// F16 ticket 35a: particle_mesh shades the colour of its particle (renderer/particle_light_math.h particleShadedColour): colour x light
+// (the particle's GPUParticleLit at TF_PARTICLE_LIT, written by "Particle lighting") for an EMITTER_FLAG_LIT emitter, colour x 1 for
+// any other, plus colour x emissiveStrength; the opacity is unchanged.  The record is read only for a lit emitter.
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/oit_layout.h"
@@ -19,6 +22,7 @@
 #include "renderer/particle_appearance.h"
 #include "renderer/particle_draw_layout.h"
 #include "renderer/particle_layout.h"
+#include "renderer/particle_light_math.h"
 
 using namespace metal;
 using namespace phosphor;
@@ -26,6 +30,7 @@ using namespace phosphor;
 static_assert(MR_FRAME == 0 && TF_PARTICLE_POOL == 6 && TF_PARTICLE_ORDER == 8 && TF_PARTICLE_PARAMS == 9 && TF_PARTICLE_EMITTERS == 10 &&
                   TF_PARTICLE_DRAW_RANGE == 13 && TF_PARTICLE_DRAWN == 14,
               "particle draw slots (attribute slots are literals)");
+static_assert(TF_PARTICLE_LIT == 7 && sizeof(GPUParticleLit) == 16, "the lit record slot and layout (F16 ticket 35a)");
 static_assert(PD_STATE == 0 && PD_ARGS == 1 && PD_RANGE == 2 && PD_PARAMS == 3, "particle_draw_args slots (attribute slots are literals)");
 static_assert(PARTICLE_GROUP == 32 && PARTICLE_QUAD_CORNERS == 4 && PARTICLE_MESH_VERTICES == PARTICLE_GROUP * PARTICLE_QUAD_CORNERS &&
                   PARTICLE_MESH_TRIANGLES == PARTICLE_GROUP * PARTICLE_TRIANGLES_PER_PARTICLE,
@@ -66,9 +71,10 @@ static float4x4 loadFrameMatrix(constant float* m) {
 
 [[mesh]] void particle_mesh(ParticleMesh out, uint tid [[thread_index_in_threadgroup]], uint2 tg [[threadgroup_position_in_grid]],
                             uint2 grid [[threadgroups_per_grid]], constant FrameConstants& frame [[buffer(0)]],
-                            const device GPUParticle* pool [[buffer(6)]], const device uint* order [[buffer(8)]],
-                            constant GPUParticleParams& p [[buffer(9)]], const device GPUEmitter* emitters [[buffer(10)]],
-                            const device GPUParticleDrawRange& range [[buffer(13)]], device atomic_uint* drawn [[buffer(14)]]) {
+                            const device GPUParticle* pool [[buffer(6)]], const device GPUParticleLit* lit [[buffer(7)]],
+                            const device uint* order [[buffer(8)]], constant GPUParticleParams& p [[buffer(9)]],
+                            const device GPUEmitter* emitters [[buffer(10)]], const device GPUParticleDrawRange& range [[buffer(13)]],
+                            device atomic_uint* drawn [[buffer(14)]]) {
     const uint group   = tg.y * grid.x + tg.x;
     const bool skipped = p.corrupt == PARTICLE_CORRUPT_SKIP_GROUP && group == 0u;
     const uint entry   = (group << PARTICLE_GROUP_SHIFT) + tid;
@@ -85,6 +91,12 @@ static float4x4 loadFrameMatrix(constant float* m) {
         tint   = particleTint(e, f);
         radius = particleRadius(q.size, e.sizeStart, e.sizeEnd, f);
         flags  = e.flags;
+        // F16 ticket 35a: the lit record of the particle (pool index order[range.base + entry]) is read only for a lit emitter.
+        const bool lighted = (e.flags & EMITTER_FLAG_LIT) != 0u;
+        const GPUParticleLit l = lighted ? lit[order[range.base + entry]] : GPUParticleLit{{1.0f, 1.0f, 1.0f}, 1.0f};
+        tint.r = particleShadedColour(tint.r, l.light[0], lighted, e.emissiveStrength);
+        tint.g = particleShadedColour(tint.g, l.light[1], lighted, e.emissiveStrength);
+        tint.b = particleShadedColour(tint.b, l.light[2], lighted, e.emissiveStrength);
     }
     const float4x4 viewProjection = loadFrameMatrix(frame.viewProjection);
     for (uint c = 0u; c < PARTICLE_QUAD_CORNERS; ++c) {

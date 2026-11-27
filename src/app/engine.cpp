@@ -1893,6 +1893,7 @@ bool Engine::frame(float dt) {
     }
     prepareF16ParticleCollision(constants, renderWidth, renderHeight); // F16 ticket 34: the jittered view-projection and the active region of the depth collision
     overlays_->prepareFrame(overlayMode_, constants.lightCount, width, height);
+    prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(), options_)); // F16 ticket 35a: the step constants' lighting words
     prepareF16Particles(frame.slot, frame.index); // F16 ticket 31a
     if(linearCapture_&&options_.captureLinearSignal>=6)pipelines_->waitAllFinal();
     if (shadows_) {

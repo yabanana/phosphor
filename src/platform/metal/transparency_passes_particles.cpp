@@ -51,6 +51,7 @@ void TransparencyPasses::encodeParticleDraw(MTL4::RenderCommandEncoder* enc) con
                                "(directive R20, F16 ticket 33b)");
     rasterTable_->setAddress(litFrameAddress_, MR_FRAME); // view and viewProjection of this frame (14a's copy or the scene renderer's record)
     rasterTable_->setAddress(b.pool, TF_PARTICLE_POOL);
+    rasterTable_->setAddress(b.lit != 0 ? b.lit : b.pool, TF_PARTICLE_LIT); // F16 ticket 35a: read only for a lit emitter (the pool stands in, never read)
     rasterTable_->setAddress(b.order, TF_PARTICLE_ORDER);
     rasterTable_->setAddress(b.params, TF_PARTICLE_PARAMS);
     rasterTable_->setAddress(b.emitters, TF_PARTICLE_EMITTERS);

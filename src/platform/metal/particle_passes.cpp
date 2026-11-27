@@ -2,10 +2,13 @@
 
 #include "core/launch_options.h"
 #include "core/log.h"
+#include "platform/metal/acceleration_structures.h" // F16 ticket 35a
+#include "platform/metal/gi_passes.h"               // F16 ticket 35a
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/lighting_dispatch.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/pipeline_cache.h"
+#include "platform/metal/rt_consumer.h" // F16 ticket 35a
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
 #include "renderer/particle_check.h"
@@ -14,6 +17,8 @@
 #include "renderer/particle_draw_layout.h" // F16 ticket 33b
 #include "renderer/particle_draw_rules.h"  // F16 ticket 33b
 #include "renderer/particle_layout.h"
+#include "renderer/particle_light_layout.h" // F16 ticket 35a
+#include "renderer/particle_light_rules.h"  // F16 ticket 35a
 #include "renderer/particle_order_math.h"
 #include "renderer/particle_order_reference.h"
 #include "rendergraph/pass_context.h"
@@ -103,6 +108,29 @@ struct ParticlePasses::Impl {
     bool                                                     collisionGuide = false;
     rg::TextureRef                                           depthCopyRef{}, guideRef{};
 
+    // F16 ticket 35a: the particle lighting (renderer/particle_light_layout.h, shaders/particles_light.metal).  Nothing of it is allocated,
+    // requested, uploaded or declared before the scene holds an EMITTER_FLAG_LIT emitter.
+    AccelerationStructures*                                  lightRt = nullptr; // run-constant (setLightingSources): --rt on
+    const GiPasses*                                          lightGi = nullptr; // run-constant (setLightingSources): a GI mode
+    std::vector<GPULight>                                    lightLights;       // the frame's lights (setLightingFrame)
+    std::array<float, 3>                                     lightEnvironment{};
+    u32                                                      lightSlotCount = 0;
+    bool                                                     lit = false;           // the scene holds a lit emitter (sync, loadScene)
+    bool                                                     litAllocated = false;  // the records, the tables and the requests exist
+    bool                                                     lightRtServed = false; // particle_light_rt is the served kernel
+    bool                                                     graphLit = false;      // "Particle lighting" is in the graph under construction
+    bool                                                     graphLightRt = false, graphLightGi = false;
+    u32                                                      lightKey = 0;
+    u64                                                      lightVersion = 0;
+    pipe::PipelineHandle                                     lightPlain = pipe::INVALID_PIPELINE, lightTraced = pipe::INVALID_PIPELINE;
+    std::unique_ptr<RtConsumer>                              lightConsumer;          // with particle_light_rt's request
+    MTL::Buffer*                                             litRecords = nullptr;   // capacity x 16 B, Scene
+    MTL::Buffer*                                             checkLit = nullptr;     // --debug-particles: the shared readback, Other
+    MTL::Texture*                                            lightDummy = nullptr;   // without GI: the atlas stand-in (never read)
+    std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> lightTables{};
+    MTL::GPUAddress                                          dummyProbeAddress = 0, slotCountAddress = 0;
+    rg::BufferRef                                            litRef{};
+
     Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity) {
         corruptOption = o.debugParticlesCorrupt;
         corrupt = particleStepCorrupt(corruptOption);
@@ -153,6 +181,17 @@ struct ParticlePasses::Impl {
         pools = {};
         scratch = state = nullptr;
         counters = {};
+        for (MTL4::ArgumentTable*& t : lightTables) { // F16 ticket 35a
+            if (t) t->release();
+            t = nullptr;
+        }
+        context.memory().release(litRecords, MemoryCategory::Scene);
+        context.memory().release(checkLit, MemoryCategory::Other);
+        context.memory().release(lightDummy, MemoryCategory::RayTracing);
+        litRecords = checkLit = nullptr;
+        lightDummy = nullptr;
+        lightConsumer.reset();
+        litAllocated = false;
         active = false;
     }
 
@@ -249,6 +288,7 @@ struct ParticlePasses::Impl {
             if (h == pipe::INVALID_PIPELINE || !pipelines.isFinal(h)) return false;
         if (!particleCollisionReady(collides, updateDepth != pipe::INVALID_PIPELINE && pipelines.isFinal(updateDepth), depthCopyReady))
             return false; // ticket 34 (R20)
+        if (!particleLightReady(lit, lightServedFinal())) return false; // F16 ticket 35a (R20): the served lighting kernel while a lit emitter exists
         return true;
     }
 
@@ -257,11 +297,14 @@ struct ParticlePasses::Impl {
         control.reset();
         if (active) std::memset(state->contents(), 0, state->length());
         if (ParticleStepControl::wantsActivation(ecs)) activate();
+        updateLighting(ecs); // F16 ticket 35a: a scene loaded with a lit emitter requests its lighting kernels and waits (decision 11 R7)
+        if (lit) waitLighting();
     }
 
     [[nodiscard]] bool sync(const ECS& ecs, float dt, u32 frameIndex) {
         if (!active && ParticleStepControl::wantsActivation(ecs)) activate();
         updateCollision(ecs); // ticket 34
+        updateLighting(ecs);  // F16 ticket 35a
         return control.sync(ecs, active, ready(), dt, frameIndex);
     }
 
@@ -281,6 +324,7 @@ struct ParticlePasses::Impl {
         params.corrupt = corruptOption; // 0 without the switch: the upload is the base's; no step kernel reads it (33b and 35b do)
         if (orderMode == ParticleOrderMode::Sorted) fillParticleOrderParams(params, orderView.data(), orderNear);
         if (orderMode != ParticleOrderMode::Sorted) fillParticleViewParams(params, orderView.data(), orderNear); // F16 ticket 33b (33a R4)
+        if (lit) fillParticleLightParams(params, lightLights, lightEnvironment, lightRtServed, lightGi != nullptr); // F16 ticket 35a
         orderRanLast = orderMode == ParticleOrderMode::Sorted; // ticket 32
         if (checkEnabled) lastParams = params;
         paramsAddress = lighting::upload(context, params);
@@ -288,6 +332,7 @@ struct ParticlePasses::Impl {
         frameSource = control.sourcePool();
         drawPool = pools[frameSource ^ 1u]->gpuAddress(); // F16 ticket 33b: the pool this frame's step writes, which the draw reads
         control.recordSlot(slot); // flips the pool for the next step
+        if (lit) prepareLighting(slot); // F16 ticket 35a
     }
 
     void addToGraph(rg::RenderGraph& graph) {
@@ -332,6 +377,29 @@ struct ParticlePasses::Impl {
             const rg::BufferRef lists = graph.importBuffer("Particle order lists", {orderLists->length()}, ImportContentsDefined | ImportOutput);
             orderRef = declareParticleOrderPass(graph, currentRef, stateRef, lists, [this](PassContext& ctx) { encodeOrder(ctx); });
         }
+        // F16 ticket 35a: "Particle lighting" after the order (or the step) while a lit emitter exists (present() implies its served kernel is
+        // final, R20): the pool and the state this graph's step wrote, the DDGI states and both atlases with GI, the RT trace resources while
+        // particle_light_rt is served; it writes the persistent "Particle lit records".
+        graphLit     = lit && litAllocated;
+        graphLightRt = graphLit && lightRtServed;
+        graphLightGi = graphLit && lightGi != nullptr;
+        litRef       = BufferRef{};
+        if (graphLit) {
+            ParticleLightGraphInputs in;
+            in.pool  = currentRef;
+            in.state = stateRef;
+            in.lit   = importParticleLitRecords(graph, litRecords->length());
+            if (graphLightGi) {
+                const GiPasses::ReadResources gi = lightGi->readResources();
+                if (!gi.stateRef.valid() || !gi.irradiance.valid() || !gi.moments.valid())
+                    throw std::logic_error("Particle lighting: the DDGI graph producer must be declared first (F16 ticket 35a)");
+                in.probeStates = gi.stateRef;
+                in.irradiance  = gi.irradiance;
+                in.moments     = gi.moments;
+            }
+            if (graphLightRt) in.traceReads = [rt = lightRt](PassBuilder& b) { rt->declareTraceReads(b); };
+            litRef = declareParticleLightPass(graph, in, [this](PassContext& ctx) { encodeLight(ctx); });
+        }
     }
 
     void bindFrame(MetalGraphExecutor& executor) {
@@ -342,6 +410,7 @@ struct ParticlePasses::Impl {
         executor.bindBuffer(stateRef, state);
         executor.bindBuffer(countersRef, counters[frameSlot]);
         if (orderMode != ParticleOrderMode::None) executor.bindBuffer(orderRef, orderLists); // ticket 32; F16 ticket 33b: the identity list too
+        if (graphLit) executor.bindBuffer(litRef, litRecords); // F16 ticket 35a
     }
 
     // A kernel dispatched with a full group needs a pipeline that allows that many threads (the F5 cull kernels assume 1024).
@@ -425,6 +494,97 @@ struct ParticlePasses::Impl {
         encoder->dispatchThreadgroups(MTL::Size::Make(1, 1, 1), MTL::Size::Make(1, 1, 1));
     }
 
+    // F16 ticket 35a: whether the scene holds a lit emitter (the const ECS), the served kernel (particle_light_rt while RT is active) and,
+    // at the first lit emitter, the records and the requests (a counted structure change); every flip of particleLightKey moves version().
+    void updateLighting(const ECS& ecs) {
+        const bool want = active && particleSceneLit(ecs);
+        if (want && !litAllocated) activateLighting();
+        lit           = want;
+        lightRtServed = want && lightRt != nullptr && lightRt->active();
+        const u32 key = particleLightKey(lit, lightRtServed, lit && lightGi != nullptr);
+        if (key != lightKey) {
+            lightKey = key;
+            ++lightVersion;
+        }
+    }
+
+    // F16 ticket 35a: the first lit emitter: "Particle lit records" (with --debug-particles also their readback), the dummy atlas without GI,
+    // one table per frame slot and the requests (particle_light; with --rt on also particle_light_rt and its RT consumer).
+    void activateLighting() {
+        const u64 bytes = static_cast<u64>(capacity) * sizeof(GPUParticleLit);
+        litRecords = newBuffer(bytes, MTL::ResourceStorageModePrivate, MemoryCategory::Scene, "Particle lit records");
+        if (checkEnabled) checkLit = newBuffer(bytes, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Particle check lit");
+        if (!lightGi) lightDummy = lighting::texture(context, 1, 1, MTL::PixelFormatRGBA32Float, "Particle lighting dummy atlas");
+        for (MTL4::ArgumentTable*& t : lightTables) t = lighting::table(context, PL_BUFFER_BIND_COUNT, PL_TEXTURE_BIND_COUNT);
+        lightPlain = pipelines.request(particleLightKernelDesc(false));
+        if (lightRt) {
+            lightTraced   = pipelines.request(particleLightKernelDesc(true));
+            lightConsumer = std::make_unique<RtConsumer>(context, pipelines, *lightRt);
+        }
+        litAllocated = true;
+    }
+
+    // F16 ticket 35a: the load of a scene with a lit emitter waits for both requested kernels (decision 11 R7: a declared scene never defers).
+    void waitLighting() {
+        pipelines.waitReady(lightPlain);
+        if (lightTraced != pipe::INVALID_PIPELINE) pipelines.waitReady(lightTraced);
+    }
+
+    [[nodiscard]] bool lightServedFinal() const {
+        const pipe::PipelineHandle served = lightRtServed ? lightTraced : lightPlain;
+        return litAllocated && served != pipe::INVALID_PIPELINE && pipelines.isFinal(served);
+    }
+
+    // F16 ticket 35a: the frame's lighting uploads (a lit emitter, the pass present): the zero probe record without GI; the slot capacity and
+    // the RT consumer's slot table while particle_light_rt is served (its intersection function table is created at the slot's first use).
+    void prepareLighting(u32 slot) {
+        if (!lightGi) dummyProbeAddress = lighting::upload(context, GPUProbeGridParams{});
+        if (!lightRtServed) return;
+        slotCountAddress = lighting::upload(context, lightSlotCount);
+        lightConsumer->prepare(slot, lightTraced);
+    }
+
+    // F16 ticket 35a: "Particle lighting": one dispatch of ceil(capacity / PARTICLE_LIGHT_GROUP) threadgroups (the alive count is on the GPU:
+    // the kernel skips the indices at or beyond it) with the served kernel and the slot's table.
+    void encodeLight(rg::PassContext& ctx) {
+        auto* encoder = static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
+        MTL::ComputePipelineState* lightState =
+            kernelState(graphLightRt ? lightTraced : lightPlain, PARTICLE_LIGHT_GROUP, graphLightRt ? "particle_light_rt" : "particle_light");
+        MTL4::ArgumentTable* t = lightTables[frameSlot];
+        t->setAddress(paramsAddress, PL_PARAMS);
+        t->setAddress(emittersAddress, PL_EMITTERS);
+        t->setAddress(pools[frameSource ^ 1u]->gpuAddress(), PL_POOL);
+        t->setAddress(state->gpuAddress(), PL_STATE);
+        t->setAddress(litRecords->gpuAddress(), PL_LIT);
+        if (graphLightGi) {
+            const GiPasses::ReadResources gi = lightGi->readResources();
+            auto* irradiance = static_cast<MTL::Texture*>(ctx.texture(gi.irradiance));
+            auto* moments    = static_cast<MTL::Texture*>(ctx.texture(gi.moments));
+            if (gi.params == 0 || !gi.states || !irradiance || !moments)
+                throw std::logic_error("Particle lighting: GI without its probe parameters, states or atlases (F16 ticket 35a)");
+            t->setAddress(gi.params, PL_PROBE_GRID);
+            t->setAddress(gi.states->gpuAddress(), PL_PROBE_STATES);
+            t->setTexture(irradiance->gpuResourceID(), PL_TEX_IRRADIANCE);
+            t->setTexture(moments->gpuResourceID(), PL_TEX_MOMENTS);
+        } else {
+            t->setAddress(dummyProbeAddress, PL_PROBE_GRID);
+            t->setAddress(litRecords->gpuAddress(), PL_PROBE_STATES); // never read: PARTICLE_PARAM_GI is clear
+            t->setTexture(lightDummy->gpuResourceID(), PL_TEX_IRRADIANCE);
+            t->setTexture(lightDummy->gpuResourceID(), PL_TEX_MOMENTS);
+        }
+        if (graphLightRt) {
+            const AccelerationStructures::TraceResources r = lightRt->traceResources(frameSlot);
+            if (!r.instances) throw std::logic_error("Particle lighting: particle_light_rt without the instance buffer (F16 ticket 35a)");
+            t->setAddress(slotCountAddress, PL_SLOT_COUNT);
+            t->setAddress(r.instances->gpuAddress(), PL_INSTANCES);
+            lightConsumer->bind(t, PL_TLAS, PL_IFT);
+        }
+        encoder->setArgumentTable(t);
+        encoder->setComputePipelineState(lightState);
+        encoder->dispatchThreadgroups(MTL::Size::Make((capacity + PARTICLE_LIGHT_GROUP - 1u) / PARTICLE_LIGHT_GROUP, 1, 1),
+                                      MTL::Size::Make(PARTICLE_LIGHT_GROUP, 1, 1));
+    }
+
     [[nodiscard]] bool consumeCounters(u32 slot) {
         if (!active || slot >= counters.size()) return true;
         const std::span<const u32> words(static_cast<const u32*>(counters[slot]->contents()), PARTICLE_COUNTER_WORDS);
@@ -457,6 +617,8 @@ struct ParticlePasses::Impl {
             context.commitResidency();
             context.enqueueUpload([&](MTL4::ComputeCommandEncoder* encoder) {
                 encoder->copyFromBuffer(current, 0, checkPool, 0, static_cast<u64>(copied) * sizeof(GPUParticle));
+                if (graphLit && checkLit) // F16 ticket 35a: this frame's lit records, pool order
+                    encoder->copyFromBuffer(litRecords, 0, checkLit, 0, static_cast<u64>(copied) * sizeof(GPUParticleLit));
             });
             context.flushUploads();
         }
@@ -494,6 +656,9 @@ struct ParticlePasses::Impl {
             if (outcome.order.checked && outcome.dumpError.empty())
                 (void)writeParticleOrderDump(dumpDirectory, "order-" + std::to_string(frame),
                                              {static_cast<const u32*>(orderCheck->contents()), copied}, outcome.dumpError);
+            if (graphLit && checkLit && outcome.dumpError.empty()) // F16 ticket 35a: `lit-<frame>.bin`
+                (void)writeParticleLitDump(dumpDirectory, "lit-" + std::to_string(frame),
+                                           {static_cast<const GPUParticleLit*>(checkLit->contents()), copied}, outcome.dumpError);
         }
         return outcome;
     }
@@ -588,12 +753,23 @@ void ParticlePasses::setCollisionInputs(rg::TextureRef depthCopy, rg::TextureRef
     impl_->depthCopyRef = depthCopy;
     impl_->guideRef = guide;
 }
+void ParticlePasses::setLightingSources(AccelerationStructures* rt, const GiPasses* gi) { // F16 ticket 35a
+    impl_->lightRt = rt;
+    impl_->lightGi = gi;
+}
+void ParticlePasses::setLightingFrame(std::span<const GPULight> lights, const std::array<float, 3>& environment, u32 slotCapacity) { // F16 ticket 35a
+    if (!impl_->lit) return; // no per-frame CPU work without a lit emitter (sync's updateLighting ran earlier in the frame)
+    impl_->lightLights.assign(lights.begin(), lights.end());
+    impl_->lightEnvironment = environment;
+    impl_->lightSlotCount   = slotCapacity;
+}
+bool ParticlePasses::lit() const { return present() && impl_->graphLit; } // F16 ticket 35a
 ParticlePasses::CheckOutcome ParticlePasses::check(u64 frame) { return impl_->check(frame); }
 u64 ParticlePasses::checks() const { return impl_->checkCount; }
 u64 ParticlePasses::checkFailures() const { return impl_->checkFailureCount; }
 bool ParticlePasses::ready() const { return impl_->ready(); }
 bool ParticlePasses::present() const { return impl_->active && impl_->control.present(); }
-u64 ParticlePasses::version() const { return impl_->control.version() + impl_->collideVersion; } // ticket 34: the step pass gains / loses its depth reads
+u64 ParticlePasses::version() const { return impl_->control.version() + impl_->collideVersion + impl_->lightVersion; } // ticket 34: the step pass gains / loses its depth reads; F16 ticket 35a: the lighting pass
 u64 ParticlePasses::stepIndex() const { return impl_->control.stepIndex(); }
 ParticleStepControl::Totals ParticlePasses::totals() const { return impl_->control.totals(); }
 rg::BufferRef ParticlePasses::poolRef() const { return impl_->currentRef; }
@@ -601,7 +777,9 @@ rg::BufferRef ParticlePasses::stateRef() const { return impl_->stateRef; }
 rg::BufferRef ParticlePasses::orderRef() const { return impl_->orderRef; }
 bool ParticlePasses::orderRan() const { return impl_->orderRanLast; }
 u32 ParticlePasses::capacity() const { return impl_->capacity; }
-ParticlePasses::DrawRefs ParticlePasses::drawRefs() const { return DrawRefs{impl_->currentRef, impl_->orderRef}; } // F16 ticket 33b
+ParticlePasses::DrawRefs ParticlePasses::drawRefs() const { // F16 ticket 33b; 35a: the lit records
+    return DrawRefs{impl_->currentRef, impl_->orderRef, impl_->graphLit ? impl_->litRef : rg::BufferRef{}};
+}
 
 ParticlePasses::DrawBindings ParticlePasses::drawBindings() const { // F16 ticket 33b
     const Impl&  m = *impl_;
@@ -614,6 +792,7 @@ ParticlePasses::DrawBindings ParticlePasses::drawBindings() const { // F16 ticke
     b.range    = lists + m.drawOffset + PARTICLE_DRAW_RANGE_OFFSET;
     b.params   = m.paramsAddress;
     b.emitters = m.emittersAddress;
+    b.lit      = m.graphLit && m.litRecords ? m.litRecords->gpuAddress() : 0; // F16 ticket 35a
     return b;
 }
 
