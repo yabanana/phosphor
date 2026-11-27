@@ -13,7 +13,11 @@ transients, lobe-guide, apple9, pair, temporal.  M-runs are the meshlet path (no
   +apple9 (lit)   the four guides as M-<s>-apple9, O-<s>-apple9 and native O-<s>; dec6 on the Apple9 pair, native against Apple9 byte-identical
   +pair / +temporal  A (scene) and B (scene-ref) under forced overflow; judge pair
   --control no-overflow  (lit, no form) M-guide-albedo, M-guide-material, O-guide-albedo-noov, O-guide-material-noov (`NO_OVERFLOW`); dec6
+  decal-textured (form "textured", no FORM): the lit plan or the control plan plus `M-shadow-position` (snap, signal shadow-position, last)
 Comparator table (every number goes into summary["signals"]):
+  textured  (ticket 39, brief 39b; scene decal-textured, no form, plan plus the run M-shadow-position that snaps) mean |M - O| per channel of
+            guide-albedo (r, g, b) and guide-material (roughness, metallic, occlusion) over each decal footprint and their union <=
+            dec6.textured_mean_abs; plane and inside bits from the textured reference; void below 90 % of the footprint (no band, roi() unused)
   dec6      max abs over the ROI of guide-albedo (rgb) and of channel 0 (roughness) of guide-material <= dec6.constant_max_abs
   material  max abs over the ROI of channels 1 (metallic) and 2 (occlusion) of guide-material, per channel <= the same field
   hdr       mean abs of hdr over the ROI and over every footprint <= F15_OVERFLOW_MEAN_ABS
@@ -61,6 +65,7 @@ SCENES = {  # scene -> (rig of tools/f16_reference.py for the band and the footp
     "decal-equals-material-restir": (None, "constant"),
     "decal-equals-material-unlit": (None, "constant"),
     "decal-features-restir": (None, "constant"),
+    "decal-textured": (None, "textured"),  # ticket 39 (brief 39b): the plane of each pixel comes from the M-shadow-position capture
 }
 FORMS = ("hdr", "material", "fog", "async", "transients", "lobe-guide", "apple9", "pair", "temporal")
 FORM_EXTRAS = {"fog": dc.ATMOSPHERE, "async": ASYNC, "transients": TRANSIENTS, "lobe-guide": dc.LOBE_GUIDE}
@@ -93,6 +98,9 @@ def plan(rig, control=None):
     mode = mode_of(scene)
     lit = mode != "U"
     reference = SCENES[scene][0]
+    textured = SCENES[scene][1] == "textured"  # ticket 39 (brief 39b)
+    if textured and form is not None:
+        raise ValueError(f"{scene} is defined without a form only (ticket 39: the textured comparator reads the M-shadow-position capture)")
     if control is not None and (control not in CONTROLS or form is not None or not lit):
         raise ValueError(f"the control {control!r} is defined for a lit rig without a form only")
     if form in ("hdr", "material", "fog", "async", "transients", "apple9") and not lit:
@@ -133,6 +141,8 @@ def plan(rig, control=None):
         for signal in GATE_SIGNALS:
             add(f"O-{signal}-noov", scene, signal, dc.OVERFLOW + NO_OVERFLOW, forced=True)
             result["pairs"].append((signal, f"M-{signal}", f"O-{signal}-noov"))
+        if textured:  # ticket 39 (brief 39b): the plane and inside bits of the textured reference
+            add("M-shadow-position", scene, "shadow-position", (), snap=True)
         return result
     if form == "apple9":
         for signal in dc.GUIDES:
@@ -148,6 +158,8 @@ def plan(rig, control=None):
         add(f"M-{signal}", scene, signal, extras, snap=snap)
         add(f"O-{signal}", scene, signal, extras + dc.OVERFLOW, forced=True)
         result["pairs"].append((signal, f"M-{signal}", f"O-{signal}"))
+    if textured:  # ticket 39 (brief 39b)
+        add("M-shadow-position", scene, "shadow-position", (), snap=True)
     return result
 
 
@@ -287,19 +299,77 @@ def judge_masked(p, data, summary, reasons, masks):
         summary["signals"][signal] = entry
 
 
+TEXTURED_CHANNELS = (("guide-albedo", ("r", "g", "b")), ("guide-material", ("roughness", "metallic", "occlusion")))
+
+
+def judge_textured(p, data, summary, reasons):
+    """ticket 39 (brief 39b): the textured form of DEC-6.  M = the meshlet run, O = the overflow run of each pair; F = pixels with a plane and
+    an inside decal where M's guide-albedo is valid (plane and inside bits of the textured reference, built from the M-shadow-position capture
+    and its snapshot); judged region of decal k = footprint k and O's guide-albedo non-zero; mean |M - O| per channel over each judged
+    footprint and their union <= dec6.textured_mean_abs.  The 1-pixel box band is removed in the numbers that are published, not judged.
+    Never calls roi(): its capture_band would mark the textured interiors as band."""
+    limit = dc.threshold("dec6", "textured_mean_abs")
+    shadow = data[p["snap"]]
+    albedo_pair = next(item for item in p["pairs"] if item[0] == "guide-albedo")
+    m_albedo, o_albedo = data[albedo_pair[1]]["pfm"], data[albedo_pair[2]]["pfm"]
+    try:
+        mip_scale = 2.0 ** float(data[albedo_pair[1]]["report"]["rendering"]["mip_bias_last"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise InvalidRun(f"{albedo_pair[1]}: the report has no rendering.mip_bias_last ({type(error).__name__})") from error
+    valid = nonzero(m_albedo)
+    reference = f16_reference.decal_textured_reference(shadow["snap"], shadow["pfm"], valid, "textured", mip_scale)
+    plane = np.asarray(reference["plane"]).astype(np.int64)
+    inside = np.asarray(reference["inside"]).astype(np.int64)
+    band = np.asarray(reference["band"]) != 0
+    whole = (plane >= 0) & (inside != 0) & valid
+    in_o = nonzero(o_albedo)
+    footprints = [whole & (((inside >> bit) & 1) != 0) & in_o for bit in range(int(inside.max()).bit_length())]
+    union = np.zeros(whole.shape, dtype=bool)
+    for region in footprints:
+        union |= region
+    if not whole.any() or union.sum() < VOID_FRACTION * whole.sum():
+        raise InvalidRun(f"the judged footprints hold {int(union.sum())} of {int(whole.sum())} footprint pixels (void below {VOID_FRACTION:.0%})")
+    for bit, region in enumerate(footprints):
+        if not region.any():
+            raise InvalidRun(f"decal {bit} has no judged pixel")
+    summary["roi"] = {"footprint": int(whole.sum()), "union": int(union.sum()), "footprints": [int(r.sum()) for r in footprints]}
+    regions = [(f"footprint-{bit}", region) for bit, region in enumerate(footprints)] + [("union", union)]
+    for signal, m_name, o_name in p["pairs"]:
+        a, b = data[m_name]["pfm"], data[o_name]["pfm"]
+        channels = dict(TEXTURED_CHANNELS).get(signal)
+        if channels is None:
+            summary["signals"][signal] = report_signal(signal, a, b, union)
+            continue
+        entry = {"mean_abs": {}, "mean_abs_band_removed": {}, "bound": limit, "judged": True}
+        for channel, name in enumerate(channels):
+            entry["mean_abs"][name], entry["mean_abs_band_removed"][name] = {}, {}
+            for label, region in regions:
+                mean = float(difference(a[..., channel], b[..., channel], region).mean())
+                entry["mean_abs"][name][label] = mean
+                trimmed = region & ~band
+                entry["mean_abs_band_removed"][name][label] = float(difference(a[..., channel], b[..., channel], trimmed).mean()) if trimmed.any() else None
+                if not mean <= limit:
+                    reasons.append(f"{o_name}: {signal} {name} mean abs {mean} over the {label} (at most {limit})")
+        summary["signals"][signal] = entry
+
+
 def judge(p, data, summary):
     """(exit, reasons) of a plan whose runs all executed validly."""
     reasons = []
-    if SCENES[p["scene"]][1] != "constant":
-        raise InvalidRun(f"the comparator form {SCENES[p['scene']][1]!r} of {p['scene']} is not written here (tickets 39 / 40)")
-    masks = roi(p, data)
-    if masks is None:
-        summary["roi"] = None
-        judge_pair_verdict(p, data, summary, reasons)
+    form = SCENES[p["scene"]][1]  # ticket 39 (brief 39b): dispatch on the form BEFORE roi() is called
+    if form not in ("constant", "textured"):
+        raise InvalidRun(f"the comparator form {form!r} of {p['scene']} is not written here (ticket 40)")
+    if form == "textured":
+        judge_textured(p, data, summary, reasons)
     else:
-        summary["roi"] = {"valid": int(masks["valid"].sum()), "band": int(masks["band"].sum()), "roi": int(masks["roi"].sum()),
-                          "only_one": masks["only_one"], "footprints": [int(f.sum()) for f in masks["footprints"]]}
-        judge_masked(p, data, summary, reasons, masks)
+        masks = roi(p, data)
+        if masks is None:
+            summary["roi"] = None
+            judge_pair_verdict(p, data, summary, reasons)
+        else:
+            summary["roi"] = {"valid": int(masks["valid"].sum()), "band": int(masks["band"].sum()), "roi": int(masks["roi"].sum()),
+                              "only_one": masks["only_one"], "footprints": [int(f.sum()) for f in masks["footprints"]]}
+            judge_masked(p, data, summary, reasons, masks)
     for signal, native, apple9 in p["native"]:
         same = data[native]["pfm_bytes"] == data[apple9]["pfm_bytes"]
         summary["signals"].setdefault("apple9-identity", {})[signal] = same
