@@ -1,6 +1,15 @@
-# Brief 39 report (engine side: textured decals with analytic gradients) - STATUS: blocked
+# Brief 39 report (engine side: textured decals with analytic gradients) - STATUS: written (ready script GREEN at 42780a76)
 
-## Why blocked
+## R24 change (after the stop below)
+Orchestrator amendment R24 allowed `tests/test_decal_sites.cpp:711`. Done exactly as R24 says: new `constexpr std::string_view kBlockQuadControl` after
+`kBlockGuideRevision` (item 6's block byte for byte), line 711 now ends `..., kBlockGuideRevision, "\nd\n", kBlockQuadControl, "\ne\n"});`. No other existing
+line changed. Commit `6cf60603` (step 5 completion). `F16 38b1*` and `F16 39*` green afterwards (0 failed). A first full ready run was RED at tidy
+(`bugprone-throwing-static-initialization` on four static `std::string` / `std::vector<std::string>` constants of `tests/test_decal_texture.cpp`: `kSamplerLine`,
+`kSampleLine`, `kQuadBlock`, `kSetBitsLine`); fixed in `42780a76` by making them `constexpr std::string_view` / `std::to_array<std::string_view>` (no assertion changed).
+Final full ready run: `f16_ticket_ready 39: GREEN at 42780a763b` (lint, tidy, both builds, ctest release, ctest asan, shaders `syntax_check_macos.sh`).
+Commits after the WIP: `6cf60603`, `42780a76`.
+
+## Why it had stopped (history)
 Brief rule: "Stop and report (commit `39: WIP (blocked)`) if ... an existing test line beyond those of R13 would have to change."
 After step 5 (item 6's block added to `shaders/visibility_resolve.metal`), with R13's `tests/test_decal_sites.cpp:322` (`kResolveDecalBlocks = 4`),
 exactly two assertions fail, both in the EXISTING case `F16 38b1: the scanners flag their canaries` (`tests/test_decal_sites.cpp:712` and `:716`):
@@ -38,11 +47,11 @@ None printed (no MESSAGE output). Worst relative errors are not logged; T1/T3/T4
 3. T9 includes two extra accepted commands beyond the brief's list (`decal-textured-away` extras, `cost-decals/tex=1` in the ticket-37 budget command; the first attempt with the frozen R command was refused by the launcher because `--reflections off` needs `--lighting-denoise custom` for a cost scenario, so the budget command of `test_decal_mask.cpp:costArgs` is used).
 4. T11 predicates are written without including other test files (own copies of `readSource`, `codeLines`, `wordCount`); (c)/(e) use trimmed-line predicates with typed block lines.
 5. The rig-count line edits used `replace_all` for the lines identical at two places (R13 lists both).
-6. Blocked by the `:711` canary (above).
+6. The `:711` canary line needed R24 (resolved above).
 
 ## Not sure about
 - `tests/test_decal_texture.cpp` `planeSamples` skips a sample after 64 failed normal draws (never happens in practice; T1 checks `samples.size() == 10000`).
-- clang-tidy was not run by me (the ready script does it): possible findings in `tests/test_decal_texture.cpp` (e.g. `bugprone-*` on the lambdas) are unverified; the red ready run built both presets and ran ctest, tidy status is not visible in its output.
+- clang-tidy passes in the final ready run.
 - `src/testbench/decal_validation.h` private members `baseTexture_` / `ormTexture_` were unused in the red commit (a possible `-Wunused-private-field` at red); used from step 3.
 
 ## For brief 39b and ticket 41 (names exactly as implemented)
@@ -59,6 +68,11 @@ None printed (no MESSAGE output). Worst relative errors are not logged; T1/T3/T4
 DEC-5 on `decal-textured` (guide-albedo, guide-material, ROI_edge) and its control `quad-derivatives`; DEC-6 textured and its control `no-overflow`; `-mirrored`, `-clustered`, forced Apple9, async, transients, MetalFX temporal on `-unlit`; the 1x1 pairs (0 px); the alpha edge against `-away` (0 ULP); that the decal module's pipelines compile on the device, sample the decal textures and that the GPU's `gradient2d` LOD matches the reference rule; the control twin (29 = 513) compiling and acting; the textures' residency and mips on the device; `GPU allocations` 0; validation layers; the identity battery (`tools/f16_exact.sh` 5 PFM, `visual_check`, DEC-1/2/3 0 ULP against pre-39 captures, Sponza `PIPELINES` count, `archive_check`, `hitch_check`); the budget on `cost-decals` and `cost-decals/tex=1`.
 
 ## Ready script
-Not run for the green state (blocked). Only the `--red` run exists (above).
+`--red` run at c6589b15 (above). Full run at 42780a76:
+
+    f16_ticket_ready: lint, tidy, build f16-writer, build f16-writer-asan, ctest release, ctest asan, shaders: bash tools/syntax_check_macos.sh
+    f16_ticket_ready 39: GREEN at 42780a763b
+
+(The preceding run was RED at tidy only, see "R24 change".)
 
 The runner side (reference, backend, keys) is brief 39b; the archive build and the device gates are the orchestrator's.
