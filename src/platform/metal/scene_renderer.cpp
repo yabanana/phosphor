@@ -669,6 +669,8 @@ void SceneRenderer::encodeIcb(MTL4::RenderCommandEncoder* enc, MTL::RenderPipeli
     for (u32 c = 0; c < SCENE_CULL_CLASSES; ++c) {
         const SceneStore::ClassRange& r = ranges[c];
         if (r.commandCount == 0) continue;
+        // F16-EXCEPTION(13b): the Transparency pass is a standalone render pass, never split or resumed in another command buffer; a direct range.
+        // nosemgrep: execute-commands-in-buffer
         enc->executeCommandsInBuffer(icb, NS::Range::Make(r.firstCommand, r.commandCount));
         ++n;
     }
