@@ -107,6 +107,20 @@ def exact(a, b, mask):
     return {"pixels": int(mask.sum()), "differing": int((ba != bb).any(axis=1).sum())}
 
 
+# ticket 15a (brief 15a1): red stubs
+def shadow_rig(width=1280, height=720):
+    return np.zeros((height, width), dtype=bool), np.zeros((height, width), dtype=bool)
+
+
+def dilate(mask, radius):
+    return np.zeros_like(np.asarray(mask, dtype=bool))
+
+
+def lit2(candidate, reference, visible, shadow, thresholds):
+    return {"mask_pixels": 0, "band_pixels": 0, "roi_pixels": 0, "kept_fraction": 0.0, "void": True, "floor": 0.0, "p99": 0.0, "max": 0.0}
+# end ticket 15a (brief 15a1)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("candidate")

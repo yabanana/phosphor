@@ -429,6 +429,7 @@ bool TransparencyValidation::validScenario(std::string_view scenario) { return p
 std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
+std::span<const std::string_view> TransparencyValidation::litShadowScenarios() { return {}; } // red stub (F16 ticket 15a)
 
 std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
     std::vector<u8> rgba(static_cast<size_t>(LitCheckerSide) * LitCheckerSide * 4u);
