@@ -375,6 +375,19 @@ static float4 shadowCoverageLn(const device GPUMaterial& m,const device GPUMater
     if(!(alpha>0.0f)) return float4(0.0f);
     return float4(float3(log(max(1.0f-alpha,1e-6f))),in.position.z);
 }
+// F16 ticket 44a (inherited defect D01): the cut-out test of a transmissive AND alpha-masked caster in the transmittance map, true for a
+// texel below the cutoff: such a texel does not exist for the sun (it adds nothing, T = 1), as for the transmittance ray of rt_alpha_generic
+// (F15 ticket 14 closure); a texel at or above the cutoff is a glass surface like any other.  The alpha arithmetic of shadow_depth_fragment
+// (base alpha x base-colour texture alpha at level 0 through the slot's transform x the layer coverage) without COLOR_0: the transmit
+// pipelines have no vertex-colour twin (support id csm_transmittance_map_ignores_color0_alpha, ticket 44b).  Reached only from the line
+// marked 44A-BRANCH, after the derivatives of the fragment (gate 44A-BASE-AIR).
+static bool shadowTransmitCutOut(const device GPUMaterial& m,const device GPUMaterial* materials,const device RtTextureHandle* textures,
+                                 const device GPUMaterialExtRecord* extensions,ShadowTransmitOut in) {
+    float alpha=m.baseColor[3];
+    if(m.baseColorTex!=INVALID_TEXTURE_INDEX) alpha*=float(half(textures[m.baseColorTex].tex.sample(kRtAlphaSampler,texXfSlotUv(extensions,m.flags,m.textureTransformIndex,TT_SLOT_BASE_COLOR,in.uv),level(0)).a));
+    alpha*=layerCoverage<RtTextureHandle,LayerAlphaLevel0>(m,materials,textures,in.uv,float2(0.0f),float2(0.0f),extensions); // F15.4 (ticket 23)
+    return alpha<m.alphaCutoff;
+}
 fragment float4 shadow_transmit_fragment(ShadowTransmitOut in [[stage_in]],bool frontFacing [[front_facing]],
     constant GPUShadowParams& p [[buffer(1)]],const device GPUMaterial* materials [[buffer(16)]],
     const device RtTextureHandle* textures [[buffer(17)]],const device GPUMaterialExtRecord* extensions [[buffer(22)]]) {
@@ -384,6 +397,7 @@ fragment float4 shadow_transmit_fragment(ShadowTransmitOut in [[stage_in]],bool 
     const float len2=dot(n,n);
     if(!(len2>1e-30f)) return float4(0); // a degenerate triangle: the neutral element of the sum and of the maximum
     n*=rsqrt(len2);
+    if(m.alphaCutoff>0 && shadowTransmitCutOut(m,materials,textures,extensions,in)) discard_fragment(); // 44A-BRANCH
     const float3 light=normalize(float3(p.lightDirection[0],p.lightDirection[1],p.lightDirection[2]));
     const float cosine=abs(dot(n,light));
     const bool entry=shadowTransmitEntry(frontFacing,in.mirrored!=0u);

@@ -123,5 +123,122 @@ class TransportCheck(unittest.TestCase):
         self.assertIn(b"IHDR", png)
 
 
+class MaskedArms(unittest.TestCase):
+    """F16 ticket 44a (inherited defect D01): the CSM arms of the masked fixture; every expected value is typed."""
+
+    CSM_MAP = ["--shadow-map-size", "8192"]
+    CSM_TOKENS = ["BIN", "--bench", "4", "--scene", "SCENE/scene.gltf", "--corpus-rig", "0,0", "--render-path", "visibility", "--geometry-path",
+                  "mesh", "--rt", "on", "--shadows", "csm", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off",
+                  "--lighting-denoise", "custom", "--post", "--tonemap", "aces", "--upscaler", "native", "--resolution", "1024x768", "--warmup",
+                  "48", "--frames", "64", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--capture",
+                  "OUT/engine.png", "--report", "OUT/report.json", "--capture-linear", "OUT/engine.pfm", "--capture-linear-frame", "63",
+                  "--capture-linear-accumulate", "16", "--capture-linear-signal", "hdr", "--shadow-map-size", "8192"]
+
+    def test_arm_table(self):
+        self.assertEqual(list(check.MASKED_ARMS), ["rt", "csm", "csm-cache", "csm-mirrored", "csm-apple9", "csm-legacy"])
+        csm = {"--shadows": "csm", "--reflections": "off"}
+        expected = {
+            "rt": ({"--shadows": "rt", "--reflections": "off"}, []),
+            "csm": (csm, self.CSM_MAP),
+            "csm-cache": (csm, self.CSM_MAP + ["--shadow-cache", "on"]),
+            "csm-mirrored": (csm, self.CSM_MAP),
+            "csm-apple9": (csm, self.CSM_MAP + ["--force-family", "apple9"]),
+            "csm-legacy": ({"--rt": "off", "--lighting": "legacy", "--shadows": "csm", "--reflections": "off"}, self.CSM_MAP),
+        }
+        for arm, pair in expected.items():
+            self.assertEqual(check.MASKED_ARMS[arm], pair, arm)
+        self.assertEqual(list(check.MASKED_IDENTITY_ARMS), ["csm-async", "csm-transients"])
+        self.assertEqual(check.MASKED_IDENTITY_ARMS["csm-async"], ["--debug-async-compute"])
+        self.assertEqual(check.MASKED_IDENTITY_ARMS["csm-transients"], ["--debug-graph-transients"])
+        self.assertEqual(check.MASKED_CONTROL_ARMS, ("csm",))
+
+    def test_plan(self):
+        csm = {"--shadows": "csm", "--reflections": "off"}
+        self.assertEqual(check.masked_plan(True), [("csm", "M", csm, self.CSM_MAP, False), ("csm", "O", csm, self.CSM_MAP, False)])
+        plan = check.masked_plan(False)
+        self.assertEqual(len(plan), 14)
+        arms = ["rt", "csm", "csm-cache", "csm-mirrored", "csm-apple9", "csm-legacy"]
+        self.assertEqual([(p[0], p[1]) for p in plan[:12]], [(arm, twin) for arm in arms for twin in ("M", "O")])
+        self.assertEqual((plan[12][0], plan[12][1], plan[12][3]), ("csm-async", "M", ["--shadow-map-size", "8192", "--debug-async-compute"]))
+        self.assertEqual((plan[13][0], plan[13][1], plan[13][3]), ("csm-transients", "M", ["--shadow-map-size", "8192", "--debug-graph-transients"]))
+        self.assertEqual([p[0] for p in plan if p[4]], ["csm-mirrored", "csm-mirrored"])
+        plan[1][3].append("--mutated")
+        plan[1][2]["--shadows"] = "mutated"
+        self.assertEqual(check.MASKED_ARMS["csm"], ({"--shadows": "csm", "--reflections": "off"}, self.CSM_MAP))
+        self.assertEqual(len(check.MASKED_ARMS["csm"][1]), 2)
+
+    def test_commands(self):
+        def command(arm):
+            flags, extra = check.MASKED_ARMS[arm]
+            return check.scene_command("BIN", "SCENE/scene.gltf", pathlib.Path("OUT"), flags, extra)
+
+        self.assertEqual(command("csm"), self.CSM_TOKENS)
+        legacy = list(self.CSM_TOKENS)
+        legacy[legacy.index("--rt") + 1] = "off"
+        legacy[legacy.index("--lighting") + 1] = "legacy"
+        self.assertEqual(command("csm-legacy"), legacy)
+        rt = list(self.CSM_TOKENS[:-2])
+        rt[rt.index("--shadows") + 1] = "rt"
+        self.assertEqual(command("rt"), rt)
+
+    def test_mirrored_scene(self):
+        def written(scene):
+            with tempfile.TemporaryDirectory() as tmp:
+                return json.loads(scene.write(tmp).read_text())
+
+        document = written(check.masked_scene("M", True))
+        self.assertEqual(document["nodes"][1]["scale"], [-1.0, 1.0, 1.0])
+        self.assertNotIn("scale", document["nodes"][0])
+        for scene in (check.masked_scene("M"), check.masked_scene("O"), check.volume_scene(True, True)):
+            self.assertTrue(all("scale" not in node for node in written(scene)["nodes"]))
+        plain, mirrored = check.masked_scene("M").primitives[1], check.masked_scene("M", True).primitives[1]
+        plain_pairs = {(tuple(p), tuple(t)) for p, t in zip(plain[0], plain[2])}
+        world_pairs = {((-p[0], p[1], p[2]), tuple(t)) for p, t in zip(mirrored[0], mirrored[2])}
+        self.assertEqual(plain_pairs, world_pairs)
+        self.assertEqual(check.masked_scene("M", True).bounds(), check.masked_scene("M").bounds())
+
+    def test_gates(self):
+        right_tint = {"transmittance": {"left": [1.0, 1.0, 1.0], "right": [0.9, 0.5, 0.3]}}
+
+        def measured(**override):
+            result = {arm: right_tint for arm in check.MASKED_ARMS}
+            result.update(override)
+            return result
+
+        gates, controls = check.gate_masked_arms(measured())
+        self.assertTrue(all(g["pass"] for g in gates.values()))
+        self.assertTrue(gates["csm-agrees-with-rt"]["pass"])
+        self.assertTrue(controls["opaque-model@csm"]["right"]["fails"] and controls["ignored-model@csm"]["right"]["fails"])
+        defect = {"transmittance": {"left": [1.0, 1.0, 1.0], "right": [0.0, 0.0, 0.0]}}
+        gates, _ = check.gate_masked_arms(measured(csm=defect))
+        self.assertFalse(gates["right@csm"]["pass"])
+        self.assertTrue(gates["left@csm"]["pass"])
+        self.assertFalse(gates["csm-agrees-with-rt"]["pass"])
+        for factor, passes in ((1.04, True), (1.06, False)):
+            scaled = {"transmittance": {name: [factor * x for x in values] for name, values in right_tint["transmittance"].items()}}
+            gates, _ = check.gate_masked_arms(measured(csm=scaled))
+            self.assertEqual(gates["csm-agrees-with-rt"]["pass"], passes, factor)
+
+    def test_capture_checks(self):
+        line = ("PIPELINES requests 120 | archive hits 118, misses 2, unavailable 0 (miss rate 1.7%) | compiler calls 2 (3.0 ms, max 2.0 ms) | "
+                "render-thread compiles 0 (0.0 ms) | fallbacks {} | failures 0 | reloads 0 (failed 0) | compile retries 0\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = pathlib.Path(tmp)
+            self.assertIsNone(check.fallback_draws(folder))  # a missing log
+            log = folder / "engine.log"
+            log.write_text(line.format("0 (draws 0)"))
+            self.assertEqual(check.fallback_draws(folder), 0)
+            log.write_text(line.format("1 (draws 7)"))
+            self.assertEqual(check.fallback_draws(folder), 7)
+            log.write_text("no pipeline statistics here\n")
+            self.assertIsNone(check.fallback_draws(folder))
+            self.assertIsNone(check.effective_capabilities(folder))  # a missing report
+            report = folder / "report.json"
+            report.write_text(json.dumps({"hardware": {"effective_capabilities": "apple9"}}))
+            self.assertEqual(check.effective_capabilities(folder), "apple9")
+            report.write_text("{}")
+            self.assertIsNone(check.effective_capabilities(folder))
+
+
 if __name__ == "__main__":
     unittest.main()

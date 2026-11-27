@@ -65,8 +65,8 @@ SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
            nd >= p.temporalNormalThreshold;
 }
 // ---------------------------------------------------------------------------
-// F15.1 (ticket 15): the single-layer transmittance map of a CSM cascade.  Transmissive casters (KHR_materials_transmission, not alpha-masked:
-// the ray-traced path treats a masked one as an opaque-masked caster too) stay out of the opaque depth maps and draw into one RGBA32Float map per
+// F15.1 (ticket 15): the single-layer transmittance map of a CSM cascade.  Transmissive casters (KHR_materials_transmission, alpha-masked or
+// not since F16 ticket 44a, as on the ray-traced path) stay out of the opaque depth maps and draw into one RGBA32Float map per
 // cascade instead: the SUM over every crossed surface of the ln RGB transmittance of transmissionShadowSurfaceLn (additive blending, so the
 // accumulation is order independent) and, in alpha, the NEAREST transmissive depth (max blending: reverse-Z, larger = nearer the light; 0 = none).
 // A receiver farther from the light than that depth multiplies its visibility by exp(min(sum, 0)): the declared single-layer approximation (the
@@ -74,9 +74,13 @@ SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
 // Distances of the signed medium term are measured from the far plane of the cascade (the common origin): the entry and exit terms of a closed
 // volume cancel the origin, so a receiver behind the whole volume gets exactly -sigma_t (t_exit - t_entry).
 // ---------------------------------------------------------------------------
+/// F16 ticket 44a (inherited defect D01): an alpha-masked transmissive material is a transmittance caster like any other, the rule of
+/// rt_alpha_generic (shaders/rt_intersections.metal, F15 ticket 14 closure): the transmit fragment discards its texels below the cutoff
+/// (shadowTransmitCutOut, shaders/shadows.metal), so a cut-out texel adds nothing (T = 1) and a kept one its glass terms.  `alphaCutoff` is
+/// no longer read; the parameter stays so that the four callers keep their text.
 SHADOW_FN bool shadowCasterTransmissive(u32 materialFlags, u32 extensionIndex, float alphaCutoff) {
     return (materialFlags & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u &&
-           extensionIndex != MATERIAL_EXTENSION_INVALID && !(alphaCutoff > 0.0f);
+           extensionIndex != MATERIAL_EXTENSION_INVALID;
 }
 /// F16 ticket 18b (decision 10): a blended caster (MATERIAL_FLAG_BLEND, glTF alphaMode BLEND) casts its coverage 1 - a into the CSM
 /// transmittance map and is never in the CSM depth maps (shaders/shadows.metal, shaders/shadow_cache.metal); it is tested before
