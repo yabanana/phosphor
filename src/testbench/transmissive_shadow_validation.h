@@ -3,6 +3,7 @@
 #include "testbench/testbench.h"
 #include "testbench/transmission_validation.h"
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,12 +21,21 @@ namespace phosphor {
 // parallel slab is the straight-line transmittance up to a lateral shift).  Mirrored by tools/f15_check.py SCENARIOS
 // (tests/test_transmissive_shadow_validation.cpp compares the names) and by tools/f15_shadow_fixtures.py.
 //
+// F16 ticket 18a adds four rigs of the ray rules of blended instances (blendedScenarios(): the coverage panes under the sun, their opaque
+// twin, and the blend-ghost room with and without the invisible emissive pane); they are not part of scenarios().
+//
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f15_check.py has captured the scenarios.
 struct ShadowCaster {
     GlassObject glass;      // geometry and material factors (Pane: horizontal quad facing +Y; Cube: a slab; Sphere)
     bool opaque = false;    // an ordinary opaque material (base colour only, no extension): the comparison caster
     bool sss = false;       // F15.1 (ticket 14 round 3): a volumetric subsurface sphere (rt-walk receiver); implies opaque base
     bool mirror = false;    // F15.1 (ticket 14 round 3): an opaque polished metal slab (the reflection-secondary-lighting receiver); implies opaque
+    bool blend = false;     // F16 ticket 18a: MaterialComponent::blend (glTF BLEND): base colour glass.baseColor with alpha 'alpha', double sided per glass.doubleSided
+    float alpha = 1.0f;     // F16 ticket 18a: base colour alpha of a blended caster
+    bool checker = false;   // F16 ticket 18a: the base colour texture is the 64 x 64 alpha checker (CheckerSide, CheckerCell, CheckerAlphaLow / High)
+    glm::vec3 emissive{0.0f};    // F16 ticket 18a: emissive factor of a blended caster
+    glm::vec3 opaqueBase{0.5f};  // F16 ticket 18a: base colour of an opaque caster (0.5: every F15 opaque caster)
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f}; // F16 ticket 18a: instance rotation (identity: every F15 caster)
 };
 
 struct ShadowPointLight {
@@ -46,6 +56,7 @@ struct ShadowScenarioSpec {
     glm::vec3 cameraTarget{0.0f, 0.0f, 0.3f};
     float cameraDistance = 6.2f;
     float cameraElevationDegrees = 38.0f;        // above the floor plane, looking down at the target from +Z
+    bool floorPlane = true;                      // F16 ticket 18a: the 16 m floor plane exists (false: the room rigs, whose floor is a box)
 };
 
 class TransmissiveShadowValidation final : public TestBench {
@@ -60,6 +71,13 @@ public:
     // a reflection hit).  `-open` = the same scene without the pane (the reference of the ratio).  Not in scenarios(): the five
     // planar-shadow keys keep their tests; validScenario() and spec() know both lists.
     [[nodiscard]] static std::span<const std::string_view> indirectScenarios();  // + `-sss-*`: a subsurface sphere under the sun, sun from +Z
+    /// F16 ticket 18a: the rigs of the blended-instance ray rules (coverage-shadow-panes-sun, coverage-shadow-opaque-twin,
+    /// blend-ghost, blend-ghost-none): valid scenarios, NOT in scenarios() (the planar keys of tools/f15_check.py and the class export keep the
+    /// five names).
+    [[nodiscard]] static std::span<const std::string_view> blendedScenarios();
+    /// F16 ticket 18a: the five opaque boxes of the room shared with ticket 16 (interior x in [-2, 2], y in [0, 3], z in [-2, 2], walls 0.1 m,
+    /// front open): floor, ceiling, back, left, right.
+    [[nodiscard]] static std::vector<ShadowCaster> roomCasters();
     // Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static const ShadowScenarioSpec& spec(std::string_view scenario);
 
@@ -79,6 +97,8 @@ public:
     static constexpr float NominalSunAngularRadius = 0.00465f;
     static constexpr float CasterHeight = 0.8f;          // centre height of the sun and point casters above the floor
     static constexpr float SlabHalfExtent = 0.5f;        // the cube mesh half extent (instance scale sizes it)
+    static constexpr u32 CheckerSide = 64, CheckerCell = 8; // F16 ticket 18a: the alpha checker texture and its cell (texels)
+    static constexpr u8 CheckerAlphaLow = 51, CheckerAlphaHigh = 204; // 0.2 and 0.8 (x 255, exact)
 
 private:
     std::string scenario_, name_;

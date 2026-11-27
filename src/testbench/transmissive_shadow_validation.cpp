@@ -222,6 +222,9 @@ bool TransmissiveShadowValidation::validScenario(std::string_view scenario) {
 }
 std::span<const std::string_view> TransmissiveShadowValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransmissiveShadowValidation::indirectScenarios() { return kIndirect; }
+// RED STUBS (18a step 1).
+std::span<const std::string_view> TransmissiveShadowValidation::blendedScenarios() { return {}; }
+std::vector<ShadowCaster> TransmissiveShadowValidation::roomCasters() { return {}; }
 const ShadowScenarioSpec& TransmissiveShadowValidation::spec(std::string_view scenario) {
     for (const auto& s : table())
         if (s.name == scenario) return s;
