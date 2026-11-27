@@ -75,6 +75,11 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
     }
 }
 
+bool selectTransparentLights(std::span<const GPULight>, glm::vec3, u32, u32 sunIn, bool, std::vector<GPULight>& out, u32& sunOut) {
+    out.clear();
+    sunOut = sunIn;
+    return false;
+}
 
 void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out) {
     PH_ZONE("Scene extract");

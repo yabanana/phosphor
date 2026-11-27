@@ -15,6 +15,8 @@
 #include "renderer/oit_layout.h"
 #include "rendergraph/render_graph.h"
 
+#include <array>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +28,13 @@ inline constexpr u32 TRANSPARENCY_BASE_PIPELINES = 3;
 
 /// F16 ticket 09b: index of the unlit mesh pipeline (the transparent stream) in the request list, right after 09a's three.
 inline constexpr u32 TRANSPARENCY_UNLIT_PIPELINE = TRANSPARENCY_BASE_PIPELINES;
+
+/// F16 ticket 14a: the zero buffer the lit fragment's dummy buffer slots (TF_SHADOW .. TF_FOG_CELLS) are bound to: 1 KiB holds each
+/// parameter block a later ticket binds there.
+inline constexpr u64 TRANSPARENCY_LIT_ZERO_BYTES = 1024;
+static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(GPUProbeGridParams) <= TRANSPARENCY_LIT_ZERO_BYTES &&
+                  sizeof(GPUFogParams) <= TRANSPARENCY_LIT_ZERO_BYTES,
+              "the lit fragment's dummy buffer holds every parameter block of its slots");
 
 /// Tile kernel that clears the four rows.  Final-only (an explicit imageblock sample length); constant 28 = TRANSPARENCY_FRAGMENT.
 [[nodiscard]] inline pipe::PipelineDesc transparencyClearRowsDesc() {
@@ -136,6 +145,16 @@ struct TransparencyFrameParams {
     u32 debugMode = 0;                     // static_cast<u32>(LaunchOptions::oitDebug)
     u32 corrupt   = 0;                     // LaunchOptions::debugTransparencyCorrupt, carried unfiltered
     u32 skewIterations = 0; // LaunchOptions::debugOitSkew (ticket 09b), 0 = off
+    // F16 ticket 14a: the lit fragment's lighting, filled by the lane every frame (non-owning; valid during prepareFrame only).
+    std::span<const GPULight> lights;          // the engine's list as SceneRenderer uploaded it (ECS order)
+    std::array<float, 3> camera{};             // the camera position (FrameConstants::cameraPosition xyz)
+    u32   sunIndex = 0xFFFFFFFFu;              // ShadowPasses::sunIndex() with a shadow module, else none
+    bool  physicalGI = false;                  // bit 16 of the resolve's lighting flags (VisibilityRenderer::lightingParams())
+    std::array<float, 3> environment{};        // the resolve's declared environment radiance
+    float sunAngularRadius = 0.0f;             // the resolve's sun angular radius (rad)
+    const FrameConstants* sceneConstants = nullptr; // SceneRenderer::frameConstantsData(): the record uploaded at the address below
+    u64   sceneConstantsAddress = 0;           // SceneRenderer::frameConstantsAddress()
+    u64   sceneLightsAddress    = 0;           // SceneRenderer::lightsAddress()
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -152,6 +171,14 @@ struct TransparencyFrameParams {
     p.sunIndex     = 0xFFFFFFFFu;
     return p;
 }
+
+// F16 ticket 14a: inert stubs at the red commit (the real maths arrive with the portable step).
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitMeshDesc(u32, u32 = TRANSPARENCY_BLEND) { return pipe::PipelineDesc{}; }
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitIndexedDesc(u32, u32 = TRANSPARENCY_BLEND) { return pipe::PipelineDesc{}; }
+[[nodiscard]] inline GPUTransparencyParams transparencyLitParams(GPUTransparencyParams p, const TransparencyFrameParams&, u32) {
+    return p;
+}
+[[nodiscard]] inline FrameConstants transparentFrameConstants(const FrameConstants&, u32) { return FrameConstants{}; }
 
 /// R20 presence accounting.  `update` is called once per frame, before the graph key is built.
 class TransparencyPassState {
