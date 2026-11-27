@@ -123,8 +123,8 @@ KEYS = {
     "pending:DEC-8:41": {"gate": "DEC-8", "kind": "pending", "owner": "41", "threshold": "dec8", "controls": ["attach"], "scene": None, "gated": True},
     "pending:DEC-9:41": {"gate": "DEC-9", "kind": "pending", "owner": "41", "threshold": "dec9", "controls": ["order"], "scene": None, "gated": True},
     # --- rows of 22 (activation, absence) ----------------------------------------------------------------------------------------
-    "activation-sequence": {"gate": None, "kind": "self-check", "owner": "22", "threshold": None, "controls": [], "scene": None, "gated": False},
-    "absence": {"gate": None, "kind": "absence", "owner": "22", "threshold": None, "controls": [], "scene": None, "gated": False},
+    "activation-sequence": {"gate": None, "kind": "script", "owner": "22", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_activation_gate.sh", "rig": "sequence"},
+    "absence": {"gate": None, "kind": "script", "owner": "22", "threshold": None, "controls": ["always-present"], "scene": None, "gated": True, "script": "tools/f16_absence.sh", "rig": "structural"},
     # --- temporal: the clip groups of tools/f16_clip_check.py (threshold: f13_f14_check.THRESHOLDS by import) ----------------------
     "pending:temporal:20b": {"gate": "temporal", "kind": "pending", "owner": "20b", "threshold": None, "controls": ["stale-clip"], "scene": None, "gated": True},
     "pending:temporal:26b": {"gate": "temporal", "kind": "pending", "owner": "26b", "threshold": None, "controls": ["stale-clip"], "scene": None, "gated": True},
