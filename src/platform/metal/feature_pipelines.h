@@ -93,7 +93,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// TransmissionPipelines (F15 ticket 24): the kernels that carry the transmittance of glass (the sun RT visibility with its 124-byte payload,
+// TransmissionPipelines (F15 ticket 24): the kernels that carry the transmittance of glass (the sun RT visibility with its 128-byte RtPayload,
 // the temporal moments with their RGB history) are requested in their cheap form (shadow_sun_rt_lite, shadow_temporal_scalar); a scene whose
 // feature union has a transmissive material (MATERIAL_FEATURE_TRANSMISSION) is served by the ticket-14/15 kernel, requested on first use.
 // While that pipeline is not available the cheap one serves (no coloured transmittance, counted as a fallback use): transient after

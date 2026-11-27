@@ -2,8 +2,8 @@
 
 // ---------------------------------------------------------------------------
 // F16 ticket 24 -- transmission routing (decision 07), shared by C++ and MSL (integer only).
-//   transmissive       the transmission feature bit and a valid extension group (shaders/rt_scene.metal, shadow_math.h without the
-//                      alpha clause).
+//   transmissive       the transmission feature bit and a valid extension group (shaders/rt_scene.metal and, since F16 ticket 44a,
+//                      shadow_math.h shadowCasterTransmissive).
 //   raster transport   a transmissive material that is blended (MATERIAL_FLAG_BLEND), a liquid (MATERIAL_FLAG_SCENE_THICKNESS) or
 //                      routed by --transmission raster (routeAll): out of the visibility buffer, drawn by the Transparency pass.
 //   list bits          the value of the reserved constant TRANSPARENCY (28) of the list pipelines of one frame (candidate and order

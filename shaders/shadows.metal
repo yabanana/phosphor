@@ -562,7 +562,7 @@ static float3 shadowSolarSample(float3 light,float angularRadius,float u,float v
 }
 // F15 ticket 24: one body, two kernels.  `shadow_sun_rt` (RtPayload, rt_alpha_generic) traces the transmittance of the coloured casters;
 // `shadow_sun_rt_lite` (RtPayloadLite, rt_alpha_lite) is for a scene without transmissive materials and traces the same any-hit ray with
-// the 16-byte payload (the 124-byte one alone costs 0.06 ms on Sponza D2, docs/opt-log.md): its transmittance is 1, and the spike counters stay 0.
+// the 16-byte payload (the full RtPayload alone cost 0.06 ms on Sponza D2, docs/opt-log.md): its transmittance is 1, and the spike counters stay 0.
 template<typename Payload>
 static void shadowSunRt(instance_acceleration_structure as,
     constant GPUShadowParams& p,const device GPUShadowSurface* surfaces,
