@@ -4,6 +4,7 @@
 #include "renderer/scene_store.h"
 #include "renderer/transparent_candidates.h"
 #include "renderer/transparent_order_math.h"
+#include "renderer/transparent_cap_math.h"
 
 #include <algorithm>
 #include <numeric>
@@ -95,6 +96,40 @@ MeshletListRef orderTransparentList(const TransparentOrderRef& order, std::span<
     r.total     = static_cast<u32>(r.list.size());
     r.ranges[0] = {0, r.total, TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A};
     return r;
+}
+
+TransparentAdmission transparentAdmission(std::span<const u32> triangles, u32 budget) {
+    TransparentAdmission a;
+    const u32 n = static_cast<u32>(triangles.size());
+    a.first     = n;
+    u32 suffix  = 0;
+    for (u32 k = 0; k < n; ++k) {
+        const u32 i = n - 1u - k; // from the end of the list (the nearest) to its front
+        suffix      = transparentTriangleAdd(suffix, triangles[i]);
+        if (a.first == i + 1u && transparentTriangleAdmitted(suffix, budget)) {
+            a.first          = i;
+            a.trianglesDrawn = suffix;
+        }
+    }
+    a.instancesCapped = a.first;
+    a.trianglesCapped = transparentTrianglesCapped(suffix, a.trianglesDrawn);
+    return a;
+}
+
+std::vector<u32> transparentOrderTriangles(const TransparentOrderRef& order, std::span<const GPUInstance> instances,
+                                           std::span<const GPUMeshInfo> meshes) {
+    std::vector<u32> out;
+    out.reserve(order.slots.size());
+    for (const u32 slot : order.slots) out.push_back(transparentMeshTriangles(meshes[instances[slot].meshIndex].indexCount));
+    return out;
+}
+
+TransparentOrderRef admittedTransparentOrder(const TransparentOrderRef& order, u32 first) {
+    TransparentOrderRef out = order;
+    const size_t cut        = std::min<size_t>(first, out.slots.size());
+    out.slots.erase(out.slots.begin(), out.slots.begin() + static_cast<std::ptrdiff_t>(cut));
+    out.keys.erase(out.keys.begin(), out.keys.begin() + static_cast<std::ptrdiff_t>(std::min(cut, out.keys.size())));
+    return out;
 }
 
 TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store) {

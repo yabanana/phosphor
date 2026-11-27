@@ -100,6 +100,22 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return pipe::forward::withMaterialFeatures(d, featureUnion & MATERIAL_FEATURES_ALL);
 }
 
+/// F16 ticket 12 (--debug-oit-burst; decision 03's 16-varying geometry): the transparent stream with the burst stages of
+/// shaders/transparency_burst.metal -- 09b's object stage, transparency_mesh_burst (transparency_mesh plus twelve float4 outputs)
+/// and transparency_burst_fs (09b's unlit row insertion that keeps them live) -- with 09b's meshlet limits, the accumulation output,
+/// the explicit imageblock (final-only, R20) and constant 28 = listBits | TRANSPARENCY_FRAGMENT.  Debug only: never archived.
+[[nodiscard]] inline pipe::PipelineDesc transparencyBurstMeshDesc(u32 listBits = TRANSPARENCY_BLEND) {
+    pipe::PipelineDesc d;
+    d.kind      = pipe::PipelineKind::Mesh;
+    d.label     = "Transparency burst";
+    d.functions = {"transparency_object", "transparency_mesh_burst", "transparency_burst_fs"};
+    d.mesh      = {MESHLET_OBJECT_GROUP, MESHLET_MESH_GROUP, MESHLET_PAYLOAD_BYTES, MESHLET_OBJECT_GROUP};
+    d.output(0, rg::Format::RGBA16Float);
+    d.imageblockSampleLength = OIT_SAMPLE_BYTES;
+    d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits | TRANSPARENCY_FRAGMENT);
+    return d;
+}
+
 /// F16 ticket 13b (R16, no double draw): whether the indexed overflow draw may run this frame.  A frame whose overflow skip
 /// does not run has nothing for it to draw (true); under 13a's overflow-opaque control the opaque overflow passes serve their
 /// base pipelines by design (true: OVF-1's negative control); otherwise only when the visibility overflow fallback, the
@@ -334,7 +350,9 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.sceneData.valid())
                 b.read(draw.sceneData, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh | rg::StageFragment |
                        (draw.sceneLists.valid() ? rg::StageVertex : rg::StageNone)); // F16 ticket 13b: transparency_vs
-            if (draw.frameLists.valid()) b.read(draw.frameLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
+            if (draw.frameLists.valid())
+                b.read(draw.frameLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh |
+                       (draw.sceneLists.valid() ? rg::StageVertex : rg::StageNone)); // F16 ticket 12: transparency_vs reads MB_T_ADMITTED
             if (draw.hiz.valid()) b.read(draw.hiz, rg::Usage::ShaderRead, rg::StageObject);
             // F16 ticket 13b: the indexed draw executes the F5 ICB written by "Draw build" (compute): a draw consuming
             // compute-written indirect arguments waits at the Vertex stage (CLAUDE.md F5; never Object | Mesh for an ICB).

@@ -71,6 +71,24 @@ struct TransparentOrderRef {
 [[nodiscard]] MeshletListRef orderTransparentList(const TransparentOrderRef& order, std::span<const GPUInstance> instances,
                                                  std::span<const GPUMeshInfo> meshes);
 
+/// F16 ticket 12: the counted cap of a frame's transparent list (decision 03; renderer/transparent_cap_math.h, the rules
+/// transparent_order_prefix runs).  `first`: the first admitted entry (the entries [first, n) are drawn; n when none is); the three
+/// counters as GPUTransparentCounters carries them (instancesCapped == first).
+struct TransparentAdmission {
+    u32 first = 0;
+    u32 trianglesDrawn = 0, trianglesCapped = 0, instancesCapped = 0;
+};
+
+/// The admission of a list whose entries count `triangles` (submission order: the end is the nearest) against `budget`.
+[[nodiscard]] TransparentAdmission transparentAdmission(std::span<const u32> triangles, u32 budget);
+
+/// The triangles of each entry of `order.slots`: transparentMeshTriangles(meshes[instances[slot].meshIndex].indexCount).
+[[nodiscard]] std::vector<u32> transparentOrderTriangles(const TransparentOrderRef& order, std::span<const GPUInstance> instances,
+                                                         std::span<const GPUMeshInfo> meshes);
+
+/// `order` without its entries before `first` (the admitted tail; overLimit and slotOrder kept).
+[[nodiscard]] TransparentOrderRef admittedTransparentOrder(const TransparentOrderRef& order, u32 first);
+
 /// The facts the request and enable rules read (three O(1) counts of SceneStore, ticket 06).
 struct TransparentListFacts {
     bool visibility = false, transparency = false;

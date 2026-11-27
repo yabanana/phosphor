@@ -223,10 +223,11 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
     if (!indexed || !scene_ || !indexedTable_ || !depthTest_)
         throw std::logic_error("Indexed transparent draw encoded without its pipeline, scene, table or depth state (directive R20)");
     // Ticket 02's indexed table: the slots the forward pass binds (0, 1, 2, 3, 5, 6) and the parameters (17); 8
-    // (TF_INDEXED_ADMITTED, ticket 12) stays unbound, 16 (TF_COUNTERS) is the resolve's.
+    // (TF_INDEXED_ADMITTED) is ticket 12's admission word (bound below), 16 (TF_COUNTERS) is the resolve's.
     scene_->bindIcbInputs(indexedTable_);
     indexedTable_->setAddress(paramsAddress_, TF_PARAMS);
     bindLitSlots(indexedTable_); // F16 ticket 14a: MR_FRAME (the copy), MR_LIGHTS (4) and the dummies, after the forward slots
+    mesh_->bindTransparentAdmission(indexedTable_); // F16 ticket 12: slot 8, the cap's admission words (transparency_vs)
     // Directives N9 / R10: no winding (the caller's CCW bracket) and no cull mode (Metal's default None); the depth state and
     // the region viewport are the mesh draw's (tracked: no redundant call).
     scene_->encodeIcb(enc, indexed, depthTest_, indexedTable_,

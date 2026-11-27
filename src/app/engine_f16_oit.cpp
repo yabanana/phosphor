@@ -38,6 +38,7 @@ void Engine::initF16Oit() {
         renderer_->setTransparentIcb(true);
         transparency_->setIndexedEveryFrame(true);
     }
+    if (transparency_ && options_.debugOitBurst) transparency_->setBurst(true); // F16 ticket 12: the burst pipeline replaces the lit mesh pipeline (decision 03's fixture)
     if (options_.debugImageblock == 0) return;
     // The declaration alone, compiled on the CPU before any pipeline is requested: a declaration that does not fit (N = 60: 68 B per
     // sample) is refused by the graph compiler with the four numbers, the run exits 1 before the first frame and the GPU is never asked.
@@ -170,6 +171,13 @@ void Engine::addF16TransparencyPasses() {
 
 void Engine::fillF16OitReport(BenchReport& report) const {
     if (transparency_) transparency_->fillReport(report.transparency);
+    if (mesh_) { // F16 ticket 12: the counted cap of the last completed frame that ran the list, and the frames that capped
+        const MeshRenderer::TransparentCap cap = mesh_->transparentCapLast();
+        report.transparency.trianglesLast     = cap.trianglesDrawn;
+        report.transparency.cappedTriangles   = cap.trianglesCapped;
+        report.transparency.cappedInstances   = cap.instancesCapped;
+        report.transparency.cappedFramesTotal = mesh_->transparentCappedFrames();
+    }
 }
 
 void Engine::bindF16Transparency(u32 slot) {

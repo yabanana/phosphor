@@ -2337,6 +2337,7 @@ void Engine::onSceneCounters(u32 slot) {
     if (mesh_) {
         lastMeshletCounters_ = mesh_->counters(slot);
         mesh_->consumeTransparentOrder(slot); // F16 ticket 11: transparency.unsorted_frames_total
+        mesh_->consumeTransparentCap(slot); // F16 ticket 12: transparency.triangles_last, capped_*
         if (slotMeasured_[slot]) {
             const GPUMeshletCounters& c = lastMeshletCounters_;
             MeshletSamples& ms          = meshletSamples_;

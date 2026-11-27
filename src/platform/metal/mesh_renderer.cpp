@@ -13,6 +13,7 @@
 #include "renderer/meshlet_cull_reference.h"
 #include "renderer/meshlet_layout.h"
 #include "renderer/transparent_candidates.h" // F16 ticket 08
+#include "renderer/transparent_cap_math.h" // F16 ticket 12
 #include "renderer/scene_store.h"
 #include "renderer/visibility_math.h"
 #include "rendergraph/pass_context.h"
@@ -349,6 +350,9 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     // F16 ticket 11: --debug-transparency-corrupt unsorted keeps the transparent list in slot order (OIT-5's control); only a
     // frame that runs the list carries the bit, so every other frame's parameters are unchanged.
     if (frame_.transparentList && params.transparentUnsorted) p.flags |= MESHLET_CULL_TRANSPARENT_UNSORTED;
+    // F16 ticket 12: the per-pass transparent triangle budget (decision 03: the cap minus the particle reservation), written only on a
+    // frame that runs the list, so every other frame's parameters are unchanged (read only behind kTransparency).
+    if (frame_.transparentList) p.transparentTriangleBudget = transparentTriangleBudget(particleCapacity_);
     corruptDepth_ = params.corrupt == MeshletCorruption::Depth;
     {
         const UploadRing::Slice s = context_.frameUploads().allocate(sizeof(p));

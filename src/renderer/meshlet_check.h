@@ -40,6 +40,7 @@ namespace phosphor {
 //   transparent (F16 ticket 08) with the list: the transparent list, its range, the arguments of its one draw and its
 //               counter equal buildSplitCandidatesReference; without the list: no meshlet of the frame is transparent (a
 //               blended meshlet left in the opaque list fails, decision 11)
+//               F16 ticket 12: the reference is the admitted tail of the counted cap (transparentAdmission, the frame's budget)
 //   joint gate  (F16 ticket 08) an overflow frame with the list has gate 1, both counts 0 and empty ranges
 //   counters    candidates, drawnA + frustum + cone + history (+ size) ==
 //               candidates, testedB == history rejects == B total, drawnB +
@@ -72,6 +73,9 @@ struct MeshletCheckInput {
     const GPUMeshletDrawRange* transparentRange = nullptr;
     const u32* transparentArgs = nullptr; // TRANSPARENT_ARGS_WORDS
     GPUTransparentCounters transparentCounters{};
+    // F16 ticket 12: the frame's GPUMeshletCullParams::transparentTriangleBudget (the platform readback copies it from `params` on a
+    // frame that ran the list); the default keeps a synthetic input at the whole cap.
+    u32 transparentTriangleBudget = TRANSPARENT_TRIANGLE_CAP;
     // Pyramids read back level after level (tight rows) and the final depth.
     std::span<const float> history;  // phase A's
     std::span<const float> current;  // phase B's (two-phase)

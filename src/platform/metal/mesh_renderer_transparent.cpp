@@ -13,6 +13,7 @@
 #include "renderer/transparent_candidates.h"
 #include "renderer/transparent_list.h"
 #include "renderer/transparent_order_math.h"
+#include "renderer/transparency_bindings.h"
 
 #include <algorithm>
 #include <array>
@@ -92,6 +93,7 @@ void MeshRenderer::ensureTransparentFrames() {
         swap(f.groupSums, transparentGroupSumWords(groups) * sizeof(u32), "Meshlet transparent group sums"); // + the slot total (11)
         swap(f.order, u64{slotCap_} * 2u * sizeof(u32), "Meshlet transparent order"); // F16 ticket 11: (key, slot) pairs
         swap(f.prefix, u64{slotCap_} * sizeof(u32), "Meshlet transparent prefix");    // F16 ticket 11
+        swap(f.admitted, u64{slotCap_} * sizeof(u32), "Meshlet transparent admission"); // F16 ticket 12: MB_T_ADMITTED
         if (!f.range) {
             f.range    = sharedBuffer(sizeof(GPUMeshletDrawRange), "Meshlet transparent range");
             f.args     = sharedBuffer(TRANSPARENT_ARGS_WORDS * sizeof(u32), "Meshlet transparent arguments");
@@ -119,11 +121,15 @@ void MeshRenderer::releaseTransparentFrames() {
             if (*b) m.release(*b, MemoryCategory::Scene);
             *b = nullptr;
         }
+        if (f.admitted) m.release(f.admitted, MemoryCategory::Scene); // F16 ticket 12
+        f.admitted = nullptr;
     }
     tCapacity_ = 0;
     tSlotCap_  = 0;
     tSlotEnabled_ = {};
     tOrderPending_ = {}; // F16 ticket 11: no counters to read from a released set
+    tCapPending_ = {}; // F16 ticket 12: no counters to read from a released set
+    tCapLast_ = {};    // F16 ticket 12: a bench switch reports no stale cap counters
     lastTransparentList_ = false;
     ++transparentListVersion_;
 }
@@ -160,6 +166,7 @@ void MeshRenderer::prepareTransparentList(const FrameParams& params) {
     tSlotEnabled_[params.slot] = frame_.transparentList;
     // F16 ticket 11: the frame records the transparent kernels (encodeCandidates' own condition): its counters are read once.
     tOrderPending_[params.slot] = frame_.transparentList && scene_.kernelsReady() && ready();
+    tCapPending_[params.slot] = tOrderPending_[params.slot]; // F16 ticket 12: the same recorded frames carry the cap counters
     // F16 ticket 11: every kernel final but an order kernel limited below TRANSPARENT_ORDER_THREADS threads per threadgroup keeps
     // the list off (the blended instances stay in the opaque list, counted as deferred frames above): name it, once.
     if (params.transparentList && !frame_.transparentList && !tOrderThreadsWarned_) {
@@ -190,6 +197,7 @@ void MeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc)
         throw std::logic_error("Transparent candidate list enabled without its kernels or lists");
     if (!tf.order || !tf.prefix || !kernel(kTOrderSort_) || !kernel(kTOrderPrefix_) || !kernel(kTOrderWrite_))
         throw std::logic_error("Transparent order enabled without its kernels or lists (F16 ticket 11)");
+    if (!tf.admitted) throw std::logic_error("Transparent cap enabled without its admission words (F16 ticket 12)");
     MTL4::ArgumentTable* t = tCandTable_;
     const FrameSet& f      = frames_[frame_.slot];
     const auto& sf         = scene_.buffers().frame(frame_.slot);
@@ -210,11 +218,13 @@ void MeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc)
     t->setAddress(tf.counters->gpuAddress(), MB_T_COUNTERS);
     t->setAddress(tf.order->gpuAddress(), MB_T_ORDER);   // F16 ticket 11
     t->setAddress(tf.prefix->gpuAddress(), MB_T_PREFIX); // F16 ticket 11
+    t->setAddress(tf.admitted->gpuAddress(), MB_T_ADMITTED); // F16 ticket 12
     const MTL::Size group = MTL::Size::Make(MESHLET_SCAN_GROUP, 1, 1);
     // Both counters are cleared here (the frame's first meshlet pass): fills in the same encoder, ordered before the kernels
     // by one Blit -> Dispatch barrier.
     enc->fillBuffer(f.counters, NS::Range::Make(0, sizeof(GPUMeshletCounters)), 0);
     enc->fillBuffer(tf.counters, NS::Range::Make(0, sizeof(GPUTransparentCounters)), 0);
+    enc->fillBuffer(tf.admitted, NS::Range::Make(0, tf.admitted->length()), 0); // F16 ticket 12: an unlisted slot is never admitted
     enc->barrierAfterEncoderStages(MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
     enc->setComputePipelineState(kernel(kTCandCount_));
     enc->setArgumentTable(t);
@@ -238,6 +248,7 @@ void MeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc)
     enc->setComputePipelineState(kernel(kTOrderWrite_));
     enc->dispatchThreadgroups(MTL::Size::Make(groups_, 1, 1), group);
     scene_.countCommands(22); // the base 12, the second fill, and three order dispatches with their barriers (F16 ticket 11)
+    scene_.countCommands(1); // F16 ticket 12: the admission fill
 }
 
 GPUTransparentCounters MeshRenderer::transparentCounters(u32 slot) const {
@@ -278,12 +289,31 @@ MTL::GPUAddress MeshRenderer::transparentArgsAddress() const {
     return transparentDrawReady() ? tFrames_[frame_.slot].args->gpuAddress() : 0;
 }
 
+// --- F16 ticket 12: the admission words of the counted cap, read by 13b's indexed draw (transparency_vs) -----------------
+
+void MeshRenderer::bindTransparentAdmission(MTL4::ArgumentTable* table) const {
+    const TransparentFrameSet& t = tFrames_[frame_.slot];
+    if (!table || !transparentDrawReady() || !t.admitted)
+        throw std::logic_error("Transparent admission bound without this frame's transparent list (directive R20, F16 ticket 12)");
+    table->setAddress(t.admitted->gpuAddress(), TF_INDEXED_ADMITTED);
+}
+
 // --- F16 ticket 11: the sort-limit counter of the transparent order ----------------------------------------------------
 
 void MeshRenderer::consumeTransparentOrder(u32 slot) {
     if (slot >= tOrderPending_.size() || !tOrderPending_[slot]) return;
     tOrderPending_[slot] = false;
     if (transparentCounters(slot).unsortedRegions != 0u) ++transparentUnsortedFrames_;
+}
+
+// --- F16 ticket 12: the cap counters of a completed frame ---------------------------------------------------------------
+
+void MeshRenderer::consumeTransparentCap(u32 slot) {
+    if (slot >= tCapPending_.size() || !tCapPending_[slot]) return;
+    tCapPending_[slot] = false;
+    const GPUTransparentCounters c = transparentCounters(slot);
+    tCapLast_ = TransparentCap{c.trianglesDrawn, c.trianglesCapped, c.instancesCapped};
+    if (c.instancesCapped != 0u) ++transparentCappedFrames_;
 }
 
 } // namespace phosphor

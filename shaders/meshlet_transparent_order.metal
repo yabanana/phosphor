@@ -18,22 +18,48 @@
 // (1, 1024), write (groupCount, 1024), each after a Dispatch -> Dispatch barrier.  Every loop has a hard bound: the network
 // log2(TRANSPARENT_SORT_MAX) x log2(TRANSPARENT_SORT_MAX) steps, the loads two per thread, the prefix ceil(slotCount /
 // 1024) chunks, a slot's meshlets MESHLET_MAX_PER_MESH.
+//
+// F16 ticket 12 (decision 03, renderer/transparent_cap_math.h): transparent_order_prefix first runs the counted cap -- the
+// inclusive suffix sum of the entries' triangles from the end of the list (the nearest) to its front, in chunks of 1024 read
+// backwards with a running saturated carry; an entry is admitted iff its suffix <= GPUMeshletCullParams::transparentTriangleBudget
+// (a contiguous tail; MB_T_ADMITTED[slot] = 1 or 0 for every listed slot, every frame, overflow frames included) -- then ticket
+// 11's prefix over the admitted entries only, the three cap counters and, on a frame that does not overflow, the transparent
+// range and the arguments of its one draw over the admitted meshlets; transparent_order_write writes only admitted entries.
+// The cap's loop runs ceil(slotCount / 1024) chunks; the SIMD-group scan log2(32) steps.
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
 #include "renderer/transparent_candidates.h"
 #include "renderer/transparent_order_math.h"
+#include "renderer/transparent_cap_math.h" // F16 ticket 12
 #include "pipeline/forward_variants.generated.metal.h" // kTransparency (function constant 28)
 using namespace metal;
 using namespace phosphor;
 static_assert(MB_PARAMS == 0 && MB_INSTANCES == 1 && MB_MESHES == 2 && MB_GROUP_SUMS == 5 && MB_GATE == 9 &&
                   MB_T_CANDIDATES == 16 && MB_T_COUNTERS == 17 && MB_T_ORDER == 18 && MB_T_PREFIX == 19,
               "slots (attribute slots are literals)");
+static_assert(MB_T_RANGE == 14 && MB_T_ARGS == 15 && MB_T_ADMITTED == 20, "F16 ticket 12: slots (attribute slots are literals)");
 static_assert(TRANSPARENT_ORDER_THREADS == 1024 && TRANSPARENT_SORT_MAX == 2048, "kernels written for these sizes");
 
 // The slot count of the pairs: the scan's total, never above the slot count of the frame.
 static uint orderedSlots(constant GPUMeshletCullParams& p, const device uint* groupSums) {
     return min(groupSums[transparentSlotTotalIndex(p.groupCount)], p.slotCount);
+}
+
+// F16 ticket 12: the inclusive prefix of `v` over the SIMD-group's lanes 0..lane with saturating additions (Hillis-Steele,
+// log2(32) = 5 steps; every lane of the SIMD-group calls it).
+static uint simdSaturatedInclusive(uint v, uint lane) {
+    for (ushort d = 1; d < 32; d <<= 1) {
+        const uint o = simd_shuffle_up(v, d);
+        if (lane >= uint(d)) v = transparentTriangleAdd(v, o);
+    }
+    return v;
+}
+
+// F16 ticket 12: the triangles of entry i of the list (its slot's whole mesh).
+static uint entryTriangles(const device GPUInstance* instances, const device GPUMeshInfo* meshes, const device uint* order,
+                           uint i) {
+    return transparentMeshTriangles(meshes[instances[order[2u * i + 1u]].meshIndex].indexCount);
 }
 
 kernel void transparent_order_sort(constant GPUMeshletCullParams& p [[buffer(0)]],
@@ -77,19 +103,65 @@ kernel void transparent_order_prefix(constant GPUMeshletCullParams& p [[buffer(0
                                      const device GPUMeshInfo* meshes [[buffer(2)]],
                                      const device uint* groupSums [[buffer(5)]], const device uint* order [[buffer(18)]],
                                      device uint* prefix [[buffer(19)]], uint tid [[thread_position_in_threadgroup]],
-                                     uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+                                     uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]],
+                                     const device uint* gate [[buffer(9)]], // F16 ticket 12: the joint overflow gate
+                                     device GPUMeshletDrawRange* tRange [[buffer(14)]], device uint* tArgs [[buffer(15)]],
+                                     device GPUTransparentCounters* tCounters [[buffer(17)]],
+                                     device uint* admitted [[buffer(20)]]) {
     if ((kTransparency & TRANSPARENCY_BLEND) == 0u) return;
     threadgroup uint part[32];
     threadgroup uint carry[1];
     threadgroup uint chunk[1];
+    threadgroup uint first[1]; // F16 ticket 12: the first admitted entry (n when none is)
+    threadgroup uint drawn[1]; // F16 ticket 12: the admitted triangles (the first admitted entry's suffix)
     const uint n = orderedSlots(p, groupSums);
+    // F16 ticket 12, the cap: round `seen` covers the entries n - 1 - (seen + tid), the list read from its end.
+    if (tid == 0u) {
+        carry[0] = 0u;
+        first[0] = n;
+        drawn[0] = 0u;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint seen = 0u; seen < n; seen += TRANSPARENT_ORDER_THREADS) {
+        const uint r = seen + tid;
+        const uint e = r < n ? n - 1u - r : 0u;
+        const uint t = r < n ? entryTriangles(instances, meshes, order, e) : 0u;
+        const uint mine = simdSaturatedInclusive(t, lane);
+        if (lane == 31u) part[sg] = mine;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (sg == 0u) {
+            const uint s = simdSaturatedInclusive(part[lane], lane);
+            const uint before = simd_shuffle_up(s, ushort(1));
+            if (lane == 31u) chunk[0] = s;
+            part[lane] = lane == 0u ? 0u : before;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        const uint suffix = transparentTriangleAdd(carry[0], transparentTriangleAdd(part[sg], mine));
+        const bool keep = r < n && transparentTriangleAdmitted(suffix, p.transparentTriangleBudget);
+        if (r < n) admitted[order[2u * e + 1u]] = keep ? 1u : 0u;
+        // The admitted entry whose predecessor is not admitted (or entry 0) is the first: one thread at most.
+        if (keep && (e == 0u || !transparentTriangleAdmitted(
+                                    transparentTriangleAdd(suffix, entryTriangles(instances, meshes, order, e - 1u)),
+                                    p.transparentTriangleBudget))) {
+            first[0] = e;
+            drawn[0] = suffix;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (tid == 0u) carry[0] = transparentTriangleAdd(carry[0], chunk[0]);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    const uint firstAdmitted = first[0];
+    const uint triangleTotal = carry[0];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    // Ticket 11's prefix; F16 ticket 12: the entries before the first admitted one weigh 0 (the admitted tail starts at 0).
     if (tid == 0u) carry[0] = 0u;
     threadgroup_barrier(mem_flags::mem_threadgroup);
     for (uint base = 0u; base < n; base += TRANSPARENT_ORDER_THREADS) {
         const uint i = base + tid;
         const uint v = i < n ? transparentSlotWeight(meshes[instances[order[2u * i + 1u]].meshIndex].meshletCount) : 0u;
-        const uint excl = simd_prefix_exclusive_sum(v);
-        if (lane == 31u) part[sg] = excl + v;
+        const uint w = i >= firstAdmitted ? v : 0u; // F16 ticket 12
+        const uint excl = simd_prefix_exclusive_sum(w);
+        if (lane == 31u) part[sg] = excl + w;
         threadgroup_barrier(mem_flags::mem_threadgroup);
         if (sg == 0u) {
             const uint s = part[lane];
@@ -103,6 +175,24 @@ kernel void transparent_order_prefix(constant GPUMeshletCullParams& p [[buffer(0
         if (tid == 0u) carry[0] += chunk[0];
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
+    // F16 ticket 12: the cap counters every frame; on a frame that does not overflow, the transparent range and the arguments
+    // of its one draw over the admitted meshlets (meshlet_tcand_scan wrote them over every transparent meshlet).
+    if (tid == 0u) {
+        tCounters->trianglesDrawn  = drawn[0];
+        tCounters->trianglesCapped = transparentTrianglesCapped(triangleTotal, drawn[0]);
+        tCounters->instancesCapped = firstAdmitted;
+        if (gate[0] == 0u) {
+            const uint tCount = carry[0];
+            tRange[0] = GPUMeshletDrawRange{0u, tCount, TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A};
+            tArgs[0] = candidateObjectGroups(tCount);
+            tArgs[1] = 1u;
+            tArgs[2] = 1u;
+            tArgs[TRANSPARENT_ARGS_DIRECT + 0u] = candidateDirectGridX(tCount);
+            tArgs[TRANSPARENT_ARGS_DIRECT + 1u] = candidateDirectGridY(tCount);
+            tArgs[TRANSPARENT_ARGS_DIRECT + 2u] = 1u;
+            tCounters->candidates = tCount;
+        }
+    }
 }
 
 kernel void transparent_order_write(constant GPUMeshletCullParams& p [[buffer(0)]],
@@ -111,10 +201,12 @@ kernel void transparent_order_write(constant GPUMeshletCullParams& p [[buffer(0)
                                     const device uint* groupSums [[buffer(5)]], const device uint* gate [[buffer(9)]],
                                     device GPUMeshletCandidate* tCandidates [[buffer(16)]],
                                     const device uint* order [[buffer(18)]], const device uint* prefix [[buffer(19)]],
-                                    uint tid [[thread_position_in_grid]]) {
+                                    uint tid [[thread_position_in_grid]],
+                                    const device uint* admitted [[buffer(20)]]) { // F16 ticket 12: MB_T_ADMITTED
     if ((kTransparency & TRANSPARENCY_BLEND) == 0u) return;
     if (tid >= orderedSlots(p, groupSums) || gate[0] != 0u) return;
     const uint slot = order[2u * tid + 1u];
+    if (admitted[slot] == 0u) return; // F16 ticket 12: an entry the cap skipped writes nothing
     const device GPUMeshInfo& mesh = meshes[instances[slot].meshIndex];
     const uint w = transparentSlotWeight(mesh.meshletCount);
     const uint first = mesh.meshletOffset;

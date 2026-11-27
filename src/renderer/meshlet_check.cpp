@@ -204,7 +204,12 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     // above TRANSPARENT_SORT_MAX slots and with MESHLET_CULL_TRANSPARENT_UNSORTED (renderer/transparent_order_math.h).
     const TransparentOrderRef order =
         in.transparentList ? transparentOrderReference(split.transparent, in.instances, in.meshes, p) : TransparentOrderRef{};
-    const MeshletListRef ordered = in.transparentList ? orderTransparentList(order, in.instances, in.meshes) : MeshletListRef{};
+    // F16 ticket 12: the counted cap draws only the admitted tail of that order (decision 03, renderer/transparent_cap_math.h).
+    const TransparentAdmission admission =
+        in.transparentList ? transparentAdmission(transparentOrderTriangles(order, in.instances, in.meshes), in.transparentTriangleBudget)
+                           : TransparentAdmission{};
+    const MeshletListRef ordered =
+        in.transparentList ? orderTransparentList(admittedTransparentOrder(order, admission.first), in.instances, in.meshes) : MeshletListRef{};
     if (!in.transparentList && split.transparent.total != 0)
         fail.add("transparent", std::to_string(split.transparent.total) +
                                     " blended meshlets in the opaque list (the transparent list did not run)");
