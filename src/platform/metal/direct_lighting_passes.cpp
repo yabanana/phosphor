@@ -363,9 +363,9 @@ bool DirectLightingPasses::emptyLocalLighting() const { return impl_->emptyLocal
 rg::BufferRef DirectLightingPasses::lobeGuideRef() const { return impl_->lobeGuideRef; }
 bool DirectLightingPasses::lobeGuideValid() const { return impl_->guideValid; }
 // F16 ticket 13a: the skip twin of the indexed overflow material receivers pipeline.
-void DirectLightingPasses::requestTransparentOverflow(bool loading) { requestOverflowSkip(impl_->overflowSkip, impl_->p, impl_->receiver, loading); }
+void DirectLightingPasses::requestTransparentOverflow(bool loading, u32 listBits) { impl_->overflowSkip.setListBits(listBits); requestOverflowSkip(impl_->overflowSkip, impl_->p, impl_->receiver, loading); }
 bool DirectLightingPasses::transparentOverflowReady() const { return overflowSkipReadyIn(impl_->overflowSkip, impl_->p); }
-void DirectLightingPasses::setTransparentOverflowSkip(bool skip, bool control, bool wanted) { impl_->overflowSkip.setFrame(skip, control, wanted); }
+void DirectLightingPasses::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { impl_->overflowSkip.setListBits(listBits); impl_->overflowSkip.setFrame(skip, control, wanted); }
 bool DirectLightingPasses::transparentOverflowServed() const { return impl_->overflowSkip.served(); }
 rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
 void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }

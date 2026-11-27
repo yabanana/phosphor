@@ -129,11 +129,13 @@ class VisibilityRenderer {
     [[nodiscard]] rg::TextureRef motion() const { return outputs_[4]; }
     // F16 ticket 13a: the skip twin of the "Visibility overflow fallback" pipeline (transparent instances are not rasterised by this pass).
     /// Arms the twin request of whatever this pass serves; `loading` also requests and waits for the twin of the base fallback pipeline (scene load).
-    void requestTransparentOverflow(bool loading);
+    /// `listBits`: the frame's transparentListBits (ticket 24).
+    void requestTransparentOverflow(bool loading, u32 listBits);
     /// False until the twin of the last served pipeline is final (true under the overflow-opaque control).
     [[nodiscard]] bool transparentOverflowReady() const;
     /// Before prepareFrame: the skip runs this frame, the control is active, the scene still declares or holds a blended material (false disarms).
-    void setTransparentOverflowSkip(bool skip, bool control, bool wanted);
+    /// `listBits`: the frame's transparentListBits (ticket 24).
+    void setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits);
     /// The last prepareFrame chose the twin.
     [[nodiscard]] bool transparentOverflowServed() const;
 

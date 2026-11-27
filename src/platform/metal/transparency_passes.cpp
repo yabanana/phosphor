@@ -67,12 +67,21 @@ void TransparencyPasses::requestAll(bool loading) {
         for (MTL::Buffer*& b : counters_)
             b = context_.memory().newBuffer(static_cast<u64>(OIT_COUNTER_WORDS) * sizeof(u32),
                                             MTL::ResourceStorageModeShared, MemoryCategory::Other, "Transparency counters");
-        const std::vector<pipe::PipelineDesc> list = transparencyRequestList();
+        const std::vector<pipe::PipelineDesc> list = transparencyRequestList(listBits_); // F16 ticket 24: the frame's list bits
         for (const pipe::PipelineDesc& d : list) handles_.push_back(pipelines_.request(d, loading));
     }
     if (loading) {
         for (const pipe::PipelineHandle h : handles_) pipelines_.waitReady(h);
     }
+}
+
+void TransparencyPasses::setListBits(u32 bits) {
+    if (bits == 0u || bits == listBits_) return;
+    listBits_ = bits;
+    if (handles_.size() > TRANSPARENCY_UNLIT_PIPELINE)
+        handles_[TRANSPARENCY_UNLIT_PIPELINE] = pipelines_.request(transparencyUnlitMeshDesc(bits));
+    if (handles_.size() > TRANSPARENCY_INDEXED_PIPELINE)
+        handles_[TRANSPARENCY_INDEXED_PIPELINE] = pipelines_.request(transparencyIndexedDesc(bits));
 }
 
 bool TransparencyPasses::passReady() const {

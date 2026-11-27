@@ -449,6 +449,7 @@ std::string supportToJson(const std::vector<MaterialSupportReport>& materials,
         e["approximation"] = f.approximation;
         e["source"]        = f.source;
         e["label"]         = inputLabelName(f.label);
+        if (!f.transport.empty()) e["transport"] = f.transport; // F16 ticket 24: omitted when empty (review m15)
         return e;
     };
     auto countsJson = [](const LevelCounts& c) {
@@ -501,6 +502,22 @@ std::string supportToJson(const std::vector<MaterialSupportReport>& materials,
         root["systems"] = std::move(systems);
     }
     return root.dump(2);
+}
+
+std::vector<MaterialSupportReport> withTransmissionTransport(const std::vector<MaterialSupportReport>& reports, std::span<const u8> routed,
+                                                             const std::string& unrouted, const MaterialSupportTable& table) {
+    std::vector<MaterialSupportReport> out = reports;
+    const std::string transmission = featureName(MaterialFeature::Transmission);
+    for (size_t i = 0; i < out.size(); ++i) {
+        if (!out[i].valid()) continue;
+        const bool isRouted = i < routed.size() && routed[i] != 0;
+        for (FeatureSupport& f : out[i].features) {
+            if (f.feature != transmission) continue;
+            f.transport = isRouted ? "raster" : unrouted;
+            if (isRouted) f.approximation = table.rasterTransport.approximation;
+        }
+    }
+    return out;
 }
 
 } // namespace phosphor

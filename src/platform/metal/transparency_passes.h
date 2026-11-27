@@ -42,6 +42,13 @@ public:
     /// every call waits for the handles (a compute request never waits by itself; a failed compile returns and passReady stays false).
     void requestAll(bool loading);
 
+    /// F16 ticket 24: the frame's list bits (transparentListBits), set by the lane before every requestAll.  Before the first request
+    /// it is stored (requestAll requests the list with it); afterwards a change requests the unlit and indexed draws of the new value
+    /// and replaces their handles in place (drawReady and the encoders read those handles: a non-final new draw skips the draw, counted,
+    /// R20).  0 is ignored (the module draws nothing that frame).
+    void setListBits(u32 bits);
+    [[nodiscard]] u32 listBits() const { return listBits_; }
+
     /// The three base pipelines are final and have objects, and both tables exist.
     [[nodiscard]] bool passReady() const;
 
@@ -99,6 +106,7 @@ private:
     MTL4::ArgumentTable*               indexedTable_ = nullptr;    // F16 ticket 13b: "Transparency indexed arguments"
     bool                               indexedEveryFrame_ = false; // F16 ticket 13b (directive S7)
     bool                               indexedOverflowAllowed_ = true; // F16 ticket 13b (R16): set every frame by the lane
+    u32                                listBits_ = TRANSPARENCY_BLEND; // F16 ticket 24
 };
 
 } // namespace phosphor

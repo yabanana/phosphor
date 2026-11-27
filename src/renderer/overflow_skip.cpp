@@ -8,7 +8,7 @@
 
 namespace phosphor {
 
-std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& base) {
+std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& base, u32 listBits) {
     if (base.kind != pipe::PipelineKind::Render) return std::nullopt;
     const std::string& vertex = base.functions[0];
     const char* twinVertex    = nullptr;
@@ -24,11 +24,11 @@ std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& bas
     for (u32 i = 0; i < twin.constantCount; ++i) {
         if (twin.constants[i].index == pipe::forward::gen::kTransparencyConstantIndex) {
             twin.constants[i].type = pipe::ConstantType::UInt;
-            twin.constants[i].bits = TRANSPARENT_LIST_BITS;
+            twin.constants[i].bits = listBits;
             found                  = true;
         }
     }
-    if (!found) twin.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, TRANSPARENT_LIST_BITS);
+    if (!found) twin.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits);
     return twin;
 }
 
@@ -76,16 +76,17 @@ MeshletCheckResult withOverflowSkipCheck(MeshletCheckResult r, const OverflowSki
 }
 
 pipe::PipelineHandle OverflowSkipPipelines::twinOf(OverflowSkipCache& cache, pipe::PipelineHandle base) {
-    const auto known = twins_.find(base);
+    const u64 key = (u64{listBits_} << 32) | u64{base};
+    const auto known = twins_.find(key);
     if (known != twins_.end()) return known->second;
     const pipe::PipelineDesc desc = cache.descriptor(base);
-    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(desc);
+    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(desc, listBits_);
     if (!twin && !unknownWarned_) {
         LOG_WARN("%s: no overflow-skip twin for the vertex stage %s", pass_, desc.functions[0].c_str());
         unknownWarned_ = true;
     }
     const pipe::PipelineHandle handle = twin ? cache.request(*twin) : pipe::INVALID_PIPELINE;
-    twins_.emplace(base, handle);
+    twins_.emplace(key, handle);
     return handle;
 }
 

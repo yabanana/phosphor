@@ -4,20 +4,25 @@
 #include "core/log.h"
 #include "core/launch_options_f16.h"
 #include "diagnostics/bench_report.h"
+#include "platform/metal/acceleration_structures.h"
 #include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/linear_capture.h"
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/opaque_pyramid.h"
 #include "platform/metal/particle_passes.h"
 #include "platform/metal/visibility_renderer.h"
+#include "renderer/gpu_scene.h"
 #include "renderer/guide_capture.h"
+#include "renderer/material_support.h"
 #include "renderer/opaque_depth_copy_rules.h"
+#include "renderer/scene_store.h"
 #include "rendergraph/render_graph.h"
 
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace phosphor {
 
@@ -37,8 +42,8 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     depthCopy_->setConsumers(consumers);
     depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, opaqueDepthCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
     if (opaquePyramid_) {
-        // Ticket 23: --debug-opaque-pyramid requests the pyramid; 24 ORs its routed raster-transport instances here.
-        opaquePyramid_->setRequested(options_.debugOpaquePyramid);
+        // Ticket 23: --debug-opaque-pyramid requests the pyramid; ticket 24: so does a routed raster-transport instance (read by 26).
+        opaquePyramid_->setRequested(options_.debugOpaquePyramid || (store_ && store_->rasterTransportInstances() > 0u));
         opaquePyramid_->prepareFrame(renderWidth, renderHeight, options_.debugOpaquePyramidCorrupt);
     }
 }
@@ -105,6 +110,19 @@ void Engine::fillF16GlassReport(BenchReport& report) const {
     report.transparency.pyramidHeight                  = opaquePyramid_ ? opaquePyramid_->height() : 0;
     report.transparency.pyramidBytes                   = opaquePyramid_ ? opaquePyramid_->bytes() : 0;
     report.transparency.pyramidDeferredFramesTotal     = opaquePyramid_ ? opaquePyramid_->deferredFrames() : 0;
+    // F16 ticket 24: the routed counts (report object of 03) and the transport of every transmissive material in the materials JSON
+    // (written by the report before this call only when a valid support report exists).
+    report.transparency.rasterTransportMaterials = store_ ? store_->rasterTransportMaterials() : 0;
+    report.transparency.rasterTransportInstances = store_ ? store_->rasterTransportInstances() : 0;
+    if (!report.materialsJson.empty() && store_) {
+        const std::vector<MaterialSupportReport>& support = gpuScene_->materialSupport();
+        std::vector<u8> routed(support.size(), u8{0});
+        for (size_t i = 0; i < support.size(); ++i) routed[i] = store_->routedToRasterTransport(static_cast<u32>(i)) ? u8{1} : u8{0};
+        const bool rtActive = rt_ && rt_->active();
+        report.materialsJson = supportToJson(withTransmissionTransport(support, routed, transmissionTransportName(
+                                                 effectiveTransmission(TransmissionTransport::Auto, rtActive))),
+                                             gpuScene_->assetUnknownExtensions());
+    }
 }
 
 } // namespace phosphor

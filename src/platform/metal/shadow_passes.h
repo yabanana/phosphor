@@ -55,11 +55,13 @@ public:
     [[nodiscard]] CacheState cacheState(u32 view) const;
     // F16 ticket 13a: the skip twin of the "Indexed overflow receiver prepass" pipeline (transparent instances are not rasterised by this pass).
     /// Arms the twin request of whatever this pass serves; `loading` also requests and waits for the twin of the base receiver pipeline (scene load).
-    void requestTransparentOverflow(bool loading);
+    /// `listBits`: the frame's transparentListBits (ticket 24).
+    void requestTransparentOverflow(bool loading, u32 listBits);
     /// False until the twin of the last served pipeline is final (true under the overflow-opaque control).
     [[nodiscard]] bool transparentOverflowReady() const;
     /// Before prepareFrame: the skip runs this frame, the control is active, the scene still declares or holds a blended material (false disarms).
-    void setTransparentOverflowSkip(bool skip, bool control, bool wanted);
+    /// `listBits`: the frame's transparentListBits (ticket 24).
+    void setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits);
     /// The last prepareFrame chose the twin.
     [[nodiscard]] bool transparentOverflowServed() const;
     /// F16 ticket 18a (R7 hook of ticket 22's readiness set): no RT sun kernel exists (no --shadows rt), or the last prepareFrame requested no

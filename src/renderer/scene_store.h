@@ -137,6 +137,12 @@ public:
     /// follow the gate state at build.  The setting is kept across clear() and rebuilds; this stores the state only.
     void setBlendGate(bool open);
 
+    /// F16 (ticket 24): transmission routing.  `enabled` (visibility path and --transparency on) makes the store count raster-transport
+    /// instances (renderer/transmission_route.h rasterTransportMaterial on the APPLIED mirror record); `routeAll` is --transmission raster
+    /// with the route on (the effective Raster transport).  A setting like the BLEND gate: kept across clear() and rebuilds; set it before
+    /// the build (the counts follow every later instance and material write).  Default: disabled (every count 0).
+    void setTransmissionRouting(bool enabled, bool routeAll);
+
     // --- Mirror (slot space; what the GPU buffers must hold) -------------------
     [[nodiscard]] std::span<const GPUInstance>      instances() const;  // slotCapacity()
     [[nodiscard]] std::span<const GPUMaterial>      materials() const;
@@ -178,6 +184,16 @@ public:
     [[nodiscard]] u32 heldBlendMaterialCount() const;
     /// F16 (ticket 06): valid instance slots that reference a held material (computed on demand).
     [[nodiscard]] u32 heldBlendInstanceCount() const;
+    /// F16 (ticket 24): valid instance slots whose material is a raster-transport material (0 while routing is disabled).  THE presence
+    /// fact of the routed path (list, Transparency pass, pyramid).
+    [[nodiscard]] u32 rasterTransportInstances() const;
+    /// F16 (ticket 24): raster-transport materials referenced by at least one valid instance slot (library or entity materials).
+    [[nodiscard]] u32 rasterTransportMaterials() const;
+    /// F16 (ticket 24): material `index` of the mirror is a raster-transport material now (false while routing is disabled or beyond
+    /// the mirror); referenced or not (the support report lists unreferenced library materials too).
+    [[nodiscard]] bool routedToRasterTransport(u32 index) const;
+    /// F16 (ticket 24): routing is enabled and routes every transmissive material (--transmission raster).
+    [[nodiscard]] bool transmissionRouteAll() const;
     /// F15.1: OR of the feature bits (MaterialFeature bit values, unshifted) of
     /// the live materials; 0 for a scene without features (Sponza, benches).
     [[nodiscard]] u32 featureUnion() const;

@@ -3,6 +3,7 @@
 #include "core/types.h"
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_cull_reference.h"
+#include "renderer/transparent_candidates.h"
 
 #include <span>
 #include <string>
@@ -66,6 +67,7 @@ struct MeshletCheckInput {
     u32 gate = 0;
     // F16 ticket 08: the frame ran the transparent kernels; the readback of their lists.
     bool transparentList = false;
+    u32 transparencyBits = TRANSPARENT_LIST_BITS; // F16 ticket 24: the list bits the frame ran with
     std::span<const GPUMeshletCandidate> transparentCandidates; // capacity
     const GPUMeshletDrawRange* transparentRange = nullptr;
     const u32* transparentArgs = nullptr; // TRANSPARENT_ARGS_WORDS

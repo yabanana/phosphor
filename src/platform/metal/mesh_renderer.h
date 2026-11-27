@@ -181,6 +181,12 @@ public:
     /// Requests the three kernels (constant 28) and allocates the lists; nothing unless the visibility path.  With `loading` the
     /// call waits for the final pipelines (the scene load); idempotent, also called at run time for a late blended material.
     void requestTransparentKernels(bool loading);
+    /// F16 ticket 24: re-requests the six list kernels (08's three, 11's three) with the frame's list bits after
+    /// requestTransparentKernels; a no-op before the first request, for 0 and for the value already requested (requests are cached
+    /// per descriptor: a value seen before costs six lookups).  With `loading` it waits for them (the scene load).
+    void retargetTransparentKernels(u32 listBits, bool loading);
+    /// F16 ticket 24: the list bits the frame slot's kernels ran with (the self-check reference).
+    [[nodiscard]] u32 transparentSlotBits(u32 slot) const { return tSlotBits_[slot]; }
     /// The three kernels are final, runnable with 1024 threads, and their table exists.
     [[nodiscard]] bool transparentKernelsReady() const;
     /// This frame runs the transparent kernels (FrameParams::transparentList and transparentKernelsReady()).
@@ -302,6 +308,8 @@ private:
     MTL4::ArgumentTable* tCandTable_ = nullptr;
     std::array<TransparentFrameSet, METAL_FRAMES_IN_FLIGHT> tFrames_{};
     std::array<bool, METAL_FRAMES_IN_FLIGHT> tSlotEnabled_{};
+    u32 tKernelBits_ = TRANSPARENCY_BLEND; // F16 ticket 24: the bits of kTCand*_ / kTOrder*_
+    std::array<u32, METAL_FRAMES_IN_FLIGHT> tSlotBits_{}; // F16 ticket 24
     u64 tCapacity_ = 0;
     u32 tSlotCap_ = 0;
     u64 transparentListVersion_ = 0, transparentAllocations_ = 0, transparentDeferredFrames_ = 0;

@@ -869,7 +869,7 @@ TEST_CASE("F16 13a S5: the drawn list loses exactly the blended entries, order k
         bits0Equal   = bits0Equal && bits0 == today;
         listEqual    = listEqual && list == expected;
         countMatches = countMatches && today.size() - list.size() == blendedEntries;
-        rasterEqual  = rasterEqual && raster == today; // 24 extends TRANSPARENT_LIST_BITS and then updates this line through its own brief
+        rasterEqual  = rasterEqual && raster == today; // F16 ticket 24: TRANSPARENT_LIST_BITS stays 1 (the frame's bits come from transparentListBits); no material here is transmissive, so bit 1 alone keeps every slot
         removedTotal += blendedEntries;
     }
     CHECK(bits0Equal);

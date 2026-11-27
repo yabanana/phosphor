@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
+#include "renderer/transmission_route.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 
@@ -186,6 +187,12 @@ struct SceneStore::Impl {
     std::vector<u32> materialUses_;
     std::vector<u8>  heldBlend_;
     bool blendGateOpen_ = true;
+    // F16 (ticket 24): routing settings (kept across clear(), like the gate) and the counts of the APPLIED records.
+    bool routingEnabled_ = false, routeAll_ = false;
+    u32 rtInstances_ = 0, rtMaterials_ = 0;
+    [[nodiscard]] bool routed(const GPUMaterial& m) const {
+        return routingEnabled_ && rasterTransportMaterial(m.flags, m.extensionIndex, routeAll_);
+    }
     u32 depthCount_[SCENE_MAX_LEVELS] = {};
     u64 csrRebuilds_ = 0;
     u64 structureVersion_ = 0;
@@ -354,10 +361,12 @@ struct SceneStore::Impl {
     void addUse(u32 m) {
         ++materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) ++blendedInstances_;
+        if (routed(materials_[m])) { ++rtInstances_; if (materialUses_[m] == 1u) ++rtMaterials_; } // F16 (ticket 24)
     }
     void removeUse(u32 m) {
         --materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) --blendedInstances_;
+        if (routed(materials_[m])) { --rtInstances_; if (materialUses_[m] == 0u) --rtMaterials_; } // F16 (ticket 24)
     }
 
     void setMaterial(u32 idx, const GPUMaterial& in) {
@@ -377,6 +386,10 @@ struct SceneStore::Impl {
         if ((cur.flags ^ gm.flags) & MATERIAL_FLAG_BLEND) {
             if (gm.flags & MATERIAL_FLAG_BLEND) { ++blendCount_; blendedInstances_ += materialUses_[idx]; }
             else                                { --blendCount_; blendedInstances_ -= materialUses_[idx]; }
+        }
+        if (routed(cur) != routed(gm) && materialUses_[idx] > 0u) { // F16 (ticket 24): the routed count follows the applied record
+            if (routed(gm)) { rtInstances_ += materialUses_[idx]; ++rtMaterials_; }
+            else            { rtInstances_ -= materialUses_[idx]; --rtMaterials_; }
         }
         if (isEmissive(cur)) --emissiveCount_;
         if (isEmissive(gm)) ++emissiveCount_;
@@ -876,6 +889,7 @@ struct SceneStore::Impl {
         matHigh_ = matCap_ = 0;
         liveCount_ = emissiveCount_ = 0;
         blendCount_ = blendedInstances_ = heldCount_ = 0; // blendGateOpen_ is a setting: kept
+        rtInstances_ = rtMaterials_ = 0; // F16 (ticket 24): the routing settings are kept
         materialUses_.clear(); heldBlend_.clear();
         std::memset(depthCount_, 0, sizeof(depthCount_));
         built_ = false;
@@ -1475,6 +1489,19 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (blendedInstances != blendedInstances_) return "blended instance count differs";
         if (uses != materialUses_) return "material use count differs";
         if (held != heldCount_) return "held blend count differs";
+        // F16 (ticket 24): the raster-transport counts, by brute force over the valid slots.
+        u32 rtInstances = 0, rtMaterials = 0;
+        std::vector<u8> rtSeen(materials_.size(), 0);
+        for (const GPUInstance& gi : instances_) {
+            if (!(gi.flags & INSTANCE_FLAG_VALID) || !routed(materials_[gi.materialIndex])) continue;
+            ++rtInstances;
+            if (rtSeen[gi.materialIndex] == 0) {
+                rtSeen[gi.materialIndex] = 1;
+                ++rtMaterials;
+            }
+        }
+        if (rtInstances != rtInstances_) return "raster-transport instance count differs";
+        if (rtMaterials != rtMaterials_) return "raster-transport material count differs";
     }
     // F15.1: free and unowned extension groups are zero; the feature counters match the mirror.
     {
@@ -1580,6 +1607,16 @@ u32 SceneStore::heldBlendInstanceCount() const {
         if (impl_->heldBlend_[i]) n += impl_->materialUses_[i];
     return n;
 }
+void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
+    impl_->routingEnabled_ = enabled;
+    impl_->routeAll_       = routeAll;
+}
+u32 SceneStore::rasterTransportInstances() const { return impl_->rtInstances_; }
+u32 SceneStore::rasterTransportMaterials() const { return impl_->rtMaterials_; }
+bool SceneStore::routedToRasterTransport(u32 index) const {
+    return index < impl_->materials_.size() && impl_->routed(impl_->materials_[index]);
+}
+bool SceneStore::transmissionRouteAll() const { return impl_->routingEnabled_ && impl_->routeAll_; }
 bool SceneStore::textureTransformInUse() const { return impl_->ttCount_ > 0; }
 bool SceneStore::vertexColorInUse() const { return impl_->vertexColors_; }
 u32 SceneStore::featureUnion() const {
