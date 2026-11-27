@@ -1071,7 +1071,7 @@ std::vector<std::string> shaderViolations(const std::string& source) {
 TEST_CASE("F16 37: the decal kernels contain no floating-point type, no division, no library call and one bounded loop") {
     const std::string source = readSource("shaders/decals.metal");
     const std::string code = stripNonCode(source);
-    CHECK(wordCount(code, "kernel") == 2);
+    CHECK(wordCount(code, "kernel") == 3); // F16 ticket 41: decal_rows_resolve
     CHECK(code.find("kernel void decal_rects(") != std::string::npos);
     CHECK(code.find("kernel void decal_tile_mask(") != std::string::npos);
     CHECK(shaderViolations(source).empty());

@@ -30,12 +30,15 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <random>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1126,4 +1129,172 @@ TEST_CASE("F16 41 T14: the launcher accepts every command of the runner side") {
     LaunchOptions o;
     std::string error;
     CHECK_FALSE(parseArgs(frozenCommand("decal-order-o7", 'R', "hdr", {}), o, error));
+}
+
+// ---- T15: source scans ------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string readSource(const std::string& relative) {
+    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
+    REQUIRE(in.good());
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// Removes `//` and `/* */` comments, string and character literals and preprocessor lines (with their backslash continuations).
+// Newlines are kept.  (The stripper of tests/test_decal_mask.cpp.)
+std::string stripNonCode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool lineStart = true;
+    size_t i = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+            lineStart = false;
+            if (c == '#') {
+                while (i < s.size() && s[i] != '\n') {
+                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
+                    ++i;
+                }
+                continue;
+            }
+        }
+        if (c == '\n') {
+            out += c;
+            lineStart = true;
+            ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
+                if (s[i] == '\n') out += '\n';
+                ++i;
+            }
+            i += 2;
+            out += ' ';
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            while (i < s.size() && s[i] != c) {
+                if (s[i] == '\\') ++i;
+                ++i;
+            }
+            ++i;
+            out += ' ';
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+size_t wordCount(const std::string& code, const std::string& word) {
+    size_t n = 0;
+    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
+        if (at > 0 && isIdentChar(code[at - 1])) continue;
+        const size_t end = at + word.size();
+        if (end < code.size() && isIdentChar(code[end])) continue;
+        ++n;
+    }
+    return n;
+}
+
+size_t countOf(const std::string& text, const std::string& needle) {
+    size_t n = 0;
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
+    return n;
+}
+
+// 37's rule for decals.metal: no floating-point type or library call, no division, no unbounded loop, exactly one `for`.
+std::vector<std::string> shaderViolations(const std::string& source) {
+    const std::string code = stripNonCode(source);
+    std::vector<std::string> found;
+    if (code.find('/') != std::string::npos) found.push_back("operator /");
+    for (const char* word : {"float", "half", "double", "fma", "sqrt", "precise", "fast", "exp", "exp2", "log", "pow", "sin", "cos", "floor",
+                             "ceil", "round", "fract", "mix", "normalize", "length", "dot", "abs", "fabs", "while", "do"})
+        if (wordCount(code, word) != 0) found.push_back(word);
+    if (wordCount(code, "for") != 1) found.push_back("for count");
+    return found;
+}
+
+// The text between the braces that follow `header` (balanced), empty when `header` is absent.
+std::string bodyAfter(const std::string& code, const std::string& header) {
+    const size_t at = code.find(header);
+    if (at == std::string::npos) return {};
+    const size_t open = code.find('{', at);
+    if (open == std::string::npos) return {};
+    int depth = 0;
+    for (size_t i = open; i < code.size(); ++i) {
+        if (code[i] == '{') ++depth;
+        if (code[i] == '}' && --depth == 0) return code.substr(open + 1, i - open - 1);
+    }
+    return {};
+}
+
+// The line of `text` that holds `needle` (the first one), empty when there is none.
+std::string lineHolding(const std::string& text, const std::string& needle) {
+    const size_t at = text.find(needle);
+    if (at == std::string::npos) return {};
+    const size_t begin = text.rfind('\n', at);
+    const size_t end = text.find('\n', at);
+    return text.substr(begin == std::string::npos ? 0 : begin + 1, (end == std::string::npos ? text.size() : end) - (begin == std::string::npos ? 0 : begin + 1));
+}
+
+// T15 (a): the kernel file.
+std::vector<std::string> rowsKernelProblems(const std::string& source) {
+    const std::string code = stripNonCode(source);
+    std::vector<std::string> problems;
+    if (wordCount(code, "kernel") != 3) problems.emplace_back("kernel count");
+    if (countOf(code, "kernel void decal_rows_resolve(") != 1) problems.emplace_back("kernel decal_rows_resolve");
+    const std::string body = bodyAfter(code, "kernel void decal_rows_resolve(");
+    if (countOf(body, "decalResolveRow(") != 1) problems.emplace_back("decalResolveRow");
+    if (countOf(body, "DECAL_COUNTER_ROWS_REJECTED") != 1) problems.emplace_back("DECAL_COUNTER_ROWS_REJECTED");
+    if (countOf(body, "DECAL_FLAG_ATTACHED") != 1) problems.emplace_back("DECAL_FLAG_ATTACHED");
+    for (const std::string& v : shaderViolations(source)) problems.push_back("37: " + v);
+    return problems;
+}
+
+// T15 (b): the hook.
+std::vector<std::string> hookSlotProblems(const std::string& source) {
+    const std::string code = stripNonCode(source);
+    std::vector<std::string> problems;
+    if (countOf(code, "decalSlotMask(") != 1) problems.emplace_back("decalSlotMask count");
+    const std::string maskLine = lineHolding(code, "decalMaskAt(");
+    if (maskLine.find("decalSlotMask(") == std::string::npos) problems.emplace_back("decalMaskAt line");
+    if (countOf(code, "DECAL_FRAME_FLAG_SLOT_TEST") != 1) problems.emplace_back("DECAL_FRAME_FLAG_SLOT_TEST count");
+    return problems;
+}
+
+std::string replacedOnce(std::string text, const std::string& from, const std::string& to) {
+    const size_t at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, from.size(), to);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("F16 41 T15a: decals.metal holds three kernels and the rows kernel is the specified one") {
+    const std::string source = readSource("shaders/decals.metal");
+    CHECK(rowsKernelProblems(source).empty());
+    // Canaries.
+    CHECK_FALSE(rowsKernelProblems(replacedOnce(source, "    if (i >= count) return;\n    const GPUDecal row", "    for (;;) {}\n    if (i >= count) return;\n    const GPUDecal row")).empty());
+    CHECK_FALSE(rowsKernelProblems(replacedOnce(source, "r.rejected != 0u) atomic_fetch_add_explicit(&counters[DECAL_COUNTER_ROWS_REJECTED]",
+                                                "r.rejected != 0u) atomic_fetch_add_explicit(&counters[1]"))
+                    .empty());
+    CHECK_FALSE(rowsKernelProblems(replacedOnce(source, "kernel void decal_rows_resolve(", "kernel void decal_rows_other(")).empty());
+}
+
+TEST_CASE("F16 41 T15b: the hook filters the mask through decalSlotMask behind the frame flag") {
+    const std::string source = readSource("shaders/decal_hook.h");
+    CHECK(hookSlotProblems(source).empty());
+    // Canary: the statement of the base (no slot mask).
+    const std::string base = "static uint applyDecalParameters() {\n    const DecalMaskPair mask = decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y);\n}\n";
+    CHECK_FALSE(hookSlotProblems(base).empty());
 }
