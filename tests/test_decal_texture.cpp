@@ -971,8 +971,8 @@ std::string joined(const std::vector<std::string>& lines) {
     return out;
 }
 
-size_t linesEqual(const std::vector<std::string>& lines, const std::string& wanted) {
-    return static_cast<size_t>(std::count(lines.begin(), lines.end(), wanted));
+size_t linesEqual(const std::vector<std::string>& lines, std::string_view wanted) {
+    return static_cast<size_t>(std::count_if(lines.begin(), lines.end(), [&](const std::string& l) { return std::string_view(l) == wanted; }));
 }
 
 // (a) the problems of a decal_hook.h text.
@@ -988,8 +988,8 @@ std::vector<std::string> hookTextureProblems(const std::string& text) {
     return found;
 }
 
-const std::string kSamplerLine = "constexpr sampler kDecalSampler(filter::linear, mip_filter::linear, address::clamp_to_edge);";
-const std::string kSampleLine = "const float4 t = table[index].tex.sample(kDecalSampler, float2(uv.u, uv.v), gradient2d(float2(dx.u, dx.v), float2(dy.u, dy.v)));";
+constexpr std::string_view kSamplerLine = "constexpr sampler kDecalSampler(filter::linear, mip_filter::linear, address::clamp_to_edge);";
+constexpr std::string_view kSampleLine = "const float4 t = table[index].tex.sample(kDecalSampler, float2(uv.u, uv.v), gradient2d(float2(dx.u, dx.v), float2(dy.u, dy.v)));";
 
 // (b) the problems of a decal_texture.h text.
 std::vector<std::string> textureFileProblems(const std::string& text) {
@@ -1134,7 +1134,7 @@ TEST_CASE("F16 39 T10: the debug bits reach constant 29 of the guides-kernel twi
 
 namespace {
 
-const std::vector<std::string> kQuadBlock = {
+constexpr auto kQuadBlock = std::to_array<std::string_view>({
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 39: --debug-decals-corrupt quad-derivatives (DECALS bit 9, test only): 2x2-quad UV differences",
     "if ((kDecals & DECALS_DEBUG_QUAD_DERIVATIVES) != 0u && frame.decalFrame != nullptr) {",
     "const device GPUDecalFrame& qf = frame.decalFrame[0];",
@@ -1160,7 +1160,7 @@ const std::vector<std::string> kQuadBlock = {
     "output[index] = guide;",
     "}",
     "}",
-    "#endif"};
+    "#endif"});
 
 std::vector<std::string> trimmedLines(const std::string& text) {
     std::vector<std::string> out;
@@ -1211,7 +1211,7 @@ std::vector<std::string> blockMovedTo(const std::vector<std::string>& lines, siz
     return out;
 }
 
-const std::string kSetBitsLine = "pipe::forward::setDecalDebugBits(quadDerivatives ? DECALS_DEBUG_QUAD_DERIVATIVES : 0u);";
+constexpr std::string_view kSetBitsLine = "pipe::forward::setDecalDebugBits(quadDerivatives ? DECALS_DEBUG_QUAD_DERIVATIVES : 0u);";
 
 // (e) the setDecalDebugBits line once, inside Engine::initF16Decals, after the early return.
 bool lanePlacementOk(const std::string& text) {
@@ -1227,7 +1227,7 @@ bool lanePlacementOk(const std::string& text) {
             break;
         }
     if (early == lines.size()) return false;
-    const size_t at = static_cast<size_t>(std::find(lines.begin(), lines.end(), kSetBitsLine) - lines.begin());
+    const size_t at = static_cast<size_t>(std::find(lines.begin(), lines.end(), std::string(kSetBitsLine)) - lines.begin());
     return at > early && at < end;
 }
 
@@ -1257,7 +1257,7 @@ TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after
     const std::string lane = readSource("src/app/engine_f16_decals.cpp");
     CHECK(lanePlacementOk(lane));
     const std::vector<std::string> laneLines = trimmedLines(lane);
-    const size_t setAt = static_cast<size_t>(std::find(laneLines.begin(), laneLines.end(), kSetBitsLine) - laneLines.begin());
+    const size_t setAt = static_cast<size_t>(std::find(laneLines.begin(), laneLines.end(), std::string(kSetBitsLine)) - laneLines.begin());
     size_t early = laneLines.size();
     for (size_t i = 0; i < laneLines.size() && early == laneLines.size(); ++i)
         if (laneLines[i].find("options_.adaptiveShading) return;") != std::string::npos) early = i;
@@ -1265,7 +1265,7 @@ TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after
     REQUIRE(early < laneLines.size());
     std::vector<std::string> before = laneLines;
     before.erase(before.begin() + static_cast<std::ptrdiff_t>(setAt));
-    before.insert(before.begin() + static_cast<std::ptrdiff_t>(early), kSetBitsLine);
+    before.insert(before.begin() + static_cast<std::ptrdiff_t>(early), std::string(kSetBitsLine));
     CHECK_FALSE(lanePlacementOk(joinLines(before)));
 }
 
