@@ -1,22 +1,30 @@
-# Brief 18b report - status: blocked (step 2, T4)
+# Brief 18b report - status: written (ready script GREEN at 3b8b48eb2a)
 
-## Steps
-- Step 0: the five base SHA-256 values and the two `rg` anchors match the brief (shadows.metal 6f469e06..., shadow_cache.metal a8a8eebe..., shadow_math.h 83879b47..., shadow_passes.cpp b52d7a40..., shadow_passes.h a697674d...; `SHADOW_CORRUPT_BLEND_DEPTH = 5u` at gpu_types.h:870; `blendedCastersRequested` at rt_blend_rules.h:15).
-- Step 1 (red) c8ed736f: tests/f16/18b.cmake, tests/test_csm_blend.cpp (T1, T2, T5), inert stubs in shadow_math.h. `f16_ticket_ready.py 18b --red` recorded 1 failing test (phosphor_tests). Failures: `CHECK( shadowCasterCoverage(flags) )` false for flags 16 (and 17, 8208, 4294967295); `CHECK( shadowCoverageActivates(MATERIAL_FLAG_BLEND, 0.25f) )` false; `CHECK( shadowCorruption(0u, true, 7u) == 5u )` gives 0 == 5 (T5's 0-instead-of-5 was not inspected separately).
-- Step 2 (portable), in this WIP commit: item 1 written into shadow_math.h, SHA-256 38064b31b0a485aeddc3ef1874c2ef0d958dcb56b498878c87f5ff52ac669b4b (equals the brief). T1, T2 and T5 green. T4 written; 19 of 20 assertions pass.
+## Steps and commits
+- Step 0: five base SHA-256 and the two `rg` anchors match the brief; no anchor moved.
+- Step 1 red, c8ed736f: tests/f16/18b.cmake, tests/test_csm_blend.cpp (T1, T2, T5), inert stubs in shadow_math.h. `--red` recorded 1 failing test (phosphor_tests). Messages: `CHECK( shadowCasterCoverage(flags) )` false (flags 16, 17, 8208, 4294967295); `CHECK( shadowCoverageActivates(MATERIAL_FLAG_BLEND, 0.25f) )` false; `CHECK( shadowCorruption(0u, true, 7u) == 5u )` gives 0 == 5.
+- WIP (blocked) 0b04203a: item 1 and T4, with the T4 refusal that amendment A1 later replaced.
+- Step 2 d5f57931: T4's third refusal now the ghost CSM form of `blend-ghost` with `--shadows off` and caster-opaque (amendment A1; it printed `requires --shadows rt|csm`, no other message). Item 1 SHA-256 38064b31...9b4b = brief. T1, T2, T4, T5 green (the T4 case: 20 assertions).
+- Step 3 5fae6e99: items 2, 3 (SHA-256 shadows.metal e91555ad...0be8, shadow_cache.metal 7be08b10...8fc7, both = brief), T3 (a) and (b) (21 assertions green); `--target phosphor` built; `ctest -R f16_18b`: both MSL tests passed.
+- Step 4 3b8b48eb: items 4, 5 and T3 (c). SHA-256 shadow_passes.cpp 88255d20...81bc, shadow_passes.h 51552fb1...912a, shadow_math.h 38064b31...9b4b: all = brief. `--target phosphor` built; the only shadow_passes warning is the base one (unused `f`, now :588). `-tc="F16 18b*,F16 18a*,*shadow*"`: 42 cases, 2631 assertions, all passed.
+- Step 5: `f16_ticket_ready.py 18b` printed: lint, tidy, build release, build asan, ctest release, ctest asan, shaders (`tools/syntax_check_macos.sh`), `f16_ticket_ready 18b: GREEN at 3b8b48eb2a`.
 
-## Blocker (brief and code disagree)
-T4's refusal "the f15 CSM form with `--shadows off` and caster-opaque (contains `requires --shadows rt|csm`)" cannot pass as written. The f15 CSM form carries `--debug-lighting 1`, and the launcher refuses `--shadows off` there first with `--debug-lighting requires F10-F12 lighting`, so the message about `requires --shadows rt|csm` never appears. The command is refused, but for another reason. Accepted commands of the section all pass (plain, caster-opaque, `--shadow-cache on`, `--force-family apple9`, `--debug-async-compute`, `--debug-graph-transients`, with and without the control; the ghost CSM forms), and the other two refusals pass. To fix it without weakening the test, the brief would have to name a form that reaches the `requires --shadows rt|csm` check (for example the ghost CSM form with `--shadows off`, or the f15 form with `--debug-lighting` also removed). I did not choose one.
+## Numbers
+T5 counts 5 / 4 / 0 / 0 (activation), 5 / 4 / 1 / 0 (coverage caster), 0 for the control, held 5 / 4 / 1 / 0: all as typed.
 
-Also: `expectRefused` has an added `CAPTURE(error)` (diagnostic, harmless).
+## Deviations
+- T4's third refusal per amendment A1.
+- `CAPTURE(error)` added to `expectRefused` (diagnostic only).
+- Rule breach: while waiting for the first build I read its log with `tail`/`cat`. After that I did not.
+- Gates 18B-BASE-AIR / 18B-OTHER-AIR etc. are the orchestrator's; I did not run them.
 
-## Rule breaches
-- While waiting for the first build I read its log with `tail` and `cat` (the brief forbids filling a wait with reads).
+## Not sure
+Nothing at file:line level. Only the anchors-by-text of items 2-4 were used; no moved anchor to report.
 
-## Not done
-Steps 3-5: items 2, 3, 4, 5, 6's MSL tests (the cmake with the MSL tests is already in place), T3, the ready run. The shader and host files are untouched; there is no ready run.
+## Frozen for brief 18b1
+Implemented as the brief's "Frozen" section: `shadowCasterCoverage(u32)`, `shadowCoverageActivates(u32, float)`, `shadowCorruption(u32, bool, u32)` in `src/renderer/shadow_math.h`; `ShadowPasses::coverageMapReady()`; GPU `shadowCoverageCaster`, `shadowCoverageDraw`, `shadowCoverageLn`, `cacheCoverageCaster` with 7 + 4 `// 18B-BRANCH` lines; `SHADOW_CORRUPT_BLEND_DEPTH` is the CSM value of `--debug-transparency-corrupt caster-opaque`. No new log line, report field or option. T4 accepts every frozen command form.
 
 ## Needs the GPU
-Item 9 of the brief, unchanged (nothing was run on the GPU).
+SHD-2 on `coverage-shadow-panes-sun@csm` and with `--shadow-cache on`, and the `caster-opaque` control; the alpha-1 pane's region (T = 1e-6 against the truth's 0); the blend-ghost CSM acceptance (0 ULP against `blend-ghost-none`, R7) and its `caster-opaque` control; the forced-Apple9 run (indexed caster stages: R14), async-compute and graph-transients runs; the `--transparency off` corpus identity (a) and (b) and its ClearCoatTest control; the 4 F15 `transmissive-shadow-*@csm` keys unchanged; that the transmit pipelines compile and serve a blended caster under `--pipeline-sync` (no fallback draw); the colour twins with a blended caster; validation layers, `GPU allocations` 0; the identity battery (`visual_check` x4, `f16_exact.sh` 5 PFM, the 8 transmissive-shadow keys, `archive_check`), the D2 band; 22's activation toggle with `--rt off --shadows csm`; R1's CSM cost A/B.
 
 The runner side (f15 key, CSM ring, f16 keys) is brief 18b1; every device gate is the orchestrator's.
