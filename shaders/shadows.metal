@@ -151,6 +151,20 @@ static bool shadowTransmitCaster(constant GPUShadowParams& p,const device GPUMat
     const device GPUMaterial& m=materials[materialIndex];
     return shadowCasterTransmissive(m.flags,m.extensionIndex,m.alphaCutoff);
 }
+// F16 ticket 18b (decision 10): a blended caster (MATERIAL_FLAG_BLEND, shadowCasterCoverage) is never in the CSM depth maps, also while the
+// transmittance map is inactive (it then casts no CSM shadow); while the map is active it draws its coverage ln(1 - a) into it
+// (shadowCoverageLn).  The SHD-2 control SHADOW_CORRUPT_BLEND_DEPTH (--debug-transparency-corrupt caster-opaque) restores the F15 rule.
+// Reached only from the lines marked 18B-BRANCH: without them this module compiles to its F15 IR (gate 18B-BASE-AIR).
+static bool shadowCoverageCaster(constant GPUShadowParams& p,const device GPUMaterial* materials,uint materialIndex) {
+    return p.corruption!=SHADOW_CORRUPT_BLEND_DEPTH && materialIndex<p.materialCount && shadowCasterCoverage(materials[materialIndex].flags);
+}
+// F16 ticket 18b: the transmit stages also draw a blended caster of the cascade while the map is active (the validity tests of the depth
+// stages: cascade bit, valid, casting, the draw's mesh; then shadowCoverageCaster).
+static bool shadowCoverageDraw(constant GPUShadowParams& p,const device uint* casterFlags,uint slot,const device GPUInstance& i,
+                               const device GPUMaterial* materials) {
+    return (p.flags&SHADOW_FLAG_TRANSMITTANCE_MAP) && (casterFlags[slot]&(1u<<p.cascadeIndex)) && (i.flags&INSTANCE_FLAG_VALID) &&
+           (i.flags&2u) && i.meshIndex==p.pad && i.meshIndex<p.meshCount && shadowCoverageCaster(p,materials,i.materialIndex);
+}
 vertex ShadowDepthOut shadow_depth_vertex(uint vertexId [[vertex_id]],uint instanceID [[instance_id]],
     constant GPUShadowParams& p [[buffer(1)]],const device GPUInstance* instances [[buffer(3)]],
     const device GPUVertex* vertices [[buffer(6)]],const device uint* casterFlags [[buffer(14)]],
@@ -162,6 +176,7 @@ vertex ShadowDepthOut shadow_depth_vertex(uint vertexId [[vertex_id]],uint insta
     if(!(casterFlags[slot]&(1u<<p.cascadeIndex)) || i.materialIndex>=p.materialCount ||
         !(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&2u) || i.meshIndex!=p.pad ||
         shadowTransmitCaster(p,materials,i.materialIndex)) return invalid;
+    if(shadowCoverageCaster(p,materials,i.materialIndex)) return invalid; // 18B-BRANCH
     return shadowDepthVertex(vertices[vertexId],i,p); // host passes mesh vertexOffset as baseVertex
 }
 
@@ -182,6 +197,7 @@ using ShadowDepthMesh=metal::mesh<ShadowDepthOut,void,MESHLET_MESH_GROUP,MESHLET
         valid=(i.flags&INSTANCE_FLAG_VALID) && (i.flags&2u) && i.meshIndex==p.pad &&
               i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && (casterFlags[slot]&(1u<<p.cascadeIndex)) &&
               !shadowTransmitCaster(p,materials,i.materialIndex);
+        valid=valid&&!shadowCoverageCaster(p,materials,i.materialIndex); // 18B-BRANCH
         if(valid) {
             const device GPUMeshInfo& mesh=meshes[i.meshIndex];
             valid=meshlet>=mesh.meshletOffset && meshlet-mesh.meshletOffset<mesh.meshletCount;
@@ -232,6 +248,7 @@ vertex ShadowDepthOutVC shadow_depth_vertex_vc(uint vertexId [[vertex_id]],uint 
     if(!(casterFlags[slot]&(1u<<p.cascadeIndex)) || i.materialIndex>=p.materialCount ||
         !(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&2u) || i.meshIndex!=p.pad ||
         shadowTransmitCaster(p,materials,i.materialIndex)) return invalid;
+    if(shadowCoverageCaster(p,materials,i.materialIndex)) return invalid; // 18B-BRANCH
     return shadowVC(shadowDepthVertex(vertices[vertexId],i,p),p.vertexColors[vertexId]); // host passes mesh vertexOffset as baseVertex
 }
 [[mesh]] void shadow_depth_mesh_vc(ShadowDepthMeshVC out,uint tid [[thread_index_in_threadgroup]],
@@ -248,6 +265,7 @@ vertex ShadowDepthOutVC shadow_depth_vertex_vc(uint vertexId [[vertex_id]],uint 
         valid=(i.flags&INSTANCE_FLAG_VALID) && (i.flags&2u) && i.meshIndex==p.pad &&
               i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && (casterFlags[slot]&(1u<<p.cascadeIndex)) &&
               !shadowTransmitCaster(p,materials,i.materialIndex);
+        valid=valid&&!shadowCoverageCaster(p,materials,i.materialIndex); // 18B-BRANCH
         if(valid) {
             const device GPUMeshInfo& mesh=meshes[i.meshIndex];
             valid=meshlet>=mesh.meshletOffset && meshlet-mesh.meshletOffset<mesh.meshletCount;
@@ -304,6 +322,7 @@ vertex ShadowTransmitOut shadow_transmit_vertex(uint vertexId [[vertex_id]],uint
     ShadowTransmitOut invalid{}; invalid.position=float4(2,2,0,1);
     if(slot>=p.slotCount || p.cascadeIndex>=4) return invalid;
     const device GPUInstance& i=instances[slot];
+    if(shadowCoverageDraw(p,casterFlags,slot,i,materials)) return shadowTransmitVertexOut(vertices[vertexId],i,p); // 18B-BRANCH
     if(!(casterFlags[slot]&(1u<<p.cascadeIndex)) || i.materialIndex>=p.materialCount ||
         !(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&2u) || i.meshIndex!=p.pad ||
         !shadowTransmitCaster(p,materials,i.materialIndex)) return invalid;
@@ -324,6 +343,7 @@ using ShadowTransmitMesh=metal::mesh<ShadowTransmitOut,void,MESHLET_MESH_GROUP,M
         valid=(i.flags&INSTANCE_FLAG_VALID) && (i.flags&2u) && i.meshIndex==p.pad &&
               i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && (casterFlags[slot]&(1u<<p.cascadeIndex)) &&
               shadowTransmitCaster(p,materials,i.materialIndex);
+        valid=valid||shadowCoverageDraw(p,casterFlags,slot,i,materials); // 18B-BRANCH
         if(valid) {
             const device GPUMeshInfo& mesh=meshes[i.meshIndex];
             valid=meshlet>=mesh.meshletOffset && meshlet-mesh.meshletOffset<mesh.meshletCount;
@@ -341,10 +361,25 @@ using ShadowTransmitMesh=metal::mesh<ShadowTransmitOut,void,MESHLET_MESH_GROUP,M
         out.set_index(3u*tid,triangles[base]); out.set_index(3u*tid+1u,triangles[base+1u]); out.set_index(3u*tid+2u,triangles[base+2u]);
     }
 }
+// F16 ticket 18b (decision 10): the transmittance-map entry of a blended caster's fragment: ln(1 - a) in the three channels (grey: no Fresnel,
+// no tint, no medium, both faces alike) and its depth in alpha (the map's maximum keeps the nearest layer).  a = base alpha x base-colour
+// texture alpha (level 0, the slot's transform) x the layer coverage: the alpha arithmetic of shadow_depth_fragment without the cutoff, the
+// raster form of rtCoverageAlpha (shaders/rt_intersections.metal) at level 0 and without COLOR_0 (support id
+// csm_coverage_of_blended_casters_ignores_color0_alpha, ticket 03).  a <= 0 adds nothing (the neutral element of the sum and of the maximum;
+// a NaN too as intended, not guaranteed under fast maths, as rtBlendHit); a >= 1 leaves T = 1e-6 (the floor of the logarithm).
+static float4 shadowCoverageLn(const device GPUMaterial& m,const device GPUMaterial* materials,const device RtTextureHandle* textures,
+                               const device GPUMaterialExtRecord* extensions,ShadowTransmitOut in) {
+    float alpha=m.baseColor[3];
+    if(m.baseColorTex!=INVALID_TEXTURE_INDEX) alpha*=float(half(textures[m.baseColorTex].tex.sample(kRtAlphaSampler,texXfSlotUv(extensions,m.flags,m.textureTransformIndex,TT_SLOT_BASE_COLOR,in.uv),level(0)).a));
+    alpha*=layerCoverage<RtTextureHandle,LayerAlphaLevel0>(m,materials,textures,in.uv,float2(0.0f),float2(0.0f),extensions); // F15.4 (ticket 23)
+    if(!(alpha>0.0f)) return float4(0.0f);
+    return float4(float3(log(max(1.0f-alpha,1e-6f))),in.position.z);
+}
 fragment float4 shadow_transmit_fragment(ShadowTransmitOut in [[stage_in]],bool frontFacing [[front_facing]],
     constant GPUShadowParams& p [[buffer(1)]],const device GPUMaterial* materials [[buffer(16)]],
     const device RtTextureHandle* textures [[buffer(17)]],const device GPUMaterialExtRecord* extensions [[buffer(22)]]) {
     const device GPUMaterial& m=materials[in.material];
+    if(p.corruption!=SHADOW_CORRUPT_BLEND_DEPTH && shadowCasterCoverage(m.flags)) return shadowCoverageLn(m,materials,textures,extensions,in); // 18B-BRANCH
     float3 n=cross(dfdx(in.world),dfdy(in.world));
     const float len2=dot(n,n);
     if(!(len2>1e-30f)) return float4(0); // a degenerate triangle: the neutral element of the sum and of the maximum

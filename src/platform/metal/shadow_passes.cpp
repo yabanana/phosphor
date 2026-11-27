@@ -109,6 +109,7 @@ struct ShadowPasses::Impl {
     bool hasTransmissive=false, dummyTransmitZeroed=false, hasFeatureCasters=false; // F15.1 (ticket 16): a caster with a material extension record exists
     // F15 ticket 24: kernels[Sun] is the lite RT pipeline; sunServed is what the scene's feature union selects (full while it has transmission).
     TransmissionPipelines transmitPipes; pipe::PipelineHandle sunServed{},temporalServed{}; bool temporalGlass=false; bool coverageSun=false; // F16 ticket 18a: the last prepare served the full sun kernel or requested no blended caster
+    bool coverageMap=false; // F16 ticket 18b: the last prepare requested no blended caster on the cascaded path, or both transmittance-map pipelines were final
     std::array<rg::BufferRef,4> tileRefs{},expectedRefs{};
     rg::BufferRef classificationRef{};
     Impl(MetalContext& context,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,
@@ -257,6 +258,7 @@ struct ShadowPasses::Impl {
         }
         casterBounds.clear();changedBounds.clear();
         bool transmissive=false,featured=false;const auto materials=store.materials();
+        bool blended=false; // F16 ticket 18b: a casting instance whose material has MATERIAL_FLAG_BLEND applied and a positive base alpha (shadowCoverageActivates: its coverage needs the map)
         for(u32 slot=0;slot<count;++slot) {
             const auto& instance=instances[slot];const bool casts=(instance.flags&INSTANCE_FLAG_VALID) && (instance.flags&2u) && instance.meshIndex<geometry.size();
             if(casts && !featured && instance.materialIndex<materials.size())featured=materials[instance.materialIndex].extensionIndex!=MATERIAL_EXTENSION_INVALID;
@@ -264,6 +266,7 @@ struct ShadowPasses::Impl {
                 const auto& material=materials[instance.materialIndex];
                 transmissive=shadowCasterTransmissive(material.flags,material.extensionIndex,material.alphaCutoff);
             }
+            if(casts && !blended && instance.materialIndex<materials.size())blended=shadowCoverageActivates(materials[instance.materialIndex].flags,materials[instance.materialIndex].baseColor[3]); // F16 ticket 18b
             const bool isStatic=casts && (instance.flags&4u) && !movingSlots[slot] && store.nodes()[slot].depth==0;
             staticClasses[slot]=isStatic?1u:0u;
             ShadowBounds bounds{};
@@ -286,8 +289,9 @@ struct ShadowPasses::Impl {
         // are then absent from the graph (no empty encoders, no cost) and the graph is rebuilt when the answer changes.  F15 closure (ticket 15):
         // also with the static cache: the map is never cached (transmissive casters draw into it every frame) and the cache composes the opaque
         // casters only, so the static depth is invalidated (material revision) when the answer changes.
+        // F16 ticket 18b: also while an applied blended caster of positive base alpha exists (decision 10: coverage 1 - a in the map; a blended caster is never in the depth maps).
         hasFeatureCasters=featured;
-        bool wantTransmissive=transmissive && settings.mode==ShadowTechnique::Cascaded;
+        bool wantTransmissive=(transmissive||blended) && settings.mode==ShadowTechnique::Cascaded; // F16 ticket 18b: or an applied blended caster
         if(wantTransmissive){requestTransmitPipelines();wantTransmissive=transmitReady()&&(pipelines.isFinal(transmitMesh)||pipelines.available(transmitMesh));} // until both are visible the glass casters stay opaque (the flag and the passes follow hasTransmissive)
         if(wantTransmissive!=hasTransmissive){hasTransmissive=wantTransmissive;++graphVersion;++materialRevision;}
         // Update every view's tile revisions against its last projection, so
@@ -395,7 +399,14 @@ struct ShadowPasses::Impl {
         std::memcpy(params.lightDirection,glm::value_ptr(toward),12);params.lightDirection[3]=settings.sunAngularRadius;
         ShadowCamera camera;camera.inverseViewProjection=glm::inverse(glm::make_mat4(f.unjitteredVP));camera.position=glm::make_vec3(f.constants.cameraPosition);
         camera.forward=-glm::vec3(glm::inverse(glm::make_mat4(f.constants.view))[2]);camera.nearPlane=f.nearPlane;
+        // F16 ticket 18b (ticket 22's readiness set): on the cascaded path the transmittance-map pipelines are requested as soon as instances
+        // request a blended caster (applied or held by the blend gate), so a held BLEND edit is applied only once the map can draw it.
+        const bool transparencyEffective=options.visibility&&options.transparency;
+        const bool coverageRequested=settings.mode==ShadowTechnique::Cascaded&&
+            blendedCastersRequested(transparencyEffective,store.blendedInstanceCount(),transparencyEffective?store.heldBlendInstanceCount():0u);
+        if(coverageRequested)requestTransmitPipelines();
         fullCasterBounds(store,f);
+        coverageMap=!coverageRequested||(pipelines.isFinal(transmitIndexed)&&pipelines.isFinal(transmitMesh)); // F16 ticket 18b: final pipelines only (directive R20)
         const auto cascades=makeShadowCascades(camera,toward,settings,casterBounds);std::copy(cascades.begin(),cascades.end(),params.cascades);
         params.width=f.width;params.height=f.height;params.slotCount=store.slotCapacity();params.meshCount=geometry.size();
         params.candidateCapacity=mesh.capacity();params.materialCount=store.materials().size();params.frameIndex=f.index;
@@ -409,7 +420,7 @@ struct ShadowPasses::Impl {
         params.temporalNormalThreshold=settings.temporalNormalThreshold;params.temporalPositionThreshold=settings.temporalPositionThreshold;
         params.contactDistance=settings.contactDistance;params.contactThickness=settings.contactThickness;params.contactStrength=settings.contactStrength;params.contactSteps=settings.contactSteps;
         params.depthBiasWorld=settings.depthBiasWorld;params.normalBiasWorld=settings.normalBiasWorld;params.maxTraceDistance=1e6f;
-        params.corruption=options.debugLightingCorrupt<=4?options.debugLightingCorrupt:0;paramsAddress=lighting::upload(c,params);
+        params.corruption=shadowCorruption(options.debugLightingCorrupt,settings.mode==ShadowTechnique::Cascaded,options.debugTransparencyCorrupt);paramsAddress=lighting::upload(c,params); // F16 ticket 18b: + the SHD-2 control
         auto& slot=slots[f.slot];
         if(settings.mode==ShadowTechnique::Cascaded) {
             prepareCasterDraws(slot,store);
@@ -689,6 +700,7 @@ bool ShadowPasses::transparentOverflowReady()const{return overflowSkipReadyIn(im
 void ShadowPasses::setTransparentOverflowSkip(bool skip,bool control,bool wanted,u32 listBits){impl_->overflowSkip.setListBits(listBits);impl_->overflowSkip.setFrame(skip,control,wanted);}
 bool ShadowPasses::transparentOverflowServed()const{return impl_->overflowSkip.served();}
 bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
+bool ShadowPasses::coverageMapReady()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||impl_->coverageMap;} // F16 ticket 18b
 GPUShadowCounters ShadowPasses::counters(u32 slot)const{return *static_cast<const GPUShadowCounters*>(impl_->slots.at(slot).counters->contents());}
 ShadowPasses::CacheState ShadowPasses::cacheState(u32 viewID)const {
     CacheState state{};state.enabled=impl_->settings.staticCache;state.updateBudget=impl_->settings.cacheUpdateBudget;

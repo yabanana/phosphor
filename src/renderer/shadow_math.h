@@ -78,6 +78,21 @@ SHADOW_FN bool shadowCasterTransmissive(u32 materialFlags, u32 extensionIndex, f
     return (materialFlags & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u &&
            extensionIndex != MATERIAL_EXTENSION_INVALID && !(alphaCutoff > 0.0f);
 }
+/// F16 ticket 18b (decision 10): a blended caster (MATERIAL_FLAG_BLEND, glTF alphaMode BLEND) casts its coverage 1 - a into the CSM
+/// transmittance map and is never in the CSM depth maps (shaders/shadows.metal, shaders/shadow_cache.metal); it is tested before
+/// shadowCasterTransmissive (a blended AND transmissive caster is blended only).
+SHADOW_FN bool shadowCasterCoverage(u32 materialFlags) { return (materialFlags & MATERIAL_FLAG_BLEND) != 0u; }
+/// F16 ticket 18b: a blended caster activates the CSM transmittance map (shadow_passes.cpp fullCasterBounds) only with a positive base
+/// alpha (GPUMaterial::baseColor[3], the first factor of its coverage a): with base alpha <= 0 (or NaN) every coverage is <= 0, it adds
+/// nothing to the map and turns on no map (nor F15's receiver-plane bias); it still stays out of the depth maps (shadowCasterCoverage).
+SHADOW_FN bool shadowCoverageActivates(u32 materialFlags, float baseAlpha) { return shadowCasterCoverage(materialFlags) && baseAlpha > 0.0f; }
+/// F16 ticket 18b: GPUShadowParams::corruption.  The --debug-lighting-corrupt value 1..4 (the F10 / F15 shadow controls; its values above 4
+/// belong to the lighting passes and leave 0 here, as before), else SHADOW_CORRUPT_BLEND_DEPTH for --debug-transparency-corrupt caster-opaque
+/// on the cascaded path (the SHD-2 control: blended casters stay in the depth maps and skip the transmittance map), else SHADOW_CORRUPT_NONE.
+SHADOW_FN u32 shadowCorruption(u32 debugLightingCorrupt, bool cascaded, u32 transparencyCorrupt) {
+    if (debugLightingCorrupt != 0u && debugLightingCorrupt <= 4u) return debugLightingCorrupt;
+    return cascaded && transparencyCorrupt == TRANSPARENCY_CORRUPT_CASTER_OPAQUE ? SHADOW_CORRUPT_BLEND_DEPTH : SHADOW_CORRUPT_NONE;
+}
 /// Distance along the light direction from the FAR plane of the cascade (reverse-Z depth 0) to a fragment of reverse-Z depth `z`: it grows
 /// towards the light like the ray's own distance from a receiver below the volume (an entry surface, met first, has the smaller value).
 SHADOW_FN float shadowTransmitDistance(float z, float depthRange) { return z * depthRange; }

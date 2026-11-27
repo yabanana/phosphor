@@ -40,6 +40,12 @@ static bool cacheTransmitCaster(constant GPUShadowParams& p,const device GPUMate
     const device GPUMaterial& m=materials[materialIndex];
     return shadowCasterTransmissive(m.flags,m.extensionIndex,m.alphaCutoff);
 }
+// F16 ticket 18b (decision 10): a blended caster (MATERIAL_FLAG_BLEND) leaves the static and dynamic depth the cache composes, also while the
+// transmittance map is inactive (it draws its coverage into the uncached map, shadows.metal); the SHD-2 control SHADOW_CORRUPT_BLEND_DEPTH
+// restores the F15 rule.  Reached only from the lines marked 18B-BRANCH (gate 18B-BASE-AIR).
+static bool cacheCoverageCaster(constant GPUShadowParams& p,const device GPUMaterial* materials,uint materialIndex) {
+    return p.corruption!=SHADOW_CORRUPT_BLEND_DEPTH && materialIndex<p.materialCount && shadowCasterCoverage(materials[materialIndex].flags);
+}
 static bool cacheCaster(uint slot,constant GPUShadowParams& p,constant GPUShadowCacheParams& cache,
                          const device uint* flags,const device uint* classifications) {
     if(slot>=p.slotCount || p.cascadeIndex>=4 || !(flags[slot]&(1u<<p.cascadeIndex))) return false;
@@ -60,6 +66,7 @@ vertex CacheDepthOut shadow_cache_depth_vertex(uint vertexId [[vertex_id]],uint 
     const device GPUInstance& i=instances[slot];
     if(!(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&2u) || i.meshIndex!=p.pad || i.materialIndex>=p.materialCount ||
         cacheTransmitCaster(p,materials,i.materialIndex)) return invalid;
+    if(cacheCoverageCaster(p,materials,i.materialIndex)) return invalid; // 18B-BRANCH
     return cacheVertex(vertices[vertexId],i,p);
 }
 using CacheMesh=metal::mesh<CacheDepthOut,void,MESHLET_MESH_GROUP,MESHLET_MESH_GROUP,topology::triangle>;
@@ -77,6 +84,7 @@ using CacheMesh=metal::mesh<CacheDepthOut,void,MESHLET_MESH_GROUP,MESHLET_MESH_G
         const device GPUInstance& i=instances[slot];
         valid=(i.flags&INSTANCE_FLAG_VALID) && (i.flags&2u) && i.meshIndex==p.pad &&
               i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && !cacheTransmitCaster(p,materials,i.materialIndex);
+        valid=valid&&!cacheCoverageCaster(p,materials,i.materialIndex); // 18B-BRANCH
         if(valid) { const device GPUMeshInfo& m=meshes[i.meshIndex];valid=meshlet>=m.meshletOffset && meshlet-m.meshletOffset<m.meshletCount; }
     }
     if(!valid) { if(tid==0)out.set_primitive_count(0);return; }
@@ -118,6 +126,7 @@ vertex CacheDepthOutVC shadow_cache_depth_vertex_vc(uint vertexId [[vertex_id]],
     const device GPUInstance& i=instances[slot];
     if(!(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&2u) || i.meshIndex!=p.pad || i.materialIndex>=p.materialCount ||
         cacheTransmitCaster(p,materials,i.materialIndex)) return invalid;
+    if(cacheCoverageCaster(p,materials,i.materialIndex)) return invalid; // 18B-BRANCH
     return cacheVC(cacheVertex(vertices[vertexId],i,p),p.vertexColors[vertexId]);
 }
 [[mesh]] void shadow_cache_depth_mesh_vc(CacheMeshVC out,uint tid [[thread_index_in_threadgroup]],
@@ -134,6 +143,7 @@ vertex CacheDepthOutVC shadow_cache_depth_vertex_vc(uint vertexId [[vertex_id]],
         const device GPUInstance& i=instances[slot];
         valid=(i.flags&INSTANCE_FLAG_VALID) && (i.flags&2u) && i.meshIndex==p.pad &&
               i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && !cacheTransmitCaster(p,materials,i.materialIndex);
+        valid=valid&&!cacheCoverageCaster(p,materials,i.materialIndex); // 18B-BRANCH
         if(valid) { const device GPUMeshInfo& m=meshes[i.meshIndex];valid=meshlet>=m.meshletOffset && meshlet-m.meshletOffset<m.meshletCount; }
     }
     if(!valid) { if(tid==0)out.set_primitive_count(0);return; }
