@@ -92,4 +92,10 @@ inline constexpr char kDecalClassNoMarkerDiagnostic[] = "PHOSPHOR_DIAGNOSTIC_DEC
 /// throws std::invalid_argument (as the 38a guide-capture control).
 [[nodiscard]] bool decalClassNoMarker(const char* value, const LaunchOptions& options);
 
+/// F16 ticket 38c (directive R27): the fragment of the DI receiver pipeline (DirectLightingPasses slot 201) for a served mask:
+/// forward_di_receiver_fs for the decal-only mask FEATURE_UNION_DECALS (a scene without features reserves no lobe guide buffer 11), else
+/// the guide receiver of F15 (its no-raster-order-group control under --debug-lobe-guide-no-rog): every mask without the decal marker
+/// keeps the descriptor it had before ticket 38c.
+[[nodiscard]] const char* receiverFragment(u32 servedMask, bool noRog);
+
 } // namespace phosphor

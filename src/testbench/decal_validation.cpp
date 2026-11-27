@@ -334,9 +334,14 @@ DecalScenarioSpec DecalValidation::spec(std::string_view scenario) {
 
 // ---- bench -----------------------------------------------------------------------------------------------------------
 
-DecalValidation::DecalValidation(std::string scenario) : scenario_(std::move(scenario)), spec_(spec(scenario_)) { // throws for an unknown name
+DecalValidation::DecalValidation(std::string scenario, u32 toggleEvery)
+    : scenario_(std::move(scenario)), spec_(spec(scenario_)), toggleEvery_(toggleEvery) { // throws for an unknown name
     name_ = "Decal validation: " + scenario_;
 }
+
+std::string_view DecalValidation::toggleTarget(std::string_view) { return std::string_view{}; }
+
+bool DecalValidation::takeToggleEvent() { return toggleEvent_ && false; }
 
 void DecalValidation::createDecals(ECS& ecs) {
     for (const DecalRigDecal& d : spec_.decals) {

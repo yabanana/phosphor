@@ -97,4 +97,9 @@ bool decalClassNoMarker(const char* value, const LaunchOptions& options) {
     return true;
 }
 
+const char* receiverFragment(u32 servedMask, bool noRog) {
+    (void)servedMask; // the decal-only rule arrives with the ticket's implementation step
+    return noRog ? "forward_di_receiver_guide_norog_fs" : "forward_di_receiver_guide_fs";
+}
+
 } // namespace phosphor

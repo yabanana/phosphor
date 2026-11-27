@@ -70,12 +70,16 @@ struct DecalScenarioSpec {
     bool             sphereClearcoat = false;       // F16 ticket 38b2: decal-features-*: the sphere carries a clearcoat (factor 1, roughness 0.1)
     glm::vec3        sphereCentre{0.0f, 1.2f, 0.0f}; // F16 ticket 42: the sphere's centre (decal-clip: (-2.0, 0.5, -0.5))
     bool             clipScript = false;             // F16 ticket 42: decal-clip: the decal moves from update 61 and is destroyed by update ClipDestroyUpdate
+    bool             floorVertexColor = false; // F16 ticket 38c: decal-footprint-vc: COLOR_0 = (1, 1, 1, 1) on the floor mesh
+    bool             toggle = false;           // F16 ticket 38c: decal-toggle: no decals at setup, toggled by update
+    std::string_view toggleTarget;             // F16 ticket 38c: "decal entities" on decal-toggle, else empty
     std::vector<DecalRigDecal> decals;    // in creation order
 };
 
 class DecalValidation final : public TestBench {
 public:
-    explicit DecalValidation(std::string scenario);
+    /// `toggleEvery` > 0 (--material-toggle-every) only for a rig with a toggle target (std::invalid_argument otherwise).
+    explicit DecalValidation(std::string scenario, u32 toggleEvery = 0);
     /// The 27 names, plus `cost-decals/bg=1` (no other field, on no other rig).
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static std::span<const std::string_view> scenarios();
@@ -84,7 +88,11 @@ public:
     /// The environment the scenario declares: 0.5 for both cost-decals forms, else 0 (0 when unknown).
     [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
+    /// F16 ticket 38c: "decal entities" for decal-toggle, empty for every other or unknown name.
+    [[nodiscard]] static std::string_view toggleTarget(std::string_view scenario);
+
     void setup(ECS&, GpuScene&, TextureManager&) override;
+    bool takeToggleEvent() override;
     void update(float dt, ECS& ecs) override;
     void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
@@ -104,6 +112,7 @@ public:
 private:
     void createDecals(ECS& ecs);
     void clipStep(ECS& ecs); // F16 ticket 42
+    void toggleStep(ECS& ecs); // F16 ticket 38c
 
     std::string           scenario_, name_;
     DecalScenarioSpec     spec_;
@@ -113,6 +122,8 @@ private:
     EntityID              light_ = INVALID_ENTITY; // F16 ticket 38b1: the point light of -ddgi / -rtrefl
     i32                   updates_ = 0;
     bool                  setUp_ = false;
+    u32                   toggleEvery_ = 0;       // F16 ticket 38c
+    bool                  toggleEvent_ = false;   // F16 ticket 38c
 };
 
 } // namespace phosphor
