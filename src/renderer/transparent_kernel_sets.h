@@ -29,14 +29,14 @@ public:
 
     /// Remembers `set` as the handles of `listBits` (the last call for a value wins); nothing for 0 or a value out of range.
     void remember(u32 listBits, const Set& set) {
-        (void)listBits;
-        (void)set;
+        if (listBits == 0u || listBits >= kBitsValues) return;
+        sets_[listBits] = set;
     }
 
     /// The remembered set of `listBits`; nullptr for 0, a value out of range or a value never remembered.
     [[nodiscard]] const Set* find(u32 listBits) const {
-        (void)listBits;
-        return nullptr;
+        if (listBits == 0u || listBits >= kBitsValues || sets_[listBits][0] == pipe::INVALID_PIPELINE) return nullptr;
+        return &sets_[listBits];
     }
 
 private:
