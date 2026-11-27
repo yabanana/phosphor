@@ -62,11 +62,12 @@ GPUDecal rowFrom(DecalVec3 x, DecalVec3 y, DecalVec3 z, float sx, float sy, floa
     GPUDecal d{};
     const std::array<DecalVec3, 3> axes = {x, y, z};
     const std::array<float, 3> sizes = {sx, sy, sz};
-    for (u32 r = 0; r < 3u; ++r) {
-        d.worldToDecal[4u * r] = axes[r].x / sizes[r];
-        d.worldToDecal[4u * r + 1u] = axes[r].y / sizes[r];
-        d.worldToDecal[4u * r + 2u] = axes[r].z / sizes[r];
-        d.worldToDecal[4u * r + 3u] = 0.0f;
+    for (size_t r = 0; r < 3u; ++r) {
+        const size_t at = 4u * r;
+        d.worldToDecal[at] = axes[r].x / sizes[r];
+        d.worldToDecal[at + 1u] = axes[r].y / sizes[r];
+        d.worldToDecal[at + 2u] = axes[r].z / sizes[r];
+        d.worldToDecal[at + 3u] = 0.0f;
     }
     for (float& c : d.baseColor) c = 1.0f;
     d.opacity = 1.0f;
