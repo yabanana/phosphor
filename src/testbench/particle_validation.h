@@ -87,6 +87,9 @@ struct ParticleRigSpec {
     bool                          bounceLit = false; // ticket 34: lit floor and one directional sun
     u32                           createFrame = 0; // ticket 34: the emitters are created at this frame (0 = at load)
     bool                          collide = false; // ticket 34: particles-budget/collide=1
+    bool                          litSun = false;     // F16 ticket 35a: particles-lit-sun (dark lit floor, blocker box, one sun)
+    bool                          litGi = false;      // F16 ticket 35a: particles-lit-gi (the two albedo-1 walls of the open furnace)
+    float                         environment = 0.0f; // F16 ticket 35a: the declared environment radiance
 };
 
 /// The emitter script of a rig on an ECS (steps keyed on the step index of ticket 30's rule 6).
@@ -125,6 +128,10 @@ public:
     [[nodiscard]] static std::span<const std::string_view> collisionScenarios();
     /// Ticket 33a: the two image rigs of PAR-4, a third name list of the same bench (run only by script keys, not in scenarios()).
     [[nodiscard]] static std::span<const std::string_view> imageScenarios();
+    /// F16 ticket 35a: the two lit rigs of PAR-5, a fourth name list of the same bench (run only by script keys, not in scenarios()).
+    [[nodiscard]] static std::span<const std::string_view> litScenarios();
+    /// F16 ticket 35a: the declared environment radiance of a scenario (0.5 for particles-lit-gi; 0 for every other name, unknown included).
+    [[nodiscard]] static float environmentRadiance(std::string_view scenario);
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static ParticleRigSpec spec(std::string_view scenario);
 
@@ -163,6 +170,8 @@ public:
     static constexpr u32 BounceLateFrame = 60;
     /// F16 ticket 33b: the frame at which `particles-image-sparse/late=1` (and the dense twin) creates its emitters (the late image key).
     static constexpr u32 ImageLateFrame = 60;
+    /// F16 ticket 35a: the frame at which particles-lit-sun/late=1 creates its emitter (the late lit key).
+    static constexpr u32 LitLateFrame = 60;
     static constexpr float Step = 1.0f / 60.0f;
 
 private:

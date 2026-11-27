@@ -445,6 +445,9 @@ struct TransparencyDrawRefs {
     rg::BufferRef particlePool;
     rg::BufferRef particleLists;
     rg::BufferRef particleDrawn;
+    /// F16 ticket 35a: "Particle lit records" (ParticlePasses::drawRefs().lit, written by "Particle lighting" this frame at Dispatch), read by
+    /// the particle mesh stage at Object|Mesh; invalid declares nothing (no lit emitter).
+    rg::BufferRef particleLit;
     /// F16 ticket 15a: the RT pair's trace reads (AccelerationStructures::declareTraceReads at StageFragment: the TLAS, every BLAS,
     /// the scene data, the vertex / index / mesh tables), declared in the "Transparency" pass; empty declares nothing.
     std::function<void(rg::PassBuilder&)> traceReads;

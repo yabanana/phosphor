@@ -295,6 +295,8 @@ bool ParticleValidation::validScenario(std::string_view scenario) { return parse
 std::span<const std::string_view> ParticleValidation::scenarios() { return kAll; }
 std::span<const std::string_view> ParticleValidation::collisionScenarios() { return kCollision; }
 std::span<const std::string_view> ParticleValidation::imageScenarios() { return kImage; }
+std::span<const std::string_view> ParticleValidation::litScenarios() { return {}; } // F16 ticket 35a (red-step stub)
+float ParticleValidation::environmentRadiance(std::string_view) { return 0.0f; }   // F16 ticket 35a (red-step stub)
 
 ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);

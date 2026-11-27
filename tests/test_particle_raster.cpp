@@ -149,6 +149,33 @@ int passIndex(const rg::RenderGraph& g, const std::string& name) {
     return -1;
 }
 
+// F16 ticket 35a (the G2 fix): the pass that wrote the version of `resource` that `pass` reads, with its type and the stages of that write;
+// pass = -1 when `pass` does not read `resource` or no pass wrote that version.
+struct Producer {
+    int          pass;
+    rg::PassType type;
+    rg::Stages   stages;
+};
+
+Producer producerOf(const rg::RenderGraph& g, int pass, u32 resource) {
+    for (const rg::Access& r : g.passes()[static_cast<size_t>(pass)].reads) {
+        if (r.resource != resource) continue;
+        for (size_t i = 0; i < g.passes().size(); ++i)
+            for (const rg::Access& w : g.passes()[i].writes)
+                if (w.resource == resource && w.version == r.version) return Producer{static_cast<int>(i), g.passes()[i].type, w.stages};
+    }
+    return Producer{-1, rg::PassType::Compute, rg::StageNone};
+}
+
+// Every resource's producer (of the version `pass` reads) is a compute pass whose write is at Dispatch and at nothing else.
+bool producersDispatchOnly(const rg::RenderGraph& g, int pass, const std::vector<u32>& resources) {
+    for (const u32 r : resources) {
+        const Producer p = producerOf(g, pass, r);
+        if (p.pass < 0 || p.type != rg::PassType::Compute || p.stages != rg::StageDispatch) return false;
+    }
+    return !resources.empty();
+}
+
 const rg::PassBarriers* barriersAt(const rg::CompiledGraph& c, u32 position) {
     for (const rg::PassBarriers& pb : c.barriers)
         if (pb.position == position) return &pb;
@@ -162,6 +189,22 @@ bool hasQueueBarrier(const rg::CompiledGraph& c, u32 position, rg::Stages after,
     for (const rg::Barrier& b : pb->barriers)
         if (b.scope == rg::BarrierScope::Queue && (b.afterStages & after) != 0 && (b.beforeStages & before) != 0) return true;
     return false;
+}
+
+// F16 ticket 35a (the G2 fix): the queue barrier at `pass`'s position lists every resource with a Dispatch producer side and an Object |
+// Mesh consumer side (the planner fuses all queue barriers of one position into one record: barrier_plan.cpp, Collector).
+bool queueBarrierCovers(const rg::CompiledGraph& c, int pass, const std::vector<u32>& resources) {
+    const rg::PassBarriers* here = barriersAt(c, c.positionOfPass[static_cast<size_t>(pass)]);
+    if (here == nullptr) return false;
+    for (const u32 r : resources) {
+        bool found = false;
+        for (const rg::Barrier& b : here->barriers)
+            found = found || (b.scope == rg::BarrierScope::Queue && (b.afterStages & rg::StageDispatch) != 0 &&
+                              (b.beforeStages & (rg::StageObject | rg::StageMesh)) != 0 &&
+                              std::find(b.resources.begin(), b.resources.end(), r) != b.resources.end());
+        if (!found) return false;
+    }
+    return !resources.empty();
 }
 
 struct World {
@@ -534,11 +577,19 @@ struct ParticleGraph {
     TransparencyGraphRefs refs;
 };
 
-ParticleGraph buildParticleGraph(rg::RenderGraph& g, const TransparencyPassState& state, bool particles) {
+// F16 ticket 35a (the G2 fix): the producer of the two particle resources -- the base's compute "Particle step" writing them at Dispatch,
+// or a negative control: a raster "Particle step" writing both at Fragment, a compute one writing the lists at Fragment.
+enum class StepVariant { Compute, Raster, FragmentLists };
+
+ParticleGraph buildParticleGraph(rg::RenderGraph& g, const TransparencyPassState& state, bool particles, StepVariant step = StepVariant::Compute) {
     ParticleGraph s;
-    g.addPass("Particle step", rg::PassType::Compute, [&](rg::PassBuilder& b) {
-        s.pool = b.write(b.createBuffer("Particle pool current", {196608}), rg::Usage::ShaderWrite, rg::StageDispatch);
-        s.particleLists = b.write(b.createBuffer("Particle order lists", {69920}), rg::Usage::ShaderWrite, rg::StageDispatch);
+    g.addPass("Particle step", step == StepVariant::Raster ? rg::PassType::Raster : rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        if (step == StepVariant::Raster)
+            (void)b.writeColor(b.createTexture("Particle step target", {rg::Format::RGBA16Float, 64, 64}), 0, rg::LoadIntent::Clear, rg::ClearValue{});
+        const rg::Stages poolAt  = step == StepVariant::Raster ? rg::StageFragment : rg::StageDispatch;
+        const rg::Stages listsAt = step == StepVariant::Compute ? rg::StageDispatch : rg::StageFragment;
+        s.pool = b.write(b.createBuffer("Particle pool current", {196608}), rg::Usage::ShaderWrite, poolAt);
+        s.particleLists = b.write(b.createBuffer("Particle order lists", {69920}), rg::Usage::ShaderWrite, listsAt);
     }, {});
     g.addPass("Scene update", rg::PassType::Compute, [&](rg::PassBuilder& b) {
         s.data = b.write(b.createBuffer("Scene data", {4096}), rg::Usage::ShaderWrite, rg::StageDispatch);
@@ -639,15 +690,22 @@ TEST_CASE("F16 33b G2: the compiled barriers of the particle draw") {
         if (hasLists && hasPool) listsAndPool = true;
     }
     CHECK(listsAndPool);
-    // The depth the pass reads comes from a raster pass, so the planner's merged queue barrier legitimately has a Fragment producer for
-    // THAT resource: the rule (no fragment / tile producer for the particle resources) is checked on the barriers whose every resource
-    // is a particle resource, and the particle resources' producer ("Particle step") is a compute pass.
-    for (const rg::Barrier& b : here->barriers) {
-        bool onlyParticle = !b.resources.empty();
-        for (const u32 r : b.resources) onlyParticle = onlyParticle && (r == s.particleLists.resource || r == s.pool.resource);
-        if (onlyParticle) CHECK((b.afterStages & (rg::StageFragment | rg::StageTile)) == 0);
+    // F16 ticket 35a (the G2 fix): the planner fuses every queue barrier of one position into one record (the depth's Fragment producer
+    // shares it), so the rule is checked per resource: the producer of the version the pass reads is a compute pass writing at Dispatch
+    // only, and the fused queue barrier lists the resource with a Dispatch producer side and an Object | Mesh consumer side.
+    const std::vector<u32> particleResources{s.particleLists.resource, s.pool.resource};
+    CHECK(producersDispatchOnly(g, raster, particleResources));
+    CHECK(queueBarrierCovers(c, raster, particleResources));
+    // Negative control of the coverage: the drawn counter is written at the mesh stage and no barrier lists it (checked below).
+    CHECK_FALSE(queueBarrierCovers(c, raster, {s.particleLists.resource, s.pool.resource, s.drawn.resource}));
+    // Negative controls: a raster "Particle step" writing both at Fragment; a compute one writing the lists at Fragment.
+    for (const StepVariant bad : {StepVariant::Raster, StepVariant::FragmentLists}) {
+        rg::RenderGraph h;
+        const ParticleGraph t = buildParticleGraph(h, state, true, bad);
+        const int hr = passIndex(h, "Transparency");
+        REQUIRE(hr >= 0);
+        CHECK_FALSE(producersDispatchOnly(h, hr, {t.particleLists.resource, t.pool.resource}));
     }
-    CHECK(g.passes()[static_cast<size_t>(passIndex(g, "Particle step"))].type == rg::PassType::Compute);
     for (const rg::PassBarriers& pb : c.barriers)
         for (const rg::Barrier& b : pb.barriers)
             CHECK(std::find(b.resources.begin(), b.resources.end(), s.drawn.resource) == b.resources.end());
