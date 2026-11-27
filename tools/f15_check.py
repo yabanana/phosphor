@@ -884,6 +884,14 @@ SCENARIOS = {
                                      "terms": "sun 20 degrees from the vertical, RT sun shadows, legacy lighting, no denoiser: blended panes of "
                                               "coverage 0.25 / 0.5 / 0.75 / 1 and a mirrored pane with the 0.2 / 0.8 alpha checker over a diffuse "
                                               "floor; per caster region T = 1 - a against the analytic product (F16 ticket 18a, SHD-1)"},
+    # F16 ticket 18b (brief 18b1): SHD-2, the coverage shadow of blended panes in the CSM transmittance map (decision 10), --shadows csm --rt off.
+    # Truth: the analytic product of (1 - a) (decision 12, --no-ground-truth); the checker pane's region uses the CSM coverage ring (brief 18b1 R3).
+    "coverage-shadow-panes-sun@csm": {"kind": "transmissive-shadow-ratio", "shadows": "csm", "reflections": "off", "denoise": "off",
+                                      "accumulate": SHADOW_ACCUMULATE, "envelope": "csm", "controls": ["caster-opaque"],
+                                      "reference_args": ["--no-ground-truth", "--coverage-ring", "0.045"],
+                                      "terms": "sun 20 degrees from the vertical, CSM sun shadows (--shadows csm, --rt off), legacy lighting, no "
+                                               "denoiser: blended panes of coverage 0.25 / 0.5 / 0.75 / 1 and a mirrored pane with the 0.2 / 0.8 alpha "
+                                               "checker over a diffuse floor; per caster region T = 1 - a through the transmittance map (F16 ticket 18b, SHD-2)"},
     "specular-grid-point@clustered": {"kind": "direct", "lighting": "clustered", "visibility": "rays", "denoise": "off",
                                       "terminator_band": 2,
                                       "controls": ["specular-ignored", "f90-one", "specular-weight-not-on-f0"],

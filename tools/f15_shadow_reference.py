@@ -47,7 +47,7 @@ COVERAGE CASTERS (F16 ticket 18a, decision 10): a material with MATERIAL_FLAG_BL
 no Fresnel, no tint, no refraction, grey; `a` = base alpha x the level-0 bilinear base-colour texel alpha, float16, at the hit uv; a >= 1
 blocks, a <= 0 is absent.  The truth of such a scene is the declared model: `--no-ground-truth` only (decision 12: the analytic product
 is the truth).  Inside a textured coverage caster a pixel stays in the caster region only if the coverage at 8 ring points at
-COVERAGE_RING = 0.03 m equals the centre's (brief 18a1 R16).
+COVERAGE_RING = 0.03 m equals the centre's (brief 18a1 R16).  `--coverage-ring R` sets that radius (brief 18b1: COVERAGE_RING_CSM = 0.045 m for the CSM key coverage-shadow-panes-sun@csm).
 
 Usage:
   uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_shadow_reference.py render SNAPSHOT --out DIR --margin M [--controls ...] [--samples N]
@@ -82,6 +82,7 @@ SHADOW_EPS = 1e-3          # m, shadow ray origin offset along the floor normal
 LIT_BAND = 0.5            # m, the declared LIT reference region of the ratio gate: floor outside every shadow and envelope, within this distance of the shadows
 RING = 8                   # ring neighbours of the region test
 COVERAGE_RING = 0.03       # m, brief 18a1 R16: the RT declared filtering envelope applied to the transmittance discontinuities of a coverage texture (sun disc + one-pixel shadow_filter reach at 1280x720, rounded up)
+COVERAGE_RING_CSM = 0.045  # m, brief 18b1 R3: the CSM declared filtering envelope of the transmittance map (nearest-texel read + transmit disk + normal-bias shift + one-pixel shadow_filter reach at 1280x720, rounded up to 5 mm)
 BLEND_FLAG = 16            # MATERIAL_FLAG_BLEND, src/renderer/gpu_types.h:74
 FLOOR_MIN_SCALE = 5.0      # the receiver is the instance whose world X and Z scales are both at least this
 GOLDEN_ANGLE = 2.39996322972865332
@@ -573,7 +574,7 @@ def command_render(args):
     cls, roi_floor = shadow_regions(scene, mi, dr, index_of, light, p, n, args.margin)
     ring_excluded = None
     if any(c.get("coverage") and c["texture"] != tref.INVALID for c in casters.values()):
-        roi_floor, ring_excluded = coverage_ring_roi(scene, mi, dr, index_of, light, p, n, COVERAGE_RING, cls, roi_floor, casters, textures)
+        roi_floor, ring_excluded = coverage_ring_roi(scene, mi, dr, index_of, light, p, n, args.coverage_ring, cls, roi_floor, casters, textures)
     roi_pick = np.flatnonzero(roi_floor)
     if not roi_pick.size:
         raise ValueError("no receiver pixel lies inside a shadow region of a caster (margin too wide, or the camera hides the shadows)")
@@ -632,11 +633,18 @@ def command_render(args):
                   "reflected paths that return to the floor die (no secondary bounce of the shadow ray)"]}
     if ring_excluded is not None:  # brief 18a1 R16
         report["coverage_ring_excluded"] = {str(k): n for k, n in ring_excluded.items()}
-        report["coverage_ring_m"] = COVERAGE_RING
-        report["interpretations"].append(
-            "brief 18a1 R16: inside a textured coverage caster a pixel stays in the caster region only if the coverage at 8 ring points at "
-            "0.03 m equals the centre's bit for bit (decision 12's per caster region with the RT declared filtering envelope, sun disc + "
-            "shadow mask filter, applied to the transmittance discontinuities of the texture; the 0.06 m caster-edge ring is unchanged)")
+        report["coverage_ring_m"] = args.coverage_ring
+        if args.coverage_ring == COVERAGE_RING:
+            report["interpretations"].append(
+                "brief 18a1 R16: inside a textured coverage caster a pixel stays in the caster region only if the coverage at 8 ring points at "
+                "0.03 m equals the centre's bit for bit (decision 12's per caster region with the RT declared filtering envelope, sun disc + "
+                "shadow mask filter, applied to the transmittance discontinuities of the texture; the 0.06 m caster-edge ring is unchanged)")
+        else:
+            report["interpretations"].append(
+                f"brief 18b1 R3: inside a textured coverage caster a pixel stays in the caster region only if the coverage at 8 ring points "
+                f"at {args.coverage_ring:g} m equals the centre's bit for bit (decision 12's per caster region with the CSM declared filtering "
+                "envelope - nearest transmittance-map texel, transmit filter disk, normal-bias shift and shadow mask filter - applied to the "
+                "transmittance discontinuities of the texture; the caster-edge ring is unchanged)")
     model = declared_transmittance(hits, casters, "spec", textures)
     write_image("model", radiance[roi_pick] * model)
     report["model"] = {"file": "model.pfm", "vs_truth": relative_stats(np, radiance[roi_pick] * model, shadowed, region_ids, floor_value)}
@@ -707,6 +715,7 @@ def main(argv=None):
     p.add_argument("--margin", type=float, required=True, help="world radius (m) of the ring around each receiver point (the declared filtering envelope)")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--no-ground-truth", action="store_true", help="use the declared straight-line model as the reference (curved casters: caustics are excluded)")
+    p.add_argument("--coverage-ring", type=float, default=COVERAGE_RING, help="world radius (m) of the coverage-equality ring inside a textured coverage caster (brief 18a1 R16: RT 0.03 m, the default; brief 18b1 R3: CSM 0.045 m)")
     p.add_argument("--threads", type=int, default=int(os.environ.get("F15_REFERENCE_THREADS", min(4, os.cpu_count() or 1))))
     p.set_defaults(function=command_render)
     p = sub.add_parser("model-differences", help="the declared straight-line model against the Mitsuba ground truth on the snapshot")
