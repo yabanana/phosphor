@@ -69,6 +69,10 @@ struct TransparencyScenarioSpec {
     std::string_view activation; // F16 ticket 22: activation-toggle | tiny-quad, empty otherwise
     bool declared = false;       // F16 ticket 22: activation-toggle/declared=1: an unused library material with alphaMode BLEND
     std::string_view state;      // F16 ticket 22: opaque | blend | absent for activation-toggle/state=..., empty otherwise
+    enum class LitMaterials { Base, Features, Textured };
+    LitMaterials litMaterials = LitMaterials::Base; // F16 ticket 14b: lit-features-* (specular-grid-sun's materials), lit-textured-*
+    bool litTtTwin  = false;     // F16 ticket 14b: lit-textured-alpha1/tt-twin=1: column 0 untransformed, on the inverted checker
+    bool litTtPlain = false;     // F16 ticket 14b: lit-textured-alpha1/tt-plain=1: column 0 untransformed, on the checker (control)
     float planeHalfExtent = 20.0f;
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
@@ -93,6 +97,13 @@ public:
     /// F16 ticket 14a: the six lit rigs (lit-grid-opaque, lit-grid-alpha1, lit-grid-half, lit-limit-12, lit-limit-8ref, lit-limit-7ref),
     /// bases like pyr-checker: valid scenarios, not among the ten.
     [[nodiscard]] static std::span<const std::string_view> litScenarios();
+    /// F16 ticket 14b: the four lit variant rigs (lit-features-opaque, lit-features-alpha1, lit-textured-opaque, lit-textured-alpha1), bases
+    /// like the lit rigs (valid scenarios, not among the ten, not in litScenarios()); lit-textured-alpha1 takes /tt-twin=1 or /tt-plain=1.
+    [[nodiscard]] static std::span<const std::string_view> litVariantScenarios();
+    /// F16 ticket 14b: the 512 x 512 RGBA8 base-colour checker of lit-textured: texel (x, y) holds LitCheckerDark when
+    /// (x / LitCheckerCell + y / LitCheckerCell) is even, else LitCheckerBright (linear bytes 51 / 230 = 0.2 / 0.902); `inverted` swaps the
+    /// two; alpha 255.
+    [[nodiscard]] static std::vector<u8> litChecker(bool inverted);
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static TransparencyScenarioSpec spec(std::string_view scenario);
     /// Radiance of the scene's declared isotropic environment (0 for an unknown scenario).
@@ -204,6 +215,11 @@ public:
     static constexpr float LitBackPlaneZ = -2.0f, LitBackPlaneWidth = 18.0f, LitBackPlaneHeight = 10.0f, LitBackPlaneAlbedo = 0.2f;
     static constexpr float LitPaneY = 1.5f, LitPaneSide = 3.0f, LitPaneCameraZ = 4.0f, LitPaneAlbedo = 0.8f, LitPaneRoughness = 0.5f;
     static constexpr float LitLimitIntensity = 5.0f, LitLimitRange = 10.0f;
+    // F16 ticket 14b: lit-textured's checker (16 checks of 32 texels per side, period 64 texels) and column 0's KHR_texture_transform
+    // offset (one check: the colours swap); lit-features carries specular-grid-sun's materials on the grid's columns 1..5.
+    static constexpr u32 LitCheckerSide = 512, LitCheckerCell = 32;
+    static constexpr u8  LitCheckerDark = 51, LitCheckerBright = 230;
+    static constexpr float LitTtOffset = 1.0f / 16.0f;
 
     // F16 ticket 12: the partial-render fixture (decision 03; not one of the ten names), the camera and backdrop of the ten rigs.  P_far:
     // a screen-filling quad (partialFarQuad) at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances

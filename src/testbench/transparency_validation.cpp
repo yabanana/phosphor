@@ -27,6 +27,13 @@ constexpr std::array<float, 7> kLitRoughness{0.1f, 0.2f, 0.35f, 0.5f, 0.7f, 0.85
 constexpr std::array<std::array<float, 3>, 12> kLitHue{{{1.0f, 0.0f, 0.0f}, {1.0f, 0.5f, 0.0f}, {1.0f, 1.0f, 0.0f}, {0.5f, 1.0f, 0.0f},
                                                         {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f, 0.5f}, {0.0f, 1.0f, 1.0f}, {0.0f, 0.5f, 1.0f},
                                                         {0.0f, 0.0f, 1.0f}, {0.5f, 0.0f, 1.0f}, {1.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.5f}}};
+// F16 ticket 14b: the lit variant rigs (bases outside the ten and the six lit rigs; mirrored by tools/f16_keys/14b.py).
+constexpr std::array<std::string_view, 4> kLitVariants{"lit-features-opaque", "lit-features-alpha1", "lit-textured-opaque", "lit-textured-alpha1"};
+// specular-grid-sun (material_validation.cpp:476-481): ior per column, metallic / specular factor / specular colour per row.
+constexpr std::array<float, 5> kFeatureIor{0.0f, 1.0f, 1.33f, 1.5f, 2.4f};
+constexpr std::array<float, 5> kFeatureMetallic{0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+constexpr std::array<float, 5> kFeatureFactor{1.0f, 0.5f, 1.0f, 0.5f, 0.5f};
+constexpr std::array<std::array<float, 3>, 5> kFeatureColour{{{1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}, {2.0f, 1.0f, 0.5f}, {2.0f, 2.0f, 2.0f}}};
 
 // Test seam of ScopedTestEnvironment (single threaded by contract).
 bool  g_testEnvironment = false;
@@ -74,6 +81,7 @@ struct Parsed {
     bool mirror = false;  // F16 ticket 24: /mirror=1 on route-glass and route-twin-blend
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
+    bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -87,6 +95,8 @@ std::string_view routeStable(std::string_view base) {
 // F16 ticket 14a: the stable view of a lit rig name, empty when `base` is not one.
 std::string_view litStable(std::string_view base) {
     for (const std::string_view name : kLit)
+        if (name == base) return name;
+    for (const std::string_view name : kLitVariants) // F16 ticket 14b
         if (name == base) return name;
     return {};
 }
@@ -161,11 +171,16 @@ Parsed parse(std::string_view scenario) {
         return out;
     }
     if (const std::string_view litBase = litStable(base); !litBase.empty()) {
-        // F16 ticket 14a: the lit rigs take `/bg=1` (lit-grid-half only, at most once) and nothing else.
+        // F16 ticket 14a: the lit rigs take `/bg=1` (lit-grid-half only) and nothing else; ticket 14b: lit-textured-alpha1 takes
+        // `/tt-twin=1` or `/tt-plain=1` (one field, once).
         out.base = litBase;
         if (slash != std::string_view::npos) {
-            if (scenario.substr(slash + 1) != "bg=1" || litBase != "lit-grid-half") return out;
-            out.bg = true;
+            const std::string_view field = scenario.substr(slash + 1);
+            const bool textured = litBase == "lit-textured-alpha1";
+            if (field == "bg=1" && litBase == "lit-grid-half") out.bg = true;
+            else if (field == "tt-twin=1" && textured) out.ttTwin = true;
+            else if (field == "tt-plain=1" && textured) out.ttPlain = true;
+            else return out;
         }
         out.ok = true;
         return out;
@@ -337,6 +352,49 @@ u32 addLitMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, f
     return index;
 }
 
+// F16 ticket 14b: specular-grid-sun's sphere of (row, column) (material_validation.cpp:969-975): copper, roughness 0.35, metallic per row,
+// KHR_materials_ior per column (0 = the permanent Fresnel-1 mode), KHR_materials_specular factor and colour per row; single-sided.
+u32 addLitFeatureMaterial(GpuScene& scene, const std::string& name, float alpha, u32 row, u32 column, bool blend) {
+    MaterialDescription d;
+    d.base.baseColor = {0.8f, 0.35f, 0.15f, alpha};
+    d.base.metallic = kFeatureMetallic[row];
+    d.base.roughness = 0.35f;
+    d.base.doubleSided = false;
+    d.base.unlit = false;
+    d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
+    d.specular.emplace();
+    d.specular->ior = kFeatureIor[column];
+    d.specular->specularFactor = kFeatureFactor[row];
+    d.specular->specularColor = kFeatureColour[row];
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
+// F16 ticket 14b: the lit-textured sphere: base colour factor (1, 1, 1, alpha) times `baseTexture`, the constant normal `normalTexture`,
+// lit-grid's metallic per row and roughness per column; `offset` puts KHR_texture_transform offset (LitTtOffset, 0) on the base colour slot
+// only (the normal slot stays plain: a per-slot transform, analyzeTextureTransforms == PerSlot, applied on the GPU).
+u32 addLitTexturedMaterial(GpuScene& scene, const std::string& name, float alpha, u32 row, u32 column, bool blend, u32 baseTexture,
+                           u32 normalTexture, bool offset) {
+    MaterialDescription d;
+    d.base.baseColor = {1.0f, 1.0f, 1.0f, alpha};
+    d.base.metallic = kLitMetallic[row];
+    d.base.roughness = kLitRoughness[column];
+    d.base.doubleSided = false;
+    d.base.unlit = false;
+    d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
+    d.base.baseColorTexture.index = baseTexture;
+    d.base.normalTexture.index = normalTexture;
+    if (offset) d.base.baseColorTexture.transform = UvTransform{{TransparencyValidation::LitTtOffset, 0.0f}, 0.0f, {1.0f, 1.0f}};
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -370,6 +428,22 @@ TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder or
 bool TransparencyValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
 std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
+std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
+
+std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
+    std::vector<u8> rgba(static_cast<size_t>(LitCheckerSide) * LitCheckerSide * 4u);
+    for (u32 y = 0; y < LitCheckerSide; ++y)
+        for (u32 x = 0; x < LitCheckerSide; ++x) {
+            const bool dark = ((x / LitCheckerCell + y / LitCheckerCell) % 2u == 0u) != inverted;
+            const u8   v    = dark ? LitCheckerDark : LitCheckerBright;
+            const size_t at = (static_cast<size_t>(y) * LitCheckerSide + x) * 4u;
+            rgba[at] = v;
+            rgba[at + 1] = v;
+            rgba[at + 2] = v;
+            rgba[at + 3] = 255;
+        }
+    return rgba;
+}
 
 TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
@@ -422,6 +496,14 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.state      = p.state;
         s.bg         = p.bg;
         if (p.activation == ActivationToggle && p.state.empty()) s.toggleTarget = ActivationToggleTarget;
+    }
+    if (p.base.rfind("lit-features-", 0) == 0 || p.base.rfind("lit-textured-", 0) == 0) { // F16 ticket 14b: grid rigs with other materials
+        s.lit          = TransparencyScenarioSpec::Lit::Grid;
+        s.litBlend     = p.base == "lit-features-alpha1" || p.base == "lit-textured-alpha1";
+        s.litMaterials = p.base.rfind("lit-features-", 0) == 0 ? TransparencyScenarioSpec::LitMaterials::Features
+                                                                : TransparencyScenarioSpec::LitMaterials::Textured;
+        s.litTtTwin    = p.ttTwin;
+        s.litTtPlain   = p.ttPlain;
     }
     if (p.light) {
         MaterialPointLight light;
@@ -751,10 +833,36 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 const MeshData sphereMesh = ProceduralMeshes::generateSphere(MaterialValidation::SphereRadius, MaterialValidation::SphereSlices,
                                                                               MaterialValidation::SphereStacks);
                 const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+                // F16 ticket 14b: lit-features omits columns 0 and 6 (specular-grid-sun's five columns sit at x = -2 .. 2); lit-textured
+                // registers its checker (and, for /tt-twin=1, the inverted checker) after the four defaults and uses the default normal.
+                const bool features = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Features;
+                const bool textured = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Textured;
+                u32 checker = INVALID_TEXTURE_INDEX, inverted = INVALID_TEXTURE_INDEX;
+                if (textured) {
+                    const std::vector<u8> plain = litChecker(false);
+                    checker = textures.loadTextureFromMemory(plain.data(), LitCheckerSide, LitCheckerSide, 4, false);
+                    if (s.litTtTwin) {
+                        const std::vector<u8> swapped = litChecker(true);
+                        inverted = textures.loadTextureFromMemory(swapped.data(), LitCheckerSide, LitCheckerSide, 4, false);
+                    }
+                }
                 for (u32 row = 0; row < 5; ++row)
                     for (u32 column = 0; column < 7; ++column) {
-                        const u32 material = addLitMaterial(scene, "lit-sphere-" + std::to_string(row) + "-" + std::to_string(column),
-                                                            glm::vec3(0.8f, 0.35f, 0.15f), s.litAlpha, kLitMetallic[row], kLitRoughness[column], s.litBlend);
+                        if (features && (column == 0 || column == 6)) continue;
+                        std::string name = "lit-sphere-";
+                        name += std::to_string(row);
+                        name += '-';
+                        name += std::to_string(column);
+                        const bool twinColumn = column == 0 && s.litTtTwin;
+                        const bool offset     = column == 0 && !s.litTtTwin && !s.litTtPlain;
+                        u32 material = 0;
+                        if (features) material = addLitFeatureMaterial(scene, name, s.litAlpha, row, column - 1, s.litBlend);
+                        else if (textured)
+                            material = addLitTexturedMaterial(scene, name, s.litAlpha, row, column, s.litBlend, twinColumn ? inverted : checker,
+                                                              textures.getDefaultNormal(), offset);
+                        else
+                            material = addLitMaterial(scene, name, glm::vec3(0.8f, 0.35f, 0.15f), s.litAlpha, kLitMetallic[row],
+                                                      kLitRoughness[column], s.litBlend);
                         litInstance(sphere, {-3.0f + float(column), float(row), 0.0f}, glm::vec3(1.0f), material, s.litBlend ? blended_ : lit_);
                     }
             }
