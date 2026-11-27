@@ -95,7 +95,8 @@ class VisibilityRenderer {
     [[nodiscard]] u32 subsurfaceKey() const { return subsurface_ ? (walk_ ? 2u : 1u) : 0u; }
     void setLightingTextures(rg::TextureRef sun, rg::TextureRef direct, rg::TextureRef gi, rg::TextureRef giBack = {});
     /// F16 ticket 38b2: requests (never serves) every DECALS twin of the resolve the frame can be served by (renderer/decal_sites.h
-    /// decalResolveTwins) and returns true when every one is final.  std::logic_error on the tile and adaptive resolves.
+    /// decalResolveTwins) and, per generic twin, the DECALS twin of the overflow fallback at slot 112 + so (ticket 38c), and returns true
+    /// when every one is final.  std::logic_error on the tile and adaptive resolves.
     [[nodiscard]] bool requestDecalResolve(const SceneStore& store);
     /// Before prepareFrame: DecalPasses::present() of the frame (the generic resolve is then served with DECALS).
     void setDecalsApplied(bool applied) { decalsApplied_ = applied; }
@@ -104,6 +105,9 @@ class VisibilityRenderer {
     /// TEST ONLY, the negative control of the binning comparison: the legacy classes are served without DECALS on a decorated frame; their
     /// twins are still requested and awaited.
     void setDecalClassNoMarker(bool on) { decalClassNoMarker_ = on; }
+    /// TEST ONLY (--debug-decals-corrupt no-overflow, ticket 38c): the overflow fallback is served without DECALS on a decorated frame; its
+    /// DECALS twin is still requested and awaited.
+    void setDecalOverflowNoMarker(bool on) { decalOverflowNoMarker_ = on; }
     rg::BufferRef importPoseHistory(rg::RenderGraph& graph);
     [[nodiscard]] MTL::GPUAddress paramsAddress() const { return paramsAddress_; }
     [[nodiscard]] MTL::GPUAddress temporalAddress() const { return temporalAddress_; }
@@ -239,5 +243,6 @@ class VisibilityRenderer {
     bool decalsApplied_ = false; // F16 ticket 38b1
     rg::BufferRef decalMasks_;
     bool decalClassNoMarker_ = false; // F16 ticket 38b2 (test only)
+    bool decalOverflowNoMarker_ = false; // F16 ticket 38c (test only)
 };
 } // namespace phosphor

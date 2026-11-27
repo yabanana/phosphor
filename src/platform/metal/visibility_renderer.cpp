@@ -147,6 +147,10 @@ bool VisibilityRenderer::requestDecalResolve(const SceneStore &store) {
         const DecalTwinRequest &r = twins.items[i];
         const pipe::PipelineHandle h = features_.request(pipelines_, r.slot, r.mask, [&] { return decalResolveBase(r, lighting_); });
         allFinal = pipelines_.isFinal(h) && allFinal;
+        if (r.legacyClass < 0) { // F16 ticket 38c: the overflow fallback beside the generic dispatch (slot 112 + so, the same mask and SSS_OUTPUT)
+            const pipe::PipelineHandle f = features_.request(pipelines_, r.slot + 2u, r.mask, [&] { return fallbackDesc(r.sss); });
+            allFinal = pipelines_.isFinal(f) && allFinal;
+        }
     }
     return allFinal;
 }
@@ -296,8 +300,13 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
             d.output(0, rg::Format::R32Uint);
             return d;
         });
-        servedFallback_ = features_.serve(pipelines_, 112 + so, subsurface_ ? fallbackSss_ : fallback_, shadeMask,
+        // F16 ticket 38c: the overflow fallback takes DECALS with the resolve (not under --debug-decals-corrupt no-overflow, test only).
+        const u32 fallbackShade = decalOverflowNoMarker_ ? shadeMask : decalShade;
+        servedFallback_ = features_.serve(pipelines_, 112 + so, subsurface_ ? fallbackSss_ : fallback_, fallbackShade,
                                           [&] { return fallbackDesc(sssOutput()); });
+        if (decalsApplied_ && !decalOverflowNoMarker_ &&
+            servedFallback_ != features_.request(pipelines_, 112 + so, decalShade, [&] { return fallbackDesc(sssOutput()); }))
+            throw std::logic_error("Decals: the DECALS overflow fallback is not final (ticket 38c's readiness rule)");
         servedFallback_ = serveOverflowSkip(overflowSkip_, pipelines_, servedFallback_); // F16 ticket 13a: the skip twin on a frame whose skip runs
     }
     featureBins_ = binning_ && !forceAllLobes_ && store.featureUnion() != 0u;
@@ -668,6 +677,7 @@ rg::TextureRef VisibilityRenderer::addResolve(rg::RenderGraph &graph, rg::Textur
             depth_ = b.writeDepth(depth_, LoadIntent::Preserve);
             scene_.declareDrawReads(b);
             b.read(poses_, Usage::ShaderRead, StageVertex);
+            if (decalMasks_.valid()) b.read(decalMasks_, Usage::ShaderRead, StageFragment); // F16 ticket 38c: the decal tile masks (overflow colour fragments)
             if (lighting_) for (auto ref : {sun_, direct_, indirect_, indirectBack_}) b.read(ref, Usage::ShaderRead, StageFragment);
             b.setProfileShaders(lighting_ ? "forward_surface_vs,forward_surface_lit_fs" : "forward_vs,forward_surface_fs");
         },

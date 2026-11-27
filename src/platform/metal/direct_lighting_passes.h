@@ -58,6 +58,9 @@ public:
     /// F16 tickets 38b1 / 38b2: requests (never serves) the guides kernel with DECALS for `store`'s markers and lobes and returns its handle;
     /// the lane asks isFinal on it.
     [[nodiscard]] pipe::PipelineHandle requestDecalGuides(const SceneStore& store);
+    /// F16 ticket 38c: requests (never serves) the DI receiver pipeline with DECALS (slot 201) for store's markers and lobes and returns its
+    /// handle; the lane asks isFinal on it.
+    [[nodiscard]] pipe::PipelineHandle requestDecalReceiver(const SceneStore& store);
     /// Before prepareFrame: the guides kernel takes DECALS (the lane passes DecalPasses::present() of the frame, false for the after-guides control).
     void setDecalsApplied(bool applied);
     /// While the graph is built: the written tile masks of "Decal tile mask", invalid when decals are absent.

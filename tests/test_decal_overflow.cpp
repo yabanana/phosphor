@@ -739,3 +739,118 @@ TEST_CASE("F16 38c O7 (a): forward_surface.inc holds the three site blocks and n
     broken.erase(endif + 2, std::string("#endif\n").size());
     CHECK_FALSE(siteBlocksOk(broken));
 }
+
+namespace {
+
+// `text` with the first `from` replaced by `to`; unchanged when absent.
+std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
+    const size_t at = text.find(from);
+    if (at == std::string::npos) return text;
+    std::string out = text;
+    out.replace(at, from.size(), to);
+    return out;
+}
+
+// The lines of `text` without their `//` comments, trimmed, joined by single spaces (empty lines dropped).
+std::string codeOf(const std::string& text) {
+    std::string out;
+    for (const std::string& line : trimmedLines(text)) {
+        const std::string code = withoutLineComment(line);
+        if (code.empty()) continue;
+        if (!out.empty()) out.push_back(' ');
+        out.append(code);
+    }
+    return out;
+}
+
+// The part of `text` from the first `from` up to (not including) the first `to` after it; empty when either is absent.
+std::string between(const std::string& text, const std::string& from, const std::string& to) {
+    const size_t a = text.find(from);
+    if (a == std::string::npos) return {};
+    const size_t b = text.find(to, a);
+    if (b == std::string::npos) return {};
+    return text.substr(a, b - a);
+}
+
+// (b): the body of requestDecalResolve requests the overflow fallback twin once, at slot + 2.
+bool resolveRequestsFallback(const std::string& source) {
+    const std::string body = codeOf(between(source, "bool VisibilityRenderer::requestDecalResolve(", "VisibilityRenderer::fallbackDesc("));
+    return !body.empty() && countOf(body, "fallbackDesc(r.sss)") == 1u && countOf(body, "r.slot + 2u") == 1u;
+}
+
+// (c): the mask read sits in the "Visibility overflow fallback" builder: once, after the pass name and before the next addPass.
+bool overflowPassReadsMasks(const std::vector<std::string>& lines) {
+    const std::string wanted = "if (decalMasks_.valid()) b.read(decalMasks_, Usage::ShaderRead, StageFragment);";
+    size_t name = lines.size();
+    for (size_t i = 0; i < lines.size() && name == lines.size(); ++i)
+        if (lines[i].find("\"Visibility overflow fallback\"") != std::string::npos) name = i;
+    if (name == lines.size()) return false;
+    size_t end = lines.size();
+    for (size_t i = name + 1; i < lines.size() && end == lines.size(); ++i)
+        if (lines[i].find("graph.addPass(") != std::string::npos) end = i;
+    size_t hits = 0;
+    bool inside = false;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (withoutLineComment(lines[i]) != wanted) continue;
+        ++hits;
+        inside = i > name && i < end;
+    }
+    return hits == 1u && inside;
+}
+
+// (e): requestDecalSites requests the receivers once, before asking isFinal on them, and never inlines the handle.
+bool laneRequestsReceivers(const std::string& source) {
+    const std::string body = codeOf(between(source, "bool requestDecalSites(", "} // namespace"));
+    const size_t request = body.find("requestDecalReceiver(store)");
+    const size_t final = body.find("pipelines.isFinal(receivers)");
+    return !body.empty() && countOf(body, "requestDecalReceiver(store)") == 1u && request != std::string::npos && final != std::string::npos && request < final &&
+           countOf(body, "isFinal(direct->") == 0u;
+}
+
+} // namespace
+
+TEST_CASE("F16 38c O7 (b)-(e): the host wiring of the fallback, the receivers and the lane") {
+    const std::string visibility = readSource("src/platform/metal/visibility_renderer.cpp");
+    REQUIRE_FALSE(visibility.empty());
+    // (b)
+    CHECK(resolveRequestsFallback(visibility));
+    CHECK_FALSE(resolveRequestsFallback(replaceOnce(replaceOnce(visibility, "fallbackDesc(r.sss)", "fallbackDesc(0u)"), "r.slot + 2u", "r.slot")));
+    // (c)
+    const std::vector<std::string> lines = trimmedLines(visibility);
+    CHECK(overflowPassReadsMasks(lines));
+    {
+        const std::string wanted = "if (decalMasks_.valid()) b.read(decalMasks_, Usage::ShaderRead, StageFragment);";
+        std::vector<std::string> moved;
+        bool placed = false;
+        for (const std::string& line : lines) {
+            if (withoutLineComment(line) == wanted) continue; // taken out of the overflow builder
+            moved.push_back(line);
+            if (!placed && line.find("\"Material resolve\"") != std::string::npos) {
+                moved.push_back(wanted); // canary: the line placed in "Material resolve"
+                placed = true;
+            }
+        }
+        REQUIRE(placed);
+        CHECK_FALSE(overflowPassReadsMasks(moved));
+    }
+    // (d)
+    const std::string direct = readSource("src/platform/metal/direct_lighting_passes.cpp");
+    REQUIRE_FALSE(direct.empty());
+    const std::string readLine = "if(decalMasks.valid())b.read(decalMasks,Usage::ShaderRead,StageFragment);";
+    std::string passLine;
+    for (const std::string& line : trimmedLines(direct))
+        if (line.find("\"Indexed overflow material receivers\"") != std::string::npos) passLine = line;
+    REQUIRE_FALSE(passLine.empty());
+    CHECK(passLine.find(readLine) != std::string::npos);
+    CHECK(passLine.find(readLine) == passLine.rfind(readLine));
+    CHECK(countOf(direct, "receiverFragment(") == 3u);
+    CHECK(replaceOnce(passLine, readLine, "").find(readLine) == std::string::npos); // canary: the base line
+    // (e)
+    const std::string lane = readSource("src/app/engine_f16_decals.cpp");
+    REQUIRE_FALSE(lane.empty());
+    CHECK(laneRequestsReceivers(lane));
+    const std::string inlined = "guidesFinal = pipelines.isFinal(direct->requestDecalGuides(store)) && pipelines.isFinal(direct->requestDecalReceiver(store));";
+    std::string canary = "bool requestDecalSites(";
+    canary.append(inlined).append(" } // namespace");
+    CHECK_FALSE(laneRequestsReceivers(canary));
+}
