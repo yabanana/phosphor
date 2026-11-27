@@ -190,6 +190,22 @@ struct TransparencyFrameFacts {
     return f.effective && (f.forcePresent || ((f.blendedInstances > 0 || f.rasterTransportInstances > 0) && f.listRuns));
 }
 
+/// F16 ticket 20a: what the Transparency composite writes for reconstruction (decision 04, owner items B2 / B3): nothing (Off), the
+/// reactive mask raised to min(1 - prod T, TRANSPARENCY_REACTIVE_LIMIT) for the MetalFX temporal scaler (Temporal), or to 1 under
+/// any coverage for the MetalFX temporal denoised scaler (Denoised, the excluded mode).  Never a depth or a motion write.
+enum class TransparencyReactive : u32 { Off = 0, Temporal = 1, Denoised = 2 };
+
+/// F16 ticket 20a: the frame's rule.  Temporal while the MetalFX temporal scaler is requested (--upscaler temporal, a launch
+/// constant: writing the mask while the scaler is not ready yet is harmless, the native fallback does not read it); Denoised while
+/// the MetalFX temporal denoised scaler is ready (MetalfxDenoise::ready(), whose changes recompile the graph through its version);
+/// Off otherwise and under --debug-transparency-corrupt reactive-off (ticket 03's control).  The launcher never gives both.
+[[nodiscard]] inline TransparencyReactive transparencyReactiveMode(bool temporalUpscale, bool denoisedReady, u32 corrupt) {
+    (void)temporalUpscale;
+    (void)denoisedReady;
+    (void)corrupt;
+    return TransparencyReactive::Off;
+}
+
 /// Sizes and switches of one frame's parameter word.
 struct TransparencyFrameParams {
     u32 width = 0, height = 0;             // the accumulation = scene depth = render backing size
@@ -210,6 +226,7 @@ struct TransparencyFrameParams {
     // F16 ticket 15a: the sun ray of the RT pair (TransparencyPasses::sunRay()) and the shadow module's parameters (TF_SHADOW).
     bool  sunRay = false;                      // TRANSPARENCY_PARAM_SUN_RT in transparencyLitParams
     u64   shadowParamsAddress = 0;             // ShadowPasses::readResources().params, 0 without a shadow module
+    TransparencyReactive reactive = TransparencyReactive::Off; // F16 ticket 20a: the composite's rule this frame (transparencyReactiveMode)
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -371,6 +388,7 @@ struct TransparencyGraphRefs {
     rg::TextureRef hdr;
     rg::BufferRef  counters; // F16 ticket 10: the version "Transparency" wrote (invalid without draw.counters)
     rg::BufferRef  particleDrawn; // F16 ticket 33b: the version "Transparency" wrote (invalid without draw.particleDrawn)
+    rg::TextureRef reactive; // F16 ticket 20a: "Reactive mask with transparents", the composite's write (invalid without draw.reactive)
 };
 
 /// F16 ticket 09b: what the transparent draw reads.  sceneData: SceneRenderer::dataRef() (instances, materials);
@@ -397,6 +415,10 @@ struct TransparencyDrawRefs {
     /// F16 ticket 15a: the RT pair's trace reads (AccelerationStructures::declareTraceReads at StageFragment: the TLAS, every BLAS,
     /// the scene data, the vertex / index / mesh tables), declared in the "Transparency" pass; empty declares nothing.
     std::function<void(rg::PassBuilder&)> traceReads;
+    /// F16 ticket 20a: the incoming reactive mask (VisibilityRenderer::reactiveMask()) while the composite raises it
+    /// (TransparencyPasses::reactiveWritten()): the composite reads it and writes "Reactive mask with transparents" with its
+    /// descriptor, both at StageDispatch.  Invalid declares nothing.
+    rg::TextureRef reactive;
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),

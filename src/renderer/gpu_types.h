@@ -1647,6 +1647,9 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_INDEXED = 32;
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_PARTICLE_SORT = 64;
 /// Copy of the resolve's bit 16: physical GI owns the diffuse ambient (14a, directive N25).
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_PHYSICAL_GI = 128;
+/// F16 ticket 20a: with TRANSPARENCY_PARAM_REACTIVE, the coverage rule of the MetalFX temporal denoised scaler (owner item B3): the
+/// composite raises the reactive mask to 1 wherever 1 - prod T > 0 instead of min(1 - prod T, reactiveLimit).
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_REACTIVE_COVERAGE = 256;
 
 /// One particle (ticket 30).  Dead when age >= lifetime.
 struct GPUParticle {

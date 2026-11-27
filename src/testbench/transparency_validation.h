@@ -58,6 +58,7 @@ struct TransparencyScenarioSpec {
     bool bg = false;             // /bg=1: no blended primitive
     bool light = false;          // /light=1: lit materials, planes of half extent 2 m, one point light
     bool pyramidChecker = false; // F16 ticket 23: the pyr-checker rig (no blended primitive)
+    bool paneRoom = false;       // F16 ticket 20a: pane-room (/bg=1: without the panes)
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
@@ -282,6 +283,25 @@ public:
     static constexpr float ActivationSunIrradiance = 3.0f;
     static constexpr float ActivationSunX = 0.4f, ActivationSunY = 0.7f, ActivationSunZ = 0.6f; // towards the sun (normalised)
     static constexpr float TinyQuadSize = 0.342f;
+    // F16 ticket 20a: pane-room, decision 04's reactive-mask room (ticket 20b's clips reuse it; not one of the ten names).  An opaque lit
+    // floor (y = 0, PaneRoomChecks x PaneRoomChecks checks of PaneRoomCheck m centred on the origin, check (column, row) from (-8, -8)
+    // PaneRoomCheckDark when column + row is even, else PaneRoomCheckBright) and back wall (z = PaneRoomWallZ, PaneRoomWallWidth x
+    // PaneRoomWallHeight m standing on the floor, PaneRoomWallBase), roughness PaneRoomRoughness; two unlit blended panes (A: PaneAWidth
+    // x PaneAHeight m at (PaneAX, PaneAY, PaneAZ) facing +z, single-sided; B: PaneBSide m square at (PaneBX, PaneBY, PaneBZ), yaw
+    // PaneBYawDegrees about +y, double-sided); a sun and a point light; camera (0, PaneRoomCameraY, PaneRoomCameraZ) -> (0,
+    // PaneRoomTargetY, 0), vertical field of view 60 degrees, environment 0.  /bg=1: without the panes.
+    static constexpr std::string_view PaneRoom = "pane-room";
+    static constexpr float PaneRoomCameraY = 1.6f, PaneRoomCameraZ = 4.5f, PaneRoomTargetY = 1.2f, PaneRoomCameraDistance = 4.518f;
+    static constexpr u32   PaneRoomChecks = 16;
+    static constexpr float PaneRoomCheck = 1.0f, PaneRoomCheckDark = 0.3f, PaneRoomCheckBright = 0.7f, PaneRoomRoughness = 0.8f;
+    static constexpr float PaneRoomWallZ = -3.0f, PaneRoomWallWidth = 16.0f, PaneRoomWallHeight = 6.0f, PaneRoomWallBase = 0.5f;
+    static constexpr float PaneAX = 0.0f, PaneAY = 1.2f, PaneAZ = 0.0f, PaneAWidth = 2.0f, PaneAHeight = 1.5f;
+    static constexpr float PaneAR = 0.2f, PaneAG = 0.5f, PaneAB = 0.9f, PaneAAlpha = 0.5f;
+    static constexpr float PaneBX = 1.2f, PaneBY = 1.2f, PaneBZ = -1.0f, PaneBSide = 1.5f, PaneBYawDegrees = -30.0f;
+    static constexpr float PaneBR = 0.9f, PaneBG = 0.4f, PaneBB = 0.1f, PaneBAlpha = 0.8f;
+    static constexpr float PaneRoomSunIrradiance = 3.0f, PaneRoomSunX = 0.4f, PaneRoomSunY = 0.7f, PaneRoomSunZ = 0.6f;
+    static constexpr float PaneRoomPointX = -2.0f, PaneRoomPointY = 2.5f, PaneRoomPointZ = 2.0f;
+    static constexpr float PaneRoomPointIntensity = 20.0f, PaneRoomPointRange = 12.0f;
 
 private:
     std::string scenario_, name_;
