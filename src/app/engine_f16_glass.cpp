@@ -22,6 +22,7 @@
 namespace phosphor {
 
 void Engine::initF16Glass() {
+    if (visibility_) visibility_->setTransparencyEffective(options_.visibility && options_.transparency); // F16 ticket 18a: the glass walk's blended-caster rule
     // Creates nothing on the GPU: the argument table and the pipeline come with the first consumer bit (R20).
     if (visibility_) depthCopy_ = std::make_unique<OpaqueDepthCopy>(*context_, *pipelines_);
     if (visibility_) opaquePyramid_ = std::make_unique<OpaquePyramid>(*context_, *pipelines_); // ticket 23: creates and requests nothing too

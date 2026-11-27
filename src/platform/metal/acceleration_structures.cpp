@@ -10,6 +10,7 @@
 #include "platform/metal/upload_ring.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/rt_scene.h"
+#include "renderer/rt_blend_rules.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
 
@@ -645,8 +646,8 @@ struct AccelerationStructures::Impl {
         // while backing buffers/AS may retain a larger capacity after shrink.
         f.descriptor->setInstanceCount(slots);
         const GPURtParams params{slots, static_cast<u32>(meshTable.size()), materialCount,
-            diagnostic ? static_cast<u32>(options.debugRtCorrupt) : RT_CORRUPT_NONE,
-            (options.debugTransmittanceDedup ? 0u : RT_TRANSMITTANCE_NO_DEDUP) | (options.debugTransmittanceInject ? RT_TRANSMITTANCE_INJECT_DUPLICATE : 0u),
+            rtCorruption(static_cast<u32>(options.debugRtCorrupt), diagnostic, options.debugTransparencyCorrupt), // F16 ticket 18a: + the SHD-3 control
+            rtTransmittanceFlags(options.debugTransmittanceDedup, options.debugTransmittanceInject, options.debugTransparencyCorrupt), // F16 ticket 18a: + the SHD-1 control
             0u, renderer.vertexColorsAddress()};
         std::memcpy(f.params->contents(), &params, sizeof(params));
         std::memcpy(f.meshTable->contents(), meshTable.data(), meshTable.size() * sizeof(GPURtMesh));

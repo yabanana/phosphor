@@ -78,6 +78,9 @@ class VisibilityRenderer {
     /// (null = the tier is not available: the screen-space diffusion serves, the reason is the caller's to log); `samples` walks per pixel and frame,
     /// `maxSteps` the hard bound of one walk; `flags` = SSS_WALK_* (gpu_types.h).  Call once after construction (it requests the kernel).
     void setSubsurfaceWalk(AccelerationStructures* rt, u32 samples, u32 maxSteps, u32 flags);
+    /// F16 ticket 18a: --transparency on (this renderer exists on the visibility path only); called once at init.  The RT walk then also
+    /// serves the glass walk to a scene whose instances request MATERIAL_FLAG_BLEND (transmittedShadowCasters).
+    void setTransparencyEffective(bool effective) { transparencyEffective_ = effective; }
     /// After AccelerationStructures::prepareFrame: binds the walk's intersection function table for this frame slot.
     void prepareSubsurfaceWalk(u32 slot);
     [[nodiscard]] bool subsurfaceWalkActive() const { return walk_; }
@@ -244,5 +247,6 @@ class VisibilityRenderer {
     rg::BufferRef decalMasks_;
     bool decalClassNoMarker_ = false; // F16 ticket 38b2 (test only)
     bool decalOverflowNoMarker_ = false; // F16 ticket 38c (test only)
+    bool transparencyEffective_ = false; // F16 ticket 18a
 };
 } // namespace phosphor

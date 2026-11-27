@@ -816,3 +816,75 @@ TEST_CASE("F16 18a: the coverage copy stays in step with the cut-out test") {
         "    const float alpha = m.baseColor[3] * float(half(texture.sample(kRtAlphaSampler, uv, level(lod)).a)) * colorAlpha;\n    return alpha;\n}",
         "    return m.baseColor[3] * float(half(texture.sample(kRtAlphaSampler, uv, level(lod)).a)) * colorAlpha;\n}")));
 }
+
+namespace {
+
+bool sunServingHolds(const std::string& text) {
+    const std::string call = "transmittedShadowCasters(store.featureUnion(),effective,blended,held)";
+    const std::string state = "coverageSun=!blendedCastersRequested(effective,blended,held)||sunServed!=kernels[Sun];";
+    const std::string prepare = "sunConsumer->prepare(f.slot,sunServed);";
+    if (countOf(text, call) != 1u || countOf(text, state) != 1u) return false;
+    const size_t callAt = text.find(call), stateAt = text.find(state), prepareAt = text.find(prepare, callAt);
+    const size_t open = text.rfind("if(sunConsumer){", callAt);
+    return open != std::string::npos && prepareAt != std::string::npos && open < callAt && callAt < prepareAt && open < stateAt && stateAt < prepareAt;
+}
+
+bool glassWalkHolds(const std::string& text) {
+    return countOf(text, "transmittedShadowCasters(") == 1u &&
+           text.find("const bool glass = (store.featureUnion() & MATERIAL_FEATURE_TRANSMISSION) != 0u;") == std::string::npos;
+}
+
+bool rtParamsHold(const std::string& text) {
+    return countOf(text, "rtCorruption(") == 1u && countOf(text, "rtTransmittanceFlags(") == 1u &&
+           text.find("diagnostic ? static_cast<u32>(options.debugRtCorrupt) : RT_CORRUPT_NONE") == std::string::npos;
+}
+
+bool glassInitHolds(const std::string& text) {
+    const std::string call = "setTransparencyEffective(options_.visibility && options_.transparency)";
+    if (countOf(text, call) != 1u) return false;
+    const std::string init = functionText(text, "void Engine::initF16Glass() {");
+    return !init.empty() && countOf(init, call) == 1u;
+}
+
+} // namespace
+
+TEST_CASE("F16 18a: the host serving of blended casters sits where the brief puts it") {
+    const std::string shadows = readSource("src/platform/metal/shadow_passes.cpp");
+    REQUIRE_FALSE(shadows.empty());
+    CHECK(sunServingHolds(shadows));
+    // Canary: the base block.
+    CHECK_FALSE(sunServingHolds(replaceOnce(shadows, "transmittedShadowCasters(store.featureUnion(),effective,blended,held)", "(store.featureUnion()&MATERIAL_FLAG_BLEND)!=0u")));
+
+    const std::string visibility = readSource("src/platform/metal/visibility_renderer.cpp");
+    REQUIRE_FALSE(visibility.empty());
+    CHECK(glassWalkHolds(visibility));
+    {
+        // Canary: the base line instead of the call.
+        const size_t at = visibility.find("const bool glass = transmittedShadowCasters(");
+        REQUIRE(at != std::string::npos);
+        const size_t end = visibility.find("heldBlendInstanceCount() : 0u);", at);
+        REQUIRE(end != std::string::npos);
+        std::string base = visibility;
+        base.replace(at, end + std::string("heldBlendInstanceCount() : 0u);").size() - at, "const bool glass = (store.featureUnion() & MATERIAL_FEATURE_TRANSMISSION) != 0u;");
+        CHECK_FALSE(glassWalkHolds(base));
+    }
+
+    const std::string acceleration = readSource("src/platform/metal/acceleration_structures.cpp");
+    REQUIRE_FALSE(acceleration.empty());
+    CHECK(rtParamsHold(acceleration));
+    CHECK_FALSE(rtParamsHold(replaceOnce(acceleration, "rtCorruption(static_cast<u32>(options.debugRtCorrupt), diagnostic, options.debugTransparencyCorrupt)",
+                                         "diagnostic ? static_cast<u32>(options.debugRtCorrupt) : RT_CORRUPT_NONE")));
+
+    const std::string glass = readSource("src/app/engine_f16_glass.cpp");
+    REQUIRE_FALSE(glass.empty());
+    CHECK(glassInitHolds(glass));
+    {
+        // Canary: the call placed in prepareF16Glass.
+        const std::string line = lineContaining(glass, "setTransparencyEffective(");
+        REQUIRE_FALSE(line.empty());
+        std::string moved = replaceOnce(glass, line + "\n", "");
+        moved = replaceOnce(moved, "void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {\n",
+                            "void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {\n" + line + "\n");
+        CHECK_FALSE(glassInitHolds(moved));
+    }
+}

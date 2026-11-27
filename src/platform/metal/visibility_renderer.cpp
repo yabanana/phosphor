@@ -14,6 +14,7 @@
 #include "pipeline/material_classes.generated.h"
 #include "core/log.h"
 #include "renderer/decal_sites.h"
+#include "renderer/rt_blend_rules.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
 #include <algorithm>
@@ -248,9 +249,10 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         const bool featureBinsWanted = binning_ && !forceAllLobes_ && mask != 0u;
         subsurface_ = subsurfaceAllowed_ && !tileResolve_ && mask != 0u && store.volumetricSubsurface();
         // Ticket 17/18: the optional RT walk replaces the diffusion when the acceleration structures exist and its kernel is resident.
-        // F15.1 (ticket 14, round 3): a scene with transmissive materials is served by the glass walk (full payload, shadow rays through glass).
+        // F15.1 (ticket 14, round 3): a scene with transmissive materials is served by the glass walk (full payload, shadow rays through glass). F16 ticket 18a: also for blended casters.
         if (walkWanted_ && sssWalkLite_ != pipe::INVALID_PIPELINE) {
-            const bool glass = (store.featureUnion() & MATERIAL_FEATURE_TRANSMISSION) != 0u;
+            const bool glass = transmittedShadowCasters(store.featureUnion(), transparencyEffective_, store.blendedInstanceCount(), // F16 ticket 18a
+                                                        transparencyEffective_ ? store.heldBlendInstanceCount() : 0u);
             if (glass && sssWalkGlass_ == pipe::INVALID_PIPELINE) sssWalkGlass_ = pipelines_.request(lighting::kernel("subsurface_walk_glass", true, false));
             sssWalk_ = glass ? sssWalkGlass_ : sssWalkLite_;
         }
