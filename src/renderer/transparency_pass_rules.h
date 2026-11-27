@@ -137,6 +137,28 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return transparencyLitRtDesc(transparencyLitIndexedDesc(featureUnion, listBits), "Transparency lit rt indexed");
 }
 
+/// F16 ticket 15b: the CSM twin of a lit descriptor (`lit` = transparencyLitMeshDesc or transparencyLitIndexedDesc): the fragment
+/// transparency_lit_csm_fs (shaders/transparency_lit_csm.metal) in place of transparency_lit_fs, any suffix kept (14b's `_vc` twin:
+/// transparency_lit_csm_fs_vc), and `label`; nothing linked; every other field (stages, constants 28 / 22 / 26 / 27, imageblock, ICB
+/// support) is the lit descriptor's, so 14b's servedDesc composition is inherited.
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitCsmDesc(pipe::PipelineDesc lit, const char* label) {
+    static constexpr std::string_view kLitFragment = "transparency_lit_fs";
+    std::string& fragment = lit.functions[lit.kind == pipe::PipelineKind::Mesh ? 2u : 1u];
+    fragment.replace(0, kLitFragment.size(), "transparency_lit_csm_fs");
+    lit.label = label;
+    return lit;
+}
+
+/// F16 ticket 15b: the CSM pair, requested by TransparencyPasses::requestLit / prewarmLit in place of the lit pair while the hard
+/// cascade lookup is on (TransparencyPasses::sunCsm(): --shadows csm without RT).
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitCsmMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
+    return transparencyLitCsmDesc(transparencyLitMeshDesc(featureUnion, listBits), "Transparency lit csm");
+}
+
+[[nodiscard]] inline pipe::PipelineDesc transparencyLitCsmIndexedDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
+    return transparencyLitCsmDesc(transparencyLitIndexedDesc(featureUnion, listBits), "Transparency lit csm indexed");
+}
+
 /// F16 ticket 12 (--debug-oit-burst; decision 03's 16-varying geometry): the transparent stream with the burst stages of
 /// shaders/transparency_burst.metal -- 09b's object stage, transparency_mesh_burst (transparency_mesh plus twelve float4 outputs)
 /// and transparency_burst_fs (09b's unlit row insertion that keeps them live) -- with 09b's meshlet limits, the accumulation output,
@@ -226,6 +248,8 @@ struct TransparencyFrameParams {
     bool  sunRay = false;                      // TRANSPARENCY_PARAM_SUN_RT in transparencyLitParams
     u64   shadowParamsAddress = 0;             // ShadowPasses::readResources().params, 0 without a shadow module
     TransparencyReactive reactive = TransparencyReactive::Off; // F16 ticket 20a: the composite's rule this frame (transparencyReactiveMode)
+    // F16 ticket 15b: the hard cascade lookup of the CSM pair (TransparencyPasses::sunCsm()); it reads shadowParamsAddress too.
+    bool  sunCsm = false;                      // TRANSPARENCY_PARAM_SUN_CSM in transparencyLitParams
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -265,6 +289,8 @@ struct TransparencyFrameParams {
     p.sunAngularRadius = f.sunAngularRadius;
     // F16 ticket 15a: the RT pair traces the sun ray; --debug-transparency-corrupt visibility (LIT-2's control) clears the bit.
     if (f.sunRay && f.corrupt != TRANSPARENCY_CORRUPT_VISIBILITY) p.flags |= TRANSPARENCY_PARAM_SUN_RT;
+    // F16 ticket 15b: the CSM pair compares with the cascade depth maps; the same control clears its bit.
+    if (f.sunCsm && f.corrupt != TRANSPARENCY_CORRUPT_VISIBILITY) p.flags |= TRANSPARENCY_PARAM_SUN_CSM;
     return p;
 }
 
@@ -426,6 +452,10 @@ struct TransparencyDrawRefs {
     /// (TransparencyPasses::reactiveWritten()): the composite reads it and writes "Reactive mask with transparents" with its
     /// descriptor, both at StageDispatch.  Invalid declares nothing.
     rg::TextureRef reactive;
+    /// F16 ticket 15b: the CSM pair's cascade depth maps (ShadowPasses::readResources().maps: written as depth attachments by the
+    /// "CSM cascade N" render passes, or by "Compose nearest shadow depth N" with the shadow cache), read by its fragment at
+    /// StageFragment in the "Transparency" pass; invalid refs declare nothing.
+    std::array<rg::TextureRef, 4> cascadeMaps{};
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),
@@ -490,6 +520,19 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_rt_fs,"
                                     "transparency_vs,transparency_fullscreen_vs,transparency_resolve_fs");
             }
+            // F16 ticket 15b: the CSM pair samples the four cascade depth maps in its fragment.  Their producers store them as depth
+            // attachments of earlier render passes (StageFragment) and this pass is standalone: a queue barrier Fragment -> Fragment
+            // (rendergraph/barrier_plan.h, "render -> render sampled").
+            const std::array<rg::TextureRef, 4>& cascadeMaps = draw.cascadeMaps;
+            bool cascades = false;
+            for (const rg::TextureRef& map : cascadeMaps) {
+                if (!map.valid()) continue;
+                b.read(map, rg::Usage::ShaderRead, rg::StageFragment);
+                cascades = true;
+            }
+            if (cascades)
+                b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_csm_fs,"
+                                    "transparency_vs,transparency_fullscreen_vs,transparency_resolve_fs");
         },
         std::move(raster));
     // F16 ticket 20a: the reactive mask with transparents takes the incoming mask's descriptor (R8Unorm, the render backing size).
