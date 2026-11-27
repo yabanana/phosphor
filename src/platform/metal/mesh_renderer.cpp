@@ -346,6 +346,9 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     if (params.corrupt == MeshletCorruption::Count) p.candidateCapacity = 0;
     // F16 ticket 08: tcount empties only the transparent capacity (the new kernels read corruptId 2; the base ones never run with it).
     if (frame_.transparentList && params.corrupt == MeshletCorruption::TCount) p.corruptId = MESHLET_CORRUPT_TCOUNT;
+    // F16 ticket 11: --debug-transparency-corrupt unsorted keeps the transparent list in slot order (OIT-5's control); only a
+    // frame that runs the list carries the bit, so every other frame's parameters are unchanged.
+    if (frame_.transparentList && params.transparentUnsorted) p.flags |= MESHLET_CULL_TRANSPARENT_UNSORTED;
     corruptDepth_ = params.corrupt == MeshletCorruption::Depth;
     {
         const UploadRing::Slice s = context_.frameUploads().allocate(sizeof(p));

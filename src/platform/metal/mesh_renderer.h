@@ -87,6 +87,7 @@ public:
         bool                 historyValid = false;
         MeshletCorruption    corrupt = MeshletCorruption::None; // this frame only (self-check)
         bool transparentList = false; // F16 ticket 08: the enable rule of the engine (transparentListWanted); the list runs only when transparentKernelsReady() too (directive R20)
+        bool transparentUnsorted = false; // F16 ticket 11: --debug-transparency-corrupt unsorted (OIT-5's control): the list keeps slot order on the frames that run it
     };
 
     MeshRenderer(MetalContext& context, PipelineCache& pipelines, SceneRenderer& scene, const Options& options);
@@ -174,6 +175,8 @@ public:
         MTL::Buffer* args = nullptr;       // 6 x 4 B, MB_T_ARGS
         MTL::Buffer* counters = nullptr;   // 32 B, MB_T_COUNTERS
         MTL::Buffer* groupSums = nullptr;  // groups x 5 x 4 B, MB_GROUP_SUMS of the new kernels
+        MTL::Buffer* order = nullptr;      // F16 ticket 11: slot cap x 8 B, MB_T_ORDER ((key, slot) pairs); groupSums + 4 B (the slot total)
+        MTL::Buffer* prefix = nullptr;     // F16 ticket 11: slot cap x 4 B, MB_T_PREFIX
     };
     /// Requests the three kernels (constant 28) and allocates the lists; nothing unless the visibility path.  With `loading` the
     /// call waits for the final pipelines (the scene load); idempotent, also called at run time for a late blended material.
@@ -212,6 +215,13 @@ public:
     /// The Hi-Z history after "Hi-Z final" (the pyramid of this frame's final opaque depth) with two-phase culling; invalid
     /// otherwise.
     [[nodiscard]] rg::TextureRef hizFinalRef() const { return twoPhase() ? hizHistoryRef_ : rg::TextureRef{}; }
+
+    // --- F16 ticket 11: back-to-front order of the transparent list (shaders/meshlet_transparent_order.metal) -----------
+    /// The slot's frame has completed (Engine::onSceneCounters): when that frame ran the transparent kernels, a
+    /// GPUTransparentCounters::unsortedRegions of 1 (more than TRANSPARENT_SORT_MAX slots, slot order) counts one frame.
+    void consumeTransparentOrder(u32 slot);
+    /// Frames whose transparent list exceeded the sort limit (transparency.unsorted_frames_total).
+    [[nodiscard]] u64 transparentUnsortedFrames() const { return transparentUnsortedFrames_; }
 
 private:
     void ensureCapacity(u64 capacity, u32 slotCount);
@@ -296,6 +306,13 @@ private:
     u32 tSlotCap_ = 0;
     u64 transparentListVersion_ = 0, transparentAllocations_ = 0, transparentDeferredFrames_ = 0;
     bool lastTransparentList_ = false, deferredWarned_ = false, tcountWarned_ = false;
+    // F16 ticket 11: the order kernels, the slots whose recorded frame ran the transparent kernels (counters to read) and the
+    // count of frames over the sort limit.
+    pipe::PipelineHandle kTOrderSort_ = pipe::INVALID_PIPELINE, kTOrderPrefix_ = pipe::INVALID_PIPELINE,
+                         kTOrderWrite_ = pipe::INVALID_PIPELINE;
+    std::array<bool, METAL_FRAMES_IN_FLIGHT> tOrderPending_{};
+    u64 transparentUnsortedFrames_ = 0;
+    bool tOrderThreadsWarned_ = false; // F16 ticket 11: the one-time warning of an order kernel below 1024 threads
 };
 
 } // namespace phosphor

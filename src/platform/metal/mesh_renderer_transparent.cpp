@@ -12,8 +12,10 @@
 #include "renderer/meshlet_layout.h"
 #include "renderer/transparent_candidates.h"
 #include "renderer/transparent_list.h"
+#include "renderer/transparent_order_math.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstring>
 #include <stdexcept>
@@ -26,11 +28,16 @@ void MeshRenderer::requestTransparentKernels(bool loading) {
         kTCandCount_ = pipelines_.request(transparentCandidateKernelDesc(KERNEL_MESHLET_TCAND_COUNT), loading);
         kTCandScan_  = pipelines_.request(transparentCandidateKernelDesc(KERNEL_MESHLET_TCAND_SCAN), loading);
         kTCandWrite_ = pipelines_.request(transparentCandidateKernelDesc(KERNEL_MESHLET_TCAND_WRITE), loading);
+        // F16 ticket 11: the three order kernels, requested and prewarmed with the candidate kernels (directives R7 / R20).
+        kTOrderSort_   = pipelines_.request(transparentCandidateKernelDesc(KERNEL_TRANSPARENT_ORDER_SORT), loading);
+        kTOrderPrefix_ = pipelines_.request(transparentCandidateKernelDesc(KERNEL_TRANSPARENT_ORDER_PREFIX), loading);
+        kTOrderWrite_  = pipelines_.request(transparentCandidateKernelDesc(KERNEL_TRANSPARENT_ORDER_WRITE), loading);
         tCandTable_  = lighting::table(context_, MB_T_BIND_COUNT, 1);
     }
     // A compute request never waits by itself: the scene load waits for the final pipelines (no fallback object exists).
     if (loading) {
         for (pipe::PipelineHandle h : {kTCandCount_, kTCandScan_, kTCandWrite_}) pipelines_.waitReady(h);
+        for (pipe::PipelineHandle h : {kTOrderSort_, kTOrderPrefix_, kTOrderWrite_}) pipelines_.waitReady(h); // F16 ticket 11
     }
     ensureTransparentFrames();
 }
@@ -43,6 +50,12 @@ bool MeshRenderer::transparentKernelsReady() const {
         if (!pipelines_.isFinal(h)) return false;
         const MTL::ComputePipelineState* state = pipelines_.compute(h);
         if (!state || state->maxTotalThreadsPerThreadgroup() < MESHLET_SCAN_GROUP) return false;
+    }
+    // F16 ticket 11: the three order kernels join the readiness: the list never runs with a non-final one (R7 / R20).
+    for (pipe::PipelineHandle h : {kTOrderSort_, kTOrderPrefix_, kTOrderWrite_}) {
+        if (h == pipe::INVALID_PIPELINE || !pipelines_.isFinal(h)) return false;
+        const MTL::ComputePipelineState* state = pipelines_.compute(h);
+        if (!state || state->maxTotalThreadsPerThreadgroup() < TRANSPARENT_ORDER_THREADS) return false;
     }
     return true;
 }
@@ -60,7 +73,9 @@ void MeshRenderer::ensureTransparentFrames() {
             b = sharedBuffer(size, label);
         };
         swap(f.candidates, capacity_ * sizeof(GPUMeshletCandidate), "Meshlet transparent candidates");
-        swap(f.groupSums, groups * TRANSPARENT_GROUP_SUM_CHANNELS * sizeof(u32), "Meshlet transparent group sums");
+        swap(f.groupSums, transparentGroupSumWords(groups) * sizeof(u32), "Meshlet transparent group sums"); // + the slot total (11)
+        swap(f.order, u64{slotCap_} * 2u * sizeof(u32), "Meshlet transparent order"); // F16 ticket 11: (key, slot) pairs
+        swap(f.prefix, u64{slotCap_} * sizeof(u32), "Meshlet transparent prefix");    // F16 ticket 11
         if (!f.range) {
             f.range    = sharedBuffer(sizeof(GPUMeshletDrawRange), "Meshlet transparent range");
             f.args     = sharedBuffer(TRANSPARENT_ARGS_WORDS * sizeof(u32), "Meshlet transparent arguments");
@@ -84,10 +99,15 @@ void MeshRenderer::releaseTransparentFrames() {
             if (*b) m.release(*b, MemoryCategory::Scene);
             *b = nullptr;
         }
+        for (MTL::Buffer** b : {&f.order, &f.prefix}) { // F16 ticket 11
+            if (*b) m.release(*b, MemoryCategory::Scene);
+            *b = nullptr;
+        }
     }
     tCapacity_ = 0;
     tSlotCap_  = 0;
     tSlotEnabled_ = {};
+    tOrderPending_ = {}; // F16 ticket 11: no counters to read from a released set
     lastTransparentList_ = false;
     ++transparentListVersion_;
 }
@@ -121,6 +141,28 @@ void MeshRenderer::prepareTransparentList(const FrameParams& params) {
         ++transparentListVersion_;
     }
     tSlotEnabled_[params.slot] = frame_.transparentList;
+    // F16 ticket 11: the frame records the transparent kernels (encodeCandidates' own condition): its counters are read once.
+    tOrderPending_[params.slot] = frame_.transparentList && scene_.kernelsReady() && ready();
+    // F16 ticket 11: every kernel final but an order kernel limited below TRANSPARENT_ORDER_THREADS threads per threadgroup keeps
+    // the list off (the blended instances stay in the opaque list, counted as deferred frames above): name it, once.
+    if (params.transparentList && !frame_.transparentList && !tOrderThreadsWarned_) {
+        bool allFinal = true;
+        for (pipe::PipelineHandle h : {kTCandCount_, kTCandScan_, kTCandWrite_, kTOrderSort_, kTOrderPrefix_, kTOrderWrite_})
+            allFinal = allFinal && h != pipe::INVALID_PIPELINE && pipelines_.isFinal(h);
+        const std::array<pipe::PipelineHandle, 3> orderKernels{kTOrderSort_, kTOrderPrefix_, kTOrderWrite_};
+        const std::array<const char*, 3> orderNames{KERNEL_TRANSPARENT_ORDER_SORT, KERNEL_TRANSPARENT_ORDER_PREFIX,
+                                                    KERNEL_TRANSPARENT_ORDER_WRITE};
+        for (size_t i = 0; allFinal && i < orderKernels.size(); ++i) {
+            const MTL::ComputePipelineState* state = pipelines_.compute(orderKernels[i]);
+            if (!state || state->maxTotalThreadsPerThreadgroup() >= TRANSPARENT_ORDER_THREADS) continue;
+            LOG_WARN("Transparent order kernel %s runs at most %llu threads per threadgroup, needs %u: the transparent list stays "
+                     "off, blended instances stay in the opaque list (F16 ticket 11)",
+                     orderNames[i], static_cast<unsigned long long>(state->maxTotalThreadsPerThreadgroup()),
+                     TRANSPARENT_ORDER_THREADS);
+            tOrderThreadsWarned_ = true;
+            break;
+        }
+    }
 }
 
 void MeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc) const {
@@ -129,6 +171,8 @@ void MeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc)
     if (!tCandTable_ || !tf.candidates || !tf.range || !tf.args || !tf.counters || !tf.groupSums || !kernel(kTCandCount_) ||
         !kernel(kTCandScan_) || !kernel(kTCandWrite_))
         throw std::logic_error("Transparent candidate list enabled without its kernels or lists");
+    if (!tf.order || !tf.prefix || !kernel(kTOrderSort_) || !kernel(kTOrderPrefix_) || !kernel(kTOrderWrite_))
+        throw std::logic_error("Transparent order enabled without its kernels or lists (F16 ticket 11)");
     MTL4::ArgumentTable* t = tCandTable_;
     const FrameSet& f      = frames_[frame_.slot];
     const auto& sf         = scene_.buffers().frame(frame_.slot);
@@ -147,6 +191,8 @@ void MeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc)
     t->setAddress(tf.args->gpuAddress(), MB_T_ARGS);
     t->setAddress(tf.candidates->gpuAddress(), MB_T_CANDIDATES);
     t->setAddress(tf.counters->gpuAddress(), MB_T_COUNTERS);
+    t->setAddress(tf.order->gpuAddress(), MB_T_ORDER);   // F16 ticket 11
+    t->setAddress(tf.prefix->gpuAddress(), MB_T_PREFIX); // F16 ticket 11
     const MTL::Size group = MTL::Size::Make(MESHLET_SCAN_GROUP, 1, 1);
     // Both counters are cleared here (the frame's first meshlet pass): fills in the same encoder, ordered before the kernels
     // by one Blit -> Dispatch barrier.
@@ -162,7 +208,19 @@ void MeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc)
     enc->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
     enc->setComputePipelineState(kernel(kTCandWrite_));
     enc->dispatchThreadgroups(MTL::Size::Make(groups_, 1, 1), group);
-    scene_.countCommands(13); // the base 12 plus the second fill
+    // F16 ticket 11: the back-to-front order (shaders/meshlet_transparent_order.metal): sort the pairs the write kernel
+    // compacted, the exclusive meshlet prefix in that order, the list rewritten in that order; Dispatch -> Dispatch barriers as
+    // above (the graph orders the transparent draw's Object | Mesh reads after the whole pass).
+    enc->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
+    enc->setComputePipelineState(kernel(kTOrderSort_));
+    enc->dispatchThreadgroups(MTL::Size::Make(1, 1, 1), group);
+    enc->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
+    enc->setComputePipelineState(kernel(kTOrderPrefix_));
+    enc->dispatchThreadgroups(MTL::Size::Make(1, 1, 1), group);
+    enc->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
+    enc->setComputePipelineState(kernel(kTOrderWrite_));
+    enc->dispatchThreadgroups(MTL::Size::Make(groups_, 1, 1), group);
+    scene_.countCommands(22); // the base 12, the second fill, and three order dispatches with their barriers (F16 ticket 11)
 }
 
 GPUTransparentCounters MeshRenderer::transparentCounters(u32 slot) const {
@@ -201,6 +259,14 @@ void MeshRenderer::bindTransparentDraw(MTL4::ArgumentTable* table) const {
 
 MTL::GPUAddress MeshRenderer::transparentArgsAddress() const {
     return transparentDrawReady() ? tFrames_[frame_.slot].args->gpuAddress() : 0;
+}
+
+// --- F16 ticket 11: the sort-limit counter of the transparent order ----------------------------------------------------
+
+void MeshRenderer::consumeTransparentOrder(u32 slot) {
+    if (slot >= tOrderPending_.size() || !tOrderPending_[slot]) return;
+    tOrderPending_[slot] = false;
+    if (transparentCounters(slot).unsortedRegions != 0u) ++transparentUnsortedFrames_;
 }
 
 } // namespace phosphor
