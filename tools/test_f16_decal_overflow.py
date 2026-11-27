@@ -32,6 +32,7 @@ import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
 import f16_decal_check as dc  # noqa: E402
 import f16_decal_overflow as overflow  # noqa: E402
+import f16_reference  # noqa: E402
 
 # --- literals typed from the brief and from ticket 38b1 -----------------------------------------------------------------------------
 BASE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --resolution 1280x720 "
@@ -207,6 +208,26 @@ class PlanFormCases(unittest.TestCase):
         self.assertEqual(p["verdict"], "dec6")
         self.assertFalse(any(r.snap for r in overflow.plan("decal-equals-material-restir", "no-overflow")["runs"]))
 
+    def test_p10_the_textured_plans_add_the_shadow_position_snap(self):  # ticket 39 (brief 39b)
+        p = overflow.plan("decal-textured", None)
+        self.assertEqual([r.name for r in p["runs"]], LIT_NAMES + ["M-shadow-position"])
+        self.assertEqual((p["verdict"], p["mode"], p["snap"]), ("dec6", "R", "M-shadow-position"))
+        self.assertEqual([r.name for r in p["runs"] if r.snap], ["M-shadow-position"])  # no other run snaps: the scene has no 38b3 reference
+        shadow = p["runs"][-1]
+        self.assertEqual((shadow.scene, shadow.signal, shadow.extras), ("decal-textured", "shadow-position", ()))
+        self.assertEqual(dc.build_command(BINARY, OUT, shadow, "R", False),
+                         literal("M-shadow-position", "decal-textured", "shadow-position", "R", "", snap=True))
+        self.assertNotIn("M-shadow-position", p["overflow_runs"])
+        p = overflow.plan("decal-textured", "no-overflow")
+        self.assertEqual([(r.name, extras_of(r), r.snap) for r in p["runs"]],
+                         [("M-guide-albedo", "", False), ("M-guide-material", "", False),
+                          ("O-guide-albedo-noov", f"{OVERFLOW_ARGS} {NO_OVERFLOW_ARGS}", False),
+                          ("O-guide-material-noov", f"{OVERFLOW_ARGS} {NO_OVERFLOW_ARGS}", False), ("M-shadow-position", "", True)])
+        self.assertEqual(p["snap"], "M-shadow-position")
+        for rig in ("decal-textured+fog", "decal-textured+hdr", "decal-textured+pair"):
+            with self.subTest(rig=rig), self.assertRaises(ValueError):
+                overflow.plan(rig, None)
+
     def test_usage_errors_are_value_errors(self):
         for rig, control in (("nonsense", None), ("decal-footprint+nonsense", None), ("decal-footprint+lobe-guide", None),
                              ("decal-footprint+pair", None), ("decal-equals-material-restir+hdr", None),
@@ -218,7 +239,7 @@ class PlanFormCases(unittest.TestCase):
 
     def test_an_unknown_comparator_form_is_an_invalid_run(self):
         p = overflow.plan("decal-footprint", None)
-        with mock.patch.dict(overflow.SCENES, {"decal-footprint": ("footprint", "textured")}), self.assertRaises(overflow.InvalidRun):
+        with mock.patch.dict(overflow.SCENES, {"decal-footprint": ("footprint", "normal")}), self.assertRaises(overflow.InvalidRun):
             overflow.judge(p, {}, {})
 
     def test_the_budget_is_the_decal_backends(self):
@@ -469,6 +490,77 @@ class ComparatorCases(Harness):
         summary = self.verdict(1)
         self.assertFalse(summary["signals"]["apple9-identity"]["guide-albedo"])
         self.assertIn("byte-identical", summary["reason"])
+
+
+class TexturedJudgeCases(unittest.TestCase):
+    """P11 (ticket 39, brief 39b): `judge_textured` through direct `judge` calls on synthetic data; the textured reference is patched to return
+    typed plane / inside masks (a 16 x 8 image: decal 0 on the 4 x 4 block at the top left, decal 1 on the 4 x 4 block at the bottom, columns 8-11)."""
+    HEIGHT, WIDTH = 8, 16
+
+    def setUp(self):
+        self.plan = overflow.plan("decal-textured", None)
+        self.inside = np.zeros((self.HEIGHT, self.WIDTH))
+        self.inside[0:4, 0:4] = 1
+        self.inside[4:8, 8:12] = 2
+        self.data = {}
+        for run in self.plan["runs"]:
+            image = np.zeros((self.HEIGHT, self.WIDTH, 3), dtype=np.float32) + np.array(SIGNAL_VALUE.get(run.signal, (0.0, 0.0, 0.0)), dtype=np.float32)
+            self.data[run.name] = {"pfm": image, "pfm_bytes": b"", "snap": "/fake/snap",
+                                   "report": {"rendering": {"mip_bias_last": 0.0}, "decals": {"unapplied_overflow_frames_total": 0}}}
+
+    def judge(self):
+        fake = {"plane": np.zeros((self.HEIGHT, self.WIDTH)), "inside": self.inside, "band": np.zeros((self.HEIGHT, self.WIDTH))}
+        summary = {"signals": {}, "lobe_guide": {}}
+        with mock.patch.object(f16_reference, "decal_textured_reference", mock.Mock(return_value=fake)) as patched, \
+                mock.patch.object(overflow, "roi", side_effect=AssertionError("roi() must not be called")):
+            code, reasons = overflow.judge(self.plan, self.data, summary)
+        patched.assert_called_once()
+        self.assertEqual(patched.call_args.args[0], "/fake/snap")
+        self.assertEqual(patched.call_args.args[3:5], ("textured", 1.0))
+        return code, reasons, summary
+
+    def shift(self, name, channel, rows, columns, delta):
+        image = np.array(self.data[name]["pfm"])
+        image[rows, columns, channel] += np.float32(delta)
+        self.data[name]["pfm"] = image
+
+    def test_p11_equal_images_are_met_and_every_number_is_published(self):
+        code, reasons, summary = self.judge()
+        self.assertEqual((code, reasons), (0, []))
+        self.assertEqual(summary["roi"], {"footprint": 32, "union": 32, "footprints": [16, 16]})
+        self.assertEqual(sorted(summary["signals"]["guide-material"]["mean_abs"]), ["metallic", "occlusion", "roughness"])
+        self.assertEqual(sorted(summary["signals"]["guide-material"]["mean_abs"]["metallic"]), ["footprint-0", "footprint-1", "union"])
+        self.assertIn("hdr", summary["signals"])  # the other signals are published, not judged
+
+    def test_p11_a_mean_of_3e_minus_3_on_one_footprint_fails_per_channel(self):
+        self.shift("O-guide-material", 1, slice(0, 4), slice(0, 4), 3e-3)  # metallic of decal 0 only
+        code, reasons, summary = self.judge()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("metallic", reasons[0])
+        self.assertIn("footprint-0", reasons[0])
+        self.assertAlmostEqual(summary["signals"]["guide-material"]["mean_abs"]["metallic"]["footprint-0"], 3e-3, places=6)
+        self.assertAlmostEqual(summary["signals"]["guide-material"]["mean_abs"]["metallic"]["union"], 1.5e-3, places=6)  # the union alone would pass
+        self.assertAlmostEqual(summary["signals"]["guide-material"]["mean_abs"]["roughness"]["union"], 0.0, places=9)
+
+    def test_p11_the_same_error_spread_over_twice_the_area_passes(self):
+        self.shift("O-guide-material", 1, slice(0, 4), slice(0, 4), 1.5e-3)
+        self.shift("O-guide-material", 1, slice(4, 8), slice(8, 12), 1.5e-3)
+        code, reasons, _ = self.judge()
+        self.assertEqual((code, reasons), (0, []))
+
+    def test_p11_an_albedo_channel_is_judged_too(self):
+        self.shift("O-guide-albedo", 1, slice(4, 8), slice(8, 12), 3e-3)
+        code, reasons, _ = self.judge()
+        self.assertEqual(code, 1)
+        self.assertIn("guide-albedo g", reasons[0])
+
+    def test_p11_below_90_percent_judged_is_void(self):
+        image = np.array(self.data["O-guide-albedo"]["pfm"])
+        image[0:2, 0:4] = 0.0  # 8 of the 32 footprint pixels are invalid in the overflow capture
+        self.data["O-guide-albedo"]["pfm"] = image
+        with self.assertRaises(overflow.InvalidRun):
+            self.judge()
 
 
 class EndToEndCases(Harness):

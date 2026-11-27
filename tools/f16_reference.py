@@ -871,6 +871,354 @@ def decal_lattice_check(count, area, perimeter):
     return {"count": int(count), "area": area, "perimeter": perimeter, "slack": slack, "ok": bool(area - slack <= count <= area + slack)}
 
 
+# --- textured decal reference (ticket 39, brief 39b) --------------------------------------------------------------------------------
+# STUBS of the red commit (brief 39b step 1): the section is written in step 2.
+DECAL_TEXTURED_TABLE = (  # D0-D3 of the `decal-textured` family (src/testbench/decal_validation.cpp:226-243); rotation = (R_y, R_x) degrees
+    {"centre": (1.8, 0.0, 3.2), "size": (3.2, 3.2, 0.6), "rotation": (0.0, -90.0), "colour": (1.0, 1.0, 1.0), "roughness": 1.0, "metallic": 1.0,
+     "occlusion": 1.0, "channels": DECAL_ALL_CHANNELS, "alpha": 1.0, "opacity": 1.0},
+    {"centre": (0.0, 0.0, 0.5), "size": (2.0, 2.0, 0.6), "rotation": (20.0, -90.0), "colour": (1.0, 1.0, 1.0), "roughness": 1.0, "metallic": 1.0,
+     "occlusion": 1.0, "channels": DECAL_ALL_CHANNELS, "alpha": 1.0, "opacity": 1.0},
+    {"centre": (-1.5, 0.0, -1.2), "size": (3.0, 3.0, 0.6), "rotation": (0.0, -90.0), "colour": (1.0, 1.0, 1.0), "roughness": 1.0, "metallic": 1.0,
+     "occlusion": 1.0, "channels": DECAL_ALL_CHANNELS, "alpha": 1.0, "opacity": 1.0},
+    {"centre": (2.2, 0.3, 0.5), "size": (1.6, 1.6, 1.4), "rotation": (0.0, -90.0), "colour": (1.0, 1.0, 1.0), "roughness": 1.0, "metallic": 1.0,
+     "occlusion": 1.0, "channels": DECAL_ALL_CHANNELS, "alpha": 1.0, "opacity": 1.0},
+)
+DECAL_TEXTURED_RIGS = {"textured": (0, 0, 0), "textured-away": (0, -50, 0)}
+DECAL_TEXTURED_RIG_NAMES = tuple(DECAL_TEXTURED_RIGS)
+
+
+DECAL_BOX = ((1.7, 2.7), (0.0, 0.5), (-0.2, 0.8))  # the receiver box x, y, z ranges (decal_validation.cpp:546-547, brief 39 R20)
+DECAL_PLANE_TOLERANCE = 2e-3  # metres: a captured position belongs to the plane it lies within this distance of
+DECAL_GRAZING = 1e-4  # |n . D| < DECAL_GRAZING |D| (src/renderer/decal_math.h DECAL_GRAZING_COS)
+DECAL_EDGE_RELATIVE = 0.02
+DECAL_EDGE_RADIUS = 2
+DECAL_TEXTURE_SIZE = 256
+DECAL_TEXTURE_LEVELS = 9
+DECAL_LOD_MAX = 8.0
+# (axis, coordinate, box face): 0 floor, 1 wall, 2 box top, 3 box x = 1.7, 4 box x = 2.7, 5 box z = -0.2, 6 box z = 0.8
+DECAL_PLANES = ((1, 0.0, False), (2, DECAL_WALL_Z, False), (1, DECAL_BOX[1][1], True), (0, DECAL_BOX[0][0], True), (0, DECAL_BOX[0][1], True),
+                (2, DECAL_BOX[2][0], True), (2, DECAL_BOX[2][1], True))
+
+
+def _decal_read_pfm(path):
+    """float64 (H, W, 3), top row first: the format rules of `read_pfm` (PF, scale -1.0, little-endian, payload length)."""
+    raw = pathlib.Path(path).read_bytes()
+    match = re.match(rb"(P[Ff])\s+(\d+)\s+(\d+)\s+(\S+)\s", raw)
+    if not match or match.group(1) != b"PF":
+        raise ReferenceRefused(f"{path}: not a colour PFM")
+    try:
+        scale = float(match.group(4))
+    except ValueError:
+        scale = 0.0
+    if scale != -1.0:
+        raise ReferenceRefused(f"{path}: PFM scale {match.group(4).decode()!r}, only little-endian -1.0 is read")
+    width, height = int(match.group(2)), int(match.group(3))
+    data = raw[match.end():]
+    if len(data) != width * height * 12:
+        raise ReferenceRefused(f"{path}: PFM payload is {len(data)} bytes, expected {width * height * 12}")
+    image = np.frombuffer(data, dtype="<f4").reshape(height, width, 3)
+    return np.ascontiguousarray(image[::-1]).astype(np.float64)
+
+
+def decal_textured_textures(snapshot):
+    """[T1, T2]: each a list of 9 float64 (H, W, 4) levels (rgb of texture_*, alpha of channel 0 of alpha_*), level 0 = 256 x 256 down to 1 x 1.
+    The two 256 x 256 textures of the exported snapshot, the lower bindless index first (src/testbench/decal_validation.cpp:476-486)."""
+    root = pathlib.Path(snapshot)
+    large = {}
+    for path in sorted(root.glob("texture_*.pfm")):
+        found = re.fullmatch(r"texture_(\d+)\.pfm", path.name)
+        if found and _decal_read_pfm(path).shape[:2] == (DECAL_TEXTURE_SIZE, DECAL_TEXTURE_SIZE):
+            large[int(found.group(1))] = path
+    if len(large) != 2:
+        raise ReferenceRefused(f"{snapshot}: {len(large)} textures of {DECAL_TEXTURE_SIZE} x {DECAL_TEXTURE_SIZE}, expected exactly two")
+    chains = []
+    for index in sorted(large):
+        levels = []
+        for level in range(DECAL_TEXTURE_LEVELS):
+            suffix = "" if level == 0 else f"_mip{level}"
+            colour_path, alpha_path = root / f"texture_{index}{suffix}.pfm", root / f"alpha_{index}{suffix}.pfm"
+            for needed in (colour_path, alpha_path):
+                if not needed.is_file():
+                    raise ReferenceRefused(f"{snapshot}: {needed.name} is missing")
+            rgb, alpha = _decal_read_pfm(colour_path), _decal_read_pfm(alpha_path)
+            size = DECAL_TEXTURE_SIZE >> level
+            if rgb.shape != (size, size, 3) or alpha.shape != (size, size, 3):
+                raise ReferenceRefused(f"{snapshot}: texture {index} level {level} is not {size} x {size}")
+            levels.append(np.concatenate([rgb, alpha[..., :1]], axis=2))
+        chains.append(levels)
+    return chains
+
+
+def decal_surfaces(positions, valid, camera):
+    """(plane (H, W) int, view depth (H, W)): the plane (ids of DECAL_PLANES, -1 none) nearest to the captured position within
+    DECAL_PLANE_TOLERANCE (a box face only inside its rectangle widened by the tolerance; the floor and the wall have no rectangle), and the
+    view depth (P - eye) . f of the position.  An invalid pixel has no plane."""
+    points = np.asarray(positions, dtype=np.float64)
+    ok = np.asarray(valid, dtype=bool)
+    f = _decal_basis(camera)[0]
+    depth = (points - np.asarray(camera["position"], dtype=np.float64)) @ f
+    best = np.full(ok.shape, np.inf)
+    plane = np.full(ok.shape, -1, dtype=np.int64)
+    for k, (axis, coordinate, face) in enumerate(DECAL_PLANES):
+        distance = np.abs(points[..., axis] - coordinate)
+        usable = ok & (distance <= DECAL_PLANE_TOLERANCE)
+        if face:
+            for other in range(3):
+                if other != axis:
+                    low, high = DECAL_BOX[other]
+                    usable &= (points[..., other] >= low - DECAL_PLANE_TOLERANCE) & (points[..., other] <= high + DECAL_PLANE_TOLERANCE)
+        better = usable & (distance < best)
+        plane[better] = k
+        best[better] = distance[better]
+    return plane, depth
+
+
+def _decal_plane_hit(eye, d, normal, offset):
+    """(t (n,), P (n, 3)) of the rays e + t d (d (n, 3)) with the plane n . P = offset.  For the floor and the wall this is the exact
+    expression of `_decal_hits` (t = -e_y / d_y, t = (z_wall - e_z) / d_z: the zero components of n add exactly)."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (offset - eye @ normal) / (d @ normal)
+    return t, eye + t[..., None] * d
+
+
+def _decal_position_gradients(eye, ray_dx, ray_dy, normal, t, point):
+    """(dP/dx, dP/dy, grazing): dP/dx = t rayDx - D (n . t rayDx) / (n . D) with D = P - eye (decalPositionGradients, decal_math.h:299-341);
+    grazing when |n . D| < DECAL_GRAZING |D|."""
+    d_vec = point - eye
+    n_d = d_vec @ normal
+    grazing = np.abs(n_d) < DECAL_GRAZING * np.linalg.norm(d_vec, axis=-1)
+    safe = np.where(grazing, 1.0, n_d)
+    out = []
+    for ray in (ray_dx, ray_dy):
+        move = t[..., None] * ray
+        out.append(move - d_vec * ((move @ normal) / safe)[..., None])
+    return out[0], out[1], grazing
+
+
+def _decal_uv_gradients(dpdx, dpdy, rotation, extent, grazing):
+    """(du/dx, dv/dx, du/dy, dv/dy): the rows of the decal's inverse transform dotted with dP (decal_math.h:345-358); grazing: (1, 0), (0, 1)."""
+    gx = (dpdx @ rotation) / extent
+    gy = (dpdy @ rotation) / extent
+    return (np.where(grazing, 1.0, gx[..., 0]), np.where(grazing, 0.0, gx[..., 1]),
+            np.where(grazing, 0.0, gy[..., 0]), np.where(grazing, 1.0, gy[..., 1]))
+
+
+def _decal_lod(gradients, width, height, mip_scale, grazing):
+    """log2(max(|(du/dx W, dv/dx H)|, |(du/dy W, dv/dy H)|)) + log2(mip scale); a grazing pixel keeps its unit gradients unscaled."""
+    dudx, dvdx, dudy, dvdy = gradients
+    longest = np.maximum(np.hypot(dudx * width, dvdx * height), np.hypot(dudy * width, dvdy * height))
+    with np.errstate(divide="ignore"):
+        return np.log2(longest) + np.where(grazing, 0.0, math.log2(mip_scale))
+
+
+def _decal_taps(level, u, v):
+    """Texel indices and weights of the bilinear footprint at texel coordinates (u W - 0.5, v H - 0.5), clamp to edge."""
+    height, width = level.shape[:2]
+    x, y = u * width - 0.5, v * height - 0.5
+    x0, y0 = np.floor(x), np.floor(y)
+    return (np.clip(x0, 0, width - 1).astype(np.int64), np.clip(x0 + 1, 0, width - 1).astype(np.int64),
+            np.clip(y0, 0, height - 1).astype(np.int64), np.clip(y0 + 1, 0, height - 1).astype(np.int64), x - x0, y - y0)
+
+
+def _decal_bilinear(level, u, v):
+    """Two lerps along x, one along y (`a + (b - a) t`, never a weighted sum, so a constant texture keeps its value exactly)."""
+    x0, x1, y0, y1, fx, fy = _decal_taps(level, u, v)
+    fx, fy = fx[:, None], fy[:, None]
+    c00, c10, c01, c11 = level[y0, x0], level[y0, x1], level[y1, x0], level[y1, x1]
+    top = c00 + (c10 - c00) * fx
+    bottom = c01 + (c11 - c01) * fx
+    return top + (bottom - top) * fy
+
+
+def _decal_levels(chain, lod):
+    top = len(chain) - 1
+    lod = np.clip(np.nan_to_num(np.asarray(lod, dtype=np.float64), nan=0.0, posinf=float(top), neginf=0.0), 0.0, float(top))
+    low = np.floor(lod).astype(np.int64)
+    return low, np.minimum(low + 1, top), lod - low
+
+
+def _decal_sample(chain, u, v, lod):
+    """Trilinear sample of a chain (list of (H, W, 4) levels): one lerp between the bilinear values of floor(LOD) and the next level."""
+    low, high, t = _decal_levels(chain, lod)
+    first, second = np.zeros((low.size, 4)), np.zeros((low.size, 4))
+    for level in range(len(chain)):
+        at = low == level
+        if at.any():
+            first[at] = _decal_bilinear(chain[level], u[at], v[at])
+        at = high == level
+        if at.any():
+            second[at] = _decal_bilinear(chain[level], u[at], v[at])
+    return first + (second - first) * t[:, None]
+
+
+def _decal_alpha_zero(chain, u, v, lod):
+    """True where every alpha tap of both trilinear levels is exactly 0."""
+    low, high, _ = _decal_levels(chain, lod)
+    zero = np.zeros(low.size, dtype=bool)
+    for which, levels in enumerate((low, high)):
+        for level in range(len(chain)):
+            at = levels == level
+            if at.any():
+                x0, x1, y0, y1, _, _ = _decal_taps(chain[level], u[at], v[at])
+                alpha = chain[level][..., 3]
+                taps = (alpha[y0, x0] == 0) & (alpha[y0, x1] == 0) & (alpha[y1, x0] == 0) & (alpha[y1, x1] == 0)
+                zero[at] = taps if which == 0 else zero[at] & taps
+    return zero
+
+
+def _decal_depth_edges(depth, ok):
+    """ROI_edge: pixels within DECAL_EDGE_RADIUS (Chebyshev) of a 4-neighbour pair whose view depths differ by more than DECAL_EDGE_RELATIVE of
+    the smaller, both pixels `ok`."""
+    height, width = depth.shape
+    pair = np.zeros((height, width), dtype=bool)
+    for a, b, oa, ob in ((depth[:, :-1], depth[:, 1:], ok[:, :-1], ok[:, 1:]), (depth[:-1], depth[1:], ok[:-1], ok[1:])):
+        step = oa & ob & (np.abs(a - b) > DECAL_EDGE_RELATIVE * np.minimum(a, b))
+        if a.shape[1] == width - 1:
+            pair[:, :-1] |= step
+            pair[:, 1:] |= step
+        else:
+            pair[:-1] |= step
+            pair[1:] |= step
+    radius = DECAL_EDGE_RADIUS
+    padded = np.pad(pair, radius)
+    edge = np.zeros_like(pair)
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            edge |= padded[radius + dy:radius + dy + height, radius + dx:radius + dx + width]
+    return edge
+
+
+def _decal_row_box(row, offset):
+    """(centre, rotation, extent) of a table row with the expressions of `decal_rig`."""
+    cy, sy = math.cos(math.radians(row["rotation"][0])), math.sin(math.radians(row["rotation"][0]))
+    cx, sx = math.cos(math.radians(row["rotation"][1])), math.sin(math.radians(row["rotation"][1]))
+    ry = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]])
+    rx = np.array([[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]])
+    return np.array(row["centre"]) + np.array(offset), ry @ rx, np.array(row["size"], dtype=np.float64)
+
+
+def decal_textured_reference(snapshot, positions, valid, rig, mip_scale, table=None, textures=None):
+    """The expected guide images of a textured decal rig (float64 arrays; inside, plane, band, edge, alpha_zero as 0 / 1 or ids).
+
+    Model: the pixel-centre ray d = f + x r + y u of 38b3, intersected analytically with the plane the position capture names for the pixel
+    (never the captured position itself), the closed-form position and UV gradients, LOD = log2(longest uv footprint) + log2(mip_scale)
+    clamped to [0, 8], trilinear / bilinear lerp filtering with clamp-to-edge, and the blend of the table's decals in order (engine:
+    decalApply, src/renderer/decal_apply.h:151-172, :279): w = opacity x alpha x T1.a, colour = factor x T1.rgb, roughness = factor x ORM.g,
+    metallic = factor x ORM.b, occlusion = factor x ORM.r (ORM sampled only for a row with one of them), each blended p (1 - w) + value w,
+    roughness clamped to [0.04, 1] and metallic to [0, 1] after each row.  `lod` is table row 1's clamped LOD, `lod0` row 0's LOD before the
+    clamp (NaN elsewhere); `band` marks an 8-neighbourhood holding another `inside` value; `edge` is ROI_edge."""
+    if rig not in DECAL_TEXTURED_RIGS:
+        raise ReferenceRefused(f"unknown textured decal rig {rig!r} (one of {', '.join(DECAL_TEXTURED_RIG_NAMES)})")
+    camera = decal_read_camera(snapshot)
+    width, height = int(camera["width"]), int(camera["height"])
+    points = np.asarray(positions, dtype=np.float64)
+    ok = np.asarray(valid, dtype=bool)
+    if points.shape != (height, width, 3) or ok.shape != (height, width):
+        raise ReferenceRefused(f"the position and valid captures must be {width} x {height}")
+    if not mip_scale > 0.0:
+        raise ReferenceRefused(f"mip scale {mip_scale!r} must be positive")
+    rows = DECAL_TEXTURED_TABLE if table is None else table
+    chains = decal_textured_textures(snapshot) if textures is None else textures
+    offset = DECAL_TEXTURED_RIGS[rig]
+    plane, depth = decal_surfaces(points, ok, camera)
+    f, r, u, scale = _decal_basis(camera)
+    x = (np.arange(width) + 0.5 - width / 2.0) / scale
+    y = (height / 2.0 - np.arange(height) - 0.5) / scale
+    d = f[None, None, :] + x[None, :, None] * r[None, None, :] + y[:, None, None] * u[None, None, :]
+    eye = np.asarray(camera["position"], dtype=np.float64)
+    point = np.zeros((height, width, 3))
+    dpdx, dpdy = np.zeros_like(point), np.zeros_like(point)
+    grazing = np.zeros((height, width), dtype=bool)
+    for k, (axis, coordinate, _) in enumerate(DECAL_PLANES):
+        at = plane == k
+        if at.any():
+            normal = np.eye(3)[axis]
+            t, p = _decal_plane_hit(eye, d[at], normal, coordinate)
+            point[at] = p
+            dpdx[at], dpdy[at], grazing[at] = _decal_position_gradients(eye, r / scale, -u / scale, normal, t, p)
+    hit = plane >= 0
+    albedo = np.where(hit[..., None], DECAL_STAGE["albedo"], 0.0) * np.ones(3)
+    material = np.where(hit[..., None], np.array([DECAL_STAGE["roughness"], DECAL_STAGE["metallic"], DECAL_STAGE["occlusion"]]), 0.0)
+    inside = np.zeros((height, width), dtype=np.int64)
+    lod, lod0 = np.full((height, width), np.nan), np.full((height, width), np.nan)
+    taps_nonzero = np.zeros((height, width), dtype=bool)
+    tex_h, tex_w = chains[0][0].shape[:2]
+    for k, row in enumerate(rows):
+        centre, rotation, extent = _decal_row_box(row, offset)
+        local = ((point - centre) @ rotation) / extent
+        mask = hit & (np.abs(local) <= 0.5).all(axis=2)
+        inside |= mask.astype(np.int64) << k
+        if not mask.any():
+            continue
+        uv = local[mask][:, :2] + 0.5
+        gradients = _decal_uv_gradients(dpdx[mask], dpdy[mask], rotation, extent, grazing[mask])
+        raw = _decal_lod(gradients, tex_w, tex_h, mip_scale, grazing[mask])
+        if k == 0:
+            lod0[mask] = raw
+        if k == 1:
+            lod[mask] = np.clip(raw, 0.0, DECAL_LOD_MAX)
+        lods = np.clip(raw, 0.0, DECAL_LOD_MAX)
+        texel = _decal_sample(chains[0], uv[:, 0], uv[:, 1], lods)
+        taps_nonzero[mask] |= ~_decal_alpha_zero(chains[0], uv[:, 0], uv[:, 1], lods)
+        w = row.get("opacity", 1.0) * row.get("alpha", 1.0) * texel[:, 3]
+        channels = row["channels"]
+        if "colour" in channels:
+            albedo[mask] = albedo[mask] * (1.0 - w[:, None]) + (np.array(row["colour"]) * texel[:, :3]) * w[:, None]
+        if any(name in channels for name in ("roughness", "metallic", "occlusion")):
+            orm = _decal_sample(chains[1], uv[:, 0], uv[:, 1], lods)
+            for column, name, source in ((0, "roughness", 1), (1, "metallic", 2), (2, "occlusion", 0)):
+                if name in channels:
+                    material[mask, column] = material[mask, column] * (1.0 - w) + (row[name] * orm[:, source]) * w
+        material[..., 0] = np.where(mask, np.clip(material[..., 0], DECAL_ROUGHNESS_MIN, 1.0), material[..., 0])
+        material[..., 1] = np.where(mask, np.clip(material[..., 1], 0.0, 1.0), material[..., 1])
+    padded = np.pad(inside, 1, mode="edge")
+    band = np.zeros(inside.shape, dtype=bool)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy or dx:
+                band |= padded[1 + dy:1 + dy + height, 1 + dx:1 + dx + width] != inside
+    covered = inside != 0
+    return {"albedo": albedo, "material": material, "inside": inside.astype(np.float64), "plane": plane.astype(np.float64),
+            "band": band.astype(np.float64), "edge": _decal_depth_edges(depth, hit).astype(np.float64),
+            "alpha_zero": (covered & ~taps_nonzero).astype(np.float64), "lod": lod, "lod0": lod0}
+
+
+def decal_textured_validate(snapshot, mip_scale, table=None):
+    """Validation (c): at the pixel (i, j) containing the projection of table row 1's centre (it may lie outside the image), the analytic LOD
+    against the LOD of the same pixel from double central differences of the floor hits at x +- 0.5 / y +- 0.5 pixel; ok = within 0.01."""
+    camera = decal_read_camera(snapshot)
+    rows = DECAL_TEXTURED_TABLE if table is None else table
+    centre, rotation, extent = _decal_row_box(rows[1], (0, 0, 0))
+    f, r, u, scale = _decal_basis(camera)
+    eye = np.asarray(camera["position"], dtype=np.float64)
+    q = centre - eye
+    depth = float(q @ f)
+    if depth <= float(camera["near"]):
+        raise ReferenceRefused("the centre of decal 1 is not in front of the near plane")
+    width, height = int(camera["width"]), int(camera["height"])
+    i = int(math.floor(width / 2.0 + scale * float(q @ r) / depth))
+    j = int(math.floor(height / 2.0 - scale * float(q @ u) / depth))
+    steps = np.array([[0.0, 0.0], [0.5, 0.0], [-0.5, 0.0], [0.0, 0.5], [0.0, -0.5]])
+    x = (i + 0.5 + steps[:, 0] - width / 2.0) / scale
+    y = (height / 2.0 - j - 0.5 - steps[:, 1]) / scale
+    d = f[None, :] + x[:, None] * r[None, :] + y[:, None] * u[None, :]
+    normal = np.array([0.0, 1.0, 0.0])
+    if (d[:, 1] >= 0.0).any():
+        raise ReferenceRefused("the pixel of decal 1's centre does not see the floor")
+    t, points = _decal_plane_hit(eye, d, normal, 0.0)
+    if (t <= float(camera["near"])).any():
+        raise ReferenceRefused("the floor hit of decal 1's centre is not in front of the near plane")
+    dpdx, dpdy, grazing = _decal_position_gradients(eye, r / scale, -u / scale, normal, t[:1], points[:1])
+    analytic = _decal_lod(_decal_uv_gradients(dpdx, dpdy, rotation, extent, grazing), DECAL_TEXTURE_SIZE, DECAL_TEXTURE_SIZE, mip_scale,
+                          grazing)
+    uv = (((points - centre) @ rotation) / extent)[:, :2] + 0.5
+    by_hand = (uv[1] - uv[2], uv[3] - uv[4])  # (du, dv) per pixel along x and along y
+    hand = _decal_lod((np.array([by_hand[0][0]]), np.array([by_hand[0][1]]), np.array([by_hand[1][0]]), np.array([by_hand[1][1]])),
+                      DECAL_TEXTURE_SIZE, DECAL_TEXTURE_SIZE, mip_scale, np.array([False]))
+    lod_centre, lod_hand = float(analytic[0]), float(hand[0])
+    return {"pixel": [i, j], "lod_centre": lod_centre, "lod_hand": lod_hand, "ok": bool(abs(lod_centre - lod_hand) <= 0.01)}
+
+
 # --- command line -------------------------------------------------------------------------------------------------------------
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -887,9 +1235,13 @@ def build_parser():
     v.add_argument("--opaque-snapshot", type=pathlib.Path, default=None)
     d = sub.add_parser("decal")
     d.add_argument("snapshot", type=pathlib.Path)
-    d.add_argument("--rig", choices=DECAL_RIG_NAMES, required=True)
+    d.add_argument("--rig", choices=DECAL_RIG_NAMES + DECAL_TEXTURED_RIG_NAMES, required=True)  # ticket 39 (brief 39b)
     d.add_argument("--scale", type=float, default=1.0)
     d.add_argument("--out", type=pathlib.Path, required=True)
+    d.add_argument("--textured", action="store_true")  # ticket 39 (brief 39b): the textured reference needs the three options below
+    d.add_argument("--positions", type=pathlib.Path, default=None)
+    d.add_argument("--valid", type=pathlib.Path, default=None)
+    d.add_argument("--mip-scale", type=float, default=1.0)
     return parser
 
 
@@ -903,6 +1255,26 @@ def main(argv=None):
             print(json.dumps({"covered_pixels": s["covered_pixels"], "excluded_fraction": s["excluded_fraction"], "overflow_pixels": s["overflow_pixels"],
                               "summary": str(pathlib.Path(args.out) / "summary.json"), "tie_pixels": s["tie_pixels"]}, sort_keys=True))
             return 0
+        if args.command == "decal" and args.textured:  # ticket 39 (brief 39b)
+            if args.rig not in DECAL_TEXTURED_RIG_NAMES:
+                raise ReferenceRefused(f"--textured needs a textured rig ({', '.join(DECAL_TEXTURED_RIG_NAMES)}), not {args.rig!r}")
+            if args.positions is None or args.valid is None:
+                raise ReferenceRefused("--textured needs --positions and --valid")
+            positions = read_pfm(args.positions)
+            valid = (read_pfm(args.valid) != 0).any(axis=2)
+            reference = decal_textured_reference(args.snapshot, positions, valid, args.rig, args.mip_scale)
+            validation = decal_textured_validate(args.snapshot, args.mip_scale)
+            plane = reference["plane"].astype(np.int64)
+            names = ("floor", "wall", "box-top", "box-x-min", "box-x-max", "box-z-min", "box-z-max")
+            out = pathlib.Path(args.out)
+            out.mkdir(parents=True, exist_ok=True)
+            np.savez(out / "decal-textured.npz", **reference)
+            summary = {"rig": args.rig, "mip_scale": args.mip_scale, "ok": validation["ok"], "validation_c": validation,
+                       "planes": {name: int((plane == k).sum()) for k, name in enumerate(names)}, "no_plane": int((valid & (plane < 0)).sum()),
+                       "covered_pixels": int((reference["inside"] != 0).sum())}
+            (out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+            print(json.dumps({"ok": validation["ok"], "rig": args.rig, "summary": str(out / "summary.json")}, sort_keys=True))
+            return 0 if validation["ok"] else 1
         if args.command == "decal":
             reference = decal_reference(args.snapshot, args.rig, args.scale)
             validation = decal_validate_areas(args.snapshot, args.rig, reference)
