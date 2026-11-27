@@ -59,13 +59,15 @@ std::array<float, 16> floatsOf(const glm::mat4& m) {
 
 // The frame block of the writer (decalFrameBlock) for a 1280 x 720 render area and the camera's matrix (the floats of
 // getProjection() * getView(), jitter included when set).
-GPUDecalFrame frameOf(const Camera& camera) {
+GPUDecalFrame frameOfMatrix(const glm::mat4& viewProjection) {
     DecalFrameInputs in;
     in.width = 1280;
     in.height = 720;
-    in.viewProjection = floatsOf(camera.getProjection() * camera.getView());
+    in.viewProjection = floatsOf(viewProjection);
     return decalFrameBlock(in);
 }
+
+GPUDecalFrame frameOf(const Camera& camera) { return frameOfMatrix(camera.getProjection() * camera.getView()); }
 
 DecalVec3 vecOf(const float (&a)[3]) { return {a[0], a[1], a[2]}; }
 DecalVec3 vecOf(glm::vec3 v) { return {v.x, v.y, v.z}; }
@@ -326,6 +328,27 @@ TEST_CASE("F16 39 T1: decalPositionGradients against central differences of the 
     CHECK(worst <= 1.0e-3);
     CHECK(grazing == 0u);
     CHECK(worstControl > 1.0e-3);
+}
+
+// ---- T2: the pixel-centre convention through the writer ------------------------------------------------------------------------------
+
+TEST_CASE("F16 39 T2: the ray basis of decalFrameBlock passes through the pixel centre (17, 9); a corner basis does not") {
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    aim(camera, {1.0f, 2.0f, 3.0f}, glm::normalize(glm::vec3(0.3f, -0.2f, -1.0f)));
+    const glm::mat4 vp = camera.getProjection() * camera.getView();
+    const glm::dvec3 eye(camera.getPosition());
+    const double xNdc = 2.0 * 17.5 / 1280.0 - 1.0, yNdc = 1.0 - 2.0 * 9.5 / 720.0;
+    const glm::dvec4 h = glm::inverse(glm::dmat4(vp)) * glm::dvec4(xNdc, yNdc, 0.25, 1.0);
+    const glm::dvec3 q = glm::dvec3(h.x, h.y, h.z) / h.w;
+    // |normalize(Q - eye) x normalize(r)| for the ray 17 rayDx + 9 rayDy + ray00 of a frame block.
+    const auto miss = [&](const GPUDecalFrame& block) {
+        const glm::dvec3 r = dv(vecOf(block.ray00)) + 17.0 * dv(vecOf(block.rayDx)) + 9.0 * dv(vecOf(block.rayDy));
+        return glm::length(glm::cross(glm::normalize(q - eye), glm::normalize(r)));
+    };
+    CHECK(miss(frameOfMatrix(vp)) <= 1.0e-6);
+    // Control: an NDC translation by (+1/W, -1/H) pre-multiplied makes the rays point at the pixel CORNERS (x, y) instead of the centres.
+    const glm::mat4 shifted = glm::translate(glm::mat4(1.0f), glm::vec3(1.0f / 1280.0f, -1.0f / 720.0f, 0.0f)) * vp;
+    CHECK(miss(frameOfMatrix(shifted)) > 1.0e-6);
 }
 
 // ---- T3 (red): the normal -----------------------------------------------------------------------------------------------------------
