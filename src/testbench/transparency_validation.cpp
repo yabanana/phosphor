@@ -370,6 +370,13 @@ TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder or
 bool TransparencyValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
 std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
+// F16 ticket 14b: inert stub of the red step.
+std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return {}; }
+// F16 ticket 14b: inert stub of the red step.
+std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
+    (void)inverted;
+    return {};
+}
 
 TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);

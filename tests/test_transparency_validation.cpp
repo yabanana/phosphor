@@ -774,6 +774,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     for (const std::string_view name : TransparencyValidation::scenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : ParticleValidation::scenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : TransparencyValidation::litScenarios()) benchBases.insert(std::string(name));
+    for (const std::string_view name : TransparencyValidation::litVariantScenarios()) benchBases.insert(std::string(name));
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -787,7 +788,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 65); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them)
+    CHECK(withScene == 74); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -981,4 +982,194 @@ TEST_CASE("F16 14a1 R3: lit-limit-N builds the pane and N point lights in increa
     CHECK(std::memcmp(records[0].data(), records[1].data(), 8 * sizeof(GPULight)) == 0); // the ticket's "same eight GPULight records"
     // Control: record 7 of lit-limit-12 differs from record 6.
     CHECK(std::memcmp(&records[0][7], &records[0][6], sizeof(GPULight)) != 0);
+}
+
+// --- F16 14b1: the lit variant rigs of ticket 14b (numbers typed from the brief and the ticket) ---------------------------------------
+#include "renderer/material_description.h"
+
+namespace {
+struct VariantRow {
+    const char* name;
+    bool blend;
+    TransparencyScenarioSpec::LitMaterials materials;
+};
+constexpr VariantRow kVariantRows[4] = {
+    {"lit-features-opaque", false, TransparencyScenarioSpec::LitMaterials::Features},
+    {"lit-features-alpha1", true, TransparencyScenarioSpec::LitMaterials::Features},
+    {"lit-textured-opaque", false, TransparencyScenarioSpec::LitMaterials::Textured},
+    {"lit-textured-alpha1", true, TransparencyScenarioSpec::LitMaterials::Textured},
+};
+
+const MaterialDescription& descriptionOf(World& w, const char* name) {
+    return w.scene.materialDescriptions()[libraryIndex(w.scene, name)];
+}
+
+// Red channel of texel (x, y) of an RGBA8 checker image of side LitCheckerSide.
+u8 texelRed(const std::vector<u8>& rgba, u32 x, u32 y) {
+    return rgba[(static_cast<size_t>(y) * TransparencyValidation::LitCheckerSide + x) * 4u];
+}
+
+void buildVariant(World& w, TransparencyValidation& bench) {
+    bench.setup(w.ecs, w.scene, w.textures);
+    w.store.sync(w.ecs, w.scene);
+}
+} // namespace
+
+TEST_CASE("F16 14b1 R4: the lit variant rigs are bench scenes outside the ten and the six lit rigs") {
+    const auto variants = TransparencyValidation::litVariantScenarios();
+    REQUIRE(variants.size() == 4);
+    for (size_t i = 0; i < 4; ++i) {
+        CAPTURE(kVariantRows[i].name);
+        CHECK(variants[i] == kVariantRows[i].name);
+        CHECK(TransparencyValidation::validScenario(kVariantRows[i].name));
+        CHECK(TransparencyValidation::spec(kVariantRows[i].name).base == kVariantRows[i].name);
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(kVariantRows[i].name);
+        CHECK(s.lit == TransparencyScenarioSpec::Lit::Grid);
+        CHECK(s.litBlend == kVariantRows[i].blend);
+        CHECK(s.litMaterials == kVariantRows[i].materials);
+        CHECK(s.litAlpha == 1.0f);
+        CHECK(s.litLights == 0u);
+        const auto ten = TransparencyValidation::scenarios();
+        const auto lit = TransparencyValidation::litScenarios();
+        CHECK(std::find(ten.begin(), ten.end(), variants[i]) == ten.end());
+        CHECK(std::find(lit.begin(), lit.end(), variants[i]) == lit.end());
+    }
+    CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/tt-twin=1"));
+    const TransparencyScenarioSpec twin = TransparencyValidation::spec("lit-textured-alpha1/tt-twin=1");
+    CHECK(twin.base == "lit-textured-alpha1");
+    CHECK(twin.litTtTwin);
+    CHECK_FALSE(twin.litTtPlain);
+    CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/tt-plain=1"));
+    const TransparencyScenarioSpec plain = TransparencyValidation::spec("lit-textured-alpha1/tt-plain=1");
+    CHECK(plain.litTtPlain);
+    CHECK_FALSE(plain.litTtTwin);
+    for (const char* bad : {"lit-textured-opaque/tt-twin=1", "lit-features-alpha1/tt-twin=1", "lit-textured-alpha1/tt-twin=1/tt-plain=1",
+                            "lit-textured-alpha1/tt-twin=0", "lit-textured-alpha1/bg=1", "lit-features", "lit-textured-half"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(TransparencyValidation::validScenario(bad));
+    }
+    // Controls: the ten and the six lit rigs keep their lists, and a 14a rig keeps its base materials.
+    CHECK(TransparencyValidation::litScenarios().size() == 6);
+    CHECK(TransparencyValidation::scenarios().size() == 10);
+    CHECK(TransparencyValidation::spec("lit-grid-alpha1").litMaterials == TransparencyScenarioSpec::LitMaterials::Base);
+}
+
+TEST_CASE("F16 14b1 R5: lit-features builds specular-grid-sun's 25 spheres on the grid's columns 1..5") {
+    for (const char* name : {"lit-features-alpha1", "lit-features-opaque"}) {
+        CAPTURE(name);
+        const bool blend = std::string_view(name) == "lit-features-alpha1";
+        World w;
+        TransparencyValidation bench(name);
+        buildVariant(w, bench);
+        CHECK(instanceCount(w) == 26);
+        CHECK(instanceAt(w, {-3.0f, 0.0f, 0.0f}) == INVALID_ENTITY);
+        CHECK(instanceAt(w, {3.0f, 4.0f, 0.0f}) == INVALID_ENTITY);
+        const MaterialDescription& a = descriptionOf(w, "lit-sphere-4-3"); // the sphere at (0, 4, 0)
+        REQUIRE(a.specular.has_value());
+        const SpecularBlock sa = a.specular.value_or(SpecularBlock{});
+        CHECK(sa.ior == 1.33f);
+        CHECK(sa.specularFactor == 0.5f);
+        CHECK(sa.specularColor[0] == 2.0f);
+        CHECK(sa.specularColor[1] == 2.0f);
+        CHECK(sa.specularColor[2] == 2.0f);
+        CHECK(a.base.metallic == 1.0f);
+        CHECK(a.base.roughness == 0.35f);
+        CHECK(a.base.baseColor[0] == 0.8f);
+        CHECK(a.base.baseColor[1] == 0.35f);
+        CHECK(a.base.baseColor[2] == 0.15f);
+        CHECK(a.base.baseColor[3] == 1.0f);
+        CHECK((a.base.alphaMode == MaterialAlphaMode::Blend) == blend);
+        CHECK((a.base.alphaMode == MaterialAlphaMode::Opaque) == !blend);
+        const MaterialDescription& b = descriptionOf(w, "lit-sphere-1-1"); // the sphere at (-2, 1, 0)
+        REQUIRE(b.specular.has_value());
+        const SpecularBlock sb = b.specular.value_or(SpecularBlock{});
+        CHECK(sb.ior == 0.0f);
+        CHECK(sb.specularFactor == 0.5f);
+        CHECK(sb.specularColor[0] == 1.0f);
+        CHECK(sb.specularColor[1] == 1.0f);
+        CHECK(sb.specularColor[2] == 1.0f);
+        CHECK(b.base.metallic == 0.0f);
+        CHECK(w.store.featureUnion() == MATERIAL_FEATURE_SPECULAR_IOR);
+        CHECK(litLights(w).size() == 4);
+    }
+    // Control: lit-grid carries no material feature and its 35 spheres.
+    World w;
+    TransparencyValidation bench("lit-grid-alpha1");
+    buildVariant(w, bench);
+    CHECK(w.store.featureUnion() == 0u);
+    CHECK(instanceCount(w) == 36);
+}
+
+TEST_CASE("F16 14b1 R6: lit-textured carries the checker, the default normal and the per-slot transform on column 0") {
+    {
+        World w;
+        TransparencyValidation bench("lit-textured-alpha1");
+        buildVariant(w, bench);
+        CHECK(instanceCount(w) == 36);
+        REQUIRE(w.textures.uploads.size() == 5);
+        const auto& checker = w.textures.uploads[4];
+        CHECK(checker.width == 512u);
+        CHECK(checker.height == 512u);
+        CHECK_FALSE(checker.sRGB);
+        CHECK(checker.rgba[0] == 51);
+        CHECK(checker.rgba[1] == 51);
+        CHECK(checker.rgba[2] == 51);
+        CHECK(checker.rgba[3] == 255);
+        CHECK(texelRed(checker.rgba, 32, 0) == 230);
+        CHECK(texelRed(checker.rgba, 32, 32) == 51);
+        CHECK(texelRed(checker.rgba, 511, 511) == 51);
+        const MaterialDescription& c0 = descriptionOf(w, "lit-sphere-2-0");
+        CHECK(c0.base.baseColorTexture.index == 4u);
+        CHECK(c0.base.normalTexture.index == 1u);
+        REQUIRE(c0.base.baseColorTexture.transform.has_value());
+        const UvTransform t = c0.base.baseColorTexture.transform.value_or(UvTransform{});
+        CHECK(t.offset[0] == 0.0625f);
+        CHECK(t.offset[1] == 0.0f);
+        CHECK(t.rotation == 0.0f);
+        CHECK(t.scale[0] == 1.0f);
+        CHECK(t.scale[1] == 1.0f);
+        CHECK(analyzeTextureTransforms(c0).status == TextureTransformStatus::PerSlot);
+        const MaterialDescription& c1 = descriptionOf(w, "lit-sphere-2-1");
+        CHECK_FALSE(c1.base.baseColorTexture.transform.has_value());
+        CHECK(analyzeTextureTransforms(c1).status == TextureTransformStatus::None);
+        CHECK(w.store.textureTransformInUse());
+    }
+    {
+        World w;
+        TransparencyValidation bench("lit-textured-alpha1/tt-twin=1");
+        buildVariant(w, bench);
+        REQUIRE(w.textures.uploads.size() == 6);
+        CHECK(texelRed(w.textures.uploads[5].rgba, 0, 0) == 230);
+        CHECK(texelRed(w.textures.uploads[5].rgba, 32, 0) == 51);
+        const MaterialDescription& c0 = descriptionOf(w, "lit-sphere-2-0");
+        CHECK(c0.base.baseColorTexture.index == 5u);
+        CHECK_FALSE(c0.base.baseColorTexture.transform.has_value());
+        CHECK_FALSE(w.store.textureTransformInUse());
+    }
+    {
+        World w;
+        TransparencyValidation bench("lit-textured-alpha1/tt-plain=1");
+        buildVariant(w, bench);
+        CHECK(w.textures.uploads.size() == 5);
+        const MaterialDescription& c0 = descriptionOf(w, "lit-sphere-2-0");
+        CHECK(c0.base.baseColorTexture.index == 4u);
+        CHECK_FALSE(c0.base.baseColorTexture.transform.has_value());
+        CHECK_FALSE(w.store.textureTransformInUse());
+    }
+    {
+        World w;
+        TransparencyValidation bench("lit-textured-opaque");
+        buildVariant(w, bench);
+        const GPUMaterial& g = w.scene.materials()[libraryIndex(w.scene, "lit-sphere-2-3")];
+        CHECK((g.flags & MATERIAL_FLAG_BLEND) == 0);
+    }
+    const std::vector<u8> plainChecker = TransparencyValidation::litChecker(false);
+    CHECK(plainChecker.size() == 1048576);
+    CHECK(texelRed(plainChecker, 64, 0) == 51);
+    CHECK(texelRed(TransparencyValidation::litChecker(true), 0, 0) == 230);
+    // Control: a 14a grid registers no texture of its own.
+    World w;
+    TransparencyValidation bench("lit-grid-alpha1");
+    buildVariant(w, bench);
+    CHECK(w.textures.uploads.size() == 4);
 }
