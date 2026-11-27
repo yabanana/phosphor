@@ -457,6 +457,7 @@ std::span<const std::string_view> TransparencyValidation::scenarios() { return k
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
 std::span<const std::string_view> TransparencyValidation::litShadowScenarios() { return kLitShadow; }
+std::span<const std::string_view> TransparencyValidation::rasterScenarios() { return {}; } // F16 ticket 25b: inert until step 2
 
 std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
     std::vector<u8> rgba(static_cast<size_t>(LitCheckerSide) * LitCheckerSide * 4u);

@@ -61,6 +61,8 @@ struct TransparencyScenarioSpec {
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
+    std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
+    bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
     enum class Lit { None, Grid, Limit, Shadow };
     Lit  lit = Lit::None;        // F16 ticket 14a: the lit rigs (lit-grid-*: sphere grid; lit-limit-N: one pane and N point lights)
     float litAlpha = 1.0f;       // the grid spheres' base alpha
@@ -104,6 +106,9 @@ public:
     /// F16 ticket 15a: the three lit-shadow rigs (lit-shadow-opaque, lit-shadow-alpha1, lit-shadow-half), bases like the lit rigs (valid
     /// scenarios, not among the ten, not in litScenarios()); lit-shadow-half takes /bg=1 (no pane).
     [[nodiscard]] static std::span<const std::string_view> litShadowScenarios();
+    /// F16 ticket 25b: the four raster-transport rigs (ras-thin-smooth, ras-thin-rough, ras-blended-pane, ras-budget-pane), bases like
+    /// the lit rigs (valid scenarios, not among the ten, not in the lit lists).
+    [[nodiscard]] static std::span<const std::string_view> rasterScenarios();
     /// F16 ticket 14b: the 512 x 512 RGBA8 base-colour checker of lit-textured: texel (x, y) holds LitCheckerDark when
     /// (x / LitCheckerCell + y / LitCheckerCell) is even, else LitCheckerBright (linear bytes 51 / 230 = 0.2 / 0.902); `inverted` swaps the
     /// two; alpha 255.
@@ -229,6 +234,14 @@ public:
     static constexpr float LitShadowCameraY = 3.2f, LitShadowCameraZ = 4.2f, LitShadowCameraDistance = 4.993f;
     static constexpr float LitShadowPaneY = 0.5f, LitShadowPaneSide = 4.0f, LitShadowPaneAlbedo = 0.8f, LitShadowPaneRoughness = 0.6f;
     static constexpr float LitShadowFloorSide = 16.0f, LitShadowFloorAlbedo = 0.5f, LitShadowCasterAlbedo = 0.3f, LitShadowSunIntensity = 3.0f;
+    // F16 ticket 25b (decision 12, RAS-1 / RAS-2): the raster-transport rigs (tools/f16_keys/25b.py, tools/f16_raster_compare.py).  Panes
+    // of the pyramid camera in front of an emissive checker (narrow: PyramidX0 / PyramidY0 cells of CellSize; wide: ras-budget-pane's
+    // cells of RasterWideCell), declared environment RasterEnvironment, tint RasterTint*.
+    static constexpr std::string_view RasterThinSmooth = "ras-thin-smooth", RasterThinRough = "ras-thin-rough", RasterBlendedPane = "ras-blended-pane",
+                                      RasterBudgetPane = "ras-budget-pane";
+    static constexpr float RasterEnvironment = 0.5f;
+    static constexpr float RasterTintR = 0.9f, RasterTintG = 0.55f, RasterTintB = 0.25f;
+    static constexpr float RasterWideCell = 0.8f, RasterWideX0 = -9.6f, RasterWideY0 = -2.4f;
 
     // F16 ticket 12: the partial-render fixture (decision 03; not one of the ten names), the camera and backdrop of the ten rigs.  P_far:
     // a screen-filling quad (partialFarQuad) at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances
