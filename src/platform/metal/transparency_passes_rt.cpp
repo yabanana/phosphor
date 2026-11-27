@@ -32,6 +32,10 @@ void TransparencyPasses::prepareSunRay(u32 slot) {
     // bindFrame runs after prepareFrame (drawEncoded() is this frame's) and after AccelerationStructures::prepareFrame (the slot's
     // trace resources exist); drawEncoded() implies both RT pipelines final, so createSunRayTables made the tables.
     if (rt_ == nullptr || !drawEncoded()) return;
+    // F16 ticket 15a2: a pending shader reload can commit after requestLit made the tables (the capture frame's
+    // PipelineCache::waitAllFinal drains between prepareF16Transparency and bindF16Transparency, engine.cpp): remake them for
+    // the pipeline objects this frame encodes (RtRenderConsumer::createTables is a no-op while they are current).
+    createSunRayTables();
     const LitPipelines* pair = litPipelines();
     if (pair == nullptr || !rtMesh_ || !rtIndexed_)
         throw std::logic_error("RT transparent draw encoded without its pair or its intersection function tables (ticket 15a)");

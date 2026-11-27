@@ -49,6 +49,10 @@ void Engine::initF16Oit() {
         renderer_->setTransparentIcb(true);
         transparency_->setIndexedEveryFrame(true);
     }
+    // F16 ticket 15a2: with the sun ray on, 13b's indexed draw (encoded only with the mesh path's transparent list: drawReady needs
+    // mesh_) executes the RT indexed pipeline inside the Scene ICB (the overflow draw) or the transparent ICB (directive S7): both are
+    // created with supportRayTracing (the first scene load comes later).
+    if (transparency_ && renderer_ && mesh_ && transparency_->sunRay()) renderer_->setIcbRayTracing(true);
     if (transparency_ && options_.debugOitBurst) transparency_->setBurst(true); // F16 ticket 12: the burst pipeline replaces the lit mesh pipeline (decision 03's fixture)
     if (options_.debugImageblock == 0) return;
     // The declaration alone, compiled on the CPU before any pipeline is requested: a declaration that does not fit (N = 60: 68 B per

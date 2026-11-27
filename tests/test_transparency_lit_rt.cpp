@@ -596,7 +596,7 @@ const char* const CREATE_BODY =
     "if(!rtIndexed_)rtIndexed_=std::make_unique<RtRenderConsumer>(context_,pipelines_,*rt_);"
     "rtMesh_->createTables(pair->mesh);rtIndexed_->createTables(pair->indexed);";
 const char* const PREPARE_BODY =
-    "if(rt_==nullptr||!drawEncoded())return;constLitPipelines*pair=litPipelines();"
+    "if(rt_==nullptr||!drawEncoded())return;createSunRayTables();constLitPipelines*pair=litPipelines();"
     "if(pair==nullptr||!rtMesh_||!rtIndexed_)throwstd::logic_error();rtMesh_->prepare(slot,pair->mesh);"
     "rtIndexed_->prepare(slot,pair->indexed);";
 const char* const BIND_BODY =
@@ -814,4 +814,151 @@ TEST_CASE("F16 15a P8: declareTraceReads takes the consumer's stages; the lane s
     CHECK_FALSE(traceAndLaneOk(rtCode, rtHeader, damage(lane, "if(transparency_&&options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());",
                                                         "if(transparency_)transparency_->setSunRaySource(rt_.get());")));
     CHECK_FALSE(traceAndLaneOk(rtCode, rtHeader, damage(lane, "params.sunRay=transparency_->sunRay();", "")));
+}
+
+// ===== F16 ticket 15a2: the two defects of 15a's correctness review ==================================================================
+// C1 / C2: the RT indexed pipeline runs inside the F5 ICBs (13b's encodeIcb executes the Scene ICB for the overflow draw and the
+// transparent ICB under directive S7), so both ICB descriptors set supportRayTracing in the runs that select the RT pair, and only
+// there.  C3: a pending shader reload can commit between requestLit (which made the intersection function tables) and bindFrame (the
+// capture frame's waitAllFinal), so prepareSunRay remakes the tables first; and the edited files without a directive pin of their own
+// keep only #pragma once / #include lines (raw text).  Expected texts are typed from brief 15a2 (items 1-5).
+namespace {
+
+const char* const ICB_DESC_ALLOC = "MTL::IndirectCommandBufferDescriptor*d=MTL::IndirectCommandBufferDescriptor::alloc()->init();";
+const char* const ICB_LAST_LIMIT = "d->setMaxFragmentBufferBindCount(0);";
+const char* const ICB_RT_LINE    = "if(icbRayTracing_)d->setSupportRayTracing(true);";
+const char* const LANE_SUN_RAY   = "if(transparency_&&options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());";
+const char* const LANE_ICB_RT    = "if(transparency_&&renderer_&&mesh_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);";
+const char* const LANE_EARLY_RET = "if(options_.debugImageblock==0)return;";
+const char* const FIRST_BENCH    = "switchTestBench(options_.bench?static_cast<TestBenchType>(*options_.bench):TestBenchType::TorusDemo);";
+const char* const CAPTURE_WAIT   = "if(captureThisFrame_&&!options_.debugFlexiblePipelines)pipelines_->waitAllFinal();";
+
+// The text of the `nth` (0-based) ICB descriptor block: from its allocation to the first `d->release();` after it.
+std::string icbDescriptorBlock(const std::string& code, size_t nth) {
+    size_t from = 0;
+    size_t at   = std::string::npos;
+    for (size_t i = 0; i <= nth; ++i) {
+        at = code.find(ICB_DESC_ALLOC, from);
+        if (at == std::string::npos) return {};
+        from = at + std::strlen(ICB_DESC_ALLOC);
+    }
+    const size_t end = code.find("d->release();", at);
+    if (end == std::string::npos) return {};
+    return code.substr(at, end - at);
+}
+
+// `text` with its `nth` (0-based) occurrence of `from` replaced by `to`; the scan REQUIREs that occurrence.
+std::string replaceNthOf(const std::string& text, const std::string& from, const std::string& to, size_t nth) {
+    size_t at = text.find(from);
+    for (size_t i = 0; i < nth && at != std::string::npos; ++i) at = text.find(from, at + from.size());
+    REQUIRE(at != std::string::npos);
+    return text.substr(0, at) + to + text.substr(at + from.size());
+}
+
+// C1: both descriptor blocks set supportRayTracing under the run's flag right after their last limit and before their ICB
+// allocations; no unconditional setter; the flag is read only there (never reset: run-constant, kept across clear()).
+bool icbRayTracingOk(const std::string& code) {
+    if (countOf(code, ICB_DESC_ALLOC) != 2) return false;
+    const std::string limitThenFlag = std::string(ICB_LAST_LIMIT) + ICB_RT_LINE;
+    for (size_t i = 0; i < 2; ++i) {
+        if (!inOrderOnce(icbDescriptorBlock(code, i), {limitThenFlag, "newIndirectCommandBuffer(d,"})) return false;
+    }
+    return countOf(code, "setSupportRayTracing(") == 2 && countOf(code, "icbRayTracing_") == 2;
+}
+
+// C2: the switch (GpuSceneBuffers, SceneRenderer's forwarder) and the lane: set once in initF16Oit, after the sun-ray source (sunRay()
+// reads it) and before the imageblock early return (every run without --debug-imageblock takes it), exactly when the RT pair is
+// selected and the transparent draw can encode (mesh_); initF16Oit runs after the renderer exists and before the first scene build.
+bool icbSwitchOk(const std::string& buffersHeader, const std::string& sceneHeader, const std::string& lane, const std::string& engine) {
+    if (!eachOnce(buffersHeader, {"voidsetIcbRayTracing(boolon){icbRayTracing_=on;}", "boolicbRayTracing_=false;"})) return false;
+    if (countOf(sceneHeader, "voidsetIcbRayTracing(boolon){buffers_.setIcbRayTracing(on);}") != 1) return false;
+    if (countOf(lane, "setIcbRayTracing(") != 1) return false;
+    if (!inOrderOnce(bodyAfter(lane, "voidEngine::initF16Oit(){"), {LANE_SUN_RAY, LANE_ICB_RT, LANE_EARLY_RET})) return false;
+    if (!inOrderOnce(engine, {"renderer_=std::make_unique<SceneRenderer>(", "initF16Oit();", FIRST_BENCH})) return false;
+    return countOf(engine, "renderer_->loadScene(") == 1 &&
+           countOf(bodyAfter(engine, "voidEngine::switchTestBench(TestBenchTypetype){"), "renderer_->loadScene(*store_);") == 1;
+}
+
+// C3: prepareSunRay remakes the tables right after its early return, before both prepares; the reason: the capture frame's
+// waitAllFinal lies between the lane's prepare and its bind, and waitAllFinal drains the cache (a pending reload commits there).
+bool prepareRemakesOk(const std::string& rt, const std::string& engine, const std::string& cache) {
+    const std::string body = bodyAfter(rt, "voidTransparencyPasses::prepareSunRay(u32slot){");
+    if (body.rfind("if(rt_==nullptr||!drawEncoded())return;createSunRayTables();", 0) != 0) return false;
+    if (!inOrderOnce(body, {"createSunRayTables();", "rtMesh_->prepare(slot,pair->mesh);", "rtIndexed_->prepare(slot,pair->indexed);"}))
+        return false;
+    if (!inOrderOnce(engine, {"prepareF16Transparency(renderWidth,renderHeight);", CAPTURE_WAIT, "bindF16Transparency(frame.slot);"}))
+        return false;
+    return bodyAfter(cache, "voidPipelineCache::waitAllFinal(){").find("if(queue_)queue_->waitIdle();drain();") != std::string::npos;
+}
+
+// C3 (raw text): the code-form scans strip preprocessor lines only, so a needle under an inserted `#if 0` would still match them; the
+// edited files that no other pin scans for directives (13b's P0 covers gpu_scene_buffers.cpp and engine_f16_oit.cpp) keep only
+// `#pragma once` and `#include` lines.
+bool includesOnly(const std::string& raw) {
+    const std::vector<std::string> lines = directiveLines(raw, false);
+    for (const std::string& line : lines) {
+        if (line != "#pragma once" && line.rfind("#include", 0) != 0) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+TEST_CASE("F16 15a2 C1: both ICB descriptors support ray tracing under the run's flag, and only under it") {
+    const std::string code = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    REQUIRE(countOf(code, ICB_DESC_ALLOC) == 2);
+    CHECK(icbRayTracingOk(code));
+    // Canaries: the transparent ICB set without it (directive S7's draw); the Scene ICB with an unconditional setter (every run's
+    // descriptor changes); the flag reset at clear() (a bench switch would drop it).
+    CHECK_FALSE(icbRayTracingOk(replaceNthOf(code, ICB_RT_LINE, "", 1)));
+    CHECK_FALSE(icbRayTracingOk(replaceNthOf(code, ICB_RT_LINE, "d->setSupportRayTracing(true);", 0)));
+    CHECK_FALSE(icbRayTracingOk(damage(code, "tIcbCap_=0;", "tIcbCap_=0;icbRayTracing_=false;")));
+}
+
+TEST_CASE("F16 15a2 C2: the lane sets the ICB switch once, after the sun-ray source and before the first scene build") {
+    const std::string buffersHeader = codeOf("src/platform/metal/gpu_scene_buffers.h");
+    const std::string sceneHeader   = codeOf("src/platform/metal/scene_renderer.h");
+    const std::string lane          = codeOf("src/app/engine_f16_oit.cpp");
+    const std::string engine        = codeOf("src/app/engine.cpp");
+    REQUIRE(countOf(lane, LANE_SUN_RAY) == 1);
+    CHECK(icbSwitchOk(buffersHeader, sceneHeader, lane, engine));
+    // Canaries: the switch set before the source (sunRay() is still false there: never set); set in every run with the module (the
+    // descriptors of runs without the RT pair change); set without the mesh_ term (the draw's precondition dropped); set after the
+    // imageblock early return (only imageblock runs would set it); the setter ignoring its argument; the module initialised after the
+    // first scene build (the first ICBs would miss the flag).
+    CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader,
+                            damage(damage(lane, LANE_ICB_RT, ""), LANE_SUN_RAY, std::string(LANE_ICB_RT) + LANE_SUN_RAY), engine));
+    CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader,
+                            damage(lane, LANE_ICB_RT, "if(transparency_&&renderer_)renderer_->setIcbRayTracing(true);"), engine));
+    CHECK_FALSE(icbSwitchOk(
+        buffersHeader, sceneHeader,
+        damage(lane, LANE_ICB_RT, "if(transparency_&&renderer_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);"), engine));
+    CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader,
+                            damage(damage(lane, LANE_ICB_RT, ""), LANE_EARLY_RET, std::string(LANE_EARLY_RET) + LANE_ICB_RT), engine));
+    CHECK_FALSE(icbSwitchOk(damage(buffersHeader, "{icbRayTracing_=on;}", "{icbRayTracing_=true;}"), sceneHeader, lane, engine));
+    CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader, lane,
+                            damage(damage(engine, "initF16Oit();", ""), FIRST_BENCH, std::string(FIRST_BENCH) + "initF16Oit();")));
+}
+
+TEST_CASE("F16 15a2 C3: prepareSunRay remakes the RT pair's tables before preparing them (a reload committed by the capture wait)") {
+    const std::string rt     = codeOf("src/platform/metal/transparency_passes_rt.cpp");
+    const std::string engine = codeOf("src/app/engine.cpp");
+    const std::string cache  = codeOf("src/platform/metal/pipeline_cache.cpp");
+    REQUIRE(rt.find("voidTransparencyPasses::prepareSunRay(u32slot){") != std::string::npos);
+    CHECK(prepareRemakesOk(rt, engine, cache));
+    // Canaries: 15a's body (the stale tables reach RtRenderConsumer::prepare, which throws); the remake after the prepares; the
+    // capture wait moved before the lane's prepare (then requestLit would remake the tables and the pin's reason is gone).
+    CHECK_FALSE(prepareRemakesOk(damage(rt, "return;createSunRayTables();", "return;"), engine, cache));
+    CHECK_FALSE(prepareRemakesOk(damage(damage(rt, "return;createSunRayTables();", "return;"), "rtIndexed_->prepare(slot,pair->indexed);",
+                                        "rtIndexed_->prepare(slot,pair->indexed);createSunRayTables();"),
+                                 engine, cache));
+    CHECK_FALSE(prepareRemakesOk(rt, damage(damage(engine, CAPTURE_WAIT, ""), "prepareF16Transparency(renderWidth,renderHeight);",
+                                            std::string(CAPTURE_WAIT) + "prepareF16Transparency(renderWidth,renderHeight);"),
+                                 cache));
+    const std::vector<const char*> rawFiles = {"src/platform/metal/transparency_passes_rt.cpp", "src/platform/metal/gpu_scene_buffers.h",
+                                               "src/platform/metal/scene_renderer.h"};
+    for (const char* file : rawFiles) CHECK(includesOnly(repoText(file)));
+    // Canary: the remake under `#if 0` (prepareRemakesOk still holds on that text: stripNonCode drops the directive line only).
+    CHECK_FALSE(includesOnly(damage(repoText("src/platform/metal/transparency_passes_rt.cpp"), "    createSunRayTables();",
+                                    "#if 0\n    createSunRayTables();")));
 }
