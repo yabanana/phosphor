@@ -456,7 +456,7 @@ class KeyModuleCases(TempCase):
         self.assertGreater(len(inside), len(KEY_TABLE))
         self.assertEqual([line for line in inside if re.search(NUMBER_PATTERN, line)], [])
         for line in inside[2:-1]:  # "KEYS = {" ... "}": one line per key, the field order of 04's lines
-            fields = ['"gate"', '"kind"', '"owner"', '"threshold"', '"controls"', '"scene"', '"gated"', '"script"', '"rig"']
+            fields = ['"gate": ', '"kind": ', '"owner": ', '"threshold": ', '"controls": ', '"scene": ', '"gated": ', '"script": ', '"rig": ']
             self.assertEqual([line.index(f) for f in fields], sorted(line.index(f) for f in fields), line)
         self.assertTrue(re.search(NUMBER_PATTERN, '"k": {"threshold": 0.02}'))  # the canary: the pattern hits a number
 
