@@ -1433,7 +1433,8 @@ constexpr std::string_view kMemberBlock =
     "#endif";
 constexpr std::string_view kCallBlock =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
-    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);\n"
+    "    DecalShade decalShade = decalNoShade(); // F16 ticket 40: the decals' normal gradient and emission sums (zero without such a row)\n"
+    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);\n"
     "#endif";
 
 bool offsetInBody(const std::string& text, const Range& body, std::string_view part) {

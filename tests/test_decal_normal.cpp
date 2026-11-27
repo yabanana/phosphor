@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <fstream>
@@ -934,4 +935,306 @@ TEST_CASE("F16 40 T7: the launcher accepts every command of the runner side and 
     std::string error;
     CHECK_FALSE(parseArgs(frozenCommand("decal-normal-plane", 'R', "hdr", {"--debug-decals-corrupt", "normal-lerp", "--decals", "off"}), o, error));
     CHECK(error.find("--debug-decals-corrupt") != std::string::npos);
+}
+
+// ---- T8: source scans ----------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string readSource(const std::string& relative) {
+    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
+    REQUIRE(in.good());
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+std::vector<std::string> splitLines(const std::string& text) {
+    std::vector<std::string> lines;
+    std::string line;
+    for (const char c : text) {
+        if (c == '\n') {
+            lines.push_back(line);
+            line.clear();
+        } else {
+            line += c;
+        }
+    }
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
+
+std::string trimRight(std::string s) {
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
+    return s;
+}
+
+std::string trimLeft(const std::string& s) {
+    const size_t first = s.find_first_not_of(" \t");
+    return first == std::string::npos ? std::string() : s.substr(first);
+}
+
+bool startsWith(const std::string& text, const std::string& prefix) { return text.rfind(prefix, 0) == 0; }
+
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+size_t wordCount(const std::string& code, const std::string& word) {
+    size_t n = 0;
+    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
+        if (at > 0 && isIdentChar(code[at - 1])) continue;
+        const size_t end = at + word.size();
+        if (end < code.size() && isIdentChar(code[end])) continue;
+        ++n;
+    }
+    return n;
+}
+
+size_t countOf(const std::string& text, std::string_view part) {
+    size_t n = 0;
+    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
+    return n;
+}
+
+// The lines of `text` without comments (preprocessor lines kept), blank lines dropped, each trimmed.
+std::vector<std::string> codeLines(const std::string& text) {
+    std::string stripped;
+    bool inString = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (inString) {
+            stripped += c;
+            if (c == '"') inString = false;
+        } else if (c == '"') {
+            inString = true;
+            stripped += c;
+        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
+            while (i < text.size() && text[i] != '\n') ++i;
+            stripped += '\n';
+        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < text.size() && !(text[i] == '*' && text[i + 1] == '/')) ++i;
+            ++i;
+            stripped += ' ';
+        } else {
+            stripped += c;
+        }
+    }
+    std::vector<std::string> out;
+    for (const std::string& line : splitLines(stripped)) {
+        const std::string t = trimRight(trimLeft(line));
+        if (!t.empty()) out.push_back(t);
+    }
+    return out;
+}
+
+// A block runs from an `#ifdef PHOSPHOR_DECAL_MODULE` line to its `#endif` (a nested #if is counted).
+struct DecalBlocks {
+    std::vector<std::string> blocks;  // the lines of each block joined by '\n'
+    std::vector<std::string> outside; // every line outside the blocks
+    bool                     balanced = true;
+};
+
+DecalBlocks scanDecalBlocks(const std::string& text) {
+    DecalBlocks out;
+    std::string current;
+    int depth = 0;
+    bool inside = false;
+    for (const std::string& raw : splitLines(text)) {
+        const std::string line = trimRight(raw);
+        const std::string t = trimLeft(line);
+        if (!inside) {
+            if (startsWith(t, "#ifdef PHOSPHOR_DECAL_MODULE")) {
+                inside = true;
+                depth = 1;
+                current = line;
+            } else {
+                out.outside.push_back(line);
+            }
+            continue;
+        }
+        current += '\n';
+        current += line;
+        if (startsWith(t, "#if")) {
+            ++depth;
+        } else if (startsWith(t, "#endif")) {
+            --depth;
+            if (depth == 0) {
+                out.blocks.push_back(current);
+                inside = false;
+            }
+        }
+    }
+    out.balanced = !inside;
+    return out;
+}
+
+bool outsideNames(const DecalBlocks& scan, const std::vector<std::string>& words) {
+    std::string joined;
+    for (const std::string& line : scan.outside) {
+        joined += line;
+        joined += '\n';
+    }
+    for (const std::string& line : codeLines(joined))
+        for (const std::string& word : words)
+            if (wordCount(line, word) != 0) return true;
+    return false;
+}
+
+size_t blocksEqual(const DecalBlocks& scan, std::string_view text) {
+    return static_cast<size_t>(std::count_if(scan.blocks.begin(), scan.blocks.end(), [&](const std::string& block) { return std::string_view(block) == text; }));
+}
+
+// Item 4 of the brief, typed here (the blocks of shaders/material_shading.h).
+constexpr std::string_view kCallBlock =
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
+    "    DecalShade decalShade = decalNoShade(); // F16 ticket 40: the decals' normal gradient and emission sums (zero without such a row)\n"
+    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);\n"
+    "#endif";
+constexpr std::string_view kNormalBlock =
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' volume gradient bends the shading normal after the material's (decal module only)\n"
+    "    if (kDecals != 0u) N = applyDecalNormal(decalShade, N0, N, (kDecals & DECALS_DEBUG_NORMAL_LERP) != 0u);\n"
+    "#endif";
+constexpr std::string_view kEmissionBlock =
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' emission joins the colour, never the DI emission (decal module only)\n"
+    "    if (kDecals != 0u) out.color = applyDecalEmission(decalShade, out.color);\n"
+    "    if ((kDecals & DECALS_DEBUG_EMISSION_GUIDE) != 0u) out.emission = applyDecalEmission(decalShade, out.emission); // test only: E2's control\n"
+    "#endif";
+
+// The index of the first line equal to `line` (trailing blanks ignored), lines.size() when none.
+size_t lineIndex(const std::vector<std::string>& lines, std::string_view line) {
+    for (size_t i = 0; i < lines.size(); ++i)
+        if (trimRight(lines[i]) == line) return i;
+    return lines.size();
+}
+
+size_t lineContaining(const std::vector<std::string>& lines, std::string_view part) {
+    for (size_t i = 0; i < lines.size(); ++i)
+        if (lines[i].find(part) != std::string::npos) return i;
+    return lines.size();
+}
+
+// (a): the problems of a material_shading.h text; empty = fine.
+std::vector<std::string> shadeBlockProblems(const std::string& text) {
+    std::vector<std::string> found;
+    const DecalBlocks scan = scanDecalBlocks(text);
+    if (!scan.balanced) found.emplace_back("a block has no #endif");
+    if (blocksEqual(scan, kNormalBlock) != 1u) found.emplace_back("the normal block is not there exactly once");
+    if (blocksEqual(scan, kEmissionBlock) != 1u) found.emplace_back("the emission block is not there exactly once");
+    if (blocksEqual(scan, kCallBlock) != 1u) found.emplace_back("38b1's block does not hold item 4 (a)'s two lines");
+    if (outsideNames(scan, {"decalShade", "applyDecalNormal", "applyDecalEmission"})) found.emplace_back("a ticket-40 name outside the blocks");
+    const std::vector<std::string> lines = splitLines(text);
+    const size_t closing = lineIndex(lines, "    } else coat.normal = N0;");
+    const size_t normalAt = lineContaining(lines, "F16 ticket 40: the decals' volume gradient bends the shading normal");
+    const size_t camera = lineContaining(lines, "const float3 camPos");
+    if (!(closing < normalAt && normalAt < camera)) found.emplace_back("the normal block is not between the tangent block and camPos");
+    const size_t unlit = lineIndex(lines, "    if (unlitColor) out.emission = emission * in.vertexColor.rgb;");
+    const size_t emissionAt = lineContaining(lines, "F16 ticket 40: the decals' emission joins the colour");
+    const size_t normalOut = lineIndex(lines, "    out.normal = N;");
+    if (!(unlit < emissionAt && emissionAt < normalOut)) found.emplace_back("the emission block is not between the unlit line and out.normal");
+    return found;
+}
+
+// `text` with the block `block` taken out and put back right before the first line containing `anchor`.
+std::string blockMovedBefore(std::string text, std::string_view block, std::string_view anchor) {
+    const size_t at = text.find(block);
+    REQUIRE(at != std::string::npos);
+    text.erase(at, block.size() + 1u);
+    const size_t anchorAt = text.find(anchor);
+    REQUIRE(anchorAt != std::string::npos);
+    const size_t lineStart = text.rfind('\n', anchorAt) + 1u;
+    text.insert(lineStart, std::string(block) + "\n");
+    return text;
+}
+
+// (b): the problems of a decal_hook.h text.
+std::vector<std::string> hookShadeProblems(const std::string& text) {
+    std::vector<std::string> found;
+    const std::vector<std::string> code = codeLines(text);
+    if (lineIndex(code, "thread float& roughness, thread float& metallic, thread float& occlusion, thread DecalShade& shade) {") == code.size())
+        found.emplace_back("the signature line");
+    size_t copies = 0;
+    for (const std::string& line : code) copies += line == "shade = r.shade;" ? 1u : 0u;
+    if (copies != 1u) found.emplace_back("shade = r.shade; not exactly once");
+    if (!(lineIndex(code, "shade = r.shade;") < lineIndex(code, "if (r.applied == 0u) return 0u;"))) found.emplace_back("shade is copied after the applied test");
+    std::string joined;
+    for (const std::string& line : code) {
+        joined += line;
+        joined += '\n';
+    }
+    if (countOf(joined, "static float3 applyDecalNormal(") != 1u) found.emplace_back("applyDecalNormal");
+    if (countOf(joined, "static float3 applyDecalEmission(") != 1u) found.emplace_back("applyDecalEmission");
+    return found;
+}
+
+// (c): the problems of a decal_apply.h text.
+std::vector<std::string> loopShadeProblems(const std::string& text) {
+    std::vector<std::string> found;
+    const std::vector<std::string> code = codeLines(text);
+    const size_t begin = lineContaining(code, "DECAL_APPLY_FN DecalApplyResult decalApply(");
+    const size_t end = lineContaining(code, "DECAL_APPLY_FN DecalApplyResult decalApplyConstant(");
+    if (!(begin < end && end <= code.size())) return {"the body of decalApply"};
+    const std::vector<std::string> body(code.begin() + static_cast<std::ptrdiff_t>(begin), code.begin() + static_cast<std::ptrdiff_t>(end));
+    std::string joined;
+    for (const std::string& line : body) {
+        joined += line;
+        joined += '\n';
+    }
+    if (countOf(joined, "decalShadeRow(") != 1u) found.emplace_back("decalShadeRow is not called exactly once in the loop");
+    const size_t visit = lineIndex(body, "if ((row.flags & DECAL_VISIT_CHANNELS) == 0u) continue;");
+    if (visit == body.size()) found.emplace_back("the channel test does not name DECAL_VISIT_CHANNELS");
+    size_t applyTests = 0;
+    for (const std::string& line : body) applyTests += line == "if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue;" ? 1u : 0u;
+    const size_t apply = lineIndex(body, "if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue;");
+    const size_t applied = lineIndex(body, "++out.applied;");
+    const size_t key = lineContaining(body, "out.key = decalKeyCombine(");
+    if (applyTests != 1u) found.emplace_back("the apply-channel test is not there exactly once");
+    if (!(visit < apply && apply < applied && applied < key)) found.emplace_back("the order visit test, apply test, ++applied, key line");
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("F16 40 T8: the shading blocks, the hook and the loop carry ticket 40's text, and the scans flag their canaries") {
+    const std::string shading = readSource("shaders/material_shading.h");
+    CHECK(shadeBlockProblems(shading).empty());
+    CHECK_FALSE(shadeBlockProblems(blockMovedBefore(shading, kNormalBlock, "if (dot(T, T) > 1e-8) {")).empty());
+    CHECK_FALSE(shadeBlockProblems(blockMovedBefore(shading, kEmissionBlock, "    out.color = color;")).empty());
+    std::string weakened = shading;
+    const std::string_view guard = "(kDecals & DECALS_DEBUG_EMISSION_GUIDE) != 0u";
+    const size_t guardAt = weakened.find(guard);
+    REQUIRE(guardAt != std::string::npos);
+    weakened.replace(guardAt, guard.size(), "kDecals != 0u");
+    CHECK_FALSE(shadeBlockProblems(weakened).empty());
+    CHECK_FALSE(shadeBlockProblems(shading + "    decalShade = decalNoShade();\n").empty());
+
+    const std::string hook = readSource("shaders/decal_hook.h");
+    CHECK(hookShadeProblems(hook).empty());
+    std::string late = hook;
+    const std::string_view copyLine = "    shade = r.shade; // F16 ticket 40: before the applied test (a normal / emission-only row does not count as applied)\n";
+    const size_t copyAt = late.find(copyLine);
+    REQUIRE(copyAt != std::string::npos);
+    late.erase(copyAt, copyLine.size());
+    const size_t appliedAt = late.find("    if (r.applied == 0u) return 0u;\n");
+    REQUIRE(appliedAt != std::string::npos);
+    late.insert(appliedAt + std::string("    if (r.applied == 0u) return 0u;\n").size(), copyLine);
+    CHECK_FALSE(hookShadeProblems(late).empty());
+
+    const std::string apply = readSource("src/renderer/decal_apply.h");
+    CHECK(loopShadeProblems(apply).empty());
+    std::string keyFirst = apply;
+    const std::string_view applyTest = "            if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue; // F16 ticket 40: a normal / emission-only row neither counts nor keys\n";
+    const size_t testAt = keyFirst.find(applyTest);
+    REQUIRE(testAt != std::string::npos);
+    keyFirst.erase(testAt, applyTest.size());
+    const std::string_view keyLine = "            if (keyed && decalRowWeight(row, base) > 0.0f) out.key = decalKeyCombine(out.key, decalRowKey(row, i));\n";
+    const size_t keyAt = keyFirst.find(keyLine);
+    REQUIRE(keyAt != std::string::npos);
+    keyFirst.insert(keyAt + keyLine.size(), applyTest);
+    CHECK_FALSE(loopShadeProblems(keyFirst).empty());
+    std::string applyOnly = apply;
+    const std::string_view visitTest = "if ((row.flags & DECAL_VISIT_CHANNELS) == 0u) continue;";
+    const size_t visitAt = applyOnly.find(visitTest);
+    REQUIRE(visitAt != std::string::npos);
+    applyOnly.replace(visitAt, visitTest.size(), "if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue;");
+    CHECK_FALSE(loopShadeProblems(applyOnly).empty());
 }

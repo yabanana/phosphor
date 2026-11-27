@@ -12,8 +12,10 @@
 // and the table.
 // F16 ticket 41: the tile mask is first filtered by decalSlotMask (renderer/decal_apply.h): an attached decal decorates only the pixels of its
 // instance, behind a frame flag that only a frame with an attached row sets.
+// F16 ticket 40: the hook hands the normal and emission sums of the row loop to shadeSurface through `shade`; applyDecalNormal and
+// applyDecalEmission (below the hook) copy values around the bend and the emission add of renderer/decal_apply.h.
 static uint applyDecalParameters(thread const SurfaceInput& in, constant FrameConstants& frame, DecalTextureTable textures, thread float4& baseColor,
-                                 thread float& roughness, thread float& metallic, thread float& occlusion) {
+                                 thread float& roughness, thread float& metallic, thread float& occlusion, thread DecalShade& shade) {
     if (frame.decalFrame == nullptr) return 0u;
     const device GPUDecalFrame& f = frame.decalFrame[0];
     const DecalMaskPair mask = decalSlotMask(f.decals, f.count, decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y), in.instanceSlot,
@@ -43,6 +45,7 @@ static uint applyDecalParameters(thread const SurfaceInput& in, constant FrameCo
     fetch.table = textures;
     const bool keyed = (f.flags & DECAL_FRAME_FLAG_HISTORY_KEY) != 0u;
     const DecalApplyResult r = decalApply(f.decals, f.count, mask, p, s, keyed, g, f.mipScale, fetch);
+    shade = r.shade; // F16 ticket 40: before the applied test (a normal / emission-only row does not count as applied)
     if (r.applied == 0u) return 0u;
     baseColor.r = r.surface.r;
     baseColor.g = r.surface.g;
@@ -51,4 +54,26 @@ static uint applyDecalParameters(thread const SurfaceInput& in, constant FrameCo
     metallic = r.surface.metallic;
     occlusion = r.surface.occlusion;
     return r.key;
+}
+// F16 ticket 40: the copies around the bend of the shading normal (decalBendNormal; decalLerpNormal under the control) and the emission
+// (decalAddEmission) of renderer/decal_apply.h, called by the two ticket-40 blocks of shadeSurface.
+static float3 applyDecalNormal(thread const DecalShade& shade, float3 n0, float3 n, bool lerpControl) {
+    DecalVec3 a;
+    a.x = n.x;
+    a.y = n.y;
+    a.z = n.z;
+    DecalVec3 b;
+    b.x = n0.x;
+    b.y = n0.y;
+    b.z = n0.z;
+    const DecalVec3 r = lerpControl ? decalLerpNormal(a, shade) : decalBendNormal(a, b, shade.gradient);
+    return float3(r.x, r.y, r.z);
+}
+static float3 applyDecalEmission(thread const DecalShade& shade, float3 c) {
+    DecalVec3 a;
+    a.x = c.x;
+    a.y = c.y;
+    a.z = c.z;
+    const DecalVec3 r = decalAddEmission(a, shade.emission);
+    return float3(r.x, r.y, r.z);
 }

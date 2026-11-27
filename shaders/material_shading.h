@@ -818,7 +818,8 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         }
     }
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)
-    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion);
+    DecalShade decalShade = decalNoShade(); // F16 ticket 40: the decals' normal gradient and emission sums (zero without such a row)
+    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);
 #endif
 
     // F15.1: KHR_materials_ior + KHR_materials_specular.  Compiled only when the scene's feature
@@ -1008,6 +1009,9 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
             }
         } else coat.normal = N0;
     } else coat.normal = N0;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' volume gradient bends the shading normal after the material's (decal module only)
+    if (kDecals != 0u) N = applyDecalNormal(decalShade, N0, N, (kDecals & DECALS_DEBUG_NORMAL_LERP) != 0u);
+#endif
 
     const float3 camPos = float3(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);
     const float3 V = normalize(camPos - in.worldPos);
@@ -1321,6 +1325,10 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     out.color = color;
     out.emission = emission;
     if (unlitColor) out.emission = emission * in.vertexColor.rgb;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' emission joins the colour, never the DI emission (decal module only)
+    if (kDecals != 0u) out.color = applyDecalEmission(decalShade, out.color);
+    if ((kDecals & DECALS_DEBUG_EMISSION_GUIDE) != 0u) out.emission = applyDecalEmission(decalShade, out.emission); // test only: E2's control
+#endif
     out.normal = N;
     out.baseColor = baseColor.rgb;
     out.diffuseAlbedo = baseColor.rgb * (1.0f - metallic) * envDiffuse + thinWeight;
