@@ -1136,6 +1136,9 @@ class RunnerLogic(unittest.TestCase):
         # tickets 14/15: the transmissive-shadow scenarios are the separate bench class TransmissiveShadowValidation
         shadow = (HERE.parent / "src" / "testbench" / "transmissive_shadow_validation.cpp").read_text()
         shadow_names = shadow[shadow.index("kAll{"):shadow.index("};", shadow.index("kAll{"))]
+        # F16 ticket 18a: the blended rigs are blendedScenarios() (kBlended); only coverage-shadow-panes-sun has a reference key (brief 18a1 R5)
+        blended = shadow[shadow.index("kBlended{"):shadow.index("};", shadow.index("kBlended{"))]
+        shadow_names += " " + " ".join(f'"{n}"' for n in re.findall(r'"([a-z0-9-]+)"', blended) if n == "coverage-shadow-panes-sun")
         self.assertEqual(sorted((set(re.findall(r'"([a-z0-9-]+)"', block)) - clip_only) | set(re.findall(r'"([a-z0-9-]+)"', names)) |
                                 set(re.findall(r'"([a-z0-9-]+)"', shadow_names))),
                          sorted({check.bench_scenario(name) for name in check.SCENARIOS if check.SCENARIOS[name]["kind"] not in check.LAYER_KINDS}))
