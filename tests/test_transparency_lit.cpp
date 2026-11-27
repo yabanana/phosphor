@@ -490,8 +490,7 @@ bool litHostOk(const std::string& code) {
     if (!inOrderOnce(request, {"litMask_=featureUnion&MATERIAL_FEATURES_ALL;", "pair.bits=listBits_;",
                                "pipelines_.request(transparencyLitMeshDesc(litMask_,listBits_),loading);",
                                "pipelines_.request(transparencyLitIndexedDesc(litMask_,listBits_),loading);",
-                               "if(loading){constLitPipelines*pair=litPipelines();pipelines_.waitReady(pair->mesh);"
-                               "pipelines_.waitReady(pair->indexed);}"}))
+                               "if(loading){constLitPipelines*pair=litPipelines();pipelines_.waitReady(pair->mesh);pipelines_.waitReady(pair->indexed);}"}))
         return false;
     if (bodyAfter(code, "constTransparencyPasses::LitPipelines*TransparencyPasses::litPipelines()const{") !=
         "for(constLitPipelines&pair:lit_)if(pair.mask==litMask_&&pair.bits==listBits_)return&pair;returnnullptr;")
