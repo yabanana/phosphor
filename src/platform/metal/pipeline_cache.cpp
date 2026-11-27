@@ -633,6 +633,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
         // The final compile is background work: let other entries' fallbacks go first.
         if (queue_ && !options_.sync) {
             queue_->submit(pipe::CompilePriority::Specialize, generation,
+                           // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): analyzer false positive (shared_ptr<void> with a deleter), reached through 15a's added branch lines
                            [this, done, desc, library, ref = retainLibrary(library)] {
                 NS::AutoreleasePool* inner = NS::AutoreleasePool::alloc()->init();
                 pipe::Completion final = done;
