@@ -78,6 +78,10 @@ SHADOW_FN bool shadowCasterTransmissive(u32 materialFlags, u32 extensionIndex, f
     return (materialFlags & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u &&
            extensionIndex != MATERIAL_EXTENSION_INVALID && !(alphaCutoff > 0.0f);
 }
+/// F16 ticket 18b: red stubs (step 1), replaced by item 1 in step 2.
+SHADOW_FN bool shadowCasterCoverage(u32 materialFlags) { return false; }
+SHADOW_FN bool shadowCoverageActivates(u32 materialFlags, float baseAlpha) { return false; }
+SHADOW_FN u32 shadowCorruption(u32 debugLightingCorrupt, bool cascaded, u32 transparencyCorrupt) { return debugLightingCorrupt <= 4u ? debugLightingCorrupt : SHADOW_CORRUPT_NONE; }
 /// Distance along the light direction from the FAR plane of the cascade (reverse-Z depth 0) to a fragment of reverse-Z depth `z`: it grows
 /// towards the light like the ray's own distance from a receiver below the volume (an entry surface, met first, has the smaller value).
 SHADOW_FN float shadowTransmitDistance(float z, float depthRange) { return z * depthRange; }
