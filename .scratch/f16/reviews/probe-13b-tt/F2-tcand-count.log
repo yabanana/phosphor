@@ -1,0 +1,3 @@
+applegpu-nt: error: cannot find private metadata at offset '1704' in '/private/tmp/claude-501/-Users-danielsan-Documents-phosphor/1597acae-cc91-42e7-b254-a2edb4a749ce/scratchpad/probe-13b-tt/phosphor.metallib'
+air-tt: applegpu-nt command failed
+air-tt: air-tt command failed

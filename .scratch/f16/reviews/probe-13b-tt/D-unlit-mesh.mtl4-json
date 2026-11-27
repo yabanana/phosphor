@@ -1,0 +1,114 @@
+{
+  "generator": "MetalFramework",
+  "version": {
+    "major": 0,
+    "minor": 1,
+    "sub_minor": 0
+  },
+  "libraries": [
+    {
+      "label": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+      "path": "/private/tmp/claude-501/-Users-danielsan-Documents-phosphor/1597acae-cc91-42e7-b254-a2edb4a749ce/scratchpad/probe-13b-tt/phosphor.metallib"
+    }
+  ],
+  "function_descriptors": {
+    "library_function_descriptors": [
+      {
+        "label": "27C9FE29975A3769A75A56969D0C931D00000000000000000000000000000000",
+        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+        "name": "transparency_object"
+      },
+      {
+        "label": "27C9FE29975A3769A75A5694A8EF000000000000000000000000000000000000",
+        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+        "name": "transparency_mesh"
+      },
+      {
+        "label": "27C9FE29975A3769A75A56912D80469D37DD0000000000000000000000000000",
+        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+        "name": "transparency_unlit_fs"
+      }
+    ],
+    "specialized_function_descriptors": [
+      {
+        "constant_values": [
+          {
+            "id": {
+              "data": 28
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 9
+            },
+            "value_type": "ConstantUInt"
+          }
+        ],
+        "function_descriptor": "fnd:27C9FE29975A3769A75A56969D0C931D00000000000000000000000000000000",
+        "label": "332C9A003D6533283D6593C622A1A7E000000000000000000000000000000000"
+      },
+      {
+        "constant_values": [
+          {
+            "id": {
+              "data": 28
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 9
+            },
+            "value_type": "ConstantUInt"
+          }
+        ],
+        "function_descriptor": "fnd:27C9FE29975A3769A75A5694A8EF000000000000000000000000000000000000",
+        "label": "332C9A003D6533283D6593C6276A11DD00000000000000000000000000000000"
+      },
+      {
+        "constant_values": [
+          {
+            "id": {
+              "data": 28
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 9
+            },
+            "value_type": "ConstantUInt"
+          }
+        ],
+        "function_descriptor": "fnd:27C9FE29975A3769A75A56912D80469D37DD0000000000000000000000000000",
+        "label": "332C9A003D6533283D6593C647531826AEDD0000000000000000000000000000"
+      }
+    ]
+  },
+  "pipeline_descriptors": {
+    "compute_pipeline_descriptors": [],
+    "tile_render_pipeline_descriptors": [],
+    "render_pipeline_descriptors": [],
+    "mesh_render_pipeline_descriptors": [
+      {
+        "color_attachments": [
+          {
+            "pixel_format": "RGBA16Float"
+          }
+        ],
+        "object_function_descriptor": "fnd:332C9A003D6533283D6593C622A1A7E000000000000000000000000000000000",
+        "mesh_function_descriptor": "fnd:332C9A003D6533283D6593C6276A11DD00000000000000000000000000000000",
+        "fragment_function_descriptor": "fnd:332C9A003D6533283D6593C647531826AEDD0000000000000000000000000000",
+        "max_total_threads_per_object_threadgroup": 32,
+        "max_total_threads_per_mesh_threadgroup": 128,
+        "payload_memory_length": 384,
+        "max_total_threadgroups_per_mesh_grid": 32,
+        "required_threads_per_mesh_threadgroup": [
+          0,
+          0,
+          0
+        ],
+        "required_threads_per_object_threadgroup": [
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  }
+}
