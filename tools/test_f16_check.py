@@ -487,6 +487,39 @@ class Overflow(Env):
         self.assertEqual(lenient(0, OVERFLOW_LOG, report), [])
 
 
+class BackendTimeout(unittest.TestCase):
+    """run_backend kills the backend's whole process group on timeout (no orphan after the GPU lock is released)."""
+
+    def test_timeout_kills_the_grandchild(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = pathlib.Path(tmp) / "grandchild.pid"
+            # the direct child (sh) starts a grandchild that outlives it unless the group is killed
+            script = f"sleep 60 & echo $! > {pidfile}; wait"
+            with self.assertRaises(f16_check.CaptureFailed) as caught:
+                f16_check.run_backend(["sh", "-c", script], pathlib.Path(tmp) / "backend.log", 1)
+            self.assertIn("timeout", str(caught.exception))
+            pid = int(pidfile.read_text())
+            gone = False
+            for _ in range(50):
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    gone = True
+                    break
+                except PermissionError:
+                    break
+                import time
+                time.sleep(0.05)
+            if not gone:                       # never leave the sleep behind, even when the test fails
+                with contextlib.suppress(OSError):
+                    os.kill(pid, 9)
+            self.assertTrue(gone, "the grandchild survived the backend timeout")
+
+    def test_exit_status_is_returned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(f16_check.run_backend(["sh", "-c", "exit 1"], pathlib.Path(tmp) / "b.log", 10), 1)
+
+
 class Scripts(Env):
     def setUp(self):
         super().setUp()

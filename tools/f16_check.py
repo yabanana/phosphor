@@ -362,9 +362,24 @@ def capture(command, log, timeout, expected=0, env=None):
 
 
 def run_backend(command, log, timeout):
-    """One backend process (a `script` or `ctest` key); returns its exit status (tests replace this)."""
+    """One backend process (a `script` or `ctest` key); returns its exit status (tests replace this).
+
+    The backend leads its own process group and a timeout kills the whole group before the GPU lock is released: a
+    script key is `zsh` exec'ing `uv`, whose python child starts the renderer processes, so killing only the direct
+    child left an orphan starting GPU processes after the lock was gone (review of brief 38c1, 2026-11-27)."""
+    import os
+    import signal
     with pathlib.Path(log).open("wb") as output:
-        return subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=timeout, check=False).returncode
+        process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            return process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except OSError:
+                process.kill()
+            process.wait()
+            raise CaptureFailed(f"backend timeout after {timeout} s (process group killed): {' '.join(map(str, command))}")
 
 
 PIPELINES_FALLBACK_DRAWS = re.compile(r"PIPELINES .*?fallbacks \d+ \(draws (\d+)\)")
