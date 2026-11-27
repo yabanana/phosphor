@@ -319,7 +319,7 @@ TEST_CASE("F16 38b1: decalSitesReady needs every requested handle final") {
 namespace {
 
 constexpr u32 kShadingDecalBlocks = 4; // material_shading.h: 38b1's three, 42's ShadingResult member (40 changes this line)
-constexpr u32 kResolveDecalBlocks = 3; // visibility_resolve.metal: 38b1's two sites, 42's guide line
+constexpr u32 kResolveDecalBlocks = 4; // visibility_resolve.metal: 38b1's two sites, 42's guide line, 39's quad-derivative control
 
 std::string readSource(const std::string& relative) {
     std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);

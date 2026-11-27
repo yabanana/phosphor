@@ -92,6 +92,11 @@ void setExactMaterialModule(bool exact);
 /// featureless single-material pair are compared in one maths mode.  Default false (the product: featureless scenes keep the fast module).
 void setExactModuleAllScenes(bool all);
 [[nodiscard]] bool exactModuleAllScenes();
+/// F16 ticket 39, TEST ONLY: debug bits of the reserved constant DECALS (02's DECALS_DEBUG_*) that withDecals ORs into constant 29 of
+/// the guides-kernel twin phx_decal::material_lighting_guides; 0 (the default) leaves every descriptor as before.  Set once at start-up by the
+/// decal lane (--debug-decals-corrupt quad-derivatives -> DECALS_DEBUG_QUAD_DERIVATIVES); process-wide like setExactModuleAllScenes.
+void setDecalDebugBits(u32 bits);
+[[nodiscard]] u32 decalDebugBits();
 /// `desc` through inExactModule when exactModuleAllScenes(), else unchanged (byte-identical descriptor and archive key).
 [[nodiscard]] PipelineDesc inExactModuleIfAllScenes(const PipelineDesc& desc);
 /// F15.1 (ticket 22): reserved constant TEXTURE_TRANSFORM (uint, index 26): 1 = per-slot KHR_texture_transform compiled in.
@@ -120,6 +125,8 @@ inline constexpr std::string_view kExactDecalModulePrefix = "phx_exact_decal::";
 /// `forward_di_receiver_guide[_norog]_fs` of the same suffix, no third or linked function) gets BOTH stages prefixed with `phx_decal::`.
 /// Anything else with a second or third function or a linked function throws std::logic_error: a pipeline takes all its functions from
 /// one module (F7 / F8: metal-tt cannot relocate private metadata between material modules).  The label is unchanged.
+/// F16 ticket 39: the guides-kernel twin phx_decal::material_lighting_guides gets constant 29 = DECALS_APPLY | decalDebugBits() (0 unless the
+/// test-only control runs); every other descriptor gets DECALS_APPLY.
 [[nodiscard]] PipelineDesc withDecals(const PipelineDesc& desc);
 /// F16 ticket 38b2: the descriptor FeaturePipelines serves for a served mask: MATERIAL_FEATURES = mask & ALL through withMaterialFeatures,
 /// then TEXTURE_TRANSFORM, VERTEX_COLOR and, last, DECALS (the module rename follows the exact-module rename and the vertex-colour twins).

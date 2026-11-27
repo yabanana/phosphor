@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SHADERS = ROOT / 'shaders'
 GENERATED = ''  # set from the first argument
 
-ADDED_HUNKS = 6  # 38b1's five blocks and 42's ShadingResult member (40 changes this line)
+ADDED_HUNKS = 7  # 38b1's five blocks, 42's ShadingResult member and 39's quad-derivative control block (40 changes this line)
 CHANGED_HUNKS = 1  # 42's #ifdef / #else guide line (visibility_resolve.metal)
 
 # The flags of cmake/App.cmake (PHOSPHOR_METAL_EXTRA_FLAGS_<module>) and of its two other libraries.
@@ -332,16 +332,26 @@ class ForwardDecalText(unittest.TestCase):
 
 
 FETCH_LINE = 'table[index].tex.sample(kDecalSampler, float2(uv.u, uv.v), gradient2d(float2(dx.u, dx.v), float2(dy.u, dy.v)));'
+QUAD_LINE = 'if ((kDecals & DECALS_DEBUG_QUAD_DERIVATIVES) != 0u && frame.decalFrame != nullptr) {'
 LOOP_CALL = 'decalApply(f.decals, f.count, mask, p, s, keyed, g, f.mipScale, fetch);'
 
 
 class TexturedDecalText(unittest.TestCase):
-    def test_decal_modules_hold_the_texture_fetch_and_the_loop_call(self):
+    def test_decal_modules_hold_the_texture_fetch_the_loop_call_and_the_control_block(self):
         for module, flags in (('material_passes_decals.metal', []), ('material_passes_exact_decals.metal', exact_decal_flags())):
             text = preprocessed(module, flags)
             self.assertEqual(text.count(FETCH_LINE), 1, module)
+            self.assertEqual(text.count(QUAD_LINE), 1, module)
             self.assertEqual(text.count(LOOP_CALL), 1, module)
             self.assertEqual(text.count(HOOK_CALL), 1, module)
+
+    def test_base_modules_hold_none_of_them(self):
+        jobs = [('material_passes.metal', flags) for flags in LIBRARY_FLAGS.values()]
+        jobs += [('material_passes_exact.metal', EXACT_FLAGS + flags) for flags in LIBRARY_FLAGS.values()]
+        for module, flags in jobs:
+            text = preprocessed(module, flags)
+            for line in (FETCH_LINE, QUAD_LINE, LOOP_CALL, HOOK_CALL):
+                self.assertEqual(text.count(line), 0, '%s %s: %s' % (module, flags, line))
 
 
 if __name__ == '__main__':

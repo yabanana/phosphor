@@ -5,6 +5,8 @@
 #include "core/launch_options.h"
 #include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "pipeline/forward_variants.h"
+#include "pipeline/pipeline_desc.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_mask.h"
 #include "renderer/decal_math.h"
@@ -1043,6 +1045,228 @@ TEST_CASE("F16 39 T11: the hook, the texture file and the maths headers hold the
     CHECK_FALSE(derivativeProblems(apply + "t.sample(s, uv, level(lod));\n", true).empty());
     CHECK_FALSE(derivativeProblems(apply + "t.sample(s, uv, bias(0.5f));\n", true).empty());
     CHECK_FALSE(derivativeProblems(math + "float a = dfdx(p.x) + fwidth(p.y);\n", false).empty());
+}
+
+// ---- T10: the descriptor of the quad-derivative control -------------------------------------------------------------------------------
+
+namespace {
+
+// Sets the test-only debug bits and restores 0 when the scope ends.
+class DecalDebugBitsGuard {
+public:
+    explicit DecalDebugBitsGuard(u32 bits) { pipe::forward::setDecalDebugBits(bits); }
+    ~DecalDebugBitsGuard() { pipe::forward::setDecalDebugBits(0u); }
+    DecalDebugBitsGuard(const DecalDebugBitsGuard&) = delete;
+    DecalDebugBitsGuard& operator=(const DecalDebugBitsGuard&) = delete;
+};
+
+pipe::PipelineDesc computeDesc(const std::string& name) {
+    pipe::PipelineDesc d;
+    d.kind = pipe::PipelineKind::Compute;
+    d.label = name;
+    d.functions = {name, "", ""};
+    return d;
+}
+
+// The Render shape of 38c's indexed-overflow pair.
+pipe::PipelineDesc rasterPair() {
+    pipe::PipelineDesc d;
+    d.kind = pipe::PipelineKind::Render;
+    d.label = "pair";
+    d.functions = {"forward_surface_vs", "forward_surface_lit_fs", ""};
+    d.indirectCommandBuffers = true;
+    d.output(0, rg::Format::RGBA16Float).output(1, rg::Format::R32Uint);
+    d.constant(22, pipe::ConstantType::UInt, 2u).constant(26, pipe::ConstantType::UInt, 1u);
+    return d;
+}
+
+// The value of constant 29 (0xFFFFFFFF when absent) and how many constants carry the index 29.
+u32 constant29(const pipe::PipelineDesc& d) {
+    u32 bits = 0xFFFFFFFFu;
+    for (u32 i = 0; i < d.constantCount; ++i)
+        if (d.constants[i].index == 29) bits = d.constants[i].bits;
+    return bits;
+}
+
+u32 constantsNamed29(const pipe::PipelineDesc& d) {
+    u32 n = 0;
+    for (u32 i = 0; i < d.constantCount; ++i) n += d.constants[i].index == 29 ? 1u : 0u;
+    return n;
+}
+
+} // namespace
+
+TEST_CASE("F16 39 T10: the debug bits reach constant 29 of the guides-kernel twin only") {
+    const pipe::PipelineDesc guides = computeDesc("material_lighting_guides");
+    {
+        const pipe::PipelineDesc plain = pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS);
+        CHECK(plain.functions[0] == "phx_decal::material_lighting_guides");
+        CHECK(constant29(plain) == 1u);
+        CHECK(pipe::forward::decalDebugBits() == 0u);
+    }
+    {
+        const DecalDebugBitsGuard guard(DECALS_DEBUG_QUAD_DERIVATIVES);
+        CHECK(pipe::forward::decalDebugBits() == 512u);
+        const pipe::PipelineDesc twin = pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS);
+        CHECK(twin.functions[0] == "phx_decal::material_lighting_guides");
+        CHECK(constant29(twin) == 513u);
+        // The resolve and the raster pair keep constant 29 = 1.
+        const pipe::PipelineDesc resolve = pipe::forward::servedDesc(computeDesc("visibility_lit_resolve"), FEATURE_UNION_DECALS);
+        CHECK(resolve.functions[0] == "phx_decal::visibility_lit_resolve");
+        CHECK(constant29(resolve) == 1u);
+        const pipe::PipelineDesc pair = pipe::forward::servedDesc(rasterPair(), FEATURE_UNION_DECALS);
+        CHECK(pair.functions[0] == "phx_decal::forward_surface_vs");
+        CHECK(constant29(pair) == 1u);
+        // An existing constant 29 = 0x100 is REPLACED in place by 513 (the count is unchanged).
+        pipe::PipelineDesc carrying = guides;
+        carrying.constant(29, pipe::ConstantType::UInt, 0x100u);
+        const pipe::PipelineDesc replaced = pipe::forward::withDecals(carrying);
+        CHECK(constant29(replaced) == 513u);
+        CHECK(constantsNamed29(replaced) == 1u);
+        CHECK(replaced.constantCount == carrying.constantCount);
+    }
+    // After the scope: back to 1.
+    CHECK(pipe::forward::decalDebugBits() == 0u);
+    CHECK(constant29(pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS)) == 1u);
+}
+
+// ---- T11 (c) / (e): the control block and the lane ---------------------------------------------------------------------------------------
+
+namespace {
+
+const std::vector<std::string> kQuadBlock = {
+    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 39: --debug-decals-corrupt quad-derivatives (DECALS bit 9, test only): 2x2-quad UV differences",
+    "if ((kDecals & DECALS_DEBUG_QUAD_DERIVATIVES) != 0u && frame.decalFrame != nullptr) {",
+    "const device GPUDecalFrame& qf = frame.decalFrame[0];",
+    "const uint2 quadX = uint2(min(pixel.x ^ 1u, p.width - 1u), pixel.y);",
+    "const uint2 quadY = uint2(pixel.x, min(pixel.y ^ 1u, p.height - 1u));",
+    "const GPUShadowSurface sx = geometry[quadX.y * p.width + quadX.x];",
+    "const GPUShadowSurface sy = geometry[quadY.y * p.width + quadY.x];",
+    "const DecalVec3 qp = {surface.worldPos.x, surface.worldPos.y, surface.worldPos.z};",
+    "const DecalVec3 qx = {sx.position[0], sx.position[1], sx.position[2]};",
+    "const DecalVec3 qy = {sy.position[0], sy.position[1], sy.position[2]};",
+    "const DecalPositionGradients qg = decalQuadGradients(qp, qx, sx.valid, qy, sy.valid);",
+    "DecalTextureFetch qfetch;",
+    "qfetch.table = textures;",
+    "const DecalApplyResult qr = decalApply(qf.decals, qf.count, decalMaskAt(qf.tileMasks, qf.tilesX, qf.tilesY, pixel.x, pixel.y), qp,",
+    "decalFactorSurface(materials[instance.materialIndex]), false, qg, qf.mipScale, qfetch);",
+    "if (qr.applied != 0u) {",
+    "guide.albedo[0] = qr.surface.r;",
+    "guide.albedo[1] = qr.surface.g;",
+    "guide.albedo[2] = qr.surface.b;",
+    "guide.roughness = qr.surface.roughness;",
+    "guide.metallic = qr.surface.metallic;",
+    "guide.pad[0] = as_type<uint>(qr.surface.occlusion);",
+    "output[index] = guide;",
+    "}",
+    "}",
+    "#endif"};
+
+std::vector<std::string> trimmedLines(const std::string& text) {
+    std::vector<std::string> out;
+    std::istringstream       in(text);
+    std::string              line;
+    while (std::getline(in, line)) out.push_back(trimmed(line));
+    return out;
+}
+
+std::string joinLines(const std::vector<std::string>& lines) { return joined(lines); }
+
+std::vector<size_t> blockStarts(const std::vector<std::string>& lines) {
+    std::vector<size_t> out;
+    for (size_t at = 0; at + kQuadBlock.size() <= lines.size(); ++at)
+        if (std::equal(kQuadBlock.begin(), kQuadBlock.end(), lines.begin() + static_cast<std::ptrdiff_t>(at))) out.push_back(at);
+    return out;
+}
+
+// The index of the first line at or after `from` that starts with `prefix` (lines.size() when none).
+size_t firstStarting(const std::vector<std::string>& lines, const std::string& prefix, size_t from) {
+    for (size_t i = from; i < lines.size(); ++i)
+        if (lines[i].rfind(prefix, 0) == 0) return i;
+    return lines.size();
+}
+
+// (c) the block exactly once, inside the body of material_lighting_guides and after its `output[index]=guide;`.
+bool quadBlockOk(const std::string& text) {
+    const std::vector<std::string> lines = trimmedLines(text);
+    const std::vector<size_t> starts = blockStarts(lines);
+    if (starts.size() != 1) return false;
+    const size_t kernelAt = firstStarting(lines, "kernel void material_lighting_guides(", 0);
+    if (kernelAt == lines.size()) return false;
+    const size_t nextKernel = firstStarting(lines, "kernel void ", kernelAt + 1);
+    size_t guideAt = lines.size();
+    for (size_t i = kernelAt; i < nextKernel; ++i)
+        if (lines[i] == "output[index]=guide;") {
+            guideAt = i;
+            break;
+        }
+    return guideAt != lines.size() && starts[0] > guideAt && starts[0] < nextKernel;
+}
+
+// A copy of `lines` without the block, the block put back before line `at` of the stripped copy.
+std::vector<std::string> blockMovedTo(const std::vector<std::string>& lines, size_t blockAt, size_t at) {
+    std::vector<std::string> out = lines;
+    out.erase(out.begin() + static_cast<std::ptrdiff_t>(blockAt), out.begin() + static_cast<std::ptrdiff_t>(blockAt + kQuadBlock.size()));
+    out.insert(out.begin() + static_cast<std::ptrdiff_t>(at), kQuadBlock.begin(), kQuadBlock.end());
+    return out;
+}
+
+const std::string kSetBitsLine = "pipe::forward::setDecalDebugBits(quadDerivatives ? DECALS_DEBUG_QUAD_DERIVATIVES : 0u);";
+
+// (e) the setDecalDebugBits line once, inside Engine::initF16Decals, after the early return.
+bool lanePlacementOk(const std::string& text) {
+    const std::vector<std::string> lines = trimmedLines(text);
+    if (linesEqual(lines, kSetBitsLine) != 1) return false;
+    const size_t begin = firstStarting(lines, "void Engine::initF16Decals()", 0);
+    if (begin == lines.size()) return false;
+    const size_t end = firstStarting(lines, "void Engine::", begin + 1);
+    size_t early = lines.size();
+    for (size_t i = begin; i < end; ++i)
+        if (lines[i].find("options_.adaptiveShading) return;") != std::string::npos) {
+            early = i;
+            break;
+        }
+    if (early == lines.size()) return false;
+    const size_t at = static_cast<size_t>(std::find(lines.begin(), lines.end(), kSetBitsLine) - lines.begin());
+    return at > early && at < end;
+}
+
+} // namespace
+
+TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after the guide write, the lane sets the bits after the early return") {
+    const std::string resolve = readSource("shaders/visibility_resolve.metal");
+    CHECK(quadBlockOk(resolve));
+    const std::vector<std::string> lines = trimmedLines(resolve);
+    const std::vector<size_t> starts = blockStarts(lines);
+    REQUIRE(starts.size() == 1u);
+    const size_t guideKernel = firstStarting(lines, "kernel void material_lighting_guides(", 0);
+    size_t guideAt = lines.size();
+    for (size_t i = guideKernel; i < lines.size() && guideAt == lines.size(); ++i)
+        if (lines[i] == "output[index]=guide;") guideAt = i;
+    REQUIRE(guideAt < lines.size());
+    // Canaries: the block before the guide write; the block in visibility_resolve; the block without #endif; the condition on DECALS_APPLY.
+    CHECK_FALSE(quadBlockOk(joinLines(blockMovedTo(lines, starts[0], guideAt))));
+    CHECK_FALSE(quadBlockOk(joinLines(blockMovedTo(lines, starts[0], firstStarting(lines, "kernel void visibility_resolve(", 0) + 1))));
+    std::vector<std::string> noEndif = lines;
+    noEndif.erase(noEndif.begin() + static_cast<std::ptrdiff_t>(starts[0] + kQuadBlock.size() - 1));
+    CHECK_FALSE(quadBlockOk(joinLines(noEndif)));
+    std::string wrongCondition = resolve;
+    wrongCondition.replace(wrongCondition.find("DECALS_DEBUG_QUAD_DERIVATIVES) != 0u"), 36, "DECALS_APPLY) != 0u");
+    CHECK_FALSE(quadBlockOk(wrongCondition));
+
+    const std::string lane = readSource("src/app/engine_f16_decals.cpp");
+    CHECK(lanePlacementOk(lane));
+    const std::vector<std::string> laneLines = trimmedLines(lane);
+    const size_t setAt = static_cast<size_t>(std::find(laneLines.begin(), laneLines.end(), kSetBitsLine) - laneLines.begin());
+    size_t early = laneLines.size();
+    for (size_t i = 0; i < laneLines.size() && early == laneLines.size(); ++i)
+        if (laneLines[i].find("options_.adaptiveShading) return;") != std::string::npos) early = i;
+    REQUIRE(setAt < laneLines.size());
+    REQUIRE(early < laneLines.size());
+    std::vector<std::string> before = laneLines;
+    before.erase(before.begin() + static_cast<std::ptrdiff_t>(setAt));
+    before.insert(before.begin() + static_cast<std::ptrdiff_t>(early), kSetBitsLine);
+    CHECK_FALSE(lanePlacementOk(joinLines(before)));
 }
 
 // ---- T9: the launcher ----------------------------------------------------------------------------------------------------------------

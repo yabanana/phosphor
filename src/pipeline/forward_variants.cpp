@@ -80,6 +80,7 @@ u16 materialFeaturesConstantIndex() { return gen::kMaterialFeaturesConstantIndex
 namespace {
 std::atomic<bool> g_exactMaterialModule{true};
 std::atomic<bool> g_exactModuleAllScenes{false};
+std::atomic<u32> g_decalDebugBits{0};
 }
 
 void setExactMaterialModule(bool exact) { g_exactMaterialModule.store(exact, std::memory_order_relaxed); }
@@ -100,6 +101,10 @@ PipelineDesc inExactModule(const PipelineDesc& desc) {
 void setExactModuleAllScenes(bool all) { g_exactModuleAllScenes.store(all, std::memory_order_relaxed); }
 
 bool exactModuleAllScenes() { return g_exactModuleAllScenes.load(std::memory_order_relaxed); }
+
+void setDecalDebugBits(u32 bits) { g_decalDebugBits.store(bits, std::memory_order_relaxed); }
+
+u32 decalDebugBits() { return g_decalDebugBits.load(std::memory_order_relaxed); }
 
 PipelineDesc inExactModuleIfAllScenes(const PipelineDesc& desc) { return exactModuleAllScenes() ? inExactModule(desc) : desc; }
 
@@ -222,13 +227,14 @@ PipelineDesc withDecals(const PipelineDesc& desc) {
                                    "' is neither a single kernel nor an indexed-overflow pair of forward_surface.inc: a pipeline takes all its functions from one module");
         out.functions[0] = decalModuleKernel(desc.functions[0]);
     }
+    const u32 bits = out.functions[0] == "phx_decal::material_lighting_guides" ? (DECALS_APPLY | decalDebugBits()) : DECALS_APPLY; // F16 ticket 39: the test-only debug bits reach the guides-kernel twin only
     for (u32 i = 0; i < out.constantCount; ++i) {
         if (out.constants[i].index == gen::kDecalsConstantIndex) {
-            out.constants[i].bits = DECALS_APPLY;
+            out.constants[i].bits = bits;
             return out;
         }
     }
-    out.constant(gen::kDecalsConstantIndex, ConstantType::UInt, DECALS_APPLY);
+    out.constant(gen::kDecalsConstantIndex, ConstantType::UInt, bits);
     return out;
 }
 
