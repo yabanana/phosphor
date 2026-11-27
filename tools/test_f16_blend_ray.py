@@ -327,7 +327,7 @@ class Harness(unittest.TestCase):
             return 1
         return 1 if arm.contract == "debug-rt" and self.control and self.control.startswith("rt-corrupt") else 0
 
-    def canned(self, name, image=None, log=None, exit_code=None, report_update=None, report=True, pfm=True, signal=False):
+    def canned(self, name, image=None, log=None, exit_code=None, report_update=None, report=True, pfm=True, signal=False, lights=0, scene=True):
         arm = self.arms[name]
         folder = self.tmp / "canned" / name
         shutil.rmtree(folder, ignore_errors=True)
@@ -342,16 +342,18 @@ class Harness(unittest.TestCase):
             (folder / "signal.txt").write_text("kill")
         if arm.snap:
             (folder / "snap").mkdir()
-            (folder / "snap" / "scene.json").write_text(json.dumps({"sampled_lights": []}))
+            if scene:
+                (folder / "snap" / "scene.json").write_text(json.dumps({"sampled_lights": [{"type": 1}] * lights}))
 
-    def prepare(self, rig, control=None):
+    def prepare(self, rig, control=None, clean=True):
         self.rig, self.control = rig, control
         self.plan = blend.plan(rig, control)
         self.arms = {a.name: a for a in self.plan["arms"]}
         for name in self.arms:
             self.canned(name)
-        shutil.rmtree(self.outdir, ignore_errors=True)
-        (self.tmp / "calls.txt").unlink(missing_ok=True)
+        if clean:
+            shutil.rmtree(self.outdir, ignore_errors=True)
+            (self.tmp / "calls.txt").unlink(missing_ok=True)
 
     def run_main(self, rig=None, control=None, binary=None):
         control = control if control is not None else self.control
@@ -391,7 +393,7 @@ class ArmRule(Harness):
         summary = self.verdict(0)
         self.assertEqual([r["name"] for r in summary["runs"]], ["pane", "none"])
         self.assertEqual([r["returncode"] for r in summary["runs"]], [0, 0])
-        self.assertEqual([c[0] for c in self.calls()], [str(self.renderer)] * 2)
+        self.assertEqual([c[0] for c in self.calls()], ["--scene"] * 2)  # the fake records its arguments (argv without the program)
         self.assertIn("gate met", self.stdout)
 
     def test_b2_a_signal_a_missing_exit_line_and_a_wrong_status_are_invalid(self):
@@ -498,6 +500,294 @@ class ArmRule(Harness):
         self.invalid("already exists")
         self.assertEqual(self.calls(), [])
         self.assertEqual((self.outdir / "pane.pfm").read_bytes(), b"stale")  # nothing is deleted
+
+
+class Ulp(Harness):
+    """B3: the `ulp` judge (ticket SHD-3: 0 ULP; the control: more than 1 % of the pixels differ)."""
+    WIDTH, HEIGHT = 100, 100
+
+    def test_b3_identical_images_pass_and_one_ulp_in_one_channel_fails(self):
+        self.prepare("ghost-A")
+        summary = self.verdict(0)
+        self.assertEqual((summary["judge"]["max_ulp"], summary["judge"]["differing_pixels"]), (0, 0))
+        self.prepare("ghost-A")
+        image = self.image()
+        image[3, 3, 1] = np.nextafter(np.float32(0.25), np.float32(1.0))
+        self.canned("pane", image=image)
+        summary = self.verdict(1)
+        self.assertEqual((summary["judge"]["max_ulp"], summary["judge"]["differing_pixels"]), (1, 1))
+        self.assertIn("max ULP 1", summary["reason"])
+
+    def test_b3_plus_zero_against_minus_zero_is_0_ulp(self):
+        self.prepare("ghost-A")
+        self.canned("pane", image=self.image(0.0))
+        self.canned("none", image=-self.image(0.0))
+        summary = self.verdict(0)
+        self.assertEqual(summary["judge"]["max_ulp"], 0)
+
+    def test_b3_a_control_needs_more_than_one_percent_of_the_pixels(self):
+        for pixels, expected in ((200, 1), (100, 0), (0, 0)):
+            self.prepare("ghost-A", "tlas-opaque")
+            image = self.image()
+            image.reshape(-1, 3)[:pixels] += np.float32(0.5)
+            self.canned("pane-tlas", image=image)
+            summary = self.verdict(expected)
+            self.assertEqual(summary["judge"]["differing_pixels"], pixels)
+
+    def test_b3_the_pair_is_the_first_two_arms(self):
+        self.prepare("ghost-A-async")
+        self.canned("pane-async", image=self.image(0.5))
+        summary = self.verdict(1)
+        self.assertEqual(summary["judge"]["compared"], ["pane-async", "pane"])
+
+
+def scene_document(extra_instance=None, camera_x=0.0, revisions=(0, 0, 0)):
+    def world(x, y):
+        return [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, x, y, 0.0, 1.0]
+
+    instances = [{"slot": i, "mesh": 2, "world": world(x, y)} for i, (x, y) in enumerate([(0.0, 0.0), (-3.2, 0.8), (0.0, 0.8), (1.6, 0.8)])]
+    if extra_instance:
+        instances.append({"slot": 9, "mesh": 2, "world": world(*extra_instance)})
+    return {"camera": {"position": [camera_x, 3.0, 5.0]}, "instances": instances, "revisions": list(revisions), "sampled_lights": []}
+
+
+class Twin(Harness):
+    """B4: the `twin` judge with a patched mask render (the reference render itself is tested in tools/test_f15_shadow_reference.py)."""
+
+    def setUp(self):
+        super().setUp()
+        self.mask_calls = []
+        self.mask_roi = np.zeros((self.HEIGHT, self.WIDTH), dtype=bool)
+        self.mask_roi[2:6, 2:6] = True
+        self.mask_sphere = np.full((self.HEIGHT, self.WIDTH), -1, dtype=np.int32)
+        self.mask_sphere[2:6, 2:6] = 3  # the twin pane is instance 3 of scene_document
+        self.mask_sphere[2:6, 10:14] = 2
+        self.mask_roi[2:6, 10:14] = True
+        patch = mock.patch.object(blend, "render_mask", self.fake_render_mask)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def fake_render_mask(self, snapshot, out):
+        from f12_reference import scene_digest
+        from f15_common import sha256_file
+        self.mask_calls.append(pathlib.Path(snapshot))
+        out = pathlib.Path(out)
+        out.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(out / "masks.npz", roi=self.mask_roi, sphere=self.mask_sphere)
+        (out / "reference.pfm").write_bytes(b"x")
+        meta = {"tool": "tools/f15_shadow_reference.py", "tool_sha256": sha256_file(REPO / "tools" / "f15_shadow_reference.py"),
+                "tool_sha256_base": sha256_file(REPO / "tools" / "f15_transmission_reference.py"),
+                "snapshot_sha256": scene_digest(pathlib.Path(snapshot).resolve()), "kind": "declared-model",
+                "margin_m": f15_check.SHADOW_ENVELOPE["rt"], "controls": {}}
+        (out / "reference.json").write_text(json.dumps(meta))
+
+    def set_scene(self, arm, document):
+        (self.tmp / "canned" / arm / "snap" / "scene.json").write_text(json.dumps(document))
+
+    def prepare_twin(self, control=None, clean=True):
+        self.prepare("coverage-twin", control, clean)
+        for name, arm in self.arms.items():
+            if arm.snap:
+                self.set_scene(name, scene_document())
+
+    def test_b4_equal_region_passes_and_one_ulp_inside_fails(self):
+        self.prepare_twin()
+        summary = self.verdict(0)
+        self.assertEqual((summary["judge"]["instance"], summary["judge"]["region_pixels"], summary["judge"]["max_ulp"]), (3, 16, 0))
+        self.assertEqual(self.mask_calls, [self.outdir / "panes-snap"])
+        self.assertTrue((self.outdir / "mask" / "reference" / "masks.npz").is_file())
+        self.prepare_twin()
+        image = self.image()
+        image[3, 3, 0] = np.nextafter(np.float32(0.25), np.float32(1.0))
+        self.canned("panes", image=image)
+        self.set_scene("panes", scene_document())
+        summary = self.verdict(1)
+        self.assertEqual((summary["judge"]["max_ulp"], summary["judge"]["differing_pixels"]), (1, 1))
+
+    def test_b4_a_difference_outside_the_region_is_not_judged(self):
+        self.prepare_twin()
+        image = self.image()
+        image[0, 0, :] = 0.9
+        self.canned("panes", image=image)
+        self.set_scene("panes", scene_document())
+        summary = self.verdict(0)
+        self.assertEqual(summary["judge"]["max_ulp"], 0)
+
+    def test_b4_an_empty_region_and_two_instances_at_the_twin_pane_are_invalid(self):
+        self.prepare_twin()
+        self.mask_sphere[:] = -1
+        self.invalid_run("empty")
+        self.prepare_twin()
+        self.set_scene("panes", scene_document(extra_instance=blend.TWIN_PANE))
+        self.invalid_run("exactly one")
+
+    def invalid_run(self, fragment):
+        summary = self.verdict(3)
+        self.assertIn(fragment, summary["reason"])
+
+    def test_b4_the_control_seeds_the_mask_and_checks_the_cache_against_the_gates_snapshot(self):
+        key = self.tmp / "key"
+        self.prepare_twin()
+        self.outdir = key
+        self.verdict(0)
+        self.assertEqual(self.mask_calls, [key / "panes-snap"])
+        self.prepare_twin("shadows-off", clean=False)
+        self.canned("panes-shadows-off", image=self.image(0.9))
+        document = scene_document(revisions=(7, 7, 7))  # a byte outside `camera` and `instances` differs from the gate's snapshot
+        self.set_scene("panes-shadows-off", document)
+        self.outdir = key / "control-shadows-off"
+        summary = self.verdict(1)  # lit against black: the umbra is a region the comparison sees
+        self.assertGreater(summary["judge"]["max_ulp"], 0)
+        self.assertEqual(self.mask_calls, [key / "panes-snap"])  # ONE render over gate and control, with the gate's snapshot
+        self.assertEqual(summary["judge"]["region_max"]["panes-shadows-off"], np.float32(0.9))
+        self.assertIsNotNone(summary["judge"]["sanity"])
+
+    def test_b4_a_control_snapshot_with_another_camera_is_invalid(self):
+        key = self.tmp / "key"
+        self.prepare_twin()
+        self.outdir = key
+        self.verdict(0)
+        self.prepare_twin("shadows-off", clean=False)
+        self.set_scene("panes-shadows-off", scene_document(camera_x=0.5))
+        self.outdir = key / "control-shadows-off"
+        self.invalid_run("camera")
+
+    def test_b4_a_control_without_the_gates_snapshot_is_invalid(self):
+        self.prepare_twin("shadows-off")
+        self.outdir = self.tmp / "orphan" / "control-shadows-off"
+        self.invalid_run("panes-snap")
+        self.assertEqual(self.mask_calls, [])
+
+
+class Lights(Harness):
+    """B5: the `lights` judge."""
+
+    def test_b5_both_empty_pass_and_a_listed_light_fails(self):
+        self.prepare("ghost-lights")
+        summary = self.verdict(0)
+        self.assertEqual(summary["judge"]["sampled_lights"], {"pane": 0, "none": 0})
+        self.assertEqual([c[0] for c in self.calls()], ["--scene"] * 2)  # the fake records its arguments (argv without the program)
+        self.prepare("ghost-lights")
+        self.canned("pane", lights=2)
+        summary = self.verdict(1)
+        self.assertEqual(summary["judge"]["sampled_lights"], {"pane": 2, "none": 0})
+        self.prepare("ghost-lights", "transparency-off")
+        self.canned("pane-off", lights=1)
+        self.verdict(1)
+
+    def test_b5_a_snapshot_without_scene_json_is_invalid(self):
+        self.prepare("ghost-lights")
+        self.canned("pane", scene=False)
+        summary = self.verdict(3)
+        self.assertIn("scene.json", summary["reason"])
+
+
+class Shd1(Harness):
+    """B6: the `shd1` judge end to end on the real fixture (640 x 360, R16) through f15's own evaluator."""
+
+    @classmethod
+    def setUpClass(cls):
+        import f12_reference
+        import f15_shadow_fixtures as fx
+        import f15_shadow_reference as sr
+        cls.tmp_fixture = tempfile.TemporaryDirectory()
+        cls.fixture = pathlib.Path(cls.tmp_fixture.name)
+        fx.write_snapshot(cls.fixture / "snapshot", "coverage-shadow-panes-sun", width=640, height=360, **fx.COVERAGE_CAMERA)
+        scene = json.loads((cls.fixture / "snapshot" / "scene.json").read_text())
+        cls.checker = [i for i, inst in enumerate(scene["instances"]) if abs(inst["world"][12] - 3.2) < 1e-4][0]
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = sr.main(["render", str(cls.fixture / "snapshot"), "--out", str(cls.fixture / "reference"), "--margin", "0.06",
+                            "--no-ground-truth", "--controls", "caster-opaque"])
+        assert code == 0
+        masks = dict(np.load(cls.fixture / "reference" / "masks.npz"))
+        cls.checker_pixels = int((masks["roi"] & (masks["sphere"] == cls.checker)).sum())
+        cls.model = (cls.fixture / "reference" / "model.pfm").read_bytes()
+        cls.opaque = (cls.fixture / "reference" / "control-caster-opaque.pfm").read_bytes()
+        assert f12_reference.read_pfm(cls.fixture / "reference" / "model.pfm").shape == (360, 640, 3)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp_fixture.cleanup()
+
+    def serve(self, image_bytes):
+        folder = self.tmp / "canned" / "coverage"
+        (folder / "capture.pfm").write_bytes(image_bytes)
+        shutil.rmtree(folder / "snap", ignore_errors=True)
+        shutil.copytree(self.fixture / "snapshot", folder / "snap")
+
+    def test_b6_the_checker_region_holds_enough_pixels(self):
+        print(f"B6 checker region: {self.checker_pixels} pixels", flush=True)
+        self.assertGreaterEqual(self.checker_pixels, 400)
+
+    def test_b6_the_model_meets_the_gate_and_the_control_image_fails_it_with_one_reference_render(self):
+        import f15_shadow_reference as sr
+        key = self.tmp / "key"
+        self.prepare("coverage-rt")
+        self.serve(self.model)
+        self.outdir = key
+        with mock.patch.object(sr, "main", wraps=sr.main) as render:
+            with contextlib.redirect_stdout(io.StringIO()):
+                summary = self.verdict(0)
+                self.assertEqual(render.call_count, 1)
+                self.assertTrue(summary["judge"]["gates_pass"] and summary["judge"]["discriminating"])
+                self.assertGreaterEqual(next(o for o in summary["judge"]["regions"] if o["instance"] == self.checker)["pixels"], 400)
+                self.prepare("coverage-rt", "caster-opaque", clean=False)
+                self.serve(self.opaque)
+                self.outdir = key / "control-caster-opaque"
+                summary = self.verdict(1)
+            self.assertEqual(render.call_count, 1)  # the control reused the gate's reference
+        self.assertIsNone(summary["judge"]["reference_seed"])
+        self.assertIn("SHD-1 failed", summary["reason"])
+        self.assertEqual([c[0] for c in self.calls()], ["--scene"] * 2)  # the fake records its arguments (argv without the program)
+
+    def test_b6_a_guard_mismatch_is_an_invalid_run(self):
+        self.prepare("coverage-rt")
+        self.serve(self.model)
+        with mock.patch.dict(f15_check.THRESHOLDS["transmissive_shadow"], {"mean_per_object": 0.5}):
+            summary = self.verdict(3)
+        self.assertIn("bound", summary["reason"])
+
+
+class MainCases(Harness):
+    """B7: `main`."""
+
+    def test_b7_an_exception_inside_a_judge_is_an_invalid_run_with_a_summary(self):
+        self.prepare("ghost-A")
+
+        def boom(arms, control, data, summary):
+            raise RuntimeError("boom")
+
+        with mock.patch.dict(blend.JUDGES, {"ulp": boom}):
+            summary = self.verdict(3)
+        self.assertIn("RuntimeError: boom", summary["reason"])
+        self.assertIn("invalid run", self.stdout)
+
+    def test_b7_an_unwritable_summary_is_an_invalid_run(self):
+        self.prepare("ghost-A")
+        with mock.patch.object(blend.dc, "write_summary", side_effect=OSError("disk full")):
+            code = self.run_main()
+        self.assertEqual(code, 3)
+        self.assertIn("cannot write summary.json", self.stderr)
+        self.assertIn("invalid run", self.stdout)
+
+    def test_b7_the_result_line_forms(self):
+        self.prepare("ghost-A")
+        self.verdict(0)
+        self.assertEqual(self.stdout.strip(), "blend ray rig ghost-A: gate met")
+        self.prepare("ghost-A")
+        self.canned("pane", image=self.image(0.5))
+        self.verdict(1)
+        self.assertTrue(self.stdout.startswith("blend ray rig ghost-A: gate failed: max ULP"), self.stdout)
+        self.prepare("ghost-A", "tlas-opaque")
+        self.canned("pane-tlas", image=self.image(0.5))
+        self.verdict(1)
+        self.assertTrue(self.stdout.startswith("blend ray rig ghost-A control tlas-opaque: gate failed: "), self.stdout)
+        self.prepare("ghost-A")
+        self.canned("pane", report=False)
+        self.verdict(3)
+        self.assertTrue(self.stdout.startswith("blend ray rig ghost-A: invalid run: pane: "), self.stdout)
+        summary = self.summary()
+        self.assertEqual(sorted(summary), ["control", "exit", "judge", "reason", "rig", "runs"])
 
 
 if __name__ == "__main__":
