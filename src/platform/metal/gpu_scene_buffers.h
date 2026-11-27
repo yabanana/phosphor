@@ -113,6 +113,10 @@ public:
     /// reserve() on (structure time: never in a measured frame, O7); false (the default) allocates nothing.
     void setTransparentIcb(bool on) { transparentIcb_ = on; }
     [[nodiscard]] bool transparentIcb() const { return transparentIcb_; }
+    /// F16 ticket 15a2: the Scene ICB and the transparent ICB set are created with supportRayTracing from the next reserve()
+    /// on, for runs whose indexed transparent draw executes ticket 15a's RT indexed pipeline inside them; false (the default)
+    /// leaves both descriptors as they were.  Run-constant: set once before the first scene load, kept across clear().
+    void setIcbRayTracing(bool on) { icbRayTracing_ = on; }
 
 private:
     /// Grow every buffer to fit `store`; true if anything was (re)allocated.
@@ -154,6 +158,7 @@ private:
     bool forceFull_  = false; // a persistent buffer was reallocated: next stageFrame() re-sends everything
     bool transparentIcb_ = false; // F16 ticket 13b (directive S7)
     u32  tIcbCap_ = 0;         // F16 ticket 13b: the command capacity the transparent ICB set was sized for
+    bool icbRayTracing_ = false; // F16 ticket 15a2: supportRayTracing on both ICB descriptors (setIcbRayTracing)
 
     std::array<Scatter, kScatters> scatters_{};
     std::vector<Copy>      copies_;

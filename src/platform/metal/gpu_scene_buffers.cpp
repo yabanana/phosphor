@@ -136,6 +136,9 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
         d->setInheritTriangleFillMode(true);
         d->setMaxVertexBufferBindCount(0);
         d->setMaxFragmentBufferBindCount(0);
+        // F16 ticket 15a2: 13b's indexed overflow draw executes 15a's RT indexed pipeline (transparency_lit_rt_fs: a TLAS and an
+        // intersection function table) inside this ICB; only runs with the sun ray set it (Metal's default is NO).
+        if (icbRayTracing_) d->setSupportRayTracing(true);
         for (u32 s = 0; s < METAL_FRAMES_IN_FLIGHT; ++s) {
             FrameSet& f = frames_[s];
             swap(f.drawArgs, sharedBuffer(u64(commands) * 2 * sizeof(u32), "Scene draw arguments"));
@@ -164,6 +167,8 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
         d->setInheritTriangleFillMode(true);
         d->setMaxVertexBufferBindCount(0);
         d->setMaxFragmentBufferBindCount(0);
+        // F16 ticket 15a2: directive S7's every-frame draw executes the same RT indexed pipeline inside this set.
+        if (icbRayTracing_) d->setSupportRayTracing(true);
         for (u32 s = 0; s < METAL_FRAMES_IN_FLIGHT; ++s) {
             FrameSet& f = frames_[s];
             swap(f.tDrawArgs, sharedBuffer(u64(commandCap_) * 2 * sizeof(u32), "Transparent ICB draw arguments"));

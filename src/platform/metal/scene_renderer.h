@@ -132,6 +132,8 @@ public:
     [[nodiscard]] bool icbReady(bool transparentIcb) const;
     /// F16 ticket 13b (directive S7): allocate (at the next scene build) and dispatch the every-frame transparent ICB.
     void setTransparentIcb(bool on) { buffers_.setTransparentIcb(on); }
+    /// F16 ticket 15a2: both ICBs support ray tracing from the next scene build (GpuSceneBuffers::setIcbRayTracing).
+    void setIcbRayTracing(bool on) { buffers_.setIcbRayTracing(on); }
 
     // --- F6 mesh path -------------------------------------------------------------
     /// Address of the draw gate word for this frame's Draw build (default: a

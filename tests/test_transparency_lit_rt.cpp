@@ -596,7 +596,7 @@ const char* const CREATE_BODY =
     "if(!rtIndexed_)rtIndexed_=std::make_unique<RtRenderConsumer>(context_,pipelines_,*rt_);"
     "rtMesh_->createTables(pair->mesh);rtIndexed_->createTables(pair->indexed);";
 const char* const PREPARE_BODY =
-    "if(rt_==nullptr||!drawEncoded())return;constLitPipelines*pair=litPipelines();"
+    "if(rt_==nullptr||!drawEncoded())return;createSunRayTables();constLitPipelines*pair=litPipelines();"
     "if(pair==nullptr||!rtMesh_||!rtIndexed_)throwstd::logic_error();rtMesh_->prepare(slot,pair->mesh);"
     "rtIndexed_->prepare(slot,pair->indexed);";
 const char* const BIND_BODY =
