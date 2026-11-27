@@ -67,6 +67,10 @@ public:
     /// F16 ticket 18a (R7 hook of ticket 22's readiness set): no RT sun kernel exists (no --shadows rt), or the last prepareFrame requested no
     /// blended caster or served the full-payload sun kernel (false before the first prepareFrame).
     [[nodiscard]] bool coverageSunReady() const;
+    /// F16 ticket 18b (ticket 22's readiness set): not the cascaded path (no --shadows csm), or the last prepareFrame requested no blended
+    /// caster or found both transmittance-map pipelines final (directive R20: a fallback is not ready), so the map can draw a blended caster's
+    /// coverage (false before the first prepareFrame on the cascaded path).
+    [[nodiscard]] bool coverageMapReady() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

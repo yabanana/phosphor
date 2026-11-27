@@ -513,3 +513,61 @@ TEST_CASE("F16 18b: the CSM caster stages carry the marked coverage lines in the
     CHECK(cacheRulesHold(cache));
     CHECK_FALSE(cacheRulesHold(replaceOnce(cache, " // 18B-BRANCH", "")));
 }
+
+namespace {
+
+// The host rules: the activation, the request, the readiness state, the corruption value and the accessor, in their places.
+bool hostRulesHold(const std::string& cpp, const std::string& header) {
+    const std::string wanted = "bool wantTransmissive=(transmissive||blended) && settings.mode==ShadowTechnique::Cascaded;";
+    const std::string blendLine =
+        "blended=shadowCoverageActivates(materials[instance.materialIndex].flags,materials[instance.materialIndex].baseColor[3]);";
+    const std::string request = "if(coverageRequested)requestTransmitPipelines();";
+    const std::string ready = "coverageMap=!coverageRequested||(pipelines.isFinal(transmitIndexed)&&pipelines.isFinal(transmitMesh));";
+    const std::string corruption =
+        "params.corruption=shadowCorruption(options.debugLightingCorrupt,settings.mode==ShadowTechnique::Cascaded,options.debugTransparencyCorrupt);";
+    const std::string accessor =
+        "bool ShadowPasses::coverageMapReady()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||impl_->coverageMap;}";
+    for (const std::string* needle : {&wanted, &blendLine, &request, &ready, &corruption, &accessor})
+        if (countOf(cpp, *needle) != 1u) return false;
+    if (cpp.find("bool wantTransmissive=transmissive &&") != std::string::npos) return false;
+    if (cpp.find("options.debugLightingCorrupt<=4?options.debugLightingCorrupt:0") != std::string::npos) return false;
+    const size_t bounds = cpp.find("void fullCasterBounds(");
+    const size_t blendAt = cpp.find(blendLine);
+    const size_t featured = cpp.find("hasFeatureCasters=featured;");
+    if (bounds == std::string::npos || featured == std::string::npos || !(bounds < blendAt && blendAt < featured)) return false;
+    const size_t prepare = cpp.find("void prepare(const SceneStore& store");
+    const size_t requestAt = cpp.find(request);
+    const size_t call = cpp.find("fullCasterBounds(store,f);");
+    const size_t readyAt = cpp.find(ready);
+    if (prepare == std::string::npos || call == std::string::npos || !(prepare < requestAt && requestAt < call && call < readyAt)) return false;
+    return countOf(header, "[[nodiscard]] bool coverageMapReady() const;") == 1u;
+}
+
+} // namespace
+
+TEST_CASE("F16 18b: the host activation, request, readiness and corruption lines are in place") {
+    const std::string cpp = readSource("src/platform/metal/shadow_passes.cpp");
+    const std::string header = readSource("src/platform/metal/shadow_passes.h");
+    REQUIRE_FALSE(cpp.empty());
+    REQUIRE_FALSE(header.empty());
+    CHECK(hostRulesHold(cpp, header));
+    // Canary: the base corruption line restored.
+    CHECK_FALSE(hostRulesHold(
+        replaceOnce(cpp, "params.corruption=shadowCorruption(options.debugLightingCorrupt,settings.mode==ShadowTechnique::Cascaded,options.debugTransparencyCorrupt);",
+                    "params.corruption=options.debugLightingCorrupt<=4?options.debugLightingCorrupt:0;"),
+        header));
+    // Canary: the request moved after the fullCasterBounds call.
+    CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "        if(coverageRequested)requestTransmitPipelines();\n        fullCasterBounds(store,f);\n",
+                                          "        fullCasterBounds(store,f);\n        if(coverageRequested)requestTransmitPipelines();\n"),
+                              header));
+    // Canary: the base wantTransmissive line restored.
+    CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "bool wantTransmissive=(transmissive||blended) && settings.mode==ShadowTechnique::Cascaded;",
+                                          "bool wantTransmissive=transmissive && settings.mode==ShadowTechnique::Cascaded;"),
+                              header));
+    // Canary: a fallback counted as ready.
+    CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "pipelines.isFinal(transmitMesh));", "pipelines.available(transmitMesh));"), header));
+    // Canary: an alpha-0 caster activating the map.
+    CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "shadowCoverageActivates(materials[instance.materialIndex].flags,materials[instance.materialIndex].baseColor[3]);",
+                                          "shadowCasterCoverage(materials[instance.materialIndex].flags);"),
+                              header));
+}
