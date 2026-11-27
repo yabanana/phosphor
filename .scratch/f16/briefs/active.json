@@ -1,83 +1,89 @@
 {
-  "wave": 7,
-  "owner_constraint": "2026-11-25: verification at the end, minimal runs in between (residue W5-R2); tickets are merged as written, not verified",
-  "writers": "up to four (owner 2026-11-25: scale when the file sets allow); slots A-D",
-  "entries": [],
-  "next": "tomorrow: (1) fix round of 09b1's two test gaps (W9-R3); (2) correctness reviews of 38b4, 42, 33a, 25c, 09c; (3) review brief 10 + 10b and decide R4 (counter design); (4) fill and launch 33a1; (5) harness: audit remote-refs (packed-refs) and a gate-script lint for $N:; (6) next briefs: 13b, 14a, 22, 11, 33b, 38c, 42b",
-  "d2_campaign": {
-    "state": "moved to the final battery by the owner's word of 2026-11-25 (W5-R2); attempt 2 VOID",
-    "arms": "build/f16-band/arms/t02 (a6a838e8) and build/f16-band/arms/t44c (d0a08634), APFS clones of the slots' f16-reference builds; the slots were released to wave 5",
-    "script": "build/f16-scratchpad-6685c9f0/d2_campaign.zsh (T02 / T44C must point at build/f16-band/arms/*/phosphor)",
-    "evidence": "build/f16-band/attempt2, build/f16-band/prep"
+ "wave": 10,
+ "owner_constraint": "2026-11-25: verification at the end, minimal runs in between (residue W5-R2); tickets are merged as written, not verified",
+ "writers": "up to four (owner 2026-11-25: scale when the file sets allow); slots A-D",
+ "entries": [],
+ "next": "2026-11-27 evening: writing 14a (slot A), 18a1 (slot C), 39b (slot D). Queue: 41 after 14a (shared visibility_renderer), 24b1 after 18a1 (shared f15_check.py; fix RB3 per 14a R29), 41b after 39b and 41, 14a1 after 14a. Then draft: 14b, 15a, 15b, 16, 17, 18b, 19, 20a/20b, 22, 12, 33b, 35a/35b, 25b, 26, 26b, 27, 27b, 28, 29, 40, 44a, 44b. Owner items: W10-R5 (archive of constant-28 pipelines), W10-R6 (decisions / interpretations list), 11 timebox fallback rule (did not fire). Device battery at the end (W5-R2).",
+ "d2_campaign": {
+  "state": "moved to the final battery by the owner's word of 2026-11-25 (W5-R2); attempt 2 VOID",
+  "arms": "build/f16-band/arms/t02 (a6a838e8) and build/f16-band/arms/t44c (d0a08634), APFS clones of the slots' f16-reference builds; the slots were released to wave 5",
+  "script": "build/f16-scratchpad-6685c9f0/d2_campaign.zsh (T02 / T44C must point at build/f16-band/arms/*/phosphor)",
+  "evidence": "build/f16-band/attempt2, build/f16-band/prep"
+ },
+ "previous_waves": [
+  {
+   "wave": "10 (2026-11-27)",
+   "merged": "09b2 3ea3edd5; 33a1 779ae062; 10 77b6eb99; 10b 290abf33; 42b eeb64ee4; 38c f34bd0c9; 38c1 9290a7be; 11 7a165041; 11b c0fc8c9c; 13b 599bcffd; 13b1 266cf44d; 18a 9795c32f; 39 f346984b; 24 1865e01c",
+   "markers": "f16-battery/pre-13b 7a165041, pre-39, pre-14a 1865e01c",
+   "ledger": "W10-R1..R6"
   },
-  "previous_waves": [
+  {
+   "wave": "9",
+   "merged": "38b2 a76e21de; 09b A 4d2e8f1d + be7ae2d0; 09b1 2f40d229; 09c 29147b27; 38b4 8d78fdfb; 42 ab13d6bf; 33a eefd113d; 25c 768c9605",
+   "tree": "768c9605",
+   "ledger": "W9-R1..R3"
+  },
+  {
+   "wave": "8 (second batch)",
+   "merged": "09a 3cbc05bb; 38b1 86d7abce + 38b3 d42474c8 + 88e34cd8; 13a a2cc7557 + 6d6a38c5; 32 6df0bdd7 + 32b ba632356 + 7abc8b2e; 34 4967c6cf + 34b ac7c9813",
+   "tree": "88e34cd8",
+   "ledger": "W8-R5..R12"
+  },
+  {
+   "wave": "8 (first batch)",
+   "merged": "08 1516e3ee + d072f5ca; 31b 096130be + b9f4c4c8; 31c c721f9fb",
+   "tree": "b9f4c4c8",
+   "ledger": "W8-R1..R4"
+  },
+  {
+   "wave": 7,
+   "merged": "38a 4037c3d5; 37 7cea38dd + 5f6f918f; 37b 4147440c; 23 67684d27 + 706483c5",
+   "tree": "706483c5",
+   "ledger": "W7-R1..R7"
+  },
+  {
+   "wave": 6,
+   "closed": "2026-11-25, tree 84ff13fb, ledger W6-R1..R8",
+   "entries": [
     {
-      "wave": "9",
-      "merged": "38b2 a76e21de; 09b A 4d2e8f1d + be7ae2d0; 09b1 2f40d229; 09c 29147b27; 38b4 8d78fdfb; 42 ab13d6bf; 33a eefd113d; 25c 768c9605",
-      "tree": "768c9605",
-      "ledger": "W9-R1..R3"
+     "ticket": "05",
+     "merge": "9d302494"
     },
     {
-      "wave": "8 (second batch)",
-      "merged": "09a 3cbc05bb; 38b1 86d7abce + 38b3 d42474c8 + 88e34cd8; 13a a2cc7557 + 6d6a38c5; 32 6df0bdd7 + 32b ba632356 + 7abc8b2e; 34 4967c6cf + 34b ac7c9813",
-      "tree": "88e34cd8",
-      "ledger": "W8-R5..R12"
+     "ticket": "06",
+     "merge": "97b7c473"
     },
     {
-      "wave": "8 (first batch)",
-      "merged": "08 1516e3ee + d072f5ca; 31b 096130be + b9f4c4c8; 31c c721f9fb",
-      "tree": "b9f4c4c8",
-      "ledger": "W8-R1..R4"
+     "ticket": "23b",
+     "merge": "06f64989 + 84ff13fb"
     },
     {
-      "wave": 7,
-      "merged": "38a 4037c3d5; 37 7cea38dd + 5f6f918f; 37b 4147440c; 23 67684d27 + 706483c5",
-      "tree": "706483c5",
-      "ledger": "W7-R1..R7"
-    },
-    {
-      "wave": 6,
-      "closed": "2026-11-25, tree 84ff13fb, ledger W6-R1..R8",
-      "entries": [
-        {
-          "ticket": "05",
-          "merge": "9d302494"
-        },
-        {
-          "ticket": "06",
-          "merge": "97b7c473"
-        },
-        {
-          "ticket": "23b",
-          "merge": "06f64989 + 84ff13fb"
-        },
-        {
-          "ticket": "31a",
-          "merge": "6fb47b0a"
-        }
-      ]
-    },
-    {
-      "wave": 5,
-      "closed": {
-        "tree": "c548b794",
-        "ledger": "residues.md W5-R1..R11",
-        "slots": "A (f16/04), B (f16/07) idle; C, D new (detached, warm builds)",
-        "next": "wave 6 with up to four writers (owner 2026-11-25: scale writers when file sets allow): 05, 06, 23b then 23, 31a; 37 then 38a when a slot frees"
-      },
-      "entries": [
-        {
-          "ticket": "04",
-          "state": "closed 2026-11-25: merged at 83ac299a + 117f23fb (fix tip 6e0274f1, writer ready green, tools identical to phase); written, not verified: device gates in the final battery"
-        },
-        {
-          "ticket": "07",
-          "state": "closed 2026-11-25: merged at af1a1f51 + c548b794 (fix tip 5f1564ac, writer ready green, tools identical to phase); written, not verified: device gates in the final battery, the probe first"
-        }
-      ]
+     "ticket": "31a",
+     "merge": "6fb47b0a"
     }
-  ],
-  "decisions": [
-    "2026-11-26, owner ('va bene'): brief 10's R4 adopted — overflow counters in per-slot buffers zeroed by the CPU (ticket 37's pattern) instead of the ticket's single persistent buffer; record it as a binding note in ticket 10 when brief 10 is reviewed and committed."
-  ]
+   ]
+  },
+  {
+   "wave": 5,
+   "closed": {
+    "tree": "c548b794",
+    "ledger": "residues.md W5-R1..R11",
+    "slots": "A (f16/04), B (f16/07) idle; C, D new (detached, warm builds)",
+    "next": "wave 6 with up to four writers (owner 2026-11-25: scale writers when file sets allow): 05, 06, 23b then 23, 31a; 37 then 38a when a slot frees"
+   },
+   "entries": [
+    {
+     "ticket": "04",
+     "state": "closed 2026-11-25: merged at 83ac299a + 117f23fb (fix tip 6e0274f1, writer ready green, tools identical to phase); written, not verified: device gates in the final battery"
+    },
+    {
+     "ticket": "07",
+     "state": "closed 2026-11-25: merged at af1a1f51 + c548b794 (fix tip 5f1564ac, writer ready green, tools identical to phase); written, not verified: device gates in the final battery, the probe first"
+    }
+   ]
+  }
+ ],
+ "decisions": [
+  "2026-11-26, owner ('va bene'): brief 10's R4 adopted \u2014 overflow counters in per-slot buffers zeroed by the CPU (ticket 37's pattern) instead of the ticket's single persistent buffer; record it as a binding note in ticket 10 when brief 10 is reviewed and committed."
+ ]
 }
