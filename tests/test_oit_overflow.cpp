@@ -992,7 +992,7 @@ TEST_CASE("F16 10 P4: the module creates, zeroes, binds and reads the per-slot c
     CHECK_FALSE(moduleCodeOk(moved, raw));
     CHECK_FALSE(moduleCodeOk(damage(code, "std::memset(counters_[slot]->contents(),0,counters_[slot]->length());", ""), raw));
     CHECK_FALSE(moduleCodeOk(damage(code, "counted_[slot]=false;", ""), raw));
-    CHECK_FALSE(moduleCodeOk(damage(code, "reads);", "draw);"), raw));
+    CHECK_FALSE(moduleCodeOk(damage(code, "encodeComposite(ctx);},reads);", "encodeComposite(ctx);},draw);"), raw));
 }
 
 namespace {

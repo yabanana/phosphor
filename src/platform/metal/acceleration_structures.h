@@ -78,7 +78,7 @@ public:
     [[nodiscard]] Readback readback(u32 slot) const;
     [[nodiscard]] TraceResources traceResources(u32 slot) const;
     // Traversal dereferences every referenced BLAS, not only the TLAS.
-    void declareTraceReads(rg::PassBuilder&) const;
+    void declareTraceReads(rg::PassBuilder&, rg::Stages stages = rg::StageDispatch) const; // F16 ticket 15a: the consumer's stages
     [[nodiscard]] GPURtCounters counters(u32 slot) const;
     [[nodiscard]] RtReport report() const;
     [[nodiscard]] MTL::Buffer* rayBuffer(u32 slot) const;

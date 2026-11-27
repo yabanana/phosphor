@@ -159,6 +159,21 @@ void setColorOutputs(MTL4::RenderPipelineColorAttachmentDescriptorArray* attachm
     }
 }
 
+/// F16 ticket 15a: +1 static-linking descriptor of `desc.linkedFunctions` for the fragment stage of a render or mesh pipeline, null
+/// without linked functions; the compute branch's specialisation rule (specialised with the desc's constants when it has any, else
+/// the native library descriptor).
+MTL4::StaticLinkingDescriptor* fragmentLinking(const pipe::PipelineDesc& desc, MTL::Library* library) {
+    if (desc.linkedFunctions.empty()) return nullptr;
+    std::vector<NS::Object*> functions;
+    functions.reserve(desc.linkedFunctions.size());
+    for (const auto& name : desc.linkedFunctions)
+        functions.push_back(desc.constantCount ? functionDescriptor(name, desc, library) : libraryFunctionDescriptor(name, library));
+    auto* link = MTL4::StaticLinkingDescriptor::alloc()->init();
+    link->setFunctionDescriptors(NS::Array::array(functions.data(), functions.size()));
+    for (auto* function : functions) function->release();
+    return link;
+}
+
 /// +1 MTL4 pipeline descriptor for `desc`.
 MTL4::PipelineDescriptor* buildDescriptor(const pipe::PipelineDesc& desc, MTL::Library* library) {
     if (desc.kind == pipe::PipelineKind::Tile) {
@@ -215,6 +230,10 @@ MTL4::PipelineDescriptor* buildDescriptor(const pipe::PipelineDesc& desc, MTL::L
         d->setFragmentFunctionDescriptor(fs);
         ms->release();
         fs->release();
+        if (MTL4::StaticLinkingDescriptor* link = fragmentLinking(desc, library)) { // F16 ticket 15a: rt_alpha_lite of the RT pair
+            d->setFragmentStaticLinkingDescriptor(link);
+            link->release();
+        }
         d->setMaxTotalThreadsPerMeshThreadgroup(desc.mesh.meshThreads);
         setColorOutputs(d->colorAttachments(), desc);
         return d;
@@ -227,6 +246,10 @@ MTL4::PipelineDescriptor* buildDescriptor(const pipe::PipelineDesc& desc, MTL::L
     d->setFragmentFunctionDescriptor(fs);
     vs->release();
     fs->release();
+    if (MTL4::StaticLinkingDescriptor* link = fragmentLinking(desc, library)) { // F16 ticket 15a: rt_alpha_lite of the RT pair
+        d->setFragmentStaticLinkingDescriptor(link);
+        link->release();
+    }
     setColorOutputs(d->colorAttachments(), desc);
     if (desc.indirectCommandBuffers) d->setSupportIndirectCommandBuffers(MTL4::IndirectCommandBufferSupportStateEnabled);
     // MTL4 render pipelines take no depth format: it is inferred from the pass.
@@ -443,7 +466,7 @@ static bool runsShadeSurface(const pipe::PipelineDesc& desc) {
     static constexpr const char* names[] = {"forward_fs",         "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs", "forward_surface_fs",
                                             "forward_surface_lit_fs", "forward_di_receiver_fs",  "forward_di_receiver_guide_fs", "forward_di_receiver_guide_norog_fs",
                                             "visibility_resolve", "visibility_lit_resolve",     "visibility_adaptive",
-                                            "visibility_tile",    "material_lighting_guides", "transparency_lit_fs"}; // F16 ticket 14a: the lit Transparency fragment
+                                            "visibility_tile",    "material_lighting_guides", "transparency_lit_fs", "transparency_lit_rt_fs"}; // F16 ticket 14a: the lit Transparency fragment; 15a: its RT twin
     for (const std::string& full : desc.functions) {
         std::string f = full; // the exact-maths module ("phx_exact::" prefix) and the vertex-colour variants ("_vc" suffix) run it too
         if (f.rfind("phx_exact::", 0) == 0) f = f.substr(11);
@@ -543,16 +566,18 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
     done.generation = generation;
     done.archive    = archive_ ? pipe::ArchiveOutcome::Miss : pipe::ArchiveOutcome::Unavailable;
     const bool linkedCompute = desc.kind == pipe::PipelineKind::Compute && !desc.linkedFunctions.empty();
+    const bool linked = !desc.linkedFunctions.empty(); // F16 ticket 15a: a linked render or mesh pipeline (the RT pair) as well
     // The direct Archive static-link path retained a linked function in the
     // F9 lifetime checks. Route only linked compute pipelines through Compiler;
     // lookupArchives is an optional cache hint, whose hit state is not exposed.
     // Report the actual compiler API call below, never an inferred archive hit.
-    if (serializer_ || linkedCompute) done.archive = pipe::ArchiveOutcome::NotTried;
+    if (serializer_ || linked) done.archive = pipe::ArchiveOutcome::NotTried; // F16 ticket 15a: every linked pipeline
     // F15 closure (ticket 16): the "compiler calls" of a warm run are exactly these pipelines (RT kernels linking rt_alpha_*); name them.
     if (linkedCompute) LOG_INFO("Pipeline linked compute (compiler by policy, never archived): %s", desc.label.c_str());
+    if (linked && !linkedCompute) LOG_INFO("Pipeline linked render (compiler by policy, never archived): %s", desc.label.c_str()); // F16 ticket 15a
 
     // 1. Archive (F3.4): no compiler API invocation on a direct hit.
-    if (archive_ && !options_.fallbackOnly && !linkedCompute) {
+    if (archive_ && !options_.fallbackOnly && !linked) { // F16 ticket 15a: no archive lookup for any linked pipeline
         NS::Error* error = nullptr;
         if (NS::Object* object = archiveLookup(desc, library, &error)) {
             done.object  = toOpaque(admitImageblock(desc, object)); // F16 (ticket 07): refused -> the entry fails
@@ -608,6 +633,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
         // The final compile is background work: let other entries' fallbacks go first.
         if (queue_ && !options_.sync) {
             queue_->submit(pipe::CompilePriority::Specialize, generation,
+                           // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): analyzer false positive (shared_ptr<void> with a deleter), reached through 15a's added branch lines
                            [this, done, desc, library, ref = retainLibrary(library)] {
                 NS::AutoreleasePool* inner = NS::AutoreleasePool::alloc()->init();
                 pipe::Completion final = done;
