@@ -35,8 +35,11 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
+#include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -1173,4 +1176,269 @@ TEST_CASE("F16 24 R11: no shader names the routing header and the includers of t
     CHECK(includers("transparent_candidates.h", {}) == five);
     // Canary: a sixth name in the list the predicate reads.
     CHECK(includers("transparent_candidates.h", {"sixth.metal"}) != five);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// R9 (store): the rigs through a real store; R10: the launcher accepts the frozen commands.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+struct RigWorld {
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    test::NullTextureManager textures;
+};
+
+struct RigCounts {
+    RtCounts routed;
+    u32 blended = 0, instances = 0, bits = 0;
+};
+
+RigCounts rigCounts(const SceneStore& store) {
+    RigCounts c;
+    c.routed    = reportedRt(store);
+    c.blended   = store.blendedInstanceCount();
+    c.instances = store.instanceCount();
+    c.bits      = transparentListBits(transparentListFacts(true, true, store));
+    return c;
+}
+
+void syncRig(RigWorld& w) {
+    w.store.sync(w.ecs, w.scene);
+    const std::string v = w.store.verifyAgainstEcs(w.ecs, w.scene);
+    REQUIRE_MESSAGE(v.empty(), v);
+    w.ecs.endFrame();
+}
+
+// Builds `scenario`, configures the routing BEFORE the first sync and returns the counts after it.
+RigCounts rigAt(const std::string& scenario, bool routeAll) {
+    RigWorld w;
+    TransparencyValidation bench(scenario);
+    bench.setup(w.ecs, w.scene, w.textures);
+    w.store.setTransmissionRouting(true, routeAll);
+    syncRig(w);
+    return rigCounts(w.store);
+}
+
+} // namespace
+
+TEST_CASE("F16 24 R9: the rigs through a real store: routed counts, bits, mirror and support") {
+    // route-glass: instance counts 384 cells + 3; routed (3, 3) under raster, (0, 0) otherwise (and with routeAll false).
+    for (const bool routeAll : {false, true}) {
+        const RigCounts glass = rigAt("route-glass", routeAll);
+        CHECK(glass.instances == 387u);
+        CHECK(glass.routed == (routeAll ? RtCounts{3, 3} : RtCounts{0, 0}));
+        CHECK(glass.bits == (routeAll ? 7u : 0u));
+        const RigCounts twin = rigAt("route-twin-blend", routeAll);
+        CHECK(twin.instances == 387u);
+        CHECK(twin.routed == RtCounts{0, 0});
+        CHECK(twin.blended == 3u);
+        CHECK(twin.bits == 1u);
+        const RigCounts mixed = rigAt("route-mixed", routeAll);
+        CHECK(mixed.instances == 388u);
+        CHECK(mixed.routed == (routeAll ? RtCounts{4, 4} : RtCounts{1, 1}));
+        CHECK(mixed.blended == 1u);
+        CHECK(mixed.bits == (routeAll ? 7u : 3u));
+        const RigCounts toggle = rigAt("route-toggle", routeAll);
+        CHECK(toggle.instances == 387u);
+        CHECK(toggle.routed == (routeAll ? RtCounts{3, 3} : RtCounts{0, 0}));
+        CHECK(toggle.bits == (routeAll ? 7u : 0u));
+    }
+
+    // route-toggle: the pane flips every 20th update.
+    for (const bool routeAll : {false, true}) {
+        RigWorld w;
+        TransparencyValidation bench("route-toggle", OitOrder{}, 20);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.setTransmissionRouting(true, routeAll);
+        syncRig(w);
+        CHECK(rigCounts(w.store).routed == (routeAll ? RtCounts{3, 3} : RtCounts{0, 0}));
+        for (u32 i = 0; i < 19; ++i) bench.update(0.0f, w.ecs);
+        CHECK_FALSE(bench.takeToggleEvent());
+        syncRig(w);
+        CHECK(rigCounts(w.store).routed == (routeAll ? RtCounts{3, 3} : RtCounts{0, 0}));
+        bench.update(0.0f, w.ecs); // the 20th
+        CHECK(bench.takeToggleEvent());
+        CHECK_FALSE(bench.takeToggleEvent());
+        syncRig(w);
+        const RigCounts flipped = rigCounts(w.store);
+        CHECK(flipped.routed == (routeAll ? RtCounts{3, 3} : RtCounts{1, 1}));
+        CHECK(flipped.blended == 1u);
+        CHECK(flipped.bits == (routeAll ? 7u : 3u));
+        for (u32 i = 0; i < 19; ++i) bench.update(0.0f, w.ecs);
+        CHECK_FALSE(bench.takeToggleEvent());
+        bench.update(0.0f, w.ecs); // the 40th
+        CHECK(bench.takeToggleEvent());
+        syncRig(w);
+        const RigCounts back = rigCounts(w.store);
+        CHECK(back.routed == (routeAll ? RtCounts{3, 3} : RtCounts{0, 0}));
+        CHECK(back.bits == (routeAll ? 7u : 0u));
+    }
+
+    // /mirror=1: the slab instance (second route object) is mirrored, the others are not.
+    for (const char* name : {"route-glass/mirror=1", "route-twin-blend/mirror=1", "route-glass", "route-twin-blend"}) {
+        const std::string rig = name;
+        CAPTURE(rig);
+        RigWorld w;
+        TransparencyValidation bench(rig);
+        bench.setup(w.ecs, w.scene, w.textures);
+        syncRig(w);
+        const bool mirrored = rig.find("mirror=1") != std::string::npos;
+        const std::span<const EntityID> objects = bench.routeObjects();
+        REQUIRE(objects.size() == 3u);
+        for (size_t i = 0; i < objects.size(); ++i) {
+            const u32 slot = w.store.slotOf(objects[i]);
+            REQUIRE(slot != ~0u);
+            const bool flag = (w.store.instances()[slot].flags & INSTANCE_FLAG_MIRRORED) != 0u;
+            CHECK(flag == (mirrored && i == 1u));
+        }
+    }
+
+    // The support reports of the library materials: valid, with the transmission feature for the glass and the mixed pane, none for the twin.
+    {
+        RigWorld w;
+        TransparencyValidation bench("route-mixed");
+        bench.setup(w.ecs, w.scene, w.textures);
+        RigWorld t;
+        TransparencyValidation twin("route-twin-blend");
+        twin.setup(t.ecs, t.scene, t.textures);
+        const auto hasTransmission = [](const GpuScene& scene, const char* name) {
+            const std::optional<u32> index = scene.findMaterial(name);
+            REQUIRE_MESSAGE(index.has_value(), name);
+            const MaterialSupportReport& r = scene.materialSupport()[index.value_or(0u)];
+            REQUIRE(r.valid());
+            return transmissionFeature(r) != nullptr;
+        };
+        for (const char* name : {"route-glass-pane", "route-glass-slab", "route-glass-sphere", "route-mixed-pane"}) CHECK(hasTransmission(w.scene, name));
+        for (const char* name : {"route-twin-pane", "route-twin-slab", "route-twin-sphere"}) CHECK_FALSE(hasTransmission(t.scene, name));
+    }
+
+    CHECK_THROWS_AS(TransparencyValidation("route-glass", OitOrder{}, 20), std::invalid_argument);
+    CHECK_NOTHROW(TransparencyValidation("route-toggle", OitOrder{}, 20));
+}
+
+namespace {
+
+struct Opt {
+    std::string key, value;
+};
+
+// The frozen base command of "Frozen for brief 24b1".
+std::vector<Opt> baseCommand(const std::string& scenario) {
+    return {{"--scene", "procedural"}, {"--bench", "2"}, {"--material-scenario", scenario}, {"--render-path", "visibility"},
+            {"--geometry-path", "mesh"}, {"--rt", "off"}, {"--shadows", "off"}, {"--lighting", "legacy"}, {"--gi", "off"},
+            {"--reflections", "off"}, {"--ao", "off"}, {"--lighting-denoise", "custom"}, {"--post", ""}, {"--upscaler", "native"},
+            {"--resolution", "1280x720"}, {"--frames", "4"}, {"--warmup", "0"}, {"--fixed-timestep", ""}, {"--lighting-seed", "1"},
+            {"--no-ui", ""}, {"--no-vsync", ""}, {"--no-gpu-timing", ""}, {"--pipeline-sync", ""}, {"--offscreen", ""},
+            {"--debug-material-module", "exact-all"}};
+}
+
+void setOpt(std::vector<Opt>& command, const std::string& key, const std::string& value) {
+    for (Opt& o : command) {
+        if (o.key == key) {
+            o.value = value;
+            return;
+        }
+    }
+    command.push_back({key, value});
+}
+
+bool parseCommand(const std::vector<Opt>& command, LaunchOptions& out, std::string& error) {
+    std::vector<std::string> words;
+    words.reserve(command.size() * 2u);
+    for (const Opt& o : command) {
+        words.push_back(o.key);
+        if (!o.value.empty()) words.push_back(o.value);
+    }
+    std::vector<const char*> argv;
+    argv.reserve(words.size());
+    for (const std::string& w : words) argv.push_back(w.c_str());
+    return parseArgs(argv, out, error);
+}
+
+void captureTail(std::vector<Opt>& command) {
+    setOpt(command, "--capture-linear", "/tmp/route/engine.pfm");
+    setOpt(command, "--capture-linear-frame", "3");
+    setOpt(command, "--capture-linear-signal", "hdr");
+    setOpt(command, "--report", "/tmp/route/report.json");
+}
+
+} // namespace
+
+TEST_CASE("F16 24 R10: the frozen commands of the runner parse; the two refusals name their option") {
+    for (const char* name : {"route-glass", "route-twin-blend", "route-mixed", "route-toggle", "route-glass/mirror=1", "route-twin-blend/mirror=1"}) {
+        for (const char* mode : {"raster", "auto"}) {
+            const std::string rig = name, transmission = mode;
+            CAPTURE(rig);
+            CAPTURE(transmission);
+            std::vector<Opt> command = baseCommand(rig);
+            setOpt(command, "--transmission", transmission);
+            captureTail(command);
+            LaunchOptions o;
+            std::string error;
+            CHECK_MESSAGE(parseCommand(command, o, error), error);
+        }
+    }
+    const auto check = [](const char* label, const std::vector<Opt>& command) {
+        LaunchOptions o;
+        std::string error;
+        const bool ok = parseCommand(command, o, error);
+        const std::string what = std::string(label) + ": " + error;
+        CHECK_MESSAGE(ok, what);
+    };
+    {
+        std::vector<Opt> command = baseCommand("route-glass");
+        setOpt(command, "--transmission", "raster");
+        captureTail(command);
+        std::vector<Opt> overflow = command;
+        setOpt(overflow, "--debug-meshlets", "1");
+        setOpt(overflow, "--debug-meshlets-corrupt", "count");
+        check("overflow", overflow);
+        std::vector<Opt> apple9 = command;
+        setOpt(apple9, "--force-family", "apple9");
+        check("apple9", apple9);
+        std::vector<Opt> async = command;
+        setOpt(async, "--debug-async-compute", "");
+        check("async", async);
+        std::vector<Opt> transients = command;
+        setOpt(transients, "--debug-graph-transients", "");
+        check("transients", transients);
+        std::vector<Opt> rt = command;
+        setOpt(rt, "--rt", "on");
+        setOpt(rt, "--shadows", "rt");
+        setOpt(rt, "--lighting", "restir");
+        setOpt(rt, "--debug-lighting", "1");
+        check("rt", rt);
+        std::vector<Opt> control = command;
+        setOpt(control, "--debug-transmission-route", "off");
+        check("control", control);
+    }
+    {
+        // The activation command (04's script adds its own frame options).
+        std::vector<Opt> activation = baseCommand("route-toggle");
+        setOpt(activation, "--material-toggle-every", "20");
+        setOpt(activation, "--transmission", "auto");
+        check("activation", activation);
+    }
+    {
+        // --material-toggle-every on a rig without a toggle target is refused and named.
+        std::vector<Opt> command = baseCommand("route-glass");
+        setOpt(command, "--material-toggle-every", "20");
+        LaunchOptions o;
+        std::string error;
+        CHECK_FALSE(parseCommand(command, o, error));
+        CHECK(error.find("--material-toggle-every") != std::string::npos);
+    }
+    {
+        // The environment rule: the rigs declare an environment, so reflections off needs --lighting-denoise custom.
+        std::vector<Opt> command = baseCommand("route-glass");
+        setOpt(command, "--reflections", "off");
+        setOpt(command, "--lighting-denoise", "off");
+        LaunchOptions o;
+        std::string error;
+        CHECK_FALSE(parseCommand(command, o, error));
+        CHECK(error.find("--lighting-denoise custom") != std::string::npos);
+    }
 }

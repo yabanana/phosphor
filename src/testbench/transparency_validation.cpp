@@ -60,7 +60,16 @@ struct Parsed {
     TransparencyScenarioSpec::QuadOrder quadOrder = TransparencyScenarioSpec::QuadOrder::Generated;
     bool dup = false, bg = false, light = false;
     u32 latticeQuads = 0; // F16 ticket 11: the N of /n=N (0 = the 64 generated quads)
+    bool mirror = false;  // F16 ticket 24: /mirror=1 on route-glass and route-twin-blend
 };
+
+// F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
+std::string_view routeStable(std::string_view base) {
+    for (const std::string_view name : {TransparencyValidation::RouteGlass, TransparencyValidation::RouteTwinBlend,
+                                        TransparencyValidation::RouteMixed, TransparencyValidation::RouteToggle})
+        if (name == base) return name;
+    return {};
+}
 
 // F16 ticket 11: the N of /n=N -- decimal digits without a leading zero, 1 ... TransparencyValidation::LatticeQuadMax.
 bool parseQuadCount(std::string_view value, u32& out) {
@@ -93,6 +102,24 @@ Parsed parse(std::string_view scenario) {
         // Ticket 23's rig: no field is accepted.
         if (slash != std::string_view::npos) return out;
         out.base = TransparencyValidation::PyramidRig;
+        out.ok = true;
+        return out;
+    }
+    if (const std::string_view route = routeStable(base); !route.empty()) {
+        // F16 ticket 24: the route rigs take `/mirror=1` (route-glass and route-twin-blend only, at most once) and nothing else.
+        out.base = route;
+        bool seenMirror = false;
+        std::string_view routeRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
+        while (slash != std::string_view::npos) {
+            const size_t routeNext = routeRest.find('/');
+            const std::string_view field = routeRest.substr(0, routeNext);
+            if (field != "mirror=1" || seenMirror || (route != TransparencyValidation::RouteGlass && route != TransparencyValidation::RouteTwinBlend))
+                return out;
+            seenMirror = true;
+            out.mirror = true;
+            if (routeNext == std::string_view::npos) break;
+            routeRest = routeRest.substr(routeNext + 1);
+        }
         out.ok = true;
         return out;
     }
@@ -138,6 +165,7 @@ Parsed parse(std::string_view scenario) {
 
 std::string_view stableBase(std::string_view base) {
     if (base == TransparencyValidation::PyramidRig) return TransparencyValidation::PyramidRig;
+    if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     for (std::string_view name : kAll)
         if (name == base) return name;
     return kAll[0];
@@ -173,6 +201,31 @@ u32 addLibraryMaterial(GpuScene& scene, const std::string& name, glm::vec3 colou
     return index;
 }
 
+// F16 ticket 24: the description of a route material: base colour RouteBase* with `alpha`, metallic 0, roughness 0, lit, Blend or Opaque,
+// and (transmission) factor 1 with a volume of mesh-local `thickness` when it is positive.
+MaterialDescription routeDescription(bool doubleSided, bool blend, float alpha, bool transmission, float thickness) {
+    MaterialDescription d;
+    d.base.baseColor = {TransparencyValidation::RouteBaseR, TransparencyValidation::RouteBaseG, TransparencyValidation::RouteBaseB, alpha};
+    d.base.metallic  = 0.0f;
+    d.base.roughness = 0.0f;
+    d.base.doubleSided = doubleSided;
+    d.base.unlit       = false;
+    d.base.alphaMode   = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
+    if (transmission) d.transmission = TransmissionBlock{1.0f};
+    if (transmission && thickness > 0.0f) d.volume = VolumeBlock{thickness};
+    return d;
+}
+
+// The placeholder record first (addMaterial stores a record as given), then the description route, which rebuilds the VALID support
+// report from the description (GpuScene::setMaterialDescription).
+u32 addRouteMaterial(GpuScene& scene, const std::string& name, bool doubleSided, bool blend, float alpha, bool transmission, float thickness) {
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, routeDescription(doubleSided, blend, alpha, transmission, thickness));
+    return index;
+}
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -193,12 +246,14 @@ TransparencyValidation::ScopedTestEnvironment::~ScopedTestEnvironment() {
     g_testEnvironmentRadiance = 0.0f;
 }
 
-bool TransparencyValidation::takeToggleEvent() { return false; }
+bool TransparencyValidation::takeToggleEvent() { return std::exchange(toggleEvent_, false); }
 
 TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder order, u32 toggleEvery)
     : scenario_(std::move(scenario)), order_(order), toggleEvery_(toggleEvery) {
     if (!validScenario(scenario_)) throw std::invalid_argument("Unknown transparency validation scenario: " + scenario_);
     name_ = "Transparency validation: " + scenario_;
+    if (toggleEvery_ > 0 && spec(scenario_).toggleTarget.empty())
+        throw std::invalid_argument("transparency toggling (--material-toggle-every) needs a rig with a toggle target: " + scenario_);
 }
 
 bool TransparencyValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
@@ -228,6 +283,12 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     }
     s.planeHalfExtent = p.light ? LitPlaneHalfExtent : PlaneHalfExtent;
     s.environment = scenario == kTestEnvironmentRig ? g_testEnvironmentRadiance : 0.0f;
+    if (const std::string_view route = routeStable(p.base); !route.empty()) { // F16 ticket 24
+        s.route       = route;
+        s.mirror      = p.mirror;
+        s.environment = RouteEnvironment;
+        if (route == RouteToggle) s.toggleTarget = RouteToggleTarget;
+    }
     if (p.light) {
         MaterialPointLight light;
         light.position = lightPosition();
@@ -346,7 +407,7 @@ glm::vec3 TransparencyValidation::backdropColour(u32 column, u32 row) {
 }
 
 void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!blended_.empty() || !backdrop_.empty() || occluder_ != INVALID_ENTITY || light_ != INVALID_ENTITY)
+    if (!blended_.empty() || !backdrop_.empty() || !route_.empty() || occluder_ != INVALID_ENTITY || light_ != INVALID_ENTITY)
         throw std::logic_error("Transparency fixture already set up");
     textures.createDefaultTextures(); // idempotent; the materials reference none of them
     const TransparencyScenarioSpec s = spec(scenario_);
@@ -379,6 +440,72 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             for (int column = 0; column < PyramidColumns; ++column)
                 backdrop_.push_back(instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
                                              glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+        return;
+    }
+    if (!s.route.empty()) {
+        // F16 ticket 24: the route rigs.  The backdrop is ticket 23's cells (its own two materials); then the pane (the unit quad, mesh_), the
+        // slab (a cube scaled to RouteSlabDepth) and the sphere, each with its own library material (route-toggle: the pane is an entity
+        // material), and for route-mixed a blended transmissive pane created last.
+        const u32 bright = addLibraryMaterial(scene, "route-checker-bright", glm::vec3(PyramidBright), 1.0f, false, false);
+        const u32 dim    = addLibraryMaterial(scene, "route-checker-dim", glm::vec3(PyramidDim), 1.0f, false, false);
+        for (int row = 0; row < PyramidRows; ++row)
+            for (int column = 0; column < PyramidColumns; ++column)
+                backdrop_.push_back(instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                                             glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+        const MeshData slabMesh   = ProceduralMeshes::generateCube(0.5f);
+        const MeshData sphereMesh = ProceduralMeshes::generateSphere(RouteSphereRadius, RouteSphereSlices, RouteSphereStacks);
+        const u32 slab   = scene.uploadMesh(slabMesh.positions, slabMesh.normals, slabMesh.tangents, slabMesh.uvs, slabMesh.indices);
+        const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+
+        auto routeInstance = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = rotation;
+            transform.scale = scale;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle = mesh;
+            mi.materialIndex = material;
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            route_.push_back(e);
+            return e;
+        };
+
+        const bool twin = s.route == RouteTwinBlend;
+        u32 paneMaterial = 0, slabMaterial = 0, sphereMaterial = 0;
+        if (twin) {
+            paneMaterial   = addRouteMaterial(scene, "route-twin-pane", true, true, 1.0f, false, 0.0f);
+            slabMaterial   = addRouteMaterial(scene, "route-twin-slab", false, true, 1.0f, false, 0.0f);
+            sphereMaterial = addRouteMaterial(scene, "route-twin-sphere", false, true, 1.0f, false, 0.0f);
+        } else {
+            if (s.route != RouteToggle) paneMaterial = addRouteMaterial(scene, "route-glass-pane", true, false, 1.0f, true, 0.0f);
+            slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, false, 1.0f, true, RouteSlabThickness);
+            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, false, 1.0f, true, RouteSphereThickness);
+        }
+        const EntityID pane = routeInstance(mesh_, {RoutePaneX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, paneMaterial);
+        routeInstance(slab, {0.0f, RouteY, 0.0f}, glm::angleAxis(glm::radians(RouteSlabYawDegrees), glm::vec3(0, 1, 0)),
+                      {s.mirror ? -1.0f : 1.0f, 1.0f, RouteSlabDepth}, slabMaterial);
+        routeInstance(sphere, {RouteSphereX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, sphereMaterial);
+        if (s.route == RouteMixed) {
+            const u32 mixedMaterial = addRouteMaterial(scene, "route-mixed-pane", true, true, RouteMixedAlpha, true, 0.0f);
+            routeInstance(mesh_, {0.0f, RouteMixedPaneY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, mixedMaterial);
+        }
+        if (s.route == RouteToggle) {
+            // The pane's material is the entity's own (opaque to start; update() flips `blend`): the description of route-glass-pane.
+            MaterialComponent material;
+            material.baseColorFactor = glm::vec4(RouteBaseR, RouteBaseG, RouteBaseB, 1.0f);
+            material.metallicFactor  = 0.0f;
+            material.roughnessFactor = 0.0f;
+            material.doubleSided     = true;
+            material.blend           = false;
+            material.extension       = std::make_shared<MaterialDescription>(routeDescription(true, false, 1.0f, true, 0.0f));
+            ecs.addComponent(pane, std::move(material));
+        }
         return;
     }
     // Opaque backdrop: 44 x 24 cells of 0.4 m centred on (0, 1) at z = -3, two checker colours (unlit; lit with /light=1).
@@ -446,11 +573,20 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     }
 }
 
-void TransparencyValidation::update(float, ECS&) {}
+void TransparencyValidation::update(float, ECS& ecs) {
+    // F16 ticket 24: route-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
+    if (toggleEvery_ == 0 || route_.empty() || spec(scenario_).route != RouteToggle) return;
+    if (++updates_ % toggleEvery_ != 0) return;
+    MaterialComponent& m = ecs.getComponent<MaterialComponent>(route_[0]); // mutable access marks the change
+    m.blend              = !m.blend;
+    toggleEvent_         = true;
+}
 
 void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : blended_) ecs.destroyEntity(e);
     for (EntityID e : backdrop_) ecs.destroyEntity(e);
+    for (EntityID e : route_) ecs.destroyEntity(e); // F16 ticket 24
+    route_.clear();
     if (occluder_ != INVALID_ENTITY) ecs.destroyEntity(occluder_);
     if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
     blended_.clear();
@@ -460,7 +596,7 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
 }
 
 CameraSetup TransparencyValidation::getDefaultCamera() const {
-    if (spec(scenario_).pyramidChecker) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
+    if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
 } // namespace phosphor
