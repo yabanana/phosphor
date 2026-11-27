@@ -39,6 +39,9 @@ void Engine::initF16Oit() {
     // F16 ticket 15a: with RT on (rt_ exists for the whole run) and --shadows not off the lit pair is the RT pair: one lite any-hit
     // shadow ray towards the sun centre per transparent fragment.
     if (transparency_ && options_.shadows != ShadowMode::Off) transparency_->setSunRaySource(rt_.get());
+    // F16 ticket 15b: with --shadows csm and no RT (rt_ is null without --rt on, for the whole run) the lit pair is the CSM pair: the
+    // hard comparison with the cascade depth maps per transparent fragment.
+    if (transparency_ && !rt_ && options_.shadows == ShadowMode::CSM) transparency_->setSunCsm(true);
     // F16 ticket 13b (directive S7): --debug-transparency-indexed selects the every-frame transparent ICB (allocated by the
     // scene build, dispatched by "Draw build") in place of the meshlet transparent draw; without it nothing is allocated.
     if (transparency_ && renderer_ && options_.debugTransparencyIndexed) {
@@ -175,6 +178,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
         params.shadowParamsAddress = shadows_->readResources().params; // F16 ticket 15a: TF_SHADOW of the RT pair
     }
     params.sunRay = transparency_->sunRay(); // F16 ticket 15a: TRANSPARENCY_PARAM_SUN_RT (transparencyLitParams)
+    params.sunCsm = transparency_->sunCsm(); // F16 ticket 15b: TRANSPARENCY_PARAM_SUN_CSM (transparencyLitParams)
     transparency_->prepareFrame(facts, params);
     // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
     // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes
@@ -206,6 +210,8 @@ void Engine::addF16TransparencyPasses() {
         draw.particlePool  = particle.pool;
         draw.particleLists = particle.lists;
     }
+    // F16 ticket 15b: the CSM pair samples the four cascade depth maps this graph's shadow passes wrote.
+    if (shadows_ && transparency_->sunCsm()) draw.cascadeMaps = shadows_->readResources().maps;
     visibility_->replaceColor(transparency_->addToGraph(frameGraph_, visibility_->color(), visibility_->depth(), draw));
 }
 

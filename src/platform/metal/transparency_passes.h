@@ -120,6 +120,14 @@ public:
     void setSunRaySource(AccelerationStructures* rt) { rt_ = rt; }
     /// F16 ticket 15a: the lit pair is the RT pair (TransparencyFrameParams::sunRay).
     [[nodiscard]] bool sunRay() const { return rt_ != nullptr; }
+    /// F16 ticket 15b: the hard CSM cascade lookup on the lit fragment (set once after construction, run-constant): on exactly when
+    /// --shadows csm runs without RT (the lane sets it after 15a's setSunRaySource(nullptr) of such a run; sunCsm() is false while
+    /// sunRay() holds).  requestLit and prewarmLit then request the CSM pair (transparencyLitCsmMeshDesc /
+    /// transparencyLitCsmIndexedDesc: transparency_lit_csm_fs) in place of the lit pair, both draws bind TF_SHADOW and
+    /// TF_TEX_CASCADE0..3, and the "Transparency" pass reads the four cascade maps at Fragment.
+    void setSunCsm(bool on) { sunCsm_ = on; }
+    /// F16 ticket 15b: the lit pair is the CSM pair (TransparencyFrameParams::sunCsm).
+    [[nodiscard]] bool sunCsm() const { return sunCsm_ && rt_ == nullptr; }
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -162,6 +170,15 @@ private:
     void bindSunRaySlots(MTL4::ArgumentTable* table, bool indexed) const;
     /// From addToGraph: while present with an active RT backend, the RT pair's trace reads (TransparencyDrawRefs::traceReads).
     void declareSunRayReads(TransparencyDrawRefs& reads) const;
+    // F16 ticket 15b (transparency_passes_csm.cpp): the CSM pair's cascade maps, their bindings and graph reads.
+    /// From addToGraph: while present with the CSM pair, the four cascade maps the lane handed over (TransparencyDrawRefs::
+    /// cascadeMaps), kept for bindFrame; otherwise none are read.
+    void declareSunCsmReads(TransparencyDrawRefs& reads);
+    /// From bindFrame while the CSM pair is drawn: the four maps' textures of the compiled graph (MetalGraphExecutor::texture).
+    void prepareSunCsm(const MetalGraphExecutor& executor);
+    /// Right after bindSunRaySlots: TF_SHADOW = the shadow module's parameters and TF_TEX_CASCADE0..3 = the four maps.  Nothing for
+    /// the lit and RT pairs.
+    void bindSunCsmSlots(MTL4::ArgumentTable* table) const;
 
     MetalContext&                      context_;
     PipelineCache&                     pipelines_;
@@ -206,6 +223,9 @@ private:
     MTL::GPUAddress                    shadowParams_ = 0;         // F16 ticket 15a: TF_SHADOW of this frame (ShadowPasses parameters)
     std::unique_ptr<RtRenderConsumer>  rtMesh_;                   // F16 ticket 15a: the RT mesh pipeline's per-slot tables
     std::unique_ptr<RtRenderConsumer>  rtIndexed_;                // F16 ticket 15a: the RT indexed pipeline's per-slot tables
+    bool                               sunCsm_ = false;           // F16 ticket 15b: --shadows csm without RT (the CSM pair)
+    std::array<rg::TextureRef, 4>      csmRefs_{};                // F16 ticket 15b: the cascade maps of the current graph
+    std::array<MTL::Texture*, 4>       csmMaps_{};                // F16 ticket 15b: their textures, set by bindFrame
 };
 
 } // namespace phosphor

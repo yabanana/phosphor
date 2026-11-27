@@ -47,7 +47,10 @@ void TransparencyPasses::requestLit(bool loading, u32 featureUnion) {
         LitPipelines pair;
         pair.mask    = litMask_;
         pair.bits    = listBits_;
-        if (sunRay()) { // F16 ticket 15a: the RT pair (transparency_lit_rt_fs, rt_alpha_lite linked) in place of the lit pair
+        if (sunCsm()) { // F16 ticket 15b: the CSM pair (transparency_lit_csm_fs, the hard cascade lookup) in place of the lit pair
+            pair.mesh    = pipelines_.request(transparencyLitCsmMeshDesc(litMask_, listBits_), loading);
+            pair.indexed = pipelines_.request(transparencyLitCsmIndexedDesc(litMask_, listBits_), loading);
+        } else if (sunRay()) { // F16 ticket 15a: the RT pair (transparency_lit_rt_fs, rt_alpha_lite linked) in place of the lit pair
             pair.mesh    = pipelines_.request(transparencyLitRtMeshDesc(litMask_, listBits_), loading);
             pair.indexed = pipelines_.request(transparencyLitRtIndexedDesc(litMask_, listBits_), loading);
         } else {
@@ -164,7 +167,10 @@ void TransparencyPasses::prewarmLit(u32 featureUnion, u32 listBits) {
     LitPipelines pair;
     pair.mask    = mask;
     pair.bits    = listBits;
-    if (sunRay()) { // F16 ticket 15a: the RT pair, as requestLit (the gate's pair is the pair the frame draws)
+    if (sunCsm()) { // F16 ticket 15b: the CSM pair, as requestLit (the gate's pair is the pair the frame draws)
+        pair.mesh    = pipelines_.request(transparencyLitCsmMeshDesc(mask, listBits));
+        pair.indexed = pipelines_.request(transparencyLitCsmIndexedDesc(mask, listBits));
+    } else if (sunRay()) { // F16 ticket 15a: the RT pair, as requestLit (the gate's pair is the pair the frame draws)
         pair.mesh    = pipelines_.request(transparencyLitRtMeshDesc(mask, listBits));
         pair.indexed = pipelines_.request(transparencyLitRtIndexedDesc(mask, listBits));
     } else {
