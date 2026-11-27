@@ -791,7 +791,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 114); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own)
+    CHECK(withScene == 121); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -1706,4 +1706,50 @@ TEST_CASE("F16 25b R4: the common arguments (R11) are accepted, --lighting-denoi
         CHECK(parse(args, error));
         CAPTURE(error);
     }
+}
+
+// F16 15b1 (runner side of ticket 15b): the acceptance of the ticket's cascade claim.
+#include "renderer/shadow_settings.h"
+
+TEST_CASE("F16 15b1 C1: the lit-shadow pane lies in cascade 0, below the opaque blend region") {
+    const ShadowSettings defaults;
+    CHECK(defaults.distance == 120.0f);
+    CHECK(defaults.splitLambda == 0.6f);
+    // The engine's camera near plane (src/app/engine.cpp:462; the shadow camera takes it, engine.cpp:1903).
+    const float nearPlane = 0.05f;
+    const std::array<float, 5> splits = shadowCascadeSplits(nearPlane, defaults.distance, defaults.splitLambda);
+    CHECK(splits[1] > 12.22f);
+    CHECK(splits[1] < 12.23f);
+    // makeShadowCascades' assignment (src/renderer/shadow_settings.cpp:106).
+    std::array<GPUShadowCascade, 4> cascades{};
+    for (size_t i = 0; i < cascades.size(); ++i) {
+        cascades[i].splitNear = splits[i];
+        cascades[i].splitFar = splits[i + 1];
+    }
+    // The opaque blend region starts at splitFar - (splitFar - splitNear) * 0.1 (shaders/shadows.metal:540).
+    const float blendStart = cascades[0].splitFar - (cascades[0].splitFar - cascades[0].splitNear) * 0.1f;
+    CHECK(blendStart > 11.0f);
+    CHECK(blendStart < 11.01f);
+
+    const glm::vec3 position(0.0f, TransparencyValidation::LitShadowCameraY, TransparencyValidation::LitShadowCameraZ);
+    const glm::vec3 target(0.0f, TransparencyValidation::LitShadowPaneY, 0.0f);
+    const glm::vec3 forward = glm::normalize(target - position);
+    const float h = TransparencyValidation::LitShadowPaneSide / 2.0f;
+    const float signs[2] = {-1.0f, 1.0f};
+    for (const float sx : signs) {
+        for (const float sz : signs) {
+            const glm::vec3 corner(sx * h, TransparencyValidation::LitShadowPaneY, sz * h);
+            const float depth = glm::dot(corner - position, forward);
+            CAPTURE(depth);
+            CHECK(depth > 3.3f);
+            CHECK(depth < 6.7f);
+            CHECK(shadowCascadeIndex(depth, cascades) == 0u);
+            CHECK(depth < blendStart);
+        }
+    }
+    // Controls (code under test): the blend region exists inside cascade 0, cascade 1 follows, the shadow distance ends.
+    CHECK(11.5f > blendStart);
+    CHECK(shadowCascadeIndex(11.5f, cascades) == 0u);
+    CHECK(shadowCascadeIndex(12.3f, cascades) == 1u);
+    CHECK(shadowCascadeIndex(130.0f, cascades) == ~0u);
 }

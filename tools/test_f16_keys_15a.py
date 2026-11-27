@@ -90,12 +90,11 @@ class Registry(Env):
         self.assertEqual(self.registry.keys["lit-shadow@rt"]["module"], "15a")
         self.assertIn("pending:LIT-2:15a", self.registry.retired)
         self.assertEqual(f16_check.key_state(self.registry, "pending:LIT-2:15a"), "retired")
-        self.assertEqual(f16_check.key_state(self.registry, "pending:LIT-2:15b"), "pending")
+        self.assertEqual(f16_check.key_state(self.registry, "pending:LIT-2:15b"), "retired")  # retired by ticket 15b's keys (brief 15b1)
         table = f16_check.gate_table(self.registry)
-        # The brief typed "active with keys [lit-shadow@rt]", but its own "pending:LIT-2:15b still pending" keeps the gate row incomplete
-        # (gate_table lists pending keys and is active only when all are): the row lists both and is not yet active (brief 15a1 deviation).
-        self.assertEqual(sorted(table["LIT-2"]["keys"]), ["lit-shadow@rt", "pending:LIT-2:15b"])
-        self.assertFalse(table["LIT-2"]["active"])
+        # with ticket 15b's keys (brief 15b1) the LIT-2 row holds both active keys
+        self.assertEqual(sorted(table["LIT-2"]["keys"]), ["lit-shadow@csm", "lit-shadow@rt"])
+        self.assertTrue(table["LIT-2"]["active"])
         self.assertIn("lit2-pair", self.registry.kinds)
         for name in SIX:
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
