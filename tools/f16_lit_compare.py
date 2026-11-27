@@ -6,6 +6,10 @@ field of view 60 degrees, native: no jitter), the LIT-1 relative-error metric on
 comparison of the light-limit key.
 
   python3 -I tools/f16_lit_compare.py CANDIDATE.pfm REFERENCE.pfm --rig grid     (prints the lit1 dict as JSON)
+  python3 -I tools/f16_lit_compare.py CANDIDATE.pfm REFERENCE.pfm --rig shadow   (ticket 15a: the lit2 dict over the shadow rig)
+
+Ticket 15a (brief 15a1) adds the shadow rig of the lit-shadow bench scenes (the pane seen from (0, 3.2, 4.2), the umbra of the sun) and
+the LIT-2 metric `lit2`.
 """
 import argparse
 import json
@@ -107,11 +111,109 @@ def exact(a, b, mask):
     return {"pixels": int(mask.sum()), "differing": int((ba != bb).any(axis=1).sum())}
 
 
+# ticket 15a (brief 15a1): the lit-shadow rig (LIT-2)
+SHADOW_CAMERA = (0.0, 3.2, 4.2)
+SHADOW_TARGET = (0.0, 0.5, 0.0)
+SHADOW_SUN = (0.35, 0.85, 0.4)
+PANE_Y = 0.5
+PANE_HALF = 2.0
+SHADOW_BOXES = (((-0.7, 0.75, -1.5), (-0.5, 0.95, 1.5)), ((-1.9, 0.75, 0.3), (-0.9, 0.77, 1.3)))  # the bar and the plate: min / max corners
+SHADOW_SPHERE = ((1.2, 1.1, 0.3), 0.5)
+
+
+def _first_hit(origin, direction):
+    """Nearest positive hit distance of the two boxes (slab test) and the sphere along origin + t direction; +inf where none.
+    `origin` is a (3,) or (..., 3) array broadcast against `direction` (..., 3)."""
+    best = np.full(direction.shape[:-1], np.inf)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for lo, hi in SHADOW_BOXES:
+            t0 = (np.array(lo) - origin) / direction
+            t1 = (np.array(hi) - origin) / direction
+            near = np.minimum(t0, t1)
+            far = np.maximum(t0, t1)
+            # a ray parallel to a slab (direction 0) gives nan: inside the slab means no constraint
+            near = np.where(np.isnan(near), -np.inf, near)
+            far = np.where(np.isnan(far), np.inf, far)
+            t_in = near.max(axis=-1)
+            t_out = far.min(axis=-1)
+            hit = t_in <= t_out
+            t = np.where(t_in > 0.0, t_in, t_out)
+            best = np.minimum(best, np.where(hit & (t > 0.0), t, np.inf))
+    centre = np.array(SHADOW_SPHERE[0])
+    oc = origin - centre
+    b = (oc * direction).sum(axis=-1)
+    c = (oc * oc).sum(axis=-1) - SHADOW_SPHERE[1] ** 2
+    a = (direction * direction).sum(axis=-1)
+    disc = b * b - a * c
+    root = np.where(disc >= 0.0, (-b - np.sqrt(np.maximum(disc, 0.0))) / a, np.inf)  # the nearer root
+    best = np.minimum(best, np.where(root > 0.0, root, np.inf))
+    return best
+
+
+def shadow_rig(width=1280, height=720):
+    """(visible, shadow): two bool height x width arrays, top row first.  visible: the pane y = PANE_Y (|x|, |z| <= PANE_HALF) is the first
+    thing under the pixel centre from SHADOW_CAMERA (60 degree vertical field of view, native: no jitter); shadow: the ray from that pane
+    point towards SHADOW_SUN meets a box or the sphere (the umbra of the sun centre: the engine's unfiltered ray)."""
+    camera, target = np.array(SHADOW_CAMERA), np.array(SHADOW_TARGET)
+    forward = (target - camera) / np.linalg.norm(target - camera)
+    right = np.cross(forward, np.array([0.0, 1.0, 0.0]))
+    right /= np.linalg.norm(right)
+    up = np.cross(right, forward)
+    i = np.arange(width, dtype=np.float64)
+    j = np.arange(height, dtype=np.float64)
+    sx = (2.0 * (i + 0.5) / width - 1.0) * TAN_HALF_FOV * width / height
+    sy = (1.0 - 2.0 * (j + 0.5) / height) * TAN_HALF_FOV
+    d = forward[None, None, :] + sx[None, :, None] * right[None, None, :] + sy[:, None, None] * up[None, None, :]
+    d /= np.linalg.norm(d, axis=-1, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t_pane = (PANE_Y - camera[1]) / d[..., 1]
+    point = camera + t_pane[..., None] * d
+    on_pane = (t_pane > 0.0) & (np.abs(point[..., 0]) <= PANE_HALF) & (np.abs(point[..., 2]) <= PANE_HALF)
+    t_caster = _first_hit(camera, d)
+    visible = on_pane & (t_caster > t_pane)
+    sun = np.array(SHADOW_SUN) / np.linalg.norm(SHADOW_SUN)
+    towards = np.broadcast_to(sun, point.shape)
+    shadow = on_pane & np.isfinite(_first_hit(point, towards))
+    return visible, shadow
+
+
+def dilate(mask, radius):
+    """True where any pixel of the (2 radius + 1)^2 window is True (the image border counts as False)."""
+    mask = np.asarray(mask, dtype=bool)
+    padded = np.pad(mask, radius, constant_values=False)
+    out = np.zeros_like(mask)
+    for dy in range(2 * radius + 1):
+        for dx in range(2 * radius + 1):
+            out |= padded[dy:dy + mask.shape[0], dx:dx + mask.shape[1]]
+    return out
+
+
+def lit2(candidate, reference, visible, shadow, thresholds):
+    """The LIT-2 numbers: roi = erode(visible) minus the 2-pixel band around the umbra boundary (decision 12): relative luminance error p99 and
+    max, the kept fraction roi / visible and `void`."""
+    ref = _reference()
+    visible, shadow = np.asarray(visible, dtype=bool), np.asarray(shadow, dtype=bool)
+    eroded = erode(visible)
+    band = dilate(visible & shadow, 2) & dilate(visible & ~shadow, 2)
+    roi = eroded & ~band
+    mask_pixels, roi_pixels = int(visible.sum()), int(roi.sum())
+    kept = roi_pixels / mask_pixels if mask_pixels else 0.0
+    void = bool(kept < thresholds["common"]["roi_min_fraction"])
+    band_pixels = int((band & eroded).sum())
+    if roi_pixels == 0:
+        return {"mask_pixels": mask_pixels, "band_pixels": band_pixels, "roi_pixels": roi_pixels, "kept_fraction": float(kept), "void": True,
+                "floor": 0.0, "p99": 0.0, "max": 0.0}
+    e, floor = ref.relative_error(candidate, reference, roi, thresholds["common"]["floor_fraction"])
+    return {"mask_pixels": mask_pixels, "band_pixels": band_pixels, "roi_pixels": roi_pixels, "kept_fraction": float(kept), "void": void,
+            "floor": float(floor), "p99": float(np.percentile(e, 99)), "max": float(e.max())}
+# end ticket 15a (brief 15a1)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("candidate")
     parser.add_argument("reference")
-    parser.add_argument("--rig", required=True, choices=["grid", "pane"])
+    parser.add_argument("--rig", required=True, choices=["grid", "pane", "shadow"])
     args = parser.parse_args(argv)
     ref = _reference()
     candidate, reference = ref.read_pfm(args.candidate), ref.read_pfm(args.reference)
@@ -119,6 +221,10 @@ def main(argv=None):
         print(f"f16_lit_compare: the captures differ in size ({candidate.shape} vs {reference.shape})", file=sys.stderr)
         return 2
     height, width = reference.shape[:2]
+    if args.rig == "shadow":  # ticket 15a (brief 15a1)
+        visible, shadow = shadow_rig(width, height)
+        print(json.dumps(lit2(candidate, reference, visible, shadow, ref.load_thresholds())))
+        return 0
     mask = grid_mask(width, height) if args.rig == "grid" else pane_mask(width, height)
     print(json.dumps(lit1(candidate, reference, mask, ref.load_thresholds())))
     return 0

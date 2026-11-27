@@ -29,6 +29,8 @@ constexpr std::array<std::array<float, 3>, 12> kLitHue{{{1.0f, 0.0f, 0.0f}, {1.0
                                                         {0.0f, 0.0f, 1.0f}, {0.5f, 0.0f, 1.0f}, {1.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.5f}}};
 // F16 ticket 14b: the lit variant rigs (bases outside the ten and the six lit rigs; mirrored by tools/f16_keys/14b.py).
 constexpr std::array<std::string_view, 4> kLitVariants{"lit-features-opaque", "lit-features-alpha1", "lit-textured-opaque", "lit-textured-alpha1"};
+// F16 ticket 15a: the lit-shadow rigs (bases outside the ten, the lit rigs and the variants; mirrored by tools/f16_keys/15a.py).
+constexpr std::array<std::string_view, 3> kLitShadow{"lit-shadow-opaque", "lit-shadow-alpha1", "lit-shadow-half"};
 // specular-grid-sun (material_validation.cpp:476-481): ior per column, metallic / specular factor / specular colour per row.
 constexpr std::array<float, 5> kFeatureIor{0.0f, 1.0f, 1.33f, 1.5f, 2.4f};
 constexpr std::array<float, 5> kFeatureMetallic{0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -97,6 +99,13 @@ std::string_view litStable(std::string_view base) {
     for (const std::string_view name : kLit)
         if (name == base) return name;
     for (const std::string_view name : kLitVariants) // F16 ticket 14b
+        if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 15a: the stable view of a lit-shadow rig name, empty when `base` is not one.
+std::string_view litShadowStable(std::string_view base) {
+    for (const std::string_view name : kLitShadow)
         if (name == base) return name;
     return {};
 }
@@ -180,6 +189,16 @@ Parsed parse(std::string_view scenario) {
             if (field == "bg=1" && litBase == "lit-grid-half") out.bg = true;
             else if (field == "tt-twin=1" && textured) out.ttTwin = true;
             else if (field == "tt-plain=1" && textured) out.ttPlain = true;
+            else return out;
+        }
+        out.ok = true;
+        return out;
+    }
+    if (const std::string_view shadowBase = litShadowStable(base); !shadowBase.empty()) {
+        // F16 ticket 15a: the lit-shadow rigs take `/bg=1` (lit-shadow-half only) and nothing else.
+        out.base = shadowBase;
+        if (slash != std::string_view::npos) {
+            if (scenario.substr(slash + 1) == "bg=1" && shadowBase == "lit-shadow-half") out.bg = true;
             else return out;
         }
         out.ok = true;
@@ -273,6 +292,7 @@ std::string_view stableBase(std::string_view base) {
     if (base == TransparencyValidation::PyramidRig) return TransparencyValidation::PyramidRig;
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
+    if (const std::string_view shadow = litShadowStable(base); !shadow.empty()) return shadow; // F16 ticket 15a
     if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
     if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
     if (base == TransparencyValidation::TinyQuad) return TransparencyValidation::TinyQuad;
@@ -429,6 +449,7 @@ bool TransparencyValidation::validScenario(std::string_view scenario) { return p
 std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
+std::span<const std::string_view> TransparencyValidation::litShadowScenarios() { return kLitShadow; }
 
 std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
     std::vector<u8> rgba(static_cast<size_t>(LitCheckerSide) * LitCheckerSide * 4u);
@@ -483,6 +504,11 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         if (p.base == "lit-limit-12") s.litLights = 12;
         if (p.base == "lit-limit-8ref") s.litLights = 8;
         if (p.base == "lit-limit-7ref") s.litLights = 7;
+    }
+    if (!litShadowStable(p.base).empty()) { // F16 ticket 15a
+        s.lit      = TransparencyScenarioSpec::Lit::Shadow;
+        s.litBlend = p.base != "lit-shadow-opaque";
+        s.litAlpha = p.base == "lit-shadow-half" ? 0.5f : 1.0f;
     }
     if (p.base == PartialRenderRig) { // F16 ticket 12
         s.partialRender = true;
@@ -828,6 +854,43 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             lit_.push_back(e);
         };
         const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        if (s.lit == TransparencyScenarioSpec::Lit::Shadow) {
+            // F16 ticket 15a: floor, pane (blended unless lit-shadow-opaque; none with /bg=1), a bar, a plate and a sphere (opaque casters), the sun.
+            auto litPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
+                const EntityID e = ecs.createEntity();
+                TransformComponent transform;
+                transform.position = position;
+                transform.rotation = rotation;
+                transform.scale = scale;
+                transform.updateMatrix();
+                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                MeshInstanceComponent mi;
+                mi.meshHandle = mesh;
+                mi.materialIndex = material;
+                mi.setVisible(true);
+                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+                mi.setStatic(true);
+                ecs.addComponent(e, MeshInstanceComponent(mi));
+                into.push_back(e);
+            };
+            const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+            const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
+            const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+            const MeshData sphereMesh = ProceduralMeshes::generateSphere(0.5f, MaterialValidation::SphereSlices, MaterialValidation::SphereStacks);
+            const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+            const u32 floorMaterial = addLitMaterial(scene, "lit-shadow-floor", glm::vec3(LitShadowFloorAlbedo), 1.0f, 0.0f, 1.0f, false);
+            const u32 paneMaterial = addLitMaterial(scene, "lit-shadow-pane", glm::vec3(LitShadowPaneAlbedo), s.litAlpha, 0.0f, LitShadowPaneRoughness, s.litBlend);
+            const u32 casterMaterial = addLitMaterial(scene, "lit-shadow-caster", glm::vec3(LitShadowCasterAlbedo), 1.0f, 0.0f, 1.0f, false);
+            litPlaced(mesh_, {0.0f, 0.0f, 0.0f}, up, {LitShadowFloorSide, LitShadowFloorSide, 1.0f}, floorMaterial, lit_);
+            if (!s.bg)
+                litPlaced(mesh_, {0.0f, LitShadowPaneY, 0.0f}, up, {LitShadowPaneSide, LitShadowPaneSide, 1.0f}, paneMaterial, s.litBlend ? blended_ : lit_);
+            litPlaced(cube, {-0.6f, 0.85f, 0.0f}, identity, {0.2f, 0.2f, 3.0f}, casterMaterial, lit_);
+            litPlaced(cube, {-1.4f, 0.76f, 0.8f}, identity, {1.0f, 0.02f, 1.0f}, casterMaterial, lit_);
+            litPlaced(sphere, {1.2f, 1.1f, 0.3f}, identity, glm::vec3(1.0f), casterMaterial, lit_);
+            litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(0.35f, 0.85f, 0.4f))), glm::vec3(1.0f),
+                     LitShadowSunIntensity, 10.0f, 0.0f, 0.7854f);
+            return;
+        }
         if (s.lit == TransparencyScenarioSpec::Lit::Grid) {
             if (!s.bg) {
                 const MeshData sphereMesh = ProceduralMeshes::generateSphere(MaterialValidation::SphereRadius, MaterialValidation::SphereSlices,
@@ -1081,6 +1144,8 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
 
 CameraSetup TransparencyValidation::getDefaultCamera() const {
     if (!spec(scenario_).activation.empty()) return {{0.0f, ActivationCameraY, ActivationCameraZ}, {0.0f, ActivationCameraY, 0.0f}, ActivationCameraZ, false}; // F16 ticket 22
+    if (spec(scenario_).lit == TransparencyScenarioSpec::Lit::Shadow)
+        return {{0.0f, LitShadowCameraY, LitShadowCameraZ}, {0.0f, LitShadowPaneY, 0.0f}, LitShadowCameraDistance, false}; // F16 ticket 15a
     if (const TransparencyScenarioSpec::Lit lit = spec(scenario_).lit; lit != TransparencyScenarioSpec::Lit::None) { // F16 ticket 14a
         if (lit == TransparencyScenarioSpec::Lit::Grid) return {{0.0f, LitGridCameraY, LitGridCameraZ}, {0.0f, LitGridCameraY, 0.0f}, LitGridCameraZ, false};
         return {{0.0f, LitPaneY, LitPaneCameraZ}, {0.0f, LitPaneY, 0.0f}, LitPaneCameraZ, false};

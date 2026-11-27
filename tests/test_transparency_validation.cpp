@@ -775,6 +775,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     for (const std::string_view name : ParticleValidation::scenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : TransparencyValidation::litScenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : TransparencyValidation::litVariantScenarios()) benchBases.insert(std::string(name));
+    for (const std::string_view name : TransparencyValidation::litShadowScenarios()) benchBases.insert(std::string(name));
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -788,7 +789,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 74); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them)
+    CHECK(withScene == 80); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -1172,4 +1173,186 @@ TEST_CASE("F16 14b1 R6: lit-textured carries the checker, the default normal and
     TransparencyValidation bench("lit-grid-alpha1");
     buildVariant(w, bench);
     CHECK(w.textures.uploads.size() == 4);
+}
+
+// --- F16 15a1: the lit-shadow rigs of ticket 15a (numbers typed from the brief and the ticket) -----------------------------------------
+namespace {
+struct ShadowRow {
+    const char* name;
+    bool blend;
+    float alpha;
+};
+constexpr ShadowRow kShadowRows[3] = {
+    {"lit-shadow-opaque", false, 1.0f},
+    {"lit-shadow-alpha1", true, 1.0f},
+    {"lit-shadow-half", true, 0.5f},
+};
+
+// The world position of `p` projected onto the plane y = paneY along `towardSun` (p - L (p.y - paneY) / L.y), in double precision.
+std::array<double, 3> projectOntoPane(std::array<double, 3> p, std::array<double, 3> towardSun, double paneY) {
+    const double k = (p[1] - paneY) / towardSun[1];
+    return {p[0] - towardSun[0] * k, paneY, p[2] - towardSun[2] * k};
+}
+} // namespace
+
+TEST_CASE("F16 15a1 R1: the lit-shadow rigs are bench scenes outside the ten OIT names and the lit rigs") {
+    const auto shadow = TransparencyValidation::litShadowScenarios();
+    REQUIRE(shadow.size() == 3);
+    const auto ten = TransparencyValidation::scenarios();
+    const auto lit = TransparencyValidation::litScenarios();
+    for (size_t i = 0; i < 3; ++i) {
+        CAPTURE(kShadowRows[i].name);
+        CHECK(shadow[i] == kShadowRows[i].name);
+        CHECK(TransparencyValidation::validScenario(kShadowRows[i].name));
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(kShadowRows[i].name);
+        CHECK(s.base == kShadowRows[i].name);
+        CHECK(s.lit == TransparencyScenarioSpec::Lit::Shadow);
+        CHECK(s.litBlend == kShadowRows[i].blend);
+        CHECK(s.litAlpha == kShadowRows[i].alpha);
+        CHECK(s.environment == 0.0f);
+        CHECK(std::find(ten.begin(), ten.end(), shadow[i]) == ten.end());
+        CHECK(std::find(lit.begin(), lit.end(), shadow[i]) == lit.end());
+    }
+    CHECK(TransparencyValidation::validScenario("lit-shadow-half/bg=1"));
+    CHECK(TransparencyValidation::spec("lit-shadow-half/bg=1").base == "lit-shadow-half");
+    CHECK(TransparencyValidation::spec("lit-shadow-half/bg=1").bg);
+    for (const char* bad : {"lit-shadow-alpha1/bg=1", "lit-shadow-opaque/light=1", "lit-shadow-half/bg=2", "lit-shadow", "lit-shadow-half/bg=1/bg=1"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(TransparencyValidation::validScenario(bad));
+    }
+    // Control: the clause displaces neither the lit rigs nor the ten.
+    CHECK(TransparencyValidation::spec("lit-grid-half").base == "lit-grid-half");
+    CHECK(TransparencyValidation::spec("oit-backdrop").base == "oit-backdrop");
+}
+
+TEST_CASE("F16 15a1 R2: lit-shadow builds the floor, the pane, three opaque casters, the sun and the camera") {
+    for (const char* name : {"lit-shadow-opaque", "lit-shadow-alpha1", "lit-shadow-half"}) {
+        CAPTURE(name);
+        const bool blended = std::string_view(name) != "lit-shadow-opaque";
+        World w;
+        TransparencyValidation bench(name);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 5);
+        CHECK(bench.blended().size() == (blended ? 1u : 0u));
+        const EntityID pane = instanceAt(w, {0.0f, 0.5f, 0.0f});
+        REQUIRE(pane != INVALID_ENTITY);
+        const u32 paneIndex = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(pane).materialIndex;
+        CHECK(paneIndex == libraryIndex(w.scene, "lit-shadow-pane"));
+        const GPUMaterial& p = w.scene.materials()[paneIndex];
+        CHECK(p.baseColor[0] == 0.8f);
+        CHECK(p.baseColor[1] == 0.8f);
+        CHECK(p.baseColor[2] == 0.8f);
+        CHECK(p.roughness == 0.6f);
+        CHECK(p.metallic == 0.0f);
+        CHECK((p.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0);
+        CHECK(((p.flags & MATERIAL_FLAG_BLEND) != 0) == blended);
+        CHECK(p.baseColor[3] == (std::string_view(name) == "lit-shadow-half" ? 0.5f : 1.0f));
+        const EntityID floor = instanceAt(w, {0.0f, 0.0f, 0.0f});
+        REQUIRE(floor != INVALID_ENTITY);
+        const u32 floorIndex = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(floor).materialIndex;
+        CHECK(floorIndex == libraryIndex(w.scene, "lit-shadow-floor"));
+        const GPUMaterial& f = w.scene.materials()[floorIndex];
+        CHECK(f.baseColor[0] == 0.5f);
+        CHECK(f.roughness == 1.0f);
+        CHECK((f.flags & MATERIAL_FLAG_BLEND) == 0);
+        for (const glm::vec3 at : {glm::vec3(-0.6f, 0.85f, 0.0f), glm::vec3(-1.4f, 0.76f, 0.8f), glm::vec3(1.2f, 1.1f, 0.3f)}) {
+            const EntityID caster = instanceAt(w, at);
+            REQUIRE(caster != INVALID_ENTITY);
+            const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(caster).materialIndex;
+            CHECK(index == libraryIndex(w.scene, "lit-shadow-caster"));
+            const GPUMaterial& c = w.scene.materials()[index];
+            CHECK(c.baseColor[0] == 0.3f);
+            CHECK((c.flags & MATERIAL_FLAG_BLEND) == 0);
+        }
+        for (const EntityID e : {floor, pane}) {
+            const glm::vec3 normal = std::as_const(w.ecs).getComponent<TransformComponent>(e).rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            CHECK(std::abs(normal.x) < 1e-6f);
+            CHECK(std::abs(normal.y - 1.0f) < 1e-6f);
+            CHECK(std::abs(normal.z) < 1e-6f);
+        }
+        const std::vector<GPULight> lights = litLights(w);
+        REQUIRE(lights.size() == 1);
+        CHECK(lights[0].type == 0);
+        CHECK(lights[0].intensity == 3.0f);
+        const glm::vec3 expected = -glm::normalize(glm::vec3(0.35f, 0.85f, 0.4f));
+        for (int c = 0; c < 3; ++c) CHECK(std::abs(lights[0].direction[c] - expected[c]) < 1e-6f);
+        const CameraSetup camera = bench.getDefaultCamera();
+        CHECK(camera.position == glm::vec3(0.0f, 3.2f, 4.2f));
+        CHECK(camera.target == glm::vec3(0.0f, 0.5f, 0.0f));
+        CHECK(camera.distance == 4.993f);
+    }
+    // Control: the /bg=1 twin has no pane.
+    World w;
+    TransparencyValidation bench("lit-shadow-half/bg=1");
+    bench.setup(w.ecs, w.scene, w.textures);
+    w.store.sync(w.ecs, w.scene);
+    CHECK(instanceCount(w) == 4);
+    CHECK(bench.blended().empty());
+    CHECK(instanceAt(w, {0.0f, 0.5f, 0.0f}) == INVALID_ENTITY);
+    CHECK(litLights(w).size() == 1);
+}
+
+TEST_CASE("F16 15a1 R3: the pane shadows of the three casters (ticket geometry)") {
+    World w;
+    TransparencyValidation bench("lit-shadow-alpha1");
+    bench.setup(w.ecs, w.scene, w.textures);
+    const std::vector<GPULight> lights = litLights(w);
+    REQUIRE(lights.size() == 1);
+    // L = minus the sun record's direction (the direction towards the sun).
+    const std::array<double, 3> L{-double(lights[0].direction[0]), -double(lights[0].direction[1]), -double(lights[0].direction[2])};
+    const EntityID pane = instanceAt(w, {0.0f, 0.5f, 0.0f});
+    REQUIRE(pane != INVALID_ENTITY);
+    const double paneY = double(std::as_const(w.ecs).getComponent<TransformComponent>(pane).position.y);
+    // The bar's centre line end points, the plate's centre, the sphere's centre.
+    const std::array<double, 3> bar0 = projectOntoPane({-0.6, 0.85, -1.5}, L, paneY);
+    const std::array<double, 3> bar1 = projectOntoPane({-0.6, 0.85, 1.5}, L, paneY);
+    CHECK(std::abs(bar0[0] - (-0.744)) < 0.002);
+    CHECK(std::abs(bar0[2] - (-1.665)) < 0.002);
+    CHECK(std::abs(bar1[0] - (-0.744)) < 0.002);
+    CHECK(std::abs(bar1[2] - 1.335) < 0.002);
+    const std::array<double, 3> plate = projectOntoPane({-1.4, 0.76, 0.8}, L, paneY);
+    CHECK(std::abs(plate[0] - (-1.507)) < 0.002);
+    CHECK(std::abs(plate[1] - 0.5) < 0.002);
+    CHECK(std::abs(plate[2] - 0.678) < 0.002);
+    const std::array<double, 3> sphere = projectOntoPane({1.2, 1.1, 0.3}, L, paneY);
+    CHECK(std::abs(sphere[0] - 0.953) < 0.002);
+    CHECK(std::abs(sphere[2] - 0.018) < 0.002);
+    // The umbra extents: the projections of the built casters' eight box corners (position +- scale / 2).
+    auto extents = [&](glm::vec3 at) {
+        const EntityID e = instanceAt(w, at);
+        REQUIRE(e != INVALID_ENTITY);
+        const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
+        std::array<double, 4> box{1e9, -1e9, 1e9, -1e9}; // x min, x max, z min, z max
+        for (int corner = 0; corner < 8; ++corner) {
+            const std::array<double, 3> p{double(t.position.x) + ((corner & 1) ? 0.5 : -0.5) * double(t.scale.x),
+                                          double(t.position.y) + ((corner & 2) ? 0.5 : -0.5) * double(t.scale.y),
+                                          double(t.position.z) + ((corner & 4) ? 0.5 : -0.5) * double(t.scale.z)};
+            const std::array<double, 3> q = projectOntoPane(p, L, paneY);
+            box[0] = std::min(box[0], q[0]);
+            box[1] = std::max(box[1], q[0]);
+            box[2] = std::min(box[2], q[2]);
+            box[3] = std::max(box[3], q[2]);
+        }
+        return box;
+    };
+    const std::array<double, 4> barBox = extents({-0.6f, 0.85f, 0.0f});
+    CHECK(std::abs(barBox[0] - (-0.885)) < 0.002);
+    CHECK(std::abs(barBox[1] - (-0.603)) < 0.002);
+    CHECK(std::abs(barBox[2] - (-1.712)) < 0.002);
+    CHECK(std::abs(barBox[3] - 1.382) < 0.002);
+    const std::array<double, 4> plateBox = extents({-1.4f, 0.76f, 0.8f});
+    CHECK(std::abs(plateBox[0] - (-2.011)) < 0.002);
+    CHECK(std::abs(plateBox[1] - (-1.003)) < 0.002);
+    CHECK(std::abs(plateBox[2] - 0.173) < 0.002);
+    CHECK(std::abs(plateBox[3] - 1.182) < 0.002);
+    // TOLERANCE CHECK (not a control of code under test): a sun with its x and z components swapped moves the plate's centre by more than
+    // 0.01 in x, so the 0.002 tolerance separates the rig's sun from a mirrored one.
+    const std::array<double, 3> mirrored = projectOntoPane({-1.4, 0.76, 0.8}, {L[2], L[1], L[0]}, paneY);
+    CHECK(std::abs(mirrored[0] - (-1.507)) > 0.01);
+    // Control of code under test: the /bg=1 bench has no pane to read the height from.
+    World w2;
+    TransparencyValidation noPane("lit-shadow-half/bg=1");
+    noPane.setup(w2.ecs, w2.scene, w2.textures);
+    CHECK(instanceAt(w2, {0.0f, 0.5f, 0.0f}) == INVALID_ENTITY);
 }
