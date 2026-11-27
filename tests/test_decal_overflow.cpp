@@ -75,6 +75,14 @@ pipe::PipelineDesc fallbackShape(bool lighting, u32 sss) {
     return d;
 }
 
+// The decorated descriptor, typed by the caller: the shape with the typed stages and the typed constants appended.
+pipe::PipelineDesc typedDecorated(pipe::PipelineDesc shape, const char* vertex, const char* fragment, const std::vector<pipe::FunctionConstant>& extra) {
+    shape.functions[0] = vertex;
+    shape.functions[1] = fragment;
+    for (const pipe::FunctionConstant& c : extra) shape.constant(c.index, c.type, c.bits);
+    return shape;
+}
+
 // The shape of DirectLightingPasses::receiverDesc.
 pipe::PipelineDesc receiverShape(const char* fragment) {
     pipe::PipelineDesc d;
@@ -169,6 +177,116 @@ TEST_CASE("F16 38c O1: withDecals still throws for everything that is not an ind
     CHECK_THROWS_AS((void)pipe::forward::withDecals(computeDesc("forward_surface_fs")), std::logic_error);
 }
 
+// ---- O2: the served fallback -------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// The module globals are process-wide: set in the constructor, the defaults (false / true) back in the destructor.
+struct ModuleGuard {
+    ModuleGuard(bool exactAll, bool exactModule) {
+        pipe::forward::setExactModuleAllScenes(exactAll);
+        pipe::forward::setExactMaterialModule(exactModule);
+    }
+    ModuleGuard(const ModuleGuard&) = delete;
+    ModuleGuard& operator=(const ModuleGuard&) = delete;
+    ~ModuleGuard() {
+        pipe::forward::setExactModuleAllScenes(false);
+        pipe::forward::setExactMaterialModule(true);
+    }
+};
+
+// The expected constants of a served fallback, typed from the ticket: 23 = sss, 22 = lobes, 26, 27, 29 in that order.
+std::vector<pipe::FunctionConstant> expectedFallbackConstants(u32 sss, u32 mask) {
+    std::vector<pipe::FunctionConstant> out;
+    if (sss != 0u) out.push_back(uintConstant(23, sss));
+    if ((mask & MATERIAL_FEATURES_ALL) != 0u) out.push_back(uintConstant(22, mask & MATERIAL_FEATURES_ALL));
+    if ((mask & kTT) != 0u) out.push_back(uintConstant(26, 1u));
+    if ((mask & kVC) != 0u) out.push_back(uintConstant(27, 1u));
+    out.push_back(uintConstant(29, 1u));
+    return out;
+}
+
+void checkServedFallback(bool lighting, u32 sss, u32 mask) {
+    const pipe::PipelineDesc shape = fallbackShape(lighting, sss);
+    const pipe::PipelineDesc d = pipe::forward::servedDesc(shape, mask | kDecals);
+    const bool vc = (mask & kVC) != 0u;
+    CHECK(sameDesc(d, pipe::forward::withDecals(pipe::forward::servedDesc(shape, mask))));
+    CHECK(d.functions[0] == decalName("forward_surface_vs", vc));
+    CHECK(d.functions[1] == decalName(lighting ? "forward_surface_lit_fs" : "forward_surface_fs", vc));
+    CHECK(constantsOf(d) == expectedFallbackConstants(sss, mask));
+    CHECK(d.label == shape.label);
+    CHECK(d.color == shape.color);
+    CHECK(d.colorCount == shape.colorCount);
+    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(d);
+    if (!twin.has_value()) {
+        FAIL("no skip twin for a served decorated fallback");
+        return;
+    }
+    CHECK(twin->constantCount <= pipe::MAX_FUNCTION_CONSTANTS);
+    CHECK(twin->constants[twin->constantCount - 1u] == uintConstant(28, TRANSPARENT_LIST_BITS));
+    CHECK(twin->functions[0] == suffixed("phx_decal::forward_surface_tskip_vs", vc));
+}
+
+} // namespace
+
+TEST_CASE("F16 38c O2: the served overflow fallback is the F15 composition plus DECALS, both stages in the decal module") {
+    const ModuleGuard guard(false, true);
+    const std::array<u32, 8> masks = {0u, 2u, MATERIAL_FEATURES_ALL, kTT, kVC, kTT | kVC, 2u | kVC, MATERIAL_FEATURES_ALL | kTT | kVC};
+    for (const bool lighting : {false, true}) {
+        for (const u32 sss : {0u, 1u, 2u}) {
+            for (const u32 mask : masks) {
+                CAPTURE(lighting);
+                CAPTURE(sss);
+                CAPTURE(mask);
+                checkServedFallback(lighting, sss, mask);
+            }
+        }
+    }
+    // Typed descriptors (i) and (ii) of O4.
+    const pipe::PipelineDesc lit = typedDecorated(fallbackShape(true, 0), "phx_decal::forward_surface_vs", "phx_decal::forward_surface_lit_fs", {uintConstant(29, 1u)});
+    CHECK(sameDesc(pipe::forward::servedDesc(fallbackShape(true, 0), kDecals), lit));
+    const pipe::PipelineDesc litVc = typedDecorated(fallbackShape(true, 0), "phx_decal::forward_surface_vs_vc", "phx_decal::forward_surface_lit_fs_vc",
+                                                    {uintConstant(27, 1u), uintConstant(29, 1u)});
+    CHECK(sameDesc(pipe::forward::servedDesc(fallbackShape(true, 0), kVC | kDecals), litVc));
+}
+
+TEST_CASE("F16 38c O2: the fallback stages are the same under the exact-all guard and under the fast guard") {
+    const std::array<bool, 2> exactAll = {true, false};
+    for (const bool all : exactAll) {
+        const ModuleGuard guard(all, !all);
+        CAPTURE(all);
+        const pipe::PipelineDesc d = pipe::forward::servedDesc(fallbackShape(true, 0), MATERIAL_FEATURES_ALL | kDecals);
+        CHECK(d.functions[0] == "phx_decal::forward_surface_vs");
+        CHECK(d.functions[1] == "phx_decal::forward_surface_lit_fs");
+    }
+}
+
+TEST_CASE("F16 38c O2: the ticket's table of the overflow fallbacks") {
+    const ModuleGuard guard(false, true);
+    struct Row {
+        const char* rig;
+        bool lighting;
+        u32 mask;
+        const char* vertex;
+        const char* fragment;
+        std::vector<pipe::FunctionConstant> constants;
+    };
+    const std::vector<Row> rows = {
+        {"decal-footprint-unlit", false, kDecals, "phx_decal::forward_surface_vs", "phx_decal::forward_surface_fs", {uintConstant(29, 1u)}},
+        {"decal-footprint", true, kDecals, "phx_decal::forward_surface_vs", "phx_decal::forward_surface_lit_fs", {uintConstant(29, 1u)}},
+        {"decal-footprint-vc", true, kVC | kDecals, "phx_decal::forward_surface_vs_vc", "phx_decal::forward_surface_lit_fs_vc",
+         {uintConstant(27, 1u), uintConstant(29, 1u)}},
+        {"decal-features-restir", true, 2u | kDecals, "phx_decal::forward_surface_vs", "phx_decal::forward_surface_lit_fs",
+         {uintConstant(22, 2u), uintConstant(29, 1u)}}};
+    for (const Row& row : rows) {
+        CAPTURE(row.rig);
+        const pipe::PipelineDesc d = pipe::forward::servedDesc(fallbackShape(row.lighting, 0), row.mask);
+        CHECK(d.functions[0] == row.vertex);
+        CHECK(d.functions[1] == row.fragment);
+        CHECK(constantsOf(d) == row.constants);
+    }
+}
+
 // ---- O3: the receiver fragment -----------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 38c O3: receiverFragment picks forward_di_receiver_fs for the decal-only mask and the F15 guide receiver otherwise") {
@@ -220,14 +338,6 @@ TEST_CASE("F16 38c O3: receiverFragment picks forward_di_receiver_fs for the dec
 // ---- O4: the skip twin of a decorated pipeline -------------------------------------------------------------------------------------
 
 namespace {
-
-// The decorated descriptor, typed by the caller: the shape with the typed stages and the typed constants appended.
-pipe::PipelineDesc typedDecorated(pipe::PipelineDesc shape, const char* vertex, const char* fragment, const std::vector<pipe::FunctionConstant>& extra) {
-    shape.functions[0] = vertex;
-    shape.functions[1] = fragment;
-    for (const pipe::FunctionConstant& c : extra) shape.constant(c.index, c.type, c.bits);
-    return shape;
-}
 
 void expectSkipTwin(const pipe::PipelineDesc& decorated, const char* twinVertex) {
     const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(decorated);
