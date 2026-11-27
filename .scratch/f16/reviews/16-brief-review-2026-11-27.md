@@ -27,3 +27,5 @@ Also at application time: re-anchor 16 on 15a's MERGED code (its bindSunRaySlots
 Clean per reviewer: departures R3/R6/R10/R12; RB2-RB10; bindings and metal-cpp citations; producers and ordering; cross-frame hazards;
 texture() bounds; GI modes; Apple9; lifetime; identity; pins vs the four identical edits; probe compile; P1-P4 / G1 / G2 typed values;
 RB5 masks 3076 / 1680 / 1680, roi 3032 / 1534 / 1534; launcher; validator; gate controls; Common rules.
+
+ADDENDUM 2026-11-27 (after the 15b review): TRIO RULE applies to 16 — merge order 15a -> 15b -> 16; 16 re-anchors on 15b (CSM module added to S4, 16-SHADER-FILES, 16-INCLUDERS (four includers), 16-BASE-AIR, 16 P1; GI block in both CSM bodies); 16 P2 pins sibling statements in order, never by adjacency to bindSunRaySlots / prepareSunRay (see 15b-brief-review-2026-11-27.md).
