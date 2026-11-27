@@ -603,7 +603,7 @@ std::vector<std::string> activationCommand(const std::vector<std::string>& extra
     std::vector<std::string> a = {"--scene", "procedural", "--bench", "2", "--material-scenario", "decal-toggle", "--material-toggle-every", "150",
                                   "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir",
                                   "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--resolution", "1920x1080",
-                                  "--frames", "600", "--warmup", "120", "--no-vsync", "--no-ui", "--frame-trace"};
+                                  "--frames", "600", "--warmup", "120", "--no-vsync", "--no-ui", "--frame-trace", "out/activation-trace.csv"};
     a.insert(a.end(), extra.begin(), extra.end());
     return a;
 }
