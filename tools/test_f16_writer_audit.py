@@ -206,6 +206,23 @@ class AuditTest(unittest.TestCase):
         out = self.audit()
         self.assertIn("remote-refs", self.items(out))
 
+    def test_packing_local_refs_passes(self):
+        # git's automatic pack-refs rewrites packed-refs when it packs local branches: not a push or fetch (W9-R3)
+        git(self.main, "branch", "-q", "packed-local", self.base)
+        git(self.main, "pack-refs", "--all")
+        self.assertEqual(self.items(self.audit()), [])
+
+    def test_changed_packed_remote_line_fails(self):
+        git(self.main, "pack-refs", "--all")
+        packed = os.path.join(self.main, ".git", "packed-refs")
+        with open(packed) as f:
+            text = f.read()
+        self.assertIn(" refs/remotes/origin/main\n", text)
+        lines = [ln for ln in text.splitlines(True) if ln.endswith(" refs/remotes/origin/main\n")]
+        with open(packed, "w") as f:                          # a remote line rewritten in place (what a push does)
+            f.write(text.replace(lines[0], "0" * 40 + " refs/remotes/origin/main\n"))
+        self.assertIn("remote-refs", self.items(self.audit()))
+
     def test_remote_reflog_change_fails(self):
         logs = os.path.join(self.main, ".git", "logs", "refs", "remotes", "origin", "main")
         self.assertTrue(os.path.exists(logs), "fetch created a reflog")

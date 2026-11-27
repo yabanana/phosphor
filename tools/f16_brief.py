@@ -129,7 +129,20 @@ def validate(brief):
             raise BriefError(f'{where}.control.expect_exit must be a non-zero integer')
         if 'expect_regex' in control:
             re.compile(control['expect_regex'])
+        _no_zsh_modifier(gate['cmd'], f'{where}.cmd')
+        _no_zsh_modifier(control['cmd'], f'{where}.control.cmd')
     return brief
+
+
+# zsh applies history modifiers to an UNBRACED parameter: `$1:tools/x` expands as `${1:t}ools/x` (brief 25c, residue W9-R3).
+ZSH_MODIFIER = re.compile(r'(?<!\\)\$(\d|[A-Za-z_][A-Za-z0-9_]*):[A-Za-z&]')
+
+
+def _no_zsh_modifier(cmd, where):
+    for arg in cmd:
+        m = ZSH_MODIFIER.search(arg)
+        if m:
+            raise BriefError(f'{where}: {m.group(0)!r} is a zsh modifier on an unbraced parameter; write ${{{m.group(1)}}}:')
 
 
 def parse_text(text):
@@ -160,6 +173,8 @@ def self_test():
             'tests': ['t'], 'gates': [{'id': 'G-1', 'cmd': ['true'], 'expect_exit': 0, 'control': {'cmd': ['false'], 'expect': 'fail', 'expect_exit': 1}}]}
     wrap = lambda obj: f'# Brief\n\ntext\n\n```json f16-brief\n{json.dumps(obj)}\n```\n'
     assert parse_text(wrap(good))['ticket'] == '06'
+    braced = {**good, 'gates': [{**good['gates'][0], 'cmd': ['zsh', '-c', 'git show ${1}:tools/a.py; PATH=$PATH:/bin; echo \\$1:t']}]}
+    assert parse_text(wrap(braced))['ticket'] == '06'
     bad_cases = {
         'no block': '# Brief\n',
         'two blocks': wrap(good) + wrap(good),
@@ -177,6 +192,9 @@ def self_test():
         'gpu red without reason': wrap({**good, 'red': {'kind': 'gpu'}}),
         'test change without reason': wrap({**good, 'allow_test_change': [{'file': 'tests/a.cpp', 'lines': '1-2', 'reason': ''}]}),
         'bad weight': wrap({**good, 'gates': [{**good['gates'][0], 'weight': 3}]}),
+        'zsh modifier in a gate': wrap({**good, 'gates': [{**good['gates'][0], 'cmd': ['zsh', '-c', 'git show $1:tools/a.py']}]}),
+        'zsh modifier in a control': wrap({**good, 'gates': [{**good['gates'][0], 'control': {
+            'cmd': ['zsh', '-c', 'echo $base:h'], 'expect': 'fail', 'expect_exit': 1}}]}),
     }
     for name, text in bad_cases.items():
         try:

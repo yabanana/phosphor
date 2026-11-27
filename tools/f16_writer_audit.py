@@ -102,9 +102,10 @@ def remote_state(paths):
                 fp = os.path.join(root, fn)
                 with open(fp, "rb") as f:
                     logs[os.path.relpath(fp, base)] = hashlib.sha256(f.read()).hexdigest()
-        packed = os.path.join(cd, "packed-refs")
-        state[cd] = {"refs": sorted(refs), "reflogs": logs,
-                     "packed_refs": file_digest(packed) if os.path.exists(packed) else None}
+        # No digest of packed-refs: git's automatic pack-refs rewrites it (packing local branches, or moving a loose
+        # remote ref into it with the same value) without any push or fetch (residue W9-R3). for-each-ref above already
+        # resolves every remote-tracking ref, loose or packed, so a moved remote ref is still caught.
+        state[cd] = {"refs": sorted(refs), "reflogs": logs}
     return state
 
 
@@ -218,7 +219,7 @@ def check(snap, brief_base, watch_log, lock_log, ips_dir, set_path):
         if "error" in a or "error" in b:
             fail("remote-refs", "%s: cannot inspect (%s)" % (repo, a.get("error") or b.get("error")))
             continue
-        if b.get("refs") != a.get("refs") or b.get("packed_refs") != a.get("packed_refs"):
+        if b.get("refs") != a.get("refs"):
             fail("remote-refs", "%s: remote-tracking refs changed (before %s, after %s)" % (
                 repo, b.get("refs"), a.get("refs")))
         if b.get("reflogs") != a.get("reflogs"):
