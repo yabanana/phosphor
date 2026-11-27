@@ -672,6 +672,10 @@ bool orderKernelsOk(const std::string& code, const std::string& raw) {
     const std::string writeBody  = kernelBody(code, "transparent_order_write");
     if (prefixBody.empty() || writeBody.empty()) return false;
     const std::string tail = "tCounters->candidates=tCount;}}";
+    const std::string countersNeedle =
+        "tCounters->trianglesDrawn=drawn[0];tCounters->trianglesCapped=transparentTrianglesCapped(triangleTotal,drawn[0]);"
+        "tCounters->instancesCapped=firstAdmitted;if(gate[0]==0u){constuinttCount=carry[0];"
+        "tRange[0]=GPUMeshletDrawRange{0u,tCount,TRANSPARENT_RANGE_CLASS,MESHLET_PHASE_A};";
     const std::vector<std::string> needles = {
         "threadgroupuintfirst[1];threadgroupuintdrawn[1];",
         "if(tid==0u){carry[0]=0u;first[0]=n;drawn[0]=0u;}",
@@ -683,9 +687,7 @@ bool orderKernelsOk(const std::string& code, const std::string& raw) {
         "if(tid==0u)carry[0]=transparentTriangleAdd(carry[0],chunk[0]);",
         "constuintfirstAdmitted=first[0];constuinttriangleTotal=carry[0];",
         "constuintw=i>=firstAdmitted?v:0u;constuintexcl=simd_prefix_exclusive_sum(w);if(lane==31u)part[sg]=excl+w;",
-        "tCounters->trianglesDrawn=drawn[0];tCounters->trianglesCapped=transparentTrianglesCapped(triangleTotal,drawn[0]);"
-        "tCounters->instancesCapped=firstAdmitted;if(gate[0]==0u){constuinttCount=carry[0];"
-        "tRange[0]=GPUMeshletDrawRange{0u,tCount,TRANSPARENT_RANGE_CLASS,MESHLET_PHASE_A};",
+        countersNeedle,
         tail};
     if (!inOrderOnce(prefixBody, needles)) return false;
     if (!endsWith(prefixBody, tail)) return false;
