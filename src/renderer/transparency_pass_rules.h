@@ -77,6 +77,19 @@ inline constexpr u32 TRANSPARENCY_UNLIT_PIPELINE = TRANSPARENCY_BASE_PIPELINES;
     return d;
 }
 
+/// F16 ticket 13b: index of the indexed transparent draw's pipeline in the request list, right after 09b's unlit mesh one.
+inline constexpr u32 TRANSPARENCY_INDEXED_PIPELINE = TRANSPARENCY_UNLIT_PIPELINE + 1;
+
+/// F16 ticket 13b (inert stub at the red commit; step 2 writes the descriptor).
+[[nodiscard]] inline pipe::PipelineDesc transparencyIndexedDesc() {
+    return pipe::PipelineDesc{};
+}
+
+/// F16 ticket 13b (inert stub at the red commit; step 2 writes the rule).
+[[nodiscard]] inline bool transparencyIndexedOverflowAllowed(bool, bool, bool) {
+    return true;
+}
+
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).
 [[nodiscard]] inline std::vector<pipe::PipelineDesc> transparencyRequestList() {
     return {transparencyClearRowsDesc(), transparencyResolveDesc(), transparencyCompositeDesc(), transparencyUnlitMeshDesc()};
@@ -226,6 +239,10 @@ struct TransparencyDrawRefs {
     /// F16 ticket 10: the frame slot's counter buffer (importTransparencyCounters), written by the resolve at StageFragment;
     /// invalid declares nothing.
     rg::BufferRef counters;
+    /// F16 ticket 13b: SceneRenderer::frameListsRef() ("Scene frame lists": the F5 ICB, its arguments and the visible list,
+    /// written by "Draw build"), read by the indexed draw as IndirectArgs at StageVertex (the F5 rule, spike S5); with it the
+    /// scene data is also read at StageVertex.  Invalid declares nothing.
+    rg::BufferRef sceneLists;
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),

@@ -406,14 +406,14 @@ pipe::PipelineDesc twinOrFail(const pipe::PipelineDesc& base) {
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 13a S1: the staging rule keeps product overflow frames opaque until 13b") {
+TEST_CASE("F16 13a S1: since ticket 13b the overflow skip runs whenever the list ran, on product and self-check runs") {
     struct Row {
         bool listRan;
         u32 meshlets;
         bool expected;
     };
     const std::array<Row, 6> rows = {Row{false, 0, false}, Row{false, 1, false}, Row{false, 1000, false},
-                                     Row{true, 0, false},  Row{true, 1, true},   Row{true, 1000, true}};
+                                     Row{true, 0, true},   Row{true, 1, true},   Row{true, 1000, true}};
     for (const Row& row : rows) {
         CAPTURE(row.listRan);
         CAPTURE(row.meshlets);
@@ -425,11 +425,11 @@ TEST_CASE("F16 13a S1: the staging rule keeps product overflow frames opaque unt
     f.blendMaterials     = 1;
     f.heldBlendMaterials = 0;
     f.blendedInstances   = 1;
-    // Through 08's real rules: a self-check run skips, a product run does not.
+    // Through 08's real rules (08's and 13a's operands deleted): self-check and product runs skip alike.
     CHECK(overflowSkipRuns(transparentListRuns(f, 1), 1));
-    CHECK_FALSE(overflowSkipRuns(transparentListRuns(f, 0), 0));
-    // After 09b deletes 08's operand the list runs on product frames: this ticket's operand is what keeps the overflow opaque.
-    CHECK_FALSE(overflowSkipRuns(transparentListWanted(f), 0));
+    CHECK(overflowSkipRuns(transparentListRuns(f, 0), 0));
+    // Ticket 13b deleted 13a's operand: product overflow frames skip (the Transparency pass draws them indexed).
+    CHECK(overflowSkipRuns(transparentListWanted(f), 0));
     CHECK(overflowSkipRuns(transparentListWanted(f), 1));
     // No blended instance: nothing to skip.
     f.blendedInstances = 0;
