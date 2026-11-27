@@ -777,6 +777,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     for (const std::string_view name : TransparencyValidation::litVariantScenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : TransparencyValidation::litShadowScenarios()) benchBases.insert(std::string(name));
     benchBases.insert(std::string(TransparencyValidation::PartialRenderRig)); // F16 ticket 12 (brief 12b): the partial-render rig, not one of the ten names
+    for (const std::string_view name : TransparencyValidation::rasterScenarios()) benchBases.insert(std::string(name));
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -790,7 +791,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 86); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture)
+    CHECK(withScene == 114); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -1356,4 +1357,353 @@ TEST_CASE("F16 15a1 R3: the pane shadows of the three casters (ticket geometry)"
     TransparencyValidation noPane("lit-shadow-half/bg=1");
     noPane.setup(w2.ecs, w2.scene, w2.textures);
     CHECK(instanceAt(w2, {0.0f, 0.5f, 0.0f}) == INVALID_ENTITY);
+}
+
+// --- F16 25b: the raster-transport rigs of ticket 25b (numbers typed from the brief and the ticket) ----------------------------------
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+namespace {
+struct RasPane {
+    const char* name;
+    glm::vec3 position, scale, base;
+    float alpha, roughness, transmission, ior;
+    bool blend;
+};
+constexpr std::array<const char*, 4> kRasNames{"ras-thin-smooth", "ras-thin-rough", "ras-blended-pane", "ras-budget-pane"};
+// The ticket's tables, typed again (tint = (0.9, 0.55, 0.25)).
+constexpr std::array<RasPane, 4> kRasSmooth{{
+    {"ras-p0", {-0.65f, 1.65f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 1.0f, 0.0f, 1.0f, 1.5f, false},
+    {"ras-p1", {0.65f, 1.65f, 0.0f}, {1.0f, 1.0f, 1.0f}, {0.9f, 0.55f, 0.25f}, 1.0f, 0.0f, 1.0f, 1.5f, false},
+    {"ras-p2", {-0.65f, 0.35f, 0.0f}, {1.0f, 1.0f, 1.0f}, {0.9f, 0.55f, 0.25f}, 1.0f, 0.0f, 0.5f, 1.5f, false},
+    {"ras-p3", {0.65f, 0.35f, 0.0f}, {1.0f, 1.0f, 1.0f}, {0.9f, 0.55f, 0.25f}, 1.0f, 0.0f, 1.0f, 1.33f, false},
+}};
+constexpr std::array<RasPane, 4> kRasRough{{
+    {"ras-p0", {-0.65f, 1.65f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 1.0f, 0.2f, 1.0f, 1.5f, false},
+    {"ras-p1", {0.65f, 1.65f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 1.0f, 0.5f, 1.0f, 1.5f, false},
+    {"ras-p2", {-0.65f, 0.35f, 0.0f}, {1.0f, 1.0f, 1.0f}, {0.9f, 0.55f, 0.25f}, 1.0f, 0.2f, 1.0f, 1.33f, false},
+    {"ras-p3", {0.65f, 0.35f, 0.0f}, {1.0f, 1.0f, 1.0f}, {0.9f, 0.55f, 0.25f}, 1.0f, 0.5f, 0.5f, 1.5f, false},
+}};
+constexpr std::array<RasPane, 2> kRasBlended{{
+    {"ras-b0", {-0.65f, 1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 0.5f, 0.2f, 1.0f, 1.5f, true},
+    {"ras-b1", {0.65f, 1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {0.9f, 0.55f, 0.25f}, 0.5f, 0.5f, 1.0f, 1.5f, true},
+}};
+constexpr std::array<RasPane, 1> kRasBudget{{
+    {"ras-budget-glass", {-2.055f, 1.0f, 0.0f}, {4.11f, 4.62f, 1.0f}, {1.0f, 1.0f, 1.0f}, 1.0f, 0.2f, 1.0f, 1.5f, false},
+}};
+
+// The base arguments of the common set R11 (the runner's base command plus `R11_EXTRA`, tools/f16_keys/25b.py).
+std::vector<std::string> rasBase(const std::string& scenario) {
+    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+            "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off",
+            "--lighting-denoise", "custom", "--specular-ms", "on", "--post", "--upscaler", "native", "--transmission", "raster",
+            "--pipeline-sync", "--lighting-seed", "1", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep"};
+}
+
+// Replace the value of an existing option, or append the pair.
+void rasSet(std::vector<std::string>& args, const std::string& option, const std::string& value) {
+    for (size_t i = 0; i + 1 < args.size(); ++i)
+        if (args[i] == option) {
+            args[i + 1] = value;
+            return;
+        }
+    args.push_back(option);
+    args.push_back(value);
+}
+
+bool near(float a, float b) { return std::abs(a - b) < 1e-5f; }
+} // namespace
+
+TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the lit lists") {
+    const auto raster = TransparencyValidation::rasterScenarios();
+    REQUIRE(raster.size() == 4);
+    for (size_t i = 0; i < 4; ++i) CHECK(raster[i] == kRasNames[i]);
+    for (const char* name : kRasNames) {
+        CAPTURE(name);
+        CHECK(TransparencyValidation::validScenario(name));
+        CHECK(TransparencyValidation::validScenario(std::string(name) + "/mirror=1"));
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(name);
+        CHECK(s.base == name);
+        CHECK(s.raster == name);
+        CHECK_FALSE(s.mirror);
+        CHECK_FALSE(s.untinted);
+        CHECK(TransparencyValidation::spec(std::string(name) + "/mirror=1").mirror);
+        CHECK(TransparencyValidation::environmentRadiance(name) == 0.5f);
+        CHECK(MaterialValidation::environmentRadiance(name) == 0.5f);
+        for (const std::string_view other : TransparencyValidation::scenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::litScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::litVariantScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::litShadowScenarios()) CHECK(other != name);
+    }
+    for (const char* valid : {"ras-budget-pane/bg=1", "ras-thin-smooth/untinted=1", "ras-thin-smooth/untinted=1/mirror=1",
+                              "ras-thin-smooth/mirror=1/untinted=1"}) {
+        CAPTURE(valid);
+        CHECK(TransparencyValidation::validScenario(valid));
+        CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
+        CHECK(MaterialValidation::environmentRadiance(valid) == 0.5f);
+    }
+    for (const char* refused : {"ras-thin-rough/untinted=1", "ras-thin-smooth/bg=1", "ras-budget-pane/bg=1/mirror=1", "ras-budget-pane/mirror=1/bg=1",
+                                "ras-thin-smooth/mirror=1/mirror=1", "ras-thin-smooth/mirror=0", "ras-budget-pane/bg=1/bg=1", "ras-thin",
+                                "ras-volume-slab"}) {
+        CAPTURE(refused);
+        CHECK_FALSE(TransparencyValidation::validScenario(refused));
+    }
+    const TransparencyScenarioSpec twin = TransparencyValidation::spec("ras-budget-pane/bg=1");
+    CHECK(twin.base == "ras-budget-pane");
+    CHECK(twin.bg);
+    CHECK(TransparencyValidation::spec("ras-thin-smooth/untinted=1").untinted);
+    CHECK(TransparencyValidation::spec("ras-thin-smooth/untinted=1").base == "ras-thin-smooth");
+    CHECK(TransparencyValidation::spec("ras-thin-smooth/untinted=1/mirror=1").mirror);
+    // Controls: the existing rigs keep their stable views and environments.
+    CHECK(TransparencyValidation::spec("route-glass").base == "route-glass");
+    CHECK(TransparencyValidation::spec("lit-shadow-half").base == "lit-shadow-half");
+    CHECK(TransparencyValidation::environmentRadiance("pyr-checker") == 0.0f);
+}
+
+TEST_CASE("F16 25b R2: the raster rigs build the emissive checker, the glass panes and the camera") {
+    struct Rig {
+        const char* scenario;
+        u32 instances;
+    };
+    for (const Rig& rig : {Rig{"ras-thin-smooth", 388}, Rig{"ras-thin-rough", 388}, Rig{"ras-blended-pane", 386}, Rig{"ras-budget-pane", 385},
+                           Rig{"ras-budget-pane/bg=1", 384}}) {
+        CAPTURE(rig.scenario);
+        World w;
+        TransparencyValidation bench(rig.scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == rig.instances);
+        CHECK(bench.backdrop().size() == 384);
+        const CameraSetup camera = bench.getDefaultCamera();
+        CHECK(camera.position == glm::vec3(0.0f, 1.0f, 4.0f));
+        CHECK(camera.target == glm::vec3(0.0f, 1.0f, 0.0f));
+        CHECK(camera.distance == 4.0f);
+        CHECK_FALSE(camera.orbit);
+    }
+    {
+        World w;
+        TransparencyValidation bench("ras-thin-smooth");
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        REQUIRE(bench.backdrop().size() == 384);
+        auto cell = [&](size_t index) -> const TransformComponent& {
+            return std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[index]);
+        };
+        auto material = [&](size_t index) { return std::as_const(w.ecs).getComponent<MeshInstanceComponent>(bench.backdrop()[index]).materialIndex; };
+        const u32 bright = libraryIndex(w.scene, "ras-checker-bright"), dim = libraryIndex(w.scene, "ras-checker-dim");
+        struct Cell {
+            size_t index;
+            float x, y;
+            u32 material;
+        };
+        for (const Cell& c : {Cell{0, -4.6f, -1.0f, bright}, Cell{1, -4.2f, -1.0f, dim}, Cell{24, -4.6f, -0.6f, dim}, Cell{383, 4.6f, 5.0f, bright}}) {
+            CAPTURE(c.index);
+            CHECK(near(cell(c.index).position.x, c.x));
+            CHECK(near(cell(c.index).position.y, c.y));
+            CHECK(near(cell(c.index).position.z, -3.0f));
+            CHECK(near(cell(c.index).scale.x, 0.4f));
+            CHECK(near(cell(c.index).scale.y, 0.4f));
+            CHECK(near(cell(c.index).scale.z, 1.0f));
+            CHECK(material(c.index) == c.material);
+        }
+        struct Checker {
+            const char* name;
+            float radiance;
+        };
+        for (const Checker& c : {Checker{"ras-checker-bright", 2.0f}, Checker{"ras-checker-dim", 1.0f}}) {
+            CAPTURE(c.name);
+            const u32 index = libraryIndex(w.scene, c.name);
+            const MaterialDescription& d = w.scene.materialDescriptions()[index];
+            CHECK(d.base.baseColor == std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
+            CHECK(d.base.metallic == 0.0f);
+            CHECK(d.base.roughness == 1.0f);
+            CHECK(d.base.emissive == std::array<float, 3>{c.radiance, c.radiance, c.radiance});
+            CHECK_FALSE(d.base.unlit);
+            CHECK(d.base.alphaMode == MaterialAlphaMode::Opaque);
+            CHECK((w.scene.materials()[index].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0);
+            CHECK((w.scene.materials()[index].flags & MATERIAL_FLAG_BLEND) == 0);
+        }
+    }
+    {
+        World w;
+        TransparencyValidation bench("ras-budget-pane");
+        bench.setup(w.ecs, w.scene, w.textures);
+        REQUIRE(bench.backdrop().size() == 384);
+        const TransformComponent& first = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[0]);
+        const TransformComponent& last = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[383]);
+        CHECK(near(first.position.x, -9.2f));
+        CHECK(near(first.position.y, -2.0f));
+        CHECK(near(first.position.z, -3.0f));
+        CHECK(near(last.position.x, 9.2f));
+        CHECK(near(last.position.y, 10.0f));
+        CHECK(near(first.scale.x, 0.8f));
+        CHECK(near(first.scale.y, 0.8f));
+        CHECK(near(first.scale.z, 1.0f));
+    }
+    auto checkPanes = [](const char* scenario, const RasPane* panes, size_t count, bool untinted) {
+        CAPTURE(scenario);
+        World w;
+        TransparencyValidation bench(scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        for (size_t k = 0; k < count; ++k) {
+            const RasPane& pane = panes[k];
+            CAPTURE(pane.name);
+            const EntityID e = instanceAt(w, pane.position);
+            REQUIRE(e != INVALID_ENTITY);
+            CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.x, pane.scale.x));
+            CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.y, pane.scale.y));
+            CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.z, pane.scale.z));
+            const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
+            CHECK(index == libraryIndex(w.scene, pane.name));
+            const MaterialDescription& d = w.scene.materialDescriptions()[index];
+            const glm::vec3 base = untinted ? glm::vec3(1.0f) : pane.base;
+            CHECK(d.base.baseColor == std::array<float, 4>{base.x, base.y, base.z, pane.alpha});
+            CHECK(d.base.roughness == pane.roughness);
+            CHECK(d.base.metallic == 0.0f);
+            CHECK(d.base.doubleSided);
+            CHECK(d.transmission.value_or(TransmissionBlock{}).factor == pane.transmission);
+            CHECK(d.specular.has_value());
+            CHECK(d.specular.value_or(SpecularBlock{}).ior == pane.ior);
+            CHECK_FALSE(d.volume.has_value());
+            const GPUMaterial& g = w.scene.materials()[index];
+            CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
+            CHECK(((g.flags & MATERIAL_FLAG_BLEND) != 0) == pane.blend);
+            CHECK((g.flags & MATERIAL_FLAG_UNLIT) == 0);
+        }
+    };
+    checkPanes("ras-thin-smooth", kRasSmooth.data(), kRasSmooth.size(), false);
+    checkPanes("ras-thin-rough", kRasRough.data(), kRasRough.size(), false);
+    checkPanes("ras-blended-pane", kRasBlended.data(), kRasBlended.size(), false);
+    checkPanes("ras-budget-pane", kRasBudget.data(), kRasBudget.size(), false);
+    checkPanes("ras-thin-smooth/untinted=1", kRasSmooth.data(), kRasSmooth.size(), true);
+    // Control: the /bg=1 twin has no glass at the budget pane's position.
+    World w;
+    TransparencyValidation bg("ras-budget-pane/bg=1");
+    bg.setup(w.ecs, w.scene, w.textures);
+    CHECK(instanceAt(w, {-2.055f, 1.0f, 0.0f}) == INVALID_ENTITY);
+}
+
+TEST_CASE("F16 25b R3: /mirror=1 mirrors the first pane in its local space (M * S)") {
+    struct Rig {
+        const char* scenario;
+        glm::vec3 position, size;
+    };
+    for (const Rig& rig : {Rig{"ras-thin-smooth/mirror=1", {-0.65f, 1.65f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+                           Rig{"ras-blended-pane/mirror=1", {-0.65f, 1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+                           Rig{"ras-budget-pane/mirror=1", {-2.055f, 1.0f, 0.0f}, {4.11f, 4.62f, 1.0f}}}) {
+        CAPTURE(rig.scenario);
+        World w;
+        TransparencyValidation bench(rig.scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        const EntityID first = instanceAt(w, rig.position);
+        REQUIRE(first != INVALID_ENTITY);
+        const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(first);
+        CHECK(t.position == rig.position);
+        const glm::mat4 expected = glm::translate(glm::mat4(1.0f), rig.position) * glm::mat4_cast(glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) *
+                                   glm::scale(glm::mat4(1.0f), rig.size) * glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f));
+        for (int column = 0; column < 4; ++column)
+            for (int row = 0; row < 4; ++row) CHECK(std::abs(t.worldMatrix[column][row] - expected[column][row]) < 1e-6f);
+        const auto& instances = std::as_const(w.ecs).getArray<MeshInstanceComponent>();
+        for (u32 i = 0; i < instances.size(); ++i) {
+            const EntityID e = instances.entities()[i];
+            if (std::find(bench.backdrop().begin(), bench.backdrop().end(), e) != bench.backdrop().end()) continue;
+            const bool flagged = (w.store.instances()[w.store.slotOf(e)].flags & INSTANCE_FLAG_MIRRORED) != 0u;
+            CHECK(flagged == (e == first));
+        }
+    }
+    // Control: without the field no pane carries the flag.
+    World w;
+    TransparencyValidation plain("ras-thin-smooth");
+    plain.setup(w.ecs, w.scene, w.textures);
+    w.store.sync(w.ecs, w.scene);
+    u32 flagged = 0;
+    const auto& instances = std::as_const(w.ecs).getArray<MeshInstanceComponent>();
+    for (u32 i = 0; i < instances.size(); ++i)
+        if ((w.store.instances()[w.store.slotOf(instances.entities()[i])].flags & INSTANCE_FLAG_MIRRORED) != 0u) ++flagged;
+    CHECK(flagged == 0);
+}
+
+TEST_CASE("F16 25b R4: the common arguments (R11) are accepted, --lighting-denoise off is refused, the reference sets parse") {
+    auto parse = [](const std::vector<std::string>& args, std::string& error) {
+        LaunchOptions o;
+        return parseArgs(args, o, error);
+    };
+    std::string error;
+    CAPTURE(error);
+    CHECK(parse(rasBase("ras-thin-smooth"), error));
+    {
+        std::vector<std::string> args = rasBase("ras-thin-smooth");
+        rasSet(args, "--lighting-denoise", "off");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("--lighting-denoise custom") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = rasBase("ras-blended-pane");
+        rasSet(args, "--transmission", "auto");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+    }
+    {
+        std::vector<std::string> args = rasBase("ras-thin-smooth");
+        rasSet(args, "--lighting-denoise", "off");
+        rasSet(args, "--transmission", "rt");
+        rasSet(args, "--rt", "on");
+        rasSet(args, "--reflections", "rt");
+        rasSet(args, "--reflection-samples", "8");
+        rasSet(args, "--frames", "128");
+        rasSet(args, "--capture-linear", "/tmp/r.pfm");
+        rasSet(args, "--capture-linear-frame", "127");
+        rasSet(args, "--capture-linear-accumulate", "112");
+        rasSet(args, "--lighting-seed", "2");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+    }
+    {
+        std::vector<std::string> args = rasBase("ras-thin-smooth");
+        rasSet(args, "--transmission", "rt");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("--transmission rt requires --rt on") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = rasBase("ras-thin-smooth");
+        rasSet(args, "--debug-material-module", "fast");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+    }
+    {
+        std::vector<std::string> args = rasBase("ras-thin-smooth");
+        rasSet(args, "--transparency", "off");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("--transmission raster is refused with --transparency off") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = rasBase("ras-thin-smooth");
+        for (const char* token : {"--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off",
+                                  "--fog-homogeneous", "--debug-lighting", "1"})
+            args.emplace_back(token);
+        std::vector<std::string> withOracle = args;
+        withOracle.emplace_back("--volume-oracle");
+        withOracle.emplace_back("/tmp/oracle");
+        error.clear();
+        CHECK(parse(withOracle, error));
+        CAPTURE(error);
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("Homogeneous fog requires") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = rasBase("ras-budget-pane/bg=1");
+        rasSet(args, "--resolution", "1920x1080");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+    }
 }

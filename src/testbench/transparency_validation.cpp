@@ -32,6 +32,35 @@ constexpr std::array<std::array<float, 3>, 12> kLitHue{{{1.0f, 0.0f, 0.0f}, {1.0
 constexpr std::array<std::string_view, 4> kLitVariants{"lit-features-opaque", "lit-features-alpha1", "lit-textured-opaque", "lit-textured-alpha1"};
 // F16 ticket 15a: the lit-shadow rigs (bases outside the ten, the lit rigs and the variants; mirrored by tools/f16_keys/15a.py).
 constexpr std::array<std::string_view, 3> kLitShadow{"lit-shadow-opaque", "lit-shadow-alpha1", "lit-shadow-half"};
+// F16 ticket 25b: the raster-transport rigs (bases outside the ten and the lit rigs; mirrored by tools/f16_keys/25b.py, whose metric
+// tools/f16_raster_compare.py duplicates the pane geometry below).
+constexpr std::array<std::string_view, 4> kRaster{"ras-thin-smooth", "ras-thin-rough", "ras-blended-pane", "ras-budget-pane"};
+// F16 ticket 25b: one glass pane (unit quad scaled to width x height at (x, y, 0)); T = the tint RasterTint*.
+struct RasterPane {
+    const char* name;
+    float x, y, width, height, r, g, b, alpha, roughness, transmission, ior;
+    bool blend;
+};
+constexpr float kT0 = TransparencyValidation::RasterTintR, kT1 = TransparencyValidation::RasterTintG, kT2 = TransparencyValidation::RasterTintB;
+constexpr std::array<RasterPane, 4> kRasterThinSmooth{{
+    {"ras-p0", -0.65f, 1.65f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.5f, false},
+    {"ras-p1", 0.65f, 1.65f, 1.0f, 1.0f, kT0, kT1, kT2, 1.0f, 0.0f, 1.0f, 1.5f, false},
+    {"ras-p2", -0.65f, 0.35f, 1.0f, 1.0f, kT0, kT1, kT2, 1.0f, 0.0f, 0.5f, 1.5f, false},
+    {"ras-p3", 0.65f, 0.35f, 1.0f, 1.0f, kT0, kT1, kT2, 1.0f, 0.0f, 1.0f, 1.33f, false},
+}};
+constexpr std::array<RasterPane, 4> kRasterThinRough{{
+    {"ras-p0", -0.65f, 1.65f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.2f, 1.0f, 1.5f, false},
+    {"ras-p1", 0.65f, 1.65f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.5f, 1.0f, 1.5f, false},
+    {"ras-p2", -0.65f, 0.35f, 1.0f, 1.0f, kT0, kT1, kT2, 1.0f, 0.2f, 1.0f, 1.33f, false},
+    {"ras-p3", 0.65f, 0.35f, 1.0f, 1.0f, kT0, kT1, kT2, 1.0f, 0.5f, 0.5f, 1.5f, false},
+}};
+constexpr std::array<RasterPane, 2> kRasterBlended{{
+    {"ras-b0", -0.65f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.5f, 0.2f, 1.0f, 1.5f, true},
+    {"ras-b1", 0.65f, 1.0f, 1.0f, 1.0f, kT0, kT1, kT2, 0.5f, 0.5f, 1.0f, 1.5f, true},
+}};
+constexpr std::array<RasterPane, 1> kRasterBudget{{
+    {"ras-budget-glass", -2.055f, 1.0f, 4.11f, 4.62f, 1.0f, 1.0f, 1.0f, 1.0f, 0.2f, 1.0f, 1.5f, false},
+}};
 // specular-grid-sun (material_validation.cpp:476-481): ior per column, metallic / specular factor / specular colour per row.
 constexpr std::array<float, 5> kFeatureIor{0.0f, 1.0f, 1.33f, 1.5f, 2.4f};
 constexpr std::array<float, 5> kFeatureMetallic{0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -86,6 +115,7 @@ struct Parsed {
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
     bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
     bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
+    bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -109,6 +139,22 @@ std::string_view litStable(std::string_view base) {
 std::string_view litShadowStable(std::string_view base) {
     for (const std::string_view name : kLitShadow)
         if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 25b: the stable view of a raster rig name, empty when `base` is not one.
+std::string_view rasterStable(std::string_view base) {
+    for (const std::string_view name : kRaster)
+        if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 25b: the panes of a raster rig, in table order.
+std::span<const RasterPane> rasterPanes(std::string_view raster) {
+    if (raster == TransparencyValidation::RasterThinSmooth) return kRasterThinSmooth;
+    if (raster == TransparencyValidation::RasterThinRough) return kRasterThinRough;
+    if (raster == TransparencyValidation::RasterBlendedPane) return kRasterBlended;
+    if (raster == TransparencyValidation::RasterBudgetPane) return kRasterBudget;
     return {};
 }
 
@@ -206,6 +252,37 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (const std::string_view rasterBase = rasterStable(base); !rasterBase.empty()) {
+        // F16 ticket 25b: the raster rigs take `/mirror=1` (any), `/bg=1` (ras-budget-pane only, not with mirror) and `/untinted=1`
+        // (ras-thin-smooth only), each at most once, in any order.
+        out.base = rasterBase;
+        bool seenMirror = false, seenBg = false, seenUntinted = false;
+        std::string_view rasterRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
+        while (slash != std::string_view::npos) {
+            const size_t rasterNext = rasterRest.find('/');
+            const std::string_view field = rasterRest.substr(0, rasterNext);
+            if (field == "mirror=1") {
+                if (seenMirror) return out;
+                seenMirror = true;
+                out.mirror = true;
+            } else if (field == "bg=1" && rasterBase == TransparencyValidation::RasterBudgetPane) {
+                if (seenBg) return out;
+                seenBg = true;
+                out.bg = true;
+            } else if (field == "untinted=1" && rasterBase == TransparencyValidation::RasterThinSmooth) {
+                if (seenUntinted) return out;
+                seenUntinted = true;
+                out.untinted = true;
+            } else {
+                return out;
+            }
+            if (rasterNext == std::string_view::npos) break;
+            rasterRest = rasterRest.substr(rasterNext + 1);
+        }
+        if (out.mirror && out.bg) return out; // no glass to mirror
+        out.ok = true;
+        return out;
+    }
     if (base == TransparencyValidation::PartialRenderRig) {
         // F16 ticket 12: oit-partial-render takes `/bursts=0`, `/no-far=1` or `/over=1` (at most one of them) and `/bg=1`, each once.
         out.base = TransparencyValidation::PartialRenderRig;
@@ -300,6 +377,7 @@ std::string_view stableBase(std::string_view base) {
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
     if (const std::string_view shadow = litShadowStable(base); !shadow.empty()) return shadow; // F16 ticket 15a
+    if (const std::string_view raster = rasterStable(base); !raster.empty()) return raster; // F16 ticket 25b
     if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
     if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
     if (base == TransparencyValidation::TinyQuad) return TransparencyValidation::TinyQuad;
@@ -422,6 +500,44 @@ u32 addLitTexturedMaterial(GpuScene& scene, const std::string& name, float alpha
     return index;
 }
 
+// F16 ticket 25b: an emissive checker cell material: base (0, 0, 0, 1), metallic 0, roughness 1, emissive = radiance (the F15 backdrop
+// pattern, transmission_validation.cpp:427-430), opaque, single-sided, lit.
+u32 addRasterChecker(GpuScene& scene, const std::string& name, float radiance) {
+    MaterialDescription d;
+    d.base.baseColor = {0.0f, 0.0f, 0.0f, 1.0f};
+    d.base.metallic = 0.0f;
+    d.base.roughness = 1.0f;
+    d.base.emissive = {radiance, radiance, radiance};
+    d.base.doubleSided = false;
+    d.base.unlit = false;
+    d.base.alphaMode = MaterialAlphaMode::Opaque;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
+// F16 ticket 25b: a thin glass pane: metallic 0, double-sided, transmission block and an ior in the specular block, no volume block
+// (thickness 0), alphaMode Blend for the blended rig.  `untinted` makes the base colour white.
+u32 addRasterGlass(GpuScene& scene, const RasterPane& pane, bool untinted) {
+    MaterialDescription d;
+    d.base.baseColor = untinted ? std::array<float, 4>{1.0f, 1.0f, 1.0f, pane.alpha} : std::array<float, 4>{pane.r, pane.g, pane.b, pane.alpha};
+    d.base.metallic = 0.0f;
+    d.base.roughness = pane.roughness;
+    d.base.doubleSided = true;
+    d.base.unlit = false;
+    d.base.alphaMode = pane.blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
+    d.transmission = TransmissionBlock{pane.transmission};
+    d.specular.emplace();
+    d.specular->ior = pane.ior;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, pane.name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -457,6 +573,7 @@ std::span<const std::string_view> TransparencyValidation::scenarios() { return k
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
 std::span<const std::string_view> TransparencyValidation::litShadowScenarios() { return kLitShadow; }
+std::span<const std::string_view> TransparencyValidation::rasterScenarios() { return kRaster; } // F16 ticket 25b
 
 std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
     std::vector<u8> rgba(static_cast<size_t>(LitCheckerSide) * LitCheckerSide * 4u);
@@ -516,6 +633,13 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.lit      = TransparencyScenarioSpec::Lit::Shadow;
         s.litBlend = p.base != "lit-shadow-opaque";
         s.litAlpha = p.base == "lit-shadow-half" ? 0.5f : 1.0f;
+    }
+    if (!rasterStable(p.base).empty()) { // F16 ticket 25b
+        s.raster      = stableBase(p.base);
+        s.mirror      = p.mirror;
+        s.bg          = p.bg;
+        s.untinted    = p.untinted;
+        s.environment = RasterEnvironment;
     }
     if (p.base == PartialRenderRig) { // F16 ticket 12
         s.partialRender = true;
@@ -821,6 +945,32 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             material.blend           = false;
             material.extension       = std::make_shared<MaterialDescription>(routeDescription(true, false, 1.0f, true, 0.0f));
             ecs.addComponent(pane, std::move(material));
+        }
+        return;
+    }
+    if (!s.raster.empty()) {
+        // F16 ticket 25b: the raster-transport rigs.  An emissive checker of PyramidRows x PyramidColumns cells at BackdropZ (narrow:
+        // CellSize cells from PyramidX0 / PyramidY0; wide, ras-budget-pane: RasterWideCell cells from RasterWideX0 / RasterWideY0), then
+        // (unless /bg=1) one glass pane per table entry at (x, y, 0); /mirror=1 scales the first pane by -width (M * S, position kept).
+        const bool  wide = s.raster == RasterBudgetPane;
+        const float cell = wide ? RasterWideCell : CellSize;
+        const float x0   = wide ? RasterWideX0 : PyramidX0;
+        const float y0   = wide ? RasterWideY0 : PyramidY0;
+        const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
+        const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
+        backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
+        for (int row = 0; row < PyramidRows; ++row)
+            for (int column = 0; column < PyramidColumns; ++column)
+                backdrop_.push_back(instance({x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ}, glm::quat(1, 0, 0, 0),
+                                             {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+        if (!s.bg) {
+            const std::span<const RasterPane> panes = rasterPanes(s.raster);
+            for (size_t k = 0; k < panes.size(); ++k) {
+                const RasterPane& pane = panes[k];
+                const u32 material     = addRasterGlass(scene, pane, s.untinted);
+                lit_.push_back(instance({pane.x, pane.y, 0.0f}, glm::quat(1, 0, 0, 0),
+                                        {k == 0 && s.mirror ? -pane.width : pane.width, pane.height, 1.0f}, material));
+            }
         }
         return;
     }
@@ -1171,7 +1321,7 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
         if (lit == TransparencyScenarioSpec::Lit::Grid) return {{0.0f, LitGridCameraY, LitGridCameraZ}, {0.0f, LitGridCameraY, 0.0f}, LitGridCameraZ, false};
         return {{0.0f, LitPaneY, LitPaneCameraZ}, {0.0f, LitPaneY, 0.0f}, LitPaneCameraZ, false};
     }
-    if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
+    if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty() || !spec(scenario_).raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
 } // namespace phosphor
