@@ -21,6 +21,7 @@
 #include "renderer/scene_store.h"
 #include "renderer/transmission_route.h"
 #include "renderer/transparency_pass_rules.h"
+#include "renderer/transparent_kernel_sets.h"
 #include "renderer/transparent_list.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
@@ -1236,5 +1237,376 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK(FrameHeldBlend == 32u);
     // (n) no shader includes the new header (the canary names a header five shaders include).
     CHECK(shaderIncluders({"blend_gate.h"}).empty());
+    CHECK_FALSE(shaderIncluders({"transparent_candidates.h"}).empty());
+}
+
+// =================================================================================================================================
+// F16 ticket 22c: the three defects of ticket 22's correctness review -- a later BLEND flip of a routed material held one frame (C0,
+// C1, C4), the gate closed on a declared scene's first frame (C2), the apply of a sync whose drawable is not acquired not counted (C3).
+// Every expected value is typed from the brief (.scratch/f16/briefs/22c.md); none is produced by the code under test.  No GPU.
+// =================================================================================================================================
+
+namespace {
+
+constexpr std::array<const char*, 6> kKernelNames22c{KERNEL_MESHLET_TCAND_COUNT,    KERNEL_MESHLET_TCAND_SCAN,
+                                                     KERNEL_MESHLET_TCAND_WRITE,    KERNEL_TRANSPARENT_ORDER_SORT,
+                                                     KERNEL_TRANSPARENT_ORDER_PREFIX, KERNEL_TRANSPARENT_ORDER_WRITE};
+
+// A test-local twin of MeshRenderer's list-kernel bookkeeping (src/platform/metal/mesh_renderer_transparent.cpp: the first request of
+// requestTransparentKernels, retargetTransparentKernels, prewarmTransparentKernels, transparentKernelsReadyFor; C4 pins the same
+// statements in the source) over the fake cache, with the real TransparentKernelSets.
+struct KernelBook {
+    FakeCache&                 cache;
+    bool                       requested  = false;
+    u32                        kernelBits = TRANSPARENCY_BLEND;
+    TransparentKernelSets::Set current{};
+    u32                        prewarmBits = 0;
+    TransparentKernelSets::Set prewarm{};
+    TransparentKernelSets      known;
+
+    explicit KernelBook(FakeCache& c) : cache(c) {}
+
+    TransparentKernelSets::Set requestSet(u32 bits) {
+        TransparentKernelSets::Set s{};
+        for (size_t i = 0; i < s.size(); ++i) s[i] = cache.request(transparentCandidateKernelDesc(kKernelNames22c[i], bits));
+        return s;
+    }
+    void request() { // requestTransparentKernels' first call: the six kernels with the default bits
+        if (requested) return;
+        current   = requestSet(TRANSPARENCY_BLEND);
+        requested = true;
+    }
+    void retarget(u32 bits) {
+        if (!requested || bits == 0u || bits == kernelBits) return;
+        known.remember(kernelBits, current); // C4 (a): the replaced set, before the request loop
+        current    = requestSet(bits);
+        kernelBits = bits;
+    }
+    void prewarmFor(u32 bits) {
+        if (!requested || bits == 0u || bits == kernelBits || bits == prewarmBits) return;
+        prewarm     = requestSet(bits);
+        prewarmBits = bits;
+        known.remember(bits, prewarm); // C4 (b)
+    }
+    [[nodiscard]] bool finalSet(const TransparentKernelSets::Set& s) const {
+        for (const pipe::PipelineHandle h : s)
+            if (h == pipe::INVALID_PIPELINE || !cache.isFinal(h)) return false;
+        return true;
+    }
+    // Ticket 22c's rule (C4 (c)): the current set for the current bits, otherwise the set remembered for the bits.
+    [[nodiscard]] bool readyFor(u32 bits) const {
+        if (bits == kernelBits) return requested && finalSet(current);
+        const TransparentKernelSets::Set* s = known.find(bits);
+        return s != nullptr && finalSet(*s);
+    }
+    // Ticket 22's rule at the base (the defect): the current bits or the prewarmed bits only.
+    [[nodiscard]] bool baseReadyFor(u32 bits) const {
+        if (bits == kernelBits) return requested && finalSet(current);
+        return bits != 0u && bits == prewarmBits && finalSet(prewarm);
+    }
+    // The compiles requested on a frame are final before the next frame's gate.
+    void compileAll() {
+        const auto entries = static_cast<pipe::PipelineHandle>(cache.descs.size());
+        for (pipe::PipelineHandle h = 0; h < entries; ++h) cache.waitReady(h);
+    }
+};
+
+enum class Flip22c { None, Blend, Opaque };
+
+// One engine frame: Engine::beginF16BlendSync (the gate from the kernel readiness of the gate bits; the seven other members true: the
+// lit pairs and the skip twins keep every pair and twin they requested), the bench edit, SceneStore::sync, the kernel calls of
+// prepareF16TransparentList, the compiles finished at the end.  `opened` receives the frame's gate; returns the held count after the sync.
+u32 replayFrame22c(World& w, u32 material, KernelBook& book, bool fixedRule, Flip22c flip, bool& opened) {
+    const u32 gateBits = transparentGateBits(transparentListFacts(true, true, w.store));
+    TransparencyReadiness r = readinessOf(255u);
+    r.kernels               = fixedRule ? book.readyFor(gateBits) : book.baseReadyFor(gateBits);
+    opened                  = blendGateOpen(true, false, r);
+    w.store.setBlendGate(opened);
+    if (flip == Flip22c::Blend) w.edit(material, MaterialAlphaMode::Blend);
+    if (flip == Flip22c::Opaque) w.edit(material, MaterialAlphaMode::Opaque);
+    w.sync();
+    const TransparentListFacts facts = transparentListFacts(true, true, w.store);
+    if (transparentKernelsWanted(facts)) {
+        book.request();
+        book.retarget(transparentListBits(facts));
+        if (facts.heldBlendMaterials > 0u) book.prewarmFor(transparentGateBits(facts));
+    }
+    book.compileAll();
+    return w.store.heldBlendMaterialCount();
+}
+
+struct Replay22c {
+    std::vector<u32>           heldFrames; // frames whose sync ended with a held edit
+    std::vector<u32>           openFrames; // frames whose gate was open
+    std::vector<u32>           routed;     // SceneStore::rasterTransportInstances() after each frame's sync
+    size_t                     entries    = 0; // the fake cache's registry entries after the replay (one per distinct descriptor)
+    u32                        kernelBits = 0; // the twin's current bits after the replay
+    TransparentKernelSets::Set remembered{};   // the set remembered for bits 1 (INVALID handles when none)
+    TransparentKernelSets::Set requested{};    // the handles requests of the six bits-1 descriptors return after the replay
+};
+
+// The World of route-toggle: one transmissive material (BLEND at load when `blendAtLoad`) on two instances, routing enabled (ticket 24's
+// `--transmission auto`: a BLEND transmissive material is routed); the load lane of loadF16TransparentList; then one frame per flip.
+Replay22c replay22c(bool fixedRule, const std::vector<Flip22c>& flips, bool blendAtLoad) {
+    World w;
+    const u32 glass = w.library("glass", blendAtLoad, true);
+    w.instance(glass);
+    w.instance(glass);
+    w.store.setTransmissionRouting(true, false);
+    w.sync(); // the build: the load gate is open
+    FakeCache  cache;
+    KernelBook book(cache);
+    const TransparentListFacts load = transparentListFacts(true, true, w.store);
+    if (transparentKernelsWanted(load)) {
+        book.request();
+        book.retarget(transparentListBits(load));
+        book.compileAll(); // the load waits for them
+    }
+    Replay22c out;
+    out.heldFrames.reserve(flips.size());
+    out.openFrames.reserve(flips.size());
+    out.routed.reserve(flips.size());
+    for (size_t i = 0; i < flips.size(); ++i) {
+        bool      opened = false;
+        const u32 held   = replayFrame22c(w, glass, book, fixedRule, flips[i], opened);
+        if (held > 0u) out.heldFrames.push_back(static_cast<u32>(i));
+        if (opened) out.openFrames.push_back(static_cast<u32>(i));
+        out.routed.push_back(w.store.rasterTransportInstances());
+    }
+    out.entries    = cache.descs.size();
+    out.kernelBits = book.kernelBits;
+    out.remembered.fill(pipe::INVALID_PIPELINE);
+    if (const TransparentKernelSets::Set* s = book.known.find(TRANSPARENCY_BLEND)) out.remembered = *s;
+    for (size_t i = 0; i < out.requested.size(); ++i)
+        out.requested[i] = cache.request(transparentCandidateKernelDesc(kKernelNames22c[i], TRANSPARENCY_BLEND));
+    return out;
+}
+
+bool kernelSetsHold(const std::string& code) {
+    const std::string retarget = bodyAfter(code, "voidMeshRenderer::retargetTransparentKernels(u32listBits,boolloading){");
+    const std::string prewarm  = bodyAfter(code, "voidMeshRenderer::prewarmTransparentKernels(u32listBits){");
+    const std::string ready    = bodyAfter(code, "boolMeshRenderer::transparentKernelsReadyFor(u32listBits)const{");
+    return inOrderOnce(retarget, {"tKnown_.remember(tKernelBits_,{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_});",
+                                  "for(constauto&k:kernels)*k.first=pipelines_.request(transparentCandidateKernelDesc(k.second,listBits),loading);",
+                                  "tKernelBits_=listBits;"}) &&
+           inOrderOnce(prewarm, {"tPrewarmBits_=listBits;", "tKnown_.remember(listBits,tPrewarm_);"}) &&
+           startsWith(ready, "if(listBits==tKernelBits_)returntransparentKernelsReady();constTransparentKernelSets::Set*set=tKnown_.find(listBits);"
+                             "if(set==nullptr||!tCandTable_)returnfalse;") &&
+           countOf(ready, "tPrewarm") == 0 && countOf(code, "tKnown_.remember(") == 2;
+}
+
+// The #include targets of `text`, in order (raw text: the preprocessor lines are what this scan reads).
+std::vector<std::string> includeTargets(const std::string& text) {
+    std::vector<std::string> out;
+    std::istringstream       lines(text);
+    std::string              line;
+    while (std::getline(lines, line)) {
+        const size_t at = line.find("#include");
+        if (at != std::string::npos) out.push_back(noWs(line.substr(at + 8)));
+    }
+    return out;
+}
+
+bool portableHeader22c(const std::string& text) {
+    const std::vector<std::string> want = {"\"core/types.h\"", "\"pipeline/pipeline_registry.h\"", "\"renderer/gpu_types.h\"", "<array>"};
+    return includeTargets(text) == want;
+}
+
+bool loadBaseHolds(const std::string& code) {
+    const std::string request = bodyAfter(code, "voidOverflowSkipPipelines::request(OverflowSkipCache&cache,pipe::PipelineHandlebase,boolloading){");
+    return inOrderOnce(request, {"armed_=true;", "if(!loading||base==pipe::INVALID_PIPELINE)return;", "lastBase_=base;", "lastTwin_=twinOf(cache,base);"}) &&
+           countOf(code, "lastBase_=base;") == 2;
+}
+
+const char* const kUnacquiredBody22c = "if(transparency_)f16Gate_.sync(f16GateOpen_,f16HeldBefore_,store_->heldBlendMaterialCount());";
+
+bool unacquiredHolds(const std::string& engine, const std::string& lane, const std::string& header) {
+    return bodyAfter(engine, "if(!acquired){") == "noteF16UnacquiredSync();pool->release();returnfalse;" &&
+           countOf(engine, "noteF16UnacquiredSync();") == 1 && countOf(header, "voidnoteF16UnacquiredSync();") == 1 &&
+           bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == kUnacquiredBody22c;
+}
+
+} // namespace
+
+TEST_CASE("F16 22c C0: TransparentKernelSets remembers one set per list-bits value") {
+    TransparentKernelSets sets;
+    for (const u32 bits : {0u, 1u, 3u, 7u, 8u}) CHECK(sets.find(bits) == nullptr);
+    sets.remember(3u, {10u, 11u, 12u, 13u, 14u, 15u});
+    const TransparentKernelSets::Set* three = sets.find(3u);
+    REQUIRE(three != nullptr);
+    CHECK((*three)[0] == 10u);
+    CHECK((*three)[5] == 15u);
+    CHECK(sets.find(1u) == nullptr);
+    CHECK(sets.find(7u) == nullptr);
+    // 0 and values out of range are ignored.
+    sets.remember(0u, {20u, 21u, 22u, 23u, 24u, 25u});
+    sets.remember(8u, {30u, 31u, 32u, 33u, 34u, 35u});
+    CHECK(sets.find(0u) == nullptr);
+    CHECK(sets.find(8u) == nullptr);
+    // The last call for a value wins; the other values keep theirs.
+    sets.remember(1u, {40u, 41u, 42u, 43u, 44u, 45u});
+    sets.remember(3u, {50u, 51u, 52u, 53u, 54u, 55u});
+    const TransparentKernelSets::Set* one = sets.find(1u);
+    REQUIRE(one != nullptr);
+    CHECK((*one)[2] == 42u);
+    three = sets.find(3u);
+    REQUIRE(three != nullptr);
+    CHECK((*three)[4] == 54u);
+}
+
+TEST_CASE("F16 22c C1: route-toggle replay -- a later BLEND flip of a routed material applies on its frame, nothing new is requested") {
+    using F = Flip22c;
+    // Frames 0..10: idle, BLEND (first flip), idle, OPAQUE, idle, BLEND, idle, OPAQUE, idle, BLEND, idle.
+    const std::vector<F> flips{F::None, F::Blend, F::None, F::Opaque, F::None, F::Blend, F::None, F::Opaque, F::None, F::Blend, F::None};
+
+    const Replay22c fixed = replay22c(true, flips, false);
+    CHECK(fixed.heldFrames == std::vector<u32>{1u});
+    CHECK(fixed.openFrames == std::vector<u32>{2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u});
+    CHECK(fixed.routed == std::vector<u32>{0u, 0u, 2u, 0u, 0u, 2u, 2u, 0u, 0u, 2u, 2u});
+    CHECK(fixed.entries == 12u); // six kernels x the bits 1 and 3: the later flips add no registry entry
+    CHECK(fixed.kernelBits == 3u);
+    CHECK(fixed.remembered[0] != pipe::INVALID_PIPELINE);
+    CHECK(fixed.remembered == fixed.requested); // the remembered bits-1 handles are the ones a retarget to bits 1 binds
+
+    // Documentation of the defect, not a control (baseReadyFor copies ticket 22's rule): every later BLEND flip is held one frame.
+    const Replay22c base = replay22c(false, flips, false);
+    CHECK(base.heldFrames == std::vector<u32>{1u, 5u, 9u});
+    CHECK(base.openFrames == std::vector<u32>{2u, 3u, 6u, 7u, 10u});
+    CHECK(base.routed == std::vector<u32>{0u, 0u, 2u, 0u, 0u, 0u, 2u, 0u, 0u, 0u, 2u});
+    CHECK(base.entries == 12u);
+
+    // Identity: scenes that never flip.  A routed scene declared at load (blended glass): no held frame, the same gates under both
+    // rules, the twelve entries of the load (the bits-1 set of the first request and the bits-3 set of the retarget).
+    const std::vector<F> idle(6, F::None);
+    const Replay22c declaredFixed = replay22c(true, idle, true);
+    const Replay22c declaredBase  = replay22c(false, idle, true);
+    CHECK(declaredFixed.heldFrames.empty());
+    CHECK(declaredFixed.openFrames == std::vector<u32>{0u, 1u, 2u, 3u, 4u, 5u});
+    CHECK(declaredFixed.openFrames == declaredBase.openFrames);
+    CHECK(declaredFixed.routed == std::vector<u32>{2u, 2u, 2u, 2u, 2u, 2u});
+    CHECK(declaredFixed.entries == 12u);
+    CHECK(declaredBase.entries == 12u);
+    // A scene without a blended material: nothing requested, the gate never opens (ticket 22: nothing requested, nothing ready).
+    const Replay22c plainFixed = replay22c(true, idle, false);
+    const Replay22c plainBase  = replay22c(false, idle, false);
+    CHECK(plainFixed.heldFrames.empty());
+    CHECK(plainFixed.openFrames.empty());
+    CHECK(plainBase.openFrames.empty());
+    CHECK(plainFixed.entries == 0u);
+    CHECK(plainBase.entries == 0u);
+}
+
+TEST_CASE("F16 22c C2: before the first serve the gate reads the twin of the load prewarm") {
+    SUBCASE("a: the load prewarm names the base: readyFor and prewarm work before the first serve") {
+        FakeCache                  cache;
+        const pipe::PipelineHandle base = cache.addBase(typedBase());
+        OverflowSkipPipelines      o("Visibility overflow fallback");
+        o.setListBits(1u);         // requestTransparentOverflow sets the bits before the request
+        o.request(cache, base, true); // the load prewarm: the twin of (1, base), waited for
+        REQUIRE(cache.requests == 1u);
+        CHECK(lastConstantBits(cache.asked[0]) == 1u);
+        CHECK(o.readyFor(cache, 1u));
+        CHECK_FALSE(o.readyFor(cache, 3u));
+        o.prewarm(cache, 3u);
+        REQUIRE(cache.requests == 2u);
+        CHECK(lastConstantBits(cache.asked[1]) == 3u);
+        // The first serve of the same base finds the twin readyFor checked: served, no request.
+        o.setFrame(true, false, true);
+        CHECK(o.serve(cache, base) == 1u); // the fake hands out handles in order: base 0, the bits-1 twin 1, the bits-3 twin 2
+        CHECK(o.served());
+        CHECK(cache.requests == 2u);
+        CHECK(o.readyFor(cache, 1u));
+    }
+    SUBCASE("b: a run-time request names no base (ticket 22's contract)") {
+        FakeCache                  cache;
+        const pipe::PipelineHandle base = cache.addBase(typedBase());
+        OverflowSkipPipelines      o("Visibility overflow fallback");
+        o.request(cache, base, false);
+        CHECK_FALSE(o.readyFor(cache, 1u));
+        o.prewarm(cache, 3u);
+        CHECK(cache.requests == 0u);
+    }
+    SUBCASE("c: the first serve of another base: the gate waits for that base's twin (an apply would miss)") {
+        FakeCache                  cache;
+        const pipe::PipelineHandle base = cache.addBase(typedBase());
+        pipe::PipelineDesc         featuredDesc = typedBase();
+        featuredDesc.constant(23, pipe::ConstantType::UInt, 9);
+        const pipe::PipelineHandle featured = cache.addBase(featuredDesc);
+        OverflowSkipPipelines      o("Visibility overflow fallback");
+        o.setListBits(1u);
+        o.request(cache, base, true);
+        CHECK(o.readyFor(cache, 1u));
+        o.setFrame(false, false, true);
+        CHECK(o.serve(cache, featured) == featured);
+        REQUIRE(cache.requests == 2u);
+        CHECK_FALSE(o.readyFor(cache, 1u));
+        cache.waitReady(cache.lastRequested);
+        CHECK(o.readyFor(cache, 1u));
+    }
+    SUBCASE("d: the source") {
+        const std::string code = codeOf("src/renderer/overflow_skip.cpp");
+        CHECK(loadBaseHolds(code));
+        CHECK_FALSE(loadBaseHolds(damage(code, "armed_=true;if(!loading||base==pipe::INVALID_PIPELINE)return;lastBase_=base;",
+                                         "armed_=true;lastBase_=base;if(!loading||base==pipe::INVALID_PIPELINE)return;")));
+    }
+}
+
+TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is counted; that iteration is not a held frame") {
+    const std::string engine = codeOf("src/app/engine.cpp");
+    const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
+    const std::string header = codeOf("src/app/engine.h");
+    CHECK(unacquiredHolds(engine, lane, header));
+    // Canaries: ticket 22's block (no call); the function also counting a held frame.
+    CHECK_FALSE(unacquiredHolds(damage(engine, "noteF16UnacquiredSync();pool->release();", "pool->release();"), lane, header));
+    std::string heldToo = "transparency_->noteHeldFrame(true);";
+    heldToo += kUnacquiredBody22c;
+    CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredBody22c, heldToo), header));
+
+    // Documentation of the counting rule (not a control): the real store and BlendGateCounters over frame A (held), frame B (not
+    // acquired, its sync applies), frame C.
+    World w;
+    const u32 pane = w.library("pane", false, false);
+    w.instance(pane);
+    w.sync();
+    BlendGateCounters counted; // 22c: every sync is counted
+    w.store.setBlendGate(false);
+    u32 heldBefore = w.store.heldBlendMaterialCount();
+    w.edit(pane, MaterialAlphaMode::Blend);
+    w.sync();
+    CHECK(w.store.heldBlendMaterialCount() == 1u);
+    counted.sync(false, heldBefore, w.store.heldBlendMaterialCount());
+    w.store.setBlendGate(true);
+    heldBefore = w.store.heldBlendMaterialCount();
+    w.sync(); // frame B: the drawable is not acquired after this sync
+    CHECK(w.store.heldBlendMaterialCount() == 0u);
+    CHECK(w.store.blendedInstanceCount() == 1u);
+    counted.sync(true, heldBefore, w.store.heldBlendMaterialCount());
+    heldBefore = w.store.heldBlendMaterialCount();
+    w.sync();
+    counted.sync(true, heldBefore, w.store.heldBlendMaterialCount());
+    CHECK(counted.applies == 1u);
+}
+
+TEST_CASE("F16 22c C4: MeshRenderer remembers every kernel set; the portable header") {
+    const std::string code = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
+    CHECK(kernelSetsHold(code));
+    const std::string stash = "tKnown_.remember(tKernelBits_,{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_});";
+    const std::string loop  = "for(constauto&k:kernels)*k.first=pipelines_.request(transparentCandidateKernelDesc(k.second,listBits),loading);";
+    std::string stashAfter  = loop;
+    stashAfter += stash; // the INCOMING set would be remembered under the old bits
+    CHECK_FALSE(kernelSetsHold(damage(damage(code, stash, ""), loop, stashAfter)));
+    CHECK_FALSE(kernelSetsHold(damage(code, "tKnown_.remember(listBits,tPrewarm_);", "")));
+    CHECK_FALSE(kernelSetsHold(damage(code, "constTransparentKernelSets::Set*set=tKnown_.find(listBits);if(set==nullptr||!tCandTable_)returnfalse;",
+                                      "constTransparentKernelSets::Set*set=&tPrewarm_;if(listBits==0u||listBits!=tPrewarmBits_||!tCandTable_)returnfalse;")));
+    // The header: the include (raw text) and the member.
+    CHECK(countOf(noWs(repoText("src/platform/metal/mesh_renderer.h")), "#include\"renderer/transparent_kernel_sets.h\"") == 1);
+    CHECK(countOf(codeOf("src/platform/metal/mesh_renderer.h"), "TransparentKernelSetstKnown_;") == 1);
+    // The portable header includes no Metal or Apple header, and no shader includes it.
+    const std::string sets = repoText("src/renderer/transparent_kernel_sets.h");
+    CHECK(portableHeader22c(sets));
+    std::string withMetal = sets;
+    withMetal += "#include <Metal/Metal.hpp>\n";
+    CHECK_FALSE(portableHeader22c(withMetal));
+    CHECK(shaderIncluders({"transparent_kernel_sets.h"}).empty());
     CHECK_FALSE(shaderIncluders({"transparent_candidates.h"}).empty());
 }
