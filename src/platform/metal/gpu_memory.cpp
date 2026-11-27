@@ -245,6 +245,19 @@ MTL::IntersectionFunctionTable* GpuMemory::newIntersectionFunctionTable(MTL::Com
     return table;
 }
 
+MTL::IntersectionFunctionTable* GpuMemory::newIntersectionFunctionTable(MTL::RenderPipelineState* pipeline, MTL::RenderStages stage,
+                                                                       u32 count, MemoryCategory category, const char* label) {
+    auto* descriptor = MTL::IntersectionFunctionTableDescriptor::alloc()->init();
+    descriptor->setFunctionCount(count);
+    auto* table = pipeline->newIntersectionFunctionTable(descriptor, stage); // F16 ticket 15a
+    descriptor->release();
+    if (!table) return nullptr;
+    table->setLabel(str(label));
+    context_.makeResident(table, residencyClass(category));
+    account(table, category);
+    return table;
+}
+
 MTL::Buffer *GpuMemory::newSharedBuffer(void *mapping, u64 length, void (^deallocator)(void *, NS::UInteger),
                                         MemoryCategory category, const char *label) {
     auto *buffer = context_.device()->newBuffer(mapping, length, MTL::ResourceStorageModeShared, deallocator);

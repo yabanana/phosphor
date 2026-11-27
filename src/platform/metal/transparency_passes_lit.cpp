@@ -47,8 +47,13 @@ void TransparencyPasses::requestLit(bool loading, u32 featureUnion) {
         LitPipelines pair;
         pair.mask    = litMask_;
         pair.bits    = listBits_;
-        pair.mesh    = pipelines_.request(transparencyLitMeshDesc(litMask_, listBits_), loading);
-        pair.indexed = pipelines_.request(transparencyLitIndexedDesc(litMask_, listBits_), loading);
+        if (sunRay()) { // F16 ticket 15a: the RT pair (transparency_lit_rt_fs, rt_alpha_lite linked) in place of the lit pair
+            pair.mesh    = pipelines_.request(transparencyLitRtMeshDesc(litMask_, listBits_), loading);
+            pair.indexed = pipelines_.request(transparencyLitRtIndexedDesc(litMask_, listBits_), loading);
+        } else {
+            pair.mesh    = pipelines_.request(transparencyLitMeshDesc(litMask_, listBits_), loading);
+            pair.indexed = pipelines_.request(transparencyLitIndexedDesc(litMask_, listBits_), loading);
+        }
         lit_.push_back(pair);
     }
     if (loading) {
@@ -63,6 +68,7 @@ void TransparencyPasses::requestLit(bool loading, u32 featureUnion) {
         burstBits_ = listBits_;
     }
     if (burst_ && loading) pipelines_.waitReady(burstMesh_);
+    createSunRayTables(); // F16 ticket 15a (review F7): the RT pair's tables once it is final, at the load's wait for a loading request
 }
 
 const TransparencyPasses::LitPipelines* TransparencyPasses::litPipelines() const {
@@ -158,8 +164,13 @@ void TransparencyPasses::prewarmLit(u32 featureUnion, u32 listBits) {
     LitPipelines pair;
     pair.mask    = mask;
     pair.bits    = listBits;
-    pair.mesh    = pipelines_.request(transparencyLitMeshDesc(mask, listBits));
-    pair.indexed = pipelines_.request(transparencyLitIndexedDesc(mask, listBits));
+    if (sunRay()) { // F16 ticket 15a: the RT pair, as requestLit (the gate's pair is the pair the frame draws)
+        pair.mesh    = pipelines_.request(transparencyLitRtMeshDesc(mask, listBits));
+        pair.indexed = pipelines_.request(transparencyLitRtIndexedDesc(mask, listBits));
+    } else {
+        pair.mesh    = pipelines_.request(transparencyLitMeshDesc(mask, listBits));
+        pair.indexed = pipelines_.request(transparencyLitIndexedDesc(mask, listBits));
+    }
     lit_.push_back(pair);
 }
 

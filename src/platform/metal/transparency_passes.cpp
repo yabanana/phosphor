@@ -107,6 +107,7 @@ void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const Transp
     regionWidth_  = params.regionWidth;
     regionHeight_ = params.regionHeight;
     paramsAddress_ = present() ? lighting::upload(context_, prepareLights(params)) : 0; // F16 ticket 14a: light list and lit fields
+    shadowParams_  = params.shadowParamsAddress; // F16 ticket 15a: TF_SHADOW of the RT pair (bindSunRaySlots)
 }
 
 rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth,
@@ -120,6 +121,7 @@ rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::Textur
     // the pass.
     reads.particleDrawn = particlesPresent() ? importParticleDrawn(graph) : rg::BufferRef{};
     particleDrawnRef_   = reads.particleDrawn;
+    declareSunRayReads(reads); // F16 ticket 15a: the RT pair's trace reads at the Fragment stage
     const TransparencyGraphRefs refs =
         addTransparencyPasses(graph, *this, hdr, depth, [this](rg::PassContext& ctx) { encodeRaster(ctx); },
                               [this](rg::PassContext& ctx) { encodeComposite(ctx); }, reads);
@@ -175,6 +177,7 @@ void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc)
         throw std::logic_error("Transparent draw encoded without its pipeline, depth state or arguments (directive R20)");
     mesh_->bindTransparentDraw(rasterTable_);
     bindLitSlots(rasterTable_); // F16 ticket 14a: the lit fragment's frame constants, lights and dummy bindings
+    bindSunRaySlots(rasterTable_, false); // F16 ticket 15a: TF_TLAS, TF_IFT (the mesh pipeline's table) and TF_SHADOW
     // Directive R10: the winding is set once before the first transparent draw and restored once after the last; the cull
     // mode is never touched (Metal's default None: back faces reach the fragment, which discards those of single-sided
     // materials). The depth state stays for 09a's resolve: its triangle at z = 1 passes GreaterEqual on every pixel.
@@ -203,6 +206,7 @@ void TransparencyPasses::bindFrame(MetalGraphExecutor& executor, u32 slot) {
         throw std::logic_error("Transparency pass present without its counter buffer or its graph import (ticket 10)");
     std::memset(counters_[slot]->contents(), 0, counters_[slot]->length());
     executor.bindBuffer(countersRef_, counters_[slot]);
+    prepareSunRay(slot); // F16 ticket 15a: the RT pair's per-slot intersection function tables (the slot's AS resources are prepared)
 }
 
 void TransparencyPasses::consume(u32 slot) {
@@ -237,6 +241,7 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
     scene_->bindIcbInputs(indexedTable_);
     indexedTable_->setAddress(paramsAddress_, TF_PARAMS);
     bindLitSlots(indexedTable_); // F16 ticket 14a: MR_FRAME (the copy), MR_LIGHTS (4) and the dummies, after the forward slots
+    bindSunRaySlots(indexedTable_, true); // F16 ticket 15a: TF_TLAS, TF_IFT (the indexed pipeline's table) and TF_SHADOW
     mesh_->bindTransparentAdmission(indexedTable_); // F16 ticket 12: slot 8, the cap's admission words (transparency_vs)
     // Directives N9 / R10: no winding (the caller's CCW bracket) and no cull mode (Metal's default None); the depth state and
     // the region viewport are the mesh draw's (tracked: no redundant call).

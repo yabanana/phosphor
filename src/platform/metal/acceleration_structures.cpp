@@ -1043,15 +1043,15 @@ AccelerationStructures::TraceResources AccelerationStructures::traceResources(u3
             impl_->renderer.vertexBuffer(), impl_->indexBuffer, impl_->renderer.buffers().instances(),
             f.meshTable, f.params, extensions ? extensions : impl_->renderer.buffers().materials()};
 }
-void AccelerationStructures::declareTraceReads(rg::PassBuilder& b) const {
+void AccelerationStructures::declareTraceReads(rg::PassBuilder& b, rg::Stages stages) const {
     using namespace rg;
     if (!impl_->enabled || !impl_->tlas.valid()) throw std::logic_error("RT consumer has no graph TLAS");
-    b.read(impl_->tlas, Usage::ShaderRead, StageDispatch);
-    for (auto ref : impl_->blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, StageDispatch);
-    b.read(impl_->renderer.dataRef(), Usage::ShaderRead, StageDispatch);
-    b.read(impl_->vertexRef, Usage::ShaderRead, StageDispatch);
-    b.read(impl_->indexRef, Usage::ShaderRead, StageDispatch);
-    b.read(impl_->meshTableRef, Usage::ShaderRead, StageDispatch);
+    b.read(impl_->tlas, Usage::ShaderRead, stages);
+    for (auto ref : impl_->blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, stages);
+    b.read(impl_->renderer.dataRef(), Usage::ShaderRead, stages);
+    b.read(impl_->vertexRef, Usage::ShaderRead, stages);
+    b.read(impl_->indexRef, Usage::ShaderRead, stages);
+    b.read(impl_->meshTableRef, Usage::ShaderRead, stages);
 }
 
 AccelerationStructures::Readback AccelerationStructures::readback(u32 slot) const {

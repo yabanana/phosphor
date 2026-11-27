@@ -27,4 +27,28 @@ private:
     std::array<Slot, METAL_FRAMES_IN_FLIGHT> slots_{};
     u32 slot_ = 0;
 };
+// F16 ticket 15a: the render twin of RtConsumer.  Every frame slot's table belongs to a resolved RENDER pipeline's fragment stage
+// (rt_alpha_lite at slot 0); createTables makes them (no AS resource needed: at the load's wait, review F7) and remakes the stale
+// ones after a pipeline or cache-generation change; prepare refills the slot's buffers 0-7 from its trace resources every frame.
+class RtRenderConsumer {
+public:
+    RtRenderConsumer(MetalContext&, PipelineCache&, AccelerationStructures&);
+    ~RtRenderConsumer();
+    RtRenderConsumer(const RtRenderConsumer&) = delete;
+    RtRenderConsumer& operator=(const RtRenderConsumer&) = delete;
+    void createTables(pipe::PipelineHandle pipeline);
+    void prepare(u32 slot, pipe::PipelineHandle pipeline);
+    void bind(MTL4::ArgumentTable*, u32 tlasBinding, u32 iftBinding) const;
+private:
+    struct Slot {
+        MTL::IntersectionFunctionTable* table = nullptr;
+        MTL::RenderPipelineState* pipeline = nullptr; // identity only
+        u32 generation = ~u32{0};
+    };
+    MetalContext& context_;
+    PipelineCache& pipelines_;
+    AccelerationStructures& rt_;
+    std::array<Slot, METAL_FRAMES_IN_FLIGHT> slots_{};
+    u32 slot_ = 0;
+};
 } // namespace phosphor

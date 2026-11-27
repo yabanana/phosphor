@@ -75,6 +75,11 @@ public:
     [[nodiscard]] MTL::IntersectionFunctionTable* newIntersectionFunctionTable(MTL::ComputePipelineState* pipeline,
                                                                               u32 count, MemoryCategory category,
                                                                               const char* label);
+    /// F16 ticket 15a: the table of one stage of a render pipeline (MTL::RenderPipelineState::newIntersectionFunctionTable), as the
+    /// compute overload: labelled, made resident, accounted, released with release().
+    [[nodiscard]] MTL::IntersectionFunctionTable* newIntersectionFunctionTable(MTL::RenderPipelineState* pipeline,
+                                                                              MTL::RenderStages stage, u32 count,
+                                                                              MemoryCategory category, const char* label);
 
     /// Import a page-aligned shared mapping. The callback owns its lifetime
     /// until the completed GPU buffer is actually destroyed.

@@ -36,6 +36,9 @@ void Engine::initF16Oit() {
     if (visibility_ && options_.transparency) transparency_ = std::make_unique<TransparencyPasses>(*context_, *pipelines_);
     if (transparency_) transparency_->setDrawSource(mesh_.get()); // F16 ticket 09b: the transparent list's draw bindings
     if (transparency_) transparency_->setIndexedSource(renderer_.get()); // F16 ticket 13b: the F5 ICB of the indexed overflow draw
+    // F16 ticket 15a: with RT on (rt_ exists for the whole run) and --shadows not off the lit pair is the RT pair: one lite any-hit
+    // shadow ray towards the sun centre per transparent fragment.
+    if (transparency_ && options_.shadows != ShadowMode::Off) transparency_->setSunRaySource(rt_.get());
     // F16 ticket 13b (directive S7): --debug-transparency-indexed selects the every-frame transparent ICB (allocated by the
     // scene build, dispatched by "Draw build") in place of the meshlet transparent draw; without it nothing is allocated.
     if (transparency_ && renderer_ && options_.debugTransparencyIndexed) {
@@ -169,7 +172,9 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
         params.physicalGI       = (resolve.flags & 16u) != 0u; // the resolve's bit 16 (engine.cpp composes it; visibility_resolve.metal reads it)
         params.environment      = {resolve.environment[0], resolve.environment[1], resolve.environment[2]};
         params.sunAngularRadius = resolve.sunAngularRadius;
+        params.shadowParamsAddress = shadows_->readResources().params; // F16 ticket 15a: TF_SHADOW of the RT pair
     }
+    params.sunRay = transparency_->sunRay(); // F16 ticket 15a: TRANSPARENCY_PARAM_SUN_RT (transparencyLitParams)
     transparency_->prepareFrame(facts, params);
     // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
     // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes

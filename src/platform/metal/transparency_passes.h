@@ -3,10 +3,12 @@
 #include "core/types.h"
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/metal_context.h"
+#include "platform/metal/rt_consumer.h"
 #include "renderer/transparency_pass_rules.h"
 #include "rendergraph/render_graph.h"
 
 #include <array>
+#include <memory>
 #include <vector>
 
 namespace phosphor {
@@ -16,6 +18,7 @@ class MeshRenderer;
 class ParticlePasses; // F16 ticket 33b
 class MetalGraphExecutor;
 class SceneRenderer;
+class AccelerationStructures;
 
 // ---------------------------------------------------------------------------
 // TransparencyPasses -- the Transparency pass core of the F16 transparency module (ticket 09a).
@@ -110,6 +113,13 @@ public:
     void requestParticles(bool loading);
     /// F16 ticket 33b: particles.drawn_last -- word 0 of the drawn counter of the last completed frame (0 for a frame without the draw).
     [[nodiscard]] u64 particleDrawnLast() const { return particleDrawnLast_; }
+    /// F16 ticket 15a: the acceleration structures the lit pair traces the sun ray against (not owned; set once after construction,
+    /// run-constant): non-null exactly when RT is on and --shadows is not off.  requestLit and prewarmLit then request the RT pair
+    /// (transparencyLitRtMeshDesc / transparencyLitRtIndexedDesc: transparency_lit_rt_fs, rt_alpha_lite linked) in place of the
+    /// lit pair, both draws bind TF_TLAS, TF_IFT and TF_SHADOW, and the "Transparency" pass declares the trace reads at Fragment.
+    void setSunRaySource(AccelerationStructures* rt) { rt_ = rt; }
+    /// F16 ticket 15a: the lit pair is the RT pair (TransparencyFrameParams::sunRay).
+    [[nodiscard]] bool sunRay() const { return rt_ != nullptr; }
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -141,6 +151,17 @@ private:
     /// Binds MR_FRAME, MR_LIGHTS and the dummies into `table` (the meshlet draw's rasterTable_ and 13b's indexedTable_).
     void bindLitSlots(MTL4::ArgumentTable* table) const;
     void releaseLit();
+    // F16 ticket 15a (transparency_passes_rt.cpp): the RT pair's per-slot intersection function tables, bindings and graph reads.
+    /// From requestLit, every call: once both pipelines of the drawn RT pair are final (at the load's wait for a loading request),
+    /// creates every frame slot's table of each (nothing when current; a pair change or a shader reload remakes them).
+    void createSunRayTables();
+    /// From bindFrame while the RT pair is drawn: refills the frame slot's tables of its mesh and indexed pipelines.
+    void prepareSunRay(u32 slot);
+    /// Right after bindLitSlots: TF_SHADOW = the shadow module's parameters, TF_TLAS and TF_IFT (the mesh or the indexed
+    /// pipeline's table).  Nothing for the lit pair.
+    void bindSunRaySlots(MTL4::ArgumentTable* table, bool indexed) const;
+    /// From addToGraph: while present with an active RT backend, the RT pair's trace reads (TransparencyDrawRefs::traceReads).
+    void declareSunRayReads(TransparencyDrawRefs& reads) const;
 
     MetalContext&                      context_;
     PipelineCache&                     pipelines_;
@@ -181,6 +202,10 @@ private:
     std::array<bool, METAL_FRAMES_IN_FLIGHT>         particleCounted_{}; // F16 ticket 33b: the slot's frame encoded the particle draw
     rg::BufferRef                      particleDrawnRef_;         // F16 ticket 33b: the import of the current graph
     u64                                particleDrawnLast_ = 0;    // F16 ticket 33b: particles.drawn_last
+    AccelerationStructures*            rt_ = nullptr;             // F16 ticket 15a: the sun ray's source (null: the lit pair)
+    MTL::GPUAddress                    shadowParams_ = 0;         // F16 ticket 15a: TF_SHADOW of this frame (ShadowPasses parameters)
+    std::unique_ptr<RtRenderConsumer>  rtMesh_;                   // F16 ticket 15a: the RT mesh pipeline's per-slot tables
+    std::unique_ptr<RtRenderConsumer>  rtIndexed_;                // F16 ticket 15a: the RT indexed pipeline's per-slot tables
 };
 
 } // namespace phosphor
