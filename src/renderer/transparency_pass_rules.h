@@ -118,6 +118,7 @@ inline constexpr u32 TRANSPARENCY_INDEXED_PIPELINE = TRANSPARENCY_UNLIT_PIPELINE
 struct TransparencyFrameFacts {
     bool effective        = false;
     u32  blendedInstances = 0;
+    u32  rasterTransportInstances = 0; // F16 ticket 24: SceneStore::rasterTransportInstances()
     bool listRuns         = false;
     bool pipelinesFinal   = false;
 };

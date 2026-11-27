@@ -193,7 +193,10 @@ TransparencyValidation::ScopedTestEnvironment::~ScopedTestEnvironment() {
     g_testEnvironmentRadiance = 0.0f;
 }
 
-TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder order) : scenario_(std::move(scenario)), order_(order) {
+bool TransparencyValidation::takeToggleEvent() { return false; }
+
+TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder order, u32 toggleEvery)
+    : scenario_(std::move(scenario)), order_(order), toggleEvery_(toggleEvery) {
     if (!validScenario(scenario_)) throw std::invalid_argument("Unknown transparency validation scenario: " + scenario_);
     name_ = "Transparency validation: " + scenario_;
 }

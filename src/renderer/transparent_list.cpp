@@ -10,7 +10,7 @@
 
 namespace phosphor {
 
-pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel) {
+pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel, u32) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Compute;
     d.label     = kernel;
@@ -104,6 +104,8 @@ TransparentListFacts transparentListFacts(bool visibility, bool transparency, co
     f.blendMaterials     = store.blendMaterialCount();
     f.heldBlendMaterials = store.heldBlendMaterialCount();
     f.blendedInstances   = store.blendedInstanceCount();
+    f.rasterTransportInstances = store.rasterTransportInstances();
+    f.routeAll                 = store.transmissionRouteAll();
     return f;
 }
 
@@ -118,6 +120,8 @@ bool transparentListWanted(const TransparentListFacts& facts) {
 bool transparentListRuns(const TransparentListFacts& facts, u32 debugMeshlets) {
     return transparentListWanted(facts); // F16 ticket 09b: 08's staging operand is deleted (the list runs on product frames; the second parameter no longer changes the result).
 }
+
+u32 transparentListBits(const TransparentListFacts&) { return 0u; }
 
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
     const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;

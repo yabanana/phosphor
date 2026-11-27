@@ -503,4 +503,9 @@ std::string supportToJson(const std::vector<MaterialSupportReport>& materials,
     return root.dump(2);
 }
 
+std::vector<MaterialSupportReport> withTransmissionTransport(const std::vector<MaterialSupportReport>& reports, std::span<const u8>,
+                                                             const std::string&, const MaterialSupportTable&) {
+    return reports;
+}
+
 } // namespace phosphor

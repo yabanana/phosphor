@@ -58,6 +58,8 @@ struct TransparencyScenarioSpec {
     bool light = false;          // /light=1: lit materials, planes of half extent 2 m, one point light
     bool pyramidChecker = false; // F16 ticket 23: the pyr-checker rig (no blended primitive)
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
+    std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
+    bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
     float planeHalfExtent = 20.0f;
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
@@ -66,7 +68,8 @@ struct TransparencyScenarioSpec {
 
 class TransparencyValidation final : public TestBench {
 public:
-    explicit TransparencyValidation(std::string scenario, OitOrder order = {});
+    /// `toggleEvery` > 0 only for a rig with a toggle target (route-toggle), std::invalid_argument otherwise.
+    explicit TransparencyValidation(std::string scenario, OitOrder order = {}, u32 toggleEvery = 0);
     /// True for the ten names, optionally followed by `/order=sorted|front` (oit-quads, oit-absorbers), `/dup=1` (plane rigs),
     /// `/bg=1` (any), `/light=1` (oit-planes-1..4); and for the test environment rig while a ScopedTestEnvironment is alive.
     [[nodiscard]] static bool validScenario(std::string_view scenario);
@@ -91,6 +94,7 @@ public:
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float dt, ECS& ecs) override;
+    bool takeToggleEvent() override;
     void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transparency-validation-v1"; }
@@ -104,6 +108,8 @@ public:
     [[nodiscard]] EntityID occluder() const { return occluder_; }
     [[nodiscard]] EntityID pointLight() const { return light_; }
     [[nodiscard]] u32 meshHandle() const { return mesh_; }
+    /// F16 ticket 24: pane, slab, sphere (route-mixed: + the blended pane), in creation order.
+    [[nodiscard]] std::span<const EntityID> routeObjects() const { return route_; }
 
     // --- frozen data (the doctests pin every number against literals typed from the ticket) ----------------------------------
     [[nodiscard]] static std::vector<TransparencyPlane> planeTable();           // P0..P7
@@ -149,10 +155,31 @@ public:
     static constexpr int PyramidColumns = 24, PyramidRows = 16;
     static constexpr float PyramidBright = 2.0f, PyramidDim = 1.0f;
 
+    // F16 ticket 24: the transmission routing rigs (not among the ten names; the pyramid camera and backdrop of ticket 23).
+    // route-glass: a transmissive pane (double-sided, thickness 0), slab (single-sided, 25 degrees yaw, scaled 1 x 1 x RouteSlabDepth)
+    // and sphere (single-sided) in front of the backdrop; route-twin-blend: the same three objects as blended, non-transmissive,
+    // unlit-equivalent twins (the identity of the unlit Transparency draw); route-mixed: route-glass plus a blended transmissive pane
+    // (alpha RouteMixedAlpha); route-toggle: route-glass whose pane is an entity material whose blend flag flips every N updates.
+    // `/mirror=1` (route-glass and route-twin-blend only) mirrors the slab.
+    static constexpr std::string_view RouteGlass = "route-glass", RouteTwinBlend = "route-twin-blend", RouteMixed = "route-mixed",
+                                      RouteToggle = "route-toggle";
+    static constexpr float RouteEnvironment = 0.5f;
+    static constexpr float RouteBaseR = 0.9f, RouteBaseG = 0.55f, RouteBaseB = 0.25f;
+    static constexpr float RoutePaneX = -1.2f, RouteSphereX = 1.2f, RouteY = 1.0f;
+    static constexpr float RouteSlabYawDegrees = 25.0f, RouteSlabDepth = 0.2f;
+    static constexpr float RouteSphereRadius = 0.4f;
+    static constexpr u32 RouteSphereSlices = 48, RouteSphereStacks = 24;
+    static constexpr float RouteSlabThickness = 1.0f, RouteSphereThickness = 0.8f;
+    static constexpr float RouteMixedPaneY = 2.3f, RouteMixedAlpha = 0.5f;
+    static constexpr std::string_view RouteToggleTarget = "route-toggle pane entity material";
+
 private:
     std::string scenario_, name_;
     OitOrder order_;
     std::vector<EntityID> blended_, backdrop_;
+    std::vector<EntityID> route_;
+    u32 toggleEvery_ = 0, updates_ = 0;
+    bool toggleEvent_ = false;
     std::vector<u32> listing_;
     EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
     u32 mesh_ = ~0u;

@@ -21,14 +21,15 @@ inline constexpr const char* KERNEL_MESHLET_TCAND_COUNT = "meshlet_tcand_count";
 inline constexpr const char* KERNEL_MESHLET_TCAND_SCAN  = "meshlet_tcand_scan";
 inline constexpr const char* KERNEL_MESHLET_TCAND_WRITE = "meshlet_tcand_write";
 
-// F16 ticket 11: the three order kernels of shaders/meshlet_transparent_order.metal (transparentCandidateKernelDesc: constant 28).
+// F16 ticket 11: the three order kernels of shaders/meshlet_transparent_order.metal (transparentCandidateKernelDesc: constant 28 and the list bits).
 inline constexpr const char* KERNEL_TRANSPARENT_ORDER_SORT   = "transparent_order_sort";
 inline constexpr const char* KERNEL_TRANSPARENT_ORDER_PREFIX = "transparent_order_prefix";
 inline constexpr const char* KERNEL_TRANSPARENT_ORDER_WRITE  = "transparent_order_write";
 
 /// Compute descriptor of one of the three kernels: the shape of mesh_renderer.cpp's kernelDesc plus exactly one function
-/// constant, index 28 (TRANSPARENCY) = TRANSPARENT_LIST_BITS.
-[[nodiscard]] pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel);
+/// constant, index 28 (TRANSPARENCY) = `listBits` (TRANSPARENT_LIST_BITS for a frame without a routed instance; ticket 24: the
+/// frame's transparentListBits).
+[[nodiscard]] pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel, u32 listBits = TRANSPARENCY_BLEND);
 
 /// The two lists of a frame: `opaque` is the base list without the transparent slots (3 class regions), `transparent` the
 /// transparent slots in one region (slot order, ranges[0] only).
@@ -74,6 +75,8 @@ struct TransparentOrderRef {
 struct TransparentListFacts {
     bool visibility = false, transparency = false;
     u32 blendMaterials = 0, heldBlendMaterials = 0, blendedInstances = 0;
+    u32 rasterTransportInstances = 0; // F16 ticket 24: SceneStore::rasterTransportInstances()
+    bool routeAll = false;            // F16 ticket 24: SceneStore::transmissionRouteAll()
 };
 
 [[nodiscard]] TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store);
@@ -90,6 +93,11 @@ struct TransparentListFacts {
 /// The list runs when wanted. F16 ticket 09b deleted 08's staging operand: debugMeshlets no longer changes the result (kept so that
 /// the callers and 13a's tests compile unchanged).
 [[nodiscard]] bool transparentListRuns(const TransparentListFacts& facts, u32 debugMeshlets);
+
+/// F16 ticket 24: the list bits of the frame (renderer/transmission_route.h): transparencyListBits(transparentKernelsWanted(facts),
+/// facts.rasterTransportInstances, facts.routeAll); 0 when the list machinery is not wanted, TRANSPARENT_LIST_BITS without a routed
+/// instance.  Every list pipeline of the frame is requested and served with this value (the kernels, the skip twins, the draws).
+[[nodiscard]] u32 transparentListBits(const TransparentListFacts& facts);
 
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
 /// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /

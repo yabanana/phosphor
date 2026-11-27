@@ -109,6 +109,11 @@ public:
     [[nodiscard]] u64 misses() const { return misses_; }
     [[nodiscard]] u64 warnings() const { return warnings_; }
     [[nodiscard]] u64 lookups() const { return twins_.size(); }
+    /// F16 ticket 24: the list bits of the twins requested from now on (the frame's transparentListBits); a change requests the twins of
+    /// the new value once, earlier ones stay cached.  0 is ignored (no list machinery this frame: the lane disarms the owners through
+    /// wanted), as TransparencyPasses::setListBits.
+    void setListBits(u32) {}
+    [[nodiscard]] u32 listBits() const { return TRANSPARENCY_BLEND; }
 
 private:
     [[nodiscard]] pipe::PipelineHandle twinOf(OverflowSkipCache& cache, pipe::PipelineHandle base);

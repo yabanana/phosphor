@@ -1580,6 +1580,11 @@ u32 SceneStore::heldBlendInstanceCount() const {
         if (impl_->heldBlend_[i]) n += impl_->materialUses_[i];
     return n;
 }
+void SceneStore::setTransmissionRouting(bool, bool) {}
+u32 SceneStore::rasterTransportInstances() const { return 0u; }
+u32 SceneStore::rasterTransportMaterials() const { return 0u; }
+bool SceneStore::routedToRasterTransport(u32) const { return false; }
+bool SceneStore::transmissionRouteAll() const { return false; }
 bool SceneStore::textureTransformInUse() const { return impl_->ttCount_ > 0; }
 bool SceneStore::vertexColorInUse() const { return impl_->vertexColors_; }
 u32 SceneStore::featureUnion() const {
