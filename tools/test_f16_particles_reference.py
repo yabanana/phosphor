@@ -597,5 +597,51 @@ class Exported(unittest.TestCase):
                 self.assertTrue(ref.par4_judge(result.image, result)["met"])
 
 
+# --- DepthComposite (ticket 33b, brief 33b1: the orchestrator note of 2026-11-27) --------------------------------------------------------
+class DepthComposite(unittest.TestCase):
+    """The composite is back to front by view depth, whatever the order file says; the control composites in pool order."""
+
+    def pair(self, sort, order):
+        """S2: red particle 0 at z = -4 (nearest), green particle 1 at z = -6, both opaque, size 1; SORT bit as asked."""
+        params = dict(LINEAR_PARAMS, sort=sort)
+        dump = ref.make_dump([particle((0.0, 0.0, -4.0), slot=0), particle((0.0, 0.0, -6.0), slot=1)],
+                             [emitter((1.0, 0.0, 0.0), 1.0), emitter((0.0, 1.0, 0.0), 1.0)], params, order=list(order))
+        return dump, camera(101, 101), np.zeros((101, 101, 3))
+
+    def test_the_identity_order_of_sort_off_is_no_composite_order(self):
+        dump, cam, background = self.pair(False, (0, 1))
+        result = ref.render(dump, cam, background)
+        self.assertEqual(result.image[50, 50].tolist(), [1.0, 0.0, 0.0])
+        self.assertEqual(result.summary["composite"], "depth")
+        self.assertTrue(result.summary["order_matches_rule"])
+        control = ref.render(dump, cam, background, control="pool-order")
+        self.assertEqual(control.image[50, 50].tolist(), [0.0, 1.0, 0.0])
+        self.assertEqual(control.summary["composite"], "pool")
+
+    def test_a_sorted_order_file_gives_the_same_pixel(self):
+        dump, cam, background = self.pair(True, (1, 0))
+        result = ref.render(dump, cam, background)
+        self.assertEqual(result.image[50, 50].tolist(), [1.0, 0.0, 0.0])
+        self.assertEqual(result.summary["composite"], "depth")
+
+    def test_a_truncated_order_file_is_a_refusal(self):
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-33b1-order-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        dump, cam, background = self.pair(True, (1, 0))
+        write_dump_files(tmp / "dump", dump, 0)
+        (tmp / "dump" / "order-0.bin").write_bytes(b"\x01\x00\x00\x00\x00\x00\x00")  # 7 bytes
+        write_snapshot(tmp / "snap", cam)
+        ref.write_pfm(tmp / "bg.pfm", background)
+        with self.assertRaises(ref.ReferenceRefused) as raised:
+            ref.read_dump(tmp / "dump", 0)
+        self.assertIn("not a whole number", str(raised.exception))
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = ref.main(["render", str(tmp / "dump"), "--frame", "0", "--snapshot", str(tmp / "snap"), "--background",
+                             str(tmp / "bg.pfm"), "--out", str(tmp / "out")])
+        self.assertEqual(code, 2)
+        self.assertIn("f16_particles_reference: refused:", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -152,16 +152,15 @@ def pool_bytes(frame):
 def good(rig):
     """The canned run of a rig that meets the gate (a dict the cases mutate; `render` turns it into a log)."""
     frames = check_frames(rig)
-    sorted_rig = rig not in ("sort-off", "default")
-    sort = {"sort-off": "sort ok (identity)", "default": None}.get(rig, SORTED_FIELD)
+    sorted_rig = rig != "sort-off"  # ticket 33b: `default` (no --particle-sort) is sorted since owner decision E3
+    sort = {"sort-off": "sort ok (identity)"}.get(rig, SORTED_FIELD)  # ticket 33b
     first = 120 if rig.startswith("late") else 0
     case = {"frames": frames, "lines": [check_line(f, sort) for f in frames], "code": 0, "exit_line": None, "summary": None,
             "extra": "", "pipelines": PIPELINES, "dump": {}, "graph": None}
     for f in frames:
         key = WINDOW[0] if rig == "still" and f in WINDOW else f
         case["dump"][f"pool-{f}.bin"] = pool_bytes(key)
-        if rig != "default":
-            case["dump"][f"order-{f}.bin"] = pack(order_words(key, identity=rig == "sort-off"))
+        case["dump"][f"order-{f}.bin"] = pack(order_words(key, identity=rig == "sort-off"))  # ticket 33b: every rig dumps its order
     case["report"] = {"particles": {"checks": len(frames), "check_failures": 0, "sorted": sorted_rig, "slices": 1024 if sorted_rig else 0,
                                     "deferred_frames_total": 1 if rig == "late-async" else 0, "first_step_frame": first},
                       "gpu_allocations": 0}
@@ -171,8 +170,10 @@ def good(rig):
         case["code"] = 1
         case["extra"] = "MESHLETS checks 600 | failures 600 | FAIL\n"
         case["report"]["meshlets"] = {"overflow_frames": 600}
-    if rig in ("sort-off", "default"):
+    if rig == "sort-off":
         case["graph"] = graph_text(passes=("Scene update", "Particle step"))
+    if rig == "default":  # ticket 33b: the default run is sorted (owner decision E3)
+        case["graph"] = graph_text(passes=("Scene update", "Particle step", "Particle order"))
     return case
 
 
@@ -296,7 +297,7 @@ class ParticleOrderCheck(unittest.TestCase):
         self.assert_verdict(self.run_case("sort-off"), 0)
         self.assertEqual(self.summary()["sort_fields"], ["identity"])
         self.assert_verdict(self.run_case("default"), 0)
-        self.assertEqual(self.summary()["sort_fields"], [None])
+        self.assertEqual(self.summary()["sort_fields"], [[7, 120]])  # ticket 33b: default is sorted (SORTED_FIELD)
 
     # --- verdicts: gate failed ---------------------------------------------------------------------------------------------
 
@@ -470,7 +471,7 @@ class ParticleOrderCheck(unittest.TestCase):
         self.assert_verdict(self.run_case("sort-off", case), 1)
 
     def test_order_resource_without_the_order_pass_is_accepted(self):
-        for rig in ("sort-off", "default"):
+        for rig in ("sort-off",):  # ticket 33b: `default` holds the order pass now
             with self.subTest(rig=rig):
                 case = good(rig)
                 case["graph"] = graph_text(passes=("Scene update", "Particle step"), resources=("Particle order lists",))
@@ -498,19 +499,19 @@ class ParticleOrderCheck(unittest.TestCase):
         case["dump"]["order-599.bin"] = pack(order_words(3))
         self.assert_verdict(self.run_case("sort-off", case), 1)
 
-    def test_default_with_a_sort_field_is_gate_failed(self):
+    def test_default_without_a_sort_field_is_gate_failed(self):  # ticket 33b: the default run is sorted (owner decision E3)
         case = good("default")
-        case["lines"][0] = check_line(599, SORTED_FIELD)
+        case["lines"][0] = check_line(599, None)
         self.assert_verdict(self.run_case("default", case), 1)
 
-    def test_default_with_an_order_file_is_gate_failed(self):
+    def test_default_without_an_order_file_is_gate_failed(self):
         case = good("default")
-        case["dump"]["order-599.bin"] = pack(order_words(3))
+        del case["dump"]["order-599.bin"]
         self.assert_verdict(self.run_case("default", case), 1)
 
-    def test_default_with_a_sorted_report_is_gate_failed(self):
+    def test_default_without_the_order_pass_in_the_graph_is_gate_failed(self):
         case = good("default")
-        case["report"]["particles"]["sorted"] = True
+        case["graph"] = graph_text(passes=("Scene update", "Particle step"))
         self.assert_verdict(self.run_case("default", case), 1)
 
     # --- invalid runs ------------------------------------------------------------------------------------------------------
