@@ -19,8 +19,16 @@ Rigs (gate arms; judge) and controls (the arms the control runs; the same judge)
   ghost-lights         pane and none (mode A, snapshot, no capture)                                       lights
                          transparency-off: pane-off (--transparency off) and none
   ghost-checks         pane-debug-rt (--debug-rt 1, mode A, no capture)                                   checks
-Judges: shd1 = f15's own evaluator on the f15 capture folder OUTDIR/coverage (the reference, its reference-side controls and the model
-check are rendered in process); checks = every arm's RT check passed; twin = the floor pixels of the alpha-1 pane's shadow region must be
+  coverage-csm         coverage (the f15 capture command of coverage-shadow-panes-sun@csm, brief 18b1)    shd2
+                         caster-opaque: coverage + --debug-transparency-corrupt caster-opaque
+  coverage-csm-cache   as coverage-csm with --shadow-cache on (control: + caster-opaque)                  shd2
+  coverage-csm-apple9  as coverage-csm with --force-family apple9                                         shd2
+  coverage-csm-async / -transients    coverage-async | -transients and coverage (f15 CSM form)           ulp
+                         caster-opaque: the extra arm + caster-opaque, and coverage
+  ghost-csm            pane and none in the CSM set (--rt off --shadows csm --lighting legacy)           ulp
+                         caster-opaque: pane-opaque (+ --debug-transparency-corrupt caster-opaque) and none
+Judges: shd1 / shd2 = f15's own evaluator on the f15 capture folder OUTDIR/coverage (the reference, its reference-side controls and the
+model check are rendered in process; shd2 also requires the reference's coverage_ring_m to be the CSM ring 0.045); checks = every arm's RT check passed; twin = the floor pixels of the alpha-1 pane's shadow region must be
 0 ULP against the opaque twin; ulp = max ULP between the first two arms <= shd3.ulp (a control: more than 1 % of the pixels differ bit for
 bit); lights = `sampled_lights` of both snapshots empty.
 Per-arm rule (arm_problems): a timeout or a signal, a missing or mismatched EXIT line, the contract (plain exit 0; overflow
@@ -82,6 +90,11 @@ SHORT = ("--frames", "16")
 PROBES = ("primary", "shadow", "ao", "diffuse")  # --rt-probe launch_options.cpp:903-910
 CORRUPTIONS = ("transform", "mask", "blas")  # --debug-rt-corrupt launch_options.cpp:895
 SHD1_KEY = "coverage-shadow-panes-sun@rt"
+SHD2_KEY = "coverage-shadow-panes-sun@csm"
+F15_KEYS = {"f15": SHD1_KEY, "f15csm": SHD2_KEY}  # the Arm forms whose command is the capture of an f15 key
+CACHE = ("--shadow-cache", "on")  # src/core/launch_options.cpp:599-602, refused without --shadows csm :1431
+GHOST_CSM = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere on "
+             "--atmo-freeze-clock --fog on --clouds off")  # ticket 18b Fixtures, the blend-ghost CSM set (brief 18b "Frozen for brief 18b1")
 CONTROL_MIN_FRACTION = 0.01  # ticket SHD-3 control: more than 1 % of the pixels differ
 TWIN_PANE = (1.6, 0.8)  # world x, y of caster 3 (blendPane(1.6f, 1.0f, false) at CasterHeight, transmissive_shadow_validation.cpp:233, .h:98)
 TWIN_ULP = 0  # ticket acceptance: 0 ULP on the pane's floor pixels
@@ -99,7 +112,7 @@ class Arm(typing.NamedTuple):
     the hdr signal and exports the reference snapshot, the contract of its exit status and the environment pairs it adds."""
     name: str
     scene: str
-    form: str  # "f15", "coverage", "ghost-A", "ghost-B", "ghost-C"
+    form: str  # "f15", "f15csm", "coverage", "ghost-A", "ghost-B", "ghost-C", "ghost-csm"
     extras: tuple = ()
     capture: bool = True
     snap: bool = False
@@ -149,6 +162,20 @@ def _build_rigs():
         {"transparency-off": [_arm("pane-off", GHOST_PANE, a, TRANSPARENCY_OFF, capture=False, snap=True),
                               _arm("none", GHOST_NONE, a, capture=False, snap=True)]})
     rigs["ghost-checks"] = ("checks", [_arm("pane-debug-rt", GHOST_PANE, a, ("--debug-rt", "1"), capture=False, contract="debug-rt")], {})
+    # brief 18b1: the CSM rigs (the f15 CSM form of coverage-shadow-panes-sun@csm; the ticket's blend-ghost CSM acceptance)
+    rigs["coverage-csm"] = ("shd2", [_arm("coverage", PANES, "f15csm")], {"caster-opaque": [_arm("coverage", PANES, "f15csm", CASTER_OPAQUE)]})
+    rigs["coverage-csm-cache"] = ("shd2", [_arm("coverage", PANES, "f15csm", CACHE)],
+                                  {"caster-opaque": [_arm("coverage", PANES, "f15csm", CACHE + CASTER_OPAQUE)]})
+    rigs["coverage-csm-apple9"] = ("shd2", [_arm("coverage", PANES, "f15csm", APPLE9)],
+                                   {"caster-opaque": [_arm("coverage", PANES, "f15csm", CASTER_OPAQUE + APPLE9)]})
+    rigs["coverage-csm-async"] = ("ulp", [_arm("coverage-async", PANES, "f15csm", ASYNC), _arm("coverage", PANES, "f15csm")],
+                                  {"caster-opaque": [_arm("coverage-async-opaque", PANES, "f15csm", ASYNC + CASTER_OPAQUE),
+                                                     _arm("coverage", PANES, "f15csm")]})
+    rigs["coverage-csm-transients"] = ("ulp", [_arm("coverage-transients", PANES, "f15csm", TRANSIENTS), _arm("coverage", PANES, "f15csm")],
+                                       {"caster-opaque": [_arm("coverage-transients-opaque", PANES, "f15csm", TRANSIENTS + CASTER_OPAQUE),
+                                                          _arm("coverage", PANES, "f15csm")]})
+    rigs["ghost-csm"] = ("ulp", [_arm("pane", GHOST_PANE, "ghost-csm"), _arm("none", GHOST_NONE, "ghost-csm")],
+                         {"caster-opaque": [_arm("pane-opaque", GHOST_PANE, "ghost-csm", CASTER_OPAQUE), _arm("none", GHOST_NONE, "ghost-csm")]})
     return {rig: {"judge": judge_name, "gate": gate, "controls": controls} for rig, (judge_name, gate, controls) in rigs.items()}
 
 
@@ -179,9 +206,9 @@ def now():
 
 def build_command(binary, outdir, arm):
     outdir = pathlib.Path(outdir)
-    if arm.form == "f15":  # the exact capture command of the f15 key (folder layout: engine.pfm, snapshot, report.json)
-        return f16_check.replace_options(f15_check.capture_command(binary, SHD1_KEY, outdir / arm.name), list(arm.extras))
-    base = COVERAGE if arm.form == "coverage" else GHOST + " " + MODES[arm.form[-1]]
+    if arm.form in F15_KEYS:  # the exact capture command of the f15 key (folder layout: engine.pfm, snapshot, report.json)
+        return f16_check.replace_options(f15_check.capture_command(binary, F15_KEYS[arm.form], outdir / arm.name), list(arm.extras))
+    base = COVERAGE if arm.form == "coverage" else GHOST + " " + (GHOST_CSM if arm.form == "ghost-csm" else MODES[arm.form[-1]])
     command = [str(binary)] + f16_check.replace_options(base.format(scene=arm.scene).split(), list(arm.extras))
     last = str(f16_check.command_frames(command) - 1)
     if arm.capture:
@@ -194,7 +221,7 @@ def build_command(binary, outdir, arm):
 def arm_paths(outdir, arm):
     outdir = pathlib.Path(outdir)
     paths = {"log": outdir / f"{arm.name}.log"}
-    if arm.form == "f15":
+    if arm.form in F15_KEYS:
         folder = outdir / arm.name
         paths.update(folder=folder, pfm=folder / "engine.pfm", report=folder / "report.json", snap=folder / "snapshot")
     else:
@@ -286,7 +313,7 @@ def execute_arm(binary, outdir, arm, deadline):
     finished = record["returncode"] is not None and record["returncode"] >= 0
     if finished and arm.capture:
         try:
-            image = f12_reference.read_pfm(paths["pfm"]) if arm.form == "f15" else dc.read_pfm(paths["pfm"].read_bytes(), *extent(command))
+            image = f12_reference.read_pfm(paths["pfm"]) if arm.form in F15_KEYS else dc.read_pfm(paths["pfm"].read_bytes(), *extent(command))
         except (OSError, ValueError) as error:
             pfm_error = f"capture PFM unreadable: {type(error).__name__}: {error}"
     problems = arm_problems(arm, record["returncode"], text, report, pfm_error, f16_check.command_frames(command))
@@ -302,18 +329,22 @@ def execute_arm(binary, outdir, arm, deadline):
 
 # --- the judges --------------------------------------------------------------------------------------------------------------------------
 
-def judge_shd1(arms, control, data, summary):
+def _judge_coverage_shadow(key, threshold, gate_name, ring, control, data, summary):
     outdir = data["outdir"]
     folder = outdir / "coverage"
     gate = f15_check.THRESHOLDS["transmissive_shadow"]
-    for field, key in (("mean", "mean_per_object"), ("p95", "p95_per_object")):
-        if dc.threshold("shd1", field) != gate[key]:
-            raise InvalidRun(f"the shd1 {field} bound of tools/f16_thresholds.json differs from f15's transmissive_shadow {key}: "
+    for field, bound in (("mean", "mean_per_object"), ("p95", "p95_per_object")):
+        if dc.threshold(threshold, field) != gate[bound]:
+            raise InvalidRun(f"the {threshold} {field} bound of tools/f16_thresholds.json differs from f15's transmissive_shadow {bound}: "
                              "the gate id and the evaluator must say the same")
     seeded = None
     if control is not None and outdir.name == f"control-{control}":  # the gate's reference is reused when f15's cache check accepts it
         seeded = f15_check.seed_reference_from_cache(outdir.parent / "coverage", folder)
-    entry = f15_check.evaluate_shadow_scenario(np, SHD1_KEY, folder, "green")
+    entry = f15_check.evaluate_shadow_scenario(np, key, folder, "green")
+    if ring is not None:  # brief 18b1 R4: f15's cache check ignores the coverage ring, so the reference's own report is checked
+        reported = json.loads((folder / "reference" / "reference.json").read_text()).get("coverage_ring_m")
+        if reported != ring:
+            raise InvalidRun(f"the reference was rendered with coverage_ring_m {reported!r}, not {ring} (brief 18b1 R4)")
     summary["judge"] = {"regions": entry["result"]["objects"], "model_gate": entry["model_gate"], "controls": entry["controls"],
                         "lit_floor_diagnostic": entry["lit_floor_diagnostic"], "gates_pass": entry["gates_pass"],
                         "discriminating": entry["discriminating"], "reference_seed": seeded}
@@ -322,7 +353,16 @@ def judge_shd1(arms, control, data, summary):
     if entry["result"]["pass"]:
         return EXIT_MET, []
     worst = max(entry["result"]["objects"], key=lambda o: o.get("mean", 0.0))
-    return EXIT_FAILED, [f"SHD-1 failed: worst region {worst.get('label') or worst['instance']} mean {worst.get('mean')} p95 {worst.get('p95')}"]
+    return EXIT_FAILED, [f"{gate_name} failed: worst region {worst.get('label') or worst['instance']} mean {worst.get('mean')} p95 {worst.get('p95')}"]
+
+
+def judge_shd1(arms, control, data, summary):
+    return _judge_coverage_shadow(SHD1_KEY, "shd1", "SHD-1", None, control, data, summary)
+
+
+def judge_shd2(arms, control, data, summary):
+    import f15_shadow_reference  # lazily, as render_mask does
+    return _judge_coverage_shadow(SHD2_KEY, "shd2", "SHD-2", f15_shadow_reference.COVERAGE_RING_CSM, control, data, summary)
 
 
 def judge_checks(arms, control, data, summary):
@@ -440,7 +480,7 @@ def judge_twin(arms, control, data, summary):
     return EXIT_MET, []
 
 
-JUDGES = {"shd1": judge_shd1, "checks": judge_checks, "twin": judge_twin, "ulp": judge_ulp, "lights": judge_lights}
+JUDGES = {"shd1": judge_shd1, "shd2": judge_shd2, "checks": judge_checks, "twin": judge_twin, "ulp": judge_ulp, "lights": judge_lights}
 
 
 def judge(rig, control, data, summary):

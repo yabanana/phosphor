@@ -811,6 +811,44 @@ class MainCases(Harness):
 class CsmCases(Harness):
     """Brief 18b1: C1 the commands of the CSM rigs, C2 the `ghost-csm` rig, C3 `shd2` end to end, C4 the `ulp` rig `coverage-csm-async`."""
 
+    WIDTH, HEIGHT = 20, 10  # 200 pixels: 1 % is exactly 2 pixels
+
+    @classmethod
+    def setUpClass(cls):
+        import f15_shadow_fixtures as fx
+        import f15_shadow_reference as sr
+        cls.tmp_fixture = tempfile.TemporaryDirectory()
+        cls.fixture = pathlib.Path(cls.tmp_fixture.name)
+        fx.write_snapshot(cls.fixture / "snapshot", "coverage-shadow-panes-sun", width=640, height=360, **fx.COVERAGE_CAMERA)
+        scene = json.loads((cls.fixture / "snapshot" / "scene.json").read_text())
+        cls.checker = [i for i, inst in enumerate(scene["instances"]) if abs(inst["world"][12] - 3.2) < 1e-4][0]
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = sr.main(["render", str(cls.fixture / "snapshot"), "--out", str(cls.fixture / "reference"), "--margin", "0.08",
+                            "--no-ground-truth", "--coverage-ring", "0.045", "--controls", "caster-opaque"])
+            assert code == 0
+            code = sr.main(["render", str(cls.fixture / "snapshot"), "--out", str(cls.fixture / "reference-rt-ring"), "--margin", "0.08",
+                            "--no-ground-truth", "--controls", "caster-opaque"])
+            assert code == 0
+        masks = dict(np.load(cls.fixture / "reference" / "masks.npz"))
+        cls.checker_pixels = int((masks["roi"] & (masks["sphere"] == cls.checker)).sum())
+        cls.model = (cls.fixture / "reference" / "model.pfm").read_bytes()
+        cls.opaque = (cls.fixture / "reference" / "control-caster-opaque.pfm").read_bytes()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp_fixture.cleanup()
+
+    def serve(self, image_bytes):
+        folder = self.tmp / "canned" / "coverage"
+        (folder / "capture.pfm").write_bytes(image_bytes)
+        shutil.rmtree(folder / "snap", ignore_errors=True)
+        shutil.copytree(self.fixture / "snapshot", folder / "snap")
+
+    def differing(self, count):
+        image = self.image()
+        image.reshape(-1, 3)[:count, 0] = 0.5
+        return image
+
     def test_c1_the_commands(self):
         expected = f15_check.capture_command(BINARY, "coverage-shadow-panes-sun@csm", OUT / "coverage")
         self.assertEqual(command_of("coverage-csm", None, "coverage"), expected)
@@ -853,6 +891,82 @@ class CsmCases(Harness):
             self.assertEqual(code, 2)
             self.assertIn("tlas-opaque", err.getvalue())
             self.assertFalse((tmp / "calls.txt").exists())
+
+    def test_c2_the_ghost_csm_rig(self):
+        self.prepare("ghost-csm")
+        summary = self.verdict(0)  # pane == none bit for bit
+        self.assertEqual(summary["judge"]["max_ulp"], 0)
+        self.prepare("ghost-csm")
+        image = self.image()
+        image[3, 3, 0] = np.nextafter(np.float32(0.25), np.float32(1.0))
+        self.canned("pane", image=image)
+        summary = self.verdict(1)
+        self.assertEqual((summary["judge"]["max_ulp"], summary["judge"]["differing_pixels"]), (1, 1))
+        self.prepare("ghost-csm", "caster-opaque")
+        self.canned("pane-opaque", image=self.differing(4))  # 2 % of 200 pixels
+        self.verdict(1)
+        self.prepare("ghost-csm", "caster-opaque")
+        self.canned("pane-opaque", image=self.differing(2))  # exactly 1 %
+        self.verdict(0)
+        self.prepare("ghost-csm")
+        self.canned("pane", image=np.full((self.HEIGHT + 2, self.WIDTH, 3), 0.25, dtype=np.float32))
+        self.verdict(3)
+
+    def test_c3_shd2_end_to_end(self):
+        import f15_shadow_reference as sr
+        print(f"C3 checker region: {self.checker_pixels} pixels", flush=True)
+        self.assertGreaterEqual(self.checker_pixels, 90)
+        key = self.tmp / "key"
+        self.prepare("coverage-csm")
+        self.serve(self.model)
+        self.outdir = key
+        with mock.patch.object(sr, "main", wraps=sr.main) as render:
+            with contextlib.redirect_stdout(io.StringIO()):
+                summary = self.verdict(0)
+                self.assertEqual(render.call_count, 1)
+                self.assertTrue(summary["judge"]["gates_pass"] and summary["judge"]["discriminating"])
+                self.assertGreaterEqual(next(o for o in summary["judge"]["regions"] if o["instance"] == self.checker)["pixels"], 90)
+                self.prepare("coverage-csm", "caster-opaque", clean=False)
+                self.serve(self.opaque)
+                self.outdir = key / "control-caster-opaque"
+                summary = self.verdict(1)
+            self.assertEqual(render.call_count, 1)  # the control reused the gate's reference
+        self.assertTrue(summary["reason"].startswith("SHD-2 failed"), summary["reason"])
+        self.assertEqual([c[0] for c in self.calls()], ["--scene"] * 2)
+
+    def test_c3_a_reference_of_another_ring_is_an_invalid_run(self):
+        key = self.tmp / "key"
+        self.prepare("coverage-csm")
+        self.serve(self.model)
+        self.outdir = key
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.verdict(0)
+            shutil.rmtree(key / "coverage" / "reference")
+            shutil.copytree(self.fixture / "reference-rt-ring", key / "coverage" / "reference")  # rendered with the default ring 0.03
+            self.prepare("coverage-csm", "caster-opaque", clean=False)
+            self.serve(self.opaque)
+            self.outdir = key / "control-caster-opaque"
+            summary = self.verdict(3)
+        self.assertIn("coverage_ring_m", summary["reason"])
+        self.assertIn("0.03", summary["reason"])
+
+    def test_c3_a_guard_mismatch_is_an_invalid_run(self):
+        self.prepare("coverage-csm")
+        self.serve(self.model)
+        with mock.patch.dict(f15_check.THRESHOLDS["transmissive_shadow"], {"mean_per_object": 0.5}):
+            summary = self.verdict(3)
+        self.assertIn("bound", summary["reason"])
+
+    def test_c4_the_async_ulp_rig(self):
+        self.prepare("coverage-csm-async")
+        summary = self.verdict(0)
+        self.assertEqual(summary["judge"]["compared"], ["coverage-async", "coverage"])
+        self.prepare("coverage-csm-async")
+        image = self.image()
+        image[2, 2, 1] = np.nextafter(np.float32(0.25), np.float32(1.0))
+        self.canned("coverage-async", image=image)
+        summary = self.verdict(1)
+        self.assertEqual(summary["judge"]["max_ulp"], 1)
 
 
 if __name__ == "__main__":
