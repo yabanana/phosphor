@@ -318,6 +318,8 @@ def control_runs(rig, control):
 def expected_count(run):
     if any(token in run.extras for token in OFF_TOKENS):
         return 0
+    if run.scene.startswith("decal-textured"):  # ticket 39 (brief 39 "Frozen for brief 39b"): 4 decals, 1 in the 1x1 rigs
+        return 1 if run.scene.startswith("decal-textured-1x1-") else 4
     return 1 if run.scene.startswith(("decal-equals-material", "decal-features-")) else 3
 
 

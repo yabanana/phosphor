@@ -13,6 +13,7 @@ Run offline (also `ctest -R f16_decal_texture_python`):
 """
 from __future__ import annotations
 
+import atexit
 import contextlib
 import importlib.util
 import io
@@ -479,6 +480,350 @@ class KeyModuleCases(TempCase):
         self.assertEqual([line for line in inside if re.search(r"[0-9]\.[0-9]|e-[0-9]", line)], [])
         for line in inside[2:-1]:  # "KEYS = {" ... "}": one line per key, the field order of 04's lines ("kind" before "scene")
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
+
+
+# --- P8 end to end through the fake renderer ------------------------------------------------------------------------------------------
+# Engine forms the fake prints: the PIPELINES line and EXIT line (tools/f16_check.py fallback_draws / run_problems), the report keys decals.*
+# (src/diagnostics/bench_report.cpp:252-260), rendering.mip_bias_last (:416), hardware.effective_capabilities, and under the control the log line
+# of src/app/engine_f16_decals.cpp:71.  The snapshot folder is copied by `--export-reference DIR` (tools/test_f16_decal_check.py:284-307).
+PIPELINES = "PIPELINES requests 120 | hits 118 | fallbacks 0 (draws 0) | compiled 2\n"
+QUAD_TEXT = "Decals: the guides kernel applies decals with 2x2-quad UV differences (--debug-decals-corrupt quad-derivatives, ticket 39)"
+FAKE_RENDERER = """#!/bin/sh
+here="$(dirname "$0")"
+{ printf '%s\\n' "$@"; printf '===\\n'; } >> "$here/calls.txt"
+previous=""
+pfm=""
+report=""
+snap=""
+for argument in "$@"; do
+    case "$previous" in
+        --capture-linear) pfm="$argument" ;;
+        --report) report="$argument" ;;
+        --export-reference) snap="$argument" ;;
+    esac
+    previous="$argument"
+done
+run="$(basename "$pfm" .pfm)"
+canned="$here/canned/$run"
+[ -f "$canned/capture.pfm" ] && cp "$canned/capture.pfm" "$pfm"
+[ -f "$canned/report.json" ] && cp "$canned/report.json" "$report"
+if [ -n "$snap" ] && [ -d "$canned/snapshot" ]; then cp -R "$canned/snapshot" "$snap"; fi
+cat "$canned/log.txt"
+exit "$(cat "$canned/exit.txt")"
+"""
+P8_CAMERA = make_camera((3.2, 0.3, 3.6), (0.0, -1.0, -1.0), 30.0, 64, 32)
+SIGNAL_VALUE = {"hdr": (0.3, 0.3, 0.3), "guide-albedo": (0.5, 0.5, 0.5), "guide-material": (0.8, 0.0, 1.0), "guide-normal": (0.0, 1.0, 0.0),
+                "guide-emission": (0.1, 0.1, 0.1)}
+FIXTURE = {}
+
+
+def quantise(values):
+    return np.floor(np.clip(values, 0.0, 1.0) * 255.0 + 0.5) / 255.0  # std::lround of a non-negative value (decal_validation.cpp:249)
+
+
+def engine_levels():
+    """T1 and T2 level 0 typed from the engine's formulas (decal_validation.cpp:258-291), every mip the 2 x 2 mean of the level above."""
+    coords = (np.arange(256) + 0.5) / 256.0
+    ripple = np.clip(4.0 * np.sin(8.0 * math.pi * coords), -1.0, 1.0)
+    c = 0.5 + 0.25 * ripple[None, :] * ripple[:, None]
+    radius = np.hypot(coords[None, :] - 0.5, coords[:, None] - 0.5)
+    ramp = np.clip((radius - 0.42) / (0.48 - 0.42), 0.0, 1.0)
+    t1 = (np.stack([quantise(c), quantise(1.0 - c), quantise(np.full_like(c, 0.5))], axis=2), quantise(1.0 - ramp * ramp * (3.0 - 2.0 * ramp)))
+    u = np.broadcast_to(coords[None, :], (256, 256))
+    v = np.broadcast_to(coords[:, None], (256, 256))
+    t2 = (np.stack([quantise(0.5 + 0.5 * u), quantise(0.2 + 0.6 * v), quantise((u >= 0.5).astype(np.float64))], axis=2), np.ones((256, 256)))
+    chains = []
+    for rgb, alpha in (t1, t2):
+        levels = [(rgb, alpha)]
+        while levels[-1][0].shape[0] > 1:
+            r, a = levels[-1]
+            n = r.shape[0] // 2
+            levels.append((r.reshape(n, 2, n, 2, 3).mean(axis=(1, 3)), a.reshape(n, 2, n, 2).mean(axis=(1, 3))))
+        chains.append(levels)
+    return chains
+
+
+def fixture():
+    if FIXTURE:
+        return FIXTURE
+    root = pathlib.Path(tempfile.mkdtemp(prefix="f16-decal-texture-fixture-"))
+    atexit.register(shutil.rmtree, root, ignore_errors=True)
+    snapshot = write_scene(root / "snapshot", P8_CAMERA)
+    for index, levels in zip((4, 5), engine_levels()):
+        write_chain(snapshot, index, levels)
+    plane, point = ref._decal_hits(ref.decal_read_camera(snapshot))  # 38b3's plane hits: the canned shadow-position capture
+    positions = point.astype(np.float32)
+    valid = plane >= 0
+    reference = ref.decal_textured_reference(snapshot, positions, valid, "textured", 1.0)
+    inside = np.asarray(reference["inside"]).astype(np.int64)
+    footprint = valid & (inside != 0)
+    roi = footprint & (np.asarray(reference["band"]) == 0)
+    edge = np.asarray(reference["edge"]) != 0
+    magnified = (roi & ((inside & 1) != 0) & (np.asarray(reference["lod0"]) <= -0.5) & (np.asarray(reference["alpha_zero"]) == 0))
+    stage_albedo = np.where(valid[..., None], np.float32(0.5), np.float32(0.0)) * np.ones(3, dtype=np.float32)
+    stage_material = np.where(valid[..., None], np.array([0.8, 0.0, 1.0], dtype=np.float32), np.float32(0.0))
+    FIXTURE.update(root=snapshot, positions=positions, valid=valid, albedo=reference["albedo"].astype(np.float32),
+                   material=reference["material"].astype(np.float32), inside=inside, roi=roi, edge=edge, magnified=magnified,
+                   alpha_zero=np.asarray(reference["alpha_zero"]) != 0, covered=inside != 0, stage_albedo=stage_albedo.astype(np.float32),
+                   stage_material=stage_material.astype(np.float32), footprint=footprint)
+    return FIXTURE
+
+
+def scaled(image, mask, factor):
+    out = np.array(image, dtype=np.float32)
+    out[mask] = out[mask] * np.float32(factor)
+    return out
+
+
+def one_ulp(image, y, x, channel=0):
+    out = np.array(image, dtype=np.float32)
+    out[y, x, channel] = np.nextafter(out[y, x, channel], np.float32(np.inf))
+    return out
+
+
+def merge(target, update):
+    for key, value in update.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            merge(target[key], value)
+        else:
+            target[key] = value
+    return target
+
+
+class Harness(TempCase):
+    WIDTH, HEIGHT = 64, 32
+
+    def setUp(self):
+        super().setUp()
+        self.fix = fixture()
+        self.renderer = self.tmp / "fake-renderer"
+        self.renderer.write_text(FAKE_RENDERER)
+        os.chmod(self.renderer, 0o755)
+        self.ps = self.tmp / "ps.txt"
+        self.ps.write_text("")
+        for patch in (mock.patch.dict(os.environ, {"F16_GPU_LOCK_PS_FILE": str(self.ps)}),
+                      mock.patch.object(dc, "BASE", dc.BASE.replace("1280x720", f"{self.WIDTH}x{self.HEIGHT}")),
+                      mock.patch.object(tex, "D0_MAGNIFIED_MIN_PX", 1)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.outdir = self.tmp / "out"
+        self.rows, self.rig = {}, None
+
+    def image_for(self, run):
+        away = run.scene.endswith("-away")
+        if run.signal == "guide-albedo" and "1x1" not in run.scene and "equals" not in run.scene:
+            return self.fix["stage_albedo"] if away else self.fix["albedo"]
+        if run.signal == "guide-material" and "1x1" not in run.scene and "equals" not in run.scene:
+            return self.fix["stage_material"] if away else self.fix["material"]
+        if run.signal == "shadow-position":
+            return self.fix["positions"]
+        return np.full((self.HEIGHT, self.WIDTH, 3), 0.0, dtype=np.float32) + np.array(SIGNAL_VALUE[run.signal], dtype=np.float32)
+
+    def report_for(self, run):
+        return {"gpu_allocations": 0, "hardware": {"effective_capabilities": "apple9" if "apple9" in run.extras else "apple10"},
+                "meshlets": {"overflow_frames": 0}, "passes": [], "rendering": {"mip_bias_last": 0.0},
+                "decals": {"present": True, "requested": True, "effective": True, "inactive_reason": "",
+                           "count_last": 1 if "-1x1-" in run.scene or "equals-material" in run.scene else 4, "deferred_frames_total": 0,
+                           "unapplied_overflow_frames_total": 0}}
+
+    def log_for(self, run):
+        return (f"[INFO] src/app/engine_f16_decals.cpp:71: {QUAD_TEXT}\n" if tex.QUAD[1] in run.extras else "") + PIPELINES + "EXIT 0\n"
+
+    def canned(self, name, image=None, log=None, exit_code=0, report_update=None):
+        run = self.rows[name]
+        folder = self.tmp / "canned" / name
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        write_pfm(folder / "capture.pfm", self.image_for(run) if image is None else image)
+        (folder / "log.txt").write_text(self.log_for(run) if log is None else log)
+        (folder / "exit.txt").write_text(str(exit_code))
+        (folder / "report.json").write_text(json.dumps(merge(self.report_for(run), report_update or {})))
+        if run.snap:
+            shutil.copytree(self.fix["root"], folder / "snapshot")
+
+    def prepare(self, rig, control=None):
+        self.rig, self.control = rig, control
+        runs = tex.control_runs(rig, control) if control else tex.RIGS[rig]["runs"]
+        self.rows = {run.name: run for run, _ in runs}
+        for name in self.rows:
+            self.canned(name)
+        shutil.rmtree(self.outdir, ignore_errors=True)
+        (self.tmp / "calls.txt").unlink(missing_ok=True)
+
+    def run_main(self, control=None, rig=None):
+        argv = [str(self.renderer), str(self.outdir), rig or self.rig] + (["--control", control] if control else [])
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = tex.main(argv)
+        self.stdout, self.stderr = out.getvalue(), err.getvalue()
+        return code
+
+    def verdict(self, expected, control=None):
+        code = self.run_main(control=control)
+        self.assertEqual(code, expected, self.stdout + self.stderr)
+        summary = json.loads((self.outdir / "summary.json").read_text())
+        self.assertEqual(summary["exit"], expected)
+        return summary
+
+
+class Dec5Cases(Harness):
+    def test_p8_the_canned_reference_is_met_and_publishes_its_numbers(self):
+        f = self.fix
+        self.assertGreater(int(f["magnified"].sum()), 0)  # the fixture has decal D0 magnified pixels (validation (a))
+        self.assertGreater(int((f["roi"] & f["edge"]).sum()), 0)
+        self.assertGreater(int(f["alpha_zero"].sum()), 0)
+        for rig in ("textured", "textured-mirrored"):
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                summary = self.verdict(0)
+                self.assertIn("gate met", self.stdout)
+                self.assertLessEqual(summary["dec5"]["p99"], 1e-6)
+                self.assertEqual(summary["dec5"]["validation_a"]["pixels"], int(f["magnified"].sum()))
+                self.assertTrue(summary["dec5"]["validation_c"]["ok"])
+                self.assertEqual(summary["dec5"]["no_plane"], 0)
+                self.assertEqual(len(summary["dec5"]["material_p99"]), 3)
+                self.assertEqual([name for name in (r.name for r in self.rows.values())], ["G-guide-albedo", "G-guide-material", "G-shadow-position"])
+                calls = [call for call in (self.tmp / "calls.txt").read_text().split("===\n") if call]
+                self.assertEqual(len(calls), 3)
+                self.assertIn("--export-reference", calls[0])
+                print(f"P8 numbers: roi {summary['dec5']['roi_pixels']} footprint {summary['dec5']['footprint_pixels']} "
+                      f"A0 {summary['dec5']['validation_a']['pixels']} roi_edge {summary['dec5']['roi_edge_pixels']} "
+                      f"alpha_zero {int(f['alpha_zero'].sum())} validation_c {summary['dec5']['validation_c']}")
+
+    def test_p8_five_percent_of_the_roi_with_a_ten_percent_error_fails(self):
+        f = self.fix
+        roi = np.zeros(f["roi"].shape, dtype=bool)
+        roi.ravel()[np.flatnonzero(f["roi"].ravel())[::20]] = True
+        self.prepare("textured")
+        self.canned("G-guide-albedo", image=scaled(f["albedo"], roi, 1.10))
+        summary = self.verdict(1)
+        self.assertGreater(summary["dec5"]["p99"], 0.02)
+        self.assertIn("p99", summary["reason"])
+
+    def test_p8_validation_a_fails_alone(self):
+        f = self.fix
+        self.prepare("textured")
+        self.canned("G-guide-albedo", image=scaled(f["albedo"], f["magnified"], 1.01))
+        summary = self.verdict(1)
+        self.assertLessEqual(summary["dec5"]["p99"], 0.02)  # DEC-5 itself is met
+        self.assertGreater(summary["dec5"]["validation_a"]["p99"], 0.005)
+        self.assertIn("validation (a)", summary["reason"])
+
+    def test_p8_a_fixture_that_is_not_magnified_is_invalid(self):
+        self.prepare("textured")
+        with mock.patch.object(tex, "D0_MAGNIFIED_MIN_PX", self.HEIGHT * self.WIDTH + 1):
+            summary = self.verdict(3)
+        self.assertIn("validation (a)", summary["reason"])
+
+    def test_p8_invalid_runs(self):
+        f = self.fix
+        self.prepare("textured")
+        self.canned("G-guide-albedo", report_update={"decals": {"count_last": 3}})
+        self.assertIn("count_last", self.verdict(3)["reason"])
+        self.prepare("textured")
+        self.canned("G-shadow-position", image=f["positions"] + np.array([0.0, 0.01, 0.0], dtype=np.float32))
+        self.assertIn("no plane", self.verdict(3)["reason"])
+        self.prepare("textured")
+        self.canned("G-guide-albedo", report_update={"rendering": {"mip_bias_last": None}})
+        self.verdict(3)
+
+    def test_p8_the_other_judges(self):
+        f = self.fix
+        for rig in ("textured-clustered", "textured-async", "textured-transients", "textured-apple9"):
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                self.verdict(0)
+                self.prepare(rig)
+                other = {"textured-clustered": "C-guide-albedo", "textured-async": "G-guide-albedo-async",
+                         "textured-transients": "G-guide-albedo-transients", "textured-apple9": "G-guide-albedo"}[rig]
+                self.canned(other, image=one_ulp(f["albedo"], 5, 5))
+                summary = self.verdict(1)
+                self.assertIn("not byte-identical", summary["reason"])
+
+    def test_p8_the_1x1_pairs_and_the_temporal_report(self):
+        for rig, b_name in (("textured-1x1-unlit", "B-hdr"), ("textured-1x1-restir", "B-guide-albedo")):
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                self.verdict(0)
+                self.prepare(rig)
+                image = np.array(self.image_for(self.rows[b_name]))
+                image[3, 3, 0] += 0.2
+                self.canned(b_name, image=image)
+                self.verdict(1)
+        self.prepare("textured-unlit-temporal")
+        self.canned("T-hdr", image=self.image_for(self.rows["U-hdr"]) + np.float32(0.01))
+        summary = self.verdict(0)
+        self.assertAlmostEqual(summary["temporal"]["mean_abs"], 0.01, places=6)
+        self.assertEqual(summary["temporal"]["mip_bias_last"], {"U-hdr": 0.0, "T-hdr": 0.0})
+
+
+class AlphaEdgeCases(Harness):
+    def test_p8_alpha_zero_pixels_must_match_the_away_scene_bit_for_bit(self):
+        f = self.fix
+        self.prepare("textured-alpha-edge")
+        summary = self.verdict(0)
+        self.assertGreater(summary["alpha_edge"]["alpha_zero_pixels"], 0)
+        y, x = np.argwhere(f["alpha_zero"])[0]
+        self.prepare("textured-alpha-edge")
+        self.canned("G-guide-albedo", image=one_ulp(f["albedo"], y, x))
+        summary = self.verdict(1)
+        self.assertEqual(summary["alpha_edge"]["differing"]["G-guide-albedo"], 1)
+        y, x = np.argwhere(f["covered"] & ~f["alpha_zero"])[0]
+        self.prepare("textured-alpha-edge")
+        self.canned("G-guide-albedo", image=one_ulp(f["albedo"], y, x))
+        self.verdict(0)
+
+    def test_p8_no_alpha_zero_pixel_is_void(self):
+        real = ref.decal_textured_reference
+
+        def without_alpha_zero(*args, **kwargs):
+            out = real(*args, **kwargs)
+            out["alpha_zero"] = np.zeros_like(out["alpha_zero"])
+            return out
+
+        self.prepare("textured-alpha-edge")
+        with mock.patch.object(ref, "decal_textured_reference", without_alpha_zero):
+            self.verdict(3)
+
+
+class ControlCases(Harness):
+    def edge_mask(self):
+        f = self.fix
+        return f["roi"] & f["edge"] & ~f["magnified"]  # the quad error sits at depth edges; D0's magnified set keeps validation (a) clean
+
+    def test_p8_the_control_fails_the_gate_on_a_30_percent_error_at_the_depth_edges(self):
+        f = self.fix
+        self.assertGreater(int(self.edge_mask().sum()), 0)
+        self.prepare("textured", "quad-derivatives")
+        self.canned("G-guide-albedo-quad", image=scaled(f["albedo"], self.edge_mask(), 1.30))
+        summary = self.verdict(1, control="quad-derivatives")
+        self.assertTrue(summary["control_discriminates"])
+        self.assertGreater(summary["dec5"]["p99_roi_edge_control"], 0.02)
+        self.assertIn("control quad-derivatives", self.stdout)
+        stems = [call[call.index("--capture-linear") + 1].rsplit("/", 1)[1][:-4]
+                 for call in (c.splitlines() for c in (self.tmp / "calls.txt").read_text().split("===\n") if c)]
+        self.assertEqual(stems, ["G-guide-albedo-quad", "G-guide-material-quad", "G-shadow-position"])
+
+    def test_p8_a_control_without_error_does_not_discriminate(self):
+        self.prepare("textured", "quad-derivatives")
+        summary = self.verdict(0, control="quad-derivatives")
+        self.assertFalse(summary["control_discriminates"])
+
+    def test_p8_a_control_that_breaks_validation_a_is_invalid(self):
+        f = self.fix
+        image = scaled(scaled(f["albedo"], self.edge_mask(), 1.30), f["magnified"], 1.01)
+        self.prepare("textured", "quad-derivatives")
+        self.canned("G-guide-albedo-quad", image=image)
+        summary = self.verdict(3, control="quad-derivatives")
+        self.assertIn("validation (a)", summary["reason"])
+
+    def test_p8_a_missing_quad_line_is_invalid(self):
+        self.prepare("textured", "quad-derivatives")
+        self.canned("G-guide-albedo-quad", log=PIPELINES + "EXIT 0\n")
+        self.assertIn("quad-derivatives line", self.verdict(3, control="quad-derivatives")["reason"])
+        self.prepare("textured", "quad-derivatives")
+        self.canned("G-guide-material-quad", log=f"{QUAD_TEXT}\n{QUAD_TEXT}\n" + PIPELINES + "EXIT 0\n")  # twice is not once
+        self.verdict(3, control="quad-derivatives")
 
 
 if __name__ == "__main__":
