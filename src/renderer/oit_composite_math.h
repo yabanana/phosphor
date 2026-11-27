@@ -16,6 +16,13 @@ namespace phosphor {
 
 /// GPUTransparencyParams::debugMode of `--oit-debug rows` (static_cast<u32>(OitDebug::Rows)); ticket 10 adds overflow = 2.
 PHOSPHOR_GPU_CONSTANT u32 OIT_DEBUG_ROWS = 1;
+/// F16 ticket 10: GPUTransparencyParams::debugMode of `--oit-debug overflow` (static_cast<u32>(OitDebug::Overflow)).
+PHOSPHOR_GPU_CONSTANT u32 OIT_DEBUG_OVERFLOW = 2;
+/// F16 ticket 10: the words of the blending-array counters (TF_COUNTERS, device atomic_uint[OIT_COUNTER_WORDS]): covered
+/// pixels, overflow pixels, two reserved words.
+PHOSPHOR_GPU_CONSTANT u32 OIT_COUNTER_COVERED  = 0;
+PHOSPHOR_GPU_CONSTANT u32 OIT_COUNTER_OVERFLOW = 1;
+PHOSPHOR_GPU_CONSTANT u32 OIT_COUNTER_WORDS    = 4;
 
 /// The resolve's running sums, front to back: premultiplied colour (r, g, b) and transmittance t.
 struct OitAccum {
@@ -46,6 +53,19 @@ PHOSPHOR_OIT_FN u32 oitRowOccupied(float z) {
 PHOSPHOR_OIT_FN float oitDebugRows(float z0, float z1, float z2, float z3) {
     PHOSPHOR_FP_STRICT
     return float(oitRowOccupied(z0) + oitRowOccupied(z1) + oitRowOccupied(z2) + oitRowOccupied(z3)) * 0.25f;
+}
+
+/// F16 ticket 10 (inert stubs of the red commit).
+PHOSPHOR_OIT_FN u32 oitPixelCovered(float) {
+    return 0u;
+}
+
+PHOSPHOR_OIT_FN u32 oitPixelMarked(float) {
+    return 0u;
+}
+
+PHOSPHOR_OIT_FN float oitDebugOverflow(float) {
+    return 0.0f;
 }
 
 /// True for an accumulation pixel no fragment touched (C == 0, T == 1): the composite does not write it.

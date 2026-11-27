@@ -54,6 +54,11 @@ PHOSPHOR_OIT_ROWS_FN bool oitInFront(float z, float rowZ) {
     return z >= rowZ;
 }
 
+/// F16 ticket 10: a stored depth without the overflow mark, |z|.
+PHOSPHOR_OIT_ROWS_FN float oitRowDepth(float z) {
+    return z;
+}
+
 /// The farther row composited under the nearer one: colour near + t_near * far, transmittance t_near * t_far, the nearer
 /// depth.
 PHOSPHOR_OIT_ROWS_FN OitRow oitMergeRows(OitRow nearer, OitRow farther) {

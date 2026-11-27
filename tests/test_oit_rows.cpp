@@ -212,7 +212,7 @@ TEST_CASE("F16 09b R4: five fragments merge exactly the fourth and fifth nearest
         checkRow(rows.r0, frags[0]);
         checkRow(rows.r1, frags[1]);
         checkRow(rows.r2, frags[2]);
-        checkRow(rows.r3, row(0.6875f, 0.625f, 0.875f, 0.1875f, 0.3f));
+        checkRow(rows.r3, row(0.6875f, 0.625f, 0.875f, 0.1875f, -0.3f)); // F16 ticket 10: the fifth fragment marks the pixel
         ++orders;
     } while (std::next_permutation(order.begin(), order.end()));
     CHECK(orders == 120u);
@@ -232,11 +232,11 @@ TEST_CASE("F16 09b R5: beyond five fragments the order matters (the weak order d
     checkRow(one.r0, a);
     checkRow(one.r1, b);
     checkRow(one.r2, c);
-    checkRow(one.r3, row(0.5f, 0.75f, 1.3125f, 0.0625f, 0.2f));
+    checkRow(one.r3, row(0.5f, 0.75f, 1.3125f, 0.0625f, -0.2f)); // F16 ticket 10: marked
     checkRow(two.r0, a);
     checkRow(two.r1, b);
     checkRow(two.r2, c);
-    checkRow(two.r3, row(0.375f, 0.625f, 1.25f, 0.0625f, 0.2f));
+    checkRow(two.r3, row(0.375f, 0.625f, 1.25f, 0.0625f, -0.2f)); // F16 ticket 10: marked
 }
 
 TEST_CASE("F16 09b R6: signed zero") {
