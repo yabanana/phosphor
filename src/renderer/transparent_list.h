@@ -11,6 +11,7 @@
 #include "renderer/meshlet_cull_reference.h"
 
 #include <span>
+#include <vector>
 
 namespace phosphor {
 
@@ -19,6 +20,11 @@ class SceneStore;
 inline constexpr const char* KERNEL_MESHLET_TCAND_COUNT = "meshlet_tcand_count";
 inline constexpr const char* KERNEL_MESHLET_TCAND_SCAN  = "meshlet_tcand_scan";
 inline constexpr const char* KERNEL_MESHLET_TCAND_WRITE = "meshlet_tcand_write";
+
+// F16 ticket 11: the three order kernels of shaders/meshlet_transparent_order.metal (transparentCandidateKernelDesc: constant 28).
+inline constexpr const char* KERNEL_TRANSPARENT_ORDER_SORT   = "transparent_order_sort";
+inline constexpr const char* KERNEL_TRANSPARENT_ORDER_PREFIX = "transparent_order_prefix";
+inline constexpr const char* KERNEL_TRANSPARENT_ORDER_WRITE  = "transparent_order_write";
 
 /// Compute descriptor of one of the three kernels: the shape of mesh_renderer.cpp's kernelDesc plus exactly one function
 /// constant, index 28 (TRANSPARENCY) = TRANSPARENT_LIST_BITS.
@@ -42,6 +48,27 @@ struct MeshletSplitRef {
                                                             std::span<const GPUMaterial> materials,
                                                             std::span<const u32> sceneFlags, u32 slotCount,
                                                             u32 transparencyBits);
+
+/// F16 ticket 11: the order of a frame's transparent list (renderer/transparent_order_math.h, the rules the kernels run).
+struct TransparentOrderRef {
+    std::vector<u32> slots;     // the transparent slots in the order the list is written
+    std::vector<u32> keys;      // transparentOrderKey of each entry of `slots`
+    bool overLimit = false;     // more than TRANSPARENT_SORT_MAX slots: GPUTransparentCounters::unsortedRegions is 1
+    bool slotOrder = false;     // the list keeps slot order (over the limit, or MESHLET_CULL_TRANSPARENT_UNSORTED)
+};
+
+/// The slots of a slot-ordered transparent list (buildSplitCandidatesReference(...).transparent: a slot's meshlets are
+/// contiguous), once each, with their keys transparentOrderKey(instance model, mesh bounding sphere, params.viewProj), in
+/// ascending (key, slot) order -- the farthest first, ties by scene-store slot -- unless
+/// transparentOrderKeepsSlotOrder(slot count, params.flags), then in slot order.
+[[nodiscard]] TransparentOrderRef transparentOrderReference(const MeshletListRef& transparent, std::span<const GPUInstance> instances,
+                                                            std::span<const GPUMeshInfo> meshes,
+                                                            const GPUMeshletCullParams& params);
+
+/// The transparent list in `order.slots` order: every meshlet {s, meshletOffset + j} of each slot, ranges[0] = {0, total,
+/// TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A} (the slot-ordered list's range: the same entries, permuted).
+[[nodiscard]] MeshletListRef orderTransparentList(const TransparentOrderRef& order, std::span<const GPUInstance> instances,
+                                                 std::span<const GPUMeshInfo> meshes);
 
 /// The facts the request and enable rules read (three O(1) counts of SceneStore, ticket 06).
 struct TransparentListFacts {

@@ -919,6 +919,7 @@ void Engine::finishBenchmark() {
         fillF16ReportState(options_, facts, report);
         fillF16GlassReport(report);
         fillF16OitReport(report); // F16 ticket 09a
+        if (mesh_) report.transparency.unsortedFramesTotal = mesh_->transparentUnsortedFrames(); // F16 ticket 11
         fillF16ParticleReport(report.particles); // F16 ticket 31a: the six run totals (03 keeps effective, reason, capacity)
         fillF16DecalReport(report.decals); // F16 ticket 37: the seven run totals (03 keeps present, effective, reason)
         f16Memory_.fill(report.memory);
@@ -1795,6 +1796,7 @@ bool Engine::frame(float dt) {
         mp.historyValid = hizHistory().valid;
         mp.corrupt      = meshletCheckFrame ? options_.debugMeshletsCorrupt : MeshletCorruption::None;
         mp.transparentList = prepareF16TransparentList(); // F16 ticket 08
+        mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
         mesh_->requestCheckReadback(meshletCheckFrame);
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
         prepareF16OverflowSkip(); // F16 ticket 13a: the three overflow owners prepare later in the frame
@@ -2333,6 +2335,7 @@ void Engine::onSceneCounters(u32 slot) {
     lastCounters_ = renderer_->counters(slot);
     if (mesh_) {
         lastMeshletCounters_ = mesh_->counters(slot);
+        mesh_->consumeTransparentOrder(slot); // F16 ticket 11: transparency.unsorted_frames_total
         if (slotMeasured_[slot]) {
             const GPUMeshletCounters& c = lastMeshletCounters_;
             MeshletSamples& ms          = meshletSamples_;

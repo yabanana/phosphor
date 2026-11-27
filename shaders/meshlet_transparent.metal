@@ -15,11 +15,18 @@
 //
 // Dispatch rules (as the base kernels): count and write dispatchThreadgroups(groupCount, 1024), scan (1, 1024), with
 // Dispatch -> Dispatch barriers between them.  MB_GROUP_SUMS holds u32[groupCount x 5]: [0, 3g) the opaque class triples,
-// [3g, 4g) the transparent meshlet sums, [4g, 5g) is not touched here.
+// [3g, 4g) the transparent meshlet sums, [4g, 5g) the transparent slot counts, then one word [5g], their total (ticket 11).
+//
+// F16 ticket 11: every frame (overflow frames included) the count kernel adds the transparent slots that write meshlets to
+// channel [4g, 5g), the scan turns it into slot offsets and writes the slot total at [5g], and the write kernel compacts
+// one (key, slot) pair per such slot into MB_T_ORDER in slot order (key: renderer/transparent_order_math.h).  The kernels
+// of shaders/meshlet_transparent_order.metal then sort the pairs back to front and rewrite the transparent list in that
+// order; this file still writes the list in slot order first (what the list stays when the order keeps slot order).
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
 #include "renderer/transparent_candidates.h"
+#include "renderer/transparent_order_math.h"
 #include "pipeline/forward_variants.generated.metal.h" // kTransparency (function constant 28)
 using namespace metal;
 using namespace phosphor;
@@ -58,6 +65,7 @@ kernel void meshlet_tcand_count(constant GPUMeshletCullParams& p [[buffer(0)]],
                                 uint tid [[thread_position_in_grid]], uint gid [[threadgroup_position_in_grid]],
                                 uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     threadgroup uint sums[4][32];
+    threadgroup uint slotSums[32]; // F16 ticket 11: the transparent slots of each SIMD-group
     uint cls = 0u;
     bool transparent = false;
     const uint w = splitWeight(p, tid, instances, meshes, materials, sceneFlags, cls, transparent);
@@ -66,12 +74,18 @@ kernel void meshlet_tcand_count(constant GPUMeshletCullParams& p [[buffer(0)]],
         const uint s = simd_sum(channel == c ? w : 0u);
         if (lane == 0u) sums[c][sg] = s;
     }
+    // F16 ticket 11: channel [4g, 5g), one per transparent slot that writes meshlets (one (key, slot) pair each).
+    const uint slotOne = transparent && w != 0u ? 1u : 0u;
+    const uint slotSum = simd_sum(slotOne);
+    if (lane == 0u) slotSums[sg] = slotSum;
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (sg == 0u) {
         for (uint c = 0; c < 4u; ++c) {
             const uint t = simd_sum(sums[c][lane]);
             if (lane == 0u) groupSums[c < 3u ? gid * 3u + c : p.groupCount * 3u + gid] = t;
         }
+        const uint slotTotal = simd_sum(slotSums[lane]); // F16 ticket 11
+        if (lane == 0u) groupSums[p.groupCount * 4u + gid] = slotTotal;
     }
 }
 
@@ -152,8 +166,13 @@ kernel void meshlet_tcand_scan(constant GPUMeshletCullParams& p [[buffer(0)]], d
     threadgroup uint tPart[32];
     threadgroup uint tCarry[1];
     threadgroup uint tChunk[1];
+    threadgroup uint sPart[32];  // F16 ticket 11: the slot channel's scan (its own carries: the scans run back to back)
+    threadgroup uint sCarry[1];
+    threadgroup uint sChunk[1];
     const uint3 total = scanTriples(groupSums, p.groupCount, tid, sg, lane, part, carry, chunk);
     const uint tTotal = scanSingles(groupSums + p.groupCount * 3u, p.groupCount, tid, sg, lane, tPart, tCarry, tChunk);
+    // F16 ticket 11: the slot channel becomes the groups' slot offsets; tSlots = the transparent slot total.
+    const uint tSlots = scanSingles(groupSums + p.groupCount * 4u, p.groupCount, tid, sg, lane, sPart, sCarry, sChunk);
     if (tid == 0u) {
         const TcU64 opaque = TcU64(total.x) + TcU64(total.y) + TcU64(total.z);
         const uint tCapacity = candidateTransparentCapacity(p.candidateCapacity, p.corruptId);
@@ -187,6 +206,7 @@ kernel void meshlet_tcand_scan(constant GPUMeshletCullParams& p [[buffer(0)]], d
         atomic_store_explicit(&counters[MESHLET_COUNTER_OVERFLOW], overflow ? 1u : 0u, memory_order_relaxed);
         tCounters->candidates = tCount;
         tCounters->overflow = candidateTransparentOverflow(tTotal, tCapacity) ? 1u : 0u;
+        groupSums[transparentSlotTotalIndex(p.groupCount)] = tSlots; // F16 ticket 11: word [5g], read by the order kernels
     }
 }
 
@@ -202,9 +222,11 @@ kernel void meshlet_tcand_write(constant GPUMeshletCullParams& p [[buffer(0)]],
                                 const device uint* gate [[buffer(9)]],
                                 device GPUMeshletCandidate* candidates [[buffer(10)]],
                                 device GPUMeshletCandidate* tCandidates [[buffer(16)]],
+                                device uint* order [[buffer(18)]], // F16 ticket 11: MB_T_ORDER, (key, slot) pairs
                                 uint tid [[thread_position_in_grid]], uint gid [[threadgroup_position_in_grid]],
                                 uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     threadgroup uint part[4][32];
+    threadgroup uint slotPart[32]; // F16 ticket 11: the slot channel's per-SIMD-group sums, then their exclusive prefix
     uint cls = 0u;
     bool transparent = false;
     const uint w = splitWeight(p, tid, instances, meshes, materials, sceneFlags, cls, transparent);
@@ -216,11 +238,26 @@ kernel void meshlet_tcand_write(constant GPUMeshletCullParams& p [[buffer(0)]],
         if (lane == 31u) part[c][sg] = excl + v;
         if (channel == c) mine = excl;
     }
+    // F16 ticket 11: the slot's position among its group's transparent slots (exclusive prefix, slot order).
+    const uint slotOne = transparent && w != 0u ? 1u : 0u;
+    const uint slotMine = simd_prefix_exclusive_sum(slotOne);
+    if (lane == 31u) slotPart[sg] = slotMine + slotOne;
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (sg == 0u) {
         for (uint c = 0; c < 4u; ++c) part[c][lane] = simd_prefix_exclusive_sum(part[c][lane]);
+        slotPart[lane] = simd_prefix_exclusive_sum(slotPart[lane]); // F16 ticket 11
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
+    // F16 ticket 11: every frame, overflow frames included, each transparent slot that writes meshlets stores its (key, slot)
+    // pair at its slot-order position; shaders/meshlet_transparent_order.metal sorts the pairs.
+    if (slotOne != 0u) {
+        const uint slotPos = groupOffsets[p.groupCount * 4u + gid] + slotPart[sg] + slotMine;
+        if (slotPos < p.slotCount) {
+            order[2u * slotPos] =
+                transparentOrderKey(instances[tid].modelMatrix, meshes[instances[tid].meshIndex].boundingSphere, p.viewProj);
+            order[2u * slotPos + 1u] = tid;
+        }
+    }
     if (w == 0u || gate[0] != 0u) return;
     const uint first = meshes[instances[tid].meshIndex].meshletOffset;
     if (transparent) {

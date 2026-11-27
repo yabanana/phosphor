@@ -143,6 +143,20 @@ void checkTransparentList(const MeshletCheckInput& in, const MeshletListRef& ref
     }
 }
 
+// F16 ticket 11: GPUTransparentCounters::unsortedRegions is 1 exactly when the frame's transparent slots exceed the sort limit.
+void checkTransparentOrder(const MeshletCheckInput& in, const TransparentOrderRef& order, Failures& fail) {
+    const u32 expected = order.overLimit ? 1u : 0u;
+    if (in.transparentCounters.unsortedRegions == expected) return;
+    std::string detail = "unsorted regions GPU ";
+    detail += std::to_string(in.transparentCounters.unsortedRegions);
+    detail += " CPU ";
+    detail += std::to_string(expected);
+    detail += " (";
+    detail += std::to_string(order.slots.size());
+    detail += " transparent slots)";
+    fail.add("transparent order", detail);
+}
+
 } // namespace
 
 HiZPyramid pyramidFromReadback(std::span<const float> data, u32 width0, u32 height0, u32 levels) {
@@ -186,6 +200,11 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     const MeshletListRef cand = in.transparentList ? split.opaque
                                                    : buildCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags,
                                                                               in.slotCount);
+    // F16 ticket 11: the transparent list in the order the kernels write it -- back to front, ties by slot, or slot order
+    // above TRANSPARENT_SORT_MAX slots and with MESHLET_CULL_TRANSPARENT_UNSORTED (renderer/transparent_order_math.h).
+    const TransparentOrderRef order =
+        in.transparentList ? transparentOrderReference(split.transparent, in.instances, in.meshes, p) : TransparentOrderRef{};
+    const MeshletListRef ordered = in.transparentList ? orderTransparentList(order, in.instances, in.meshes) : MeshletListRef{};
     if (!in.transparentList && split.transparent.total != 0)
         fail.add("transparent", std::to_string(split.transparent.total) +
                                     " blended meshlets in the opaque list (the transparent list did not run)");
@@ -214,7 +233,8 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
             break;
         }
     }
-    if (in.transparentList) checkTransparentList(in, split.transparent, r, fail); // F16 ticket 08
+    if (in.transparentList) checkTransparentList(in, ordered, r, fail); // F16 ticket 08; ticket 11: in the written order
+    if (in.transparentList) checkTransparentOrder(in, order, fail); // F16 ticket 11: the sort-limit counter
     if (!r.pass) return r; // decisions are indexed by the candidate list
 
     // ---- phase A decisions -----------------------------------------------------------------
