@@ -44,13 +44,15 @@ Blender OCIO or a complete ACES color-management pipeline.
 | Specular albedo | RGBA16Float | Schlick Fresnel from F0 and N·V, including metal base color. |
 | Motion | RG16Float | Current → previous, in input pixels, +X right/+Y down, without raster jitter. Includes camera and object motion. Invalid/new instances produce zero. |
 | Depth | Depth32Float | Reverse Z: zero background/far, one near. |
-| Reactive | R8Unorm | 1 for invalid history/background; 0.75 for alpha-tested materials; 0 for stable opaque surfaces. |
+| Reactive | R8Unorm | 1 invalid history or background; 0.75 alpha-tested or transmissive; under blended coverage raised to max(existing, min(1 − ΠT, 0.9)) with the MetalFX temporal scaler and to 1 with the MetalFX temporal denoised scaler (excluded mode, B3); additive coverage does not raise it; 0 stable opaque. |
 
 The compute baseline stores HDR/guides in device textures; it does not claim
 that all shading remains in tile memory. The indexed overflow fallback writes
 these same signals through raster attachments. Opaque and alpha-tested draws
-are separate in each culling phase. Future translucent rendering (F16) follows
-both phases; alpha blending is not delivered by F7's alpha-test work.
+are separate in each culling phase. F16 draws blended surfaces after both
+phases in the Transparency pass; its composite writes no depth and no motion and
+rewrites the reactive mask only with the MetalFX temporal or temporal denoised
+scaler, never natively.
 
 The material classifier creates bounded lists of 16×16 tiles for four feature
 classes (normal mapping/emission), with a generic resolve available. F15.2

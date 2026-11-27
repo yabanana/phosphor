@@ -7,6 +7,7 @@
 #include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/metal_graph_executor.h"
+#include "platform/metal/metalfx_denoise.h"
 #include "platform/metal/particle_passes.h" // F16 ticket 33b
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/scene_renderer.h"
@@ -175,6 +176,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
         params.shadowParamsAddress = shadows_->readResources().params; // F16 ticket 15a: TF_SHADOW of the RT pair
     }
     params.sunRay = transparency_->sunRay(); // F16 ticket 15a: TRANSPARENCY_PARAM_SUN_RT (transparencyLitParams)
+    params.reactive = transparencyReactiveMode(options_.temporalUpscale, denoised_ && denoised_->ready(), options_.debugTransparencyCorrupt); // F16 ticket 20a
     transparency_->prepareFrame(facts, params);
     // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
     // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes
@@ -206,7 +208,9 @@ void Engine::addF16TransparencyPasses() {
         draw.particlePool  = particle.pool;
         draw.particleLists = particle.lists;
     }
+    draw.reactive = visibility_->reactiveMask(); // F16 ticket 20a: the resolve's mask (the module reads it only while it raises it)
     visibility_->replaceColor(transparency_->addToGraph(frameGraph_, visibility_->color(), visibility_->depth(), draw));
+    if (transparency_->reactiveOut().valid()) visibility_->replaceReactive(transparency_->reactiveOut()); // F16 ticket 20a: every later reader
 }
 
 void Engine::fillF16OitReport(BenchReport& report) const {

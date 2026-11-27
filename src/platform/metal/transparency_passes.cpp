@@ -106,6 +106,7 @@ void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const Transp
     updateParticleDraw(particleDrawReady()); // F16 ticket 33b: the particle draw is encoded only when it can be (R20), else counted
     regionWidth_  = params.regionWidth;
     regionHeight_ = params.regionHeight;
+    reactive_      = params.reactive; // F16 ticket 20a: the composite's rule (the parameter word carries it through transparencyParams)
     paramsAddress_ = present() ? lighting::upload(context_, prepareLights(params)) : 0; // F16 ticket 14a: light list and lit fields
     shadowParams_  = params.shadowParamsAddress; // F16 ticket 15a: TF_SHADOW of the RT pair (bindSunRaySlots)
 }
@@ -115,6 +116,9 @@ rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::Textur
     hdrIn_ = hdr;
     // F16 ticket 10: the frame slot's counter buffer, written by the resolve (bound per frame by bindFrame).
     TransparencyDrawRefs reads = draw;
+    // F16 ticket 20a: the incoming reactive mask, read and replaced by the composite only while it raises it.
+    reads.reactive = reactiveWritten() ? draw.reactive : rg::TextureRef{};
+    reactiveIn_    = reads.reactive;
     reads.counters             = present() ? importTransparencyCounters(graph) : rg::BufferRef{};
     countersRef_               = reads.counters;
     // F16 ticket 33b: the frame slot's drawn counter, written by particle_mesh (bound per frame by bindFrame), while the particle draw is in
@@ -126,6 +130,7 @@ rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::Textur
         addTransparencyPasses(graph, *this, hdr, depth, [this](rg::PassContext& ctx) { encodeRaster(ctx); },
                               [this](rg::PassContext& ctx) { encodeComposite(ctx); }, reads);
     accumulation_ = refs.accumulation;
+    reactiveOut_  = refs.reactive; // F16 ticket 20a
     return refs.hdr.valid() ? refs.hdr : hdr;
 }
 
@@ -158,6 +163,18 @@ void TransparencyPasses::encodeComposite(rg::PassContext& ctx) const {
         throw std::logic_error("Transparency composite encoded without a texture, a table or a pipeline (directive R20)");
     compositeTable_->setTexture(hdr->gpuResourceID(), TF_COMPOSITE_HDR);
     compositeTable_->setTexture(acc->gpuResourceID(), TF_COMPOSITE_ACC);
+    // F16 ticket 20a: the parameter word (TRANSPARENCY_PARAM_REACTIVE, reactiveLimit) and the two reactive slots.  The flag and the
+    // graph come from the same frame's rule; a mismatch would make the kernel write into the slot-4 stand-in.  Without the reactive
+    // write the kernel never touches slots 3 and 4: they hold the accumulation and the HDR, so that no declared slot is unbound.
+    if (reactiveWritten() != reactiveOut_.valid())
+        throw std::logic_error("Transparency composite: the reactive flag and the graph disagree (F16 ticket 20a)");
+    auto* reactiveIn  = reactiveOut_.valid() ? static_cast<MTL::Texture*>(ctx.texture(reactiveIn_)) : acc;
+    auto* reactiveOut = reactiveOut_.valid() ? static_cast<MTL::Texture*>(ctx.texture(reactiveOut_)) : hdr;
+    if (!reactiveIn || !reactiveOut || paramsAddress_ == 0)
+        throw std::logic_error("Transparency composite encoded without its reactive textures or parameters (F16 ticket 20a)");
+    compositeTable_->setAddress(paramsAddress_, TF_PARAMS);
+    compositeTable_->setTexture(reactiveIn->gpuResourceID(), TF_COMPOSITE_REACTIVE_IN);
+    compositeTable_->setTexture(reactiveOut->gpuResourceID(), TF_COMPOSITE_REACTIVE_OUT);
     lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), pipelines_, handles_[2], compositeTable_,
                        u32(hdr->width()), u32(hdr->height()));
 }
