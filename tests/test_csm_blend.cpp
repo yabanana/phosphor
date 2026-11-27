@@ -177,3 +177,111 @@ TEST_CASE("F16 18b: the rigs through the real store give the typed activation co
         }
     }
 }
+
+// ---- T4 ---------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
+    args.insert(args.begin(), "phosphor");
+    std::vector<const char*> argv;
+    argv.reserve(args.size());
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+}
+
+using Args = std::vector<std::string>;
+
+void append(Args& a, const Args& more) { a.insert(a.end(), more.begin(), more.end()); }
+
+// Appends the extras; an option already present has its value replaced (a flag without a value is appended once).
+void apply(Args& a, const Args& extra) {
+    for (size_t i = 0; i < extra.size();) {
+        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
+        const auto at = std::find(a.begin(), a.end(), extra[i]);
+        if (at == a.end()) {
+            a.push_back(extra[i]);
+            if (hasValue) a.push_back(extra[i + 1]);
+        } else if (hasValue) {
+            *(at + 1) = extra[i + 1];
+        }
+        i += hasValue ? 2u : 1u;
+    }
+}
+
+Args f15CsmCommand(const Args& extra) {
+    Args a = {"--scene", "procedural", "--bench", "2", "--material-scenario", "coverage-shadow-panes-sun", "--render-path", "visibility",
+              "--geometry-path", "mesh", "--rt", "off", "--shadows", "csm", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off",
+              "--lighting-denoise", "off", "--reflection-samples", "8", "--lighting-seed", "1", "--post", "--upscaler", "native", "--resolution",
+              "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--debug-lighting", "1",
+              "--pipeline-sync", "--specular-ms", "on", "--capture-linear", "OUT/coverage/engine.pfm", "--capture-linear-frame", "127",
+              "--capture-linear-accumulate", "8", "--capture-linear-signal", "hdr", "--export-reference", "OUT/coverage/snapshot",
+              "--export-reference-frame", "127", "--report", "OUT/coverage/report.json"};
+    apply(a, extra);
+    return a;
+}
+
+Args ghostCsmCommand(const std::string& scenario, const Args& extra) {
+    Args a = {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+              "--resolution", "1280x720", "--frames", "64", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
+              "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
+    append(a, {"--rt", "off", "--shadows", "csm", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise",
+               "off", "--atmosphere", "on", "--atmo-freeze-clock", "--fog", "on", "--clouds", "off"});
+    apply(a, extra);
+    return a;
+}
+
+bool accepted(const Args& command, std::string& error) {
+    LaunchOptions o;
+    return parseArgs(command, o, error);
+}
+
+void expectAccepted(const Args& command, const std::string& label) {
+    std::string error;
+    const bool ok = accepted(command, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK(ok);
+}
+
+void expectRefused(const Args& command, const std::string& label, const std::string& fragment) {
+    std::string error;
+    const bool ok = accepted(command, error);
+    CAPTURE(label);
+    CAPTURE(error);
+    CHECK_FALSE(ok);
+    CHECK(error.find(fragment) != std::string::npos);
+}
+
+} // namespace
+
+TEST_CASE("F16 18b: the launcher accepts every command of the runner side and refuses the declared ones") {
+    const Args control = {"--debug-transparency-corrupt", "caster-opaque"};
+    expectAccepted(f15CsmCommand({}), "f15 csm plain");
+    expectAccepted(f15CsmCommand(control), "f15 csm caster-opaque");
+    for (const char* extra : {"--shadow-cache", "--force-family", "--debug-async-compute", "--debug-graph-transients"}) {
+        Args e;
+        if (std::string(extra) == "--shadow-cache") e = {extra, "on"};
+        else if (std::string(extra) == "--force-family") e = {extra, "apple9"};
+        else e = {extra};
+        expectAccepted(f15CsmCommand(e), extra);
+        Args withControl = e;
+        append(withControl, control);
+        expectAccepted(f15CsmCommand(withControl), extra);
+    }
+    expectAccepted(ghostCsmCommand("blend-ghost", {}), "ghost csm plain");
+    expectAccepted(ghostCsmCommand("blend-ghost", {"--debug-transmittance-map", "off"}), "ghost csm transmittance map off");
+    expectAccepted(ghostCsmCommand("blend-ghost", control), "ghost csm caster-opaque");
+    expectAccepted(ghostCsmCommand("blend-ghost-none", {}), "ghost none csm plain");
+
+    // Refusals: each differs from an accepted command by the named options only.
+    expectRefused(f15CsmCommand({"--rt", "on", "--shadows", "rt", "--shadow-cache", "on"}), "shadow cache without csm",
+                  "--shadow-cache on requires --shadows csm");
+    expectRefused(ghostCsmCommand("blend-ghost", {"--rt", "on", "--shadows", "rt", "--debug-transmittance-map", "off"}), "map off without csm",
+                  "--debug-transmittance-map off requires --shadows csm");
+    {
+        Args off = {"--shadows", "off"};
+        append(off, control);
+        expectRefused(f15CsmCommand(off), "caster-opaque without shadows", "requires --shadows rt|csm");
+    }
+}
