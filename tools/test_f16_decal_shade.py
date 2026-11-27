@@ -13,17 +13,20 @@ Run offline (also `ctest -R f16_decal_shade_python`):
 """
 from __future__ import annotations
 
+import atexit
 import contextlib
 import importlib.util
 import io
 import json
 import math
+import os
 import pathlib
 import re
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -467,6 +470,394 @@ class KeyModuleCases(TempCase):
         with self.assertRaises(f16_check.RegistryError) as caught:
             f16_check.select(registry, ["dec-normal"])
         self.assertIn("unknown key 'dec-normal'", str(caught.exception))
+
+
+# --- P3 / P5 end to end through the fake renderer ---------------------------------------------------------------------------------------
+# Engine forms the fake prints: the PIPELINES and EXIT lines (tools/f16_check.py fallback_draws / run_problems), the meshlet self-check summary
+# of a forced-overflow run (f16_check.overflow_problems), the report keys decals.* and meshlets.overflow_frames
+# (src/diagnostics/bench_report.cpp:252-260), hardware.effective_capabilities and, under the controls, the log lines of
+# src/app/engine_f16_decals.cpp:80 / :82.  The snapshot folder is copied by `--export-reference DIR` (tools/test_f16_decal_check.py).
+PIPELINES = "PIPELINES requests 120 | hits 118 | fallbacks 0 (draws 0) | compiled 2\n"
+OVERFLOW_SUMMARY = "MESHLETS checks 128 | failures 128 | FAIL\n"
+LERP_LOG = "Decals: the guides kernel blends decal normals with the projector direction (--debug-decals-corrupt normal-lerp, ticket 40)"
+EMISSION_LOG = "Decals: the guides kernel adds the decal emission to the DI emission guide (--debug-decals-corrupt emission-guide, ticket 40)"
+FAKE_RENDERER = """#!/bin/sh
+here="$(dirname "$0")"
+{ printf '%s\\n' "$@"; printf '===\\n'; } >> "$here/calls.txt"
+previous=""
+pfm=""
+report=""
+snap=""
+for argument in "$@"; do
+    case "$previous" in
+        --capture-linear) pfm="$argument" ;;
+        --report) report="$argument" ;;
+        --export-reference) snap="$argument" ;;
+    esac
+    previous="$argument"
+done
+run="$(basename "$pfm" .pfm)"
+canned="$here/canned/$run"
+[ -f "$canned/capture.pfm" ] && cp "$canned/capture.pfm" "$pfm"
+[ -f "$canned/report.json" ] && cp "$canned/report.json" "$report"
+if [ -n "$snap" ] && [ -d "$canned/snapshot" ]; then cp -R "$canned/snapshot" "$snap"; fi
+cat "$canned/log.txt"
+exit "$(cat "$canned/exit.txt")"
+"""
+FIXTURE = {}
+# 512 x 256, not the brief's 64 x 32: at 64 x 32 the plane footprint holds 237 pixels of which 84 are band, so every canned run would be void
+# below the 90 % rule (the rule is meant for 1280 x 720); the stage camera is the same
+FIXTURE_WIDTH, FIXTURE_HEIGHT = 512, 256
+FIXTURE_CAMERA = make_camera((0.0, 2.5, 4.0), (0.0, -2.0, -4.0), 60.0, FIXTURE_WIDTH, FIXTURE_HEIGHT)
+EMISSIVE =np.array([2.0, 1.0, 0.5])  # brief 40 "Frozen for brief 40b": D1's emissive
+FLAT = np.array([0.25, 0.5, 0.125])  # exactly representable: E = F + emissive is exact in float32
+
+
+def rig_of(scene):
+    if "-sphere" in scene:
+        return "normal-sphere"
+    return "normal-plane-half" if "-half" in scene else "normal-plane-mirrored" if "-mirrored" in scene else "normal-plane"
+
+
+def fixture():
+    if FIXTURE:
+        return FIXTURE
+    root = pathlib.Path(tempfile.mkdtemp(prefix="f16-decal-shade-fixture-"))
+    atexit.register(shutil.rmtree, root, ignore_errors=True)
+    snapshot = write_scene(root / "snapshot", FIXTURE_CAMERA)
+    receivers, engines = {}, {}
+    for rig in ref.DECAL_NORMAL_RIG_NAMES:
+        surfaces = ref.decal_normal_surfaces(snapshot, rig)
+        image = np.zeros((FIXTURE_HEIGHT, FIXTURE_WIDTH, 3), dtype=np.float32)
+        image[surfaces["surface"] == 0] = (0.0, 1.0, 0.0)
+        for patch, normal in PATCH_NORMALS.items():
+            if rig != "normal-sphere":
+                image[(surfaces["surface"] == 0) & (surfaces["patch"] == patch)] = normal
+        image[surfaces["surface"] == 1] = (0.0, 0.0, 1.0)
+        image[surfaces["surface"] == 2] = surfaces["n0"][surfaces["surface"] == 2]
+        receivers[rig] = image
+        bent = ref.decal_normal_reference(snapshot, rig, image)["normal"].astype(np.float32)
+        engines[rig] = np.where(surfaces["inside"][..., None], bent, image)  # outside the footprint the engine writes the receiver's own normal
+    footprint = ref.decal_reference(snapshot, "footprint")
+    inside, band = np.asarray(footprint["inside"]).astype(np.int64), np.asarray(footprint["band"]) != 0
+    flat = np.zeros((FIXTURE_HEIGHT, FIXTURE_WIDTH, 3), dtype=np.float32) + FLAT.astype(np.float32)
+    d1 = (inside & 1) != 0
+    emitted = flat.copy()
+    emitted[d1] += EMISSIVE.astype(np.float32)
+    FIXTURE.update(root=snapshot, receivers=receivers, engines=engines, flat=flat, emitted=emitted, d1=d1, d1_core=d1 & ~band,
+                   outside=(inside == 0) & ~band)
+    return FIXTURE
+
+
+def turn(image, y, x, degrees):
+    """The unit normal at (y, x) turned by exactly `degrees` about an axis perpendicular to it (Rodrigues)."""
+    out = np.array(image, dtype=np.float32)
+    n = out[y, x].astype(np.float64)
+    axis = np.cross(n, (0.0, 0.0, 1.0))
+    if np.linalg.norm(axis) < 1e-6:
+        axis = np.cross(n, (1.0, 0.0, 0.0))
+    axis = axis / np.linalg.norm(axis)
+    t = math.radians(degrees)
+    out[y, x] = n * math.cos(t) + np.cross(axis, n) * math.sin(t)
+    return out
+
+
+def one_ulp(image, y, x, channel=0):
+    out = np.array(image, dtype=np.float32)
+    out[y, x, channel] = np.nextafter(out[y, x, channel], np.float32(np.inf))
+    return out
+
+
+def merge(target, update):
+    for key, value in update.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            merge(target[key], value)
+        else:
+            target[key] = value
+    return target
+
+
+class Harness(TempCase):
+    def setUp(self):
+        super().setUp()
+        self.fix = fixture()
+        self.renderer = self.tmp / "fake-renderer"
+        self.renderer.write_text(FAKE_RENDERER)
+        os.chmod(self.renderer, 0o755)
+        self.ps = self.tmp / "ps.txt"
+        self.ps.write_text("")
+        for patch in (mock.patch.dict(os.environ, {"F16_GPU_LOCK_PS_FILE": str(self.ps)}),
+                      mock.patch.object(dc, "BASE", dc.BASE.replace("1280x720", f"{FIXTURE_WIDTH}x{FIXTURE_HEIGHT}"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.outdir = self.tmp / "out"
+        self.rows, self.rig, self.control, self.forced = {}, None, None, set()
+
+    def image_for(self, run):
+        scene = run.scene
+        if scene.startswith("decal-normal-"):
+            rig = rig_of(scene)
+            return self.fix["receivers"][rig] if scene.endswith("-away") else self.fix["engines"][rig]
+        if run.signal == "hdr" and scene.startswith("decal-emission") and "-away" not in scene:
+            return self.fix["emitted"]
+        return self.fix["flat"]
+
+    def report_for(self, run):
+        forced = run.name in self.forced
+        return {"gpu_allocations": 0, "hardware": {"effective_capabilities": "apple9" if "apple9" in run.extras else "apple10"},
+                "meshlets": {"overflow_frames": 128 if forced else 0}, "passes": [],
+                "decals": {"present": True, "requested": True, "effective": True, "inactive_reason": "",
+                           "count_last": 1 if run.scene.startswith("decal-normal-") else 3, "deferred_frames_total": 0,
+                           "unapplied_overflow_frames_total": 0}}
+
+    def log_for(self, run):
+        text = (OVERFLOW_SUMMARY if run.name in self.forced else "") + (LERP_LOG + "\n" if "normal-lerp" in run.extras else "")
+        text += (EMISSION_LOG + "\n" if "emission-guide" in run.extras else "")
+        return text + PIPELINES + f"EXIT {1 if run.name in self.forced else 0}\n"
+
+    def canned(self, name, image=None, log=None, exit_code=None, report_update=None):
+        run = self.rows[name]
+        folder = self.tmp / "canned" / name
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        write_pfm(folder / "capture.pfm", self.image_for(run) if image is None else image)
+        (folder / "log.txt").write_text(self.log_for(run) if log is None else log)
+        (folder / "exit.txt").write_text(str(exit_code if exit_code is not None else (1 if name in self.forced else 0)))
+        (folder / "report.json").write_text(json.dumps(merge(self.report_for(run), report_update or {})))
+        if run.snap:
+            shutil.copytree(self.fix["root"], folder / "snapshot")
+
+    def prepare(self, rig, control=None):
+        self.rig, self.control = rig, control
+        runs = shade.control_runs(rig, control) if control else shade.RIGS[rig]["runs"]
+        self.rows = {run.name: run for run, _ in runs}
+        self.forced = set() if control else set(shade.RIGS[rig].get("forced", ()))
+        for name in self.rows:
+            self.canned(name)
+        shutil.rmtree(self.outdir, ignore_errors=True)
+        (self.tmp / "calls.txt").unlink(missing_ok=True)
+
+    def run_main(self, control=None, rig=None):
+        argv = [str(self.renderer), str(self.outdir), rig or self.rig] + (["--control", control] if control else [])
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = shade.main(argv)
+        self.stdout, self.stderr = out.getvalue(), err.getvalue()
+        return code
+
+    def verdict(self, expected, control=None):
+        code = self.run_main(control=control)
+        self.assertEqual(code, expected, self.stdout + self.stderr)
+        summary = json.loads((self.outdir / "summary.json").read_text())
+        self.assertEqual(summary["exit"], expected)
+        return summary
+
+    def roi_pixel(self, rig):
+        reference = ref.decal_normal_reference(self.fix["root"], rig, self.fix["receivers"][rig])
+        ys, xs = np.nonzero(reference["roi"])
+        return int(ys[0]), int(xs[0])
+
+
+class Dec4Cases(Harness):
+    def test_p3_the_canned_reference_is_met_and_publishes_its_numbers(self):
+        self.prepare("normal")
+        summary = self.verdict(0)
+        published = summary["published"]["dec4"]
+        self.assertEqual(sorted(published), ["G-guide-normal@normal-plane", "S-guide-normal@normal-sphere"])
+        plane = published["G-guide-normal@normal-plane"]
+        self.assertLess(plane["roi"]["max"], 1e-4)
+        self.assertGreater(plane["roi"]["pixels"], 0)
+        self.assertEqual(sorted(plane["patches"]), ["0", "1", "2"])
+        self.assertIsNotNone(plane["plain_without_engine_input"])
+        self.assertLess(plane["plain_without_engine_input"]["max"], 1e-4)
+        self.assertGreater(plane["validation"]["mapped"]["pixels"], 0)
+        self.assertGreater(published["S-guide-normal@normal-sphere"]["facing_excluded_pixels"], 0)
+
+    def test_p3_a_roi_pixel_turned_by_0_3_degrees_fails_and_by_0_1_degrees_does_not(self):
+        self.prepare("normal")
+        y, x = self.roi_pixel("normal-plane")
+        self.canned("G-guide-normal", image=turn(self.fix["engines"]["normal-plane"], y, x, 0.3))
+        summary = self.verdict(1)
+        self.assertIn("normal-plane", summary["reason"])
+        self.assertAlmostEqual(summary["published"]["dec4"]["G-guide-normal@normal-plane"]["roi"]["max"], 0.3, places=3)
+        self.canned("G-guide-normal", image=turn(self.fix["engines"]["normal-plane"], y, x, 0.1))
+        self.verdict(0)
+
+    def test_p3_the_sphere_alone_can_fail(self):
+        self.prepare("normal")
+        y, x = self.roi_pixel("normal-sphere")
+        self.canned("S-guide-normal", image=turn(self.fix["engines"]["normal-sphere"], y, x, 0.3))
+        self.assertIn("normal-sphere", self.verdict(1)["reason"])
+
+    def test_p3_a_band_larger_than_ten_percent_of_the_footprint_is_invalid(self):
+        self.prepare("normal")
+        surfaces = ref.decal_normal_surfaces(self.fix["root"], "normal-plane")
+        core = np.nonzero(surfaces["inside"] & ~surfaces["band"])
+        image = np.array(self.fix["engines"]["normal-plane"])
+        image[core[0][3:], core[1][3:]] = 0.0  # only three non-band pixels of the footprint stay captured: the band dominates F
+        self.canned("G-guide-normal", image=image)
+        summary = self.verdict(3)
+        self.assertIn("void", summary["reason"])
+
+    def test_p3_the_control_fails_on_one_degree_and_does_not_on_the_reference(self):
+        self.prepare("normal", "normal-lerp")
+        reference = ref.decal_normal_reference(self.fix["root"], "normal-sphere", self.fix["receivers"]["normal-sphere"])
+        image = np.array(self.fix["engines"]["normal-sphere"])
+        for y, x in zip(*np.nonzero(reference["roi"])):
+            image = turn(image, y, x, 1.0)
+        self.canned("S-guide-normal-lerp", image=image)
+        summary = self.verdict(1, control="normal-lerp")
+        self.assertTrue(summary["control_discriminates"])
+        self.canned("S-guide-normal-lerp")
+        summary = self.verdict(0, control="normal-lerp")
+        self.assertFalse(summary["control_discriminates"])
+
+    def test_p3_the_control_needs_its_log_line_exactly_once(self):
+        self.prepare("normal", "normal-lerp")
+        self.canned("S-guide-normal-lerp", log=PIPELINES + "EXIT 0\n")
+        self.assertIn("appears 0 times", self.verdict(3, control="normal-lerp")["reason"])
+        self.canned("S-guide-normal-lerp", log=LERP_LOG + "\n" + LERP_LOG + "\n" + PIPELINES + "EXIT 0\n")
+        self.assertIn("appears 2 times", self.verdict(3, control="normal-lerp")["reason"])
+
+    def test_p5_a_count_of_3_on_a_normal_rig_is_invalid(self):
+        self.prepare("normal")
+        self.canned("G-guide-normal", report_update={"decals": {"count_last": 3}})
+        self.assertIn("count_last", self.verdict(3)["reason"])
+
+    def test_p5_every_normal_rig_is_met_on_canned_reference_captures(self):
+        for rig in ("normal-half", "normal-mirrored", "normal-apple9", "normal-resolve", "normal-rtrefl", "normal-async", "normal-transients",
+                    "outside-normal", "outside-shade"):
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                self.verdict(0)
+
+    def test_p5_the_mirrored_rig_skips_the_mapped_frame(self):
+        self.prepare("normal-mirrored")
+        document = self.verdict(0)["published"]["dec4"]["M-guide-normal@normal-plane-mirrored"]
+        self.assertIsNone(document["validation"]["mapped"])
+
+    def test_p5_apple9_and_native_must_be_byte_identical(self):
+        self.prepare("normal-apple9")
+        y, x = self.roi_pixel("normal-sphere")
+        self.canned("S-guide-normal", image=turn(self.fix["engines"]["normal-sphere"], y, x, 0.01))
+        summary = self.verdict(1)
+        self.assertIn("not byte-identical", summary["reason"])
+
+    def test_p5_resolve_differing_from_the_guide_by_2_pow_minus_9_fails_although_the_angle_passes(self):
+        self.prepare("normal-resolve")
+        y, x = self.roi_pixel("normal-plane")
+        image = np.array(self.fix["engines"]["normal-plane"])
+        image[y, x, 0] += np.float32(2.0 ** -9)  # a tilt of 0.11 degrees: DEC-4 holds, the 2^-10 bound does not
+        self.canned("G-resolve-normal", image=image)
+        summary = self.verdict(1)
+        self.assertIn("guide and resolve", summary["reason"])
+        self.assertNotIn("max angle", summary["reason"])
+
+    def test_p5_rtrefl_async_and_transients_fail_on_one_ulp(self):
+        for rig, run in (("normal-rtrefl", "X-guide-normal"), ("normal-async", "G-guide-normal-async"), ("normal-transients", "G-guide-normal-transients")):
+            with self.subTest(rig=rig):
+                self.prepare(rig)
+                self.canned(run, image=one_ulp(self.fix["engines"]["normal-plane"], 20, 32, 1))
+                self.assertIn("not byte-identical", self.verdict(1)["reason"])
+
+    def test_p5_the_outside_judge_counts_a_bit_outside_the_footprint(self):
+        self.prepare("outside-normal")
+        surfaces = ref.decal_normal_surfaces(self.fix["root"], "normal-plane")
+        ys, xs = np.nonzero((surfaces["surface"] == 0) & ~surfaces["inside"] & ~surfaces["band"])
+        self.canned("G-resolve-normal", image=one_ulp(self.fix["engines"]["normal-plane"], int(ys[0]), int(xs[0])))
+        summary = self.verdict(1)
+        self.assertEqual(summary["published"]["outside"]["G-resolve-normal==W-resolve-normal"]["differing"], 1)
+        self.prepare("outside-normal")
+        y, x = self.roi_pixel("normal-plane")  # inside the footprint: not judged here
+        self.canned("G-resolve-normal", image=one_ulp(self.fix["engines"]["normal-plane"], y, x))
+        self.verdict(0)
+
+    def test_p5_the_shade_outside_judge_compares_the_whole_image(self):
+        self.prepare("outside-shade")
+        self.canned("K-guide-normal", image=one_ulp(self.fix["flat"], 0, 0))
+        self.assertEqual(self.verdict(1)["published"]["whole"]["K-guide-normal==L-guide-normal"]["differing"], 1)
+
+
+class Dec7Cases(Harness):
+    def d1_pixel(self):
+        ys, xs = np.nonzero(self.fix["d1_core"])
+        return int(ys[0]), int(xs[0])
+
+    def test_p5_emission_is_met_when_d1_gains_the_emissive(self):
+        self.prepare("emission")
+        document = self.verdict(0)["published"]["e1"]
+        self.assertGreater(document["pixels"], 0)
+        self.assertEqual((document["max_abs"], document["outside_differing"]), (0.0, 0))
+
+    def test_p5_emission_fails_on_a_2e_minus_5_deviation_in_d1(self):
+        self.prepare("emission")
+        y, x = self.d1_pixel()
+        image = np.array(self.fix["emitted"])
+        image[y, x, 2] += np.float32(2e-5)
+        self.canned("E-hdr", image=image)
+        summary = self.verdict(1)
+        self.assertGreater(summary["published"]["e1"]["max_abs"], 1e-5)
+        self.assertIn("D1 differs", summary["reason"])
+
+    def test_p5_emission_fails_on_one_ulp_outside_every_footprint(self):
+        self.prepare("emission")
+        ys, xs = np.nonzero(self.fix["outside"])
+        self.canned("E-hdr", image=one_ulp(self.fix["emitted"], int(ys[0]), int(xs[0])))
+        summary = self.verdict(1)
+        self.assertEqual(summary["published"]["e1"]["outside_differing"], 1)
+
+    def test_p5_emission_guide_met_failed_and_its_control(self):
+        self.prepare("emission-guide")
+        self.verdict(0)
+        self.canned("E-guide-emission-ssr", image=one_ulp(self.fix["flat"], 3, 3))
+        self.assertIn("guide-emission pixels differ", self.verdict(1)["reason"])
+        self.prepare("emission-guide", "emission-guide")
+        self.canned("E-guide-emission-control", image=np.array(self.fix["flat"]) + np.float32(0.1))
+        self.assertTrue(self.verdict(1, control="emission-guide")["control_discriminates"])
+        self.canned("E-guide-emission-control")
+        self.assertFalse(self.verdict(0, control="emission-guide")["control_discriminates"])
+        self.canned("E-guide-emission-control", log=PIPELINES + "EXIT 0\n")
+        self.assertIn("appears 0 times", self.verdict(3, control="emission-guide")["reason"])
+
+    def test_p5_ssr_publishes_the_wall_and_judges_d1_with_the_ssr_bound(self):
+        self.prepare("emission-ssr")
+        y, x = self.d1_pixel()
+        image = np.array(self.fix["emitted"])
+        image[y, x, 0] += np.float32(5e-5)  # above max_abs (1e-5), below max_abs_ssr (1e-4)
+        self.canned("E-hdr-ssr", image=image)
+        document = self.verdict(0)["published"]["e3"]
+        self.assertGreater(document["max_abs"], 1e-5)
+        self.assertEqual(document["wall"]["pixels"], 0)
+        self.assertIn("control_wall", document)
+        image[y, x, 0] += np.float32(1e-4)
+        self.canned("E-hdr-ssr", image=image)
+        self.verdict(1)
+
+    def test_p5_overflow_pair_is_judged_like_e1_and_a_unapplied_counter_fails(self):
+        self.prepare("emission-overflow")
+        self.verdict(0)
+        self.canned("O-hdr", report_update={"decals": {"unapplied_overflow_frames_total": 128}})
+        summary = self.verdict(1)
+        self.assertIn("unapplied_overflow_frames_total", summary["reason"])
+
+    def test_p5_the_reported_rigs_exit_0(self):
+        self.prepare("emission-unlit")
+        document = self.verdict(0)["published"]["unlit"]
+        self.assertEqual(sorted(document), ["U-hdr-Q-hdr", "UO-hdr-QO-hdr"])
+        self.assertEqual(document["U-hdr-Q-hdr"]["max_abs"], 0.0)
+        self.prepare("emission-fog")
+        half = np.array(self.fix["flat"])
+        half[self.fix["d1"]] += (EMISSIVE * 0.5).astype(np.float32)
+        self.canned("E-hdr-fog", image=half)
+        fog = self.verdict(0)["published"]["fog"]
+        for field in ("min", "mean", "max"):
+            np.testing.assert_allclose(fog[field], (0.5, 0.5, 0.5), atol=1e-6, rtol=0)
+
+    def test_p5_summary_json_is_written_for_an_invalid_run(self):
+        self.prepare("emission")
+        self.canned("F-hdr", exit_code=1)
+        summary = self.verdict(3)
+        self.assertIn("F-hdr", summary["reason"])
 
 
 if __name__ == "__main__":
