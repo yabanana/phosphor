@@ -6,6 +6,7 @@
 #include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/mesh_renderer.h"
+#include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/shadow_passes.h"
@@ -131,6 +132,16 @@ void Engine::addF16TransparencyPasses() {
 
 void Engine::fillF16OitReport(BenchReport& report) const {
     if (transparency_) transparency_->fillReport(report.transparency);
+}
+
+void Engine::bindF16Transparency(u32 slot) {
+    // F16 ticket 10: every frame, present or not (a slot without the pass is marked not counted).
+    if (transparency_) transparency_->bindFrame(*graphExecutor_, slot);
+}
+
+void Engine::consumeF16Transparency(u32 slot) {
+    // F16 ticket 10: the slot's frame has completed: its covered / overflow pixel counts.
+    if (transparency_) transparency_->consume(slot);
 }
 
 void Engine::loadF16OverflowSkip() {

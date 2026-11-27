@@ -16,6 +16,13 @@ namespace phosphor {
 
 /// GPUTransparencyParams::debugMode of `--oit-debug rows` (static_cast<u32>(OitDebug::Rows)); ticket 10 adds overflow = 2.
 PHOSPHOR_GPU_CONSTANT u32 OIT_DEBUG_ROWS = 1;
+/// F16 ticket 10: GPUTransparencyParams::debugMode of `--oit-debug overflow` (static_cast<u32>(OitDebug::Overflow)).
+PHOSPHOR_GPU_CONSTANT u32 OIT_DEBUG_OVERFLOW = 2;
+/// F16 ticket 10: the words of the blending-array counters (TF_COUNTERS, device atomic_uint[OIT_COUNTER_WORDS]): covered
+/// pixels, overflow pixels, two reserved words.
+PHOSPHOR_GPU_CONSTANT u32 OIT_COUNTER_COVERED  = 0;
+PHOSPHOR_GPU_CONSTANT u32 OIT_COUNTER_OVERFLOW = 1;
+PHOSPHOR_GPU_CONSTANT u32 OIT_COUNTER_WORDS    = 4;
 
 /// The resolve's running sums, front to back: premultiplied colour (r, g, b) and transmittance t.
 struct OitAccum {
@@ -46,6 +53,28 @@ PHOSPHOR_OIT_FN u32 oitRowOccupied(float z) {
 PHOSPHOR_OIT_FN float oitDebugRows(float z0, float z1, float z2, float z3) {
     PHOSPHOR_FP_STRICT
     return float(oitRowOccupied(z0) + oitRowOccupied(z1) + oitRowOccupied(z2) + oitRowOccupied(z3)) * 0.25f;
+}
+
+/// F16 ticket 10: 1 when at least one fragment reached the pixel's rows.  The rows fill front to back, so any inserted
+/// fragment leaves row 0 occupied: the reference's `count > 0` for any alpha (a test T < 1 would miss a fragment whose
+/// half(1 - a) rounds to 1).
+PHOSPHOR_OIT_FN u32 oitPixelCovered(float z0) {
+    PHOSPHOR_FP_STRICT
+    return oitRowOccupied(z0);
+}
+
+/// F16 ticket 10: 1 when the pixel carries the overflow mark (oitInsert of renderer/oit_rows.h left z3 negative; fragment
+/// depths are > 0 and the empty row is +0).
+PHOSPHOR_OIT_FN u32 oitPixelMarked(float z3) {
+    PHOSPHOR_FP_STRICT
+    return z3 < 0.0f ? 1u : 0u;
+}
+
+/// F16 ticket 10, `--oit-debug overflow`: 1 on a marked pixel, 0 elsewhere.  The resolve writes (v, 0, v, 0), so the
+/// composite turns the HDR into the mask: (1, 0, 1) magenta on marked pixels, (0, 0, 0) on every other pixel of the region.
+PHOSPHOR_OIT_FN float oitDebugOverflow(float z3) {
+    PHOSPHOR_FP_STRICT
+    return float(oitPixelMarked(z3));
 }
 
 /// True for an accumulation pixel no fragment touched (C == 0, T == 1): the composite does not write it.

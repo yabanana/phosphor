@@ -2044,6 +2044,7 @@ bool Engine::frame(float dt) {
     if(atmosphere_)atmosphere_->bindFrame(*graphExecutor_);
     bindF16Particles(); // F16 ticket 31a
     bindF16Decals(); // F16 ticket 37
+    bindF16Transparency(frame.slot); // F16 ticket 10: the frame slot's blending-array counters (zeroed and bound while present)
     if(denoised_)denoised_->bindFrame(*graphExecutor_);
     if(denoisedFixture_)denoisedFixture_->bindFrame(*graphExecutor_);
     if(referenceSnapshot_)referenceSnapshot_->bindFrame(*graphExecutor_);
@@ -2369,6 +2370,7 @@ void Engine::onSceneCounters(u32 slot) {
     }
     consumeF16Particles(slot); // F16 ticket 31a: the slot's frame has completed
     consumeF16Decals(slot); // F16 ticket 37: the slot's counter (tiles_touched_last)
+    consumeF16Transparency(slot); // F16 ticket 10: the slot's covered / overflow pixel counts
     slotFrame_[slot]    = ~0ull;
     slotReflectionRecorded_[slot]=false;
     slotMeasured_[slot] = false;

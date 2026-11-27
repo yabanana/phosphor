@@ -130,6 +130,12 @@ private:
     void prepareF16OverflowSkip();
     /// F16 ticket 13a: adds the "overflow skip: not served" reason to the meshlet check of a frame whose skip ran and whose twin a pass did not serve.
     [[nodiscard]] MeshletCheckResult checkF16OverflowSkip(MeshletCheckResult r) const;
+    /// F16 ticket 10: every frame before the graph executes: the Transparency module zeroes and binds the frame slot's
+    /// counters while the pass is present.
+    void bindF16Transparency(u32 slot);
+    /// F16 ticket 10: when a frame slot's frame has completed (onSceneCounters): that frame's covered / overflow pixel
+    /// counts.
+    void consumeF16Transparency(u32 slot);
     // F16 section: oit end
     // F16 section: particles begin
     /// F16 ticket 31a: constructs the particle module (no allocation, no pipeline request) when `--particles on`, `--transparency on` and the

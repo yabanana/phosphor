@@ -7,6 +7,9 @@
 // (renderer/oit_composite_math.h).  No loop anywhere.  Bindings: the resolve reads GPUTransparencyParams at buffer(17) (TF_PARAMS); the
 // composite table has the HDR at texture(0) and the accumulation at texture(1) (TF_COMPOSITE_HDR, TF_COMPOSITE_ACC), no buffer.  The
 // pipelines carry function constant 28 = TRANSPARENCY_FRAGMENT, which no function here reads.
+// F16 ticket 10: the resolve also counts the covered and the overflow-marked pixels of the frame into the frame slot's
+// counters at buffer(16) (TF_COUNTERS: one SIMD-group sum and at most two relaxed atomics per SIMD-group, helper lanes
+// excluded) and draws the overflow mask with --oit-debug overflow (renderer/oit_composite_math.h).
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/oit_layout.h"
@@ -18,8 +21,9 @@ using namespace phosphor;
 
 static_assert(sizeof(OitBlendingArray) == 48, "OitBlendingArray layout (OIT_EXPLICIT_BYTES)");
 static_assert(sizeof(GPUTransparencyParams) == 144, "GPUTransparencyParams layout (PHOSPHOR_STATIC_ASSERT is empty in MSL)");
-static_assert(TF_PARAMS == 17 && TF_COMPOSITE_HDR == 0 && TF_COMPOSITE_ACC == 1 && OIT_DEBUG_ROWS == 1u,
-              "slots and debug mode (attribute slots are literals)");
+static_assert(TF_PARAMS == 17 && TF_COMPOSITE_HDR == 0 && TF_COMPOSITE_ACC == 1 && OIT_DEBUG_ROWS == 1u &&
+                  OIT_DEBUG_OVERFLOW == 2u && TF_COUNTERS == 16 && OIT_COUNTER_COVERED == 0u && OIT_COUNTER_OVERFLOW == 1u,
+              "slots, debug modes and counter words (attribute slots are literals)");
 
 struct TransparencyFullscreenOut {
     float4 position [[position]];
@@ -47,10 +51,27 @@ vertex TransparencyFullscreenOut transparency_fullscreen_vs(uint vid [[vertex_id
 }
 
 fragment half4 transparency_resolve_fs(OitBlendingArray ib [[imageblock_data]],
-                                       constant GPUTransparencyParams& p [[buffer(17)]]) {
+                                       constant GPUTransparencyParams& p [[buffer(17)]],
+                                       device atomic_uint* counters [[buffer(16)]]) {
+    // F16 ticket 10: the frame's counters, in every debug mode.  A helper lane counts nothing and never writes; the first
+    // live lane of the SIMD-group adds the group's two sums.
+    const bool live       = !simd_is_helper_thread();
+    const uint covered    = live ? oitPixelCovered(ib.z0) : 0u;
+    const uint marked     = live ? oitPixelMarked(ib.z3) : 0u;
+    const uint coveredSum = simd_sum(covered);
+    const uint markedSum  = simd_sum(marked);
+    const uint liveBefore = simd_prefix_exclusive_sum(live ? 1u : 0u);
+    if (live && liveBefore == 0u) {
+        if (coveredSum != 0u) atomic_fetch_add_explicit(&counters[OIT_COUNTER_COVERED], coveredSum, memory_order_relaxed);
+        if (markedSum != 0u) atomic_fetch_add_explicit(&counters[OIT_COUNTER_OVERFLOW], markedSum, memory_order_relaxed);
+    }
     if (p.debugMode == OIT_DEBUG_ROWS) {
         const float n = oitDebugRows(ib.z0, ib.z1, ib.z2, ib.z3);
         return half4(half(n), half(n), half(n), 0.0h);
+    }
+    if (p.debugMode == OIT_DEBUG_OVERFLOW) {
+        const float m = oitDebugOverflow(ib.z3);
+        return half4(half(m), 0.0h, half(m), 0.0h);
     }
     OitAccum a = oitResolveBegin();
     a = oitResolveStep(a, float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a));

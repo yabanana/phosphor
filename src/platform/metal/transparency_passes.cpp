@@ -1,13 +1,17 @@
 #include "platform/metal/transparency_passes.h"
 #include "core/log.h"
+#include "platform/metal/gpu_memory.h"
 #include "platform/metal/lighting_dispatch.h"
 #include "platform/metal/mesh_renderer.h"
+#include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/render_state_tracker.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/oit_composite_math.h"
 #include "renderer/transparency_bindings.h"
 #include "rendergraph/pass_context.h"
 
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -38,6 +42,7 @@ TransparencyPasses::~TransparencyPasses() {
     if (rasterTable_) rasterTable_->release();
     if (compositeTable_) compositeTable_->release();
     if (depthTest_) depthTest_->release();
+    for (MTL::Buffer*& b : counters_) context_.memory().release(b, MemoryCategory::Other); // F16 ticket 10
 }
 
 void TransparencyPasses::requestAll(bool loading) {
@@ -52,6 +57,12 @@ void TransparencyPasses::requestAll(bool loading) {
         depthTest_ = context_.device()->newDepthStencilState(depthDesc);
         depthDesc->release();
         if (!depthTest_) throw std::runtime_error("Failed to create the Transparency depth state");
+        // F16 ticket 10: the blending-array counters, one shared buffer of OIT_COUNTER_WORDS words per frame slot (the
+        // DecalPasses precedent): zeroed by bindFrame, written by the resolve, read by consume.  Created only here, at the
+        // first request (the load of a scene that declares a blended material, or the first activation).
+        for (MTL::Buffer*& b : counters_)
+            b = context_.memory().newBuffer(static_cast<u64>(OIT_COUNTER_WORDS) * sizeof(u32),
+                                            MTL::ResourceStorageModeShared, MemoryCategory::Other, "Transparency counters");
         const std::vector<pipe::PipelineDesc> list = transparencyRequestList();
         for (const pipe::PipelineDesc& d : list) handles_.push_back(pipelines_.request(d, loading));
     }
@@ -88,9 +99,13 @@ void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const Transp
 rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth,
                                               const TransparencyDrawRefs& draw) {
     hdrIn_ = hdr;
+    // F16 ticket 10: the frame slot's counter buffer, written by the resolve (bound per frame by bindFrame).
+    TransparencyDrawRefs reads = draw;
+    reads.counters             = present() ? importTransparencyCounters(graph) : rg::BufferRef{};
+    countersRef_               = reads.counters;
     const TransparencyGraphRefs refs =
         addTransparencyPasses(graph, *this, hdr, depth, [this](rg::PassContext& ctx) { encodeRaster(ctx); },
-                              [this](rg::PassContext& ctx) { encodeComposite(ctx); }, draw);
+                              [this](rg::PassContext& ctx) { encodeComposite(ctx); }, reads);
     accumulation_ = refs.accumulation;
     return refs.hdr.valid() ? refs.hdr : hdr;
 }
@@ -102,6 +117,10 @@ void TransparencyPasses::encodeRaster(rg::PassContext& ctx) const {
         throw std::logic_error("Transparency pass encoded without a table or a final pipeline (directive R20)");
     auto* enc = static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder());
     rasterTable_->setAddress(paramsAddress_, TF_PARAMS);
+    // F16 ticket 10: the frame slot's counters, written by the resolve fragment (TF_COUNTERS; zeroed and bound by
+    // bindFrame).
+    if (!counters_[frameSlot_]) throw std::logic_error("Transparency pass encoded without its counter buffer (ticket 10)");
+    rasterTable_->setAddress(counters_[frameSlot_]->gpuAddress(), TF_COUNTERS);
     enc->setArgumentTable(rasterTable_, MTL::RenderStageTile | MTL::RenderStageVertex | MTL::RenderStageFragment);
     enc->setRenderPipelineState(pipelines_.render(handles_[0]));
     enc->dispatchThreadsPerTile(MTL::Size::Make(OIT_TILE_WIDTH, OIT_TILE_HEIGHT, 1));
@@ -150,6 +169,28 @@ void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc)
     enc->drawMeshThreadgroups(args, MTL::Size::Make(MESHLET_OBJECT_GROUP, 1, 1), MTL::Size::Make(MESHLET_MESH_GROUP, 1, 1));
     // 13b (the indexed draw) and 33b (the particle draw) encode here, before the winding is restored.
     enc->setFrontFacingWinding(MTL::WindingClockwise);
+}
+
+// --- F16 ticket 10: the blending-array counters ---
+
+void TransparencyPasses::bindFrame(MetalGraphExecutor& executor, u32 slot) {
+    if (slot >= counters_.size()) throw std::logic_error("Transparency counters: frame slot out of range (ticket 10)");
+    frameSlot_     = slot;
+    counted_[slot] = present();
+    if (!present()) return;
+    if (!counters_[slot] || !countersRef_.valid())
+        throw std::logic_error("Transparency pass present without its counter buffer or its graph import (ticket 10)");
+    std::memset(counters_[slot]->contents(), 0, counters_[slot]->length());
+    executor.bindBuffer(countersRef_, counters_[slot]);
+}
+
+void TransparencyPasses::consume(u32 slot) {
+    if (slot >= counters_.size()) return;
+    const bool counted = counted_[slot] && counters_[slot] != nullptr;
+    counted_[slot]     = false;
+    const u32* words   = counted ? static_cast<const u32*>(counters_[slot]->contents()) : nullptr;
+    recordCounters(counted, words != nullptr ? words[OIT_COUNTER_COVERED] : 0u,
+                   words != nullptr ? words[OIT_COUNTER_OVERFLOW] : 0u);
 }
 
 } // namespace phosphor

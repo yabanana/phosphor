@@ -11,6 +11,7 @@
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/oit_composite_math.h"
 #include "renderer/oit_layout.h"
 #include "rendergraph/render_graph.h"
 
@@ -141,11 +142,19 @@ public:
     /// F16 ticket 09b: present frames whose transparent draw was skipped because it could not be encoded (R20: never a
     /// fallback); ticket 22 adds the frames of held BLEND edits to the reported total.
     [[nodiscard]] u64 skippedDraws() const { return skippedDraws_; }
+    /// F16 ticket 10: covered / overflow pixels of the last frame whose counters were read (0 and 0 for a frame without the
+    /// pass) and the largest overflow count of the run.
+    [[nodiscard]] u64 coveredPixelsLast() const { return coveredLast_; }
+    [[nodiscard]] u64 overflowPixelsLast() const { return overflowLast_; }
+    [[nodiscard]] u64 overflowPixelsMax() const { return overflowMax_; }
     /// passPresent and deferredFramesTotal always; rows and tile size only once the pass has been present in the run.
     void fill(TransparencyReport& t) const {
         t.passPresent         = present();
         t.deferredFramesTotal = deferred_;
         t.deferredDraws       = skippedDraws_; // F16 ticket 09b (22 adds the held frames)
+        t.coveredPixelsLast   = coveredLast_;  // F16 ticket 10: the resolve's counters
+        t.overflowPixelsLast  = overflowLast_;
+        t.overflowPixelsMax   = overflowMax_;
         if (presentFrames_ > 0) {
             t.rows       = OIT_ROWS;
             t.tileWidth  = OIT_TILE_WIDTH;
@@ -168,6 +177,14 @@ protected:
         drawEncoded_ = present() && drawReady;
         if (present() && !drawReady) ++skippedDraws_;
     }
+    /// F16 ticket 10: once per completed frame slot, in frame order.  `counted`: that frame recorded the pass (its counters
+    /// were zeroed and bound); its two words become the last values, a frame without the pass gives 0 and 0; the maximum
+    /// keeps the largest overflow count of the run.
+    void recordCounters(bool counted, u32 covered, u32 overflow) {
+        coveredLast_  = counted ? covered : 0u;
+        overflowLast_ = counted ? overflow : 0u;
+        if (overflowLast_ > overflowMax_) overflowMax_ = overflowLast_;
+    }
 
 private:
     bool wanted_          = false;
@@ -177,6 +194,9 @@ private:
     u64  presentFrames_   = 0;
     bool drawEncoded_     = false;
     u64  skippedDraws_    = 0;
+    u64  coveredLast_     = 0; // F16 ticket 10
+    u64  overflowLast_    = 0;
+    u64  overflowMax_     = 0;
 };
 
 /// F16 ticket 09b (part B): the skipped-draw warning fires once per episode, an episode being consecutive frames that want
@@ -192,6 +212,7 @@ private:
 struct TransparencyGraphRefs {
     rg::TextureRef accumulation;
     rg::TextureRef hdr;
+    rg::BufferRef  counters; // F16 ticket 10: the version "Transparency" wrote (invalid without draw.counters)
 };
 
 /// F16 ticket 09b: what the transparent draw reads.  sceneData: SceneRenderer::dataRef() (instances, materials);
@@ -202,7 +223,17 @@ struct TransparencyDrawRefs {
     rg::BufferRef sceneData;
     rg::BufferRef frameLists;
     rg::TextureRef hiz;
+    /// F16 ticket 10: the frame slot's counter buffer (importTransparencyCounters), written by the resolve at StageFragment;
+    /// invalid declares nothing.
+    rg::BufferRef counters;
 };
+
+/// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),
+/// read by the CPU after the frame (ImportOutput).  TransparencyPasses binds the slot's buffer to it (bindFrame).
+[[nodiscard]] inline rg::BufferRef importTransparencyCounters(rg::RenderGraph& graph) {
+    return graph.importBuffer("Transparency counters", rg::BufferDesc{static_cast<u64>(OIT_COUNTER_WORDS) * 4u},
+                              rg::ImportPerFrame | rg::ImportOutput);
+}
 
 /// Declares "Transparency" (standalone raster pass, tile 32 x 16, explicit imageblock; creates the accumulation, reads the depth) and
 /// "Transparency composite" (compute; reads the accumulation and the HDR, writes the next version of the same HDR).  Adds nothing and
@@ -230,6 +261,9 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
                 b.read(draw.sceneData, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh | rg::StageFragment);
             if (draw.frameLists.valid()) b.read(draw.frameLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
             if (draw.hiz.valid()) b.read(draw.hiz, rg::Usage::ShaderRead, rg::StageObject);
+            // F16 ticket 10: the resolve fragment adds into the frame slot's counters; nothing in the frame reads them (the
+            // CPU reads the slot after its frame completed), so no barrier follows.
+            if (draw.counters.valid()) refs.counters = b.write(draw.counters, rg::Usage::ShaderWrite, rg::StageFragment);
             b.setProfileShaders("transparency_clear_rows,transparency_fullscreen_vs,transparency_resolve_fs");
             if (draw.frameLists.valid())
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_unlit_fs,"
