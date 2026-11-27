@@ -7,6 +7,7 @@
 #include "platform/metal/hiz_builder.h"
 #include "platform/metal/metal_context.h"
 #include "renderer/gpu_types.h"
+#include "renderer/transparent_kernel_sets.h"
 #include "rendergraph/render_graph.h"
 
 #include <array>
@@ -195,7 +196,8 @@ public:
     /// bits already requested or prewarmed.
     void prewarmTransparentKernels(u32 listBits);
     /// F16 ticket 22: the six kernels of `listBits` are final, runnable with their thread counts, and the table exists: the current
-    /// handles when `listBits` is the bits they were requested with (transparentKernelsReady), the prewarmed ones otherwise.
+    /// handles when `listBits` is the bits they were requested with (transparentKernelsReady), otherwise the set this run requested with
+    /// `listBits` (ticket 22c: a prewarm, or a set a retarget replaced; TransparentKernelSets).
     [[nodiscard]] bool transparentKernelsReadyFor(u32 listBits) const;
     /// This frame runs the transparent kernels (FrameParams::transparentList and transparentKernelsReady()).
     [[nodiscard]] bool transparentListEnabled() const { return frame_.transparentList; }
@@ -341,6 +343,7 @@ private:
     std::array<u32, METAL_FRAMES_IN_FLIGHT> tSlotBits_{}; // F16 ticket 24
     std::array<pipe::PipelineHandle, 6> tPrewarm_{}; // F16 ticket 22: the six kernels of tPrewarmBits_ (read only while tPrewarmBits_ != 0)
     u32 tPrewarmBits_ = 0; // F16 ticket 22: 0 = nothing prewarmed
+    TransparentKernelSets tKnown_; // F16 ticket 22c: the six kernels of every list-bits value this run requested (transparentKernelsReadyFor)
     u64 tCapacity_ = 0;
     u32 tSlotCap_ = 0;
     u64 transparentListVersion_ = 0, transparentAllocations_ = 0, transparentDeferredFrames_ = 0;
