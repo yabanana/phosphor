@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <fstream>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -284,4 +286,230 @@ TEST_CASE("F16 18b: the launcher accepts every command of the runner side and re
         append(off, control);
         expectRefused(ghostCsmCommand("blend-ghost", off), "caster-opaque without shadows", "requires --shadows rt|csm");
     }
+}
+
+// ---- T3 source scans --------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string readSource(const std::string& relative) {
+    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+size_t countOf(const std::string& text, const std::string& needle) {
+    size_t n = 0;
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
+    return n;
+}
+
+std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
+    const size_t at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    std::string out = text;
+    out.replace(at, from.size(), to);
+    return out;
+}
+
+std::string stripLineComments(const std::string& text) {
+    std::string out;
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(start, end - start);
+        const size_t comment = line.find("//");
+        if (comment != std::string::npos) line.erase(comment);
+        out += line;
+        out += '\n';
+        start = end + 1;
+    }
+    return out;
+}
+
+// From the first occurrence of `signature` to the next closing brace at column 0 (the whole function text); empty when absent.
+std::string functionText(const std::string& text, const std::string& signature) {
+    const size_t at = text.find(signature);
+    if (at == std::string::npos) return {};
+    const size_t close = text.find("\n}\n", at);
+    if (close == std::string::npos) return {};
+    return text.substr(at, close + 3 - at);
+}
+
+std::vector<std::string> linesOf(const std::string& text) {
+    std::vector<std::string> lines;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        lines.push_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+    return lines;
+}
+
+std::string trimmed(const std::string& s) {
+    const size_t a = s.find_first_not_of(" \t");
+    if (a == std::string::npos) return {};
+    return s.substr(a, s.find_last_not_of(" \t") + 1 - a);
+}
+
+size_t lineCount(const std::string& text, const std::string& line) {
+    size_t n = 0;
+    for (const std::string& l : linesOf(text))
+        if (l == line) ++n;
+    return n;
+}
+
+// Removes the first line equal to `line` at or after `signature`.
+std::string eraseLine(const std::string& text, const std::string& signature, const std::string& line) {
+    const size_t sig = text.find(signature);
+    REQUIRE(sig != std::string::npos);
+    const std::string needle = "\n" + line + "\n";
+    const size_t at = text.find(needle, sig);
+    REQUIRE(at != std::string::npos);
+    std::string out = text;
+    out.erase(at, needle.size() - 1u);
+    return out;
+}
+
+// Inserts `line` as its own line right before (or after) the first line equal to `anchor` at or after `signature`.
+std::string insertLine(const std::string& text, const std::string& signature, const std::string& anchor, const std::string& line, bool after) {
+    const size_t sig = text.find(signature);
+    REQUIRE(sig != std::string::npos);
+    const std::string needle = "\n" + anchor + "\n";
+    const size_t at = text.find(needle, sig);
+    REQUIRE(at != std::string::npos);
+    std::string out = text;
+    out.insert(after ? at + needle.size() : at + 1u, line + "\n");
+    return out;
+}
+
+struct Stage {
+    const char* signature;
+    const char* statement;
+    const char* anchor;
+    bool anchorAfter;
+};
+
+// One marked line in the stage, once, with its neighbour the item's anchor.
+bool stageHolds(const std::string& raw, const Stage& stage) {
+    const std::string fn = functionText(raw, stage.signature);
+    if (fn.empty()) return false;
+    const std::vector<std::string> lines = linesOf(fn);
+    size_t found = 0, index = 0;
+    for (size_t k = 0; k < lines.size(); ++k)
+        if (lines[k] == stage.statement) {
+            ++found;
+            index = k;
+        }
+    if (found != 1u) return false;
+    if (stage.anchorAfter) return index + 1u < lines.size() && lines[index + 1u] == stage.anchor;
+    return index > 0u && lines[index - 1u] == stage.anchor;
+}
+
+const char* const kDepthVertexLine = "    if(shadowCoverageCaster(p,materials,i.materialIndex)) return invalid; // 18B-BRANCH";
+const char* const kDepthMeshLine = "        valid=valid&&!shadowCoverageCaster(p,materials,i.materialIndex); // 18B-BRANCH";
+const char* const kTransmitVertexLine =
+    "    if(shadowCoverageDraw(p,casterFlags,slot,i,materials)) return shadowTransmitVertexOut(vertices[vertexId],i,p); // 18B-BRANCH";
+const char* const kTransmitMeshLine = "        valid=valid||shadowCoverageDraw(p,casterFlags,slot,i,materials); // 18B-BRANCH";
+const char* const kTransmitFragmentLine =
+    "    if(p.corruption!=SHADOW_CORRUPT_BLEND_DEPTH && shadowCasterCoverage(m.flags)) return shadowCoverageLn(m,materials,textures,extensions,in); // 18B-BRANCH";
+
+bool shadowsRulesHold(const std::string& raw) {
+    if (countOf(raw, "// 18B-BRANCH") != 7u) return false;
+    if (lineCount(raw, kDepthVertexLine) != 2u || lineCount(raw, kDepthMeshLine) != 2u || lineCount(raw, kTransmitVertexLine) != 1u ||
+        lineCount(raw, kTransmitMeshLine) != 1u || lineCount(raw, kTransmitFragmentLine) != 1u)
+        return false;
+    const char* const depthVertexAnchor = "        shadowTransmitCaster(p,materials,i.materialIndex)) return invalid;";
+    const char* const depthMeshAnchor = "              !shadowTransmitCaster(p,materials,i.materialIndex);";
+    const std::array<Stage, 7> stages{
+        Stage{"vertex ShadowDepthOut shadow_depth_vertex(", kDepthVertexLine, depthVertexAnchor, false},
+        Stage{"[[mesh]] void shadow_depth_mesh(ShadowDepthMesh out", kDepthMeshLine, depthMeshAnchor, false},
+        Stage{"vertex ShadowDepthOutVC shadow_depth_vertex_vc(", kDepthVertexLine, depthVertexAnchor, false},
+        Stage{"[[mesh]] void shadow_depth_mesh_vc(", kDepthMeshLine, depthMeshAnchor, false},
+        Stage{"vertex ShadowTransmitOut shadow_transmit_vertex(", kTransmitVertexLine,
+              "    if(!(casterFlags[slot]&(1u<<p.cascadeIndex)) || i.materialIndex>=p.materialCount ||", true},
+        Stage{"[[mesh]] void shadow_transmit_mesh(", kTransmitMeshLine, "              shadowTransmitCaster(p,materials,i.materialIndex);", false},
+        Stage{"fragment float4 shadow_transmit_fragment(", kTransmitFragmentLine, "    const device GPUMaterial& m=materials[in.material];", false}};
+    for (const Stage& stage : stages)
+        if (!stageHolds(raw, stage)) return false;
+    const std::string text = stripLineComments(raw);
+    if (countOf(text, "shadowCoverageCaster(") != 6u || countOf(text, "shadowCoverageDraw(") != 3u || countOf(text, "shadowCoverageLn(") != 2u ||
+        countOf(text, "shadowCasterCoverage(") != 2u)
+        return false;
+    // The drift scan: the three alpha statements of shadowCoverageLn are those of the cut-out test of shadow_depth_fragment.
+    const std::vector<std::string> ln = linesOf(functionText(raw, "static float4 shadowCoverageLn("));
+    const std::vector<std::string> depth = linesOf(functionText(raw, "fragment void shadow_depth_fragment("));
+    if (ln.size() < 6u) return false;
+    size_t cutoff = depth.size();
+    for (size_t k = 0; k < depth.size(); ++k)
+        if (depth[k] == "    if(m.alphaCutoff>0) {") {
+            cutoff = k;
+            break;
+        }
+    if (cutoff + 3u >= depth.size()) return false;
+    for (size_t k = 0; k < 3u; ++k)
+        if (trimmed(ln[2u + k]) != trimmed(depth[cutoff + 1u + k])) return false;
+    return true;
+}
+
+bool cacheRulesHold(const std::string& raw) {
+    if (countOf(raw, "// 18B-BRANCH") != 4u) return false;
+    const char* const vertexLine = "    if(cacheCoverageCaster(p,materials,i.materialIndex)) return invalid; // 18B-BRANCH";
+    const char* const meshLine = "        valid=valid&&!cacheCoverageCaster(p,materials,i.materialIndex); // 18B-BRANCH";
+    if (lineCount(raw, vertexLine) != 2u || lineCount(raw, meshLine) != 2u) return false;
+    const char* const vertexAnchor = "        cacheTransmitCaster(p,materials,i.materialIndex)) return invalid;";
+    const char* const meshAnchor =
+        "              i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && !cacheTransmitCaster(p,materials,i.materialIndex);";
+    const std::array<Stage, 4> stages{Stage{"vertex CacheDepthOut shadow_cache_depth_vertex(", vertexLine, vertexAnchor, false},
+                                      Stage{"[[mesh]] void shadow_cache_depth_mesh(CacheMesh out", meshLine, meshAnchor, false},
+                                      Stage{"vertex CacheDepthOutVC shadow_cache_depth_vertex_vc(", vertexLine, vertexAnchor, false},
+                                      Stage{"[[mesh]] void shadow_cache_depth_mesh_vc(", meshLine, meshAnchor, false}};
+    for (const Stage& stage : stages)
+        if (!stageHolds(raw, stage)) return false;
+    return countOf(stripLineComments(raw), "cacheCoverageCaster(") == 5u;
+}
+
+} // namespace
+
+TEST_CASE("F16 18b: the CSM caster stages carry the marked coverage lines in the prescribed places") {
+    const std::string shadows = readSource("shaders/shadows.metal");
+    REQUIRE_FALSE(shadows.empty());
+    CHECK(shadowsRulesHold(shadows));
+    // Canary: the first depth-vertex marked line moved before that stage's base `if(`.
+    {
+        const std::string sig = "vertex ShadowDepthOut shadow_depth_vertex(";
+        const std::string moved = insertLine(eraseLine(shadows, sig, kDepthVertexLine), sig,
+                                             "    if(!(casterFlags[slot]&(1u<<p.cascadeIndex)) || i.materialIndex>=p.materialCount ||",
+                                             kDepthVertexLine, false);
+        CHECK_FALSE(shadowsRulesHold(moved));
+    }
+    // Canary: the fragment marked line lost its marker.
+    CHECK_FALSE(shadowsRulesHold(replaceOnce(shadows, " // 18B-BRANCH\n    float3 n=cross(dfdx(in.world),dfdy(in.world));",
+                                             "\n    float3 n=cross(dfdx(in.world),dfdy(in.world));")));
+    // Canary: the fragment marked line moved after the cosine.
+    {
+        const std::string sig = "fragment float4 shadow_transmit_fragment(";
+        const std::string moved = insertLine(eraseLine(shadows, sig, kTransmitFragmentLine), sig, "    const float cosine=abs(dot(n,light));",
+                                             kTransmitFragmentLine, true);
+        CHECK_FALSE(shadowsRulesHold(moved));
+    }
+    // Canary: the texture line of shadowCoverageLn reads level(1).
+    {
+        const size_t fn = shadows.find("static float4 shadowCoverageLn(");
+        REQUIRE(fn != std::string::npos);
+        const size_t level = shadows.find("level(0)", fn);
+        REQUIRE(level != std::string::npos);
+        std::string drifted = shadows;
+        drifted.replace(level, 8u, "level(1)");
+        CHECK_FALSE(shadowsRulesHold(drifted));
+    }
+
+    const std::string cache = readSource("shaders/shadow_cache.metal");
+    REQUIRE_FALSE(cache.empty());
+    CHECK(cacheRulesHold(cache));
+    CHECK_FALSE(cacheRulesHold(replaceOnce(cache, " // 18B-BRANCH", "")));
 }
