@@ -48,6 +48,7 @@ TransparencyPasses::~TransparencyPasses() {
     for (MTL::Buffer*& b : counters_) context_.memory().release(b, MemoryCategory::Other); // F16 ticket 10
     releaseLit(); // F16 ticket 14a: the lit fragment's dummy bindings
     releaseParticles(); // F16 ticket 33b: the drawn counters
+    if (lag_) context_.memory().release(lag_, MemoryCategory::RenderTargets); // F16 ticket 20b
 }
 
 void TransparencyPasses::requestAll(bool loading) {
@@ -109,6 +110,7 @@ void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const Transp
     reactive_      = params.reactive; // F16 ticket 20a: the composite's rule (the parameter word carries it through transparencyParams)
     paramsAddress_ = present() ? lighting::upload(context_, prepareLights(params)) : 0; // F16 ticket 14a: light list and lit fields
     shadowParams_  = params.shadowParamsAddress; // F16 ticket 15a: TF_SHADOW of the RT pair (bindSunRaySlots)
+    lagWanted_     = params.corrupt == TRANSPARENCY_CORRUPT_LAG; // F16 ticket 20b: a launch constant (ticket 03's value 10)
 }
 
 rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth,
@@ -127,6 +129,7 @@ rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::Textur
     particleDrawnRef_   = reads.particleDrawn;
     declareSunRayReads(reads); // F16 ticket 15a: the RT pair's trace reads at the Fragment stage
     declareSunCsmReads(reads); // F16 ticket 15b: the CSM pair's cascade maps at the Fragment stage
+    declareLag(graph, depth, reads); // F16 ticket 20b: the lag switch's import and copy
     giRefs_  = giReads(); // F16 ticket 16: the DDGI lookup's reads at the Fragment stage (empty without a GI module or presence)
     reads.gi = giRefs_;
     const TransparencyGraphRefs refs =
@@ -161,7 +164,7 @@ void TransparencyPasses::encodeRaster(rg::PassContext& ctx) const {
 
 void TransparencyPasses::encodeComposite(rg::PassContext& ctx) const {
     auto* hdr = static_cast<MTL::Texture*>(ctx.texture(hdrIn_));
-    auto* acc = static_cast<MTL::Texture*>(ctx.texture(accumulation_));
+    auto* acc = static_cast<MTL::Texture*>(ctx.texture(lagRef_.valid() ? lagRef_ : accumulation_)); // F16 ticket 20b: the lag target under the switch
     if (!hdr || !acc || !compositeTable_ || handles_.size() < TRANSPARENCY_BASE_PIPELINES)
         throw std::logic_error("Transparency composite encoded without a texture, a table or a pipeline (directive R20)");
     compositeTable_->setTexture(hdr->gpuResourceID(), TF_COMPOSITE_HDR);
@@ -230,6 +233,7 @@ void TransparencyPasses::bindFrame(MetalGraphExecutor& executor, u32 slot) {
     executor.bindBuffer(countersRef_, counters_[slot]);
     prepareSunRay(slot); // F16 ticket 15a: the RT pair's per-slot intersection function tables (the slot's AS resources are prepared)
     prepareSunCsm(executor); // F16 ticket 15b: the CSM pair's cascade map textures of the compiled graph
+    if (lagRef_.valid()) executor.bindTexture(lagRef_, lag_); // F16 ticket 20b: the same texture every frame
     prepareGi(executor); // F16 ticket 16: this frame's DDGI parameters, states and atlases (GiPasses::bindFrame ran first)
 }
 
@@ -276,6 +280,37 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
     // Ticket 10: the resolve reads TF_COUNTERS from the table bound at the Fragment stage and the indexed table leaves slot
     // 16 unbound, so the Transparency arguments go back to the Fragment stage before the resolve's pipeline state.
     enc->setArgumentTable(rasterTable_, MTL::RenderStageFragment);
+}
+
+// --- F16 ticket 20b: --debug-transparency-corrupt lag (decision 04's one-frame lag of the transparent composite) ---
+
+void TransparencyPasses::declareLag(rg::RenderGraph& graph, rg::TextureRef depth, TransparencyDrawRefs& reads) {
+    lagRef_ = {};
+    if (!lagWanted_ || !present()) return;
+    const rg::TextureDesc d = graph.resources().at(depth.resource).texture; // the accumulation's size (addTransparencyPasses)
+    if (!lag_ || lag_->width() != d.width || lag_->height() != d.height) {
+        if (lag_) context_.memory().release(lag_, MemoryCategory::RenderTargets);
+        MTL::TextureDescriptor* desc = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA16Float, d.width, d.height, false);
+        desc->setStorageMode(MTL::StorageModeShared);
+        desc->setUsage(MTL::TextureUsageShaderRead);
+        lag_ = context_.memory().newTexture(desc, MemoryCategory::RenderTargets, "Transparency lag");
+        if (!lag_) throw std::runtime_error("Failed to allocate the Transparency lag target (F16 ticket 20b)");
+        // Cleared once, before any GPU use, to the identity composite: the first frame after an allocation applies no row.
+        const std::vector<u16> identity = transparencyLagIdentityRow(d.width);
+        for (u32 y = 0; y < d.height; ++y)
+            lag_->replaceRegion(MTL::Region::Make2D(0, y, d.width, 1), 0, identity.data(), static_cast<NS::UInteger>(d.width) * 8u);
+    }
+    reads.lag     = importTransparencyLag(graph, d.width, d.height);
+    reads.lagCopy = [this](rg::PassContext& ctx) { encodeLagCopy(ctx); };
+    lagRef_       = reads.lag;
+}
+
+void TransparencyPasses::encodeLagCopy(rg::PassContext& ctx) const {
+    auto* acc = static_cast<MTL::Texture*>(ctx.texture(accumulation_));
+    auto* lag = static_cast<MTL::Texture*>(ctx.texture(lagRef_));
+    if (!acc || !lag || acc->width() != lag->width() || acc->height() != lag->height())
+        throw std::logic_error("Transparency lag copy encoded without its two textures of one size (F16 ticket 20b)");
+    static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder())->copyFromTexture(acc, lag);
 }
 
 } // namespace phosphor

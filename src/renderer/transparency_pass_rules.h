@@ -495,20 +495,24 @@ struct TransparencyDrawRefs {
 /// first access in a frame waits for every access of the previous frame (barrier_plan.cpp), its version 0 is meaningful
 /// (ImportContentsDefined: the previous frame's accumulation, or the identity it was cleared to) and its writer is never culled
 /// (ImportOutput: the next frame reads it).  TransparencyPasses binds its texture every frame (bindFrame).
-[[nodiscard]] inline rg::TextureRef importTransparencyLag(rg::RenderGraph& /*graph*/, u32 /*width*/, u32 /*height*/) {
-    return rg::TextureRef{};
+[[nodiscard]] inline rg::TextureRef importTransparencyLag(rg::RenderGraph& graph, u32 width, u32 height) {
+    return graph.importTexture("Transparency lag", rg::TextureDesc{rg::Format::RGBA16Float, width, height},
+                               rg::ImportContentsDefined | rg::ImportOutput);
 }
 
 /// F16 ticket 20b: one row of the lag target's initial contents, RGBA16Float texels (0, 0, 0, 1): the identity composite
 /// (oitCompositeIdentity: no row, transmittance 1); 0x3C00 is binary16 1.0.
-[[nodiscard]] inline std::vector<u16> transparencyLagIdentityRow(u32 /*width*/) {
-    return {};
+[[nodiscard]] inline std::vector<u16> transparencyLagIdentityRow(u32 width) {
+    std::vector<u16> row(static_cast<size_t>(width) * 4u, u16{0});
+    for (size_t x = 0; x < width; ++x) row[x * 4u + 3u] = u16{0x3C00};
+    return row;
 }
 
 /// Declares "Transparency" (standalone raster pass, tile 32 x 16, explicit imageblock; creates the accumulation, reads the depth) and
 /// "Transparency composite" (compute; reads the accumulation and the HDR, writes the next version of the same HDR).  Adds nothing and
 /// returns {} while the state is not present.  F16 ticket 20a: with `draw.reactive` the composite also reads the reactive mask and
-/// writes "Reactive mask with transparents" (refs.reactive).
+/// writes "Reactive mask with transparents" (refs.reactive).  F16 ticket 20b: with `draw.lag` the
+/// composite reads the lag import and "Transparency lag copy" (blit) then copies this frame's accumulation into it.
 inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const TransparencyPassState& state, rg::TextureRef hdr,
                                                    rg::TextureRef depth, rg::ExecuteFn raster, rg::ExecuteFn composite,
                                                    const TransparencyDrawRefs& draw = {}) {
@@ -587,7 +591,7 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
     graph.addPass(
         std::string(f16::pass::kTransparencyComposite), rg::PassType::Compute,
         [&](rg::PassBuilder& b) {
-            b.read(refs.accumulation, rg::Usage::ShaderRead, rg::StageDispatch);
+            b.read(draw.lag.valid() ? draw.lag : refs.accumulation, rg::Usage::ShaderRead, rg::StageDispatch); // F16 ticket 20b: the lag switch reads the previous frame's
             b.read(hdr, rg::Usage::ShaderRead, rg::StageDispatch);
             refs.hdr = b.write(hdr, rg::Usage::ShaderWrite, rg::StageDispatch);
             // F16 ticket 20a: with the incoming mask the composite reads it and writes its next version as a new texture (the MetalFX
@@ -600,6 +604,17 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             b.setProfileShaders("transparency_composite");
         },
         std::move(composite));
+    // F16 ticket 20b: the lag switch copies this frame's accumulation into the lag target, after the composite read the previous one
+    // (WAR inside the frame; the next frame's composite read is the import's first access, ordered after this copy).
+    if (draw.lag.valid()) {
+        graph.addPass(
+            std::string(f16::pass::kTransparencyLagCopy), rg::PassType::Blit,
+            [&](rg::PassBuilder& b) {
+                b.read(refs.accumulation, rg::Usage::CopySrc, rg::StageBlit);
+                refs.lag = b.write(draw.lag, rg::Usage::CopyDst, rg::StageBlit);
+            },
+            rg::ExecuteFn(draw.lagCopy));
+    }
     return refs;
 }
 

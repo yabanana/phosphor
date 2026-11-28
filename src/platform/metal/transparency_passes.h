@@ -195,6 +195,11 @@ private:
     /// Right after bindSunRaySlots: TF_SHADOW = the shadow module's parameters and TF_TEX_CASCADE0..3 = the four maps.  Nothing for
     /// the lit and RT pairs.
     void bindSunCsmSlots(MTL4::ArgumentTable* table) const;
+    // F16 ticket 20b (--debug-transparency-corrupt lag): the persistent lag target, its import and the copy.
+    /// From addToGraph while present with the switch: (re)allocates the target at the accumulation's size (`depth`'s descriptor),
+    /// cleared to the identity composite, and declares its import and the copy in `reads`; otherwise clears lagRef_.
+    void declareLag(rg::RenderGraph& graph, rg::TextureRef depth, TransparencyDrawRefs& reads);
+    void encodeLagCopy(rg::PassContext& ctx) const;
     // F16 ticket 16 (transparency_passes_gi.cpp): the lit fragments' DDGI lookup.
     /// From addToGraph: while present with a GI module, the probe states and current atlases of this graph (else empty).
     [[nodiscard]] TransparencyGiRefs giReads() const;
@@ -253,6 +258,9 @@ private:
     bool                               sunCsm_ = false;           // F16 ticket 15b: --shadows csm without RT (the CSM pair)
     std::array<rg::TextureRef, 4>      csmRefs_{};                // F16 ticket 15b: the cascade maps of the current graph
     std::array<MTL::Texture*, 4>       csmMaps_{};                // F16 ticket 15b: their textures, set by bindFrame
+    bool                               lagWanted_ = false;        // F16 ticket 20b: --debug-transparency-corrupt lag (prepareFrame)
+    MTL::Texture*                      lag_ = nullptr;            // F16 ticket 20b: the lag target (Shared RGBA16Float, accumulation size)
+    rg::TextureRef                     lagRef_;                   // F16 ticket 20b: its import in the current graph
     const GiPasses*                    gi_ = nullptr;             // F16 ticket 16: the DDGI lookup's source (null: GI off)
     TransparencyGiRefs                 giRefs_;                   // F16 ticket 16: the DDGI reads of the current graph
     MTL::GPUAddress                    giParams_ = 0;             // F16 ticket 16: TF_PROBE_GRID of this frame
