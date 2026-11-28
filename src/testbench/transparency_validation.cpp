@@ -37,6 +37,19 @@ constexpr std::array<std::string_view, 3> kLitShadow{"lit-shadow-opaque", "lit-s
 constexpr std::array<std::string_view, 3> kGiRoom{"gi-room-opaque", "gi-room-alpha1", "gi-room-half"};
 // F16 ticket 16: the library material names of the five walls of roomCasters(), in its order.
 constexpr std::array<const char*, 5> kGiRoomWalls{"gi-room-floor", "gi-room-ceiling", "gi-room-back", "gi-room-left", "gi-room-right"};
+// F16 ticket 45: the cost rigs (bases outside the ten and every other list; driven by tools/f16_costs.py).
+constexpr std::array<std::string_view, 6> kCost{"cost-quad64", "cost-pane-1", "cost-pane-2", "cost-four-panes", "cost-glass-pane", "cost-particles"};
+// F16 ticket 45: a pixel rectangle [x0, x1) x [y0, y1) at a view distance.
+struct CostRect {
+    i32 x0, y0, x1, y1;
+    float distance;
+};
+constexpr std::array<CostRect, 1> kCostQuad64{{{928, 508, 992, 572, 3.0f}}};
+constexpr std::array<CostRect, 1> kCostPane1{{{0, 0, 1920, 1080, 3.0f}}};
+constexpr std::array<CostRect, 2> kCostPane2{{{0, 0, 1920, 1080, 3.0f}, {0, 0, 1920, 1080, 3.5f}}};
+// left, right, top, bottom: every pixel has exactly two fragments.
+constexpr std::array<CostRect, 4> kCostFourPanes{{{0, 0, 960, 1080, 3.0f}, {960, 0, 1920, 1080, 3.2f}, {0, 0, 1920, 540, 3.4f}, {0, 540, 1920, 1080, 3.6f}}};
+constexpr CostRect kCostGlass{0, 0, 960, 1080, 3.0f}; // the left half
 // F16 ticket 25b: the raster-transport rigs (bases outside the ten and the lit rigs; mirrored by tools/f16_keys/25b.py, whose metric
 // tools/f16_raster_compare.py duplicates the pane geometry below).
 constexpr std::array<std::string_view, 4> kRaster{"ras-thin-smooth", "ras-thin-rough", "ras-blended-pane", "ras-budget-pane"};
@@ -118,6 +131,7 @@ struct Parsed {
     bool mirror = false;  // F16 ticket 24: /mirror=1 on route-glass and route-twin-blend
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
+    bool costEnv0 = false, costVolume = false, costBigPool = false; // F16 ticket 45
     bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
     bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
     bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
@@ -174,6 +188,22 @@ std::span<const RasterPane> rasterPanes(std::string_view raster) {
 std::string_view stableState(std::string_view v) {
     for (const std::string_view name : {std::string_view("opaque"), std::string_view("blend"), std::string_view("absent")})
         if (name == v) return name;
+    return {};
+}
+
+// F16 ticket 45: the stable view of a cost rig name, empty when `base` is not one.
+std::string_view costStable(std::string_view base) {
+    for (const std::string_view name : kCost)
+        if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 45: the pane rectangles of a cost rig, in table order (empty for the glass and particle rigs).
+std::span<const CostRect> costPaneRects(std::string_view cost) {
+    if (cost == TransparencyValidation::CostQuad64) return kCostQuad64;
+    if (cost == TransparencyValidation::CostPane1) return kCostPane1;
+    if (cost == TransparencyValidation::CostPane2) return kCostPane2;
+    if (cost == TransparencyValidation::CostFourPanes) return kCostFourPanes;
     return {};
 }
 
@@ -352,6 +382,35 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (const std::string_view costBase = costStable(base); !costBase.empty()) {
+        // F16 ticket 45: the cost rigs take `/bg=1` (any), `/env=0` (cost-quad64), `/volume=1` (cost-glass-pane) and `/n=1048576`
+        // (cost-particles), each at most once, in any order; `/volume=1` and `/n=1048576` are refused with `/bg=1`.
+        out.base = costBase;
+        bool seenBg = false, seenEnv = false, seenVolume = false, seenCount = false;
+        std::string_view costRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
+        while (slash != std::string_view::npos) {
+            const size_t costNext = costRest.find('/');
+            const std::string_view field = costRest.substr(0, costNext);
+            const bool bgField     = field == "bg=1" && !seenBg;
+            const bool envField    = field == "env=0" && costBase == TransparencyValidation::CostQuad64 && !seenEnv;
+            const bool volumeField = field == "volume=1" && costBase == TransparencyValidation::CostGlassPane && !seenVolume;
+            const bool countField  = field == "n=1048576" && costBase == TransparencyValidation::CostParticles && !seenCount;
+            if (!bgField && !envField && !volumeField && !countField) return out;
+            seenBg = seenBg || bgField;
+            seenEnv = seenEnv || envField;
+            seenVolume = seenVolume || volumeField;
+            seenCount = seenCount || countField;
+            if (costNext == std::string_view::npos) break;
+            costRest = costRest.substr(costNext + 1);
+        }
+        if (seenBg && (seenVolume || seenCount)) return out;
+        out.bg = seenBg;
+        out.costEnv0 = seenEnv;
+        out.costVolume = seenVolume;
+        out.costBigPool = seenCount;
+        out.ok = true;
+        return out;
+    }
     if (base == TransparencyValidation::ActivationToggle || base == TransparencyValidation::TinyQuad) {
         // F16 ticket 22: at most ONE field: declared=1 and state=opaque|blend|absent (activation-toggle), bg=1 (tiny-quad).
         const bool toggle = base == TransparencyValidation::ActivationToggle;
@@ -421,6 +480,7 @@ std::string_view stableBase(std::string_view base) {
     if (const std::string_view room = giRoomStable(base); !room.empty()) return room; // F16 ticket 16
     if (const std::string_view raster = rasterStable(base); !raster.empty()) return raster; // F16 ticket 25b
     if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
+    if (const std::string_view cost = costStable(base); !cost.empty()) return cost; // F16 ticket 45
     if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
     if (base == TransparencyValidation::TinyQuad) return TransparencyValidation::TinyQuad;
     for (std::string_view name : kAll)
@@ -495,6 +555,28 @@ u32 addLitMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, f
     GPUMaterial placeholder{};
     placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
     const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
+// F16 ticket 45: the cost glass: base (1, 1, 1, 1), metallic 0, roughness CostGlassRoughness, double-sided, lit, opaque, transmission
+// factor 1, an ior of CostGlassIor in the specular block, and (volume) a volume block of thickness CostGlassThickness (attenuation
+// distance infinite).
+u32 addCostGlass(GpuScene& scene, bool volume) {
+    MaterialDescription d;
+    d.base.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
+    d.base.metallic = 0.0f;
+    d.base.roughness = TransparencyValidation::CostGlassRoughness;
+    d.base.doubleSided = true;
+    d.base.unlit = false;
+    d.base.alphaMode = MaterialAlphaMode::Opaque;
+    d.transmission = TransmissionBlock{1.0f};
+    d.specular.emplace();
+    d.specular->ior = TransparencyValidation::CostGlassIor;
+    if (volume) d.volume = VolumeBlock{TransparencyValidation::CostGlassThickness};
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, "cost-glass", MaterialSupportReport{});
     scene.setMaterialDescription(index, d);
     return index;
 }
@@ -652,7 +734,7 @@ std::span<const std::string_view> TransparencyValidation::litScenarios() { retur
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
 std::span<const std::string_view> TransparencyValidation::litShadowScenarios() { return kLitShadow; }
 std::span<const std::string_view> TransparencyValidation::giRoomScenarios() { return kGiRoom; } // F16 ticket 16
-std::span<const std::string_view> TransparencyValidation::costScenarios() { return {}; } // F16 ticket 45
+std::span<const std::string_view> TransparencyValidation::costScenarios() { return kCost; } // F16 ticket 45
 std::span<const std::string_view> TransparencyValidation::rasterScenarios() { return kRaster; } // F16 ticket 25b
 
 std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
@@ -756,6 +838,12 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.partialFar    = !p.bg && p.partial != PartialVariant::NoFar;
         s.partialNear   = !p.bg;
         s.partialParticles = p.partialParticles; // F16 ticket 33b
+    }
+    if (!costStable(p.base).empty()) { // F16 ticket 45
+        s.cost        = stableBase(p.base);
+        s.costVolume  = p.costVolume;
+        s.costBigPool = p.costBigPool;
+        s.environment = p.costEnv0 ? 0.0f : CostEnvironment;
     }
     if (!p.activation.empty()) { // F16 ticket 22
         s.activation = p.activation;
@@ -946,9 +1034,50 @@ TransparencyValidation::WorldRect TransparencyValidation::quadWorldRect(const Tr
     return {{float(0.5 * (xa + xb)), float(0.5 * (ya + yb)), CameraZ - q.distance}, {float(xb - xa), float(ya - yb)}};
 }
 
-TransparencyValidation::WorldRect TransparencyValidation::costQuadRect(i32, i32, i32, i32, float) { return {}; } // F16 ticket 45
+TransparencyValidation::WorldRect TransparencyValidation::costQuadRect(i32 x0, i32 y0, i32 x1, i32 y1, float distance) { // F16 ticket 45
+    // m = 2 d tan(fov / 2) / CostImageHeight metres per pixel at the distance d; X = (x - W / 2) m, Y = CameraY - (y - H / 2) m, Z = CameraZ - d.
+    const double m  = 2.0 * double(distance) * std::tan(double(FovDegrees) * 0.5 * 3.14159265358979323846 / 180.0) / double(CostImageHeight);
+    const double cx = 0.5 * double(CostImageWidth), cy = 0.5 * double(CostImageHeight);
+    const double xa = (double(x0) - cx) * m, xb = (double(x1) - cx) * m;
+    const double ya = double(CameraY) - (double(y0) - cy) * m, yb = double(CameraY) - (double(y1) - cy) * m;
+    return {{float(0.5 * (xa + xb)), float(0.5 * (ya + yb)), CameraZ - distance}, {float(xb - xa), float(ya - yb)}};
+}
 
-std::vector<ParticleRigEmitter> TransparencyValidation::costEmitters(bool) { return {}; } // F16 ticket 45
+std::vector<ParticleRigEmitter> TransparencyValidation::costEmitters(bool bigPool) { // F16 ticket 45
+    std::vector<ParticleRigEmitter> emitters;
+    emitters.reserve(static_cast<size_t>(CostEmitterColumns) * CostEmitterRows);
+    for (u32 row = 0; row < CostEmitterRows; ++row)
+        for (u32 column = 0; column < CostEmitterColumns; ++column) {
+            ParticleRigEmitter e;
+            e.position = {CostEmitterX0 + static_cast<float>(column) * CostEmitterSpacingX, CostEmitterY0 + static_cast<float>(row) * CostEmitterSpacingY,
+                          0.0f};
+            e.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            ParticleEmitterComponent& c = e.component;
+            c.shape              = EMITTER_SHAPE_BOX;
+            c.shapeExtent        = {CostEmitterHalfX, CostEmitterHalfY, CostEmitterHalfZ};
+            c.velocity           = {0.0f, 0.0f, 0.0f};
+            c.spreadAngle        = 0.0f;
+            c.rate               = bigPool ? CostBigRate : CostParticleRate;
+            c.lifetimeMin        = CostParticleLifetime;
+            c.lifetimeMax        = CostParticleLifetime;
+            c.gravityScale       = 0.0f;
+            c.drag               = 0.0f;
+            c.sizeStart          = CostParticleRadius;
+            c.sizeEnd            = CostParticleRadius;
+            c.restitution        = 0.0f;
+            c.collisionThickness = 0.0f;
+            c.colorStart         = {CostParticleAlbedo, CostParticleAlbedo, CostParticleAlbedo, CostParticleAlpha};
+            c.colorEnd           = c.colorStart;
+            c.emissiveStrength   = 0.0f;
+            c.speedJitter        = 0.0f;
+            c.sizeJitter         = 0.0f;
+            c.softDistance       = 0.0f;
+            c.seed               = CostEmitterSeed + row * CostEmitterColumns + column;
+            c.flags              = EMITTER_FLAG_LIT;
+            emitters.push_back(e);
+        }
+    return emitters;
+}
 
 glm::quat TransparencyValidation::planeRotation(const TransparencyPlane& p) {
     return glm::angleAxis(glm::radians(p.yawDegrees), glm::vec3(0, 1, 0)) * glm::angleAxis(glm::radians(p.pitchDegrees), glm::vec3(1, 0, 0));
@@ -1310,6 +1439,78 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 litLight(LightType::Point, {(k % 2 == 1 ? -1.0f : 1.0f) * 0.3f * float(k + 1), LitPaneY, 1.0f}, identity,
                          {kLitHue[k][0], kLitHue[k][1], kLitHue[k][2]}, LitLimitIntensity, LitLimitRange, 0.0f, 0.7854f);
         }
+        return;
+    }
+    if (!s.cost.empty()) {
+        // F16 ticket 45: the cost rigs.  The room (floor, back wall, left and right wall in backdrop_), unless /bg=1 the feature (panes in
+        // blended_, the glass pane or the 16 emitters in lit_), then the sun (a light entity takes no SceneStore slot).
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+        const u32 room = addLitMaterial(scene, "cost-room", glm::vec3(CostRoomAlbedo), 1.0f, 0.0f, CostRoomRoughness, false);
+        const float depth = CostFloorNearZ - BackdropZ;
+        const float midZ  = 0.5f * (BackdropZ + CostFloorNearZ);
+        const float wallY = 0.5f * CostWallHeight;
+        backdrop_.reserve(4);
+        backdrop_.push_back(instance({0.0f, 0.0f, midZ}, up, {2.0f * CostRoomHalfWidth, depth, 1.0f}, room));
+        backdrop_.push_back(instance({0.0f, wallY, BackdropZ}, identity, {2.0f * CostRoomHalfWidth, CostWallHeight, 1.0f}, room));
+        backdrop_.push_back(instance({-CostRoomHalfWidth, wallY, midZ}, glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                                     {depth, CostWallHeight, 1.0f}, room));
+        backdrop_.push_back(instance({CostRoomHalfWidth, wallY, midZ}, glm::angleAxis(glm::radians(-90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                                     {depth, CostWallHeight, 1.0f}, room));
+        if (!s.bg) {
+            const std::span<const CostRect> rects = costPaneRects(s.cost);
+            if (!rects.empty()) {
+                const u32 pane = addLitMaterial(scene, "cost-pane", glm::vec3(CostPaneAlbedo), CostPaneAlpha, 0.0f, CostPaneRoughness, true);
+                for (const CostRect& rect : rects) {
+                    const WorldRect r = costQuadRect(rect.x0, rect.y0, rect.x1, rect.y1, rect.distance);
+                    blended_.push_back(instance(r.centre, identity, {r.size.x, r.size.y, 1.0f}, pane));
+                }
+            }
+            if (s.cost == CostGlassPane) {
+                // A mesh of its own at world size (object scale 1, so thickness_w = thickness x 1).
+                const WorldRect r = costQuadRect(kCostGlass.x0, kCostGlass.y0, kCostGlass.x1, kCostGlass.y1, kCostGlass.distance);
+                MeshData glass = unitQuad();
+                for (glm::vec3& p : glass.positions) p = glm::vec3(p.x * r.size.x, p.y * r.size.y, 0.0f);
+                const u32 glassMesh = scene.uploadMesh(glass.positions, glass.normals, glass.tangents, glass.uvs, glass.indices);
+                const EntityID e = ecs.createEntity();
+                TransformComponent transform;
+                transform.position = r.centre;
+                transform.rotation = identity;
+                transform.scale    = glm::vec3(1.0f);
+                transform.updateMatrix();
+                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                MeshInstanceComponent mi;
+                mi.meshHandle    = glassMesh;
+                mi.materialIndex = addCostGlass(scene, s.costVolume);
+                mi.setVisible(true);
+                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+                mi.setStatic(true);
+                ecs.addComponent(e, MeshInstanceComponent(mi));
+                lit_.push_back(e);
+            }
+            if (s.cost == CostParticles) {
+                for (const ParticleRigEmitter& emitter : costEmitters(s.costBigPool)) {
+                    const EntityID e = ecs.createEntity();
+                    TransformComponent transform;
+                    transform.position = emitter.position;
+                    transform.rotation = emitter.rotation;
+                    transform.updateMatrix();
+                    ecs.addComponent(e, TransformComponent(transform));
+                    ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
+                    lit_.push_back(e);
+                }
+            }
+        }
+        sun_ = ecs.createEntity();
+        TransformComponent sunTransform;
+        sunTransform.rotation = orientLight(glm::vec3(CostSunX, CostSunY, CostSunZ));
+        sunTransform.updateMatrix();
+        ecs.addComponent(sun_, TransformComponent(sunTransform));
+        LightComponent sun;
+        sun.type      = LightType::Directional;
+        sun.color     = glm::vec3(1.0f);
+        sun.intensity = CostSunIrradiance;
+        ecs.addComponent(sun_, LightComponent(sun));
         return;
     }
     if (!s.activation.empty()) {
