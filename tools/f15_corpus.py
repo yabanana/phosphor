@@ -143,7 +143,9 @@ def audit_model(corpus, name):
             "materials": len(document.get("materials", [])), "meshes": len(document.get("meshes", [])), "nodes": len(document.get("nodes", [])),
             "images": [image.get("uri", "<bufferView>").rsplit(".", 1)[-1].lower() for image in document.get("images", [])],
             "texture_transform_uses": texture_transform_uses, "cameras": len(document.get("cameras", [])),
-            "animations": len(document.get("animations", [])), "scenes": len(document.get("scenes", []))}
+            "animations": len(document.get("animations", [])), "scenes": len(document.get("scenes", [])),
+            # F16 ticket 43: the alpha mode of every material, in material order (glTF default OPAQUE)
+            "alpha_modes": [material.get("alphaMode", "OPAQUE") for material in document.get("materials", [])]}
 
 
 # --- commands -----------------------------------------------------------------
