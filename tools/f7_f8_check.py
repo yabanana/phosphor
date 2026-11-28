@@ -140,6 +140,37 @@ def main():
                 negative=measure(clips['reference'],clips['temporal'],thresholds,lag=3,spatial_control=clips['control'])
                 (args.out/f'negative-quality-b{bench}.json').write_text(json.dumps(negative,indent=2)+'\n')
                 results.append({'name':f'negative-quality-b{bench}','passed':not negative['passed']})
+            # F16 ticket 20b: the blended-pane entry -- 20a's pane-room (unlit blended panes over an opaque lit room) with the MetalFX
+            # temporal scaler and ticket 20a's reactive mask; reference / control / temporal as benches 1 and 4 (no adaptive or tile
+            # variant: they exercise opaque resolve variants), the same thresholds, cuts and lag-3 negative.  Ticket 03's reactive-off
+            # and reactive-limit-1 controls are measured and reported beside it (decision 04, owner item B2), never gated.
+            pane=['--bench','2','--scene','procedural','--material-scenario','pane-room','--render-path','visibility',
+                  '--geometry-path','mesh','--transparency','on']
+            clips={}
+            for variant,flags in (
+                ('reference',['--upscaler','native','--reference-scale','4']),
+                ('control',['--upscaler','temporal','--render-scale','.75','--debug-upscaler-reset']),
+                ('temporal',['--upscaler','temporal','--render-scale','.75']),
+                ('reactive-off',['--upscaler','temporal','--render-scale','.75','--debug-transparency-corrupt','reactive-off']),
+                ('reactive-limit-1',['--upscaler','temporal','--render-scale','.75','--debug-transparency-corrupt','reactive-limit-1'])):
+                name=f'clip-pane-{variant}';clips[variant]=args.out/name
+                run(name,[*pane,'--frames','480','--resolution','320x180','--post','--temporal-script','--no-gpu-timing',*flags,
+                    '--capture-sequence',str(clips[variant]),'--report',str(clips[variant]/'report.json')],validation=False)
+            for variant in ('temporal','reactive-off','reactive-limit-1'):
+                name=f'quality-pane-{variant}'
+                result=measure(clips['reference'],clips[variant],thresholds,cuts=(119,239,359),spatial_control=clips['control'])
+                result.update(thresholds=thresholds,reference=str(clips['reference']),candidate=str(clips[variant]),
+                              spatial_control=str(clips['control']))
+                (args.out/(name+'.json')).write_text(json.dumps(result,indent=2)+'\n')
+                contact_sheet(clips['reference'],clips[variant],args.out/(name+'.png'),[60,119,240,280,359,420])
+                entry={'name':name,'passed':result['passed'],'metrics':result['metrics']}
+                if variant!='temporal':entry['report_only']=True
+                results.append(entry)
+                if variant=='temporal':print(('PASS' if result['passed'] else 'FAIL')+': '+name,flush=True)
+                else:print('REPORT ('+('met' if result['passed'] else 'missed')+'): '+name,flush=True)
+            negative=measure(clips['reference'],clips['temporal'],thresholds,lag=3,spatial_control=clips['control'])
+            (args.out/'negative-quality-pane.json').write_text(json.dumps(negative,indent=2)+'\n')
+            results.append({'name':'negative-quality-pane','passed':not negative['passed']})
         if args.context_quality:
             from temporal_check import measure,contact_sheet
             thresholds=json.loads(Path('tools/testdata/temporal_thresholds.json').read_text())
@@ -164,6 +195,6 @@ def main():
                 print(('PASS' if result['passed'] else 'FAIL')+': '+case+'-quality',flush=True)
     finally:
         (args.out/'summary.json').write_text(json.dumps(results,indent=2)+'\n')
-    if not results or not all(r['passed'] for r in results):raise SystemExit(1)
+    if not results or not all(r['passed'] for r in results if not r.get('report_only')):raise SystemExit(1)
 
 if __name__=='__main__':main()

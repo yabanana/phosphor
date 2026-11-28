@@ -337,6 +337,214 @@ def main(argv=None, groups=None):
         return EXIT_INTERNAL
 
 
+# --- clip groups blend / blend-fog (F16 ticket 20b, runner side: brief 20b1) ------------------------------------------------------
+# The blended-pane temporal probe: the rig `clip-blend-orbit` (two lit, textured, alpha-blended panes seen by a camera that orbits
+# +-12 degrees about the room centre, never a cut) judged on its HDR linear sequence against the per-frame converged control of the SAME
+# configuration (8 seeds 1000 + k folded into halves A / B; only the lighting seed differs: R5).  Two ROIs, `pane-a` and `pane-b`: the
+# largest axis-aligned rectangle inside the pane's projection in every one of the 240 frames of the camera path, shrunk by 2 px (R2);
+# a pure function of the committed literals (R16), with 04's default `error-change` ghost kind (R3) and the F13.6 thresholds
+# (`make_roi`).  Controls: 04's `stale-clip` (the control delayed one frame: `evaluate_group`'s negative) and `lag` (the engine's
+# `--debug-transparency-corrupt lag`, the composite reads the previous frame's accumulation; `blend-lag` judges that clip as if it
+# were the candidate, R9); each must exceed the ghost bound (the lag on `pane-a`).  The `blend-fog` group is the same clip with fog
+# (registered here, activated by a later brief, R10).
+# Block order (binding): `f16_clip_check.py --run --only blend-seeds-<b> --out <f16_check out>/clip-blend-orbit` for b = 0 ... 3
+# (two seeds per invocation: disk and the 120 s budget, R7), then `--only blend` with the same `--out`; the fog group the same into
+# `<f16_check out>/clip-blend-fog` (R6).  The key `clip-blend-orbit` of tools/f16_keys/20b.py judges the result.
+import functools  # noqa: E402
+import math  # noqa: E402
+import os  # noqa: E402
+
+BLEND_GROUP, BLEND_FOG_GROUP, BLEND_LAG_GROUP, BLEND_OWNER = "blend", "blend-fog", "blend-lag", "20b"
+BLEND_SCENARIO = "clip-blend-orbit"                 # TransparencyValidation::ClipBlendOrbit
+BLEND_WIDTH, BLEND_HEIGHT, BLEND_FRAMES = 1280, 720, 240
+BLEND_STEP = 1.0 / 60.0                             # frame n is drawn at scene time (n + 1) / 60 (src/app/engine.cpp:1531, :673)
+BLEND_FOV_Y_DEGREES = 60.0                          # the engine camera (src/app/engine.cpp:462)
+BLEND_ORBIT_CENTRE = (0.0, 1.2, -3.0)               # (0, ClipOrbitCentreY, ClipOrbitCentreZ)
+BLEND_ORBIT_RADIUS, BLEND_ORBIT_HEIGHT = 7.5, 1.6   # ClipOrbitRadius, ClipOrbitHeight
+BLEND_ORBIT_AMPLITUDE_DEGREES, BLEND_ORBIT_PERIOD = 12.0, 2.0   # ClipOrbitAmplitudeDegrees, ClipOrbitPeriod
+# (name, centre, yaw in degrees about +y, half width, half height): PaneA* / PaneB* of transparency_validation.h
+BLEND_PANES = (("pane-a", (0.0, 1.2, 0.0), 0.0, 1.0, 0.75), ("pane-b", (1.2, 1.2, -1.0), -30.0, 0.75, 0.75))
+BLEND_BAND = 2                                      # the ticket's band: each rectangle shrunk by 2 px per side
+BLEND_ROI_SCALE = 1.0                               # predeclared radiance scale (R4)
+BLEND_SEEDS, BLEND_SEED_BLOCK, BLEND_SEED_BASE = 8, 2, 1000     # the ticket's 8 seeds 1000 + k; 2 per invocation (R7)
+BLEND_CANDIDATE, BLEND_LAG = "clip-blend-orbit", "clip-blend-orbit-lag"
+BLEND_FOG_CANDIDATE, BLEND_FOG_LAG = "clip-blend-orbit@fog", "clip-blend-orbit-lag@fog"
+BLEND_LAG_ARGS = ("--debug-transparency-corrupt", "lag")
+BLEND_FOG_ARGS = ("--atmosphere", "on", "--atmo-freeze-clock", "--fog", "on", "--clouds", "off")
+BLEND_REFUSED_PREFIXES = ("PHOSPHOR_DIAGNOSTIC_", "PHOSPHOR_METALFX_")   # renderer switches read from the environment (R8)
+
+
+def blend_camera(t):
+    """(eye, target) of TransparencyValidation::clipOrbitCamera at scene time t."""
+    phi = math.radians(BLEND_ORBIT_AMPLITUDE_DEGREES) * math.sin(2.0 * math.pi * t / BLEND_ORBIT_PERIOD)
+    return (BLEND_ORBIT_RADIUS * math.sin(phi), BLEND_ORBIT_HEIGHT, BLEND_ORBIT_CENTRE[2] + BLEND_ORBIT_RADIUS * math.cos(phi)), BLEND_ORBIT_CENTRE
+
+
+def blend_pane_mask(t, centre, yaw, half_width, half_height, width, height):
+    """(height, width) bool, top row first: the ray through the pixel centre (column + 0.5, row + 0.5) meets the pane in front of the
+    camera (glm::lookAt basis: right = normalise(forward x +y), up = right x forward)."""
+    import numpy as np
+    eye, target = blend_camera(t)
+    d = [target[k] - eye[k] for k in range(3)]
+    n = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+    f = (d[0] / n, d[1] / n, d[2] / n)
+    rn = math.sqrt(f[2] * f[2] + f[0] * f[0])
+    r = (-f[2] / rn, 0.0, f[0] / rn)
+    u = (r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0])
+    scale = height / (2.0 * math.tan(math.radians(BLEND_FOV_Y_DEGREES) / 2.0))
+    x = (np.arange(width, dtype=np.float64)[None, :] + 0.5 - width / 2.0) / scale
+    y = (height / 2.0 - (np.arange(height, dtype=np.float64)[:, None] + 0.5)) / scale
+    ray = [f[k] + x * r[k] + y * u[k] for k in range(3)]
+    a = math.radians(yaw)
+    ax, normal = (math.cos(a), 0.0, -math.sin(a)), (math.sin(a), 0.0, math.cos(a))
+    den = ray[0] * normal[0] + ray[1] * normal[1] + ray[2] * normal[2]
+    num = sum((centre[k] - eye[k]) * normal[k] for k in range(3))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        hit = num / den
+    q = [eye[k] + hit * ray[k] - centre[k] for k in range(3)]
+    return ((np.abs(den) >= 1e-12) & (hit > 0.0) & (np.abs(q[0] * ax[0] + q[1] * ax[1] + q[2] * ax[2]) <= half_width)
+            & (np.abs(q[1]) <= half_height))
+
+
+def blend_largest_rectangle(mask):
+    """[x, y, w, h] of the largest all-True axis-aligned rectangle (histogram stack, rows top first; the first strictly larger area
+    wins), or None for an empty mask."""
+    import numpy as np
+    rows, cols = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
+    if rows.size == 0:
+        return None
+    r0, c0 = int(rows[0]), int(cols[0])
+    sub = mask[r0:int(rows[-1]) + 1, c0:int(cols[-1]) + 1]
+    h, w = sub.shape
+    heights = [0] * (w + 1)
+    best = (0, 0, 0, 0, 0)
+    for row in range(h):
+        line = sub[row]
+        for c in range(w):
+            heights[c] = heights[c] + 1 if line[c] else 0
+        stack = []
+        for c in range(w + 1):
+            start = c
+            while stack and stack[-1][1] >= heights[c]:
+                start, top = stack.pop()
+                if top * (c - start) > best[0]:
+                    best = (top * (c - start), start, row - top + 1, c - start, top)
+            stack.append((start, heights[c]))
+    _, x, y, rw, rh = best
+    return [c0 + x, r0 + y, rw, rh]
+
+
+@functools.lru_cache(maxsize=None)
+def _blend_rois(width, height, frames):
+    import numpy as np
+    out = []
+    for name, centre, yaw, half_width, half_height in BLEND_PANES:
+        inside = np.ones((height, width), dtype=bool)
+        for n in range(frames):
+            inside &= blend_pane_mask((n + 1) * BLEND_STEP, centre, yaw, half_width, half_height, width, height)
+        rect = blend_largest_rectangle(inside)
+        if rect is None or rect[2] <= 2 * BLEND_BAND or rect[3] <= 2 * BLEND_BAND:
+            raise ValueError(f"ROI {name}: no rectangle inside the pane in every frame at {width}x{height}")
+        out.append((name, (rect[0] + BLEND_BAND, rect[1] + BLEND_BAND, rect[2] - 2 * BLEND_BAND, rect[3] - 2 * BLEND_BAND)))
+    return tuple(out)
+
+
+def blend_rois(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """The two ROI rectangles {name: [x, y, w, h]}: the largest axis-aligned rectangle inside the pane's projection in every frame of
+    the camera path, shrunk by BLEND_BAND (R2); a pure function of the committed literals (R16).  The camera path always has
+    BLEND_FRAMES frames; `width` / `height` scale it."""
+    return {name: list(rect) for name, rect in _blend_rois(width, height, frames)}
+
+
+def blend_config(width=BLEND_WIDTH, height=BLEND_HEIGHT):
+    """The frozen ROI configuration of the blend clip (04's default `error-change` ghost kind, R3; no events: the orbit has no cut)."""
+    rois = blend_rois(width, height)
+    return enforce_thresholds(make_config(
+        [make_roi("pane-a", BLEND_ROI_SCALE, xywh=rois["pane-a"], require_change=True),
+         make_roi("pane-b", BLEND_ROI_SCALE, xywh=rois["pane-b"], require_change=True)]))
+
+
+def blend_clip_command(binary, folder, seed, extra=(), width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """The frozen lit command of the blend clip, `--offscreen` last."""
+    folder = pathlib.Path(folder)
+    return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", BLEND_SCENARIO, "--render-path", "visibility",
+            "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "ddgi", "--gi-grid", "16x8x16",
+            "--gi-rays", "64", "--reflections", "rt", "--ao", "rtao", "--lighting-denoise", "custom", "--post", "--upscaler", "native",
+            "--transparency", "on", "--resolution", f"{width}x{height}", "--frames", str(frames), "--warmup", "0", "--fixed-timestep",
+            "--lighting-seed", str(seed), "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync",
+            "--capture-linear-sequence", str(folder / "linear"), "--capture-linear-signal", "hdr", "--report", str(folder / "report.json"),
+            *extra, "--offscreen"]
+
+
+def blend_environment_problems(environ):
+    """Refused renderer switches in `environ` (sorted)."""
+    return [f"{name} is set in the environment (run_cases passes it to every renderer process: unset it)"
+            for name in sorted(environ) if name.startswith(BLEND_REFUSED_PREFIXES)]
+
+
+def _blend_refuse_environment():
+    problems = blend_environment_problems(os.environ)
+    if problems:
+        raise ValueError("clip group blend: " + "; ".join(problems))
+
+
+def blend_group(fog=False, width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """The candidate and the lag case, judged against the control the seed blocks built."""
+    name = BLEND_FOG_GROUP if fog else BLEND_GROUP
+    candidate, lag = (BLEND_FOG_CANDIDATE, BLEND_FOG_LAG) if fog else (BLEND_CANDIDATE, BLEND_LAG)
+    fog_args = BLEND_FOG_ARGS if fog else ()
+
+    def cases(out, binary):
+        _blend_refuse_environment()
+        root = pathlib.Path(out) / name
+        return [{"name": case, "folder": str(root / case), "env": {},
+                 "command": blend_clip_command(binary, root / case, 1, extra, width, height, frames)}
+                for case, extra in ((candidate, fog_args), (lag, (*fog_args, *BLEND_LAG_ARGS)))]
+
+    return ClipGroup(name=name, owner=BLEND_OWNER, cases=cases, config=lambda: blend_config(width, height), control="control",
+                     candidates=(candidate,), negative_delay=1, control_seeds=BLEND_SEEDS, seeds=(), frames=frames)
+
+
+def blend_lag_group(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """The lag clip judged as if it were the candidate (R9); starts no process, so `cases` skips the environment check (R17)."""
+    return ClipGroup(name=BLEND_GROUP, owner=BLEND_OWNER, cases=lambda out, binary: [], config=lambda: blend_config(width, height),
+                     control="control", candidates=(BLEND_LAG,), negative_delay=1, control_seeds=BLEND_SEEDS, seeds=(), frames=frames)
+
+
+def blend_seed_group(first, count, fog=False, width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """One block of control seeds `blend-control-<first>` ...; a block starts on an even seed (as decal_seed_group)."""
+    if first < 0 or first % 2 or count < 2 or count % 2:
+        raise ValueError(f"blend clip: a seed block starts on an even seed and holds an even count (got first {first}, count {count})")
+    group = BLEND_FOG_GROUP if fog else BLEND_GROUP
+    names = tuple(f"{group}-control-{k}" for k in range(first, first + count))
+    extra = BLEND_FOG_ARGS if fog else ()
+
+    def cases(out, binary):
+        _blend_refuse_environment()
+        root = pathlib.Path(out) / group
+        return [{"name": name, "folder": str(root / name), "env": {},
+                 "command": blend_clip_command(binary, root / name, BLEND_SEED_BASE + first + i, extra, width, height, frames)}
+                for i, name in enumerate(names)]
+
+    return ClipGroup(name=group, owner=BLEND_OWNER, cases=cases, config=lambda: blend_config(width, height), control="control",
+                     candidates=(), negative_delay=1, control_seeds=count, seeds=names, frames=frames)
+
+
+def blend_groups(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """`blend-seeds-<b>`, `blend`, `blend-lag`, then the fog set; the entries of one group share the folder <out>/<group>."""
+    groups = {}
+    for fog, prefix in ((False, "blend"), (True, "blend-fog")):
+        for b in range(BLEND_SEEDS // BLEND_SEED_BLOCK):
+            groups[f"{prefix}-seeds-{b}"] = blend_seed_group(b * BLEND_SEED_BLOCK, BLEND_SEED_BLOCK, fog, width, height, frames)
+        groups[prefix] = blend_group(fog, width, height, frames)
+        if not fog:
+            groups[BLEND_LAG_GROUP] = blend_lag_group(width, height, frames)
+    return groups
+
+
+CLIP_GROUPS.update(blend_groups())
+
+
 # --- clip group decal (F16 ticket 42, runner side: brief 42b) ---------------------------------------------------------------------
 # The decal temporal probe: the rig `decal-clip` (a colour / roughness decal that appears at update 60, moves 3 px per frame and is
 # destroyed at update 180) judged on its HDR linear sequence against the per-frame converged control of the same configuration

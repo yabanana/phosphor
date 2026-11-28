@@ -69,7 +69,7 @@ class Thresholds(unittest.TestCase):
         f16_clip_check.enforce_thresholds(tighter)
 
     def test_the_registry_holds_the_merged_groups(self):
-        self.assertEqual(sorted(f16_clip_check.CLIP_GROUPS), ["decal", "decal-seeds-0", "decal-seeds-1"])  # F16 ticket 42 (brief 42b; F16_CLIP_DECAL_SEEDS unset); 20b, 26b and 35b add theirs
+        self.assertEqual(sorted(f16_clip_check.CLIP_GROUPS), ["blend", "blend-fog", "blend-fog-seeds-0", "blend-fog-seeds-1", "blend-fog-seeds-2", "blend-fog-seeds-3", "blend-lag", "blend-seeds-0", "blend-seeds-1", "blend-seeds-2", "blend-seeds-3", "decal", "decal-seeds-0", "decal-seeds-1"])  # F16 tickets 42 (brief 42b; F16_CLIP_DECAL_SEEDS unset) and 20b (brief 20b1); 26b and 35b add theirs
 
 
 class Judge(unittest.TestCase):
