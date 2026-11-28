@@ -14,6 +14,7 @@
 #include "renderer/oit_layout.h"
 #include "renderer/oit_rows.h"
 #include "renderer/transparency_bindings.h"
+#include "gi_common.h" // F16 ticket 16: giIrradiance (called unchanged), the DDGI lookup of the lit fragments
 
 struct TransparencyVertexOut {
     float4 position [[position, invariant]];

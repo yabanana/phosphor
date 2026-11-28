@@ -4,7 +4,7 @@
 // directional light and at most TRANSPARENT_LIGHT_LIMIT local lights (unshadowed; the host binds the selected list and its
 // FrameConstants), the ambient terms the resolve owns (GPUTransparencyParams: the physical-GI bit, the environment, the sun's
 // angular radius) and the emission; then it inserts the row (a * C, 1 - a, z) with oitInsert (renderer/oit_rows.h) and writes
-// the rows back as 09b's unlit fragment does.  Sun visibility 1 and GI off (15a / 15b, 16), no fog (17).  Its own module: every
+// the rows back as 09b's unlit fragment does.  Sun visibility 1 (15a / 15b), DDGI with a GI mode (16), no fog (17).  Its own module: every
 // existing module's AIR stays byte-identical; compiled with the common flags (fast maths, like the plain resolve, decision 06
 // "Module").  The only loop is 09b's skew loop (bounded by OIT_SKEW_MAX); no barrier, no wait.
 // The pragma below silences only the static helpers of material_shading.h this module does not call (the precedent of
@@ -21,14 +21,29 @@ fragment OitOut transparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVerte
     // Raster derivatives first, in uniform control flow (09b's order): shadeSurface samples with them.  No mip bias (brief 14a, R6).
     const float2 uvDx = dfdx(in.uv);
     const float2 uvDy = dfdy(in.uv);
+    // F16 ticket 16: the geometric normal of the DDGI lookup, from the world-position derivatives (uniform control flow too).
+    const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
     const bool front = frontFacing != (in.mirrored != 0u);
     if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
+    // F16 ticket 16 (LIT-3): with a GI mode on (TRANSPARENCY_PARAM_GI) the diffuse indirect term is giIrradiance of this frame's
+    // probe atlas (current atlas) at the world position and the geometric normal turned towards the camera: ddgi_resolve's
+    // arguments (shaders/ddgi.metal) and the receiver prepass's orientation (shaders/forward_surface.inc).  The lookup normalises
+    // and returns 0 for a degenerate normal.  --debug-transparency-corrupt gi-normal looks up at -N (LIT-3's control).
+    const bool gi = (p.flags & TRANSPARENCY_PARAM_GI) != 0u;
+    float3 giE = float3(0.0f);
+    if (gi) {
+        const float3 eye(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);
+        float3 giNormal = giGeometric;
+        if (dot(giNormal, eye - in.worldPos) < 0.0f) giNormal = -giNormal;
+        if (p.corrupt == TRANSPARENCY_CORRUPT_GI_NORMAL) giNormal = -giNormal;
+        giE = giIrradiance(in.worldPos, giNormal, probeGrid, probeStates, irradiance, moments, true);
+    }
     const SurfaceInput surface{in.worldPos, in.normal, in.tangent, in.uv, uvDx, uvDy,
                                in.materialIndex, in.mirrored, frontFacing, in.volumeScale};
     const ShadingResult value =
-        shadeSurface(surface, frame, materials, lights, textures, false, float3(1.0f), p.sunIndex, false, float3(0.0f), false,
-                     float3(0.0f), false, (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u, false,
+        shadeSurface(surface, frame, materials, lights, textures, false, float3(1.0f), p.sunIndex, false, float3(0.0f), gi, giE,
+                     false, (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u, false,
                      float3(p.environment[0], p.environment[1], p.environment[2]), p.sunAngularRadius);
     if (saturate(value.alpha) == 0.0f) discard_fragment(); // as the unlit fragment's a == 0: no coverage, no row
     const TransparencyRow row = transparencyRow(value);

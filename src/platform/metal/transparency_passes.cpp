@@ -127,6 +127,8 @@ rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::Textur
     particleDrawnRef_   = reads.particleDrawn;
     declareSunRayReads(reads); // F16 ticket 15a: the RT pair's trace reads at the Fragment stage
     declareSunCsmReads(reads); // F16 ticket 15b: the CSM pair's cascade maps at the Fragment stage
+    giRefs_  = giReads(); // F16 ticket 16: the DDGI lookup's reads at the Fragment stage (empty without a GI module or presence)
+    reads.gi = giRefs_;
     const TransparencyGraphRefs refs =
         addTransparencyPasses(graph, *this, hdr, depth, [this](rg::PassContext& ctx) { encodeRaster(ctx); },
                               [this](rg::PassContext& ctx) { encodeComposite(ctx); }, reads);
@@ -197,6 +199,7 @@ void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc)
     bindLitSlots(rasterTable_); // F16 ticket 14a: the lit fragment's frame constants, lights and dummy bindings
     bindSunRaySlots(rasterTable_, false); // F16 ticket 15a: TF_TLAS, TF_IFT (the mesh pipeline's table) and TF_SHADOW
     bindSunCsmSlots(rasterTable_); // F16 ticket 15b: TF_SHADOW and the four cascade maps of the CSM pair
+    bindGiSlots(rasterTable_); // F16 ticket 16: the probe grid, states and current atlases over 14a's dummies (GI on)
     // Directive R10: the winding is set once before the first transparent draw and restored once after the last; the cull
     // mode is never touched (Metal's default None: back faces reach the fragment, which discards those of single-sided
     // materials). The depth state stays for 09a's resolve: its triangle at z = 1 passes GreaterEqual on every pixel.
@@ -227,6 +230,7 @@ void TransparencyPasses::bindFrame(MetalGraphExecutor& executor, u32 slot) {
     executor.bindBuffer(countersRef_, counters_[slot]);
     prepareSunRay(slot); // F16 ticket 15a: the RT pair's per-slot intersection function tables (the slot's AS resources are prepared)
     prepareSunCsm(executor); // F16 ticket 15b: the CSM pair's cascade map textures of the compiled graph
+    prepareGi(executor); // F16 ticket 16: this frame's DDGI parameters, states and atlases (GiPasses::bindFrame ran first)
 }
 
 void TransparencyPasses::consume(u32 slot) {
@@ -263,6 +267,7 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
     bindLitSlots(indexedTable_); // F16 ticket 14a: MR_FRAME (the copy), MR_LIGHTS (4) and the dummies, after the forward slots
     bindSunRaySlots(indexedTable_, true); // F16 ticket 15a: TF_TLAS, TF_IFT (the indexed pipeline's table) and TF_SHADOW
     bindSunCsmSlots(indexedTable_); // F16 ticket 15b: TF_SHADOW and the four cascade maps (ICB commands take the encoder's textures)
+    bindGiSlots(indexedTable_); // F16 ticket 16: the probe grid, states and current atlases over 14a's dummies (GI on)
     mesh_->bindTransparentAdmission(indexedTable_); // F16 ticket 12: slot 8, the cap's admission words (transparency_vs)
     // Directives N9 / R10: no winding (the caller's CCW bracket) and no cull mode (Metal's default None); the depth state and
     // the region viewport are the mesh draw's (tracked: no redundant call).

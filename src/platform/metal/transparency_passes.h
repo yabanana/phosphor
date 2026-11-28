@@ -19,6 +19,7 @@ class ParticlePasses; // F16 ticket 33b
 class MetalGraphExecutor;
 class SceneRenderer;
 class AccelerationStructures;
+class GiPasses; // F16 ticket 16
 
 // ---------------------------------------------------------------------------
 // TransparencyPasses -- the Transparency pass core of the F16 transparency module (ticket 09a).
@@ -135,6 +136,14 @@ public:
     void setSunCsm(bool on) { sunCsm_ = on; }
     /// F16 ticket 15b: the lit pair is the CSM pair (TransparencyFrameParams::sunCsm).
     [[nodiscard]] bool sunCsm() const { return sunCsm_ && rt_ == nullptr; }
+    /// F16 ticket 16: the GI module whose probe atlas the lit fragments read (not owned; set once after construction, run-constant):
+    /// non-null exactly when a GI mode is on.  The parameter word then carries TRANSPARENCY_PARAM_GI (TransparencyFrameParams::gi),
+    /// both draws bind TF_PROBE_GRID, TF_PROBE_STATES, TF_TEX_IRRADIANCE and TF_TEX_MOMENTS to this frame's grid parameters, probe
+    /// states and current atlases, and the "Transparency" pass reads the three graph resources at Fragment.  No pipeline is added:
+    /// the lookup is a runtime branch of every lit fragment (the lit, RT and CSM pairs).
+    void setGiSource(const GiPasses* gi) { gi_ = gi; }
+    /// F16 ticket 16: the lit fragments look up the DDGI irradiance (TransparencyFrameParams::gi).
+    [[nodiscard]] bool giLookup() const { return gi_ != nullptr; }
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -186,6 +195,15 @@ private:
     /// Right after bindSunRaySlots: TF_SHADOW = the shadow module's parameters and TF_TEX_CASCADE0..3 = the four maps.  Nothing for
     /// the lit and RT pairs.
     void bindSunCsmSlots(MTL4::ArgumentTable* table) const;
+    // F16 ticket 16 (transparency_passes_gi.cpp): the lit fragments' DDGI lookup.
+    /// From addToGraph: while present with a GI module, the probe states and current atlases of this graph (else empty).
+    [[nodiscard]] TransparencyGiRefs giReads() const;
+    /// From bindFrame while the surface draw is encoded with a GI module: this frame's grid parameters and probe states, and the
+    /// physical atlases GiPasses::bindFrame bound to giRefs_ (it runs first).
+    void prepareGi(MetalGraphExecutor& executor);
+    /// After every sun-visibility binding (bindSunRaySlots, bindSunCsmSlots): TF_PROBE_GRID, TF_PROBE_STATES, TF_TEX_IRRADIANCE and
+    /// TF_TEX_MOMENTS over 14a's dummies.  Nothing without a GI module.
+    void bindGiSlots(MTL4::ArgumentTable* table) const;
 
     MetalContext&                      context_;
     PipelineCache&                     pipelines_;
@@ -235,6 +253,12 @@ private:
     bool                               sunCsm_ = false;           // F16 ticket 15b: --shadows csm without RT (the CSM pair)
     std::array<rg::TextureRef, 4>      csmRefs_{};                // F16 ticket 15b: the cascade maps of the current graph
     std::array<MTL::Texture*, 4>       csmMaps_{};                // F16 ticket 15b: their textures, set by bindFrame
+    const GiPasses*                    gi_ = nullptr;             // F16 ticket 16: the DDGI lookup's source (null: GI off)
+    TransparencyGiRefs                 giRefs_;                   // F16 ticket 16: the DDGI reads of the current graph
+    MTL::GPUAddress                    giParams_ = 0;             // F16 ticket 16: TF_PROBE_GRID of this frame
+    MTL::GPUAddress                    giStates_ = 0;             // F16 ticket 16: TF_PROBE_STATES
+    MTL::Texture*                      giIrradiance_ = nullptr;   // F16 ticket 16: TF_TEX_IRRADIANCE, this frame's current atlas
+    MTL::Texture*                      giMoments_ = nullptr;      // F16 ticket 16: TF_TEX_MOMENTS, this frame's current atlas
 };
 
 } // namespace phosphor
