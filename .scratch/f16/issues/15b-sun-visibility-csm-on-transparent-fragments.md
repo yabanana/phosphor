@@ -175,3 +175,7 @@ with 15a's merged twin construction and changes 14a / 14b / 15a test lines; the 
 (`--gi` requires `--rt on`). Costs, accepted: two more archive descriptors per (union, list bits) in the constant-28 class (decision
 13's +8 % archive row, W10-R5), six bodies kept in step by the P1 pins of 15a and 15b, the cascade maps' longer lifetime in the
 transient heap (brief 15b R8, judged against decision 13's 20 MiB row).
+
+## Orchestrator note (2026-11-28, F4 (ii) coupling)
+
+If the device battery applies the pre-fixed ICB fallback (2') through 26's F4 (ii), the same commit also sets `OVERFLOW_MODEL = "scalar"` in `tools/f16_keys/26.py` (ticket 26a1's runner switch for its `@overflow` keys), when 26a1 is merged. The same rule holds for 26's battery and 17's (5').
