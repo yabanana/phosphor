@@ -321,9 +321,11 @@ TEST_CASE("F16 20b B2: the ClipChecker texture") {
     CHECK(red(16, 16) == 64);
     CHECK(red(255, 191) == 64);  // cells 15 + 11 = 26, even
     CHECK(red(240, 175) == 255); // cells 15 + 10 = 25, odd
-    CHECK(rgba[(33u * 256u + 17u) * 4u + 3u] == 255);
-    CHECK(rgba[(0u * 256u + 16u) * 4u + 1u] == rgba[(0u * 256u + 16u) * 4u]);
-    CHECK(rgba[(0u * 256u + 16u) * 4u + 2u] == rgba[(0u * 256u + 16u) * 4u]);
+    const size_t alphaAt = (static_cast<size_t>(33) * 256u + 17u) * 4u + 3u;
+    CHECK(rgba[alphaAt] == 255);
+    const size_t texel16 = (static_cast<size_t>(0) * 256u + 16u) * 4u;
+    CHECK(rgba[texel16 + 1u] == rgba[texel16]);
+    CHECK(rgba[texel16 + 2u] == rgba[texel16]);
 }
 
 TEST_CASE("F16 20b B3: the orbit camera and the bench's scripted camera") {
