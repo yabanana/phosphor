@@ -383,7 +383,7 @@ TEST_CASE("F16 45 C5: the particle rig") {
             CAPTURE(k);
             const ParticleRigEmitter& e = emitters[k];
             const float column          = static_cast<float>(k % 4);
-            const float row             = static_cast<float>(k / 4);
+            const float row             = std::floor(static_cast<float>(k) / 4.0f);
             CHECK(within(e.position.x, -3.0f + 2.0f * column, 1e-6f));
             CHECK(within(e.position.y, 0.6f + 0.8f * row, 1e-6f));
             CHECK(within(e.position.z, 0.0f, 1e-6f));
@@ -456,7 +456,7 @@ TEST_CASE("F16 45 C5: the particle rig") {
             const EntityID e            = array.entities()[k];
             const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
             CHECK(within(t.position.x, -3.0f + 2.0f * static_cast<float>(k % 4), 1e-6f));
-            CHECK(within(t.position.y, 0.6f + 0.8f * static_cast<float>(k / 4), 1e-6f));
+            CHECK(within(t.position.y, 0.6f + 0.8f * std::floor(static_cast<float>(k) / 4.0f), 1e-6f));
             CHECK(within(t.position.z, 0.0f, 1e-6f));
             CHECK(array.data()[k].rate == rig.rate);
         }
