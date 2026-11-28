@@ -258,3 +258,9 @@ with its own export).
 ## Orchestrator note (2026-11-28)
 
 `--volume-oracle` takes an output DIRECTORY, not a file (`src/core/launch_options.cpp:728`; `src/platform/metal/volume_diagnostics.cpp:142-143` creates it and writes `frame-%06d-view-%u.json` inside, one per `--debug-lighting` interval). The `oracle.json` form in this ticket is wrong; the brief reads `<folder>/oracle/frame-<F>-view-0.json` as 17b does (review of 17b, finding 1).
+
+## Orchestrator note (2026-11-28, 35a correctness review — fold into 35b)
+
+The 35b brief also fixes two low items of the 35a merge (review of d2832b13), since it edits the same lane:
+1. `lightConsumer->prepare(slot, lightTraced)` runs in `prepareF16Particles` before `if(linearCapture_&&options_.captureLinearSignal>=6)pipelines_->waitAllFinal();` (`src/app/engine.cpp:1896-1897`); a reload generation committed by that drain leaves the slot's intersection function table built for the old `particle_light_rt` object. Move the per-slot prepare to the bind step (as `TransparencyPasses::prepareSunRay` in `bindFrame`) or re-prepare in `encodeLight` when the slot's pipeline differs from `pipelines.compute(lightTraced)`.
+2. `prepareF16ParticleLighting(declaredEnvironment(...))` evaluates its argument every frame even without a particle module; compute the environment inside the lane after the lit check.
