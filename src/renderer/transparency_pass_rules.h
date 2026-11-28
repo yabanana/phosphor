@@ -445,6 +445,9 @@ struct TransparencyDrawRefs {
     rg::BufferRef particlePool;
     rg::BufferRef particleLists;
     rg::BufferRef particleDrawn;
+    /// F16 ticket 35a: "Particle lit records" (ParticlePasses::drawRefs().lit, written by "Particle lighting" this frame at Dispatch), read by
+    /// the particle mesh stage at Object|Mesh; invalid declares nothing (no lit emitter).
+    rg::BufferRef particleLit;
     /// F16 ticket 15a: the RT pair's trace reads (AccelerationStructures::declareTraceReads at StageFragment: the TLAS, every BLAS,
     /// the scene data, the vertex / index / mesh tables), declared in the "Transparency" pass; empty declares nothing.
     std::function<void(rg::PassBuilder&)> traceReads;
@@ -506,6 +509,7 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             // drawn counter is written at the mesh stage and read only by the CPU after the frame (no barrier follows).
             if (draw.particleLists.valid()) b.read(draw.particleLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
             if (draw.particlePool.valid()) b.read(draw.particlePool, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
+            if (draw.particleLit.valid()) b.read(draw.particleLit, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh); // F16 ticket 35a
             if (draw.particleDrawn.valid()) refs.particleDrawn = b.write(draw.particleDrawn, rg::Usage::ShaderWrite, rg::StageMesh);
             b.setProfileShaders("transparency_clear_rows,transparency_fullscreen_vs,transparency_resolve_fs");
             if (draw.frameLists.valid())

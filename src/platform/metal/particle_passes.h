@@ -7,13 +7,17 @@
 #include "renderer/particle_step_control.h"
 #include "rendergraph/render_graph.h"
 
+#include <array>
 #include <memory>
+#include <span>
 #include <string>
 
 namespace phosphor {
 
 class ECS;
 struct LaunchOptions;
+class AccelerationStructures; // F16 ticket 35a
+class GiPasses;               // F16 ticket 35a
 class MetalGraphExecutor;
 class PipelineCache;
 
@@ -57,6 +61,14 @@ class PipelineCache;
 // dispatch of "Particle order" (--particle-sort on) or of "Particle step" (--particle-sort off, which then imports the identity list); the
 // near cull's view words reach the step constants in every mode.  The Transparency pass draws the pool while present() (drawRefs(),
 // drawBindings()); no pass of this module has a side effect any more (the Transparency pass reads their outputs).
+//
+// F16 ticket 35a (particle lighting, PAR-5): while the scene holds an EMITTER_FLAG_LIT emitter a compute pass "Particle lighting" follows
+// the order (or the step) and writes "Particle lit records" (GPUParticleLit per pool index: E_sun V / (4 pi) + Lbar, renderer/
+// particle_light_math.h) with particle_light, or particle_light_rt (one lite sun ray, rt_alpha_lite linked, an RtConsumer) while RT is
+// active; Lbar is the six-axis DDGI mean with a GI mode, else the declared environment.  The served kernel joins the readiness list (R20),
+// the step constants carry the sun and the environment, the Transparency pass reads the records at Object|Mesh (drawRefs().lit,
+// drawBindings().lit) and --debug-particles-dump writes `lit-<frame>.bin`.  Nothing of it is allocated, requested, uploaded or declared
+// before the first lit emitter.
 // ---------------------------------------------------------------------------
 
 class ParticlePasses {
@@ -92,6 +104,14 @@ public:
     void setCollisionCamera(const float viewProjection[16], u32 width, u32 height, bool guide);
     /// Ticket 34: the opaque depth copy and the geometric-normal guide of the graph under construction (invalid when absent); before addToGraph().
     void setCollisionInputs(rg::TextureRef depthCopy, rg::TextureRef guide);
+    /// F16 ticket 35a: the run-constant sources of the lighting: the acceleration structures (--rt on: particle_light_rt while active())
+    /// and the GI passes (a GI mode: the six-axis DDGI mean).  Null = absent.  Once, before the first loadScene / sync.
+    void setLightingSources(AccelerationStructures* rt, const GiPasses* gi);
+    /// F16 ticket 35a: the frame's lights (the sun is the first LIGHT_DIRECTIONAL), the declared environment radiance and
+    /// SceneStore::slotCapacity() (the sun ray's rtTrace), every frame before prepareFrame; returns at once without a lit emitter.
+    void setLightingFrame(std::span<const GPULight> lights, const std::array<float, 3>& environment, u32 slotCapacity);
+    /// F16 ticket 35a: "Particle lighting" is in the graph built while present() (a lit emitter, the served kernel final).
+    [[nodiscard]] bool lit() const;
 
     /// F16 ticket 31b (--debug-particles N): the outcome of one check frame.  `checked` false: nothing was stepped this frame (no
     /// emitter, a held frame): no line, not counted.  `dumpError` non-empty: the dump could not be written.
@@ -130,6 +150,7 @@ public:
     struct DrawRefs {
         rg::BufferRef pool;
         rg::BufferRef lists;
+        rg::BufferRef lit; // F16 ticket 35a: "Particle lit records" as this graph's "Particle lighting" wrote them (invalid without it)
     };
     [[nodiscard]] DrawRefs drawRefs() const;
     /// F16 ticket 33b: the GPU addresses of this frame's particle draw, set by prepareFrame while present() (all 0 otherwise).
@@ -140,6 +161,7 @@ public:
         MTL::GPUAddress range    = 0; // GPUParticleDrawRange
         MTL::GPUAddress params   = 0; // this frame's GPUParticleParams upload (viewRow, nearPlane, emitterCount, corrupt)
         MTL::GPUAddress emitters = 0; // this frame's GPUEmitter upload
+        MTL::GPUAddress lit      = 0; // F16 ticket 35a: "Particle lit records" while this frame's "Particle lighting" writes them
     };
     [[nodiscard]] DrawBindings drawBindings() const;
 

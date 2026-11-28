@@ -26,6 +26,7 @@ namespace {
 constexpr std::array<std::string_view, 3> kAll{"particles-pool", "particles-pool-late", "particles-budget"};
 constexpr std::array<std::string_view, 4> kCollision{"particles-bounce", "particles-bounce-lit", "particles-bounce-offscreen", "particles-bounce-late"}; // ticket 34 (not in scenarios(): script keys only)
 constexpr std::array<std::string_view, 2> kImage{"particles-image-sparse", "particles-image-dense"}; // ticket 33a (not in scenarios(): script keys only)
+constexpr std::array<std::string_view, 2> kLit{"particles-lit-sun", "particles-lit-gi"}; // F16 ticket 35a (not in scenarios(): script keys only)
 
 constexpr u32 kPoolCapacity = 4096, kBudgetCapacity = 65536, kBigCapacity = 1048576;
 constexpr float kBudgetRate = 32768.0f, kBigRate = 524288.0f;
@@ -39,6 +40,8 @@ struct Parsed {
     bool pause = false;
     bool orbit = false;
     bool imageLate = false; // F16 ticket 33b: /late=1 on the image rigs
+    bool litLate = false;   // F16 ticket 35a: /late=1 on particles-lit-sun
+    bool budgetLit = false; // F16 ticket 35a: particles-budget/lit=1
 };
 
 // `name[/key=value...]`: `bg=1` and `n=1048576` on particles-budget only, each at most once, not both; `pause=1` on particles-pool only,
@@ -52,11 +55,13 @@ Parsed parse(std::string_view scenario) {
     const auto it = std::find(kAll.begin(), kAll.end(), base);
     const auto jt = std::find(kCollision.begin(), kCollision.end(), base); // ticket 34
     const auto kt = std::find(kImage.begin(), kImage.end(), base); // ticket 33a
-    if (it == kAll.end() && jt == kCollision.end() && kt == kImage.end()) return out;
-    out.base = it != kAll.end() ? *it : jt != kCollision.end() ? *jt : *kt; // the stable view
+    const auto lt = std::find(kLit.begin(), kLit.end(), base); // F16 ticket 35a
+    if (it == kAll.end() && jt == kCollision.end() && kt == kImage.end() && lt == kLit.end()) return out;
+    out.base = it != kAll.end() ? *it : jt != kCollision.end() ? *jt : kt != kImage.end() ? *kt : *lt; // the stable view
     bool seenBg = false, seenN = false, seenPause = false;
     bool seenOrbit = false;
     bool seenLate = false; // F16 ticket 33b
+    bool seenLitLate = false, seenBudgetLit = false; // F16 ticket 35a
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
     bool seenCollide = false, seenMirror = false, seenOnscreen = false;
     while (slash != std::string_view::npos) {
@@ -89,6 +94,12 @@ Parsed parse(std::string_view scenario) {
         } else if (key == "late" && kt != kImage.end()) { // F16 ticket 33b: particles-image-late
             if (seenLate || value != "1") return out;
             seenLate = out.imageLate = true;
+        } else if (key == "late" && out.base == "particles-lit-sun") { // F16 ticket 35a: particles-lit-sun-late
+            if (seenLitLate || value != "1") return out;
+            seenLitLate = out.litLate = true;
+        } else if (key == "lit" && out.base == "particles-budget") { // F16 ticket 35a: the lit cost arm
+            if (seenBudgetLit || value != "1") return out;
+            seenBudgetLit = out.budgetLit = true;
         } else {
             return out;
         }
@@ -97,6 +108,7 @@ Parsed parse(std::string_view scenario) {
     }
     if (seenBg && seenN) return out;
     if (seenBg && seenCollide) return out; // ticket 34
+    if (seenBg && seenBudgetLit) return out; // F16 ticket 35a: no emitter to light
     out.ok = true;
     return out;
 }
@@ -225,6 +237,32 @@ std::vector<ParticleRigEmitter> imageEmitters(bool dense) {
     return e;
 }
 
+// F16 ticket 35a: the static lit emitter of the PAR-5 rigs (33a's static rule: lifetime 60 s, no motion, colour and size constant over
+// life): BOX centre `centre`, half extent `extent`, `rate` /s, radius `radius`, colour 0.9, opacity 0.8, EMITTER_FLAG_LIT, `seed`.
+ParticleRigEmitter litEmitter(glm::vec3 centre, glm::vec3 extent, float rate, float radius, u32 seed) {
+    ParticleRigEmitter r;
+    r.position = centre;
+    ParticleEmitterComponent& c = r.component;
+    c.shape = EMITTER_SHAPE_BOX;
+    c.shapeExtent = extent;
+    c.velocity = {0.0f, 0.0f, 0.0f};
+    c.spreadAngle = 0.0f;
+    c.rate = rate;
+    c.lifetimeMin = 60.0f;
+    c.lifetimeMax = 60.0f;
+    c.gravityScale = 0.0f;
+    c.drag = 0.0f;
+    c.sizeStart = radius;
+    c.sizeEnd = radius;
+    c.speedJitter = 0.0f;
+    c.sizeJitter = 0.0f;
+    c.colorStart = {0.9f, 0.9f, 0.9f, 0.8f};
+    c.colorEnd = c.colorStart;
+    c.seed = seed;
+    c.flags = EMITTER_FLAG_LIT;
+    return r;
+}
+
 // One library material: unlit and opaque, lowered onto the emission path (lowerUnlit, as the glTF loader does for
 // KHR_materials_unlit); a local copy of the helper of transparency_validation.cpp.
 u32 addUnlitMaterial(GpuScene& scene, const std::string& name, float colour) {
@@ -266,6 +304,23 @@ u32 addLitMaterial(GpuScene& scene, const std::string& name, float roughness, fl
     return index;
 }
 
+// F16 ticket 35a: one lit, single-sided opaque library material of base colour `colour` (metallic 0, roughness 1, no emission): addLitMaterial
+// with the colour as a parameter (the description route fills the placeholder record).
+u32 addLitMaterialColour(GpuScene& scene, const std::string& name, float colour) {
+    MaterialDescription d;
+    d.base.baseColor = {colour, colour, colour, 1.0f};
+    d.base.metallic = 0.0f;
+    d.base.roughness = 1.0f;
+    d.base.doubleSided = false;
+    d.base.unlit = false;
+    d.base.alphaMode = MaterialAlphaMode::Opaque;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -295,6 +350,10 @@ bool ParticleValidation::validScenario(std::string_view scenario) { return parse
 std::span<const std::string_view> ParticleValidation::scenarios() { return kAll; }
 std::span<const std::string_view> ParticleValidation::collisionScenarios() { return kCollision; }
 std::span<const std::string_view> ParticleValidation::imageScenarios() { return kImage; }
+std::span<const std::string_view> ParticleValidation::litScenarios() { return kLit; } // F16 ticket 35a
+float ParticleValidation::environmentRadiance(std::string_view scenario) { // F16 ticket 35a
+    return validScenario(scenario) ? spec(scenario).environment : 0.0f;
+}
 
 ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
@@ -317,6 +376,7 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
             c.collisionThickness = 0.25f;
             c.restitution = 0.5f;
         }
+        if (p.budgetLit) s.emitters[0].component.flags |= EMITTER_FLAG_LIT; // F16 ticket 35a: the lit cost arm (no light: E_sun = 0)
         s.cameraPosition = {0.0f, 1.5f, 6.0f};
         s.cameraTarget = {0.0f, 1.5f, 0.0f};
         s.backdrop = true;
@@ -339,6 +399,22 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
         s.cameraPosition = {0.0f, 1.5f, 6.0f};
         s.cameraTarget = {0.0f, 1.5f, 0.0f};
         s.backdrop = true;
+    } else if (std::find(kLit.begin(), kLit.end(), p.base) != kLit.end()) {
+        // F16 ticket 35a "Fixtures": particles-lit-sun (24 particles at step 120) and the open DDGI furnace particles-lit-gi (12 at step 256).
+        s.capacity = kPoolCapacity;
+        s.litSun = p.base == "particles-lit-sun";
+        s.litGi = !s.litSun;
+        if (s.litSun) {
+            s.emitters.push_back(litEmitter({0.0f, 1.0f, 0.0f}, {2.0f, 0.0f, 1.0f}, 12.0f, 0.4f, 51u));
+            if (p.litLate) s.createFrame = LitLateFrame;
+            s.cameraPosition = {0.0f, 3.5f, 5.0f};
+            s.cameraTarget = {0.0f, 1.0f, 0.0f};
+        } else {
+            s.emitters.push_back(litEmitter({0.0f, 1.8f, 0.0f}, {0.9f, 0.45f, 0.0f}, 3.0f, 0.3f, 52u));
+            s.environment = 0.5f;
+            s.cameraPosition = {0.0f, 1.8f, 3.0f};
+            s.cameraTarget = {0.0f, 1.8f, 0.0f};
+        }
     } else {
         s.capacity = kPoolCapacity;
         s.emitters = poolEmitters();
@@ -443,6 +519,50 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
             light.intensity = 3.0f;
             ecs.addComponent(sun, LightComponent(light));
             geometry_.push_back(sun);
+        }
+    }
+    if (s.litSun || s.litGi) {
+        // F16 ticket 35a: the lit rigs: single-sided lit opaque materials and one cube mesh (half extent 0.5, scaled per box).
+        const MeshData cubeData = ProceduralMeshes::generateCube(0.5f);
+        const u32 cube = scene.uploadMesh(cubeData.positions, cubeData.normals, cubeData.tangents, cubeData.uvs, cubeData.indices);
+        auto placed = [&](u32 meshHandle, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = rotation;
+            transform.scale = scale;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform));
+            MeshInstanceComponent mi;
+            mi.meshHandle = meshHandle;
+            mi.materialIndex = material;
+            mi.setVisible(true);
+            mi.setCastsShadows(true);
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            return e;
+        };
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        if (s.litSun) {
+            const u32 dark = addLitMaterialColour(scene, "particles-lit-dark", 0.02f);
+            geometry_.push_back(placed(mesh, {0.0f, 0.0f, 0.0f}, minusNinetyAboutX(), {20.0f, 20.0f, 1.0f}, dark));
+            geometry_.push_back(placed(cube, {-1.0f, 2.5f, 0.0f}, identity, {1.5f, 0.2f, 3.0f}, dark));
+            // The sun after every instance (a light entity takes no SceneStore slot); teardown destroys it with the geometry.
+            const EntityID sun = ecs.createEntity();
+            TransformComponent transform;
+            transform.rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.2f, -1.0f, 0.1f)), glm::vec3(0.0f, 1.0f, 0.0f));
+            transform.updateMatrix();
+            ecs.addComponent(sun, TransformComponent(transform));
+            LightComponent light;
+            light.type = LightType::Directional;
+            light.color = glm::vec3(1.0f);
+            light.intensity = 10.0f;
+            ecs.addComponent(sun, LightComponent(light));
+            geometry_.push_back(sun);
+        } else {
+            const u32 wall = addLitMaterialColour(scene, "particles-lit-wall", 1.0f);
+            geometry_.push_back(placed(cube, {-1.8f, 1.8f, 0.0f}, identity, {0.1f, 1.2f, 2.4f}, wall));
+            geometry_.push_back(placed(cube, {1.8f, 1.8f, 0.0f}, identity, {0.1f, 1.2f, 2.4f}, wall));
         }
     }
     if (!s.late && s.createFrame == 0) script_.createEmitters(ecs);

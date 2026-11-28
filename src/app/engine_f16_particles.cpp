@@ -10,6 +10,7 @@
 #include "renderer/particle_check.h"
 #include "renderer/particle_order_reference.h"
 #include "renderer/particle_step_control.h"
+#include "renderer/scene_store.h" // F16 ticket 35a: slotCapacity
 #include "scene/camera.h"
 #include "testbench/testbench.h"
 
@@ -23,6 +24,7 @@ void Engine::initF16Particles() {
     // 03's report reason "transparency off", no launch refusal).  No visibility path: no module either (03's reason "forward path").
     if (!visibility_ || scenario_ || !options_.particles || !options_.transparency) return;
     particles_ = std::make_unique<ParticlePasses>(*context_, *pipelines_, options_);
+    particles_->setLightingSources(rt_.get(), gi_.get()); // F16 ticket 35a: run-constant (rt_ with --rt on, gi_ with a GI mode)
     if (transparency_) transparency_->setParticleSource(particles_.get()); // F16 ticket 33b: the pool the particle draw reads (initF16Oit ran before)
 }
 
@@ -58,6 +60,12 @@ void Engine::prepareF16Particles(u32 slot, u64 frameIndex) {
 
 void Engine::setF16ParticleView(const FrameConstants& constants) {
     if (particles_) particles_->setOrderView(constants.view, camera_->getNear());
+}
+
+void Engine::prepareF16ParticleLighting(const GiEnvironment& environment) {
+    // F16 ticket 35a: the frame's lights (after the scene sync, the atmosphere's sun included), the declared environment and the slot
+    // capacity of the sun ray's rtTrace, before prepareFrame writes the step constants.
+    if (particles_) particles_->setLightingFrame(lights_, environment.skyRadiance, store_->slotCapacity());
 }
 
 void Engine::bindF16Particles() {

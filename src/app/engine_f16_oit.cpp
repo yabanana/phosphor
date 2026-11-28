@@ -213,6 +213,7 @@ void Engine::addF16TransparencyPasses() {
         const ParticlePasses::DrawRefs particle = particles_->drawRefs();
         if (!particle.pool.valid() || !particle.lists.valid())
             throw std::logic_error("Particle draw without this graph's particle pool or order lists (F16 ticket 33b)");
+        draw.particleLit   = particle.lit; // F16 ticket 35a: invalid unless "Particle lighting" is in this graph
         draw.particlePool  = particle.pool;
         draw.particleLists = particle.lists;
     }

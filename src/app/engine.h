@@ -173,6 +173,9 @@ private:
     void prepareF16Particles(u32 slot, u64 frameIndex);
     /// F16 ticket 32: hands the frame's FrameConstants::view and the camera near plane to the particle module (the order's view source).
     void setF16ParticleView(const FrameConstants& constants);
+    /// F16 ticket 35a: before prepareF16Particles, the frame's lights, the declared environment and the scene's slot capacity (the lighting
+    /// words of the step constants while a lit emitter exists).
+    void prepareF16ParticleLighting(const GiEnvironment& environment);
     /// Binds the physical buffers of the "Particle step" pass (only while present).
     void bindF16Particles();
     /// F16 ticket 34: before the overlays' prepareFrame, hands the module the matrix the opaque depth was rendered with (jittered), the active

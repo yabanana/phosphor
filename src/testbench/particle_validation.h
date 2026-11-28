@@ -57,6 +57,18 @@ namespace phosphor {
 // Ticket 33b: `late=1` on either image rig (at most once): the same rig with the emitters created at frame 60
 // (ParticleRigSpec::createFrame = ImageLateFrame, frame-keyed: no step precedes it), the fixture of the key particles-image-late.
 //
+// F16 ticket 35a (litScenarios(), a fourth name list of the same bench, run only by script keys): the lit rigs of PAR-5, one static lit
+// emitter each (33a's static rule: lifetime 60 s, no motion; colour 0.9, opacity 0.8, EMITTER_FLAG_LIT), capacity 4096, lit opaque
+// single-sided materials (metallic 0, roughness 1, no emission).
+//   particles-lit-sun  BOX centre (0, 1, 0), half extent (2, 0, 1), rate 12 /s, radius 0.4 m, seed 51 (24 particles at step 120); a floor
+//                      20 x 20 m at y = 0 and a blocker box 1.5 x 0.2 x 3 m at (-1, 2.5, 0), both of base colour 0.02; one directional
+//                      sun, direction normalize(0.2, -1, 0.1), colour 1, intensity 10; environment 0; camera (0, 3.5, 5) -> (0, 1, 0).
+//                      `late=1` (at most once): the emitter created at frame 60 (LitLateFrame), the fixture of particles-lit-sun-late.
+//   particles-lit-gi   the open DDGI furnace: BOX centre (0, 1.8, 0), half extent (0.9, 0.45, 0), rate 3 /s, radius 0.3 m, seed 52 (12 at
+//                      step 256); two walls 0.1 x 1.2 x 2.4 m of base colour 1 at (-1.8, 1.8, 0) and (1.8, 1.8, 0); no floor, no light;
+//                      declared environment 0.5 (environmentRadiance); camera (0, 1.8, 3) -> (0, 1.8, 0).
+// `particles-budget/lit=1` (at most once, not with bg=1): the budget emitter with EMITTER_FLAG_LIT (the lit cost arm of the band rotation).
+//
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
 
 /// One emitter of a rig: the component and the transform of its entity.
@@ -87,6 +99,9 @@ struct ParticleRigSpec {
     bool                          bounceLit = false; // ticket 34: lit floor and one directional sun
     u32                           createFrame = 0; // ticket 34: the emitters are created at this frame (0 = at load)
     bool                          collide = false; // ticket 34: particles-budget/collide=1
+    bool                          litSun = false;     // F16 ticket 35a: particles-lit-sun (dark lit floor, blocker box, one sun)
+    bool                          litGi = false;      // F16 ticket 35a: particles-lit-gi (the two albedo-1 walls of the open furnace)
+    float                         environment = 0.0f; // F16 ticket 35a: the declared environment radiance
 };
 
 /// The emitter script of a rig on an ECS (steps keyed on the step index of ticket 30's rule 6).
@@ -125,6 +140,10 @@ public:
     [[nodiscard]] static std::span<const std::string_view> collisionScenarios();
     /// Ticket 33a: the two image rigs of PAR-4, a third name list of the same bench (run only by script keys, not in scenarios()).
     [[nodiscard]] static std::span<const std::string_view> imageScenarios();
+    /// F16 ticket 35a: the two lit rigs of PAR-5, a fourth name list of the same bench (run only by script keys, not in scenarios()).
+    [[nodiscard]] static std::span<const std::string_view> litScenarios();
+    /// F16 ticket 35a: the declared environment radiance of a scenario (0.5 for particles-lit-gi; 0 for every other name, unknown included).
+    [[nodiscard]] static float environmentRadiance(std::string_view scenario);
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static ParticleRigSpec spec(std::string_view scenario);
 
@@ -163,6 +182,8 @@ public:
     static constexpr u32 BounceLateFrame = 60;
     /// F16 ticket 33b: the frame at which `particles-image-sparse/late=1` (and the dense twin) creates its emitters (the late image key).
     static constexpr u32 ImageLateFrame = 60;
+    /// F16 ticket 35a: the frame at which particles-lit-sun/late=1 creates its emitter (the late lit key).
+    static constexpr u32 LitLateFrame = 60;
     static constexpr float Step = 1.0f / 60.0f;
 
 private:
