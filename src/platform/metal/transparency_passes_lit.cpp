@@ -96,6 +96,7 @@ bool TransparencyPasses::litReady() const {
     if (pair == nullptr || !litZeros_ || !litColour_ || !litDepth_) return false;
     // F16 ticket 12 (--debug-oit-burst): the burst pipeline replaces the lit mesh pipeline of the transparent stream; final-only too.
     if (burst_ && !(pipelines_.isFinal(burstMesh_) && pipelines_.render(burstMesh_) != nullptr)) return false;
+    if (!rasterTransportServable()) return false; // F16 ticket 26 (directive R20): a raster-transport pair is drawn only with this frame's pyramid
     return pipelines_.isFinal(pair->mesh) && pipelines_.render(pair->mesh) != nullptr && pipelines_.isFinal(pair->indexed) &&
            pipelines_.render(pair->indexed) != nullptr;
 }
@@ -189,6 +190,7 @@ bool TransparencyPasses::litReadyFor(u32 featureUnion, u32 listBits) const {
         if (burst == pipe::INVALID_PIPELINE || !pipelines_.isFinal(burst) || pipelines_.render(burst) == nullptr) return false;
     }
     const u32 mask = transparencyLitMask(featureUnion); // F16 ticket 14b: requestLit's mask (the gate's pair is the pair the frame draws)
+    if (!rasterTransportReadyFor(listBits)) return false; // F16 ticket 26: raster bits wait for the pyramid's two pipelines (brief 22)
     for (const LitPipelines& known : lit_)
         if (known.mask == mask && known.bits == listBits)
             return pipelines_.isFinal(known.mesh) && pipelines_.render(known.mesh) != nullptr && pipelines_.isFinal(known.indexed) &&

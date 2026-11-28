@@ -353,7 +353,8 @@ const char* const EXPECTED_ARGS =
     "constdeviceGPUFogIntegrated*fogIntegrated[[buffer(TF_FOG_INTEGRATED)]],constdeviceGPUFogCell*fogCells[[buffer(TF_FOG_CELLS)]],"
     "texture2d<float>irradiance[[texture(TF_TEX_IRRADIANCE)]],texture2d<float>moments[[texture(TF_TEX_MOMENTS)]],"
     "depth2d<float>cascade0[[texture(TF_TEX_CASCADE0)]],depth2d<float>cascade1[[texture(TF_TEX_CASCADE1)]],"
-    "depth2d<float>cascade2[[texture(TF_TEX_CASCADE2)]],depth2d<float>cascade3[[texture(TF_TEX_CASCADE3)]]";
+    "depth2d<float>cascade2[[texture(TF_TEX_CASCADE2)]],depth2d<float>cascade3[[texture(TF_TEX_CASCADE3)]],"
+    "texture2d<float>pyramid[[texture(TF_TEX_PYRAMID)]]"; // F16 ticket 26: texture 7 joins the signature
 
 // The body of transparency_lit_fs, whitespace-free (the brief's item S2).
 const char* const EXPECTED_BODY =
@@ -369,7 +370,8 @@ const char* const EXPECTED_BODY =
     "constShadingResultvalue=shadeSurface(surface,frame,materials,lights,textures,false,float3(1.0f),p.sunIndex,false,"
     "float3(0.0f),gi,giE,false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,"
     "float3(p.environment[0],p.environment[1],p.environment[2]),p.sunAngularRadius);"
-    "if(saturate(value.alpha)==0.0f)discard_fragment();constTransparencyRowrow=transparencyRow(value);"
+    "if(saturate(value.alpha)==0.0f)discard_fragment();constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),"
+    "p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags);" // F16 ticket 26: the raster-transport row
     "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
     "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();"
     "constOitRowf=OitRow{float(row.premul.r),float(row.premul.g),float(row.premul.b),float(row.transmittance),in.position.z};"
@@ -404,7 +406,7 @@ bool stageInOk(const std::string& header, const std::string& drawModule) {
 // P2: the frozen fragment signature (raw header: the macro is a preprocessor line).
 bool signatureOk(const std::string& rawHeader) {
     const std::string args = macroText(rawHeader, "TRANSPARENCY_FRAGMENT_ARGS");
-    return args == EXPECTED_ARGS && countOf(args, "[[buffer(") == 11 && countOf(args, "[[texture(") == 6 &&
+    return args == EXPECTED_ARGS && countOf(args, "[[buffer(") == 11 && countOf(args, "[[texture(") == 7 &&
            countOf(rawHeader, "#define TRANSPARENCY_FRAGMENT_ARGS") == 1;
 }
 
@@ -416,7 +418,8 @@ bool fragmentOk(const std::string& module, const std::string& header, const std:
 
 // P4: preprocessor lines and counted tokens of the module; no program-scope constant array in the module or the header.
 bool moduleScanOk(const std::string& rawModule, const std::string& rawHeader) {
-    const std::vector<std::string> expected = {"#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
+    const std::vector<std::string> expected = {"#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1", // F16 ticket 26
+                                               "#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
                                                "#include \"material_shading.h\"", "#pragma clang diagnostic pop",
                                                "#include \"transparency_shading.h\""};
     if (directiveLines(rawModule, false) != expected) return false;

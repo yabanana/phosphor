@@ -359,8 +359,8 @@ bool shadersOk(const ShaderTexts& s) {
         countIdent(stripNonCode(s.rawRt), "giIrradiance") != 2 || countIdent(stripNonCode(s.rawCsm), "giIrradiance") != 2)
         return false;
     const std::vector<std::string> directives = directiveLines(s.rawHeader, false);
-    if (directives.size() != 6 || directives[0] != "#pragma once" || directives[3] != "#include \"renderer/transparency_bindings.h\"" ||
-        directives[4].rfind("#include \"gi_common.h\"", 0) != 0 || directives[5].rfind("#define TRANSPARENCY_FRAGMENT_ARGS", 0) != 0)
+    if (directives.size() != 10 || directives[0] != "#pragma once" || directives[6] != "#include \"renderer/transparency_bindings.h\"" ||
+        directives[7].rfind("#include \"gi_common.h\"", 0) != 0 || directives[9].rfind("#define TRANSPARENCY_FRAGMENT_ARGS", 0) != 0)
         return false;
     return countOf(s.giCommon, GI_LOOKUP_HEAD) == 1;
 }

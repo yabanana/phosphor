@@ -274,6 +274,7 @@ add_executable(phosphor
     src/platform/metal/transparency_passes_rt.cpp
     src/platform/metal/transparency_passes_csm.cpp
     src/platform/metal/transparency_passes_gi.cpp
+    src/platform/metal/transparency_passes_raster.cpp
     src/platform/metal/volume_diagnostics.cpp
     src/platform/metal/shader_reloader.cpp
     src/platform/metal/transient_heap.cpp

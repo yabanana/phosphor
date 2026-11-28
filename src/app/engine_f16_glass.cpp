@@ -10,6 +10,7 @@
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/opaque_pyramid.h"
 #include "platform/metal/particle_passes.h"
+#include "platform/metal/transparency_passes.h"
 #include "platform/metal/visibility_renderer.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/guide_capture.h"
@@ -31,6 +32,7 @@ void Engine::initF16Glass() {
     // Creates nothing on the GPU: the argument table and the pipeline come with the first consumer bit (R20).
     if (visibility_) depthCopy_ = std::make_unique<OpaqueDepthCopy>(*context_, *pipelines_);
     if (visibility_) opaquePyramid_ = std::make_unique<OpaquePyramid>(*context_, *pipelines_); // ticket 23: creates and requests nothing too
+    if (transparency_ && opaquePyramid_) transparency_->setPyramidSource(opaquePyramid_.get()); // F16 ticket 26: the raster transport's pyramid
 }
 
 void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
@@ -44,6 +46,8 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     if (opaquePyramid_) {
         // Ticket 23: --debug-opaque-pyramid requests the pyramid; ticket 24: so does a routed raster-transport instance (read by 26).
         opaquePyramid_->setRequested(options_.debugOpaquePyramid || (store_ && store_->rasterTransportInstances() > 0u));
+        // F16 ticket 26 (brief 22's "Consequences"): a held routed edit prewarms the two pipelines the BLEND gate waits for (never the pass).
+        if (store_ && store_->pendingRasterTransportInstances() > 0u) opaquePyramid_->prewarm(false);
         opaquePyramid_->prepareFrame(renderWidth, renderHeight, options_.debugOpaquePyramidCorrupt);
     }
 }

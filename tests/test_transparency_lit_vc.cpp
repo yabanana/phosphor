@@ -243,7 +243,8 @@ bool interfaceOk(const std::string& vc, const std::string& shading, const std::s
 
 // P5: preprocessor lines and counted tokens of the module.
 bool moduleScanOk(const std::string& rawModule) {
-    const std::vector<std::string> expected = {"#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
+    const std::vector<std::string> expected = {"#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1", // F16 ticket 26
+                                               "#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
                                                "#include \"material_shading.h\"", "#pragma clang diagnostic pop",
                                                "#include \"transparency_shading.h\"", "#include \"renderer/transparent_candidates.h\""};
     if (directiveLines(rawModule, false) != expected) return false;

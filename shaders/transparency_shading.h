@@ -9,12 +9,19 @@
 //                               surface fragment (renderer/transparency_bindings.h), in 02's names; later tickets bind the
 //                               dummies' slots to real resources and change bodies, never this list.  The stage-in type is
 //                               the parameter (14b's COLOR_0 twin passes its own).
+//                               F16 ticket 26 appended texture 7 (TF_TEX_PYRAMID, the opaque colour pyramid).
 //   transparencyRow             the row of a shaded fragment: a = saturate(alpha), colour a * C (emission included), each
 //                               colour channel clamped to the half range and rounded to half as 09b's unlit fragment does.
+//   transparencyRowAt           F16 ticket 26: the row every lit body inserts -- the raster-transport row of a transmissive
+//                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
+#ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
+#error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
+#endif
 #include "renderer/oit_layout.h"
 #include "renderer/oit_rows.h"
 #include "renderer/transparency_bindings.h"
 #include "gi_common.h" // F16 ticket 16: giIrradiance (called unchanged), the DDGI lookup of the lit fragments
+#include "raster_transport.h"
 
 struct TransparencyVertexOut {
     float4 position [[position, invariant]];
@@ -43,7 +50,8 @@ struct OitOut {
         const device GPUFogCell* fogCells [[buffer(TF_FOG_CELLS)]],                                                         \
         texture2d<float> irradiance [[texture(TF_TEX_IRRADIANCE)]], texture2d<float> moments [[texture(TF_TEX_MOMENTS)]],    \
         depth2d<float> cascade0 [[texture(TF_TEX_CASCADE0)]], depth2d<float> cascade1 [[texture(TF_TEX_CASCADE1)]],         \
-        depth2d<float> cascade2 [[texture(TF_TEX_CASCADE2)]], depth2d<float> cascade3 [[texture(TF_TEX_CASCADE3)]]
+        depth2d<float> cascade2 [[texture(TF_TEX_CASCADE2)]], depth2d<float> cascade3 [[texture(TF_TEX_CASCADE3)]],         \
+        texture2d<float> pyramid [[texture(TF_TEX_PYRAMID)]]
 
 struct TransparencyRow {
     half3 premul;        // a * C, each channel clamped to the half range (oitHalfRange) before the rounding
@@ -55,4 +63,30 @@ static __attribute__((unused)) TransparencyRow transparencyRow(ShadingResult val
     const float3 premul = a * value.color;
     return TransparencyRow{half3(half(oitHalfRange(premul.r)), half(oitHalfRange(premul.g)), half(oitHalfRange(premul.b))),
                            half(1.0f - a)};
+}
+
+// F16 ticket 26: the row of a lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
+// whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
+// bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
+// fragment (no volume feature), bg0 for a volume fragment (ticket 27 replaces it); coverage rasterTransportCoverage, signed colour
+// rasterTransportRow, each colour channel clamped to the half range above.  Every other fragment: transparencyRow, unchanged.
+// Review F4 (i): with levels 0 (no pyramid in the parameter word) neither bg0 nor bgR reads the texture (both 0): the untinted,
+// unblurred scalar row, colour a C and transmittance 1 - a (1 - t_l).
+static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult value, texture2d<float> pyramid, uint2 pixel, uint width,
+                                                                uint height, uint levels, uint materialFlags) {
+    if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u || !lobeHas(value.lobes.features, MATERIAL_FEATURE_TRANSMISSION) ||
+        all(value.transmittedWeight == float3(0.0f)))
+        return transparencyRow(value);
+    const float3 bg0 = levels != 0u ? pyramid.read(pixel, 0u).rgb : float3(0.0f);
+    const float3 bgR = levels == 0u ? float3(0.0f)
+                       : lobeHas(value.lobes.features, MATERIAL_FEATURE_VOLUME)
+                           ? bg0
+                           : rasterTransportThin(pyramid, pixel, rasterTransportLod(value.roughness, value.lobes.ior, width, levels),
+                                                 width, height);
+    const RasterTransportRow row =
+        rasterTransportRow(RasterTransportRgb{value.color.r, value.color.g, value.color.b},
+                           RasterTransportRgb{value.transmittedWeight.r, value.transmittedWeight.g, value.transmittedWeight.b},
+                           RasterTransportRgb{bgR.r, bgR.g, bgR.b}, RasterTransportRgb{bg0.r, bg0.g, bg0.b},
+                           rasterTransportCoverage(value.alpha, materialFlags));
+    return TransparencyRow{half3(half(oitHalfRange(row.r)), half(oitHalfRange(row.g)), half(oitHalfRange(row.b))), half(row.t)};
 }
