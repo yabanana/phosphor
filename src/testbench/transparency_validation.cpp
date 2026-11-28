@@ -652,6 +652,7 @@ std::span<const std::string_view> TransparencyValidation::litScenarios() { retur
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
 std::span<const std::string_view> TransparencyValidation::litShadowScenarios() { return kLitShadow; }
 std::span<const std::string_view> TransparencyValidation::giRoomScenarios() { return kGiRoom; } // F16 ticket 16
+std::span<const std::string_view> TransparencyValidation::costScenarios() { return {}; } // F16 ticket 45
 std::span<const std::string_view> TransparencyValidation::rasterScenarios() { return kRaster; } // F16 ticket 25b
 
 std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
@@ -944,6 +945,10 @@ TransparencyValidation::WorldRect TransparencyValidation::quadWorldRect(const Tr
     const double ya = double(CameraY) - (double(q.y0) - 360.0) * m, yb = double(CameraY) - (double(q.y1) - 360.0) * m;
     return {{float(0.5 * (xa + xb)), float(0.5 * (ya + yb)), CameraZ - q.distance}, {float(xb - xa), float(ya - yb)}};
 }
+
+TransparencyValidation::WorldRect TransparencyValidation::costQuadRect(i32, i32, i32, i32, float) { return {}; } // F16 ticket 45
+
+std::vector<ParticleRigEmitter> TransparencyValidation::costEmitters(bool) { return {}; } // F16 ticket 45
 
 glm::quat TransparencyValidation::planeRotation(const TransparencyPlane& p) {
     return glm::angleAxis(glm::radians(p.yawDegrees), glm::vec3(0, 1, 0)) * glm::angleAxis(glm::radians(p.pitchDegrees), glm::vec3(1, 0, 0));
