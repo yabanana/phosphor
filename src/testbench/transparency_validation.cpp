@@ -1,5 +1,6 @@
 #include "testbench/transparency_validation.h"
 #include "testbench/particle_validation.h" // F16 ticket 33b: the particles-budget emitter of the particles-cap rig
+#include "testbench/transmissive_shadow_validation.h" // F16 ticket 16: ticket 18a's roomCasters() (the gi-room walls)
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
@@ -32,6 +33,10 @@ constexpr std::array<std::array<float, 3>, 12> kLitHue{{{1.0f, 0.0f, 0.0f}, {1.0
 constexpr std::array<std::string_view, 4> kLitVariants{"lit-features-opaque", "lit-features-alpha1", "lit-textured-opaque", "lit-textured-alpha1"};
 // F16 ticket 15a: the lit-shadow rigs (bases outside the ten, the lit rigs and the variants; mirrored by tools/f16_keys/15a.py).
 constexpr std::array<std::string_view, 3> kLitShadow{"lit-shadow-opaque", "lit-shadow-alpha1", "lit-shadow-half"};
+// F16 ticket 16: the gi-room rigs (bases outside the ten and the lit rigs; mirrored by tools/f16_keys/16.py).
+constexpr std::array<std::string_view, 3> kGiRoom{"gi-room-opaque", "gi-room-alpha1", "gi-room-half"};
+// F16 ticket 16: the library material names of the five walls of roomCasters(), in its order.
+constexpr std::array<const char*, 5> kGiRoomWalls{"gi-room-floor", "gi-room-ceiling", "gi-room-back", "gi-room-left", "gi-room-right"};
 // F16 ticket 25b: the raster-transport rigs (bases outside the ten and the lit rigs; mirrored by tools/f16_keys/25b.py, whose metric
 // tools/f16_raster_compare.py duplicates the pane geometry below).
 constexpr std::array<std::string_view, 4> kRaster{"ras-thin-smooth", "ras-thin-rough", "ras-blended-pane", "ras-budget-pane"};
@@ -138,6 +143,13 @@ std::string_view litStable(std::string_view base) {
 // F16 ticket 15a: the stable view of a lit-shadow rig name, empty when `base` is not one.
 std::string_view litShadowStable(std::string_view base) {
     for (const std::string_view name : kLitShadow)
+        if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 16: the stable view of a gi-room rig name, empty when `base` is not one.
+std::string_view giRoomStable(std::string_view base) {
+    for (const std::string_view name : kGiRoom)
         if (name == base) return name;
     return {};
 }
@@ -257,6 +269,16 @@ Parsed parse(std::string_view scenario) {
         out.base = shadowBase;
         if (slash != std::string_view::npos) {
             if (scenario.substr(slash + 1) == "bg=1" && shadowBase == "lit-shadow-half") out.bg = true;
+            else return out;
+        }
+        out.ok = true;
+        return out;
+    }
+    if (const std::string_view roomBase = giRoomStable(base); !roomBase.empty()) {
+        // F16 ticket 16: the gi-room rigs take `/bg=1` (gi-room-half only) and nothing else.
+        out.base = roomBase;
+        if (slash != std::string_view::npos) {
+            if (scenario.substr(slash + 1) == "bg=1" && roomBase == "gi-room-half") out.bg = true;
             else return out;
         }
         out.ok = true;
@@ -388,6 +410,7 @@ std::string_view stableBase(std::string_view base) {
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
     if (const std::string_view shadow = litShadowStable(base); !shadow.empty()) return shadow; // F16 ticket 15a
+    if (const std::string_view room = giRoomStable(base); !room.empty()) return room; // F16 ticket 16
     if (const std::string_view raster = rasterStable(base); !raster.empty()) return raster; // F16 ticket 25b
     if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
     if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
@@ -601,7 +624,7 @@ std::span<const std::string_view> TransparencyValidation::scenarios() { return k
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
 std::span<const std::string_view> TransparencyValidation::litShadowScenarios() { return kLitShadow; }
-std::span<const std::string_view> TransparencyValidation::giRoomScenarios() { return {}; } // F16 ticket 16 (inert stub)
+std::span<const std::string_view> TransparencyValidation::giRoomScenarios() { return kGiRoom; } // F16 ticket 16
 std::span<const std::string_view> TransparencyValidation::rasterScenarios() { return kRaster; } // F16 ticket 25b
 
 std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
@@ -663,6 +686,11 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.lit      = TransparencyScenarioSpec::Lit::Shadow;
         s.litBlend = p.base != "lit-shadow-opaque";
         s.litAlpha = p.base == "lit-shadow-half" ? 0.5f : 1.0f;
+    }
+    if (!giRoomStable(p.base).empty()) { // F16 ticket 16
+        s.lit      = TransparencyScenarioSpec::Lit::GiRoom;
+        s.litBlend = p.base != "gi-room-opaque";
+        s.litAlpha = p.base == "gi-room-half" ? 0.5f : 1.0f;
     }
     if (!rasterStable(p.base).empty()) { // F16 ticket 25b
         s.raster      = stableBase(p.base);
@@ -1126,6 +1154,49 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                      LitShadowSunIntensity, 10.0f, 0.0f, 0.7854f);
             return;
         }
+        if (s.lit == TransparencyScenarioSpec::Lit::GiRoom) {
+            // F16 ticket 16: ticket 18a's room (five opaque walls), three patches (blended unless gi-room-opaque; none with /bg=1), the sun.
+            auto roomPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
+                const EntityID e = ecs.createEntity();
+                TransformComponent transform;
+                transform.position = position;
+                transform.rotation = rotation;
+                transform.scale = scale;
+                transform.updateMatrix();
+                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                MeshInstanceComponent mi;
+                mi.meshHandle = mesh;
+                mi.materialIndex = material;
+                mi.setVisible(true);
+                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+                mi.setStatic(true);
+                ecs.addComponent(e, MeshInstanceComponent(mi));
+                into.push_back(e);
+            };
+            const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
+            const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+            const std::vector<ShadowCaster> walls = TransmissiveShadowValidation::roomCasters();
+            std::array<u32, 5> wallMaterials{};
+            for (size_t i = 0; i < kGiRoomWalls.size(); ++i) wallMaterials[i] = addLitMaterial(scene, kGiRoomWalls[i], walls[i].opaqueBase, 1.0f, 0.0f, 1.0f, false);
+            for (size_t i = 0; i < kGiRoomWalls.size(); ++i) roomPlaced(cube, walls[i].glass.center, identity, walls[i].glass.scale, wallMaterials[i], lit_);
+            const u32 patchMaterial = addLitMaterial(scene, "gi-room-patch", glm::vec3(GiRoomPatchAlbedo), s.litAlpha, 0.0f, 1.0f, s.litBlend);
+            if (!s.bg) {
+                // The quad's +Z normal goes to n, its edges along (cos phi, sin phi, 0) and +Z.
+                const std::array<glm::vec3, 3> normals{glm::vec3(0.0f, -1.0f, 0.0f), glm::normalize(glm::vec3(-0.6f, -0.8f, 0.0f)),
+                                                       glm::normalize(glm::vec3(0.6f, -0.8f, 0.0f))};
+                const std::array<float, 3> xs{0.0f, -GiRoomPatchSpacing, GiRoomPatchSpacing};
+                for (size_t i = 0; i < normals.size(); ++i) {
+                    const glm::vec3 n = normals[i];
+                    const glm::quat rotation = glm::angleAxis(std::atan2(n.x, -n.y), glm::vec3(0.0f, 0.0f, 1.0f)) *
+                                               glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+                    roomPlaced(mesh_, {xs[i], GiRoomPatchY, 0.0f}, rotation, {GiRoomPatchSide, GiRoomPatchSide, 1.0f}, patchMaterial,
+                               s.litBlend ? blended_ : lit_);
+                }
+            }
+            litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(0.0f, 0.35f, 0.94f))), glm::vec3(1.0f),
+                     GiRoomSunIntensity, 10.0f, 0.0f, 0.7854f);
+            return;
+        }
         if (s.lit == TransparencyScenarioSpec::Lit::Grid) {
             if (!s.bg) {
                 const MeshData sphereMesh = ProceduralMeshes::generateSphere(MaterialValidation::SphereRadius, MaterialValidation::SphereSlices,
@@ -1394,6 +1465,8 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
     if (!spec(scenario_).activation.empty()) return {{0.0f, ActivationCameraY, ActivationCameraZ}, {0.0f, ActivationCameraY, 0.0f}, ActivationCameraZ, false}; // F16 ticket 22
     if (spec(scenario_).lit == TransparencyScenarioSpec::Lit::Shadow)
         return {{0.0f, LitShadowCameraY, LitShadowCameraZ}, {0.0f, LitShadowPaneY, 0.0f}, LitShadowCameraDistance, false}; // F16 ticket 15a
+    if (spec(scenario_).lit == TransparencyScenarioSpec::Lit::GiRoom)
+        return {{0.0f, GiRoomCameraY, GiRoomCameraZ}, {0.0f, GiRoomTargetY, 0.0f}, GiRoomCameraDistance, false}; // F16 ticket 16
     if (const TransparencyScenarioSpec::Lit lit = spec(scenario_).lit; lit != TransparencyScenarioSpec::Lit::None) { // F16 ticket 14a
         if (lit == TransparencyScenarioSpec::Lit::Grid) return {{0.0f, LitGridCameraY, LitGridCameraZ}, {0.0f, LitGridCameraY, 0.0f}, LitGridCameraZ, false};
         return {{0.0f, LitPaneY, LitPaneCameraZ}, {0.0f, LitPaneY, 0.0f}, LitPaneCameraZ, false};

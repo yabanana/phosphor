@@ -1997,8 +1997,15 @@ TEST_CASE("F16 16b R4: the launcher accepts the frozen capture options and refus
         args.emplace_back("gi-normal");
         for (size_t i = 0; i + 1 < args.size(); ++i)
             if (args[i] == "--gi") args[i + 1] = "off";
+        // With --gi off, "--gi-grid" is refused first ("GI volume controls require --gi", launch_options.cpp:1413): drop it so the
+        // corrupt option's own refusal (launch_options_f16.cpp:234) is the one under test.
         error.clear();
         CHECK_FALSE(parse(args, error));
-        CHECK(error.find("requires --gi") != std::string::npos);
+        CHECK(error.find("GI volume controls require --gi") != std::string::npos);
+        for (size_t i = 0; i + 1 < args.size(); ++i)
+            if (args[i] == "--gi-grid") args.erase(args.begin() + static_cast<std::ptrdiff_t>(i), args.begin() + static_cast<std::ptrdiff_t>(i) + 2);
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("--debug-transparency-corrupt gi-normal requires --gi") != std::string::npos);
     }
 }

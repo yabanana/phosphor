@@ -85,8 +85,46 @@ def _load(ref, folder, name, others):
 
 
 def lit3_pair(context, name, spec, folder):
-    """LIT-3 (stub of brief 16b step 1)."""
-    return {"pass": False, "reason": "stub", "controls": {}}
+    """LIT-3: the blended alpha-1 patches against the opaque patches (reference) on the roi of each patch P1, P2, P3; the `gi-normal`
+    control capture (the lookup along -N instead of N, tools/f16_keys/04.py's `gi-normal`, src/core/launch_options_f16.cpp) must exceed
+    the gate on P1; the opaque capture with seed 2 against the one with seed 1 must be below a third of the gate on every patch (the
+    seed reaches the sun-cone sample of the DDGI probe hits: shaders/gi_common.h:190-192, shaders/ddgi.metal:44)."""
+    np, ref, compare = _tools()
+    folder = pathlib.Path(folder)
+    try:
+        needs = list(spec["needs"])
+        images, problem = _load(ref, folder, name, needs)
+        if problem:
+            return _finish(folder, problem)
+        reference, seed2, candidate, control = (images[need] for need in needs)
+        if not (reference.shape == seed2.shape == candidate.shape == control.shape):
+            raise ValueError(f"lit3-pair: the captures differ in size ({reference.shape}, {seed2.shape}, {candidate.shape}, {control.shape})")
+        height, width = reference.shape[:2]
+        thresholds = ref.load_thresholds()
+        patches = compare.gi_room_patches(width, height)
+        g = thresholds["gates"][spec["threshold"]]
+        n = compare.lit3(seed2, reference, patches, thresholds)
+        noisy = any(p["mean"] > g["mean"] / 3 for p in n["patches"].values())
+        m = compare.lit3(candidate, reference, patches, thresholds)
+        passed = (not m["void"]) and (not noisy) and all(p["mean"] <= g["mean"] for p in m["patches"].values())
+        c = compare.lit3(control, reference, patches, thresholds)
+        result = {"pass": bool(passed), **m, "noise": {"means": {k: p["mean"] for k, p in n["patches"].items()}, "noisy": bool(noisy)},
+                  "controls": {"gi-normal": {"fails_gate": bool(c["patches"]["P1"]["mean"] > g["mean"]),
+                                             "means": {k: p["mean"] for k, p in c["patches"].items()}}}}
+        if not passed:
+            means = ", ".join(f"{k} {p['mean']:.6f}" for k, p in m["patches"].items())
+            reason = f"LIT-3: patch means {means} (gate {g['mean']})"
+            voids = [k for k, p in m["patches"].items() if p["void"]]
+            if voids:
+                reason += f"; void patch {', '.join(voids)} (kept fraction below the minimum)"
+            if noisy:
+                noise = ", ".join(f"{k} {v:.6f}" for k, v in result["noise"]["means"].items())
+                reason += (f"; the opaque reference is noisy (seeds 1 / 2: {noise}, limit a third of the gate): "
+                           f"raise --frames or --gi-rays")
+            result["reason"] = reason
+        return _finish(folder, result)
+    except Exception as error:  # noqa: BLE001 - any failure after the argument checks is an invalid run
+        raise RuntimeError(f"lit3-pair: invalid run: {type(error).__name__}: {error}") from error
 
 
 KINDS = {"lit3-pair": lit3_pair}
