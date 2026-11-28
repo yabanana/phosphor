@@ -254,3 +254,7 @@ with its own export).
 ## Round 4 changes (planner, targeted review)
 
 - Round 4 m3: the clip ROIs are fixed rectangles for the whole clip (the metric accepts rectangles only, `tools/temporal_light_metrics.py:69-77`), computed by the plan step as the intersection of the emitter's projected bounds over the clip.
+
+## Orchestrator note (2026-11-28)
+
+`--volume-oracle` takes an output DIRECTORY, not a file (`src/core/launch_options.cpp:728`; `src/platform/metal/volume_diagnostics.cpp:142-143` creates it and writes `frame-%06d-view-%u.json` inside, one per `--debug-lighting` interval). The `oracle.json` form in this ticket is wrong; the brief reads `<folder>/oracle/frame-<F>-view-0.json` as 17b does (review of 17b, finding 1).
