@@ -179,3 +179,7 @@ depth), N2, N10, A11, N17 (01a/01b, 04).
 - OIT review m15 (input to 19): the path matrix records why `--debug-lighting 1` is part of the rig (launcher rule `:1341-1342`); 19
   judges the self-check lines of the OVF-1 pair.
 - Directive S13: Blocks line regenerated (45, 46 added).
+
+## Orchestrator note (2026-11-28, F4 (ii) coupling)
+
+If the pre-fixed fallback (5') applies 26's F4 (ii), the same commit also sets `OVERFLOW_MODEL = "scalar"` in `tools/f16_keys/26.py` (ticket 26a1's runner switch for its `@overflow` keys), when 26a1 is merged.
