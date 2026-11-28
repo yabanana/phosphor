@@ -1389,12 +1389,133 @@ def run_mode(args, family, started, summary_path):
     return finish(args, family, columns, judged, summary_path, started)
 
 
+PAGE_COLUMNS = ("c0", "c1", "c2", "c3", "c4", "a9-c0", "a9-c1", "a9-c2")
+
+
+def load_summaries(out):
+    found = {}
+    for family in ("native", "apple9", "validate"):
+        path = pathlib.Path(out) / f"summary-{family}.json"
+        if path.is_file():
+            found[family] = json.loads(path.read_text())
+    return found
+
+
+def per_model_status(summaries, family, gate, model):
+    for entry in summaries.get(family, {}).get("gates", []):
+        if entry["id"] == gate:
+            return entry["models"].get(model)
+    return None
+
+
+def matrix_cell(summaries, column, model):
+    """One cell of the addendum table: identical / differs / the C1-BLEND (A9-C1-BLEND) status / rendered / -."""
+    def identity(family, gate):
+        status = per_model_status(summaries, family, gate, model)
+        return "-" if status is None else ("identical" if status == "PASS" else "differs")
+
+    def rendered(folder):
+        records = summaries.get("native", {}).get("captures", [])
+        return "rendered" if any(r["folder"] == folder and r["model"] == model and r["process"] == "ok" for r in records) else "-"
+    if column == "C0":
+        return identity("native", "C0-IDENTITY")
+    if column == "C1":
+        return per_model_status(summaries, "native", "C1-BLEND", model) or identity("native", "C1-UNCHANGED")
+    if column == "A9":
+        return per_model_status(summaries, "apple9", "A9-C1-BLEND", model) or identity("apple9", "A9-C0")
+    return rendered(column.lower())
+
+
+def modelled(summaries):
+    named = {r["model"] for summary in summaries.values() for r in summary.get("captures", [])}
+    return [m for m in corpus.MODELS if m in named] or list(corpus.MODELS)
+
+
 def page_mode(args):
-    raise CorpusError("--page is not written yet")
+    summaries = load_summaries(args.out)
+    notes = json.loads(args.notes.read_text()) if args.notes.is_file() else {}
+    manifest = json.loads((REPO / "tools" / "khronos_corpus.json").read_text())
+    images = args.page / "img"
+    images.mkdir(parents=True, exist_ok=True)
+    esc = html.escape
+    sections = []
+    for model in corpus.MODELS:
+        shown = [(folder, args.out / folder / model / "engine.png") for folder in PAGE_COLUMNS if (args.out / folder / model / "engine.png").is_file()]
+        if not shown:
+            continue
+        figures = []
+        for folder, source in shown:
+            target = f"img/{model}-{folder}.png"
+            shutil.copyfile(source, args.page / target)
+            figures.append(f'<figure><img src="{esc(target)}" alt="{esc(model)} {esc(COLUMN_LABELS[folder])}"><figcaption>{esc(COLUMN_LABELS[folder])}</figcaption></figure>')
+        screenshot = page.khronos_screenshot(args.corpus, model, notes)
+        if screenshot:
+            target = f"img/{model}-khronos{screenshot.suffix}"
+            shutil.copyfile(screenshot, args.page / target)
+            figures.append(f'<figure><img src="{esc(target)}" alt="Khronos screenshot of {esc(model)}"><figcaption>Khronos screenshot (qualitative; made with '
+                           f"image-based lighting). {esc(page.licence_line(manifest, model))}, glTF-Sample-Assets {esc(manifest['commit'][:7])}.</figcaption></figure>")
+        gates = [f"{entry['id']}: {entry['models'][model]}" for summary in summaries.values() for entry in summary.get("gates", [])
+                 if model in entry["models"]]
+        note = notes.get(model, {})
+        lists = "".join(f"<h4>{title}</h4><ul>{''.join(f'<li>{esc(x)}</li>' for x in note[key])}</ul>"
+                        for title, key in (("Renders correctly", "renders"), ("Named approximations", "approximations")) if note.get(key))
+        if note.get("defects"):
+            lists += "<h4>Defects</h4><ul>" + "".join(f"<li><b>{esc(d['id'])}</b> [{esc(d['status'])}] {esc(d['summary'])}</li>" for d in note["defects"]) + "</ul>"
+        sections.append(f'<section id="{esc(model)}"><h3>{esc(model)}</h3><div class="pair">{"".join(figures)}</div>'
+                        f"<ul class=\"facts\">{''.join(f'<li>GATE {esc(g)}</li>' for g in gates)}</ul>{lists}</section>")
+    deviations = "".join(f"<li><b>{esc(title)}.</b> {esc(text)}</li>" for title, text in page.DEVIATIONS)
+    document = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phosphor F16 corpus matrix</title>
+<style>
+:root {{ --bg:#fff; --fg:#1b1f23; --muted:#57606a; --card:#f6f8fa; --warn:#fff8c5; --line:#d0d7de; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --card:#161b22; --warn:#3a2f00; --line:#30363d; }} }}
+body {{ background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; margin:0 auto; max-width:1180px; padding:0 16px 48px; }}
+.banner {{ background:var(--warn); border:1px solid var(--line); padding:12px 16px; border-radius:8px; }}
+section {{ background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 16px 12px; margin:20px 0; }}
+.pair {{ display:flex; gap:12px; flex-wrap:wrap; }} figure {{ margin:0; flex:1 1 300px; }} img {{ width:100%; height:auto; display:block; border:1px solid var(--line); }}
+figcaption {{ color:var(--muted); font-size:13px; }}
+</style></head><body>
+<h1>Phosphor F16 corpus matrix</h1>
+<div class="banner"><b>Read this first.</b> {esc(page.DISCLAIMER)}</div>
+<h2>Sample Renderer deviations that explain differences</h2><ul>{deviations}</ul>
+{''.join(sections)}
+<p><small>Third-party images are shown for qualitative comparison only, under each model's licence. This page is generated under build/ and is not part of the repository.</small></p>
+</body></html>"""
+    (args.page / "index.html").write_text(document)
+    print(f"page: {args.page / 'index.html'}")
+    return EXIT_PASS
 
 
 def report_mode(args):
-    raise CorpusError("--report-md is not written yet")
+    summaries = load_summaries(args.out)
+    notes = json.loads(args.notes.read_text()) if args.notes.is_file() else {}
+    first = summaries.get("native") or next(iter(summaries.values()), {})
+    lines = ["## F16 addendum (ticket 43): transparency and the transport matrix", "",
+             f"Binary sha256 `{first.get('binary_sha256')}`, base binary sha256 `{first.get('base_binary_sha256')}`, corpus commit `{first.get('corpus_commit')}`.", ""]
+    for family, summary in summaries.items():
+        lines += [f"### {family}", ""]
+        lines += [f"GATE {entry['id']} {entry['status']} {entry['detail']}".rstrip() for entry in summary.get("gates", [])]
+        lines += [f"CONTROL {entry['name']} {entry['status']} {entry['detail']}" for entry in summary.get("controls", [])]
+        lines += [f"VERDICT {summary.get('verdict')} (exit {summary.get('exit')})", ""]
+    lines += ["| Model | C0 | C1 | C2 | C3 | C4 | A9 |", "|---|---|---|---|---|---|---|"]
+    for model in modelled(summaries):
+        lines.append(f"| {model} | " + " | ".join(matrix_cell(summaries, column, model) for column in ("C0", "C1", "C2", "C3", "C4", "A9")) + " |")
+    lines += ["", "### Approximations of the four BLEND models", ""]
+    for model in BLEND_MODELS:
+        lines += [f"- {model}: {text}" for text in notes.get(model, {}).get("approximations", [])]
+    attribution = pathlib.Path(args.out) / "attribution-native.json"
+    if attribution.is_file():
+        lines += ["", "### Attributed regions", ""]
+        for entry in json.loads(attribution.read_text()):
+            lines += [f"- {entry['model']} component {n}: {c['pixels']} pixels, bbox {c['bbox']}, cause {c['cause']}" for n, c in enumerate(entry["components"])]
+    if "validate" in summaries:
+        lines += ["", "### Validation", ""]
+        lines += [f"- {entry['id']}: {entry['status']} {entry['detail']}".rstrip() for entry in summaries["validate"].get("gates", [])]
+    pathlib.Path(args.report_md).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(args.report_md).write_text("\n".join(lines) + "\n")
+    print(f"report: {args.report_md}")
+    return EXIT_PASS
 
 
 def build_parser():
