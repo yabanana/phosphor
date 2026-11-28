@@ -184,6 +184,12 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return !skip || control || fallbackServed;
 }
 
+/// F16 ticket 26 (red stub): inert.
+[[nodiscard]] inline bool transparencyNeedsPyramid(u32 listBits) {
+    (void)listBits;
+    return false; // F16 ticket 26 (red stub)
+}
+
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).  F16 ticket 14a:
 /// the lit draw pipelines depend on the scene's feature union and the frame's list bits and are requested per (union, bits) by
 /// TransparencyPasses::requestLit; 09a's three carry no list bits.
@@ -252,6 +258,7 @@ struct TransparencyFrameParams {
     bool  sunCsm = false;                      // TRANSPARENCY_PARAM_SUN_CSM in transparencyLitParams
     // F16 ticket 16: the lit fragments' DDGI lookup (TransparencyPasses::giLookup(): a GI module exists).
     bool  gi = false;                          // TRANSPARENCY_PARAM_GI in transparencyLitParams
+    u32   pyramidLevels = 0;                   // F16 ticket 26 (red stub): declared, not copied
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -482,6 +489,7 @@ struct TransparencyDrawRefs {
     rg::ExecuteFn  lagCopy;
     /// F16 ticket 16: the lit fragments' DDGI lookup (TransparencyGiRefs), read at StageFragment; invalid refs declare nothing.
     TransparencyGiRefs gi;
+    rg::TextureRef pyramid; // F16 ticket 26 (red stub): declared, not read
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),

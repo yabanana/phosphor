@@ -1,0 +1,735 @@
+// F16 ticket 26: the raster transport of thin-walled glass, engine side (brief .scratch/f16/briefs/26.md).  Thirteen cases, no GPU:
+//   M1-M4  the shared arithmetic (src/renderer/raster_transport_math.h): the level-of-detail table of ticket 25's S2, the luminance weights
+//          and the coverage rule, the row over the opaque image against ticket 25's S11 closed form, two stacked tinted rows;
+//   S1, S2 the serving rule's pyramid term and the parameter word's pyramidLevels (offset 112);
+//   G1     the "Transparency" pass reads the opaque colour pyramid at the Fragment stage behind a Dispatch -> Fragment barrier;
+//   P1-P6  the source scans: the two blocks of shaders/material_shading.h, the module define and the header's #error, the row call of every
+//          lit body, the raster row and the pyramid sample, the host statements (serving rule, gate term, read, binding) and the lanes.
+// Every expected value is typed from ticket 25 / decision 07 / brief 26, never produced by the code under test.
+#include <doctest/doctest.h>
+
+#include "pipeline/pipeline_desc.h"
+#include "renderer/gpu_types.h"
+#include "renderer/oit_composite_math.h"
+#include "renderer/opaque_pyramid_rules.h"
+#include "renderer/raster_transport_math.h"
+#include "renderer/transmission_route.h"
+#include "renderer/transparency_pass_rules.h"
+#include "rendergraph/render_graph.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace phosphor;
+
+namespace {
+
+// --- source scan helpers (verbatim copies of tests/test_transparency_lit_rt.cpp) -------------------------------------------------------
+std::string readFile(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+std::string stripNonCode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool lineStart = true;
+    size_t i = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+            lineStart = false;
+            if (c == '#') {
+                while (i < s.size() && s[i] != '\n') {
+                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
+                    ++i;
+                }
+                continue;
+            }
+        }
+        if (c == '\n') {
+            out += c;
+            lineStart = true;
+            ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
+                if (s[i] == '\n') out += '\n';
+                ++i;
+            }
+            i += 2;
+            out += ' ';
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            while (i < s.size() && s[i] != c) {
+                if (s[i] == '\\') ++i;
+                ++i;
+            }
+            ++i;
+            out += ' ';
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
+size_t matching(const std::string& s, size_t open) {
+    const char o = s[open];
+    const char c = o == '(' ? ')' : '}';
+    int depth = 0;
+    for (size_t i = open; i < s.size(); ++i) {
+        if (s[i] == o) ++depth;
+        if (s[i] == c && --depth == 0) return i;
+    }
+    return std::string::npos;
+}
+
+bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+std::vector<std::string> identifiers(const std::string& code) {
+    std::vector<std::string> ids;
+    std::string current;
+    for (const char c : code) {
+        if (isIdentChar(c)) {
+            current += c;
+        } else if (!current.empty()) {
+            ids.push_back(current);
+            current.clear();
+        }
+    }
+    if (!current.empty()) ids.push_back(current);
+    return ids;
+}
+
+size_t countOf(const std::string& text, const std::string& needle) {
+    size_t n = 0;
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
+    return n;
+}
+
+size_t countIdent(const std::string& code, const std::string& name) {
+    const std::vector<std::string> ids = identifiers(code);
+    return static_cast<size_t>(std::count(ids.begin(), ids.end(), name));
+}
+
+std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
+    const size_t at = text.find(from);
+    if (at == std::string::npos) return text;
+    return text.substr(0, at) + to + text.substr(at + from.size());
+}
+
+std::string trimmed(const std::string& line) {
+    const size_t first = line.find_first_not_of(" \t\r");
+    if (first == std::string::npos) return {};
+    const size_t last = line.find_last_not_of(" \t\r");
+    return line.substr(first, last - first + 1);
+}
+
+std::vector<std::string> directiveLines(const std::string& text, bool withUsing) {
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::string t = trimmed(line);
+        if (t.empty()) continue;
+        if (t[0] == '#' || (withUsing && t.rfind("using namespace", 0) == 0)) lines.push_back(t);
+    }
+    return lines;
+}
+
+std::string repoText(const char* relative) { return readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / relative); }
+
+std::string noWs(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (const char c : s) {
+        if (std::isspace(static_cast<unsigned char>(c)) == 0) out += c;
+    }
+    return out;
+}
+
+std::string codeOf(const char* relative) { return noWs(stripNonCode(repoText(relative))); }
+
+std::string bodyAfter(const std::string& code, const std::string& head) {
+    const size_t at = code.find(head);
+    if (at == std::string::npos) return {};
+    const size_t open  = at + head.size() - 1;
+    const size_t close = matching(code, open);
+    if (close == std::string::npos) return {};
+    return code.substr(open + 1, close - open - 1);
+}
+
+bool inOrderOnce(const std::string& hay, const std::vector<std::string>& needles) {
+    size_t previous = 0;
+    for (const std::string& n : needles) {
+        if (countOf(hay, n) != 1) return false;
+        const size_t at = hay.find(n);
+        if (at < previous) return false;
+        previous = at + n.size();
+    }
+    return true;
+}
+
+bool eachOnce(const std::string& hay, const std::vector<std::string>& needles) {
+    for (const std::string& n : needles) {
+        if (countOf(hay, n) != 1) return false;
+    }
+    return true;
+}
+
+std::string damage(const std::string& code, const std::string& from, const std::string& to) {
+    REQUIRE(countOf(code, from) == 1);
+    return replaceOnce(code, from, to);
+}
+
+// --- graph helpers (15a's R3 pattern) -------------------------------------------------------------------------------------------------
+struct StateUnderTest : TransparencyPassState {
+    using TransparencyPassState::update;
+};
+
+TransparencyFrameFacts presentFacts() {
+    TransparencyFrameFacts f;
+    f.effective        = true;
+    f.blendedInstances = 1;
+    f.listRuns         = true;
+    f.pipelinesFinal   = true;
+    return f;
+}
+
+int passIndex(const rg::RenderGraph& g, const std::string& name) {
+    for (size_t i = 0; i < g.passes().size(); ++i)
+        if (g.passes()[i].name == name) return static_cast<int>(i);
+    return -1;
+}
+
+// The reads of the Transparency pass on `resource` whose stages are exactly `stages`.
+u32 readsAt(const rg::PassNode& pass, u32 resource, rg::Stages stages) {
+    u32 n = 0;
+    for (const rg::Access& a : pass.reads)
+        if (a.resource == resource && a.usage == rg::Usage::ShaderRead && a.stages == stages) ++n;
+    return n;
+}
+
+} // namespace
+
+// ===== M: the shared arithmetic ===================================================================================================
+
+TEST_CASE("F16 26 M1: rasterTransportLod equals ticket 25's S2 table (W0 = 1280, 11 levels)") {
+    CHECK(rasterTransportLod(0.04f, 1.5f, 1280u, 11u) == 0.0f);
+    CHECK(std::fabs(rasterTransportLod(0.2f, 1.5f, 1280u, 11u) - 1.7203f) <= 5e-5f);
+    CHECK(std::fabs(rasterTransportLod(0.5f, 1.5f, 1280u, 11u) - 4.9459f) <= 5e-5f);
+    CHECK(std::fabs(rasterTransportLod(0.5f, 1.33f, 1280u, 11u) - 3.2643f) <= 5e-5f);
+    CHECK(rasterTransportLod(1.0f, 1.5f, 1280u, 11u) == 10.0f); // the clamp
+    // Controls (code under test): the clamp follows `levels`, ior 1 does not blur, no pyramid means no blur.
+    CHECK(rasterTransportLod(0.5f, 1.5f, 1280u, 4u) == 3.0f);
+    CHECK(rasterTransportLod(0.5f, 1.0f, 1280u, 11u) == 0.0f);
+    CHECK(rasterTransportLod(0.5f, 1.5f, 1280u, 0u) == 0.0f);
+}
+
+TEST_CASE("F16 26 M2: the luminance weights and the coverage rule") {
+    CHECK(rasterTransportLuminance(RasterTransportRgb{1.0f, 0.0f, 0.0f}) == 0.2126f);
+    CHECK(rasterTransportLuminance(RasterTransportRgb{0.0f, 1.0f, 0.0f}) == 0.7152f);
+    CHECK(rasterTransportLuminance(RasterTransportRgb{0.0f, 0.0f, 1.0f}) == 0.0722f);
+    CHECK(rasterTransportCoverage(0.5f, MATERIAL_FLAG_BLEND) == 0.5f);
+    CHECK(rasterTransportCoverage(1.7f, MATERIAL_FLAG_BLEND) == 1.0f);
+    CHECK(rasterTransportCoverage(-0.2f, MATERIAL_FLAG_BLEND) == 0.0f);
+    CHECK(rasterTransportCoverage(0.5f, 0u) == 1.0f);
+    CHECK(rasterTransportCoverage(0.5f, MATERIAL_FLAG_DOUBLE_SIDED) == 1.0f);
+}
+
+TEST_CASE("F16 26 M3: the row over the opaque image is ticket 25's S11 closed form for a = 1, 0.5, 0") {
+    const RasterTransportRgb h{0.8f, 1.2f, 2.0f};
+    const RasterTransportRgb c{0.05f, 0.04f, 0.03f};
+    const RasterTransportRgb t{0.54f, 0.33f, 0.15f};
+    const RasterTransportRgb bgR{1.1f, 0.9f, 1.6f};
+    const RasterTransportRow r1 = rasterTransportRow(c, t, bgR, h, 1.0f);
+    CHECK(std::fabs(oitCompositeChannel(h.r, r1.t, r1.r) - 0.644f) <= 1e-6f);
+    CHECK(std::fabs(oitCompositeChannel(h.g, r1.t, r1.g) - 0.337f) <= 1e-6f);
+    CHECK(std::fabs(oitCompositeChannel(h.b, r1.t, r1.b) - 0.27f) <= 1e-6f);
+    CHECK(std::fabs(r1.t - 0.36165f) <= 1e-6f);
+    const RasterTransportRow rHalf = rasterTransportRow(c, t, bgR, h, 0.5f);
+    CHECK(std::fabs(oitCompositeChannel(h.r, rHalf.t, rHalf.r) - 0.722f) <= 1e-6f);
+    CHECK(std::fabs(oitCompositeChannel(h.g, rHalf.t, rHalf.g) - 0.7685f) <= 1e-6f);
+    CHECK(std::fabs(oitCompositeChannel(h.b, rHalf.t, rHalf.b) - 1.135f) <= 1e-6f);
+    const RasterTransportRow r0 = rasterTransportRow(c, t, bgR, h, 0.0f);
+    CHECK(oitCompositeChannel(h.r, r0.t, r0.r) == 0.8f);
+    CHECK(oitCompositeChannel(h.g, r0.t, r0.g) == 1.2f);
+    CHECK(oitCompositeChannel(h.b, r0.t, r0.b) == 2.0f);
+    // The levels-0 row of review F4 (i): bg0 = bgR = 0, the untinted, unblurred scalar row.
+    const RasterTransportRgb zero{0.0f, 0.0f, 0.0f};
+    const RasterTransportRow s1 = rasterTransportRow(c, t, zero, zero, 1.0f);
+    CHECK(s1.r == 0.05f);
+    CHECK(s1.g == 0.04f);
+    CHECK(s1.b == 0.03f);
+    CHECK(std::fabs(s1.t - 0.36165f) <= 1e-6f);
+    const RasterTransportRow sHalf = rasterTransportRow(c, t, zero, zero, 0.5f);
+    CHECK(sHalf.r == 0.025f);
+    CHECK(sHalf.g == 0.02f);
+    CHECK(sHalf.b == 0.015f);
+    CHECK(std::fabs(sHalf.t - 0.680825f) <= 1e-6f);
+    // Controls (code under test): coverage ignored (the a = 1 row stands for the a = 0.5 pixel), and a wrong bg0 (twice the image).
+    CHECK(std::fabs(oitCompositeChannel(h.r, r1.t, r1.r) - 0.722f) > 0.01f);
+    const RasterTransportRgb twice{1.6f, 2.4f, 4.0f};
+    const RasterTransportRow wrong = rasterTransportRow(c, t, bgR, twice, 1.0f);
+    CHECK(std::fabs(oitCompositeChannel(h.r, wrong.t, wrong.r) - 0.644f) > 0.01f);
+}
+
+TEST_CASE("F16 26 M4: two stacked tinted rows go negative before the composite clamp (ras-thin-overlap's declared approximation)") {
+    const RasterTransportRgb h{0.0f, 0.0f, 4.0f};
+    const RasterTransportRgb c{0.0f, 0.0f, 0.0f};
+    const RasterTransportRgb t{0.9f, 0.1f, 0.05f};
+    const RasterTransportRow f   = rasterTransportRow(c, t, h, h, 1.0f);
+    const OitAccum           one = oitResolveStep(oitResolveBegin(), f.r, f.g, f.b, f.t);
+    CHECK(std::fabs(oitCompositeChannel(4.0f, one.t, one.b) - 0.2f) <= 1e-6f);
+    const OitAccum two = oitResolveStep(one, f.r, f.g, f.b, f.t);
+    CHECK(4.0f * two.t + two.b < -0.5f);
+    CHECK(oitCompositeChannel(4.0f, two.t, two.b) == 0.0f);
+}
+
+// ===== S: the serving rule's term and the parameter word ==========================================================================
+
+namespace {
+
+// The bits of the function constant 28 of a descriptor (the list can hold other constants before or after it).
+u32 constant28(const pipe::PipelineDesc& d) {
+    for (u32 i = 0; i < d.constantCount; ++i)
+        if (d.constants[i].index == 28) return d.constants[i].bits;
+    return 0xFFFFFFFFu;
+}
+
+} // namespace
+
+TEST_CASE("F16 26 S1: the pyramid term of the serving rule and of the gate") {
+    CHECK_FALSE(transparencyNeedsPyramid(0u));
+    CHECK_FALSE(transparencyNeedsPyramid(1u)); // TRANSPARENCY_BLEND
+    CHECK(transparencyNeedsPyramid(3u));
+    CHECK(transparencyNeedsPyramid(7u));
+    CHECK(transparencyNeedsPyramid(transparencyListBits(true, 1u, false))); // 3
+    CHECK(transparencyNeedsPyramid(transparencyListBits(true, 1u, true)));  // 7
+    CHECK_FALSE(transparencyNeedsPyramid(transparencyListBits(true, 0u, true))); // 1
+    // Control: the descriptors that sample the pyramid carry the bit.
+    const u32 bits28Routed = constant28(transparencyLitMeshDesc(0u, 3u));
+    const u32 bits28Plain  = constant28(transparencyLitMeshDesc(0u, 1u));
+    CHECK(bits28Routed == 11u);
+    CHECK(bits28Plain == 9u);
+    CHECK(transparencyNeedsPyramid(bits28Routed & ~TRANSPARENCY_FRAGMENT));
+    CHECK_FALSE(transparencyNeedsPyramid(bits28Plain & ~TRANSPARENCY_FRAGMENT));
+}
+
+TEST_CASE("F16 26 S2: the parameter word carries pyramidLevels at offset 112") {
+    TransparencyFrameParams f;
+    f.width         = 1920;
+    f.height        = 1080;
+    f.regionWidth   = 1280;
+    f.regionHeight  = 720;
+    f.pyramidLevels = 11;
+    GPUTransparencyParams e{};
+    e.width         = 1920;
+    e.height        = 1080;
+    e.regionWidth   = 1280;
+    e.regionHeight  = 720;
+    e.rows          = 4;
+    e.sunIndex      = 0xFFFFFFFFu;
+    e.pyramidLevels = 11u;
+    const GPUTransparencyParams p = transparencyParams(f);
+    CHECK(std::memcmp(&p, &e, sizeof p) == 0);
+    u32 word = 0;
+    std::memcpy(&word, reinterpret_cast<const unsigned char*>(&p) + 112, sizeof word);
+    CHECK(word == 11u);
+    // Control (code under test): without the level count the word carries 0 at 112 and differs from the expected word.
+    f.pyramidLevels = 0;
+    const GPUTransparencyParams q = transparencyParams(f);
+    u32 zeroWord                  = 1;
+    std::memcpy(&zeroWord, reinterpret_cast<const unsigned char*>(&q) + 112, sizeof zeroWord);
+    CHECK(zeroWord == 0u);
+    CHECK(std::memcmp(&q, &e, sizeof e) != 0);
+}
+
+// ===== G: the graph ===============================================================================================================
+
+namespace {
+
+struct PyramidUnderTest : OpaquePyramidState {
+    using OpaquePyramidState::update;
+};
+
+// The stand-in frame of G1: the opaque raster pass (depth, IDs), a compute pass that creates the HDR, the pyramid pass, the Transparency
+// passes (with or without the pyramid read) and a post pass.
+rg::TextureRef buildPyramidGraph(rg::RenderGraph& g, const TransparencyPassState& state, bool readPyramid) {
+    rg::TextureRef depth;
+    rg::TextureRef hdr;
+    g.addPass("Visibility opaque A", rg::PassType::Raster, [&](rg::PassBuilder& b) {
+        depth = b.createTexture("Depth", {rg::Format::Depth32Float, 1280, 720});
+        depth = b.writeDepth(depth, rg::LoadIntent::Clear, rg::ClearValue{});
+        (void)b.writeColor(b.createTexture("Visibility IDs", {rg::Format::R32Uint, 1280, 720}), 0, rg::LoadIntent::Clear, rg::ClearValue{});
+    }, {});
+    g.addPass("fog", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        b.read(depth, rg::Usage::ShaderRead, rg::StageDispatch);
+        hdr = b.write(b.createTexture("HDR", {rg::Format::RGBA32Float, 1280, 720}), rg::Usage::ShaderWrite, rg::StageDispatch);
+    }, {});
+    PyramidUnderTest pyramidState;
+    pyramidState.update(true, true, 1280u, 720u);
+    const rg::TextureRef pyramid = addOpaquePyramidPass(g, pyramidState, hdr, {});
+    TransparencyDrawRefs draw;
+    if (readPyramid) draw.pyramid = pyramid;
+    const TransparencyGraphRefs refs = addTransparencyPasses(g, state, hdr, depth, {}, {}, draw);
+    const rg::TextureRef finalHdr    = refs.hdr.valid() ? refs.hdr : hdr;
+    g.addPass("post", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        b.read(finalHdr, rg::Usage::ShaderRead, rg::StageDispatch);
+        b.setSideEffect();
+    }, {});
+    return pyramid;
+}
+
+// Some barrier of the compiled frame lists `resource` and releases the Fragment stage (`afterDispatch`: and waits for a Dispatch producer).
+bool fragmentBarrierListing(const rg::CompiledGraph& c, u32 resource, bool afterDispatch) {
+    for (const rg::PassBarriers& pb : c.barriers)
+        for (const rg::Barrier& b : pb.barriers) {
+            if ((b.beforeStages & rg::StageFragment) == 0) continue;
+            if (afterDispatch && (b.afterStages & rg::StageDispatch) == 0) continue;
+            if (std::find(b.resources.begin(), b.resources.end(), resource) != b.resources.end()) return true;
+        }
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("F16 26 G1: the Transparency pass reads the pyramid at the Fragment stage behind a Dispatch -> Fragment barrier") {
+    StateUnderTest state;
+    state.update(presentFacts());
+    REQUIRE(state.present());
+    rg::RenderGraph g;
+    const rg::TextureRef pyramid = buildPyramidGraph(g, state, true);
+    REQUIRE(pyramid.valid());
+    const rg::CompiledGraph c = rg::compile(g);
+    REQUIRE(c.ok);
+    const int raster = passIndex(g, "Transparency");
+    REQUIRE(raster >= 0);
+    const rg::PassNode& t = g.passes()[static_cast<size_t>(raster)];
+    CHECK(readsAt(t, pyramid.resource, rg::StageFragment) == 1u);
+    CHECK(fragmentBarrierListing(c, pyramid.resource, true));
+    // Control (code under test): without the read, no Transparency read of the pyramid and no barrier that lists it for the Fragment stage.
+    rg::RenderGraph g2;
+    const rg::TextureRef pyramid2 = buildPyramidGraph(g2, state, false);
+    REQUIRE(pyramid2.valid());
+    const rg::CompiledGraph c2 = rg::compile(g2);
+    REQUIRE(c2.ok);
+    const int raster2 = passIndex(g2, "Transparency");
+    REQUIRE(raster2 >= 0);
+    const rg::PassNode& t2 = g2.passes()[static_cast<size_t>(raster2)];
+    CHECK(readsAt(t2, pyramid2.resource, rg::StageFragment) == 0u);
+    CHECK_FALSE(fragmentBarrierListing(c2, pyramid2.resource, false));
+}
+
+// ===== P: the source scans ========================================================================================================
+
+namespace {
+
+using SourceFiles = std::vector<std::pair<std::string, std::string>>;
+
+const char* const DEFINE_LINE = "#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1";
+
+// S1: the member block and the ambient block of shaders/material_shading.h (the `#else` line is the base line).
+const char* const MEMBER_BLOCK =
+    "#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26: the transmitted environment weight of a Transparency-pass fragment (lit modules only)\n"
+    "    float3 transmittedWeight = float3(0.0f);\n"
+    "#endif";
+const char* const BASE_LINE =
+    "    if (!omitSpecularAmbient && transOn && transFactor > 0.0f && lobeIor >= 1.0f) color += (physicalGI ? environment : hemisphere(transDirection)) * transWeight;";
+const char* const HAND_OVER_KEY =
+    "(kTransparency & (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)) == (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)";
+const char* const AMBIENT_BLOCK =
+    "#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26 (directive N6, review F11): a raster-transport Transparency-pass fragment hands the transmitted weight to its row\n"
+    "    if (!omitSpecularAmbient && transOn && transFactor > 0.0f && lobeIor >= 1.0f) {\n"
+    "        if ((kTransparency & (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)) == (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)) out.transmittedWeight = transWeight;\n"
+    "        else color += (physicalGI ? environment : hemisphere(transDirection)) * transWeight;\n"
+    "    }\n"
+    "#else\n"
+    "    if (!omitSpecularAmbient && transOn && transFactor > 0.0f && lobeIor >= 1.0f) color += (physicalGI ? environment : hemisphere(transDirection)) * transWeight;\n"
+    "#endif";
+
+bool materialShadingOk(const std::string& raw) {
+    const std::string precedingLine = std::string("    if(!omitSpecularAmbient)color += ambientSpecular * occlusion;\n") + AMBIENT_BLOCK;
+    const size_t structAt           = raw.find("struct ShadingResult {");
+    const size_t memberAt           = raw.find(MEMBER_BLOCK);
+    const size_t closeAt            = raw.find("\n};", structAt);
+    return countOf(raw, MEMBER_BLOCK) == 1 && countOf(raw, AMBIENT_BLOCK) == 1 && countOf(raw, "PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE") == 2 &&
+           countOf(raw, "transmittedWeight") == 2 && countIdent(stripNonCode(raw), "transmittedWeight") == 2 && countOf(raw, BASE_LINE) == 1 &&
+           structAt != std::string::npos && memberAt != std::string::npos && closeAt != std::string::npos && structAt < memberAt &&
+           memberAt < closeAt && countOf(raw, precedingLine) == 1 && countOf(raw, HAND_OVER_KEY) == 1;
+}
+
+SourceFiles shaderSources() {
+    SourceFiles files;
+    const std::filesystem::path                 dir = std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders";
+    const std::filesystem::directory_iterator entries(dir);
+    for (const std::filesystem::directory_entry& entry : entries) {
+        if (!entry.is_regular_file()) continue;
+        const std::string extension = entry.path().extension().string();
+        if (extension != ".metal" && extension != ".h" && extension != ".inc") continue;
+        files.emplace_back(entry.path().filename().string(), readFile(entry.path()));
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+SourceFiles withRaw(const SourceFiles& files, const std::string& name, const std::string& raw) {
+    SourceFiles copy = files;
+    for (std::pair<std::string, std::string>& file : copy)
+        if (file.first == name) file.second = raw;
+    return copy;
+}
+
+const std::string* rawOf(const SourceFiles& files, const std::string& name) {
+    for (const std::pair<std::string, std::string>& file : files)
+        if (file.first == name) return &file.second;
+    return nullptr;
+}
+
+const char* const INCLUDE_LINE = "#include \"transparency_shading.h\"";
+
+bool includesTransparencyShading(const std::string& raw) { return raw.find(INCLUDE_LINE) != std::string::npos; }
+
+bool includersOk(const SourceFiles& files) {
+    std::vector<std::string> includers;
+    for (const std::pair<std::string, std::string>& file : files) {
+        const bool includes = includesTransparencyShading(file.second);
+        if (includes) {
+            includers.push_back(file.first);
+            const std::vector<std::string> directives = directiveLines(file.second, false);
+            if (directives.empty() || directives[0] != DEFINE_LINE) return false;
+        }
+        if (file.second.find("PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE") != std::string::npos && !includes && file.first != "material_shading.h" &&
+            file.first != "transparency_shading.h")
+            return false;
+    }
+    if (includers.size() < 4) return false;
+    for (const char* moduleName : {"transparency_lit.metal", "transparency_lit_vc.metal", "transparency_lit_rt.metal", "transparency_lit_csm.metal"})
+        if (std::find(includers.begin(), includers.end(), moduleName) == includers.end()) return false;
+    const std::string* header = rawOf(files, "transparency_shading.h");
+    if (header == nullptr) return false;
+    const std::string block =
+        "#ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE\n"
+        "#error \"F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h\"\n"
+        "#endif";
+    return countOf(*header, block) == 1 && countOf(*header, "#include \"raster_transport.h\"") == 1 &&
+           countOf(noWs(*header), "cascade3[[texture(TF_TEX_CASCADE3)]],\\texture2d<float>pyramid[[texture(TF_TEX_PYRAMID)]]") == 1;
+}
+
+// P3: the row call of a lit body, whitespace-free, and its raw two-line form (the continuation starts under `transparencyRowAt(`).
+const char* const CALL_NEEDLE =
+    "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags);";
+
+std::string rawCall() {
+    return std::string("    const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,\n") +
+           std::string(50, ' ') + "materials[in.materialIndex].flags);";
+}
+
+bool rowCallsOk(const SourceFiles& files, const std::string& headerCode) {
+    size_t entries = 0;
+    for (const std::pair<std::string, std::string>& file : files) {
+        if (!includesTransparencyShading(file.second)) continue;
+        const std::string code  = noWs(stripNonCode(file.second));
+        const size_t      heads = countOf(code, "fragmentOitOuttransparency_lit");
+        if (heads != countOf(code, CALL_NEEDLE) || countOf(code, "transparencyRow(value)") != 0) return false;
+        entries += heads;
+    }
+    return entries >= 6 && countOf(headerCode, "returntransparencyRow(value);") == 1;
+}
+
+// P4: the raster row and the pyramid sample, whitespace-free.
+const char* const ROW_AT_HEAD =
+    "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,uint2pixel,uintwidth,uintheight,uintlevels,uintmaterialFlags){";
+const char* const ROW_AT_BODY =
+    "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u||!lobeHas(value.lobes.features,MATERIAL_FEATURE_TRANSMISSION)||all(value.transmittedWeight==float3(0.0f)))returntransparencyRow(value);constfloat3bg0=levels!=0u?pyramid.read(pixel,0u).rgb:float3(0.0f);constfloat3bgR=levels==0u?float3(0.0f):lobeHas(value.lobes.features,MATERIAL_FEATURE_VOLUME)?bg0:rasterTransportThin(pyramid,pixel,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),width,height);constRasterTransportRowrow=rasterTransportRow(RasterTransportRgb{value.color.r,value.color.g,value.color.b},RasterTransportRgb{value.transmittedWeight.r,value.transmittedWeight.g,value.transmittedWeight.b},RasterTransportRgb{bgR.r,bgR.g,bgR.b},RasterTransportRgb{bg0.r,bg0.g,bg0.b},rasterTransportCoverage(value.alpha,materialFlags));returnTransparencyRow{half3(half(oitHalfRange(row.r)),half(oitHalfRange(row.g)),half(oitHalfRange(row.b))),half(row.t)};";
+const char* const THIN_HEAD =
+    "static__attribute__((unused))float3rasterTransportThin(texture2d<float>pyramid,uint2pixel,floatlod,uintwidth,uintheight){";
+const char* const THIN_BODY =
+    "if(lod==0.0f)returnpyramid.read(pixel,0u).rgb;constfloat2uv=(float2(pixel)+0.5f)/float2(float(width),float(height));returnpyramid.sample(kRasterTransportSampler,uv,level(lod)).rgb;";
+const char* const SAMPLER_LINE = "constexprsamplerkRasterTransportSampler(filter::linear,mip_filter::linear,address::clamp_to_edge);";
+
+bool rasterRowOk(const std::string& shadingCode, const std::string& pyramidCode) {
+    return bodyAfter(shadingCode, ROW_AT_HEAD) == ROW_AT_BODY && bodyAfter(pyramidCode, THIN_HEAD) == THIN_BODY &&
+           countOf(pyramidCode, SAMPLER_LINE) == 1;
+}
+
+// P5: the host statements (all `codeOf` strings, whitespace-free; cmake raw).
+struct HostCode {
+    std::string lit;
+    std::string passes;
+    std::string rules;
+    std::string raster;
+    std::string header;
+    std::string cmake;
+};
+
+bool hostOk(const HostCode& h) {
+    const std::string litReady    = bodyAfter(h.lit, "boolTransparencyPasses::litReady()const{");
+    const std::string litReadyFor = bodyAfter(h.lit, "boolTransparencyPasses::litReadyFor(u32featureUnion,u32listBits)const{");
+    const std::string encode      = bodyAfter(h.passes, "voidTransparencyPasses::encodeRaster(rg::PassContext&ctx)const{");
+    const std::string addToGraph  = bodyAfter(
+        h.passes,
+        "rg::TextureRefTransparencyPasses::addToGraph(rg::RenderGraph&graph,rg::TextureRefhdr,rg::TextureRefdepth,constTransparencyDrawRefs&draw){");
+    const std::string moments = "if(draw.gi.moments.valid())b.read(draw.gi.moments,rg::Usage::ShaderRead,rg::StageFragment);";
+    const std::string read    = "if(draw.pyramid.valid())b.read(draw.pyramid,rg::Usage::ShaderRead,rg::StageFragment);";
+    const size_t      readAt  = h.rules.find(read);
+    return inOrderOnce(litReady, {"if(burst_&&!(pipelines_.isFinal(burstMesh_)&&pipelines_.render(burstMesh_)!=nullptr))returnfalse;",
+                                  "if(!rasterTransportServable())returnfalse;", "returnpipelines_.isFinal(pair->mesh)"}) &&
+           inOrderOnce(litReadyFor, {"constu32mask=transparencyLitMask(featureUnion);", "if(!rasterTransportReadyFor(listBits))returnfalse;",
+                                     "for(constLitPipelines&known:lit_)"}) &&
+           inOrderOnce(encode, {"dispatchThreadsPerTile(", "if(drawEncoded())bindRasterTransport(ctx);", "if(drawEncoded())encodeTransparentDraws(enc);"}) &&
+           inOrderOnce(addToGraph, {"declareSunRayReads(reads);", "declareSunCsmReads(reads);", "declareRasterTransportRead(reads);", "giRefs_=giReads();",
+                                    "[this](rg::PassContext&ctx){encodeComposite(ctx);},reads);"}) &&
+           countOf(h.passes, "bindRasterTransport(") == 1 && countOf(h.passes, "declareRasterTransportRead(") == 1 &&
+           inOrderOnce(h.rules, {moments, read}) && readAt < h.rules.find("b.setProfileShaders(") &&
+           eachOnce(h.rules, {"[[nodiscard]]inlinebooltransparencyNeedsPyramid(u32listBits){return(listBits&TRANSPARENCY_RASTER_TRANSPORT)!=0u;}",
+                              "u32pyramidLevels=0;", "p.pyramidLevels=f.pyramidLevels;", "rg::TextureRefpyramid;"}) &&
+           bodyAfter(h.raster, "boolTransparencyPasses::rasterTransportServable()const{") ==
+               "return!transparencyNeedsPyramid(listBits_)||(pyramid_!=nullptr&&pyramid_->present());" &&
+           bodyAfter(h.raster, "boolTransparencyPasses::rasterTransportReadyFor(u32listBits)const{") ==
+               "return!transparencyNeedsPyramid(listBits)||(pyramid_!=nullptr&&pyramid_->pipelinesFinal());" &&
+           bodyAfter(h.raster, "voidTransparencyPasses::declareRasterTransportRead(TransparencyDrawRefs&reads){") ==
+               "reads.pyramid=present()&&pyramid_!=nullptr&&pyramid_->present()?pyramid_->texture():rg::TextureRef{};pyramidRef_=reads.pyramid;" &&
+           bodyAfter(h.raster, "voidTransparencyPasses::bindRasterTransport(rg::PassContext&ctx)const{") ==
+               "if(transparencyNeedsPyramid(listBits_)&&!pyramidRef_.valid())throwstd::logic_error();MTL::Texture*texture=pyramidRef_.valid()?static_cast<MTL::Texture*>(ctx.texture(pyramidRef_)):litColour_;if(texture==nullptr||rasterTable_==nullptr||indexedTable_==nullptr)throwstd::logic_error();rasterTable_->setTexture(texture->gpuResourceID(),TF_TEX_PYRAMID);indexedTable_->setTexture(texture->gpuResourceID(),TF_TEX_PYRAMID);" &&
+           eachOnce(h.header, {"classOpaquePyramid;", "voidsetPyramidSource(constOpaquePyramid*pyramid){pyramid_=pyramid;}",
+                               "boolrasterTransportServable()const;", "boolrasterTransportReadyFor(u32listBits)const;",
+                               "voiddeclareRasterTransportRead(TransparencyDrawRefs&reads);", "voidbindRasterTransport(rg::PassContext&ctx)const;",
+                               "constOpaquePyramid*pyramid_=nullptr;", "rg::TextureRefpyramidRef_;"}) &&
+           countOf(h.cmake, "src/platform/metal/transparency_passes_raster.cpp") == 1;
+}
+
+// P6: the lanes and the pyramid module.
+struct LaneCode {
+    std::string glass;
+    std::string oit;
+    std::string pyramid;
+};
+
+bool lanesOk(const LaneCode& l) {
+    const std::string initGlass    = bodyAfter(l.glass, "voidEngine::initF16Glass(){");
+    const std::string prepareGlass = bodyAfter(l.glass, "voidEngine::prepareF16Glass(u32renderWidth,u32renderHeight){");
+    const std::string load         = bodyAfter(l.oit, "voidEngine::loadF16TransparentList(){");
+    const std::string prepareOit   = bodyAfter(l.oit, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){");
+    const std::string prepareFrame = bodyAfter(l.pyramid, "voidOpaquePyramid::prepareFrame(u32width,u32height,u32corrupt){");
+    const std::string startOfFrame = "constboolfinal=pipelinesFinal();update(requested_,final,width,height);";
+    return inOrderOnce(initGlass, {"opaquePyramid_=std::make_unique<OpaquePyramid>(*context_,*pipelines_);",
+                                   "if(transparency_&&opaquePyramid_)transparency_->setPyramidSource(opaquePyramid_.get());"}) &&
+           inOrderOnce(prepareGlass, {"opaquePyramid_->setRequested(options_.debugOpaquePyramid||(store_&&store_->rasterTransportInstances()>0u));",
+                                      "if(store_&&store_->pendingRasterTransportInstances()>0u)opaquePyramid_->prewarm(false);",
+                                      "opaquePyramid_->prepareFrame(renderWidth,renderHeight,options_.debugOpaquePyramidCorrupt);"}) &&
+           countOf(load, "if(opaquePyramid_&&transparentKernelsWanted(facts)&&facts.rasterTransportInstances+facts.pendingRasterTransportInstances>0u)opaquePyramid_->prewarm(true);") == 1 &&
+           inOrderOnce(prepareOit, {"params.gi=transparency_->giLookup();", "params.pyramidLevels=opaquePyramid_?opaquePyramid_->levels():0u;",
+                                    "transparency_->prepareFrame(facts,params);"}) &&
+           bodyAfter(l.pyramid, "voidOpaquePyramid::prewarm(boolloading){") ==
+               "if(level0_==pipe::INVALID_PIPELINE)level0_=pipelines_.request(kernelDesc(),loading);if(reduce_==pipe::INVALID_PIPELINE)reduce_=pipelines_.request(kernelDesc(),loading);if(!loading)return;pipelines_.waitReady(level0_);pipelines_.waitReady(reduce_);" &&
+           bodyAfter(l.pyramid, "boolOpaquePyramid::pipelinesFinal()const{") ==
+               "returnlevel0_!=pipe::INVALID_PIPELINE&&reduce_!=pipe::INVALID_PIPELINE&&pipelines_.isFinal(level0_)&&pipelines_.isFinal(reduce_);" &&
+           prepareFrame.rfind(startOfFrame, 0) == 0;
+}
+
+} // namespace
+
+TEST_CASE("F16 26 P1: material_shading.h holds exactly the two blocks of S1") {
+    const std::string raw = repoText("shaders/material_shading.h");
+    CHECK(materialShadingOk(raw));
+    // Canaries (code under test): each damaged copy must fail.
+    CHECK_FALSE(materialShadingOk(damage(raw, HAND_OVER_KEY, "(kTransparency & TRANSPARENCY_RASTER_TRANSPORT) != 0u"))); // edit-on-bit1
+    CHECK_FALSE(materialShadingOk(damage(raw, HAND_OVER_KEY, "(kTransparency & TRANSPARENCY_FRAGMENT) != 0u")));        // bit 3 alone (F11)
+    CHECK_FALSE(materialShadingOk(damage(raw, "* transWeight;\n#endif", "* transWeight * 1.0f;\n#endif")));
+    CHECK_FALSE(materialShadingOk(damage(raw, "#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26: the transmitted",
+                                         "#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE_X // F16 ticket 26: the transmitted")));
+}
+
+TEST_CASE("F16 26 P2: every includer of transparency_shading.h defines the module first; the header refuses one that does not") {
+    const SourceFiles files = shaderSources();
+    CHECK(includersOk(files));
+    // Canaries (code under test): a lit module without its define, the CSM module without its define, an extra includer, the header
+    // without its #error line.
+    const std::string defineLine = std::string(DEFINE_LINE) + "\n";
+    for (const char* moduleName : {"transparency_lit.metal", "transparency_lit_csm.metal"}) {
+        const std::string* raw = rawOf(files, moduleName);
+        REQUIRE(raw != nullptr);
+        CHECK_FALSE(includersOk(withRaw(files, moduleName, replaceOnce(*raw, defineLine, ""))));
+    }
+    SourceFiles extra = files;
+    extra.emplace_back("x.metal", "#include \"transparency_shading.h\"\n");
+    CHECK_FALSE(includersOk(extra));
+    const std::string* header = rawOf(files, "transparency_shading.h");
+    REQUIRE(header != nullptr);
+    const std::string errorLine =
+        "#error \"F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h\"\n";
+    CHECK_FALSE(includersOk(withRaw(files, "transparency_shading.h", replaceOnce(*header, errorLine, ""))));
+}
+
+TEST_CASE("F16 26 P3: every lit body inserts transparencyRowAt's row") {
+    const SourceFiles files      = shaderSources();
+    const std::string headerCode = codeOf("shaders/transparency_shading.h");
+    CHECK(rowCallsOk(files, headerCode));
+    // Canaries (code under test; replaceOnce replaces the first call): the RT module and the CSM module with a plain row.
+    const std::string plain = "    const TransparencyRow row = transparencyRow(value);";
+    for (const char* moduleName : {"transparency_lit_rt.metal", "transparency_lit_csm.metal"}) {
+        const std::string* raw = rawOf(files, moduleName);
+        REQUIRE(raw != nullptr);
+        CHECK_FALSE(rowCallsOk(withRaw(files, moduleName, replaceOnce(*raw, rawCall(), plain)), headerCode));
+    }
+}
+
+TEST_CASE("F16 26 P4: the raster row and the pyramid sample") {
+    const std::string shading = codeOf("shaders/transparency_shading.h");
+    const std::string pyramid = codeOf("shaders/raster_transport.h");
+    CHECK(rasterRowOk(shading, pyramid));
+    // Canaries (code under test): lod-zero, coverage-ignored and the F4 (i) guard removed.
+    CHECK_FALSE(rasterRowOk(damage(shading, "rasterTransportLod(value.roughness,value.lobes.ior,width,levels)", "0.0f"), pyramid));
+    CHECK_FALSE(rasterRowOk(damage(shading, "rasterTransportCoverage(value.alpha,materialFlags)", "1.0f"), pyramid));
+    CHECK_FALSE(rasterRowOk(damage(shading, "levels!=0u?pyramid.read(pixel,0u).rgb:float3(0.0f)", "pyramid.read(pixel,0u).rgb"), pyramid));
+}
+
+TEST_CASE("F16 26 P5: the serving rule, the gate term, the read and the binding sit where the brief puts them") {
+    HostCode h;
+    h.lit    = codeOf("src/platform/metal/transparency_passes_lit.cpp");
+    h.passes = codeOf("src/platform/metal/transparency_passes.cpp");
+    h.rules  = codeOf("src/renderer/transparency_pass_rules.h");
+    h.raster = codeOf("src/platform/metal/transparency_passes_raster.cpp");
+    h.header = codeOf("src/platform/metal/transparency_passes.h");
+    h.cmake  = repoText("cmake/App.cmake");
+    CHECK(hostOk(h));
+    // Canaries (code under test): the litReadyFor line removed; the binding moved after the draw call.
+    HostCode noTerm = h;
+    noTerm.lit      = damage(h.lit, "if(!rasterTransportReadyFor(listBits))returnfalse;", "");
+    CHECK_FALSE(hostOk(noTerm));
+    HostCode late = h;
+    late.passes   = damage(h.passes, "if(drawEncoded())bindRasterTransport(ctx);if(drawEncoded())encodeTransparentDraws(enc);",
+                           "if(drawEncoded())encodeTransparentDraws(enc);if(drawEncoded())bindRasterTransport(ctx);");
+    CHECK_FALSE(hostOk(late));
+}
+
+TEST_CASE("F16 26 P6: the lanes and the pyramid module") {
+    LaneCode l;
+    l.glass   = codeOf("src/app/engine_f16_glass.cpp");
+    l.oit     = codeOf("src/app/engine_f16_oit.cpp");
+    l.pyramid = codeOf("src/platform/metal/opaque_pyramid.cpp");
+    CHECK(lanesOk(l));
+    // Canaries (code under test): a held edit would block the frame; the parameter word loses its level count.
+    LaneCode blocking = l;
+    blocking.glass    = damage(l.glass, "opaquePyramid_->prewarm(false);", "opaquePyramid_->prewarm(true);");
+    CHECK_FALSE(lanesOk(blocking));
+    LaneCode noLevels = l;
+    noLevels.oit      = damage(l.oit, "params.pyramidLevels=opaquePyramid_?opaquePyramid_->levels():0u;", "");
+    CHECK_FALSE(lanesOk(noLevels));
+}
