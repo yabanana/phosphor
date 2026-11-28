@@ -337,6 +337,104 @@ def main(argv=None, groups=None):
         return EXIT_INTERNAL
 
 
+# --- clip groups blend / blend-fog (F16 ticket 20b, runner side: brief 20b1) ------------------------------------------------------
+# The blended-pane temporal probe: the rig `clip-blend-orbit` (two lit, textured, alpha-blended panes seen by a camera that orbits
+# +-12 degrees about the room centre, never a cut) judged on its HDR linear sequence against the per-frame converged control of the SAME
+# configuration (8 seeds 1000 + k folded into halves A / B; only the lighting seed differs: R5).  Two ROIs, `pane-a` and `pane-b`: the
+# largest axis-aligned rectangle inside the pane's projection in every one of the 240 frames of the camera path, shrunk by 2 px (R2);
+# a pure function of the committed literals (R16), with 04's default `error-change` ghost kind (R3) and the F13.6 thresholds
+# (`make_roi`).  Controls: 04's `stale-clip` (the control delayed one frame: `evaluate_group`'s negative) and `lag` (the engine's
+# `--debug-transparency-corrupt lag`, the composite reads the previous frame's accumulation; `blend-lag` judges that clip as if it
+# were the candidate, R9); each must exceed the ghost bound (the lag on `pane-a`).  The `blend-fog` group is the same clip with fog
+# (registered here, activated by a later brief, R10).
+# Block order (binding): `f16_clip_check.py --run --only blend-seeds-<b> --out <f16_check out>/clip-blend-orbit` for b = 0 ... 3
+# (two seeds per invocation: disk and the 120 s budget, R7), then `--only blend` with the same `--out`; the fog group the same into
+# `<f16_check out>/clip-blend-fog` (R6).  The key `clip-blend-orbit` of tools/f16_keys/20b.py judges the result.
+import functools  # noqa: E402
+import math  # noqa: E402
+import os  # noqa: E402
+
+BLEND_GROUP, BLEND_FOG_GROUP, BLEND_LAG_GROUP, BLEND_OWNER = "blend", "blend-fog", "blend-lag", "20b"
+BLEND_SCENARIO = "clip-blend-orbit"                 # TransparencyValidation::ClipBlendOrbit
+BLEND_WIDTH, BLEND_HEIGHT, BLEND_FRAMES = 1280, 720, 240
+BLEND_STEP = 1.0 / 60.0                             # frame n is drawn at scene time (n + 1) / 60 (src/app/engine.cpp:1531, :673)
+BLEND_FOV_Y_DEGREES = 60.0                          # the engine camera (src/app/engine.cpp:462)
+BLEND_ORBIT_CENTRE = (0.0, 1.2, -3.0)               # (0, ClipOrbitCentreY, ClipOrbitCentreZ)
+BLEND_ORBIT_RADIUS, BLEND_ORBIT_HEIGHT = 7.5, 1.6   # ClipOrbitRadius, ClipOrbitHeight
+BLEND_ORBIT_AMPLITUDE_DEGREES, BLEND_ORBIT_PERIOD = 12.0, 2.0   # ClipOrbitAmplitudeDegrees, ClipOrbitPeriod
+# (name, centre, yaw in degrees about +y, half width, half height): PaneA* / PaneB* of transparency_validation.h
+BLEND_PANES = (("pane-a", (0.0, 1.2, 0.0), 0.0, 1.0, 0.75), ("pane-b", (1.2, 1.2, -1.0), -30.0, 0.75, 0.75))
+BLEND_BAND = 2                                      # the ticket's band: each rectangle shrunk by 2 px per side
+BLEND_ROI_SCALE = 1.0                               # predeclared radiance scale (R4)
+BLEND_SEEDS, BLEND_SEED_BLOCK, BLEND_SEED_BASE = 8, 2, 1000     # the ticket's 8 seeds 1000 + k; 2 per invocation (R7)
+BLEND_CANDIDATE, BLEND_LAG = "clip-blend-orbit", "clip-blend-orbit-lag"
+BLEND_FOG_CANDIDATE, BLEND_FOG_LAG = "clip-blend-orbit@fog", "clip-blend-orbit-lag@fog"
+BLEND_LAG_ARGS = ("--debug-transparency-corrupt", "lag")
+BLEND_FOG_ARGS = ("--atmosphere", "on", "--atmo-freeze-clock", "--fog", "on", "--clouds", "off")
+BLEND_REFUSED_PREFIXES = ("PHOSPHOR_DIAGNOSTIC_", "PHOSPHOR_METALFX_")   # renderer switches read from the environment (R8)
+
+
+def blend_camera(t):
+    """(eye, target) of TransparencyValidation::clipOrbitCamera at scene time t."""
+
+
+def blend_pane_mask(t, centre, yaw, half_width, half_height, width, height):
+    """(height, width) bool mask of the pane's projection at scene time t."""
+
+
+def blend_largest_rectangle(mask):
+    """[x, y, w, h] of the largest all-True axis-aligned rectangle of a mask."""
+
+
+@functools.lru_cache(maxsize=None)
+def _blend_rois(width, height, frames):
+    return ()
+
+
+def blend_rois(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """The two ROI rectangles {name: [x, y, w, h]}."""
+    return {}
+
+
+def blend_config(width=BLEND_WIDTH, height=BLEND_HEIGHT):
+    """The frozen ROI configuration of the blend clip."""
+    return {}
+
+
+def blend_clip_command(binary, folder, seed, extra=(), width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """The frozen lit command of the blend clip, `--offscreen` last."""
+    return []
+
+
+def blend_environment_problems(environ):
+    """Refused renderer switches in `environ` (sorted)."""
+    return []
+
+
+def _blend_refuse_environment():
+    """Raise ValueError when a refused renderer switch is set."""
+
+
+def blend_group(fog=False, width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """The candidate and the lag case, judged against the control the seed blocks built."""
+
+
+def blend_lag_group(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """The lag clip judged as if it were the candidate (R9)."""
+
+
+def blend_seed_group(first, count, fog=False, width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """One block of control seeds."""
+
+
+def blend_groups(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
+    """Every registered blend group."""
+    return {}
+
+
+CLIP_GROUPS.update(blend_groups())
+
+
 # --- clip group decal (F16 ticket 42, runner side: brief 42b) ---------------------------------------------------------------------
 # The decal temporal probe: the rig `decal-clip` (a colour / roughness decal that appears at update 60, moves 3 px per frame and is
 # destroyed at update 180) judged on its HDR linear sequence against the per-frame converged control of the same configuration
