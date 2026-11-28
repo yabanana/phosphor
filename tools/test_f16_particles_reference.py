@@ -643,5 +643,488 @@ class DepthComposite(unittest.TestCase):
         self.assertIn("f16_particles_reference: refused:", err.getvalue())
 
 
+# --- ticket 35a (brief 35a1): the particle lighting model, its judges and its subcommands ----------------------------------------------
+from unittest import mock  # noqa: E402
+
+SUN_DIRECTION = (-0.19518001458970663, 0.9759000729485332, -0.09759000729485332)  # -normalize(0.2, -1, 0.1) (brief 35a1, item 4 (1))
+SUN_LIGHT = 0.7957747154594767  # 10 / (4 pi): an unshadowed particle's light on the sun fixture (ticket "Fixtures")
+FLAG_SUN_RT, FLAG_GI = 4, 8  # PARTICLE_PARAM_SUN_RT, PARTICLE_PARAM_GI (brief 35a "Frozen by brief 35a", b)
+LIT = 4  # EMITTER_FLAG_LIT
+
+
+def sheet(points, size=0.4):
+    """The particles of a lit sheet (one lit emitter, colour 0.9, opacity 0.8) at `points`, drawn in pool order."""
+    particles = [particle(point, size=size) for point in points]
+    return ref.make_dump(particles, [emitter((0.9, 0.9, 0.9), 0.8, LIT)], LINEAR_PARAMS, order=list(range(len(points))))
+
+
+def with_lighting(dump, sun=(0.0, 0.0, 0.0), direction=(0.0, 0.0, 0.0), environment=(0.0, 0.0, 0.0), flags=0):
+    """`dump` with the params words 24-26 (direction), 28-30 (sun irradiance), 32-34 (environment) and word 39's bits set as asked."""
+    words = dump["params"].copy()
+    floats = words.view(np.float32)
+    floats[24:27] = direction
+    floats[28:31] = sun
+    floats[32:35] = environment
+    words[39] |= flags
+    return dict(dump, params=words)
+
+
+def judged_model(light, edge=None):
+    """A model dictionary of typed per-particle lights (the judges read only light and edge)."""
+    light = np.asarray(light, dtype=np.float64)
+    return {"light": light, "edge": np.zeros(len(light), dtype=bool) if edge is None else np.asarray(edge, dtype=bool)}
+
+
+class LightModel(unittest.TestCase):
+    def sun_sheet(self):
+        # x = 1.5 in the sun; x = -0.7 under the blocker; x = 0.05 where the shadow edge crosses the sheet (the sun ray from y = 1 meets
+        # y = 2.4 at x - 0.28 and y = 2.6 at x - 0.32, and the box's face is x = -0.25)
+        return sheet([(1.5, 1.0, 0.0), (-0.7, 1.0, 0.0), (0.05, 1.0, 0.0)])
+
+    def test_the_fixture_inputs(self):
+        sun = ref.fixture_inputs("sun", True)
+        self.assertEqual(sun["sun"].tolist(), [10.0, 10.0, 10.0])
+        for got, expected in zip(sun["direction"], SUN_DIRECTION):
+            self.assertAlmostEqual(float(got), expected, delta=1e-12)
+        self.assertEqual(sun["environment"].tolist(), [0.0, 0.0, 0.0])
+        self.assertIs(sun["rt"], True)
+        gi = ref.fixture_inputs("gi", True)
+        self.assertEqual(gi["sun"].tolist(), [0.0, 0.0, 0.0])
+        self.assertEqual(gi["direction"].tolist(), [0.0, 0.0, 0.0])
+        self.assertEqual(gi["environment"].tolist(), [0.5, 0.5, 0.5])
+        self.assertIs(ref.fixture_inputs("sun", False)["rt"], False)
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.fixture_inputs("unlit", True)
+
+    def test_sun_shadow_and_edge_of_the_fixture_sheet(self):
+        model = ref.light_model(self.sun_sheet(), "sun", ref.fixture_inputs("sun", True))
+        for channel in range(3):
+            self.assertAlmostEqual(float(model["light"][0, channel]), SUN_LIGHT, delta=1e-12)
+        self.assertEqual(model["light"][1].tolist(), [0.0, 0.0, 0.0])  # exactly 0 under the blocker
+        self.assertEqual(model["visibility"].tolist(), [1.0, 0.0, 0.0])
+        self.assertEqual(model["edge"].tolist(), [False, False, True])
+        self.assertEqual(model["sun"].tolist(), [10.0, 10.0, 10.0])
+
+    def test_without_rt_every_visibility_is_one_by_declaration(self):
+        model = ref.light_model(self.sun_sheet(), "sun", ref.fixture_inputs("sun", False))
+        self.assertEqual(model["visibility"].tolist(), [1.0, 1.0, 1.0])
+        self.assertEqual(model["edge"].tolist(), [False, False, False])
+        for channel in range(3):
+            for i in range(3):
+                self.assertAlmostEqual(float(model["light"][i, channel]), SUN_LIGHT, delta=1e-12)
+
+    def test_the_model_ignores_the_dump_words_of_the_fixture_rows(self):
+        plain = self.sun_sheet()
+        odd = with_lighting(plain, sun=(3.0, 3.0, 3.0), direction=(0.0, 1.0, 0.0), flags=0)  # sun 3 and the SUN_RT bit clear
+        fixture = ref.fixture_inputs("sun", True)
+        a, b = ref.light_model(odd, "sun", fixture), ref.light_model(plain, "sun", fixture)
+        for name in ("light", "visibility", "edge"):
+            self.assertTrue(np.array_equal(a[name], b[name]), name)
+        # control: read from the dump instead, the two models differ (sun 3 / (4 pi) against nothing)
+        c, d = ref.light_model(odd, "sun", ref.dump_inputs(odd)), ref.light_model(plain, "sun", ref.dump_inputs(plain))
+        self.assertFalse(np.array_equal(c["light"], d["light"]))
+
+    def test_a_constant_field_gives_its_radiance(self):
+        self.assertAlmostEqual(ref.axis_mean([math.pi * 0.5] * 6), 0.5, delta=1e-12)
+
+    def test_without_a_sun_the_sun_term_is_exactly_zero(self):
+        inputs = {"sun": np.zeros(3), "direction": np.zeros(3), "environment": np.full(3, 0.5), "rt": True}
+        model = ref.light_model(self.sun_sheet(), "sun", inputs)  # a zero direction with no sun is no horizon refusal
+        self.assertTrue(np.array_equal(model["light"], np.full((3, 3), 0.5)))
+        self.assertEqual(model["visibility"].tolist(), [1.0, 1.0, 1.0])
+
+    def test_the_gi_mode_is_the_environment_and_refuses_a_sun(self):
+        model = ref.light_model(self.sun_sheet(), "gi", ref.fixture_inputs("gi", True))
+        self.assertTrue(np.array_equal(model["light"], np.full((3, 3), 0.5)))
+        self.assertEqual(model["visibility"].tolist(), [1.0, 1.0, 1.0])
+        self.assertEqual(model["edge"].tolist(), [False, False, False])
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.light_model(self.sun_sheet(), "gi", ref.fixture_inputs("sun", True))
+
+    def test_the_unlit_mode_and_unknown_modes(self):
+        model = ref.light_model(self.sun_sheet(), "unlit", ref.fixture_inputs("sun", True))
+        self.assertTrue(np.array_equal(model["light"], np.ones((3, 3))))
+        self.assertEqual(model["visibility"].tolist(), [1.0, 1.0, 1.0])
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.light_model(self.sun_sheet(), "moon", ref.fixture_inputs("sun", True))
+
+    def test_a_sun_at_or_below_the_horizon_is_refused_with_rt_only(self):
+        for direction in ((0.6, 0.0, 0.8), (0.0, -0.5, 0.8660254037844386)):
+            with self.subTest(direction=direction):
+                inputs = {"sun": np.full(3, 10.0), "direction": np.asarray(direction), "environment": np.zeros(3), "rt": True}
+                with self.assertRaises(ref.ReferenceRefused):
+                    ref.light_model(self.sun_sheet(), "sun", inputs)
+                model = ref.light_model(self.sun_sheet(), "sun", dict(inputs, rt=False))
+                self.assertEqual(model["visibility"].tolist(), [1.0, 1.0, 1.0])
+
+    def test_blocked_is_a_slab_test(self):
+        box = ((-1.75, 2.4, -1.5), (-0.25, 2.6, 1.5))
+        self.assertTrue(ref.blocked((-1.0, 1.0, 0.0), (0.0, 1.0, 0.0), box))
+        self.assertFalse(ref.blocked((-1.0, 3.0, 0.0), (0.0, 1.0, 0.0), box))  # the box is behind the ray
+        self.assertFalse(ref.blocked((0.5, 1.0, 0.0), (0.0, 1.0, 0.0), box))  # a zero component outside its slab
+        self.assertTrue(ref.blocked((-1.0, 2.5, 0.0), (0.0, 1.0, 0.0), box))  # an origin inside the box leaves it at t > 0
+
+    def test_look_refuses_a_lit_emitter_without_a_light_and_shades_it_with_one(self):
+        dump = sheet([(0.0, 0.0, -5.0), (1.0, 0.0, -5.0)])
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.look(dump)
+        shaded = ref.look(dump, np.array([[0.5, 0.5, 0.5], [0.0, 0.0, 0.0]]))
+        self.assertAlmostEqual(float(shaded["tint"][0, 0]), 0.45, delta=1e-6)  # colour 0.9 (a float32 word) x light 0.5
+        self.assertEqual(shaded["tint"][1, :3].tolist(), [0.0, 0.0, 0.0])
+        self.assertAlmostEqual(float(shaded["tint"][0, 3]), 0.8, delta=1e-6)  # the opacity is unchanged
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.look(dump, np.zeros((3, 3)))
+
+    def test_emissive_adds_to_a_lit_particle_and_scales_an_unlit_one(self):
+        dump = ref.make_dump([particle((0.0, 0.0, -5.0), slot=0), particle((1.0, 0.0, -5.0), slot=1)],
+                             [emitter((0.9, 0.9, 0.9), 0.8, LIT, emissive=0.25), emitter((0.9, 0.9, 0.9), 0.8, 0, emissive=0.1)],
+                             LINEAR_PARAMS, order=[0, 1])
+        shaded = ref.look(dump, np.array([[0.5, 0.5, 0.5], [7.0, 7.0, 7.0]]))
+        self.assertAlmostEqual(float(shaded["tint"][0, 0]), 0.9 * (0.5 + 0.25), delta=1e-6)  # colour x light + colour x emissive
+        self.assertAlmostEqual(float(shaded["tint"][1, 0]), 0.9 * (1.0 + 0.1), delta=1e-6)  # an unlit emitter ignores the light
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.look(dump)  # emissive without a light stays refused
+
+    def test_soft_stays_refused_with_a_light(self):
+        dump = ref.make_dump([particle((0.0, 0.0, -5.0))], [emitter((0.9, 0.9, 0.9), 0.8, LIT, soft=0.5)], LINEAR_PARAMS, order=[0])
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.look(dump, np.ones((1, 3)))
+
+
+class Inputs(unittest.TestCase):
+    def fixture_dump(self, **over):
+        words = dict(sun=(10.0, 10.0, 10.0), direction=SUN_DIRECTION, environment=(0.0, 0.0, 0.0), flags=FLAG_SUN_RT)
+        words.update(over)
+        return with_lighting(sheet([(1.5, 1.0, 0.0)]), **words)
+
+    def test_the_fixture_words_agree_with_the_fixture_inputs(self):
+        self.assertEqual(ref.input_problems(self.fixture_dump(), ref.fixture_inputs("sun", True)), [])
+
+    def test_a_wrong_word_names_its_index(self):
+        cases = (("sun", (10.5, 10.0, 10.0), "word 28"), ("environment", (0.25, 0.0, 0.0), "word 32"),
+                 ("direction", (SUN_DIRECTION[0], SUN_DIRECTION[1] + 1e-4, SUN_DIRECTION[2]), "word 25"))
+        for name, value, label in cases:
+            with self.subTest(word=label):
+                problems = ref.input_problems(self.fixture_dump(**{name: value}), ref.fixture_inputs("sun", True))
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(label, problems[0])
+
+    def test_a_direction_inside_the_tolerance_is_no_problem(self):
+        direction = (SUN_DIRECTION[0], SUN_DIRECTION[1] - 1e-6, SUN_DIRECTION[2])
+        self.assertEqual(ref.input_problems(self.fixture_dump(direction=direction), ref.fixture_inputs("sun", True)), [])
+
+    def test_without_a_sun_the_direction_words_must_be_zero(self):
+        furnace = with_lighting(sheet([(0.0, 1.8, 0.0)]), environment=(0.5, 0.5, 0.5), flags=FLAG_SUN_RT | FLAG_GI)
+        self.assertEqual(ref.input_problems(furnace, ref.fixture_inputs("gi", True)), [])
+        bent = with_lighting(sheet([(0.0, 1.8, 0.0)]), direction=(0.0, 1.0, 0.0), environment=(0.5, 0.5, 0.5))
+        problems = ref.input_problems(bent, ref.fixture_inputs("gi", True))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("word 25", problems[0])
+
+    def test_flag_problem(self):
+        dump = lambda flags: with_lighting(sheet([(0.0, 0.0, -5.0)]), flags=flags)  # noqa: E731
+        self.assertIsNone(ref.flag_problem(dump(FLAG_SUN_RT), True, False))
+        self.assertIsNone(ref.flag_problem(dump(FLAG_SUN_RT | FLAG_GI), True, True))
+        self.assertIsNone(ref.flag_problem(dump(0), False, False))
+        self.assertIn("PARTICLE_PARAM_SUN_RT (4) is clear, expected set", ref.flag_problem(dump(0), True, False))
+        self.assertIn("PARTICLE_PARAM_SUN_RT (4) is set, expected clear", ref.flag_problem(dump(FLAG_SUN_RT), False, False))
+        self.assertIn("PARTICLE_PARAM_GI (8) is set, expected clear", ref.flag_problem(dump(FLAG_SUN_RT | FLAG_GI), True, False))
+
+    def test_snapshot_sun_is_the_first_directional_light(self):
+        root = 1.0246950765959598  # sqrt(1.05)
+        scene = {"lights": [{"type": 1, "direction": [0.0, 0.0, 0.0], "color": [1.0, 0.0, 0.0], "intensity": 5.0},
+                            {"type": 0, "direction": [0.2 / root, -1.0 / root, 0.1 / root], "color": [1.0, 1.0, 1.0], "intensity": 10.0}]}
+        found = ref.snapshot_sun(scene)
+        self.assertEqual(found["sun"].tolist(), [10.0, 10.0, 10.0])
+        for got, expected in zip(found["direction"], (-0.2 / root, 1.0 / root, -0.1 / root)):
+            self.assertAlmostEqual(float(got), expected, delta=1e-7)
+        self.assertIsNone(ref.snapshot_sun({"lights": [scene["lights"][0]]}))
+        self.assertIsNone(ref.snapshot_sun({}))
+
+    def test_dump_inputs_reads_the_words_and_the_rt_bit(self):
+        dump = with_lighting(sheet([(0.0, 0.0, -5.0)]), sun=(1.0, 2.0, 3.0), direction=(0.0, 1.0, 0.0), environment=(0.25, 0.5, 0.75),
+                             flags=FLAG_SUN_RT)
+        read = ref.dump_inputs(dump)
+        self.assertEqual((read["sun"].tolist(), read["direction"].tolist(), read["environment"].tolist(), read["rt"]),
+                         ([1.0, 2.0, 3.0], [0.0, 1.0, 0.0], [0.25, 0.5, 0.75], True))
+        self.assertIs(ref.dump_inputs(with_lighting(dump, flags=0))["rt"], True)  # flags |= 0 keeps the bit
+        self.assertIs(ref.dump_inputs(with_lighting(sheet([(0.0, 0.0, -5.0)]), sun=(1.0, 1.0, 1.0)))["rt"], False)
+
+
+class LitJudge(unittest.TestCase):
+    def test_a_lit_particle_recorded_as_one_misses_by_26_percent(self):
+        judged = ref.par5_lit_judge(np.array([[1.0, 1.0, 1.0, 1.0]]), judged_model([[SUN_LIGHT] * 3]))
+        self.assertAlmostEqual(judged["mean"], 0.2042 / 0.7958, delta=1e-4)  # the ticket's 26 %
+        self.assertFalse(judged["met"])
+        self.assertEqual(judged["threshold"], 0.05)
+
+    def test_a_shadowed_particle_is_at_least_25_against_the_floor(self):
+        model = judged_model([[1.0] * 3, [0.0] * 3])  # mean model 0.5: floor 0.05 x 0.5 = 0.025
+        judged = ref.par5_lit_judge(np.array([[1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]]), model)
+        self.assertAlmostEqual(judged["max"], 1.0 / 0.025, delta=1e-6)
+        self.assertGreaterEqual(judged["max"], 25.0)
+        self.assertAlmostEqual(judged["floor"], 0.025, delta=1e-12)
+
+    def test_the_furnace_control_magnitude_is_one(self):
+        judged = ref.par5_lit_judge(np.array([[1.0, 1.0, 1.0, 1.0]]), judged_model([[0.5] * 3]))
+        self.assertAlmostEqual(judged["mean"], 1.0, delta=1e-9)
+        self.assertFalse(judged["met"])
+
+    def test_a_perfect_record_set_is_met(self):
+        model = judged_model([[SUN_LIGHT] * 3, [0.0] * 3, [SUN_LIGHT] * 3])
+        records = np.array([[SUN_LIGHT] * 3 + [1.0], [0.0] * 3 + [0.0], [SUN_LIGHT] * 3 + [1.0]])
+        judged = ref.par5_lit_judge(records, model)
+        self.assertEqual(judged["mean"], 0.0)
+        self.assertTrue(judged["met"])
+        self.assertEqual((judged["particles"], judged["edge_excluded"]), (3, 0))
+
+    def test_the_control_replaces_the_light_by_one(self):
+        model = judged_model([[0.5] * 3])
+        records = np.array([[0.5, 0.5, 0.5, 1.0]])
+        self.assertTrue(ref.par5_lit_judge(records, model)["met"])
+        controlled = ref.par5_lit_judge(records, model, control="lit-forced-unlit")
+        self.assertAlmostEqual(controlled["mean"], 1.0, delta=1e-9)
+        self.assertFalse(controlled["met"])
+
+    def test_edge_particles_leave_the_mean_but_not_the_floor(self):
+        model = judged_model([[1.0] * 3, [0.0] * 3, [1.0] * 3], edge=[False, True, False])
+        records = np.array([[1.0] * 3 + [1.0], [9.0] * 3 + [1.0], [1.0] * 3 + [1.0]])
+        judged = ref.par5_lit_judge(records, model)
+        self.assertEqual(judged["mean"], 0.0)
+        self.assertEqual(judged["edge_excluded"], 1)
+        self.assertAlmostEqual(judged["floor"], 0.05 * (2.0 / 3.0), delta=1e-12)  # the mean model over ALL the particles
+
+    def test_the_threshold_comes_from_the_file_and_an_empty_set_is_refused(self):
+        thresholds = copy.deepcopy(json.loads(ref.THRESHOLDS_PATH.read_text()))
+        thresholds["gates"]["par5"]["mean"] = 0.5
+        judged = ref.par5_lit_judge(np.array([[1.0, 1.0, 1.0, 1.0]]), judged_model([[SUN_LIGHT] * 3]), thresholds=thresholds)
+        self.assertTrue(judged["met"])
+        self.assertEqual(judged["threshold"], 0.5)
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.par5_lit_judge(np.zeros((0, 4)), judged_model(np.zeros((0, 3))))
+
+    def test_acceptance_of_the_sun_fixture(self):
+        model = {"light": np.array([[SUN_LIGHT] * 3, [0.0] * 3]), "visibility": np.array([1.0, 0.0]), "edge": np.array([False, False]),
+                 "environment": np.zeros(3)}
+        good = np.array([[SUN_LIGHT] * 3 + [1.0], [0.0] * 4])
+        self.assertEqual(ref.lit_acceptance(good, model, "sun"), [])
+        shadowed = good.copy()
+        shadowed[1, 0] = 1e-7
+        self.assertTrue(ref.lit_acceptance(shadowed, model, "sun"))
+        broken = good.copy()
+        broken[0, 1] = float("nan")
+        self.assertTrue(ref.lit_acceptance(broken, model, "sun"))
+        wrong_visibility = good.copy()
+        wrong_visibility[0, 3] = 0.0
+        self.assertTrue(ref.lit_acceptance(wrong_visibility, model, "sun"))
+        off = good.copy()
+        off[0, :3] = SUN_LIGHT * (1.0 + 1e-5)
+        self.assertTrue(ref.lit_acceptance(off, model, "sun"))
+
+    def test_acceptance_with_an_environment_is_exact_for_shadowed_particles(self):
+        model = {"light": np.array([[0.25] * 3]), "visibility": np.array([0.0]), "edge": np.array([False]), "environment": np.full(3, 0.25)}
+        self.assertEqual(ref.lit_acceptance(np.array([[0.25, 0.25, 0.25, 0.0]]), model, "sun"), [])
+        self.assertTrue(ref.lit_acceptance(np.array([[0.2500001, 0.25, 0.25, 0.0]]), model, "sun"))
+
+    def test_acceptance_skips_edge_particles_but_not_nan(self):
+        model = {"light": np.array([[SUN_LIGHT] * 3]), "visibility": np.array([0.0]), "edge": np.array([True]), "environment": np.zeros(3)}
+        self.assertEqual(ref.lit_acceptance(np.array([[9.0, 9.0, 9.0, 0.5]]), model, "sun"), [])
+        self.assertTrue(ref.lit_acceptance(np.array([[float("nan"), 0.0, 0.0, 0.0]]), model, "sun"))
+
+    def test_acceptance_of_the_furnace_wants_visibility_one(self):
+        model = {"light": np.array([[0.5] * 3]), "visibility": np.array([1.0]), "edge": np.array([False]), "environment": np.full(3, 0.5)}
+        self.assertEqual(ref.lit_acceptance(np.array([[0.5, 0.5, 0.5, 1.0]]), model, "gi"), [])
+        self.assertTrue(ref.lit_acceptance(np.array([[0.5, 0.5, 0.5, 0.0]]), model, "gi"))
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.lit_acceptance(np.array([[0.5, 0.5, 0.5, 1.0]]), model, "moon")
+
+    def test_read_lit(self):
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-35a1-lit-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        values = np.array([[0.5, 0.25, 0.125, 1.0], [0.0, 0.0, 0.0, 0.0], [2.0, 4.0, 8.0, 1.0]], dtype="<f4")
+        (tmp / "lit-3.bin").write_bytes(values.tobytes())
+        read = ref.read_lit(tmp, 3, 3)
+        self.assertEqual(read.shape, (3, 4))
+        self.assertEqual(read.tolist(), values.astype(np.float64).tolist())
+        (tmp / "lit-4.bin").write_bytes(values.tobytes()[:47])
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.read_lit(tmp, 4, 3)
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.read_lit(tmp, 5, 3)  # missing
+
+
+class CompositeJudge(unittest.TestCase):
+    CAMERA = camera(101, 101)
+
+    def disc(self, size=2.2):
+        # one lit particle of colour 0.9 and opacity 0.8 at (0, 0, -5): the camera centre (50.5, 50.5) is pixel (50, 50)'s centre, w = 1, a = 0.8
+        return sheet([(0.0, 0.0, -5.0)], size=size), np.full((101, 101, 3), 0.5)
+
+    def test_the_reference_against_itself_has_mean_zero(self):
+        dump, background = self.disc()
+        result = ref.render(dump, self.CAMERA, background, light=np.full((1, 3), 0.5))
+        judged = ref.par5_composite_judge(result.image, result)
+        self.assertEqual(judged["mean"], 0.0)
+        self.assertFalse(judged["void"])
+        self.assertTrue(judged["met"])
+        self.assertEqual(judged["threshold"], 0.05)
+
+    def test_the_furnace_control_magnitude_at_the_disc_centre(self):
+        dump, background = self.disc()
+        engine = ref.render(dump, self.CAMERA, background, light=np.full((1, 3), 0.5)).image
+        control = ref.render(dump, self.CAMERA, background, light=np.ones((1, 3)))
+        judged = ref.par5_composite_judge(engine, control)  # the engine is the candidate: the error divides by the light-1 reference
+        self.assertFalse(judged["met"])
+        self.assertGreater(judged["mean"], 0.05)
+        e, _ = ref.relative_error(engine, control.image, control.roi, 0.05)
+        centre = np.zeros(control.roi.shape)
+        centre[control.roi] = e
+        a = 0.8
+        self.assertAlmostEqual(float(centre[50, 50]), 0.45 * a / (0.5 + 0.4 * a), delta=1e-6)  # R15: 43.9 %, not the ticket's 78 %
+        c32, a32 = float(np.float32(0.9)), float(np.float32(0.8))  # the words are float32: the same formula with the pixel's own c and a
+        self.assertAlmostEqual(float(centre[50, 50]), 0.5 * c32 * a32 / (0.5 * (1.0 - a32) + c32 * a32), delta=1e-9)
+
+    def test_a_small_scene_is_void(self):
+        dump, background = self.disc(size=0.3)
+        result = ref.render(dump, self.CAMERA, background, light=np.full((1, 3), 0.5))
+        judged = ref.par5_composite_judge(result.image, result)
+        self.assertTrue(judged["void"])
+        self.assertFalse(judged["met"])
+        self.assertLess(judged["kept_fraction"], 0.9)
+
+    def test_exclude_removes_the_pixels_of_the_excluded_particle(self):
+        wide = camera(301, 101)
+        background = np.full((101, 301, 3), 0.5)
+        two = sheet([(-2.5, 0.0, -5.0), (2.5, 0.0, -5.0)], size=2.2)
+        light = np.full((2, 3), 0.5)
+        plain = ref.render(two, wide, background, light=light)
+        kept = ref.render(two, wide, background, light=light, exclude=np.array([False, True]))
+        alone = ref.render(sheet([(-2.5, 0.0, -5.0)], size=2.2), wide, background[:, :], light=light[:1])
+        self.assertEqual(kept.summary["excluded_particles"], 1)
+        self.assertGreater(kept.summary["excluded_pixels"], 0)
+        self.assertEqual(kept.summary["roi_pixels"], alone.summary["roi_pixels"])
+        self.assertLess(kept.summary["kept_fraction"], plain.summary["kept_fraction"])
+        self.assertTrue(np.array_equal(kept.image, plain.image))  # the image is the same: exclusion only shrinks the region of interest
+        everything = ref.render(two, wide, background, light=light, exclude=np.array([True, True]))
+        self.assertEqual(everything.summary["roi_pixels"], 0)
+        self.assertEqual(everything.summary["excluded_pixels"], everything.summary["covered_pixels"])
+
+    def test_without_the_new_arguments_the_summary_is_the_base(self):
+        dump, cam, background = scene_a()
+        summary = ref.render(dump, cam, background).summary
+        self.assertNotIn("excluded_particles", summary)
+        self.assertNotIn("excluded_pixels", summary)
+
+
+class Precheck(unittest.TestCase):
+    def furnace(self, points=None, **over):
+        points = points or [(x, y, 0.0) for x in (-0.9, -0.3, 0.3, 0.9) for y in (1.35, 1.8, 2.25)]
+        words = dict(environment=(0.5, 0.5, 0.5), flags=FLAG_SUN_RT | FLAG_GI)
+        words.update(over)
+        return with_lighting(sheet(points, size=0.3), **words)
+
+    def test_the_fixture_box_passes(self):
+        result = ref.furnace_precheck(self.furnace())
+        self.assertEqual(result["environment"], [0.5, 0.5, 0.5])
+        self.assertEqual(result["sun_irradiance"], [0.0, 0.0, 0.0])
+        self.assertTrue(result["centres_inside"])
+        self.assertTrue(result["probes_outside_walls"])
+        self.assertTrue(result["ok"])
+
+    def test_a_centre_outside_the_grid_fails(self):
+        result = ref.furnace_precheck(self.furnace(points=[(0.0, 1.8, 0.0), (2.09, 1.8, 0.0)]))  # 2.09 + 0.02 > the grid's x = 2.1
+        self.assertFalse(result["centres_inside"])
+        self.assertFalse(result["ok"])
+
+    def test_a_probe_inside_a_wall_fails(self):
+        with mock.patch.object(ref, "FURNACE_GRID", ((-1.8, 0.9, -2.1), 0.6, (8, 4, 8))):  # probes at x = -1.8: inside the wall x in [-1.85, -1.75]
+            result = ref.furnace_precheck(self.furnace())
+        self.assertTrue(result["centres_inside"])
+        self.assertFalse(result["probes_outside_walls"])
+        self.assertFalse(result["ok"])
+
+    def test_a_wrong_environment_or_a_sun_fails(self):
+        self.assertFalse(ref.furnace_precheck(self.furnace(environment=(0.25, 0.25, 0.25)))["ok"])
+        self.assertFalse(ref.furnace_precheck(self.furnace(sun=(1.0, 1.0, 1.0)))["ok"])
+
+
+class LightCommandLine(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-35a1-cli-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        dump = with_lighting(sheet([(0.0, 0.0, -5.0)], size=2.2), sun=(10.0, 10.0, 10.0), direction=SUN_DIRECTION, flags=FLAG_SUN_RT)
+        write_dump_files(self.tmp / "dump", dump, 7)
+        (self.tmp / "dump" / "lit-7.bin").write_bytes(np.array([[SUN_LIGHT] * 3 + [1.0]], dtype="<f4").tobytes())
+        write_snapshot(self.tmp / "snap", camera(101, 101))
+        background = np.full((101, 101, 3), 0.5)
+        ref.write_pfm(self.tmp / "bg.pfm", background)
+        ref.write_pfm(self.tmp / "engine.pfm", ref.render(dump, camera(101, 101), background, light=np.full((1, 3), SUN_LIGHT)).image)
+        self.dump = dump
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ref.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def render_arguments(self, *extra):
+        return ["render", str(self.tmp / "dump"), "--frame", "7", "--snapshot", str(self.tmp / "snap"), "--background",
+                str(self.tmp / "bg.pfm"), "--out", str(self.tmp / "out"), *extra]
+
+    def test_render_with_a_light_judges_the_composite(self):
+        code, text, _ = self.run_main(self.render_arguments("--light", "sun", "--rt", "on", "--inputs", "fixture", "--exclude-edge",
+                                                           "--engine", str(self.tmp / "engine.pfm")))
+        self.assertEqual(code, 0)
+        summary = json.loads(text)
+        self.assertTrue(summary["judge"]["met"])
+        self.assertFalse(summary["judge"]["void"])
+        self.assertEqual(summary["excluded_particles"], 0)
+        self.assertEqual(ref.read_pfm(self.tmp / "out" / "reference.pfm").shape, (101, 101, 3))
+
+    def test_render_with_the_unlit_control_fails_the_gate(self):
+        code, text, _ = self.run_main(self.render_arguments("--light", "unlit", "--engine", str(self.tmp / "engine.pfm")))
+        self.assertEqual(code, 0)
+        self.assertFalse(json.loads(text)["judge"]["met"])
+
+    def test_render_without_a_light_refuses_the_lit_emitter(self):
+        code, _, error = self.run_main(self.render_arguments())
+        self.assertEqual(code, 2)
+        self.assertIn("f16_particles_reference: refused:", error)
+
+    def test_lit_dump_prints_the_judge_the_acceptance_the_inputs_and_the_precheck(self):
+        code, text, _ = self.run_main(["lit-dump", str(self.tmp / "dump"), "--frame", "7", "--light", "sun"])
+        self.assertEqual(code, 0)
+        data = json.loads(text)
+        self.assertTrue(data["judge"]["met"])
+        self.assertEqual((data["acceptance"], data["inputs"], data["precheck"]), ([], [], None))
+        code, text, _ = self.run_main(["lit-dump", str(self.tmp / "dump"), "--frame", "7", "--light", "sun", "--control", "lit-forced-unlit"])
+        self.assertEqual(code, 0)
+        self.assertFalse(json.loads(text)["judge"]["met"])
+
+    def test_lit_dump_of_the_gi_light_reports_the_precheck(self):
+        code, text, _ = self.run_main(["lit-dump", str(self.tmp / "dump"), "--frame", "7", "--light", "gi"])
+        self.assertEqual(code, 0)  # the fixture's furnace inputs: the dump's sun and environment words disagree and are reported
+        data = json.loads(text)
+        self.assertTrue(any("word 28" in problem for problem in data["inputs"]), data["inputs"])
+        self.assertFalse(data["precheck"]["ok"])
+        self.assertEqual(data["precheck"]["sun_irradiance"], [10.0, 10.0, 10.0])
+        code, _, _ = self.run_main(["lit-dump", str(self.tmp / "dump"), "--frame", "7", "--light", "gi", "--inputs", "dump"])
+        self.assertEqual(code, 2)  # read from the dump, the furnace model meets a sun and refuses it
+
+    def test_lit_dump_refuses_a_missing_or_truncated_record_file(self):
+        (self.tmp / "dump" / "lit-7.bin").write_bytes(b"\x00" * 15)
+        code, _, error = self.run_main(["lit-dump", str(self.tmp / "dump"), "--frame", "7", "--light", "sun"])
+        self.assertEqual(code, 2)
+        self.assertIn("refused", error)
+        code, _, _ = self.run_main(["lit-dump", str(self.tmp / "dump"), "--frame", "8", "--light", "sun"])
+        self.assertEqual(code, 2)
+
+    def test_the_existing_subcommands_keep_their_usage_errors(self):
+        for argv in (["lit-dump"], ["lit-dump", str(self.tmp / "dump")], ["render", str(self.tmp / "dump"), "--frame", "7", "--light", "moon"]):
+            with self.subTest(argv):
+                code, _, _ = self.run_main(argv)
+                self.assertEqual(code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

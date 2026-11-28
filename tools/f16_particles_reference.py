@@ -53,6 +53,20 @@ E_COLOR_START, E_COLOR_END = 32, 36
 E_EMISSIVE, E_SOFT, E_GENERATION, E_FLAGS = 40, 43, 45, 46
 P_VIEW_ROW, P_NEAR, P_FLAGS, P_SLICES = 16, 27, 39, 42
 
+# ticket 35a (brief 35a1): the lighting words of GPUParticleParams and the fixtures' constants (ticket 35a "Fixtures", "Declared model")
+P_SUN_DIRECTION, P_SUN_IRRADIANCE, P_ENVIRONMENT = 24, 28, 32
+PARTICLE_PARAM_SUN_RT, PARTICLE_PARAM_GI = 4, 8
+LIT_BYTES = 16
+LIT_SUN_BLOCKER = ((-1.75, 2.4, -1.5), (-0.25, 2.6, 1.5))  # the blocker box 1.5 x 0.2 x 3 m centred at (-1, 2.5, 0)
+EDGE_BAND = 0.05  # m: "within 0.05 m of the shadow edge"
+FURNACE_ENVIRONMENT = 0.5
+FURNACE_GRID = ((-2.1, 0.9, -2.1), 0.6, (8, 4, 8))  # origin, spacing, counts: anchor (0.3, 2.1, 0.3) - (counts / 2) spacing
+FURNACE_WALLS = (((-1.85, 1.2, -1.2), (-1.75, 2.4, 1.2)), ((1.75, 1.2, -1.2), (1.85, 2.4, 1.2)))
+FURNACE_MARGIN = 0.02  # the lookups' normalBias
+FIXTURE_SUN_COLOUR, FIXTURE_SUN_INTENSITY = 1.0, 10.0
+FIXTURE_SUN_TRAVEL = (0.2, -1.0, 0.1)
+DIRECTION_TOLERANCE = 1e-5  # per component of a unit vector (float32 normalisation of a quatLookAt direction, a few ulp)
+
 PARTICLE_DTYPE = np.dtype([("position", "<f4", 3), ("age", "<f4"), ("velocity", "<f4", 3), ("lifetime", "<f4"), ("birth", "<u4"),
                            ("emitter", "<u4"), ("size", "<f4"), ("flags", "<u4")])
 LUMA = (0.2126, 0.7152, 0.0722)
@@ -235,7 +249,7 @@ def _emitter_table(dump):
     return np.stack(dump["emitters"])
 
 
-def look(dump):
+def look(dump, light=None):  # ticket 35a (brief 35a1): `light` (n, 3) shades the lit emitters
     """{"f", "radius", "tint" (n, 4), "additive"} per particle, pool order; refuses what the unlit contract does not cover."""
     pool = dump["pool"]
     table = _emitter_table(dump)
@@ -250,9 +264,9 @@ def look(dump):
             raise ReferenceRefused(f"emitter slot {slot} is not valid (an orphan)")
         if (generations[slots == slot] != int(words[E_GENERATION]) & 0xFFFF).any():
             raise ReferenceRefused(f"a particle of emitter slot {slot} has another generation (an orphan)")
-        if words[E_FLAGS] & EMITTER_FLAG_LIT:
+        if light is None and words[E_FLAGS] & EMITTER_FLAG_LIT:  # ticket 35a (brief 35a1): allowed with a light
             raise ReferenceRefused(f"emitter slot {slot} is lit: the lit term belongs to tickets 35a / 35b")
-        if floats[slot, E_EMISSIVE] != 0.0:
+        if light is None and floats[slot, E_EMISSIVE] != 0.0:  # ticket 35a (brief 35a1)
             raise ReferenceRefused(f"emitter slot {slot} has emissiveStrength {floats[slot, E_EMISSIVE]}: not covered")
         if floats[slot, E_SOFT] > 0.0:
             raise ReferenceRefused(f"emitter slot {slot} has softDistance {floats[slot, E_SOFT]}: not covered")
@@ -262,6 +276,14 @@ def look(dump):
     tint = mix(e[:, E_COLOR_START:E_COLOR_START + 4], e[:, E_COLOR_END:E_COLOR_END + 4], f[:, None])
     rad = np.asarray(radius(pool["size"].astype(np.float64), e[:, E_SIZE_START], e[:, E_SIZE_END], f), dtype=np.float64)
     additive = (table[slots, E_FLAGS] & EMITTER_FLAG_ADDITIVE != 0) if len(pool) else np.zeros(0, dtype=bool)
+    if light is not None:  # ticket 35a (brief 35a1): C = colour (lit ? light : 1) + colour emissive; the opacity is unchanged
+        light = np.asarray(light, dtype=np.float64)
+        if light.shape != (len(pool), 3):
+            raise ReferenceRefused(f"the light is {light.shape}, the pool has {len(pool)} particles")
+        if len(pool):
+            lit = (table[slots, E_FLAGS] & EMITTER_FLAG_LIT) != 0
+            factor = np.where(lit[:, None], light, 1.0) + e[:, E_EMISSIVE][:, None]
+            tint[:, :3] = tint[:, :3] * factor
     return {"f": f, "radius": rad, "tint": tint, "additive": additive}
 
 
@@ -352,7 +374,7 @@ def _basis(camera):
     return f, r, u, scale
 
 
-def screen(dump, camera):
+def screen(dump, camera, light=None):  # ticket 35a (brief 35a1): `light` only lets `look` accept lit emitters
     """Per particle {"cx", "cy", "radius_px", "depth", "drawn"} of the snapshot camera in float64 (pixel units, y down)."""
     f, r, u, scale = _basis(camera)
     jx, jy = (camera.get("jitter_pixels") or [0.0, 0.0])[:2]
@@ -360,7 +382,7 @@ def screen(dump, camera):
     q = pool["position"].astype(np.float64) - np.asarray(camera["position"], dtype=np.float64)
     depth = q @ f
     safe = np.where(depth > 0.0, depth, np.nan)
-    rad = look(dump)["radius"]
+    rad = look(dump, light)["radius"]  # ticket 35a (brief 35a1)
     with np.errstate(invalid="ignore", divide="ignore"):
         cx = float(camera["width"]) / 2.0 + scale * (q @ r) / safe + float(jx)
         cy = float(camera["height"]) / 2.0 - scale * (q @ u) / safe + float(jy)
@@ -380,7 +402,7 @@ class RenderResult:
     summary: dict
 
 
-def render(dump, camera, background, control=None):
+def render(dump, camera, background, control=None, light=None, exclude=None):  # ticket 35a (brief 35a1): light (n, 3), exclude (n,) bool
     """Composites every drawn particle back to front by view depth (ties by the dump order's position; pool order with the control) over
     `background`; see the module text."""
     if control not in (None, "pool-order"):
@@ -396,8 +418,14 @@ def render(dump, camera, background, control=None):
         order = dump["order"].astype(np.int64)
     else:
         order = np.arange(alive)
-    look_ = look(dump)
-    scr = screen(dump, camera)
+    look_ = look(dump, light)  # ticket 35a (brief 35a1)
+    scr = screen(dump, camera, light)  # ticket 35a (brief 35a1)
+    # ticket 35a (brief 35a1): pixels covered by an excluded particle leave the region of interest
+    if exclude is not None:
+        exclude = np.asarray(exclude, dtype=bool)
+        if exclude.shape != (alive,):
+            raise ReferenceRefused(f"exclude is {exclude.shape}, the pool has {alive} particles")
+    excluded_mask = np.zeros((height, width), dtype=bool)
     if control is None:
         # Ticket 33b (orchestrator note of 2026-11-27): back to front by view depth, a stable sort of the dump order (ties keep it).
         order = order[np.argsort(-scr["depth"][order], kind="stable")]
@@ -431,6 +459,8 @@ def render(dump, camera, background, control=None):
         image[box] = np.where(covered[..., None], tint[:3][None, None, :] * a[..., None] + t[..., None] * image[box], image[box])
         counts[box] += covered
         covered_mask[box] |= covered
+        if exclude is not None and exclude[k]:  # ticket 35a (brief 35a1)
+            excluded_mask[box] |= covered
         dxn = np.maximum(np.maximum(ix - cx, cx - (ix + 1)), 0.0)[None, :]
         dyn = np.maximum(np.maximum(iy - cy, cy - (iy + 1)), 0.0)[:, None]
         dxf = np.maximum(np.abs(ix - cx), np.abs(ix + 1 - cx))[None, :]
@@ -440,7 +470,7 @@ def render(dump, camera, background, control=None):
         seen = per_slice.setdefault(key, np.zeros((height, width), dtype=bool))
         tie_mask[box] |= covered & seen[box]
         seen[box] |= covered
-    roi = covered_mask & ~rim_mask & ~tie_mask
+    roi = covered_mask & ~rim_mask & ~tie_mask & ~excluded_mask  # ticket 35a (brief 35a1): excluded_mask is empty without `exclude`
     mask = scr["drawn"]
     ncovered = int(covered_mask.sum())
     radii = scr["radius_px"][mask]
@@ -457,6 +487,9 @@ def render(dump, camera, background, control=None):
                "order": "dump" if control is None else "pool", "composite": "depth" if control is None else "pool",
                "order_matches_rule": None if dump["order"] is None else bool(np.array_equal(dump["order"], rule)),
                "control": control, "view_source": info["source"], "jitter": [float(v) for v in (camera.get("jitter_pixels") or [0.0, 0.0])]}
+    if exclude is not None:  # ticket 35a (brief 35a1)
+        summary["excluded_particles"] = int(exclude.sum())
+        summary["excluded_pixels"] = int((covered_mask & excluded_mask).sum())
     return RenderResult(image, counts, covered_mask, rim_mask, tie_mask, roi, summary)
 
 
@@ -486,6 +519,221 @@ def par4_judge(engine, result, thresholds=None):
     return {"p99": p99, "max": float(e.max()) if e.size else 0.0, "floor": floor, "roi_pixels": result.summary["roi_pixels"],
             "covered_pixels": result.summary["covered_pixels"], "kept_fraction": kept, "void": bool(void),
             "threshold": gate["p99"], "met": bool((not void) and p99 <= gate["p99"])}
+
+
+# --- ticket 35a (brief 35a1): the particle lighting model and its judges ------------------------------------------------------------
+# Written from ticket 35a's "Declared model" and "Reference": an isotropic scatterer, light = E_sun V / (4 pi) + Lbar (float64).
+def fixture_inputs(light, rt):  # ticket 35a (brief 35a1)
+    """The model's inputs from the fixture constants only: {"sun", "direction" (towards the sun), "environment", "rt"}."""
+    if light == "sun":
+        travel = np.asarray(FIXTURE_SUN_TRAVEL, dtype=np.float64)
+        direction = -travel / np.linalg.norm(travel)
+        sun = np.full(3, FIXTURE_SUN_COLOUR * FIXTURE_SUN_INTENSITY)
+        environment = np.zeros(3)
+    elif light == "gi":
+        direction, sun, environment = np.zeros(3), np.zeros(3), np.full(3, FURNACE_ENVIRONMENT)
+    else:
+        raise ReferenceRefused(f"no fixture inputs for the light {light!r} (sun or gi)")
+    return {"sun": sun, "direction": direction, "environment": environment, "rt": bool(rt)}
+
+
+def dump_inputs(dump):  # ticket 35a (brief 35a1)
+    """The same dictionary read from the dump's float32 params words (only the atmosphere row uses it)."""
+    params = dump["params"]
+    floats = params.view(np.float32)
+    return {"sun": floats[P_SUN_IRRADIANCE:P_SUN_IRRADIANCE + 3].astype(np.float64),
+            "direction": floats[P_SUN_DIRECTION:P_SUN_DIRECTION + 3].astype(np.float64),
+            "environment": floats[P_ENVIRONMENT:P_ENVIRONMENT + 3].astype(np.float64),
+            "rt": bool(int(params[P_FLAGS]) & PARTICLE_PARAM_SUN_RT)}
+
+
+def snapshot_sun(scene):  # ticket 35a (brief 35a1)
+    """The first directional light (type 0) of a parsed snapshot/scene.json as {"sun", "direction" (towards the sun)}, else None."""
+    for light in scene.get("lights") or []:
+        if light.get("type") == 0:
+            sun = np.array([float(np.float32(c) * np.float32(light["intensity"])) for c in light["color"]], dtype=np.float64)
+            travel = np.asarray(light["direction"], dtype=np.float64)
+            return {"sun": sun, "direction": -travel / np.linalg.norm(travel)}
+    return None
+
+
+def input_problems(dump, inputs):  # ticket 35a (brief 35a1)
+    """Why the dump's lighting words disagree with `inputs` (empty = they agree)."""
+    floats = dump["params"].view(np.float32)
+    problems = []
+    for first, name in ((P_SUN_IRRADIANCE, "sun"), (P_ENVIRONMENT, "environment")):
+        for channel in range(3):
+            word, expected = float(floats[first + channel]), float(np.float32(inputs[name][channel]))
+            if word != expected:
+                problems.append(f"params word {first + channel} ({name}): dump {word!r}, expected {expected!r}")
+    has_sun = bool(np.any(np.asarray(inputs["sun"]) > 0.0))
+    for channel in range(3):
+        word, expected = float(floats[P_SUN_DIRECTION + channel]), float(inputs["direction"][channel])
+        bad = abs(word - expected) > DIRECTION_TOLERANCE if has_sun else word != 0.0
+        if bad:
+            problems.append(f"params word {P_SUN_DIRECTION + channel} (direction): dump {word!r}, expected {expected if has_sun else 0.0!r}")
+    return problems
+
+
+def flag_problem(dump, rt, gi):  # ticket 35a (brief 35a1)
+    """None when the flags word has PARTICLE_PARAM_SUN_RT exactly when `rt` and PARTICLE_PARAM_GI exactly when `gi`, else the reason."""
+    flags = int(dump["params"][P_FLAGS])
+    has_rt, has_gi = bool(flags & PARTICLE_PARAM_SUN_RT), bool(flags & PARTICLE_PARAM_GI)
+    if has_rt == bool(rt) and has_gi == bool(gi):
+        return None
+    state = lambda value: "set" if value else "clear"  # noqa: E731
+    return (f"flags word {flags}: PARTICLE_PARAM_SUN_RT ({PARTICLE_PARAM_SUN_RT}) is {state(has_rt)}, expected {state(rt)}; "
+            f"PARTICLE_PARAM_GI ({PARTICLE_PARAM_GI}) is {state(has_gi)}, expected {state(gi)}")
+
+
+def read_lit(directory, frame, alive):  # ticket 35a (brief 35a1)
+    """`lit-<frame>.bin` as a float64 (alive, 4) array of little-endian float32 records (light[3], sunVisibility)."""
+    path = pathlib.Path(directory) / f"lit-{frame}.bin"
+    if not path.is_file():
+        raise ReferenceRefused(f"{path}: missing")
+    raw = path.read_bytes()
+    if len(raw) != LIT_BYTES * alive:
+        raise ReferenceRefused(f"{path}: {len(raw)} bytes, expected {LIT_BYTES * alive}")
+    return np.frombuffer(raw, dtype="<f4").reshape(alive, 4).astype(np.float64)
+
+
+def blocked(origin, direction, box):  # ticket 35a (brief 35a1)
+    """True when the ray origin + t direction, t > 0, meets the axis-aligned `box` = (low, high) (slab test, float64)."""
+    low, high = box
+    t_near, t_far = 0.0, math.inf
+    for axis in range(3):
+        o, d = float(origin[axis]), float(direction[axis])
+        if d == 0.0:
+            if o < low[axis] or o > high[axis]:
+                return False
+            continue
+        t1, t2 = (low[axis] - o) / d, (high[axis] - o) / d
+        if t1 > t2:
+            t1, t2 = t2, t1
+        t_near, t_far = max(t_near, t1), min(t_far, t2)
+        if t_near > t_far:
+            return False
+    return t_far > 0.0
+
+
+def light_model(dump, mode, inputs):  # ticket 35a (brief 35a1)
+    """{"light" (n, 3), "visibility" (n,), "edge" (n,), "sun", "direction", "environment"} per pool particle (centre lighting)."""
+    centres = dump["pool"]["position"].astype(np.float64)
+    n = len(centres)
+    if mode not in ("unlit", "sun", "gi"):
+        raise ReferenceRefused(f"unknown light mode {mode!r}")
+    if mode == "unlit":
+        zero = np.zeros(3)
+        return {"light": np.ones((n, 3)), "visibility": np.ones(n), "edge": np.zeros(n, dtype=bool), "sun": zero, "direction": zero,
+                "environment": zero}
+    sun, direction = np.asarray(inputs["sun"], dtype=np.float64), np.asarray(inputs["direction"], dtype=np.float64)
+    environment, rt = np.asarray(inputs["environment"], dtype=np.float64), bool(inputs["rt"])
+    has_sun = bool(np.any(sun > 0.0))
+    visibility, edge = np.ones(n), np.zeros(n, dtype=bool)
+    if mode == "gi":
+        if np.any(sun != 0.0):
+            raise ReferenceRefused("the furnace has no light: the sun irradiance must be 0")
+        light = np.tile(environment, (n, 1))  # the converged open furnace: E = pi L on every axis gives Lbar = L
+    else:
+        if rt and has_sun and direction[1] <= 0.0:
+            raise ReferenceRefused(f"the sun direction {direction.tolist()} is at or below the horizon: the floor is not modelled")
+        if rt and has_sun:
+            ring = [np.array([math.cos(k * math.pi / 4.0), 0.0, math.sin(k * math.pi / 4.0)]) * EDGE_BAND for k in range(8)]
+            for i, centre in enumerate(centres):
+                hit = blocked(centre, direction, LIT_SUN_BLOCKER)
+                visibility[i] = 0.0 if hit else 1.0
+                edge[i] = any(blocked(centre + offset, direction, LIT_SUN_BLOCKER) != hit for offset in ring)
+        light = sun[None, :] * visibility[:, None] / (4.0 * math.pi) + environment[None, :]
+    return {"light": light, "visibility": visibility, "edge": edge, "sun": sun, "direction": direction, "environment": environment}
+
+
+def axis_mean(values):  # ticket 35a (brief 35a1)
+    """Lbar of six axis irradiances: their sum over 6 pi."""
+    return float(sum(values)) / (6.0 * math.pi)
+
+
+def par5_lit_judge(records, model, control=None, thresholds=None):  # ticket 35a (brief 35a1)
+    """Gate (a): e per particle on the luminance of the records' light against the model, mean over the non-edge particles."""
+    th = thresholds if thresholds is not None else json.loads(THRESHOLDS_PATH.read_text())
+    floor_fraction, threshold = th["common"]["floor_fraction"], th["gates"]["par5"]["mean"]
+    records = np.asarray(records, dtype=np.float64)
+    modelled = np.asarray(model["light"], dtype=np.float64)
+    keep = ~np.asarray(model["edge"], dtype=bool)
+    if len(modelled) == 0 or not keep.any():
+        raise ReferenceRefused("no particle to judge")
+    if control not in (None, "lit-forced-unlit"):
+        raise ReferenceRefused(f"unknown control {control!r}")
+    ym = luminance(modelled)
+    ye = luminance(np.ones_like(modelled) if control == "lit-forced-unlit" else records[:, :3])
+    floor = float(floor_fraction * ym.mean())  # over ALL the particles
+    e = np.abs(ye - ym) / np.maximum(np.maximum(ym, floor), 1e-30)
+    mean = float(e[keep].mean())
+    return {"mean": mean, "max": float(e[keep].max()), "floor": floor, "particles": int(len(modelled)), "judged": int(keep.sum()),
+            "edge_excluded": int((~keep).sum()), "threshold": threshold, "met": bool(mean <= threshold)}
+
+
+def par5_composite_judge(engine, result, thresholds=None):  # ticket 35a (brief 35a1)
+    """Gate (b): the mean of e over the region of interest of the reference `result` (the engine is the candidate)."""
+    th = thresholds if thresholds is not None else json.loads(THRESHOLDS_PATH.read_text())
+    common, threshold = th["common"], th["gates"]["par5"]["mean"]
+    engine = np.asarray(engine, dtype=np.float64)
+    if engine.shape != result.image.shape:
+        raise ReferenceRefused(f"the engine image is {engine.shape}, the reference is {result.image.shape}")
+    e, floor = relative_error(engine, result.image, result.roi, common["floor_fraction"])
+    kept = result.summary["kept_fraction"]
+    void = kept < common["roi_min_fraction"]
+    mean = float(e.mean()) if e.size else 0.0
+    return {"mean": mean, "max": float(e.max()) if e.size else 0.0, "floor": floor, "roi_pixels": result.summary["roi_pixels"],
+            "covered_pixels": result.summary["covered_pixels"], "kept_fraction": kept, "void": bool(void), "threshold": threshold,
+            "met": bool((not void) and mean <= threshold)}
+
+
+def lit_acceptance(records, model, mode):  # ticket 35a (brief 35a1)
+    """The ticket's lit-dump acceptance: the list of problems (finite records; exact shadowed values; 1e-6 lit values; furnace visibility)."""
+    if mode not in ("sun", "gi"):
+        raise ReferenceRefused(f"unknown acceptance mode {mode!r}")
+    records = np.asarray(records, dtype=np.float64)
+    problems = []
+    for i in np.nonzero(~np.isfinite(records).all(axis=1))[0]:
+        problems.append(f"particle {int(i)}: a record is not finite")
+    ambient = np.asarray(model["environment"], dtype=np.float32).astype(np.float64)
+    for i in range(len(records)):
+        if not np.isfinite(records[i]).all() or bool(model["edge"][i]):
+            continue
+        light, seen = records[i, :3], records[i, 3]
+        if mode == "gi":
+            if seen != 1.0:
+                problems.append(f"particle {i}: sunVisibility {seen!r}, expected 1 (no sun, no ray)")
+        elif model["visibility"][i] == 0.0:
+            if not np.array_equal(light, ambient) or seen != 0.0:
+                problems.append(f"particle {i}: shadowed record {light.tolist()} / {seen!r}, expected exactly {ambient.tolist()} / 0")
+        else:
+            modelled = np.asarray(model["light"][i], dtype=np.float64)
+            if np.any(np.abs(light - modelled) > 1e-6 * modelled) or seen != 1.0:
+                problems.append(f"particle {i}: lit record {light.tolist()} / {seen!r}, expected {modelled.tolist()} within 1e-6 / 1")
+    return problems
+
+
+def furnace_precheck(dump):  # ticket 35a (brief 35a1)
+    """The reported furnace pre-check: the lighting words, every centre +- FURNACE_MARGIN inside the probe grid, no probe inside a wall."""
+    floats = dump["params"].view(np.float32)
+    environment = floats[P_ENVIRONMENT:P_ENVIRONMENT + 3].astype(np.float64)
+    sun = floats[P_SUN_IRRADIANCE:P_SUN_IRRADIANCE + 3].astype(np.float64)
+    origin, spacing, counts = FURNACE_GRID
+    low = np.asarray(origin, dtype=np.float64)
+    high = low + (np.asarray(counts, dtype=np.float64) - 1.0) * spacing
+    centres = dump["pool"]["position"].astype(np.float64)
+    inside = bool(np.all((centres - FURNACE_MARGIN >= low) & (centres + FURNACE_MARGIN <= high))) if len(centres) else True
+    outside = True
+    for i in range(counts[0]):
+        for j in range(counts[1]):
+            for k in range(counts[2]):
+                probe = low + spacing * np.array([i, j, k], dtype=np.float64)
+                if any(np.all((probe >= np.asarray(lo)) & (probe <= np.asarray(hi))) for lo, hi in FURNACE_WALLS):
+                    outside = False
+    exact = bool(np.all(environment == float(np.float32(FURNACE_ENVIRONMENT))) and np.all(sun == 0.0))
+    return {"environment": environment.tolist(), "sun_irradiance": sun.tolist(), "centres_inside": inside, "probes_outside_walls": outside,
+            "ok": bool(exact and inside and outside)}
 
 
 # --- self-test ----------------------------------------------------------------------------------------------------------------
@@ -600,6 +848,17 @@ def _parser():
     r.add_argument("--out", required=True)
     r.add_argument("--control", choices=["pool-order"])
     r.add_argument("--engine")
+    r.add_argument("--light", choices=["sun", "gi", "unlit"])  # ticket 35a (brief 35a1)
+    r.add_argument("--rt", choices=["on", "off"], default="on")
+    r.add_argument("--inputs", choices=["fixture", "dump"], default="fixture")
+    r.add_argument("--exclude-edge", action="store_true")
+    ld = sub.add_parser("lit-dump", add_help=False)  # ticket 35a (brief 35a1)
+    ld.add_argument("dump")
+    ld.add_argument("--frame", type=int, required=True)
+    ld.add_argument("--light", choices=["sun", "gi"], required=True)
+    ld.add_argument("--rt", choices=["on", "off"], default="on")
+    ld.add_argument("--inputs", choices=["fixture", "dump"], default="fixture")
+    ld.add_argument("--control", choices=["lit-forced-unlit"])
     c = sub.add_parser("count", add_help=False)
     c.add_argument("dump")
     c.add_argument("--frame", type=int, required=True)
@@ -618,6 +877,14 @@ def main(argv=None):
             print(json.dumps(result))
             return 0 if all(v for k, v in result.items() if k != "values") else 1
         dump = read_dump(args.dump, args.frame)
+        if args.command == "lit-dump":  # ticket 35a (brief 35a1)
+            inputs = dump_inputs(dump) if args.inputs == "dump" else fixture_inputs(args.light, args.rt == "on")
+            model = light_model(dump, args.light, inputs)
+            records = read_lit(args.dump, args.frame, dump["alive"])
+            print(json.dumps({"judge": par5_lit_judge(records, model, control=args.control),
+                              "acceptance": lit_acceptance(records, model, args.light), "inputs": input_problems(dump, inputs),
+                              "precheck": furnace_precheck(dump) if args.light == "gi" else None}))
+            return 0
         if args.command == "count":
             camera = read_camera(args.snapshot) if args.snapshot else None
             info = count(dump, camera)
@@ -627,10 +894,19 @@ def main(argv=None):
             print(json.dumps({k: info[k] for k in keys}))
             return 0
         camera = read_camera(args.snapshot)
-        result = render(dump, camera, read_pfm(args.background), control=args.control)
+        model = None
+        if args.light:  # ticket 35a (brief 35a1): the lit reference
+            inputs = dump_inputs(dump) if args.inputs == "dump" else (None if args.light == "unlit"
+                                                                      else fixture_inputs(args.light, args.rt == "on"))
+            model = light_model(dump, args.light, inputs)
+            result = render(dump, camera, read_pfm(args.background), control=args.control, light=model["light"],
+                            exclude=model["edge"] if args.exclude_edge else None)
+        else:
+            result = render(dump, camera, read_pfm(args.background), control=args.control)
         summary = dict(result.summary)
         if args.engine:
-            summary["judge"] = par4_judge(read_pfm(args.engine), result)
+            summary["judge"] = (par5_composite_judge(read_pfm(args.engine), result) if model is not None
+                                else par4_judge(read_pfm(args.engine), result))
         out = pathlib.Path(args.out)
         os.makedirs(out, exist_ok=True)
         write_pfm(out / "reference.pfm", result.image)
