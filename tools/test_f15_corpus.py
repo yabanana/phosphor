@@ -11,7 +11,7 @@ import f15_corpus as c  # noqa: E402
 import f15_corpus_page as page  # noqa: E402
 
 LOG = """[INFO] [2026-11-14 10:00:00] x.cpp:1: hello
-[WARN] [2026-11-14 10:00:00] /a/src/scene/gltf_loader.cpp:433: glTF BLEND material rendered opaque until F16 transparency is implemented
+[WARN] [2026-11-14 10:00:00] /a/src/scene/gltf_loader.cpp:355: Primitive in mesh 'Label' has no POSITION attribute, skipping
 2026-11-14 11:01:29.137 phosphor[29722:8568902] Render Command Encoder Set Depth Stencil State Validation.
 Redundant call to setDepthStencilState.
 2026-11-14 11:01:29.137 phosphor[29722:8568902] Render Command Encoder Set Viewport Validation
@@ -30,7 +30,7 @@ class LogTest(unittest.TestCase):
         self.assertEqual(scan["validation_failures"], [])
         self.assertEqual(scan["known_notices"]["Redundant call to setViewport."], 1)
         self.assertEqual(len(scan["loader_messages"]), 1)
-        self.assertIn("BLEND", scan["loader_messages"][0])
+        self.assertIn("has no POSITION attribute, skipping", scan["loader_messages"][0])  # F16 ticket 43 (R03)
 
     def test_an_unknown_error_or_validation_failure_is_not_swallowed(self):
         scan = c.scan_log(LOG + "[ERROR] [t] /a/src/platform/metal/x.cpp:9: boom\nfailed assertion `Draw Errors Validation'\n")
@@ -89,7 +89,15 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(audit["material_extensions"], {"KHR_materials_clearcoat": 1})
         self.assertEqual(audit["texture_transform_uses"], 2)
         self.assertEqual(audit["images"], ["png", "jpg"])
+        self.assertEqual(audit["alpha_modes"], ["OPAQUE", "OPAQUE"])  # F16 ticket 43
         self.assertFalse(c.audit_model(self.corpus, "ToyCar")["present"])
+
+    def test_static_audit_returns_the_alpha_mode_of_every_material(self):  # F16 ticket 43
+        folder = self.corpus / "DiffuseTransmissionTest" / "glTF"
+        folder.mkdir(parents=True)
+        (folder / "DiffuseTransmissionTest.gltf").write_text(json.dumps({
+            "asset": {"version": "2.0"}, "materials": [{}, {"alphaMode": "BLEND"}, {"alphaMode": "MASK", "alphaCutoff": 0.3}, {"alphaMode": "OPAQUE"}]}))
+        self.assertEqual(c.audit_model(self.corpus, "DiffuseTransmissionTest")["alpha_modes"], ["OPAQUE", "BLEND", "MASK", "OPAQUE"])
 
     def test_missing_corpus_exits_2(self):
         self.assertEqual(c.main(["--static", "--corpus", str(self.corpus / "absent"), "--out", str(self.corpus / "out")]), 2)

@@ -1,0 +1,1597 @@
+#!/usr/bin/env python3
+"""F16 ticket 43 Khronos corpus runner: the transparency and transport matrix on top of tools/f15_corpus.py (stdlib only).
+
+The 24-model corpus (tools/f15_corpus.py MODELS, tools/khronos_corpus.json, never committed) is rendered under the declared rig and under
+these columns; every comparison is an identity, a subset rule, a count or a name (no threshold):
+
+  c0  --transparency off, all 24                 byte-identical to the 01b baseline            (C0-IDENTITY)
+  c1  default, all 24                            the 20 models without BLEND: baseline, pass absent (C1-UNCHANGED);
+                                                 the four BLEND models: subset test against the --oit-debug rows mask (C1-BLEND)
+  c1x repeat / rows / async / transients, BLEND  determinism, the coverage mask and the two graph flags (C1-REPEAT, C1-GRAPH-FLAGS)
+  c2  --transmission raster, nine models         transports and routing counts (C2-C4-TRANSPORT)
+  c3  RT-off rig (+ the same rig on the frozen base binary: c3-base)    identity (C3-IDENTITY)
+  c4  RT-off rig + --transmission raster
+  diag  the attribution captures of a BLEND model whose subset test has outside pixels (shadows, reflections, alpha-zero)
+  a9  forced Apple9 pairs (apple9 family); validate  API + shader validation of c1, c2, c4 (validate family)
+
+Modes (exactly one): --static (CPU: glTF facts), --plan (prints the captures, writes nothing), --run, --apple9, --validate (renderer captures
+under the GPU guard of tools/f15_corpus.py), --evaluate (CPU: judge the folders already in --out), --page DIR and --report-md FILE (CPU).
+
+Exit codes: 0 pass, 1 a gate failed, 2 usage / refused input, 3 non-discriminating (a control did not fail, a control did not run, a gate is
+INVALID), 4 GPU busy, 5 internal error, 6 capture problem, 7 differences attributed (never a pass).
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import hashlib
+import html
+import json
+import os
+import pathlib
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import time
+import traceback
+import zlib
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+import f15_corpus as corpus  # noqa: E402
+import f15_corpus_page as page  # noqa: E402
+
+BLEND_MODELS = ("ClearCoatTest", "DiffuseTransmissionTest", "IridescenceDielectricSpheres", "IridescenceMetallicSpheres")
+TRANSMISSION_MODELS = ("TransmissionTest", "TransmissionRoughnessTest", "TransmissionThinwallTestGrid", "AttenuationTest", "IORTestGrid",
+                       "IridescenceSuzanne", "ABeautifulGame", "ToyCar", "AnisotropyBarnLamp")
+APPLE9_MODELS = BLEND_MODELS + ("TransmissionTest",)
+EXPECTED_BLEND = {"ClearCoatTest": [["Partial_Coating", 1, True, True, 1.0]], "DiffuseTransmissionTest": [["textbehind", 1, False, False, 0.25]],
+                  "IridescenceDielectricSpheres": [["Guides Material", 3, True, True, 1.0]],
+                  "IridescenceMetallicSpheres": [["Guides Material", 3, True, True, 1.0]]}
+EXPECTED_TRANSMISSION = {"TransmissionTest": [12, 6], "TransmissionRoughnessTest": [5, 0], "TransmissionThinwallTestGrid": [10, 0],
+                         "AttenuationTest": [16, 0], "IORTestGrid": [20, 0], "IridescenceSuzanne": [3, 0], "ABeautifulGame": [2, 0],
+                         "ToyCar": [1, 0], "AnisotropyBarnLamp": [1, 0]}
+EXPECTED_VOLUME_MODELS = ("TransmissionRoughnessTest", "TransmissionThinwallTestGrid", "AttenuationTest", "IORTestGrid", "IridescenceSuzanne",
+                          "ABeautifulGame", "AnisotropyBarnLamp")
+RT_OFF_FLAGS = (("--rt", "off"), ("--shadows", "csm"), ("--lighting", "legacy"), ("--reflections", "probes"), ("--lighting-denoise", "off"))
+EXPECTED_TRANSPORT = {"c1": "rt", "c2": "raster", "c3": "probes", "c4": "raster"}
+APPLE9_ENV = {"MTL_DEBUG_LAYER": "1"}  # the record definition of tools/f16_apple9.sh:101-107: API layer only, archive on
+MASK_SHIFT = 64
+TIMEOUT_SECONDS = 120
+VALIDATE_TIMEOUT_SECONDS = 600
+PAUSE_SECONDS = 2
+MIN_FREE_BYTES = 2 * 10**9
+# The two engine report lines of ticket 22 (src/renderer/blend_gate.h:61-86, printed by src/app/engine_f16_oit.cpp:87-90,320-324).
+F16_REPORT_LINE = re.compile(r"^TRANSPARENCY-(GATE|ACTIVATION) ")
+MEASURED_ACTIVATION = re.compile(r"^TRANSPARENCY-ACTIVATION frame \d+ \| allocations \d+ \| measured 1$")
+PROTECTED_OUT = ("build/f16-baseline", "build/f16-defects")
+BASE_METALLIBS = ("shaders/phosphor.metallib", "shaders/phosphor-archive.metallib")
+FREEZE_LIST = "freeze-candidates.json"
+ALPHA_ZERO_MODELS = ("ClearCoatTest", "IridescenceDielectricSpheres", "IridescenceMetallicSpheres")
+# The smallest positive half: the opaque alpha test is `if (alpha < material.alphaCutoff) discard_fragment();`
+# (shaders/forward_surface.inc:88) and the transparent draw drops `a == 0.0f` (shaders/transparency_draw.metal:228).
+ALPHA_ZERO_CUTOFF = 2.0 ** -24
+OVERRIDES_SCHEMA = "phosphor-material-overrides"  # src/renderer/material_description_io.cpp:21
+OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
+CAUSES = ("shadows", "reflections", "alpha-zero")
+DATED_REPORT = "docs/research/2026-11-14-f15-khronos-corpus-report.md"
+COLUMN_LABELS = {"c0": "C0 --transparency off", "c1": "C1 default", "c2": "C2 raster, RT", "c3": "C3 probes, no RT", "c4": "C4 raster, no RT",
+                 "a9-c0": "A9 C0", "a9-c1": "A9 C1", "a9-c2": "A9 C2"}
+EXIT_PASS, EXIT_FAIL, EXIT_USAGE, EXIT_NON_DISCRIMINATING, EXIT_BUSY, EXIT_INTERNAL, EXIT_CAPTURE, EXIT_ATTRIBUTED = 0, 1, 2, 3, 4, 5, 6, 7
+VERDICT_NAMES = {EXIT_PASS: "PASS", EXIT_FAIL: "FAIL", EXIT_NON_DISCRIMINATING: "NON_DISCRIMINATING", EXIT_CAPTURE: "CAPTURE_FAILED",
+                 EXIT_ATTRIBUTED: "ATTRIBUTED"}
+TRANSPARENCY_KEYS = ("transmission_effective", "pass_present", "covered_pixels_last", "capped_triangles", "blended_instances_last",
+                     "raster_transport_instances")
+TT = "TransmissionTest"
+CC = "ClearCoatTest"
+
+Image = collections.namedtuple("Image", "width height channels pixels")
+
+
+class CorpusError(Exception):
+    """A usage or input refusal (exit 2)."""
+
+
+# --- folders ---------------------------------------------------------------------------------------------------------------------
+
+FOLDERS = {}
+
+
+def _folder(name, family, column, models, binary="binary", engine_args=(), edits=(), appended=(), env=None, validation=False):
+    FOLDERS[name] = {"family": family, "column": column, "models": models, "binary": binary, "engine_args": tuple(engine_args),
+                     "edits": tuple(edits), "appended": tuple(appended), "env": dict(env or {}), "validation": validation}
+
+
+_OFF = ("--transparency", "off")
+_OVERRIDE = ("--material-overrides", "{overrides}")
+_A9 = ("--force-family", "apple9")
+_folder("c0", "native", "c0", "all", engine_args=_OFF)
+_folder("c1", "native", "c1", "all")
+_folder("c1-repeat", "native", "c1x", "blend")
+_folder("c1-rows", "native", "c1x", "blend", engine_args=("--oit-debug", "rows"))
+_folder("c1-async", "native", "c1x", "blend", engine_args=("--debug-async-compute",))
+_folder("c1-transients", "native", "c1x", "blend", engine_args=("--debug-graph-transients",))
+_folder("c2", "native", "c2", "transmission", engine_args=("--transmission", "raster"))
+_folder("c3", "native", "c3", "transmission", edits=RT_OFF_FLAGS)
+_folder("c3-base", "native", "c3", "transmission", binary="base", edits=RT_OFF_FLAGS)
+_folder("c4", "native", "c4", "transmission", engine_args=("--transmission", "raster"), edits=RT_OFF_FLAGS)
+for _prefix, _family, _extra, _env in (("diag-", "native", (), {}), ("a9-diag-", "apple9", _A9, APPLE9_ENV)):
+    for _cause, _flag in (("shadows", "--shadows"), ("reflections", "--reflections")):
+        _folder(f"{_prefix}c0-{_cause}-off", _family, "diag", "diag", engine_args=_OFF + _extra, edits=((_flag, "off"),), env=_env)
+        _folder(f"{_prefix}c1-{_cause}-off", _family, "diag", "diag", engine_args=_extra, edits=((_flag, "off"),), env=_env)
+    _folder(f"{_prefix}c0-mask", _family, "diag", "diag-mask", engine_args=_OFF + _OVERRIDE + _extra, env=_env)
+_folder("a9-c0", "apple9", "a9", "apple9", engine_args=_OFF + _A9, env=APPLE9_ENV)
+_folder("a9-c1", "apple9", "a9", "blend", engine_args=_A9, env=APPLE9_ENV)
+_folder("a9-c1-rows", "apple9", "a9", "blend", engine_args=("--oit-debug", "rows") + _A9, env=APPLE9_ENV)
+_folder("a9-c2", "apple9", "a9", "tt", engine_args=("--transmission", "raster") + _A9, env=APPLE9_ENV)
+_folder("a9-base-c0", "apple9", "a9", "a9-missing", binary="base", appended=_A9, env=APPLE9_ENV)
+_folder("validate-c1", "validate", "c1", "blend", env=corpus.VALIDATION_ENV, validation=True)
+_folder("validate-c2", "validate", "c2", "transmission", engine_args=("--transmission", "raster"), env=corpus.VALIDATION_ENV, validation=True)
+_folder("validate-c4", "validate", "c4", "transmission", engine_args=("--transmission", "raster"), edits=RT_OFF_FLAGS, env=corpus.VALIDATION_ENV,
+        validation=True)
+
+COLUMN_NAMES = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag"), "apple9": ("a9", "diag"), "validate": ("c1", "c2", "c4")}
+DEFAULT_COLUMNS = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4"), "apple9": ("a9",), "validate": ("c1", "c2", "c4")}
+
+
+def column_folders(family, column):
+    return [name for name, spec in FOLDERS.items() if spec["family"] == family and spec["column"] == column]
+
+
+def is_diag(folder):
+    return folder.startswith("diag-") or folder.startswith("a9-diag-")
+
+
+def select_models(only):
+    return [m for m in corpus.MODELS if not only or m in only]
+
+
+def folder_models(folder, selected, failing=None, record_missing=None):
+    """The models of one folder among the selected ones: the tuple order of the folder's model set (all 24: corpus.MODELS order)."""
+    kind = FOLDERS[folder]["models"]
+    if kind == "all":
+        pool = list(corpus.MODELS)
+    elif kind == "blend":
+        pool = list(BLEND_MODELS)
+    elif kind == "transmission":
+        pool = list(TRANSMISSION_MODELS)
+    elif kind == "apple9":
+        pool = list(APPLE9_MODELS)
+    elif kind == "tt":
+        pool = [TT]
+    elif kind in ("diag", "diag-mask"):
+        pool = [m for m in BLEND_MODELS if failing is None or m in failing]
+        if kind == "diag-mask":
+            pool = [m for m in pool if m in ALPHA_ZERO_MODELS]
+    else:  # a9-missing: the models whose forced-Apple9 record image is missing
+        pool = [m for m in APPLE9_MODELS if record_missing is None or m in record_missing]
+    return [m for m in pool if m in selected]
+
+
+def set_flag(command, flag, value):
+    """Copied from tools/f15_transport_check.py:237-242 (that module imports numpy-free but heavy helpers, so it is not imported)."""
+    if flag in command:
+        command[command.index(flag) + 1] = value
+    else:
+        command += [flag, value]
+    return command
+
+
+def folder_command(folder, model, out, binary, base_binary, corpus_dir):
+    """(argv, env) of one capture: capture_command with the folder's engine arguments (ticket 06), the in-place edits, the appended tokens."""
+    spec = FOLDERS[folder]
+    out = pathlib.Path(out)
+    overrides = out / "diag-overrides" / f"{model}.json"
+    engine_args = [str(token).replace("{overrides}", str(overrides)) for token in spec["engine_args"]]
+    exe = base_binary if spec["binary"] == "base" else binary
+    command = corpus.capture_command(pathlib.Path(exe), pathlib.Path(corpus_dir), model, out / folder / model, spec["validation"], None, engine_args)
+    for flag, value in spec["edits"]:
+        set_flag(command, flag, value)
+    command += list(spec["appended"])
+    return command, dict(spec["env"])
+
+
+# --- the alpha-zero override file --------------------------------------------------------------------------------------------------
+
+def overrides_document(model):
+    """Formats: src/renderer/material_description_io.cpp (schema :21, parseDocument :379-392, the base block :207-208); a BLEND material
+    needs `alphaMode` (a cutoff-only override is refused, tests/test_blend_mode.cpp:392-398) and MASK needs a cutoff > 0."""
+    return {"schema": OVERRIDES_SCHEMA, "version": OVERRIDES_VERSION,
+            "overrides": [{"name": entry[0], "base": {"alphaMode": "mask", "alphaCutoff": ALPHA_ZERO_CUTOFF}} for entry in EXPECTED_BLEND[model]]}
+
+
+def overrides_text(model):
+    return json.dumps(overrides_document(model), indent=2) + "\n"
+
+
+# --- static facts ------------------------------------------------------------------------------------------------------------------
+
+def _node_sign(node):
+    if "matrix" in node:
+        m = node["matrix"]  # column-major: columns (m0 m1 m2), (m4 m5 m6), (m8 m9 m10)
+        det = (m[0] * (m[5] * m[10] - m[6] * m[9]) + m[1] * (m[6] * m[8] - m[4] * m[10]) + m[2] * (m[4] * m[9] - m[5] * m[8]))
+    else:
+        scale = node.get("scale", [1, 1, 1])
+        det = scale[0] * scale[1] * scale[2]
+    return -1 if det < 0 else 1
+
+
+def mirrored_instances(document):
+    """Mesh primitives reached from the root nodes of the default scene through a negative-determinant chain (iterative walk)."""
+    nodes, meshes = document.get("nodes", []), document.get("meshes", [])
+    if document.get("scenes"):
+        roots = list(document["scenes"][document.get("scene", 0)].get("nodes", []))
+    else:
+        children = {child for node in nodes for child in node.get("children", [])}
+        roots = [i for i in range(len(nodes)) if i not in children]
+    total, steps = 0, 0
+    stack = [(root, 1) for root in reversed(roots)]
+    while stack:
+        steps += 1
+        if steps > 10_000_000:
+            raise CorpusError("node graph walk exceeded its bound (cyclic children?)")
+        index, sign = stack.pop()
+        node = nodes[index]
+        sign *= _node_sign(node)
+        if node.get("mesh") is not None and sign < 0:
+            total += len(meshes[node["mesh"]].get("primitives", []))
+        for child in reversed(node.get("children", [])):
+            stack.append((child, sign))
+    return total
+
+
+def material_facts(corpus_dir, name):
+    path = corpus.gltf_path(pathlib.Path(corpus_dir), name)
+    if path is None:
+        return {"present": False}
+    document = json.loads(path.read_text())
+    uses = collections.Counter(primitive.get("material") for mesh in document.get("meshes", []) for primitive in mesh.get("primitives", []))
+    blend, transmission, masked, transmission_blend, dispersion, volume = [], 0, 0, 0, 0, 0
+    for index, material in enumerate(document.get("materials", [])):
+        extensions = material.get("extensions", {})
+        mode = material.get("alphaMode", "OPAQUE")
+        has_transmission = "KHR_materials_transmission" in extensions
+        if mode == "BLEND":
+            pbr = material.get("pbrMetallicRoughness", {})
+            factor = pbr.get("baseColorFactor", [1, 1, 1, 1])
+            blend.append([material.get("name"), uses.get(index, 0), "baseColorTexture" in pbr, "KHR_materials_unlit" not in extensions,
+                          float(factor[3]) if len(factor) > 3 else 1.0])
+        if has_transmission:
+            transmission += 1
+            masked += 1 if mode == "MASK" else 0
+            transmission_blend += 1 if mode == "BLEND" else 0
+        dispersion += 1 if "KHR_materials_dispersion" in extensions else 0
+        volume += 1 if "KHR_materials_volume" in extensions else 0
+    return {"present": True, "blend": blend, "transmission": [transmission, masked], "transmission_blend": transmission_blend,
+            "dispersion": dispersion, "volume": volume, "alpha_modes": corpus.audit_model(pathlib.Path(corpus_dir), name)["alpha_modes"],
+            "mirrored_instances": mirrored_instances(document)}
+
+
+def compare_facts(facts):
+    """(model, field, expected, found) for every static fact that differs from the ticket's table; mirrored instances are never compared."""
+    found = []
+    for model, fact in facts.items():
+        if not fact.get("present"):
+            found.append((model, "present", True, False))
+            continue
+        checks = (("blend", EXPECTED_BLEND.get(model, []), fact["blend"]), ("transmission", EXPECTED_TRANSMISSION.get(model, [0, 0]), fact["transmission"]),
+                  ("transmission_blend", 0, fact["transmission_blend"]), ("dispersion", 0, fact["dispersion"]))
+        for field, expected, actual in checks:
+            if expected != actual:
+                found.append((model, field, expected, actual))
+        if (fact["volume"] > 0) != (model in EXPECTED_VOLUME_MODELS):
+            found.append((model, "volume", ">0" if model in EXPECTED_VOLUME_MODELS else 0, fact["volume"]))
+    return found
+
+
+def static_facts(corpus_dir, models):
+    return {model: material_facts(corpus_dir, model) for model in models}
+
+
+# --- images ------------------------------------------------------------------------------------------------------------------------
+
+_DECODED = {}
+
+
+def _unfilter(raw, width, height, bpp):
+    stride = width * bpp
+    pixels = bytearray(height * stride)
+    previous = bytearray(stride)
+    offset = 0
+    for y in range(height):
+        kind = raw[offset]
+        row = bytearray(raw[offset + 1:offset + 1 + stride])
+        offset += 1 + stride
+        if kind == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 255
+        elif kind == 2:
+            row = bytearray((x + p) & 255 for x, p in zip(row, previous))
+        elif kind == 3:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((left + previous[i]) >> 1)) & 255
+        elif kind == 4:
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                b = previous[i]
+                c = previous[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                row[i] = (row[i] + (a if pa <= pb and pa <= pc else (b if pb <= pc else c))) & 255
+        elif kind != 0:
+            raise CorpusError(f"PNG filter type {kind} is not defined")
+        pixels[y * stride:(y + 1) * stride] = row
+        previous = row
+    return pixels
+
+
+def _decode(data, path):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise CorpusError(f"{path} is not a PNG (signature)")
+    position, header, idat = 8, None, []
+    while position + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[position:position + 8])
+        body = data[position + 8:position + 8 + length]
+        position += 12 + length
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat.append(body)
+        elif kind == b"IEND":
+            break
+    if header is None or not idat:
+        raise CorpusError(f"{path} has no IHDR or no IDAT chunk")
+    width, height, depth, colour, compression, filter_method, interlace = header
+    for field, value, allowed in (("bit depth", depth, (8,)), ("colour type", colour, (2, 6)), ("compression method", compression, (0,)),
+                                  ("filter method", filter_method, (0,)), ("interlace method", interlace, (0,))):
+        if value not in allowed:
+            raise CorpusError(f"{path}: PNG {field} {value} is not supported")
+    channels = 3 if colour == 2 else 4
+    raw = zlib.decompress(b"".join(idat))
+    if len(raw) != height * (width * channels + 1):
+        raise CorpusError(f"{path}: PNG data length does not match {width}x{height}")
+    return Image(width, height, channels, _unfilter(raw, width, height, channels))
+
+
+def decode_png(path):
+    """8-bit RGB / RGBA, no interlace; memoised by (resolved path, mtime_ns, size) so that a rewritten file decodes again."""
+    path = pathlib.Path(path)
+    stat = os.stat(path)
+    key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+    if key not in _DECODED:
+        _DECODED[key] = _decode(path.read_bytes(), path)
+    return _DECODED[key]
+
+
+def pixel_diff(a, b):
+    """1 where any of R, G, B differs (alpha ignored); the sizes must match."""
+    if (a.width, a.height) != (b.width, b.height):
+        raise CorpusError(f"image sizes differ: {a.width}x{a.height} against {b.width}x{b.height}")
+    width, diff = a.width, bytearray(a.width * a.height)
+    if a.channels == b.channels and a.pixels == b.pixels:
+        return diff
+    for y in range(a.height):
+        row_a = a.pixels[y * width * a.channels:(y + 1) * width * a.channels]
+        row_b = b.pixels[y * width * b.channels:(y + 1) * width * b.channels]
+        if a.channels == b.channels and row_a == row_b:
+            continue
+        for x in range(width):
+            if row_a[x * a.channels:x * a.channels + 3] != row_b[x * b.channels:x * b.channels + 3]:
+                diff[y * width + x] = 1
+    return diff
+
+
+def coverage_mask(image):
+    """1 where R, G or B is above zero (the --oit-debug rows image: n/4 grey for n occupied rows, 0 elsewhere)."""
+    mask, width, channels = bytearray(image.width * image.height), image.width, image.channels
+    pixels = image.pixels
+    for index in range(width * image.height):
+        offset = index * channels
+        if pixels[offset] or pixels[offset + 1] or pixels[offset + 2]:
+            mask[index] = 1
+    return mask
+
+
+def shift_mask(mask, width, height, dx, dy):
+    shifted = bytearray(width * height)
+    for y in range(height):
+        ny = y + dy
+        if not 0 <= ny < height or abs(dx) >= width:
+            continue
+        if dx >= 0:
+            shifted[ny * width + dx:(ny + 1) * width] = mask[y * width:y * width + width - dx]
+        else:
+            shifted[ny * width:ny * width + width + dx] = mask[y * width - dx:(y + 1) * width]
+    return shifted
+
+
+def subset_test(diff, mask, width):
+    inside = outside = 0
+    examples = []
+    index = diff.find(1)
+    while index >= 0:
+        if mask[index]:
+            inside += 1
+        else:
+            outside += 1
+            if len(examples) < 20:
+                examples.append([index % width, index // width])
+        index = diff.find(1, index + 1)
+    return {"diff_pixels": inside + outside, "mask_pixels": sum(1 for v in mask if v), "inside": inside, "outside": outside,
+            "outside_examples": examples}
+
+
+def components(pixels, width, height):
+    """8-connected components of the non-zero pixels, in row-major discovery order (iterative)."""
+    seen = bytearray(width * height)
+    found = []
+    start = pixels.find(1)
+    while start >= 0:
+        if not seen[start]:
+            seen[start] = 1
+            stack, indices = [start], []
+            while stack:
+                index = stack.pop()
+                indices.append(index)
+                x, y = index % width, index // width
+                for ny in range(max(0, y - 1), min(height, y + 2)):
+                    for nx in range(max(0, x - 1), min(width, x + 2)):
+                        neighbour = ny * width + nx
+                        if pixels[neighbour] and not seen[neighbour]:
+                            seen[neighbour] = 1
+                            stack.append(neighbour)
+            xs, ys = [i % width for i in indices], [i // width for i in indices]
+            found.append({"pixels": len(indices), "bbox": [min(xs), min(ys), max(xs), max(ys)], "indices": indices})
+        start = pixels.find(1, start + 1)
+    return found
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with pathlib.Path(path).open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def same_bytes(a, b):
+    return sha256_file(a) == sha256_file(b)
+
+
+def attribute(diff, mask, width, height, causes):
+    """Split the outside pixels (diff and not mask) into components; each goes to the first cause whose diff is 0 on all its pixels."""
+    outside = bytearray(1 if d and not m else 0 for d, m in zip(diff, mask))
+    result = []
+    for component in components(outside, width, height):
+        cause = "unattributed"
+        for name, cause_diff in causes.items():
+            if not any(cause_diff[i] for i in component["indices"]):
+                cause = name
+                break
+        result.append({"pixels": component["pixels"], "bbox": component["bbox"], "cause": cause})
+    return result
+
+
+# --- captures ----------------------------------------------------------------------------------------------------------------------
+
+def capture_record(folder):
+    """Everything the gates read from one capture folder (command.json, engine.log, report.json, engine.png)."""
+    folder = pathlib.Path(folder)
+    meta_path = folder / "command.json"
+    meta = json.loads(meta_path.read_text()) if meta_path.is_file() else None
+    log_path = folder / "engine.log"
+    text = log_path.read_text(errors="replace") if log_path.is_file() else ""
+    lines = text.splitlines()
+    f16_lines = [line for line in lines if F16_REPORT_LINE.match(corpus.NSLOG_PREFIX.sub("", line))]
+    scan = corpus.scan_log("\n".join(line for line in lines if not F16_REPORT_LINE.match(corpus.NSLOG_PREFIX.sub("", line))))
+    markers = re.findall(r"^EXIT (\d+)$", text, re.M)
+    exit_marker = int(markers[-1]) if markers else None
+    report = None
+    report_path = folder / "report.json"
+    if report_path.is_file():
+        try:
+            report = json.loads(report_path.read_text())
+        except ValueError:
+            report = None
+    report = report if isinstance(report, dict) else {}
+    materials = report.get("materials") if isinstance(report.get("materials"), dict) else None
+    transports = [[material.get("name"), feature.get("transport")] for material in (materials or {}).get("materials", [])
+                  for feature in material.get("features", []) if feature.get("feature") == "transmission"]
+    transparency = report.get("transparency")
+    transparency = {key: transparency.get(key) for key in TRANSPARENCY_KEYS} if isinstance(transparency, dict) else None
+    pipelines = None
+    found = corpus.PIPELINES_LINE.findall(text)
+    if found:
+        requests, hits, misses, unavailable, render_thread, fallbacks, draws, failures = (int(v) for v in found[-1])
+        pipelines = {"requests": requests, "archive_hits": hits, "archive_misses": misses, "render_thread_compiles": render_thread,
+                     "fallbacks": fallbacks, "fallback_draws": draws, "failures": failures}
+    rig = corpus.RIG_LINE.search(text)
+    png = folder / "engine.png"
+    record = {"folder": folder.parent.name, "model": folder.name, "command": (meta or {}).get("command"), "env": (meta or {}).get("env"),
+              "exit_code": (meta or {}).get("exit_code"), "timed_out": bool((meta or {}).get("timed_out")), "seconds": (meta or {}).get("seconds"),
+              "exit_marker": exit_marker, "pipelines": pipelines, "archive_miss_pipelines": sorted(set(corpus.MISS_LINE.findall(text))),
+              "rig": {"instances": int(rig.group(1)), "distance": float(rig.group(4))} if rig else None,
+              "gpu_allocations_measured": report.get("gpu_allocations"), "materials": corpus.summarize_materials(materials), "transports": transports,
+              "transparency": transparency, "meshlets_overflow_frames": (report.get("meshlets") or {}).get("overflow_frames"),
+              "effective_capabilities": (report.get("hardware") or {}).get("effective_capabilities"), "known_notices": scan["known_notices"],
+              "loader_messages": scan["loader_messages"], "validation_failures": scan["validation_failures"],
+              "other_messages": [line for line in scan["other_messages"] if not line.startswith("[ERROR]")] + [line for line in scan["other_messages"] if line.startswith("[ERROR]")],
+              "f16_lines": f16_lines, "error_lines": [line for line in scan["other_messages"] if line.startswith("[ERROR]")],
+              "png_sha256": sha256_file(png) if png.is_file() else None, "capture": str(png) if png.is_file() else None}
+    refusal = corpus.refusal_reason(text)
+    if meta is None:
+        record["process"], record["reason"] = "failed", "no command.json"
+    elif record["timed_out"]:
+        record["process"], record["reason"] = "failed", "process timeout"
+    elif refusal and record["exit_code"] != 0:
+        record["process"], record["reason"] = "refused", refusal
+    elif record["exit_code"] == 0 and exit_marker == 0 and png.is_file():
+        record["process"], record["reason"] = "ok", None
+    else:
+        record["process"], record["reason"] = "failed", f"exit {record['exit_code']}, EXIT marker {exit_marker}; see engine.log"
+    return record
+
+
+def run_capture(command, folder, timeout, env_extra=None):
+    folder = pathlib.Path(folder)
+    folder.mkdir(parents=True, exist_ok=False)
+    env = {key: value for key, value in os.environ.items() if key not in corpus.VALIDATION_ENV}
+    env.update(env_extra or {})
+    started = time.monotonic()
+    code, timed_out = None, False
+    with (folder / "engine.log").open("w") as log:
+        try:
+            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=timeout, env=env).returncode
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    (folder / "command.json").write_text(json.dumps({"command": [str(token) for token in command], "env": env_extra or {}, "exit_code": code,
+                                                     "timed_out": timed_out, "seconds": round(time.monotonic() - started, 1)}, indent=2) + "\n")
+    return capture_record(folder)
+
+
+# --- paths and refusals ------------------------------------------------------------------------------------------------------------
+
+def absolute(path):
+    return pathlib.Path(os.path.abspath(path))
+
+
+def baseline_path(directory, model):
+    """`--baseline` layout: <dir>/captures/<model>/engine.png when <dir>/captures exists, else <dir>/<model>/engine.png."""
+    directory = pathlib.Path(directory)
+    root = directory / "captures" if (directory / "captures").is_dir() else directory
+    return root / model / "engine.png"
+
+
+def apple9_record_path(directory, model):
+    directory = pathlib.Path(directory)
+    root = directory / "corpus" if (directory / "corpus").is_dir() else directory
+    return root / model / "engine.png"
+
+
+def refuse_protected(path, option, args):
+    target = pathlib.Path(path).resolve()
+    roots = [(REPO / p).resolve() for p in PROTECTED_OUT] + [pathlib.Path(args.manifest).resolve().parent]
+    for root in roots:
+        if target == root or root in target.parents:
+            raise CorpusError(f"{option} {path} is inside the protected {root}")
+
+
+def inside(path, root):
+    path, root = pathlib.Path(path).resolve(), pathlib.Path(root).resolve()
+    return path == root or root in path.parents
+
+
+def load_manifest(path):
+    path = pathlib.Path(path)
+    if not path.is_file():
+        raise CorpusError(f"manifest {path} is absent")
+    try:
+        document = json.loads(path.read_text())
+    except ValueError as error:
+        raise CorpusError(f"manifest {path} is not JSON: {error}")
+    if not isinstance(document, dict):
+        raise CorpusError(f"manifest {path} is not a JSON object")
+    return document
+
+
+def until_f16_hits(roots):
+    """`path:line` of every text file under the roots holding the phrase of the old loader notes (built here so the source never holds it)."""
+    phrase = "until " + "F16"
+    hits = []
+    for root in roots:
+        for path in sorted(pathlib.Path(root).rglob("*")):
+            if "__pycache__" in path.parts or not path.is_file() or path.is_symlink() or path.stat().st_size > 5 * 1024 * 1024:
+                continue
+            for number, line in enumerate(path.read_bytes().decode(errors="replace").splitlines(), 1):
+                if phrase in line:
+                    hits.append(f"{path}:{number}")
+    return hits
+
+
+# --- evaluation --------------------------------------------------------------------------------------------------------------------
+
+class Run:
+    """Read access to the capture folders of one --out, with the records memoised."""
+
+    def __init__(self, out):
+        self.out = pathlib.Path(out)
+        self._records = {}
+
+    def folder(self, folder, model):
+        return self.out / folder / model
+
+    def present(self, folder, model):
+        return self.folder(folder, model).is_dir()
+
+    def record(self, folder, model):
+        key = (folder, model)
+        if key not in self._records:
+            self._records[key] = capture_record(self.folder(folder, model))
+        return self._records[key]
+
+    def ok(self, folder, model):
+        return self.present(folder, model) and self.record(folder, model)["process"] == "ok"
+
+    def png(self, folder, model):
+        return self.folder(folder, model) / "engine.png"
+
+    def image(self, folder, model):
+        return decode_png(self.png(folder, model))
+
+
+def blend_names(family):
+    prefix = "a9-" if family == "apple9" else ""
+    return {"c0": f"{prefix}c0", "c1": f"{prefix}c1", "rows": f"{prefix}c1-rows", "diag": "a9-diag-" if family == "apple9" else "diag-"}
+
+
+def diag_folder_names(family, model):
+    prefix = blend_names(family)["diag"]
+    names = [f"{prefix}c0-shadows-off", f"{prefix}c1-shadows-off", f"{prefix}c0-reflections-off", f"{prefix}c1-reflections-off"]
+    return names + ([f"{prefix}c0-mask"] if model in ALPHA_ZERO_MODELS else [])
+
+
+def failing_models(run, family, selected):
+    """The selected BLEND models whose native (or A9) C1 subset test has outside pixels, from the folders already in the run."""
+    names = blend_names(family)
+    failing = []
+    for model in BLEND_MODELS:
+        if model not in selected or not all(run.ok(names[k], model) for k in ("c0", "c1", "rows")):
+            continue
+        try:
+            c0 = run.image(names["c0"], model)
+            outcome = subset_test(pixel_diff(c0, run.image(names["c1"], model)), coverage_mask(run.image(names["rows"], model)), c0.width)
+        except CorpusError:
+            continue
+        if outcome["outside"] > 0:
+            failing.append(model)
+    return failing
+
+
+def record_missing_models(args, selected):
+    return [m for m in APPLE9_MODELS if m in selected and not apple9_record_path(args.apple9_baseline, m).is_file()]
+
+
+def complete_columns(run, family, selected, args):
+    """The columns whose expected capture folders (for the selected models) are all present in the run."""
+    if not run.out.is_dir():
+        return set()
+    failing = failing_models(run, family, selected)
+    missing = record_missing_models(args, selected) if family == "apple9" else None
+    done = set()
+    for column in COLUMN_NAMES[family]:
+        expected = [(f, m) for f in column_folders(family, column) for m in folder_models(f, selected, failing, missing)]
+        if expected and all(run.present(f, m) for f, m in expected):
+            done.add(column)
+    return done
+
+
+def needed_images(args, family, judged, selected):
+    """(required baseline images of the judged gates and controls, optional apple9 record images)."""
+    required, optional = [], []
+    if family == "native":
+        if "c0" in judged:
+            required += [baseline_path(args.baseline, m) for m in selected]
+        if "c1" in judged:
+            required += [baseline_path(args.baseline, m) for m in selected if m not in BLEND_MODELS]
+            if CC in selected:
+                required.append(baseline_path(args.baseline, CC))
+        if "c3" in judged and TT in selected:
+            override = args.c3_overrides.get(TT)
+            if override is None or not pathlib.Path(override).is_file():
+                raise CorpusError(f"column c3 with {TT} needs an existing --c3-override {TT}=PATH (the image of ticket 44a)")
+            required.append(pathlib.Path(override))
+    elif family == "apple9" and "a9" in judged:
+        optional = [apple9_record_path(args.apple9_baseline, m) for m in APPLE9_MODELS if m in selected]
+    return required, optional
+
+
+def check_baselines(args, family, judged, selected):
+    """Refusals of the inputs the judged gates compare with (before anything is created): missing images, the 01b MANIFEST rule, the F16 list."""
+    required, optional = needed_images(args, family, judged, selected)
+    for path in required:
+        if not path.is_file():
+            raise CorpusError(f"baseline image {path} is missing")
+    manifest_path = pathlib.Path(args.manifest).resolve()
+    f16 = pathlib.Path(args.f16_baseline).resolve() if args.f16_baseline else None
+    manifest = None
+    for path in required + [p for p in optional if p.is_file()]:
+        resolved = path.resolve()
+        if f16 is not None and inside(resolved, f16):
+            continue
+        if inside(resolved, manifest_path.parent):
+            manifest = manifest if manifest is not None else load_manifest(manifest_path)
+            root = manifest_path.parents[2] if len(manifest_path.parents) > 2 else manifest_path.parents[-1]
+            key = resolved.relative_to(root).as_posix()
+            if manifest.get("files", {}).get(key) != sha256_file(resolved):
+                raise CorpusError(f"{path} changed since 01b (its sha256 differs from, or has no entry in, {manifest_path} .files[{key}])")
+    if f16 is not None and family == "native":
+        listing = f16 / FREEZE_LIST
+        if not listing.is_file():
+            raise CorpusError(f"{listing} is absent: the F16 baseline folder is copied with its freeze list")
+        try:
+            entries = json.loads(listing.read_text())
+        except ValueError:
+            entries = None
+        if not isinstance(entries, dict):
+            raise CorpusError(f"{listing} is not a JSON object")
+        for model in selected:
+            if model in BLEND_MODELS:
+                image = f16 / model / "engine.png"
+                if not image.is_file():
+                    raise CorpusError(f"F16 baseline image {image} is missing")
+                if entries.get(model) != sha256_file(image):
+                    raise CorpusError(f"{image} does not match the {FREEZE_LIST} entry of {model}")
+
+
+class Result:
+    def __init__(self, status, reasons=(), detail=None, per_model=None, lines=(), problems=()):
+        self.status, self.reasons, self.detail = status, list(reasons), detail
+        self.per_model, self.lines, self.problems = per_model or {}, list(lines), list(problems)
+
+
+class Evaluation:
+    """One evaluation of a family over the folders of a run: gates, controls, verdict."""
+
+    def __init__(self, args, family, judged):
+        self.args, self.family = args, family
+        self.run = Run(args.out)
+        self.selected = select_models(args.only)
+        self.judged = set(judged)
+        self.compared = {}
+        self.attribution = []
+        self.freeze = None
+        self._failing = None
+
+    # shared helpers
+    def failing(self):
+        if self._failing is None:
+            self._failing = failing_models(self.run, self.family, self.selected)
+        return self._failing
+
+    def note(self, path):
+        path = pathlib.Path(path)
+        if path.is_file():
+            self.compared[str(path)] = sha256_file(path)
+
+    def png(self, folder, model):
+        return self.run.png(folder, model)
+
+    def differs(self, a, b):
+        self.note(a)
+        self.note(b)
+        if same_bytes(a, b):
+            return None
+        return f"differs-{sum(pixel_diff(decode_png(a), decode_png(b)))}px"
+
+    def each(self, models, check):
+        reasons, per_model = [], {}
+        for model in models:
+            try:
+                found = check(model)
+            except CorpusError:
+                found = ["unreadable"]
+            per_model[model] = "FAIL" if found else "PASS"
+            reasons += [(model, reason) for reason in found]
+        return reasons, per_model
+
+    def finish(self, models, reasons, per_model, lines=()):
+        status = "FAIL" if reasons else "PASS"
+        return Result(status, reasons, f"{len(models)} models" if status == "PASS" else None, per_model, lines)
+
+    def folder_problems(self, inputs, strict=True):
+        problems = []
+        for folder, model in inputs:
+            if not self.run.present(folder, model):
+                problems.append((model, "capture-missing", folder))
+            elif strict and self.run.record(folder, model)["process"] != "ok":
+                problems.append((model, f"capture-{self.run.record(folder, model)['process']}", folder))
+        return problems
+
+    # inputs of every gate: the (folder, model) captures it reads
+    def inputs(self, gate, models):
+        names = {"C0-IDENTITY": ("c0",), "C1-UNCHANGED": ("c1",), "C1-BLEND": ("c0", "c1", "c1-rows"), "C1-REPEAT": ("c1", "c1-repeat"),
+                 "C1-GRAPH-FLAGS": ("c1", "c1-async", "c1-transients"), "C1-F16-BASELINE": ("c1",), "C2-C4-TRANSPORT": ("c1", "c2", "c3", "c4"),
+                 "C3-IDENTITY": ("c3", "c3-base"), "A9-C1-BLEND": ("a9-c0", "a9-c1", "a9-c1-rows"), "A9-C2": ("a9-c2",),
+                 "VALIDATE-C1": ("validate-c1",), "VALIDATE-C2": ("validate-c2",), "VALIDATE-C4": ("validate-c4",)}
+        if gate == "A9-C0":
+            missing = record_missing_models(self.args, self.selected)
+            return [("a9-c0", m) for m in models] + [("a9-base-c0", m) for m in models if m in missing]
+        if gate in ("PATH-CHECKS", "A9-FAMILY"):
+            return self.path_inputs()
+        return [(folder, m) for m in models for folder in names[gate]]
+
+    def path_inputs(self):
+        items = []
+        missing = record_missing_models(self.args, self.selected) if self.family == "apple9" else None
+        for name, spec in FOLDERS.items():
+            if spec["family"] != self.family or spec["column"] not in self.judged or name in ("c3-base", "a9-base-c0"):
+                continue
+            items += [(name, m) for m in folder_models(name, self.selected, self.failing(), missing)]
+        return items
+
+    # gates
+    def c0_identity(self, models):
+        reasons, per = self.each(models, lambda m: [r for r in [self.differs(self.png("c0", m), baseline_path(self.args.baseline, m))] if r])
+        return self.finish(models, reasons, per)
+
+    def c1_unchanged(self, models):
+        def check(m):
+            found = [r for r in [self.differs(self.png("c1", m), baseline_path(self.args.baseline, m))] if r]
+            if (self.run.record("c1", m)["transparency"] or {}).get("pass_present") is not False:
+                found.append("pass-present")
+            return found
+        reasons, per = self.each(models, check)
+        return self.finish(models, reasons, per)
+
+    def diag_discrimination(self, model, names, rows_covered, rows_mask, width):
+        run, prefix, bad = self.run, names["diag"], []
+        for cause in ("shadows", "reflections"):
+            m0, m1 = run.record(f"{prefix}c0-{cause}-off", model), run.record(f"{prefix}c1-{cause}-off", model)
+            t1 = m1["transparency"] or {}
+            toggled = (t1.get("pass_present") is True and t1.get("covered_pixels_last") == rows_covered
+                       and not (m0["transparency"] or {}).get("pass_present"))
+            if toggled:
+                pair = pixel_diff(run.image(f"{prefix}c0-{cause}-off", model), run.image(f"{prefix}c1-{cause}-off", model))
+                toggled = subset_test(pair, rows_mask, width)["inside"] > 0
+            if not toggled:
+                bad.append(cause)
+        if model in ALPHA_ZERO_MODELS:
+            masked = run.record(f"{prefix}c0-mask", model)
+            changed = (not (masked["transparency"] or {}).get("pass_present")
+                       and sum(pixel_diff(run.image(f"{prefix}c0-mask", model), run.image(names["c0"], model))) >= 1)
+            if not changed:
+                bad.append("alpha-zero")
+        return bad
+
+    def blend_model(self, model, fallback_check):
+        names, run = blend_names(self.family), self.run
+        r1, rr = run.record(names["c1"], model), run.record(names["rows"], model)
+        t1, tr = r1["transparency"] or {}, rr["transparency"] or {}
+        reasons, invalid, lines, attributed = [], [], [], False
+        if t1.get("pass_present") is not True:
+            reasons.append("pass-absent")
+        covered = t1.get("covered_pixels_last")
+        if not (isinstance(covered, int) and covered > 0):
+            reasons.append("no-covered-pixels")
+        if fallback_check and (r1["pipelines"] or {}).get("fallback_draws") != 0:
+            reasons.append("fallback-draws")
+        c0, c1 = run.image(names["c0"], model), run.image(names["c1"], model)
+        mask = coverage_mask(run.image(names["rows"], model))
+        outcome = subset_test(pixel_diff(c0, c1), mask, c0.width)
+        if outcome["mask_pixels"] != tr.get("covered_pixels_last"):
+            invalid.append("mask-not-coverage")
+        if covered != tr.get("covered_pixels_last"):
+            invalid.append("c1-covered-not-rows")
+        if outcome["outside"] > 0:
+            folders = diag_folder_names(self.family, model)
+            if all(run.ok(f, model) for f in folders):
+                bad = self.diag_discrimination(model, names, tr.get("covered_pixels_last"), mask, c0.width)
+                if bad:
+                    invalid += [f"diag-{cause}-not-discriminating" for cause in bad]
+                else:
+                    prefix = names["diag"]
+                    causes = {"shadows": pixel_diff(run.image(f"{prefix}c0-shadows-off", model), run.image(f"{prefix}c1-shadows-off", model)),
+                              "reflections": pixel_diff(run.image(f"{prefix}c0-reflections-off", model),
+                                                        run.image(f"{prefix}c1-reflections-off", model))}
+                    if model in ALPHA_ZERO_MODELS:
+                        causes["alpha-zero"] = pixel_diff(run.image(f"{prefix}c0-mask", model), c1)
+                    found = attribute(pixel_diff(c0, c1), mask, c0.width, c0.height, causes)
+                    for number, entry in enumerate(found):
+                        box = ",".join(str(v) for v in entry["bbox"])
+                        lines.append(f"ATTRIBUTION {model} component {number} pixels {entry['pixels']} bbox {box} cause {entry['cause']}")
+                    self.attribution.append({"model": model, "components": found})
+                    lost = sum(entry["pixels"] for entry in found if entry["cause"] == "unattributed")
+                    if lost:
+                        reasons.append(f"unattributed-{lost}px")
+                    else:
+                        attributed = True
+            else:
+                reasons.append(f"outside-{outcome['outside']}px")
+        status = "INVALID" if invalid else "FAIL" if reasons else "ATTRIBUTED" if attributed else "PASS"
+        return status, reasons + invalid, lines
+
+    def blend_gate(self, models, fallback_check=False):
+        reasons, per, lines = [], {}, []
+        for model in models:
+            try:
+                status, found, extra = self.blend_model(model, fallback_check)
+            except CorpusError:
+                status, found, extra = "FAIL", ["unreadable"], []
+            per[model] = status
+            lines += extra
+            if status in ("FAIL", "INVALID"):
+                reasons += [(model, reason) for reason in found]
+        statuses = set(per.values())
+        status = "INVALID" if "INVALID" in statuses else "FAIL" if "FAIL" in statuses else "ATTRIBUTED" if "ATTRIBUTED" in statuses else "PASS"
+        detail = None if status in ("FAIL", "INVALID") else (f"{len(models)} models" if status == "PASS" else f"{len(models)} models, differences attributed")
+        return Result(status, reasons, detail, per, lines)
+
+    def c1_blend(self, models):
+        return self.blend_gate(models)
+
+    def c1_repeat(self, models):
+        reasons, per = self.each(models, lambda m: ["repeat-differs"] if self.differs(self.png("c1", m), self.png("c1-repeat", m)) else [])
+        result = self.finish(models, reasons, per)
+        if result.status == "PASS":
+            self.freeze = {m: sha256_file(self.png("c1", m)) for m in models}
+            result.lines = [f"FREEZE_CANDIDATE {m} {digest}" for m, digest in self.freeze.items()]
+        return result
+
+    def c1_graph_flags(self, models):
+        def check(m):
+            found = []
+            for folder, token in (("c1-async", "async-differs"), ("c1-transients", "transients-differs")):
+                if self.differs(self.png(folder, m), self.png("c1", m)):
+                    found.append(token)
+            return found
+        reasons, per = self.each(models, check)
+        return self.finish(models, reasons, per)
+
+    def c1_f16_baseline(self, models):
+        reasons, per = self.each(models, lambda m: [r for r in [self.differs(self.png("c1", m), pathlib.Path(self.args.f16_baseline) / m / "engine.png")] if r])
+        return self.finish(models, reasons, per)
+
+    def c2_c4_transport(self, models):
+        lines = []
+
+        def check(model):
+            found = []
+            for column in ("c1", "c2", "c3", "c4"):
+                record = self.run.record(column, model)
+                transparency, want = record["transparency"] or {}, EXPECTED_TRANSPORT[column]
+                if transparency.get("transmission_effective") != want:
+                    found.append(f"effective-{column}")
+                if not record["transports"] or any(entry[1] != want for entry in record["transports"]):
+                    found.append(f"transport-{column}")
+                count = transparency.get("raster_transport_instances")
+                if not (isinstance(count, int) and (count > 0 if column in ("c2", "c4") else count == 0)):
+                    found.append(f"routing-{column}")
+            first = same_bytes(self.png("c2", model), self.png("c1", model))
+            second = same_bytes(self.png("c4", model), self.png("c3", model))
+            if model == TT:
+                found += (["c2-same-as-c1"] if first else []) + (["c4-same-as-c3"] if second else [])
+            else:
+                lines.append(f"NOTE C2-C4-DIFFERS {model} c2-vs-c1 {'identical' if first else 'differs'} c4-vs-c3 {'identical' if second else 'differs'}")
+            return found
+        reasons, per = self.each(models, check)
+        return self.finish(models, reasons, per, lines)
+
+    def c3_identity(self, models):
+        lines = []
+
+        def check(model):
+            if model == TT:
+                lines.append(f"NOTE C3-IDENTITY {TT} c3-base-vs-c3 {sum(pixel_diff(self.run.image('c3-base', TT), self.run.image('c3', TT)))}px")
+                reference = pathlib.Path(self.args.c3_overrides[TT])
+            else:
+                reference = self.png("c3-base", model)
+            return [r for r in [self.differs(self.png("c3", model), reference)] if r]
+        reasons, per = self.each(models, check)
+        return self.finish(models, reasons, per, lines)
+
+    def folder_checks(self, folder, model, family_check):
+        record = self.run.record(folder, model)
+        if record["process"] != "ok":
+            return [f"{folder}-process"]
+        found = []
+        if (record["pipelines"] or {}).get("fallback_draws") != 0:
+            found.append(f"{folder}-fallback-draws")
+        if is_diag(folder):
+            return found
+        transparency = record["transparency"] or {}
+        if family_check and record["effective_capabilities"] != "apple9":
+            found.append(f"{folder}-family")
+        if not family_check:
+            if record["error_lines"]:
+                found.append(f"{folder}-error-lines")
+            if (record["pipelines"] or {}).get("archive_misses") != 0:
+                found.append(f"{folder}-archive-misses")
+        if record["meshlets_overflow_frames"] != 0:
+            found.append(f"{folder}-overflow")
+        if transparency.get("capped_triangles") != 0:
+            found.append(f"{folder}-capped")
+        if record["gpu_allocations_measured"] != 0:
+            found.append(f"{folder}-allocations")
+        if any(MEASURED_ACTIVATION.match(line) for line in record["f16_lines"]):
+            found.append(f"{folder}-measured-activation")
+        return found
+
+    def path_checks(self, _models, family_check=False):
+        inputs = self.path_inputs()
+        order = {m: i for i, m in enumerate(corpus.MODELS)}
+        reasons, per = [], {}
+        for folder, model in inputs:
+            try:
+                found = self.folder_checks(folder, model, family_check)
+            except CorpusError:
+                found = [f"{folder}-unreadable"]
+            per[model] = "FAIL" if found or per.get(model) == "FAIL" else "PASS"
+            reasons += [(model, reason) for reason in found]
+        reasons.sort(key=lambda entry: order[entry[0]])
+        return self.finish(sorted({m for _, m in inputs}, key=order.get), reasons, per)
+
+    def a9_family(self, models):
+        return self.path_checks(models, family_check=True)
+
+    def a9_c0(self, models):
+        missing = record_missing_models(self.args, self.selected)
+
+        def check(model):
+            reference = self.png("a9-base-c0", model) if model in missing else apple9_record_path(self.args.apple9_baseline, model)
+            return [r for r in [self.differs(self.png("a9-c0", model), reference)] if r]
+        reasons, per = self.each(models, check)
+        return self.finish(models, reasons, per)
+
+    def a9_c1_blend(self, models):
+        return self.blend_gate(models, fallback_check=True)
+
+    def a9_c2(self, models):
+        reasons, per = self.each(models, lambda m: ["fallback-draws"] if (self.run.record("a9-c2", m)["pipelines"] or {}).get("fallback_draws") != 0 else [])
+        return self.finish(models, reasons, per)
+
+    def validate_gate(self, folder, models):
+        def check(model):
+            record = self.run.record(folder, model)
+            found = []
+            if record["process"] != "ok":
+                found.append("process")
+            if record["validation_failures"]:
+                found.append("validation-failures")
+            if record["other_messages"]:
+                found.append("other-messages")
+            return found
+        reasons, per = self.each(models, check)
+        return self.finish(models, reasons, per)
+
+    # controls
+    def control_ready(self, model, columns, folders):
+        return (model in self.selected and set(columns) <= self.judged and all(self.run.ok(f, model) for f in folders))
+
+    def control(self, name):
+        if name == "c1-differs":
+            ready = self.control_ready(CC, ("c1",), ("c1",)) and baseline_path(self.args.baseline, CC).is_file()
+            if not ready:
+                return "NOT_RUN", "needs ClearCoatTest in column c1 and its baseline"
+            same = same_bytes(self.png("c1", CC), baseline_path(self.args.baseline, CC))
+            self.note(baseline_path(self.args.baseline, CC))
+            return ("DOES_NOT_FAIL", "c1 equals the baseline") if same else ("FAILS", "c1 differs from the baseline")
+        if name == "mask-shifted":
+            if not self.control_ready(CC, ("c0", "c1", "c1x"), ("c0", "c1", "c1-rows")):
+                return "NOT_RUN", "needs ClearCoatTest in columns c0, c1, c1x"
+            c0 = self.run.image("c0", CC)
+            mask = shift_mask(coverage_mask(self.run.image("c1-rows", CC)), c0.width, c0.height, MASK_SHIFT, 0)
+            outside = subset_test(pixel_diff(c0, self.run.image("c1", CC)), mask, c0.width)["outside"]
+            return ("FAILS", f"{outside} pixels outside the shifted mask") if outside > 0 else ("DOES_NOT_FAIL", "the shifted mask still holds the diff")
+        if name in ("c2-differs-c1", "c4-differs-c3"):
+            pair = ("c1", "c2") if name == "c2-differs-c1" else ("c3", "c4")
+            if not self.control_ready(TT, pair, pair):
+                return "NOT_RUN", f"needs {TT} in columns {pair[0]}, {pair[1]}"
+            same = same_bytes(self.png(pair[1], TT), self.png(pair[0], TT))
+            return ("DOES_NOT_FAIL", f"{pair[1]} equals {pair[0]}") if same else ("FAILS", f"{pair[1]} differs from {pair[0]}")
+        if not self.control_ready(CC, ("a9",), ("a9-c0", "a9-c1")):
+            return "NOT_RUN", "needs ClearCoatTest in column a9"
+        same = same_bytes(self.png("a9-c1", CC), self.png("a9-c0", CC))
+        return ("DOES_NOT_FAIL", "a9-c1 equals a9-c0") if same else ("FAILS", "a9-c1 differs from a9-c0")
+
+    # the whole evaluation
+    def gate_table(self):
+        blend, trans, tt = BLEND_MODELS, TRANSMISSION_MODELS, (TT,)
+        if self.family == "native":
+            return [("C0-IDENTITY", ("c0",), None, "c1-differs", self.c0_identity),
+                    ("C1-UNCHANGED", ("c1",), tuple(m for m in corpus.MODELS if m not in blend), "c1-differs", self.c1_unchanged),
+                    ("C1-BLEND", ("c0", "c1", "c1x"), blend, "mask-shifted", self.c1_blend),
+                    ("C1-REPEAT", ("c1", "c1x"), blend, "c1-differs", self.c1_repeat),
+                    ("C1-GRAPH-FLAGS", ("c1", "c1x"), blend, "c1-differs", self.c1_graph_flags),
+                    ("C1-F16-BASELINE", ("c1",), blend, "c1-differs", self.c1_f16_baseline),
+                    ("C2-C4-TRANSPORT", ("c1", "c2", "c3", "c4"), trans, "c2-differs-c1", self.c2_c4_transport),
+                    ("C3-IDENTITY", ("c3",), trans, "c4-differs-c3", self.c3_identity),
+                    ("PATH-CHECKS", None, None, None, self.path_checks)]
+        if self.family == "apple9":
+            return [("A9-C0", ("a9",), APPLE9_MODELS, "a9-c1-differs", self.a9_c0),
+                    ("A9-C1-BLEND", ("a9",), blend, "a9-c1-differs", self.a9_c1_blend),
+                    ("A9-C2", ("a9",), tt, None, self.a9_c2),
+                    ("A9-FAMILY", None, None, None, self.a9_family)]
+        return [("VALIDATE-C1", ("c1",), blend, None, lambda models: self.validate_gate("validate-c1", models)),
+                ("VALIDATE-C2", ("c2",), trans, None, lambda models: self.validate_gate("validate-c2", models)),
+                ("VALIDATE-C4", ("c4",), trans, None, lambda models: self.validate_gate("validate-c4", models))]
+
+    def evaluate(self):
+        gates, lines, capture_problem, controls_of = [], [], False, {}
+        for gate, columns, gate_models, control, function in self.gate_table():
+            models = [m for m in self.selected if gate_models is None or m in gate_models]
+            entry = {"id": gate, "status": "NOT_RUN", "detail": "", "models": {}, "capture_problems": []}
+            if gate == "C1-F16-BASELINE" and not self.args.f16_baseline:
+                entry["detail"] = "no --f16-baseline"
+            elif columns is not None and not set(columns) <= self.judged:
+                entry["detail"] = "columns not judged"
+            elif columns is not None and not models:
+                entry["detail"] = "no selected model"
+            elif columns is None and not self.inputs(gate, models):
+                entry["detail"] = "no judged folder"
+            else:
+                strict = columns is not None and not gate.startswith("VALIDATE")
+                problems = self.folder_problems(self.inputs(gate, models), strict)
+                if problems:
+                    capture_problem = True
+                    entry["status"] = "FAIL"
+                    entry["capture_problems"] = [list(p) for p in problems]
+                    entry["detail"] = ", ".join(f"{model}:{reason}" for model, reason, _ in problems)
+                else:
+                    result = function(models)
+                    entry["status"], entry["models"] = result.status, result.per_model
+                    entry["detail"] = result.detail if result.detail is not None else ", ".join(f"{m}:{r}" for m, r in result.reasons)
+                    lines_of = result.lines
+                    entry["lines"] = lines_of
+                if control is not None:
+                    controls_of[gate] = control
+            gates.append(entry)
+            lines.append(f"GATE {gate} {entry['status']} {entry['detail']}".rstrip())
+            lines += entry.pop("lines", [])
+        controls = []
+        names = {"native": ("c1-differs", "mask-shifted", "c2-differs-c1", "c4-differs-c3"), "apple9": ("a9-c1-differs",), "validate": ()}[self.family]
+        for name in names:
+            status, detail = self.control(name)
+            controls.append({"name": name, "status": status, "detail": detail})
+            lines.append(f"CONTROL {name} {status} {detail}")
+        statuses = {entry["id"]: entry["status"] for entry in gates}
+        cstatus = {entry["name"]: entry["status"] for entry in controls}
+        unrun = any(statuses[g] in ("PASS", "ATTRIBUTED") and cstatus.get(c) == "NOT_RUN" for g, c in controls_of.items())
+        if capture_problem:
+            code = EXIT_CAPTURE
+        elif "FAIL" in statuses.values():
+            code = EXIT_FAIL
+        elif "DOES_NOT_FAIL" in cstatus.values() or unrun or "INVALID" in statuses.values():
+            code = EXIT_NON_DISCRIMINATING
+        elif "ATTRIBUTED" in statuses.values():
+            code = EXIT_ATTRIBUTED
+        else:
+            code = EXIT_PASS
+        lines.append(f"VERDICT {VERDICT_NAMES[code]} (exit {code})")
+        if self.freeze is not None and statuses.get("C1-REPEAT") == "PASS":
+            (self.run.out / FREEZE_LIST).write_text(json.dumps(self.freeze, indent=2) + "\n")
+        if self.attribution:
+            (self.run.out / f"attribution-{self.family}.json").write_text(json.dumps(self.attribution, indent=2) + "\n")
+        return {"gates": gates, "controls": controls, "lines": lines, "verdict": VERDICT_NAMES[code], "exit": code, "baseline_sha256": self.compared}
+
+
+def evaluate(args, family, judged=None):
+    judged = set(judged) if judged is not None else set(args.columns)
+    return Evaluation(args, family, judged).evaluate()
+
+
+# --- summary -----------------------------------------------------------------------------------------------------------------------
+
+def write_summary(args, family, columns, result, summary_path, started):
+    manifest = json.loads((REPO / "tools" / "khronos_corpus.json").read_text())
+    run = Run(args.out)
+    binary, base = pathlib.Path(args.binary), pathlib.Path(args.base_binary)
+    captures = []
+    for folder, spec in FOLDERS.items():
+        if spec["family"] == family:
+            captures += [run.record(folder, m) for m in corpus.MODELS if run.present(folder, m)]
+    listing = pathlib.Path(args.f16_baseline) / FREEZE_LIST if args.f16_baseline else None
+    document = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "corpus_commit": manifest["commit"], "family": family,
+                "columns": list(columns), "only": list(args.only), "binary": str(binary),
+                "binary_sha256": sha256_file(binary) if binary.is_file() else None, "base_binary": str(base),
+                "base_binary_sha256": sha256_file(base) if base.is_file() else None,
+                "base_metallib_sha256": {key: sha256_file(base.parent / key) for key in BASE_METALLIBS if (base.parent / key).is_file()},
+                "c3_overrides": {m: {"path": str(p), "sha256": sha256_file(p) if pathlib.Path(p).is_file() else None} for m, p in args.c3_overrides.items()},
+                "baseline_sha256": result["baseline_sha256"],
+                "f16_baseline_list": {"path": str(listing), "sha256": sha256_file(listing)} if listing and listing.is_file() else None,
+                "invocation_seconds": round(time.monotonic() - started, 1), "captures": captures, "gates": result["gates"],
+                "controls": result["controls"], "verdict": result["verdict"], "exit": result["exit"]}
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(json.dumps(document, indent=2) + "\n")
+
+
+# --- modes -------------------------------------------------------------------------------------------------------------------------
+
+def plan_captures(family, columns, selected, failing=None, record_missing=None):
+    return [(folder, model) for column in columns for folder in column_folders(family, column)
+            for model in folder_models(folder, selected, failing, record_missing)]
+
+
+def format_plan_line(folder, model, args, out):
+    command, env = folder_command(folder, model, out, args.binary, args.base_binary, args.corpus)
+    prefix = ("env " + " ".join(f"{k}={v}" for k, v in env.items()) + " ") if env else ""
+    return f"PLAN {folder} {model} {prefix}{' '.join(command)}"
+
+
+def resolve_columns(args, family):
+    allowed, default = COLUMN_NAMES[family], DEFAULT_COLUMNS[family]
+    if args.columns is None:
+        return default
+    names = [name.strip() for name in args.columns.split(",") if name.strip()]
+    for name in names:
+        if name not in allowed:
+            raise CorpusError(f"--columns {name} is not a column of the {family} family (allowed: {', '.join(allowed)})")
+    return tuple(column for column in allowed if column in names)
+
+
+def prepare(args):
+    args.out, args.corpus = absolute(args.out), absolute(args.corpus)
+    args.binary, args.base_binary = absolute(args.binary), absolute(args.base_binary)
+    args.baseline, args.apple9_baseline, args.manifest = absolute(args.baseline), absolute(args.apple9_baseline), absolute(args.manifest)
+    args.f16_baseline = absolute(args.f16_baseline) if args.f16_baseline else None
+    args.c3_overrides = {model: absolute(path) for model, path in args.c3_override}
+    args.gpu_lock = pathlib.Path(args.gpu_lock)
+
+
+def check_targets(args, family, mode):
+    if mode in ("static", "run", "apple9", "validate", "evaluate"):
+        refuse_protected(args.out, "--out", args)
+    summary = None
+    if mode in ("run", "apple9", "validate", "evaluate"):
+        summary = absolute(args.summary) if args.summary else args.out / f"summary-{family}.json"
+        refuse_protected(summary, "--summary", args)
+        if not inside(summary, args.out) or summary.resolve() == args.out.resolve():
+            raise CorpusError(f"--summary {summary} must be inside --out {args.out}")
+    if mode == "page":
+        refuse_protected(args.page, "--page", args)
+        resolved = pathlib.Path(args.page).resolve()
+        if REPO.resolve() in resolved.parents and resolved.relative_to(REPO.resolve()).parts[0] != "build":
+            raise CorpusError("the page holds third-party images: generate it under build/, never in a tracked folder")
+    if mode == "report":
+        refuse_protected(args.report_md, "--report-md", args)
+        if pathlib.Path(args.report_md).resolve() == (REPO / DATED_REPORT).resolve():
+            raise CorpusError(f"{DATED_REPORT} is history: the addendum is appended by the orchestrator, never written by this tool")
+    return summary
+
+
+def static_mode(args):
+    if not args.corpus.is_dir():
+        raise CorpusError(f"corpus folder {args.corpus} is absent: fetch it with tools/fetch_khronos_corpus.py (owner-approved set only)")
+    selected = select_models(args.only)
+    facts = static_facts(args.corpus, selected)
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "static-facts.json").write_text(json.dumps(facts, indent=2) + "\n")
+    for model in selected:
+        fact = facts[model]
+        if not fact["present"]:
+            print(f"STATIC {model} missing")
+        else:
+            print(f"STATIC {model} blend {len(fact['blend'])} transmission {fact['transmission'][0]} masked {fact['transmission'][1]} "
+                  f"volume {fact['volume']} mirrored {fact['mirrored_instances']}")
+    mismatches = compare_facts(facts)
+    for model, field, expected, found in mismatches:
+        print(f"STATIC_FACTS_MISMATCH {model} {field} expected {json.dumps(expected)} found {json.dumps(found)}")
+    if mismatches:
+        return EXIT_FAIL
+    print(f"STATIC_FACTS_MATCH {len(selected)} models")
+    return EXIT_PASS
+
+
+def plan_mode(args, family):
+    columns = resolve_columns(args, family)
+    selected = select_models(args.only)
+    for folder, model in plan_captures(family, columns, selected):
+        print(format_plan_line(folder, model, args, args.out))
+    return EXIT_PASS
+
+
+def check_base_binary(args):
+    base = args.base_binary
+    if not base.is_file():
+        raise CorpusError(f"--base-binary {base} is not a file")
+    binaries = load_manifest(args.manifest).get("binaries", {})
+    if sha256_file(base) != binaries.get("phosphor"):
+        raise CorpusError(f"--base-binary {base} differs from the manifest's phosphor entry")
+    for key in BASE_METALLIBS:
+        path = base.parent / key
+        if not path.is_file() or sha256_file(path) != binaries.get(key):
+            raise CorpusError(f"{path} is missing or differs from the manifest's {key} entry")
+
+
+def evaluate_mode(args, family, started, summary_path):
+    columns = resolve_columns(args, family)
+    args.columns = columns
+    selected = select_models(args.only)
+    if not args.out.is_dir():
+        raise CorpusError(f"--out {args.out} is not a folder")
+    check_baselines(args, family, set(columns), selected)
+    return finish(args, family, columns, set(columns), summary_path, started)
+
+
+def finish(args, family, columns, judged, summary_path, started):
+    args.columns = columns
+    result = evaluate(args, family, judged)
+    write_summary(args, family, columns, result, summary_path, started)
+    for line in result["lines"]:
+        print(line)
+    return result["exit"]
+
+
+def run_mode(args, family, started, summary_path):
+    columns = resolve_columns(args, family)
+    selected = select_models(args.only)
+    if not args.corpus.is_dir():
+        raise CorpusError(f"corpus folder {args.corpus} is absent: fetch it with tools/fetch_khronos_corpus.py (owner-approved set only)")
+    if not args.binary.is_file():
+        raise CorpusError(f"--binary {args.binary} is not a file")
+    run = Run(args.out)
+    failing = None
+    missing = record_missing_models(args, selected) if family == "apple9" else None
+    if "diag" in columns:
+        prerequisite = ("c0", "c1", "c1-repeat", "c1-rows", "c1-async", "c1-transients") if family == "native" else ("a9-c0", "a9-c1", "a9-c1-rows")
+        for folder in prerequisite:
+            for model in folder_models(folder, selected):
+                if not run.present(folder, model):
+                    needed = "c0, c1 and c1x" if family == "native" else "a9-c0, a9-c1 and a9-c1-rows"
+                    raise CorpusError(f"column diag needs complete {needed} in {args.out} ({folder}/{model} is missing)")
+        failing = failing_models(run, family, selected)
+    plan = plan_captures(family, columns, selected, failing, missing)
+    for folder, model in plan:
+        if (args.out / folder / model).exists():
+            raise CorpusError(f"{args.out / folder / model} exists: choose a new --out")
+    overrides = {}
+    for folder, model in plan:
+        if folder.endswith("diag-c0-mask") or folder == "a9-diag-c0-mask":
+            overrides[model] = args.out / "diag-overrides" / f"{model}.json"
+    for model, path in overrides.items():
+        if path.is_file() and path.read_text() != overrides_text(model):
+            raise CorpusError(f"{path} differs from the alpha-zero override: choose a new --out")
+    if any(FOLDERS[folder]["binary"] == "base" for folder, _ in plan):
+        check_base_binary(args)
+    judged = set(columns) | complete_columns(run, family, selected, args)
+    check_baselines(args, family, judged, selected)
+    args.out.mkdir(parents=True, exist_ok=True)
+    for model, path in overrides.items():
+        if not path.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(overrides_text(model))
+    timeout = args.timeout if args.timeout is not None else (VALIDATE_TIMEOUT_SECONDS if family == "validate" else TIMEOUT_SECONDS)
+    for position, (folder, model) in enumerate(plan):
+        if shutil.disk_usage(args.out).free < MIN_FREE_BYTES:
+            print(f"free space {shutil.disk_usage(args.out).free} bytes below {MIN_FREE_BYTES}", file=sys.stderr)
+            return EXIT_CAPTURE
+        command, env = folder_command(folder, model, args.out, args.binary, args.base_binary, args.corpus)
+        deadline = time.monotonic() + 60 * args.wait_busy_minutes
+        while True:  # the guard of tools/f15_corpus.py run_models: other cooperating GPU jobs are waited for, never killed
+            try:
+                with corpus.gpu_lock(args.gpu_lock):
+                    busy = corpus.running_gpu_processes()
+                    if busy:
+                        raise corpus.GpuBusy(f"refusing to start {folder}/{model}: other GPU jobs are running: {', '.join(busy)}")
+                    record = run_capture(command, args.out / folder / model, timeout, env)
+                break
+            except corpus.GpuBusy:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(15)
+        if not isinstance(record, dict):
+            record = capture_record(args.out / folder / model)
+        print(f"{folder:24} {model:32} {record['process']:8} {record['reason'] or ''}", flush=True)
+        if position + 1 < len(plan):
+            time.sleep(PAUSE_SECONDS)
+    return finish(args, family, columns, judged, summary_path, started)
+
+
+PAGE_COLUMNS = ("c0", "c1", "c2", "c3", "c4", "a9-c0", "a9-c1", "a9-c2")
+
+
+def load_summaries(out):
+    found = {}
+    for family in ("native", "apple9", "validate"):
+        path = pathlib.Path(out) / f"summary-{family}.json"
+        if path.is_file():
+            found[family] = json.loads(path.read_text())
+    return found
+
+
+def per_model_status(summaries, family, gate, model):
+    for entry in summaries.get(family, {}).get("gates", []):
+        if entry["id"] == gate:
+            return entry["models"].get(model)
+    return None
+
+
+def matrix_cell(summaries, column, model):
+    """One cell of the addendum table: identical / differs / the C1-BLEND (A9-C1-BLEND) status / rendered / -."""
+    def identity(family, gate):
+        status = per_model_status(summaries, family, gate, model)
+        return "-" if status is None else ("identical" if status == "PASS" else "differs")
+
+    def rendered(folder):
+        records = summaries.get("native", {}).get("captures", [])
+        return "rendered" if any(r["folder"] == folder and r["model"] == model and r["process"] == "ok" for r in records) else "-"
+    if column == "C0":
+        return identity("native", "C0-IDENTITY")
+    if column == "C1":
+        return per_model_status(summaries, "native", "C1-BLEND", model) or identity("native", "C1-UNCHANGED")
+    if column == "A9":
+        return per_model_status(summaries, "apple9", "A9-C1-BLEND", model) or identity("apple9", "A9-C0")
+    return rendered(column.lower())
+
+
+def modelled(summaries):
+    named = {r["model"] for summary in summaries.values() for r in summary.get("captures", [])}
+    return [m for m in corpus.MODELS if m in named] or list(corpus.MODELS)
+
+
+def page_mode(args):
+    summaries = load_summaries(args.out)
+    notes = json.loads(args.notes.read_text()) if args.notes.is_file() else {}
+    manifest = json.loads((REPO / "tools" / "khronos_corpus.json").read_text())
+    images = args.page / "img"
+    images.mkdir(parents=True, exist_ok=True)
+    esc = html.escape
+    sections = []
+    for model in corpus.MODELS:
+        shown = [(folder, args.out / folder / model / "engine.png") for folder in PAGE_COLUMNS if (args.out / folder / model / "engine.png").is_file()]
+        if not shown:
+            continue
+        figures = []
+        for folder, source in shown:
+            target = f"img/{model}-{folder}.png"
+            shutil.copyfile(source, args.page / target)
+            figures.append(f'<figure><img src="{esc(target)}" alt="{esc(model)} {esc(COLUMN_LABELS[folder])}"><figcaption>{esc(COLUMN_LABELS[folder])}</figcaption></figure>')
+        screenshot = page.khronos_screenshot(args.corpus, model, notes)
+        if screenshot:
+            target = f"img/{model}-khronos{screenshot.suffix}"
+            shutil.copyfile(screenshot, args.page / target)
+            figures.append(f'<figure><img src="{esc(target)}" alt="Khronos screenshot of {esc(model)}"><figcaption>Khronos screenshot (qualitative; made with '
+                           f"image-based lighting). {esc(page.licence_line(manifest, model))}, glTF-Sample-Assets {esc(manifest['commit'][:7])}.</figcaption></figure>")
+        gates = [f"{entry['id']}: {entry['models'][model]}" for summary in summaries.values() for entry in summary.get("gates", [])
+                 if model in entry["models"]]
+        note = notes.get(model, {})
+        lists = "".join(f"<h4>{title}</h4><ul>{''.join(f'<li>{esc(x)}</li>' for x in note[key])}</ul>"
+                        for title, key in (("Renders correctly", "renders"), ("Named approximations", "approximations")) if note.get(key))
+        if note.get("defects"):
+            lists += "<h4>Defects</h4><ul>" + "".join(f"<li><b>{esc(d['id'])}</b> [{esc(d['status'])}] {esc(d['summary'])}</li>" for d in note["defects"]) + "</ul>"
+        sections.append(f'<section id="{esc(model)}"><h3>{esc(model)}</h3><div class="pair">{"".join(figures)}</div>'
+                        f"<ul class=\"facts\">{''.join(f'<li>GATE {esc(g)}</li>' for g in gates)}</ul>{lists}</section>")
+    deviations = "".join(f"<li><b>{esc(title)}.</b> {esc(text)}</li>" for title, text in page.DEVIATIONS)
+    document = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phosphor F16 corpus matrix</title>
+<style>
+:root {{ --bg:#fff; --fg:#1b1f23; --muted:#57606a; --card:#f6f8fa; --warn:#fff8c5; --line:#d0d7de; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --card:#161b22; --warn:#3a2f00; --line:#30363d; }} }}
+body {{ background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; margin:0 auto; max-width:1180px; padding:0 16px 48px; }}
+.banner {{ background:var(--warn); border:1px solid var(--line); padding:12px 16px; border-radius:8px; }}
+section {{ background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 16px 12px; margin:20px 0; }}
+.pair {{ display:flex; gap:12px; flex-wrap:wrap; }} figure {{ margin:0; flex:1 1 300px; }} img {{ width:100%; height:auto; display:block; border:1px solid var(--line); }}
+figcaption {{ color:var(--muted); font-size:13px; }}
+</style></head><body>
+<h1>Phosphor F16 corpus matrix</h1>
+<div class="banner"><b>Read this first.</b> {esc(page.DISCLAIMER)}</div>
+<h2>Sample Renderer deviations that explain differences</h2><ul>{deviations}</ul>
+{''.join(sections)}
+<p><small>Third-party images are shown for qualitative comparison only, under each model's licence. This page is generated under build/ and is not part of the repository.</small></p>
+</body></html>"""
+    (args.page / "index.html").write_text(document)
+    print(f"page: {args.page / 'index.html'}")
+    return EXIT_PASS
+
+
+def report_mode(args):
+    summaries = load_summaries(args.out)
+    notes = json.loads(args.notes.read_text()) if args.notes.is_file() else {}
+    first = summaries.get("native") or next(iter(summaries.values()), {})
+    lines = ["## F16 addendum (ticket 43): transparency and the transport matrix", "",
+             f"Binary sha256 `{first.get('binary_sha256')}`, base binary sha256 `{first.get('base_binary_sha256')}`, corpus commit `{first.get('corpus_commit')}`.", ""]
+    for family, summary in summaries.items():
+        lines += [f"### {family}", ""]
+        lines += [f"GATE {entry['id']} {entry['status']} {entry['detail']}".rstrip() for entry in summary.get("gates", [])]
+        lines += [f"CONTROL {entry['name']} {entry['status']} {entry['detail']}" for entry in summary.get("controls", [])]
+        lines += [f"VERDICT {summary.get('verdict')} (exit {summary.get('exit')})", ""]
+    lines += ["| Model | C0 | C1 | C2 | C3 | C4 | A9 |", "|---|---|---|---|---|---|---|"]
+    for model in modelled(summaries):
+        lines.append(f"| {model} | " + " | ".join(matrix_cell(summaries, column, model) for column in ("C0", "C1", "C2", "C3", "C4", "A9")) + " |")
+    lines += ["", "### Approximations of the four BLEND models", ""]
+    for model in BLEND_MODELS:
+        lines += [f"- {model}: {text}" for text in notes.get(model, {}).get("approximations", [])]
+    attribution = pathlib.Path(args.out) / "attribution-native.json"
+    if attribution.is_file():
+        lines += ["", "### Attributed regions", ""]
+        for entry in json.loads(attribution.read_text()):
+            lines += [f"- {entry['model']} component {n}: {c['pixels']} pixels, bbox {c['bbox']}, cause {c['cause']}" for n, c in enumerate(entry["components"])]
+    if "validate" in summaries:
+        lines += ["", "### Validation", ""]
+        lines += [f"- {entry['id']}: {entry['status']} {entry['detail']}".rstrip() for entry in summaries["validate"].get("gates", [])]
+    pathlib.Path(args.report_md).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(args.report_md).write_text("\n".join(lines) + "\n")
+    print(f"report: {args.report_md}")
+    return EXIT_PASS
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    for flag in ("static", "plan", "run", "apple9", "validate", "evaluate"):
+        mode.add_argument(f"--{flag}", action="store_true")
+    mode.add_argument("--page", type=pathlib.Path, metavar="DIR")
+    mode.add_argument("--report-md", type=pathlib.Path, metavar="FILE")
+    parser.add_argument("--corpus", type=pathlib.Path, default=REPO / "build/khronos-corpus")
+    parser.add_argument("--binary", type=pathlib.Path, default=REPO / "build/release/phosphor")
+    parser.add_argument("--base-binary", type=pathlib.Path, default=REPO / "build/f16-base/phosphor")
+    parser.add_argument("--out", type=pathlib.Path, default=REPO / "build/f16-corpus")
+    parser.add_argument("--baseline", type=pathlib.Path, default=REPO / "build/f16-baseline/corpus")
+    parser.add_argument("--apple9-baseline", type=pathlib.Path, default=REPO / "build/f16-baseline/corpus-apple9")
+    parser.add_argument("--manifest", type=pathlib.Path, default=REPO / "build/f16-baseline/MANIFEST.json")
+    parser.add_argument("--f16-baseline", type=pathlib.Path, default=None)
+
+    def c3_override(text):
+        model, separator, path = text.partition("=")
+        if not separator or model not in TRANSMISSION_MODELS or not path:
+            raise argparse.ArgumentTypeError(f"--c3-override expects MODEL=PATH with MODEL one of {', '.join(TRANSMISSION_MODELS)}")
+        return model, pathlib.Path(path)
+
+    parser.add_argument("--c3-override", type=c3_override, action="append", default=[], metavar="MODEL=PATH")
+    parser.add_argument("--columns", default=None, help="comma list; native c0,c1,c1x,c2,c3,c4,diag; apple9 a9,diag; validate c1,c2,c4")
+    parser.add_argument("--family", choices=("native", "apple9", "validate"), default="native")
+    parser.add_argument("--only", action="append", default=[], choices=sorted(corpus.MODELS))
+    parser.add_argument("--summary", type=pathlib.Path, default=None)
+    parser.add_argument("--notes", type=pathlib.Path, default=REPO / "tools/f15_corpus_notes.json")
+    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
+    parser.add_argument("--timeout", type=float, default=None)
+    parser.add_argument("--wait-busy-minutes", type=float, default=0)
+    return parser
+
+
+def dispatch(args, started):
+    flags = [name for name in ("static", "plan", "run", "apple9", "validate", "evaluate") if getattr(args, name)]
+    mode = flags[0] if flags else ("page" if args.page else "report")
+    family = {"run": "native", "apple9": "apple9", "validate": "validate"}.get(mode, args.family)
+    if mode == "plan":
+        return plan_mode(args_prepared(args), family)
+    prepare(args)
+    summary_path = check_targets(args, family, mode)
+    if mode == "static":
+        return static_mode(args)
+    if mode == "evaluate":
+        return evaluate_mode(args, family, started, summary_path)
+    if mode == "page":
+        return page_mode(args)
+    if mode == "report":
+        return report_mode(args)
+    return run_mode(args, family, started, summary_path)
+
+
+def args_prepared(args):
+    prepare(args)
+    return args
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    started = time.monotonic()
+    try:
+        return dispatch(args, started)
+    except CorpusError as error:
+        print(str(error), file=sys.stderr)
+        return EXIT_USAGE
+    except corpus.GpuBusy as error:
+        print(f"GPU busy: {error}", file=sys.stderr)
+        return EXIT_BUSY
+    except Exception:  # noqa: BLE001 - exit code 5 is the contract
+        traceback.print_exc()
+        return EXIT_INTERNAL
+
+
+if __name__ == "__main__":
+    sys.exit(main())
