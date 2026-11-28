@@ -212,7 +212,7 @@ class CostsBase(unittest.TestCase):
         w = f16_costs.WINDOWS[window]
         if name in w["a_arms"]:
             return const(frame=10.0, passes=dict(RESOLVE_A))
-        kw = {"frame": 10.5, "passes": {n: 0.01 for n in w["expect"].get(name, ())}, "memory": MEM_B, "pass_present": True}
+        kw = {"frame": 10.2, "passes": {n: 0.01 for n in w["expect"].get(name, ())}, "memory": MEM_B, "pass_present": True}
         if "Material resolve" in w["passes"]:
             kw["passes"].update(RESOLVE_B)
         if w.get("depth_bytes") is not None:

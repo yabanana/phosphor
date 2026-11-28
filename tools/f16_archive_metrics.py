@@ -5,7 +5,8 @@
                            `pipeline_descriptors` holds four arrays; 1664 + 251 + 654 + 94 = 2663 on the F15 tree)
   --expect-descriptors N   (needs --script) exit 1 when the total differs, printing both numbers
   --archive FILE           size of the native archive in bytes
-  --fat FILE               Mach-O fat header of a PHOSPHOR_ARCHIVE_ARCHS=floor archive, parsed directly (big-endian 32-bit
+  --fat FILE               Mach-O fat header (magic 0xCAFEBABE, or 0xCBFEBABE as written by today's metal-tt, W1-R3) of
+                           a PHOSPHOR_ARCHIVE_ARCHS=floor archive, parsed directly (big-endian 32-bit
                            fat_header / fat_arch, only the header is read): slice count, every offset and size, last offset, total
   --budget-bytes B         limit for --fat (default 3 800 000 000, decimal bytes): exit 1 ("over budget") when the last slice
                            offset is at or above it (each fat_arch.offset is 32 bits, cmake/PipelineArchive.cmake:18-25)
@@ -21,6 +22,8 @@ from pathlib import Path
 ARRAYS = ("compute_pipeline_descriptors", "mesh_render_pipeline_descriptors", "render_pipeline_descriptors",
           "tile_render_pipeline_descriptors")
 FAT_MAGIC = 0xCAFEBABE
+FAT_MAGIC_GPU = 0xCBFEBABE  # F16 ticket 45 / W1-R3: today's metal-tt multi-arch GPU archive; the same big-endian 32-bit fat_arch table
+FAT_MAGICS = (FAT_MAGIC, FAT_MAGIC_GPU)
 DEFAULT_BUDGET = 3_800_000_000
 MAX_SLICES = 256
 
@@ -40,15 +43,16 @@ def descriptor_counts(path):
 
 
 def parse_fat_header(path):
-    """{"slices", "entries": [(offset, size)], "last_offset", "total"} of a 32-bit big-endian fat file; reads the header only.
-    `last_offset` is the largest slice offset, `total` the largest end (offset + size); ValueError for anything else."""
+    """{"slices", "entries": [(offset, size)], "last_offset", "total", "magic"} of a 32-bit big-endian fat file whose magic is 0xcafebabe
+    or 0xcbfebabe (today's metal-tt GPU archive); reads the header only.  `last_offset` is the largest slice offset, `total` the
+    largest end (offset + size); ValueError for anything else (FAT_MAGIC_64, the little-endian forms, any other magic)."""
     with open(path, "rb") as handle:
         head = handle.read(8)
         if len(head) < 8:
             raise ValueError("file shorter than a fat header")
         magic, count = struct.unpack(">II", head)
-        if magic != FAT_MAGIC:
-            raise ValueError(f"not a 32-bit big-endian fat header (magic {magic:#010x})")
+        if magic not in FAT_MAGICS:
+            raise ValueError(f"not a 32-bit big-endian fat header (magic {magic:#010x}; accepted 0xcafebabe, 0xcbfebabe)")
         if count == 0 or count > MAX_SLICES:
             raise ValueError(f"implausible slice count {count}")
         body = handle.read(20 * count)
@@ -59,7 +63,7 @@ def parse_fat_header(path):
         _cpu, _sub, offset, size, _align = struct.unpack(">iiIII", body[20 * index:20 * index + 20])
         entries.append((offset, size))
     return {"slices": count, "entries": entries, "last_offset": max(o for o, _ in entries),
-            "total": max(o + s for o, s in entries)}
+            "total": max(o + s for o, s in entries), "magic": magic}
 
 
 def check_script(path, expected):
