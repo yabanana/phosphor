@@ -1,14 +1,32 @@
 #pragma once
 
-// F16 ticket 26 (red stub): inert declarations of the raster transport arithmetic; every function returns 0.  The next step replaces
-// this file with the real maths.
+// ---------------------------------------------------------------------------
+// F16 ticket 26 -- the arithmetic of the raster transport of thin-walled glass, shared by C++ (the doctests,
+// tests/test_raster_transport.cpp) and MSL (shaders/transparency_shading.h, transparencyRowAt).  Scalars only, no glm.
+//
+//   level of detail   rasterTransportLod(roughness, ior, width0, levels) = clamp(log2(width0) * r' * clamp(2 ior - 2, 0, 1), 0,
+//                     levels - 1), r' = (roughness - 0.04) / 0.96 (decision 07; step 3 of ticket 25's reference); 0 when levels is 0
+//   luminance         rasterTransportLuminance(rgb) = dot(rgb, (0.2126, 0.7152, 0.0722)) (shaders/reflection_common.h:211)
+//   coverage          rasterTransportCoverage(alpha, flags) = saturate(alpha) for a MATERIAL_FLAG_BLEND material, else 1 (R16)
+//   row               rasterTransportRow(C, T_rgb, bgR, bg0, a): colour a (C + T_rgb bgR - t_l bg0), transmittance 1 - a (1 - t_l),
+//                     t_l = luminance(T_rgb); over the opaque image H = bg0 with nothing else behind, the composite gives
+//                     (1 - a) H + a (C + T_rgb bgR) (ticket 25, S11)
+//
+// No fp-contract pragma: nothing here must match bit for bit (RAS-1 is judged at 0.5 % mean / 2 % p99).
+// ---------------------------------------------------------------------------
 
 #include "renderer/gpu_types.h"
 
 #ifdef __METAL_VERSION__
 #define PHOSPHOR_RAS_FN static __attribute__((unused))
+#define PHOSPHOR_RAS_LOG2(x) metal::log2(x)
+#define PHOSPHOR_RAS_CLAMP(x, lo, hi) metal::clamp(x, lo, hi)
 #else
+#include <algorithm>
+#include <cmath>
 #define PHOSPHOR_RAS_FN [[nodiscard]] inline
+#define PHOSPHOR_RAS_LOG2(x) std::log2(x)
+#define PHOSPHOR_RAS_CLAMP(x, lo, hi) std::clamp(x, lo, hi)
 #endif
 
 namespace phosphor {
@@ -28,34 +46,27 @@ struct RasterTransportRow {
 };
 
 PHOSPHOR_RAS_FN float rasterTransportLod(float roughness, float ior, u32 width0, u32 levels) {
-    (void)roughness;
-    (void)ior;
-    (void)width0;
-    (void)levels;
-    return 0.0f; // F16 ticket 26 (red stub)
+    if (levels == 0u || width0 == 0u) return 0.0f;
+    const float remapped = (roughness - 0.04f) / 0.96f;
+    const float iorScale = PHOSPHOR_RAS_CLAMP(2.0f * ior - 2.0f, 0.0f, 1.0f);
+    return PHOSPHOR_RAS_CLAMP(PHOSPHOR_RAS_LOG2(float(width0)) * remapped * iorScale, 0.0f, float(levels - 1u));
 }
 
-PHOSPHOR_RAS_FN float rasterTransportLuminance(RasterTransportRgb c) {
-    (void)c;
-    return 0.0f; // F16 ticket 26 (red stub)
-}
+PHOSPHOR_RAS_FN float rasterTransportLuminance(RasterTransportRgb c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; }
 
 PHOSPHOR_RAS_FN float rasterTransportCoverage(float alpha, u32 materialFlags) {
-    (void)alpha;
-    (void)materialFlags;
-    return 0.0f; // F16 ticket 26 (red stub)
+    return (materialFlags & MATERIAL_FLAG_BLEND) != 0u ? PHOSPHOR_RAS_CLAMP(alpha, 0.0f, 1.0f) : 1.0f;
 }
 
 PHOSPHOR_RAS_FN RasterTransportRow rasterTransportRow(RasterTransportRgb color, RasterTransportRgb weight, RasterTransportRgb bgR,
                                                       RasterTransportRgb bg0, float a) {
-    (void)color;
-    (void)weight;
-    (void)bgR;
-    (void)bg0;
-    (void)a;
-    return RasterTransportRow{0.0f, 0.0f, 0.0f, 0.0f}; // F16 ticket 26 (red stub)
+    const float tl = rasterTransportLuminance(weight);
+    return RasterTransportRow{a * (color.r + weight.r * bgR.r - tl * bg0.r), a * (color.g + weight.g * bgR.g - tl * bg0.g),
+                              a * (color.b + weight.b * bgR.b - tl * bg0.b), 1.0f - a * (1.0f - tl)};
 }
 
 } // namespace phosphor
 
 #undef PHOSPHOR_RAS_FN
+#undef PHOSPHOR_RAS_LOG2
+#undef PHOSPHOR_RAS_CLAMP

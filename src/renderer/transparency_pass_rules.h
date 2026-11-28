@@ -184,10 +184,12 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return !skip || control || fallbackServed;
 }
 
-/// F16 ticket 26 (red stub): inert.
+/// F16 ticket 26: a pipeline whose list bits carry TRANSPARENCY_RASTER_TRANSPORT samples the opaque colour pyramid (the lit fragment's
+/// raster-transport row, shaders/transparency_shading.h).  Its draw is encoded only while the pyramid pass is in the frame (directive
+/// R20: otherwise skipped and counted in transparency.deferred_draws, like a non-final pipeline), and the BLEND gate opens for such bits
+/// only once both pyramid pipelines are final (brief 22's "Consequences").  Bits without the raster transport never need it.
 [[nodiscard]] inline bool transparencyNeedsPyramid(u32 listBits) {
-    (void)listBits;
-    return false; // F16 ticket 26 (red stub)
+    return (listBits & TRANSPARENCY_RASTER_TRANSPORT) != 0u;
 }
 
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).  F16 ticket 14a:
@@ -258,7 +260,9 @@ struct TransparencyFrameParams {
     bool  sunCsm = false;                      // TRANSPARENCY_PARAM_SUN_CSM in transparencyLitParams
     // F16 ticket 16: the lit fragments' DDGI lookup (TransparencyPasses::giLookup(): a GI module exists).
     bool  gi = false;                          // TRANSPARENCY_PARAM_GI in transparencyLitParams
-    u32   pyramidLevels = 0;                   // F16 ticket 26 (red stub): declared, not copied
+    // F16 ticket 26: GPUTransparencyParams::pyramidLevels, the level count of the opaque colour pyramid (OpaquePyramid::levels(), 0
+    // while the pyramid is absent): the raster transport's level-of-detail clamp.
+    u32   pyramidLevels = 0;
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -271,6 +275,7 @@ struct TransparencyFrameParams {
     p.debugMode    = f.debugMode;
     p.corrupt      = f.corrupt;
     p.skewIterations = f.skewIterations;
+    p.pyramidLevels  = f.pyramidLevels; // F16 ticket 26
     p.rows         = OIT_ROWS;
     p.sunIndex     = 0xFFFFFFFFu;
     // F16 ticket 20a: the composite's reactive rule (TransparencyReactive).  Off leaves flags and reactiveLimit at the value-initialised 0;
@@ -489,7 +494,9 @@ struct TransparencyDrawRefs {
     rg::ExecuteFn  lagCopy;
     /// F16 ticket 16: the lit fragments' DDGI lookup (TransparencyGiRefs), read at StageFragment; invalid refs declare nothing.
     TransparencyGiRefs gi;
-    rg::TextureRef pyramid; // F16 ticket 26 (red stub): declared, not read
+    /// F16 ticket 26: the opaque colour pyramid of this graph (OpaquePyramid::texture()), sampled by the lit fragment of a raster-transport
+    /// pipeline; read at StageFragment (a compute producer, the consumer side of a queue barrier); invalid declares nothing.
+    rg::TextureRef pyramid;
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),
@@ -566,6 +573,9 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.gi.states.valid()) b.read(draw.gi.states, rg::Usage::ShaderRead, rg::StageFragment);
             if (draw.gi.irradiance.valid()) b.read(draw.gi.irradiance, rg::Usage::ShaderRead, rg::StageFragment);
             if (draw.gi.moments.valid()) b.read(draw.gi.moments, rg::Usage::ShaderRead, rg::StageFragment);
+            // F16 ticket 26: the raster transport's pyramid, sampled by the lit fragment ("Opaque colour pyramid", compute, earlier in the
+            // frame: Fragment on the consumer side of the queue barrier).
+            if (draw.pyramid.valid()) b.read(draw.pyramid, rg::Usage::ShaderRead, rg::StageFragment);
             b.setProfileShaders("transparency_clear_rows,transparency_fullscreen_vs,transparency_resolve_fs");
             if (draw.frameLists.valid())
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
