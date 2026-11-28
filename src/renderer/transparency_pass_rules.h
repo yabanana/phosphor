@@ -427,6 +427,7 @@ struct TransparencyGraphRefs {
     rg::BufferRef  counters; // F16 ticket 10: the version "Transparency" wrote (invalid without draw.counters)
     rg::BufferRef  particleDrawn; // F16 ticket 33b: the version "Transparency" wrote (invalid without draw.particleDrawn)
     rg::TextureRef reactive; // F16 ticket 20a: "Reactive mask with transparents", the composite's write (invalid without draw.reactive)
+    rg::TextureRef lag; // F16 ticket 20b: the version "Transparency lag copy" wrote (invalid without draw.lag)
 };
 
 /// F16 ticket 16: the graph resources of the lit fragments' DDGI lookup, GiPasses::readResources() of this graph: `states` ("DDGI
@@ -473,6 +474,12 @@ struct TransparencyDrawRefs {
     /// "CSM cascade N" render passes, or by "Compose nearest shadow depth N" with the shadow cache), read by its fragment at
     /// StageFragment in the "Transparency" pass; invalid refs declare nothing.
     std::array<rg::TextureRef, 4> cascadeMaps{};
+    /// F16 ticket 20b: --debug-transparency-corrupt lag (decision 04's one-frame lag of the transparent composite): the persistent
+    /// import "Transparency lag" (importTransparencyLag, the accumulation's size) and the encoder of "Transparency lag copy".  With
+    /// it the composite reads the lag import (the accumulation of the previous frame) in place of this frame's accumulation, then
+    /// "Transparency lag copy" (blit) copies this frame's accumulation into it.  Invalid declares nothing.
+    rg::TextureRef lag;
+    rg::ExecuteFn  lagCopy;
     /// F16 ticket 16: the lit fragments' DDGI lookup (TransparencyGiRefs), read at StageFragment; invalid refs declare nothing.
     TransparencyGiRefs gi;
 };
@@ -482,6 +489,20 @@ struct TransparencyDrawRefs {
 [[nodiscard]] inline rg::BufferRef importTransparencyCounters(rg::RenderGraph& graph) {
     return graph.importBuffer("Transparency counters", rg::BufferDesc{static_cast<u64>(OIT_COUNTER_WORDS) * 4u},
                               rg::ImportPerFrame | rg::ImportOutput);
+}
+
+/// F16 ticket 20b: the lag target as a graph import -- the SAME texture every frame (no ImportPerFrame), so as a written import its
+/// first access in a frame waits for every access of the previous frame (barrier_plan.cpp), its version 0 is meaningful
+/// (ImportContentsDefined: the previous frame's accumulation, or the identity it was cleared to) and its writer is never culled
+/// (ImportOutput: the next frame reads it).  TransparencyPasses binds its texture every frame (bindFrame).
+[[nodiscard]] inline rg::TextureRef importTransparencyLag(rg::RenderGraph& /*graph*/, u32 /*width*/, u32 /*height*/) {
+    return rg::TextureRef{};
+}
+
+/// F16 ticket 20b: one row of the lag target's initial contents, RGBA16Float texels (0, 0, 0, 1): the identity composite
+/// (oitCompositeIdentity: no row, transmittance 1); 0x3C00 is binary16 1.0.
+[[nodiscard]] inline std::vector<u16> transparencyLagIdentityRow(u32 /*width*/) {
+    return {};
 }
 
 /// Declares "Transparency" (standalone raster pass, tile 32 x 16, explicit imageblock; creates the accumulation, reads the depth) and

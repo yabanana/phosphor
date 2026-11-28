@@ -1,0 +1,545 @@
+// F16 ticket 20b (engine side, brief 20b): the bench rig clip-blend-orbit (B1 scenario, B2 the ClipChecker texture, B3 the orbit camera,
+// B4 the lit panes through a real ECS and GpuScene) and the --debug-transparency-corrupt lag switch (L1 the lag import, L2 the lag graph
+// and its barriers, L3 the graph without the switch, L4 the identity row, L5 the pass name, L6 the module wiring as source scans).
+// Every expected value is typed from the ticket or from brief 20b, none is produced by the code under test.  No GPU: portable doctests
+// and source scans only; the lag switch on the device and the identity runs belong to the final battery.
+
+#include <doctest/doctest.h>
+
+#include "renderer/f16_names.h"
+#include "renderer/gpu_scene.h"
+#include "renderer/gpu_types.h"
+#include "renderer/material_description.h"
+#include "renderer/scene_extract.h"
+#include "renderer/transparency_pass_rules.h"
+#include "rendergraph/render_graph.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "testbench/testbench.h"
+#include "testbench/transparency_validation.h"
+
+#include "null_texture_manager.h"
+
+#include <glm/glm.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <optional>
+#include <span>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+using namespace phosphor;
+
+namespace {
+
+// --- source scan helpers (copies of tests/test_blend_gate.cpp) -----------------------------------------------------------------
+std::string readFile(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// Removes `//` and `/* */` comments, string and character literals and preprocessor lines.  Newlines are kept.
+std::string stripNonCode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool lineStart = true;
+    size_t i = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+            lineStart = false;
+            if (c == '#') {
+                while (i < s.size() && s[i] != '\n') {
+                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
+                    ++i;
+                }
+                continue;
+            }
+        }
+        if (c == '\n') {
+            out += c;
+            lineStart = true;
+            ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
+            while (i < s.size() && s[i] != '\n') ++i;
+        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
+                if (s[i] == '\n') out += '\n';
+                ++i;
+            }
+            i += 2;
+            out += ' ';
+        } else if (c == '"' || c == '\'') {
+            ++i;
+            while (i < s.size() && s[i] != c) {
+                if (s[i] == '\\') ++i;
+                ++i;
+            }
+            ++i;
+            out += ' ';
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
+// Index of the delimiter that closes the one at `open` (`open` is a '(' or a '{'), or npos.
+size_t matching(const std::string& s, size_t open) {
+    const char o = s[open];
+    const char c = o == '(' ? ')' : '}';
+    int depth = 0;
+    for (size_t i = open; i < s.size(); ++i) {
+        if (s[i] == o) ++depth;
+        if (s[i] == c && --depth == 0) return i;
+    }
+    return std::string::npos;
+}
+
+size_t countOf(const std::string& text, const std::string& needle) {
+    size_t n = 0;
+    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
+    return n;
+}
+
+// `text` with the FIRST `from` replaced by `to`; unchanged when `from` is absent (a canary that finds nothing changes nothing).
+std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
+    const size_t at = text.find(from);
+    if (at == std::string::npos) return text;
+    return text.substr(0, at) + to + text.substr(at + from.size());
+}
+
+std::string repoText(const char* relative) { return readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / relative); }
+
+std::string noWs(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (const char c : s) {
+        if (std::isspace(static_cast<unsigned char>(c)) == 0) out += c;
+    }
+    return out;
+}
+
+// Comments, strings and preprocessor lines removed, then every whitespace character removed.
+std::string codeOf(const char* relative) { return noWs(stripNonCode(repoText(relative))); }
+
+// Body (between the braces) of the function whose whitespace-free head ends in '{'; empty when absent.
+std::string bodyAfter(const std::string& code, const std::string& head) {
+    const size_t at = code.find(head);
+    if (at == std::string::npos) return {};
+    const size_t open  = at + head.size() - 1;
+    const size_t close = matching(code, open);
+    if (close == std::string::npos) return {};
+    return code.substr(open + 1, close - open - 1);
+}
+
+// Every needle occurs exactly once in `hay`, and in the given order.
+bool inOrderOnce(const std::string& hay, const std::vector<std::string>& needles) {
+    size_t previous = 0;
+    for (const std::string& n : needles) {
+        if (countOf(hay, n) != 1) return false;
+        const size_t at = hay.find(n);
+        if (at < previous) return false;
+        previous = at + n.size();
+    }
+    return true;
+}
+
+// `code` with the one occurrence of `from` replaced by `to` (the anchor is required to exist exactly once).
+std::string damage(const std::string& code, const std::string& from, const std::string& to) {
+    REQUIRE(countOf(code, from) == 1);
+    return replaceOnce(code, from, to);
+}
+
+// --- graph helpers (copies of tests/test_transparency_pass.cpp) ---------------------------------------------------------------------
+struct StateUnderTest : TransparencyPassState {
+    using TransparencyPassState::update;
+};
+
+TransparencyFrameFacts facts(bool effective, u32 blended, bool listRuns, bool final) {
+    TransparencyFrameFacts f;
+    f.effective        = effective;
+    f.blendedInstances = blended;
+    f.listRuns         = listRuns;
+    f.pipelinesFinal   = final;
+    return f;
+}
+
+StateUnderTest presentState() {
+    StateUnderTest s;
+    s.update(facts(true, 4, true, true));
+    return s;
+}
+
+int passIndex(const rg::RenderGraph& g, const std::string& name) {
+    for (size_t i = 0; i < g.passes().size(); ++i)
+        if (g.passes()[i].name == name) return static_cast<int>(i);
+    return -1;
+}
+
+const rg::PassBarriers* barriersAt(const rg::CompiledGraph& c, u32 position) {
+    for (const rg::PassBarriers& pb : c.barriers)
+        if (pb.position == position) return &pb;
+    return nullptr;
+}
+
+struct StandIn {
+    rg::TextureRef depth;
+    rg::TextureRef hdr;
+    TransparencyGraphRefs refs;
+};
+
+// The 09a stand-in: an opaque raster pass that creates the depth (1280 x 720) and an ID target, a compute "fog" that reads the depth and
+// creates the HDR (960 x 540), the Transparency passes (RGBA16Float HDR, Depth32Float depth) and a compute "post".
+StandIn buildLagStandIn(rg::RenderGraph& g, const TransparencyPassState& state, const TransparencyDrawRefs& draw) {
+    StandIn s;
+    g.addPass("Visibility opaque A", rg::PassType::Raster, [&](rg::PassBuilder& b) {
+        s.depth = b.createTexture("Depth", {rg::Format::Depth32Float, 1280, 720});
+        rg::ClearValue depthClear;
+        s.depth = b.writeDepth(s.depth, rg::LoadIntent::Clear, depthClear);
+        (void)b.writeColor(b.createTexture("Visibility IDs", {rg::Format::R32Uint, 1280, 720}), 0, rg::LoadIntent::Clear, rg::ClearValue{});
+    }, {});
+    g.addPass("fog", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        b.read(s.depth, rg::Usage::ShaderRead, rg::StageDispatch);
+        s.hdr = b.write(b.createTexture("HDR", {rg::Format::RGBA16Float, 960, 540}), rg::Usage::ShaderWrite, rg::StageDispatch);
+    }, {});
+    s.refs = addTransparencyPasses(g, state, s.hdr, s.depth, {}, {}, draw);
+    const rg::TextureRef finalHdr = s.refs.hdr.valid() ? s.refs.hdr : s.hdr;
+    g.addPass("post", rg::PassType::Compute, [&](rg::PassBuilder& b) {
+        b.read(finalHdr, rg::Usage::ShaderRead, rg::StageDispatch);
+        b.read(s.depth, rg::Usage::ShaderRead, rg::StageDispatch);
+        b.setSideEffect();
+    }, {});
+    return s;
+}
+
+// A barrier at a position in [first, last] (Queue scope only when `queueOnly`) whose producer side includes `after`, whose consumer side
+// includes `before` and whose causing resources include `resource`.
+bool hasBarrierFor(const rg::CompiledGraph& c, u32 first, u32 last, bool queueOnly, rg::Stages after, rg::Stages before, u32 resource) {
+    for (const rg::PassBarriers& pb : c.barriers) {
+        if (pb.position < first || pb.position > last) continue;
+        for (const rg::Barrier& b : pb.barriers) {
+            if (queueOnly && b.scope != rg::BarrierScope::Queue) continue;
+            if ((b.afterStages & after) == 0 || (b.beforeStages & before) == 0) continue;
+            if (std::find(b.resources.begin(), b.resources.end(), resource) != b.resources.end()) return true;
+        }
+    }
+    return false;
+}
+
+// Any barrier of the graph that names the Blit stage on either side.
+bool anyBlitBarrier(const rg::CompiledGraph& c) {
+    for (const rg::PassBarriers& pb : c.barriers)
+        for (const rg::Barrier& b : pb.barriers)
+            if (((b.afterStages | b.beforeStages) & rg::StageBlit) != 0) return true;
+    return false;
+}
+
+// --- B4: the rig through a real ECS and GpuScene -----------------------------------------------------------------------------------
+struct World20b {
+    GpuScene                 scene;
+    ECS                      ecs;
+    test::NullTextureManager textures;
+};
+
+const TransformComponent& transformOf(const World20b& w, EntityID e) { return w.ecs.getComponent<TransformComponent>(e); }
+const GPUMaterial& materialOf(const World20b& w, EntityID e) {
+    return w.scene.materials()[w.ecs.getComponent<MeshInstanceComponent>(e).materialIndex];
+}
+u32 materialIndexOf(const World20b& w, const char* name) {
+    const std::optional<u32> index = w.scene.findMaterial(name);
+    REQUIRE_MESSAGE(index.has_value(), name);
+    return index.value_or(0u);
+}
+bool sameVec(const glm::vec3& a, const glm::vec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+bool nearVec(const glm::vec3& a, const glm::vec3& b, float tolerance) {
+    return std::fabs(a.x - b.x) <= tolerance && std::fabs(a.y - b.y) <= tolerance && std::fabs(a.z - b.z) <= tolerance;
+}
+
+// --- L6: the module scans ----------------------------------------------------------------------------------------------------------
+const char* const MODULE_PREPARE = "voidTransparencyPasses::prepareFrame(TransparencyFrameFactsfacts,constTransparencyFrameParams&params){";
+const char* const MODULE_ADD =
+    "rg::TextureRefTransparencyPasses::addToGraph(rg::RenderGraph&graph,rg::TextureRefhdr,rg::TextureRefdepth,constTransparencyDrawRefs&draw){";
+const char* const MODULE_COMPOSITE = "voidTransparencyPasses::encodeComposite(rg::PassContext&ctx)const{";
+const char* const MODULE_BIND      = "voidTransparencyPasses::bindFrame(MetalGraphExecutor&executor,u32slot){";
+
+const char* const LAG_BIND_LINE = "if(lagRef_.valid())executor.bindTexture(lagRef_,lag_);";
+const char* const LAG_COMPOSITE = "ctx.texture(lagRef_.valid()?lagRef_:accumulation_)";
+
+bool lagModuleOk(const std::string& code) {
+    return inOrderOnce(bodyAfter(code, MODULE_PREPARE),
+                       {"shadowParams_=params.shadowParamsAddress;", "lagWanted_=params.corrupt==TRANSPARENCY_CORRUPT_LAG;"}) &&
+           inOrderOnce(bodyAfter(code, MODULE_ADD),
+                       {"declareSunCsmReads(reads);", "declareLag(graph,depth,reads);", "[this](rg::PassContext&ctx){encodeComposite(ctx);},reads);"}) &&
+           countOf(bodyAfter(code, MODULE_COMPOSITE), LAG_COMPOSITE) == 1 &&
+           inOrderOnce(bodyAfter(code, MODULE_BIND), {"prepareSunCsm(executor);", LAG_BIND_LINE}) && countOf(code, "declareLag(") == 2 &&
+           countOf(code, "copyFromTexture(acc,lag);") == 1 && countOf(code, "replaceRegion(") == 1 && countOf(code, "release(lag_,") == 2;
+}
+
+} // namespace
+
+TEST_CASE("F16 20b B1: clip-blend-orbit is a bench scene outside every rig list") {
+    CHECK(TransparencyValidation::validScenario("clip-blend-orbit"));
+    CHECK_FALSE(TransparencyValidation::validScenario("clip-blend-orbit/bg=1"));
+    const TransparencyScenarioSpec orbit = TransparencyValidation::spec("clip-blend-orbit");
+    CHECK(orbit.clipOrbit);
+    CHECK(orbit.paneRoom);
+    CHECK_FALSE(orbit.bg);
+    CHECK(orbit.base == "clip-blend-orbit");
+    CHECK(orbit.environment == 0.0f);
+    CHECK_FALSE(TransparencyValidation::spec("pane-room").clipOrbit);
+    CHECK_FALSE(TransparencyValidation::spec("pane-room/bg=1").clipOrbit);
+    const std::array<std::span<const std::string_view>, 5> lists{TransparencyValidation::scenarios(), TransparencyValidation::litScenarios(),
+                                                                  TransparencyValidation::litVariantScenarios(),
+                                                                  TransparencyValidation::litShadowScenarios(),
+                                                                  TransparencyValidation::rasterScenarios()};
+    for (const std::span<const std::string_view>& list : lists)
+        for (const std::string_view name : list) CHECK(name != "clip-blend-orbit");
+}
+
+TEST_CASE("F16 20b B2: the ClipChecker texture") {
+    const std::vector<u8> rgba = TransparencyValidation::clipChecker();
+    REQUIRE(rgba.size() == 196608u); // 256 x 192 x 4
+    const auto red = [&](size_t x, size_t y) { return rgba[(y * 256u + x) * 4u]; };
+    CHECK(red(0, 0) == 64);
+    CHECK(red(15, 15) == 64);
+    CHECK(red(16, 0) == 255);
+    CHECK(red(0, 16) == 255);
+    CHECK(red(16, 16) == 64);
+    CHECK(red(255, 191) == 64);  // cells 15 + 11 = 26, even
+    CHECK(red(240, 175) == 255); // cells 15 + 10 = 25, odd
+    CHECK(rgba[(33u * 256u + 17u) * 4u + 3u] == 255);
+    CHECK(rgba[(0u * 256u + 16u) * 4u + 1u] == rgba[(0u * 256u + 16u) * 4u]);
+    CHECK(rgba[(0u * 256u + 16u) * 4u + 2u] == rgba[(0u * 256u + 16u) * 4u]);
+}
+
+TEST_CASE("F16 20b B3: the orbit camera and the bench's scripted camera") {
+    glm::vec3 p{1.0f, 1.0f, 1.0f};
+    glm::vec3 t{1.0f, 1.0f, 1.0f};
+    TransparencyValidation::clipOrbitCamera(0.0, p, t);
+    CHECK(sameVec(p, glm::vec3(0.0f, 1.6f, 4.5f)));
+    CHECK(sameVec(t, glm::vec3(0.0f, 1.2f, -3.0f)));
+    const glm::vec3 plus(1.5593377f, 1.6f, 4.3361070f);
+    const glm::vec3 minus(-1.5593377f, 1.6f, 4.3361070f);
+    TransparencyValidation::clipOrbitCamera(0.5, p, t);
+    CHECK(nearVec(p, plus, 1e-5f));
+    TransparencyValidation::clipOrbitCamera(1.5, p, t);
+    CHECK(nearVec(p, minus, 1e-5f));
+    TransparencyValidation::clipOrbitCamera(1.0, p, t);
+    CHECK(std::fabs(p.x) <= 1e-5f);
+    CHECK(std::fabs(p.z - 4.5f) <= 1e-5f);
+
+    const TransparencyValidation bench("clip-blend-orbit");
+    bool cut = true;
+    glm::vec3 position{0.0f, 0.0f, 0.0f};
+    glm::vec3 target{0.0f, 0.0f, 0.0f};
+    CHECK(bench.scriptedCamera(0.5, position, target, cut));
+    CHECK_FALSE(cut);
+    CHECK(nearVec(position, plus, 1e-5f));
+    CHECK(sameVec(target, glm::vec3(0.0f, 1.2f, -3.0f)));
+    CHECK_FALSE(bench.scriptedCamera(std::numeric_limits<double>::quiet_NaN(), position, target, cut));
+    const TransparencyValidation room("pane-room");
+    CHECK_FALSE(room.scriptedCamera(0.5, position, target, cut));
+
+    const CameraSetup camera = bench.getDefaultCamera();
+    CHECK(sameVec(camera.position, glm::vec3(0.0f, 1.6f, 4.5f)));
+    CHECK(sameVec(camera.target, glm::vec3(0.0f, 1.2f, -3.0f)));
+    CHECK(camera.distance == 7.511f);
+    CHECK_FALSE(camera.orbit);
+}
+
+TEST_CASE("F16 20b B4: clip-blend-orbit builds pane-room with two lit panes, pane A textured") {
+    REQUIRE(TransparencyValidation::validScenario("clip-blend-orbit"));
+    World20b w;
+    TransparencyValidation bench("clip-blend-orbit");
+    bench.setup(w.ecs, w.scene, w.textures);
+    CHECK(std::as_const(w.ecs).getArray<MeshInstanceComponent>().size() == 259u);
+    REQUIRE(bench.blended().size() == 2u);
+    CHECK(bench.backdrop().size() == 257u);
+    std::vector<GPULight> lights;
+    extractLights(w.ecs, lights);
+    CHECK(lights.size() == 2u);
+
+    // Pane A: (0, 1.2, 0), scale (2, 1.5, 1), lit, blended, single-sided, textured.
+    const EntityID a = bench.blended()[0];
+    CHECK(sameVec(transformOf(w, a).position, glm::vec3(0.0f, 1.2f, 0.0f)));
+    CHECK(sameVec(transformOf(w, a).scale, glm::vec3(2.0f, 1.5f, 1.0f)));
+    const u32 indexA = materialIndexOf(w, "clip-blend-orbit-pane-a");
+    CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(a).materialIndex == indexA);
+    const GPUMaterial& ma = materialOf(w, a);
+    CHECK((ma.flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK((ma.flags & MATERIAL_FLAG_UNLIT) == 0u);
+    CHECK((ma.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u);
+    CHECK(ma.baseColor[0] == 0.2f);
+    CHECK(ma.baseColor[1] == 0.5f);
+    CHECK(ma.baseColor[2] == 0.9f);
+    CHECK(ma.baseColor[3] == 0.5f);
+    const MaterialDescription& da = w.scene.materialDescriptions()[indexA];
+    CHECK(da.base.roughness == 0.3f);
+    CHECK(da.base.metallic == 0.0f);
+    REQUIRE_FALSE(w.textures.uploads.empty());
+    CHECK(da.base.baseColorTexture.index == static_cast<u32>(w.textures.uploads.size() - 1u));
+    const test::NullTextureManager::Upload& upload = w.textures.uploads.back();
+    CHECK(upload.width == 256u);
+    CHECK(upload.height == 192u);
+    CHECK_FALSE(upload.sRGB);
+    CHECK(upload.rgba == TransparencyValidation::clipChecker());
+
+    // Pane B: (1.2, 1.2, -1), lit, blended, double-sided, untextured.
+    const EntityID b = bench.blended()[1];
+    CHECK(sameVec(transformOf(w, b).position, glm::vec3(1.2f, 1.2f, -1.0f)));
+    const u32 indexB = materialIndexOf(w, "clip-blend-orbit-pane-b");
+    CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(b).materialIndex == indexB);
+    const GPUMaterial& mb = materialOf(w, b);
+    CHECK((mb.flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK((mb.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u);
+    CHECK((mb.flags & MATERIAL_FLAG_UNLIT) == 0u);
+    CHECK(mb.baseColor[0] == 0.9f);
+    CHECK(mb.baseColor[1] == 0.4f);
+    CHECK(mb.baseColor[2] == 0.1f);
+    CHECK(mb.baseColor[3] == 0.8f);
+    CHECK(w.scene.materialDescriptions()[indexB].base.baseColorTexture.index == INVALID_TEXTURE_INDEX);
+    CHECK_FALSE(w.scene.findMaterial("pane-room-pane-a").has_value());
+
+    // Control: pane-room in a fresh world keeps 20a's unlit panes and has no clip material.
+    World20b v;
+    TransparencyValidation room("pane-room");
+    room.setup(v.ecs, v.scene, v.textures);
+    REQUIRE(room.blended().size() == 2u);
+    CHECK_FALSE(v.scene.findMaterial("clip-blend-orbit-pane-a").has_value());
+    CHECK((materialOf(v, room.blended()[0]).flags & MATERIAL_FLAG_UNLIT) != 0u);
+}
+
+TEST_CASE("F16 20b L1: the lag import") {
+    rg::RenderGraph g;
+    const rg::TextureRef lag = importTransparencyLag(g, 1280, 720);
+    REQUIRE(lag.valid());
+    CHECK(lag.version == 0u);
+    REQUIRE(lag.resource < g.resources().size());
+    const rg::ResourceNode& node = g.resources()[lag.resource];
+    CHECK(node.name == "Transparency lag");
+    CHECK(node.imported);
+    CHECK(node.texture.format == rg::Format::RGBA16Float);
+    CHECK(node.texture.width == 1280u);
+    CHECK(node.texture.height == 720u);
+    CHECK((node.importFlags & rg::ImportContentsDefined) != 0u);
+    CHECK((node.importFlags & rg::ImportOutput) != 0u);
+    CHECK((node.importFlags & rg::ImportPerFrame) == 0u);
+}
+
+TEST_CASE("F16 20b L2: the lag graph") {
+    const StateUnderTest state = presentState();
+    REQUIRE(state.present());
+    rg::RenderGraph g;
+    TransparencyDrawRefs draw;
+    draw.lag = importTransparencyLag(g, 1280, 720); // the depth size, which is the accumulation's (the stand-in's HDR is 960 x 540)
+    REQUIRE(draw.lag.valid());
+    const StandIn s = buildLagStandIn(g, state, draw);
+    REQUIRE(s.refs.accumulation.valid());
+    const rg::CompiledGraph c = rg::compile(g);
+    REQUIRE(c.ok);
+
+    const int copy      = passIndex(g, "Transparency lag copy");
+    const int composite = passIndex(g, "Transparency composite");
+    REQUIRE(copy >= 0);
+    REQUIRE(composite >= 0);
+    const rg::PassNode& copyPass = g.passes()[static_cast<size_t>(copy)];
+    CHECK(copyPass.type == rg::PassType::Blit);
+    REQUIRE(copyPass.reads.size() == 1u);
+    CHECK(copyPass.reads[0].resource == s.refs.accumulation.resource);
+    CHECK(copyPass.reads[0].version == s.refs.accumulation.version);
+    CHECK(copyPass.reads[0].usage == rg::Usage::CopySrc);
+    CHECK(copyPass.reads[0].stages == rg::StageBlit);
+    REQUIRE(copyPass.writes.size() == 1u);
+    CHECK(copyPass.writes[0].resource == draw.lag.resource);
+    CHECK(copyPass.writes[0].version == 1u);
+    CHECK(copyPass.writes[0].usage == rg::Usage::CopyDst);
+    CHECK(copyPass.writes[0].stages == rg::StageBlit);
+
+    const rg::PassNode& compositePass = g.passes()[static_cast<size_t>(composite)];
+    REQUIRE_FALSE(compositePass.reads.empty());
+    CHECK(compositePass.reads[0].resource == draw.lag.resource);
+    CHECK(compositePass.reads[0].version == 0u);
+    CHECK(compositePass.reads[0].usage == rg::Usage::ShaderRead);
+    CHECK(compositePass.reads[0].stages == rg::StageDispatch);
+    for (const rg::Access& read : compositePass.reads) CHECK(read.resource != s.refs.accumulation.resource);
+    CHECK(s.refs.lag == rg::TextureRef{draw.lag.resource, 1u});
+
+    const u32 pCopy      = c.position(static_cast<u32>(copy));
+    const u32 pComposite = c.position(static_cast<u32>(composite));
+    CHECK(pCopy > pComposite);
+    // The previous frame's copy before this frame's read: the import's first access, a Queue barrier.
+    CHECK(hasBarrierFor(c, 0u, pComposite, true, rg::StageBlit, rg::StageDispatch, draw.lag.resource));
+    // The WAR inside the frame: the composite's read before the copy's write, at the copy's position.
+    REQUIRE(barriersAt(c, pCopy) != nullptr);
+    CHECK(hasBarrierFor(c, pCopy, pCopy, false, rg::StageDispatch, rg::StageBlit, draw.lag.resource));
+
+    // Control: the same graph without draw.lag has none of these.
+    rg::RenderGraph plain;
+    const StandIn p = buildLagStandIn(plain, state, TransparencyDrawRefs{});
+    const rg::CompiledGraph pc = rg::compile(plain);
+    REQUIRE(pc.ok);
+    CHECK(passIndex(plain, "Transparency lag copy") == -1);
+    CHECK_FALSE(p.refs.lag.valid());
+    CHECK_FALSE(anyBlitBarrier(pc));
+    for (const rg::ResourceNode& node : plain.resources()) CHECK(node.name != "Transparency lag");
+}
+
+TEST_CASE("F16 20b L3: without the switch nothing changes") {
+    const StateUnderTest state = presentState();
+    rg::RenderGraph g;
+    const StandIn s = buildLagStandIn(g, state, TransparencyDrawRefs{});
+    std::vector<std::string> names;
+    names.reserve(g.passes().size());
+    for (const rg::PassNode& pass : g.passes()) names.push_back(pass.name);
+    const std::vector<std::string> expected{"Visibility opaque A", "fog", "Transparency", "Transparency composite", "post"};
+    CHECK(names == expected);
+    for (const rg::ResourceNode& node : g.resources()) CHECK(node.name != "Transparency lag");
+    const int composite = passIndex(g, "Transparency composite");
+    REQUIRE(composite >= 0);
+    const rg::PassNode& compositePass = g.passes()[static_cast<size_t>(composite)];
+    REQUIRE_FALSE(compositePass.reads.empty());
+    CHECK(compositePass.reads[0].resource == s.refs.accumulation.resource);
+    CHECK(compositePass.reads[0].version == s.refs.accumulation.version);
+    CHECK_FALSE(s.refs.lag.valid());
+}
+
+TEST_CASE("F16 20b L4: the identity row") {
+    const std::vector<u16> expected{0, 0, 0, 0x3C00, 0, 0, 0, 0x3C00, 0, 0, 0, 0x3C00};
+    CHECK(transparencyLagIdentityRow(3) == expected);
+    CHECK(transparencyLagIdentityRow(0).empty());
+}
+
+TEST_CASE("F16 20b L5: the pass name") {
+    CHECK(std::string(f16::pass::kTransparencyLagCopy) == "Transparency lag copy");
+    CHECK(std::find(f16::kPassNames.begin(), f16::kPassNames.end(), f16::pass::kTransparencyLagCopy) != f16::kPassNames.end());
+    CHECK(f16::kPassNames.size() == 14u);
+}
+
+TEST_CASE("F16 20b L6: the module wiring (source scan)") {
+    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    CHECK(lagModuleOk(code));
+    // Canaries: each damaged text must fail the check.
+    const std::string noDeclare = damage(code, "declareLag(graph,depth,reads);", "");
+    CHECK_FALSE(lagModuleOk(noDeclare));
+    const std::string unbound = damage(code, LAG_BIND_LINE, "");
+    std::string       movedLine = LAG_BIND_LINE;
+    movedLine += "if(!present())return;";
+    const std::string movedBind = damage(unbound, "if(!present())return;", movedLine);
+    CHECK_FALSE(lagModuleOk(movedBind));
+    const std::string plainComposite = damage(code, LAG_COMPOSITE, "ctx.texture(accumulation_)");
+    CHECK_FALSE(lagModuleOk(plainComposite));
+}

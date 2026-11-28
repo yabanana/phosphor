@@ -618,6 +618,15 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
     return rgba;
 }
 
+std::vector<u8> TransparencyValidation::clipChecker() { // F16 ticket 20b
+    return {};
+}
+
+void TransparencyValidation::clipOrbitCamera(double /*t*/, glm::vec3& position, glm::vec3& target) { // F16 ticket 20b
+    position = {0.0f, 0.0f, 0.0f};
+    target   = {0.0f, 0.0f, 0.0f};
+}
+
 TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
     if (!p.ok) throw std::invalid_argument("Unknown transparency validation scenario: " + std::string(scenario));
@@ -1400,5 +1409,9 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
     if (spec(scenario_).paneRoom) return {{0.0f, PaneRoomCameraY, PaneRoomCameraZ}, {0.0f, PaneRoomTargetY, 0.0f}, PaneRoomCameraDistance, false}; // F16 ticket 20a
     if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty() || !spec(scenario_).raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
+}
+
+bool TransparencyValidation::scriptedCamera(double /*t*/, glm::vec3& /*position*/, glm::vec3& /*target*/, bool& /*cut*/) const { // F16 ticket 20b
+    return false;
 }
 } // namespace phosphor
