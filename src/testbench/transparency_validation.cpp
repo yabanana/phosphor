@@ -231,6 +231,13 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (base == TransparencyValidation::ClipBlendOrbit) {
+        // F16 ticket 20b: clip-blend-orbit takes no field.
+        if (slash != std::string_view::npos) return out;
+        out.base = TransparencyValidation::ClipBlendOrbit;
+        out.ok = true;
+        return out;
+    }
     if (const std::string_view route = routeStable(base); !route.empty()) {
         // F16 ticket 24: the route rigs take `/mirror=1` (route-glass and route-twin-blend only, at most once) and nothing else.
         out.base = route;
@@ -407,6 +414,7 @@ Parsed parse(std::string_view scenario) {
 std::string_view stableBase(std::string_view base) {
     if (base == TransparencyValidation::PyramidRig) return TransparencyValidation::PyramidRig;
     if (base == TransparencyValidation::PaneRoom) return TransparencyValidation::PaneRoom; // F16 ticket 20a
+    if (base == TransparencyValidation::ClipBlendOrbit) return TransparencyValidation::ClipBlendOrbit; // F16 ticket 20b
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
     if (const std::string_view shadow = litShadowStable(base); !shadow.empty()) return shadow; // F16 ticket 15a
@@ -589,6 +597,25 @@ u32 addPaneMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, 
     return index;
 }
 
+// F16 ticket 20b: a lit blended pane of clip-blend-orbit through the description route (as addLitMaterial): base colour factor
+// (colour, alpha), metallic 0, roughness TransparencyValidation::ClipPaneRoughness, the given double-sided flag, `baseTexture` on the
+// base colour slot (INVALID_TEXTURE_INDEX: none).
+u32 addClipPaneMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, float alpha, bool doubleSided, u32 baseTexture) {
+    MaterialDescription d;
+    d.base.baseColor = {colour.x, colour.y, colour.z, alpha};
+    d.base.metallic = 0.0f;
+    d.base.roughness = TransparencyValidation::ClipPaneRoughness;
+    d.base.doubleSided = doubleSided;
+    d.base.unlit = false;
+    d.base.alphaMode = MaterialAlphaMode::Blend;
+    d.base.baseColorTexture.index = baseTexture;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -642,6 +669,27 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
     return rgba;
 }
 
+std::vector<u8> TransparencyValidation::clipChecker() { // F16 ticket 20b
+    std::vector<u8> rgba(static_cast<size_t>(ClipCheckerWidth) * ClipCheckerHeight * 4u);
+    for (u32 y = 0; y < ClipCheckerHeight; ++y)
+        for (u32 x = 0; x < ClipCheckerWidth; ++x) {
+            const u8     v  = ((x / ClipCheckerCell + y / ClipCheckerCell) % 2u == 0u) ? ClipCheckerDark : ClipCheckerBright;
+            const size_t at = (static_cast<size_t>(y) * ClipCheckerWidth + x) * 4u;
+            rgba[at]     = v;
+            rgba[at + 1] = v;
+            rgba[at + 2] = v;
+            rgba[at + 3] = 255;
+        }
+    return rgba;
+}
+
+void TransparencyValidation::clipOrbitCamera(double t, glm::vec3& position, glm::vec3& target) { // F16 ticket 20b
+    const double phi = ClipOrbitAmplitudeDegrees * glm::pi<double>() / 180.0 * std::sin(2.0 * glm::pi<double>() * t / ClipOrbitPeriod);
+    position = {static_cast<float>(static_cast<double>(ClipOrbitRadius) * std::sin(phi)), ClipOrbitHeight,
+                static_cast<float>(static_cast<double>(ClipOrbitCentreZ) + static_cast<double>(ClipOrbitRadius) * std::cos(phi))};
+    target   = {0.0f, ClipOrbitCentreY, ClipOrbitCentreZ};
+}
+
 TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
     if (!p.ok) throw std::invalid_argument("Unknown transparency validation scenario: " + std::string(scenario));
@@ -653,6 +701,8 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     s.light = p.light;
     s.pyramidChecker = p.base == PyramidRig;
     s.paneRoom = p.base == PaneRoom; // F16 ticket 20a
+    s.clipOrbit = p.base == ClipBlendOrbit; // F16 ticket 20b
+    if (s.clipOrbit) s.paneRoom = true; // F16 ticket 20b: pane-room's room and lights
     s.quadOrder = p.quadOrder;
     s.planes = planeCountOf(p.base);
     s.occluder = p.base == "oit-occluded";
@@ -946,8 +996,13 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                                              {PaneRoomCheck, PaneRoomCheck, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
         backdrop_.push_back(instance({0.0f, 0.5f * PaneRoomWallHeight, PaneRoomWallZ}, identity, {PaneRoomWallWidth, PaneRoomWallHeight, 1.0f}, wall));
         if (!s.bg) {
-            const u32 paneA = addPaneMaterial(scene, "pane-room-pane-a", glm::vec3(PaneAR, PaneAG, PaneAB), PaneAAlpha, false);
-            const u32 paneB = addPaneMaterial(scene, "pane-room-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true);
+            // F16 ticket 20b: clip-blend-orbit lights both panes (A through the ClipChecker texture); pane-room keeps 20a's unlit panes.
+            const u32 checker = s.clipOrbit ? textures.loadTextureFromMemory(clipChecker().data(), ClipCheckerWidth, ClipCheckerHeight, 4, false)
+                                            : INVALID_TEXTURE_INDEX;
+            const u32 paneA = s.clipOrbit ? addClipPaneMaterial(scene, "clip-blend-orbit-pane-a", glm::vec3(PaneAR, PaneAG, PaneAB), PaneAAlpha, false, checker)
+                                          : addPaneMaterial(scene, "pane-room-pane-a", glm::vec3(PaneAR, PaneAG, PaneAB), PaneAAlpha, false);
+            const u32 paneB = s.clipOrbit ? addClipPaneMaterial(scene, "clip-blend-orbit-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true, INVALID_TEXTURE_INDEX)
+                                          : addPaneMaterial(scene, "pane-room-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true);
             blended_.push_back(instance({PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f}, paneA));
             blended_.push_back(instance({PaneBX, PaneBY, PaneBZ}, glm::angleAxis(glm::radians(PaneBYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)),
                                         {PaneBSide, PaneBSide, 1.0f}, paneB));
@@ -1471,8 +1526,16 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
         if (lit == TransparencyScenarioSpec::Lit::Grid) return {{0.0f, LitGridCameraY, LitGridCameraZ}, {0.0f, LitGridCameraY, 0.0f}, LitGridCameraZ, false};
         return {{0.0f, LitPaneY, LitPaneCameraZ}, {0.0f, LitPaneY, 0.0f}, LitPaneCameraZ, false};
     }
+    if (spec(scenario_).clipOrbit) return {{0.0f, ClipOrbitHeight, ClipOrbitCentreZ + ClipOrbitRadius}, {0.0f, ClipOrbitCentreY, ClipOrbitCentreZ}, ClipOrbitDistance, false}; // F16 ticket 20b: the orbit at phi = 0
     if (spec(scenario_).paneRoom) return {{0.0f, PaneRoomCameraY, PaneRoomCameraZ}, {0.0f, PaneRoomTargetY, 0.0f}, PaneRoomCameraDistance, false}; // F16 ticket 20a
     if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty() || !spec(scenario_).raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
+}
+
+bool TransparencyValidation::scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const { // F16 ticket 20b
+    cut = false; // a continuous orbit: never a camera cut
+    if (!spec(scenario_).clipOrbit || !std::isfinite(t)) return false;
+    clipOrbitCamera(t, position, target);
+    return true;
 }
 } // namespace phosphor

@@ -59,6 +59,7 @@ struct TransparencyScenarioSpec {
     bool light = false;          // /light=1: lit materials, planes of half extent 2 m, one point light
     bool pyramidChecker = false; // F16 ticket 23: the pyr-checker rig (no blended primitive)
     bool paneRoom = false;       // F16 ticket 20a: pane-room (/bg=1: without the panes)
+    bool clipOrbit = false;      // F16 ticket 20b: clip-blend-orbit (pane-room's room, lit panes, pane A textured, the orbit camera)
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
@@ -141,6 +142,7 @@ public:
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transparency-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
+    bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override; // F16 ticket 20b: clip-blend-orbit's orbit
 
     [[nodiscard]] std::string_view scenario() const { return scenario_; }
     /// Blended instances in creation order, and for each the index into the rig's listing (plane index, or quad index).
@@ -310,6 +312,26 @@ public:
     static constexpr float PaneRoomSunIrradiance = 3.0f, PaneRoomSunX = 0.4f, PaneRoomSunY = 0.7f, PaneRoomSunZ = 0.6f;
     static constexpr float PaneRoomPointX = -2.0f, PaneRoomPointY = 2.5f, PaneRoomPointZ = 2.0f;
     static constexpr float PaneRoomPointIntensity = 20.0f, PaneRoomPointRange = 12.0f;
+    // F16 ticket 20b: clip-blend-orbit, decision 04 item 5's native blended-pane clip (not one of the ten names, in no rig list):
+    // pane-room's floor, wall and lights with both panes LIT (metallic 0, roughness ClipPaneRoughness, alphas and colours of 20a's
+    // panes; pane A's base colour factor times the ClipChecker texture, pane B untextured) and a scripted orbit about the back-wall
+    // point (0, ClipOrbitCentreY, ClipOrbitCentreZ): position (ClipOrbitRadius sin phi, ClipOrbitHeight, ClipOrbitCentreZ +
+    // ClipOrbitRadius cos phi), phi(t) = ClipOrbitAmplitudeDegrees sin(2 pi t / ClipOrbitPeriod), never a cut (clipOrbitCamera).  The
+    // ClipChecker texture: ClipCheckerWidth x ClipCheckerHeight RGBA8 linear texels in cells of ClipCheckerCell, texel (x, y)
+    // ClipCheckerDark when (x / ClipCheckerCell + y / ClipCheckerCell) is even, else ClipCheckerBright, alpha 255 (clipChecker).
+    // Ticket 26b's glass clip reuses clipOrbitCamera and clipChecker; tools/f16_clip_check.py mirrors the camera and pane constants.
+    static constexpr std::string_view ClipBlendOrbit = "clip-blend-orbit";
+    static constexpr float ClipOrbitCentreY = 1.2f, ClipOrbitCentreZ = -3.0f, ClipOrbitRadius = 7.5f, ClipOrbitHeight = 1.6f;
+    static constexpr double ClipOrbitAmplitudeDegrees = 12.0, ClipOrbitPeriod = 2.0;
+    static constexpr float ClipOrbitDistance = 7.511f; // |(0, 0.4, 7.5)| = 7.51066: the default camera's distance to the centre
+    static constexpr float ClipPaneRoughness = 0.3f;
+    static constexpr u32 ClipCheckerWidth = 256, ClipCheckerHeight = 192, ClipCheckerCell = 16;
+    static constexpr u8  ClipCheckerDark = 64, ClipCheckerBright = 255;
+    /// F16 ticket 20b: the ClipChecker texture (ClipCheckerWidth x ClipCheckerHeight x 4 bytes, rows top first).
+    [[nodiscard]] static std::vector<u8> clipChecker();
+    /// F16 ticket 20b: the orbit pose at scene time `t` seconds (double precision, stored as float); target (0, ClipOrbitCentreY,
+    /// ClipOrbitCentreZ).
+    static void clipOrbitCamera(double t, glm::vec3& position, glm::vec3& target);
 
 private:
     std::string scenario_, name_;

@@ -30,14 +30,16 @@ inline constexpr std::string_view kTransparency = "Transparency";
 inline constexpr std::string_view kTransparencyComposite = "Transparency composite";
 inline constexpr std::string_view kImageblockProbe = "Imageblock probe"; // ticket 07, --debug-imageblock
 inline constexpr std::string_view kGuideCapture = "Guide capture signal"; // ticket 38a, --capture-linear-signal guide-*
+inline constexpr std::string_view kTransparencyLagCopy = "Transparency lag copy"; // ticket 20b, --debug-transparency-corrupt lag
 } // namespace pass
 
 // Every F16 pass name, for runners and the uniqueness check below.
-inline constexpr std::array<std::string_view, 13> kPassNames{
+inline constexpr std::array<std::string_view, 14> kPassNames{
     pass::kDecalRows,      pass::kDecalTileMask,    pass::kOpaqueDepthCopy,
     pass::kOpaqueColourPyramid, pass::kParticleStep, pass::kParticleOrder,
     pass::kParticleLighting, pass::kTransparency,   pass::kTransparencyComposite,
     pass::kImageblockProbe, pass::kOpaqueDepthCopyCheck, pass::kGuideCapture, pass::kDecalMaskSnapshot,
+    pass::kTransparencyLagCopy,
 };
 
 namespace detail {
