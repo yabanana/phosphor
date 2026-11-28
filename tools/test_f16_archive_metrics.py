@@ -4,6 +4,8 @@ directory; the one committed fixture is tools/testdata/f16_archive/fat_over_budg
 
     python3 -I tools/test_f16_archive_metrics.py --write-fixture tools/testdata/f16_archive/fat_over_budget.bin
 """
+import contextlib
+import io
 import json
 import struct
 import subprocess
@@ -155,6 +157,47 @@ class ArchiveMetricsTest(unittest.TestCase):
         rc, out = run_tool(["--script", self.script(RECORD_COUNTS), "--expect-descriptors", 2663,
                             "--fat", self.fat([(16384, 100)])])
         self.assertEqual(rc, 0, out)
+
+    def fat_with_magic(self, magic, entries, name):
+        # F16 ticket 45 (B5): a header with an explicit magic; entries = [(cputype, subtype, offset, size, align)].
+        path = self.dir / name
+        data = struct.pack(">II", magic, len(entries))
+        for cputype, subtype, offset, size, align in entries:
+            data += struct.pack(">iiIII", cputype, subtype, offset, size, align)
+        path.write_bytes(data)
+        return path
+
+    def w1_r3_entries(self):
+        # W1-R3's by-hand read of today's floor archive: 8 slices of cputype 0x1000013, each offset = previous offset + size.
+        subtypes = (0x113, 0x1A3, 0xB3, 0x193, 0x1D3, 0x143, 0x153, 0x163)
+        offsets = (176, 502305424, 999058016, 1495988048, 1993347552, 2489777920, 2985963984, 3481610432)
+        sizes = (502305248, 496752592, 496930032, 497359504, 496430368, 496186064, 495646448, 494755776)
+        return [(0x1000013, subtype, offset, size, 4) for subtype, offset, size in zip(subtypes, offsets, sizes)]
+
+    def test_gpu_fat_magic_of_todays_metal_tt(self):
+        path = self.fat_with_magic(0xCBFEBABE, self.w1_r3_entries(), "gpu.bin")
+        info = metrics.parse_fat_header(path)
+        self.assertEqual(info["slices"], 8)
+        self.assertEqual(info["last_offset"], 3481610432)
+        self.assertEqual(info["total"], 3976366208)
+        self.assertEqual(info["magic"], 0xCBFEBABE)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = metrics.main(["--fat", str(path)])
+        self.assertEqual(code, 0)
+        self.assertIn("within budget", out.getvalue())
+        classic = metrics.parse_fat_header(self.fat_with_magic(0xCAFEBABE, self.w1_r3_entries(), "classic.bin"))
+        self.assertEqual(classic["last_offset"], 3481610432)
+        self.assertEqual(classic["magic"], 0xCAFEBABE)
+
+    def test_unknown_fat_magics_are_refused(self):
+        for magic in (0xCAFEBABF, 0xCBFEBABF, 0xBEBAFECA, 0xBEBAFECB):
+            path = self.fat_with_magic(magic, self.w1_r3_entries(), f"magic-{magic:08x}.bin")
+            with self.assertRaises(ValueError) as caught:
+                metrics.parse_fat_header(path)
+            self.assertIn(f"{magic:#010x}", str(caught.exception))
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(metrics.main(["--fat", str(path)]), 1)
 
 
 if __name__ == "__main__":

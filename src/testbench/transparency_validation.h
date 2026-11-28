@@ -4,6 +4,7 @@
 #include "core/types.h"
 #include "scene/procedural.h"
 #include "testbench/material_validation.h"
+#include "testbench/particle_validation.h" // F16 ticket 45: costEmitters()
 #include "testbench/testbench.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -73,6 +74,9 @@ struct TransparencyScenarioSpec {
     std::string_view activation; // F16 ticket 22: activation-toggle | tiny-quad, empty otherwise
     bool declared = false;       // F16 ticket 22: activation-toggle/declared=1: an unused library material with alphaMode BLEND
     std::string_view state;      // F16 ticket 22: opaque | blend | absent for activation-toggle/state=..., empty otherwise
+    std::string_view cost;       // F16 ticket 45: cost-quad64 | cost-pane-1 | cost-pane-2 | cost-four-panes | cost-glass-pane | cost-particles, empty otherwise
+    bool costVolume = false;     // F16 ticket 45: cost-glass-pane/volume=1 (volume thickness CostGlassThickness)
+    bool costBigPool = false;    // F16 ticket 45: cost-particles/n=1048576 (rate CostBigRate per emitter)
     enum class LitMaterials { Base, Features, Textured };
     LitMaterials litMaterials = LitMaterials::Base; // F16 ticket 14b: lit-features-* (specular-grid-sun's materials), lit-textured-*
     bool litTtTwin  = false;     // F16 ticket 14b: lit-textured-alpha1/tt-twin=1: column 0 untransformed, on the inverted checker
@@ -111,6 +115,9 @@ public:
     /// F16 ticket 16: the three gi-room rigs (gi-room-opaque, gi-room-alpha1, gi-room-half), bases like the lit rigs (valid scenarios, not
     /// among the ten, not in the lit lists); gi-room-half takes /bg=1 (no patch).
     [[nodiscard]] static std::span<const std::string_view> giRoomScenarios();
+    /// F16 ticket 45: the six cost rigs of decision 13 (cost-quad64, cost-pane-1, cost-pane-2, cost-four-panes, cost-glass-pane,
+    /// cost-particles): valid scenarios outside the ten and every other list, not runner keys (tools/f16_costs.py drives them).
+    [[nodiscard]] static std::span<const std::string_view> costScenarios();
     /// F16 ticket 25b: the four raster-transport rigs (ras-thin-smooth, ras-thin-rough, ras-blended-pane, ras-budget-pane), bases like
     /// the lit rigs (valid scenarios, not among the ten, not in the lit lists).
     [[nodiscard]] static std::span<const std::string_view> rasterScenarios();
@@ -178,6 +185,10 @@ public:
     /// World placement of a quad rectangle: centre and size (the unit quad is scaled by size.xy).
     struct WorldRect { glm::vec3 centre; glm::vec2 size; };
     [[nodiscard]] static WorldRect quadWorldRect(const TransparencyQuad& quad);
+    /// F16 ticket 45: quadWorldRect at CostImageWidth x CostImageHeight: pixel rectangle [x0, x1) x [y0, y1) at the view distance `distance`.
+    [[nodiscard]] static WorldRect costQuadRect(i32 x0, i32 y0, i32 x1, i32 y1, float distance);
+    /// F16 ticket 45: the 16 emitters of cost-particles (row-major from the lower left; bigPool: /n=1048576).
+    [[nodiscard]] static std::vector<ParticleRigEmitter> costEmitters(bool bigPool);
     [[nodiscard]] static glm::quat planeRotation(const TransparencyPlane& plane);
     [[nodiscard]] static glm::vec3 backdropColour(u32 column, u32 row); // the two checker colours alternate
 
@@ -272,6 +283,27 @@ public:
     /// (a, b, c), (a, c, d) of a = j (BurstColumns + 1) + i, b = a + 1, c = a + BurstColumns + 2, d = a + BurstColumns + 1; the very
     /// last triangle is removed.
     [[nodiscard]] static MeshData burstGrid();
+
+    // F16 ticket 45 (decision 13; tools/f16_costs.py): the cost rigs at CostImageWidth x CostImageHeight under the camera of the ten rigs.
+    // A lit room: floor y = 0 over x in [-CostRoomHalfWidth, CostRoomHalfWidth], z in [BackdropZ, CostFloorNearZ]; back wall at z = BackdropZ;
+    // side walls at x = +-CostRoomHalfWidth over the floor's depth; walls CostWallHeight high; albedo CostRoomAlbedo, roughness
+    // CostRoomRoughness (37's cost room, its floor and side walls ending at CostFloorNearZ); a sun towards normalize(CostSunX, CostSunY,
+    // CostSunZ) of CostSunIrradiance; declared environment CostEnvironment (0 with /env=0).  Blended panes lit (CostPaneAlbedo,
+    // CostPaneAlpha, CostPaneRoughness) on pixel rectangles (costQuadRect); /bg=1 omits the feature's primitives and keeps the rest.
+    static constexpr std::string_view CostQuad64 = "cost-quad64", CostPane1 = "cost-pane-1", CostPane2 = "cost-pane-2",
+                                      CostFourPanes = "cost-four-panes", CostGlassPane = "cost-glass-pane", CostParticles = "cost-particles";
+    static constexpr u32   CostImageWidth = 1920, CostImageHeight = 1080;
+    static constexpr float CostRoomHalfWidth = 6.0f, CostWallHeight = 8.0f, CostFloorNearZ = 1.0f;
+    static constexpr float CostRoomAlbedo = 0.5f, CostRoomRoughness = 0.5f;
+    static constexpr float CostSunX = -0.45f, CostSunY = 0.55f, CostSunZ = 0.70f, CostSunIrradiance = 3.0f;
+    static constexpr float CostEnvironment = 0.5f;
+    static constexpr float CostPaneAlbedo = 0.8f, CostPaneAlpha = 0.5f, CostPaneRoughness = 0.5f;
+    static constexpr float CostGlassRoughness = 0.2f, CostGlassIor = 1.5f, CostGlassThickness = 0.05f;
+    static constexpr u32   CostEmitterColumns = 4, CostEmitterRows = 4, CostEmitterSeed = 101;
+    static constexpr float CostEmitterX0 = -3.0f, CostEmitterSpacingX = 2.0f, CostEmitterY0 = 0.6f, CostEmitterSpacingY = 0.8f;
+    static constexpr float CostEmitterHalfX = 1.0f, CostEmitterHalfY = 0.4f, CostEmitterHalfZ = 0.2f;
+    static constexpr float CostParticleLifetime = 4.0f, CostParticleRadius = 0.0107f, CostParticleAlbedo = 0.8f, CostParticleAlpha = 0.5f;
+    static constexpr float CostParticleRate = 1024.0f, CostBigRate = 16384.0f; // per emitter: 16 x rate x lifetime = 65 536 / 1 048 576
 
     // F16 ticket 22: the activation rigs (not among the ten names).  activation-toggle: a 5 x 4 grid of opaque lit spheres at z =
     // ActivationSphereZ behind a lit single-sided pane whose ENTITY material flips OPAQUE <-> BLEND every N updates (only `blend`
