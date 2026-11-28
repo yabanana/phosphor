@@ -293,6 +293,9 @@ struct TransparencyFrameParams {
     if (f.sunRay && f.corrupt != TRANSPARENCY_CORRUPT_VISIBILITY) p.flags |= TRANSPARENCY_PARAM_SUN_RT;
     // F16 ticket 15b: the CSM pair compares with the cascade depth maps; the same control clears its bit.
     if (f.sunCsm && f.corrupt != TRANSPARENCY_CORRUPT_VISIBILITY) p.flags |= TRANSPARENCY_PARAM_SUN_CSM;
+    // F16 ticket 16: giIrradiance in the lit fragments; --debug-transparency-corrupt gi-normal (LIT-3's control) keeps the bit (the
+    // fragment looks up at -N).
+    if (f.gi) p.flags |= TRANSPARENCY_PARAM_GI;
     return p;
 }
 
@@ -520,6 +523,12 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.particleLists.valid()) b.read(draw.particleLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
             if (draw.particlePool.valid()) b.read(draw.particlePool, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
             if (draw.particleDrawn.valid()) refs.particleDrawn = b.write(draw.particleDrawn, rg::Usage::ShaderWrite, rg::StageMesh);
+            // F16 ticket 16: the lit fragments' DDGI lookup reads the probe states and this frame's atlases, written by compute passes
+            // earlier in the frame ("DDGI classify and relocate", "DDGI irradiance and moments atlases"): Fragment on the consumer
+            // side of the queue barrier (CLAUDE.md, F2.3).
+            if (draw.gi.states.valid()) b.read(draw.gi.states, rg::Usage::ShaderRead, rg::StageFragment);
+            if (draw.gi.irradiance.valid()) b.read(draw.gi.irradiance, rg::Usage::ShaderRead, rg::StageFragment);
+            if (draw.gi.moments.valid()) b.read(draw.gi.moments, rg::Usage::ShaderRead, rg::StageFragment);
             b.setProfileShaders("transparency_clear_rows,transparency_fullscreen_vs,transparency_resolve_fs");
             if (draw.frameLists.valid())
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
