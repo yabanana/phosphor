@@ -43,6 +43,8 @@ void Engine::initF16Oit() {
     // F16 ticket 15b: with --shadows csm and no RT (rt_ is null without --rt on, for the whole run) the lit pair is the CSM pair: the
     // hard comparison with the cascade depth maps per transparent fragment.
     if (transparency_ && !rt_ && options_.shadows == ShadowMode::CSM) transparency_->setSunCsm(true);
+    // F16 ticket 16: with a GI mode (gi_ exists for the whole run) the lit fragments read the probe atlas (DDGI irradiance).
+    if (transparency_ && gi_) transparency_->setGiSource(gi_.get());
     // F16 ticket 13b (directive S7): --debug-transparency-indexed selects the every-frame transparent ICB (allocated by the
     // scene build, dispatched by "Draw build") in place of the meshlet transparent draw; without it nothing is allocated.
     if (transparency_ && renderer_ && options_.debugTransparencyIndexed) {
@@ -185,6 +187,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     params.sunRay = transparency_->sunRay(); // F16 ticket 15a: TRANSPARENCY_PARAM_SUN_RT (transparencyLitParams)
     params.reactive = transparencyReactiveMode(options_.temporalUpscale, denoised_ && denoised_->ready(), options_.debugTransparencyCorrupt); // F16 ticket 20a
     params.sunCsm = transparency_->sunCsm(); // F16 ticket 15b: TRANSPARENCY_PARAM_SUN_CSM (transparencyLitParams)
+    params.gi = transparency_->giLookup(); // F16 ticket 16: TRANSPARENCY_PARAM_GI (transparencyLitParams)
     transparency_->prepareFrame(facts, params);
     // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
     // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes

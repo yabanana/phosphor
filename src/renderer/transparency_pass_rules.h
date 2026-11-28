@@ -250,6 +250,8 @@ struct TransparencyFrameParams {
     TransparencyReactive reactive = TransparencyReactive::Off; // F16 ticket 20a: the composite's rule this frame (transparencyReactiveMode)
     // F16 ticket 15b: the hard cascade lookup of the CSM pair (TransparencyPasses::sunCsm()); it reads shadowParamsAddress too.
     bool  sunCsm = false;                      // TRANSPARENCY_PARAM_SUN_CSM in transparencyLitParams
+    // F16 ticket 16: the lit fragments' DDGI lookup (TransparencyPasses::giLookup(): a GI module exists).
+    bool  gi = false;                          // TRANSPARENCY_PARAM_GI in transparencyLitParams
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -291,6 +293,9 @@ struct TransparencyFrameParams {
     if (f.sunRay && f.corrupt != TRANSPARENCY_CORRUPT_VISIBILITY) p.flags |= TRANSPARENCY_PARAM_SUN_RT;
     // F16 ticket 15b: the CSM pair compares with the cascade depth maps; the same control clears its bit.
     if (f.sunCsm && f.corrupt != TRANSPARENCY_CORRUPT_VISIBILITY) p.flags |= TRANSPARENCY_PARAM_SUN_CSM;
+    // F16 ticket 16: giIrradiance in the lit fragments; --debug-transparency-corrupt gi-normal (LIT-3's control) keeps the bit (the
+    // fragment looks up at -N).
+    if (f.gi) p.flags |= TRANSPARENCY_PARAM_GI;
     return p;
 }
 
@@ -424,6 +429,15 @@ struct TransparencyGraphRefs {
     rg::TextureRef reactive; // F16 ticket 20a: "Reactive mask with transparents", the composite's write (invalid without draw.reactive)
 };
 
+/// F16 ticket 16: the graph resources of the lit fragments' DDGI lookup, GiPasses::readResources() of this graph: `states` ("DDGI
+/// states", last written by "DDGI classify and relocate"), `irradiance` and `moments` ("DDGI current irradiance" / "DDGI current
+/// distance", written this frame by "DDGI irradiance and moments atlases").  Invalid refs declare nothing.
+struct TransparencyGiRefs {
+    rg::BufferRef  states;
+    rg::TextureRef irradiance;
+    rg::TextureRef moments;
+};
+
 /// F16 ticket 09b: what the transparent draw reads.  sceneData: SceneRenderer::dataRef() (instances, materials);
 /// frameLists: MeshRenderer::frameListsRef() (the transparent list, its range and arguments, written by "Meshlet
 /// candidates"); hiz: MeshRenderer::hizFinalRef() (the Hi-Z history after "Hi-Z final", invalid without two-phase
@@ -459,6 +473,8 @@ struct TransparencyDrawRefs {
     /// "CSM cascade N" render passes, or by "Compose nearest shadow depth N" with the shadow cache), read by its fragment at
     /// StageFragment in the "Transparency" pass; invalid refs declare nothing.
     std::array<rg::TextureRef, 4> cascadeMaps{};
+    /// F16 ticket 16: the lit fragments' DDGI lookup (TransparencyGiRefs), read at StageFragment; invalid refs declare nothing.
+    TransparencyGiRefs gi;
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),
@@ -511,6 +527,12 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.particlePool.valid()) b.read(draw.particlePool, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
             if (draw.particleLit.valid()) b.read(draw.particleLit, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh); // F16 ticket 35a
             if (draw.particleDrawn.valid()) refs.particleDrawn = b.write(draw.particleDrawn, rg::Usage::ShaderWrite, rg::StageMesh);
+            // F16 ticket 16: the lit fragments' DDGI lookup reads the probe states and this frame's atlases, written by compute passes
+            // earlier in the frame ("DDGI classify and relocate", "DDGI irradiance and moments atlases"): Fragment on the consumer
+            // side of the queue barrier (CLAUDE.md, F2.3).
+            if (draw.gi.states.valid()) b.read(draw.gi.states, rg::Usage::ShaderRead, rg::StageFragment);
+            if (draw.gi.irradiance.valid()) b.read(draw.gi.irradiance, rg::Usage::ShaderRead, rg::StageFragment);
+            if (draw.gi.moments.valid()) b.read(draw.gi.moments, rg::Usage::ShaderRead, rg::StageFragment);
             b.setProfileShaders("transparency_clear_rows,transparency_fullscreen_vs,transparency_resolve_fs");
             if (draw.frameLists.valid())
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
