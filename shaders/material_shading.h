@@ -80,6 +80,9 @@ struct ShadingResult {
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the decal history key of the pixel (decal module only; 0 without a keyed row)
     uint decalKey = 0u;
 #endif
+#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26: the transmitted environment weight of a Transparency-pass fragment (lit modules only)
+    float3 transmittedWeight = float3(0.0f);
+#endif
 };
 
 // --- BRDF --------------------------------------------------------------------
@@ -1297,7 +1300,14 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     if(!externalDiffuse && sheenOn)color += sheenEnvironment * coatAtt * (useGI ? (physicalGI?1.0f:occlusion) : occlusion);
     if(!externalDiffuse && kSpecularMsOn)color += msEnvironment * (useGI ? (physicalGI?1.0f:occlusion) : occlusion);
     if(!omitSpecularAmbient)color += ambientSpecular * occlusion;
+#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26 (directive N6, review F11): a raster-transport Transparency-pass fragment hands the transmitted weight to its row
+    if (!omitSpecularAmbient && transOn && transFactor > 0.0f && lobeIor >= 1.0f) {
+        if ((kTransparency & (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)) == (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)) out.transmittedWeight = transWeight;
+        else color += (physicalGI ? environment : hemisphere(transDirection)) * transWeight;
+    }
+#else
     if (!omitSpecularAmbient && transOn && transFactor > 0.0f && lobeIor >= 1.0f) color += (physicalGI ? environment : hemisphere(transDirection)) * transWeight;
+#endif
 
     // The emission under a coat is attenuated like the material (the DI emitter share stays uncoated: declared).
     // F15.4: a stack adds the blended emission of its layers (the stack's own emissive stays, an additive finish).  The emission is ONE expression

@@ -38,6 +38,11 @@ public:
 
     /// Stores the request.  The first `true` creates the argument table and requests the two compute pipelines (never at start-up).
     void setRequested(bool requested);
+    /// F16 ticket 26: requests the two compute pipelines without requesting the pyramid (no table, no pass, no upload); with `loading`
+    /// as loading requests, waited for.  The BLEND gate's readiness of a held routed edit and the load of a declared routed scene.
+    void prewarm(bool loading);
+    /// F16 ticket 26: both pipelines are requested and final (prepareFrame's readiness; the BLEND gate reads it between two updates).
+    [[nodiscard]] bool pipelinesFinal() const;
 
     /// Once per frame, before the graph key is built: updates the state (R20 presence) and uploads the parameter of every level
     /// (`corrupt` is OPAQUE_PYRAMID_CORRUPT_*, --debug-opaque-pyramid-corrupt).  `width` x `height` is the logical render size.

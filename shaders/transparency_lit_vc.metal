@@ -12,6 +12,8 @@
 // from this module.  No barrier, no wait; the only loops are 09b's skew loop (bounded by OIT_SKEW_MAX).
 // The pragma below silences only the static helpers of material_shading.h this module does not call (the precedent of
 // forward_overflow_skip.metal and transparency_lit.metal).
+// F16 ticket 26: shadeSurface hands the transmitted weight of a Transparency-pass fragment to the row (material_shading.h).
+#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
 #include "material_shading.h"
@@ -164,7 +166,8 @@ fragment OitOut transparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVe
                      false, (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u, false,
                      float3(p.environment[0], p.environment[1], p.environment[2]), p.sunAngularRadius);
     if (saturate(value.alpha) == 0.0f) discard_fragment(); // as the unlit fragment's a == 0: no coverage, no row
-    const TransparencyRow row = transparencyRow(value);
+    const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
+                                                  materials[in.materialIndex].flags);
     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
     // access, on materials of even index.
     float skew = in.position.x;

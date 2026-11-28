@@ -20,6 +20,7 @@ class MetalGraphExecutor;
 class SceneRenderer;
 class AccelerationStructures;
 class GiPasses; // F16 ticket 16
+class OpaquePyramid; // F16 ticket 26
 
 // ---------------------------------------------------------------------------
 // TransparencyPasses -- the Transparency pass core of the F16 transparency module (ticket 09a).
@@ -144,6 +145,11 @@ public:
     void setGiSource(const GiPasses* gi) { gi_ = gi; }
     /// F16 ticket 16: the lit fragments look up the DDGI irradiance (TransparencyFrameParams::gi).
     [[nodiscard]] bool giLookup() const { return gi_ != nullptr; }
+    /// F16 ticket 26: the opaque colour pyramid a lit pair samples while its list bits carry TRANSPARENCY_RASTER_TRANSPORT (not owned; set
+    /// once by the glass lane, initF16Glass, which runs after initF16Oit).  litReady() then requires the pyramid in this frame (the
+    /// serving rule, directive R20), litReadyFor() its two pipelines final (the BLEND gate's term), the "Transparency" pass reads it at
+    /// the Fragment stage and both draws bind it at TF_TEX_PYRAMID.
+    void setPyramidSource(const OpaquePyramid* pyramid) { pyramid_ = pyramid; }
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -209,6 +215,15 @@ private:
     /// After every sun-visibility binding (bindSunRaySlots, bindSunCsmSlots): TF_PROBE_GRID, TF_PROBE_STATES, TF_TEX_IRRADIANCE and
     /// TF_TEX_MOMENTS over 14a's dummies.  Nothing without a GI module.
     void bindGiSlots(MTL4::ArgumentTable* table) const;
+    // F16 ticket 26 (transparency_passes_raster.cpp): the raster transport's pyramid.
+    /// The drawn pair can be served: its list bits need no pyramid, or the pyramid is in this frame.
+    [[nodiscard]] bool rasterTransportServable() const;
+    /// The BLEND gate's term of `listBits`: they need no pyramid, or both pyramid pipelines are final.
+    [[nodiscard]] bool rasterTransportReadyFor(u32 listBits) const;
+    /// From addToGraph: while present, the pyramid of this graph (TransparencyDrawRefs::pyramid), kept for the binding.
+    void declareRasterTransportRead(TransparencyDrawRefs& reads);
+    /// From encodeRaster, before the surface draws: TF_TEX_PYRAMID of both argument tables.
+    void bindRasterTransport(rg::PassContext& ctx) const;
 
     MetalContext&                      context_;
     PipelineCache&                     pipelines_;
@@ -267,6 +282,8 @@ private:
     MTL::GPUAddress                    giStates_ = 0;             // F16 ticket 16: TF_PROBE_STATES
     MTL::Texture*                      giIrradiance_ = nullptr;   // F16 ticket 16: TF_TEX_IRRADIANCE, this frame's current atlas
     MTL::Texture*                      giMoments_ = nullptr;      // F16 ticket 16: TF_TEX_MOMENTS, this frame's current atlas
+    const OpaquePyramid*               pyramid_ = nullptr;        // F16 ticket 26: the raster transport's pyramid (not owned)
+    rg::TextureRef                     pyramidRef_;               // F16 ticket 26: the pyramid this graph's "Transparency" pass reads
 };
 
 } // namespace phosphor

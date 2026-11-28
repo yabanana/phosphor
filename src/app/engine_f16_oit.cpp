@@ -7,6 +7,7 @@
 #include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/metal_graph_executor.h"
+#include "platform/metal/opaque_pyramid.h" // F16 ticket 26
 #include "platform/metal/metalfx_denoise.h"
 #include "platform/metal/particle_passes.h" // F16 ticket 33b
 #include "platform/metal/pipeline_cache.h"
@@ -121,6 +122,8 @@ void Engine::loadF16TransparentList() {
     if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->pipelineFeatureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7); ticket 14b: the pipeline union (COLOR_0 / KHR_texture_transform markers)
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageSun(true); // F16 ticket 22: the full-payload RT sun kernel of blended casters, waited for (item 5a)
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageMap(true); // F16 ticket 22: 18b's transmittance-map pipelines, waited for (item 5b)
+    // F16 ticket 26 (decision 11, R7): a declared routed scene waits for the opaque colour pyramid's two pipelines (its raster rows sample it).
+    if (opaquePyramid_ && transparentKernelsWanted(facts) && facts.rasterTransportInstances + facts.pendingRasterTransportInstances > 0u) opaquePyramid_->prewarm(true);
 }
 
 bool Engine::prepareF16TransparentList() {
@@ -188,6 +191,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     params.reactive = transparencyReactiveMode(options_.temporalUpscale, denoised_ && denoised_->ready(), options_.debugTransparencyCorrupt); // F16 ticket 20a
     params.sunCsm = transparency_->sunCsm(); // F16 ticket 15b: TRANSPARENCY_PARAM_SUN_CSM (transparencyLitParams)
     params.gi = transparency_->giLookup(); // F16 ticket 16: TRANSPARENCY_PARAM_GI (transparencyLitParams)
+    params.pyramidLevels = opaquePyramid_ ? opaquePyramid_->levels() : 0u; // F16 ticket 26: GPUTransparencyParams::pyramidLevels (0 while absent)
     transparency_->prepareFrame(facts, params);
     // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
     // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes

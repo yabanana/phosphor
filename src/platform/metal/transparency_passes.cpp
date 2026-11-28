@@ -130,6 +130,7 @@ rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::Textur
     declareSunRayReads(reads); // F16 ticket 15a: the RT pair's trace reads at the Fragment stage
     declareSunCsmReads(reads); // F16 ticket 15b: the CSM pair's cascade maps at the Fragment stage
     declareLag(graph, depth, reads); // F16 ticket 20b: the lag switch's import and copy
+    declareRasterTransportRead(reads); // F16 ticket 26: the opaque colour pyramid, read at the Fragment stage while present
     giRefs_  = giReads(); // F16 ticket 16: the DDGI lookup's reads at the Fragment stage (empty without a GI module or presence)
     reads.gi = giRefs_;
     const TransparencyGraphRefs refs =
@@ -155,6 +156,7 @@ void TransparencyPasses::encodeRaster(rg::PassContext& ctx) const {
     enc->setRenderPipelineState(pipelines_.render(handles_[0]));
     enc->dispatchThreadsPerTile(MTL::Size::Make(OIT_TILE_WIDTH, OIT_TILE_HEIGHT, 1));
     // 09b: winding CCW, the transparent draw(s), winding CW -- between the clear and the resolve (ticket 09b, directive R10)
+    if (drawEncoded()) bindRasterTransport(ctx); // F16 ticket 26: TF_TEX_PYRAMID of both draws (the pyramid, or 14a's dummy colour)
     if (drawEncoded()) encodeTransparentDraws(enc); // F16 ticket 09b
     if (particleDrawEncoded()) encodeParticleDraw(enc); // F16 ticket 33b: after the surface draws and their winding bracket, before the resolve
     enc->setRenderPipelineState(pipelines_.render(handles_[1]));

@@ -50,9 +50,21 @@ void OpaquePyramid::setRequested(bool requested) {
     reduce_ = pipelines_.request(kernelDesc("opaque_pyramid_reduce"));
 }
 
+void OpaquePyramid::prewarm(bool loading) {
+    // F16 ticket 26: the two pipelines only (no table, no request, no pass); setRequested's later requests return these handles.
+    if (level0_ == pipe::INVALID_PIPELINE) level0_ = pipelines_.request(kernelDesc("opaque_pyramid_level0"), loading);
+    if (reduce_ == pipe::INVALID_PIPELINE) reduce_ = pipelines_.request(kernelDesc("opaque_pyramid_reduce"), loading);
+    if (!loading) return;
+    pipelines_.waitReady(level0_);
+    pipelines_.waitReady(reduce_);
+}
+
+bool OpaquePyramid::pipelinesFinal() const {
+    return level0_ != pipe::INVALID_PIPELINE && reduce_ != pipe::INVALID_PIPELINE && pipelines_.isFinal(level0_) && pipelines_.isFinal(reduce_);
+}
+
 void OpaquePyramid::prepareFrame(u32 width, u32 height, u32 corrupt) {
-    const bool final = level0_ != pipe::INVALID_PIPELINE && reduce_ != pipe::INVALID_PIPELINE && pipelines_.isFinal(level0_) &&
-                       pipelines_.isFinal(reduce_);
+    const bool final = pipelinesFinal(); // F16 ticket 26: one rule for the presence and the BLEND gate's pyramid term
     update(requested_, final, width, height);
     if (!present()) return;
     // One parameter entry per level in one per-frame slice (a resize or a corruption switch never rewrites a buffer in flight).
