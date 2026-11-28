@@ -778,6 +778,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     for (const std::string_view name : TransparencyValidation::litShadowScenarios()) benchBases.insert(std::string(name));
     benchBases.insert(std::string(TransparencyValidation::PartialRenderRig)); // F16 ticket 12 (brief 12b): the partial-render rig, not one of the ten names
     for (const std::string_view name : TransparencyValidation::rasterScenarios()) benchBases.insert(std::string(name));
+    for (const std::string_view name : TransparencyValidation::giRoomScenarios()) benchBases.insert(std::string(name));
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -791,7 +792,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 121); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them)
+    CHECK(withScene == 132); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -1752,4 +1753,252 @@ TEST_CASE("F16 15b1 C1: the lit-shadow pane lies in cascade 0, below the opaque 
     CHECK(shadowCascadeIndex(11.5f, cascades) == 0u);
     CHECK(shadowCascadeIndex(12.3f, cascades) == 1u);
     CHECK(shadowCascadeIndex(130.0f, cascades) == ~0u);
+}
+
+// --- F16 16b: the gi-room rigs of ticket 16 (numbers typed from the brief and the ticket) -------------------------------------------------
+namespace {
+struct GiRoomRow {
+    const char* name;
+    bool blend;
+    float alpha;
+};
+constexpr GiRoomRow kGiRoomRows[3] = {
+    {"gi-room-opaque", false, 1.0f},
+    {"gi-room-alpha1", true, 1.0f},
+    {"gi-room-half", true, 0.5f},
+};
+
+// The five walls of ticket 18a's room, typed again: centre, size, base colour, library material name.
+struct GiWallRow {
+    glm::vec3 centre, size, base;
+    const char* material;
+};
+const GiWallRow kGiWalls[5] = {
+    {{0.0f, -0.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}, "gi-room-floor"},
+    {{0.0f, 3.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}, "gi-room-ceiling"},
+    {{0.0f, 1.5f, -2.05f}, {4.2f, 3.0f, 0.1f}, {0.7f, 0.7f, 0.7f}, "gi-room-back"},
+    {{-2.05f, 1.5f, 0.0f}, {0.1f, 3.0f, 4.0f}, {0.8f, 0.1f, 0.1f}, "gi-room-left"},
+    {{2.05f, 1.5f, 0.0f}, {0.1f, 3.0f, 4.0f}, {0.1f, 0.8f, 0.1f}, "gi-room-right"},
+};
+
+// The three patches: centre, world normal, edge direction e1 (the quad's local X).
+struct GiPatchRow {
+    glm::vec3 centre, normal, edge;
+};
+const GiPatchRow kGiPatches[3] = {
+    {{0.0f, 2.7f, 0.0f}, {0.0f, -1.0f, 0.0f}, {1.0f, 0.0f, 0.0f}},
+    {{-1.0f, 2.7f, 0.0f}, {-0.6f, -0.8f, 0.0f}, {0.8f, -0.6f, 0.0f}},
+    {{1.0f, 2.7f, 0.0f}, {0.6f, -0.8f, 0.0f}, {0.8f, 0.6f, 0.0f}},
+};
+
+bool near3(glm::vec3 a, glm::vec3 b, float tolerance) {
+    return std::abs(a.x - b.x) < tolerance && std::abs(a.y - b.y) < tolerance && std::abs(a.z - b.z) < tolerance;
+}
+} // namespace
+
+TEST_CASE("F16 16b R1: the gi-room rigs are bench scenes outside the ten OIT names and the lit lists") {
+    const auto rooms = TransparencyValidation::giRoomScenarios();
+    REQUIRE(rooms.size() == 3);
+    const auto ten = TransparencyValidation::scenarios();
+    const auto lit = TransparencyValidation::litScenarios();
+    const auto shadow = TransparencyValidation::litShadowScenarios();
+    const auto raster = TransparencyValidation::rasterScenarios();
+    for (size_t i = 0; i < 3; ++i) {
+        CAPTURE(kGiRoomRows[i].name);
+        CHECK(rooms[i] == kGiRoomRows[i].name);
+        CHECK(TransparencyValidation::validScenario(kGiRoomRows[i].name));
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(kGiRoomRows[i].name);
+        CHECK(s.base == kGiRoomRows[i].name);
+        CHECK(s.lit == TransparencyScenarioSpec::Lit::GiRoom);
+        CHECK(s.litBlend == kGiRoomRows[i].blend);
+        CHECK(s.litAlpha == kGiRoomRows[i].alpha);
+        CHECK(s.environment == 0.0f);
+        CHECK(std::find(ten.begin(), ten.end(), rooms[i]) == ten.end());
+        CHECK(std::find(lit.begin(), lit.end(), rooms[i]) == lit.end());
+        CHECK(std::find(shadow.begin(), shadow.end(), rooms[i]) == shadow.end());
+        CHECK(std::find(raster.begin(), raster.end(), rooms[i]) == raster.end());
+    }
+    CHECK(TransparencyValidation::validScenario("gi-room-half/bg=1"));
+    CHECK(TransparencyValidation::spec("gi-room-half/bg=1").base == "gi-room-half");
+    CHECK(TransparencyValidation::spec("gi-room-half/bg=1").bg);
+    for (const char* bad : {"gi-room-alpha1/bg=1", "gi-room-opaque/light=1", "gi-room-half/bg=2", "gi-room", "gi-room-half/bg=1/bg=1"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(TransparencyValidation::validScenario(bad));
+    }
+    // Control: the clause displaces neither the lit-shadow rigs nor the ten.
+    CHECK(TransparencyValidation::spec("lit-shadow-half").base == "lit-shadow-half");
+    CHECK(TransparencyValidation::spec("oit-backdrop").base == "oit-backdrop");
+}
+
+TEST_CASE("F16 16b R2: gi-room builds the five room walls, three patches, the sun and the camera") {
+    for (const GiRoomRow& row : kGiRoomRows) {
+        CAPTURE(row.name);
+        World w;
+        TransparencyValidation bench(row.name);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 8);
+        CHECK(bench.blended().size() == (row.blend ? 3u : 0u));
+        for (const GiWallRow& wall : kGiWalls) {
+            CAPTURE(wall.material);
+            const EntityID e = instanceAt(w, wall.centre);
+            REQUIRE(e != INVALID_ENTITY);
+            CHECK(near3(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale, wall.size, 1e-6f));
+            const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
+            CHECK(index == libraryIndex(w.scene, wall.material));
+            const GPUMaterial& m = w.scene.materials()[index];
+            CHECK(std::abs(m.baseColor[0] - wall.base.x) < 1e-6f);
+            CHECK(std::abs(m.baseColor[1] - wall.base.y) < 1e-6f);
+            CHECK(std::abs(m.baseColor[2] - wall.base.z) < 1e-6f);
+            CHECK(m.roughness == 1.0f);
+            CHECK(m.metallic == 0.0f);
+            CHECK((m.flags & MATERIAL_FLAG_BLEND) == 0);
+            CHECK((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0);
+        }
+        for (const GiPatchRow& patch : kGiPatches) {
+            CAPTURE(patch.centre.x);
+            const EntityID e = instanceAt(w, patch.centre);
+            REQUIRE(e != INVALID_ENTITY);
+            const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
+            CHECK(near3(t.scale, {0.5f, 0.5f, 1.0f}, 1e-6f));
+            const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
+            CHECK(index == libraryIndex(w.scene, "gi-room-patch"));
+            const GPUMaterial& m = w.scene.materials()[index];
+            CHECK(m.baseColor[0] == 0.8f);
+            CHECK(m.baseColor[1] == 0.8f);
+            CHECK(m.baseColor[2] == 0.8f);
+            CHECK(m.baseColor[3] == row.alpha);
+            CHECK(m.roughness == 1.0f);
+            CHECK(m.metallic == 0.0f);
+            CHECK((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0);
+            CHECK(((m.flags & MATERIAL_FLAG_BLEND) != 0) == row.blend);
+            CHECK(near3(t.rotation * glm::vec3(0.0f, 0.0f, 1.0f), patch.normal, 1e-6f));
+            CHECK(near3(t.rotation * glm::vec3(1.0f, 0.0f, 0.0f), patch.edge, 1e-6f));
+        }
+        const std::vector<GPULight> lights = litLights(w);
+        REQUIRE(lights.size() == 1);
+        CHECK(lights[0].type == 0);
+        CHECK(lights[0].intensity == 3.0f);
+        const glm::vec3 expected = -glm::normalize(glm::vec3(0.0f, 0.35f, 0.94f));
+        for (int c = 0; c < 3; ++c) CHECK(std::abs(lights[0].direction[c] - expected[c]) < 1e-6f);
+        const CameraSetup camera = bench.getDefaultCamera();
+        CHECK(camera.position == glm::vec3(0.0f, 0.4f, 3.5f));
+        CHECK(camera.target == glm::vec3(0.0f, 2.2f, 0.0f));
+        CHECK(camera.distance == 3.936f);
+    }
+    // Control: the /bg=1 twin has no patch.
+    World w;
+    TransparencyValidation bench("gi-room-half/bg=1");
+    bench.setup(w.ecs, w.scene, w.textures);
+    w.store.sync(w.ecs, w.scene);
+    CHECK(instanceCount(w) == 5);
+    CHECK(bench.blended().empty());
+    CHECK(instanceAt(w, {0.0f, 2.7f, 0.0f}) == INVALID_ENTITY);
+    CHECK(litLights(w).size() == 1);
+}
+
+TEST_CASE("F16 16b R3: the patches face the camera, away from the sun, inside the room (ticket geometry)") {
+    World w;
+    TransparencyValidation bench("gi-room-alpha1");
+    bench.setup(w.ecs, w.scene, w.textures);
+    const std::vector<GPULight> lights = litLights(w);
+    REQUIRE(lights.size() == 1);
+    const glm::vec3 L(-lights[0].direction[0], -lights[0].direction[1], -lights[0].direction[2]);
+    const glm::vec3 camera(0.0f, 0.4f, 3.5f);
+    const float expectedNL[3] = {-0.3489f, -0.2792f, -0.2792f};
+    const float expectedFacing[3] = {2.3f, 1.24f, 1.24f};
+    const float expectedTop[3] = {2.7f, 2.85f, 2.85f};
+    for (size_t i = 0; i < 3; ++i) {
+        CAPTURE(i);
+        const EntityID e = instanceAt(w, kGiPatches[i].centre);
+        REQUIRE(e != INVALID_ENTITY);
+        const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
+        const glm::vec3 n = t.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        const glm::vec3 e1 = t.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+        const glm::vec3 e2 = t.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+        const float nl = glm::dot(n, L);
+        CHECK(nl < 0.0f);
+        CHECK(std::abs(nl - expectedNL[i]) < 1e-3f);
+        const float facing = glm::dot(n, camera - t.position);
+        CHECK(facing > 0.0f);
+        CHECK(std::abs(facing - expectedFacing[i]) < 1e-3f);
+        float top = -1e9f;
+        for (const float s1 : {-0.25f, 0.25f}) {
+            for (const float s2 : {-0.25f, 0.25f}) {
+                const glm::vec3 corner = t.position + s1 * e1 + s2 * e2;
+                CHECK(corner.x > -2.0f);
+                CHECK(corner.x < 2.0f);
+                CHECK(corner.y > 0.0f);
+                CHECK(corner.y < 3.0f);
+                CHECK(corner.z > -2.0f);
+                CHECK(corner.z < 2.0f);
+                top = std::max(top, corner.y);
+            }
+        }
+        CHECK(std::abs(top - expectedTop[i]) < 1e-5f);
+    }
+    // Control of code under test: the /bg=1 bench has no patch to read.
+    World w2;
+    TransparencyValidation noPatch("gi-room-half/bg=1");
+    noPatch.setup(w2.ecs, w2.scene, w2.textures);
+    for (const GiPatchRow& patch : kGiPatches) CHECK(instanceAt(w2, patch.centre) == INVALID_ENTITY);
+}
+
+TEST_CASE("F16 16b R4: the launcher accepts the frozen capture options and refuses their broken forms") {
+    auto parse = [](const std::vector<std::string>& args, std::string& error) {
+        LaunchOptions o;
+        return parseArgs(args, o, error);
+    };
+    const std::vector<std::string> base = {"--scene", "procedural", "--bench", "2", "--material-scenario", "gi-room-alpha1", "--render-path",
+                                           "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "off", "--lighting", "clustered",
+                                           "--gi", "ddgi", "--gi-grid", "16x8x16", "--gi-rays", "64", "--reflections", "off", "--ao", "off",
+                                           "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720",
+                                           "--frames", "256", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing",
+                                           "--pipeline-sync", "--transparency", "on", "--lighting-seed", "1", "--atmosphere", "off", "--fog",
+                                           "off", "--clouds", "off"};
+    std::string error;
+    CHECK(parse(base, error));
+    CAPTURE(error);
+    {
+        std::vector<std::string> args = base;
+        args.emplace_back("--debug-transparency-corrupt");
+        args.emplace_back("gi-normal");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+    }
+    {
+        std::vector<std::string> args = base;
+        for (size_t i = 0; i + 1 < args.size(); ++i)
+            if (args[i] == "--shadows") args[i + 1] = "rt";
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+    }
+    {
+        std::vector<std::string> args = base;
+        for (size_t i = 0; i + 1 < args.size(); ++i)
+            if (args[i] == "--lighting") args[i + 1] = "legacy";
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("GI requires --lighting") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = base;
+        for (size_t i = 0; i + 1 < args.size(); ++i)
+            if (args[i] == "--rt") args[i + 1] = "off";
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK_FALSE(error.empty());
+    }
+    {
+        std::vector<std::string> args = base;
+        args.emplace_back("--debug-transparency-corrupt");
+        args.emplace_back("gi-normal");
+        for (size_t i = 0; i + 1 < args.size(); ++i)
+            if (args[i] == "--gi") args[i + 1] = "off";
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("requires --gi") != std::string::npos);
+    }
 }

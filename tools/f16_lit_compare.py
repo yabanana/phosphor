@@ -209,6 +209,24 @@ def lit2(candidate, reference, visible, shadow, thresholds):
 # end ticket 15a (brief 15a1)
 
 
+# ticket 16 (brief 16b)  (inert stubs of step 1)
+GI_ROOM_CAMERA = (0.0, 0.4, 3.5)
+GI_ROOM_TARGET = (0.0, 2.2, 0.0)
+GI_ROOM_HALF = 0.25
+GI_ROOM_PATCHES = (("P1", (0.0, 2.7, 0.0), (0.0, -1.0, 0.0)), ("P2", (-1.0, 2.7, 0.0), (-0.6, -0.8, 0.0)),
+                   ("P3", (1.0, 2.7, 0.0), (0.6, -0.8, 0.0)))
+
+
+def gi_room_patches(width=1280, height=720):
+    empty = np.zeros((height, width), dtype=bool)
+    return {name: (empty, empty) for name, _, _ in GI_ROOM_PATCHES}
+
+
+def lit3(candidate, reference, patches, thresholds):
+    return {"patches": {name: {"mean": 0.0} for name, _, _ in GI_ROOM_PATCHES}, "void": False, "max_mean": 0.0}
+# end ticket 16 (brief 16b)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("candidate")
