@@ -64,7 +64,7 @@ struct TransparencyScenarioSpec {
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
-    enum class Lit { None, Grid, Limit, Shadow };
+    enum class Lit { None, Grid, Limit, Shadow, GiRoom };
     Lit  lit = Lit::None;        // F16 ticket 14a: the lit rigs (lit-grid-*: sphere grid; lit-limit-N: one pane and N point lights)
     float litAlpha = 1.0f;       // the grid spheres' base alpha
     bool litBlend = false;       // the grid spheres and the pane are blended (false: lit-grid-opaque)
@@ -107,6 +107,9 @@ public:
     /// F16 ticket 15a: the three lit-shadow rigs (lit-shadow-opaque, lit-shadow-alpha1, lit-shadow-half), bases like the lit rigs (valid
     /// scenarios, not among the ten, not in litScenarios()); lit-shadow-half takes /bg=1 (no pane).
     [[nodiscard]] static std::span<const std::string_view> litShadowScenarios();
+    /// F16 ticket 16: the three gi-room rigs (gi-room-opaque, gi-room-alpha1, gi-room-half), bases like the lit rigs (valid scenarios, not
+    /// among the ten, not in the lit lists); gi-room-half takes /bg=1 (no patch).
+    [[nodiscard]] static std::span<const std::string_view> giRoomScenarios();
     /// F16 ticket 25b: the four raster-transport rigs (ras-thin-smooth, ras-thin-rough, ras-blended-pane, ras-budget-pane), bases like
     /// the lit rigs (valid scenarios, not among the ten, not in the lit lists).
     [[nodiscard]] static std::span<const std::string_view> rasterScenarios();
@@ -235,6 +238,11 @@ public:
     static constexpr float LitShadowCameraY = 3.2f, LitShadowCameraZ = 4.2f, LitShadowCameraDistance = 4.993f;
     static constexpr float LitShadowPaneY = 0.5f, LitShadowPaneSide = 4.0f, LitShadowPaneAlbedo = 0.8f, LitShadowPaneRoughness = 0.6f;
     static constexpr float LitShadowFloorSide = 16.0f, LitShadowFloorAlbedo = 0.5f, LitShadowCasterAlbedo = 0.3f, LitShadowSunIntensity = 3.0f;
+    // F16 ticket 16: the gi-room rigs: ticket 18a's room (interior x, z in [-2, 2], y in [0, 3]), three blended (or opaque) patches
+    // P1..P3 at y = GiRoomPatchY, seen from (0, GiRoomCameraY, GiRoomCameraZ) towards (0, GiRoomTargetY, 0); an orbit camera reads the distance.
+    static constexpr float GiRoomCameraY = 0.4f, GiRoomCameraZ = 3.5f, GiRoomTargetY = 2.2f, GiRoomCameraDistance = 3.936f;
+    static constexpr float GiRoomPatchY = 2.7f, GiRoomPatchSide = 0.5f, GiRoomPatchSpacing = 1.0f, GiRoomPatchAlbedo = 0.8f;
+    static constexpr float GiRoomSunIntensity = 3.0f;
     // F16 ticket 25b (decision 12, RAS-1 / RAS-2): the raster-transport rigs (tools/f16_keys/25b.py, tools/f16_raster_compare.py).  Panes
     // of the pyramid camera in front of an emissive checker (narrow: PyramidX0 / PyramidY0 cells of CellSize; wide: ras-budget-pane's
     // cells of RasterWideCell), declared environment RasterEnvironment, tint RasterTint*.
