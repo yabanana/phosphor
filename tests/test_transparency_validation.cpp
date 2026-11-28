@@ -1773,7 +1773,7 @@ struct GiWallRow {
     glm::vec3 centre, size, base;
     const char* material;
 };
-const GiWallRow kGiWalls[5] = {
+constexpr GiWallRow kGiWalls[5] = {
     {{0.0f, -0.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}, "gi-room-floor"},
     {{0.0f, 3.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}, "gi-room-ceiling"},
     {{0.0f, 1.5f, -2.05f}, {4.2f, 3.0f, 0.1f}, {0.7f, 0.7f, 0.7f}, "gi-room-back"},
@@ -1785,7 +1785,7 @@ const GiWallRow kGiWalls[5] = {
 struct GiPatchRow {
     glm::vec3 centre, normal, edge;
 };
-const GiPatchRow kGiPatches[3] = {
+constexpr GiPatchRow kGiPatches[3] = {
     {{0.0f, 2.7f, 0.0f}, {0.0f, -1.0f, 0.0f}, {1.0f, 0.0f, 0.0f}},
     {{-1.0f, 2.7f, 0.0f}, {-0.6f, -0.8f, 0.0f}, {0.8f, -0.6f, 0.0f}},
     {{1.0f, 2.7f, 0.0f}, {0.6f, -0.8f, 0.0f}, {0.8f, 0.6f, 0.0f}},
