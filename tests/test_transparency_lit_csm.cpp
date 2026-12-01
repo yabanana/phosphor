@@ -651,7 +651,7 @@ TEST_CASE("F16 15b P1: transparency_lit_csm_fs and its _vc twin are 14a's and 14
     // normal always (no derivative normal).
     REQUIRE(countOf(csm, "float3(sunVisibility)") == 2);
     CHECK_FALSE(csmModuleOk(replaceOnce(csm, "float3(sunVisibility)", "float3(1.0f)"), lit, vc));
-    REQUIRE(countOf(csm, "1.0f/in.position.w") == 2);
+    REQUIRE(countOf(csm, "1.0f/in.position.w") == 4); // F16 ticket 17: 15b's two visibility view depths and 17's two fog view depths
     CHECK_FALSE(csmModuleOk(replaceOnce(csm, "1.0f/in.position.w", "in.position.z"), lit, vc));
     REQUIRE(countOf(csm, "TRANSPARENCY_PARAM_SUN_CSM") == 2);
     CHECK_FALSE(csmModuleOk(replaceOnce(csm, "TRANSPARENCY_PARAM_SUN_CSM", "TRANSPARENCY_PARAM_SUN_RT"), lit, vc));
