@@ -74,6 +74,8 @@ struct TransparencyScenarioSpec {
     bool paneRoom = false;       // F16 ticket 20a: pane-room (/bg=1: without the panes)
     bool clipOrbit = false;      // F16 ticket 20b: clip-blend-orbit (pane-room's room, lit panes, pane A textured, the orbit camera)
     bool clipGlass = false;      // F16 ticket 26b: clip-glass-orbit (clip-blend-orbit's room, lights and orbit; pane G of raster glass, a checker wall)
+    std::string_view fog;        // F16 ticket 17: fog-pane | fog-pane-bg | fog-pane-black | fog-pane-400, empty otherwise
+    bool fogOpaque = false;      // F16 ticket 17: fog-pane-400/opaque=1
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
@@ -152,6 +154,9 @@ public:
     /// F16 ticket 25b: the four raster-transport rigs (ras-thin-smooth, ras-thin-rough, ras-blended-pane, ras-budget-pane), bases like
     /// the lit rigs (valid scenarios, not among the ten, not in the lit lists).
     [[nodiscard]] static std::span<const std::string_view> rasterScenarios();
+    /// F16 ticket 17 (brief 17b): the four fog-pane rigs (fog-pane, fog-pane-bg, fog-pane-black, fog-pane-400), bases like the lit rigs
+    /// (valid scenarios, not among the ten, not in the other lists); fog-pane-400 takes /opaque=1 (the far pane opaque).
+    [[nodiscard]] static std::span<const std::string_view> fogScenarios();
     /// F16 ticket 14b: the 512 x 512 RGBA8 base-colour checker of lit-textured: texel (x, y) holds LitCheckerDark when
     /// (x / LitCheckerCell + y / LitCheckerCell) is even, else LitCheckerBright (linear bytes 51 / 230 = 0.2 / 0.902); `inverted` swaps the
     /// two; alpha 255.
@@ -435,6 +440,21 @@ public:
     static constexpr std::string_view ClipGlassOrbit = "clip-glass-orbit";
     static constexpr float ClipGlassWallCell = 0.25f, ClipGlassRoughness = 0.2f, ClipGlassIor = 1.5f;
     static constexpr u32   ClipGlassWallColumns = 64, ClipGlassWallRows = 24;
+    // F16 ticket 17 (brief 17b): the fog-pane rigs (the FOG-1 / FOG-2 fixtures; not one of the ten names, in no rig list but
+    // fogScenarios()): a lit opaque ground (y = 0, FogGroundSide m square, base FogGroundBase, roughness 1), a lit opaque back wall (z =
+    // FogWallZ, FogWallWidth x FogWallHeight m standing on the ground, base FogWallBase; absent from fog-pane-400), a parked unlit opaque
+    // 1 m quad behind the camera at (0, FogCameraY, FogParkedZ) (the same material feature union in every capture) and unlit panes facing
+    // +z of colour (FogPaneR, FogPaneG, FogPaneB), alpha FogPaneAlpha: pane A and pane B (blended in fog-pane, opaque black in
+    // fog-pane-black, absent from fog-pane-bg) and the far pane of fog-pane-400 (blended; opaque with /opaque=1); camera (0, FogCameraY,
+    // 0) -> (0, FogCameraY, -1), vertical field of view 60 degrees, environment 0.  tools/f16_reference.py (FOG_PANES, FOG_PANE_400)
+    // mirrors the panes.
+    static constexpr float FogGroundSide = 400.0f, FogGroundBase = 0.5f;
+    static constexpr float FogWallWidth = 200.0f, FogWallHeight = 60.0f, FogWallZ = -120.0f, FogWallBase = 0.6f;
+    static constexpr float FogPaneR = 0.9f, FogPaneG = 0.3f, FogPaneB = 0.1f, FogPaneAlpha = 0.5f;
+    static constexpr float FogPaneAX = -7.0f, FogPaneAY = 3.5f, FogPaneAZ = -20.0f, FogPaneAWidth = 10.0f, FogPaneAHeight = 6.0f;
+    static constexpr float FogPaneBX = 22.0f, FogPaneBY = 8.0f, FogPaneBZ = -60.0f, FogPaneBWidth = 24.0f, FogPaneBHeight = 14.0f;
+    static constexpr float FogPane400Y = 30.0f, FogPane400Z = -400.0f, FogPane400Width = 120.0f, FogPane400Height = 60.0f;
+    static constexpr float FogParkedZ = 50.0f, FogCameraY = 1.7f;
 
 private:
     std::string scenario_, name_;

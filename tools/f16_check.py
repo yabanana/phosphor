@@ -19,6 +19,8 @@ Capture options: --variant overflow (appends `--debug-meshlets 1 --debug-meshlet
 (replaces `--capture-linear-signal hdr`), --extra ARG (repeatable; an option already in the command has its value replaced).
 A key's `omit` (list of `--option` names) removes those options and their values from the capture command (ticket 31a: the held-frame
 key runs without `--pipeline-sync`); the forced-overflow check compares `meshlets.overflow_frames` to the `--frames` value of the command.
+A key's `folder_extra` (option and value tokens like `extra`) takes its VALUE tokens as paths relative to the key's own capture folder
+(ticket 17: `--volume-oracle oracle --export-fog fog` give every capture its own directories); it is applied after `extra` and --extra.
 Key kinds with a built-in backend: support (a capture checked for validity only), script (`zsh <script> <binary> <key dir> <rig>
 [--control NAME]` inside the lock the runner holds: exit 0 = gate met, 1 = gate failed, any other = invalid run), ctest, self-check.
 Every other kind is evaluated by the KINDS of the module that adds it; a key without an evaluator fails (no evaluator for its kind).
@@ -63,7 +65,7 @@ SIGNALS = ("hdr", "indirect-diffuse", "indirect-diffuse-filtered", "direct", "sh
            "specular-filtered", "ao", "ao-filtered", "reactive", "cloud-transmittance", "opaque", "opaque-pyramid", "opaque-depth",
            "guide-albedo", "guide-normal", "guide-material", "guide-emission", "resolve-normal")
 REQUIRED_FIELDS = ("gate", "kind", "owner", "threshold", "controls", "scene", "gated")
-OPTIONAL_FIELDS = ("needs", "own_capture", "order", "extra", "rig", "script", "ctest", "self_check", "preset_dependent", "omit")
+OPTIONAL_FIELDS = ("needs", "own_capture", "order", "extra", "rig", "script", "ctest", "self_check", "preset_dependent", "omit", "folder_extra")  # ticket 17 (brief 17b): folder_extra
 
 
 class RegistryError(RuntimeError):
@@ -159,6 +161,15 @@ def validate_key(name, spec, ticket, thresholds):
         omit = spec["omit"]
         if not isinstance(omit, list) or not all(isinstance(o, str) and o.startswith("--") for o in omit):
             raise RegistryError(f"{where}: omit must be a list of option names that start with --")
+    if "folder_extra" in spec:  # ticket 17 (brief 17b): option tokens, each value token a relative path inside the capture folder
+        folder_extra = spec["folder_extra"]
+        if not isinstance(folder_extra, list) or not all(isinstance(t, str) for t in folder_extra):
+            raise RegistryError(f"{where}: folder_extra must be a list of strings")
+        if folder_extra and not folder_extra[0].startswith("--"):
+            raise RegistryError(f"{where}: folder_extra must start with an option, not {folder_extra[0]!r}")
+        for token in folder_extra:
+            if not token.startswith("--") and (not token or token.startswith("/") or ".." in token.split("/")):
+                raise RegistryError(f"{where}: folder_extra value {token!r} must be a non-empty relative path without '..'")
 
 
 def load_registry(directory=KEYS_DIR, thresholds=None):
@@ -309,6 +320,11 @@ def replace_options(command, tokens):
     return command
 
 
+def folder_tokens(spec, folder):  # ticket 17 (brief 17b)
+    """The `folder_extra` tokens of a key with every value token made the path `<folder>/<value>` (a per-capture directory or file)."""
+    return [token if token.startswith("--") else str(pathlib.Path(folder) / token) for token in spec.get("folder_extra", [])]
+
+
 def capture_command(binary, spec, folder, variant=None, signal=None, family=None, extras=()):
     """The exact single GPU process of one key (the ticket's capture command; the lit `/light=1` rigs carry their lighting fields)."""
     folder = pathlib.Path(folder)
@@ -325,7 +341,7 @@ def capture_command(binary, spec, folder, variant=None, signal=None, family=None
                 "--capture-linear-signal", signal or "hdr",
                 "--export-reference", str(folder / "snapshot"), "--export-reference-frame", str(CAPTURE_FRAME),
                 "--report", str(folder / "report.json")]
-    tokens = [*spec.get("extra", []), *extras]
+    tokens = [*spec.get("extra", []), *extras, *folder_tokens(spec, folder)]  # ticket 17 (brief 17b): the folder tokens come last
     if tokens:
         command = replace_options(command, tokens)
     for option in spec.get("omit", []):  # the omitted options go with their values, whether or not the key has extras

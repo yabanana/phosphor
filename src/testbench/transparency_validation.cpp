@@ -89,6 +89,8 @@ constexpr std::array<float, 5> kFeatureIor{0.0f, 1.0f, 1.33f, 1.5f, 2.4f};
 constexpr std::array<float, 5> kFeatureMetallic{0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
 constexpr std::array<float, 5> kFeatureFactor{1.0f, 0.5f, 1.0f, 0.5f, 0.5f};
 constexpr std::array<std::array<float, 3>, 5> kFeatureColour{{{1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}, {2.0f, 1.0f, 0.5f}, {2.0f, 2.0f, 2.0f}}};
+// F16 ticket 17 (brief 17b): the fog-pane rigs (bases outside the ten and every other list; mirrored by tools/f16_keys/17.py).
+constexpr std::array<std::string_view, 4> kFogPane{"fog-pane", "fog-pane-bg", "fog-pane-black", "fog-pane-400"};
 
 // Test seam of ScopedTestEnvironment (single threaded by contract).
 bool  g_testEnvironment = false;
@@ -138,6 +140,7 @@ struct Parsed {
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
     bool costEnv0 = false, costVolume = false, costBigPool = false; // F16 ticket 45
+    bool fogOpaque = false; // F16 ticket 17 (brief 17b): /opaque=1 on fog-pane-400
     bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
     bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
     bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
@@ -223,6 +226,13 @@ std::span<const CostRect> costPaneRects(std::string_view cost) {
     return {};
 }
 
+// F16 ticket 17 (brief 17b): the stable view of a fog-pane rig name, empty when `base` is not one.
+std::string_view fogStable(std::string_view base) {
+    for (const std::string_view name : kFogPane)
+        if (name == base) return name;
+    return {};
+}
+
 // F16 ticket 14a: the direction a directional or spot light travels is local -Z of its transform (glass_receiver_validation.cpp's helper).
 glm::quat orientLight(glm::vec3 towardLight) {
     const glm::vec3 direction = -glm::normalize(towardLight);
@@ -288,6 +298,16 @@ Parsed parse(std::string_view scenario) {
         // F16 ticket 26b: clip-glass-orbit takes no field.
         if (slash != std::string_view::npos) return out;
         out.base = TransparencyValidation::ClipGlassOrbit;
+        out.ok = true;
+        return out;
+    }
+    if (const std::string_view fog = fogStable(base); !fog.empty()) {
+        // F16 ticket 17 (brief 17b): the fog-pane rigs take no field, except `/opaque=1` on fog-pane-400 (the whole rest after the first `/`).
+        out.base = fog;
+        if (slash != std::string_view::npos) {
+            if (fog == "fog-pane-400" && scenario.substr(slash + 1) == "opaque=1") out.fogOpaque = true;
+            else return out;
+        }
         out.ok = true;
         return out;
     }
@@ -522,6 +542,7 @@ std::string_view stableBase(std::string_view base) {
     if (base == TransparencyValidation::PaneRoom) return TransparencyValidation::PaneRoom; // F16 ticket 20a
     if (base == TransparencyValidation::ClipBlendOrbit) return TransparencyValidation::ClipBlendOrbit; // F16 ticket 20b
     if (base == TransparencyValidation::ClipGlassOrbit) return TransparencyValidation::ClipGlassOrbit; // F16 ticket 26b
+    if (const std::string_view fog = fogStable(base); !fog.empty()) return fog; // F16 ticket 17 (brief 17b)
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
     if (const std::string_view shadow = litShadowStable(base); !shadow.empty()) return shadow; // F16 ticket 15a
@@ -827,6 +848,7 @@ std::span<const std::string_view> TransparencyValidation::litShadowScenarios() {
 std::span<const std::string_view> TransparencyValidation::giRoomScenarios() { return kGiRoom; } // F16 ticket 16
 std::span<const std::string_view> TransparencyValidation::costScenarios() { return kCost; } // F16 ticket 45
 std::span<const std::string_view> TransparencyValidation::rasterScenarios() { return kRaster; } // F16 ticket 25b
+std::span<const std::string_view> TransparencyValidation::fogScenarios() { return kFogPane; } // F16 ticket 17 (brief 17b)
 
 std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
     std::vector<u8> rgba(static_cast<size_t>(LitCheckerSide) * LitCheckerSide * 4u);
@@ -881,6 +903,10 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     if (s.clipGlass) { // F16 ticket 26b: clip-blend-orbit's room, lights and orbit camera
         s.clipOrbit = true;
         s.paneRoom  = true;
+    }
+    if (const std::string_view fog = fogStable(p.base); !fog.empty()) { // F16 ticket 17 (brief 17b)
+        s.fog = fog;
+        s.fogOpaque = p.fogOpaque;
     }
     s.quadOrder = p.quadOrder;
     s.planes = planeCountOf(p.base);
@@ -1315,6 +1341,39 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         pointLight.range     = PaneRoomPointRange;
         ecs.addComponent(point, LightComponent(pointLight));
         lit_.push_back(point);
+        return;
+    }
+    if (!s.fog.empty()) {
+        // F16 ticket 17 (brief 17b): the fog-pane rigs.  In backdrop_: the ground, the back wall (not for fog-pane-400, where it would hide
+        // the far pane) and the parked unlit quad (every rig: the opaque resolve module's feature union is the same in every capture); then
+        // the panes of the rig: A and B blended (fog-pane, blended_), A and B opaque black (fog-pane-black, backdrop_), the far pane
+        // (fog-pane-400: blended_, or backdrop_ and opaque with /opaque=1) or none (fog-pane-bg).  No light: the atmosphere module inserts
+        // the physical sun.
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+        const glm::vec3 paneColour(FogPaneR, FogPaneG, FogPaneB);
+        const bool farRig = s.fog == kFogPane[3];
+        const u32 ground = addLitMaterial(scene, "fog-pane-ground", glm::vec3(FogGroundBase), 1.0f, 0.0f, 1.0f, false);
+        backdrop_.push_back(instance({0.0f, 0.0f, 0.0f}, up, {FogGroundSide, FogGroundSide, 1.0f}, ground));
+        if (!farRig) {
+            const u32 wall = addLitMaterial(scene, "fog-pane-wall", glm::vec3(FogWallBase), 1.0f, 0.0f, 1.0f, false);
+            backdrop_.push_back(instance({0.0f, 0.5f * FogWallHeight, FogWallZ}, identity, {FogWallWidth, FogWallHeight, 1.0f}, wall));
+        }
+        const u32 parked = addLibraryMaterial(scene, "fog-pane-parked", glm::vec3(0.5f), 1.0f, false, false);
+        backdrop_.push_back(instance({0.0f, FogCameraY, FogParkedZ}, identity, {1.0f, 1.0f, 1.0f}, parked));
+        if (s.fog == kFogPane[0] || s.fog == kFogPane[2]) {
+            const bool blend = s.fog == kFogPane[0];
+            const u32 pane = blend ? addPaneMaterial(scene, "fog-pane-pane", paneColour, FogPaneAlpha, false)
+                                   : addLibraryMaterial(scene, "fog-pane-black", glm::vec3(0.0f), 1.0f, false, false);
+            std::vector<EntityID>& list = blend ? blended_ : backdrop_;
+            list.push_back(instance({FogPaneAX, FogPaneAY, FogPaneAZ}, identity, {FogPaneAWidth, FogPaneAHeight, 1.0f}, pane));
+            list.push_back(instance({FogPaneBX, FogPaneBY, FogPaneBZ}, identity, {FogPaneBWidth, FogPaneBHeight, 1.0f}, pane));
+        } else if (farRig) {
+            const u32 pane = s.fogOpaque ? addLibraryMaterial(scene, "fog-pane-far-opaque", paneColour, 1.0f, false, false)
+                                         : addPaneMaterial(scene, "fog-pane-far", paneColour, FogPaneAlpha, false);
+            std::vector<EntityID>& list = s.fogOpaque ? backdrop_ : blended_;
+            list.push_back(instance({0.0f, FogPane400Y, FogPane400Z}, identity, {FogPane400Width, FogPane400Height, 1.0f}, pane));
+        }
         return;
     }
     if (s.pyramidChecker) {
@@ -2001,6 +2060,7 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
     }
     if (spec(scenario_).clipOrbit) return {{0.0f, ClipOrbitHeight, ClipOrbitCentreZ + ClipOrbitRadius}, {0.0f, ClipOrbitCentreY, ClipOrbitCentreZ}, ClipOrbitDistance, false}; // F16 ticket 20b: the orbit at phi = 0
     if (spec(scenario_).paneRoom) return {{0.0f, PaneRoomCameraY, PaneRoomCameraZ}, {0.0f, PaneRoomTargetY, 0.0f}, PaneRoomCameraDistance, false}; // F16 ticket 20a
+    if (!spec(scenario_).fog.empty()) return {{0.0f, FogCameraY, 0.0f}, {0.0f, FogCameraY, -1.0f}, 1.0f, false}; // F16 ticket 17
     if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty() || !spec(scenario_).raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
