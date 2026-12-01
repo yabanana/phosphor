@@ -31,6 +31,8 @@ constexpr std::array<std::array<float, 3>, 12> kLitHue{{{1.0f, 0.0f, 0.0f}, {1.0
                                                         {0.0f, 0.0f, 1.0f}, {0.5f, 0.0f, 1.0f}, {1.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.5f}}};
 // F16 ticket 14b: the lit variant rigs (bases outside the ten and the six lit rigs; mirrored by tools/f16_keys/14b.py).
 constexpr std::array<std::string_view, 4> kLitVariants{"lit-features-opaque", "lit-features-alpha1", "lit-textured-opaque", "lit-textured-alpha1"};
+// F16 ticket 19: the cull-class rigs (bases outside the ten and the lit lists; mirrored by tools/f16_keys/19.py).
+constexpr std::array<std::string_view, 4> kCull{"cull-classes", "cull-lit-opaque", "cull-lit-alpha1", "cull-mixed-overflow"};
 // F16 ticket 15a: the lit-shadow rigs (bases outside the ten, the lit rigs and the variants; mirrored by tools/f16_keys/15a.py).
 constexpr std::array<std::string_view, 3> kLitShadow{"lit-shadow-opaque", "lit-shadow-alpha1", "lit-shadow-half"};
 // F16 ticket 16: the gi-room rigs (bases outside the ten and the lit rigs; mirrored by tools/f16_keys/16.py).
@@ -774,6 +776,7 @@ bool TransparencyValidation::validScenario(std::string_view scenario) { return p
 std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
+std::span<const std::string_view> TransparencyValidation::cullScenarios() { return kCull; } // F16 ticket 19
 std::span<const std::string_view> TransparencyValidation::litShadowScenarios() { return kLitShadow; }
 std::span<const std::string_view> TransparencyValidation::giRoomScenarios() { return kGiRoom; } // F16 ticket 16
 std::span<const std::string_view> TransparencyValidation::costScenarios() { return kCost; } // F16 ticket 45
@@ -1133,6 +1136,37 @@ glm::quat TransparencyValidation::planeRotation(const TransparencyPlane& p) {
 
 glm::vec3 TransparencyValidation::backdropColour(u32 column, u32 row) {
     return (column + row) % 2 == 0 ? glm::vec3(0.75f, 0.25f, 0.125f) : glm::vec3(0.125f, 0.25f, 1.0f);
+}
+
+std::array<CullQuad, 8> TransparencyValidation::cullClassQuads() {
+    // {centre, side, facesCamera, mirrored, doubleSided, colour}: Q1..Q6 at y = CullQuadY, z = 0; Q7 / Q8 the submission-order pair (Q7 in
+    // front, created first, slot order the reverse of the depth order).
+    return {{{{-3.75f, CullQuadY, 0.0f}, 1.0f, true, false, false, {0.9f, 0.2f, 0.1f}},
+             {{-2.25f, CullQuadY, 0.0f}, 1.0f, false, false, false, {0.1f, 0.9f, 0.2f}},
+             {{-0.75f, CullQuadY, 0.0f}, 1.0f, true, true, false, {0.1f, 0.3f, 0.9f}},
+             {{0.75f, CullQuadY, 0.0f}, 1.0f, false, true, false, {0.9f, 0.8f, 0.1f}},
+             {{2.25f, CullQuadY, 0.0f}, 1.0f, false, false, true, {0.8f, 0.1f, 0.8f}},
+             {{3.75f, CullQuadY, 0.0f}, 1.0f, true, false, true, {0.1f, 0.8f, 0.8f}},
+             {{-2.5f, 4.2f, 0.5f}, 1.0f, true, false, false, {0.9f, 0.9f, 0.1f}},
+             {{-2.2f, 4.2f, -0.5f}, 1.0f, true, false, false, {0.1f, 0.1f, 0.9f}}}};
+}
+
+std::array<CullQuad, 6> TransparencyValidation::cullMixedQuads() {
+    // M0..M5: 2 m quads centred on (0, CullQuadY) at z = 0, -0.1, ..., -0.5, all facing the camera, Q1..Q6's colours in that order; single-sided,
+    // double-sided, single-sided mirrored, double-sided, single-sided, double-sided (three classes interleaved in depth).
+    return {{{{0.0f, CullQuadY, 0.0f}, 2.0f, true, false, false, {0.9f, 0.2f, 0.1f}},
+             {{0.0f, CullQuadY, -0.1f}, 2.0f, true, false, true, {0.1f, 0.9f, 0.2f}},
+             {{0.0f, CullQuadY, -0.2f}, 2.0f, true, true, false, {0.1f, 0.3f, 0.9f}},
+             {{0.0f, CullQuadY, -0.3f}, 2.0f, true, false, true, {0.9f, 0.8f, 0.1f}},
+             {{0.0f, CullQuadY, -0.4f}, 2.0f, true, false, false, {0.8f, 0.1f, 0.8f}},
+             {{0.0f, CullQuadY, -0.5f}, 2.0f, true, false, true, {0.1f, 0.8f, 0.8f}}}};
+}
+
+std::vector<u8> TransparencyValidation::cullNormalTexels() {
+    std::vector<u8> rgba;
+    rgba.reserve(static_cast<size_t>(CullNormalSide) * CullNormalSide * 4u);
+    for (u32 i = 0; i < CullNormalSide * CullNormalSide; ++i) rgba.insert(rgba.end(), {CullNormalR, CullNormalG, CullNormalB, u8{255}});
+    return rgba;
 }
 
 void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
@@ -1786,6 +1820,12 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     backdrop_.clear();
     listing_.clear();
     occluder_ = light_ = INVALID_ENTITY;
+    for (EntityID e : cullPrimitives_) ecs.destroyEntity(e); // F16 ticket 19
+    for (EntityID e : cullScenery_) ecs.destroyEntity(e);
+    cullPrimitives_.clear();
+    cullScenery_.clear();
+    q5Double_ = q5Single_ = ~0u;
+    cullToggle_ = false;
 }
 
 CameraSetup TransparencyValidation::getDefaultCamera() const {
