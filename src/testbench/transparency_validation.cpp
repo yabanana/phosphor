@@ -274,6 +274,13 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (base == TransparencyValidation::ClipGlassOrbit) {
+        // F16 ticket 26b: clip-glass-orbit takes no field.
+        if (slash != std::string_view::npos) return out;
+        out.base = TransparencyValidation::ClipGlassOrbit;
+        out.ok = true;
+        return out;
+    }
     if (const std::string_view route = routeStable(base); !route.empty()) {
         // F16 ticket 24: the route rigs take `/mirror=1` (route-glass and route-twin-blend only, at most once) and nothing else.
         out.base = route;
@@ -486,6 +493,7 @@ std::string_view stableBase(std::string_view base) {
     if (base == TransparencyValidation::PyramidRig) return TransparencyValidation::PyramidRig;
     if (base == TransparencyValidation::PaneRoom) return TransparencyValidation::PaneRoom; // F16 ticket 20a
     if (base == TransparencyValidation::ClipBlendOrbit) return TransparencyValidation::ClipBlendOrbit; // F16 ticket 20b
+    if (base == TransparencyValidation::ClipGlassOrbit) return TransparencyValidation::ClipGlassOrbit; // F16 ticket 26b
     if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
     if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
     if (const std::string_view shadow = litShadowStable(base); !shadow.empty()) return shadow; // F16 ticket 15a
@@ -710,6 +718,28 @@ u32 addClipPaneMaterial(GpuScene& scene, const std::string& name, glm::vec3 colo
     return index;
 }
 
+// F16 ticket 26b: pane G of clip-glass-orbit through the description route (as addRasterGlass): base colour (1, 1, 1, 1) times
+// `baseTexture`, metallic 0, roughness TransparencyValidation::ClipGlassRoughness, double-sided, lit, alphaMode opaque, transmission 1 and
+// ior TransparencyValidation::ClipGlassIor in the specular block, no volume block (thickness 0).
+u32 addClipGlassMaterial(GpuScene& scene, u32 baseTexture) {
+    MaterialDescription d;
+    d.base.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
+    d.base.metallic = 0.0f;
+    d.base.roughness = TransparencyValidation::ClipGlassRoughness;
+    d.base.doubleSided = true;
+    d.base.unlit = false;
+    d.base.alphaMode = MaterialAlphaMode::Opaque;
+    d.base.baseColorTexture.index = baseTexture;
+    d.transmission = TransmissionBlock{1.0f};
+    d.specular.emplace();
+    d.specular->ior = TransparencyValidation::ClipGlassIor;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, "clip-glass-orbit-pane-g", MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -798,6 +828,11 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     s.paneRoom = p.base == PaneRoom; // F16 ticket 20a
     s.clipOrbit = p.base == ClipBlendOrbit; // F16 ticket 20b
     if (s.clipOrbit) s.paneRoom = true; // F16 ticket 20b: pane-room's room and lights
+    s.clipGlass = p.base == ClipGlassOrbit; // F16 ticket 26b
+    if (s.clipGlass) { // F16 ticket 26b: clip-blend-orbit's room, lights and orbit camera
+        s.clipOrbit = true;
+        s.paneRoom  = true;
+    }
     s.quadOrder = p.quadOrder;
     s.planes = planeCountOf(p.base);
     s.occluder = p.base == "oit-occluded";
@@ -1141,8 +1176,21 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             for (u32 column = 0; column < PaneRoomChecks; ++column)
                 backdrop_.push_back(instance({origin + (float(column) + 0.5f) * PaneRoomCheck, 0.0f, origin + (float(row) + 0.5f) * PaneRoomCheck}, up,
                                              {PaneRoomCheck, PaneRoomCheck, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
-        backdrop_.push_back(instance({0.0f, 0.5f * PaneRoomWallHeight, PaneRoomWallZ}, identity, {PaneRoomWallWidth, PaneRoomWallHeight, 1.0f}, wall));
-        if (!s.bg) {
+        if (s.clipGlass) {
+            // F16 ticket 26b: clip-glass-orbit's back wall is ClipGlassWallColumns x ClipGlassWallRows checks of ClipGlassWallCell m (the
+            // floor's two materials, row by row from the lower left), then pane G of raster glass at pane A's placement (lit_).
+            backdrop_.reserve(backdrop_.size() + static_cast<size_t>(ClipGlassWallColumns) * ClipGlassWallRows);
+            for (u32 row = 0; row < ClipGlassWallRows; ++row)
+                for (u32 column = 0; column < ClipGlassWallColumns; ++column)
+                    backdrop_.push_back(instance({-0.5f * PaneRoomWallWidth + (float(column) + 0.5f) * ClipGlassWallCell,
+                                                  (float(row) + 0.5f) * ClipGlassWallCell, PaneRoomWallZ},
+                                                 identity, {ClipGlassWallCell, ClipGlassWallCell, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
+            const u32 checker = textures.loadTextureFromMemory(clipChecker().data(), ClipCheckerWidth, ClipCheckerHeight, 4, false);
+            lit_.push_back(instance({PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f}, addClipGlassMaterial(scene, checker)));
+        } else {
+            backdrop_.push_back(instance({0.0f, 0.5f * PaneRoomWallHeight, PaneRoomWallZ}, identity, {PaneRoomWallWidth, PaneRoomWallHeight, 1.0f}, wall));
+        }
+        if (!s.bg && !s.clipGlass) {
             // F16 ticket 20b: clip-blend-orbit lights both panes (A through the ClipChecker texture); pane-room keeps 20a's unlit panes.
             const u32 checker = s.clipOrbit ? textures.loadTextureFromMemory(clipChecker().data(), ClipCheckerWidth, ClipCheckerHeight, 4, false)
                                             : INVALID_TEXTURE_INDEX;
