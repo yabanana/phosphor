@@ -589,6 +589,14 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.particleLists.valid()) b.read(draw.particleLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
             if (draw.particlePool.valid()) b.read(draw.particlePool, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
             if (draw.particleLit.valid()) b.read(draw.particleLit, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh); // F16 ticket 35a
+            // F16 ticket 35b: the particle mesh stage looks the froxel fog up at the particle centre (ticket 17's buffers, written by compute passes
+            // of the atmosphere module: Object|Mesh, never Vertex, as the draw's other compute inputs), and the particle fragment reads the
+            // opaque depth copy of a soft emitter (compute -> Fragment on the consumer side of the queue barrier, barrier_plan.cpp).
+            if (draw.particleLists.valid() && draw.fog.integrated.valid())
+                b.read(draw.fog.integrated, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
+            if (draw.particleLists.valid() && draw.fog.cells.valid())
+                b.read(draw.fog.cells, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
+            if (draw.particleDepth.valid()) b.read(draw.particleDepth, rg::Usage::ShaderRead, rg::StageFragment);
             if (draw.particleDrawn.valid()) refs.particleDrawn = b.write(draw.particleDrawn, rg::Usage::ShaderWrite, rg::StageMesh);
             // F16 ticket 16: the lit fragments' DDGI lookup reads the probe states and this frame's atlases, written by compute passes
             // earlier in the frame ("DDGI classify and relocate", "DDGI irradiance and moments atlases"): Fragment on the consumer

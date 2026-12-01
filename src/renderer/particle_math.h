@@ -182,12 +182,47 @@ PARTICLE_FN void particleSpawn(const PARTICLE_DEV GPUEmitter& e, u32 slot, u32 b
     p.flags       = 0u;
 }
 
-/// F16 ticket 35b: INERT STUB (the red step of brief 35b): writes three zeros.  Replaced by the real text in the portable step.
+/// F16 ticket 35b: step rule 4's world position (3 floats) of the newborn with birth index `birthIndex` drawn with the random key
+/// `seed` instead of the emitter's: particleSamplePosition's statements and particleSpawn's position statements, in their order,
+/// with e.seed replaced by `seed` (with seed == e.seed it equals particleSpawn's p.position bit for bit: tests/test_particle_fog.cpp).
+/// A copy, not a call: any edit of particleSamplePosition or particleSpawn changes the AIR of shaders/particles.metal and
+/// shaders/particles_corrupt.metal (brief 35b's probe); the reseed control of shaders/particles_raster.metal is its only caller.
 PARTICLE_FN void particleSpawnPosition(const PARTICLE_DEV GPUEmitter& e, u32 seed, u32 birthIndex, PARTICLE_THREAD float* out) {
     PHOSPHOR_FP_STRICT
-    out[0] = 0.0f;
-    out[1] = 0.0f;
-    out[2] = 0.0f;
+    float local[3] = {0.0f, 0.0f, 0.0f};
+    if (e.shape == EMITTER_SHAPE_BOX) {
+        local[0] = e.shapeExtent[0] * (2.0f * particleUnit(seed, birthIndex, 3u) - 1.0f);
+        local[1] = e.shapeExtent[1] * (2.0f * particleUnit(seed, birthIndex, 4u) - 1.0f);
+        local[2] = e.shapeExtent[2] * (2.0f * particleUnit(seed, birthIndex, 5u) - 1.0f);
+    } else if (e.shape == EMITTER_SHAPE_SPHERE) {
+        for (u32 t = 0; t < PARTICLE_SAMPLE_TRIES; ++t) {
+            const u32   c  = PARTICLE_CHANNEL_SHAPE + 3u * t;
+            const float px = 2.0f * particleUnit(seed, birthIndex, c + 0u) - 1.0f;
+            const float py = 2.0f * particleUnit(seed, birthIndex, c + 1u) - 1.0f;
+            const float pz = 2.0f * particleUnit(seed, birthIndex, c + 2u) - 1.0f;
+            if (px * px + py * py + pz * pz <= 1.0f) {
+                local[0] = px * e.shapeExtent[0];
+                local[1] = py * e.shapeExtent[0];
+                local[2] = pz * e.shapeExtent[0];
+                break;
+            }
+        }
+    } else if (e.shape == EMITTER_SHAPE_DISC) {
+        for (u32 t = 0; t < PARTICLE_SAMPLE_TRIES; ++t) {
+            const u32   c  = PARTICLE_CHANNEL_SHAPE + 2u * t;
+            const float px = 2.0f * particleUnit(seed, birthIndex, c + 0u) - 1.0f;
+            const float py = 2.0f * particleUnit(seed, birthIndex, c + 1u) - 1.0f;
+            if (px * px + py * py <= 1.0f) {
+                local[0] = px * e.shapeExtent[0];
+                local[1] = py * e.shapeExtent[0];
+                break;
+            }
+        }
+    }
+    const PARTICLE_DEV float* m = e.localToWorld;
+    out[0] = m[0] * local[0] + m[4] * local[1] + m[8] * local[2] + m[12];
+    out[1] = m[1] * local[0] + m[5] * local[1] + m[9] * local[2] + m[13];
+    out[2] = m[2] * local[0] + m[6] * local[1] + m[10] * local[2] + m[14];
 }
 
 /// Step rule 1 for one particle of a step with dt > 0 (a step with dt = 0 must not call it: it would turn a -0.0
