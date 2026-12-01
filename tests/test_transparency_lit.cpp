@@ -370,8 +370,11 @@ const char* const EXPECTED_BODY =
     "constShadingResultvalue=shadeSurface(surface,frame,materials,lights,textures,false,float3(1.0f),p.sunIndex,false,"
     "float3(0.0f),gi,giE,false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,"
     "float3(p.environment[0],p.environment[1],p.environment[2]),p.sunAngularRadius);"
-    "if(transparencyCutOut(value.alpha,materials[in.materialIndex].alphaCutoff,materials[in.materialIndex].flags))discard_fragment();constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy)," // F16 ticket 26c
-    "p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags);" // F16 ticket 26: the raster-transport row
+    "if(transparencyCutOut(value.alpha,materials[in.materialIndex].alphaCutoff,materials[in.materialIndex].flags))discard_fragment();constboolfogOn=(p.flags&TRANSPARENCY_PARAM_FOG)!=0u;"
+    "constfloat4fogLT=fogOn?fogLookup(uint2(in.position.xy),min(fog.farDistance,1.0f/in.position.w),fog,fogIntegrated,fogCells)"
+    ":float4(0.0f,0.0f,0.0f,1.0f);"
+    "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),"
+    "p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT);" // F16 ticket 17: the fogged row
     "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
     "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();"
     "constOitRowf=OitRow{float(row.premul.r),float(row.premul.g),float(row.premul.b),float(row.transmittance),in.position.z};"

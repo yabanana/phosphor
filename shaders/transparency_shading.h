@@ -14,6 +14,9 @@
 //                               colour channel clamped to the half range and rounded to half as 09b's unlit fragment does.
 //   transparencyRowAt           F16 ticket 26: the row every lit body inserts -- the raster-transport row of a transmissive
 //                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
+//   transparencyFog             F16 ticket 17: the premultiplied colour of a fogged row, a (C T + (1 - transmittedWeight) I)
+//                               (decision 05); transparencyRowFog is transparencyRow with it, and transparencyRowAt takes the
+//                               body's fog switch and (I, T) (shaders/fog_lookup.h, included below).
 //   transparencyCutOut          F16 ticket 26c: the alpha cut-out of every lit body -- 14a's a == 0 on a pipeline without
 //                               TRANSPARENCY_RASTER_TRANSPORT, the glTF alpha mode (renderer/raster_transport_math.h) with it.
 #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
@@ -24,6 +27,7 @@
 #include "renderer/transparency_bindings.h"
 #include "gi_common.h" // F16 ticket 16: giIrradiance (called unchanged), the DDGI lookup of the lit fragments
 #include "raster_transport.h"
+#include "fog_lookup.h"
 
 struct TransparencyVertexOut {
     float4 position [[position, invariant]];
@@ -67,6 +71,23 @@ static __attribute__((unused)) TransparencyRow transparencyRow(ShadingResult val
                            half(1.0f - a)};
 }
 
+// F16 ticket 17: the premultiplied colour of a fogged row (decision 05): a (C T + (1 - transmittedWeight) I) with fog = (I, T), the
+// four-column prefix of fogLookup at the fragment's view depth.  A row without a transmitted weight (14a's blended row, ticket 26c's
+// zero-weight row) passes transmittedWeight 0 (a (C T + I)); ticket 26's raster row passes the luminance of its transmitted weight and
+// adds its refraction terms outside.  The caller clamps and rounds.
+static __attribute__((unused)) float3 transparencyFog(float3 C, float a, float transmittedWeight, float4 fog) {
+    return a * (C * fog.w + (1.0f - transmittedWeight) * fog.xyz);
+}
+
+// F16 ticket 17: transparencyRow with the fog (TRANSPARENCY_PARAM_FOG): colour transparencyFog(C, a, 0, fog) clamped to the half range
+// and rounded per channel as transparencyRow does; the transmittance is transparencyRow's (the fog does not change it, decision 05).
+// a = saturate(value.alpha) as in transparencyRow: transparencyRowAt passes `value` (14a's row) or ticket 26c's `covered`.
+static __attribute__((unused)) TransparencyRow transparencyRowFog(ShadingResult value, float4 fog) {
+    const float3 premul = transparencyFog(value.color, saturate(value.alpha), 0.0f, fog);
+    return TransparencyRow{half3(half(oitHalfRange(premul.r)), half(oitHalfRange(premul.g)), half(oitHalfRange(premul.b))),
+                           transparencyRow(value).transmittance};
+}
+
 // F16 ticket 26: the row of a lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
 // whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
 // bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
@@ -77,12 +98,16 @@ static __attribute__((unused)) TransparencyRow transparencyRow(ShadingResult val
 // F16 ticket 26c (residue R10): on a pipeline with the bit, a fragment without a transmitted weight (a transmission texel of 0, a
 // metallic surface) takes transparencyRow at the coverage above: a routed material that is not blended keeps coverage 1.
 static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult value, texture2d<float> pyramid, uint2 pixel, uint width,
-                                                                uint height, uint levels, uint materialFlags) {
-    if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) return transparencyRow(value);
+                                                                uint height, uint levels, uint materialFlags, bool fogOn, float4 fog) {
+    if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) {
+        if (fogOn) return transparencyRowFog(value, fog); // F16 ticket 17: the fogged blended row
+        return transparencyRow(value);
+    }
     const float a = rasterTransportCoverage(value.alpha, materialFlags);
     if (!lobeHas(value.lobes.features, MATERIAL_FEATURE_TRANSMISSION) || all(value.transmittedWeight == float3(0.0f))) {
         ShadingResult covered = value;
         covered.alpha = a; // saturate(a) == saturate(alpha) for a blended material, 1 for any other
+        if (fogOn) return transparencyRowFog(covered, fog); // F16 ticket 17: the fogged row at the alpha mode's coverage
         return transparencyRow(covered);
     }
     const float3 bg0 = levels != 0u ? pyramid.read(pixel, 0u).rgb : float3(0.0f);
@@ -95,7 +120,13 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
         rasterTransportRow(RasterTransportRgb{value.color.r, value.color.g, value.color.b},
                            RasterTransportRgb{value.transmittedWeight.r, value.transmittedWeight.g, value.transmittedWeight.b},
                            RasterTransportRgb{bgR.r, bgR.g, bgR.b}, RasterTransportRgb{bg0.r, bg0.g, bg0.b}, a);
-    return TransparencyRow{half3(half(oitHalfRange(row.r)), half(oitHalfRange(row.g)), half(oitHalfRange(row.b))), half(row.t)};
+    // F16 ticket 17 (ticket 26's fog rule): with the fog the colour is transparencyFog(C, a, t_l, fog) + a (T_rgb bgR - t_l bg0), t_l the
+    // luminance of the transmitted weight T_rgb; the transmittance stays the raster row's.
+    const float tl =
+        rasterTransportLuminance(RasterTransportRgb{value.transmittedWeight.r, value.transmittedWeight.g, value.transmittedWeight.b});
+    const float3 colour = fogOn ? transparencyFog(value.color, a, tl, fog) + a * (value.transmittedWeight * bgR - tl * bg0)
+                                : float3(row.r, row.g, row.b);
+    return TransparencyRow{half3(half(oitHalfRange(colour.r)), half(oitHalfRange(colour.g)), half(oitHalfRange(colour.b))), half(row.t)};
 }
 
 // F16 ticket 26c: the alpha cut-out of a lit body (each lit body discards on it right after shadeSurface, before its row).  On a

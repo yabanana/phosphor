@@ -54,7 +54,8 @@ DEFAULT_TESTS_BINARY, DEFAULT_SCRIPT = "build/release/tests/phosphor_tests", "sh
 LAYOUT_FILTER = "-sf=*test_f16_layouts.cpp,*test_rt_payload_pins.cpp"
 F16_PASSES = ("Decal rows", "Decal tile mask", "Opaque depth copy", "Opaque colour pyramid", "Particle step", "Particle order",
               "Particle lighting", "Transparency", "Transparency composite", "Imageblock probe", "Opaque depth copy check",
-              "Guide capture signal", "Decal mask snapshot", "Transparency lag copy")  # kPassNames, src/renderer/f16_names.h:37-43
+              "Guide capture signal", "Decal mask snapshot", "Transparency lag copy",
+              "Fog export snapshot")  # kPassNames, src/renderer/f16_names.h:37-44
 MEASURED_PASSES = ("Transparency", "Transparency composite", "Opaque colour pyramid", "Opaque depth copy", "Particle step",
                    "Particle order", "Particle lighting", "Decal rows", "Decal tile mask")
 PAIR = ("Transparency", "Transparency composite")

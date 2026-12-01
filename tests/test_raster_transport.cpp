@@ -533,11 +533,11 @@ bool includersOk(const SourceFiles& files) {
 
 // P3: the row call of a lit body, whitespace-free, and its raw two-line form (the continuation starts under `transparencyRowAt(`).
 const char* const CALL_NEEDLE =
-    "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags);";
+    "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT);";
 
 std::string rawCall() {
     return std::string("    const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,\n") +
-           std::string(50, ' ') + "materials[in.materialIndex].flags);";
+           std::string(50, ' ') + "materials[in.materialIndex].flags, fogOn, fogLT);";
 }
 
 bool rowCallsOk(const SourceFiles& files, const std::string& headerCode) {
@@ -554,9 +554,9 @@ bool rowCallsOk(const SourceFiles& files, const std::string& headerCode) {
 
 // P4: the raster row and the pyramid sample, whitespace-free.
 const char* const ROW_AT_HEAD =
-    "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,uint2pixel,uintwidth,uintheight,uintlevels,uintmaterialFlags){";
+    "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,uint2pixel,uintwidth,uintheight,uintlevels,uintmaterialFlags,boolfogOn,float4fog){";
 const char* const ROW_AT_BODY =
-    "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u)returntransparencyRow(value);constfloata=rasterTransportCoverage(value.alpha,materialFlags);if(!lobeHas(value.lobes.features,MATERIAL_FEATURE_TRANSMISSION)||all(value.transmittedWeight==float3(0.0f))){ShadingResultcovered=value;covered.alpha=a;returntransparencyRow(covered);}constfloat3bg0=levels!=0u?pyramid.read(pixel,0u).rgb:float3(0.0f);constfloat3bgR=levels==0u?float3(0.0f):lobeHas(value.lobes.features,MATERIAL_FEATURE_VOLUME)?bg0:rasterTransportThin(pyramid,pixel,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),width,height);constRasterTransportRowrow=rasterTransportRow(RasterTransportRgb{value.color.r,value.color.g,value.color.b},RasterTransportRgb{value.transmittedWeight.r,value.transmittedWeight.g,value.transmittedWeight.b},RasterTransportRgb{bgR.r,bgR.g,bgR.b},RasterTransportRgb{bg0.r,bg0.g,bg0.b},a);returnTransparencyRow{half3(half(oitHalfRange(row.r)),half(oitHalfRange(row.g)),half(oitHalfRange(row.b))),half(row.t)};"; // F16 ticket 26c
+    "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u){if(fogOn)returntransparencyRowFog(value,fog);returntransparencyRow(value);}constfloata=rasterTransportCoverage(value.alpha,materialFlags);if(!lobeHas(value.lobes.features,MATERIAL_FEATURE_TRANSMISSION)||all(value.transmittedWeight==float3(0.0f))){ShadingResultcovered=value;covered.alpha=a;if(fogOn)returntransparencyRowFog(covered,fog);returntransparencyRow(covered);}constfloat3bg0=levels!=0u?pyramid.read(pixel,0u).rgb:float3(0.0f);constfloat3bgR=levels==0u?float3(0.0f):lobeHas(value.lobes.features,MATERIAL_FEATURE_VOLUME)?bg0:rasterTransportThin(pyramid,pixel,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),width,height);constRasterTransportRowrow=rasterTransportRow(RasterTransportRgb{value.color.r,value.color.g,value.color.b},RasterTransportRgb{value.transmittedWeight.r,value.transmittedWeight.g,value.transmittedWeight.b},RasterTransportRgb{bgR.r,bgR.g,bgR.b},RasterTransportRgb{bg0.r,bg0.g,bg0.b},a);constfloattl=rasterTransportLuminance(RasterTransportRgb{value.transmittedWeight.r,value.transmittedWeight.g,value.transmittedWeight.b});constfloat3colour=fogOn?transparencyFog(value.color,a,tl,fog)+a*(value.transmittedWeight*bgR-tl*bg0):float3(row.r,row.g,row.b);returnTransparencyRow{half3(half(oitHalfRange(colour.r)),half(oitHalfRange(colour.g)),half(oitHalfRange(colour.b))),half(row.t)};"; // F16 tickets 26c and 17
 const char* const THIN_HEAD =
     "static__attribute__((unused))float3rasterTransportThin(texture2d<float>pyramid,uint2pixel,floatlod,uintwidth,uintheight){";
 const char* const THIN_BODY =

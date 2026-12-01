@@ -528,7 +528,7 @@ TEST_CASE("F16 20b L4: the identity row") {
 TEST_CASE("F16 20b L5: the pass name") {
     CHECK(std::string(f16::pass::kTransparencyLagCopy) == "Transparency lag copy");
     CHECK(std::find(f16::kPassNames.begin(), f16::kPassNames.end(), f16::pass::kTransparencyLagCopy) != f16::kPassNames.end());
-    CHECK(f16::kPassNames.size() == 14u);
+    CHECK(f16::kPassNames.size() == 15u);
 }
 
 TEST_CASE("F16 20b L6: the module wiring (source scan)") {

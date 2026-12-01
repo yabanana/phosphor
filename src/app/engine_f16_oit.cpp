@@ -46,6 +46,10 @@ void Engine::initF16Oit() {
     if (transparency_ && !rt_ && options_.shadows == ShadowMode::CSM) transparency_->setSunCsm(true);
     // F16 ticket 16: with a GI mode (gi_ exists for the whole run) the lit fragments read the probe atlas (DDGI irradiance).
     if (transparency_ && gi_) transparency_->setGiSource(gi_.get());
+    // F16 ticket 17: with --fog on (the atmosphere module owns the froxel fog for the whole run) the lit fragments fog their rows;
+    // --debug-transparency-corrupt fog-opaque-depth moves the fog to the composite at the opaque depth (FOG-1's control).
+    if (transparency_ && atmosphere_ && options_.fog)
+        transparency_->setFogSource(atmosphere_.get(), options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH);
     // F16 ticket 13b (directive S7): --debug-transparency-indexed selects the every-frame transparent ICB (allocated by the
     // scene build, dispatched by "Draw build") in place of the meshlet transparent draw; without it nothing is allocated.
     if (transparency_ && renderer_ && options_.debugTransparencyIndexed) {
@@ -192,6 +196,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     params.sunCsm = transparency_->sunCsm(); // F16 ticket 15b: TRANSPARENCY_PARAM_SUN_CSM (transparencyLitParams)
     params.gi = transparency_->giLookup(); // F16 ticket 16: TRANSPARENCY_PARAM_GI (transparencyLitParams)
     params.pyramidLevels = opaquePyramid_ ? opaquePyramid_->levels() : 0u; // F16 ticket 26: GPUTransparencyParams::pyramidLevels (0 while absent)
+    params.fog = transparency_->fogRows(); // F16 ticket 17: TRANSPARENCY_PARAM_FOG (transparencyLitParams)
     transparency_->prepareFrame(facts, params);
     // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
     // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes

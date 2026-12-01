@@ -49,8 +49,15 @@ fragment OitOut transparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVerte
                      float3(p.environment[0], p.environment[1], p.environment[2]), p.sunAngularRadius);
     // F16 ticket 26c: the alpha cut-out (transparency_shading.h): 14a's a == 0, or the glTF alpha mode under raster transport
     if (transparencyCutOut(value.alpha, materials[in.materialIndex].alphaCutoff, materials[in.materialIndex].flags)) discard_fragment();
+    // F16 ticket 17 (FOG-1, decision 05): with --fog on (TRANSPARENCY_PARAM_FOG) the row carries the froxel fog in front of the
+    // fragment: (I, T) = fogLookup at its pixel and view depth (clip w of the reverse-Z infinite projection, clamped to the far
+    // distance as fog_apply clamps the opaque one); transparencyRowAt inserts a (C T + I) and keeps the transmittance.
+    const bool fogOn = (p.flags & TRANSPARENCY_PARAM_FOG) != 0u;
+    const float4 fogLT =
+        fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
+              : float4(0.0f, 0.0f, 0.0f, 1.0f);
     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
-                                                  materials[in.materialIndex].flags);
+                                                  materials[in.materialIndex].flags, fogOn, fogLT);
     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
     // access, on materials of even index.
     float skew = in.position.x;

@@ -6,8 +6,10 @@
 #include "platform/metal/gi_passes.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/volume_diagnostics.h"
+#include "platform/metal/fog_export.h" // F16 ticket 17: --export-fog
 #include "renderer/atmosphere.h"
 #include "renderer/fog_settings.h"
+#include "renderer/fog_export_files.h" // F16 ticket 17: fogExportFrame
 #include "renderer/cloud_settings.h"
 #include "renderer/atmosphere_bindings.h"
 #include "renderer/history_registry.h"
@@ -57,6 +59,7 @@ struct AtmospherePasses::Impl {
     std::array<pipe::PipelineHandle,Count> handles{};pipe::PipelineHandle fogRtHandle=pipe::INVALID_PIPELINE;
     std::unique_ptr<RtConsumer> fogConsumer;
     std::unique_ptr<VolumeDiagnostics> diagnostics;
+    std::unique_ptr<FogExport> fogExport; // F16 ticket 17: --export-fog DIR (null without the option)
     bool diagnosticSelected=false,previousDiagnosticSelected=false,diagnosticArmed=false,hadFogHistory=false,hadCloudHistory=false;
     u32 previousHistoryInjectionMask=0;
     MTL::Texture *transmittance=nullptr,*multiscattering=nullptr;
@@ -151,6 +154,7 @@ struct AtmospherePasses::Impl {
         if(o.fog){fogCells=u64(fog.gridX)*fog.gridY*fog.gridZ;
             for(auto& slot:slots){slot.fogFresh=volumeBuffer(c,fogCells*sizeof(GPUFogCell),"Current froxel source");slot.fogFiltered=volumeBuffer(c,fogCells*sizeof(GPUFogCell),"Filtered froxel source");slot.fogIntegrated=volumeBuffer(c,fogCells*sizeof(GPUFogIntegrated),"Integrated front-to-back froxels");}
             for(auto& view:views)view.fog=volumeBuffer(c,fogCells*sizeof(GPUFogCell),"Persistent froxel history per view");}
+        if(o.fog&&!o.exportFog.empty())fogExport=std::make_unique<FogExport>(c,o.exportFog,fogExportFrame(o.warmup,o.frames,!o.captureLinear.empty(),o.captureLinearFrame),fogCells); // F16 ticket 17
         }catch(...){releaseOwned();throw;}
     }
     void releaseOwned(){
@@ -275,6 +279,7 @@ struct AtmospherePasses::Impl {
             if(diagnostics&&diagnostics->homogeneousFog()){fogParams.heightFalloff=options.fogFixtureFalloff>0?options.fogFixtureFalloff:0.0f;fogParams.heightBase=0;fogParams.densityAtBase=0.01f;fogParams.flags&=~VOLUME_HISTORY_VALID;}
             if(diagnostics&&diagnosticSelected&&diagnostics->corruption()==VOLUME_CORRUPT_HISTORY&&hadFogHistory){fogParams.corruption=VOLUME_CORRUPT_HISTORY;diagnosticArmed=true;}
             fogAddress=lighting::upload(c,fogParams);reserveAlias(fogParams.lightCount);
+            if(fogExport&&fogExport->prepare(f.slot,f.index,fogParams))++graphVersion; // F16 ticket 17: the snapshot pass of --export-fog
             auto* aliases=static_cast<GPUAliasEntry*>(slot.alias->contents());const u32 count=std::max(fogParams.lightCount,1u);
             for(u32 i=0;i<count;++i)aliases[i]={1.0f,1.0f/float(count),i,i};
             if(fogUsesRt)fogConsumer->prepare(f.slot,fogRtHandle);
@@ -422,12 +427,14 @@ struct AtmospherePasses::Impl {
         graph.addPass("Froxel history snapshot",PassType::Blit,[&](PassBuilder& b){b.read(fogFilteredRef,Usage::CopySrc,StageBlit);fogHistoryRef=b.write(fogHistoryRef,Usage::CopyDst,StageBlit);},[this](PassContext& ctx){auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());e->copyFromBuffer(slots[frame.slot].fogFiltered,0,views[frame.view].fog,0,fogCells*sizeof(GPUFogCell));fogHistory.read(frame.view,frame.index+1);fogHistory.write(frame.view,frame.index+1,frame.constants.viewProjection);std::copy_n(frame.constants.view,16,views[frame.view].fogPreviousView.begin());});
         const TextureRef input=outputRef;fogInput=input;
         graph.addPass("Near-volume physical fog composition",PassType::Compute,[&,input](PassBuilder& b){b.read(fogFilteredRef,Usage::ShaderRead,StageDispatch);b.read(fogIntegratedRef,Usage::ShaderRead,StageDispatch);b.read(input,Usage::ShaderRead,StageDispatch);b.read(depthRef,Usage::ShaderRead,StageDispatch);fogOutput=b.createTexture("Fog physical RGBA32 HDR",{Format::RGBA32Float,frame.width,frame.height});fogOutput=b.write(fogOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("fog_apply");},[this,input](PassContext& ctx){physicalSource(ctx,input);auto* t=slots[frame.slot].tables[FogApply];t->setAddress(fogAddress,0);t->setAddress(slots[frame.slot].fogIntegrated->gpuAddress(),1);t->setAddress(slots[frame.slot].fogFiltered->gpuAddress(),2);texture(t,ctx,input,2);texture(t,ctx,depthRef,3);texture(t,ctx,fogOutput,4);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[FogApply],t,frame.width,frame.height);});outputRef=fogOutput;
+        if(fogExport)fogExport->addToGraph(graph,fogIntegratedRef,fogFilteredRef); // F16 ticket 17: on the exported frame only
     }
     void bind(MetalGraphExecutor& executor) {
         if(!active)return;if(diagnostics)diagnostics->bindFrame(executor);auto& slot=slots[frame.slot];auto& view=views[frame.view];
         executor.bindTexture(transRef,transmittance);executor.bindTexture(multiRef,multiscattering);executor.bindTexture(skyRef,view.sky);executor.bindBuffer(counterRef,slot.counter);
         if(options.clouds){executor.bindBuffer(cloudFreshRef,slot.cloudFresh);if(!options.cloudFullRate){executor.bindBuffer(cloudFilteredRef,slot.cloudFiltered);executor.bindBuffer(cloudHistoryRef,view.cloud);}}
         if(options.fog){executor.bindBuffer(fogFreshRef,slot.fogFresh);executor.bindBuffer(fogFilteredRef,slot.fogFiltered);executor.bindBuffer(fogIntegratedRef,slot.fogIntegrated);executor.bindBuffer(fogHistoryRef,view.fog);executor.bindBuffer(aliasRef,slot.alias);executor.bindBuffer(dummyStateRef,dummyState);executor.bindBuffer(dummyLightRef,dummyLight);executor.bindBuffer(dummyEmitterRef,dummyEmitter);}
+        if(fogExport)fogExport->bindFrame(executor); // F16 ticket 17
     }
     bool checkSlot(u32 index)const {
         const auto& slot=slots.at(index);if(!slot.recorded)return true;
@@ -452,8 +459,15 @@ float AtmospherePasses::exposureEv100()const{return float(impl_->celestial.expos
 AtmospherePasses::ReadResources AtmospherePasses::readResources()const {
     ReadResources out;out.transmittance=impl_->transmittance;out.multiscattering=impl_->multiscattering;out.sky=impl_->views.at(impl_->frame.view).sky;
     out.transmittanceRef=impl_->transRef;out.multiscatteringRef=impl_->multiRef;out.skyRef=impl_->skyRef;out.output=impl_->outputRef;
-    out.atmosphere=impl_->atmosphereParams;out.fog=impl_->fogParams;out.clouds=impl_->cloudParams;out.cloudTransmittance=impl_->cloudTransmittance;return out;
+    out.atmosphere=impl_->atmosphereParams;out.fog=impl_->fogParams;out.clouds=impl_->cloudParams;out.cloudTransmittance=impl_->cloudTransmittance;
+    // F16 ticket 17: this frame's froxel fog for the Transparency pass (TransparencyPasses::declareFogReads / prepareFog).
+    if(impl_->options.fog){const auto& slot=impl_->slots.at(impl_->frame.slot);out.fogIntegratedRef=impl_->fogIntegratedRef;out.fogCellsRef=impl_->fogFilteredRef;
+        out.fogIntegrated=slot.fogIntegrated;out.fogCells=slot.fogFiltered;out.fogParams=impl_->fogAddress;}
+    return out;
 }
 bool AtmospherePasses::check(u32 slot)const{return impl_->checkSlot(slot);}
-bool AtmospherePasses::consumeDiagnostics(u32 slot){return !impl_->diagnostics||impl_->diagnostics->consume(slot);}
+bool AtmospherePasses::consumeDiagnostics(u32 slot){
+    if(impl_->fogExport)impl_->fogExport->consume(slot); // F16 ticket 17: --export-fog writes its files once the exported frame completed
+    return !impl_->diagnostics||impl_->diagnostics->consume(slot);
+}
 } // namespace phosphor

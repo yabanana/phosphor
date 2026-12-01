@@ -263,6 +263,8 @@ struct TransparencyFrameParams {
     // F16 ticket 26: GPUTransparencyParams::pyramidLevels, the level count of the opaque colour pyramid (OpaquePyramid::levels(), 0
     // while the pyramid is absent): the raster transport's level-of-detail clamp.
     u32   pyramidLevels = 0;
+    // F16 ticket 17: the lit fragments' froxel fog (TransparencyPasses::fogRows(): --fog on).
+    bool  fog = false;                         // TRANSPARENCY_PARAM_FOG in transparencyLitParams (fog-opaque-depth clears it)
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
@@ -308,6 +310,9 @@ struct TransparencyFrameParams {
     // F16 ticket 16: giIrradiance in the lit fragments; --debug-transparency-corrupt gi-normal (LIT-3's control) keeps the bit (the
     // fragment looks up at -N).
     if (f.gi) p.flags |= TRANSPARENCY_PARAM_GI;
+    // F16 ticket 17: the lit fragments insert fogged rows; --debug-transparency-corrupt fog-opaque-depth (FOG-1's control) clears the bit
+    // and the composite fogs the transparent colour at the opaque depth instead.
+    if (f.fog && f.corrupt != TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH) p.flags |= TRANSPARENCY_PARAM_FOG;
     return p;
 }
 
@@ -451,6 +456,17 @@ struct TransparencyGiRefs {
     rg::TextureRef moments;
 };
 
+/// F16 ticket 17: the froxel fog of the Transparency passes (AtmospherePasses::readResources() of this graph): `integrated` ("Integrated
+/// froxel volume", written by "Froxel exponential front-to-back integration") and `cells` ("Filtered froxel injection", written by
+/// "Froxel temporal source"), read by the lit fragments at StageFragment; `opaqueDepth`, valid only under
+/// --debug-transparency-corrupt fog-opaque-depth: the scene depth the composite reads with both buffers at StageDispatch.  Invalid refs
+/// declare nothing.
+struct TransparencyFogRefs {
+    rg::BufferRef  integrated;
+    rg::BufferRef  cells;
+    rg::TextureRef opaqueDepth;
+};
+
 /// F16 ticket 09b: what the transparent draw reads.  sceneData: SceneRenderer::dataRef() (instances, materials);
 /// frameLists: MeshRenderer::frameListsRef() (the transparent list, its range and arguments, written by "Meshlet
 /// candidates"); hiz: MeshRenderer::hizFinalRef() (the Hi-Z history after "Hi-Z final", invalid without two-phase
@@ -497,6 +513,9 @@ struct TransparencyDrawRefs {
     /// F16 ticket 26: the opaque colour pyramid of this graph (OpaquePyramid::texture()), sampled by the lit fragment of a raster-transport
     /// pipeline; read at StageFragment (a compute producer, the consumer side of a queue barrier); invalid declares nothing.
     rg::TextureRef pyramid;
+    /// F16 ticket 17: the froxel fog (TransparencyFogRefs): read by the lit fragments at StageFragment and, under the fog-opaque-depth
+    /// control, by the composite with the scene depth at StageDispatch; invalid refs declare nothing.
+    TransparencyFogRefs fog;
 };
 
 /// F16 ticket 10: the frame slot's blending-array counters as a graph import: another buffer every frame (ImportPerFrame),
@@ -576,6 +595,10 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             // F16 ticket 26: the raster transport's pyramid, sampled by the lit fragment ("Opaque colour pyramid", compute, earlier in the
             // frame: Fragment on the consumer side of the queue barrier).
             if (draw.pyramid.valid()) b.read(draw.pyramid, rg::Usage::ShaderRead, rg::StageFragment);
+            // F16 ticket 17: the lit fragments' froxel fog, written by compute passes of the atmosphere module earlier in the frame:
+            // Fragment on the consumer side of the queue barrier (CLAUDE.md, F2.3).
+            if (draw.fog.integrated.valid()) b.read(draw.fog.integrated, rg::Usage::ShaderRead, rg::StageFragment);
+            if (draw.fog.cells.valid()) b.read(draw.fog.cells, rg::Usage::ShaderRead, rg::StageFragment);
             b.setProfileShaders("transparency_clear_rows,transparency_fullscreen_vs,transparency_resolve_fs");
             if (draw.frameLists.valid())
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
@@ -618,6 +641,13 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
                 b.read(draw.reactive, rg::Usage::ShaderRead, rg::StageDispatch);
                 refs.reactive = b.write(b.createTexture("Reactive mask with transparents", reactiveDesc), rg::Usage::ShaderWrite,
                                         rg::StageDispatch);
+            }
+            // F16 ticket 17: FOG-1's control fogs the accumulated transparent colour at the opaque depth: the scene depth and both froxel
+            // buffers at StageDispatch (only under --debug-transparency-corrupt fog-opaque-depth, a launch constant).
+            if (draw.fog.opaqueDepth.valid()) {
+                b.read(draw.fog.opaqueDepth, rg::Usage::ShaderRead, rg::StageDispatch);
+                if (draw.fog.integrated.valid()) b.read(draw.fog.integrated, rg::Usage::ShaderRead, rg::StageDispatch);
+                if (draw.fog.cells.valid()) b.read(draw.fog.cells, rg::Usage::ShaderRead, rg::StageDispatch);
             }
             b.setProfileShaders("transparency_composite");
         },
