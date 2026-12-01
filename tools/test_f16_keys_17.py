@@ -692,9 +692,9 @@ class Fog2Kind(Synthetic):
         self.assertTrue(result["pass"], result)
         self.assertFalse(result["void"])
         for name in ("A", "B"):
-            # Brief 17b B6 (g) types 1e-12.  BLOCKED: the captures are float32 PFMs, so a reference computed in float64 differs by their rounding
-            # (relative 2^-24 = 6e-8): the mean is 1.14e-8 on pane A.  The brief's number is kept as typed until the orchestrator decides.
-            self.assertLess(result["panes"][name]["mean"], 1e-12, name)
+            # Brief 17b B6 (g), Amendment A1: 1e-6.  The captures are float32 PFMs, so a float64 reference differs by their rounding (relative
+            # 2^-24 = 6e-8; measured 1.14e-8 on pane A): the bound is two orders above that floor and four below the FOG-2 gate.
+            self.assertLess(result["panes"][name]["mean"], 1e-6, name)
         control = result["controls"]["extinction-doubled"]
         self.assertTrue(control["fails_gate"])
         self.assertGreater(control["mean"]["B"], GATE_MEAN)
