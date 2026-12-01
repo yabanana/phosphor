@@ -1068,7 +1068,7 @@ bool rasterShaderOk(const std::string& code) {
                          "if(tid==0u)out.set_primitive_count(skipped||group>=groups?0u:PARTICLE_MESH_TRIANGLES);",
                          "constuintemitted=simd_sum(valid?1u:0u);",
                          "if(tid==0u&&emitted!=0u)atomic_fetch_add_explicit(&drawn[0],emitted,memory_order_relaxed);",
-                         "fragmentParticleOitOutparticle_fs(ParticleVertexOutin[[stage_in]],OitBlendingArrayib[[imageblock_data]]){",
+                         "fragmentParticleOitOutparticle_fs(ParticleVertexOutin[[stage_in]],OitBlendingArrayib[[imageblock_data]],texture2d<float,access::read>depthCopy[[texture(8)]]){",
                          "if(!particleCovered(in.uv.x,in.uv.y))discard_fragment();",
                          "if(tint.a*w==0.0f)discard_fragment();",
                          "constParticleRowrow=particleRow(tint,w,in.flags);",
@@ -1097,7 +1097,10 @@ bool rasterShaderRawOk(const std::string& raw) {
                                         "#include \"renderer/particle_appearance.h\"",
                                         "#include \"renderer/particle_draw_layout.h\"",
                                         "#include \"renderer/particle_layout.h\"",
-                                        "#include \"renderer/particle_light_math.h\""};
+                                        "#include \"renderer/particle_light_math.h\"",
+                                        "#include \"renderer/particle_fog_math.h\"",
+                                        "#include \"renderer/particle_math.h\"",
+                                        "#include \"fog_lookup.h\""};
     return includes == want && raw.find("forward_variants") == std::string::npos;
 }
 } // namespace

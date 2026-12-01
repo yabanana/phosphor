@@ -764,6 +764,9 @@ void ParticlePasses::setLightingFrame(std::span<const GPULight> lights, const st
     impl_->lightSlotCount   = slotCapacity;
 }
 bool ParticlePasses::lit() const { return present() && impl_->graphLit; } // F16 ticket 35a
+bool ParticlePasses::litScene() const { return false; }                  // F16 ticket 35b: inert stub (red step)
+bool ParticlePasses::softFade() const { return false; }                  // F16 ticket 35b: inert stub (red step)
+rg::TextureRef ParticlePasses::softDepthRef() const { return rg::TextureRef{}; } // F16 ticket 35b: inert stub (red step)
 ParticlePasses::CheckOutcome ParticlePasses::check(u64 frame) { return impl_->check(frame); }
 u64 ParticlePasses::checks() const { return impl_->checkCount; }
 u64 ParticlePasses::checkFailures() const { return impl_->checkFailureCount; }

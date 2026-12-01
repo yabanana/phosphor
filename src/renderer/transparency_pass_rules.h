@@ -491,6 +491,10 @@ struct TransparencyDrawRefs {
     /// F16 ticket 35a: "Particle lit records" (ParticlePasses::drawRefs().lit, written by "Particle lighting" this frame at Dispatch), read by
     /// the particle mesh stage at Object|Mesh; invalid declares nothing (no lit emitter).
     rg::BufferRef particleLit;
+    /// F16 ticket 35b: the opaque depth copy (ticket 23b, "Opaque depth copy", written at Dispatch) the particle fragment fades a soft emitter
+    /// against (ParticlePasses::softDepthRef()), read at StageFragment; invalid declares nothing (no soft emitter).  With the particle draw and
+    /// ticket 17's froxel refs (the member fog) the particle mesh stage also reads both froxel buffers at Object|Mesh.
+    rg::TextureRef particleDepth;
     /// F16 ticket 15a: the RT pair's trace reads (AccelerationStructures::declareTraceReads at StageFragment: the TLAS, every BLAS,
     /// the scene data, the vertex / index / mesh tables), declared in the "Transparency" pass; empty declares nothing.
     std::function<void(rg::PassBuilder&)> traceReads;

@@ -182,6 +182,14 @@ PARTICLE_FN void particleSpawn(const PARTICLE_DEV GPUEmitter& e, u32 slot, u32 b
     p.flags       = 0u;
 }
 
+/// F16 ticket 35b: INERT STUB (the red step of brief 35b): writes three zeros.  Replaced by the real text in the portable step.
+PARTICLE_FN void particleSpawnPosition(const PARTICLE_DEV GPUEmitter& e, u32 seed, u32 birthIndex, PARTICLE_THREAD float* out) {
+    PHOSPHOR_FP_STRICT
+    out[0] = 0.0f;
+    out[1] = 0.0f;
+    out[2] = 0.0f;
+}
+
 /// Step rule 1 for one particle of a step with dt > 0 (a step with dt = 0 must not call it: it would turn a -0.0
 /// component into +0.0).  `slotEmitter` is the particle's emitter slot of this step.  An orphan dies without arithmetic;
 /// else v = (v + g gravityScale dt) k with k = max(0, 1 - drag dt), x = x + v dt, age = age + dt, and the particle dies

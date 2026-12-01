@@ -354,6 +354,8 @@ std::span<const std::string_view> ParticleValidation::litScenarios() { return kL
 float ParticleValidation::environmentRadiance(std::string_view scenario) { // F16 ticket 35a
     return validScenario(scenario) ? spec(scenario).environment : 0.0f;
 }
+std::span<const std::string_view> ParticleValidation::mediaScenarios() { return {}; }  // F16 ticket 35b: inert stub (red step)
+glm::vec3 ParticleValidation::clipLightDirection(u64) { return glm::vec3(0.0f); }      // F16 ticket 35b: inert stub (red step)
 
 ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
