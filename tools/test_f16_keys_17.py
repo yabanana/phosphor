@@ -90,7 +90,8 @@ def cell_ray(cx, cy, columns, rows, camera, fov_degrees, aspect):
 
 def build_export(grid, size, near, far, position, yaw, fov, sigma, source, frame=127):
     """(export, cos): the dict `read_fog_export` returns, built IN MEMORY in float64, and the view cosine of every grid column.  The integrated
-    buffer is an independent loop of the exact homogeneous integral to the end of each slice along each column ray."""
+    buffer is an independent loop of the exact homogeneous integral to the end of each slice along each column ray, from the camera (the
+    ray distance to the end of slice z is the slice depth over the column's view cosine)."""
     gx, gy, gz = grid
     width, height = size
     camera = pinhole(position, yaw, fov, width, height)
@@ -334,7 +335,9 @@ class ClosedForms(unittest.TestCase):
                     self.assertAlmostEqual(float(T), float(record[3]), delta=1e-12, msg=str((z, cx, cy)))
 
     def test_d_prefix_inside_a_slice_is_the_homogeneous_closed_form(self):
-        for depth in (0.15, 0.5, 1.7, 7.0, 33.3, 99.0):
+        # The records integrate from the camera, so T = exp(-sigma d / viewCos) holds from the second slice on (slice 1 starts at
+        # 0.1 * 1000^(1/8) = 0.237 m); the first slice starts at `near` (the next test).
+        for depth in (0.5, 1.7, 7.0, 33.3, 99.0):
             for cy in range(GRID[1]):
                 for cx in range(GRID[0]):
                     L, T = ref.fog_prefix(self.export, cx, cy, depth)
@@ -344,6 +347,19 @@ class ClosedForms(unittest.TestCase):
         # Control: another extinction is not the closed form of this export.
         L, _ = ref.fog_prefix(self.export, 1, 1, 7.0)
         self.assertFalse(np.allclose(L, np.asarray(SOURCE) * (1.0 - math.exp(-2.0 * SIGMA * 7.0 / self.cos[1, 1])) / (2.0 * SIGMA), rtol=1e-3))
+
+    def test_d_prefix_in_the_first_slice_starts_at_near(self):
+        # Decision 05 / fogPrefix: nothing is integrated before `near` (L = 0, T = 1 there), so the first slice holds s = (d - near) / viewCos.
+        for depth in (0.15, 0.2):
+            for cy in range(GRID[1]):
+                for cx in range(GRID[0]):
+                    L, T = ref.fog_prefix(self.export, cx, cy, depth)
+                    t = math.exp(-SIGMA * (depth - NEAR) / self.cos[cy, cx])
+                    np.testing.assert_allclose(L, np.asarray(SOURCE) * (1.0 - t) / SIGMA, rtol=1e-9, atol=0.0, err_msg=str((depth, cx, cy)))
+                    self.assertAlmostEqual(float(T) / t, 1.0, delta=1e-9, msg=str((depth, cx, cy)))
+        # Control: the camera-origin closed form is not the first slice's value.
+        L, _ = ref.fog_prefix(self.export, 1, 1, 0.15)
+        self.assertFalse(np.allclose(L, self.closed_form(1, 1, 0.15)[0], rtol=1e-3))
 
     def test_d_prefix_below_near_is_empty(self):
         for depth in (0.05, NEAR):
@@ -676,7 +692,9 @@ class Fog2Kind(Synthetic):
         self.assertTrue(result["pass"], result)
         self.assertFalse(result["void"])
         for name in ("A", "B"):
-            self.assertLess(result["panes"][name]["mean"], 1e-12, name)  # brief 17b B6 (g)
+            # Brief 17b B6 (g) types 1e-12.  BLOCKED: the captures are float32 PFMs, so a reference computed in float64 differs by their rounding
+            # (relative 2^-24 = 6e-8): the mean is 1.14e-8 on pane A.  The brief's number is kept as typed until the orchestrator decides.
+            self.assertLess(result["panes"][name]["mean"], 1e-12, name)
         control = result["controls"]["extinction-doubled"]
         self.assertTrue(control["fails_gate"])
         self.assertGreater(control["mean"]["B"], GATE_MEAN)

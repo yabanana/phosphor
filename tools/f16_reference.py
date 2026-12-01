@@ -1584,59 +1584,278 @@ def decal_normal_validate(snapshot, rig, away):
 
 # ticket 17 (brief 17b)
 # --- fog on transparent fragments (ticket 17): the closed forms of FOG-1 and FOG-2 ---------------------------------------------------
-# F16 ticket 17 (red stub): the names are final, the bodies arrive with the green commit of brief 17b.
+# Written from decision 05 and the ticket, restating `fogPrefix` / `fogLookup` of shaders/fog_lookup.h (never by including them); float64
+# throughout.  The 16 floats of a matrix in params.json are its COLUMNS (shaders/atmosphere_common.h:16, `atmoMatrix`).
+# Panes: (name, centre, half extents in x / y); every pane faces +z (src/testbench/transparency_validation.cpp, the fog-pane rigs).
 FOG_PANES = (("A", (-7.0, 3.5, -20.0), (5.0, 3.0)), ("B", (22.0, 8.0, -60.0), (12.0, 7.0)))
 FOG_PANE_400 = (("far", (0.0, 30.0, -400.0), (60.0, 30.0)),)
 FOG_PANE_COLOUR = (0.9, 0.3, 0.1)
 FOG_PANE_ALPHA = 0.5
+FOG_CAMERA_POSITION, FOG_CAMERA_TARGET, FOG_FOV_Y_DEGREES = (0.0, 1.7, 0.0), (0.0, 1.7, -1.0), 60.0  # the rigs' camera (no export without fog)
+FOG_EXPORT_SCHEMA = "phos.f16-fog-export.v1"  # src/renderer/fog_export_files.h:31
+FOG_INTEGRATED_STRIDE, FOG_CELL_STRIDE = 16, 48  # bytes of GPUFogIntegrated and GPUFogCell (fog_export_files.h:56-57)
 
 
 def read_fog_export(directory):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """The three files of `--export-fog DIR` as {"params", "integrated" (gridZ, gridY, gridX, 4), "source" (gridZ, gridY, gridX, 3),
+    "extinction" (gridZ, gridY, gridX)}, float64: the records are little-endian float32 (integrated: radiance[3], transmittance; cells:
+    12 words, words 0-2 source and word 3 extinction), index (z * gridY + y) * gridX + x.  ValueError for a wrong schema, stride or file
+    size.  The exported frame (`params["frame"]`) is the caller's check."""
+    directory = pathlib.Path(directory)
+    params = json.loads((directory / "params.json").read_text())
+    if not isinstance(params, dict) or params.get("schema") != FOG_EXPORT_SCHEMA:
+        raise ValueError(f"{directory}: fog export schema is not {FOG_EXPORT_SCHEMA!r}")
+    if params.get("integratedStride") != FOG_INTEGRATED_STRIDE or params.get("cellStride") != FOG_CELL_STRIDE:
+        raise ValueError(f"{directory}: fog export strides {params.get('integratedStride')} / {params.get('cellStride')}, "
+                         f"expected {FOG_INTEGRATED_STRIDE} / {FOG_CELL_STRIDE}")
+    gx, gy, gz = (int(params[key]) for key in ("gridX", "gridY", "gridZ"))
+    if min(gx, gy, gz) < 1:
+        raise ValueError(f"{directory}: fog export grid {gx} x {gy} x {gz}")
+    count = gx * gy * gz
+    integrated, cells = (directory / "integrated.bin").read_bytes(), (directory / "cells.bin").read_bytes()
+    if len(integrated) != count * FOG_INTEGRATED_STRIDE:
+        raise ValueError(f"{directory}/integrated.bin: {len(integrated)} bytes, expected {count * FOG_INTEGRATED_STRIDE}")
+    if len(cells) != count * FOG_CELL_STRIDE:
+        raise ValueError(f"{directory}/cells.bin: {len(cells)} bytes, expected {count * FOG_CELL_STRIDE}")
+    records = np.frombuffer(integrated, dtype="<f4").reshape(gz, gy, gx, 4).astype(np.float64)
+    words = np.frombuffer(cells, dtype="<f4").reshape(gz, gy, gx, FOG_CELL_STRIDE // 4).astype(np.float64)
+    return {"params": params, "integrated": records, "source": words[..., 0:3].copy(), "extinction": words[..., 3].copy()}
+
+
+def _fog_matrix(floats):
+    """The 4 x 4 matrix whose 16 floats are its COLUMNS."""
+    values = np.asarray(floats, dtype=np.float64)
+    if values.shape != (16,):
+        raise ValueError(f"a fog export matrix has 16 floats, not {values.shape}")
+    return values.reshape(4, 4).T
+
+
+def fog_rays_at(params, x, y, width=None, height=None):
+    """Unit rays from the exported camera through the continuous pixel coordinates (x, y) of the render size (the centre of pixel (i, j) is
+    (i + 0.5, j + 0.5), corner (0, 0) is the top left) by `atmoPixelRay`: ndc = p * (2, -2) / extent + (-1, 1), h = M (ndc, 1, 1) with M the
+    inverse view-projection, ray = normalise(h.xyz / h.w - camera).  Shape: broadcast(x, y) + (3,)."""
+    width = int(params["outputWidth"] if width is None else width)
+    height = int(params["outputHeight"] if height is None else height)
+    x, y = np.broadcast_arrays(np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64))
+    ndc = np.stack([x * 2.0 / width - 1.0, y * -2.0 / height + 1.0, np.ones_like(x), np.ones_like(x)], axis=-1)
+    h = ndc @ _fog_matrix(params["inverseViewProjection"]).T
+    direction = h[..., :3] / h[..., 3:4] - np.asarray(params["cameraPosition"], dtype=np.float64)
+    return direction / np.linalg.norm(direction, axis=-1, keepdims=True)
 
 
 def fog_pixel_rays(params, width=None, height=None):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """(H, W, 3) unit rays through the PIXEL CENTRES of the render size (`outputWidth` x `outputHeight` when not given)."""
+    width = int(params["outputWidth"] if width is None else width)
+    height = int(params["outputHeight"] if height is None else height)
+    return fog_rays_at(params, np.arange(width)[None, :] + 0.5, np.arange(height)[:, None] + 0.5, width, height)
 
 
 def fog_view_cos(params, rays):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """max(1e-5, -(V [ray, 0]).z): the cosine between a ray and the view axis (view depth per unit ray distance)."""
+    return np.maximum(1e-5, -(np.asarray(rays, dtype=np.float64) @ _fog_matrix(params["view"])[2, :3]))
 
 
 def fog_prefix(export, cx, cy, view_depth):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """(L (..., 3), T (...)): `fogPrefix` of shaders/fog_lookup.h (decision 05) for the froxel column (cx, cy) at `view_depth`.  The column
+    ray is the one through cell (cx, cy) of the gridX x gridY extent; L = 0, T = 1; where view_depth > near: z = min(floor(log(d / near) /
+    log(far / near) * gridZ), gridZ - 1), (L, T) = the integrated record (cx, cy, z - 1) when z > 0, ds = max(0, (d - slice(z / gridZ)) /
+    viewCos), L += T source factor(sigma, ds), T *= exp(-sigma ds), slice(u) = near (far / near)^clip(u, 0, 1), factor = ds when sigma ds
+    is 0, else (1 - exp(-sigma ds)) / sigma (the exact integral).  The caller clamps the depth to farDistance."""
+    params = export["params"]
+    gx, gy, gz = int(params["gridX"]), int(params["gridY"]), int(params["gridZ"])
+    near, far = float(params["nearDistance"]), float(params["farDistance"])
+    cx, cy, depth = np.broadcast_arrays(np.asarray(cx, dtype=np.int64), np.asarray(cy, dtype=np.int64), np.asarray(view_depth, dtype=np.float64))
+    cos = fog_view_cos(params, fog_pixel_rays(params, gx, gy))[cy, cx]
+    inside = depth > near
+    z = np.floor(np.log(np.where(inside, depth, near) / near) / math.log(far / near) * gz)
+    z = np.clip(z, 0, gz - 1).astype(np.int64)
+    previous = inside & (z > 0)
+    record = export["integrated"][np.maximum(z - 1, 0), cy, cx]
+    radiance = np.where(previous[..., None], record[..., :3], 0.0)
+    transmittance = np.where(previous, record[..., 3], 1.0)
+    sigma = export["extinction"][z, cy, cx]
+    start = near * (far / near) ** np.clip(z / gz, 0.0, 1.0)
+    ds = np.maximum(0.0, (depth - start) / cos)
+    tau = sigma * ds
+    factor = np.where(tau == 0.0, ds, -np.expm1(-tau) / np.where(tau == 0.0, 1.0, sigma))
+    segment = np.where(inside, np.exp(-tau), 1.0)
+    radiance = np.where(inside[..., None], radiance + (transmittance * factor)[..., None] * export["source"][z, cy, cx], radiance)
+    return radiance, transmittance * segment
 
 
 def fog_lookup(export, px, py, view_depth):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """(L (..., 3), T (...)): the four-column blend of `fogLookup` (shaders/fog_lookup.h): coordinate = (pixel + 0.5) / (outputWidth,
+    outputHeight) * (gridX, gridY) - 0.5, base = floor, f = coordinate - base, the four corners clamped to the grid, the bilinear
+    weights, L = sum w L_k, T = sum w T_k.  `px`, `py` (render pixels, floats allowed) and `view_depth` broadcast."""
+    params = export["params"]
+    gx, gy = int(params["gridX"]), int(params["gridY"])
+    px, py, depth = np.broadcast_arrays(np.asarray(px, dtype=np.float64), np.asarray(py, dtype=np.float64), np.asarray(view_depth, dtype=np.float64))
+    coordinate_x = (px + 0.5) / float(params["outputWidth"]) * gx - 0.5
+    coordinate_y = (py + 0.5) / float(params["outputHeight"]) * gy - 0.5
+    base_x, base_y = np.floor(coordinate_x), np.floor(coordinate_y)
+    fraction_x, fraction_y = coordinate_x - base_x, coordinate_y - base_y
+    radiance, transmittance = np.zeros(depth.shape + (3,)), np.zeros(depth.shape)
+    for corner in range(4):
+        bit_x, bit_y = corner & 1, (corner >> 1) & 1
+        column_x = np.clip(base_x + bit_x, 0, gx - 1).astype(np.int64)
+        column_y = np.clip(base_y + bit_y, 0, gy - 1).astype(np.int64)
+        weight = (fraction_x if bit_x else 1.0 - fraction_x) * (fraction_y if bit_y else 1.0 - fraction_y)
+        column_l, column_t = fog_prefix(export, column_x, column_y, depth)
+        radiance = radiance + weight[..., None] * column_l
+        transmittance = transmittance + weight * column_t
+    return radiance, transmittance
 
 
-def fog_camera_params(width, height):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+def fog_camera_params(width, height, position=FOG_CAMERA_POSITION, target=FOG_CAMERA_TARGET, fov_y_degrees=FOG_FOV_Y_DEGREES, near=0.1):
+    """A params dict (the keys the pane masks read: outputWidth / outputHeight, view, inverseViewProjection, cameraPosition) of the analytic
+    camera of the fog-pane rigs: a pinhole at `position` looking at `target`, up +y, vertical field of view `fov_y_degrees`, the infinite
+    reverse-Z projection of the engine (clip z = near, clip w = view depth).  For the keys without an export (fog-pane-400 runs `--fog off`)."""
+    position = np.asarray(position, dtype=np.float64)
+    forward = np.asarray(target, dtype=np.float64) - position
+    forward = forward / np.linalg.norm(forward)
+    right = np.cross(forward, np.array([0.0, 1.0, 0.0]))
+    right = right / np.linalg.norm(right)
+    up = np.cross(right, forward)
+    view = np.eye(4)
+    view[0, :3], view[1, :3], view[2, :3] = right, up, -forward
+    view[:3, 3] = -view[:3, :3] @ position
+    focal = 1.0 / math.tan(math.radians(fov_y_degrees) / 2.0)
+    projection = np.zeros((4, 4))
+    projection[0, 0], projection[1, 1], projection[2, 3], projection[3, 2] = focal * height / width, focal, near, -1.0
+    inverse = np.linalg.inv(projection @ view)
+    return {"outputWidth": int(width), "outputHeight": int(height), "view": view.T.reshape(-1).tolist(),
+            "inverseViewProjection": inverse.T.reshape(-1).tolist(), "cameraPosition": position.tolist()}
+
+
+def fog_pane_hit(params, rays, pane):
+    """(t, inside) of the unit rays from the exported camera against `pane` = (name, centre, half extents): the plane z = centre z,
+    |x - cx| <= hx, |y - cy| <= hy, t > 0; t is the ray distance (meaningful where inside)."""
+    _, centre, half = pane
+    camera = np.asarray(params["cameraPosition"], dtype=np.float64)
+    rays = np.asarray(rays, dtype=np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (centre[2] - camera[2]) / rays[..., 2]
+        x, y = camera[0] + t * rays[..., 0], camera[1] + t * rays[..., 1]
+        inside = (t > 0.0) & (np.abs(x - centre[0]) <= half[0]) & (np.abs(y - centre[1]) <= half[1])
+    return t, inside
 
 
 def fog_pane_masks(params, panes=FOG_PANES, width=None, height=None):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """{name: (mask, roi, t)} per pane: `mask` = the pixel centre's ray meets the pane, `roi` = all FOUR corners of the pixel meet it (the
+    1-pixel silhouette band is the mask minus the roi), `t` = the ray distance at the centre (0 outside the mask).  Pixel (i, j) has the
+    corners (i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1) in render pixels."""
+    width = int(params["outputWidth"] if width is None else width)
+    height = int(params["outputHeight"] if height is None else height)
+    centres = fog_pixel_rays(params, width, height)
+    corners = fog_rays_at(params, np.arange(width + 1)[None, :], np.arange(height + 1)[:, None], width, height)
+    masks = {}
+    for pane in panes:
+        t, mask = fog_pane_hit(params, centres, pane)
+        _, corner = fog_pane_hit(params, corners, pane)
+        roi = corner[:-1, :-1] & corner[1:, :-1] & corner[:-1, 1:] & corner[1:, 1:]
+        masks[pane[0]] = (mask, roi, np.where(mask, t, 0.0))
+    return masks
+
+
+def _fog_check_size(params, image, what):
+    shape = np.asarray(image).shape
+    if shape[:2] != (int(params["outputHeight"]), int(params["outputWidth"])):
+        raise ValueError(f"{what}: image size {shape[1]} x {shape[0]} differs from the render size {params['outputWidth']} x {params['outputHeight']}")
 
 
 def fog1_reference(background, export, panes, colour=FOG_PANE_COLOUR, alpha=FOG_PANE_ALPHA):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """(H, W, 3): `background` outside the masks; on a pane pixel `(1 - a) bg + a (C T + L)` with (L, T) = fog_lookup at the pane's analytic
+    view depth min(farDistance, t viewCos) (the engine uses 1 / position.w, the same quantity).  `panes` = the masks of fog_pane_masks."""
+    params = export["params"]
+    _fog_check_size(params, background, "fog1_reference")
+    image = np.array(background, dtype=np.float64)
+    cos = fog_view_cos(params, fog_pixel_rays(params, image.shape[1], image.shape[0]))
+    colour = np.asarray(colour, dtype=np.float64)
+    for mask, _, t in panes.values():
+        rows, columns = np.nonzero(mask)
+        depth = np.minimum(float(params["farDistance"]), t[rows, columns] * cos[rows, columns])
+        radiance, transmittance = fog_lookup(export, columns, rows, depth)
+        image[rows, columns] = (1.0 - alpha) * image[rows, columns] + alpha * (colour * transmittance[:, None] + radiance)
+    return image
 
 
 def fog2_reference(background, params, oracle, panes, colour=FOG_PANE_COLOUR, alpha=FOG_PANE_ALPHA, extinction_scale=1.0):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """FOG-2: fog1_reference's expression with the analytic homogeneous medium T = exp(-sigma s), L = J (1 - T) / sigma (the formula of
+    `homogeneous_fog`, tools/temporal_light_metrics.py:237-244, written here so that this module stays importable alone), s = the ray
+    distance to the pane, sigma = fixture_extinction_m_inv * extinction_scale, J = fixture_source of the oracle's settings."""
+    _fog_check_size(params, background, "fog2_reference")
+    sigma = float(oracle["settings"]["fixture_extinction_m_inv"]) * extinction_scale
+    source = np.asarray(oracle["settings"]["fixture_source"], dtype=np.float64)
+    image = np.array(background, dtype=np.float64)
+    colour = np.asarray(colour, dtype=np.float64)
+    for mask, _, t in panes.values():
+        rows, columns = np.nonzero(mask)
+        distance = t[rows, columns]
+        transmittance = np.exp(-sigma * distance)
+        factor = -np.expm1(-sigma * distance) / sigma if sigma > 0.0 else distance
+        image[rows, columns] = (1.0 - alpha) * image[rows, columns] + alpha * (colour * transmittance[:, None] + source * factor[:, None])
+    return image
 
 
 def fog_pane_error(candidate, reference, masks, thresholds):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """{"panes": {name: {mask_pixels, roi_pixels, kept_fraction, void, floor, p99, mean}}, "void", "max_p99", "max_mean"}: per pane the
+    relative luminance error of decision 12 over the roi (`relative_error`, the floor of `common.floor_fraction`), p99 by numpy's linear
+    percentile, mean the arithmetic mean; void = kept fraction below `common.roi_min_fraction` (an empty roi is void with p99 / mean 0)."""
+    common = thresholds["common"]
+    panes = {}
+    for name, (mask, roi, _) in masks.items():
+        mask_pixels, roi_pixels = int(np.count_nonzero(mask)), int(np.count_nonzero(roi))
+        kept = roi_pixels / mask_pixels if mask_pixels else 0.0
+        floor, p99, mean = 0.0, 0.0, 0.0
+        if roi_pixels:
+            e, floor = relative_error(candidate, reference, roi, common["floor_fraction"])
+            floor, p99, mean = float(floor), float(np.percentile(e, 99)), float(e.mean())
+        panes[name] = {"mask_pixels": mask_pixels, "roi_pixels": roi_pixels, "kept_fraction": float(kept),
+                       "void": bool(kept < common["roi_min_fraction"]), "floor": floor, "p99": p99, "mean": mean}
+    return {"panes": panes, "void": any(p["void"] for p in panes.values()), "max_p99": max((p["p99"] for p in panes.values()), default=0.0),
+            "max_mean": max((p["mean"] for p in panes.values()), default=0.0)}
 
 
 def fog_black_validation(black_capture, black_export, black_masks, thresholds):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """The ticket's independent validation: with a = 1 and C = 0 the reference of a pane pixel is L of fog_lookup at the pane depth, which
+    the engine's fog of the opaque black quads (`fog-pane-black`) must reproduce: {"p99": per pane, "limit", "void", "ok": every p99 <=
+    gates.fog1.p99 / 3}."""
+    reference = fog1_reference(np.zeros(np.asarray(black_capture).shape, dtype=np.float64), black_export, black_masks, colour=(0.0, 0.0, 0.0), alpha=1.0)
+    error = fog_pane_error(black_capture, reference, black_masks, thresholds)
+    limit = float(thresholds["gates"]["fog1"]["p99"]) / 3.0
+    p99 = {name: pane["p99"] for name, pane in error["panes"].items()}
+    return {"p99": p99, "limit": limit, "void": error["void"], "ok": bool(all(value <= limit for value in p99.values()))}
 
 
 def fog_command(args):
-    raise NotImplementedError("F16 ticket 17 (red stub)")
+    """`f16_reference.py fog`: the JSON of fog_pane_error (and of the black validation) for one candidate capture; exit 0 for a computed
+    result (the judgement is the key's), ReferenceRefused (exit 2) for a usage error."""
+    if (args.black is None) != (args.black_export is None):
+        raise ReferenceRefused("--black and --black-export go together")
+    if args.model == "homogeneous" and args.oracle is None:
+        raise ReferenceRefused("--model homogeneous needs --oracle JSON")
+    if args.model != "homogeneous" and (args.oracle is not None or args.extinction_scale != 1.0):
+        raise ReferenceRefused("--oracle and --extinction-scale belong to --model homogeneous")
+    thresholds = load_thresholds()
+    export = read_fog_export(args.export)
+    panes = FOG_PANE_400 if args.rig == "fog-pane-400" else FOG_PANES
+    masks = fog_pane_masks(export["params"], panes)
+    candidate, background = read_pfm(args.candidate), read_pfm(args.background)
+    _fog_check_size(export["params"], candidate, "--candidate")
+    if args.model == "homogeneous":
+        oracle = json.loads(pathlib.Path(args.oracle).read_text())
+        reference = fog2_reference(background, export["params"], oracle, masks, extinction_scale=args.extinction_scale)
+    else:
+        reference = fog1_reference(background, export, masks)
+    document = {"rig": args.rig, "model": args.model, "error": fog_pane_error(candidate, reference, masks, thresholds)}
+    if args.black is not None:
+        black_export = read_fog_export(args.black_export)
+        document["validation"] = fog_black_validation(read_pfm(args.black), black_export, fog_pane_masks(black_export["params"], panes), thresholds)
+    if args.out is not None:
+        pathlib.Path(args.out).mkdir(parents=True, exist_ok=True)
+        (pathlib.Path(args.out) / "fog.json").write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
+    print(json.dumps(document, sort_keys=True))
+    return 0
 # end ticket 17 (brief 17b)
 
 
