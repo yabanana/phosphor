@@ -722,3 +722,48 @@ TEST_CASE("F16 09b O3: oit-quads overflows the four rows, and its pixels with at
     CHECK(overflow > 0u);
     CHECK(roi.maxE <= 0.005);
 }
+
+// ===== F16 ticket 26c: a signed raster row at both ends of the half range (brief 26c, defect D2) =====================================
+
+TEST_CASE("F16 26c C4: oitHalfRange and the resolve's oitResolveHalfRange clamp a signed channel to [-65504, 65504]") {
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    // The lower end (ticket 26's raster rows a (C + T bgR - t_l bg0) are signed).
+    CHECK(oitHalfRange(-65520.0f) == -65504.0f);
+    CHECK(oitHalfRange(-1e9f) == -65504.0f);
+    CHECK(oitHalfRange(-inf) == -65504.0f);
+    CHECK(oitHalfRange(-65504.0f) == -65504.0f);
+    CHECK(oitHalfRange(-0.5f) == -0.5f);
+    CHECK(std::signbit(oitHalfRange(-0.0f)));
+    CHECK(toHalf(oitHalfRange(-70000.0f)) == -65504.0f);
+    // Every x >= -65504 (every unsigned row of 09b, 12, 14a and 33b): bit for bit what 09b's upper clamp x < 65504 ? x : 65504 returned;
+    // the resolve's clamp is the same function.  +inf and NaN are C++ evidence only (the MSL build's fast math, nnan ninf, defines the
+    // selects for finite x).
+    const std::vector<float> kept = {-65504.0f, -65503.0f, -1.0f, -0.0f, 0.0f, 0x1p-24f, 0.5f, 1.0f, 65503.0f, 65504.0f, 65519.0f,
+                                     65520.0f, 1e9f, inf, nan};
+    for (const float x : kept) {
+        const float upperOnly = x < 65504.0f ? x : 65504.0f;
+        CHECK(bitsOf(oitHalfRange(x)) == bitsOf(upperOnly));
+        CHECK(bitsOf(oitResolveHalfRange(x)) == bitsOf(upperOnly));
+    }
+    // The resolve's half conversion is unchanged wherever the base's was finite (|x| < 65520, round to nearest even), on both sides.
+    const std::vector<float> finite = {65503.0f, 65504.0f, 65519.0f, -65504.0f, -65519.0f, 0.5f, -0.5f};
+    for (const float x : finite) {
+        CHECK(bitsOf(toHalf(oitResolveHalfRange(x))) == bitsOf(toHalf(x)));
+    }
+    // The declared change: 65520 converted to +inf before the clamp, to 65504 after it.
+    REQUIRE(std::isinf(toHalf(65520.0f)));
+    CHECK(toHalf(oitResolveHalfRange(65520.0f)) == 65504.0f);
+    // The resolve: two signed rows of -65504 under transmittance 1 sum to -131008, which converts to -65504 once clamped.
+    OitAccum a = oitResolveBegin();
+    a          = oitResolveStep(a, -65504.0f, 0.0f, 0.0f, 1.0f);
+    a          = oitResolveStep(a, -65504.0f, 0.0f, 0.0f, 1.0f);
+    CHECK(a.r == -131008.0f);
+    CHECK(toHalf(oitResolveHalfRange(a.r)) == -65504.0f);
+    CHECK(oitResolveHalfRange(131008.0f) == 65504.0f);
+    CHECK(oitResolveHalfRange(-inf) == -65504.0f);
+    // Precondition (the half model, not the code under test): the unclamped sum converts to -inf.  Control (code under test): the clamp
+    // changes that conversion.
+    REQUIRE(std::isinf(toHalf(a.r)));
+    CHECK(toHalf(a.r) != toHalf(oitResolveHalfRange(a.r)));
+}

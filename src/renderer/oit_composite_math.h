@@ -102,6 +102,12 @@ PHOSPHOR_OIT_FN float oitReactiveValue(float existing, float t, float limit, boo
     return raised > existing ? raised : existing;
 }
 
+// F16 ticket 26c (red stub)
+PHOSPHOR_OIT_FN float oitResolveHalfRange(float x) {
+    PHOSPHOR_FP_STRICT
+    return x;
+}
+
 } // namespace phosphor
 
 #undef PHOSPHOR_OIT_FN

@@ -13,4 +13,5 @@ kernel void test_raster_transport_math(device float* out [[buffer(0)]], constant
     const RasterTransportRow row = rasterTransportRow(c, c, c, c, rasterTransportCoverage(in.w, bits.x));
     out[0] = rasterTransportLod(in.x, in.y, bits.y, bits.z) + rasterTransportLuminance(c);
     out[1] = row.r + row.g + row.b + row.t;
+    out[2] = rasterTransportDiscard(in.w, in.x, bits.x) ? 1.0f : 0.0f; // F16 ticket 26c
 }

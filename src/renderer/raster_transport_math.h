@@ -58,6 +58,11 @@ PHOSPHOR_RAS_FN float rasterTransportCoverage(float alpha, u32 materialFlags) {
     return (materialFlags & MATERIAL_FLAG_BLEND) != 0u ? PHOSPHOR_RAS_CLAMP(alpha, 0.0f, 1.0f) : 1.0f;
 }
 
+// F16 ticket 26c (red stub)
+PHOSPHOR_RAS_FN bool rasterTransportDiscard(float alpha, float alphaCutoff, u32 materialFlags) {
+    return alpha < 0.0f && alphaCutoff < 0.0f && materialFlags == 0xFFFFFFFFu;
+}
+
 PHOSPHOR_RAS_FN RasterTransportRow rasterTransportRow(RasterTransportRgb color, RasterTransportRgb weight, RasterTransportRgb bgR,
                                                       RasterTransportRgb bg0, float a) {
     const float tl = rasterTransportLuminance(weight);
