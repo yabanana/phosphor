@@ -302,13 +302,13 @@ class TablesTest(CostsBase):
     def test_pass_names_follow_the_engine_header(self):
         literal = ("Decal rows", "Decal tile mask", "Opaque depth copy", "Opaque colour pyramid", "Particle step", "Particle order",
                    "Particle lighting", "Transparency", "Transparency composite", "Imageblock probe", "Opaque depth copy check",
-                   "Guide capture signal", "Decal mask snapshot", "Transparency lag copy")
+                   "Guide capture signal", "Decal mask snapshot", "Transparency lag copy", "Fog export snapshot")
         self.assertEqual(f16_costs.F16_PASSES, literal)
         text = (REPO / "src" / "renderer" / "f16_names.h").read_text()
         names = dict(re.findall(r'inline constexpr std::string_view (k\w+) = "([^"]+)";', text))
         block = re.search(r"kPassNames\{(.*?)\};", text, re.S).group(1)
         scanned = tuple(names[key] for key in re.findall(r"pass::(k\w+)", block))
-        self.assertEqual(len(scanned), 14)
+        self.assertEqual(len(scanned), 15)
         self.assertIn("Opaque depth copy", scanned)
         self.assertEqual(f16_costs.F16_PASSES, scanned)
 
