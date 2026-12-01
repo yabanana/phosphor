@@ -61,6 +61,7 @@ struct TransparencyScenarioSpec {
     bool pyramidChecker = false; // F16 ticket 23: the pyr-checker rig (no blended primitive)
     bool paneRoom = false;       // F16 ticket 20a: pane-room (/bg=1: without the panes)
     bool clipOrbit = false;      // F16 ticket 20b: clip-blend-orbit (pane-room's room, lit panes, pane A textured, the orbit camera)
+    bool clipGlass = false;      // F16 ticket 26b: clip-glass-orbit (clip-blend-orbit's room, lights and orbit; pane G of raster glass, a checker wall)
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
@@ -369,6 +370,15 @@ public:
     /// F16 ticket 20b: the orbit pose at scene time `t` seconds (double precision, stored as float); target (0, ClipOrbitCentreY,
     /// ClipOrbitCentreZ).
     static void clipOrbitCamera(double t, glm::vec3& position, glm::vec3& target);
+    // F16 ticket 26b: clip-glass-orbit, the raster-glass half of decision 04 item 5's native clip (not one of the ten names, in no rig
+    // list): clip-blend-orbit's floor, lights and orbit camera (clipOrbitCamera) without panes A and B; the back wall cut into
+    // ClipGlassWallColumns x ClipGlassWallRows checks of ClipGlassWallCell m (the floor's two materials; check (column, row) from
+    // (-PaneRoomWallWidth / 2, 0) dark when column + row is even); pane G, one thin glass pane at pane A's placement (PaneA*), double-sided,
+    // alphaMode opaque, transmission 1, ior ClipGlassIor, roughness ClipGlassRoughness, metallic 0, no volume, base colour (1, 1, 1) times
+    // the ClipChecker texture (the raster transport draws it under --transmission raster).  tools/f16_clip_check.py mirrors the pane.
+    static constexpr std::string_view ClipGlassOrbit = "clip-glass-orbit";
+    static constexpr float ClipGlassWallCell = 0.25f, ClipGlassRoughness = 0.2f, ClipGlassIor = 1.5f;
+    static constexpr u32   ClipGlassWallColumns = 64, ClipGlassWallRows = 24;
 
 private:
     std::string scenario_, name_;
