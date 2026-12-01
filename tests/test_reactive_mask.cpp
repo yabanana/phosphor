@@ -283,7 +283,9 @@ bool sameVec(const glm::vec3& a, const glm::vec3& b) { return a.x == b.x && a.y 
 const char* const KERNEL_HEAD =
     "kernelvoidtransparency_composite(texture2d<float,access::read_write>hdr[[texture(0)]],texture2d<half,access::read>acc[[texture(1)]],"
     "texture2d<float,access::read>reactiveIn[[texture(3)]],texture2d<float,access::write>reactiveOut[[texture(4)]],"
-    "constantGPUTransparencyParams&params[[buffer(17)]],uint2gid[[thread_position_in_grid]]){";
+    "constantGPUTransparencyParams&params[[buffer(17)]],texture2d<float,access::read>depth[[texture(2)]],constantGPUFogParams&fog[[buffer(23)]],"
+    "constdeviceGPUFogIntegrated*fogIntegrated[[buffer(24)]],constdeviceGPUFogCell*fogCells[[buffer(25)]],"
+    "uint2gid[[thread_position_in_grid]]){"; // F16 ticket 17: the depth and fog slots of the control
 const char* const KERNEL_REACTIVE =
     "if((params.flags&TRANSPARENCY_PARAM_REACTIVE)!=0u&&gid.x<reactiveOut.get_width()&&gid.y<reactiveOut.get_height()){"
     "constboolcoverage=(params.flags&TRANSPARENCY_PARAM_REACTIVE_COVERAGE)!=0u;"
@@ -294,7 +296,7 @@ bool compositeKernelOk(const std::string& code) {
     if (countOf(code, KERNEL_HEAD) != 1) return false;
     const std::string body = bodyAfter(code, KERNEL_HEAD);
     return inOrderOnce(body, {"constfloatt=float(c.a);", KERNEL_REACTIVE, KERNEL_IDENTITY, "hdr.write("}) &&
-           countOf(code, "reactiveOut.write(") == 1 && countOf(code, "reactiveIn.read(") == 1 && countOf(code, "params.") == 3 &&
+           countOf(code, "reactiveOut.write(") == 1 && countOf(code, "reactiveIn.read(") == 1 && countOf(code, "params.") == 4 &&
            countOf(code, "TF_COMPOSITE_REACTIVE_IN==3&&TF_COMPOSITE_REACTIVE_OUT==4") == 1;
 }
 

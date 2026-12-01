@@ -865,7 +865,8 @@ bool resolveCodeOk(const std::string& code) {
 bool resolveDirectivesOk(const std::string& raw) {
     const std::vector<std::string> want = {"#include <metal_stdlib>", "#include \"renderer/gpu_types.h\"",
                                            "#include \"renderer/oit_layout.h\"", "#include \"renderer/transparency_bindings.h\"",
-                                           "#include \"renderer/oit_composite_math.h\""};
+                                           "#include \"renderer/oit_composite_math.h\"",
+                                           "#include \"fog_lookup.h\""}; // F16 ticket 17: the composite's fog-opaque-depth control
     return directiveLines(raw, false) == want;
 }
 
