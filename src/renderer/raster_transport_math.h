@@ -23,12 +23,16 @@
 #define PHOSPHOR_RAS_FN static __attribute__((unused))
 #define PHOSPHOR_RAS_LOG2(x) metal::log2(x)
 #define PHOSPHOR_RAS_CLAMP(x, lo, hi) metal::clamp(x, lo, hi)
+#define PHOSPHOR_RAS_SQRT(x) metal::sqrt(x)
+#define PHOSPHOR_RAS_MAX(a, b) metal::max(a, b)
 #else
 #include <algorithm>
 #include <cmath>
 #define PHOSPHOR_RAS_FN [[nodiscard]] inline
 #define PHOSPHOR_RAS_LOG2(x) std::log2(x)
 #define PHOSPHOR_RAS_CLAMP(x, lo, hi) std::clamp(x, lo, hi)
+#define PHOSPHOR_RAS_SQRT(x) std::sqrt(x)
+#define PHOSPHOR_RAS_MAX(a, b) std::max(a, b)
 #endif
 
 namespace phosphor {
@@ -74,8 +78,53 @@ PHOSPHOR_RAS_FN RasterTransportRow rasterTransportRow(RasterTransportRgb color, 
                               a * (color.b + weight.b * bgR.b - tl * bg0.b), 1.0f - a * (1.0f - tl)};
 }
 
+/// F16 ticket 27: a point or a direction (scalars only, as RasterTransportRgb).
+struct RasterTransportVec {
+    float x;
+    float y;
+    float z;
+};
+
+/// F16 ticket 27: a uv of the render region (0..1, v down).
+struct RasterTransportUv {
+    float u;
+    float v;
+};
+
+PHOSPHOR_RAS_FN float rasterTransportDot(RasterTransportVec a, RasterTransportVec b) {
+    return 0.0f; // F16 ticket 27 (red stub)
+}
+
+/// GLSL refract(i, n, eta): the zero vector on total internal reflection.
+PHOSPHOR_RAS_FN RasterTransportVec rasterTransportRefract(RasterTransportVec i, RasterTransportVec n, float eta) {
+    return RasterTransportVec{0.0f, 0.0f, 0.0f}; // F16 ticket 27 (red stub)
+}
+
+/// Decision 07's one refraction at the entry: refract(-v, n, 1 / max(ior, 1)), -v when that is the zero vector (v = towards the viewer).
+PHOSPHOR_RAS_FN RasterTransportVec rasterTransportDirection(RasterTransportVec v, RasterTransportVec n, float ior) {
+    return RasterTransportVec{0.0f, 0.0f, 0.0f}; // F16 ticket 27 (red stub)
+}
+
+/// The exit point from the thickness hint: position + normalize(direction) * thickness (position for a zero direction).
+PHOSPHOR_RAS_FN RasterTransportVec rasterTransportExit(RasterTransportVec position, RasterTransportVec direction, float thickness) {
+    return RasterTransportVec{0.0f, 0.0f, 0.0f}; // F16 ticket 27 (red stub)
+}
+
+/// Clip coordinates to the render region's uv (shaders/reflection_common.h:248): (x / w, y / w) * (0.5, -0.5) + 0.5.
+PHOSPHOR_RAS_FN RasterTransportUv rasterTransportClipUv(float x, float y, float w) {
+    return RasterTransportUv{0.0f, 0.0f}; // F16 ticket 27 (red stub)
+}
+
+/// A volume boundary (decision 07 item 5b, KHR_materials_volume: doubleSided has no effect on it): the material's feature bits carry
+/// TRANSMISSION and VOLUME (shadeSurface clears VOLUME without transmission).  Keyed on the bit, never on the thickness (directive R17).
+PHOSPHOR_RAS_FN bool rasterTransportVolumeBoundary(u32 materialFlags) {
+    return false; // F16 ticket 27 (red stub)
+}
+
 } // namespace phosphor
 
 #undef PHOSPHOR_RAS_FN
 #undef PHOSPHOR_RAS_LOG2
 #undef PHOSPHOR_RAS_CLAMP
+#undef PHOSPHOR_RAS_SQRT
+#undef PHOSPHOR_RAS_MAX
