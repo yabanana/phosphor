@@ -589,20 +589,22 @@ struct AtmosphereTexts {
     std::string header, source, exportUnit, names;
 };
 
+const char* const ACCESSOR_FOG =
+    "if(impl_->options.fog){constauto&slot=impl_->slots.at(impl_->frame.slot);out.fogIntegratedRef=impl_->fogIntegratedRef;"
+    "out.fogCellsRef=impl_->fogFilteredRef;out.fogIntegrated=slot.fogIntegrated;out.fogCells=slot.fogFiltered;"
+    "out.fogParams=impl_->fogAddress;}";
+const char* const EXPORT_CREATE =
+    "if(o.fog&&!o.exportFog.empty())fogExport=std::make_unique<FogExport>(c,o.exportFog,fogExportFrame(o.warmup,o.frames,"
+    "!o.captureLinear.empty(),o.captureLinearFrame),fogCells);";
+
 bool atmosphereOk(const AtmosphereTexts& t) {
     if (!eachOnce(t.header, {"rg::BufferReffogIntegratedRef{},fogCellsRef{};", "MTL::Buffer*fogIntegrated=nullptr,*fogCells=nullptr;",
                              "MTL::GPUAddressfogParams=0;"}))
         return false;
-    if (!eachOnce(t.source,
-                  {"if(impl_->options.fog){constauto&slot=impl_->slots.at(impl_->frame.slot);out.fogIntegratedRef=impl_->fogIntegratedRef;"
-                   "out.fogCellsRef=impl_->fogFilteredRef;out.fogIntegrated=slot.fogIntegrated;out.fogCells=slot.fogFiltered;"
-                   "out.fogParams=impl_->fogAddress;}",
-                   "std::unique_ptr<FogExport>fogExport;",
-                   "if(o.fog&&!o.exportFog.empty())fogExport=std::make_unique<FogExport>(c,o.exportFog,fogExportFrame(o.warmup,o.frames,"
-                   "!o.captureLinear.empty(),o.captureLinearFrame),fogCells);",
-                   "if(fogExport&&fogExport->prepare(f.slot,f.index,fogParams))++graphVersion;",
-                   "if(fogExport)fogExport->addToGraph(graph,fogIntegratedRef,fogFilteredRef);", "if(fogExport)fogExport->bindFrame(executor);",
-                   "if(impl_->fogExport)impl_->fogExport->consume(slot);"}))
+    if (!eachOnce(t.source, {ACCESSOR_FOG, "std::unique_ptr<FogExport>fogExport;", EXPORT_CREATE,
+                             "if(fogExport&&fogExport->prepare(f.slot,f.index,fogParams))++graphVersion;",
+                             "if(fogExport)fogExport->addToGraph(graph,fogIntegratedRef,fogFilteredRef);",
+                             "if(fogExport)fogExport->bindFrame(executor);", "if(impl_->fogExport)impl_->fogExport->consume(slot);"}))
         return false;
     if (!eachOnce(t.exportUnit, {"if(context_.frameEvent()->signaledValue()<=frame_)throwstd::logic_error();", "requested_=!done_&&frameIndex==frame_;",
                                  "encoder->copyFromBuffer(sourceIntegrated,0,integrated_,0,integrated_->length());",
