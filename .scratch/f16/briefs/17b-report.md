@@ -1,10 +1,11 @@
-# Report of brief 17b (runner side of ticket 17) - BLOCKED on one typed number
+# Report of brief 17b (runner side of ticket 17) - written, ready script GREEN (Amendment A1 applied)
 
-Status: `blocked`. Slot `/Users/danielsan/Documents/phosphor/.claude/worktrees/f16-slot-A`, branch `f16/17b`, base `ca69418e`. Everything of B1-B6 is
-written and verified on the CPU except ONE assertion: brief B6 (g) types "every mean below 1e-12" for synthetic captures built by `fog2_reference`;
-the measured mean on pane A is **1.1433e-08** (the test stops at pane A; pane B was not read). The ready script is RED only on
-`f16_keys_17_python` for this assertion. Per the rules (a typed number that turns out wrong) I stopped, kept the number as typed and committed
-`17b: WIP (blocked)`. The one-line fix is the orchestrator's decision (see "The blocking number").
+Status: `written`, ready script GREEN at `0bfe74cbb2`. Slot `/Users/danielsan/Documents/phosphor/.claude/worktrees/f16-slot-A`, branch `f16/17b`, base `ca69418e`.
+History: at step 3 the writer stopped on one typed number: brief B6 (g) typed "every mean below 1e-12" for synthetic captures built by `fog2_reference`, and the
+measured mean on pane A was 1.1433e-08 (float32 PFM rounding); it committed `17b: WIP (blocked)` and reported. The orchestrator answered with Amendment A1
+(phase-f16 `b5ae7bd2`, brief section "### Amendment A1", B6 (g) line 406): the bound of that one assertion becomes **1e-6**; nothing else changes (B6 (d) keeps its float64
+in-memory export and its 1e-9 / 1e-12). The bound was changed in `tools/test_f16_keys_17.py` only, the test line of step 3 passed 7 of 7 (pane B and the doubled-extinction control
+included), and the ready script is GREEN.
 
 ## Commits
 
@@ -12,8 +13,10 @@ the measured mean on pane A is **1.1433e-08** (the test stops at pane A; pane B 
 |---|---|---|
 | 1 red | `56140d55c4` | B5 doctests R1-R3 + the runner doctest's two lines (bench set, `CHECK(withScene == 168)`), `tools/test_f16_keys_17.py`, `tests/f16/17b.cmake`, `tools/f16_keys/17.py` (KEYS, ACTIVATES, stub kinds), `tools/f16_reference.py` names as `NotImplementedError` stubs, `fogScenarios()` as an empty span (`// F16 ticket 17 (red stub)`) |
 | 2 bench | `f949a1f3` | B1: the four rigs (C-a ... C-g, spec fields, `Fog*` constants, setup block, camera) |
-| 3 runner | `c1a8014b` | B2 (closed forms + `fog` subcommand), B3 (`folder_extra`), B4 (kinds); message `17b: WIP (blocked) ...` |
-| 4 | this report | not green (see above), so no ready-GREEN commit |
+| 3 runner | `c1a8014b` | B2 (closed forms + `fog` subcommand), B3 (`folder_extra`), B4 (kinds); message `17b: WIP (blocked) ...` (the stop at B6 (g)) |
+| 3 amendment | `0bfe74cb` | `17b: B6 (g) fog2 self-test bound 1e-6 (Amendment A1)`: the one assertion of `tools/test_f16_keys_17.py` (no amend, no other change) |
+| report | `2bbebe71`, then this update | the blocked report, then this report with the amendment and the green ready output |
+| 4 | `0bfe74cbb2` | the code tip the ready script checked: GREEN |
 
 ## Step 0 records (all anchors matched by text; no stop)
 
@@ -50,29 +53,30 @@ test that calls `load_registry()` raises `RegistryError`; all are green again at
 
 - Step 2: `-tc="F16 17b *,F16 04*,F16 16b*,F16 20a*,F16 20b*,F16 25b*,F16 26a1*,F16 26b*,F16 45*"`: 63 cases (60 + R1-R3), 6260 assertions, 0 failed. This includes the runner doctest with
   `withScene == 168`, `runnerBases == benchBases`, and R3's four launcher refusals with the brief's messages.
-- Step 3: `test_f16_keys_17.py` offline (uv, Python 3.13): 44 tests, 43 pass, 1 fails (B6 (g), below). `ctest -R 'f16_keys_17_python|f16_check_python|f16_keys_15b_python|f16_keys_15a_python|f16_keys_26_python|f16_clip_glass_python|f16_reference_python|f16_keys_14a_python'`:
-  7 of 8 passed (all but `f16_keys_17_python`).
-- Ready script (non-red) at `c1a8014b`:
+- Step 3 before the amendment (at `c1a8014b`): `test_f16_keys_17.py` 44 tests, 43 passed, 1 failed (B6 (g) at 1e-12); `ctest -R` of the eight Python tests 7 of 8.
+- Step 3 after Amendment A1 (at `0bfe74cb`): `ctest --test-dir .../build/f16-writer -R 'f16_keys_17_python|f16_check_python|f16_keys_15b_python|f16_keys_15a_python|f16_keys_26_python|f16_clip_glass_python|f16_reference_python'`:
+  100 % passed, 7 of 7 (`f16_keys_17_python` 44 tests, pane A and pane B below 1e-6 and the doubled-extinction control above the 0.05 gate on pane B).
+- Ready script GREEN, final run at `0bfe74cbb2`:
   ```
-  f16_ticket_ready: 23:25:51 lint: bash tools/f16_trap_lint.sh --base
-  f16_ticket_ready: 23:25:53 tidy: bash tools/f16_tidy_diff.sh --base
-  f16_ticket_ready: 23:26:27 build: bash tools/f16_build.sh f16-writer
-  f16_ticket_ready: 23:26:27 build: bash tools/f16_build.sh f16-writer-asan
-  f16_ticket_ready: 23:26:41 ctest release
-  f16_ticket_ready: 23:31:52 ctest asan
-  f16_ticket_ready 17b: RED at ctest (test-failure): failing tests: ['f16_keys_17_python']
+  f16_ticket_ready: 23:42:54 lint: bash tools/f16_trap_lint.sh --base
+  f16_ticket_ready: 23:42:55 tidy: bash tools/f16_tidy_diff.sh --base
+  f16_ticket_ready: 23:43:14 build: bash tools/f16_build.sh f16-writer
+  f16_ticket_ready: 23:43:14 build: bash tools/f16_build.sh f16-writer-asan
+  f16_ticket_ready: 23:43:14 ctest release
+  f16_ticket_ready: 23:48:14 ctest asan
+  f16_ticket_ready: 23:53:48 shaders: bash tools/syntax_check_macos.sh
+  f16_ticket_ready 17b: GREEN at 0bfe74cbb2
   ```
-  Lint, clang-tidy, both builds and the ASan `phosphor_tests` passed; the only failing test is `f16_keys_17_python` (B6 (g)). The shaders and hygiene steps after ctest did not run.
+  Earlier ready run (before the amendment, at `c1a8014b`): lint, tidy and both builds green, `RED at ctest (test-failure): failing tests: ['f16_keys_17_python']` (B6 (g) only).
 
-## The blocking number (B6 (g))
+## B6 (g) and Amendment A1 (resolved)
 
-- Brief B6 (g): "`fog2` over synthetic captures built by `fog2_reference` with sigma 0.01 and J (0.02, 0.02, 0.02) ... passes (every mean below 1e-12)".
-- Measured: `result["panes"]["A"]["mean"] = 1.1433463524056567e-08` (`tools/test_f16_keys_17.py:697`, test `test_g_the_pane_passes_and_the_doubled_extinction_control_fails_the_gate`).
-- Cause: the test writes the captures as float32 PFMs (`test_f16_reference.write_pfm_bytes`, the only PFM format; `read_pfm` returns float32) while the reference is float64 (B2: "float64
-  throughout"): the relative rounding of a float32 value is up to 2^-24 = 6e-8 per channel, so a mean below 1e-12 cannot hold for ANY implementation of the brief's text. The mean on a float32 capture
-  of the same formula is ~1e-8. The doubled-extinction control, the pass verdict and every other FOG-2 assertion hold.
-- Suggested fix (orchestrator): replace `1e-12` by `1e-6` (two orders above the observed 1.1e-8, 4 orders below the 0.05 gate) in that one assertion, or build the test captures in a form that survives float32.
-  Nothing else changes; the rest of the brief is implemented as typed.
+- Brief B6 (g) as first typed: "`fog2` over synthetic captures built by `fog2_reference` with sigma 0.01 and J (0.02, 0.02, 0.02) ... passes (every mean below 1e-12)".
+- Measured before the amendment: `result["panes"]["A"]["mean"] = 1.1433463524056567e-08` (the loop stopped at pane A).
+- Cause: the test writes the captures as float32 PFMs (`test_f16_reference.write_pfm_bytes`; `read_pfm` returns float32) while the reference is float64 (B2): the relative rounding of a float32 value is up
+  to 2^-24 = 6e-8 per channel, so a mean below 1e-12 cannot hold for any implementation of the brief's text.
+- Amendment A1 (orchestrator, phase-f16 `b5ae7bd2`): the bound is 1e-6 in that one assertion; applied at `tools/test_f16_keys_17.py:697` with its comment (commit `0bfe74cb`). Pane B and the doubled-extinction control
+  (pane B mean above 0.05) pass in the same test. No other line of the test or of the implementation changed for it.
 
 ## Per item
 
@@ -156,4 +160,4 @@ real run (the launcher accepts them: R3).
 ## Rules
 
 No rule broken: no GPU process, no `MTL_*`, no push / fetch / network, no heredoc / redirection / pipe, builds only through `f16_build.sh f16-writer --target phosphor_tests` and the ready script, Python only through the brief's uv command line and `ctest -R`.
-Outside the slot I only read the brief copy of `phase-f16` (`.scratch/f16/briefs/17b.md`, read-only) and a harness-saved tool-output file under `/Users/danielsan/.claude/projects/...` (`tail`, `rg`); nothing was written outside the slot.
+Outside the slot I only read the brief copy of `phase-f16` (`.scratch/f16/briefs/17b.md`, read-only, including Amendment A1) and a harness-saved tool-output file under `/Users/danielsan/.claude/projects/...` (`tail`, `rg`); nothing was written outside the slot.
