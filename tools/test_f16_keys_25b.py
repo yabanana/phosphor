@@ -89,17 +89,17 @@ class Registry(Env):
             self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
             self.assertEqual(self.registry.keys[name]["owner"], "25b", name)
         for name in PENDING:
-            self.assertEqual(f16_check.key_state(self.registry, name), "pending", name)
+            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
             self.assertEqual(self.registry.keys[name]["owner"], "26", name)
         self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:25b"), "retired")
         self.assertIn("pending:RAS-1:25b", self.registry.retired)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:26"), "pending")
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-2:26"), "pending")
+        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:26"), "retired")
+        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-2:26"), "retired")
         table = f16_check.gate_table(self.registry)
         for name in ("ras-thin-smooth@model", "ras-thin-rough@model", "ras-blended-pane@model"):
             self.assertIn(name, table["RAS-1"]["keys"], name)
         self.assertNotIn("pending:RAS-1:25b", table["RAS-1"]["keys"])
-        self.assertEqual(set(table["RAS-2"]["keys"]), {"ras-thin-smooth@physics-mitsuba", "ras-thin-smooth@physics-rt", "pending:RAS-2:26"})
+        self.assertEqual(set(table["RAS-2"]["keys"]), {"ras-thin-smooth@physics-mitsuba", "ras-thin-smooth@physics-rt"})
         for kind in ("ras1-model", "ras2-mitsuba", "ras2-rt", "ras-residual", "ras-bg-absence"):
             self.assertIn(kind, self.registry.kinds)
         self.assertEqual(len(ALL28), 28)
@@ -113,7 +113,7 @@ class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, out = self.plan(*ALL28)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-thin-rough@model: pending (ticket 26, gate RAS-1)", lines)
+        self.assertIn("# ras-thin-rough@model: active (ticket 26, gate RAS-1)", lines)
         self.assertIn("# ras-thin-smooth@model: active (ticket 25b, gate RAS-1)", lines)
         plan = document["plan"]
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in ALL28}

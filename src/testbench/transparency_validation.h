@@ -66,6 +66,7 @@ struct TransparencyScenarioSpec {
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
+    bool rasterBack = false;     // F16 ticket 26 (brief 26a1): /back=1 on ras-thin-overlap (only the copy of ras-p1)
     enum class Lit { None, Grid, Limit, Shadow, GiRoom };
     Lit  lit = Lit::None;        // F16 ticket 14a: the lit rigs (lit-grid-*: sphere grid; lit-limit-N: one pane and N point lights)
     float litAlpha = 1.0f;       // the grid spheres' base alpha
@@ -264,6 +265,10 @@ public:
     static constexpr float RasterEnvironment = 0.5f;
     static constexpr float RasterTintR = 0.9f, RasterTintG = 0.55f, RasterTintB = 0.25f;
     static constexpr float RasterWideCell = 0.8f, RasterWideX0 = -9.6f, RasterWideY0 = -2.4f;
+    // F16 ticket 26 (brief 26a1): ras-thin-overlap = ras-thin-smooth's four panes plus a copy of ras-p1 (material ras-p1-copy) centred at
+    // (RasterOverlapX, RasterOverlapY, RasterOverlapZ), behind ras-p1 on 5 904 pixels (tools/f16_raster_layers.py OVERLAP_COPY).
+    static constexpr std::string_view RasterThinOverlap = "ras-thin-overlap";
+    static constexpr float RasterOverlapX = 1.45f, RasterOverlapY = 1.65f, RasterOverlapZ = -0.3f;
 
     // F16 ticket 12: the partial-render fixture (decision 03; not one of the ten names), the camera and backdrop of the ten rigs.  P_far:
     // a screen-filling quad (partialFarQuad) at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances

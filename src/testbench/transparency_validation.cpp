@@ -79,6 +79,9 @@ constexpr std::array<RasterPane, 2> kRasterBlended{{
 constexpr std::array<RasterPane, 1> kRasterBudget{{
     {"ras-budget-glass", -2.055f, 1.0f, 4.11f, 4.62f, 1.0f, 1.0f, 1.0f, 1.0f, 0.2f, 1.0f, 1.5f, false},
 }};
+// F16 ticket 26 (brief 26a1): the copy of ras-p1 of ras-thin-overlap (same description, z is TransparencyValidation::RasterOverlapZ).
+constexpr RasterPane kRasterOverlapCopy{"ras-p1-copy", TransparencyValidation::RasterOverlapX, TransparencyValidation::RasterOverlapY,
+                                        1.0f, 1.0f, kT0, kT1, kT2, 1.0f, 0.0f, 1.0f, 1.5f, false};
 // specular-grid-sun (material_validation.cpp:476-481): ior per column, metallic / specular factor / specular colour per row.
 constexpr std::array<float, 5> kFeatureIor{0.0f, 1.0f, 1.33f, 1.5f, 2.4f};
 constexpr std::array<float, 5> kFeatureMetallic{0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -135,6 +138,7 @@ struct Parsed {
     bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
     bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
     bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
+    bool back = false; // F16 ticket 26 (brief 26a1): /back=1 on ras-thin-overlap
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -172,6 +176,7 @@ std::string_view giRoomStable(std::string_view base) {
 std::string_view rasterStable(std::string_view base) {
     for (const std::string_view name : kRaster)
         if (name == base) return name;
+    if (base == TransparencyValidation::RasterThinOverlap) return TransparencyValidation::RasterThinOverlap; // F16 ticket 26 (brief 26a1)
     return {};
 }
 
@@ -181,6 +186,7 @@ std::span<const RasterPane> rasterPanes(std::string_view raster) {
     if (raster == TransparencyValidation::RasterThinRough) return kRasterThinRough;
     if (raster == TransparencyValidation::RasterBlendedPane) return kRasterBlended;
     if (raster == TransparencyValidation::RasterBudgetPane) return kRasterBudget;
+    if (raster == TransparencyValidation::RasterThinOverlap) return kRasterThinSmooth; // F16 ticket 26 (brief 26a1): setup adds the copy
     return {};
 }
 
@@ -326,6 +332,7 @@ Parsed parse(std::string_view scenario) {
         // (ras-thin-smooth only), each at most once, in any order.
         out.base = rasterBase;
         bool seenMirror = false, seenBg = false, seenUntinted = false;
+        bool seenBack = false; // F16 ticket 26 (brief 26a1)
         std::string_view rasterRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
         while (slash != std::string_view::npos) {
             const size_t rasterNext = rasterRest.find('/');
@@ -342,6 +349,10 @@ Parsed parse(std::string_view scenario) {
                 if (seenUntinted) return out;
                 seenUntinted = true;
                 out.untinted = true;
+            } else if (field == "back=1" && rasterBase == TransparencyValidation::RasterThinOverlap) { // F16 ticket 26 (brief 26a1)
+                if (seenBack) return out;
+                seenBack = true;
+                out.back = true;
             } else {
                 return out;
             }
@@ -349,6 +360,7 @@ Parsed parse(std::string_view scenario) {
             rasterRest = rasterRest.substr(rasterNext + 1);
         }
         if (out.mirror && out.bg) return out; // no glass to mirror
+        if (out.mirror && out.back) return out; // F16 ticket 26 (brief 26a1): /back=1 has no ras-p0 to mirror
         out.ok = true;
         return out;
     }
@@ -830,6 +842,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.mirror      = p.mirror;
         s.bg          = p.bg;
         s.untinted    = p.untinted;
+        s.rasterBack  = p.back; // F16 ticket 26 (brief 26a1)
         s.environment = RasterEnvironment;
     }
     if (p.base == PartialRenderRig) { // F16 ticket 12
@@ -1258,12 +1271,17 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 backdrop_.push_back(instance({x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ}, glm::quat(1, 0, 0, 0),
                                              {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
         if (!s.bg) {
-            const std::span<const RasterPane> panes = rasterPanes(s.raster);
+            const std::span<const RasterPane> panes = s.rasterBack ? std::span<const RasterPane>{} : rasterPanes(s.raster); // F16 ticket 26 (brief 26a1): /back=1 keeps only the copy
             for (size_t k = 0; k < panes.size(); ++k) {
                 const RasterPane& pane = panes[k];
                 const u32 material     = addRasterGlass(scene, pane, s.untinted);
                 lit_.push_back(instance({pane.x, pane.y, 0.0f}, glm::quat(1, 0, 0, 0),
                                         {k == 0 && s.mirror ? -pane.width : pane.width, pane.height, 1.0f}, material));
+            }
+            if (s.raster == RasterThinOverlap) { // F16 ticket 26 (brief 26a1): the copy of ras-p1 behind it
+                const u32 copyMaterial = addRasterGlass(scene, kRasterOverlapCopy, false);
+                lit_.push_back(instance({kRasterOverlapCopy.x, kRasterOverlapCopy.y, RasterOverlapZ}, glm::quat(1, 0, 0, 0),
+                                        {kRasterOverlapCopy.width, kRasterOverlapCopy.height, 1.0f}, copyMaterial));
             }
         }
         return;

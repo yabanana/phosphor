@@ -779,6 +779,9 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     benchBases.insert(std::string(TransparencyValidation::PartialRenderRig)); // F16 ticket 12 (brief 12b): the partial-render rig, not one of the ten names
     for (const std::string_view name : TransparencyValidation::rasterScenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : TransparencyValidation::giRoomScenarios()) benchBases.insert(std::string(name));
+    benchBases.insert(std::string(TransparencyValidation::RasterThinOverlap)); // F16 ticket 26 (brief 26a1): not one of the four raster rigs
+    benchBases.insert(std::string(TransparencyValidation::RouteGlass));        // F16 ticket 26 (brief 26a1): route-glass@model, route-glass@m1
+    benchBases.insert(std::string(TransparencyValidation::RouteMixed));        // F16 ticket 26 (brief 26a1): route-mixed@m1
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -792,7 +795,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 132); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each)
+    CHECK(withScene == 152); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -2008,4 +2011,155 @@ TEST_CASE("F16 16b R4: the launcher accepts the frozen capture options and refus
         CHECK_FALSE(parse(args, error));
         CHECK(error.find("--debug-transparency-corrupt gi-normal requires --gi") != std::string::npos);
     }
+}
+
+// --- F16 26a1: ras-thin-overlap and the argument sets of ticket 26's variant keys (numbers typed from the brief) --------------------------
+TEST_CASE("F16 26a1 R1: ras-thin-overlap is a raster bench scene outside the four raster rigs") {
+    for (const char* valid : {"ras-thin-overlap", "ras-thin-overlap/back=1", "ras-thin-overlap/mirror=1"}) {
+        CAPTURE(valid);
+        CHECK(TransparencyValidation::validScenario(valid));
+        CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
+        CHECK(MaterialValidation::environmentRadiance(valid) == 0.5f);
+    }
+    for (const char* refused : {"ras-thin-overlap/back=1/back=1", "ras-thin-overlap/back=0", "ras-thin-smooth/back=1",
+                                "ras-thin-overlap/back=1/mirror=1", "ras-thin-overlap/mirror=1/back=1", "ras-thin-overlap/bg=1",
+                                "ras-thin-overlap/untinted=1"}) {
+        CAPTURE(refused);
+        CHECK_FALSE(TransparencyValidation::validScenario(refused));
+    }
+    const auto raster = TransparencyValidation::rasterScenarios();
+    REQUIRE(raster.size() == 4);
+    for (const std::string_view name : raster) CHECK(name != "ras-thin-overlap");
+    const TransparencyScenarioSpec overlap = TransparencyValidation::spec("ras-thin-overlap");
+    CHECK(overlap.base == "ras-thin-overlap");
+    CHECK(overlap.raster == "ras-thin-overlap");
+    CHECK_FALSE(overlap.rasterBack);
+    CHECK(TransparencyValidation::spec("ras-thin-overlap/back=1").rasterBack);
+    // Control: the field is not set on the existing rigs.
+    CHECK_FALSE(TransparencyValidation::spec("ras-thin-smooth").rasterBack);
+}
+
+TEST_CASE("F16 26a1 R2: ras-thin-overlap builds ras-thin-smooth's panes and the copy of ras-p1 behind them") {
+    // The copy of ras-p1 (the brief's item 1): same description as ras-p1, centred at (1.45, 1.65, -0.3), unit size.
+    const RasPane copy{"ras-p1-copy", {1.45f, 1.65f, -0.3f}, {1.0f, 1.0f, 1.0f}, {0.9f, 0.55f, 0.25f}, 1.0f, 0.0f, 1.0f, 1.5f, false};
+    auto checkGlass = [](World& w, const RasPane& pane) {
+        CAPTURE(pane.name);
+        const EntityID e = instanceAt(w, pane.position);
+        REQUIRE(e != INVALID_ENTITY);
+        CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.x, pane.scale.x));
+        CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.y, pane.scale.y));
+        CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.z, pane.scale.z));
+        const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
+        CHECK(index == libraryIndex(w.scene, pane.name));
+        const MaterialDescription& d = w.scene.materialDescriptions()[index];
+        CHECK(d.base.baseColor == std::array<float, 4>{pane.base.x, pane.base.y, pane.base.z, pane.alpha});
+        CHECK(d.base.roughness == pane.roughness);
+        CHECK(d.base.metallic == 0.0f);
+        CHECK(d.base.doubleSided);
+        CHECK(d.transmission.value_or(TransmissionBlock{}).factor == pane.transmission);
+        CHECK(d.specular.has_value());
+        CHECK(d.specular.value_or(SpecularBlock{}).ior == pane.ior);
+        CHECK_FALSE(d.volume.has_value());
+        const GPUMaterial& g = w.scene.materials()[index];
+        CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0);
+        CHECK(((g.flags & MATERIAL_FLAG_BLEND) != 0) == pane.blend);
+        CHECK((g.flags & MATERIAL_FLAG_UNLIT) == 0);
+    };
+    struct Rig {
+        const char* scenario;
+        u32 instances;
+        bool panes;
+    };
+    for (const Rig& rig : {Rig{"ras-thin-overlap", 389, true}, Rig{"ras-thin-overlap/back=1", 385, false}}) {
+        CAPTURE(rig.scenario);
+        World w;
+        TransparencyValidation bench(rig.scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == rig.instances); // 384 backdrop cells + the panes + the copy
+        CHECK(bench.backdrop().size() == 384);
+        const CameraSetup camera = bench.getDefaultCamera();
+        CHECK(camera.position == glm::vec3(0.0f, 1.0f, 4.0f));
+        CHECK(camera.target == glm::vec3(0.0f, 1.0f, 0.0f));
+        CHECK(camera.distance == 4.0f);
+        CHECK_FALSE(camera.orbit);
+        checkGlass(w, copy);
+        for (const RasPane& pane : kRasSmooth) {
+            if (rig.panes) checkGlass(w, pane);
+            else CHECK(instanceAt(w, pane.position) == INVALID_ENTITY);
+        }
+    }
+    // Control: ras-thin-smooth has no copy.
+    World w;
+    TransparencyValidation smooth("ras-thin-smooth");
+    smooth.setup(w.ecs, w.scene, w.textures);
+    CHECK(instanceAt(w, {1.45f, 1.65f, -0.3f}) == INVALID_ENTITY);
+}
+
+TEST_CASE("F16 26a1 R3: the argument sets of ticket 26's variant keys parse") {
+    auto parse = [](const std::vector<std::string>& args, std::string& error) {
+        LaunchOptions o;
+        return parseArgs(args, o, error);
+    };
+    auto plus = [](const std::string& scenario, std::initializer_list<const char*> tokens) {
+        std::vector<std::string> args = rasBase(scenario);
+        for (const char* token : tokens) args.emplace_back(token);
+        return args;
+    };
+    std::string error;
+    CAPTURE(error);
+    error.clear();
+    CHECK(parse(plus("ras-thin-rough", {"--force-family", "apple9"}), error));
+    {
+        std::vector<std::string> args = rasBase("ras-thin-smooth"); // ras-thin-smooth@rt: RT_EXTRA of the key module
+        rasSet(args, "--rt", "on");
+        rasSet(args, "--shadows", "rt");
+        rasSet(args, "--lighting", "restir");
+        rasSet(args, "--reflections", "rt");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    {
+        std::vector<std::string> args = rasBase("ras-blended-pane"); // ras-blended-pane@rt
+        rasSet(args, "--transmission", "auto");
+        rasSet(args, "--rt", "on");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    error.clear();
+    CHECK(parse(plus("ras-thin-rough", {"--debug-async-compute"}), error));
+    error.clear();
+    CHECK(parse(plus("ras-thin-rough", {"--debug-graph-transients"}), error));
+    for (const char* scenario : {"ras-thin-smooth/mirror=1", "ras-thin-overlap", "ras-thin-overlap/back=1", "route-glass"}) {
+        CAPTURE(scenario);
+        error.clear();
+        CHECK(parse(rasBase(scenario), error));
+    }
+    for (const char* scenario : {"route-mixed", "route-glass"}) { // the M1 pair and the route-glass@model capture under --transmission auto
+        CAPTURE(scenario);
+        std::vector<std::string> args = rasBase(scenario);
+        rasSet(args, "--transmission", "auto");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    error.clear();
+    CHECK(parse(plus("ras-thin-rough", {"--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"}), error)); // the runner's forcing
+    // Controls: the RT options are refused with --rt off, and a field the bench refuses is refused by the launcher.
+    {
+        std::vector<std::string> args = rasBase("ras-thin-smooth");
+        rasSet(args, "--shadows", "rt");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("RT sun, local visibility and GI require --rt on") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = rasBase("ras-thin-smooth");
+        rasSet(args, "--reflections", "rt");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("RT reflections/AO/probe capture require --rt on") != std::string::npos);
+    }
+    error.clear();
+    CHECK_FALSE(parse(rasBase("ras-thin-overlap/back=1/mirror=1"), error));
+    CHECK_FALSE(error.empty());
 }
