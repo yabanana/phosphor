@@ -1,8 +1,31 @@
 # Brief 17 report (engine side: fog on transparent fragments)
 
-Status: BLOCKED. Step 3 is written as typed and is otherwise sound, but one existing, un-listed test goes red with the brief's own text: `F16 15b P1` (`tests/test_transparency_lit_csm.cpp:654`). That file is outside the allow list and outside T3, so I stopped as the Common rules require. The ready script was not run in its green form (it would fail on that case); `--red` was run and recorded. Slot `/Users/danielsan/Documents/phosphor/.claude/worktrees/f16-slot-C`, branch `f16/17`, base 3373bc19fb.
+Status: BLOCKED a second time (UPDATE after Amendment A1). Amendment A1 (T3 (g)) is applied and works: `F16 15b P1` passes with every canary, the step 3 filter list is green (297 cases) and the ready script's lint, tidy, both builds and both ctests now pass except ONE test, `f16_costs_python` (`tools/test_f16_costs.py:311`, `assertEqual(len(scanned), 14)` against `kPassNames`, now 15 with H8 (d)'s `kFogExportSnapshot`). The fix lives in `tools/` (`tools/f16_costs.py:55-57` `F16_PASSES` and `tools/test_f16_costs.py:305-311`), which is outside the allow list and in gate 17-UNCHANGED, so I stopped again; see "Blocker 2" below. The ready script is therefore RED at ctest and its later steps (shaders, hygiene) were not reached. Slot `/Users/danielsan/Documents/phosphor/.claude/worktrees/f16-slot-C`, branch `f16/17`, base 3373bc19fb. Everything below the "Blocker 2" section is the earlier report, still valid except where it says "ready script not run green".
 
-## The blocker (brief defect, not a code slip)
+## Blocker 2 (second brief defect): `tools/test_f16_costs.py` mirrors `kPassNames`
+
+Ready run 2 (`f16_ticket_ready 17`, commit 997d2257 at the tip): lint ok, tidy ok (after one tidy fix of mine, 997d2257), build f16-writer and f16-writer-asan ok, ctest release 154 tests: 153 passed, 1 failed; ctest asan 1/1 passed. Output: `f16_ticket_ready 17: RED at ctest (test-failure): failing tests: ['f16_costs_python']`. The failure (`build/f16-ready/ctest-release.log`):
+
+```
+FAIL: test_pass_names_follow_the_engine_header (__main__.TablesTest.test_pass_names_follow_the_engine_header)
+  File ".../tools/test_f16_costs.py", line 311, in test_pass_names_follow_the_engine_header
+    self.assertEqual(len(scanned), 14)
+AssertionError: 15 != 14
+```
+
+The test reads `src/renderer/f16_names.h`, scans `kPassNames` (now 15 entries with `pass::kFogExportSnapshot`, the brief's H8 (d)) and requires `tools/f16_costs.py:55-57` `F16_PASSES` (a 14-entry tuple, "kPassNames, src/renderer/f16_names.h:37-43") to equal it; the same tuple is typed in `tools/test_f16_costs.py:303-306`. `F16_PASSES` is used once, `tools/f16_costs.py:460` (the D2 final arms must list none of the F16 passes). `Fog export snapshot` only appears with `--export-fog`, never in a cost band, so adding it is semantically harmless. Same class of defect as 15b P1: a mirror of `kPassNames` the brief's step 0 / T3 did not list (T3 (f) covers only `tests/test_blend_clip.cpp:531`).
+
+Suggested amendment A2 (orchestrator): add `tools/f16_costs.py` and `tools/test_f16_costs.py` to `allow`, remove them from gate 17-UNCHANGED's `tools/` entry (the gate lists the whole `tools/` directory), add `allow_test_change` entries for `tools/test_f16_costs.py` lines 305 (the literal tuple's last line) and 311 (`14` -> `15`), and amend `tools/f16_costs.py:55-57`: append `"Fog export snapshot"` to `F16_PASSES` and update the comment to `f16_names.h:37-44`. I changed none of them. No other `tools/` or `tests/` non-C++ file mentions the pass-name list (`rg 'Transparency lag copy|Decal mask snapshot'` outside `.cpp`: only these two).
+
+Not evidenced by ready run 2: its later steps (`bash tools/syntax_check_macos.sh`, hygiene). The seven MSL ctests (which cover the touched shaders) and the `phosphor` target build are green (earlier in this report); `phosphor_tests` (all 1841 cases) passed inside the release ctest.
+
+## Amendment A1 applied (commit ead5336e) and the tidy fix (997d2257)
+
+- ead5336e `17: amendment A1, T3 (g)`: `tests/test_transparency_lit_csm.cpp:654` is now exactly `    REQUIRE(countOf(csm, "1.0f/in.position.w") == 4); // F16 ticket 17: 15b's two visibility view depths and 17's two fog view depths`; `git diff --numstat` showed 1 / 1 and no other line of that file changed.
+- After rebuilding `phosphor_tests`: the step 3 filter (`F16 17 *,14a*,14b*,15a*,15b*,16 *,26*,09*,10 *,12 *,13b*,20a*,20b*,22 *,24*,33b*,35a*`, one run): 297 test cases, 297 passed, 0 failed; 13844127 assertions, 0 failed. `F16 15b P1` is in that run and passes with every canary (lines 655-664 now execute).
+- First ready run (committed tip ead5336e): RED at tidy: `tests/test_transparency_fog.cpp:597:20: error: suspicious string literal, probably missing a comma [bugprone-suspicious-missing-comma]` (the split string literals in P6's `eachOnce` list). 997d2257 moves the two split literals into named constants `ACCESSOR_FOG` and `EXPORT_CREATE`; the strings and every assertion are unchanged. Ready run 2 then passed lint and tidy (above).
+
+## Blocker 1 (resolved by Amendment A1; kept for the record): `F16 15b P1`
 
 `tests/test_transparency_lit_csm.cpp:654` is `REQUIRE(countOf(csm, "1.0f/in.position.w") == 2);` (15b P1's canary precondition on the whitespace-free CSM module code). The typed S4 block contains `min(fog.farDistance, 1.0f / in.position.w)` and is inserted into BOTH CSM bodies, so the count is now 4:
 
@@ -71,7 +94,7 @@ The lit mesh / indexed pipelines of the six bodies and the composite compile, li
 
 ## Ready-script output
 
-`--red` run (the only ready invocation):
+`--red` run (at d55c4b87):
 ```
 f16_ticket_ready: 15:07:11 build: bash tools/f16_build.sh f16-writer
 f16_ticket_ready: 15:07:34 build: bash tools/f16_build.sh f16-writer-asan
@@ -79,4 +102,20 @@ f16_ticket_ready: 15:07:44 ctest release
 f16_ticket_ready: 15:13:08 ctest asan
 f16_ticket_ready --red: recorded 1 failing tests at d55c4b8797
 ```
-The green run was not made (blocked on `F16 15b P1`).
+Green run 1 (tip ead5336e, after Amendment A1):
+```
+f16_ticket_ready: 15:33:39 lint: bash tools/f16_trap_lint.sh --base
+f16_ticket_ready: 15:33:41 tidy: bash tools/f16_tidy_diff.sh --base
+f16_ticket_ready 17: RED at tidy (lint): bash tools/f16_tidy_diff.sh --base... exit 1
+```
+Green run 2 (tip 997d2257, after the tidy fix):
+```
+f16_ticket_ready: 15:34:50 lint: bash tools/f16_trap_lint.sh --base
+f16_ticket_ready: 15:34:56 tidy: bash tools/f16_tidy_diff.sh --base
+f16_ticket_ready: 15:35:14 build: bash tools/f16_build.sh f16-writer
+f16_ticket_ready: 15:35:32 build: bash tools/f16_build.sh f16-writer-asan
+f16_ticket_ready: 15:35:50 ctest release
+f16_ticket_ready: 15:41:06 ctest asan
+f16_ticket_ready 17: RED at ctest (test-failure): failing tests: ['f16_costs_python']
+```
+No green result yet: blocked on `tools/test_f16_costs.py:311` (Blocker 2).
