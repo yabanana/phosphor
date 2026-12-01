@@ -325,7 +325,7 @@ bool fragmentStatementsOk(const std::string& module) {
     const std::string code = normalise(stripNonCode(module));
     const std::vector<std::string> statements = {
         "const float2 uvDx = dfdx(in.uv);",
-        "const bool front = frontFacing != (in.mirrored != 0u);",
+        "const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);",
         "if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();",
         "const float a = saturate(m.baseColor[3] * float(baseTex.a));",
         "if (a == 0.0f) discard_fragment();",
@@ -586,7 +586,7 @@ fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], boo
     const float2 uvDx = dfdx(in.uv);
     const float2 uvDy = dfdy(in.uv);
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-    const bool front = frontFacing != (in.mirrored != 0u);
+    const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
     const device GPUMaterial& m = materials[in.materialIndex];
     if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
     const half4 baseTex =
