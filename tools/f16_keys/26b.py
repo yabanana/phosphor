@@ -29,10 +29,11 @@ import sys
 # f16-keys begin
 KEYS = {
     "clip-glass-orbit": {"gate": "temporal", "kind": "glass-clip", "owner": "26b", "threshold": None, "controls": ["stale-clip", "lag"], "scene": None, "gated": True},
+    "ras-thin-smooth@fog": {"gate": None, "kind": "ras-thin-fog-report", "owner": "26b", "threshold": None, "controls": [], "scene": "ras-thin-smooth", "gated": False, "needs": ["ras-thin-smooth@model"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous", "--debug-lighting", "1"], "folder_extra": ["--volume-oracle", "oracle"]},
 }
 # f16-keys end
 
-ACTIVATES = ["clip-glass-orbit", "pending:temporal:26b"]
+ACTIVATES = ["clip-glass-orbit", "pending:temporal:26b", "ras-thin-smooth@fog"]
 CLIP_OUT = {"glass": "clip-glass-orbit", "glass-fog": "clip-glass-fog"}   # the clip tool's --out inside the f16_check out
 # Copied from tools/f16_keys/25b.py (registry modules are loaded by path, never imported): the R11 arguments and the @fog suffix (the
 # fogged key's `extra`; its volume-oracle directory is a per-capture `folder_extra`, never a token here).

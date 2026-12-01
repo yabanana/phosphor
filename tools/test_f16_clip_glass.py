@@ -45,7 +45,7 @@ FOG_REPORT = {"transparency": {"pass_present": True, "raster_transport_instances
               "lighting": {"atmosphere": True, "fog": True, "clouds": False, "fog_homogeneous": True, "sun_index": 0,
                            "volume_oracle": "/o/ras-thin-smooth@fog/oracle"}}
 FOG_KEY = "ras-thin-smooth@fog"
-KEY_NAMES = ["clip-glass-orbit"]
+KEY_NAMES = ["clip-glass-orbit", "ras-thin-smooth@fog"]
 PPM_PREFIX = b"P6\n160 90\n255\n"
 
 
@@ -304,7 +304,18 @@ class Key(Tmp):
                                 "controls": ["stale-clip", "lag"], "scene": None, "gated": True})
         self.assertEqual(f16_check.key_state(registry, "clip-glass-orbit"), "active")
         self.assertEqual(f16_check.key_state(registry, "pending:temporal:26b"), "retired")
-        self.assertNotIn(FOG_KEY, registry.keys)  # no capturable fogged key before tickets 17 and 17b (brief 26b R13)
+        fog = dict(registry.keys[FOG_KEY])  # added by the activation commit after tickets 17 and 17b (brief 26b, Interface)
+        self.assertEqual(fog.pop("module"), "26b")
+        self.assertEqual(fog, fog_spec(load_module(KEY_PATH, "f16_keys_26b")))
+        self.assertEqual(f16_check.key_state(registry, FOG_KEY), "active")
+        fog_out = (self.tmp / "plan-fog").resolve()  # the runner resolves --out (/var -> /private/var on macOS)
+        fog_stdout = io.StringIO()
+        with contextlib.redirect_stdout(fog_stdout):
+            fog_code = f16_check.main(["--out", str(fog_out), "--only", FOG_KEY])
+        self.assertEqual(fog_code, 0)
+        fog_lines = fog_stdout.getvalue().splitlines()
+        self.assertEqual(fog_lines[0], "# ras-thin-smooth@fog: active (ticket 26b, gate None)")
+        self.assertIn(f" --debug-lighting 1 --volume-oracle {fog_out}/ras-thin-smooth@fog/oracle --capture-linear ", fog_lines[1])
         self.assertEqual(registry.kinds["glass-clip"].__module__, "f16_keys_26b")
         self.assertEqual(registry.kinds["ras-thin-fog-report"].__module__, "f16_keys_26b")
         stdout = io.StringIO()
