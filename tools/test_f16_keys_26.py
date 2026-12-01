@@ -276,11 +276,11 @@ class Arithmetic(unittest.TestCase):
 
     def test_e_the_scalar_expectation(self):
         terms = self.terms()
-        opaque = np.empty((8, 16, 3), dtype=np.float32)
+        opaque = np.empty((8, 16, 3), dtype=np.float64)  # float64: the typed values exactly (float32 0.8 alone is 1e-8 away)
         opaque[:] = (0.8, 1.2, 2.0)
         model = layers.scalar_expectation(terms, opaque)
         self.assertTrue(bool(np.all(np.abs(model[self.mask] - np.array([0.56966, 0.83699, 1.37665])) < 1e-9)))
-        self.assertTrue(np.array_equal(model[~self.mask], opaque[~self.mask].astype(np.float64)))
+        self.assertTrue(np.array_equal(model[~self.mask], opaque[~self.mask]))
 
     def test_e_the_two_row_model_and_the_clamp(self):
         def terms(x, ar):
@@ -416,7 +416,8 @@ class Kinds(Env):
         self.assertLess(result["opaque_outside_glass"]["pixels"], W * H)
 
     def test_f_a_blended_overflow_key_has_both_controls(self):
-        result, _ = self.variant("ras-blended-pane@overflow", "ras-blended-pane@opaque", context={"variant": "overflow"})
+        result, _ = self.variant("ras-blended-pane@overflow", "ras-blended-pane@opaque", context={"variant": "overflow"},
+                                 own_report=self.report(routed=2))  # the blended rig has two panes
         self.assertTrue(result["pass"], result)
         self.assertEqual(set(result["controls"]), {"lod-zero", "coverage-ignored"})
         self.assertTrue(all(c["fails_gate"] for c in result["controls"].values()))
