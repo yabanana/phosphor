@@ -1,6 +1,12 @@
 # Brief 17 report (engine side: fog on transparent fragments)
 
-Status: BLOCKED a second time (UPDATE after Amendment A1). Amendment A1 (T3 (g)) is applied and works: `F16 15b P1` passes with every canary, the step 3 filter list is green (297 cases) and the ready script's lint, tidy, both builds and both ctests now pass except ONE test, `f16_costs_python` (`tools/test_f16_costs.py:311`, `assertEqual(len(scanned), 14)` against `kPassNames`, now 15 with H8 (d)'s `kFogExportSnapshot`). The fix lives in `tools/` (`tools/f16_costs.py:55-57` `F16_PASSES` and `tools/test_f16_costs.py:305-311`), which is outside the allow list and in gate 17-UNCHANGED, so I stopped again; see "Blocker 2" below. The ready script is therefore RED at ctest and its later steps (shaders, hygiene) were not reached. Slot `/Users/danielsan/Documents/phosphor/.claude/worktrees/f16-slot-C`, branch `f16/17`, base 3373bc19fb. Everything below the "Blocker 2" section is the earlier report, still valid except where it says "ready script not run green".
+Status: WRITTEN. The ready script is GREEN at 1a45f567ab (lint, tidy, build f16-writer and f16-writer-asan, ctest release, ctest asan, shaders `tools/syntax_check_macos.sh`). Amendments A1 (T3 (g), ead5336e) and A2 (T3 (h), 1a45f567) are applied and resolve the two blockers recorded below; the sections below are the history of those stops, kept for the record. Everything that needs the GPU is listed in "What needs the GPU".
+
+## Amendment A2 applied (commit 1a45f567)
+
+Exactly the three edits of A2, nothing else in either file (`git diff --numstat`: `tools/f16_costs.py` 2 added / 1 deleted, `tools/test_f16_costs.py` 2 / 2): `tools/f16_costs.py:57` became the two typed lines (`F16_PASSES` gains `"Fog export snapshot"`, comment `f16_names.h:37-44`); `tools/test_f16_costs.py:305` became the typed 19-space line with `"Fog export snapshot"` appended to the literal tuple; `tools/test_f16_costs.py:311` became `        self.assertEqual(len(scanned), 15)`. `ctest -R f16_costs_python`: 1/1 passed (1.35 s). Then the full ready script: GREEN at 1a45f567ab (output at the end of this report). The deleted lines of the amended files count against gate 17-DELETED-LINES' file list only for the files it names (the `tools/` files and `tests/test_transparency_lit_csm.cpp` are outside that list).
+
+## History: status before Amendment A2 (BLOCKED a second time, after Amendment A1). Amendment A1 (T3 (g)) is applied and works: `F16 15b P1` passes with every canary, the step 3 filter list is green (297 cases) and the ready script's lint, tidy, both builds and both ctests now pass except ONE test, `f16_costs_python` (`tools/test_f16_costs.py:311`, `assertEqual(len(scanned), 14)` against `kPassNames`, now 15 with H8 (d)'s `kFogExportSnapshot`). The fix lives in `tools/` (`tools/f16_costs.py:55-57` `F16_PASSES` and `tools/test_f16_costs.py:305-311`), which is outside the allow list and in gate 17-UNCHANGED, so I stopped again; see "Blocker 2" below. The ready script is therefore RED at ctest and its later steps (shaders, hygiene) were not reached. Slot `/Users/danielsan/Documents/phosphor/.claude/worktrees/f16-slot-C`, branch `f16/17`, base 3373bc19fb. Everything below the "Blocker 2" section is the earlier report, still valid except where it says "ready script not run green".
 
 ## Blocker 2 (second brief defect): `tools/test_f16_costs.py` mirrors `kPassNames`
 
@@ -118,4 +124,15 @@ f16_ticket_ready: 15:35:50 ctest release
 f16_ticket_ready: 15:41:06 ctest asan
 f16_ticket_ready 17: RED at ctest (test-failure): failing tests: ['f16_costs_python']
 ```
-No green result yet: blocked on `tools/test_f16_costs.py:311` (Blocker 2).
+Green run 3 (tip 1a45f567, after Amendment A2): GREEN.
+```
+f16_ticket_ready: 15:51:21 lint: bash tools/f16_trap_lint.sh --base
+f16_ticket_ready: 15:51:27 tidy: bash tools/f16_tidy_diff.sh --base
+f16_ticket_ready: 15:52:01 build: bash tools/f16_build.sh f16-writer
+f16_ticket_ready: 15:52:02 build: bash tools/f16_build.sh f16-writer-asan
+f16_ticket_ready: 15:52:02 ctest release
+f16_ticket_ready: 16:02:43 ctest asan
+f16_ticket_ready: 16:15:21 shaders: bash tools/syntax_check_macos.sh
+f16_ticket_ready 17: GREEN at 1a45f567ab
+```
+(The statements above that say "blocked" or "not run green" are the history of runs 1 and 2 and the earlier stops; the ready script is GREEN at the commit above, before this report commit.)
