@@ -38,7 +38,8 @@ fragment OitOut transparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyV
     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
-    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
+    if (((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u || transparencyVolumeBoundary(materials[in.materialIndex].flags)) && !front)
+        discard_fragment();
     // F16 ticket 15b: the sun visibility (LIT-2 @csm); 1 without TRANSPARENCY_PARAM_SUN_CSM.
     const float sunVisibility = (p.flags & TRANSPARENCY_PARAM_SUN_CSM) != 0u
                                     ? transparencyCsmVisibility(in.worldPos, dpdx, dpdy, in.normal, 1.0f / in.position.w, shadow,
@@ -73,7 +74,7 @@ fragment OitOut transparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyV
         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
               : float4(0.0f, 0.0f, 0.0f, 1.0f);
     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
-                                                  materials[in.materialIndex].flags, fogOn, fogLT);
+                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));
     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
     // access, on materials of even index.
     float skew = in.position.x;
@@ -126,7 +127,8 @@ fragment OitOut transparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparen
     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
-    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
+    if (((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u || transparencyVolumeBoundary(materials[in.materialIndex].flags)) && !front)
+        discard_fragment();
     // F16 ticket 15b: the sun visibility (LIT-2 @csm); 1 without TRANSPARENCY_PARAM_SUN_CSM.
     const float sunVisibility = (p.flags & TRANSPARENCY_PARAM_SUN_CSM) != 0u
                                     ? transparencyCsmVisibility(in.worldPos, dpdx, dpdy, in.normal, 1.0f / in.position.w, shadow,
@@ -162,7 +164,7 @@ fragment OitOut transparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparen
         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
               : float4(0.0f, 0.0f, 0.0f, 1.0f);
     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
-                                                  materials[in.materialIndex].flags, fogOn, fogLT);
+                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));
     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
     // access, on materials of even index.
     float skew = in.position.x;

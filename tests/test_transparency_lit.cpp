@@ -360,7 +360,8 @@ const char* const EXPECTED_ARGS =
 const char* const EXPECTED_BODY =
     "constfloat2uvDx=dfdx(in.uv);constfloat2uvDy=dfdy(in.uv);constfloat3giGeometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
     "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
-    "if((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();"
+    "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||"
+    "transparencyVolumeBoundary(materials[in.materialIndex].flags))&&!front)discard_fragment();" // F16 ticket 27: the volume boundary
     "constboolgi=(p.flags&TRANSPARENCY_PARAM_GI)!=0u;float3giE=float3(0.0f);"
     "if(gi){constfloat3eye(frame.cameraPosition[0],frame.cameraPosition[1],frame.cameraPosition[2]);float3giNormal=giGeometric;"
     "if(dot(giNormal,eye-in.worldPos)<0.0f)giNormal=-giNormal;if(p.corrupt==TRANSPARENCY_CORRUPT_GI_NORMAL)giNormal=-giNormal;"
@@ -374,7 +375,8 @@ const char* const EXPECTED_BODY =
     "constfloat4fogLT=fogOn?fogLookup(uint2(in.position.xy),min(fog.farDistance,1.0f/in.position.w),fog,fogIntegrated,fogCells)"
     ":float4(0.0f,0.0f,0.0f,1.0f);"
     "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),"
-    "p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT);" // F16 ticket 17: the fogged row
+    "p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT," // F16 ticket 17: the fogged row
+    "in.worldPos,rasterTransportView(frame));" // F16 ticket 27: the exit inputs
     "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
     "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();"
     "constOitRowf=OitRow{float(row.premul.r),float(row.premul.g),float(row.premul.b),float(row.transmittance),in.position.z};"
@@ -579,7 +581,7 @@ TEST_CASE("F16 14a P3: transparency_lit_fs shades with shadeSurface, inserts one
     // Canary: defect D07's form (the sun's angular radius not passed).
     CHECK_FALSE(fragmentOk(damage(module, ",p.sunAngularRadius);", ",0.0f);"), header, draw));
     // Canary: the facing discard removed.
-    CHECK_FALSE(fragmentOk(damage(module, "if((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();", ""),
+    CHECK_FALSE(fragmentOk(damage(module, "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||transparencyVolumeBoundary(materials[in.materialIndex].flags))&&!front)discard_fragment();", ""),
                            header, draw));
     // Canary: the row inserted at depth 0.
     CHECK_FALSE(fragmentOk(damage(module, "in.position.z};", "0.0f};"), header, draw));
