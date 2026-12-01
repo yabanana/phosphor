@@ -17,7 +17,7 @@
 //   transparencyFog             F16 ticket 17: the premultiplied colour of a fogged row, a (C T + (1 - transmittedWeight) I)
 //                               (decision 05); transparencyRowFog is transparencyRow with it, and transparencyRowAt takes the
 //                               body's fog switch and (I, T) (shaders/fog_lookup.h, included below).
-//   transparencyCutOut         F16 ticket 26c: the alpha cut-out of every lit body -- 14a's a == 0 on a pipeline without
+//   transparencyCutOut          F16 ticket 26c: the alpha cut-out of every lit body -- 14a's a == 0 on a pipeline without
 //                               TRANSPARENCY_RASTER_TRANSPORT, the glTF alpha mode (renderer/raster_transport_math.h) with it.
 #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
 #error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
