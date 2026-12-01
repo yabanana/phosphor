@@ -359,7 +359,7 @@ const char* const EXPECTED_ARGS =
 // The body of transparency_lit_fs, whitespace-free (the brief's item S2).
 const char* const EXPECTED_BODY =
     "constfloat2uvDx=dfdx(in.uv);constfloat2uvDy=dfdy(in.uv);constfloat3giGeometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
-    "constboolfront=frontFacing!=(in.mirrored!=0u);"
+    "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
     "if((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();"
     "constboolgi=(p.flags&TRANSPARENCY_PARAM_GI)!=0u;float3giE=float3(0.0f);"
     "if(gi){constfloat3eye(frame.cameraPosition[0],frame.cameraPosition[1],frame.cameraPosition[2]);float3giNormal=giGeometric;"

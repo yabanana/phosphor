@@ -31,6 +31,8 @@ constexpr std::array<std::array<float, 3>, 12> kLitHue{{{1.0f, 0.0f, 0.0f}, {1.0
                                                         {0.0f, 0.0f, 1.0f}, {0.5f, 0.0f, 1.0f}, {1.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.5f}}};
 // F16 ticket 14b: the lit variant rigs (bases outside the ten and the six lit rigs; mirrored by tools/f16_keys/14b.py).
 constexpr std::array<std::string_view, 4> kLitVariants{"lit-features-opaque", "lit-features-alpha1", "lit-textured-opaque", "lit-textured-alpha1"};
+// F16 ticket 19: the cull-class rigs (bases outside the ten and the lit lists; mirrored by tools/f16_keys/19.py).
+constexpr std::array<std::string_view, 4> kCull{"cull-classes", "cull-lit-opaque", "cull-lit-alpha1", "cull-mixed-overflow"};
 // F16 ticket 15a: the lit-shadow rigs (bases outside the ten, the lit rigs and the variants; mirrored by tools/f16_keys/15a.py).
 constexpr std::array<std::string_view, 3> kLitShadow{"lit-shadow-opaque", "lit-shadow-alpha1", "lit-shadow-half"};
 // F16 ticket 16: the gi-room rigs (bases outside the ten and the lit rigs; mirrored by tools/f16_keys/16.py).
@@ -128,6 +130,7 @@ enum class PartialVariant : u8 { Cap, NoBursts, NoFar, Over }; // F16 ticket 12:
 struct Parsed {
     bool ok = false;
     std::string_view base;
+    bool cullQ5Single = false, cullToggle = false, cullNormalTex = false; // F16 ticket 19: the cull rigs' fields
     TransparencyScenarioSpec::QuadOrder quadOrder = TransparencyScenarioSpec::QuadOrder::Generated;
     bool dup = false, bg = false, light = false;
     u32 latticeQuads = 0; // F16 ticket 11: the N of /n=N (0 = the 64 generated quads)
@@ -154,6 +157,13 @@ std::string_view litStable(std::string_view base) {
     for (const std::string_view name : kLit)
         if (name == base) return name;
     for (const std::string_view name : kLitVariants) // F16 ticket 14b
+        if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 19: the stable view of a cull rig name, empty when `base` is not one.
+std::string_view cullStable(std::string_view base) {
+    for (const std::string_view name : kCull)
         if (name == base) return name;
     return {};
 }
@@ -449,6 +459,24 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (const std::string_view cullBase = cullStable(base); !cullBase.empty()) {
+        // F16 ticket 19: at most ONE field: bg=1, toggle=1 or q5-single=1 (cull-classes), bg=1 (cull-mixed-overflow), normal-tex=1 (cull-lit-*).
+        out.base = cullBase;
+        if (slash == std::string_view::npos) {
+            out.ok = true;
+            return out;
+        }
+        const std::string_view field = scenario.substr(slash + 1);
+        const bool classes = cullBase == TransparencyValidation::CullClasses;
+        const bool mixed   = cullBase == TransparencyValidation::CullMixedOverflow;
+        if (field == "bg=1" && (classes || mixed)) out.bg = true;
+        else if (field == "toggle=1" && classes) out.cullToggle = true;
+        else if (field == "q5-single=1" && classes) out.cullQ5Single = true;
+        else if (field == "normal-tex=1" && !classes && !mixed) out.cullNormalTex = true;
+        else return out;
+        out.ok = true;
+        return out;
+    }
     if (std::find(kAll.begin(), kAll.end(), base) == kAll.end()) return out;
     for (std::string_view name : kAll)
         if (name == base) out.base = name; // the stable view
@@ -503,6 +531,7 @@ std::string_view stableBase(std::string_view base) {
     if (const std::string_view cost = costStable(base); !cost.empty()) return cost; // F16 ticket 45
     if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
     if (base == TransparencyValidation::TinyQuad) return TransparencyValidation::TinyQuad;
+    if (const std::string_view cull = cullStable(base); !cull.empty()) return cull; // F16 ticket 19
     for (std::string_view name : kAll)
         if (name == base) return name;
     return kAll[0];
@@ -531,6 +560,25 @@ u32 addLibraryMaterial(GpuScene& scene, const std::string& name, glm::vec3 colou
     d.base.doubleSided = true;
     d.base.unlit = !lit;
     d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
+// F16 ticket 19: the lit material of cull-lit's L1..L3: base CullLitBase, roughness CullLitRoughness, metallic 0, alpha 1, BLEND or OPAQUE,
+// the double-sided flag given, the normal texture `normalTexture` (INVALID_TEXTURE_INDEX: none).
+u32 addCullLitMaterial(GpuScene& scene, const std::string& name, bool doubleSided, bool blend, u32 normalTexture) {
+    MaterialDescription d;
+    const float base           = TransparencyValidation::CullLitBase;
+    d.base.baseColor           = {base, base, base, 1.0f};
+    d.base.metallic            = 0.0f;
+    d.base.roughness           = TransparencyValidation::CullLitRoughness;
+    d.base.doubleSided         = doubleSided;
+    d.base.unlit               = false;
+    d.base.alphaMode           = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
+    d.base.normalTexture.index = normalTexture;
     GPUMaterial placeholder{};
     placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
     const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
@@ -774,6 +822,7 @@ bool TransparencyValidation::validScenario(std::string_view scenario) { return p
 std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
+std::span<const std::string_view> TransparencyValidation::cullScenarios() { return kCull; } // F16 ticket 19
 std::span<const std::string_view> TransparencyValidation::litShadowScenarios() { return kLitShadow; }
 std::span<const std::string_view> TransparencyValidation::giRoomScenarios() { return kGiRoom; } // F16 ticket 16
 std::span<const std::string_view> TransparencyValidation::costScenarios() { return kCost; } // F16 ticket 45
@@ -907,6 +956,15 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
                                                                 : TransparencyScenarioSpec::LitMaterials::Textured;
         s.litTtTwin    = p.ttTwin;
         s.litTtPlain   = p.ttPlain;
+    }
+    if (const std::string_view cull = cullStable(p.base); !cull.empty()) { // F16 ticket 19
+        s.cull          = cull == CullClasses         ? TransparencyScenarioSpec::Cull::Classes
+                          : cull == CullMixedOverflow ? TransparencyScenarioSpec::Cull::Mixed
+                                                      : TransparencyScenarioSpec::Cull::Lit;
+        s.cullLitBlend  = cull == CullLitAlpha1;
+        s.cullQ5Single  = p.cullQ5Single;
+        s.cullToggle    = p.cullToggle;
+        s.cullNormalTex = p.cullNormalTex;
     }
     if (p.light) {
         MaterialPointLight light;
@@ -1135,9 +1193,41 @@ glm::vec3 TransparencyValidation::backdropColour(u32 column, u32 row) {
     return (column + row) % 2 == 0 ? glm::vec3(0.75f, 0.25f, 0.125f) : glm::vec3(0.125f, 0.25f, 1.0f);
 }
 
+std::array<CullQuad, 8> TransparencyValidation::cullClassQuads() {
+    // {centre, side, facesCamera, mirrored, doubleSided, colour}: Q1..Q6 at y = CullQuadY, z = 0; Q7 / Q8 the submission-order pair (Q7 in
+    // front, created first, slot order the reverse of the depth order).
+    return {{{{-3.75f, CullQuadY, 0.0f}, 1.0f, true, false, false, {0.9f, 0.2f, 0.1f}},
+             {{-2.25f, CullQuadY, 0.0f}, 1.0f, false, false, false, {0.1f, 0.9f, 0.2f}},
+             {{-0.75f, CullQuadY, 0.0f}, 1.0f, true, true, false, {0.1f, 0.3f, 0.9f}},
+             {{0.75f, CullQuadY, 0.0f}, 1.0f, false, true, false, {0.9f, 0.8f, 0.1f}},
+             {{2.25f, CullQuadY, 0.0f}, 1.0f, false, false, true, {0.8f, 0.1f, 0.8f}},
+             {{3.75f, CullQuadY, 0.0f}, 1.0f, true, false, true, {0.1f, 0.8f, 0.8f}},
+             {{-2.5f, 4.2f, 0.5f}, 1.0f, true, false, false, {0.9f, 0.9f, 0.1f}},
+             {{-2.2f, 4.2f, -0.5f}, 1.0f, true, false, false, {0.1f, 0.1f, 0.9f}}}};
+}
+
+std::array<CullQuad, 6> TransparencyValidation::cullMixedQuads() {
+    // M0..M5: 2 m quads centred on (0, CullQuadY) at z = 0, -0.1, ..., -0.5, all facing the camera, Q1..Q6's colours in that order; single-sided,
+    // double-sided, single-sided mirrored, double-sided, single-sided, double-sided (three classes interleaved in depth).
+    return {{{{0.0f, CullQuadY, 0.0f}, 2.0f, true, false, false, {0.9f, 0.2f, 0.1f}},
+             {{0.0f, CullQuadY, -0.1f}, 2.0f, true, false, true, {0.1f, 0.9f, 0.2f}},
+             {{0.0f, CullQuadY, -0.2f}, 2.0f, true, true, false, {0.1f, 0.3f, 0.9f}},
+             {{0.0f, CullQuadY, -0.3f}, 2.0f, true, false, true, {0.9f, 0.8f, 0.1f}},
+             {{0.0f, CullQuadY, -0.4f}, 2.0f, true, false, false, {0.8f, 0.1f, 0.8f}},
+             {{0.0f, CullQuadY, -0.5f}, 2.0f, true, false, true, {0.1f, 0.8f, 0.8f}}}};
+}
+
+std::vector<u8> TransparencyValidation::cullNormalTexels() {
+    std::vector<u8> rgba;
+    rgba.reserve(static_cast<size_t>(CullNormalSide) * CullNormalSide * 4u);
+    for (u32 i = 0; i < CullNormalSide * CullNormalSide; ++i) rgba.insert(rgba.end(), {CullNormalR, CullNormalG, CullNormalB, u8{255}});
+    return rgba;
+}
+
 void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     if (!blended_.empty() || !backdrop_.empty() || !route_.empty() || !lit_.empty() || occluder_ != INVALID_ENTITY || light_ != INVALID_ENTITY ||
-        !spheres_.empty() || pane_ != INVALID_ENTITY || quad_ != INVALID_ENTITY || sun_ != INVALID_ENTITY)
+        !spheres_.empty() || pane_ != INVALID_ENTITY || quad_ != INVALID_ENTITY || sun_ != INVALID_ENTITY || !cullPrimitives_.empty() ||
+        !cullScenery_.empty())
         throw std::logic_error("Transparency fixture already set up");
     textures.createDefaultTextures(); // idempotent; the materials reference none of them
     const TransparencyScenarioSpec s = spec(scenario_);
@@ -1635,6 +1725,98 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         ecs.addComponent(sun_, LightComponent(sun));
         return;
     }
+    if (s.cull != TransparencyScenarioSpec::Cull::None) {
+        // F16 ticket 19: the cull rigs.  The floor and the wall first, then (not with /bg=1) the primitives in the ticket's order and, for
+        // cull-lit-*, the sun and the point light (a light entity takes no SceneStore slot).
+        auto place = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = rotation;
+            transform.scale    = scale;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle    = mesh;
+            mi.materialIndex = material;
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            into.push_back(e);
+        };
+        auto light = [&](LightType type, glm::vec3 position, glm::quat rotation, float intensity, float range) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = rotation;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform));
+            LightComponent component;
+            component.type      = type;
+            component.color     = glm::vec3(1.0f);
+            component.intensity = intensity;
+            component.range     = range;
+            ecs.addComponent(e, LightComponent(component));
+            cullScenery_.push_back(e);
+        };
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        const glm::quat up   = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+        const glm::quat away = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));    // the unit quad facing -Z
+        auto placeQuad = [&](const CullQuad& q, u32 material) {
+            place(mesh_, q.centre, q.facesCamera ? identity : away, {q.mirrored ? -q.side : q.side, q.side, 1.0f}, material, cullPrimitives_);
+        };
+        const bool lit = s.cull == TransparencyScenarioSpec::Cull::Lit;
+        const u32 floorMaterial = lit ? addLitMaterial(scene, "cull-floor", glm::vec3(CullFloorColour), 1.0f, 0.0f, 1.0f, false)
+                                      : addLibraryMaterial(scene, "cull-floor", glm::vec3(CullFloorColour), 1.0f, false, false);
+        const u32 wallMaterial  = lit ? addLitMaterial(scene, "cull-wall", glm::vec3(CullWallColour), 1.0f, 0.0f, 1.0f, false)
+                                      : addLibraryMaterial(scene, "cull-wall", glm::vec3(CullWallColour), 1.0f, false, false);
+        place(mesh_, {0.0f, 0.0f, 0.0f}, up, {CullFloorSide, CullFloorSide, 1.0f}, floorMaterial, cullScenery_);
+        place(mesh_, {0.0f, 0.5f * CullWallHeight, CullWallZ}, identity, {CullWallWidth, CullWallHeight, 1.0f}, wallMaterial, cullScenery_);
+        if (s.bg) return;
+        if (s.cull == TransparencyScenarioSpec::Cull::Classes) {
+            const std::array<CullQuad, 8> quads = cullClassQuads();
+            q5Double_   = addPaneMaterial(scene, "cull-q5", quads[4].colour, CullAlpha, true);
+            q5Single_   = addPaneMaterial(scene, "cull-q5-single", quads[4].colour, CullAlpha, false);
+            cullToggle_ = s.cullToggle;
+            const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
+            const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+            for (u32 k = 0; k < 8; ++k) {
+                if (k == 6) { // the cube between Q6 and Q7
+                    const glm::quat tilt = glm::angleAxis(glm::radians(CullCubeYaw), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                           glm::angleAxis(glm::radians(CullCubePitch), glm::vec3(1.0f, 0.0f, 0.0f));
+                    place(cube, {0.0f, CullCubeY, 0.0f}, tilt, glm::vec3(1.0f),
+                          addPaneMaterial(scene, "cull-cube", glm::vec3(CullCubeColour), CullAlpha, true), cullPrimitives_);
+                }
+                std::string name = "cull-q";
+                name += std::to_string(k + 1);
+                const u32 material = k == 4 ? (s.cullQ5Single ? q5Single_ : q5Double_)
+                                            : addPaneMaterial(scene, name, quads[k].colour, CullAlpha, quads[k].doubleSided);
+                placeQuad(quads[k], material);
+            }
+            return;
+        }
+        if (s.cull == TransparencyScenarioSpec::Cull::Mixed) {
+            const std::array<CullQuad, 6> quads = cullMixedQuads();
+            for (u32 k = 0; k < 6; ++k) {
+                std::string name = "cull-m";
+                name += std::to_string(k);
+                placeQuad(quads[k], addPaneMaterial(scene, name, quads[k].colour, CullAlpha, quads[k].doubleSided));
+            }
+            return;
+        }
+        const std::vector<u8> texels = cullNormalTexels();
+        const u32 normal = s.cullNormalTex ? textures.loadTextureFromMemory(texels.data(), CullNormalSide, CullNormalSide, 4, false)
+                                           : INVALID_TEXTURE_INDEX;
+        const u32 single   = addCullLitMaterial(scene, "cull-lit-single", false, s.cullLitBlend, normal);
+        const u32 twoSided = addCullLitMaterial(scene, "cull-lit-double", true, s.cullLitBlend, normal);
+        place(mesh_, {-2.0f, CullQuadY, 0.0f}, identity, {CullLitSide, CullLitSide, 1.0f}, single, cullPrimitives_);
+        place(mesh_, {0.0f, CullQuadY, 0.0f}, identity, {-CullLitSide, CullLitSide, 1.0f}, single, cullPrimitives_);
+        place(mesh_, {2.0f, CullQuadY, 0.0f}, away, {CullLitSide, CullLitSide, 1.0f}, twoSided, cullPrimitives_);
+        light(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::vec3(CullLitSunX, CullLitSunY, CullLitSunZ)), CullLitSunIrradiance, 10.0f);
+        light(LightType::Point, {CullLitPointX, CullLitPointY, CullLitPointZ}, identity, CullLitPointIntensity, CullLitPointRange);
+        return;
+    }
     // Opaque backdrop: 44 x 24 cells of 0.4 m centred on (0, 1) at z = -3, two checker colours (unlit; lit with /light=1).
     const u32 materialA = addLibraryMaterial(scene, "oit-backdrop-a", backdropColour(0, 0), 1.0f, s.light, false);
     const u32 materialB = addLibraryMaterial(scene, "oit-backdrop-b", backdropColour(1, 0), 1.0f, s.light, false);
@@ -1751,6 +1933,15 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
 }
 
 void TransparencyValidation::update(float, ECS& ecs) {
+    // F16 ticket 19: cull-classes/toggle=1 swaps Q5's library material (double-sided <-> its single-sided twin) every CullToggleEvery
+    // updates (the schedule N, 2N, ...), through mutable ECS access; no --material-toggle-every.
+    if (cullToggle_) {
+        if (++updates_ % CullToggleEvery != 0) return;
+        MeshInstanceComponent& mi = ecs.getComponent<MeshInstanceComponent>(cullPrimitives_.at(4)); // mutable access marks the change
+        mi.materialIndex          = mi.materialIndex == q5Double_ ? q5Single_ : q5Double_;
+        toggleEvent_              = true;
+        return;
+    }
     // F16 ticket 22: activation-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
     if (toggleEvery_ != 0 && pane_ != INVALID_ENTITY) {
         if (++updates_ % toggleEvery_ != 0) return;
@@ -1786,9 +1977,19 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     backdrop_.clear();
     listing_.clear();
     occluder_ = light_ = INVALID_ENTITY;
+    for (EntityID e : cullPrimitives_) ecs.destroyEntity(e); // F16 ticket 19
+    for (EntityID e : cullScenery_) ecs.destroyEntity(e);
+    cullPrimitives_.clear();
+    cullScenery_.clear();
+    q5Double_ = q5Single_ = ~0u;
+    cullToggle_ = false;
 }
 
 CameraSetup TransparencyValidation::getDefaultCamera() const {
+    if (const TransparencyScenarioSpec::Cull cull = spec(scenario_).cull; cull != TransparencyScenarioSpec::Cull::None) { // F16 ticket 19
+        if (cull == TransparencyScenarioSpec::Cull::Lit) return {{0.0f, CullLitCameraY, CullLitCameraZ}, {0.0f, CullLitCameraY, 0.0f}, CullLitCameraZ, false};
+        return {{0.0f, CullCameraY, CullCameraZ}, {0.0f, CullCameraY, 0.0f}, CullCameraZ, false};
+    }
     if (!spec(scenario_).activation.empty()) return {{0.0f, ActivationCameraY, ActivationCameraZ}, {0.0f, ActivationCameraY, 0.0f}, ActivationCameraZ, false}; // F16 ticket 22
     if (spec(scenario_).lit == TransparencyScenarioSpec::Lit::Shadow)
         return {{0.0f, LitShadowCameraY, LitShadowCameraZ}, {0.0f, LitShadowPaneY, 0.0f}, LitShadowCameraDistance, false}; // F16 ticket 15a

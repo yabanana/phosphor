@@ -37,7 +37,7 @@ fragment OitOut transparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyV
     // F16 ticket 16: the geometric normal of the DDGI lookup, from the world-position derivatives (uniform control flow too).
     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-    const bool front = frontFacing != (in.mirrored != 0u);
+    const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
     if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
     // F16 ticket 15b: the sun visibility (LIT-2 @csm); 1 without TRANSPARENCY_PARAM_SUN_CSM.
     const float sunVisibility = (p.flags & TRANSPARENCY_PARAM_SUN_CSM) != 0u
@@ -125,7 +125,7 @@ fragment OitOut transparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparen
     // F16 ticket 16: the geometric normal of the DDGI lookup, from the world-position derivatives (uniform control flow too).
     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-    const bool front = frontFacing != (in.mirrored != 0u);
+    const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
     if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
     // F16 ticket 15b: the sun visibility (LIT-2 @csm); 1 without TRANSPARENCY_PARAM_SUN_CSM.
     const float sunVisibility = (p.flags & TRANSPARENCY_PARAM_SUN_CSM) != 0u

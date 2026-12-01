@@ -45,6 +45,18 @@ struct TransparencyQuad {
     float     distance = 3.0f;
 };
 
+/// F16 ticket 19: one quad of the cull-class rigs: the unit quad scaled to `side` metres (x scale -side when `mirrored`: a negative
+/// determinant, INSTANCE_FLAG_MIRRORED), centred on `centre`, facing +z (`facesCamera`) or turned 180 degrees about +y (facing -z), with a
+/// double-sided material when `doubleSided`.
+struct CullQuad {
+    glm::vec3 centre{0.0f};
+    float     side = 1.0f;
+    bool      facesCamera = true;
+    bool      mirrored = false;
+    bool      doubleSided = false;
+    glm::vec3 colour{1.0f};
+};
+
 /// A rig with its `/key=value` fields resolved.
 struct TransparencyScenarioSpec {
     enum class QuadOrder { Generated, Sorted, Front };
@@ -83,6 +95,12 @@ struct TransparencyScenarioSpec {
     LitMaterials litMaterials = LitMaterials::Base; // F16 ticket 14b: lit-features-* (specular-grid-sun's materials), lit-textured-*
     bool litTtTwin  = false;     // F16 ticket 14b: lit-textured-alpha1/tt-twin=1: column 0 untransformed, on the inverted checker
     bool litTtPlain = false;     // F16 ticket 14b: lit-textured-alpha1/tt-plain=1: column 0 untransformed, on the checker (control)
+    enum class Cull { None, Classes, Lit, Mixed };
+    Cull cull = Cull::None;      // F16 ticket 19: cull-classes | cull-lit-opaque, cull-lit-alpha1 | cull-mixed-overflow
+    bool cullLitBlend = false;   // F16 ticket 19: cull-lit-alpha1 (L1..L3 blended, alpha 1); false for cull-lit-opaque
+    bool cullQ5Single = false;   // F16 ticket 19: cull-classes/q5-single=1: Q5 takes its single-sided twin material from the start
+    bool cullToggle = false;     // F16 ticket 19: cull-classes/toggle=1: Q5 alternates its two materials every CullToggleEvery updates
+    bool cullNormalTex = false;  // F16 ticket 19: cull-lit-*/normal-tex=1: L1..L3 carry the constant normal texture
     float planeHalfExtent = 20.0f;
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
@@ -111,6 +129,17 @@ public:
     /// F16 ticket 14b: the four lit variant rigs (lit-features-opaque, lit-features-alpha1, lit-textured-opaque, lit-textured-alpha1), bases
     /// like the lit rigs (valid scenarios, not among the ten, not in litScenarios()); lit-textured-alpha1 takes /tt-twin=1 or /tt-plain=1.
     [[nodiscard]] static std::span<const std::string_view> litVariantScenarios();
+    /// F16 ticket 19: the four cull-class rigs (cull-classes, cull-lit-opaque, cull-lit-alpha1, cull-mixed-overflow), bases like the lit
+    /// rigs (valid scenarios, not among the ten nor in the other lists).  Fields, at most one: cull-classes /bg=1, /toggle=1 or
+    /// /q5-single=1; cull-mixed-overflow /bg=1; cull-lit-opaque and cull-lit-alpha1 /normal-tex=1.
+    [[nodiscard]] static std::span<const std::string_view> cullScenarios();
+    /// F16 ticket 19: Q1..Q8 of cull-classes (the ticket's table, in creation order; the cube is created between Q6 and Q7).
+    [[nodiscard]] static std::array<CullQuad, 8> cullClassQuads();
+    /// F16 ticket 19: M0..M5 of cull-mixed-overflow, front to back (their creation order).
+    [[nodiscard]] static std::array<CullQuad, 6> cullMixedQuads();
+    /// F16 ticket 19: the CullNormalSide x CullNormalSide RGBA8 texels of cull-lit-*/normal-tex=1: every texel (CullNormalR, CullNormalG,
+    /// CullNormalB, 255), registered linear (not sRGB).
+    [[nodiscard]] static std::vector<u8> cullNormalTexels();
     /// F16 ticket 15a: the three lit-shadow rigs (lit-shadow-opaque, lit-shadow-alpha1, lit-shadow-half), bases like the lit rigs (valid
     /// scenarios, not among the ten, not in litScenarios()); lit-shadow-half takes /bg=1 (no pane).
     [[nodiscard]] static std::span<const std::string_view> litShadowScenarios();
@@ -169,6 +198,11 @@ public:
     [[nodiscard]] EntityID activationPane() const { return pane_; }
     [[nodiscard]] EntityID tinyQuad() const { return quad_; }
     [[nodiscard]] EntityID sun() const { return sun_; }
+    /// F16 ticket 19: the cull rigs' primitives in creation order (cull-classes: Q1..Q6, the cube, Q7, Q8; cull-lit-*: L1, L2, L3;
+    /// cull-mixed-overflow: M0..M5; empty with /bg=1 and for every other rig) and Q5's two library materials (the double-sided one and its
+    /// single-sided twin; ~0u outside cull-classes and with /bg=1).
+    [[nodiscard]] std::span<const EntityID> cullPrimitives() const { return cullPrimitives_; }
+    [[nodiscard]] u32 cullQ5Material(bool doubleSided) const { return doubleSided ? q5Double_ : q5Single_; }
 
     // --- frozen data (the doctests pin every number against literals typed from the ticket) ----------------------------------
     [[nodiscard]] static std::vector<TransparencyPlane> planeTable();           // P0..P7
@@ -331,6 +365,28 @@ public:
     static constexpr float ActivationSunIrradiance = 3.0f;
     static constexpr float ActivationSunX = 0.4f, ActivationSunY = 0.7f, ActivationSunZ = 0.6f; // towards the sun (normalised)
     static constexpr float TinyQuadSize = 0.342f;
+    // F16 ticket 19: the cull-class rigs (not among the ten names).  cull-classes and cull-mixed-overflow: camera (0, CullCameraY, CullCameraZ)
+    // -> (0, CullCameraY, 0), vertical field of view 60 degrees, environment 0, no light; an opaque floor (y = 0, CullFloorSide m square)
+    // and back wall (z = CullWallZ, CullWallWidth x CullWallHeight m standing on the floor), lowered unlit and double-sided; the blended
+    // unlit quads of cullClassQuads() / cullMixedQuads() (alpha CullAlpha) and, in cull-classes, the double-sided unit cube centred on
+    // (0, CullCubeY, 0) rotated Ry(CullCubeYaw) Rx(CullCubePitch).  cull-lit-*: camera (0, CullLitCameraY, CullLitCameraZ) ->
+    // (0, CullLitCameraY, 0); the same floor and wall lit (single-sided, roughness 1, metallic 0), L1..L3 (CullLitSide m quads at y =
+    // CullQuadY, z = 0, x = -2, 0, 2: L1 single-sided facing +z, L2 the same mirrored, L3 double-sided facing -z; base CullLitBase,
+    // roughness CullLitRoughness, metallic 0; blended alpha 1 in cull-lit-alpha1, opaque in cull-lit-opaque), a sun and one point light.
+    static constexpr std::string_view CullClasses = "cull-classes", CullLitOpaque = "cull-lit-opaque", CullLitAlpha1 = "cull-lit-alpha1",
+                                      CullMixedOverflow = "cull-mixed-overflow";
+    static constexpr float CullCameraY = 1.8f, CullCameraZ = 7.0f;
+    static constexpr float CullFloorSide = 16.0f, CullWallZ = -3.0f, CullWallWidth = 16.0f, CullWallHeight = 6.0f;
+    static constexpr float CullFloorColour = 0.5f, CullWallColour = 0.4f;
+    static constexpr float CullQuadY = 1.2f, CullAlpha = 0.5f;
+    static constexpr float CullCubeY = 2.8f, CullCubeYaw = 30.0f, CullCubePitch = 20.0f, CullCubeColour = 0.6f;
+    static constexpr u32 CullToggleEvery = 30;
+    static constexpr float CullLitCameraY = 1.2f, CullLitCameraZ = 5.0f, CullLitSide = 1.5f, CullLitBase = 0.8f, CullLitRoughness = 0.5f;
+    static constexpr float CullLitSunIrradiance = 3.0f, CullLitSunX = 0.4f, CullLitSunY = 0.5f, CullLitSunZ = 0.77f; // towards the sun
+    static constexpr float CullLitPointX = 2.0f, CullLitPointY = 1.2f, CullLitPointZ = -1.5f;
+    static constexpr float CullLitPointIntensity = 15.0f, CullLitPointRange = 8.0f;
+    static constexpr u32 CullNormalSide = 4;
+    static constexpr u8 CullNormalR = 166, CullNormalG = 153, CullNormalB = 246; // the normal (0.3, 0.2, 0.93) as round((n + 1) / 2 * 255)
     // F16 ticket 20a: pane-room, decision 04's reactive-mask room (ticket 20b's clips reuse it; not one of the ten names).  An opaque lit
     // floor (y = 0, PaneRoomChecks x PaneRoomChecks checks of PaneRoomCheck m centred on the origin, check (column, row) from (-8, -8)
     // PaneRoomCheckDark when column + row is even, else PaneRoomCheckBright) and back wall (z = PaneRoomWallZ, PaneRoomWallWidth x
@@ -393,6 +449,9 @@ private:
     std::vector<u32> listing_;
     EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
     u32 mesh_ = ~0u;
+    std::vector<EntityID> cullPrimitives_, cullScenery_; // F16 ticket 19: the cull rigs' primitives; their floor, wall and lights
+    u32  q5Double_ = ~0u, q5Single_ = ~0u;               // F16 ticket 19: Q5's two library materials (cull-classes)
+    bool cullToggle_ = false;                            // F16 ticket 19: cull-classes/toggle=1
 };
 
 } // namespace phosphor
