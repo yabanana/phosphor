@@ -572,47 +572,94 @@ GLASS_FOG_CANDIDATE, GLASS_FOG_LAG = "clip-glass-orbit@fog", "clip-glass-orbit-l
 
 @functools.lru_cache(maxsize=None)
 def _glass_rois(width, height, frames):
-    return ()
+    import numpy as np
+    name, centre, yaw, half_width, half_height = GLASS_PANE
+    inside = np.ones((height, width), dtype=bool)
+    for n in range(frames):
+        inside &= blend_pane_mask((n + 1) * BLEND_STEP, centre, yaw, half_width, half_height, width, height)
+    rect = blend_largest_rectangle(inside)
+    if rect is None or rect[2] <= 2 * BLEND_BAND or rect[3] <= 2 * BLEND_BAND:
+        raise ValueError(f"ROI {name}: no rectangle inside the pane in every frame at {width}x{height}")
+    return ((name, (rect[0] + BLEND_BAND, rect[1] + BLEND_BAND, rect[2] - 2 * BLEND_BAND, rect[3] - 2 * BLEND_BAND)),)
 
 
 def glass_rois(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
     """{"pane-g": [x, y, w, h]}: the largest axis-aligned rectangle inside pane G's projection in every frame of the camera path, shrunk
     by BLEND_BAND; a pure function of the committed literals (as blend_rois)."""
-    return {}
+    return {name: list(rect) for name, rect in _glass_rois(width, height, frames)}
 
 
 def glass_config(width=BLEND_WIDTH, height=BLEND_HEIGHT):
     """The frozen ROI configuration of the glass clip (04's default `error-change` ghost kind; no events: the orbit has no cut)."""
-    return {}
+    rois = glass_rois(width, height)
+    return enforce_thresholds(make_config([make_roi(GLASS_ROI, BLEND_ROI_SCALE, xywh=rois[GLASS_ROI], require_change=True)]))
 
 
 def glass_clip_command(binary, folder, seed, extra=(), width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
     """clip-blend-orbit's frozen lit command (blend_clip_command) on the glass rig with `--transmission raster`, `--offscreen` last."""
-    return []
+    command = blend_clip_command(binary, folder, seed, (*GLASS_ARGS, *extra), width, height, frames)
+    command[command.index("--material-scenario") + 1] = GLASS_SCENARIO
+    return command
 
 
 def _glass_refuse_environment():
-    pass
+    problems = blend_environment_problems(os.environ)
+    if problems:
+        raise ValueError("clip group glass: " + "; ".join(problems))
 
 
 def glass_group(fog=False, width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
     """The candidate and the lag case, judged against the control the seed blocks built."""
-    return None
+    name = GLASS_FOG_GROUP if fog else GLASS_GROUP
+    candidate, lag = (GLASS_FOG_CANDIDATE, GLASS_FOG_LAG) if fog else (GLASS_CANDIDATE, GLASS_LAG)
+    fog_args = BLEND_FOG_ARGS if fog else ()
+
+    def cases(out, binary):
+        _glass_refuse_environment()
+        root = pathlib.Path(out) / name
+        return [{"name": case, "folder": str(root / case), "env": {},
+                 "command": glass_clip_command(binary, root / case, 1, extra, width, height, frames)}
+                for case, extra in ((candidate, fog_args), (lag, (*fog_args, *BLEND_LAG_ARGS)))]
+
+    return ClipGroup(name=name, owner=GLASS_OWNER, cases=cases, config=lambda: glass_config(width, height), control="control",
+                     candidates=(candidate,), negative_delay=1, control_seeds=BLEND_SEEDS, seeds=(), frames=frames)
 
 
 def glass_lag_group(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
     """The lag clip judged as if it were the candidate; starts no process, so `cases` skips the environment check."""
-    return None
+    return ClipGroup(name=GLASS_GROUP, owner=GLASS_OWNER, cases=lambda out, binary: [], config=lambda: glass_config(width, height),
+                     control="control", candidates=(GLASS_LAG,), negative_delay=1, control_seeds=BLEND_SEEDS, seeds=(), frames=frames)
 
 
 def glass_seed_group(first, count, fog=False, width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
     """One block of control seeds `glass-control-<first>` ...; a block starts on an even seed (as blend_seed_group)."""
-    return None
+    if first < 0 or first % 2 or count < 2 or count % 2:
+        raise ValueError(f"glass clip: a seed block starts on an even seed and holds an even count (got first {first}, count {count})")
+    group = GLASS_FOG_GROUP if fog else GLASS_GROUP
+    names = tuple(f"{group}-control-{k}" for k in range(first, first + count))
+    extra = BLEND_FOG_ARGS if fog else ()
+
+    def cases(out, binary):
+        _glass_refuse_environment()
+        root = pathlib.Path(out) / group
+        return [{"name": name, "folder": str(root / name), "env": {},
+                 "command": glass_clip_command(binary, root / name, BLEND_SEED_BASE + first + i, extra, width, height, frames)}
+                for i, name in enumerate(names)]
+
+    return ClipGroup(name=group, owner=GLASS_OWNER, cases=cases, config=lambda: glass_config(width, height), control="control",
+                     candidates=(), negative_delay=1, control_seeds=count, seeds=names, frames=frames)
 
 
 def glass_groups(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
     """`glass-seeds-<b>`, `glass`, `glass-lag`, then the fog set; the entries of one group share the folder <out>/<group>."""
-    return {}
+    groups = {}
+    for fog, prefix in ((False, GLASS_GROUP), (True, GLASS_FOG_GROUP)):
+        for b in range(BLEND_SEEDS // BLEND_SEED_BLOCK):
+            groups[f"{prefix}-seeds-{b}"] = glass_seed_group(b * BLEND_SEED_BLOCK, BLEND_SEED_BLOCK, fog, width, height, frames)
+        groups[prefix] = glass_group(fog, width, height, frames)
+        if not fog:
+            groups[GLASS_LAG_GROUP] = glass_lag_group(width, height, frames)
+    return groups
 
 
 CLIP_GROUPS.update(glass_groups())
