@@ -21,6 +21,7 @@ class SceneRenderer;
 class AccelerationStructures;
 class GiPasses; // F16 ticket 16
 class OpaquePyramid; // F16 ticket 26
+class AtmospherePasses; // F16 ticket 17
 
 // ---------------------------------------------------------------------------
 // TransparencyPasses -- the Transparency pass core of the F16 transparency module (ticket 09a).
@@ -150,6 +151,17 @@ public:
     /// serving rule, directive R20), litReadyFor() its two pipelines final (the BLEND gate's term), the "Transparency" pass reads it at
     /// the Fragment stage and both draws bind it at TF_TEX_PYRAMID.
     void setPyramidSource(const OpaquePyramid* pyramid) { pyramid_ = pyramid; }
+    /// F16 ticket 17: the atmosphere module whose froxel fog the lit fragments read (not owned; set once after construction, run-
+    /// constant): non-null exactly when --fog on.  The parameter word then carries TRANSPARENCY_PARAM_FOG (TransparencyFrameParams::fog),
+    /// both draws bind TF_FOG_PARAMS, TF_FOG_INTEGRATED and TF_FOG_CELLS to this frame's parameters and froxel buffers and the
+    /// "Transparency" pass reads the two buffers at Fragment.  `opaqueDepthControl` (--debug-transparency-corrupt fog-opaque-depth,
+    /// FOG-1's control): the bit stays clear and the composite fogs the transparent colour at the opaque depth.  No pipeline is added.
+    void setFogSource(const AtmospherePasses* fog, bool opaqueDepthControl) {
+        fog_        = fog;
+        fogControl_ = fog != nullptr && opaqueDepthControl;
+    }
+    /// F16 ticket 17: the lit fragments fog their rows (TransparencyFrameParams::fog).
+    [[nodiscard]] bool fogRows() const { return fog_ != nullptr; }
 
 private:
     void encodeRaster(rg::PassContext& ctx) const;
@@ -224,6 +236,18 @@ private:
     void declareRasterTransportRead(TransparencyDrawRefs& reads);
     /// From encodeRaster, before the surface draws: TF_TEX_PYRAMID of both argument tables.
     void bindRasterTransport(rg::PassContext& ctx) const;
+    // F16 ticket 17 (transparency_passes_fog.cpp): the froxel fog of the lit fragments and the composite's fog-opaque-depth control.
+    /// From addToGraph: while present with a fog source, this graph's froxel buffers (and, under the control, the scene `depth`).
+    void declareFogReads(TransparencyDrawRefs& reads, rg::TextureRef depth);
+    /// From bindFrame while present: this frame's GPUFogParams address and the frame slot's two froxel buffers (fog on), or a zeroed
+    /// GPUFogParams in this frame's upload ring standing in at all three (fog off: the composite's slots, never read).
+    void prepareFog();
+    /// After the other bindings of both draws: TF_FOG_PARAMS, TF_FOG_INTEGRATED, TF_FOG_CELLS over 14a's zero buffer.  Nothing
+    /// without a fog source.
+    void bindFogSlots(MTL4::ArgumentTable* table) const;
+    /// From encodeComposite: TF_FOG_* of the composite table (prepareFog's three addresses) and TF_COMPOSITE_DEPTH (the scene depth
+    /// under the fog-opaque-depth control, else `standIn`).
+    void bindCompositeFog(rg::PassContext& ctx, MTL::Texture* standIn) const;
 
     MetalContext&                      context_;
     PipelineCache&                     pipelines_;
@@ -284,6 +308,12 @@ private:
     MTL::Texture*                      giMoments_ = nullptr;      // F16 ticket 16: TF_TEX_MOMENTS, this frame's current atlas
     const OpaquePyramid*               pyramid_ = nullptr;        // F16 ticket 26: the raster transport's pyramid (not owned)
     rg::TextureRef                     pyramidRef_;               // F16 ticket 26: the pyramid this graph's "Transparency" pass reads
+    const AtmospherePasses*            fog_ = nullptr;            // F16 ticket 17: the froxel fog's source (null: fog off)
+    bool                               fogControl_ = false;       // F16 ticket 17: --debug-transparency-corrupt fog-opaque-depth
+    TransparencyFogRefs                fogRefs_;                  // F16 ticket 17: the froxel reads of the current graph
+    MTL::GPUAddress                    fogParams_ = 0;            // F16 ticket 17: TF_FOG_PARAMS of this frame (fog off: the stand-in)
+    MTL::GPUAddress                    fogIntegrated_ = 0;        // F16 ticket 17: TF_FOG_INTEGRATED (the frame slot's buffer; or the stand-in)
+    MTL::GPUAddress                    fogCells_ = 0;             // F16 ticket 17: TF_FOG_CELLS (the frame slot's buffer; or the stand-in)
 };
 
 } // namespace phosphor

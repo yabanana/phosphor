@@ -19,6 +19,7 @@
 #include "renderer/oit_layout.h"
 #include "renderer/transparency_bindings.h"
 #include "renderer/oit_composite_math.h"
+#include "fog_lookup.h"
 
 using namespace metal;
 using namespace phosphor;
@@ -27,7 +28,8 @@ static_assert(sizeof(OitBlendingArray) == 48, "OitBlendingArray layout (OIT_EXPL
 static_assert(sizeof(GPUTransparencyParams) == 144, "GPUTransparencyParams layout (PHOSPHOR_STATIC_ASSERT is empty in MSL)");
 static_assert(TF_PARAMS == 17 && TF_COMPOSITE_HDR == 0 && TF_COMPOSITE_ACC == 1 && OIT_DEBUG_ROWS == 1u &&
                   OIT_DEBUG_OVERFLOW == 2u && TF_COUNTERS == 16 && OIT_COUNTER_COVERED == 0u && OIT_COUNTER_OVERFLOW == 1u &&
-                  TF_COMPOSITE_REACTIVE_IN == 3 && TF_COMPOSITE_REACTIVE_OUT == 4,
+                  TF_COMPOSITE_REACTIVE_IN == 3 && TF_COMPOSITE_REACTIVE_OUT == 4 && TF_COMPOSITE_DEPTH == 2 && TF_FOG_PARAMS == 23 &&
+                  TF_FOG_INTEGRATED == 24 && TF_FOG_CELLS == 25,
               "slots, debug modes and counter words (attribute slots are literals)");
 
 struct TransparencyFullscreenOut {
@@ -91,10 +93,19 @@ kernel void transparency_composite(texture2d<float, access::read_write> hdr [[te
                                    texture2d<float, access::read> reactiveIn [[texture(3)]],
                                    texture2d<float, access::write> reactiveOut [[texture(4)]],
                                    constant GPUTransparencyParams& params [[buffer(17)]],
+                                   texture2d<float, access::read> depth [[texture(2)]], constant GPUFogParams& fog [[buffer(23)]],
+                                   const device GPUFogIntegrated* fogIntegrated [[buffer(24)]],
+                                   const device GPUFogCell* fogCells [[buffer(25)]],
                                    uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= hdr.get_width() || gid.y >= hdr.get_height() || gid.x >= acc.get_width() || gid.y >= acc.get_height())
         return;
-    const half4 c = acc.read(gid);
+    // F16 ticket 17 (FOG-1's negative control, --debug-transparency-corrupt fog-opaque-depth: decision 12's wrong order): the rows carry
+    // no fog (TRANSPARENCY_PARAM_FOG clear) and the transparent colour is fogged here at the OPAQUE depth (fogOpaqueRow,
+    // shaders/fog_lookup.h).  Without the switch the depth and fog slots are bound (R10) and not read.
+    const half4 accumulated = acc.read(gid);
+    const half4 c = params.corrupt == TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH
+                        ? fogOpaqueRow(accumulated, gid, depth, fog, fogIntegrated, fogCells)
+                        : accumulated;
     const float r = float(c.r);
     const float g = float(c.g);
     const float b = float(c.b);
