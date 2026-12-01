@@ -370,7 +370,7 @@ const char* const EXPECTED_BODY =
     "constShadingResultvalue=shadeSurface(surface,frame,materials,lights,textures,false,float3(1.0f),p.sunIndex,false,"
     "float3(0.0f),gi,giE,false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,"
     "float3(p.environment[0],p.environment[1],p.environment[2]),p.sunAngularRadius);"
-    "if(saturate(value.alpha)==0.0f)discard_fragment();constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),"
+    "if(transparencyCutOut(value.alpha,materials[in.materialIndex].alphaCutoff,materials[in.materialIndex].flags))discard_fragment();constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy)," // F16 ticket 26c
     "p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags);" // F16 ticket 26: the raster-transport row
     "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
     "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();"

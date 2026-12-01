@@ -40,12 +40,14 @@ PHOSPHOR_OIT_ROWS_FN OitRow oitEmptyRow() {
     return OitRow{0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
 }
 
-/// Clamps a colour channel to the largest finite half (65504), written as an explicit select (as 09a's clamp): half(x) of
-/// x >= 65520 is +inf, and a nearer row with transmittance 0 would then give 0 * inf = NaN in the resolve and the merge.  Colour
-/// and alpha are never negative, so there is no lower clamp.  A NaN input compares false and so also returns 65504.
+/// Clamps a colour channel to the finite half range [-65504, 65504], written as explicit selects (as 09a's clamp): half(x) of
+/// |x| >= 65520 is an infinity, and a nearer row with transmittance 0 would then give 0 * inf = NaN in the resolve and the merge.
+/// F16 ticket 26c: ticket 26's raster-transport rows carry a signed colour, so the lower bound is clamped too; every finite
+/// x >= -65504 (every unsigned row) returns what the upper clamp alone returned.  In C++ a NaN input compares false and so returns
+/// 65504; the MSL build compiles the selects with fast math (nnan ninf), which defines them for finite inputs only.
 PHOSPHOR_OIT_ROWS_FN float oitHalfRange(float x) {
     PHOSPHOR_FP_STRICT
-    return x < 65504.0f ? x : 65504.0f;
+    return x < 65504.0f ? (x > -65504.0f ? x : -65504.0f) : 65504.0f;
 }
 
 /// True when a fragment at depth z goes in front of a stored row at depth rowZ: nearer (reverse-Z: larger) or EQUAL (R57).

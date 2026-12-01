@@ -14,6 +14,8 @@
 //                               colour channel clamped to the half range and rounded to half as 09b's unlit fragment does.
 //   transparencyRowAt           F16 ticket 26: the row every lit body inserts -- the raster-transport row of a transmissive
 //                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
+//   transparencyCutOut          F16 ticket 26c: the alpha cut-out of every lit body -- 14a's a == 0 on a pipeline without
+//                               TRANSPARENCY_RASTER_TRANSPORT, the glTF alpha mode (renderer/raster_transport_math.h) with it.
 #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
 #error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
 #endif
@@ -72,11 +74,17 @@ static __attribute__((unused)) TransparencyRow transparencyRow(ShadingResult val
 // rasterTransportRow, each colour channel clamped to the half range above.  Every other fragment: transparencyRow, unchanged.
 // Review F4 (i): with levels 0 (no pyramid in the parameter word) neither bg0 nor bgR reads the texture (both 0): the untinted,
 // unblurred scalar row, colour a C and transmittance 1 - a (1 - t_l).
+// F16 ticket 26c (residue R10): on a pipeline with the bit, a fragment without a transmitted weight (a transmission texel of 0, a
+// metallic surface) takes transparencyRow at the coverage above: a routed material that is not blended keeps coverage 1.
 static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult value, texture2d<float> pyramid, uint2 pixel, uint width,
                                                                 uint height, uint levels, uint materialFlags) {
-    if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u || !lobeHas(value.lobes.features, MATERIAL_FEATURE_TRANSMISSION) ||
-        all(value.transmittedWeight == float3(0.0f)))
-        return transparencyRow(value);
+    if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) return transparencyRow(value);
+    const float a = rasterTransportCoverage(value.alpha, materialFlags);
+    if (!lobeHas(value.lobes.features, MATERIAL_FEATURE_TRANSMISSION) || all(value.transmittedWeight == float3(0.0f))) {
+        ShadingResult covered = value;
+        covered.alpha = a; // saturate(a) == saturate(alpha) for a blended material, 1 for any other
+        return transparencyRow(covered);
+    }
     const float3 bg0 = levels != 0u ? pyramid.read(pixel, 0u).rgb : float3(0.0f);
     const float3 bgR = levels == 0u ? float3(0.0f)
                        : lobeHas(value.lobes.features, MATERIAL_FEATURE_VOLUME)
@@ -86,7 +94,14 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
     const RasterTransportRow row =
         rasterTransportRow(RasterTransportRgb{value.color.r, value.color.g, value.color.b},
                            RasterTransportRgb{value.transmittedWeight.r, value.transmittedWeight.g, value.transmittedWeight.b},
-                           RasterTransportRgb{bgR.r, bgR.g, bgR.b}, RasterTransportRgb{bg0.r, bg0.g, bg0.b},
-                           rasterTransportCoverage(value.alpha, materialFlags));
+                           RasterTransportRgb{bgR.r, bgR.g, bgR.b}, RasterTransportRgb{bg0.r, bg0.g, bg0.b}, a);
     return TransparencyRow{half3(half(oitHalfRange(row.r)), half(oitHalfRange(row.g)), half(oitHalfRange(row.b))), half(row.t)};
+}
+
+// F16 ticket 26c: the alpha cut-out of a lit body (each lit body discards on it right after shadeSurface, before its row).  On a
+// pipeline without TRANSPARENCY_RASTER_TRANSPORT every fragment is blended: 14a's rule a == 0 (no coverage, no row) in 14a's own
+// expression, so those pipelines keep 14a's code; with the bit, the glTF alpha mode (renderer/raster_transport_math.h).
+static __attribute__((unused)) bool transparencyCutOut(float alpha, float alphaCutoff, uint materialFlags) {
+    if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) return saturate(alpha) == 0.0f;
+    return rasterTransportDiscard(alpha, alphaCutoff, materialFlags);
 }

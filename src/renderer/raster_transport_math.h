@@ -8,6 +8,8 @@
 //                     levels - 1), r' = (roughness - 0.04) / 0.96 (decision 07; step 3 of ticket 25's reference); 0 when levels is 0
 //   luminance         rasterTransportLuminance(rgb) = dot(rgb, (0.2126, 0.7152, 0.0722)) (shaders/reflection_common.h:211)
 //   coverage          rasterTransportCoverage(alpha, flags) = saturate(alpha) for a MATERIAL_FLAG_BLEND material, else 1 (R16)
+//   cut-out           F16 ticket 26c: rasterTransportDiscard(alpha, cutoff, flags) = saturate(alpha) == 0 for a MATERIAL_FLAG_BLEND
+//                     material (14a's rule), else alpha < cutoff (glTF MASK; OPAQUE has cutoff 0): transparencyCutOut's rule
 //   row               rasterTransportRow(C, T_rgb, bgR, bg0, a): colour a (C + T_rgb bgR - t_l bg0), transmittance 1 - a (1 - t_l),
 //                     t_l = luminance(T_rgb); over the opaque image H = bg0 with nothing else behind, the composite gives
 //                     (1 - a) H + a (C + T_rgb bgR) (ticket 25, S11)
@@ -58,9 +60,11 @@ PHOSPHOR_RAS_FN float rasterTransportCoverage(float alpha, u32 materialFlags) {
     return (materialFlags & MATERIAL_FLAG_BLEND) != 0u ? PHOSPHOR_RAS_CLAMP(alpha, 0.0f, 1.0f) : 1.0f;
 }
 
-// F16 ticket 26c (red stub)
+/// F16 ticket 26c: the alpha cut-out of a lit Transparency fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT (transparencyCutOut,
+/// shaders/transparency_shading.h).  A blended material keeps 14a's rule (no coverage, no row at alpha <= 0); any other material
+/// follows its glTF alphaMode: MASK is cut out below its cutoff, OPAQUE (cutoff 0, scene_extract.cpp) never.
 PHOSPHOR_RAS_FN bool rasterTransportDiscard(float alpha, float alphaCutoff, u32 materialFlags) {
-    return alpha < 0.0f && alphaCutoff < 0.0f && materialFlags == 0xFFFFFFFFu;
+    return (materialFlags & MATERIAL_FLAG_BLEND) != 0u ? PHOSPHOR_RAS_CLAMP(alpha, 0.0f, 1.0f) == 0.0f : alpha < alphaCutoff;
 }
 
 PHOSPHOR_RAS_FN RasterTransportRow rasterTransportRow(RasterTransportRgb color, RasterTransportRgb weight, RasterTransportRgb bgR,

@@ -83,7 +83,7 @@ fragment half4 transparency_resolve_fs(OitBlendingArray ib [[imageblock_data]],
     a = oitResolveStep(a, float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a));
     a = oitResolveStep(a, float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a));
     a = oitResolveStep(a, float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a));
-    return half4(half(a.r), half(a.g), half(a.b), half(a.t));
+    return half4(half(oitResolveHalfRange(a.r)), half(oitResolveHalfRange(a.g)), half(oitResolveHalfRange(a.b)), half(a.t));
 }
 
 kernel void transparency_composite(texture2d<float, access::read_write> hdr [[texture(0)]],

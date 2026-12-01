@@ -102,10 +102,12 @@ PHOSPHOR_OIT_FN float oitReactiveValue(float existing, float t, float limit, boo
     return raised > existing ? raised : existing;
 }
 
-// F16 ticket 26c (red stub)
+/// F16 ticket 26c: a resolved colour channel clamped to the finite half range [-65504, 65504] before the resolve's half conversion
+/// (shaders/transparency.metal): four rows of up to 65504 in magnitude can sum beyond it, and ticket 26's raster-transport rows are
+/// signed.  oitHalfRange's selects (renderer/oit_rows.h): a finite sum whose half was finite (|x| < 65520) converts to the same half.
 PHOSPHOR_OIT_FN float oitResolveHalfRange(float x) {
     PHOSPHOR_FP_STRICT
-    return x;
+    return x < 65504.0f ? (x > -65504.0f ? x : -65504.0f) : 65504.0f;
 }
 
 } // namespace phosphor

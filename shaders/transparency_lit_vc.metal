@@ -165,7 +165,8 @@ fragment OitOut transparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVe
         shadeSurface(surface, frame, materials, lights, textures, false, float3(1.0f), p.sunIndex, false, float3(0.0f), gi, giE,
                      false, (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u, false,
                      float3(p.environment[0], p.environment[1], p.environment[2]), p.sunAngularRadius);
-    if (saturate(value.alpha) == 0.0f) discard_fragment(); // as the unlit fragment's a == 0: no coverage, no row
+    // F16 ticket 26c: the alpha cut-out (transparency_shading.h): 14a's a == 0, or the glTF alpha mode under raster transport
+    if (transparencyCutOut(value.alpha, materials[in.materialIndex].alphaCutoff, materials[in.materialIndex].flags)) discard_fragment();
     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
                                                   materials[in.materialIndex].flags);
     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock

@@ -310,7 +310,7 @@ std::vector<std::string> missingOrMisordered(const std::string& stripped) {
         previous = at;
     }
     if (!ordered) found.push_back("order of the resolve steps");
-    once("return half4(half(a.r), half(a.g), half(a.b), half(a.t));");
+    once("return half4(half(oitResolveHalfRange(a.r)), half(oitResolveHalfRange(a.g)), half(oitResolveHalfRange(a.b)), half(a.t));");
     once("kernel void transparency_composite(");
     once("texture2d<float, access::read_write> hdr [[texture(0)]]");
     once("texture2d<half, access::read> acc [[texture(1)]]");
