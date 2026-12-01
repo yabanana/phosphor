@@ -62,6 +62,8 @@ struct TransparencyScenarioSpec {
     bool paneRoom = false;       // F16 ticket 20a: pane-room (/bg=1: without the panes)
     bool clipOrbit = false;      // F16 ticket 20b: clip-blend-orbit (pane-room's room, lit panes, pane A textured, the orbit camera)
     bool clipGlass = false;      // F16 ticket 26b: clip-glass-orbit (clip-blend-orbit's room, lights and orbit; pane G of raster glass, a checker wall)
+    std::string_view fog;        // F16 ticket 17: fog-pane | fog-pane-bg | fog-pane-black | fog-pane-400, empty otherwise
+    bool fogOpaque = false;      // F16 ticket 17: fog-pane-400/opaque=1
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
@@ -123,6 +125,9 @@ public:
     /// F16 ticket 25b: the four raster-transport rigs (ras-thin-smooth, ras-thin-rough, ras-blended-pane, ras-budget-pane), bases like
     /// the lit rigs (valid scenarios, not among the ten, not in the lit lists).
     [[nodiscard]] static std::span<const std::string_view> rasterScenarios();
+    /// F16 ticket 17 (brief 17b): the four fog-pane rigs (fog-pane, fog-pane-bg, fog-pane-black, fog-pane-400), bases like the lit rigs
+    /// (valid scenarios, not among the ten, not in the other lists); fog-pane-400 takes /opaque=1 (the far pane opaque).
+    [[nodiscard]] static std::span<const std::string_view> fogScenarios();
     /// F16 ticket 14b: the 512 x 512 RGBA8 base-colour checker of lit-textured: texel (x, y) holds LitCheckerDark when
     /// (x / LitCheckerCell + y / LitCheckerCell) is even, else LitCheckerBright (linear bytes 51 / 230 = 0.2 / 0.902); `inverted` swaps the
     /// two; alpha 255.

@@ -1582,6 +1582,64 @@ def decal_normal_validate(snapshot, rig, away):
     return result
 
 
+# ticket 17 (brief 17b)
+# --- fog on transparent fragments (ticket 17): the closed forms of FOG-1 and FOG-2 ---------------------------------------------------
+# F16 ticket 17 (red stub): the names are final, the bodies arrive with the green commit of brief 17b.
+FOG_PANES = (("A", (-7.0, 3.5, -20.0), (5.0, 3.0)), ("B", (22.0, 8.0, -60.0), (12.0, 7.0)))
+FOG_PANE_400 = (("far", (0.0, 30.0, -400.0), (60.0, 30.0)),)
+FOG_PANE_COLOUR = (0.9, 0.3, 0.1)
+FOG_PANE_ALPHA = 0.5
+
+
+def read_fog_export(directory):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog_pixel_rays(params, width=None, height=None):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog_view_cos(params, rays):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog_prefix(export, cx, cy, view_depth):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog_lookup(export, px, py, view_depth):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog_camera_params(width, height):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog_pane_masks(params, panes=FOG_PANES, width=None, height=None):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog1_reference(background, export, panes, colour=FOG_PANE_COLOUR, alpha=FOG_PANE_ALPHA):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog2_reference(background, params, oracle, panes, colour=FOG_PANE_COLOUR, alpha=FOG_PANE_ALPHA, extinction_scale=1.0):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog_pane_error(candidate, reference, masks, thresholds):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog_black_validation(black_capture, black_export, black_masks, thresholds):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+
+
+def fog_command(args):
+    raise NotImplementedError("F16 ticket 17 (red stub)")
+# end ticket 17 (brief 17b)
+
+
 # --- command line -------------------------------------------------------------------------------------------------------------
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1607,12 +1665,25 @@ def build_parser():
     d.add_argument("--mip-scale", type=float, default=1.0)
     d.add_argument("--normal", action="store_true")  # ticket 40 (brief 40b): the normal reference needs --away
     d.add_argument("--away", type=pathlib.Path, default=None)  # ticket 40 (brief 40b): the guide-normal capture of the `-away` scene
+    f = sub.add_parser("fog")  # ticket 17 (brief 17b)
+    f.add_argument("--candidate", type=pathlib.Path, required=True)  # ticket 17 (brief 17b)
+    f.add_argument("--background", type=pathlib.Path, required=True)  # ticket 17 (brief 17b)
+    f.add_argument("--export", type=pathlib.Path, required=True)  # ticket 17 (brief 17b)
+    f.add_argument("--black", type=pathlib.Path, default=None)  # ticket 17 (brief 17b)
+    f.add_argument("--black-export", type=pathlib.Path, default=None)  # ticket 17 (brief 17b)
+    f.add_argument("--model", choices=["export", "homogeneous"], default="export")  # ticket 17 (brief 17b)
+    f.add_argument("--oracle", type=pathlib.Path, default=None)  # ticket 17 (brief 17b)
+    f.add_argument("--extinction-scale", type=float, default=1.0)  # ticket 17 (brief 17b)
+    f.add_argument("--rig", choices=["fog-pane", "fog-pane-400"], default="fog-pane")  # ticket 17 (brief 17b)
+    f.add_argument("--out", type=pathlib.Path, default=None)  # ticket 17 (brief 17b)
     return parser
 
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "fog":  # ticket 17 (brief 17b)
+            return fog_command(args)  # ticket 17 (brief 17b)
         if args.command == "blend":
             result = blend(args.snapshot, read_pfm(args.background), rows=args.rows, controls=args.controls)
             write_blend(result, args.out)

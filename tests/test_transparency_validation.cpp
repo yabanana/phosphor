@@ -782,6 +782,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     benchBases.insert(std::string(TransparencyValidation::RasterThinOverlap)); // F16 ticket 26 (brief 26a1): not one of the four raster rigs
     benchBases.insert(std::string(TransparencyValidation::RouteGlass));        // F16 ticket 26 (brief 26a1): route-glass@model, route-glass@m1
     benchBases.insert(std::string(TransparencyValidation::RouteMixed));        // F16 ticket 26 (brief 26a1): route-mixed@m1
+    for (const std::string_view name : TransparencyValidation::fogScenarios()) benchBases.insert(std::string(name)); // F16 ticket 17
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -795,7 +796,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 152); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them)
+    CHECK(withScene == 168); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -2162,4 +2163,271 @@ TEST_CASE("F16 26a1 R3: the argument sets of ticket 26's variant keys parse") {
     error.clear();
     CHECK_FALSE(parse(rasBase("ras-thin-overlap/back=1/mirror=1"), error));
     CHECK_FALSE(error.empty());
+}
+
+// --- F16 17b: the fog-pane rigs of ticket 17 (numbers typed from the brief and the ticket) -------------------------------------------------
+namespace {
+constexpr std::array<const char*, 4> kFogNames{"fog-pane", "fog-pane-bg", "fog-pane-black", "fog-pane-400"};
+
+// What each rig builds: ground, back wall (not for the far-pane rigs), parked quad, then the panes of the rig.
+struct FogRig {
+    const char* scenario;
+    u32 instances;
+    u32 blended;
+    bool wall, paneAB, farPane;
+};
+constexpr std::array<FogRig, 5> kFogRigs{{
+    {"fog-pane", 5, 2, true, true, false},
+    {"fog-pane-bg", 3, 0, true, false, false},
+    {"fog-pane-black", 5, 0, true, true, false},
+    {"fog-pane-400", 3, 1, false, false, true},
+    {"fog-pane-400/opaque=1", 3, 0, false, false, true},
+}};
+
+// Pane A and pane B of fog-pane: centre and world size (the quad's XY plane, facing +z).
+struct FogPaneRow {
+    glm::vec3 centre, size;
+};
+constexpr std::array<FogPaneRow, 2> kFogPanes{{
+    {{-7.0f, 3.5f, -20.0f}, {10.0f, 6.0f, 1.0f}},
+    {{22.0f, 8.0f, -60.0f}, {24.0f, 14.0f, 1.0f}},
+}};
+
+u32 fogMaterialIndexOf(World& w, EntityID e) { return std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex; }
+const GPUMaterial& fogMaterialOf(World& w, EntityID e) { return w.scene.materials()[fogMaterialIndexOf(w, e)]; }
+const TransformComponent& fogTransformOf(World& w, EntityID e) { return std::as_const(w.ecs).getComponent<TransformComponent>(e); }
+
+// The ticket's single capture command (its "Commands") with --export-fog d/fog and --volume-oracle d/oracle.
+std::vector<std::string> fogBase(const std::string& scenario) {
+    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+            "--rt", "on", "--shadows", "rt", "--lighting", "brute", "--gi", "off", "--reflections", "off", "--ao", "off",
+            "--lighting-denoise", "off", "--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off",
+            "--fog-homogeneous", "--volume-oracle", "d/oracle", "--debug-lighting", "1", "--post", "--upscaler", "native", "--transparency", "on",
+            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing",
+            "--lighting-seed", "1", "--pipeline-sync", "--export-fog", "d/fog", "--capture-linear", "d/engine.pfm", "--capture-linear-frame", "127",
+            "--capture-linear-signal", "hdr", "--report", "d/report.json"};
+}
+
+// Remove `option` (and its value when `withValue`) from `args`.
+void fogDrop(std::vector<std::string>& args, const std::string& option, bool withValue) {
+    for (size_t i = 0; i < args.size(); ++i)
+        if (args[i] == option) {
+            args.erase(args.begin() + static_cast<std::ptrdiff_t>(i), args.begin() + static_cast<std::ptrdiff_t>(i + (withValue ? 2u : 1u)));
+            return;
+        }
+}
+} // namespace
+
+TEST_CASE("F16 17b R1: the fog-pane rigs are bench scenes outside the ten OIT names and the other lists") {
+    const auto fog = TransparencyValidation::fogScenarios();
+    REQUIRE(fog.size() == 4);
+    const auto ten = TransparencyValidation::scenarios();
+    const auto lit = TransparencyValidation::litScenarios();
+    const auto shadow = TransparencyValidation::litShadowScenarios();
+    const auto raster = TransparencyValidation::rasterScenarios();
+    for (size_t i = 0; i < 4; ++i) {
+        CAPTURE(kFogNames[i]);
+        CHECK(fog[i] == kFogNames[i]);
+        CHECK(TransparencyValidation::validScenario(kFogNames[i]));
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(kFogNames[i]);
+        CHECK(s.base == kFogNames[i]);
+        CHECK(s.fog == kFogNames[i]);
+        CHECK_FALSE(s.fogOpaque);
+        CHECK(s.environment == 0.0f);
+        CHECK(TransparencyValidation::environmentRadiance(kFogNames[i]) == 0.0f);
+        CHECK(std::find(ten.begin(), ten.end(), fog[i]) == ten.end());
+        CHECK(std::find(lit.begin(), lit.end(), fog[i]) == lit.end());
+        CHECK(std::find(shadow.begin(), shadow.end(), fog[i]) == shadow.end());
+        CHECK(std::find(raster.begin(), raster.end(), fog[i]) == raster.end());
+    }
+    CHECK(TransparencyValidation::validScenario("fog-pane-400/opaque=1"));
+    CHECK(TransparencyValidation::spec("fog-pane-400/opaque=1").fogOpaque);
+    CHECK(TransparencyValidation::spec("fog-pane-400/opaque=1").fog == "fog-pane-400");
+    CHECK(TransparencyValidation::spec("fog-pane-400/opaque=1").base == "fog-pane-400");
+    for (const char* refused : {"fog-pane/opaque=1", "fog-pane-bg/bg=1", "fog-pane-400/opaque=2", "fog-pane-40", "fog-pane-400/opaque=1/opaque=1",
+                                "fog-pane-400/"}) {
+        CAPTURE(refused);
+        CHECK_FALSE(TransparencyValidation::validScenario(refused));
+    }
+    CHECK(TransparencyValidation::scenarios().size() == 10);
+    // Control: the pane-room and the ten keep their own stable bases and carry no fog field.
+    CHECK(TransparencyValidation::spec("pane-room").fog.empty());
+    CHECK(TransparencyValidation::spec("oit-backdrop").fog.empty());
+    CHECK(TransparencyValidation::spec("oit-backdrop").base == "oit-backdrop");
+}
+
+TEST_CASE("F16 17b R2: fog-pane builds the ground, the wall, the parked quad and the panes") {
+    for (const FogRig& rig : kFogRigs) {
+        CAPTURE(rig.scenario);
+        World w;
+        TransparencyValidation bench(rig.scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == rig.instances);
+        CHECK(bench.blended().size() == rig.blended);
+        // The ground: 400 m square at the origin, world normal +Y, lit grey 0.5, roughness 1, metallic 0, opaque.
+        const EntityID ground = instanceAt(w, {0.0f, 0.0f, 0.0f});
+        REQUIRE(ground != INVALID_ENTITY);
+        CHECK(near3(fogTransformOf(w, ground).scale, {400.0f, 400.0f, 1.0f}, 1e-6f));
+        CHECK(near3(fogTransformOf(w, ground).rotation * glm::vec3(0.0f, 0.0f, 1.0f), {0.0f, 1.0f, 0.0f}, 1e-6f));
+        CHECK(fogMaterialIndexOf(w, ground) == libraryIndex(w.scene, "fog-pane-ground"));
+        const GPUMaterial& groundMaterial = fogMaterialOf(w, ground);
+        CHECK(groundMaterial.baseColor[0] == 0.5f);
+        CHECK(groundMaterial.baseColor[1] == 0.5f);
+        CHECK(groundMaterial.baseColor[2] == 0.5f);
+        CHECK(groundMaterial.baseColor[3] == 1.0f);
+        CHECK(groundMaterial.roughness == 1.0f);
+        CHECK(groundMaterial.metallic == 0.0f);
+        CHECK((groundMaterial.flags & MATERIAL_FLAG_BLEND) == 0);
+        CHECK((groundMaterial.flags & MATERIAL_FLAG_UNLIT) == 0);
+        // The back wall: 200 x 60 m at z = -120 facing +z, lit grey 0.6; absent from the far-pane rigs.
+        const EntityID wall = instanceAt(w, {0.0f, 30.0f, -120.0f});
+        if (rig.wall) {
+            REQUIRE(wall != INVALID_ENTITY);
+            CHECK(near3(fogTransformOf(w, wall).scale, {200.0f, 60.0f, 1.0f}, 1e-6f));
+            CHECK(near3(fogTransformOf(w, wall).rotation * glm::vec3(0.0f, 0.0f, 1.0f), {0.0f, 0.0f, 1.0f}, 1e-6f));
+            CHECK(fogMaterialIndexOf(w, wall) == libraryIndex(w.scene, "fog-pane-wall"));
+            const GPUMaterial& wallMaterial = fogMaterialOf(w, wall);
+            CHECK(wallMaterial.baseColor[0] == 0.6f);
+            CHECK(wallMaterial.baseColor[1] == 0.6f);
+            CHECK(wallMaterial.baseColor[2] == 0.6f);
+            CHECK(wallMaterial.roughness == 1.0f);
+            CHECK((wallMaterial.flags & MATERIAL_FLAG_BLEND) == 0);
+        } else {
+            CHECK(wall == INVALID_ENTITY);
+        }
+        // The parked quad (every rig): 1 m unlit opaque grey 0.5 behind the camera.
+        const EntityID parked = instanceAt(w, {0.0f, 1.7f, 50.0f});
+        REQUIRE(parked != INVALID_ENTITY);
+        CHECK(near3(fogTransformOf(w, parked).scale, {1.0f, 1.0f, 1.0f}, 1e-6f));
+        CHECK(fogMaterialIndexOf(w, parked) == libraryIndex(w.scene, "fog-pane-parked"));
+        const GPUMaterial& parkedMaterial = fogMaterialOf(w, parked);
+        CHECK((parkedMaterial.flags & MATERIAL_FLAG_UNLIT) != 0);
+        CHECK((parkedMaterial.flags & MATERIAL_FLAG_BLEND) == 0);
+        CHECK(parkedMaterial.emissive[0] == 0.5f);
+        CHECK(parkedMaterial.emissive[1] == 0.5f);
+        CHECK(parkedMaterial.emissive[2] == 0.5f);
+        // Panes A and B: unlit blended alpha 0.5 (fog-pane), opaque unlit black (fog-pane-black), absent otherwise.
+        const bool blendPanes = std::string_view(rig.scenario) == "fog-pane";
+        for (const FogPaneRow& pane : kFogPanes) {
+            CAPTURE(pane.centre.x);
+            const EntityID e = instanceAt(w, pane.centre);
+            if (!rig.paneAB) {
+                CHECK(e == INVALID_ENTITY);
+                continue;
+            }
+            REQUIRE(e != INVALID_ENTITY);
+            CHECK(near3(fogTransformOf(w, e).scale, pane.size, 1e-6f));
+            CHECK(near3(fogTransformOf(w, e).rotation * glm::vec3(0.0f, 0.0f, 1.0f), {0.0f, 0.0f, 1.0f}, 1e-6f));
+            CHECK(fogMaterialIndexOf(w, e) == libraryIndex(w.scene, blendPanes ? "fog-pane-pane" : "fog-pane-black"));
+            const GPUMaterial& m = fogMaterialOf(w, e);
+            CHECK((m.flags & MATERIAL_FLAG_UNLIT) != 0);
+            CHECK(((m.flags & MATERIAL_FLAG_BLEND) != 0) == blendPanes);
+            CHECK(m.emissive[0] == (blendPanes ? 0.9f : 0.0f));
+            CHECK(m.emissive[1] == (blendPanes ? 0.3f : 0.0f));
+            CHECK(m.emissive[2] == (blendPanes ? 0.1f : 0.0f));
+            if (blendPanes) {
+                CHECK(m.baseColor[0] == 0.0f);
+                CHECK(m.baseColor[1] == 0.0f);
+                CHECK(m.baseColor[2] == 0.0f);
+                CHECK(m.baseColor[3] == 0.5f);
+                CHECK((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0);
+            }
+        }
+        // The far pane of the fog-pane-400 rigs: 120 x 60 m at (0, 30, -400), blended (alpha 0.5) or, with /opaque=1, opaque.
+        const EntityID farPane = instanceAt(w, {0.0f, 30.0f, -400.0f});
+        if (rig.farPane) {
+            REQUIRE(farPane != INVALID_ENTITY);
+            CHECK(near3(fogTransformOf(w, farPane).scale, {120.0f, 60.0f, 1.0f}, 1e-6f));
+            CHECK(near3(fogTransformOf(w, farPane).rotation * glm::vec3(0.0f, 0.0f, 1.0f), {0.0f, 0.0f, 1.0f}, 1e-6f));
+            const bool farBlend = rig.blended == 1;
+            CHECK(fogMaterialIndexOf(w, farPane) == libraryIndex(w.scene, farBlend ? "fog-pane-far" : "fog-pane-far-opaque"));
+            const GPUMaterial& m = fogMaterialOf(w, farPane);
+            CHECK((m.flags & MATERIAL_FLAG_UNLIT) != 0);
+            CHECK(((m.flags & MATERIAL_FLAG_BLEND) != 0) == farBlend);
+            CHECK(m.emissive[0] == 0.9f);
+            CHECK(m.emissive[1] == 0.3f);
+            CHECK(m.emissive[2] == 0.1f);
+            CHECK(m.baseColor[3] == (farBlend ? 0.5f : 1.0f));
+        } else {
+            CHECK(farPane == INVALID_ENTITY);
+        }
+        CHECK(litLights(w).empty()); // no light: the atmosphere module inserts the physical sun
+        const CameraSetup camera = bench.getDefaultCamera();
+        CHECK(camera.position == glm::vec3(0.0f, 1.7f, 0.0f));
+        CHECK(camera.target == glm::vec3(0.0f, 1.7f, -1.0f));
+        CHECK(camera.distance == 1.0f);
+        CHECK_FALSE(camera.orbit);
+        bench.teardown(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 0);
+    }
+    // Control: fog-pane-bg has no pane.
+    World w;
+    TransparencyValidation bg("fog-pane-bg");
+    bg.setup(w.ecs, w.scene, w.textures);
+    CHECK(instanceAt(w, {-7.0f, 3.5f, -20.0f}) == INVALID_ENTITY);
+    CHECK(instanceAt(w, {22.0f, 8.0f, -60.0f}) == INVALID_ENTITY);
+    CHECK(bg.blended().empty());
+}
+
+TEST_CASE("F16 17b R3: the launcher accepts the frozen capture options and refuses their broken forms") {
+    auto parse = [](const std::vector<std::string>& args, std::string& error) {
+        LaunchOptions o;
+        return parseArgs(args, o, error);
+    };
+    const std::vector<std::string> base = fogBase("fog-pane");
+    std::string error;
+    CHECK(parse(base, error));
+    CAPTURE(error);
+    {
+        std::vector<std::string> args = base; // FOG-1's control capture
+        args.emplace_back("--debug-transparency-corrupt");
+        args.emplace_back("fog-opaque-depth");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+    }
+    {
+        std::vector<std::string> args = base; // the CSM froxel source rerun (fog-pane-csm)
+        rasSet(args, "--rt", "off");
+        rasSet(args, "--shadows", "csm");
+        rasSet(args, "--lighting", "legacy");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+    }
+    {
+        std::vector<std::string> args = base;
+        fogDrop(args, "--volume-oracle", true);
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("Homogeneous fog requires --fog on and --volume-oracle") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = base; // --lighting brute needs --rt on
+        rasSet(args, "--rt", "off");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK_FALSE(error.empty());
+    }
+    {
+        std::vector<std::string> args = base; // --export-fog needs --fog on (--fog-homogeneous dropped: its own refusal comes first)
+        rasSet(args, "--fog", "off");
+        fogDrop(args, "--fog-homogeneous", false);
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("--export-fog requires --fog on") != std::string::npos);
+    }
+    {
+        std::vector<std::string> args = base; // the control needs --fog on (the three options that would refuse first are dropped)
+        args.emplace_back("--debug-transparency-corrupt");
+        args.emplace_back("fog-opaque-depth");
+        rasSet(args, "--fog", "off");
+        fogDrop(args, "--fog-homogeneous", false);
+        fogDrop(args, "--volume-oracle", true);
+        fogDrop(args, "--export-fog", true);
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("--debug-transparency-corrupt fog-opaque-depth requires --fog on") != std::string::npos);
+    }
 }
