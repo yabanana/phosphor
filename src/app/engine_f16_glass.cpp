@@ -41,8 +41,10 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     if (options_.debugOpaqueDepth != 0) consumers |= OpaqueDepthCopy::Debug;
     // 27b RasterVolume, 28 Liquid, 34 ParticleCollision, 35b SoftParticles add their bits here.
     if (particles_ && particles_->collidesWithDepth()) consumers |= OpaqueDepthCopy::ParticleCollision; // F16 ticket 34
+    if (particles_ && particles_->softFade()) consumers |= OpaqueDepthCopy::SoftParticles; // F16 ticket 35b
     depthCopy_->setConsumers(consumers);
     depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, opaqueDepthCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
+    if (transparency_) transparency_->setParticleDepthCopy(depthCopy_->present()); // F16 ticket 35b: the particle draw's R20 term (before prepareF16Transparency)
     if (opaquePyramid_) {
         // Ticket 23: --debug-opaque-pyramid requests the pyramid; ticket 24: so does a routed raster-transport instance (read by 26).
         opaquePyramid_->setRequested(options_.debugOpaquePyramid || (store_ && store_->rasterTransportInstances() > 0u));

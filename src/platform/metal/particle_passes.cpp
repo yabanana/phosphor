@@ -19,6 +19,7 @@
 #include "renderer/particle_layout.h"
 #include "renderer/particle_light_layout.h" // F16 ticket 35a
 #include "renderer/particle_light_rules.h"  // F16 ticket 35a
+#include "renderer/particle_fog_rules.h"    // F16 ticket 35b
 #include "renderer/particle_order_math.h"
 #include "renderer/particle_order_reference.h"
 #include "rendergraph/pass_context.h"
@@ -130,6 +131,12 @@ struct ParticlePasses::Impl {
     std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> lightTables{};
     MTL::GPUAddress                                          dummyProbeAddress = 0, slotCountAddress = 0;
     rg::BufferRef                                            litRef{};
+
+    // F16 ticket 35b: the soft fade (renderer/particle_fog_rules.h).  The module allocates, requests and declares nothing for it: the copy, its
+    // pass and its kernel are ticket 23b's (consumer bit set by the glass lane), the read is the Transparency pass's.
+    bool                                                     soft = false;      // an emitter has softDistance > 0 (sync)
+    bool                                                     graphSoft = false; // the particle draw of the graph under construction fades
+    u64                                                      softVersion = 0;
 
     Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity) {
         corruptOption = o.debugParticlesCorrupt;
@@ -289,6 +296,7 @@ struct ParticlePasses::Impl {
         if (!particleCollisionReady(collides, updateDepth != pipe::INVALID_PIPELINE && pipelines.isFinal(updateDepth), depthCopyReady))
             return false; // ticket 34 (R20)
         if (!particleLightReady(lit, lightServedFinal())) return false; // F16 ticket 35a (R20): the served lighting kernel while a lit emitter exists
+        if (!particleSoftReady(soft, depthCopyReady)) return false; // F16 ticket 35b (R20): the opaque depth copy while a soft emitter exists
         return true;
     }
 
@@ -305,6 +313,7 @@ struct ParticlePasses::Impl {
         if (!active && ParticleStepControl::wantsActivation(ecs)) activate();
         updateCollision(ecs); // ticket 34
         updateLighting(ecs);  // F16 ticket 35a
+        updateSoft(ecs);      // F16 ticket 35b
         return control.sync(ecs, active, ready(), dt, frameIndex);
     }
 
@@ -400,6 +409,11 @@ struct ParticlePasses::Impl {
             if (graphLightRt) in.traceReads = [rt = lightRt](PassBuilder& b) { rt->declareTraceReads(b); };
             litRef = declareParticleLightPass(graph, in, [this](PassContext& ctx) { encodeLight(ctx); });
         }
+        // F16 ticket 35b: the soft fade of this graph's particle draw.  present() implies the copy was ready at its last update, and the glass
+        // lane's consumer bit (set from softFade() before the key) puts "Opaque depth copy" into this graph: ticket 34's rule.
+        graphSoft = soft;
+        if (graphSoft && !depthCopyRef.valid())
+            throw std::logic_error("Particle draw: a soft emitter without this graph's opaque depth copy (F16 ticket 35b)");
     }
 
     void bindFrame(MetalGraphExecutor& executor) {
@@ -411,6 +425,10 @@ struct ParticlePasses::Impl {
         executor.bindBuffer(countersRef, counters[frameSlot]);
         if (orderMode != ParticleOrderMode::None) executor.bindBuffer(orderRef, orderLists); // ticket 32; F16 ticket 33b: the identity list too
         if (graphLit) executor.bindBuffer(litRef, litRecords); // F16 ticket 35a
+        // F16 ticket 35b (the 35a review's item 1): the RT consumer's slot table for the pipeline object this frame encodes, prepared here,
+        // after every pipeline drain of the frame (the capture's PipelineCache::waitAllFinal runs after prepareF16Particles, engine.cpp), as
+        // TransparencyPasses::prepareSunRay does in its bindFrame; RtConsumer::prepare remakes the table when the object or the generation changed.
+        if (graphLightRt) lightConsumer->prepare(frameSlot, lightTraced);
     }
 
     // A kernel dispatched with a full group needs a pipeline that allows that many threads (the F5 cull kernels assume 1024).
@@ -535,13 +553,12 @@ struct ParticlePasses::Impl {
         return litAllocated && served != pipe::INVALID_PIPELINE && pipelines.isFinal(served);
     }
 
-    // F16 ticket 35a: the frame's lighting uploads (a lit emitter, the pass present): the zero probe record without GI; the slot capacity and
-    // the RT consumer's slot table while particle_light_rt is served (its intersection function table is created at the slot's first use).
+    // F16 ticket 35a: the frame's lighting uploads (a lit emitter, the pass present): the zero probe record without GI; the slot capacity
+    // while particle_light_rt is served (F16 ticket 35b: the RT consumer's slot table is prepared in bindFrame).
     void prepareLighting(u32 slot) {
         if (!lightGi) dummyProbeAddress = lighting::upload(context, GPUProbeGridParams{});
         if (!lightRtServed) return;
         slotCountAddress = lighting::upload(context, lightSlotCount);
-        lightConsumer->prepare(slot, lightTraced);
     }
 
     // F16 ticket 35a: "Particle lighting": one dispatch of ceil(capacity / PARTICLE_LIGHT_GROUP) threadgroups (the alive count is on the GPU:
@@ -601,6 +618,16 @@ struct ParticlePasses::Impl {
         if (want != collides) {
             collides = want;
             ++collideVersion;
+        }
+    }
+
+    // F16 ticket 35b: whether an emitter has a soft-fade distance (the const ECS); every flip moves version() (the Transparency pass gains or
+    // loses its read of the opaque depth copy).
+    void updateSoft(const ECS& ecs) {
+        const bool want = active && particleSceneSoft(ecs);
+        if (want != soft) {
+            soft = want;
+            ++softVersion;
         }
     }
 
@@ -764,12 +791,15 @@ void ParticlePasses::setLightingFrame(std::span<const GPULight> lights, const st
     impl_->lightSlotCount   = slotCapacity;
 }
 bool ParticlePasses::lit() const { return present() && impl_->graphLit; } // F16 ticket 35a
+bool ParticlePasses::litScene() const { return impl_->lit; }   // F16 ticket 35b
+bool ParticlePasses::softFade() const { return impl_->soft; }  // F16 ticket 35b
+rg::TextureRef ParticlePasses::softDepthRef() const { return impl_->graphSoft ? impl_->depthCopyRef : rg::TextureRef{}; } // F16 ticket 35b
 ParticlePasses::CheckOutcome ParticlePasses::check(u64 frame) { return impl_->check(frame); }
 u64 ParticlePasses::checks() const { return impl_->checkCount; }
 u64 ParticlePasses::checkFailures() const { return impl_->checkFailureCount; }
 bool ParticlePasses::ready() const { return impl_->ready(); }
 bool ParticlePasses::present() const { return impl_->active && impl_->control.present(); }
-u64 ParticlePasses::version() const { return impl_->control.version() + impl_->collideVersion + impl_->lightVersion; } // ticket 34: the step pass gains / loses its depth reads; F16 ticket 35a: the lighting pass
+u64 ParticlePasses::version() const { return impl_->control.version() + impl_->collideVersion + impl_->lightVersion + impl_->softVersion; } // ticket 34: the step pass gains / loses its depth reads; F16 ticket 35a: the lighting pass; 35b: the copy read of the particle draw
 u64 ParticlePasses::stepIndex() const { return impl_->control.stepIndex(); }
 ParticleStepControl::Totals ParticlePasses::totals() const { return impl_->control.totals(); }
 rg::BufferRef ParticlePasses::poolRef() const { return impl_->currentRef; }

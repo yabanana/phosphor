@@ -10,6 +10,7 @@
 #include "renderer/meshlet_layout.h"
 #include "renderer/particle_draw_layout.h"
 #include "renderer/particle_draw_rules.h"
+#include "renderer/particle_fog_rules.h" // F16 ticket 35b
 #include "renderer/transparency_bindings.h"
 
 #include <cstring>
@@ -27,6 +28,13 @@ void TransparencyPasses::requestParticles(bool loading) {
             if (!b) throw std::runtime_error("Failed to create the particle drawn counter (F16 ticket 33b)");
             std::memset(b->contents(), 0, b->length());
         }
+        // F16 ticket 35b: the stand-in of TF_TEX_OPAQUE_DEPTH (particle_fs declares the copy and reads it only for a soft emitter), created
+        // with the counters: never without an emitter.
+        MTL::TextureDescriptor* d = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatR32Float, 1, 1, false);
+        d->setUsage(MTL::TextureUsageShaderRead);
+        d->setStorageMode(MTL::StorageModePrivate);
+        particleDepthStandIn_ = context_.memory().newTexture(d, MemoryCategory::Other, "Particle soft depth stand-in");
+        if (!particleDepthStandIn_) throw std::runtime_error("Failed to create the particle soft depth stand-in (F16 ticket 35b)");
         particleMesh_ = pipelines_.request(particleDrawMeshDesc(), loading);
     }
     if (loading) pipelines_.waitReady(particleMesh_);
@@ -36,6 +44,7 @@ bool TransparencyPasses::particleDrawReady() const {
     if (!particleSource_ || !depthTest_ || !rasterTable_ || particleMesh_ == pipe::INVALID_PIPELINE) return false;
     for (const MTL::Buffer* b : particleDrawn_)
         if (b == nullptr) return false;
+    if (!particleSoftReady(particleSource_->softFade(), particleDepthPresent_)) return false; // F16 ticket 35b (R20): a soft draw needs the copy
     return pipelines_.isFinal(particleMesh_) && pipelines_.render(particleMesh_) != nullptr;
 }
 
@@ -57,6 +66,16 @@ void TransparencyPasses::encodeParticleDraw(MTL4::RenderCommandEncoder* enc) con
     rasterTable_->setAddress(b.emitters, TF_PARTICLE_EMITTERS);
     rasterTable_->setAddress(b.range, TF_PARTICLE_DRAW_RANGE);
     rasterTable_->setAddress(drawn->gpuAddress(), TF_PARTICLE_DRAWN);
+    // F16 ticket 35b: the mesh stage's fog slots -- ticket 17's addresses of this frame (with --fog on its GPUFogParams and froxel buffers, else
+    // the zeroed GPUFogParams stand-in; read only while TRANSPARENCY_PARAM_FOG is set) -- and particle_fs's opaque depth: the copy while this
+    // graph's particle draw fades, else the stand-in (never read: softDistance is 0 for every drawn emitter).
+    MTL::Texture* const softDepth = particleDepth_ != nullptr ? particleDepth_ : particleDepthStandIn_;
+    if (fogParams_ == 0 || fogIntegrated_ == 0 || fogCells_ == 0 || softDepth == nullptr)
+        throw std::logic_error("Particle draw encoded without its fog bindings or its opaque depth (F16 ticket 35b)");
+    rasterTable_->setAddress(fogParams_, TF_FOG_PARAMS);
+    rasterTable_->setAddress(fogIntegrated_, TF_FOG_INTEGRATED);
+    rasterTable_->setAddress(fogCells_, TF_FOG_CELLS);
+    rasterTable_->setTexture(softDepth->gpuResourceID(), TF_TEX_OPAQUE_DEPTH);
     // Directive R10: no winding and no cull mode (quads with culling off do not depend on the facing); the depth state (GreaterEqual, no
     // write) and the region viewport are the surface draw's when it ran this frame (tracked: no redundant call).
     metal_state::setDepthStencil(enc, depthTest_);
@@ -74,6 +93,14 @@ void TransparencyPasses::bindParticleFrame(MetalGraphExecutor& executor, u32 slo
         throw std::logic_error("Particle draw present without its drawn counter or its graph import (F16 ticket 33b)");
     std::memset(drawn->contents(), 0, drawn->length());
     executor.bindBuffer(particleDrawnRef_, drawn);
+    // F16 ticket 35b: the opaque depth copy's texture in the compiled graph while this graph's particle draw fades (ticket 15b's
+    // prepareSunCsm pattern: bindFrame runs after the frame's graph compile).
+    particleDepth_ = nullptr;
+    const rg::TextureRef softDepth = particleSource_ ? particleSource_->softDepthRef() : rg::TextureRef{};
+    if (softDepth.valid()) {
+        particleDepth_ = executor.texture(softDepth.resource);
+        if (particleDepth_ == nullptr) throw std::logic_error("Particle draw: the opaque depth copy has no texture in this graph (F16 ticket 35b)");
+    }
 }
 
 void TransparencyPasses::consumeParticle(u32 slot) {
@@ -88,6 +115,8 @@ void TransparencyPasses::releaseParticles() {
         context_.memory().release(b, MemoryCategory::Other);
         b = nullptr;
     }
+    context_.memory().release(particleDepthStandIn_, MemoryCategory::Other); // F16 ticket 35b
+    particleDepthStandIn_ = nullptr;
 }
 
 } // namespace phosphor

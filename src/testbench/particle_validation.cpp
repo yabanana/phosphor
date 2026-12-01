@@ -27,8 +27,10 @@ constexpr std::array<std::string_view, 3> kAll{"particles-pool", "particles-pool
 constexpr std::array<std::string_view, 4> kCollision{"particles-bounce", "particles-bounce-lit", "particles-bounce-offscreen", "particles-bounce-late"}; // ticket 34 (not in scenarios(): script keys only)
 constexpr std::array<std::string_view, 2> kImage{"particles-image-sparse", "particles-image-dense"}; // ticket 33a (not in scenarios(): script keys only)
 constexpr std::array<std::string_view, 2> kLit{"particles-lit-sun", "particles-lit-gi"}; // F16 ticket 35a (not in scenarios(): script keys only)
+constexpr std::array<std::string_view, 2> kMedia{"particles-fog", "particles-soft"}; // F16 ticket 35b (not in scenarios(): script keys only)
 
 constexpr u32 kPoolCapacity = 4096, kBudgetCapacity = 65536, kBigCapacity = 1048576;
+constexpr u32 kClipCapacity = 30; // F16 ticket 35b: particles-lit-sun/clip=1 (24 lit + 6 additive births fill it at step 120)
 constexpr float kBudgetRate = 32768.0f, kBigRate = 524288.0f;
 constexpr float kSurfaceColour = 0.25f; // floor and backdrop (a brief choice of ticket 31a: the ticket gives the backdrop only)
 
@@ -42,6 +44,8 @@ struct Parsed {
     bool imageLate = false; // F16 ticket 33b: /late=1 on the image rigs
     bool litLate = false;   // F16 ticket 35a: /late=1 on particles-lit-sun
     bool budgetLit = false; // F16 ticket 35a: particles-budget/lit=1
+    bool softLate = false;  // F16 ticket 35b: /late=1 on particles-soft
+    bool litClip = false;   // F16 ticket 35b: particles-lit-sun/clip=1
 };
 
 // `name[/key=value...]`: `bg=1` and `n=1048576` on particles-budget only, each at most once, not both; `pause=1` on particles-pool only,
@@ -56,12 +60,14 @@ Parsed parse(std::string_view scenario) {
     const auto jt = std::find(kCollision.begin(), kCollision.end(), base); // ticket 34
     const auto kt = std::find(kImage.begin(), kImage.end(), base); // ticket 33a
     const auto lt = std::find(kLit.begin(), kLit.end(), base); // F16 ticket 35a
-    if (it == kAll.end() && jt == kCollision.end() && kt == kImage.end() && lt == kLit.end()) return out;
-    out.base = it != kAll.end() ? *it : jt != kCollision.end() ? *jt : kt != kImage.end() ? *kt : *lt; // the stable view
+    const auto mt = std::find(kMedia.begin(), kMedia.end(), base); // F16 ticket 35b
+    if (it == kAll.end() && jt == kCollision.end() && kt == kImage.end() && lt == kLit.end() && mt == kMedia.end()) return out;
+    out.base = it != kAll.end() ? *it : jt != kCollision.end() ? *jt : kt != kImage.end() ? *kt : lt != kLit.end() ? *lt : *mt; // the stable view
     bool seenBg = false, seenN = false, seenPause = false;
     bool seenOrbit = false;
     bool seenLate = false; // F16 ticket 33b
     bool seenLitLate = false, seenBudgetLit = false; // F16 ticket 35a
+    bool seenSoftLate = false, seenClip = false;     // F16 ticket 35b
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
     bool seenCollide = false, seenMirror = false, seenOnscreen = false;
     while (slash != std::string_view::npos) {
@@ -100,6 +106,12 @@ Parsed parse(std::string_view scenario) {
         } else if (key == "lit" && out.base == "particles-budget") { // F16 ticket 35a: the lit cost arm
             if (seenBudgetLit || value != "1") return out;
             seenBudgetLit = out.budgetLit = true;
+        } else if (key == "late" && out.base == "particles-soft") { // F16 ticket 35b: particles-soft-late
+            if (seenSoftLate || value != "1") return out;
+            seenSoftLate = out.softLate = true;
+        } else if (key == "clip" && out.base == "particles-lit-sun") { // F16 ticket 35b: the particle clip
+            if (seenClip || value != "1") return out;
+            seenClip = out.litClip = true;
         } else {
             return out;
         }
@@ -109,6 +121,7 @@ Parsed parse(std::string_view scenario) {
     if (seenBg && seenN) return out;
     if (seenBg && seenCollide) return out; // ticket 34
     if (seenBg && seenBudgetLit) return out; // F16 ticket 35a: no emitter to light
+    if (seenClip && seenLitLate) return out; // F16 ticket 35b: the clip builds its pool from frame 0
     out.ok = true;
     return out;
 }
@@ -263,6 +276,28 @@ ParticleRigEmitter litEmitter(glm::vec3 centre, glm::vec3 extent, float rate, fl
     return r;
 }
 
+// F16 ticket 35b: particles-soft's emitters -- 33a's sparse emitters (colours, opacities, radius 0.5 m, rate, seeds, the third additive) with
+// the box centre (0, 0.3, 0), half extent (2.5, 0.3, 1) and softDistance 0.5 m.
+std::vector<ParticleRigEmitter> softEmitters() {
+    std::vector<ParticleRigEmitter> e = imageEmitters(false);
+    for (ParticleRigEmitter& r : e) {
+        r.position = {0.0f, 0.3f, 0.0f};
+        r.component.shapeExtent = {2.5f, 0.3f, 1.0f};
+        r.component.softDistance = 0.5f;
+    }
+    return e;
+}
+
+// F16 ticket 35b: the unlit additive emitter of particles-lit-sun/clip=1 (litEmitter's static rule): BOX centre (1.2, 1.6, 0.5), half extent
+// (0.4, 0.2, 0), rate 3 /s, radius 0.25 m, colour (0.6, 0.8, 1), opacity 0.5, seed 53, EMITTER_FLAG_ADDITIVE.
+ParticleRigEmitter clipAdditiveEmitter() {
+    ParticleRigEmitter r = litEmitter({1.2f, 1.6f, 0.5f}, {0.4f, 0.2f, 0.0f}, 3.0f, 0.25f, 53u);
+    r.component.colorStart = {0.6f, 0.8f, 1.0f, 0.5f};
+    r.component.colorEnd = r.component.colorStart;
+    r.component.flags = EMITTER_FLAG_ADDITIVE;
+    return r;
+}
+
 // One library material: unlit and opaque, lowered onto the emission path (lowerUnlit, as the glTF loader does for
 // KHR_materials_unlit); a local copy of the helper of transparency_validation.cpp.
 u32 addUnlitMaterial(GpuScene& scene, const std::string& name, float colour) {
@@ -354,6 +389,11 @@ std::span<const std::string_view> ParticleValidation::litScenarios() { return kL
 float ParticleValidation::environmentRadiance(std::string_view scenario) { // F16 ticket 35a
     return validScenario(scenario) ? spec(scenario).environment : 0.0f;
 }
+std::span<const std::string_view> ParticleValidation::mediaScenarios() { return kMedia; } // F16 ticket 35b
+glm::vec3 ParticleValidation::clipLightDirection(u64 n) { // F16 ticket 35b
+    const double phase = 2.0 * std::numbers::pi * (static_cast<double>(n) - static_cast<double>(ClipFirstStep)) / static_cast<double>(ClipPeriod);
+    return glm::vec3(glm::normalize(glm::dvec3(0.2 + 0.6 * std::sin(phase), -1.0, 0.1)));
+}
 
 ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
     const Parsed p = parse(scenario);
@@ -407,6 +447,11 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
         if (s.litSun) {
             s.emitters.push_back(litEmitter({0.0f, 1.0f, 0.0f}, {2.0f, 0.0f, 1.0f}, 12.0f, 0.4f, 51u));
             if (p.litLate) s.createFrame = LitLateFrame;
+            if (p.litClip) { // F16 ticket 35b: the particle clip (decision 04 item 5)
+                s.capacity = kClipCapacity;
+                s.clipLight = true;
+                s.emitters.push_back(clipAdditiveEmitter());
+            }
             s.cameraPosition = {0.0f, 3.5f, 5.0f};
             s.cameraTarget = {0.0f, 1.0f, 0.0f};
         } else {
@@ -414,6 +459,22 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
             s.environment = 0.5f;
             s.cameraPosition = {0.0f, 1.8f, 3.0f};
             s.cameraTarget = {0.0f, 1.8f, 0.0f};
+        }
+    } else if (std::find(kMedia.begin(), kMedia.end(), p.base) != kMedia.end()) {
+        // F16 ticket 35b "Fixtures": particles-fog (33a's sparse emitters and camera, the backdrop 30 m behind 33a's) and particles-soft (the
+        // sparse emitters just above a floor seen from above, softDistance 0.5 m).
+        s.capacity = kPoolCapacity;
+        if (p.base == "particles-fog") {
+            s.emitters = imageEmitters(false);
+            s.cameraPosition = {0.0f, 1.5f, 6.0f};
+            s.cameraTarget = {0.0f, 1.5f, 0.0f};
+            s.fogBackdrop = true;
+        } else {
+            s.emitters = softEmitters();
+            if (p.softLate) s.createFrame = SoftLateFrame;
+            s.cameraPosition = {0.0f, 6.0f, 2.0f};
+            s.cameraTarget = {0.0f, 0.0f, 0.0f};
+            s.softFloor = true;
         }
     } else {
         s.capacity = kPoolCapacity;
@@ -500,6 +561,12 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     if (s.backdrop)
         geometry_.push_back(instance({0.0f, 1.5f, -3.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {12.0f, 7.0f, 1.0f},
                                      addUnlitMaterial(scene, "particles-backdrop", kSurfaceColour)));
+    if (s.fogBackdrop) // F16 ticket 35b: particles-fog's backdrop, 27 m behind 33a's, scaled to the same screen coverage
+        geometry_.push_back(instance({0.0f, 1.5f, -30.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {48.0f, 28.0f, 1.0f},
+                                     addUnlitMaterial(scene, "particles-fog-backdrop", kSurfaceColour)));
+    if (s.softFloor) // F16 ticket 35b: particles-soft's floor
+        geometry_.push_back(instance({0.0f, 0.0f, 0.0f}, minusNinetyAboutX(), {30.0f, 30.0f, 1.0f},
+                                     addUnlitMaterial(scene, "particles-soft-floor", kSurfaceColour)));
     if (s.bounceFloor > 0.0f) {
         // Ticket 34: the bounce floor at the origin, mirrored (scale x = -side) on request; lit with one sun, or unlit.
         const float side = s.bounceFloor;
@@ -550,7 +617,8 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
             // The sun after every instance (a light entity takes no SceneStore slot); teardown destroys it with the geometry.
             const EntityID sun = ecs.createEntity();
             TransformComponent transform;
-            transform.rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.2f, -1.0f, 0.1f)), glm::vec3(0.0f, 1.0f, 0.0f));
+            transform.rotation = glm::quatLookAt(s.clipLight ? clipLightDirection(0) : glm::normalize(glm::vec3(0.2f, -1.0f, 0.1f)),
+                                                 glm::vec3(0.0f, 1.0f, 0.0f)); // F16 ticket 35b: the clip's sun at step 0
             transform.updateMatrix();
             ecs.addComponent(sun, TransformComponent(transform));
             LightComponent light;
@@ -559,6 +627,7 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
             light.intensity = 10.0f;
             ecs.addComponent(sun, LightComponent(light));
             geometry_.push_back(sun);
+            if (s.clipLight) clipSun_ = sun; // F16 ticket 35b: update() moves it
         } else {
             const u32 wall = addLitMaterialColour(scene, "particles-lit-wall", 1.0f);
             geometry_.push_back(placed(cube, {-1.8f, 1.8f, 0.0f}, identity, {0.1f, 1.2f, 2.4f}, wall));
@@ -574,12 +643,18 @@ void ParticleValidation::update(float, ECS& ecs) {
     if (script_.spec().late && !script_.created() && updates_ == LateCreationFrame + 1) script_.createEmitters(ecs);
     if (script_.spec().createFrame != 0 && !script_.created() && updates_ == script_.spec().createFrame + 1)
         script_.createEmitters(ecs); // ticket 34
+    if (clipSun_ != INVALID_ENTITY) { // F16 ticket 35b: the clip's sun at this frame's step index (setSimulationStep ran before update)
+        TransformComponent& t = ecs.getComponent<TransformComponent>(clipSun_);
+        t.rotation = glm::quatLookAt(clipLightDirection(step_), glm::vec3(0.0f, 1.0f, 0.0f));
+        t.updateMatrix();
+    }
     script_.beforeStep(ecs, step_);
 }
 
 void ParticleValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : geometry_) ecs.destroyEntity(e);
     geometry_.clear();
+    clipSun_ = INVALID_ENTITY; // F16 ticket 35b: destroyed with the geometry
     script_.destroyEmitters(ecs);
 }
 

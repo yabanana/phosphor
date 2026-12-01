@@ -491,6 +491,10 @@ struct TransparencyDrawRefs {
     /// F16 ticket 35a: "Particle lit records" (ParticlePasses::drawRefs().lit, written by "Particle lighting" this frame at Dispatch), read by
     /// the particle mesh stage at Object|Mesh; invalid declares nothing (no lit emitter).
     rg::BufferRef particleLit;
+    /// F16 ticket 35b: the opaque depth copy (ticket 23b, "Opaque depth copy", written at Dispatch) the particle fragment fades a soft emitter
+    /// against (ParticlePasses::softDepthRef()), read at StageFragment; invalid declares nothing (no soft emitter).  With the particle draw and
+    /// ticket 17's froxel refs (the member fog) the particle mesh stage also reads both froxel buffers at Object|Mesh.
+    rg::TextureRef particleDepth;
     /// F16 ticket 15a: the RT pair's trace reads (AccelerationStructures::declareTraceReads at StageFragment: the TLAS, every BLAS,
     /// the scene data, the vertex / index / mesh tables), declared in the "Transparency" pass; empty declares nothing.
     std::function<void(rg::PassBuilder&)> traceReads;
@@ -585,6 +589,14 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.particleLists.valid()) b.read(draw.particleLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh);
             if (draw.particlePool.valid()) b.read(draw.particlePool, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
             if (draw.particleLit.valid()) b.read(draw.particleLit, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh); // F16 ticket 35a
+            // F16 ticket 35b: the particle mesh stage looks the froxel fog up at the particle centre (ticket 17's buffers, written by compute passes
+            // of the atmosphere module: Object|Mesh, never Vertex, as the draw's other compute inputs), and the particle fragment reads the
+            // opaque depth copy of a soft emitter (compute -> Fragment on the consumer side of the queue barrier, barrier_plan.cpp).
+            if (draw.particleLists.valid() && draw.fog.integrated.valid())
+                b.read(draw.fog.integrated, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
+            if (draw.particleLists.valid() && draw.fog.cells.valid())
+                b.read(draw.fog.cells, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh);
+            if (draw.particleDepth.valid()) b.read(draw.particleDepth, rg::Usage::ShaderRead, rg::StageFragment);
             if (draw.particleDrawn.valid()) refs.particleDrawn = b.write(draw.particleDrawn, rg::Usage::ShaderWrite, rg::StageMesh);
             // F16 ticket 16: the lit fragments' DDGI lookup reads the probe states and this frame's atlases, written by compute passes
             // earlier in the frame ("DDGI classify and relocate", "DDGI irradiance and moments atlases"): Fragment on the consumer

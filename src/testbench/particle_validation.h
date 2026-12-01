@@ -69,6 +69,16 @@ namespace phosphor {
 //                      declared environment 0.5 (environmentRadiance); camera (0, 1.8, 3) -> (0, 1.8, 0).
 // `particles-budget/lit=1` (at most once, not with bg=1): the budget emitter with EMITTER_FLAG_LIT (the lit cost arm of the band rotation).
 //
+// F16 ticket 35b (mediaScenarios(), a fifth name list of the same bench, run only by script keys): the fog and soft-fade rigs of PAR-6 /
+// PAR-7, 33a's three sparse emitters (static, the third additive, 12 particles at step 120), capacity 4096, unlit opaque surfaces of base
+// colour 0.25.
+//   particles-fog    the emitters and camera of particles-image-sparse; the backdrop at (0, 1.5, -30), 48 x 28 m (view depth 36 m).
+//   particles-soft   the emitters' box centre (0, 0.3, 0), half extent (2.5, 0.3, 1), softDistance 0.5 m; a floor 30 x 30 m at y = 0;
+//                    camera (0, 6, 2) -> (0, 0, 0).  `late=1` (at most once): the emitters created at frame 60 (SoftLateFrame).
+// `particles-lit-sun/clip=1` (at most once, not with late=1): the particle clip of decision 04 item 5 -- particles-lit-sun plus one unlit
+// ADDITIVE emitter (BOX centre (1.2, 1.6, 0.5), half extent (0.4, 0.2, 0), rate 3 /s, radius 0.25 m, colour (0.6, 0.8, 1), opacity 0.5,
+// seed 53), capacity 30 (full at step 120), and the sun's travel direction clipLightDirection(n) at step n, set by update().
+//
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f16_check.py has captured the rigs.
 
 /// One emitter of a rig: the component and the transform of its entity.
@@ -102,6 +112,9 @@ struct ParticleRigSpec {
     bool                          litSun = false;     // F16 ticket 35a: particles-lit-sun (dark lit floor, blocker box, one sun)
     bool                          litGi = false;      // F16 ticket 35a: particles-lit-gi (the two albedo-1 walls of the open furnace)
     float                         environment = 0.0f; // F16 ticket 35a: the declared environment radiance
+    bool                          fogBackdrop = false; // F16 ticket 35b: particles-fog's backdrop (48 x 28 m at z = -30)
+    bool                          softFloor = false;   // F16 ticket 35b: particles-soft's floor (30 x 30 m at y = 0)
+    bool                          clipLight = false;   // F16 ticket 35b: particles-lit-sun/clip=1 (the moving sun)
 };
 
 /// The emitter script of a rig on an ECS (steps keyed on the step index of ticket 30's rule 6).
@@ -144,6 +157,11 @@ public:
     [[nodiscard]] static std::span<const std::string_view> litScenarios();
     /// F16 ticket 35a: the declared environment radiance of a scenario (0.5 for particles-lit-gi; 0 for every other name, unknown included).
     [[nodiscard]] static float environmentRadiance(std::string_view scenario);
+    /// F16 ticket 35b: the fog and soft-fade rigs of PAR-6 / PAR-7, a fifth name list of the same bench (script keys only, not in scenarios()).
+    [[nodiscard]] static std::span<const std::string_view> mediaScenarios();
+    /// F16 ticket 35b: the clip's sun travel direction at step n: normalize(0.2 + 0.6 sin(2 pi (n - ClipFirstStep) / ClipPeriod), -1, 0.1),
+    /// computed in double.
+    [[nodiscard]] static glm::vec3 clipLightDirection(u64 n);
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static ParticleRigSpec spec(std::string_view scenario);
 
@@ -184,6 +202,11 @@ public:
     static constexpr u32 ImageLateFrame = 60;
     /// F16 ticket 35a: the frame at which particles-lit-sun/late=1 creates its emitter (the late lit key).
     static constexpr u32 LitLateFrame = 60;
+    /// F16 ticket 35b: the frame at which particles-soft/late=1 creates its emitters (the late soft key).
+    static constexpr u32 SoftLateFrame = 60;
+    /// F16 ticket 35b: the clip's light sweep: phase 0 at step ClipFirstStep (the pool is full), one period every ClipPeriod steps.
+    static constexpr u64 ClipFirstStep = 120;
+    static constexpr u64 ClipPeriod = 240;
     static constexpr float Step = 1.0f / 60.0f;
 
 private:
@@ -192,6 +215,7 @@ private:
     std::vector<EntityID> geometry_;
     u64               step_ = 0;
     u32               updates_ = 0;
+    EntityID          clipSun_ = INVALID_ENTITY; // F16 ticket 35b: the moving sun of particles-lit-sun/clip=1
 };
 
 /// The result of one CPU run of a rig (ParticleResim, ticket 30) over `steps` steps of 1/60 s.

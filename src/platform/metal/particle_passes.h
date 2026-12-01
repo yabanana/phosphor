@@ -69,6 +69,12 @@ class PipelineCache;
 // the step constants carry the sun and the environment, the Transparency pass reads the records at Object|Mesh (drawRefs().lit,
 // drawBindings().lit) and --debug-particles-dump writes `lit-<frame>.bin`.  Nothing of it is allocated, requested, uploaded or declared
 // before the first lit emitter.
+//
+// F16 ticket 35b (soft fade, PAR-7): while an emitter has GPUEmitter::softDistance > 0 (`softFade()`, evaluated at sync) the glass lane sets
+// the consumer bit OpaqueDepthCopy::SoftParticles, readiness (R20) adds the copy's readiness at its last update (setDepthCopyReady, ticket
+// 34's input) and the Transparency pass's particle fragment reads the copy of this graph (softDepthRef()); every flip moves version().  The
+// module allocates, requests and declares nothing for it (the copy, its pass and its kernel are ticket 23b's).  The fog of the particle
+// draw is the Transparency module's (ticket 17's froxel buffers); this module knows nothing of it.
 // ---------------------------------------------------------------------------
 
 class ParticlePasses {
@@ -112,6 +118,15 @@ public:
     void setLightingFrame(std::span<const GPULight> lights, const std::array<float, 3>& environment, u32 slotCapacity);
     /// F16 ticket 35a: "Particle lighting" is in the graph built while present() (a lit emitter, the served kernel final).
     [[nodiscard]] bool lit() const;
+    /// F16 ticket 35b: the scene holds an EMITTER_FLAG_LIT emitter (this frame's sync): the engine evaluates the declared environment for
+    /// setLightingFrame only then (the 35a review's item 2).
+    [[nodiscard]] bool litScene() const;
+    /// F16 ticket 35b: the scene holds an emitter with GPUEmitter::softDistance > 0 (this frame's sync): the consumer bit
+    /// OpaqueDepthCopy::SoftParticles, the readiness term and the particle draw's copy.
+    [[nodiscard]] bool softFade() const;
+    /// F16 ticket 35b: the opaque depth copy the particle draw of the graph under construction fades against (setCollisionInputs' copy while a
+    /// soft emitter exists; invalid otherwise).  Valid only in a graph built while present().
+    [[nodiscard]] rg::TextureRef softDepthRef() const;
 
     /// F16 ticket 31b (--debug-particles N): the outcome of one check frame.  `checked` false: nothing was stepped this frame (no
     /// emitter, a held frame): no line, not counted.  `dumpError` non-empty: the dump could not be written.

@@ -1101,7 +1101,7 @@ bool modulePinsOk(const std::string& code) {
         return false;
     return eachOnce(code, {"lightPlain=pipelines.request(particleLightKernelDesc(false));",
                            "lightTraced=pipelines.request(particleLightKernelDesc(true));",
-                           "returnimpl_->control.version()+impl_->collideVersion+impl_->lightVersion;",
+                           "returnimpl_->control.version()+impl_->collideVersion+impl_->lightVersion+impl_->softVersion;",
                            "returnDrawRefs{impl_->currentRef,impl_->orderRef,impl_->graphLit?impl_->litRef:rg::BufferRef{}};",
                            "b.lit=m.graphLit&&m.litRecords?m.litRecords->gpuAddress():0;",
                            "if(graphLit&&checkLit)encoder->copyFromBuffer(litRecords,0,checkLit,0,static_cast<u64>(copied)*sizeof(GPUParticleLit));",
