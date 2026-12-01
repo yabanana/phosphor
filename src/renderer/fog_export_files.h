@@ -35,18 +35,48 @@ inline constexpr const char* FOG_EXPORT_PARAMS     = "params.json";
 
 /// The exported frame (frames count from 0 and include the warm-up; the launcher refuses --export-fog without --frames).
 [[nodiscard]] inline u64 fogExportFrame(u32 warmup, u32 frames, bool captureLinear, u32 captureLinearFrame) {
-    return 0u; // F16 ticket 17 (red stub)
+    return captureLinear ? static_cast<u64>(captureLinearFrame) : static_cast<u64>(warmup) + frames - 1u;
 }
 
 /// params.json of one exported frame.
 [[nodiscard]] inline nlohmann::json fogExportParams(const GPUFogParams& p, u64 frame) {
-    return nlohmann::json{}; // F16 ticket 17 (red stub)
+    nlohmann::json j;
+    j["schema"]                = FOG_EXPORT_SCHEMA;
+    j["frame"]                 = frame;
+    j["gridX"]                 = p.gridX;
+    j["gridY"]                 = p.gridY;
+    j["gridZ"]                 = p.gridZ;
+    j["nearDistance"]          = p.nearDistance;
+    j["farDistance"]           = p.farDistance;
+    j["outputWidth"]           = p.outputWidth;
+    j["outputHeight"]          = p.outputHeight;
+    j["view"]                  = std::vector<float>(std::begin(p.view), std::end(p.view));
+    j["inverseViewProjection"] = std::vector<float>(std::begin(p.inverseViewProjection), std::end(p.inverseViewProjection));
+    j["cameraPosition"]        = std::vector<float>(std::begin(p.cameraPosition), std::end(p.cameraPosition));
+    j["integratedStride"]      = sizeof(GPUFogIntegrated);
+    j["cellStride"]            = sizeof(GPUFogCell);
+    j["index"]                 = "(z * gridY + y) * gridX + x";
+    return j;
 }
 
 /// Writes the three files into `directory` (created when missing, files replaced); "" or the reason of the first failure.
 [[nodiscard]] inline std::string writeFogExport(const std::filesystem::path& directory, const GPUFogParams& p, u64 frame,
                                                 std::span<const GPUFogIntegrated> integrated, std::span<const GPUFogCell> cells) {
-    return std::string{}; // F16 ticket 17 (red stub)
+    const u64 count = static_cast<u64>(p.gridX) * p.gridY * p.gridZ;
+    if (count == 0u || integrated.size() != count || cells.size() != count) return "fog export: the record counts do not match the grid";
+    std::error_code error;
+    std::filesystem::create_directories(directory, error);
+    if (error) return "fog export: cannot create " + directory.string();
+    const auto write = [&directory](const char* name, const void* data, size_t bytes) {
+        std::ofstream out(directory / name, std::ios::binary | std::ios::trunc);
+        out.write(static_cast<const char*>(data), static_cast<std::streamsize>(bytes));
+        return static_cast<bool>(out);
+    };
+    if (!write(FOG_EXPORT_INTEGRATED, integrated.data(), integrated.size_bytes())) return "fog export: cannot write integrated.bin";
+    if (!write(FOG_EXPORT_CELLS, cells.data(), cells.size_bytes())) return "fog export: cannot write cells.bin";
+    std::ofstream json(directory / FOG_EXPORT_PARAMS, std::ios::trunc);
+    json << fogExportParams(p, frame).dump(1) << '\n';
+    return json ? std::string{} : std::string("fog export: cannot write params.json");
 }
 
 } // namespace phosphor
