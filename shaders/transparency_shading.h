@@ -14,11 +14,15 @@
 //                               colour channel clamped to the half range and rounded to half as 09b's unlit fragment does.
 //   transparencyRowAt           F16 ticket 26: the row every lit body inserts -- the raster-transport row of a transmissive
 //                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
+//                               F16 ticket 27: its two trailing parameters, worldPos and a RasterTransportView (shaders/
+//                               raster_transport.h), let a volume fragment with a thickness sample the pyramid at its exit point.
 //   transparencyFog             F16 ticket 17: the premultiplied colour of a fogged row, a (C T + (1 - transmittedWeight) I)
 //                               (decision 05); transparencyRowFog is transparencyRow with it, and transparencyRowAt takes the
 //                               body's fog switch and (I, T) (shaders/fog_lookup.h, included below).
 //   transparencyCutOut          F16 ticket 26c: the alpha cut-out of every lit body -- 14a's a == 0 on a pipeline without
 //                               TRANSPARENCY_RASTER_TRANSPORT, the glTF alpha mode (renderer/raster_transport_math.h) with it.
+//   transparencyVolumeBoundary  F16 ticket 27: the back face of a volume boundary is discarded on a raster-transport pipeline whatever
+//                               its doubleSided flag (decision 07 item 5b); every lit body ORs it into its facing discard.
 #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
 #error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
 #endif
@@ -91,14 +95,15 @@ static __attribute__((unused)) TransparencyRow transparencyRowFog(ShadingResult 
 // F16 ticket 26: the row of a lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
 // whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
 // bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
-// fragment (no volume feature), bg0 for a volume fragment (ticket 27 replaces it); coverage rasterTransportCoverage, signed colour
+// fragment (no volume feature, or a volume of thickness 0), rasterTransportVolume at the exit point for a volume fragment with a thickness (ticket 27); coverage rasterTransportCoverage, signed colour
 // rasterTransportRow, each colour channel clamped to the half range above.  Every other fragment: transparencyRow, unchanged.
 // Review F4 (i): with levels 0 (no pyramid in the parameter word) neither bg0 nor bgR reads the texture (both 0): the untinted,
 // unblurred scalar row, colour a C and transmittance 1 - a (1 - t_l).
 // F16 ticket 26c (residue R10): on a pipeline with the bit, a fragment without a transmitted weight (a transmission texel of 0, a
 // metallic surface) takes transparencyRow at the coverage above: a routed material that is not blended keeps coverage 1.
 static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult value, texture2d<float> pyramid, uint2 pixel, uint width,
-                                                                uint height, uint levels, uint materialFlags, bool fogOn, float4 fog) {
+                                                                uint height, uint levels, uint materialFlags, bool fogOn, float4 fog,
+                                                                float3 worldPos, RasterTransportView view) {
     if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) {
         if (fogOn) return transparencyRowFog(value, fog); // F16 ticket 17: the fogged blended row
         return transparencyRow(value);
@@ -111,9 +116,12 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
         return transparencyRow(covered);
     }
     const float3 bg0 = levels != 0u ? pyramid.read(pixel, 0u).rgb : float3(0.0f);
+    const bool thick = lobeHas(value.lobes.features, MATERIAL_FEATURE_VOLUME) && value.lobes.volumeThickness > 0.0f;
     const float3 bgR = levels == 0u ? float3(0.0f)
-                       : lobeHas(value.lobes.features, MATERIAL_FEATURE_VOLUME)
-                           ? bg0
+                       : thick
+                           ? rasterTransportVolume(pyramid, worldPos, value.normal, value.lobes.ior, value.lobes.volumeThickness,
+                                                   rasterTransportLod(value.roughness, value.lobes.ior, width, levels), view, pixel,
+                                                   width, height)
                            : rasterTransportThin(pyramid, pixel, rasterTransportLod(value.roughness, value.lobes.ior, width, levels),
                                                  width, height);
     const RasterTransportRow row =
@@ -135,4 +143,11 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
 static __attribute__((unused)) bool transparencyCutOut(float alpha, float alphaCutoff, uint materialFlags) {
     if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) return saturate(alpha) == 0.0f;
     return rasterTransportDiscard(alpha, alphaCutoff, materialFlags);
+}
+
+// F16 ticket 27 (decision 07 item 5b): the back face of a volume boundary is discarded on a raster-transport pipeline whatever its
+// doubleSided flag (KHR_materials_volume); the lit bodies OR it into their facing discard.  Constant 28 without
+// TRANSPARENCY_RASTER_TRANSPORT specialises it to false (frames without a routed instance keep 14a's single-sided rule exactly).
+static __attribute__((unused)) bool transparencyVolumeBoundary(uint materialFlags) {
+    return (kTransparency & TRANSPARENCY_RASTER_TRANSPORT) != 0u && rasterTransportVolumeBoundary(materialFlags);
 }

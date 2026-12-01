@@ -393,7 +393,7 @@ const char* const FOG_BLOCK =
     "constboolfogOn=(p.flags&TRANSPARENCY_PARAM_FOG)!=0u;"
     "constfloat4fogLT=fogOn?fogLookup(uint2(in.position.xy),min(fog.farDistance,1.0f/in.position.w),fog,fogIntegrated,fogCells)"
     ":float4(0.0f,0.0f,0.0f,1.0f);";
-const char* const FOG_CALL = "materials[in.materialIndex].flags,fogOn,fogLT);";
+const char* const FOG_CALL = "materials[in.materialIndex].flags,fogOn,fogLT,in.worldPos,rasterTransportView(frame));";
 
 struct LitModules {
     std::string lit, vc, rt, csm;
@@ -424,7 +424,7 @@ const char* const ROW_FOG_BODY =
     "transparencyRow(value).transmittance};";
 const char* const ROW_AT_HEAD =
     "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,uint2pixel,uintwidth,"
-    "uintheight,uintlevels,uintmaterialFlags,boolfogOn,float4fog){";
+    "uintheight,uintlevels,uintmaterialFlags,boolfogOn,float4fog,float3worldPos,RasterTransportViewview){";
 const char* const ROW_AT_KEY =
     "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u){if(fogOn)returntransparencyRowFog(value,fog);returntransparencyRow(value);}";
 const char* const ROW_AT_COVERED =
@@ -839,7 +839,7 @@ TEST_CASE("F16 17 P2: the six lit bodies fog their rows at their own pixel and v
     CHECK_FALSE(litBodiesOk(with(m, &LitModules::lit, damage(m.lit, "min(fog.farDistance,1.0f/in.position.w)", "1.0f/in.position.w"))));
     CHECK_FALSE(litBodiesOk(with(m, &LitModules::lit, damage(m.lit, "fogLookup(uint2(in.position.xy),", "fogLookup(uint2(in.position.xy+0.5f),"))));
     CHECK_FALSE(litBodiesOk(with(m, &LitModules::lit, damage(m.lit, "fog,fogIntegrated,fogCells)", "fog,fogCells,fogIntegrated)"))));
-    CHECK_FALSE(litBodiesOk(with(m, &LitModules::lit, damage(m.lit, "flags,fogOn,fogLT);", "flags,false,fogLT);"))));
+    CHECK_FALSE(litBodiesOk(with(m, &LitModules::lit, damage(m.lit, "flags,fogOn,fogLT,", "flags,false,fogLT,"))));
     REQUIRE(countOf(m.csm, FOG_BLOCK) == 2);
     const size_t second          = m.csm.rfind(FOG_BLOCK);
     const std::string csmNoSecond = m.csm.substr(0, second) + m.csm.substr(second + std::strlen(FOG_BLOCK));

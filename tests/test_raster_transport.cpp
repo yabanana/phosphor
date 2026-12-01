@@ -533,11 +533,11 @@ bool includersOk(const SourceFiles& files) {
 
 // P3: the row call of a lit body, whitespace-free, and its raw two-line form (the continuation starts under `transparencyRowAt(`).
 const char* const CALL_NEEDLE =
-    "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT);";
+    "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT,in.worldPos,rasterTransportView(frame));";
 
 std::string rawCall() {
     return std::string("    const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,\n") +
-           std::string(50, ' ') + "materials[in.materialIndex].flags, fogOn, fogLT);";
+           std::string(50, ' ') + "materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));";
 }
 
 bool rowCallsOk(const SourceFiles& files, const std::string& headerCode) {
@@ -554,9 +554,9 @@ bool rowCallsOk(const SourceFiles& files, const std::string& headerCode) {
 
 // P4: the raster row and the pyramid sample, whitespace-free.
 const char* const ROW_AT_HEAD =
-    "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,uint2pixel,uintwidth,uintheight,uintlevels,uintmaterialFlags,boolfogOn,float4fog){";
+    "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,uint2pixel,uintwidth,uintheight,uintlevels,uintmaterialFlags,boolfogOn,float4fog,float3worldPos,RasterTransportViewview){";
 const char* const ROW_AT_BODY =
-    "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u){if(fogOn)returntransparencyRowFog(value,fog);returntransparencyRow(value);}constfloata=rasterTransportCoverage(value.alpha,materialFlags);if(!lobeHas(value.lobes.features,MATERIAL_FEATURE_TRANSMISSION)||all(value.transmittedWeight==float3(0.0f))){ShadingResultcovered=value;covered.alpha=a;if(fogOn)returntransparencyRowFog(covered,fog);returntransparencyRow(covered);}constfloat3bg0=levels!=0u?pyramid.read(pixel,0u).rgb:float3(0.0f);constfloat3bgR=levels==0u?float3(0.0f):lobeHas(value.lobes.features,MATERIAL_FEATURE_VOLUME)?bg0:rasterTransportThin(pyramid,pixel,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),width,height);constRasterTransportRowrow=rasterTransportRow(RasterTransportRgb{value.color.r,value.color.g,value.color.b},RasterTransportRgb{value.transmittedWeight.r,value.transmittedWeight.g,value.transmittedWeight.b},RasterTransportRgb{bgR.r,bgR.g,bgR.b},RasterTransportRgb{bg0.r,bg0.g,bg0.b},a);constfloattl=rasterTransportLuminance(RasterTransportRgb{value.transmittedWeight.r,value.transmittedWeight.g,value.transmittedWeight.b});constfloat3colour=fogOn?transparencyFog(value.color,a,tl,fog)+a*(value.transmittedWeight*bgR-tl*bg0):float3(row.r,row.g,row.b);returnTransparencyRow{half3(half(oitHalfRange(colour.r)),half(oitHalfRange(colour.g)),half(oitHalfRange(colour.b))),half(row.t)};"; // F16 tickets 26c and 17
+    "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u){if(fogOn)returntransparencyRowFog(value,fog);returntransparencyRow(value);}constfloata=rasterTransportCoverage(value.alpha,materialFlags);if(!lobeHas(value.lobes.features,MATERIAL_FEATURE_TRANSMISSION)||all(value.transmittedWeight==float3(0.0f))){ShadingResultcovered=value;covered.alpha=a;if(fogOn)returntransparencyRowFog(covered,fog);returntransparencyRow(covered);}constfloat3bg0=levels!=0u?pyramid.read(pixel,0u).rgb:float3(0.0f);constboolthick=lobeHas(value.lobes.features,MATERIAL_FEATURE_VOLUME)&&value.lobes.volumeThickness>0.0f;constfloat3bgR=levels==0u?float3(0.0f):thick?rasterTransportVolume(pyramid,worldPos,value.normal,value.lobes.ior,value.lobes.volumeThickness,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),view,pixel,width,height):rasterTransportThin(pyramid,pixel,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),width,height);constRasterTransportRowrow=rasterTransportRow(RasterTransportRgb{value.color.r,value.color.g,value.color.b},RasterTransportRgb{value.transmittedWeight.r,value.transmittedWeight.g,value.transmittedWeight.b},RasterTransportRgb{bgR.r,bgR.g,bgR.b},RasterTransportRgb{bg0.r,bg0.g,bg0.b},a);constfloattl=rasterTransportLuminance(RasterTransportRgb{value.transmittedWeight.r,value.transmittedWeight.g,value.transmittedWeight.b});constfloat3colour=fogOn?transparencyFog(value.color,a,tl,fog)+a*(value.transmittedWeight*bgR-tl*bg0):float3(row.r,row.g,row.b);returnTransparencyRow{half3(half(oitHalfRange(colour.r)),half(oitHalfRange(colour.g)),half(oitHalfRange(colour.b))),half(row.t)};"; // F16 tickets 26c, 17 and 27
 const char* const THIN_HEAD =
     "static__attribute__((unused))float3rasterTransportThin(texture2d<float>pyramid,uint2pixel,floatlod,uintwidth,uintheight){";
 const char* const THIN_BODY =
@@ -695,7 +695,7 @@ TEST_CASE("F16 26 P4: the raster row and the pyramid sample") {
     const std::string pyramid = codeOf("shaders/raster_transport.h");
     CHECK(rasterRowOk(shading, pyramid));
     // Canaries (code under test): lod-zero, coverage-ignored and the F4 (i) guard removed.
-    CHECK_FALSE(rasterRowOk(damage(shading, "rasterTransportLod(value.roughness,value.lobes.ior,width,levels)", "0.0f"), pyramid));
+    CHECK_FALSE(rasterRowOk(damage(shading, "rasterTransportThin(pyramid,pixel,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),", "rasterTransportThin(pyramid,pixel,0.0f,"), pyramid));
     CHECK_FALSE(rasterRowOk(damage(shading, "rasterTransportCoverage(value.alpha,materialFlags)", "1.0f"), pyramid));
     CHECK_FALSE(rasterRowOk(damage(shading, "levels!=0u?pyramid.read(pixel,0u).rgb:float3(0.0f)", "pyramid.read(pixel,0u).rgb"), pyramid));
 }
