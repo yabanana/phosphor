@@ -176,6 +176,9 @@ private:
     /// F16 ticket 35a: before prepareF16Particles, the frame's lights, the declared environment and the scene's slot capacity (the lighting
     /// words of the step constants while a lit emitter exists).
     void prepareF16ParticleLighting(const GiEnvironment& environment);
+    /// F16 ticket 35b: this frame's sync found an EMITTER_FLAG_LIT emitter (ParticlePasses::litScene()): engine.cpp evaluates the declared
+    /// environment for prepareF16ParticleLighting only then.
+    [[nodiscard]] bool f16ParticleLightingWanted() const;
     /// Binds the physical buffers of the "Particle step" pass (only while present).
     void bindF16Particles();
     /// F16 ticket 34: before the overlays' prepareFrame, hands the module the matrix the opaque depth was rendered with (jittered), the active

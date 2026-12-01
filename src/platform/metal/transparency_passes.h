@@ -123,6 +123,10 @@ public:
     void requestParticles(bool loading);
     /// F16 ticket 33b: particles.drawn_last -- word 0 of the drawn counter of the last completed frame (0 for a frame without the draw).
     [[nodiscard]] u64 particleDrawnLast() const { return particleDrawnLast_; }
+    /// F16 ticket 35b: the opaque depth copy (ticket 23b) is in this frame's graph (OpaqueDepthCopy::present()), set by the glass lane after
+    /// the copy's prepareFrame and before prepareFrame here: while the particle source has a soft emitter the particle draw needs it (R20:
+    /// else skipped and counted in transparency.deferred_draws).
+    void setParticleDepthCopy(bool present) { particleDepthPresent_ = present; }
     /// F16 ticket 15a: the acceleration structures the lit pair traces the sun ray against (not owned; set once after construction,
     /// run-constant): non-null exactly when RT is on and --shadows is not off.  requestLit and prewarmLit then request the RT pair
     /// (transparencyLitRtMeshDesc / transparencyLitRtIndexedDesc: transparency_lit_rt_fs, rt_alpha_lite linked) in place of the
@@ -290,6 +294,9 @@ private:
     std::array<bool, METAL_FRAMES_IN_FLIGHT>         particleCounted_{}; // F16 ticket 33b: the slot's frame encoded the particle draw
     rg::BufferRef                      particleDrawnRef_;         // F16 ticket 33b: the import of the current graph
     u64                                particleDrawnLast_ = 0;    // F16 ticket 33b: particles.drawn_last
+    bool                               particleDepthPresent_ = false;   // F16 ticket 35b: the opaque depth copy is in this frame's graph
+    MTL::Texture*                      particleDepth_ = nullptr;        // F16 ticket 35b: its texture while this graph's particle draw fades
+    MTL::Texture*                      particleDepthStandIn_ = nullptr; // F16 ticket 35b: 1 x 1 R32Float at TF_TEX_OPAQUE_DEPTH otherwise
     AccelerationStructures*            rt_ = nullptr;             // F16 ticket 15a: the sun ray's source (null: the lit pair)
     MTL::GPUAddress                    shadowParams_ = 0;         // F16 ticket 15a: TF_SHADOW of this frame (ShadowPasses parameters)
     std::unique_ptr<RtRenderConsumer>  rtMesh_;                   // F16 ticket 15a: the RT mesh pipeline's per-slot tables

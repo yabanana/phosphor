@@ -629,7 +629,7 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
             geometry_.push_back(sun);
             if (s.clipLight) clipSun_ = sun; // F16 ticket 35b: update() moves it
         } else {
-            const u32 wall =addLitMaterialColour(scene, "particles-lit-wall", 1.0f);
+            const u32 wall = addLitMaterialColour(scene, "particles-lit-wall", 1.0f);
             geometry_.push_back(placed(cube, {-1.8f, 1.8f, 0.0f}, identity, {0.1f, 1.2f, 2.4f}, wall));
             geometry_.push_back(placed(cube, {1.8f, 1.8f, 0.0f}, identity, {0.1f, 1.2f, 2.4f}, wall));
         }

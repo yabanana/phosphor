@@ -68,6 +68,12 @@ void Engine::prepareF16ParticleLighting(const GiEnvironment& environment) {
     if (particles_) particles_->setLightingFrame(lights_, environment.skyRadiance, store_->slotCapacity());
 }
 
+bool Engine::f16ParticleLightingWanted() const {
+    // F16 ticket 35b (the 35a review's item 2): engine.cpp evaluates the declared environment for prepareF16ParticleLighting only while
+    // this frame's sync found a lit emitter (setLightingFrame does nothing otherwise).
+    return particles_ && particles_->litScene();
+}
+
 void Engine::bindF16Particles() {
     if (particles_ && particles_->present()) particles_->bindFrame(*graphExecutor_);
 }
