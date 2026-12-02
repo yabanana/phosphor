@@ -1,0 +1,55 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "18a1",
+  "procedure_sha256": "a7df307e9eba767f7208646360aa02fa76064705dcba5149a0895a69ba2db343",
+  "gates": {},
+  "steps": [
+    {
+      "id": "18a1.a",
+      "anchor": "Add the wrapper and the backend to the protected GPU process set",
+      "class": "prep",
+      "why": "18a1.md:681-682: the wrapper zsh tools/f16_blend_ray_check.sh must be in tools/f16_gpu_process_set.json; covered at ec00db64, no owner",
+      "check": {"process_set": "zsh tools/f16_blend_ray_check.sh"}
+    },
+    {
+      "id": "18a1.b1",
+      "anchor": "Final battery (W5-R2), through the",
+      "class": "row",
+      "why": "row 18's partition runs one --only per key of tools/f16_keys/18a.py (the controls run inside each key), 18a1.md:682-685",
+      "row": 18
+    },
+    {
+      "id": "18a1.b2",
+      "anchor": "`coverage-rt-checks` and `blend-ghost-rt-checks@A` give `opaque_alpha_tests`",
+      "class": "none",
+      "why": "opaque_alpha_tests is published by hand from row 18's summaries of coverage-rt-checks / blend-ghost-rt-checks@A: nothing to assert (R4 of 18a1, 18a1.md:684-686; 46a4 R15)"
+    },
+    {
+      "id": "18a1.b3",
+      "anchor": "Final battery (W5-R2), through the",
+      "class": "row",
+      "why": "row 8 runs the stand-alone tools/f15_check.py coverage-shadow-panes-sun@rt (R2), 18a1.md:686",
+      "row": 8
+    },
+    {
+      "id": "18a1.b4",
+      "anchor": "Final battery (W5-R2), through the",
+      "class": "row",
+      "why": "row 17 runs the Khronos corpus (the --transparency off corpus identity, R3), 18a1.md:686-687",
+      "row": 17
+    },
+    {
+      "id": "18a1.b5",
+      "anchor": "Final battery (W5-R2), through the",
+      "class": "row",
+      "why": "row 6 runs the reflection_rt_lobe JIT and the identity commands of brief 18a's procedure (R3), 18a1.md:686-687",
+      "row": 6
+    },
+    {
+      "id": "18a1.c",
+      "anchor": "R16 (the checker-pane region rule",
+      "class": "none",
+      "why": "ledger rows R16 and R8 for the owner's final report, 18a1.md:688-689: nothing to run"
+    }
+  ]
+}

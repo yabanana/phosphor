@@ -1,0 +1,90 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "18b",
+  "procedure_sha256": "b95d1323a85a116deeca05c3f2eae69f98e174c85ab6c5a9150f913cc509e6b5",
+  "gates": {},
+  "steps": [
+    {
+      "id": "18b.a",
+      "anchor": "On the merged tree ONE CPU archive build",
+      "class": "merge-time",
+      "why": "one CPU archive build (f16-reference, phosphor_archive) on the merged tree, 18b.md:579-582: not a battery step"
+    },
+    {
+      "id": "18b.b1",
+      "anchor": "Final battery (device, W5-R2): 18b1's keys",
+      "class": "row",
+      "why": "row 18's partition runs 18b1's keys (SHD-2 native and cache with the caster-opaque control, async, transients, blend-ghost@csm), 18b.md:582-583",
+      "row": 18
+    },
+    {
+      "id": "18b.b2",
+      "anchor": "Final battery (device, W5-R2): 18b1's keys",
+      "class": "row",
+      "why": "row 19's forced-Apple9 partition (SHD-2 forced Apple9), 18b.md:582-583",
+      "row": 19
+    },
+    {
+      "id": "18b.b3",
+      "anchor": "Final battery (device, W5-R2): 18b1's keys",
+      "class": "row",
+      "why": "row 8 runs f15_check (coverage-shadow-panes-sun@csm and the 4 transmissive-shadow-*@csm keys), 18b.md:583-584",
+      "row": 8
+    },
+    {
+      "id": "18b.b4",
+      "anchor": "Final battery (device, W5-R2): 18b1's keys",
+      "class": "row",
+      "why": "row 17 runs the Khronos corpus (the --transparency off corpus identity with its ClearCoatTest control), 18b.md:585-586",
+      "row": 17
+    },
+    {
+      "id": "18b.c1",
+      "anchor": "then identity (`visual_check` x4, `f16_exact.sh` 5 PFM",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 18b.md:586",
+      "row": 4
+    },
+    {
+      "id": "18b.c2",
+      "anchor": "then identity (`visual_check` x4, `f16_exact.sh` 5 PFM",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the 5 PFM cmp against build/f16-baseline/exact, 18b.md:586-587",
+      "row": 7
+    },
+    {
+      "id": "18b.c3",
+      "anchor": "then identity (`visual_check` x4, `f16_exact.sh` 5 PFM",
+      "class": "row",
+      "why": "row 8 runs f15_check (the 8 transmissive-shadow keys), 18b.md:587",
+      "row": 8
+    },
+    {
+      "id": "18b.c4",
+      "anchor": "then identity (`visual_check` x4, `f16_exact.sh` 5 PFM",
+      "class": "row",
+      "why": "row 6 runs archive_check, 18b.md:587",
+      "row": 6
+    },
+    {
+      "id": "18b.d",
+      "anchor": "the D2 band A/B/A (5-replica paired rotation: `shadows.metal`",
+      "class": "superseded",
+      "why": "the per-ticket D2 band A/B/A is replaced by 46a's row 24 (46a4 R3), 18b.md:587-588",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    },
+    {
+      "id": "18b.e",
+      "anchor": "R1's cost A/B (decision 11)",
+      "class": "marker",
+      "why": "row 24 post, 18b.md:588-596: optional CSM cost A/B (decision 11) with base = the pre-18b build ({MBIN}) and new = the final binary; tools/f16_band.py locks itself (no {LOCK}); each --pass value is one argv word; an optional marker step (required false), a post step of the --row 24 invocation",
+      "row": 24,
+      "marker": "pre-18b",
+      "required": false,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["python3", "-I", "tools/f16_band.py", "run", "--out", "{STEP}", "--arm", "base={MBIN},--shadows,csm", "--arm", "new={BIN},--shadows,csm", "--pass", "CSM cascade 0", "--pass", "CSM cascade 1", "--pass", "CSM cascade 2", "--pass", "CSM cascade 3", "--statistic", "p50", "--two-sided"],
+      "expect_exit": 0
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "15a1",
+  "procedure_sha256": "94cdc94ae71ebf85d47426af01ea12fdb9ed64c4824ded02056d913f9d33b700",
+  "gates": {},
+  "steps": [
+    {
+      "id": "15a1.a1",
+      "anchor": "Final battery: brief 15a's procedure item (1)",
+      "class": "row",
+      "why": "the same as 15a.b1: row 18's partition runs 15a1's keys (--only lit-shadow@rt), 15a1.md:375-376",
+      "row": 18
+    },
+    {
+      "id": "15a1.a2",
+      "anchor": "Final battery: brief 15a's procedure item (1)",
+      "class": "row",
+      "why": "the same as 15a.b2: row 19's forced-Apple9 partition (--family apple9 --only lit-shadow@rt), 15a1.md:375-376",
+      "row": 19
+    }
+  ]
+}

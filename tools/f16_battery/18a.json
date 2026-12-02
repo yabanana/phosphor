@@ -1,0 +1,70 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "18a",
+  "procedure_sha256": "5fc968dea2c738bee20d9125538e50fa78c9d166ef4939d691a178dc81220e2e",
+  "gates": {},
+  "steps": [
+    {
+      "id": "18a.a",
+      "anchor": "ONE CPU archive build",
+      "class": "merge-time",
+      "why": "one CPU archive build (f16-reference, phosphor_archive) on the merged tree, 18a.md:644-648: not a battery step"
+    },
+    {
+      "id": "18a.b1",
+      "anchor": "the ticket's Commands (SHD-1 via 18a1's keys",
+      "class": "row",
+      "why": "row 18's partition runs 18a1's keys (SHD-1, SHD-3 modes A-C with controls, overflow / Apple9 / async / transients), 18a.md:648-651",
+      "row": 18
+    },
+    {
+      "id": "18a.b2",
+      "anchor": "the ticket's Commands (SHD-1 via 18a1's keys",
+      "class": "row",
+      "why": "row 6 runs the reflection_rt_lobe JIT (--no-pipeline-archive on F15 specular-grid-sun --reflections rt), 18a.md:651-652",
+      "row": 6
+    },
+    {
+      "id": "18a.b3",
+      "anchor": "the ticket's Commands (SHD-1 via 18a1's keys",
+      "class": "row",
+      "why": "row 17 runs the Khronos corpus (the --transparency off corpus identity with its ClearCoatTest control), 18a.md:652",
+      "row": 17
+    },
+    {
+      "id": "18a.c1",
+      "anchor": "then identity (`visual_check` x4, `f16_exact.sh` 5 PFM",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 18a.md:652-653",
+      "row": 4
+    },
+    {
+      "id": "18a.c2",
+      "anchor": "then identity (`visual_check` x4, `f16_exact.sh` 5 PFM",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh (5 PFM), 18a.md:652",
+      "row": 7
+    },
+    {
+      "id": "18a.c3",
+      "anchor": "then identity (`visual_check` x4, `f16_exact.sh` 5 PFM",
+      "class": "row",
+      "why": "row 8 runs f15_check (the 17 transmission and 8 transmissive-shadow keys), 18a.md:652-653",
+      "row": 8
+    },
+    {
+      "id": "18a.c4",
+      "anchor": "then identity (`visual_check` x4, `f16_exact.sh` 5 PFM",
+      "class": "row",
+      "why": "row 6 runs archive_check, 18a.md:653",
+      "row": 6
+    },
+    {
+      "id": "18a.d",
+      "anchor": "the D2 band A/B/A (5-replica paired rotation",
+      "class": "superseded",
+      "why": "the per-ticket D2 band A/B/A is replaced by 46a's row 24 (46a4 R3), 18a.md:653-655",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    }
+  ]
+}

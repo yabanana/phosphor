@@ -1,0 +1,200 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "16",
+  "procedure_sha256": "d41902c4748fe3630a00bddf81318f5c238fed51bffce90be897191cb6501a89",
+  "gates": {},
+  "steps": [
+    {
+      "id": "16.a",
+      "anchor": "After the merge: the CPU archive build",
+      "class": "merge-time",
+      "why": "CPU archive build (f16-reference, phosphor_archive) at 16's merge, 16.md:1545: not a battery step"
+    },
+    {
+      "id": "16.b1",
+      "anchor": "(1) FIRST, R12 (this brief's review F3)",
+      "class": "step",
+      "why": "row 18 pre, 16.md:1550-1552: gi-room-alpha1 with --debug-transparency-indexed (every transparent draw through the ICB); row 18 has not captured yet, so the meshlet capture is its own run (46a4 R14); compared by 16.b3",
+      "row": 18,
+      "phase": "pre",
+      "type": "f16-run",
+      "only": ["gi-room-alpha1@gi"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-transparency-indexed"]
+    },
+    {
+      "id": "16.b2",
+      "anchor": "(1) FIRST, R12 (this brief's review F3)",
+      "class": "step",
+      "why": "row 18 pre, 16.md:1550-1552: the meshlet capture of the same rig, run on its own because row 18 has not captured yet (46a4 R14)",
+      "row": 18,
+      "phase": "pre",
+      "type": "f16-run",
+      "only": ["gi-room-alpha1@gi"],
+      "out": "own",
+      "expect": "green"
+    },
+    {
+      "id": "16.b3",
+      "anchor": "(1) FIRST, R12 (this brief's review F3)",
+      "class": "step",
+      "why": "row 18 pre, 16.md:1550-1552: the indexed path against the meshlet capture at 0 ULP (13b1's OVF-1 rule); the validated run of 16.b4 has no file id, so this comparison uses two plain runs (46a4 R14)",
+      "row": 18,
+      "phase": "pre",
+      "type": "compare-files",
+      "left": {"out": "step:16.b2", "key": "gi-room-alpha1@gi", "files": ["engine.pfm"]},
+      "right": {"out": "step:16.b1", "key": "gi-room-alpha1@gi", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "16.b4",
+      "anchor": "(1) FIRST, R12 (this brief's review F3)",
+      "class": "step",
+      "why": "row 18 pre, 16.md:1551-1552 (run with MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1): an RT key, so the planner runs it API-only as 18.16.b4.api, never with shader validation (ticket 46 row 22; 46a4 R14)",
+      "row": 18,
+      "phase": "pre",
+      "type": "f16-run",
+      "only": ["gi-room-alpha1@gi"],
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "extra": ["--debug-transparency-indexed"]
+    },
+    {
+      "id": "16.c1",
+      "anchor": "(2) EARLY (R13 decision): GI off",
+      "class": "marker",
+      "why": "row 18, 16.md:1556-1558: lit-grid-alpha1 on the pre-16 build (marker run on {MBIN}), the GI-off identity acceptance (R13)",
+      "row": 18,
+      "marker": "pre-16",
+      "required": true,
+      "cwd": "root",
+      "type": "f16-run",
+      "only": ["lit-grid-alpha1"],
+      "out": "own",
+      "expect": "green"
+    },
+    {
+      "id": "16.c2",
+      "anchor": "(2) EARLY (R13 decision): GI off",
+      "class": "step",
+      "why": "row 18, 16.md:1556-1558: lit-grid-alpha1 PFM cmp-identical to the pre-16 capture (0 ULP, the ticket's acceptance)",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "lit-grid-alpha1", "files": ["engine.pfm"]},
+      "right": {"out": "marker:pre-16:16.c1", "key": "lit-grid-alpha1", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "16.d1",
+      "anchor": "(3) LIT-3 and its control through 16b's keys",
+      "class": "row",
+      "why": "row 18's partition runs 16b's keys (--only gi-room@gi and gi-room@gi@rt), 16.md:1559-1560",
+      "row": 18
+    },
+    {
+      "id": "16.d2",
+      "anchor": "(3) LIT-3 and its control through 16b's keys",
+      "class": "row",
+      "why": "row 19's forced-Apple9 partition (--family apple9 --only gi-room@gi: grid 16 x 8 x 16, 32 rays), 16.md:1559-1560",
+      "row": 19
+    },
+    {
+      "id": "16.e1",
+      "anchor": "(4) The ticket's single capture command",
+      "class": "step",
+      "why": "row 22, 16.md:1561-1563 and the ticket's capture .scratch/f16/issues/16-ddgi-irradiance-on-transparent-fragments.md:103-107 with its outputs under {STEP} plus --no-pipeline-archive; RT run: API layer only, the text's MTL_SHADER_VALIDATION=1 is dropped (ticket 46 row 22)",
+      "row": 22,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "gi-room-alpha1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "off", "--lighting", "clustered", "--gi", "ddgi", "--gi-grid", "16x8x16", "--gi-rays", "64", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--transparency", "on", "--resolution", "1280x720", "--frames", "256", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--lighting-seed", "1", "--pipeline-sync", "--capture-linear", "{STEP}/engine.pfm", "--capture-linear-frame", "255", "--capture-linear-signal", "hdr", "--report", "{STEP}/report.json", "--no-pipeline-archive"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"},
+      "expect_exit": 0,
+      "expect_regex": "\\| failures 0 \\|"
+    },
+    {
+      "id": "16.e2",
+      "anchor": "(4) The ticket's single capture command",
+      "class": "step",
+      "why": "row 18, 16.md:1562-1563: gi-room-alpha1@gi with --debug-async-compute, compared with row 18's plain capture by 16.e4",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["gi-room-alpha1@gi"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute"]
+    },
+    {
+      "id": "16.e3",
+      "anchor": "(4) The ticket's single capture command",
+      "class": "step",
+      "why": "row 18, 16.md:1562-1563: gi-room-alpha1@gi with --debug-graph-transients, compared with row 18's plain capture by 16.e5",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["gi-room-alpha1@gi"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients"]
+    },
+    {
+      "id": "16.e4",
+      "anchor": "(4) The ticket's single capture command",
+      "class": "step",
+      "why": "row 18, 16.md:1562-1563: the async capture equals row 18's plain gi-room-alpha1@gi capture at 0 ULP",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "gi-room-alpha1@gi", "files": ["engine.pfm"]},
+      "right": {"out": "step:16.e2", "key": "gi-room-alpha1@gi", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "16.e5",
+      "anchor": "(4) The ticket's single capture command",
+      "class": "step",
+      "why": "row 18, 16.md:1562-1563: the transients capture equals row 18's plain gi-room-alpha1@gi capture at 0 ULP",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "gi-room-alpha1@gi", "files": ["engine.pfm"]},
+      "right": {"out": "step:16.e3", "key": "gi-room-alpha1@gi", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "16.f1",
+      "anchor": "(5) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, 16.md:1564",
+      "row": 7
+    },
+    {
+      "id": "16.f2",
+      "anchor": "(5) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 16.md:1564-1565",
+      "row": 4
+    },
+    {
+      "id": "16.f3",
+      "anchor": "(5) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 9 runs tools/f13_f14_check.py (the --gi ddgi cases keep their states), 16.md:1565",
+      "row": 9
+    },
+    {
+      "id": "16.f4",
+      "anchor": "(5) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 8 runs f15_check (base-grid-sun among all keys), 16.md:1565-1566",
+      "row": 8
+    },
+    {
+      "id": "16.f5",
+      "anchor": "(5) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 18's partition runs 15b's lit-shadow@csm keys (they keep their result), 16.md:1566",
+      "row": 18
+    },
+    {
+      "id": "16.g",
+      "anchor": "(6) D2 confirmation band at closure",
+      "class": "superseded",
+      "why": "the per-ticket D2 confirmation band is replaced by 46a's row 24 (46a4 R3), 16.md:1567-1568",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    }
+  ]
+}

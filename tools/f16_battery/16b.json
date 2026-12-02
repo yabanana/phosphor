@@ -1,0 +1,22 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "16b",
+  "procedure_sha256": "a4b675aa7e2ecbcb28399aaa7378d315e68c79e1d08c36db5d8dc9024113fbba",
+  "gates": {},
+  "steps": [
+    {
+      "id": "16b.a1",
+      "anchor": "Final battery: brief 16's procedure",
+      "class": "row",
+      "why": "the same as 16.d1: row 18's partition runs 16b's keys (--only gi-room@gi, gi-room@gi@rt), 16b.md:402-403",
+      "row": 18
+    },
+    {
+      "id": "16b.a2",
+      "anchor": "Final battery: brief 16's procedure",
+      "class": "row",
+      "why": "the same as 16.d2: row 19's forced-Apple9 partition (--family apple9 --only gi-room@gi), 16b.md:402-403",
+      "row": 19
+    }
+  ]
+}
