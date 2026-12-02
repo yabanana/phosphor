@@ -76,3 +76,18 @@ static __attribute__((unused)) float3 rasterTransportVolume(texture2d<float> pyr
     const float3 sampled = pyramid.sample(kRasterTransportSampler, clamp(uv, 0.0f, 1.0f), level(lod)).rgb;
     return w >= 1.0f ? sampled : w * sampled + (1.0f - w) * fallback;
 }
+
+// F16 ticket 28 (decision 07 "Liquids", directive R17): the path length of a liquid fragment for one index of refraction, from the raw
+// depths of the fragment and of the opaque depth copy at the fragment's own pixel (support id
+// liquid_depth_lookup_at_own_pixel_not_refracted_texel: the refracted texel depends on the length being computed; the caller reads the copy
+// once), the view distance, and the cosines of the view and refracted directions (rasterTransportDirection: refract(-V, N, 1 / max(ior, 1))
+// with the shading normal N) against the plane of the surface (the interpolated vertex normal; magnitudes only).
+static __attribute__((unused)) float rasterTransportLiquidThickness(float fragmentDepth, float depthOpaque, float3 worldPos, float3 vertexNormal,
+                                                                   float3 normal, float ior, RasterTransportView view) {
+    const float3 toEye = view.eye - worldPos;
+    const float viewDistance = length(toEye);
+    const float3 v = toEye / viewDistance;
+    const float3 plane = normalize(vertexNormal);
+    const RasterTransportVec r = rasterTransportDirection(rasterTransportVecOf(v), rasterTransportVecOf(normal), ior);
+    return rasterTransportLiquidPath(viewDistance, fragmentDepth, depthOpaque, abs(dot(plane, v)), abs(dot(plane, float3(r.x, r.y, r.z))));
+}

@@ -26,6 +26,7 @@
 namespace phosphor {
 
 // Version 2 (F16 ticket 06) adds `base.alphaMode`; version-1 files load unchanged (the mode is derived from the cutoff).
+// F16 ticket 28 adds `volume.thicknessSource` to version 2 (written only for scene-depth; a file without it reads Hint).
 constexpr u32 MATERIAL_DESCRIPTION_VERSION = 2;
 constexpr u32 MATERIAL_LAYER_MAX = 4;
 
@@ -155,6 +156,12 @@ struct TransmissionBlock {
     MaterialTextureRef texture = textureSlot(TextureColorSpace::Linear, TextureChannel::R);
 };
 
+/// F16 ticket 28 (decision 07 "Liquids"): where the path length of a transmissive volume comes from.  Hint: KHR_materials_volume's
+/// thickness (mesh-local) x the instance scale.  SceneDepth: a liquid -- the raster transport measures the path to the opaque surface
+/// behind the fragment (one lookup of the opaque depth copy); the volume feature is active at any thickness (featureActive).  A Phosphor
+/// description field: no glTF encoding.
+enum class ThicknessSource : u8 { Hint, SceneDepth };
+
 /// KHR_materials_volume; thickness in mesh-local units, attenuation distance
 /// in world units (+inf: no attenuation).
 struct VolumeBlock {
@@ -162,6 +169,7 @@ struct VolumeBlock {
     std::array<float, 3> attenuationColor{1.0f, 1.0f, 1.0f};
     float                attenuationDistance = DESCRIPTION_INFINITY;
     MaterialTextureRef   thicknessTexture    = textureSlot(TextureColorSpace::Linear, TextureChannel::G);
+    ThicknessSource      thicknessSource     = ThicknessSource::Hint; // F16 ticket 28: SceneDepth = a liquid
 };
 
 enum class SubsurfaceMode : u8 { Thin, Volumetric };
@@ -287,6 +295,8 @@ static_assert(MATERIAL_FEATURE_SPECULAR_IOR == (1u << static_cast<u32>(MaterialF
 /// whose weight is zero ("the whole layer is disabled" in the specifications),
 /// or a specular/ior block at its neutral values, does not count.
 [[nodiscard]] bool featureActive(const MaterialDescription& desc, MaterialFeature f);
+/// F16 ticket 28: the description has a volume block whose thickness source is the scene depth (a liquid).
+[[nodiscard]] bool sceneDepthThickness(const MaterialDescription& desc);
 
 /// One bit per active feature (see MaterialFeature).  Core-only materials
 /// give 0.

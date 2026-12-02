@@ -376,7 +376,7 @@ const char* const EXPECTED_BODY =
     ":float4(0.0f,0.0f,0.0f,1.0f);"
     "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),"
     "p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT," // F16 ticket 17: the fogged row
-    "opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));" // F16 tickets 27 / 27b: the exit and foreground inputs
+    "in.normal,opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));" // F16 tickets 27 / 27b / 28: the exit, foreground and plane inputs
     "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
     "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();"
     "constOitRowf=OitRow{float(row.premul.r),float(row.premul.g),float(row.premul.b),float(row.transmittance),in.position.z};"

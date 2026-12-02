@@ -23,6 +23,9 @@
 //                     depthFragment) = depthSample (1 - 1e-3) > depthFragment on raw reverse-Z depths (decision 07 item 4)
 //   edge fade         F16 ticket 27b: rasterTransportEdgeWeight(u, v, clipW) = clamp(min(u, 1 - u, v, 1 - v) / 0.05, 0, 1), 0 unless
 //                     clipW > 1e-6 (at or behind the camera plane, or a NaN clip w; decision 07 item 5)
+//   liquid            F16 ticket 28: rasterTransportLiquid(flags) = MATERIAL_FLAG_SCENE_THICKNESS and the VOLUME feature bit;
+//                     rasterTransportLiquidPath(viewDistance, depthFragment, depthOpaque, cosV, cosR) = min(viewDistance (depthFragment /
+//                     depthOpaque - 1) cosV / max(cosR, 0.1), 1e4), 1e4 over the cleared depth 0 (decision 07 "Liquids", directive R17)
 //
 // No fp-contract pragma: nothing here must match bit for bit (RAS-1 is judged at 0.5 % mean / 2 % p99).
 // ---------------------------------------------------------------------------
@@ -170,6 +173,23 @@ PHOSPHOR_RAS_FN float rasterTransportEdgeWeight(float u, float v, float clipW) {
 /// `depthFragment` by more than 1e-3 of the fragment's view depth (z = near / depth: z_sample < z_fragment * (1 - 1e-3)).
 PHOSPHOR_RAS_FN bool rasterTransportInFront(float depthSample, float depthFragment) {
     return depthSample * (1.0f - 1e-3f) > depthFragment;
+}
+
+/// F16 ticket 28 (decision 07 "Liquids"): a liquid -- MATERIAL_FLAG_SCENE_THICKNESS (SceneStore, from VolumeBlock::thicknessSource)
+/// together with the VOLUME feature bit (featureActive(Volume) holds for a scene-depth source at any thickness hint).
+PHOSPHOR_RAS_FN bool rasterTransportLiquid(u32 materialFlags) {
+    return (materialFlags & MATERIAL_FLAG_SCENE_THICKNESS) != 0u && ((materialFlags >> MATERIAL_FEATURE_SHIFT) & MATERIAL_FEATURE_VOLUME) != 0u;
+}
+
+/// F16 ticket 28 (decision 07 "Liquids", directive R17): the path length of a liquid from one lookup of the opaque depth copy at the
+/// fragment's own pixel.  Reverse-Z infinite projection (z_view = near / depth): the view ray travels s = viewDistance (depthFragment /
+/// depthOpaque - 1) from the surface to the opaque surface behind it (s = 1e4 over the cleared depth 0); through a layer whose plane gives
+/// the cosines cosSurfaceView = |N_g . V| and cosSurfaceRefracted = |N_g . r| the refracted path is s cosSurfaceView /
+/// max(cosSurfaceRefracted, 0.1), capped at 1e4 m: exact for a plane-parallel layer.
+PHOSPHOR_RAS_FN float rasterTransportLiquidPath(float viewDistance, float depthFragment, float depthOpaque, float cosSurfaceView,
+                                                float cosSurfaceRefracted) {
+    const float s = depthOpaque > 0.0f ? viewDistance * (depthFragment / depthOpaque - 1.0f) : 1e4f;
+    return PHOSPHOR_RAS_MIN(s * cosSurfaceView / PHOSPHOR_RAS_MAX(cosSurfaceRefracted, 0.1f), 1e4f);
 }
 
 } // namespace phosphor
