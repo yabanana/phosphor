@@ -260,6 +260,12 @@ TEST_CASE("F16 27 M2: rasterTransportDirection refracts -V with 1 / max(ior, 1)"
     CHECK(std::fabs(d10.x - (-0.5f)) <= tol);
     CHECK(std::fabs(d10.y - 0.0f) <= tol);
     CHECK(std::fabs(d10.z - (-0.8660254f)) <= tol);
+    // The -V fallback (27's R9; the 27 merge review's finding 3): a NaN normal makes the refracted vector NaN, whose squared length is not
+    // greater than 0, so the incident direction -V comes back (std::nanf: the C++ build has no fast maths).
+    const RasterTransportVec dNan = rasterTransportDirection(v, RasterTransportVec{std::nanf(""), 0.0f, 1.0f}, 1.5f);
+    CHECK(std::fabs(dNan.x - (-0.5f)) <= tol);
+    CHECK(std::fabs(dNan.y - 0.0f) <= tol);
+    CHECK(std::fabs(dNan.z - (-0.8660254f)) <= tol);
 
     // Control: the ior matters (-0.3759 for 1.33 against -0.3333 for 1.5).
     const RasterTransportVec d133 = rasterTransportDirection(v, n, 1.33f);
@@ -320,9 +326,9 @@ TEST_CASE("F16 27 M4: rasterTransportClipUv maps clip coordinates to the region 
     CHECK(deep.u == 0.5625f);
     CHECK(deep.v == 0.53125f);
 
-    // Control: the y flip (clip y = +1 is the top row of the image, v 0, not 1).
-    const RasterTransportUv flip = rasterTransportClipUv(1.0f, 1.0f, 1.0f);
-    CHECK(flip.v != 1.0f);
+    // Control: the y flip -- clip y = +0.5 lies in the upper half of the image: v 0.25 (a mapping without the flip gives 0.75).
+    const RasterTransportUv flip = rasterTransportClipUv(0.0f, 0.5f, 1.0f);
+    CHECK(flip.v == 0.25f);
 }
 
 TEST_CASE("F16 27 M5: rasterTransportVolumeBoundary needs TRANSMISSION and VOLUME in the feature bits") {

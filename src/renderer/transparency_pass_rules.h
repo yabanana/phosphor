@@ -197,7 +197,7 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
 /// SceneStore::rasterVolumeInstances()).  Its draw is encoded only while the copy is in the frame (directive R20, 23b's interim rule:
 /// otherwise skipped and counted in transparency.deferred_draws, like a raster-transport pair without its pyramid).
 [[nodiscard]] inline bool transparencyNeedsDepthCopy(u32 listBits, bool rasterVolume) {
-    return false; // F16 ticket 27b (red stub)
+    return transparencyNeedsPyramid(listBits) && rasterVolume;
 }
 
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).  F16 ticket 14a:
@@ -619,6 +619,11 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             // F16 ticket 26: the raster transport's pyramid, sampled by the lit fragment ("Opaque colour pyramid", compute, earlier in the
             // frame: Fragment on the consumer side of the queue barrier).
             if (draw.pyramid.valid()) b.read(draw.pyramid, rg::Usage::ShaderRead, rg::StageFragment);
+            // F16 ticket 27b: the opaque depth copy, read by the lit fragment's foreground test (the compute producer "Opaque depth copy":
+            // Fragment on the consumer side of the queue barrier) -- once per pass: 35b's particleDepth read above serves it when it is the
+            // same copy.
+            if (draw.depthCopy.valid() && draw.depthCopy != draw.particleDepth)
+                b.read(draw.depthCopy, rg::Usage::ShaderRead, rg::StageFragment);
             // F16 ticket 17: the lit fragments' froxel fog, written by compute passes of the atmosphere module earlier in the frame:
             // Fragment on the consumer side of the queue barrier (CLAUDE.md, F2.3).
             if (draw.fog.integrated.valid()) b.read(draw.fog.integrated, rg::Usage::ShaderRead, rg::StageFragment);

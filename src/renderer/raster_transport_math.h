@@ -18,6 +18,11 @@
 //   exit point        F16 ticket 27: rasterTransportExit(position, direction, thickness) = position + normalize(direction) * thickness;
 //                     rasterTransportClipUv(x, y, w) = clip coordinates to the render region's uv (v down)
 //   volume boundary   F16 ticket 27: rasterTransportVolumeBoundary(flags) = TRANSMISSION and VOLUME in the feature bits (decision 07 5b)
+//   foreground        F16 ticket 27b: rasterTransportOnScreen(u, v, clipW) (in front of the camera plane, uv in [0, 1)^2),
+//                     rasterTransportTexel(u, v, width, height) (the region's integer texel), rasterTransportInFront(depthSample,
+//                     depthFragment) = depthSample (1 - 1e-3) > depthFragment on raw reverse-Z depths (decision 07 item 4)
+//   edge fade         F16 ticket 27b: rasterTransportEdgeWeight(u, v, clipW) = clamp(min(u, 1 - u, v, 1 - v) / 0.05, 0, 1), 0 unless
+//                     clipW > 1e-6 (at or behind the camera plane, or a NaN clip w; decision 07 item 5)
 //
 // No fp-contract pragma: nothing here must match bit for bit (RAS-1 is judged at 0.5 % mean / 2 % p99).
 // ---------------------------------------------------------------------------
@@ -144,25 +149,27 @@ struct RasterTransportTexel {
 
 /// Ticket 25 step 5: the exit point is on screen -- in front of the camera plane (clipW > 1e-6) and its uv in [0, 1)^2.
 PHOSPHOR_RAS_FN bool rasterTransportOnScreen(float u, float v, float clipW) {
-    return false; // F16 ticket 27b (red stub)
+    return clipW > 1e-6f && u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f;
 }
 
 /// The texel of an on-screen uv in the region's integer pixels (shaders/reflection_common.h:249-250), clamped to the last texel.
 PHOSPHOR_RAS_FN RasterTransportTexel rasterTransportTexel(float u, float v, u32 width, u32 height) {
-    return RasterTransportTexel{0u, 0u}; // F16 ticket 27b (red stub)
+    return RasterTransportTexel{PHOSPHOR_RAS_MIN(u32(u * float(width)), width - 1u), PHOSPHOR_RAS_MIN(u32(v * float(height)), height - 1u)};
 }
 
 /// Decision 07 item 5 (directive R17): the edge fade inside the screen -- 0 unless clipW > 1e-6 (at or behind the camera plane, or a NaN
 /// clip w: the NaN-safe form of rasterTransportExit's guard), else clamp(min(u, 1 - u, v, 1 - v) / 0.05, 0, 1): 0 off screen, 1 deeper
 /// than 0.05 inside it.
 PHOSPHOR_RAS_FN float rasterTransportEdgeWeight(float u, float v, float clipW) {
-    return 0.0f; // F16 ticket 27b (red stub)
+    if (!(clipW > 1e-6f)) return 0.0f;
+    const float m = PHOSPHOR_RAS_MIN(PHOSPHOR_RAS_MIN(u, 1.0f - u), PHOSPHOR_RAS_MIN(v, 1.0f - v));
+    return PHOSPHOR_RAS_CLAMP(m / 0.05f, 0.0f, 1.0f);
 }
 
 /// Decision 07 item 4 (directive R17): the opaque sample of raw reverse-Z depth `depthSample` lies in front of the fragment of raw depth
 /// `depthFragment` by more than 1e-3 of the fragment's view depth (z = near / depth: z_sample < z_fragment * (1 - 1e-3)).
 PHOSPHOR_RAS_FN bool rasterTransportInFront(float depthSample, float depthFragment) {
-    return false; // F16 ticket 27b (red stub)
+    return depthSample * (1.0f - 1e-3f) > depthFragment;
 }
 
 } // namespace phosphor
