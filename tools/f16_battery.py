@@ -2983,7 +2983,8 @@ def row_0(battery):
             *prep,
             builtin_step("0.4", "inputs", "inputs", fatal=True),
             builtin_step("0.6", "free disk", "disk", fatal=True),
-            command_step("0.7", "battery status", ["python3", "-I", "{PHASE}/tools/battery_pause.py", "--status"])]
+            command_step("0.7", "battery status", ["python3", "-I", "{PHASE}/tools/battery_pause.py", "--status"],
+                         cwd="{PHASE}")]   # row 0 runs before 1.1 creates {ROOT}: a {ROOT} cwd fails to spawn (FileNotFoundError)
 
 
 @row_builder(1)

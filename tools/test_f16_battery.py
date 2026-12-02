@@ -163,6 +163,19 @@ class TmpCase(unittest.TestCase):
         return fb.expand_argv(s.argv, self.ctx(), s.id)
 
 
+
+class PreflightCwd(TmpCase):
+    """A command step planned before 1.1 (the `git worktree add` that creates {ROOT}) must not run in {ROOT}: the first device battery
+    stopped at 0.7 with FileNotFoundError on the missing root (2026-12-02)."""
+
+    def test_no_root_cwd_before_the_root_exists(self):
+        steps = self.plan_steps()
+        first = next(i for i, s in enumerate(steps) if s.id == "1.1")
+        self.assertIn("{ROOT}", " ".join(steps[first].argv))   # control: 1.1 is the step that creates the root
+        early = [(s.id, s.cwd) for s in steps[:first] if s.kind != "builtin" and "{ROOT}" in (s.cwd or "")]
+        self.assertEqual(early, [])
+        self.assertEqual(self.step_by_id("0.7").cwd, "{PHASE}")
+
 # --- T1 -----------------------------------------------------------------------------------------------------------------------------
 class RowSelection(TmpCase):
     def rows(self, *extra):
