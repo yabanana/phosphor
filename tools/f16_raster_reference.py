@@ -18,8 +18,9 @@ depth), 6 trilinear clamp-to-edge sample, 7 edge fade towards the declared envir
 term, 10 coverage (alpha when the material is BLEND), 11 image b = (1 - a) opaque + a (R + T L_t).
 
 Interpretations the ticket leaves open (declared): the control `thickness-from-hint` uses the unscaled thicknessFactor as the
-path length (the defect where the instance scale does not reach the fragment); materials with the scene-thickness flag (liquids,
-ticket 28) and ior < 1 are refused; transparent surfaces without transmission are invisible to the tool.
+path length (the defect where the instance scale does not reach the fragment); materials with the scene-thickness flag (liquids, ticket 28) are refused by `render`
+and judged by `liquid` (the closed form of a plane-parallel layer); ior < 1 is refused; transparent surfaces without transmission are
+invisible to the tool.
 
 Usage (uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_raster_reference.py ...):
   pyramid SRC.pfm --out DIR            write the twin chain as DIR/level<k>.pfm
@@ -29,6 +30,7 @@ Usage (uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with 
                                        read at call time)
   render SNAPSHOT --specular-ms on|off --out DIR [--opaque PFM] [--depth PFM] [--control NAME ...]
                                        writes render.pfm, mask.pfm, roi.pfm, unrefracted.pfm, report.json
+  liquid SNAPSHOT --specular-ms on|off --out DIR [--control thickness-from-hint]   writes render.pfm, mask.pfm, roi.pfm, report.json
   selftest [--control NAME] [--only S1,S6]
 Exit codes of the refusals: textures 10, lights 11, fog 12, metallic 13, vertex colours 14, jitter 15, second counted surface on
 more than 10 % of the mask 16, unsupported material or environment 17; usage 2.
@@ -71,6 +73,13 @@ CONTROLS = ("lod-zero", "no-offset", "no-foreground-test", "edge-clamp", "tint-r
             "thickness-from-hint", "coverage-ignored", "background-env")
 # F16 ticket 27b: the four counts of `exit_classes`, published by `render` (report.json) for the pre-measurement assertions of tools/f16_keys/27b.py.
 EXIT_COUNTS = ("foreground_pixels", "offscreen_pixels", "fade_band_pixels", "foreground_silhouette_pixels")
+# F16 ticket 28: the bed of `liquid` (ticket 28's Fixture: the plane y = -0.5, f(x, z) = 0.6 + 0.3 sin(2 pi x / 0.8) sin(2 pi z / 0.8) on R = G = B)
+# and the choices of `liquid --control` (tool constants, not thresholds; ticket 29 appends its own control).
+LIQUID_BED_Y = -0.5
+LIQUID_BED_MEAN = 0.6
+LIQUID_BED_AMPLITUDE = 0.3
+LIQUID_BED_PERIOD = 0.8
+LIQUID_CONTROLS = ("thickness-from-hint",)
 
 
 class Refusal(Exception):
@@ -647,7 +656,7 @@ def scene_from_snapshot(root, data):
     return Scene(camera, float(sky[0]), instances)
 
 
-def glass_spec(root, data, instance, material):
+def glass_spec(root, data, instance, material, liquid=False):
     if any(int(i) != INVALID for i in material["textures"]):
         raise Refusal(EXIT_TEXTURES, "the glass samples a texture")
     first = int(material["extension_index"])
@@ -660,7 +669,7 @@ def glass_spec(root, data, instance, material):
     if float(material["metallic"]) > 0:
         raise Refusal(EXIT_METALLIC, "metallic > 0 on a raster-transport surface")
     flags = int(material["flags"]) & 0xFF
-    if flags & FLAG_SCENE_THICKNESS:
+    if flags & FLAG_SCENE_THICKNESS and not liquid:  # F16 ticket 28: `liquid` judges a liquid, `render` (RAS-1's model) never does
         raise Refusal(EXIT_UNSUPPORTED, "scene-thickness material (liquids belong to ticket 28)")
     if float(material["alpha_cutoff"]) > 0:
         raise Refusal(EXIT_UNSUPPORTED, "alpha-masked raster-transport material")
@@ -728,6 +737,109 @@ def command_render(args):
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"render: mask={report['mask_pixels']} roi={report['roi_pixels']} dropped={dropped} unrefracted={report['unrefracted_pixels']}"
           f" offscreen={report['offscreen_pixels']} fade={report['fade_band_pixels']} foreground_silhouette={report['foreground_silhouette_pixels']}")
+    return 0
+
+
+def command_liquid(args):
+    """F16 ticket 28: the closed form of a liquid over a plane-parallel layer (ticket 28's "Reference", written from the ticket, never from the
+    MSL; no pyramid, no depth image, no ray caster).  The snapshot holds ONE liquid instance (a material with MATERIAL_FLAG_SCENE_THICKNESS
+    and the TRANSMISSION and VOLUME feature bits: an axis-aligned plane or box whose top face is the water surface) and a bed (an instance
+    at the world y of LIQUID_BED_Y).  For every ROI pixel (the top face's footprint, eroded by EROSION pixels): the ray meets the surface
+    P at y = top, r = refract(-V, +Y, 1 / ior), the path is x = H / |r.y| (H = top - LIQUID_BED_Y), the exit point Q = P + r x lies on
+    the bed, and b = R + T f(Q.x, Q.z) with R and T the declared reflection and weight terms (steps 8-9 of ticket 25) and f the bed's
+    texture function.  Control `thickness-from-hint`: x = the world hint (thickness factor times the smallest column norm of the world
+    matrix), the defect the scene-depth path replaces."""
+    root = pathlib.Path(args.snapshot).resolve()
+    data = json.loads((root / "scene.json").read_text())
+    if data.get("schema") != 1 or data.get("linear") is not True:
+        raise Refusal(EXIT_USAGE, "unsupported or non-linear snapshot")
+    camera = camera_from_snapshot(data)
+    # The four checks of scene_from_snapshot, repeated with its conditions, codes and messages (it would refuse the liquid itself).
+    if any(data["camera"].get("jitter_pixels", [0, 0])):
+        raise Refusal(EXIT_JITTER, "jittered snapshot: no raster-transport key runs under MetalFX temporal")
+    if any(float(light.get("intensity", 0)) > 0 for light in data["lights"]) or any(light["type"] != 6 for light in data["sampled_lights"]):
+        raise Refusal(EXIT_LIGHTS, "analytic lights: the lit terms are gated by LIT-1..3, not by this tool")
+    if data.get("fog"):
+        raise Refusal(EXIT_FOG, "fog on the transparent fragment is not modelled (reference of FOG-1)")
+    sky = data["sky"]
+    if not sky[0] == sky[1] == sky[2]:
+        raise Refusal(EXIT_UNSUPPORTED, "the declared environment must be isotropic and grey")
+    env = float(sky[0])
+    # The liquid: MATERIAL_FLAG_SCENE_THICKNESS in the flags word with TRANSMISSION | VOLUME (32 | 64) in the feature bits.
+    features = 32 | 64
+    liquids = [k for k, instance in enumerate(data["instances"])
+               if int(data["materials"][instance["material"]]["flags"]) & FLAG_SCENE_THICKNESS
+               and int(data["materials"][instance["material"]].get("feature_bits", 0)) & features == features]
+    if len(liquids) != 1:
+        raise Refusal(EXIT_UNSUPPORTED, "exactly one liquid instance")
+    water = data["instances"][liquids[0]]
+    glass = glass_spec(root, data, water, data["materials"][water["material"]], liquid=True)
+    world = ref.instance_matrix(water)
+    linear = world[:3, :3]
+    if float(np.abs(linear - np.diag(np.diag(linear))).max()) >= 1e-6 or not world[1, 1] > 0.0:
+        raise Refusal(EXIT_UNSUPPORTED, "the liquid's world matrix must be axis aligned with a positive y scale")
+    vertices, _ = ref.read_ply(root / data["meshes"][water["mesh"]])
+    local = {axis: (float(vertices[axis].min()), float(vertices[axis].max())) for axis in ("x", "y", "z")}
+    top = float(world[1, 3] + world[1, 1] * local["y"][1])
+    x_low, x_high = sorted((float(world[0, 3] + world[0, 0] * local["x"][0]), float(world[0, 3] + world[0, 0] * local["x"][1])))
+    z_low, z_high = sorted((float(world[2, 3] + world[2, 2] * local["z"][0]), float(world[2, 3] + world[2, 2] * local["z"][1])))
+    if not any(k != liquids[0] and abs(ref.instance_matrix(instance)[1, 3] - LIQUID_BED_Y) <= 1e-6 for k, instance in enumerate(data["instances"])):
+        raise Refusal(EXIT_UNSUPPORTED, f"no bed: an instance whose world translation y is {LIQUID_BED_Y}")
+    depth = top - LIQUID_BED_Y
+    if not depth > 0.0:
+        raise Refusal(EXIT_UNSUPPORTED, "the liquid's top face must lie above the bed")
+    # The mask: the pixel-centre rays that meet the top plane inside the footprint (closed interval); the ROI erodes it by EROSION pixels.
+    width, height = camera.width, camera.height
+    dirs = camera.rays_at(np.arange(width * height))
+    with np.errstate(all="ignore"):
+        t_top = (top - camera.position[1]) / dirs[:, 1]
+    hit = camera.position[None, :] + dirs * t_top[:, None]
+    inside = ((dirs[:, 1] < 0.0) & (t_top > 0.0) & (hit[:, 0] >= x_low) & (hit[:, 0] <= x_high) & (hit[:, 2] >= z_low) & (hit[:, 2] <= z_high))
+    mask = inside.reshape(height, width)
+    roi = erode(mask, EROSION)
+    pick = np.flatnonzero(roi.reshape(-1))
+    count = len(pick)
+    if count == 0:
+        raise Refusal(EXIT_UNSUPPORTED, "no water pixel: the liquid's top face does not cover a pixel of the image")
+    d, point = dirs[pick], hit[pick]
+    n_dot_v = -d[:, 1]
+    ior = np.full(count, glass["ior"])
+    refracted = glsl_refract(d, np.tile(np.array([0.0, 1.0, 0.0]), (count, 1)), 1.0 / ior)
+    refracted = refracted / np.linalg.norm(refracted, axis=1)[:, None]
+    hint_world = float(glass["thickness_factor"]) * float(np.min(np.linalg.norm(linear, axis=0)))
+    controls = frozenset(args.control or [])
+    x = np.full(count, hint_world) if "thickness-from-hint" in controls else depth / np.abs(refracted[:, 1])
+    exit_point = point + refracted * x[:, None]
+    u, v, clip_w = camera.project(exit_point)
+    margin = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v))
+    if not bool(np.all(clip_w > 1e-6)) or not bool(np.all(margin > EDGE_BAND)):
+        raise Refusal(EXIT_UNSUPPORTED, "an exit point lies in the edge fade band")
+    f = LIQUID_BED_MEAN + LIQUID_BED_AMPLITUDE * (np.sin(2 * np.pi * exit_point[:, 0] / LIQUID_BED_PERIOD) *
+                                                  np.sin(2 * np.pi * exit_point[:, 2] / LIQUID_BED_PERIOD))
+    ms = args.specular_ms == "on"
+    base, rough, transmission = np.tile(np.asarray(glass["base"], dtype=np.float64), (count, 1)), np.full(count, glass["roughness"]), np.full(count, glass["transmission"])
+    att_color, att_distance = np.tile(np.asarray(glass["att_color"], dtype=np.float64), (count, 1)), np.full(count, glass["att_distance"])
+    t_rgb = transmitted_weight(base, rough, ior, transmission, np.zeros(count), x, att_color, att_distance, n_dot_v, ms)
+    declared = tr.declared_pixel(base, rough, ior, transmission, x, att_color, att_distance, n_dot_v, env, variant="spec", ms=ms)
+    radiance = (declared - env * t_rgb) + t_rgb * f[:, None]  # coverage 1: alphaMode OPAQUE
+    image = np.zeros((height * width, 3))
+    image[pick] = radiance
+    out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    def plane(a):
+        return np.repeat(np.asarray(a, dtype=np.float32).reshape(height, width, 1), 3, axis=2)
+
+    report = {"caster": "analytic-liquid", "specular_ms": ms, "controls": sorted(controls), "width": width, "height": height,
+              "mask_pixels": int(mask.sum()), "roi_pixels": int(count), "depth": float(depth), "ior": float(glass["ior"]),
+              "path_min": float(x.min()), "path_mean": float(np.mean(x)), "path_max": float(x.max()), "exit_margin_min": float(margin.min()),
+              "hint_world": hint_world}
+    write_pfm(out / "render.pfm", image.reshape(height, width, 3).astype(np.float32))
+    write_pfm(out / "mask.pfm", plane(mask))
+    write_pfm(out / "roi.pfm", plane(roi))
+    (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"liquid: mask={report['mask_pixels']} roi={report['roi_pixels']} path={report['path_min']:.6f}..{report['path_max']:.6f} "
+          f"margin={report['exit_margin_min']:.6f}")
     return 0
 
 
@@ -1248,6 +1360,11 @@ def main(argv=None):
     r.add_argument("--depth")
     r.add_argument("--control", nargs="*", choices=CONTROLS)
     r.add_argument("--threads", type=int, default=4)
+    q = sub.add_parser("liquid")
+    q.add_argument("snapshot")
+    q.add_argument("--specular-ms", choices=("on", "off"), required=True)
+    q.add_argument("--out", required=True)
+    q.add_argument("--control", nargs="*", choices=LIQUID_CONTROLS)
     s = sub.add_parser("selftest")
     s.add_argument("--control", choices=CONTROLS)
     s.add_argument("--only")
@@ -1256,7 +1373,7 @@ def main(argv=None):
     except SystemExit as exit_:
         return EXIT_USAGE if exit_.code else 0
     try:
-        return {"pyramid": command_pyramid, "render": command_render, "selftest": command_selftest}[args.command](args)
+        return {"pyramid": command_pyramid, "render": command_render, "liquid": command_liquid, "selftest": command_selftest}[args.command](args)
     except Refusal as refusal:
         print(f"refused ({refusal.code}): {refusal}", file=sys.stderr)
         return refusal.code

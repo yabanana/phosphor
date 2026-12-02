@@ -92,6 +92,8 @@ constexpr std::array<std::array<float, 3>, 2> kAbsorptionColour{{{0.5f, 0.75f, 1
 constexpr std::array<float, 3> kAbsorptionDistance{0.05f, 0.1f, 0.3f};
 // F16 ticket 27b: the two capture rigs of ticket 27b (bases outside the ten and every other list; mirrored by tools/f16_keys/27b.py).
 constexpr std::array<std::string_view, 2> kRasterExit{"ras-foreground", "ras-offscreen"};
+// F16 ticket 28: the liquid rig (a base outside the ten and every other list; mirrored by tools/f16_keys/28.py).
+constexpr std::array<std::string_view, 1> kRasterLiquid{"ras-liquid-flat-bed"};
 // specular-grid-sun (material_validation.cpp:476-481): ior per column, metallic / specular factor / specular colour per row.
 constexpr std::array<float, 5> kFeatureIor{0.0f, 1.0f, 1.33f, 1.5f, 2.4f};
 constexpr std::array<float, 5> kFeatureMetallic{0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -156,6 +158,7 @@ struct Parsed {
     bool volumeDoubleSided = false, absorptionClear = false, budgetThickness = false; // F16 ticket 27
     std::string_view toggleState; // F16 ticket 27b: ras-volume-toggle /state=opaque|blend|absent
     bool emitter = false;         // F16 ticket 27b: ras-foreground/emitter=1
+    bool liquidHintZero = false, budgetLiquid = false; // F16 ticket 28
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -226,6 +229,13 @@ std::string_view rasterExitStable(std::string_view base) {
     for (const std::string_view name : kRasterExit)
         if (name == base) return name;
     if (base == TransparencyValidation::RasterVolumeToggle) return TransparencyValidation::RasterVolumeToggle;
+    return {};
+}
+
+// F16 ticket 28: the stable view of the liquid rig name (kRasterLiquid), empty when `base` is not it.
+std::string_view rasterLiquidStable(std::string_view base) {
+    for (const std::string_view name : kRasterLiquid)
+        if (name == base) return name;
     return {};
 }
 
@@ -397,6 +407,7 @@ Parsed parse(std::string_view scenario) {
         bool seenMirror = false, seenBg = false, seenUntinted = false;
         bool seenBack = false; // F16 ticket 26 (brief 26a1)
         bool seenThickness = false; // F16 ticket 27
+        bool seenLiquid = false; // F16 ticket 28
         std::string_view rasterRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
         while (slash != std::string_view::npos) {
             const size_t rasterNext = rasterRest.find('/');
@@ -421,6 +432,10 @@ Parsed parse(std::string_view scenario) {
                 if (seenThickness) return out;
                 seenThickness = true;
                 out.budgetThickness = true;
+            } else if (field == "liquid=1" && rasterBase == TransparencyValidation::RasterBudgetPane) { // F16 ticket 28
+                if (seenLiquid) return out;
+                seenLiquid = true;
+                out.budgetLiquid = true;
             } else {
                 return out;
             }
@@ -430,6 +445,7 @@ Parsed parse(std::string_view scenario) {
         if (out.mirror && out.bg) return out; // no glass to mirror
         if (out.mirror && out.back) return out; // F16 ticket 26 (brief 26a1): /back=1 has no ras-p0 to mirror
         if (out.budgetThickness && out.bg) return out; // F16 ticket 27: no glass to thicken
+        if (out.budgetLiquid && (out.bg || out.budgetThickness)) return out; // F16 ticket 28: no glass to make liquid, or two volume blocks
         out.ok = true;
         return out;
     }
@@ -475,6 +491,19 @@ Parsed parse(std::string_view scenario) {
             if (foreground && field == "mirror=1") out.mirror = true;
             else if (foreground && field == "emitter=1") out.emitter = true;
             else if (!state.empty()) out.toggleState = state;
+            else return out;
+        }
+        out.ok = true;
+        return out;
+    }
+    if (const std::string_view liquidBase = rasterLiquidStable(base); !liquidBase.empty()) {
+        // F16 ticket 28: ras-liquid-flat-bed takes `/hint=0` or `/mirror=1` (one field, once, never both: the whole rest after the first `/`
+        // must equal one of them; `/dispersion=20` is refused until ticket 29).
+        out.base = liquidBase;
+        if (slash != std::string_view::npos) {
+            const std::string_view field = scenario.substr(slash + 1);
+            if (field == "hint=0") out.liquidHintZero = true;
+            else if (field == "mirror=1") out.mirror = true;
             else return out;
         }
         out.ok = true;
@@ -629,6 +658,7 @@ std::string_view stableBase(std::string_view base) {
     if (const std::string_view raster = rasterStable(base); !raster.empty()) return raster; // F16 ticket 25b
     if (const std::string_view volume = rasterVolumeStable(base); !volume.empty()) return volume; // F16 ticket 27
     if (const std::string_view exitRig = rasterExitStable(base); !exitRig.empty()) return exitRig; // F16 ticket 27b
+    if (const std::string_view liquidRig = rasterLiquidStable(base); !liquidRig.empty()) return liquidRig; // F16 ticket 28
     if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
     if (const std::string_view cost = costStable(base); !cost.empty()) return cost; // F16 ticket 45
     if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
@@ -865,6 +895,89 @@ u32 addVolumeGlass(GpuScene& scene, const std::string& name, float ior, float ro
     return index;
 }
 
+// F16 ticket 28: the volume block of a liquid: thickness hint `hint` (mesh-local), the ticket's attenuation and the scene depth as the
+// thickness source.
+VolumeBlock liquidVolume(float hint) {
+    VolumeBlock v;
+    v.thickness           = hint;
+    v.attenuationColor    = {TransparencyValidation::LiquidAttenuationR, TransparencyValidation::LiquidAttenuationG,
+                             TransparencyValidation::LiquidAttenuationB};
+    v.attenuationDistance = TransparencyValidation::LiquidAttenuationDistance;
+    v.thicknessSource     = ThicknessSource::SceneDepth;
+    return v;
+}
+
+// F16 ticket 28: the water: base (1, 1, 1, 1), metallic 0, roughness 0, lit, alphaMode Opaque, transmission factor 1, ior LiquidIor in the
+// specular block and a liquid volume block (thickness hint `hint`, scene-depth source).  `doubleSided` is true only for /hint=0's closed box
+// (RB13 of brief 28a1: every lit body discards the back faces of a single-sided material, so the m7 discriminator needs the flag).
+u32 addLiquidWater(GpuScene& scene, const std::string& name, float hint, bool doubleSided) {
+    MaterialDescription d;
+    d.base.baseColor  = {1.0f, 1.0f, 1.0f, 1.0f};
+    d.base.metallic   = 0.0f;
+    d.base.roughness  = 0.0f;
+    d.base.doubleSided = doubleSided;
+    d.base.unlit      = false;
+    d.base.alphaMode  = MaterialAlphaMode::Opaque;
+    d.transmission    = TransmissionBlock{1.0f};
+    SpecularBlock specular;
+    specular.ior = TransparencyValidation::LiquidIor;
+    d.specular   = specular;
+    d.volume     = liquidVolume(hint);
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
+// F16 ticket 28: the bed's LiquidBedTextureSide^2 RGBA8 texels, row j outer: texel (i, j) at x = LiquidBedSide (i + 0.5) / side - LiquidBedSide / 2,
+// z = LiquidBedSide (j + 0.5) / side + (LiquidBedZ - LiquidBedSide / 2) (u = (x + 6) / 12, v = (z + 8) / 12 of the bed's plane), holding
+// f = mean + amplitude sin(2 pi x / period) sin(2 pi z / period) on R = G = B, sRGB-encoded (f >= 0.3 > 0.0031308), alpha 255.  Computed in double.
+std::vector<u8> liquidBedTexels() {
+    const u32    side      = TransparencyValidation::LiquidBedTextureSide;
+    const double span      = static_cast<double>(TransparencyValidation::LiquidBedSide);
+    const double half      = 0.5 * span;
+    const double originZ   = static_cast<double>(TransparencyValidation::LiquidBedZ) - half;
+    const double mean      = static_cast<double>(TransparencyValidation::LiquidBedMean);
+    const double amplitude = static_cast<double>(TransparencyValidation::LiquidBedAmplitude);
+    const double period    = static_cast<double>(TransparencyValidation::LiquidBedPeriod);
+    const double twoPi     = 2.0 * glm::pi<double>();
+    std::vector<u8> rgba;
+    rgba.reserve(static_cast<size_t>(side) * side * 4u);
+    for (u32 j = 0; j < side; ++j) {
+        const double z = span * (static_cast<double>(j) + 0.5) / static_cast<double>(side) + originZ;
+        for (u32 i = 0; i < side; ++i) {
+            const double x = span * (static_cast<double>(i) + 0.5) / static_cast<double>(side) - half;
+            const double f = mean + amplitude * std::sin(twoPi * x / period) * std::sin(twoPi * z / period);
+            const double s = 1.055 * std::pow(f, 1.0 / 2.4) - 0.055;
+            const u8     v = static_cast<u8>(std::lround(255.0 * s));
+            rgba.insert(rgba.end(), {v, v, v, u8{255}});
+        }
+    }
+    return rgba;
+}
+
+// F16 ticket 28: the bed: KHR_materials_unlit (lowered by GpuScene onto the emission path) with the generated base colour texture
+// (8-bit sRGB, the material sampler's repeat: every visible lookup is interior), base (1, 1, 1, 1), metallic 0, roughness 1.
+u32 addLiquidBed(GpuScene& scene, TextureManager& textures) {
+    const std::vector<u8> texels  = liquidBedTexels();
+    const u32             texture = textures.loadTextureFromMemory(texels.data(), TransparencyValidation::LiquidBedTextureSide,
+                                                                   TransparencyValidation::LiquidBedTextureSide, 4, true);
+    MaterialDescription d;
+    d.base.baseColor   = {1.0f, 1.0f, 1.0f, 1.0f};
+    d.base.metallic    = 0.0f;
+    d.base.roughness   = 1.0f;
+    d.base.doubleSided = false;
+    d.base.unlit       = true;
+    d.base.alphaMode   = MaterialAlphaMode::Opaque;
+    d.base.baseColorTexture.index = texture;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, "ras-liquid-bed", MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
 // F16 ticket 20a: an unlit blended pane of pane-room through the description route (KHR_materials_unlit lowered onto the emission
 // path, as addLibraryMaterial) with its own double-sided flag (pane A single-sided, pane B double-sided).
 u32 addPaneMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, float alpha, bool doubleSided) {
@@ -981,6 +1094,7 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
 
 std::span<const std::string_view> TransparencyValidation::rasterVolumeScenarios() { return kRasterVolume; } // F16 ticket 27
 std::span<const std::string_view> TransparencyValidation::rasterExitScenarios() { return kRasterExit; } // F16 ticket 27b
+std::span<const std::string_view> TransparencyValidation::rasterLiquidScenarios() { return kRasterLiquid; } // F16 ticket 28
 
 std::vector<u8> TransparencyValidation::clipChecker() { // F16 ticket 20b
     std::vector<u8> rgba(static_cast<size_t>(ClipCheckerWidth) * ClipCheckerHeight * 4u);
@@ -1071,6 +1185,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.untinted    = p.untinted;
         s.rasterBack  = p.back; // F16 ticket 26 (brief 26a1)
         s.budgetThickness = p.budgetThickness ? RasterBudgetThickness : 0.0f; // F16 ticket 27
+        s.budgetLiquid = p.budgetLiquid; // F16 ticket 28
         s.environment = RasterEnvironment;
     }
     if (!rasterVolumeStable(p.base).empty()) { // F16 ticket 27
@@ -1087,6 +1202,12 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.rasterEmitter = p.emitter;
         s.environment   = RasterEnvironment;
         if (exitRig == RasterVolumeToggle && p.toggleState.empty()) s.toggleTarget = RasterVolumeToggleTarget;
+    }
+    if (const std::string_view liquidRig = rasterLiquidStable(p.base); !liquidRig.empty()) { // F16 ticket 28
+        s.rasterLiquid    = stableBase(p.base);
+        s.mirror          = p.mirror;
+        s.liquidHintZero  = p.liquidHintZero;
+        s.environment     = RasterEnvironment;
     }
     if (p.base == PartialRenderRig) { // F16 ticket 12
         s.partialRender = true;
@@ -1613,6 +1734,13 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 lit_.push_back(instance({kRasterOverlapCopy.x, kRasterOverlapCopy.y, RasterOverlapZ}, glm::quat(1, 0, 0, 0),
                                         {kRasterOverlapCopy.width, kRasterOverlapCopy.height, 1.0f}, copyMaterial));
             }
+            if (s.budgetLiquid) { // F16 ticket 28: ras-budget-pane/liquid=1: the budget glass carries a liquid volume block (thickness 0, scene depth)
+                const std::optional<u32> glass = scene.findMaterial("ras-budget-glass");
+                if (!glass.has_value()) throw std::logic_error("ras-budget-pane/liquid=1: ras-budget-glass is missing");
+                MaterialDescription d = scene.materialDescriptions()[*glass];
+                d.volume              = liquidVolume(0.0f);
+                scene.setMaterialDescription(*glass, d);
+            }
         }
         return;
     }
@@ -1759,6 +1887,46 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
             lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up), {1.0f, 1.0f, VolumeSlabDepth},
                                         slab1));
+        }
+        return;
+    }
+    if (!s.rasterLiquid.empty()) {
+        // F16 ticket 28: the liquid rig.  The unit plane (generatePlane(1, 1, 1, 1): positions (x, 0, z), normal +Y) is uploaded once and, for
+        // /hint=0, the unit cube once more; the instances are static, visible and casting shadows, identity rotation.  The bed (backdrop_): the
+        // plane at (0, LiquidBedY, LiquidBedZ), scale (LiquidBedSide, 1, LiquidBedSide).  The water (lit_): the plane at (0, 0, LiquidWaterZ),
+        // scale (LiquidWaterWidth, 1, LiquidWaterDepth), /mirror=1 scaling x by -LiquidWaterWidth about its own centre (M * S, position kept);
+        // /hint=0: the closed box (the cube) at (0, LiquidBoxY, LiquidWaterZ), scale (LiquidWaterWidth, LiquidBoxHeight, LiquidWaterDepth), its
+        // top face y = 0 over the same footprint, a thickness hint of 0 and a double-sided material (RB13).
+        const MeshData planeMesh = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
+        const u32 plane = scene.uploadMesh(planeMesh.positions, planeMesh.normals, planeMesh.tangents, planeMesh.uvs, planeMesh.indices);
+        auto liquidInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            transform.scale = scale;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle = mesh;
+            mi.materialIndex = material;
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            return e;
+        };
+        const u32 bedMaterial = addLiquidBed(scene, textures);
+        backdrop_.push_back(liquidInstance(plane, {0.0f, LiquidBedY, LiquidBedZ}, {LiquidBedSide, 1.0f, LiquidBedSide}, bedMaterial));
+        if (s.liquidHintZero) {
+            const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
+            const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+            const u32 waterMaterial = addLiquidWater(scene, "ras-liquid-water-0", 0.0f, true);
+            lit_.push_back(liquidInstance(cube, {0.0f, LiquidBoxY, LiquidWaterZ}, {LiquidWaterWidth, LiquidBoxHeight, LiquidWaterDepth}, waterMaterial));
+        } else {
+            const u32 waterMaterial = addLiquidWater(scene, "ras-liquid-water", LiquidHint, false);
+            lit_.push_back(liquidInstance(plane, {0.0f, 0.0f, LiquidWaterZ}, {s.mirror ? -LiquidWaterWidth : LiquidWaterWidth, 1.0f, LiquidWaterDepth},
+                                          waterMaterial));
         }
         return;
     }
@@ -2352,6 +2520,7 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
     if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty() || !spec(scenario_).raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     if (!spec(scenario_).rasterVolume.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false}; // F16 ticket 27
     if (!spec(scenario_).rasterExit.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false}; // F16 ticket 27b
+    if (!spec(scenario_).rasterLiquid.empty()) return {{0.0f, LiquidCameraY, LiquidCameraZ}, {0.0f, 0.0f, LiquidTargetZ}, LiquidCameraDistance, false}; // F16 ticket 28: (0, 3, 2) -> (0, 0, -1)
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
 
