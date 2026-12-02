@@ -178,7 +178,7 @@ PHOSPHOR_RAS_FN bool rasterTransportInFront(float depthSample, float depthFragme
 /// F16 ticket 28 (decision 07 "Liquids"): a liquid -- MATERIAL_FLAG_SCENE_THICKNESS (SceneStore, from VolumeBlock::thicknessSource)
 /// together with the VOLUME feature bit (featureActive(Volume) holds for a scene-depth source at any thickness hint).
 PHOSPHOR_RAS_FN bool rasterTransportLiquid(u32 materialFlags) {
-    return false; // F16 ticket 28 (red stub)
+    return (materialFlags & MATERIAL_FLAG_SCENE_THICKNESS) != 0u && ((materialFlags >> MATERIAL_FEATURE_SHIFT) & MATERIAL_FEATURE_VOLUME) != 0u;
 }
 
 /// F16 ticket 28 (decision 07 "Liquids", directive R17): the path length of a liquid from one lookup of the opaque depth copy at the
@@ -188,7 +188,8 @@ PHOSPHOR_RAS_FN bool rasterTransportLiquid(u32 materialFlags) {
 /// max(cosSurfaceRefracted, 0.1), capped at 1e4 m: exact for a plane-parallel layer.
 PHOSPHOR_RAS_FN float rasterTransportLiquidPath(float viewDistance, float depthFragment, float depthOpaque, float cosSurfaceView,
                                                 float cosSurfaceRefracted) {
-    return 0.0f; // F16 ticket 28 (red stub)
+    const float s = depthOpaque > 0.0f ? viewDistance * (depthFragment / depthOpaque - 1.0f) : 1e4f;
+    return PHOSPHOR_RAS_MIN(s * cosSurfaceView / PHOSPHOR_RAS_MAX(cosSurfaceRefracted, 0.1f), 1e4f);
 }
 
 } // namespace phosphor

@@ -198,6 +198,10 @@ struct SceneStore::Impl {
     // rasterTransportVolumeBoundary: TRANSMISSION and VOLUME in the feature bits): the RasterVolume consumer of the opaque depth copy.
     u32 rvInstances_ = 0;
     [[nodiscard]] bool routedVolume(const GPUMaterial& m) const { return routed(m) && rasterTransportVolumeBoundary(m.flags); }
+    // F16 (ticket 28): valid slots whose APPLIED material is routed AND a liquid (renderer/raster_transport_math.h rasterTransportLiquid):
+    // the Liquid consumer of the opaque depth copy.
+    u32 lqInstances_ = 0;
+    [[nodiscard]] bool routedLiquid(const GPUMaterial& m) const { return routed(m) && rasterTransportLiquid(m.flags); }
     u32 depthCount_[SCENE_MAX_LEVELS] = {};
     u64 csrRebuilds_ = 0;
     u64 structureVersion_ = 0;
@@ -368,12 +372,14 @@ struct SceneStore::Impl {
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) ++blendedInstances_;
         if (routed(materials_[m])) { ++rtInstances_; if (materialUses_[m] == 1u) ++rtMaterials_; } // F16 (ticket 24)
         if (routedVolume(materials_[m])) ++rvInstances_; // F16 (ticket 27b)
+        if (routedLiquid(materials_[m])) ++lqInstances_; // F16 (ticket 28)
     }
     void removeUse(u32 m) {
         --materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) --blendedInstances_;
         if (routed(materials_[m])) { --rtInstances_; if (materialUses_[m] == 0u) --rtMaterials_; } // F16 (ticket 24)
         if (routedVolume(materials_[m])) --rvInstances_; // F16 (ticket 27b)
+        if (routedLiquid(materials_[m])) --lqInstances_; // F16 (ticket 28)
     }
 
     void setMaterial(u32 idx, const GPUMaterial& in) {
@@ -401,6 +407,10 @@ struct SceneStore::Impl {
         if (routedVolume(cur) != routedVolume(gm) && materialUses_[idx] > 0u) { // F16 (ticket 27b): the routed volume count follows the applied record
             if (routedVolume(gm)) rvInstances_ += materialUses_[idx];
             else                  rvInstances_ -= materialUses_[idx];
+        }
+        if (routedLiquid(cur) != routedLiquid(gm) && materialUses_[idx] > 0u) { // F16 (ticket 28): the liquid count follows the applied record
+            if (routedLiquid(gm)) lqInstances_ += materialUses_[idx];
+            else                  lqInstances_ -= materialUses_[idx];
         }
         if (isEmissive(cur)) --emissiveCount_;
         if (isEmissive(gm)) ++emissiveCount_;
@@ -451,6 +461,7 @@ struct SceneStore::Impl {
             for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(block + k, recs[k]);
         }
         gm.flags = (gm.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
+        if (desc && sceneDepthThickness(*desc)) gm.flags |= MATERIAL_FLAG_SCENE_THICKNESS; // F16 (ticket 28): a liquid (VolumeBlock::thicknessSource)
         gm.flags = (gm.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | ttBits(idx, desc);
         gm.textureTransformIndex = tt ? block : 0u;
         gm.extensionIndex = group == NONE ? MATERIAL_EXTENSION_INVALID : group;
@@ -902,6 +913,7 @@ struct SceneStore::Impl {
         blendCount_ = blendedInstances_ = heldCount_ = 0; // blendGateOpen_ is a setting: kept
         rtInstances_ = rtMaterials_ = 0; // F16 (ticket 24): the routing settings are kept
         rvInstances_ = 0; // F16 (ticket 27b)
+        lqInstances_ = 0; // F16 (ticket 28)
         materialUses_.clear(); heldBlend_.clear();
         std::memset(depthCount_, 0, sizeof(depthCount_));
         built_ = false;
@@ -1253,6 +1265,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         const u32 layerUnion = desc && desc->layers ? layerFeatureUnion(*desc->layers, scene.materialDescriptions()) : 0u;
         const u32 mask = (desc ? featureMask(*desc) : 0u) | layerUnion;
         exp.flags = (exp.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
+        if (desc && sceneDepthThickness(*desc)) exp.flags |= MATERIAL_FLAG_SCENE_THICKNESS; // F16 (ticket 28): as applyMaterial
         // F15.1 (ticket 22): the transform block (allocation history again: validated, then taken from the mirror).
         const bool tt = desc && needsTextureTransformBlock(*desc, idx < layerTargetsExp.size() && layerTargetsExp[idx] != 0);
         {
@@ -1519,6 +1532,11 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         for (const GPUInstance& gi : instances_)
             if ((gi.flags & INSTANCE_FLAG_VALID) && routedVolume(materials_[gi.materialIndex])) ++rvInstances;
         if (rvInstances != rvInstances_) return "raster-volume instance count differs";
+        // F16 (ticket 28): the liquid count, by brute force over the valid slots.
+        u32 lqInstances = 0;
+        for (const GPUInstance& gi : instances_)
+            if ((gi.flags & INSTANCE_FLAG_VALID) && routedLiquid(materials_[gi.materialIndex])) ++lqInstances;
+        if (lqInstances != lqInstances_) return "liquid instance count differs";
     }
     // F15.1: free and unowned extension groups are zero; the feature counters match the mirror.
     {
@@ -1631,7 +1649,7 @@ void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
 u32 SceneStore::rasterTransportInstances() const { return impl_->rtInstances_; }
 u32 SceneStore::rasterTransportMaterials() const { return impl_->rtMaterials_; }
 u32 SceneStore::rasterVolumeInstances() const { return impl_->rvInstances_; } // F16 (ticket 27b)
-u32 SceneStore::liquidInstances() const { return 0u; } // F16 ticket 28 (red stub)
+u32 SceneStore::liquidInstances() const { return impl_->lqInstances_; } // F16 (ticket 28)
 bool SceneStore::routedToRasterTransport(u32 index) const {
     return index < impl_->materials_.size() && impl_->routed(impl_->materials_[index]);
 }

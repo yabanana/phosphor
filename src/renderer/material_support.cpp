@@ -322,6 +322,12 @@ FeatureSupport entry(const char* feature, const FeatureSupportEntry& e, std::str
     return f;
 }
 
+// F16 ticket 28: the encoding of a scene-depth thickness (a liquid), a Phosphor description field: the two liquid ids of 03's
+// rasterTransport entry (tests/test_raster_transport_liquid.cpp S2 checks them against currentSupportTable()).
+constexpr FeatureSupportEntry kThicknessSource{SupportLevel::Approximated,
+                                               "liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer;"
+                                               "liquid_depth_lookup_at_own_pixel_not_refracted_texel"};
+
 } // namespace
 
 MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const MaterialSourceInfo& info,
@@ -353,6 +359,9 @@ MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const 
     // F16 (ticket 06): an encoding, not a feature (features mirror GPU constants); the approximation ids are the table's (ticket 03).
     if (desc.base.alphaMode == MaterialAlphaMode::Blend)
         r.encodings.push_back(entry("alpha_blend", table.alphaBlend, "alphaMode BLEND", InputLabel::Ratified));
+    // F16 (ticket 28): the scene-depth thickness source (decision 07 "Liquids") is reported as an encoding labelled Phosphor.
+    if (sceneDepthThickness(desc))
+        r.encodings.push_back(entry("thickness_source", kThicknessSource, "material-description-file", InputLabel::Phosphor));
     switch (info.transformStatus) {
         case TextureTransformStatus::None: break;
         case TextureTransformStatus::Uniform:

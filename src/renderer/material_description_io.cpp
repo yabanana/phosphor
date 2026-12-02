@@ -24,6 +24,7 @@ constexpr const char* SCHEMA_OVERRIDES   = "phosphor-material-overrides";
 
 const char* const MODE_NAMES[]   = {"thin", "volumetric"};
 const char* const ALPHA_MODE_NAMES[] = {"opaque", "mask", "blend"}; // MaterialAlphaMode order
+const char* const THICKNESS_SOURCE_NAMES[] = {"hint", "scene-depth"}; // ThicknessSource order (F16 ticket 28)
 const char* const SOURCE_NAMES[] = {"description-file", "KHR_materials_scatter", "KHR_materials_diffuse_transmission"};
 const char* const CHANNEL_NAMES[] = {"R", "G", "B", "A"};
 
@@ -51,6 +52,10 @@ struct Writer {
     /// F16 (ticket 06): written only for Blend, so files of non-blended materials keep their bytes (apart from the version).
     void alphaMode(const char* key, MaterialAlphaMode& m, float /*cutoff*/) {
         if (m == MaterialAlphaMode::Blend) out[key] = ALPHA_MODE_NAMES[static_cast<u8>(m)];
+    }
+    /// F16 (ticket 28): written only for SceneDepth, so files of hint volumes keep their bytes (apart from the version).
+    void thicknessSource(const char* key, ThicknessSource& s) {
+        if (s == ThicknessSource::SceneDepth) out[key] = THICKNESS_SOURCE_NAMES[static_cast<u8>(s)];
     }
     void tex(const char* key, MaterialTextureRef& ref) {
         if (!ref.present()) return;
@@ -135,6 +140,13 @@ struct Reader {
         } else if (m != MaterialAlphaMode::Blend) {
             m = cutoff > 0.0f ? MaterialAlphaMode::Mask : MaterialAlphaMode::Opaque;
         }
+    }
+    /// F16 (ticket 28): a present key is hint | scene-depth (THICKNESS_SOURCE_NAMES, refused otherwise by e()); an absent key keeps the
+    /// value (Hint in a new block, the material's own in an override).
+    void thicknessSource(const char* key, ThicknessSource& s) {
+        u8 v = static_cast<u8>(s);
+        e(key, v, THICKNESS_SOURCE_NAMES, 2);
+        s = static_cast<ThicknessSource>(v);
     }
     void tex(const char* key, MaterialTextureRef& ref) {
         const Json* j = get(key);
@@ -254,6 +266,7 @@ template <class V> void visitTransmission(V& v, TransmissionBlock& t) {
 }
 template <class V> void visitVolume(V& v, VolumeBlock& b) {
     v.f("thickness", b.thickness);
+    v.thicknessSource("thicknessSource", b.thicknessSource); // F16 ticket 28
     v.arr("attenuationColor", b.attenuationColor);
     v.f("attenuationDistance", b.attenuationDistance);
     v.tex("thicknessTexture", b.thicknessTexture);
