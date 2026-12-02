@@ -669,7 +669,7 @@ TEST_CASE("F16 27b P2: transparency_shading.h binds texture 8, takes the three p
 
     const char* const ROW_HEAD_A = "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,";
     const char* const ROW_HEAD_B =
-        ",boolfogOn,float4fog,texture2d<float>opaqueDepth,floatfragmentDepth,RasterTransportFallbackfallback,float3worldPos,RasterTransportViewview){";
+        ",boolfogOn,float4fog,float3vertexNormal,texture2d<float>opaqueDepth,floatfragmentDepth,RasterTransportFallbackfallback,float3worldPos,RasterTransportViewview){";
     const char* const ROW_TAIL =
         ",texture2d<float>opaqueDepth,floatfragmentDepth,RasterTransportFallbackfallback,float3worldPos,RasterTransportViewview){";
     const char* const ARM =

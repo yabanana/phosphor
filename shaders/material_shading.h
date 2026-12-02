@@ -1211,7 +1211,14 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     float3 transWeight = float3(0.0f);
     float3 transDirection = -V;
     if (transOn && transFactor > 0.0f) {
+#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 28 (directive N6): a raster-transport liquid's row applies the absorption over the scene path
+        const bool sceneThickness =
+            (kTransparency & TRANSPARENCY_FRAGMENT) != 0u && (kTransparency & TRANSPARENCY_RASTER_TRANSPORT) != 0u &&
+            (m.flags & MATERIAL_FLAG_SCENE_THICKNESS) != 0u;
+        const float3 absorption = volThickness > 0.0f && !sceneThickness ? bsdfVolumeAbsorption(volAttenuationColor, volAttenuationDistance, volThickness) : float3(1.0f);
+#else
         const float3 absorption = volThickness > 0.0f ? bsdfVolumeAbsorption(volAttenuationColor, volAttenuationDistance, volThickness) : float3(1.0f);
+#endif
         transWeight = bsdfTransmissionEnvWeight(transFactor, metallic, envDiffuse, baseColor.rgb, absorption);
         const float3 refracted = refract(-V, N, 1.0f / max(lobeIor, 1.0f));
         if (lobeIor >= 1.0f && volThickness > 0.0f && dot(refracted, refracted) > 0.0f) transDirection = normalize(refracted);
