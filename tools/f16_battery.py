@@ -4,6 +4,12 @@
   python3 -I tools/f16_battery.py plan OUT [--repo DIR] [--manifest DIR] [--from N] [--row N ...] [--markers required|all] [--allow-open-prep]
   python3 -I tools/f16_battery.py run  OUT [the same options]          (started through `zsh tools/f16_battery.sh OUT ...`, never by a writer)
   python3 -I tools/f16_battery.py self-test --out DIR --inputs BUILD_DIR --image-diff PATH [--repo DIR]
+  python3 -I tools/f16_battery.py check-manifest [--repo DIR] [--manifest DIR] [--briefs DIR] [--brief ID ...]
+
+`check-manifest` (brief 46a2) validates the manifest folder `tools/f16_battery/` (one `<brief>.json` per merged brief plus markers.json, rows.json,
+pending.json, owner.json) against the merged briefs and the key registry and writes nothing.  Full mode checks every rule; `--brief ID` (repeatable)
+checks only those brief files and the support files.  With the folder absent it prints one `<brief>: procedure sha256 <hex>` line per merged brief
+(what the data writers copy).  Exit codes of `check-manifest`: 0 no problem, 1 problems, 2 usage (an absent briefs folder, a registry error), 5 internal.
 
 `plan` prints every planned step, one line each (`<id> <lock> <argv>`, `<id> builtin <name>`, `<id> gate-direct <ticket> <gate>`, `# ...` for
 rows and skipped steps) and the summary line `planned: ...`; it writes NOTHING (no folder, no worktree, no file).  `run` executes the same plan
@@ -17,7 +23,7 @@ shasum, image_diff, the briefs of the direct gates) goes through the injectable 
 
 Row 24 (the D2 band and costs) is a separate invocation: `--row 24` never combines with another row or `--from`.
 Exit codes of `plan` / `run`: 0 every executed step met its expectation (PASS, OPEN-OWNER, MANUAL, SKIPPED), 1 a step failed or the invocation was
-interrupted, 2 usage error or a refused precondition, 5 internal error (traceback).  `check-manifest` and the manifest reader are brief 46a2's.
+interrupted, 2 usage error or a refused precondition, 5 internal error (traceback).
 """
 from __future__ import annotations
 
@@ -1182,7 +1188,8 @@ def _regex_values(raw, key, fail):
 
 
 def _parse_type(etype, raw, fail):
-    """The normalised fields of a step type (B2 "Step types"); problems go to `fail`."""
+    """The normalised fields of a step type (B2 "Step types"); problems go to `fail`.  The f16-run values are the runner's own choices
+    (tools/f16_check.py:816-823: --variant overflow, --family apple9, --signal one of SIGNALS, --extra TOKEN, --validate, --timeout)."""
     spec = {}
     if etype == "f16-run":
         if not _str_list(raw.get("only")):
@@ -1765,7 +1772,8 @@ def resolve_partitions(registry, partition=None, exclusions=None):
     `rest` / `capture-rest` are computed FIRST, before any `select` registers a derived rig key; a selector is that list minus the EXPANDED
     selections of the row's other invocations with the same variant suffix, minus the row's exclusions."""
     partition, exclusions = partition or {}, exclusions or {}
-    selectors = {"rest": rest(registry), "capture-rest": capture_rest(registry)}
+    # a derived rig key (`<script key>/rig=NAME`, registered by an earlier select) is never part of a selector: the manifest names them (46a3's 18.3)
+    selectors = {"rest": [n for n in rest(registry) if "/rig=" not in n], "capture-rest": capture_rest(registry)}
     defaults = default_partition(registry)
     scratch = None
     resolved = {}
@@ -1814,7 +1822,7 @@ def f16_run_parts(step, registry):
 
 def clip_run_steps(step):
     """A clip entry: the battery pause of ticket 46's orchestrator note, then the clip runner (review F13 / F14; R12: the free-space bound is checked by
-    run_step on the step that carries it)."""
+    run_step on the step that carries it).  The runner's options are those of tools/f16_clip_check.py:271-277 (--binary, --run, --only, --out, --timeout)."""
     a = step.args
     pause = command_step(f"{step.id}.pause", f"battery pause before {step.name}", ["python3", "-I", "{PHASE}/tools/battery_pause.py", *CLIP_PAUSE_ARGS],
                          source=step.source)
@@ -2408,7 +2416,13 @@ def write_outputs(ctx, manifest=EMPTY_MANIFEST):
     lines += ["", "## Open owner items"] + ([f"- {k}: rows {v}" for k, v in owner_open.items()] or ["- none"])
     lines += ["", "## Manual steps"] + ([f"- {m['id']}: {m['name']}" for m in manual] or ["- none"])
     lines += ["", "## Pending keys"] + ([f"- {p}" for p in pending] or ["- none"])
-    lines += ["", "## Markers"] + ([f"- {m}" for m in manifest.markers] or ["- none"])
+    lines += ["", "## Manifest coverage"] + ([f"- {brief} {sid} {cls}: {why}" for brief, sid, cls, why in manifest.coverage] or ["- none"])
+    markers = []
+    for name in manifest.markers:
+        recorded = out / "markers" / name / "binary.sha256"
+        first = recorded.read_text().splitlines()[:1] if recorded.is_file() else []
+        markers.append(f"- {name} {manifest.marker_specs.get(name, {}).get('commit', '-')} {first[0][:64] if first else 'not built'}")
+    lines += ["", "## Markers"] + (markers or ["- none"])
     (out / "table.md").write_text("\n".join(lines) + "\n")
 
 
@@ -2486,12 +2500,15 @@ class Battery:
         self.current_attempt = None
         self.note = ""
         self._partition = None
+        self.building = []        # brief 46a2: the markers this plan builds in row 1.8
+        self.watch_set = None     # brief 46a2: the gpu_process_watch set the 0.3 process_set checks use (None = the driver's own copy, load_set())
 
     def partition(self, row):
-        """The invocations of row 18 / 19 / 22: the manifest's when set, else A6a's defaults (computed once, before any select mutates the registry)."""
+        """The invocations of row 18 / 19 / 22: the manifest's (selectors resolved) when set, else A6a's defaults; computed once, before any select
+        mutates the registry (B4)."""
         if self._partition is None:
-            self._partition = default_partition(self.registry)
-        return self.manifest.partition.get(str(row)) or self._partition[str(row)]
+            self._partition = resolve_partitions(self.registry, self.manifest.partition, self.manifest.exclusions)
+        return self._partition[str(row)]
 
     # -- queries ---------------------------------------------------------------------------------------------------------------------
     def git(self, *args, cwd=None):
@@ -2569,26 +2586,139 @@ class Battery:
         """The {CHECK} folder of a row: row 18 its own attempt, rows 19-23 the attempt of the newest completeness line."""
         return resolve_check(self.ctx.out, row, strict, self.current_attempt, 18 in selected_rows(self.options))
 
+    def ctx_for(self, step):
+        """The Context a step expands with: a marker step names its marker's tree (R13), every other step the battery's."""
+        if step.marker:
+            return Context(self.ctx.out, self.ctx.phase, self.ctx.manifest_dir, step.marker)
+        return self.ctx
+
     def expand(self, step, k=None, strict=False):
-        return expand_argv(step.argv, self.ctx, step.id, k, strict, self.check_for(step.row, strict))
+        return expand_argv(step.argv, self.ctx_for(step), step.id, k, strict, self.check_for(step.row, strict))
 
     def expand_arg(self, text, step, k, folder):
         """An action argument: {STEP} is the folder of the run that is finishing."""
         text = text.replace("{STEP}", str(folder))
-        return expand_text(text, self.ctx, step.id, k, True, self.check_for(step.row, True))
+        return expand_text(text, self.ctx_for(step), step.id, k, True, self.check_for(step.row, True))
 
     def now(self):
         return self.clock().strftime("%H:%M:%S")
 
+    # -- markers (B4) ----------------------------------------------------------------------------------------------------------------
+    def marker_selection(self):
+        """The markers row 1.8 builds, in markers.json order: `required` = those some required marker step or gates-map entry of the whole manifest
+        uses, `all` = every marker."""
+        specs = self.manifest.marker_specs
+        return [name for name in self.manifest.markers if self.options.markers == "all" or specs[name]["required"]]
+
+    def marker_built(self, name):
+        """A marker counts as built when this invocation plans its 1.8 build or its binary.sha256 exists."""
+        return name in self.building or (self.ctx.out / "markers" / name / "binary.sha256").is_file()
+
+    def marker_root_state(self, name, commit):
+        """The commit of an existing marker root (it must equal the marker's commit, else a usage error as 46a's root_state), None when absent."""
+        root = Context(self.ctx.out, self.ctx.phase, self.ctx.manifest_dir, name).marker_root()
+        if not root.exists():
+            return None
+        code, text = self.git("rev-parse", "HEAD", cwd=root)
+        if code != 0 or text.strip() != commit:
+            raise UsageError(f"marker root {root} exists but is not a worktree at {commit} ({text.strip() or 'git failed'})")
+        return commit
+
+    def marker_build_items(self):
+        if not self.building:
+            return [f"# 1.8 not planned: no marker to build (--markers {self.options.markers})"]
+        items = []
+        for name in self.building:
+            items += self.marker_steps(name)
+        return items
+
+    def marker_steps(self, name):
+        """B4 1.8: the steps that build one marker tree (worktree, presets, configure, build, link, hashes, and the Debug build when a step needs it)."""
+        spec = self.manifest.marker_specs[name]
+        prefix = f"1.8.{name}"
+
+        def make(number, label, argv, **kw):
+            return command_step(f"{prefix}.{number}", f"marker {name}: {label}", argv, fatal=True, marker=name, **kw)
+
+        def builtin_of(number, label, builtin_name):
+            return builtin_step(f"{prefix}.{number}", f"marker {name}: {label}", builtin_name, fatal=True, marker=name)
+
+        existing = self.marker_root_state(name, spec["commit"])
+        items = [f"# {prefix}.1 skipped: marker root exists at {existing}" if existing else
+                 make(1, "worktree", ["git", "-C", "{PHASE}", "worktree", "add", "--detach", "{MROOT}", spec["commit"]], cwd="{PHASE}")]
+        items += [make(2, "user presets", ["python3", "-I", "{MROOT}/tools/f16_user_presets.py", "--worktree", "{MROOT}"], cwd="{MROOT}"),
+                  make(3, "configure f16-reference", ["cmake", "--preset", "f16-reference"], cwd="{MROOT}"),
+                  make(4, "build", [f"{{HEAVY:marker-{name}}}", "cmake", "--build", "{MROOT}/build/f16-reference", "-j", MARKER_BUILD_JOBS], cwd="{MROOT}",
+                       disk_gib=DISK_BUILD_GIB),
+                  builtin_of(5, "release link", "marker-links"), builtin_of(6, "binary hashes", "marker-hashes")]
+        if spec["debug"]:
+            configure = ["{MROOT}" if word == "{ROOT}" else word for word in _configure_argv("{MDEBUG}", "Debug")]
+            items += [make(7, "configure Debug", configure, cwd="{MROOT}"),
+                      make(8, "build Debug", [f"{{HEAVY:marker-{name}-debug}}", "cmake", "--build", "{MDEBUG}", "-j", MARKER_BUILD_JOBS], cwd="{MROOT}",
+                           disk_gib=DISK_BUILD_GIB),
+                      builtin_of(9, "debug binary hash", "marker-hash-debug")]
+        return items
+
+    @staticmethod
+    def used_markers(plan):
+        """The markers the planned manifest steps use (the 1.8 build steps carry their marker too: they are not users), in plan order."""
+        names = []
+        for item in plan:
+            if isinstance(item, Step) and item.marker and not item.id.startswith("1.8.") and item.marker not in names:
+                names.append(item.marker)
+        return names
+
     # -- the plan --------------------------------------------------------------------------------------------------------------------
-    def hook(self, row, phase):
-        steps = list(self.manifest.steps.get((row, phase), []))
-        return steps if steps else [f"# {row}.{phase}: no manifest steps"]
+    def clip_passed(self, step_id, attempt):
+        """The newest steps.txt line of `step_id` whose name ends ` a<attempt>` is PASS (46a's attempt suffix)."""
+        records = [r for r in read_steps(self.ctx.out) if r.id == step_id and r.name.endswith(f" a{attempt}")]
+        return bool(records) and records[-1].verdict == "PASS"
+
+    def clip_items(self, step):
+        """A clip entry (R4 / R5): its pause and run, or, when every clip step of its subdir PASSed in the previous attempt, a link of that folder."""
+        subdir, out = step.args["subdir"], self.ctx.out
+        previous = next_attempt(out) - 1
+        peers = [s for steps in self.manifest.steps.values() for s in steps if s.kind == "composite" and s.args.get("composite") == "clip"
+                 and s.args["subdir"] == subdir]
+        linked = (step.row == 18 and previous >= 1 and (out / "f16-check" / f"a{previous}" / subdir).exists()
+                  and all(self.clip_passed(peer.id, previous) for peer in peers))
+        if not linked:
+            return clip_run_steps(step)
+        if peers[0].id != step.id:
+            return [f"# {step.id} skipped: {subdir} linked from a{previous}"]
+        return [builtin_step(step.id, step.name, "link-clip", args={"prev": previous, "subdir": subdir, "uses_check": True},
+                             plan_text=f"link-clip a{previous}/{subdir}", owner=step.owner, source=step.source)]
+
+    def manifest_items(self, step):
+        """The plan items of one manifest step: itself, its parts (validate split, clip), or the `skipped` line of a marker that is not built."""
+        if step.marker and not self.marker_built(step.marker):
+            return [f"# {step.id} skipped: marker {step.marker} not built (--markers all)"]
+        if step.kind != "composite":
+            return [dataclasses.replace(step)]
+        if step.args["composite"] == "f16-run":
+            return f16_run_parts(step, self.registry)
+        return self.clip_items(step)
+
+    def hook(self, row, phase, quiet=False):
+        """The manifest steps of a hook (R11); without any, the line `# <row>.<phase>: no manifest steps` unless `quiet` (46a's plan text is unchanged)."""
+        items = []
+        for step in self.manifest.steps.get((row, phase), []):
+            items += self.manifest_items(step)
+        return items if items or quiet else [f"# {row}.{phase}: no manifest steps"]
+
+    def check_plan_partitions(self, rows, steps):
+        """B4: every row-18 / 19 / 22 invocation and every f16-run with out row18 of the plan through check_partition together."""
+        invocations = [inv for row in (18, 19, 22) if row in rows for inv in self.partition(row)]
+        invocations += [s.args["inv"] for s in steps if s.args.get("out") == "row18" and s.args.get("inv") is not None]
+        if invocations:
+            check_partition(self.registry, invocations)
 
     def build_plan(self):
         rows = selected_rows(self.options)
         explicit = bool(self.options.rows)
-        plan = [f"# manifest: none at {self.ctx.manifest_dir} (A6a defaults)"]
+        self.building = self.marker_selection() if 1 in rows else []
+        files = len(self.manifest.files)
+        plan = [f"# manifest: {self.ctx.manifest_dir} ({files} files)" if files else f"# manifest: none at {self.ctx.manifest_dir} (A6a defaults)"]
         skip_line = "# row 24 skipped: separate invocation (zsh tools/f16_battery.sh OUT --row 24)"
         skip_done = explicit or (self.options.from_row is not None and self.options.from_row > 24)
         for row in rows:
@@ -2596,15 +2726,22 @@ class Battery:
                 plan.append(skip_line)
                 skip_done = True
             plan.append(f"# row {row}: {ROW_TITLES[row]}")
+            if row not in (0, 1, 18):   # row 1 has no root before 1.1 (R11); row 18 consults its pre hook after 18.pre0
+                plan += self.hook(row, "pre", quiet=True)
             builder = ROW_BUILDERS.get(row)
             plan += builder(self) if builder else []
-            if row not in (0, 24):
-                plan += self.hook(row, "post")
+            if row != 0:
+                plan += self.hook(row, "post", quiet=row == 24)
             if row in PAUSE_ROWS:
                 plan.append(pause_step(f"{row}.pause"))
         if not skip_done:
             plan.append(skip_line)
+        used = self.used_markers(plan)
+        if used:   # B4 0.5: planned ONLY when a planned step uses a marker, between 0.4 and 0.6
+            at = next(i for i, item in enumerate(plan) if isinstance(item, Step) and item.id == "0.4")
+            plan.insert(at + 1, builtin_step("0.5", "marker sources", "markers", fatal=True, args={"names": used}))
         steps = [item for item in plan if isinstance(item, Step)]
+        self.check_plan_partitions(rows, steps)
         for step in steps:
             self.finalize(step)
         self.planned = steps
@@ -2769,8 +2906,9 @@ class Battery:
 
     def run_command(self, step, k, folder, log):
         argv = self.expand(step, k, strict=True)
-        env = {name: expand_text(value, self.ctx, step.id, k, True, self.check_for(step.row, True)) for name, value in step.env.items()}
-        cwd = expand_text(step.cwd, self.ctx, step.id, k, True, self.check_for(step.row, True))
+        context = self.ctx_for(step)
+        env = {name: expand_text(value, context, step.id, k, True, self.check_for(step.row, True)) for name, value in step.env.items()}
+        cwd = expand_text(step.cwd, context, step.id, k, True, self.check_for(step.row, True))
         problems = self.run_actions(step.pre, step, k, folder, "")
         if problems:
             log.write_text("\n".join(problems) + "\n")
@@ -2837,8 +2975,10 @@ def _configure_argv(build_dir, build_type, extra=()):
 
 @row_builder(0)
 def row_0(battery):
+    prep = [dataclasses.replace(step, fatal=not battery.options.allow_open_prep) for step in battery.manifest.prep]   # B4 0.3 (R14), only with prep entries
     return [builtin_step("0.1", "clean tree", "clean", fatal=True),
             builtin_step("0.2", "manifest", "manifest", fatal=True),
+            *prep,
             builtin_step("0.4", "inputs", "inputs", fatal=True),
             builtin_step("0.6", "free disk", "disk", fatal=True),
             command_step("0.7", "battery status", ["python3", "-I", "{PHASE}/tools/battery_pause.py", "--status"])]
@@ -2860,7 +3000,7 @@ def row_1(battery):
              builtin_step("1.5", "input links", "links", fatal=True),
              builtin_step("1.6", "binary hashes", "hashes", fatal=True),
              builtin_step("1.7", "battery-self-test", "battery-self-test", fatal=True, args={"inputs": "{PHASE}/build", "image_diff": "{B}/image_diff"}),
-             "# 1.8 not planned: markers arrive with the manifest layer (brief 46a2)",
+             *battery.marker_build_items(),
              command_step("1.9", "configure Debug", _configure_argv("{DEBUG}", "Debug"), fatal=True),
              command_step("1.10", "build Debug", ["{HEAVY:debug}", "cmake", "--build", "{DEBUG}", "-j", "8"], fatal=True, disk_gib=DISK_BUILD_GIB),
              builtin_step("1.11", "debug binary hash", "hash-debug", fatal=True)]
@@ -2959,7 +3099,20 @@ def b_clean(battery, step, k, folder):
 
 @builtin("manifest")
 def b_manifest(battery, step, k, folder):
-    return False, "no manifest layer (brief 46a2)"
+    """0.2 (B4): the full check_manifest on the tree that holds the manifest folder (`<tree>/tools/f16_battery`); on the phase tree, every file the
+    git status of the manifest and briefs folders lists is a problem too (an untracked file is read there but never reaches the root)."""
+    ctx = battery.ctx
+    if ctx.manifest_dir is None:
+        return False, "no manifest folder"
+    tree = ctx.manifest_dir.parent.parent
+    problems, lines = check_manifest(tree, manifest_dir=ctx.manifest_dir, registry=battery.registry)
+    extra = []
+    if tree == ctx.phase:
+        code, text = battery.git("status", "--porcelain", "--untracked-files=all", "--", "tools/f16_battery", ".scratch/f16/briefs")
+        extra = [f"git status: {line}" for line in text.splitlines() if line.strip()]
+        if code != 0:
+            extra.append(f"git status failed in {ctx.phase}")
+    return not problems and not extra, "\n".join([*lines, *extra])
 
 
 @builtin("disk")
@@ -3023,6 +3176,190 @@ def b_hash_debug(battery, step, k, folder):
         with open(target, "a") as handle:
             handle.write(line + "\n")
     return True, line
+
+
+# --- builtins of the manifest layer (brief 46a2 B4) ---------------------------------------------------------------------------------------
+def _prep_met(battery, check, tree):
+    """(met, detail) of one 0.3 check: an allowlist line, a process-set entry, or script functions (B4).  The process set is the one the watch loads
+    (tools/gpu_process_watch.py:40 load_set, :53-80 match_process(comm, args, gset))."""
+    if "allowlist" in check:
+        path = tree / "tools" / "testdata" / "metal_log_allowlist.txt"
+        met = check["allowlist"] in (path.read_text(errors="replace").splitlines() if path.is_file() else [])
+        return met, f"allowlist line {check['allowlist']!r} is {'in' if met else 'not in'} {path}"
+    if "process_set" in check:
+        argv = check["process_set"]
+        gset = battery.watch_set if battery.watch_set is not None else gpu_process_watch.load_set()
+        match = gpu_process_watch.match_process((argv.split() or [""])[0], argv, gset)
+        return match is not None, f"process set: {argv!r} " + (f"matches {match}" if match else "matches no entry of the GPU process watch set")
+    path = tree / "shaders" / "pipelines.mtl4-json"
+    text = path.read_text(errors="replace") if path.is_file() else ""
+    missing = [name for name in check["script_functions"] if name not in text]
+    return not missing, f"script functions in {path}: " + (f"missing {', '.join(missing)}" if missing else "all present")
+
+
+@builtin("prep")
+def b_prep(battery, step, k, folder):
+    """0.3.<file id>: met -> PASS (OPEN-OWNER while its owner is open); unmet with an open owner -> ok with `unmet;` (printed OPEN-OWNER); unmet
+    otherwise -> FAIL (fatal, unless --allow-open-prep: then not fatal and `OPEN (--allow-open-prep):`)."""
+    met, detail = _prep_met(battery, step.args["check"], battery.ctx.manifest_dir.parent.parent)
+    if met:
+        return True, f"met: {detail}"
+    if step.owner and battery.manifest.owner_answers.get(step.owner) is None:
+        return True, f"unmet; {detail} (owner item {step.owner} is open)"
+    return False, ("OPEN (--allow-open-prep): " if battery.options.allow_open_prep else "") + f"unmet: {detail}"
+
+
+@builtin("markers")
+def b_markers(battery, step, k, folder):
+    """0.5: every marker a planned step uses resolves, in the phase repository, to its recorded commit (`git rev-parse` of the source)."""
+    problems, lines = [], []
+    for name in step.args["names"]:
+        spec = battery.manifest.marker_specs[name]
+        kind, _, value = spec["source"].partition(" ")
+        ref = value + "^1" if kind == "first-parent" else value
+        code, text = battery.git("rev-parse", ref)
+        if code != 0 or text.strip() != spec["commit"]:
+            problems.append(f"marker {name}: {spec['source']} resolves to {text.strip() or 'nothing'}, expected {spec['commit']}")
+        else:
+            lines.append(f"marker {name}: {spec['source']} = {spec['commit']}")
+    return not problems, "\n".join([*problems, *lines])
+
+
+@builtin("marker-links")
+def b_marker_links(battery, step, k, folder):
+    root = battery.ctx_for(step).marker_root()
+    link, built = root / "build" / "release", root / "build" / "f16-reference"
+    if not built.exists():
+        return False, f"{built} does not exist"
+    if link.is_symlink():
+        if os.readlink(link) != "f16-reference":
+            return False, f"{link} is a link to {os.readlink(link)}, expected f16-reference"
+    elif link.exists():
+        return False, f"{link} is in the way (the battery never deletes)"
+    else:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to("f16-reference")
+    return True, f"{link} -> f16-reference"
+
+
+@builtin("marker-hashes")
+def b_marker_hashes(battery, step, k, folder):
+    ctx = battery.ctx_for(step)
+    release = ctx.marker_root() / "build" / "release"
+    paths = [release / "phosphor", release / "shaders" / "phosphor.metallib", release / "shaders" / "phosphor-archive.metallib"]
+    missing = [str(p) for p in paths if not p.is_file()]
+    if missing:
+        return False, "missing: " + " ".join(missing)
+    return True, write_binary_sha256(ctx.out / "markers" / step.marker, paths).read_text()
+
+
+@builtin("marker-hash-debug")
+def b_marker_hash_debug(battery, step, k, folder):
+    ctx = battery.ctx_for(step)
+    debug = ctx.marker_root() / "build" / "debug" / "phosphor"
+    if not debug.is_file():
+        return False, f"missing {debug}"
+    target = ctx.out / "markers" / step.marker / "binary.sha256"
+    line = f"{hashlib.sha256(debug.read_bytes()).hexdigest()}  {os.path.realpath(debug)}"
+    if line not in (target.read_text().splitlines() if target.is_file() else []):
+        with open(target, "a") as handle:
+            handle.write(line + "\n")
+    return True, line
+
+
+def _out_folder(battery, step, out):
+    """The folder an `out` of a manifest check names: the attempt of row 18, or the newest PASS run of a (marker) step."""
+    if out["kind"] == "row18":
+        folder = battery.check_for(step.row, True)
+        if folder is None:
+            raise UsageError("out row18: no attempt folder (rows 19-23 refuse without a completeness line in steps.txt)")
+        return folder
+    folder = newest_pass_run(battery.ctx.out, out["id"])
+    if folder is None:
+        raise UsageError(f"no PASS run of {out['id']}")
+    return folder
+
+
+@builtin("compare-files")
+def b_compare_files(battery, step, k, folder):
+    sides = []
+    for name in ("left", "right"):
+        side = step.args[name]
+        base = f16_check.key_dir(_out_folder(battery, step, side["out"]), side["key"], side["suffix"])
+        sides.append([base / rel for rel in side["files"]])
+    return _verdict(compare_files(zip(*sides)), f"compare-files: {len(sides[0])} pair(s) byte-identical")
+
+
+@builtin("log-check")
+def b_log_check(battery, step, k, folder):
+    args, problems = step.args, []
+    for key in args["keys"]:
+        log = f16_check.key_dir(_out_folder(battery, step, args["out"]), key, args["suffix"]) / "engine.log"
+        if not log.is_file():
+            problems.append(f"{log} is missing")
+            continue
+        text = log.read_text(errors="replace")
+        problems += [f"{key}: required pattern {p!r} not found in {log}" for p in args["require"] if not re.search(p, text, re.M)]
+        problems += [f"{key}: forbidden pattern {p!r} found in {log}" for p in args["forbid"] if re.search(p, text, re.M)]
+    return not problems, "\n".join(problems) if problems else f"log-check: {len(args['keys'])} log(s) as required"
+
+
+def _json_equal(a, b):
+    """JSON equality: a bool is never a number, containers compare element-wise."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_json_equal(a[key], b[key]) for key in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_json_equal(x, y) for x, y in zip(a, b))
+    if _is_number(a) and _is_number(b):
+        return a == b
+    return type(a) is type(b) and a == b
+
+
+def _dotted(report, path):
+    node = report
+    for part in path.split("."):
+        if isinstance(node, dict) and part in node:
+            node = node[part]
+        elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+            node = node[int(part)]
+        else:
+            return False, None
+    return True, node
+
+
+@builtin("report-check")
+def b_report_check(battery, step, k, folder):
+    args, problems = step.args, []
+    for key in args["keys"]:
+        path = f16_check.key_dir(_out_folder(battery, step, args["out"]), key, args["suffix"]) / "report.json"
+        report = _json(path)
+        if report is None:
+            problems.append(f"{path} is missing or unreadable")
+            continue
+        for dotted, wanted in args["fields"].items():
+            found, value = _dotted(report, dotted)
+            if not found or not _json_equal(value, wanted):
+                problems.append(f"{key}: {dotted} is {value!r} ({'absent' if not found else 'present'}), expected {wanted!r}")
+    return not problems, "\n".join(problems) if problems else f"report-check: {len(args['keys'])} report(s) as required"
+
+
+@builtin("link-clip")
+def b_link_clip(battery, step, k, folder):
+    """R5: link the PASSed clip folder of the previous attempt into this one (an existing path refuses; nothing is re-captured or deleted)."""
+    check = battery.check_for(step.row, True)
+    if check is None:
+        raise UsageError("link-clip: no attempt folder")
+    source = battery.ctx.out / "f16-check" / f"a{step.args['prev']}" / step.args["subdir"]
+    target = check / step.args["subdir"]
+    if not source.exists():
+        return False, f"{source} does not exist"
+    if target.exists() or target.is_symlink():
+        return False, f"{target} exists: the battery never overwrites"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.symlink_to(source)
+    return True, f"linked {target} -> {source}"
 
 
 # --- rows 2-17, 20, 21, 23, 25, 26 (A6) --------------------------------------------------------------------------------------------------
@@ -3686,8 +4023,8 @@ def _parser():
         p.add_argument("--manifest")
         p.add_argument("--from", dest="from_row", type=int)
         p.add_argument("--row", dest="rows", type=int, action="append", default=[])
-        p.add_argument("--markers", choices=["required", "all"], default="required")  # parsed for brief 46a2
-        p.add_argument("--allow-open-prep", action="store_true")                       # parsed for brief 46a2
+        p.add_argument("--markers", choices=["required", "all"], default="required")  # which markers row 1.8 builds (brief 46a2 B4)
+        p.add_argument("--allow-open-prep", action="store_true")                       # an unmet prep check is not fatal (brief 46a2 B4 0.3)
     p = sub.add_parser("self-test")
     p.add_argument("--out", required=True)
     p.add_argument("--inputs", required=True)
@@ -3712,6 +4049,9 @@ def run_invocation(battery, argv_text):
     if {19, 22, 23} & set(rows) and 18 not in rows and choose_attempt(ctx.out) is None:
         raise UsageError("rows 19 / 22 / 23 refuse: steps.txt has no `completeness a<N>` line to name the attempt they judge (run row 18 first)")
     plan = battery.build_plan()
+    for name in battery.used_markers(plan):   # a marker built by an earlier invocation must still hash to its record (B4 "Resume")
+        if name not in battery.building and (ctx.out / "markers" / name / "binary.sha256").is_file():
+            check_resume(ctx.out / "markers" / name)
     ctx.out.mkdir(parents=True, exist_ok=True)
     if not (ctx.out / "head.txt").exists():
         (ctx.out / "head.txt").write_text(battery.head_sha() + "\n")
@@ -3737,7 +4077,7 @@ def _dispatch(args, runner, query, read_brief, clock, argv_text):
     options = Options(args.from_row, tuple(args.rows), args.markers, args.allow_open_prep)
     selected_rows(options)
     out = pathlib.Path(os.path.abspath(args.out))
-    manifest_dir = args.manifest or (repo / "tools" / "f16_battery" if args.command == "plan" else out / "root" / "tools" / "f16_battery")
+    manifest_dir = args.manifest or manifest_folder(args.command, repo, out)   # B4 (R9): `run` before row 1 reads the phase copy of the manifest
     ctx = Context(out, repo, manifest_dir)
     battery = Battery(ctx, runner, query, read_brief, clock, manifest=load_manifest(ctx.manifest_dir), options=options)
     if args.command == "plan":

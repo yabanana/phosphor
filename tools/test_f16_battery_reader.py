@@ -374,6 +374,21 @@ class ManifestValidation(Base):
         ok_shader = command("02.c", ["{LOCK}", "{BIN}", "--rt", "on"], env={"MTL_SHADER_VALIDATION": "0"})
         self.assertEqual(self.mutate(add(ok_shader))[0], [])
 
+    def test_a_gate_step_is_checked_against_the_brief_of_its_ticket(self):
+        def add(step):
+            return lambda files: files["02.json"]["steps"].append(dict(step, anchor=ANCHOR_02))
+
+        good = entry("02.c", row=16, type="gate", ticket="02", gates=["02-GPU"])
+        self.assertEqual(self.mutate(add(good))[0], [])
+        unknown = entry("02.c", row=16, type="gate", ticket="02", gates=["02-NOPE"])
+        self.assertProblem(self.mutate(add(unknown))[0], "02.c", "02-NOPE")
+
+        def raw_flock_brief(root):
+            text = brief_md("44c", "# Brief 44c\n", [dict(gate("44c-RAW"), cmd=["python3", "-I", "tools/f16_corpus.py", "--run"])])
+            (root / ".scratch/f16/briefs/44c.md").write_text(text)
+        raw = entry("02.c", row=16, type="gate", ticket="44c", gates=["44c-RAW"])
+        self.assertProblem(self.mutate(add(raw), setup=raw_flock_brief)[0], "02.c", "f16_corpus")
+
     def test_f16_run_sharing_a_key_with_rows_json(self):
         run = entry("01a.r", row=18, phase="post", anchor="Run the exactness capture twice", type="f16-run", only=["k1"], out="row18", expect="green")
 
@@ -441,12 +456,22 @@ class PerBriefMode(Base):
 
 
 # --- plan-level tests ---------------------------------------------------------------------------------------------------------------
+def fake_brief(ticket):
+    """read_brief of the planner (row 24's f16_gates steps read the gates of their ticket): gates that name no raw-flock tool."""
+    return {"ticket": ticket, "gates": [gate_of(g) for g in ("01a-QUIET", "01A-RUN", "45-SMOKE-A", "45-SMOKE-B")]}
+
+
+def gate_of(gid):
+    return {"id": gid, "cmd": ["true"], "expect_exit": 0, "control": {"cmd": ["false"], "expect": "fail", "expect_exit": 1}}
+
+
 class PlanCase(Base):
     def battery(self, files, rows, registry=None, markers="required", allow=False, query=None, mdir=None):
         mdir = self.write_manifest(files, mdir or self.fresh_folder())
         self.last_mdir = mdir
-        return fb.Battery(fb.Context(self.out, REPO, mdir), runner=Runner(), query=query or Query(), clock=CLOCK, registry=registry or plan_registry(),
-                          manifest=fb.load_manifest(mdir), options=fb.Options(rows=tuple(rows), markers=markers, allow_open_prep=allow))
+        return fb.Battery(fb.Context(self.out, REPO, mdir), runner=Runner(), query=query or Query(), read_brief=fake_brief, clock=CLOCK,
+                          registry=registry or plan_registry(), manifest=fb.load_manifest(mdir),
+                          options=fb.Options(rows=tuple(rows), markers=markers, allow_open_prep=allow))
 
     def plan(self, files, rows, **kw):
         battery = self.battery(files, rows, **kw)
@@ -852,8 +877,6 @@ class IdsHooksFolders(PlanCase):
         out = self.dir / "battery"
         self.assertEqual(fb.manifest_folder("plan", self.root, out), self.root / "tools/f16_battery")
         self.assertEqual(fb.manifest_folder("run", self.root, out), self.root / "tools/f16_battery")
-        (out / "root").mkdir(parents=True)
-        self.assertEqual(fb.manifest_folder("run", self.root, out), self.root / "tools/f16_battery")
         (out / "root/tools/f16_battery").mkdir(parents=True)
         self.assertEqual(fb.manifest_folder("run", self.root, out), out / "root/tools/f16_battery")
         self.assertEqual(fb.manifest_folder("plan", self.root, out), self.root / "tools/f16_battery")
@@ -867,6 +890,49 @@ class IdsHooksFolders(PlanCase):
         self.assertIn("manifest files present at", str(caught.exception))
         self.assertIn("x.json: schema None, expected 'phos.f16-battery-brief.v1'", str(caught.exception))
         self.assertEqual(fb.load_manifest(self.dir / "absent"), fb.EMPTY_MANIFEST)
+
+    def test_gate_steps_of_a_row_a_marker_and_the_gates_map(self):
+        files = {"01a.json": brief_file("01a", gates={"01A-RUN": {"class": "marker", "row": 4, "marker": "m1", "required": True, "why": "run on the marker"}}, steps=[
+                     entry("01a.g", row=4, type="gate", ticket="01a", gates=["01a-QUIET"]),
+                     entry("01a.h", "marker", row=4, marker="m1", required=False, cwd="marker", type="gate", ticket="01a", gates=["01a-QUIET", "45-SMOKE-A"])]),
+                 "markers.json": {"schema": S_MARKERS, "markers": {"m1": {"commit": COMMIT_M1, "source": f"commit {COMMIT_M1}", "why": "marker"}}}}
+        battery, lines = self.plan(files, (1, 4))
+        root, mroot = f"{self.out}/root", f"{self.out}/markers/m1/root"
+        self.assertIn(f"4.01a.g self python3 -I {root}/tools/f16_gates.py --ticket 01a --only 01a-QUIET --repo {root} --out {self.out}/rows/04/4.01a.g/r1/gates", lines)
+        self.assertIn(f"4.01a.h self python3 -I {root}/tools/f16_gates.py --ticket 01a --only 01a-QUIET --only 45-SMOKE-A --repo {mroot} "
+                      f"--out {self.out}/rows/04/4.01a.h/r1/gates", lines)
+        self.assertIn(f"4.01a.01A-RUN self python3 -I {root}/tools/f16_gates.py --ticket 01a --only 01A-RUN --repo {mroot} --out {self.out}/rows/04/4.01a.01A-RUN/r1/gates",
+                      lines)
+        gate_step = next(s for s in battery.planned if s.id == "4.01a.01A-RUN")
+        self.assertEqual((gate_step.marker, gate_step.cwd, gate_step.source), ("m1", "{MROOT}", "01a.json:gates/01A-RUN"))
+        self.assertTrue(battery.manifest.marker_specs["m1"]["required"])
+
+    def test_an_owner_entry_with_a_type_is_open_while_its_item_is_open(self):
+        owner = {"schema": S_OWNER, "items": {"O1": {"question": "Open?", "answer": None, "rows": [4]}, "O2": {"question": "Answered?", "answer": "yes", "rows": [4]}}}
+        files = {"01a.json": brief_file("01a", steps=[entry("01a.o", "owner", owner="O1", row=4, type="command", argv=["ctest", "--test-dir", "{B}"], expect_exit=0),
+                                                      entry("01a.p", "owner", owner="O2", row=4, type="command", argv=["ctest", "--test-dir", "{B}"], expect_exit=0),
+                                                      entry("01a.n", "owner", owner="O1", why="the owner decides")]),
+                 "owner.json": owner}
+        battery, lines = self.plan(files, (4,))
+        by_id = {s.id: s for s in battery.planned}   # execute() replaces `planned` by the steps it is given
+        self.assertEqual(battery.execute([by_id["4.01a.o"]]), 0)
+        self.assertEqual(fb.read_steps(self.out)[-1].verdict, "OPEN-OWNER")
+        self.assertEqual(battery.execute([by_id["4.01a.p"]]), 0)
+        self.assertEqual(fb.read_steps(self.out)[-1].verdict, "PASS")
+        self.assertNotIn("4.01a.n", self.ids(lines))
+        self.assertIn(("01a", "01a.n", "owner", "the owner decides"), battery.manifest.coverage)
+
+    def test_table_md_lists_the_coverage_and_the_markers(self):
+        battery = self.battery(good_files(), ())
+        battery.execute([])
+        text = (self.out / "table.md").read_text()
+        self.assertIn("## Manifest coverage\n- 01a 01a.b row: row 25 rebuilds the archive\n- 02 02-GPU row: fixed row 7 runs it", text)
+        self.assertIn(f"## Markers\n- m1 {COMMIT_M1} not built", text)
+        folder = self.out / "markers/m1"
+        folder.mkdir(parents=True)
+        (folder / "binary.sha256").write_text("c" * 64 + "  /x/phosphor\n" + "d" * 64 + "  /x/m.metallib\n")
+        battery.execute([])
+        self.assertIn(f"- m1 {COMMIT_M1} {'c' * 64}", (self.out / "table.md").read_text())
 
     def test_the_manifest_in_memory(self):
         manifest = fb.load_manifest(self.write_manifest(good_files(), self.fresh_folder()))
