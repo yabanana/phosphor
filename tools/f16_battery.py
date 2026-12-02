@@ -1,79 +1,177 @@
 #!/usr/bin/env python3
-"""F16 ticket 46 (brief 46a): the final battery driver -- RED STUB (inert: every function returns None, [], {} or 0).
+"""F16 ticket 46 (brief 46a): the final battery of phase F16 -- the driver of rows 0-26 on ONE binary (the orchestrator's only GPU job).
 
   python3 -I tools/f16_battery.py plan OUT [--repo DIR] [--manifest DIR] [--from N] [--row N ...] [--markers required|all] [--allow-open-prep]
-  python3 -I tools/f16_battery.py run OUT [the same options]
+  python3 -I tools/f16_battery.py run  OUT [the same options]          (started through `zsh tools/f16_battery.sh OUT ...`, never by a writer)
   python3 -I tools/f16_battery.py self-test --out DIR --inputs BUILD_DIR --image-diff PATH [--repo DIR]
+
+`plan` prints every planned step, one line each (`<id> <lock> <argv>`, `<id> builtin <name>`, `<id> gate-direct <ticket> <gate>`, `# ...` for
+rows and skipped steps) and the summary line `planned: ...`; it writes NOTHING (no folder, no worktree, no file).  `run` executes the same plan
+inside the battery root `<OUT>/root` (a detached worktree of the phase HEAD, brief 46a A2), appends `steps.txt`, `plan.txt`, writes `head.txt`,
+`binary.sha256`, `summary.json` and `table.md` under OUT and never deletes anything.  `self-test` runs the six comparator controls of brief 46a A7
+on CPU inputs and writes only under `--out`.
+
+Seams: every command of a step goes through the injectable `runner(argv, env, cwd, log_path, timeout) -> int` (a new session per command, the
+process group is killed on timeout and on SIGINT / SIGTERM, tools/f16_check.py:380-398); every query the driver makes on its own (git, ctest,
+shasum, image_diff, the briefs of the direct gates) goes through the injectable `query(argv, cwd, timeout) -> (exit, stdout)`.
+
+Row 24 (the D2 band and costs) is a separate invocation: `--row 24` never combines with another row or `--from`.
+Exit codes of `plan` / `run`: 0 every executed step met its expectation (PASS, OPEN-OWNER, MANUAL, SKIPPED), 1 a step failed or the invocation was
+interrupted, 2 usage error or a refused precondition, 5 internal error (traceback).  `check-manifest` and the manifest reader are brief 46a2's.
 """
+from __future__ import annotations
+
 import argparse
+import contextlib
+import copy
 import dataclasses
+import hashlib
+import io
+import json
+import os
 import pathlib
+import re
+import shutil
+import signal
+import statistics
+import subprocess
 import sys
+import traceback
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
+DEFAULT_REPO = HERE.parent
 sys.path.insert(0, str(HERE))
+import f15_check  # noqa: E402
+import f16_brief  # noqa: E402
+import f16_check  # noqa: E402
+import f16_user_presets  # noqa: E402
+import gpu_process_watch  # noqa: E402
 
-RAW_FLOCK_TOOLS = ()  # F16 ticket 46a (red stub)
-BUSY_RULES = {}  # F16 ticket 46a (red stub)
-DEFAULT_DERIVED_RIG_KEYS = ()  # F16 ticket 46a (red stub)
-DEFAULT_TIMEOUT = 0  # F16 ticket 46a (red stub)
-POPEN = None  # F16 ticket 46a (red stub)
-KILLPG = None  # F16 ticket 46a (red stub)
-SIGNAL = None  # F16 ticket 46a (red stub)
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_INTERNAL = 0, 1, 2, 5
+
+# --- named constants (every number of A2-A8 with its source) --------------------------------------------------------------------------
+DEFAULT_TIMEOUT = 7200          # brief 46a A3: default step timeout
+TIMEOUT_8_1 = 21600             # 6 h: the f15 run may re-render references (review F8)
+TIMEOUT_9_1 = 14400             # 4 h: the F13/F14 corpus took 2 h 45 (docs/F15_HANDOFF.md:278-280)
+TIMEOUT_ROW18 = 28800           # 8 h: about 450 keys plus the clip evaluations (review F8)
+GATE_DEFAULT_TIMEOUT = 600      # tools/f16_gates.py:66
+QUERY_TIMEOUT = 120             # seconds of one driver query
+PAUSE_ROWS = (8, 9, 12, 17, 18, 19, 20)  # ticket 46 "Battery rules": battery_pause between these rows
+PAUSE_ARGS = ["--rest", "300", "--low", "40", "--high", "60"]  # tools/battery_pause.py:84-89
+DISK_BUILD_GIB = 1              # one Release or Debug build of the root (measured 0.65 GiB)
+DISK_F15_CHECK_GIB = 16         # the 01b f15-check out measured 15.4 GiB
+DISK_CORPUS_GIB = 1             # the F13/F14 corpus out measured 0.84 GiB
+DESCRIPTOR_LIMIT = 2876         # decision 13 (row 25.1)
+O7_WARMUP = "64"                # tools/f15_chess_check.py:12 (`--o7` runs with --warmup 64)
+CODE_PATHS = ("shaders", "src", "cmake", "CMakeLists.txt", "CMakePresets.json", "tests", "tools")  # review F20, R26
+CODE_PATHS_EXCLUDED = ("tools/f16_battery/",)
+TERRAIN_MATERIALS_DIR = "/Users/danielsan/Documents/phosphor/.claude/worktrees/f15-plan-c38b51/build/terrain-materials"  # residue W3-R2
+INPUT_LINKS = ("f16-base", "f16-baseline", "reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control", "khronos-corpus")
+REFERENCE_FOLDERS = ("reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control")
+CLIP_SCENARIOS = ("mirror", "roughness", "moving-light", "disocclusion", "rough-emitter", "probe-box")  # tools/f16_corpus_freeze.sh:33-41
+EXACT_SCENES = ("sponza-d2", "cornell-restir", "cornell-clustered-ssr", "manylights-restir", "grid-sky")  # ticket 01b
+APPLE9_SCENARIOS = ("combo-all-lobes-sun", "subsurface-volumetric-sun", "layers-patch", "transmission-glass-behind-glass",
+                    "transmissive-shadow-pane-sun@rt", "texture-coat-sun")  # tools/f16_apple9.sh:72
+VARIANT_ONLY_KINDS = ("ovf-pair", "pr-ovf-pair", "m1-roi")  # tools/f16_keys/13b.py:97-100, 12.py:366-368, 26.py:382-384
+DEFAULT_DERIVED_RIG_KEYS = (  # the nine derived rig keys the merged procedures name (tools/f16_check.py derive_rig_key)
+    "dec-overflow/rig=decal-footprint", "dec-overflow/rig=decal-footprint-half", "dec-overflow/rig=decal-footprint-mirrored",
+    "dec-overflow/rig=decal-equals-material-restir", "dec-overflow-textured/rig=decal-textured", "dec-overflow-normal/rig=decal-normal-plane",
+    "dec-overflow-normal/rig=decal-normal-sphere", "dec-overflow/rig=decal-attached", "dec-overflow/rig=decal-order")
+REQUIRED_CONTROLS = {  # ticket 46 row 18 (binding)
+    "PYR-1": {"controls": ("box",)}, "PR-1": {"controls": ("no-far",)}, "DEC-1": {"controls": ("decals-off",)},
+    "DEC-6": {"controls": ("no-overflow",), "keys": ("dec-overflow", "dec-overflow-textured", "dec-overflow-normal")},
+    "DEC-7": {"controls": ("emission-guide",)}, "DEC-8": {"controls": ("attach",)}, "DEC-9": {"controls": ("order",)},
+    "RAS-1": {"controls": ("no-offset", "no-foreground-test", "edge-clamp")}}
+EXPECTED_RED_F15 = ("aniso-narrow-sun", "combo-all-lobes-env")  # docs/F15_HANDOFF.md:302 (RED only by these two)
+F15_TUPLE = ("gates_pass", "expectation_met", "discriminating", "pending")
+F13_FIELDS = ("state", "gating_passed", "functional_passed", "independent_reference_pending")
+REGISTRATION_EXCLUDED = {"tools/test_f16_build.py": "the B0 harness's own test, registered by no ticket (review F17, R23)",
+                         "tools/test_f16_writer_audit.py": "the B0 harness's own test, registered by no ticket (review F17, R23)"}
+REGISTRATION_NAMED = ("test_f16_band", "test_f16_archive_metrics", "test_f16_check", "test_f16_clip_check", "test_f16_activation_check",
+                      "test_f16_reference", "test_f16_raster_reference", "test_f16_particles_reference", "test_f16_reference_decal",
+                      "test_f16_decal_overflow", "test_f16_corpus", "test_f16_costs")  # ticket 46 row 2
+REGISTRATION_CPP = ("tests/test_f16_layouts.cpp", "tests/test_decal_scene.cpp", "tests/test_decal_math.cpp")
+BASE_ALLOCATION_RANGES = {"f15-check report.json": (16, 123), "f13-f14 renderer.json": (61, 426), "apple9-f15 <s>-<fam>.json": (85, 97),
+                          "clips (brief 42b)": (77, 82)}  # brief 46a "Code at the base" (review F9)
+FAIL_CLASSES = ("TWIN-HIGHER", "O7-NONZERO", "O7-MISSING")
+O7_SUFFIXES = ("@apple9", "@validate", "@overflow")
+ROW_TITLES = {0: "preflight", 1: "build and hashes", 2: "unit tests", 3: "Metal host syntax",
+              4: "visual_check, 8 benches, API + shader validation, each graph debug flag", 5: "variants",
+              6: "archive, hitches, JIT, XPC, runtime activation", 7: "exactness", 8: "f15_check", 9: "F13/F14 corpus",
+              10: "F5 / F6 self-checks", 11: "F15 forced Apple9, WITH --pipeline-sync", 12: "F15 round-2/3 fixtures",
+              13: "chess rigs, O7, validation; chess king / queen bound", 14: "spot falloff", 15: "F15.2 permutation equivalence",
+              16: "forced indexed overflow", 17: "Khronos corpus", 18: "f16_check: every decision-12 id through the runner",
+              19: "F16 forced Apple9, WITH --pipeline-sync", 20: "temporal clips", 21: "F16 self-checks", 22: "validation layers",
+              23: "allocations and leaks", 24: "D2 band and costs", 25: "archive", 26: "archive build time"}
+ROW_ORIGINS = {0: "F16", 1: "F15", 2: "F15", 3: "F15", 4: "F15 + m12", 5: "F15", 6: "F15 + F16", 7: "F15", 8: "F15", 9: "F15", 10: "F15",
+               11: "F15 + N2", 12: "F15", 13: "F15", 14: "F15", 15: "F15", 16: "F15 + F16", 17: "F15 + F16", 18: "F16", 19: "F16 + N2",
+               20: "F15 + F16", 21: "F16", 22: "F15 + F16", 23: "F15 + F16", 24: "F15 + F16", 25: "F15 + F16", 26: "F15"}
+UV_U = "uv run --offline --no-project --python 3.13 --with numpy python -I".split()
+UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I".split()
+
+# --- lock classes (A4; the membership is the evidence of brief 46a "Code at the base") -------------------------------------------------
+HEAVY_AWARE_TOOLS = ("tools/f16_check.py", "tools/f16_clip_check.py", "tools/f16_band.py", "tools/f16_costs.py", "tools/f16_apple9.sh")
+RAW_FLOCK_TOOLS = ("tools/f15_check.py", "tools/f15_clip_check.py", "tools/f16_corpus.py", "tools/f16_corpus_freeze.sh", "tools/f13_f14_check.py",
+                   "tools/f15_permutations.py", "tools/f15_reactive_check.py", "tools/f15_transport_check.py", "tools/f15_glass_receiver_check.py",
+                   "tools/f15_walk_clip_check.py", "tools/f15_chess_check.py", "tools/f15_shadowed_hit_check.py", "tools/f15_residue_check.py",
+                   "tools/f15_gi_environment_check.py")
+GATES_TOOL = "tools/f16_gates.py"  # takes the heavy lock per gate: class self, never wrapped
+GPU_LOCK_TOOLS = ("tools/visual_check.sh", "tools/variant_check.sh", "tools/archive_check.sh", "tools/hitch_check.sh", "tools/f6_check.sh",
+                  "tools/f16_exact.sh", "tools/f16_activation_check.sh", "tools/f13_overflow_emission_check.sh",
+                  "tools/f15_lobe_guide_overflow_check.sh", "tools/f15_subsurface_overflow_check.sh", "tools/f15_transport_overflow_check.sh",
+                  "tools/f16_overflow_environment_check.sh", "tools/hot_reload_check.sh", "tools/f16_reactive_check.sh",
+                  "tools/f15_texture_transform_check.py", "tools/f15_texture_transform_secondary.py", "tools/f15_texture_transform_layers.py",
+                  "tools/f15_vertex_color_check.py", "tools/f15_vertex_color_secondary.py", "tools/f15_gi_glass_shadow_check.py",
+                  "tools/f15_unlit_gi_check.py", "tools/f15_unlit_lights_check.py", "tools/f15_aniso_lobe_check.py", "tools/f15_chess_validate.py",
+                  "tools/f15_spot_falloff_check.py", "tools/f7_f8_check.py")
+GPU_LOCK_COMMANDS = ("phosphor", "leaks")
+HEAVY2_TOOLS = ("tools/archive_build_time.py",)
+NONE_TOOLS = ("tools/f16_user_presets.py", "tools/syntax_check_macos.sh", "tools/f16_archive_metrics.py", "tools/battery_pause.py",
+              "tools/f16_reference.py", "tools/f16_lit_compare.py", "tools/f16_vc_assets.py", "tools/f16_absence.py", "tools/f16_collect.py")
+NONE_COMMANDS = ("ctest", "git", "stat", "jq", "diff", "cmp", "test", "shasum", "ls", "true", "echo")
+DECLARABLE_LOCKS = ("none", "self", "gpu_lock")
+# BUSY_RULES: the busy exit code of each tool (module docstrings / lines of brief 46a "Code at the base"; NOT all 4).
+BUSY_RULES = {"f16_check.py": 4, "f16_clip_check.py": 4, "f16_costs.py": 4, "f16_band.py": 4, "f16_corpus.py": 4, "f15_check.py": 4,
+              "f15_chess_check.py": 4, "f15_transport_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_shadowed_hit_check.py": 4,
+              "f15_walk_clip_check.py": 4, "f15_residue_check.py": 4, "f15_gi_environment_check.py": 4,
+              "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1}
+BUSY_REGEX = re.compile(r"GPU busy|another cooperating Phosphor GPU verification owns the lock")
 
 
+def _base(path):
+    return os.path.basename(str(path))
+
+
+def _tables():
+    table = {}
+    for names, cls in ((HEAVY_AWARE_TOOLS, "self"), (RAW_FLOCK_TOOLS, "self"), ((GATES_TOOL,), "self"), (GPU_LOCK_TOOLS, "gpu_lock"),
+                       (GPU_LOCK_COMMANDS, "gpu_lock"), (HEAVY2_TOOLS, "heavy2"), (NONE_TOOLS, "none"), (NONE_COMMANDS, "none")):
+        for name in names:
+            table[_base(name)] = cls
+    return table
+
+
+TOOL_CLASSES = _tables()
+
+
+# --- errors, findings ------------------------------------------------------------------------------------------------------------------
 class UsageError(RuntimeError):
-    pass
+    """Usage error or refused precondition (exit 2)."""
 
 
 class PlanError(UsageError):
-    pass
+    """A step the plan cannot accept (a lock-class violation, an unknown placeholder, an overlapping partition)."""
 
 
 @dataclass(frozen=True)
-class Manifest:
-    steps: dict = field(default_factory=dict)
-    markers: tuple = ()
-    partition: dict = field(default_factory=dict)
-    exclusions: dict = field(default_factory=dict)
-    owner_answers: dict = field(default_factory=dict)
-    accepted_changes: dict = field(default_factory=dict)
+class Problem:
+    subject: str
+    text: str
 
-
-EMPTY_MANIFEST = Manifest()
-
-
-def load_manifest(path):
-    return None  # F16 ticket 46a (red stub)
-
-
-@dataclass
-class Step:
-    id: str = ""
-    row: int = 0
-    name: str = ""
-    kind: str = "command"
-    argv: list = field(default_factory=list)
-    lock: str = "none"
-    env: dict = field(default_factory=dict)
-    cwd: str = "{ROOT}"
-    expect_exit: tuple = (0,)
-    expect_regex: str = None
-    reject_regex: str = None
-    fatal: bool = False
-    timeout: int = 0
-    disk_gib: float = None
-    owner: str = None
-    marker: str = None
-    source: str = "ticket"
-    builtin: str = None
-    args: dict = field(default_factory=dict)
-    pre: list = field(default_factory=list)
-    post: list = field(default_factory=list)
-    plan_text: str = None
-    declared_lock: str = None
-    min_free_gib: float = None
+    def __str__(self):
+        return f"{self.subject}: {self.text}"
 
 
 @dataclass
@@ -82,8 +180,68 @@ class Findings:
     notes: list = field(default_factory=list)
     data: dict = field(default_factory=dict)
 
+    def add(self, subject, text):
+        self.problems.append(Problem(str(subject), text))
+
     def names(self):
-        return []  # F16 ticket 46a (red stub)
+        return [p.subject for p in self.problems]
+
+    @property
+    def ok(self):
+        return not self.problems
+
+
+# --- the manifest boundary (A9; brief 46a2 replaces the body of load_manifest and nothing else) ------------------------------------------
+@dataclass(frozen=True)
+class Manifest:
+    steps: dict = field(default_factory=dict)             # (row, "pre" | "post") -> [Step]
+    markers: tuple = ()
+    partition: dict = field(default_factory=dict)         # "18" | "19" | "22" -> [Invocation]
+    exclusions: dict = field(default_factory=dict)        # key -> reason (row 18 completeness)
+    owner_answers: dict = field(default_factory=dict)     # owner item -> answer (None = open)
+    accepted_changes: dict = field(default_factory=dict)  # scenario -> ticket (row 8)
+
+
+EMPTY_MANIFEST = Manifest()
+
+
+def load_manifest(path):
+    """EMPTY_MANIFEST when `path` is absent or holds no file; this brief has no reader (brief 46a2's)."""
+    target = pathlib.Path(path) if path is not None else None
+    if target is None or not target.exists():
+        return EMPTY_MANIFEST
+    if target.is_file() or any(p.is_file() for p in target.rglob("*")):
+        raise UsageError(f"manifest files present at {target}: the reader is brief 46a2's")
+    return EMPTY_MANIFEST
+
+
+# --- steps -----------------------------------------------------------------------------------------------------------------------------
+@dataclass
+class Step:
+    id: str = ""
+    row: int = 0
+    name: str = ""
+    kind: str = "command"              # command | gate-direct | builtin | manual
+    argv: list = field(default_factory=list)   # a template: placeholders are expanded right before the step
+    lock: str = "none"                 # derived by validate_step at plan time
+    env: dict = field(default_factory=dict)
+    cwd: str = "{ROOT}"
+    expect_exit: tuple = (0,)
+    expect_regex: object = None        # one regex or a list of regexes (all must match, re.M)
+    reject_regex: object = None
+    fatal: bool = False
+    timeout: int = DEFAULT_TIMEOUT
+    disk_gib: float = None
+    owner: str = None
+    marker: str = None
+    source: str = "ticket"
+    builtin: str = None
+    args: dict = field(default_factory=dict)
+    pre: list = field(default_factory=list)    # (action, args) before the command
+    post: list = field(default_factory=list)   # (action, args, always) after the command
+    plan_text: str = None
+    declared_lock: str = None
+    min_free_gib: float = None
 
 
 @dataclass
@@ -107,157 +265,1466 @@ class Invocation:
     extras: list = field(default_factory=list)
 
 
+def selected_rows(options):
+    rows = set(options.rows)
+    for row in rows:
+        if not 0 <= row <= 26:
+            raise UsageError(f"--row {row}: rows are 0-26")
+    if options.from_row is not None and not 0 <= options.from_row <= 26:
+        raise UsageError(f"--from {options.from_row}: rows are 0-26")
+    if 24 in rows and (len(rows) > 1 or options.from_row is not None):
+        raise UsageError("row 24 (a timing window) never shares an invocation with another row or --from: run it as --row 24 alone")
+    if not rows and options.from_row is None:
+        rows = {r for r in range(27) if r != 24}
+    elif options.from_row is not None:
+        rows |= {r for r in range(options.from_row, 27) if r != 24}
+    rows.add(0)
+    return sorted(rows)
+
+
+# --- seams -----------------------------------------------------------------------------------------------------------------------------
+POPEN = subprocess.Popen
+KILLPG = os.killpg
+SIGNAL = signal.signal
+_CURRENT = {"pid": None}
+
+
+def default_runner(argv, env, cwd, log_path, timeout):
+    """One command in its own session with stdout and stderr in the log; a timeout kills the whole process group (tools/f16_check.py:380-398)."""
+    with open(log_path, "wb") as log:
+        process = POPEN(list(argv), stdout=log, stderr=subprocess.STDOUT, cwd=cwd, env=dict(os.environ, **env), start_new_session=True)
+        _CURRENT["pid"] = process.pid
+        try:
+            return process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                KILLPG(process.pid, signal.SIGKILL)
+            except OSError:
+                process.kill()
+            process.wait()
+            log.write(f"\ntimeout after {timeout} s (process group killed)\n".encode())
+            log.flush()
+            return 124
+        finally:
+            _CURRENT["pid"] = None
+
+
+def default_query(argv, cwd, timeout):
+    try:
+        result = subprocess.run(list(argv), capture_output=True, text=True, timeout=timeout, cwd=cwd)
+    except FileNotFoundError as error:
+        return 127, str(error)
+    except subprocess.TimeoutExpired:
+        return 124, f"timeout after {timeout} s"
+    return result.returncode, result.stdout + (result.stderr if result.returncode else "")
+
+
+# --- paths, step folders, attempts, steps.txt ---------------------------------------------------------------------------------------
+STEP_LINE = re.compile(r"^(\d\d:\d\d:\d\d) row (\d+) step (\S+) r(\d+) exit (-?\d+) (PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (.+)$")
+
+
+@dataclass
+class StepRecord:
+    time: str
+    row: int
+    id: str
+    k: int
+    exit: int
+    verdict: str
+    name: str
+
+
+def _row_name(step_id):
+    return f"{int(str(step_id).split('.', 1)[0]):02d}"
+
+
+def _step_dir(out, step_id):
+    return pathlib.Path(out) / "rows" / _row_name(step_id) / str(step_id)
+
+
+def next_run(out, step_id):
+    base = _step_dir(out, step_id)
+    highest = 0
+    if base.is_dir():
+        for child in base.iterdir():
+            found = re.fullmatch(r"r(\d+)", child.name)
+            if found:
+                highest = max(highest, int(found.group(1)))
+    return highest + 1
+
+
+def step_folder(out, step_id, k=None):
+    return _step_dir(out, step_id) / f"r{next_run(out, step_id) if k is None else k}"
+
+
+def step_log(out, step_id, k=None, suffix=""):
+    run = next_run(out, step_id) if k is None else k
+    return pathlib.Path(out) / "rows" / _row_name(step_id) / f"{step_id}.r{run}{suffix}.log"
+
+
+def read_steps(out):
+    path = pathlib.Path(out) / "steps.txt"
+    records = []
+    if path.is_file():
+        for line in path.read_text(errors="replace").splitlines():
+            found = STEP_LINE.match(line)
+            if found:
+                t, row, sid, k, code, verdict, name = found.groups()
+                records.append(StepRecord(t, int(row), sid, int(k), int(code), verdict, name))
+    return records
+
+
+def newest_pass_run(out, step_id):
+    """The folder of the newest run of `step_id` whose steps.txt line is PASS (None when there is none)."""
+    runs = [r for r in read_steps(out) if r.id == step_id and r.verdict == "PASS"]
+    return step_folder(out, step_id, runs[-1].k) if runs else None
+
+
+def next_attempt(out):
+    base = pathlib.Path(out) / "f16-check"
+    highest = 0
+    if base.is_dir():
+        for child in base.iterdir():
+            found = re.fullmatch(r"a(\d+)", child.name)
+            if found:
+                highest = max(highest, int(found.group(1)))
+    return highest + 1
+
+
+def attempt_folder(out, n):
+    return pathlib.Path(out) / "f16-check" / f"a{n}"
+
+
+def choose_attempt(out):
+    """The attempt rows 19 / 22 judge: the newest PASS `completeness a<N>` line, else the newest such line, else None."""
+    lines = []
+    for record in read_steps(out):
+        found = re.fullmatch(r"completeness a(\d+)", record.name)
+        if found:
+            lines.append((int(found.group(1)), record.verdict == "PASS"))
+    passing = [n for n, ok in lines if ok]
+    if passing:
+        return passing[-1]
+    return lines[-1][0] if lines else None
+
+
+def resolve_check(out, row, strict=False, current=None, row18_selected=True):
+    """{CHECK}: row 18 uses its own attempt; rows 19-23 the attempt of the newest completeness line (None = none yet)."""
+    if row == 18:
+        if current is not None:
+            return attempt_folder(out, current)
+        highest = next_attempt(out) - 1
+        return attempt_folder(out, highest if strict and highest >= 1 else highest + 1)
+    chosen = choose_attempt(out)
+    if chosen is not None:
+        return attempt_folder(out, chosen)
+    return attempt_folder(out, next_attempt(out)) if (not strict and row18_selected) else None
+
+
+def read_sha(out):
+    """The sha256 of {BIN} (the first line of binary.sha256), or None while the file does not exist."""
+    path = pathlib.Path(out) / "binary.sha256"
+    if path.is_file():
+        first = path.read_text().splitlines()[:1]
+        if first and re.match(r"^[0-9a-f]{64}  ", first[0]):
+            return first[0][:64]
+    return None
+
+
+def write_binary_sha256(out, paths):
+    """`shasum -a 256` format: <64 hex><two spaces><absolute real path>, one line per file (never overwrites a different record)."""
+    out = pathlib.Path(out)
+    lines = [f"{hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()}  {os.path.realpath(p)}" for p in paths]
+    target = out / "binary.sha256"
+    text = "\n".join(lines) + "\n"
+    if target.exists() and target.read_text() != text:
+        raise UsageError(f"{target} exists with other hashes: the battery never overwrites its record")
+    out.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+    return target
+
+
+def check_resume(out):
+    """`--from N` / `--row N` without row 1: every file listed in binary.sha256 must still hash to its recorded value."""
+    target = pathlib.Path(out) / "binary.sha256"
+    if not target.is_file():
+        raise UsageError(f"binary changed since row 1: {target} does not exist (row 1 never ran)")
+    for line in target.read_text().splitlines():
+        found = re.match(r"^([0-9a-f]{64})  (.+)$", line)
+        if not found:
+            raise UsageError(f"binary changed since row 1: unreadable line {line!r} of {target}")
+        path = pathlib.Path(found.group(2))
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != found.group(1):
+            raise UsageError(f"binary changed since row 1: {path}")
+
+
 class Context:
-    def __init__(self, out, phase, manifest_dir=None):
-        self.out = None  # F16 ticket 46a (red stub)
+    """The paths of one battery (brief 46a A2): OUT = {O}, the phase worktree {PHASE}, the battery root {ROOT} and its builds."""
+
+    def __init__(self, out, phase, manifest_dir=None, marker=None):
+        self.out = pathlib.Path(os.path.abspath(out))
+        self.phase = pathlib.Path(os.path.abspath(phase))
+        self.root = self.out / "root"
+        self.b = self.root / "build" / "release"
+        self.bin = self.b / "phosphor"
+        self.debug = self.root / "build" / "debug"
+        self.manifest_dir = pathlib.Path(os.path.abspath(manifest_dir)) if manifest_dir else None
+        self.marker = marker
+
+    def marker_root(self):
+        if not self.marker:
+            raise UsageError("a marker placeholder outside a marker step")
+        return self.out / "markers" / self.marker / "root"
+
+
+# --- placeholders (A2) -----------------------------------------------------------------------------------------------------------------
+TOKEN = re.compile(r"\{([^{}]+)\}")
+
+
+def _lock_words(ctx):
+    return ["python3", "-I", f"{ctx.phase}/tools/gpu_lock.py"]
+
+
+def _heavy_words(ctx, holder):
+    return ["python3", "-I", f"{ctx.phase}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:{holder}", "--"]
+
+
+def expand_text(text, ctx, step_id=None, k=None, strict=False, check=None):
+    def one(found):
+        name = found.group(1)
+        simple = {"O": ctx.out, "PHASE": ctx.phase, "ROOT": ctx.root, "B": ctx.b, "BIN": ctx.bin, "DEBUG": ctx.debug}
+        if name in simple:
+            return str(simple[name])
+        if name == "STEP":
+            if step_id is None:
+                raise UsageError("{STEP} outside a step")
+            return str(step_folder(ctx.out, step_id, k))
+        if name in ("MB", "MBIN", "MROOT", "MDEBUG"):
+            root = ctx.marker_root()
+            return str({"MB": root / "build/release", "MBIN": root / "build/release/phosphor", "MROOT": root, "MDEBUG": root / "build/debug"}[name])
+        if name == "SHA":
+            sha = read_sha(ctx.out)
+            if sha is None:
+                if strict:
+                    raise UsageError("{SHA}: binary.sha256 does not exist")
+                return "{SHA}"
+            return sha
+        if name == "CHECK":
+            folder = check
+            if folder is None and step_id is not None:
+                folder = resolve_check(ctx.out, int(str(step_id).split(".", 1)[0]), strict)
+            if folder is None:
+                if strict:
+                    raise UsageError("{CHECK}: no attempt folder (rows 19-22 refuse without a completeness line in steps.txt)")
+                return "{CHECK}"
+            return str(folder)
+        if name.startswith("STEP of "):
+            wanted = name[len("STEP of "):].strip()
+            folder = newest_pass_run(ctx.out, wanted)
+            if folder is None:
+                if strict:
+                    raise UsageError(f"no PASS run of {wanted}")
+                return "{" + name + "}"
+            return str(folder)
+        if name in ("M", "U", "LOCK") or name.startswith("HEAVY:"):
+            raise UsageError(f"splice placeholder {{{name}}} inside a word")
+        raise UsageError(f"unknown placeholder {{{name}}}")
+    return TOKEN.sub(one, text)
+
+
+def expand_argv(template, ctx, step_id=None, k=None, strict=False, check=None):
+    words = []
+    for token in template:
+        whole = TOKEN.fullmatch(token)
+        name = whole.group(1) if whole else None
+        if name == "M":
+            words += UV_M
+        elif name == "U":
+            words += UV_U
+        elif name == "LOCK":
+            words += _lock_words(ctx)
+        elif name is not None and name.startswith("HEAVY:"):
+            words += _heavy_words(ctx, name[len("HEAVY:"):])
+        else:
+            words.append(expand_text(token, ctx, step_id, k, strict, check))
+    return words
+
+
+# --- lock classes and verdicts (A3, A4) --------------------------------------------------------------------------------------------------
+_PYTHON = re.compile(r"^python(\d+(\.\d+)*)?$")
+_UV_VALUE_OPTIONS = ("--python", "--with", "--with-requirements", "--directory", "--project")
+
+
+def _is_python(word):
+    return bool(_PYTHON.match(_base(word)))
+
+
+def strip_wrapper(argv):
+    """(wrapper, rest): wrapper is "gpu_lock", "heavy2" or None."""
+    argv = list(argv)
+    if len(argv) >= 3 and _is_python(argv[0]) and argv[1] == "-I":
+        script = _base(argv[2])
+        if script == "gpu_lock.py":
+            return "gpu_lock", argv[3:]
+        if script == "heavy_lock.py" and "--" in argv[3:]:
+            return "heavy2", argv[argv.index("--", 3) + 1:]
+    return None, argv
+
+
+def command_tool(argv):
+    """(tool name, extra) of a command after the transparent prefixes (env NAME=value, uv run, an interpreter, bash / zsh <script>)."""
+    i, n = 0, len(argv)
+    while i < n:
+        word = argv[i]
+        base = _base(word)
+        if base == "env":
+            i += 1
+            while i < n and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[i]):
+                i += 1
+            continue
+        if base == "uv":
+            i += 1
+            if i < n and argv[i] == "run":
+                i += 1
+            while i < n and argv[i].startswith("--"):
+                i += 2 if argv[i] in _UV_VALUE_OPTIONS else 1
+            continue
+        if _is_python(word):
+            i += 1
+            while i < n and argv[i].startswith("-"):
+                if argv[i] == "-c":
+                    return "python-inline", None
+                i += 1
+            return (_base(argv[i]), argv[i]) if i < n else ("python", None)
+        if base in ("bash", "zsh"):
+            i += 1
+            if i < n and argv[i] == "-c":
+                return "shell-c", argv[i + 1] if i + 1 < n else ""
+            while i < n and argv[i].startswith("-"):
+                i += 1
+            return (_base(argv[i]), argv[i]) if i < n else (base, None)
+        return base, word
+    return "", None
+
+
+def lock_class(argv, declared=None):
+    """The lock class the command needs: none | self | gpu_lock | heavy2 (wrappers are stripped; the plan derives it, never a free choice)."""
+    _, inner = strip_wrapper(argv)
+    name, _ = command_tool(inner)
+    if name == "shell-c":
+        if declared not in DECLARABLE_LOCKS:
+            raise PlanError("zsh -c step needs a declared lock (none | self | gpu_lock)")
+        return declared
+    if name == "cmake":
+        return "heavy2" if "--build" in inner else "none"
+    cls = TOOL_CLASSES.get(name)
+    if cls is None:
+        raise PlanError(f"no lock class for {name or argv}")
+    return cls
+
+
+def _scan_shell_string(text, declared):
+    self_names = [_base(t) for t in (*HEAVY_AWARE_TOOLS, *RAW_FLOCK_TOOLS, GATES_TOOL)]
+    gpu_names = [_base(t) for t in GPU_LOCK_TOOLS]
+    self_hits = [t for t in self_names if t in text]
+    gpu_hits = [t for t in gpu_names if t in text] + [w for w in GPU_LOCK_COMMANDS if re.search(rf"\b{w}\b", text)]
+    if declared == "none" and (self_hits or gpu_hits):
+        raise PlanError(f"zsh -c step declared lock none but the string names {self_hits + gpu_hits}")
+    if declared == "self" and gpu_hits:
+        raise PlanError(f"zsh -c step declared lock self but the string names gpu_lock tools {gpu_hits}")
+
+
+def _gate_selection(inner, read_brief):
+    ticket, only = None, []
+    for i, word in enumerate(inner):
+        if word == "--ticket" and i + 1 < len(inner):
+            ticket = inner[i + 1]
+        elif word == "--only" and i + 1 < len(inner):
+            only.append(inner[i + 1])
+    if ticket is None:
+        raise PlanError("tools/f16_gates.py step without --ticket")
+    brief = read_brief(ticket)
+    gates = [g for g in brief["gates"] if not only or g["id"] in only]
+    missing = sorted(set(only) - {g["id"] for g in gates})
+    if missing:
+        raise PlanError(f"ticket {ticket}: unknown gate ids {missing}")
+    return gates
+
+
+def validate_step(step, read_brief=None):
+    """The lock class of an EXPANDED command step; raises PlanError for a violation of A4."""
+    wrapper, inner = strip_wrapper(step.argv)
+    name, _ = command_tool(inner)
+    cls = lock_class(step.argv, step.declared_lock)
+    if name == "shell-c":
+        _, text = command_tool(inner)
+        _scan_shell_string(text, step.declared_lock)
+    if name == _base(GATES_TOOL):
+        if wrapper:
+            raise PlanError(f"{name} is never wrapped in a lock (it takes the heavy lock per gate)")
+        reader = read_brief or (lambda ticket: f16_brief.read_from_phase(ticket))
+        raw = [_base(t) for t in RAW_FLOCK_TOOLS]
+        for gate in _gate_selection(inner, reader):
+            for command in (gate["cmd"], gate["control"]["cmd"]):
+                text = " ".join(command)
+                for tool in raw:
+                    if tool in text:
+                        raise PlanError(f"gate {gate['id']} names raw-flock tool {tool}: run it as a gate-direct step, never through f16_gates.py")
+        return cls
+    expected = {"self": None, "none": None, "gpu_lock": "gpu_lock", "heavy2": "heavy2"}[cls]
+    if cls == "self" and wrapper:
+        raise PlanError(f"self-locking tool {name}: never inside a {wrapper} wrapper")
+    if cls == "none" and wrapper:
+        raise PlanError(f"{name} is CPU only: no lock wrapper")
+    if expected and wrapper != expected:
+        raise PlanError(f"{name} needs the {expected} wrapper")
+    return cls
+
+
+def tool_name_of(argv):
+    return command_tool(strip_wrapper(argv)[1])[0]
+
+
+def is_busy(argv, code, log_text):
+    return BUSY_RULES.get(tool_name_of(argv)) == code and BUSY_REGEX.search(log_text) is not None
+
+
+def _regexes(value):
+    return [] if not value else ([value] if isinstance(value, str) else list(value))
+
+
+def judge(step, argv, code, text, owner_answers):
+    """PASS | FAIL | BUSY | OPEN-OWNER of one finished command (A3 verdict rules)."""
+    if is_busy(argv, code, text):
+        return "BUSY"
+    ok = code in tuple(step.expect_exit)
+    ok = ok and all(re.search(r, text, re.M) for r in _regexes(step.expect_regex))
+    ok = ok and not any(re.search(r, text, re.M) for r in _regexes(step.reject_regex))
+    if not ok:
+        return "FAIL"
+    return "OPEN-OWNER" if step.owner and owner_answers.get(step.owner) is None else "PASS"
+
+
+def judge_gate(gate, code, text, control_code, control_text):
+    """The evaluate rules of tools/f16_gates.py:58-84: the gate meets its exit and regex AND its control fails for the stated reason."""
+    gate_ok = code == gate["expect_exit"] and all(re.search(r, text, re.M) for r in _regexes(gate.get("expect_regex")))
+    control = gate["control"]
+    failed = control_code != 0
+    if "expect_exit" in control:
+        failed = control_code == control["expect_exit"]
+    if "expect_regex" in control:
+        failed = failed and re.search(control["expect_regex"], control_text, re.M) is not None
+    if not failed:
+        return "FAIL", "non-discriminating: the control did not fail for its stated reason"
+    return ("PASS", "") if gate_ok else ("FAIL", "the gate missed its expected exit or regex")
+
+
+# --- selectors and the manifest-free row partitions (A6a) ----------------------------------------------------------------------------------
+def variant_only(spec, name):
+    kind = spec["kind"]
+    return kind in VARIANT_ONLY_KINDS or (kind == "ras1-variant" and name.endswith("@overflow"))
+
+
+def rigless_script(spec, name):
+    return spec["kind"] == "script" and not spec.get("rig") and "/rig=" not in name
+
+
+def rest(registry):
+    return [n for n, s in registry.keys.items() if n not in registry.retired and not variant_only(s, n) and not rigless_script(s, n)]
+
+
+def capture_rest(registry):
+    out = []
+    for name in rest(registry):
+        spec = registry.keys[name]
+        if f16_check.has_capture(spec) and spec["kind"] not in ("script", "self-check", "ctest") and "clip" not in spec["kind"] and "@apple9" not in name:
+            out.append(name)
+    return out
+
+
+def rt_capture(spec):
+    """The LAST `--rt` option of the key's capture command is `on` (its capture runs RT kernels)."""
+    command = f16_check.capture_command("<bin>", spec, "<dir>")
+    indexes = [i for i, word in enumerate(command) if word == "--rt"]
+    return bool(indexes) and indexes[-1] + 1 < len(command) and command[indexes[-1] + 1] == "on"
+
+
+def default_partition(registry, derived=DEFAULT_DERIVED_RIG_KEYS):
+    capture = capture_rest(registry)
+    variants = [n for n, s in registry.keys.items() if n not in registry.retired and variant_only(s, n)]
+    return {"18": [Invocation(step_id="18.1", only=[*rest(registry), *derived]), Invocation(step_id="18.2", only=variants, variant="overflow")],
+            "19": [Invocation(step_id="19.1", only=capture, family="apple9")],
+            "22": [Invocation(step_id="22.1", only=[n for n in capture if not rt_capture(registry.keys[n])], validate=True),
+                   Invocation(step_id="22.2", only=[n for n in capture if rt_capture(registry.keys[n])], api_only=True)]}
+
+
+def check_partition(registry, invocations):
+    """Within one row the invocations with the same variant_suffix must have disjoint selections AFTER f16_check.expand."""
+    seen = {}
+    for inv in invocations:
+        if inv.api_only:
+            continue
+        suffix = f16_check.variant_suffix(inv.variant, inv.signal, inv.family, inv.validate)
+        try:
+            expanded = f16_check.select(registry, list(inv.only))
+        except f16_check.RegistryError as error:
+            raise PlanError(f"{inv.step_id}: {error}") from error
+        taken = seen.setdefault(suffix, {})
+        for name in expanded:
+            if name in taken:
+                raise PlanError(f"{inv.step_id} and {taken[name]} both select {name} with the same variant suffix {suffix!r}: the runner refuses a non-empty folder")
+            taken[name] = inv.step_id
+
+
+# --- comparators (A8) -----------------------------------------------------------------------------------------------------------------
+def files_identical(a, b):
+    a, b = pathlib.Path(a), pathlib.Path(b)
+    return a.is_file() and b.is_file() and a.read_bytes() == b.read_bytes()
+
+
+def compare_files(pairs):
+    found = Findings()
+    pairs = list(pairs)
+    same = 0
+    for a, b in pairs:
+        if not pathlib.Path(a).is_file() or not pathlib.Path(b).is_file():
+            found.add(a, f"missing file on one side ({a} / {b})")
+        elif not files_identical(a, b):
+            found.add(a, f"differs from {b}")
+        else:
+            same += 1
+    found.notes.append(f"{same} / {len(pairs)} byte-identical")
+    return found
+
+
+def compare_tree(left, right, pattern):
+    found = Findings()
+    left, right = pathlib.Path(left), pathlib.Path(right)
+    names = {p.relative_to(left) for p in left.rglob(pattern) if p.is_file()} | {p.relative_to(right) for p in right.rglob(pattern) if p.is_file()}
+    for rel in sorted(names):
+        a, b = left / rel, right / rel
+        if not a.is_file() or not b.is_file():
+            found.add(rel, f"missing on one side ({a} / {b})")
+        elif not files_identical(a, b):
+            found.add(rel, f"differs between {left} and {right}")
+    found.notes.append(f"{len(names)} file(s) matching {pattern} compared")
+    return found
+
+
+def registration(ctest_json, compile_commands, repo):
+    found = Findings()
+    repo = pathlib.Path(repo)
+    tests = ctest_json.get("tests", [])
+    args = {str(a) for t in tests for a in t.get("command", [])}
+    for path in sorted(repo.glob("tools/test_f16_*.py")):
+        rel = f"tools/{path.name}"
+        if rel in REGISTRATION_EXCLUDED:
+            found.notes.append(f"excluded from registration: {rel} ({REGISTRATION_EXCLUDED[rel]})")
+        elif not any(a == rel or a.endswith("/" + rel) for a in args):
+            found.add(rel, "not an argument of any ctest command")
+    for stem in REGISTRATION_NAMED:
+        rel = f"tools/{stem}.py"
+        state = "absent from this tree" if not (repo / rel).is_file() else ("registered" if any(a.endswith("/" + rel) or a == rel for a in args) else "NOT registered")
+        found.notes.append(f"named by the ticket: {stem}: {state}")
+    if not any(t.get("name") == "phosphor_tests" for t in tests):
+        found.add("phosphor_tests", "no ctest test named phosphor_tests")
+    for cpp in REGISTRATION_CPP:
+        if not any(str(e.get("file", "")).endswith(cpp) for e in compile_commands):
+            found.add(cpp, "no compile_commands.json entry")
+    return found
+
+
+def f15_states(baseline, candidate, baseline_dir=None, candidate_dir=None, accepted=None, expected_red=EXPECTED_RED_F15):
+    found = Findings()
+    accepted = accepted or {}
+    base = {s["scenario"]: s for s in baseline.get("scenarios", [])}
+    cand = {s["scenario"]: s for s in candidate.get("scenarios", [])}
+    for name in sorted(set(base) | set(cand)):
+        if name not in base or name not in cand:
+            found.add(name, f"present in the {'baseline' if name in base else 'candidate'} only")
+        elif tuple(base[name].get(k) for k in F15_TUPLE) != tuple(cand[name].get(k) for k in F15_TUPLE):
+            found.add(name, f"state differs: {[base[name].get(k) for k in F15_TUPLE]} -> {[cand[name].get(k) for k in F15_TUPLE]} {F15_TUPLE}")
+    if baseline_dir is not None and candidate_dir is not None:
+        for name in sorted(set(base) & set(cand)):
+            a, b = pathlib.Path(baseline_dir) / name, pathlib.Path(candidate_dir) / name
+            if a.is_dir() and b.is_dir() and not files_identical(a / "engine.pfm", b / "engine.pfm"):
+                if name in accepted:
+                    found.notes.append(f"accepted change of engine.pfm: {name} (ticket {accepted[name]})")
+                else:
+                    found.add(name, "engine.pfm differs from the baseline")
+    if expected_red is not None:
+        if candidate.get("status") != "RED":
+            found.add("status", f"the candidate's top-level status is {candidate.get('status')!r}, expected RED")
+        red = {n for n, s in cand.items() if s.get("expectation_met") is False}
+        for name in sorted(red - set(expected_red)):
+            found.add(name, "expectation_met is false but the scenario is not a declared RED")
+        for name in sorted(set(expected_red) - red):
+            found.add(name, "declared RED (docs/F15_HANDOFF.md:302) but its expectation_met is not false")
+    return found
+
+
+def f13_states(baseline, candidate):
+    found = Findings()
+    base = {r["name"]: r for r in baseline.get("results", [])}
+    cand = {r["name"]: r for r in candidate.get("results", [])}
+    for name in sorted(set(base) | set(cand)):
+        if name not in base or name not in cand:
+            found.add(name, f"present in the {'baseline' if name in base else 'candidate'} only")
+            continue
+        a, b = base[name], cand[name]
+        diffs = [k for k in F13_FIELDS if a.get(k) != b.get(k)]
+        if len(a.get("errors", [])) != len(b.get("errors", [])):
+            diffs.append("len(errors)")
+        if diffs:
+            found.add(name, f"differs in {diffs}")
+    for key in ("state", "functional_passed", "corpus_complete"):
+        if baseline.get(key) != candidate.get(key):
+            found.add("summary", f"top-level {key}: {baseline.get(key)!r} -> {candidate.get(key)!r}")
+    return found
+
+
+RUN_LINE = re.compile(r"^\S+ (?P<s>\S+) (?P<fam>native|apple9) \(sv=\d\) exit (?P<code>-?\d+) fallbackDraws (?P<fd>\S+) validation (?P<v>\d+)")
+PX_LINE = re.compile(r"^  (?P<s>\S+) native vs apple9 \(pipeline-sync \d\):(?P<n>\d+) px differ")
+
+
+def _json(path):
+    try:
+        return json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def apple9_f15(out, baseline):
+    found = Findings()
+    out, baseline = pathlib.Path(out), pathlib.Path(baseline)
+    for s in APPLE9_SCENARIOS:
+        if not files_identical(out / f"{s}-apple9.png", baseline / f"{s}-apple9.png"):
+            found.add(s, f"{s}-apple9.png is not byte-identical to the baseline's")
+        for fam in ("native", "apple9"):
+            report = _json(out / f"{s}-{fam}.json")
+            if report is None:
+                found.add(s, f"{s}-{fam}.json is missing or unreadable")
+                continue
+            draws = ((report.get("pipelines") or {}).get("measured") or {}).get("fallbackDraws")
+            if draws != 0:
+                found.add(s, f"{s}-{fam}.json: pipelines.measured.fallbackDraws is {draws!r}, expected 0")
+            if fam == "apple9" and (report.get("hardware") or {}).get("effective_capabilities") != "apple9":
+                found.add(s, f"{s}-apple9.json: hardware.effective_capabilities is not apple9")
+    steps = out / "steps.txt"
+    runs, pixels = {}, {}
+    for line in (steps.read_text(errors="replace").splitlines() if steps.is_file() else []):
+        run, px = RUN_LINE.match(line), PX_LINE.match(line)
+        if run:
+            runs[(run["s"], run["fam"])] = run
+            if run["code"] != "0" or run["v"] != "0":
+                found.add(run["s"], f"steps.txt {run['fam']} run: exit {run['code']}, validation {run['v']}")
+        elif px:
+            pixels[px["s"]] = int(px["n"])
+            if px["n"] != "0":
+                found.add(px["s"], f"steps.txt: native vs apple9 differs in {px['n']} px")
+    for s in APPLE9_SCENARIOS:
+        if (s, "native") not in runs or (s, "apple9") not in runs or s not in pixels:
+            found.add(s, "steps.txt lacks a run line or the native vs apple9 line")
+    return found
+
+
+def _base_key(name):
+    return name.split("/rig=")[0]
+
+
+def completeness(registry, documents, exclusions=None, required_controls=None, gate_ids=None, derived=DEFAULT_DERIVED_RIG_KEYS):
+    """A8 (e) over the entries of every row-18 document of one attempt (documents: {"variant": ..., "entries": [...]})."""
+    found = Findings()
+    exclusions = exclusions or {}
+    required = REQUIRED_CONTROLS if required_controls is None else required_controls
+    gate_ids = tuple(gate_ids) if gate_ids is not None else (*f16_check.GATE_IDS, f16_check.TEMPORAL)
+    entries = [(doc.get("variant"), e) for doc in documents for e in doc.get("entries", [])]
+    by_key = {}
+    for variant, e in entries:
+        by_key.setdefault(e["key"], []).append((variant, e))
+    found.data.update(pending=[], listed=[], excluded=[])
+    for name in [*(n for n in registry.keys if n not in registry.retired), *derived]:  # (1) an entry per key, with the credit rules
+        if name in exclusions:
+            found.notes.append(f"excluded for row 18: {name} ({exclusions[name]})")
+            found.data["excluded"].append(name)
+            continue
+        spec = registry.keys.get(name)
+        if spec is not None and rigless_script(spec, name):
+            covered = any(k.startswith(name + "/rig=") for k in by_key)
+        elif spec is not None and variant_only(spec, name):
+            covered = any(variant == "overflow" for variant, _ in by_key.get(name, []))
+        else:
+            covered = name in by_key
+        if not covered:
+            found.add(name, "no row-18 entry" + (" in a --variant overflow document" if spec is not None and variant_only(spec, name) else ""))
+    for variant, e in entries:  # (2) pending keys and (3) expectations
+        if e.get("state") == "pending":
+            label = f"{e['key']} (owner {e.get('owner')})"
+            if e.get("gated"):
+                found.add(e["key"], f"gated key is pending (owner {e.get('owner')})")
+                found.data["pending"].append(label)
+            else:
+                found.data["listed"].append(label)
+        if not (e.get("expectation") or {}).get("met", False):
+            found.add(e["key"], "expectation not met")
+    for gate_id in gate_ids:  # (4) a passing gated entry with failing controls per id
+        gated = [e for _, e in entries if e.get("gate") == gate_id and e.get("gated")]
+        passing = [e for e in gated if e.get("state") == "active" and (e.get("result") or {}).get("pass")]
+        if not passing:
+            found.add(gate_id, "no passing gated active entry")
+            continue
+        for e in gated:
+            for control, result in (e.get("controls") or {}).items():
+                if not result.get("fails_gate"):
+                    found.add(gate_id, f"key {e['key']}: control {control} does not fail the gate")
+        if not any(e.get("controls") for e in passing):
+            found.add(gate_id, "no passing gated entry carries a control")
+    for gate_id, config in required.items():  # (5) the ticket's required controls
+        passing = [e for _, e in entries if e.get("gate") == gate_id and e.get("gated") and e.get("state") == "active" and (e.get("result") or {}).get("pass")]
+        for control in config["controls"]:
+            for key in (config.get("keys") or (None,)):
+                scope = [e for e in passing if key is None or _base_key(e["key"]) == key]
+                if not any((e.get("controls") or {}).get(control, {}).get("fails_gate") for e in scope):
+                    found.add(gate_id, f"required control {control} is missing or does not fail the gate" + (f" for key {key}" if key else ""))
+    return found
+
+
+def _read_allocations(path):
+    report = _json(path)
+    value = report.get("gpu_allocations") if isinstance(report, dict) else None
+    return value if isinstance(value, int) else None
+
+
+def _o7_lookup(o7, folder):
+    name = folder
+    while True:
+        if name in o7:
+            return o7[name]
+        stripped = next((name[: -len(s)] for s in O7_SUFFIXES if name.endswith(s)), None)
+        if stripped is None:
+            return None
+        name = stripped
+
+
+def allocations(reports, base, o7):
+    """A8 (f): each report listed with its gpu_allocations and classed PASS / TWIN-* / CLIP / O7-* / NO-TWIN-F15; FAIL on TWIN-HIGHER, O7-NONZERO, O7-MISSING."""
+    found = Findings()
+    rows_dir = pathlib.Path(base["out"]) / "rows"
+    check = pathlib.Path(base["check"]) if base.get("check") else None
+    baseline = pathlib.Path(base["baseline"])
+    entries, counts = [], {}
+    for path in sorted(pathlib.Path(p) for p in reports):
+        alloc = _read_allocations(path)
+        klass = "NO-FIELD"
+        if alloc is not None:
+            klass = "NO-TWIN-F15"
+            twin = None
+            rel_rows = path.relative_to(rows_dir).parts if rows_dir in path.parents else None
+            if rel_rows and len(rel_rows) >= 4:
+                row, rest_parts = int(rel_rows[0]), pathlib.Path(*rel_rows[3:])
+                twin = {8: baseline / rest_parts, 9: baseline / rest_parts, 11: baseline / "apple9-f15" / rest_parts}.get(row)
+            if alloc == 0:
+                klass = "PASS"
+            elif twin is not None and twin.is_file() and _read_allocations(twin) is not None:
+                twin_alloc = _read_allocations(twin)
+                klass = "TWIN-HIGHER" if alloc > twin_alloc else ("TWIN-EQUAL" if alloc == twin_alloc else "TWIN-LOWER")
+            elif check is not None and check in path.parents:
+                folder = path.relative_to(check).parts[0]
+                if folder.startswith("clip-"):
+                    klass = "CLIP"
+                else:
+                    rerun = _o7_lookup(o7, folder)
+                    klass = "O7-MISSING" if rerun is None else ("O7-ZERO" if rerun == 0 else "O7-NONZERO")
+        entries.append({"path": str(path), "allocations": alloc, "class": klass})
+        counts[klass] = counts.get(klass, 0) + 1
+        if klass in FAIL_CLASSES:
+            found.add(path, f"{klass}: gpu_allocations {alloc}")
+    found.data.update(entries=entries, counts=counts)
+    found.notes.append("class counts: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    found.notes.append("base ranges: " + "; ".join(f"{k} {lo}-{hi}" for k, (lo, hi) in BASE_ALLOCATION_RANGES.items()))
+    return found
+
+
+def o7_commands(registry, check, binary, step_dir):
+    """Row 23.2: one warmed-up re-run per distinct scene among the row-18 capture keys whose report has gpu_allocations > 0 (first key in registry order)."""
+    seen, commands = set(), []
+    for name in capture_rest(registry):
+        spec = registry.keys[name]
+        alloc = _read_allocations(f16_check.key_dir(check, name) / "report.json")
+        if not alloc or alloc <= 0 or spec["scene"] in seen:
+            continue
+        seen.add(spec["scene"])
+        commands.append((name, f16_check.replace_options(f16_check.capture_command(binary, spec, f16_check.key_dir(step_dir, name)), ["--warmup", O7_WARMUP])))
+    return commands
+
+
+# --- outputs (A10) --------------------------------------------------------------------------------------------------------------------
+def row_verdict(records):
+    if not records:
+        return "NOT-RUN"
+    verdicts = {r.verdict for r in records}
+    for name in ("FAIL", "BUSY"):
+        if name in verdicts:
+            return "FAIL"
+    return "OPEN-OWNER" if "OPEN-OWNER" in verdicts else ("MANUAL" if "MANUAL" in verdicts else "PASS")
+
+
+def write_outputs(ctx, manifest=EMPTY_MANIFEST):
+    """summary.json and table.md, rewritten from steps.txt (the union of all invocations) at the end of every invocation."""
+    out = ctx.out
+    newest = {}
+    for record in read_steps(out):
+        newest[record.id] = record
+    by_row = {}
+    for record in newest.values():
+        by_row.setdefault(record.row, []).append(record)
+    binary = {}
+    hashes = out / "binary.sha256"
+    if hashes.is_file():
+        for label, line in zip(("phosphor", "metallib", "archive", "debug"), hashes.read_text().splitlines()):
+            binary[label] = {"sha256": line[:64], "path": line[66:]}
+    rows = [{"row": r, "origin": ROW_ORIGINS[r], "title": ROW_TITLES[r], "steps": [x.id for x in by_row.get(r, [])],
+             "exits": [x.exit for x in by_row.get(r, [])], "verdict": row_verdict(by_row.get(r, [])), "folder": str(out / "rows" / f"{r:02d}")}
+            for r in range(27)]
+    owners = {}
+    owner_file = out / "owners.jsonl"
+    if owner_file.is_file():
+        for line in owner_file.read_text().splitlines():
+            item = json.loads(line)
+            if newest.get(item["id"]) is not None and newest[item["id"]].verdict == "OPEN-OWNER" and manifest.owner_answers.get(item["owner"]) is None:
+                owners.setdefault(item["owner"], set()).add(item["row"])
+    owner_open = {k: sorted(v) for k, v in sorted(owners.items())}
+    manual = [{"id": r.id, "name": r.name} for r in newest.values() if r.verdict == "MANUAL"]
+    pending = []
+    completeness_runs = [r for r in newest.values() if r.id == "18.C"]
+    if completeness_runs:
+        detail = _json(step_folder(out, "18.C", completeness_runs[-1].k) / "completeness.json")
+        pending = (detail or {}).get("pending", [])
+    steps = [{"id": r.id, "row": r.row, "run": r.k, "exit": r.exit, "verdict": r.verdict, "name": r.name} for r in newest.values()]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "summary.json").write_text(json.dumps({"rows": rows, "steps": steps, "owner_open": owner_open, "manual": manual, "pending_keys": pending,
+                                                  "markers": list(manifest.markers), "binary": binary}, indent=2) + "\n")
+    head = (f"phosphor {binary['phosphor']['sha256'][:16]}..., metallib {binary['metallib']['sha256'][:16]}..., archive {binary['archive']['sha256'][:16]}..."
+            if len(binary) >= 3 else "binary.sha256: not recorded yet")
+    lines = [f"# F16 final battery: {out}", "", head, "", "| row | origin | steps (ids) | exits | verdict | folder |", "|---|---|---|---|---|---|"]
+    for r in rows:
+        lines.append(f"| {r['row']} {r['title']} | {r['origin']} | {' '.join(r['steps']) or '-'} | {' '.join(map(str, r['exits'])) or '-'} | {r['verdict']} | {r['folder']} |")
+    lines += ["", "## Open owner items"] + ([f"- {k}: rows {v}" for k, v in owner_open.items()] or ["- none"])
+    lines += ["", "## Manual steps"] + ([f"- {m['id']}: {m['name']}" for m in manual] or ["- none"])
+    lines += ["", "## Pending keys"] + ([f"- {p}" for p in pending] or ["- none"])
+    lines += ["", "## Markers"] + ([f"- {m}" for m in manifest.markers] or ["- none"])
+    (out / "table.md").write_text("\n".join(lines) + "\n")
+
+
+# --- builtins and actions registries (their bodies follow in the part of the file that holds the rows) ------------------------------------
+BUILTINS = {}
+ACTIONS = {}
+
+
+def builtin(name):
+    def register(function):
+        BUILTINS[name] = function
+        return function
+    return register
+
+
+def action(name):
+    def register(function):
+        ACTIONS[name] = function
+        return function
+    return register
+
+
+def _nearest_existing(path):
+    path = pathlib.Path(path)
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return path
+
+
+def shebang_interpreter(path):
+    """`zsh` for `#!/bin/zsh` / `#!/usr/bin/env zsh`, `bash` otherwise (line 1 of the script)."""
+    try:
+        first = pathlib.Path(path).read_text().splitlines()[0]
+    except (OSError, IndexError):
+        return "bash"
+    return "zsh" if re.search(r"\bzsh\b", first) else "bash"
+
+
+def command_step(sid, name, argv, **kw):
+    return Step(id=sid, row=int(sid.split(".")[0]), name=name, argv=list(argv), **kw)
+
+
+def builtin_step(sid, name, builtin_name, **kw):
+    return Step(id=sid, row=int(sid.split(".")[0]), name=name, kind="builtin", builtin=builtin_name, lock="builtin", **kw)
+
+
+def pause_step(sid):
+    return command_step(sid, "battery pause", ["python3", "-I", "{PHASE}/tools/battery_pause.py", *PAUSE_ARGS])
+
+
+# --- the battery -----------------------------------------------------------------------------------------------------------------------
+ROW_BUILDERS = {}
+
+
+def row_builder(row):
+    def register(function):
+        ROW_BUILDERS[row] = function
+        return function
+    return register
 
 
 class Battery:
     def __init__(self, ctx, runner=None, query=None, read_brief=None, clock=None, registry=None, manifest=EMPTY_MANIFEST, options=None):
         self.ctx = ctx
+        self.runner = runner or default_runner
+        self.query = query or default_query
+        self._read_brief = read_brief
+        self.clock = clock or datetime.now
+        self._registry = registry
+        self.manifest = manifest
+        self.options = options or Options()
+        self.disk_free = lambda path: shutil.disk_usage(path).free
+        self.planned = []
+        self.current = None
+        self.current_attempt = None
+        self.note = ""
+        self._partition = None
+
+    def partition(self, row):
+        """The invocations of row 18 / 19 / 22: the manifest's when set, else A6a's defaults (computed once, before any select mutates the registry)."""
+        if self._partition is None:
+            self._partition = default_partition(self.registry)
+        return self.manifest.partition.get(str(row)) or self._partition[str(row)]
+
+    # -- queries ---------------------------------------------------------------------------------------------------------------------
+    def git(self, *args, cwd=None):
+        base = str(cwd or self.ctx.phase)
+        return self.query(["git", "-C", base, *args], base, QUERY_TIMEOUT)
+
+    def head_sha(self):
+        recorded = self.ctx.out / "head.txt"
+        if recorded.is_file():
+            return recorded.read_text().strip()
+        code, text = self.git("rev-parse", "HEAD")
+        if code != 0 or not text.strip():
+            raise UsageError(f"git rev-parse HEAD failed in {self.ctx.phase}")
+        return text.strip()
+
+    def main_checkout(self):
+        code, text = self.git("worktree", "list", "--porcelain")
+        for line in text.splitlines():
+            if line.startswith("worktree "):
+                return line[len("worktree "):].strip()
+        raise UsageError("git worktree list printed no main checkout")
+
+    def read_brief(self, ticket, branch="phase/f16"):
+        if self._read_brief is not None:
+            return self._read_brief(ticket)
+        code, text = self.git("show", f"{branch}:.scratch/f16/briefs/{ticket}.md")
+        if code != 0:
+            raise PlanError(f"cannot read the brief of ticket {ticket} at {branch}")
+        try:
+            return f16_brief.parse_text(text)
+        except f16_brief.BriefError as error:
+            raise PlanError(f"brief {ticket}: {error}") from error
+
+    @property
+    def registry(self):
+        if self._registry is None:
+            try:
+                self._registry = f16_check.load_registry(self.ctx.phase / "tools" / "f16_keys")
+            except f16_check.RegistryError as error:
+                raise UsageError(f"key registry: {error}") from error
+        return self._registry
+
+    def root_state(self):
+        """The recorded HEAD of an existing battery root (A2), None when the root does not exist yet."""
+        if not self.ctx.root.exists():
+            return None
+        recorded = (self.ctx.out / "head.txt").read_text().strip() if (self.ctx.out / "head.txt").is_file() else ""
+        code, text = self.git("rev-parse", "HEAD", cwd=self.ctx.root)
+        if code != 0 or not recorded or text.strip() != recorded:
+            raise UsageError(f"battery root {self.ctx.root} exists but is not a worktree at the recorded head ({recorded or 'no head.txt'})")
+        return recorded
+
+    def check_code_paths(self):
+        """A later invocation refuses only when a code path changed since head.txt (review F20): .scratch / docs / the manifest never block."""
+        recorded = self.ctx.out / "head.txt"
+        if not recorded.is_file():
+            return
+        code, text = self.git("diff", "--name-only", recorded.read_text().strip(), "HEAD", "--", *CODE_PATHS, ":(exclude)tools/f16_battery")
+        if code != 0:
+            raise UsageError(f"git diff against head.txt failed: {text.strip()[:200]}")
+        changed = [p for p in text.splitlines() if p and any(p == c or p.startswith(c + "/") for c in CODE_PATHS)
+                   and not any(p.startswith(e) for e in CODE_PATHS_EXCLUDED)]
+        if changed:
+            raise UsageError("code changed since head.txt (the battery stays on its recorded commit): " + ", ".join(changed))
+
+    def check_row24(self):
+        if not any(r.id == "25.2" and r.verdict == "PASS" for r in read_steps(self.ctx.out)):
+            raise UsageError("row 24 refused: no PASS line of step 25.2 in steps.txt (its --fat needs the floor archive: run row 25 first)")
+        floor = self.ctx.root / "build/archive-floor/shaders/phosphor-archive.metallib"
+        if not floor.is_file():
+            raise UsageError(f"row 24 refused: the floor archive {floor} does not exist")
+
+    # -- placeholders ----------------------------------------------------------------------------------------------------------------
+    def check_for(self, row, strict):
+        """The {CHECK} folder of a row: row 18 its own attempt, rows 19-23 the attempt of the newest completeness line."""
+        return resolve_check(self.ctx.out, row, strict, self.current_attempt, 18 in selected_rows(self.options))
+
+    def expand(self, step, k=None, strict=False):
+        return expand_argv(step.argv, self.ctx, step.id, k, strict, self.check_for(step.row, strict))
+
+    def expand_arg(self, text, step, k, folder):
+        """An action argument: {STEP} is the folder of the run that is finishing."""
+        text = text.replace("{STEP}", str(folder))
+        return expand_text(text, self.ctx, step.id, k, True, self.check_for(step.row, True))
+
+    def now(self):
+        return self.clock().strftime("%H:%M:%S")
+
+    # -- the plan --------------------------------------------------------------------------------------------------------------------
+    def hook(self, row, phase):
+        steps = list(self.manifest.steps.get((row, phase), []))
+        return steps if steps else [f"# {row}.{phase}: no manifest steps"]
 
     def build_plan(self):
-        return []  # F16 ticket 46a (red stub)
+        rows = selected_rows(self.options)
+        explicit = bool(self.options.rows)
+        plan = [f"# manifest: none at {self.ctx.manifest_dir} (A6a defaults)"]
+        skip_line = "# row 24 skipped: separate invocation (zsh tools/f16_battery.sh OUT --row 24)"
+        skip_done = explicit or (self.options.from_row is not None and self.options.from_row > 24)
+        for row in rows:
+            if not skip_done and row > 24:
+                plan.append(skip_line)
+                skip_done = True
+            plan.append(f"# row {row}: {ROW_TITLES[row]}")
+            builder = ROW_BUILDERS.get(row)
+            plan += builder(self) if builder else []
+            if row not in (0, 24):
+                plan += self.hook(row, "post")
+            if row in PAUSE_ROWS:
+                plan.append(pause_step(f"{row}.pause"))
+        if not skip_done:
+            plan.append(skip_line)
+        steps = [item for item in plan if isinstance(item, Step)]
+        for step in steps:
+            self.finalize(step)
+        self.planned = steps
+        return plan
+
+    def finalize(self, step):
+        if step.kind == "command":
+            argv = self.expand(step)
+            step.lock = validate_step(dataclasses.replace(step, argv=argv), read_brief=lambda ticket: self.read_brief(ticket))
+        elif step.kind == "gate-direct":
+            head = self.head_sha()
+            brief = self.read_brief(step.args["ticket"], branch=head)
+            gate = next((g for g in brief["gates"] if g["id"] == step.args["gate"]), None)
+            if gate is None:
+                raise PlanError(f"{step.id}: ticket {step.args['ticket']} has no gate {step.args['gate']}")
+            probe = dataclasses.replace(step, kind="command", argv=list(gate["cmd"]), declared_lock="self")
+            if validate_step(probe) != "self":
+                raise PlanError(f"{step.id}: direct gate {gate['id']} is not a self-locking command")
+            step.lock = "self"
+
+    def plan_line(self, step):
+        if step.plan_text is not None:
+            return f"{step.id} {step.lock} {step.plan_text}"
+        if step.kind == "builtin":
+            return f"{step.id} builtin {step.builtin}"
+        if step.kind == "gate-direct":
+            return f"{step.id} gate-direct {step.args['ticket']} {step.args['gate']}"
+        if step.kind == "manual":
+            return f"{step.id} manual {step.name}"
+        return f"{step.id} {step.lock} {' '.join(self.expand(step))}"
+
+    def render_plan(self, plan):
+        lines = [item if isinstance(item, str) else self.plan_line(item) for item in plan]
+        steps = [i for i in plan if isinstance(i, Step)]
+        rows = sorted({s.row for s in steps})
+        spans, start = [], None
+        for index, row in enumerate(rows):
+            if start is None:
+                start = row
+            if index + 1 == len(rows) or rows[index + 1] != row + 1:
+                spans.append(str(start) if start == row else f"{start}-{row}")
+                start = None
+        owners = {s.owner for s in steps if s.owner and self.manifest.owner_answers.get(s.owner) is None}
+        manual = sum(1 for s in steps if s.kind == "manual")
+        markers = list(self.manifest.markers)
+        lines.append(f"planned: {len(steps)} steps in rows {','.join(spans)}; manual {manual}; owner-open {len(owners)}; "
+                     f"markers {len(markers)} ({' '.join(markers)})")
+        return lines
+
+    # -- execution -------------------------------------------------------------------------------------------------------------------
+    def append_steps(self, line):
+        self.ctx.out.mkdir(parents=True, exist_ok=True)
+        with open(self.ctx.out / "steps.txt", "a") as handle:
+            handle.write(line + "\n")
+
+    def record(self, step, k, code, verdict, name=None):
+        self.append_steps(f"{self.now()} row {step.row} step {step.id} r{k} exit {code} {verdict} {name or step.name}")
+
+    def attempt_suffix(self, step):
+        uses = "{CHECK}" in " ".join(step.argv) or step.args.get("uses_check")
+        folder = self.check_for(step.row, True) if uses else None
+        found = re.fullmatch(r"a(\d+)", folder.name) if folder is not None else None
+        return f" a{found.group(1)}" if found else ""
+
+    def install_handlers(self):
+        def handler(signum, frame):
+            pid = _CURRENT.get("pid")
+            if pid:
+                try:
+                    KILLPG(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            if self.current is not None:
+                step, k = self.current
+                self.append_steps(f"{self.now()} row {step.row} step {step.id} r{k} exit {130 if signum == signal.SIGINT else 143} FAIL interrupted")
+            write_outputs(self.ctx, self.manifest)
+            raise SystemExit(1)
+        previous = {}
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            previous[sig] = SIGNAL(sig, handler)
+        return previous
+
+    def restore_handlers(self, previous):
+        for sig, old in previous.items():
+            if old is not None:
+                SIGNAL(sig, old)
 
     def execute(self, plan, resume_from=None):
-        return 0  # F16 ticket 46a (red stub)
-
-
-def default_runner(argv, env, cwd, log_path, timeout):
-    return 0  # F16 ticket 46a (red stub)
-
-
-def default_query(argv, cwd, timeout):
-    return (0, "")  # F16 ticket 46a (red stub)
-
-
-def step_folder(out, step_id, k=None):
-    return None  # F16 ticket 46a (red stub)
-
-
-def step_log(out, step_id, k=None, suffix=""):
-    return None  # F16 ticket 46a (red stub)
-
-
-def next_run(out, step_id):
-    return 0  # F16 ticket 46a (red stub)
-
-
-def newest_pass_run(out, step_id):
-    return None  # F16 ticket 46a (red stub)
-
-
-def next_attempt(out):
-    return 0  # F16 ticket 46a (red stub)
-
-
-def attempt_folder(out, n):
-    return None  # F16 ticket 46a (red stub)
-
-
-def choose_attempt(out):
-    return None  # F16 ticket 46a (red stub)
-
-
-def expand_argv(template, ctx, step_id=None, k=None, strict=False, check=None):
-    return []  # F16 ticket 46a (red stub)
-
-
-def lock_class(argv, declared=None):
-    return None  # F16 ticket 46a (red stub)
-
-
-def validate_step(step, read_brief=None):
-    return None  # F16 ticket 46a (red stub)
-
-
-def is_busy(argv, code, log_text):
-    return False  # F16 ticket 46a (red stub)
-
-
-def write_binary_sha256(out, paths):
-    return None  # F16 ticket 46a (red stub)
-
-
-def check_resume(out):
-    return None  # F16 ticket 46a (red stub)
-
-
-def variant_only(spec, name):
-    return None  # F16 ticket 46a (red stub)
-
-
-def rigless_script(spec, name):
-    return None  # F16 ticket 46a (red stub)
-
-
-def rest(registry):
-    return []  # F16 ticket 46a (red stub)
-
-
-def capture_rest(registry):
-    return []  # F16 ticket 46a (red stub)
-
-
-def rt_capture(spec):
-    return None  # F16 ticket 46a (red stub)
-
-
-def default_partition(registry, derived=DEFAULT_DERIVED_RIG_KEYS):
-    return {}  # F16 ticket 46a (red stub)
-
-
-def check_partition(registry, invocations):
-    return None  # F16 ticket 46a (red stub)
-
-
-def files_identical(a, b):
-    return None  # F16 ticket 46a (red stub)
-
-
-def compare_files(pairs):
-    return Findings()  # F16 ticket 46a (red stub)
-
-
-def compare_tree(left, right, pattern):
-    return Findings()  # F16 ticket 46a (red stub)
-
-
-def registration(ctest_json, compile_commands, repo):
-    return Findings()  # F16 ticket 46a (red stub)
-
-
-def f15_states(baseline, candidate, baseline_dir=None, candidate_dir=None, accepted=None, expected_red=None):
-    return Findings()  # F16 ticket 46a (red stub)
-
-
-def f13_states(baseline, candidate):
-    return Findings()  # F16 ticket 46a (red stub)
-
-
-def apple9_f15(out, baseline):
-    return Findings()  # F16 ticket 46a (red stub)
-
-
-def completeness(registry, documents, exclusions=None, required_controls=None, gate_ids=None, derived=DEFAULT_DERIVED_RIG_KEYS):
-    return Findings()  # F16 ticket 46a (red stub)
-
-
-def allocations(reports, base, o7):
-    return Findings()  # F16 ticket 46a (red stub)
-
-
-def o7_commands(registry, check, binary, step_dir):
-    return []  # F16 ticket 46a (red stub)
-
-
-def battery_self_test(out, inputs, image_diff, repo=None, query=None):
-    return ([], False)  # F16 ticket 46a (red stub)
-
-
-def main(argv=None, runner=None, query=None, read_brief=None, clock=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="command")
+        self.planned = [item for item in plan if isinstance(item, Step)]
+        self.ctx.out.mkdir(parents=True, exist_ok=True)
+        if resume_from is not None:
+            self.append_steps(f"{self.now()} resume from row {resume_from}")
+        previous = self.install_handlers()
+        code = EXIT_OK
+        try:
+            for item in self.planned:
+                verdict = self.run_step(item)
+                if verdict in ("FAIL", "BUSY"):
+                    code = EXIT_FAILED
+                    if verdict == "BUSY" or item.fatal:
+                        break
+        finally:
+            self.current = None
+            self.restore_handlers(previous)
+            write_outputs(self.ctx, self.manifest)
+        return code
+
+    def run_step(self, step):
+        out = self.ctx.out
+        k = next_run(out, step.id)
+        folder = step_folder(out, step.id, k)
+        folder.mkdir(parents=True, exist_ok=False)
+        log = step_log(out, step.id, k)
+        log.parent.mkdir(parents=True, exist_ok=True)
+        self.current = (step, k)
+        self.note = ""
+        if step.owner:
+            with open(out / "owners.jsonl", "a") as handle:
+                handle.write(json.dumps({"id": step.id, "owner": step.owner, "row": step.row}) + "\n")
+        try:
+            name = step.name + self.attempt_suffix(step)
+        except UsageError:
+            name = step.name
+        if step.kind == "manual":
+            log.write_text(f"manual step: {step.name}\n")
+            self.current = None
+            self.record(step, k, 0, "MANUAL", name)
+            return "MANUAL"
+        try:
+            if step.kind == "builtin":
+                verdict, code = self.run_builtin(step, k, folder, log)
+            elif step.kind == "gate-direct":
+                verdict, code = self.run_gate_direct(step, k, folder, log)
+            else:
+                verdict, code = self.run_command(step, k, folder, log)
+        except UsageError as error:
+            log.write_text(f"{error}\n")
+            verdict, code = "FAIL", 2
+        self.current = None
+        self.record(step, k, code, verdict, f"{name} {self.note}" if self.note else name)
+        return verdict
+
+    def finish_text(self, verdict, step):
+        return "OPEN-OWNER" if verdict == "PASS" and step.owner and self.manifest.owner_answers.get(step.owner) is None else verdict
+
+    def run_builtin(self, step, k, folder, log):
+        function = BUILTINS.get(step.builtin)
+        if function is None:
+            raise UsageError(f"no builtin named {step.builtin!r}")
+        ok, text = function(self, step, k, folder)
+        log.write_text(text if text.endswith("\n") else text + "\n")
+        print(text.rstrip())
+        return self.finish_text("PASS" if ok else "FAIL", step), 0 if ok else 1
+
+    def run_command(self, step, k, folder, log):
+        argv = self.expand(step, k, strict=True)
+        env = {name: expand_text(value, self.ctx, step.id, k, True, self.check_for(step.row, True)) for name, value in step.env.items()}
+        cwd = expand_text(step.cwd, self.ctx, step.id, k, True, self.check_for(step.row, True))
+        problems = self.run_actions(step.pre, step, k, folder, "")
+        if problems:
+            log.write_text("\n".join(problems) + "\n")
+            return "FAIL", 1
+        code = self.runner(argv, env, cwd, str(log), step.timeout)
+        text = log.read_text(errors="replace") if log.exists() else ""
+        verdict = judge(step, argv, code, text, self.manifest.owner_answers)
+        problems = self.run_post_actions(step, k, folder, text, verdict_ok=verdict in ("PASS", "OPEN-OWNER"))
+        if problems:
+            with open(log, "a") as handle:
+                handle.write("\n" + "\n".join(problems) + "\n")
+            if verdict in ("PASS", "OPEN-OWNER"):
+                verdict = "FAIL"
+        return verdict, code
+
+    def run_gate_direct(self, step, k, folder, log):
+        head = self.head_sha()
+        brief = self.read_brief(step.args["ticket"], branch=head)
+        gate = next((g for g in brief["gates"] if g["id"] == step.args["gate"]), None)
+        if gate is None:
+            raise UsageError(f"{step.id}: ticket {step.args['ticket']} has no gate {step.args['gate']}")
+        timeout = gate.get("timeout", GATE_DEFAULT_TIMEOUT)
+        cwd = str(self.ctx.root)
+        code = self.runner(list(gate["cmd"]), {}, cwd, str(log), timeout)
+        control_log = step_log(self.ctx.out, step.id, k, ".control")
+        control_code = self.runner(list(gate["control"]["cmd"]), {}, cwd, str(control_log), timeout)
+        text = log.read_text(errors="replace") if log.exists() else ""
+        control_text = control_log.read_text(errors="replace") if control_log.exists() else ""
+        verdict, why = judge_gate(gate, code, text, control_code, control_text)
+        if why:
+            with open(log, "a") as handle:
+                handle.write(f"\n{why}\n")
+        self.note = "non-discriminating" if "non-discriminating" in why else ""
+        return self.finish_text(verdict, step), code
+
+    def run_actions(self, actions, step, k, folder, text):
+        problems = []
+        for item in actions:
+            name, args = item[0], item[1]
+            function = ACTIONS.get(name)
+            if function is None:
+                problems.append(f"no action named {name!r}")
+                continue
+            problems += function(self, step, k, folder, args, text)
+        return problems
+
+    def run_post_actions(self, step, k, folder, text, verdict_ok=True):
+        """The post actions of a finished command; returns the list of problems (empty = every check passed)."""
+        wanted = [a for a in step.post if verdict_ok or (len(a) > 2 and a[2])]
+        return self.run_actions(wanted, step, k, folder, text)
+
+
+# --- rows -------------------------------------------------------------------------------------------------------------------------------
+def _deps_flags():
+    cache = f16_user_presets.user_presets(f16_user_presets.DEFAULT_CACHE)
+    variables = next(p for p in cache["configurePresets"] if p["name"] == "f16-deps")["cacheVariables"]
+    return [f"-D{name}={value}" for name, value in variables.items()]
+
+
+def _configure_argv(build_dir, build_type, extra=()):
+    return ["cmake", "-S", "{ROOT}", "-B", build_dir, "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={build_type}", "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+            "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", *_deps_flags(), *extra]
+
+
+@row_builder(0)
+def row_0(battery):
+    return [builtin_step("0.1", "clean tree", "clean", fatal=True),
+            builtin_step("0.2", "manifest", "manifest", fatal=True),
+            builtin_step("0.4", "inputs", "inputs", fatal=True),
+            builtin_step("0.6", "free disk", "disk", fatal=True),
+            command_step("0.7", "battery status", ["python3", "-I", "{PHASE}/tools/battery_pause.py", "--status"])]
+
+
+@row_builder(1)
+def row_1(battery):
+    plan = []
+    state = battery.root_state()
+    if state is not None:
+        plan.append(f"# 1.1 skipped: root exists at {state}")
+    else:
+        plan.append(command_step("1.1", "battery root worktree", ["git", "-C", "{PHASE}", "worktree", "add", "--detach", "{ROOT}", battery.head_sha()],
+                                 cwd="{PHASE}", fatal=True))
+    plan += [command_step("1.2", "user presets", ["python3", "-I", "{ROOT}/tools/f16_user_presets.py", "--worktree", "{ROOT}"], fatal=True),
+             command_step("1.3", "configure f16-reference", ["cmake", "--preset", "f16-reference"], fatal=True),
+             command_step("1.4", "build the root", ["{HEAVY:build}", "cmake", "--build", "{ROOT}/build/f16-reference", "-j", "8"], fatal=True,
+                          disk_gib=DISK_BUILD_GIB),
+             builtin_step("1.5", "input links", "links", fatal=True),
+             builtin_step("1.6", "binary hashes", "hashes", fatal=True),
+             builtin_step("1.7", "battery-self-test", "battery-self-test", fatal=True, args={"inputs": "{PHASE}/build", "image_diff": "{B}/image_diff"}),
+             "# 1.8 not planned: markers arrive with the manifest layer (brief 46a2)",
+             command_step("1.9", "configure Debug", _configure_argv("{DEBUG}", "Debug"), fatal=True),
+             command_step("1.10", "build Debug", ["{HEAVY:debug}", "cmake", "--build", "{DEBUG}", "-j", "8"], fatal=True, disk_gib=DISK_BUILD_GIB),
+             builtin_step("1.11", "debug binary hash", "hash-debug", fatal=True)]
+    return plan
+
+
+def _check_step(battery, inv, row, out_token):
+    argv = ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", out_token]
+    if inv.family:
+        argv += ["--family", inv.family]
+    if inv.variant:
+        argv += ["--variant", inv.variant]
+    if inv.validate:
+        argv += ["--validate"]
+    if inv.signal:
+        argv += ["--signal", inv.signal]
+    if inv.timeout is not None:
+        argv += ["--timeout", str(inv.timeout)]
+    argv += [f"--extra={token}" for token in inv.extras]
+    for key in inv.only:
+        argv += ["--only", key]
+    return argv
+
+
+def _partition_steps(battery, row):
+    invocations = battery.partition(row)
+    check_partition(battery.registry, invocations)
+    steps = []
+    for inv in invocations:
+        if not inv.only:
+            steps.append(f"# {inv.step_id} skipped: no selected keys")
+            continue
+        if inv.api_only:
+            argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *_check_step(battery, inv, row, "{STEP}")]
+            post = [("api-validation", {"keys": list(inv.only)}, False)]
+        else:
+            argv = _check_step(battery, inv, row, "{CHECK}")
+            post = [("copy-file", {"src": "{CHECK}/results.json", "dst": "{STEP}/results.json"}, True)]
+        steps.append(command_step(inv.step_id, f"f16_check {inv.step_id}", argv, timeout=TIMEOUT_ROW18, post=post))
+    return steps
+
+
+@row_builder(18)
+def row_18(battery):
+    plan = [builtin_step("18.pre0", "attempt folder", "attempt", fatal=True)]
+    plan += battery.hook(18, "pre")
+    plan += _partition_steps(battery, 18)
+    determinism = ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}"]
+    keys = ("oit-planes-4", "oit-backdrop", "particles-image-sparse", "dec-equal-unlit")
+    for key in keys:
+        determinism += ["--only", key]
+    plan.append(command_step("18.R", "determinism re-capture", determinism, timeout=TIMEOUT_ROW18,
+                             post=[("compare-keys", {"keys": list(keys), "pattern": "*.pfm", "right": "{CHECK}"}, False)], args={"uses_check": True}))
+    plan.append(builtin_step("18.C", "completeness", "completeness", args={"uses_check": True}))
+    return plan
+
+
+@row_builder(19)
+def row_19(battery):
+    return _partition_steps(battery, 19)
+
+
+@row_builder(22)
+def row_22(battery):
+    return _partition_steps(battery, 22)
+
+
+@row_builder(24)
+def row_24(battery):
+    gates = [command_step(f"24.{n}", f"gate {gid}", ["python3", "-I", "{ROOT}/tools/f16_gates.py", "--ticket", ticket, "--only", gid, "--repo", "{ROOT}",
+                                                        "--out", "{STEP}/gates"])
+             for n, (ticket, gid) in enumerate((("01a", "01a-QUIET"), ("45", "45-SMOKE-A"), ("45", "45-SMOKE-B")), start=1)]
+    costs = ["python3", "-I", "tools/f16_costs.py"]
+    common = ["--out", "{O}/costs", "--binary", "{BIN}", "--binary-sha256", "{SHA}"]
+    plan = [command_step("24.pre1", "battery status", ["python3", "-I", "{PHASE}/tools/battery_pause.py", "--status"]), *gates,
+            command_step("24.4", "costs row 1 known cost", [*costs, "run", "--only", "1", *common, "--base-binary", "build/f16-base/phosphor", "--known-cost", "386"]),
+            command_step("24.5", "costs all rows", [*costs, "run", *common], expect_exit=(0, 8)),
+            command_step("24.6", "costs control a-arm-clean", [*costs, "run", "--control", "a-arm-clean", "--only", "4", *common], expect_exit=(6,)),
+            command_step("24.7", "costs control no-difference", [*costs, "run", "--control", "no-difference", "--only", "4", *common], expect_exit=(6,)),
+            command_step("24.8", "costs row 10 fat", [*costs, "run", "--only", "10", "--fat", "{ROOT}/build/archive-floor/shaders/phosphor-archive.metallib",
+                                                      "--archive", "{B}/shaders/phosphor-archive.metallib", *common], owner="W10-R5"),
+            command_step("24.9", "costs row 11", [*costs, "run", "--only", "11", *common]),
+            command_step("24.10", "costs summary", [*costs, "summarize", "--out", "{O}/costs"])]
+    return plan
+
+
+# --- builtins of rows 0 and 1 (A5, A6) ------------------------------------------------------------------------------------------------------
+@builtin("clean")
+def b_clean(battery, step, k, folder):
+    code, tracked = battery.git("status", "--porcelain", "--untracked-files=no")
+    _, everything = battery.git("status", "--porcelain")
+    untracked = sum(1 for line in everything.splitlines() if line.startswith("??"))
+    text = f"tracked changes in {battery.ctx.phase}: {len([l for l in tracked.splitlines() if l.strip()])}; untracked files (they never reach the battery root): {untracked}"
+    return code == 0 and not tracked.strip(), text + (("\n" + tracked) if tracked.strip() else "")
+
+
+@builtin("manifest")
+def b_manifest(battery, step, k, folder):
+    return False, "no manifest layer (brief 46a2)"
+
+
+@builtin("disk")
+def b_disk(battery, step, k, folder):
+    """A3 'Free disk': the sum of disk_gib over the planned steps must fit the free space of OUT's nearest existing parent."""
+    planned = sum(s.disk_gib or 0 for s in battery.planned)
+    free = battery.disk_free(_nearest_existing(battery.ctx.out)) / (1 << 30)
+    missing = [s.id for s in battery.planned if s.disk_gib is None and (s.lock == "heavy2" or s.args.get("needs_disk"))]
+    text = f"disk: planned {planned:.1f} GiB, free {free:.1f} GiB; steps without an allowance (n/a): {' '.join(missing) or 'none'}"
+    return planned <= free, text
+
+
+@builtin("attempt")
+def b_attempt(battery, step, k, folder):
+    n = next_attempt(battery.ctx.out)
+    target = attempt_folder(battery.ctx.out, n)
+    target.mkdir(parents=True, exist_ok=False)
+    battery.current_attempt = n
+    return True, f"attempt folder {target}"
+
+
+@builtin("links")
+def b_links(battery, step, k, folder):
+    ctx = battery.ctx
+    problems = []
+    wanted = [(ctx.root / "build" / "release", "f16-reference", ctx.root / "build" / "f16-reference")]
+    wanted += [(ctx.root / "build" / name, str(ctx.phase / "build" / name), ctx.phase / "build" / name) for name in INPUT_LINKS]
+    for link, target, must_exist in wanted:
+        if not must_exist.exists():
+            problems.append(f"{must_exist} does not exist")
+        elif link.is_symlink():
+            if os.readlink(link) != target:
+                problems.append(f"{link} is a link to {os.readlink(link)}, expected {target}")
+        elif link.exists():
+            problems.append(f"{link} is in the way (the battery never deletes)")
+        else:
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(target)
+    return not problems, "\n".join(problems) if problems else f"{len(wanted)} links in place under {ctx.root}/build"
+
+
+@builtin("hashes")
+def b_hashes(battery, step, k, folder):
+    paths = [battery.ctx.b / "phosphor", battery.ctx.b / "shaders" / "phosphor.metallib", battery.ctx.b / "shaders" / "phosphor-archive.metallib"]
+    missing = [str(p) for p in paths if not p.is_file()]
+    if missing:
+        return False, "missing: " + " ".join(missing)
+    target = write_binary_sha256(battery.ctx.out, paths)
+    return True, target.read_text()
+
+
+@builtin("hash-debug")
+def b_hash_debug(battery, step, k, folder):
+    debug = battery.ctx.debug / "phosphor"
+    if not debug.is_file():
+        return False, f"missing {debug}"
+    target = battery.ctx.out / "binary.sha256"
+    line = f"{hashlib.sha256(debug.read_bytes()).hexdigest()}  {os.path.realpath(debug)}"
+    lines = target.read_text().splitlines() if target.is_file() else []
+    if line not in lines:
+        with open(target, "a") as handle:
+            handle.write(line + "\n")
+    return True, line
+
+
+# --- the command line -------------------------------------------------------------------------------------------------------------------
+def _parser():
+    parser = argparse.ArgumentParser(prog="f16_battery.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
     for name in ("plan", "run"):
         p = sub.add_parser(name)
         p.add_argument("out")
@@ -265,15 +1732,72 @@ def main(argv=None, runner=None, query=None, read_brief=None, clock=None):
         p.add_argument("--manifest")
         p.add_argument("--from", dest="from_row", type=int)
         p.add_argument("--row", dest="rows", type=int, action="append", default=[])
-        p.add_argument("--markers", choices=["required", "all"], default="required")
-        p.add_argument("--allow-open-prep", action="store_true")
+        p.add_argument("--markers", choices=["required", "all"], default="required")  # parsed for brief 46a2
+        p.add_argument("--allow-open-prep", action="store_true")                       # parsed for brief 46a2
     p = sub.add_parser("self-test")
     p.add_argument("--out", required=True)
     p.add_argument("--inputs", required=True)
     p.add_argument("--image-diff", required=True)
     p.add_argument("--repo")
-    parser.parse_args(argv)
-    return 0  # F16 ticket 46a (red stub)
+    return parser
+
+
+def run_invocation(battery, argv_text):
+    ctx, options = battery.ctx, battery.options
+    rows = selected_rows(options)
+    if options.rows == (24,):
+        battery.check_row24()
+    battery.check_code_paths()
+    if 1 not in rows:
+        check_resume(ctx.out)
+    plan = battery.build_plan()
+    ctx.out.mkdir(parents=True, exist_ok=True)
+    if not (ctx.out / "head.txt").exists():
+        (ctx.out / "head.txt").write_text(battery.head_sha() + "\n")
+    with open(ctx.out / "plan.txt", "a") as handle:
+        handle.write(f"# invocation {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {argv_text}\n" + "\n".join(battery.render_plan(plan)) + "\n")
+    resume = None
+    if 1 not in rows:
+        later = [r for r in rows if r != 0]
+        resume = options.from_row if options.from_row is not None else (min(later) if later else None)
+    return battery.execute(plan, resume_from=resume)
+
+
+def _dispatch(args, runner, query, read_brief, clock, argv_text):
+    repo = pathlib.Path(args.repo or DEFAULT_REPO)
+    if args.command == "self-test":
+        lines, ok = battery_self_test(args.out, args.inputs, args.image_diff, repo=repo, query=query)
+        print("\n".join(lines))
+        return EXIT_OK if ok else EXIT_FAILED
+    options = Options(args.from_row, tuple(args.rows), args.markers, args.allow_open_prep)
+    selected_rows(options)
+    out = pathlib.Path(os.path.abspath(args.out))
+    manifest_dir = args.manifest or (repo / "tools" / "f16_battery" if args.command == "plan" else out / "root" / "tools" / "f16_battery")
+    ctx = Context(out, repo, manifest_dir)
+    battery = Battery(ctx, runner, query, read_brief, clock, manifest=load_manifest(ctx.manifest_dir), options=options)
+    if args.command == "plan":
+        battery.check_code_paths()
+        print("\n".join(battery.render_plan(battery.build_plan())))
+        return EXIT_OK
+    return run_invocation(battery, argv_text)
+
+
+def main(argv=None, runner=None, query=None, read_brief=None, clock=None):
+    words = list(sys.argv[1:] if argv is None else argv)
+    try:
+        args = _parser().parse_args(words)
+    except SystemExit as error:
+        return int(error.code or 0)
+    try:
+        return _dispatch(args, runner, query, read_brief, clock, " ".join(words))
+    except UsageError as error:
+        print(f"f16_battery: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    except SystemExit:
+        raise
+    except Exception:  # noqa: BLE001 - any other failure after the argument checks is an internal error, never a verdict
+        traceback.print_exc()
+        return EXIT_INTERNAL
 
 
 if __name__ == "__main__":

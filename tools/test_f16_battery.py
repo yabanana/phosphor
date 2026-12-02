@@ -238,8 +238,8 @@ LOCKW = ["python3", "-I", "/p/tools/gpu_lock.py"]
 
 
 class LockClasses(TmpCase):
-    def fake_read(self, cmd):
-        brief = {"ticket": "x", "gates": [gate("G", cmd)]}
+    def fake_read(self, cmd, gate_id="G"):
+        brief = {"ticket": "x", "gates": [gate(gate_id, cmd)]}
         return lambda ticket: brief
 
     def test_table(self):
@@ -282,7 +282,7 @@ class LockClasses(TmpCase):
         self.rejected(["build/release/phosphor", "--scene", "procedural"], "phosphor needs the gpu_lock wrapper")
         self.rejected(LOCKW + ["python3", "-I", "tools/f16_gates.py", "--ticket", "44c"], "f16_gates.py is never wrapped")
         self.rejected(["python3", "-I", "tools/f16_gates.py", "--ticket", "43", "--only", "43-RUN"], "raw-flock tool f16_corpus.py",
-                      read_brief=self.fake_read(["python3", "-I", "tools/f16_corpus.py", "--run"]))
+                      read_brief=self.fake_read(["python3", "-I", "tools/f16_corpus.py", "--run"], "43-RUN"))
         self.rejected(["python3", "-I", "tools/unknown_tool.py"], "no lock class for unknown_tool.py")
         self.rejected(["zsh", "-c", "python3 -I tools/f16_check.py --run"], "declared lock none", declared="none")
         self.rejected(["zsh", "-c", "jq -e .pass x.json"], "needs a declared lock")
@@ -321,7 +321,7 @@ class ExecutorTests(TmpCase):
         def run(argv_tool, code, text):
             runner = FakeRunner({"b": (code, text)})
             plan = [fb.Step(id="1.1", row=1, name="n", argv=["python3", "-I", argv_tool, "b"]), step("1.2", "later")]
-            out = self.dir / f"o-{abs(hash((argv_tool, code)))}"
+            out = self.dir / f"o-{len(list(self.dir.glob('o-*')))}"
             fb.Battery(fb.Context(out, REPO, self.empty_manifest), runner=runner, query=FakeQuery(), clock=lambda: datetime(2026, 12, 2, 1, 2, 3)).execute(plan)
             return parse_steps(out)
 
