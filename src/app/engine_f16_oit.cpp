@@ -8,6 +8,7 @@
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/opaque_pyramid.h" // F16 ticket 26
+#include "platform/metal/opaque_depth_copy.h" // F16 ticket 27b
 #include "platform/metal/metalfx_denoise.h"
 #include "platform/metal/particle_passes.h" // F16 ticket 33b
 #include "platform/metal/pipeline_cache.h"
@@ -128,6 +129,8 @@ void Engine::loadF16TransparentList() {
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageMap(true); // F16 ticket 22: 18b's transmittance-map pipelines, waited for (item 5b)
     // F16 ticket 26 (decision 11, R7): a declared routed scene waits for the opaque colour pyramid's two pipelines (its raster rows sample it).
     if (opaquePyramid_ && transparentKernelsWanted(facts) && facts.rasterTransportInstances + facts.pendingRasterTransportInstances > 0u) opaquePyramid_->prewarm(true);
+    // F16 ticket 27b (decision 11, R7): a declared routed-volume scene waits for the opaque depth copy's pipeline (its foreground test reads the copy).
+    if (depthCopy_ && transparentKernelsWanted(facts) && store_->rasterVolumeInstances() > 0u) depthCopy_->prewarm(true);
 }
 
 bool Engine::prepareF16TransparentList() {

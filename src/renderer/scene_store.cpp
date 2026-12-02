@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
+#include "renderer/raster_transport_math.h"
 #include "renderer/transmission_route.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
@@ -193,6 +194,10 @@ struct SceneStore::Impl {
     [[nodiscard]] bool routed(const GPUMaterial& m) const {
         return routingEnabled_ && rasterTransportMaterial(m.flags, m.extensionIndex, routeAll_);
     }
+    // F16 (ticket 27b): valid slots whose APPLIED material is routed AND a volume boundary (renderer/raster_transport_math.h
+    // rasterTransportVolumeBoundary: TRANSMISSION and VOLUME in the feature bits): the RasterVolume consumer of the opaque depth copy.
+    u32 rvInstances_ = 0;
+    [[nodiscard]] bool routedVolume(const GPUMaterial& m) const { return routed(m) && rasterTransportVolumeBoundary(m.flags); }
     u32 depthCount_[SCENE_MAX_LEVELS] = {};
     u64 csrRebuilds_ = 0;
     u64 structureVersion_ = 0;
@@ -362,11 +367,13 @@ struct SceneStore::Impl {
         ++materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) ++blendedInstances_;
         if (routed(materials_[m])) { ++rtInstances_; if (materialUses_[m] == 1u) ++rtMaterials_; } // F16 (ticket 24)
+        if (routedVolume(materials_[m])) ++rvInstances_; // F16 (ticket 27b)
     }
     void removeUse(u32 m) {
         --materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) --blendedInstances_;
         if (routed(materials_[m])) { --rtInstances_; if (materialUses_[m] == 0u) --rtMaterials_; } // F16 (ticket 24)
+        if (routedVolume(materials_[m])) --rvInstances_; // F16 (ticket 27b)
     }
 
     void setMaterial(u32 idx, const GPUMaterial& in) {
@@ -390,6 +397,10 @@ struct SceneStore::Impl {
         if (routed(cur) != routed(gm) && materialUses_[idx] > 0u) { // F16 (ticket 24): the routed count follows the applied record
             if (routed(gm)) { rtInstances_ += materialUses_[idx]; ++rtMaterials_; }
             else            { rtInstances_ -= materialUses_[idx]; --rtMaterials_; }
+        }
+        if (routedVolume(cur) != routedVolume(gm) && materialUses_[idx] > 0u) { // F16 (ticket 27b): the routed volume count follows the applied record
+            if (routedVolume(gm)) rvInstances_ += materialUses_[idx];
+            else                  rvInstances_ -= materialUses_[idx];
         }
         if (isEmissive(cur)) --emissiveCount_;
         if (isEmissive(gm)) ++emissiveCount_;
@@ -890,6 +901,7 @@ struct SceneStore::Impl {
         liveCount_ = emissiveCount_ = 0;
         blendCount_ = blendedInstances_ = heldCount_ = 0; // blendGateOpen_ is a setting: kept
         rtInstances_ = rtMaterials_ = 0; // F16 (ticket 24): the routing settings are kept
+        rvInstances_ = 0; // F16 (ticket 27b)
         materialUses_.clear(); heldBlend_.clear();
         std::memset(depthCount_, 0, sizeof(depthCount_));
         built_ = false;
@@ -1502,6 +1514,11 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         }
         if (rtInstances != rtInstances_) return "raster-transport instance count differs";
         if (rtMaterials != rtMaterials_) return "raster-transport material count differs";
+        // F16 (ticket 27b): the routed volume count, by brute force over the valid slots.
+        u32 rvInstances = 0;
+        for (const GPUInstance& gi : instances_)
+            if ((gi.flags & INSTANCE_FLAG_VALID) && routedVolume(materials_[gi.materialIndex])) ++rvInstances;
+        if (rvInstances != rvInstances_) return "raster-volume instance count differs";
     }
     // F15.1: free and unowned extension groups are zero; the feature counters match the mirror.
     {
@@ -1613,6 +1630,7 @@ void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
 }
 u32 SceneStore::rasterTransportInstances() const { return impl_->rtInstances_; }
 u32 SceneStore::rasterTransportMaterials() const { return impl_->rtMaterials_; }
+u32 SceneStore::rasterVolumeInstances() const { return impl_->rvInstances_; } // F16 (ticket 27b)
 bool SceneStore::routedToRasterTransport(u32 index) const {
     return index < impl_->materials_.size() && impl_->routed(impl_->materials_[index]);
 }

@@ -354,7 +354,7 @@ const char* const EXPECTED_ARGS =
     "texture2d<float>irradiance[[texture(TF_TEX_IRRADIANCE)]],texture2d<float>moments[[texture(TF_TEX_MOMENTS)]],"
     "depth2d<float>cascade0[[texture(TF_TEX_CASCADE0)]],depth2d<float>cascade1[[texture(TF_TEX_CASCADE1)]],"
     "depth2d<float>cascade2[[texture(TF_TEX_CASCADE2)]],depth2d<float>cascade3[[texture(TF_TEX_CASCADE3)]],"
-    "texture2d<float>pyramid[[texture(TF_TEX_PYRAMID)]]"; // F16 ticket 26: texture 7 joins the signature
+    "texture2d<float>pyramid[[texture(TF_TEX_PYRAMID)]],texture2d<float>opaqueDepth[[texture(TF_TEX_OPAQUE_DEPTH)]]"; // F16 tickets 26 / 27b: textures 7 and 8
 
 // The body of transparency_lit_fs, whitespace-free (the brief's item S2).
 const char* const EXPECTED_BODY =
@@ -376,7 +376,7 @@ const char* const EXPECTED_BODY =
     ":float4(0.0f,0.0f,0.0f,1.0f);"
     "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),"
     "p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT," // F16 ticket 17: the fogged row
-    "in.worldPos,rasterTransportView(frame));" // F16 ticket 27: the exit inputs
+    "opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));" // F16 tickets 27 / 27b: the exit and foreground inputs
     "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
     "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();"
     "constOitRowf=OitRow{float(row.premul.r),float(row.premul.g),float(row.premul.b),float(row.transmittance),in.position.z};"
@@ -411,7 +411,7 @@ bool stageInOk(const std::string& header, const std::string& drawModule) {
 // P2: the frozen fragment signature (raw header: the macro is a preprocessor line).
 bool signatureOk(const std::string& rawHeader) {
     const std::string args = macroText(rawHeader, "TRANSPARENCY_FRAGMENT_ARGS");
-    return args == EXPECTED_ARGS && countOf(args, "[[buffer(") == 11 && countOf(args, "[[texture(") == 7 &&
+    return args == EXPECTED_ARGS && countOf(args, "[[buffer(") == 11 && countOf(args, "[[texture(") == 8 &&
            countOf(rawHeader, "#define TRANSPARENCY_FRAGMENT_ARGS") == 1;
 }
 

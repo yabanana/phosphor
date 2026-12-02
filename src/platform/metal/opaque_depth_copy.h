@@ -38,6 +38,11 @@ public:
 
     /// Stores the consumer mask.  The first non-zero mask creates the argument table and requests the pipeline (never at start-up).
     void setConsumers(u32 mask);
+    /// F16 ticket 27b (decision 11 R7): requests the copy's pipeline without a consumer (no table, no pass, no upload); with `loading` as a
+    /// loading request, waited for.  The load of a declared routed-volume scene (Engine::loadF16TransparentList).
+    void prewarm(bool loading);
+    /// F16 ticket 27b: the pipeline is requested and final (prepareFrame's readiness).
+    [[nodiscard]] bool pipelinesFinal() const;
 
     /// Once per frame, before the graph key is built: updates the state (R20 presence, check frame) and uploads the extent.
     void prepareFrame(u32 width, u32 height, bool checkFrame);

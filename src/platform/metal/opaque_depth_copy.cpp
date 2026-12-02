@@ -50,9 +50,17 @@ void OpaqueDepthCopy::setConsumers(u32 mask) {
     pipeline_ = pipelines_.request(copyDesc());
 }
 
+void OpaqueDepthCopy::prewarm(bool loading) {
+    // F16 ticket 27b: the pipeline only (no table, no consumer, no pass); setConsumers' later request returns this handle.
+    if (pipeline_ == pipe::INVALID_PIPELINE) pipeline_ = pipelines_.request(copyDesc(), loading);
+    if (loading) pipelines_.waitReady(pipeline_);
+}
+
+bool OpaqueDepthCopy::pipelinesFinal() const { return pipeline_ != pipe::INVALID_PIPELINE && pipelines_.isFinal(pipeline_); }
+
 void OpaqueDepthCopy::prepareFrame(u32 width, u32 height, bool checkFrame) {
     checkEncoded_ = false;
-    const bool final = pipeline_ != pipe::INVALID_PIPELINE && pipelines_.isFinal(pipeline_);
+    const bool final = pipelinesFinal(); // F16 ticket 27b: one rule with the load prewarm
     update(mask_, final, checkFrame, width, height);
     if (!present()) return;
     // The extent, a per-frame upload read as `constant uint2&` at buffer slot 0 (the pattern of LinearCapture::prepareFrame).

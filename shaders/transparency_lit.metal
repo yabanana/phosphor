@@ -58,7 +58,8 @@ fragment OitOut transparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVerte
         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
               : float4(0.0f, 0.0f, 0.0f, 1.0f);
     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
-                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));
+                                                  materials[in.materialIndex].flags, fogOn, fogLT, opaqueDepth, in.position.z,
+                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
     // access, on materials of even index.
     float skew = in.position.x;
