@@ -1,6 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "20b1",
+  "resolves": ["P2"],
   "procedure_sha256": "6c957fdea60d7b73cad6e2460de4b313c8afe2e13f908e7e5fcb322964038a16",
   "gates": {
     "20B1-CLIP": {
@@ -129,10 +130,89 @@
       "expect_regex": "^EXIT 0$"
     },
     {
-      "id": "20b1.f",
+      "id": "20b1.f1",
       "anchor": "6. After 17 merges: the fog group",
-      "class": "none",
-      "why": "waits for pending P2 (ticket 17's merge): then clip entries blend-fog-seeds-0..3 and blend-fog, subdir clip-blend-fog, with the same rules (20b1.md:673-677); not fired at ec00db64"
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog-seeds-0",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0,
+        3
+      ],
+      "disk_gib": 22.259,
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c1 (blend-fog-seeds-0 into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
+    },
+    {
+      "id": "20b1.f2",
+      "anchor": "6. After 17 merges: the fog group",
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog-seeds-1",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0,
+        3
+      ],
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c2 (blend-fog-seeds-1 into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
+    },
+    {
+      "id": "20b1.f3",
+      "anchor": "6. After 17 merges: the fog group",
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog-seeds-2",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0,
+        3
+      ],
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c3 (blend-fog-seeds-2 into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
+    },
+    {
+      "id": "20b1.f4",
+      "anchor": "6. After 17 merges: the fog group",
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog-seeds-3",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0,
+        3
+      ],
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c4 (blend-fog-seeds-3 into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
+    },
+    {
+      "id": "20b1.f5",
+      "anchor": "6. After 17 merges: the fog group",
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0
+      ],
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c5 (blend-fog into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
     }
   ]
 }

@@ -301,7 +301,7 @@ class Key(Tmp):
                                 "controls": ["stale-clip", "lag"], "scene": None, "gated": True})
         self.assertEqual(f16_check.key_state(registry, "clip-blend-orbit"), "active")
         self.assertEqual(f16_check.key_state(registry, "clip-blend-orbit/lag=1"), "active")
-        self.assertEqual(f16_check.key_state(registry, "blend-fog"), "pending")
+        self.assertEqual(f16_check.key_state(registry, "blend-fog"), "active")  # pending P2 fired after 17's merge
         self.assertEqual(f16_check.key_state(registry, "pending:temporal:20b"), "retired")
         self.assertIn("blend-clip", registry.kinds)
         self.assertIn("clip", registry.kinds)

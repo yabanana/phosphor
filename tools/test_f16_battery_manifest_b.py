@@ -337,15 +337,15 @@ class RangeCase(unittest.TestCase):
     # --- M7 ------------------------------------------------------------------------------------------------------------------------
     def test_m7_clips_of_20b1(self):
         clips = [e for e in self.docs["20b1"]["steps"] if e.get("type") == "clip"]
-        self.assertEqual([e["group"] for e in clips], list(CLIP_GROUPS))
+        self.assertEqual([e["group"] for e in clips], list(CLIP_GROUPS) + [f"blend-fog{g[5:]}" for g in CLIP_GROUPS])  # + P2's fog set
         for entry in clips:
-            self.assertEqual(entry["subdir"], "clip-blend-orbit", entry["id"])
+            self.assertEqual(entry["subdir"], "clip-blend-fog" if entry["group"].startswith("blend-fog") else "clip-blend-orbit", entry["id"])
             self.assertEqual(entry["timeout"], 120, entry["id"])
             self.assertEqual(entry["min_free_gib"], 35, entry["id"])
             self.assertEqual(entry["row"], 18, entry["id"])
             self.assertEqual(entry.get("phase"), "pre", entry["id"])
-        self.assertEqual([e["continue_exits"] for e in clips], [[0, 3]] * 4 + [[0]])
-        self.assertEqual([e.get("disk_gib") for e in clips], [22.259, None, None, None, None])
+        self.assertEqual([e["continue_exits"] for e in clips], ([[0, 3]] * 4 + [[0]]) * 2)
+        self.assertEqual([e.get("disk_gib") for e in clips], [22.259, None, None, None, None] * 2)
 
     def test_m7_summary_reader_sits_in_row_21_pre(self):
         readers = [e for e in commands(self.docs) if any("f16-gates-20b1/f7-f8/summary.json" in w for w in words_of(e))]

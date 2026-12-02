@@ -7,8 +7,8 @@ halves A / B, self-test at a third of the gates).  Its controls `stale-clip` (04
 transparent composite, `--debug-transparency-corrupt lag`) must each exceed the error-change ghost bound (the lag on `pane-a`).
 
 04's reserved row `clip-blend-orbit/lag=1` (kind `clip`) passes when the lag clip exceeds that bound, with `stale-clip` as its control; 04's
-reserved row `blend-fog` (kind `clip`) judges the fog group in `<out>/clip-blend-fog` the same way and stays pending (not in ACTIVATES) until
-ticket 17 is merged: the brief that activates it edits this module (brief 20b1 R10).  This module registers the generic kind `clip` (a kind may
+reserved row `blend-fog` (kind `clip`) judges the fog group in `<out>/clip-blend-fog` the same way; it stayed pending until ticket 17's merge
+and is activated by pending P2 (orchestrator, 2026-12-02; brief 20b1 R10: 20b1.json's steps 20b1.f1-f5 write the fog group).  This module registers the generic kind `clip` (a kind may
 be registered only once, tools/f16_check.py:187-189).
 
 Module-level imports are json, pathlib and sys only: load_registry executes every module in every f16_check run (some under plain `python3 -I`
@@ -26,7 +26,7 @@ KEYS = {
 }
 # f16-keys end
 
-ACTIVATES = ["clip-blend-orbit", "pending:temporal:20b", "clip-blend-orbit/lag=1"]
+ACTIVATES = ["clip-blend-orbit", "pending:temporal:20b", "clip-blend-orbit/lag=1", "blend-fog"]
 CLIP_OUT = {"blend": "clip-blend-orbit", "blend-fog": "clip-blend-fog"}   # the clip tool's --out inside the f16_check out (R6)
 
 

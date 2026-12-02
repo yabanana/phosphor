@@ -94,7 +94,8 @@ CLIPS = {  # id -> (group, subdir, timeout, min_free_gib, disk_gib, continue_exi
     "42b.b1": ("decal-seeds-0", "clip-decal", 600, 46.752, 34.645, [0, 3]),
     "42b.b2": ("decal-seeds-1", "clip-decal", 600, 46.752, None, [0, 3]),
     "42b.b3": ("decal", "clip-decal", 600, 44.284, None, [0, 3])}
-RESOLVES = {"26b": ["P1"], "30b": ["P5"], "27b": ["P6"], "27a1": ["P7"], "19b": ["P8"], "35b1": ["P9"]}
+RESOLVES = {"26b": ["P1"], "30b": ["P5"], "27b": ["P6"], "27a1": ["P7"], "19b": ["P8"], "35b1": ["P9"],
+            "45": ["P3"]}  # P3 fired by the orchestrator, 2026-12-02 (45.d)
 PLACEHOLDERS = {"19.d": "P8", "19.e": "P8", "27.e2": "P7", "27.f": "P7", "35b.d": "P9"}
 # the entry whose argv comes from the clip runner's plan (Amendment A1.1): id -> the case row of f16_clip_check.DECAL_CASES
 DERIVED = {"42b.d": ("decal-custom", "custom", "1", (), {})}
