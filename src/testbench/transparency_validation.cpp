@@ -145,6 +145,7 @@ struct Parsed {
     bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
     bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
     bool back = false; // F16 ticket 26 (brief 26a1): /back=1 on ras-thin-overlap
+    bool volumeDoubleSided = false, absorptionClear = false, budgetThickness = false; // F16 ticket 27
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -864,6 +865,8 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
         }
     return rgba;
 }
+
+std::span<const std::string_view> TransparencyValidation::rasterVolumeScenarios() { return {}; } // F16 ticket 27: inert stub (red commit)
 
 std::vector<u8> TransparencyValidation::clipChecker() { // F16 ticket 20b
     std::vector<u8> rgba(static_cast<size_t>(ClipCheckerWidth) * ClipCheckerHeight * 4u);

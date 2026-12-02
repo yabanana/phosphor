@@ -82,6 +82,10 @@ struct TransparencyScenarioSpec {
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
     bool rasterBack = false;     // F16 ticket 26 (brief 26a1): /back=1 on ras-thin-overlap (only the copy of ras-p1)
+    std::string_view rasterVolume; // F16 ticket 27: ras-volume-slab | ras-absorption, empty otherwise
+    bool volumeDoubleSided = false; // F16 ticket 27: /double-sided=1 (slab 0's material double-sided)
+    bool absorptionClear = false;   // F16 ticket 27: /clear=1 (every attenuation distance +inf)
+    float budgetThickness = 0.0f;   // F16 ticket 27: ras-budget-pane/thickness=0.05 (the glass's volume thickness)
     enum class Lit { None, Grid, Limit, Shadow, GiRoom };
     Lit  lit = Lit::None;        // F16 ticket 14a: the lit rigs (lit-grid-*: sphere grid; lit-limit-N: one pane and N point lights)
     float litAlpha = 1.0f;       // the grid spheres' base alpha
@@ -161,6 +165,10 @@ public:
     /// (x / LitCheckerCell + y / LitCheckerCell) is even, else LitCheckerBright (linear bytes 51 / 230 = 0.2 / 0.902); `inverted` swaps the
     /// two; alpha 255.
     [[nodiscard]] static std::vector<u8> litChecker(bool inverted);
+    /// F16 ticket 27: the two volume rigs (ras-volume-slab, ras-absorption), bases like the raster rigs (valid scenarios, not among the
+    /// ten, not in rasterScenarios() nor the other lists).  Fields, each at most once: ras-volume-slab /double-sided=1 and /mirror=1,
+    /// ras-absorption /clear=1 (tools/f16_keys/27.py).
+    [[nodiscard]] static std::span<const std::string_view> rasterVolumeScenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static TransparencyScenarioSpec spec(std::string_view scenario);
     /// Radiance of the scene's declared isotropic environment (0 for an unknown scenario).
@@ -309,6 +317,17 @@ public:
     // (RasterOverlapX, RasterOverlapY, RasterOverlapZ), behind ras-p1 on 5 904 pixels (tools/f16_raster_layers.py OVERLAP_COPY).
     static constexpr std::string_view RasterThinOverlap = "ras-thin-overlap";
     static constexpr float RasterOverlapX = 1.45f, RasterOverlapY = 1.65f, RasterOverlapZ = -0.3f;
+    // F16 ticket 27 (decision 12 RAS-1 / RAS-3; tools/f16_keys/27.py): the volume rigs.  ras-volume-slab = 25b's narrow checker behind two
+    // yawed single-sided cube slabs (half extent VolumeCubeHalfExtent scaled (1, 1, VolumeSlabDepth), thickness factor VolumeThicknessFactor);
+    // ras-absorption = one emissive backdrop quad behind six slabs (side AbsorptionSide, depth AbsorptionDepth, yaw 0); RasterBudgetThickness
+    // is ras-budget-pane/thickness=0.05's volume thickness.
+    static constexpr std::string_view RasterVolumeSlab = "ras-volume-slab", RasterAbsorption = "ras-absorption";
+    static constexpr float RasterBudgetThickness = 0.05f;
+    static constexpr float VolumeCubeHalfExtent = 0.5f, VolumeThicknessFactor = 1.0f;
+    static constexpr float VolumeSlabX = 0.75f, VolumeSlabY = 1.0f, VolumeSlabDepth = 0.2f, VolumeSlabYaw0 = 25.0f, VolumeSlabYaw1 = -35.0f;
+    static constexpr float VolumeSlabIor0 = 1.5f, VolumeSlabIor1 = 1.33f, VolumeSlabRoughness1 = 0.3f;
+    static constexpr float AbsorptionSide = 0.6f, AbsorptionDepth = 0.1f, AbsorptionX = 0.8f, AbsorptionY0 = 0.6f, AbsorptionY1 = 1.4f;
+    static constexpr float AbsorptionBackdropWidth = 10.0f, AbsorptionBackdropHeight = 8.0f, AbsorptionRadiance = 1.0f, AbsorptionIor = 1.5f;
 
     // F16 ticket 12: the partial-render fixture (decision 03; not one of the ten names), the camera and backdrop of the ten rigs.  P_far:
     // a screen-filling quad (partialFarQuad) at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances

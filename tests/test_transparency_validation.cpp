@@ -5,6 +5,7 @@
 #include "core/launch_options.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
+#include "renderer/raster_transport_math.h"
 #include "renderer/scene_store.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
@@ -778,6 +779,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     for (const std::string_view name : TransparencyValidation::litShadowScenarios()) benchBases.insert(std::string(name));
     benchBases.insert(std::string(TransparencyValidation::PartialRenderRig)); // F16 ticket 12 (brief 12b): the partial-render rig, not one of the ten names
     for (const std::string_view name : TransparencyValidation::rasterScenarios()) benchBases.insert(std::string(name));
+    for (const std::string_view name : TransparencyValidation::rasterVolumeScenarios()) benchBases.insert(std::string(name)); // F16 ticket 27
     for (const std::string_view name : TransparencyValidation::giRoomScenarios()) benchBases.insert(std::string(name));
     benchBases.insert(std::string(TransparencyValidation::RasterThinOverlap)); // F16 ticket 26 (brief 26a1): not one of the four raster rigs
     benchBases.insert(std::string(TransparencyValidation::RouteGlass));        // F16 ticket 26 (brief 26a1): route-glass@model, route-glass@m1
@@ -796,7 +798,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 169); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog)
+    CHECK(withScene == 182); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirteen raster-volume keys of ticket 27 (each with a capture of its own)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -1449,7 +1451,7 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
     }
     for (const char* refused : {"ras-thin-rough/untinted=1", "ras-thin-smooth/bg=1", "ras-budget-pane/bg=1/mirror=1", "ras-budget-pane/mirror=1/bg=1",
                                 "ras-thin-smooth/mirror=1/mirror=1", "ras-thin-smooth/mirror=0", "ras-budget-pane/bg=1/bg=1", "ras-thin",
-                                "ras-volume-slab"}) {
+                                "ras-volume"}) {
         CAPTURE(refused);
         CHECK_FALSE(TransparencyValidation::validScenario(refused));
     }
@@ -2163,6 +2165,340 @@ TEST_CASE("F16 26a1 R3: the argument sets of ticket 26's variant keys parse") {
     error.clear();
     CHECK_FALSE(parse(rasBase("ras-thin-overlap/back=1/mirror=1"), error));
     CHECK_FALSE(error.empty());
+}
+
+// --- F16 27: the volume rigs of ticket 27 (numbers typed from the brief and the ticket) -----------------------------------------------------
+namespace {
+// ras-volume-slab's two slabs (the brief's B1): library material, centre, yaw, roughness and ior.
+struct VolumeSlabRow {
+    const char* name;
+    glm::vec3 position;
+    float yawDegrees, roughness, ior;
+};
+constexpr std::array<VolumeSlabRow, 2> kVolumeSlabs{{
+    {"ras-slab-0", {-0.75f, 1.0f, 0.0f}, 25.0f, 0.0f, 1.5f},
+    {"ras-slab-1", {0.75f, 1.0f, 0.0f}, -35.0f, 0.3f, 1.33f},
+}};
+
+// ras-absorption's six slabs k = 3 r + c (the ticket's Fixture): centre, attenuation colour by row, attenuation distance by column.
+struct AbsorptionRow {
+    glm::vec3 position;
+    std::array<float, 3> colour;
+    float distance;
+};
+constexpr std::array<AbsorptionRow, 6> kAbsorptionRows{{
+    {{-0.8f, 0.6f, 0.0f}, {0.5f, 0.75f, 1.0f}, 0.05f},
+    {{0.0f, 0.6f, 0.0f}, {0.5f, 0.75f, 1.0f}, 0.1f},
+    {{0.8f, 0.6f, 0.0f}, {0.5f, 0.75f, 1.0f}, 0.3f},
+    {{-0.8f, 1.4f, 0.0f}, {1.0f, 0.65f, 0.4f}, 0.05f},
+    {{0.0f, 1.4f, 0.0f}, {1.0f, 0.65f, 0.4f}, 0.1f},
+    {{0.8f, 1.4f, 0.0f}, {1.0f, 0.65f, 0.4f}, 0.3f},
+}};
+
+// Ticket 27's predicate (src/renderer/raster_transport_math.h) on the feature bits a description lowers to.
+bool volumeBoundaryOf(const MaterialDescription& d) { return rasterTransportVolumeBoundary(featureMask(d) << MATERIAL_FEATURE_SHIFT); }
+
+bool sameMatrix(const glm::mat4& a, const glm::mat4& b) {
+    for (int column = 0; column < 4; ++column)
+        for (int row = 0; row < 4; ++row)
+            if (std::abs(a[column][row] - b[column][row]) >= 1e-6f) return false;
+    return true;
+}
+
+// The camera of the raster rigs: (0, 1, 4) towards (0, 1, 0), distance 4, not an orbit.
+void checkVolumeCamera(const TransparencyValidation& bench) {
+    const CameraSetup camera = bench.getDefaultCamera();
+    CHECK(camera.position == glm::vec3(0.0f, 1.0f, 4.0f));
+    CHECK(camera.target == glm::vec3(0.0f, 1.0f, 0.0f));
+    CHECK(camera.distance == 4.0f);
+    CHECK_FALSE(camera.orbit);
+}
+} // namespace
+
+TEST_CASE("F16 27 R1: the volume rigs are bench scenes outside the ten, the lit lists and the thin raster rigs") {
+    const auto volume = TransparencyValidation::rasterVolumeScenarios();
+    REQUIRE(volume.size() == 2);
+    CHECK(volume[0] == "ras-volume-slab");
+    CHECK(volume[1] == "ras-absorption");
+    for (const char* valid : {"ras-volume-slab", "ras-volume-slab/double-sided=1", "ras-volume-slab/mirror=1", "ras-volume-slab/double-sided=1/mirror=1",
+                              "ras-volume-slab/mirror=1/double-sided=1", "ras-absorption", "ras-absorption/clear=1", "ras-budget-pane/thickness=0.05",
+                              "ras-budget-pane/thickness=0.05/mirror=1"}) {
+        CAPTURE(valid);
+        CHECK(TransparencyValidation::validScenario(valid));
+    }
+    for (const char* refused : {"ras-volume-slab/clear=1", "ras-absorption/double-sided=1", "ras-absorption/mirror=1",
+                                "ras-volume-slab/double-sided=1/double-sided=1", "ras-volume-slab/double-sided=0", "ras-absorption/clear=1/clear=1",
+                                "ras-budget-pane/thickness=0.05/bg=1", "ras-budget-pane/bg=1/thickness=0.05",
+                                "ras-budget-pane/thickness=0.05/thickness=0.05", "ras-thin-smooth/thickness=0.05", "ras-budget-pane/thickness=0.1",
+                                "ras-volume", "ras-volume-slab/mirror=1/mirror=1"}) {
+        CAPTURE(refused);
+        CHECK_FALSE(TransparencyValidation::validScenario(refused));
+    }
+    for (const std::string_view name : volume) {
+        CAPTURE(std::string(name));
+        for (const std::string_view other : TransparencyValidation::scenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::litScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::litVariantScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::litShadowScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::rasterScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::fogScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::cullScenarios()) CHECK(other != name);
+    }
+    struct Field {
+        const char* scenario;
+        const char* rig;
+        bool doubleSided, mirror, clear;
+        float environment;
+    };
+    for (const Field& f : {Field{"ras-volume-slab", "ras-volume-slab", false, false, false, 0.5f},
+                           Field{"ras-volume-slab/double-sided=1", "ras-volume-slab", true, false, false, 0.5f},
+                           Field{"ras-volume-slab/mirror=1", "ras-volume-slab", false, true, false, 0.5f},
+                           Field{"ras-volume-slab/double-sided=1/mirror=1", "ras-volume-slab", true, true, false, 0.5f},
+                           Field{"ras-volume-slab/mirror=1/double-sided=1", "ras-volume-slab", true, true, false, 0.5f},
+                           Field{"ras-absorption", "ras-absorption", false, false, false, 0.0f},
+                           Field{"ras-absorption/clear=1", "ras-absorption", false, false, true, 0.0f}}) {
+        CAPTURE(f.scenario);
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(f.scenario);
+        CHECK(s.base == f.rig);
+        CHECK(s.rasterVolume == f.rig);
+        CHECK(s.raster.empty()); // the volume rigs take no branch of the thin raster rigs
+        CHECK(s.volumeDoubleSided == f.doubleSided);
+        CHECK(s.mirror == f.mirror);
+        CHECK(s.absorptionClear == f.clear);
+        CHECK(s.budgetThickness == 0.0f);
+        CHECK(TransparencyValidation::environmentRadiance(f.scenario) == f.environment);
+        CHECK(MaterialValidation::environmentRadiance(f.scenario) == f.environment);
+    }
+    CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").budgetThickness == 0.05f);
+    CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").base == "ras-budget-pane");
+    CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").raster == "ras-budget-pane");
+    CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05/mirror=1").mirror);
+    CHECK(TransparencyValidation::spec("ras-budget-pane").budgetThickness == 0.0f);
+    // Controls: the four thin raster rigs keep their list and set none of the volume fields.
+    CHECK(TransparencyValidation::rasterScenarios().size() == 4);
+    CHECK(TransparencyValidation::spec("ras-thin-smooth").rasterVolume.empty());
+    CHECK_FALSE(TransparencyValidation::spec("ras-thin-smooth").volumeDoubleSided);
+    CHECK_FALSE(TransparencyValidation::spec("ras-thin-smooth").absorptionClear);
+}
+
+TEST_CASE("F16 27 R2: ras-volume-slab builds the checker and two yawed single-sided volume slabs") {
+    struct Rig {
+        const char* scenario;
+        bool doubleSided0, mirror0;
+    };
+    for (const Rig& rig : {Rig{"ras-volume-slab", false, false}, Rig{"ras-volume-slab/double-sided=1", true, false},
+                           Rig{"ras-volume-slab/mirror=1", false, true}}) {
+        CAPTURE(rig.scenario);
+        World w;
+        TransparencyValidation bench(rig.scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 386); // 384 backdrop cells + two slabs
+        REQUIRE(bench.backdrop().size() == 384);
+        checkVolumeCamera(bench);
+        auto cell = [&](size_t index) -> const TransformComponent& {
+            return std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[index]);
+        };
+        auto cellMaterial = [&](size_t index) { return std::as_const(w.ecs).getComponent<MeshInstanceComponent>(bench.backdrop()[index]).materialIndex; };
+        const u32 bright = libraryIndex(w.scene, "ras-checker-bright"), dim = libraryIndex(w.scene, "ras-checker-dim");
+        struct Cell {
+            size_t index;
+            float x, y;
+            u32 material;
+        };
+        for (const Cell& c : {Cell{0, -4.6f, -1.0f, bright}, Cell{1, -4.2f, -1.0f, dim}, Cell{24, -4.6f, -0.6f, dim}, Cell{383, 4.6f, 5.0f, bright}}) {
+            CAPTURE(c.index);
+            CHECK(near(cell(c.index).position.x, c.x));
+            CHECK(near(cell(c.index).position.y, c.y));
+            CHECK(near(cell(c.index).position.z, -3.0f));
+            CHECK(near(cell(c.index).scale.x, 0.4f));
+            CHECK(near(cell(c.index).scale.y, 0.4f));
+            CHECK(cellMaterial(c.index) == c.material);
+        }
+        for (size_t k = 0; k < kVolumeSlabs.size(); ++k) {
+            const VolumeSlabRow& slab = kVolumeSlabs[k];
+            CAPTURE(slab.name);
+            const EntityID e = instanceAt(w, slab.position);
+            REQUIRE(e != INVALID_ENTITY);
+            const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
+            glm::mat4 expected = glm::translate(glm::mat4(1.0f), slab.position) *
+                                 glm::mat4_cast(glm::angleAxis(glm::radians(slab.yawDegrees), glm::vec3(0.0f, 1.0f, 0.0f))) *
+                                 glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, 0.2f));
+            if (k == 0 && rig.mirror0) expected = expected * glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f)); // the local M * S of /mirror=1
+            CHECK(sameMatrix(t.worldMatrix, expected));
+            const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
+            CHECK(index == libraryIndex(w.scene, slab.name));
+            const MaterialDescription& d = w.scene.materialDescriptions()[index];
+            const bool doubleSided = k == 0 && rig.doubleSided0;
+            CHECK(d.base.baseColor == std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f});
+            CHECK(d.base.metallic == 0.0f);
+            CHECK(d.base.roughness == slab.roughness);
+            CHECK(d.base.doubleSided == doubleSided);
+            CHECK_FALSE(d.base.unlit);
+            CHECK(d.base.alphaMode == MaterialAlphaMode::Opaque);
+            CHECK(d.transmission.value_or(TransmissionBlock{}).factor == 1.0f);
+            CHECK(d.specular.has_value());
+            CHECK(d.specular.value_or(SpecularBlock{}).ior == slab.ior);
+            CHECK(d.volume.has_value());
+            CHECK(d.volume.value_or(VolumeBlock{}).thickness == 1.0f);
+            CHECK(d.volume.value_or(VolumeBlock{}).attenuationColor == std::array<float, 3>{1.0f, 1.0f, 1.0f});
+            CHECK(d.volume.value_or(VolumeBlock{}).attenuationDistance == DESCRIPTION_INFINITY);
+            CHECK(featureActive(d, MaterialFeature::Volume));
+            CHECK(volumeBoundaryOf(d)); // 27's predicate fires on these rigs
+            const GPUMaterial& g = w.scene.materials()[index];
+            CHECK(((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0) == doubleSided);
+            CHECK((g.flags & MATERIAL_FLAG_BLEND) == 0);
+        }
+        // Only the mirrored slab's instance slot carries INSTANCE_FLAG_MIRRORED (none on the plain rigs).
+        const EntityID first = instanceAt(w, kVolumeSlabs[0].position);
+        const auto& instances = std::as_const(w.ecs).getArray<MeshInstanceComponent>();
+        for (u32 i = 0; i < instances.size(); ++i) {
+            const EntityID e = instances.entities()[i];
+            if (std::find(bench.backdrop().begin(), bench.backdrop().end(), e) != bench.backdrop().end()) continue;
+            const bool flagged = (w.store.instances()[w.store.slotOf(e)].flags & INSTANCE_FLAG_MIRRORED) != 0u;
+            CHECK(flagged == (rig.mirror0 && e == first));
+        }
+    }
+    // Control: a thin pane of the raster rigs has no volume block, so 27's predicate does not fire on it.
+    World w;
+    TransparencyValidation thin("ras-thin-smooth");
+    thin.setup(w.ecs, w.scene, w.textures);
+    const MaterialDescription& pane = w.scene.materialDescriptions()[libraryIndex(w.scene, "ras-p0")];
+    CHECK_FALSE(volumeBoundaryOf(pane));
+}
+
+TEST_CASE("F16 27 R3: ras-absorption builds the emissive backdrop and six attenuating slabs") {
+    for (const bool clear : {false, true}) {
+        const char* scenario = clear ? "ras-absorption/clear=1" : "ras-absorption";
+        CAPTURE(scenario);
+        World w;
+        TransparencyValidation bench(scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 7); // the backdrop quad and six slabs
+        REQUIRE(bench.backdrop().size() == 1);
+        checkVolumeCamera(bench);
+        const TransformComponent& quad = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[0]);
+        CHECK(near(quad.position.x, 0.0f));
+        CHECK(near(quad.position.y, 1.0f));
+        CHECK(near(quad.position.z, -3.0f));
+        CHECK(near(quad.scale.x, 10.0f));
+        CHECK(near(quad.scale.y, 8.0f));
+        CHECK(near(quad.scale.z, 1.0f));
+        const u32 backdropIndex = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(bench.backdrop()[0]).materialIndex;
+        CHECK(backdropIndex == libraryIndex(w.scene, "ras-absorption-backdrop"));
+        const MaterialDescription& backdrop = w.scene.materialDescriptions()[backdropIndex];
+        CHECK(backdrop.base.emissive == std::array<float, 3>{1.0f, 1.0f, 1.0f});
+        CHECK(backdrop.base.baseColor == std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
+        for (size_t k = 0; k < kAbsorptionRows.size(); ++k) {
+            const AbsorptionRow& row = kAbsorptionRows[k];
+            const std::string name = "ras-abs-" + std::to_string(k);
+            CAPTURE(name);
+            const EntityID e = instanceAt(w, row.position);
+            REQUIRE(e != INVALID_ENTITY);
+            const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
+            CHECK(near(t.scale.x, 0.6f));
+            CHECK(near(t.scale.y, 0.6f));
+            CHECK(near(t.scale.z, 0.1f));
+            CHECK(t.rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
+            CHECK(index == libraryIndex(w.scene, name));
+            const MaterialDescription& d = w.scene.materialDescriptions()[index];
+            CHECK(d.base.roughness == 0.0f);
+            CHECK(d.base.metallic == 0.0f);
+            CHECK_FALSE(d.base.doubleSided);
+            CHECK(d.base.alphaMode == MaterialAlphaMode::Opaque);
+            CHECK(d.transmission.value_or(TransmissionBlock{}).factor == 1.0f);
+            CHECK(d.specular.has_value());
+            CHECK(d.specular.value_or(SpecularBlock{}).ior == 1.5f);
+            CHECK(d.volume.has_value());
+            CHECK(d.volume.value_or(VolumeBlock{}).thickness == 1.0f);
+            CHECK(d.volume.value_or(VolumeBlock{}).attenuationColor == row.colour);
+            CHECK(d.volume.value_or(VolumeBlock{}).attenuationDistance == (clear ? DESCRIPTION_INFINITY : row.distance));
+            CHECK(featureActive(d, MaterialFeature::Volume));
+            CHECK(volumeBoundaryOf(d));
+        }
+    }
+    CHECK(TransparencyValidation::environmentRadiance("ras-absorption") == 0.0f);
+}
+
+TEST_CASE("F16 27 R4: the budget glass's /thickness=0.05 and the argument sets of the volume keys") {
+    {
+        World w;
+        TransparencyValidation bench("ras-budget-pane/thickness=0.05");
+        bench.setup(w.ecs, w.scene, w.textures);
+        const MaterialDescription& d = w.scene.materialDescriptions()[libraryIndex(w.scene, "ras-budget-glass")];
+        CHECK(d.volume.has_value());
+        CHECK(d.volume.value_or(VolumeBlock{}).thickness == 0.05f);
+        CHECK(featureActive(d, MaterialFeature::Volume));
+    }
+    {
+        // Control: ras-budget-pane carries no volume block.
+        World w;
+        TransparencyValidation bench("ras-budget-pane");
+        bench.setup(w.ecs, w.scene, w.textures);
+        const MaterialDescription& d = w.scene.materialDescriptions()[libraryIndex(w.scene, "ras-budget-glass")];
+        CHECK_FALSE(d.volume.has_value());
+        CHECK_FALSE(featureActive(d, MaterialFeature::Volume));
+    }
+    auto parse = [](const std::vector<std::string>& args, std::string& error) {
+        LaunchOptions o;
+        return parseArgs(args, o, error);
+    };
+    std::string error;
+    CAPTURE(error);
+    for (const char* scenario : {"ras-volume-slab", "ras-volume-slab/double-sided=1", "ras-volume-slab/mirror=1", "ras-absorption",
+                                 "ras-absorption/clear=1"}) {
+        CAPTURE(scenario);
+        error.clear();
+        CHECK(parse(rasBase(scenario), error));
+    }
+    {
+        // ras-volume-slab@rt: RT_EXTRA of tools/f16_keys/27.py replaces --rt off, --shadows off, --lighting legacy and --reflections off.
+        std::vector<std::string> args = rasBase("ras-volume-slab");
+        rasSet(args, "--rt", "on");
+        rasSet(args, "--shadows", "rt");
+        rasSet(args, "--lighting", "restir");
+        rasSet(args, "--reflections", "rt");
+        error.clear();
+        CHECK(parse(args, error));
+        // Control: the same with --rt off kept is refused.
+        rasSet(args, "--rt", "off");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("RT reflections/AO/probe capture require --rt on") != std::string::npos);
+    }
+    {
+        // ras-volume-slab@fog: FOG_EXTRA and a per-capture --volume-oracle directory.
+        std::vector<std::string> args = rasBase("ras-volume-slab");
+        for (const char* token : {"--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off",
+                                  "--fog-homogeneous", "--debug-lighting", "1"})
+            args.emplace_back(token);
+        std::vector<std::string> withOracle = args;
+        withOracle.emplace_back("--volume-oracle");
+        withOracle.emplace_back("/tmp/oracle");
+        error.clear();
+        CHECK(parse(withOracle, error));
+        CAPTURE(error);
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("Homogeneous fog requires") != std::string::npos);
+    }
+    {
+        // The runner's forcing of the indexed overflow path (--variant overflow).
+        std::vector<std::string> args = rasBase("ras-volume-slab");
+        rasSet(args, "--debug-meshlets", "1");
+        rasSet(args, "--debug-meshlets-corrupt", "count");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    {
+        // ras-budget-pane/thickness=0.05@load-raster: the cost variant at 1920x1080.
+        std::vector<std::string> args = rasBase("ras-budget-pane/thickness=0.05");
+        rasSet(args, "--resolution", "1920x1080");
+        error.clear();
+        CHECK(parse(args, error));
+    }
 }
 
 // --- F16 17b: the fog-pane rigs of ticket 17 (numbers typed from the brief and the ticket) -------------------------------------------------
