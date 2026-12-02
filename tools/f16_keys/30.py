@@ -14,4 +14,4 @@ KEYS = {
 }
 # f16-keys end
 
-ACTIVATES = []  # F16 ticket 30 (red stub)
+ACTIVATES = ["par2-ballistic", "pending:PAR-2:30"]

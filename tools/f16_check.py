@@ -23,6 +23,11 @@ A key's `folder_extra` (option and value tokens like `extra`) takes its VALUE to
 (ticket 17: `--volume-oracle oracle --export-fog fog` give every capture its own directories); it is applied after `extra` and --extra.
 Key kinds with a built-in backend: support (a capture checked for validity only), script (`zsh <script> <binary> <key dir> <rig>
 [--control NAME]` inside the lock the runner holds: exit 0 = gate met, 1 = gate failed, any other = invalid run), ctest, self-check.
+A `ctest` key (ticket 30, brief 30b) names one ctest test in `ctest`: the gate run is `ctest --test-dir <binary's directory> -R ^<name>$
+--output-on-failure --output-junit <key dir>/ctest.xml` without PHOSPHOR_F16_CONTROL in the environment, then one run per control in
+`<key dir>/control-<control>` with PHOSPHOR_F16_CONTROL=<control> (the test reads it and must fail); a run counts only when its junit file
+holds exactly that one test, passed, or failed with CTest's message "Failed" (never a timeout, a crash, a skip or a start failure), in
+agreement with ctest's exit status; anything else is an invalid run (exit 6).
 Every other kind is evaluated by the KINDS of the module that adds it; a key without an evaluator fails (no evaluator for its kind).
 Expectation: a `pending` key is asserted to FAIL in --expect red (a pending key that passes is an unexpected green) and can never be
 green; an active key must pass.  `--expect green` additionally requires every key active.
@@ -170,6 +175,9 @@ def validate_key(name, spec, ticket, thresholds):
         for token in folder_extra:
             if not token.startswith("--") and (not token or token.startswith("/") or ".." in token.split("/")):
                 raise RegistryError(f"{where}: folder_extra value {token!r} must be a non-empty relative path without '..'")
+    # ticket 30 (brief 30b): a ctest key names its test with word characters only (the runner selects it as the regex ^<name>$)
+    if spec["kind"] == "ctest" and not (isinstance(spec.get("ctest"), str) and re.fullmatch(r"[A-Za-z0-9_]+", spec["ctest"])):
+        raise RegistryError(f"{where}: a ctest key needs `ctest`, the name of one ctest test (letters, digits and '_' only)")
 
 
 def load_registry(directory=KEYS_DIR, thresholds=None):
@@ -598,12 +606,64 @@ def run_self_check(spec, name, folder, binary, timeout, env=None):
     (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
+# ticket 30 (brief 30b): the control runs of a ctest key and the validity of every ctest run
+CTEST_CONTROL_ENV = "PHOSPHOR_F16_CONTROL"
+
+
+def ctest_outcome(junit, test, code):
+    """0 = the CTest junit file holds exactly one test case, named `test`, with status "run" and no <failure>, and ctest exited 0;
+    1 = that test FAILED as stated: status "fail" with exactly one <failure> child whose message is "Failed" (CTest's text for a
+    non-zero exit or a missing PASS_REGULAR_EXPRESSION), and ctest exited non-zero; None = an invalid run: no readable junit, no or
+    several test cases, another name, a skipped test, a test unable to start ("notrun"), a timeout or a crash (CTest writes its status
+    text in the message: "Timeout", "SEGFAULT", "BAD_COMMAND", ...), or an exit status that contradicts the junit.  As every backend of
+    this runner (run_script: exit 0 / 1 else invalid; self_check_outcome), only a stated failure fails a gate.  The junit form is
+    CTest's `--output-junit`, read the same way by tools/f16_ticket_ready.py `junit_outcome`."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.parse(junit).getroot()
+    except (OSError, ET.ParseError):
+        return None
+    suite = root if root.tag == "testsuite" else root.find("testsuite")
+    cases = suite.findall("testcase") if suite is not None else []
+    if len(cases) != 1 or cases[0].get("name") != test:
+        return None
+    status, children = cases[0].get("status"), list(cases[0])
+    if any(child.tag in ("skipped", "error") for child in children):
+        return None
+    failures = [child for child in children if child.tag == "failure"]
+    if status == "run" and not failures and code == 0:
+        return 0
+    if status == "fail" and len(failures) == 1 and failures[0].get("message") == "Failed" and code != 0:
+        return 1
+    return None
+
+
 def run_ctest(spec, name, folder, binary, timeout):
+    """The gate run of a ctest key without CTEST_CONTROL_ENV, then one run per control with CTEST_CONTROL_ENV=<control> in
+    `<folder>/control-<control>` (the test reads the variable and must FAIL): `ctest --test-dir <binary's directory> -R ^<ctest>$
+    --output-on-failure --output-junit <dir>/ctest.xml` through `env`, so run_backend keeps its signature.  Records the outcome of each
+    run (0 met / 1 failed, `ctest_outcome`) in script-result.json, as run_script does; an invalid run raises CaptureFailed."""
     if not spec.get("ctest"):
         raise RegistryError(f"ctest key {name!r} has no `ctest` test name")
-    code = run_backend(["ctest", "--test-dir", str(pathlib.Path(binary).parent), "-R", f"^{spec['ctest']}$", "--output-on-failure"],
-                       folder / "ctest.log", timeout)
-    (folder / "script-result.json").write_text(json.dumps({"exit": code, "controls": {}}, indent=2) + "\n")
+    folder = pathlib.Path(folder)
+    result = {"exit": None, "controls": {}}
+    for control in [None, *spec["controls"]]:
+        directory = folder if control is None else folder / f"control-{control}"
+        directory.mkdir(parents=True, exist_ok=True)
+        environment = ["env", "-u", CTEST_CONTROL_ENV] if control is None else ["env", f"{CTEST_CONTROL_ENV}={control}"]
+        junit = directory / "ctest.xml"
+        code = run_backend([*environment, "ctest", "--test-dir", str(pathlib.Path(binary).parent), "-R", f"^{spec['ctest']}$",
+                            "--output-on-failure", "--output-junit", str(junit)], directory / "ctest.log", timeout)
+        outcome = ctest_outcome(junit, spec["ctest"], code)
+        if outcome is None:
+            which = "gate" if control is None else f"control {control}"
+            raise CaptureFailed(f"{name}: {which} ctest run is invalid (ctest exit {code}; {junit} must hold exactly one run of "
+                                f"{spec['ctest']})")
+        if control is None:
+            result["exit"] = outcome
+        else:
+            result["controls"][control] = outcome
+    (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
 # --- evaluation ---------------------------------------------------------------------------------------------------------------
