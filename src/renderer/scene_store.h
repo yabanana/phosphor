@@ -193,6 +193,11 @@ public:
     /// VOLUME in its applied feature bits; renderer/raster_transport_math.h rasterTransportVolumeBoundary); 0 while routing is disabled.
     /// THE presence fact of the RasterVolume consumer of the opaque depth copy (the foreground test of the volume raster transport).
     [[nodiscard]] u32 rasterVolumeInstances() const;
+    /// F16 (ticket 28): valid instance slots whose material is a raster-transport material AND a liquid (MATERIAL_FLAG_SCENE_THICKNESS with
+    /// the VOLUME feature bit in the applied record: renderer/raster_transport_math.h rasterTransportLiquid); 0 while routing is disabled.
+    /// THE presence fact of the Liquid consumer of the opaque depth copy; a subset of rasterVolumeInstances() (a routed record carries
+    /// TRANSMISSION), so 27b's serving rule and load prewarm cover every liquid.
+    [[nodiscard]] u32 liquidInstances() const;
     /// F16 (ticket 24): material `index` of the mirror is a raster-transport material now (false while routing is disabled or beyond
     /// the mirror); referenced or not (the support report lists unreferenced library materials too).
     [[nodiscard]] bool routedToRasterTransport(u32 index) const;

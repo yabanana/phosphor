@@ -1631,6 +1631,7 @@ void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
 u32 SceneStore::rasterTransportInstances() const { return impl_->rtInstances_; }
 u32 SceneStore::rasterTransportMaterials() const { return impl_->rtMaterials_; }
 u32 SceneStore::rasterVolumeInstances() const { return impl_->rvInstances_; } // F16 (ticket 27b)
+u32 SceneStore::liquidInstances() const { return 0u; } // F16 ticket 28 (red stub)
 bool SceneStore::routedToRasterTransport(u32 index) const {
     return index < impl_->materials_.size() && impl_->routed(impl_->materials_[index]);
 }

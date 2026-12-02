@@ -48,6 +48,8 @@ bool featureActive(const MaterialDescription& d, MaterialFeature f) {
     return false;
 }
 
+bool sceneDepthThickness(const MaterialDescription&) { return false; } // F16 ticket 28 (red stub)
+
 void lowerUnlit(MaterialDescription& d) {
     if (!d.base.unlit) return;
     BaseMaterial& b = d.base;
