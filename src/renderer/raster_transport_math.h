@@ -30,6 +30,7 @@
 #define PHOSPHOR_RAS_CLAMP(x, lo, hi) metal::clamp(x, lo, hi)
 #define PHOSPHOR_RAS_SQRT(x) metal::sqrt(x)
 #define PHOSPHOR_RAS_MAX(a, b) metal::max(a, b)
+#define PHOSPHOR_RAS_MIN(a, b) metal::min(a, b)
 #else
 #include <algorithm>
 #include <cmath>
@@ -38,6 +39,7 @@
 #define PHOSPHOR_RAS_CLAMP(x, lo, hi) std::clamp(x, lo, hi)
 #define PHOSPHOR_RAS_SQRT(x) std::sqrt(x)
 #define PHOSPHOR_RAS_MAX(a, b) std::max(a, b)
+#define PHOSPHOR_RAS_MIN(a, b) std::min(a, b)
 #endif
 
 namespace phosphor {
@@ -134,6 +136,35 @@ PHOSPHOR_RAS_FN bool rasterTransportVolumeBoundary(u32 materialFlags) {
     return ((materialFlags >> MATERIAL_FEATURE_SHIFT) & both) == both;
 }
 
+/// F16 ticket 27b: an integer texel of the render region (rasterTransportTexel).
+struct RasterTransportTexel {
+    u32 x;
+    u32 y;
+};
+
+/// Ticket 25 step 5: the exit point is on screen -- in front of the camera plane (clipW > 1e-6) and its uv in [0, 1)^2.
+PHOSPHOR_RAS_FN bool rasterTransportOnScreen(float u, float v, float clipW) {
+    return false; // F16 ticket 27b (red stub)
+}
+
+/// The texel of an on-screen uv in the region's integer pixels (shaders/reflection_common.h:249-250), clamped to the last texel.
+PHOSPHOR_RAS_FN RasterTransportTexel rasterTransportTexel(float u, float v, u32 width, u32 height) {
+    return RasterTransportTexel{0u, 0u}; // F16 ticket 27b (red stub)
+}
+
+/// Decision 07 item 5 (directive R17): the edge fade inside the screen -- 0 unless clipW > 1e-6 (at or behind the camera plane, or a NaN
+/// clip w: the NaN-safe form of rasterTransportExit's guard), else clamp(min(u, 1 - u, v, 1 - v) / 0.05, 0, 1): 0 off screen, 1 deeper
+/// than 0.05 inside it.
+PHOSPHOR_RAS_FN float rasterTransportEdgeWeight(float u, float v, float clipW) {
+    return 0.0f; // F16 ticket 27b (red stub)
+}
+
+/// Decision 07 item 4 (directive R17): the opaque sample of raw reverse-Z depth `depthSample` lies in front of the fragment of raw depth
+/// `depthFragment` by more than 1e-3 of the fragment's view depth (z = near / depth: z_sample < z_fragment * (1 - 1e-3)).
+PHOSPHOR_RAS_FN bool rasterTransportInFront(float depthSample, float depthFragment) {
+    return false; // F16 ticket 27b (red stub)
+}
+
 } // namespace phosphor
 
 #undef PHOSPHOR_RAS_FN
@@ -141,3 +172,4 @@ PHOSPHOR_RAS_FN bool rasterTransportVolumeBoundary(u32 materialFlags) {
 #undef PHOSPHOR_RAS_CLAMP
 #undef PHOSPHOR_RAS_SQRT
 #undef PHOSPHOR_RAS_MAX
+#undef PHOSPHOR_RAS_MIN

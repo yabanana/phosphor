@@ -192,6 +192,14 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return (listBits & TRANSPARENCY_RASTER_TRANSPORT) != 0u;
 }
 
+/// F16 ticket 27b: a raster-transport pair reads the opaque depth copy (ticket 23b) in its volume fragments' foreground test while the
+/// frame has a routed volume instance (`rasterVolume`: the glass lane sets OpaqueDepthCopy::RasterVolume from
+/// SceneStore::rasterVolumeInstances()).  Its draw is encoded only while the copy is in the frame (directive R20, 23b's interim rule:
+/// otherwise skipped and counted in transparency.deferred_draws, like a raster-transport pair without its pyramid).
+[[nodiscard]] inline bool transparencyNeedsDepthCopy(u32 listBits, bool rasterVolume) {
+    return false; // F16 ticket 27b (red stub)
+}
+
 /// The module's request list: clear rows, resolve, composite (later tickets append theirs after these three).  F16 ticket 14a:
 /// the lit draw pipelines depend on the scene's feature union and the frame's list bits and are requested per (union, bits) by
 /// TransparencyPasses::requestLit; 09a's three carry no list bits.
@@ -517,6 +525,10 @@ struct TransparencyDrawRefs {
     /// F16 ticket 26: the opaque colour pyramid of this graph (OpaquePyramid::texture()), sampled by the lit fragment of a raster-transport
     /// pipeline; read at StageFragment (a compute producer, the consumer side of a queue barrier); invalid declares nothing.
     rg::TextureRef pyramid;
+    /// F16 ticket 27b: the opaque depth copy of this graph (OpaqueDepthCopy::texture()), read by the foreground test of a raster-transport
+    /// pipeline's lit fragment at StageFragment (a compute producer, the consumer side of a queue barrier); invalid declares nothing.  The
+    /// pass reads the copy ONCE: when particleDepth (35b) is the same reference, its read serves the lit fragment too.
+    rg::TextureRef depthCopy;
     /// F16 ticket 17: the froxel fog (TransparencyFogRefs): read by the lit fragments at StageFragment and, under the fog-opaque-depth
     /// control, by the composite with the scene depth at StageDispatch; invalid refs declare nothing.
     TransparencyFogRefs fog;

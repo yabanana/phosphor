@@ -189,6 +189,10 @@ public:
     [[nodiscard]] u32 rasterTransportInstances() const;
     /// F16 (ticket 24): raster-transport materials referenced by at least one valid instance slot (library or entity materials).
     [[nodiscard]] u32 rasterTransportMaterials() const;
+    /// F16 (ticket 27b): valid instance slots whose material is a raster-transport material AND a volume boundary (TRANSMISSION and
+    /// VOLUME in its applied feature bits; renderer/raster_transport_math.h rasterTransportVolumeBoundary); 0 while routing is disabled.
+    /// THE presence fact of the RasterVolume consumer of the opaque depth copy (the foreground test of the volume raster transport).
+    [[nodiscard]] u32 rasterVolumeInstances() const;
     /// F16 (ticket 24): material `index` of the mirror is a raster-transport material now (false while routing is disabled or beyond
     /// the mirror); referenced or not (the support report lists unreferenced library materials too).
     [[nodiscard]] bool routedToRasterTransport(u32 index) const;
