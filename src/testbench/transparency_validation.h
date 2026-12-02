@@ -92,6 +92,9 @@ struct TransparencyScenarioSpec {
     std::string_view rasterLiquid;  // F16 ticket 28: ras-liquid-flat-bed, empty otherwise
     bool liquidHintZero = false;    // F16 ticket 28: /hint=0 (the closed box of thickness 0)
     bool budgetLiquid = false;      // F16 ticket 28: ras-budget-pane/liquid=1
+    float dispersion0 = 0.0f, dispersion1 = 0.0f; // F16 ticket 29: ras-dispersion's slab dispersions (20 and 1; both 0 with /dispersion=0)
+    float budgetDispersion = 0.0f;  // F16 ticket 29: ras-budget-pane/thickness=0.05/dispersion=1
+    float liquidDispersion = 0.0f;  // F16 ticket 29: ras-liquid-flat-bed/dispersion=20
     enum class Lit { None, Grid, Limit, Shadow, GiRoom };
     Lit  lit = Lit::None;        // F16 ticket 14a: the lit rigs (lit-grid-*: sphere grid; lit-limit-N: one pane and N point lights)
     float litAlpha = 1.0f;       // the grid spheres' base alpha
@@ -181,9 +184,12 @@ public:
     /// compares the listed bases with the runner's scene bases (tools/f16_keys/27b.py).
     [[nodiscard]] static std::span<const std::string_view> rasterExitScenarios();
     /// F16 ticket 28: the liquid rig (ras-liquid-flat-bed), a base like the exit rigs (a valid scenario, not among the ten, not in the other
-    /// lists).  It takes `/hint=0` (the closed box of thickness 0) or `/mirror=1` (one field, once, never both); `/dispersion=20` is refused
-    /// until ticket 29.  `ras-budget-pane/liquid=1` (a budget glass made liquid) is a field of 25b's rig, not listed here (tools/f16_keys/28.py).
+    /// lists).  It takes `/hint=0` (the closed box of thickness 0) or `/mirror=1` (one field, once, never both); F16 ticket 29: also
+    /// `/dispersion=20`, alone or with `/hint=0` (either order).  `ras-budget-pane/liquid=1` (a budget glass made liquid) is a field of
+    /// 25b's rig, not listed here (tools/f16_keys/28.py).
     [[nodiscard]] static std::span<const std::string_view> rasterLiquidScenarios();
+    /// F16 ticket 29: the dispersion rig (ras-dispersion; its fields /dispersion=0 and /mirror=1).
+    [[nodiscard]] static std::span<const std::string_view> rasterDispersionScenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static TransparencyScenarioSpec spec(std::string_view scenario);
     /// Radiance of the scene's declared isotropic environment (0 for an unknown scenario).
@@ -371,6 +377,14 @@ public:
     static constexpr u32 LiquidBedTextureSide = 1024;
     static constexpr float LiquidBedMean = 0.6f, LiquidBedAmplitude = 0.3f, LiquidBedPeriod = 0.8f;
     static constexpr float LiquidCameraY = 3.0f, LiquidCameraZ = 2.0f, LiquidTargetZ = -1.0f, LiquidCameraDistance = 4.2426407f;
+    // F16 ticket 29 (ticket 29's Fixture; tools/f16_keys/29.py): ras-dispersion = ras-volume-slab's checker, camera and environment behind two
+    // yawed single-sided dispersive slabs (the cube scaled DispersionScaleX x DispersionScaleY x DispersionDepth, thickness factor
+    // DispersionThicknessFactor: a 0.5 m world hint), ior DispersionIor, dispersion Dispersion0 (slab 0) and Dispersion1 (slab 1).
+    // BudgetDispersion: ras-budget-pane/thickness=0.05/dispersion=1; LiquidDispersion: ras-liquid-flat-bed/dispersion=20.
+    static constexpr std::string_view RasterDispersion = "ras-dispersion";
+    static constexpr float DispersionSlabX = 0.75f, DispersionSlabY = 1.0f, DispersionYaw = 40.0f;
+    static constexpr float DispersionScaleX = 1.0f, DispersionScaleY = 1.2f, DispersionDepth = 0.1f, DispersionThicknessFactor = 5.0f;
+    static constexpr float DispersionIor = 1.5f, Dispersion0 = 20.0f, Dispersion1 = 1.0f, BudgetDispersion = 1.0f, LiquidDispersion = 20.0f;
 
     // F16 ticket 12: the partial-render fixture (decision 03; not one of the ten names), the camera and backdrop of the ten rigs.  P_far:
     // a screen-filling quad (partialFarQuad) at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances

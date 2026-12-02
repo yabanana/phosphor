@@ -94,6 +94,8 @@ constexpr std::array<float, 3> kAbsorptionDistance{0.05f, 0.1f, 0.3f};
 constexpr std::array<std::string_view, 2> kRasterExit{"ras-foreground", "ras-offscreen"};
 // F16 ticket 28: the liquid rig (a base outside the ten and every other list; mirrored by tools/f16_keys/28.py).
 constexpr std::array<std::string_view, 1> kRasterLiquid{"ras-liquid-flat-bed"};
+// F16 ticket 29: the dispersion rig (a base outside the ten and every other list; mirrored by tools/f16_keys/29.py).
+constexpr std::array<std::string_view, 1> kRasterDispersion{"ras-dispersion"};
 // specular-grid-sun (material_validation.cpp:476-481): ior per column, metallic / specular factor / specular colour per row.
 constexpr std::array<float, 5> kFeatureIor{0.0f, 1.0f, 1.33f, 1.5f, 2.4f};
 constexpr std::array<float, 5> kFeatureMetallic{0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -159,6 +161,7 @@ struct Parsed {
     std::string_view toggleState; // F16 ticket 27b: ras-volume-toggle /state=opaque|blend|absent
     bool emitter = false;         // F16 ticket 27b: ras-foreground/emitter=1
     bool liquidHintZero = false, budgetLiquid = false; // F16 ticket 28
+    bool dispersionZero = false, budgetDispersion = false, liquidDispersion = false; // F16 ticket 29
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -235,6 +238,13 @@ std::string_view rasterExitStable(std::string_view base) {
 // F16 ticket 28: the stable view of the liquid rig name (kRasterLiquid), empty when `base` is not it.
 std::string_view rasterLiquidStable(std::string_view base) {
     for (const std::string_view name : kRasterLiquid)
+        if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 29: the stable view of the dispersion rig name (kRasterDispersion), empty when `base` is not it.
+std::string_view rasterDispersionStable(std::string_view base) {
+    for (const std::string_view name : kRasterDispersion)
         if (name == base) return name;
     return {};
 }
@@ -408,6 +418,7 @@ Parsed parse(std::string_view scenario) {
         bool seenBack = false; // F16 ticket 26 (brief 26a1)
         bool seenThickness = false; // F16 ticket 27
         bool seenLiquid = false; // F16 ticket 28
+        bool seenDispersion = false; // F16 ticket 29
         std::string_view rasterRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
         while (slash != std::string_view::npos) {
             const size_t rasterNext = rasterRest.find('/');
@@ -436,6 +447,10 @@ Parsed parse(std::string_view scenario) {
                 if (seenLiquid) return out;
                 seenLiquid = true;
                 out.budgetLiquid = true;
+            } else if (field == "dispersion=1" && rasterBase == TransparencyValidation::RasterBudgetPane) { // F16 ticket 29
+                if (seenDispersion) return out;
+                seenDispersion = true;
+                out.budgetDispersion = true;
             } else {
                 return out;
             }
@@ -446,6 +461,7 @@ Parsed parse(std::string_view scenario) {
         if (out.mirror && out.back) return out; // F16 ticket 26 (brief 26a1): /back=1 has no ras-p0 to mirror
         if (out.budgetThickness && out.bg) return out; // F16 ticket 27: no glass to thicken
         if (out.budgetLiquid && (out.bg || out.budgetThickness)) return out; // F16 ticket 28: no glass to make liquid, or two volume blocks
+        if (out.budgetDispersion && !out.budgetThickness) return out; // F16 ticket 29: dispersion needs /thickness=0.05's volume block
         out.ok = true;
         return out;
     }
@@ -498,13 +514,43 @@ Parsed parse(std::string_view scenario) {
     }
     if (const std::string_view liquidBase = rasterLiquidStable(base); !liquidBase.empty()) {
         // F16 ticket 28: ras-liquid-flat-bed takes `/hint=0` or `/mirror=1` (one field, once, never both: the whole rest after the first `/`
-        // must equal one of them; `/dispersion=20` is refused until ticket 29).
+        // must equal one of them).  F16 ticket 29: `/dispersion=20` alone or with `/hint=0` (either order), never with `/mirror=1`.
         out.base = liquidBase;
         if (slash != std::string_view::npos) {
             const std::string_view field = scenario.substr(slash + 1);
             if (field == "hint=0") out.liquidHintZero = true;
             else if (field == "mirror=1") out.mirror = true;
+            else if (field == "dispersion=20") out.liquidDispersion = true; // F16 ticket 29
+            else if (field == "hint=0/dispersion=20" || field == "dispersion=20/hint=0") { // F16 ticket 29
+                out.liquidHintZero   = true;
+                out.liquidDispersion = true;
+            }
             else return out;
+        }
+        out.ok = true;
+        return out;
+    }
+    if (const std::string_view dispersionBase = rasterDispersionStable(base); !dispersionBase.empty()) {
+        // F16 ticket 29: ras-dispersion takes `/dispersion=0` and `/mirror=1`, each at most once, in any order.
+        out.base = dispersionBase;
+        bool seenZero = false, seenDispersionMirror = false;
+        std::string_view dispersionRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
+        while (slash != std::string_view::npos) {
+            const size_t dispersionNext = dispersionRest.find('/');
+            const std::string_view field = dispersionRest.substr(0, dispersionNext);
+            if (field == "dispersion=0") {
+                if (seenZero) return out;
+                seenZero = true;
+                out.dispersionZero = true;
+            } else if (field == "mirror=1") {
+                if (seenDispersionMirror) return out;
+                seenDispersionMirror = true;
+                out.mirror = true;
+            } else {
+                return out;
+            }
+            if (dispersionNext == std::string_view::npos) break;
+            dispersionRest = dispersionRest.substr(dispersionNext + 1);
         }
         out.ok = true;
         return out;
@@ -659,6 +705,7 @@ std::string_view stableBase(std::string_view base) {
     if (const std::string_view volume = rasterVolumeStable(base); !volume.empty()) return volume; // F16 ticket 27
     if (const std::string_view exitRig = rasterExitStable(base); !exitRig.empty()) return exitRig; // F16 ticket 27b
     if (const std::string_view liquidRig = rasterLiquidStable(base); !liquidRig.empty()) return liquidRig; // F16 ticket 28
+    if (const std::string_view dispersionRig = rasterDispersionStable(base); !dispersionRig.empty()) return dispersionRig; // F16 ticket 29
     if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
     if (const std::string_view cost = costStable(base); !cost.empty()) return cost; // F16 ticket 45
     if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
@@ -978,6 +1025,21 @@ u32 addLiquidBed(GpuScene& scene, TextureManager& textures) {
     return index;
 }
 
+// F16 ticket 29: a dispersive slab of ras-dispersion: volumeDescription's glass (ior DispersionIor, roughness 0, single-sided, no attenuation,
+// thickness factor DispersionThicknessFactor) whose volume block carries KHR_materials_dispersion's `dispersion`.
+u32 addDispersionGlass(GpuScene& scene, const std::string& name, float dispersion) {
+    MaterialDescription d = volumeDescription(TransparencyValidation::DispersionIor, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY,
+                                              TransparencyValidation::DispersionThicknessFactor);
+    VolumeBlock volume = d.volume.value_or(VolumeBlock{});
+    volume.dispersion  = dispersion;
+    d.volume           = volume;
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
 // F16 ticket 20a: an unlit blended pane of pane-room through the description route (KHR_materials_unlit lowered onto the emission
 // path, as addLibraryMaterial) with its own double-sided flag (pane A single-sided, pane B double-sided).
 u32 addPaneMaterial(GpuScene& scene, const std::string& name, glm::vec3 colour, float alpha, bool doubleSided) {
@@ -1095,6 +1157,7 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
 std::span<const std::string_view> TransparencyValidation::rasterVolumeScenarios() { return kRasterVolume; } // F16 ticket 27
 std::span<const std::string_view> TransparencyValidation::rasterExitScenarios() { return kRasterExit; } // F16 ticket 27b
 std::span<const std::string_view> TransparencyValidation::rasterLiquidScenarios() { return kRasterLiquid; } // F16 ticket 28
+std::span<const std::string_view> TransparencyValidation::rasterDispersionScenarios() { return kRasterDispersion; } // F16 ticket 29
 
 std::vector<u8> TransparencyValidation::clipChecker() { // F16 ticket 20b
     std::vector<u8> rgba(static_cast<size_t>(ClipCheckerWidth) * ClipCheckerHeight * 4u);
@@ -1186,6 +1249,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.rasterBack  = p.back; // F16 ticket 26 (brief 26a1)
         s.budgetThickness = p.budgetThickness ? RasterBudgetThickness : 0.0f; // F16 ticket 27
         s.budgetLiquid = p.budgetLiquid; // F16 ticket 28
+        s.budgetDispersion = p.budgetDispersion ? BudgetDispersion : 0.0f; // F16 ticket 29
         s.environment = RasterEnvironment;
     }
     if (!rasterVolumeStable(p.base).empty()) { // F16 ticket 27
@@ -1207,7 +1271,15 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.rasterLiquid    = stableBase(p.base);
         s.mirror          = p.mirror;
         s.liquidHintZero  = p.liquidHintZero;
+        s.liquidDispersion = p.liquidDispersion ? LiquidDispersion : 0.0f; // F16 ticket 29
         s.environment     = RasterEnvironment;
+    }
+    if (!rasterDispersionStable(p.base).empty()) { // F16 ticket 29: 27a1's volume branch of setup and its camera line take the rig
+        s.rasterVolume = RasterDispersion;
+        s.mirror       = p.mirror;
+        s.dispersion0  = p.dispersionZero ? 0.0f : Dispersion0;
+        s.dispersion1  = p.dispersionZero ? 0.0f : Dispersion1;
+        s.environment  = RasterEnvironment;
     }
     if (p.base == PartialRenderRig) { // F16 ticket 12
         s.partialRender = true;
@@ -1741,6 +1813,15 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 d.volume              = liquidVolume(0.0f);
                 scene.setMaterialDescription(*glass, d);
             }
+            if (s.budgetDispersion > 0.0f) { // F16 ticket 29: ras-budget-pane/thickness=0.05/dispersion=1: the budget glass's volume block disperses
+                const std::optional<u32> glass = scene.findMaterial("ras-budget-glass");
+                if (!glass.has_value()) throw std::logic_error("ras-budget-pane/dispersion=1: ras-budget-glass is missing");
+                MaterialDescription d = scene.materialDescriptions()[*glass];
+                VolumeBlock volume    = d.volume.value_or(VolumeBlock{});
+                volume.dispersion     = s.budgetDispersion;
+                d.volume              = volume;
+                scene.setMaterialDescription(*glass, d);
+            }
         }
         return;
     }
@@ -1784,6 +1865,20 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                                         {s.mirror ? -1.0f : 1.0f, 1.0f, VolumeSlabDepth}, slab0));
             lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up),
                                         {1.0f, 1.0f, VolumeSlabDepth}, slab1));
+        } else if (s.rasterVolume == RasterDispersion) { // F16 ticket 29: ras-volume-slab's narrow checker, then the two dispersive slabs
+            const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
+            const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
+            backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
+            for (int row = 0; row < PyramidRows; ++row)
+                for (int column = 0; column < PyramidColumns; ++column)
+                    backdrop_.push_back(instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                                                 identity, {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+            const u32 slab0 = addDispersionGlass(scene, "ras-dispersion-0", s.dispersion0);
+            const u32 slab1 = addDispersionGlass(scene, "ras-dispersion-1", s.dispersion1);
+            const glm::quat yaw = glm::angleAxis(glm::radians(DispersionYaw), up);
+            lit_.push_back(cubeInstance({-DispersionSlabX, DispersionSlabY, 0.0f}, yaw,
+                                        {s.mirror ? -DispersionScaleX : DispersionScaleX, DispersionScaleY, DispersionDepth}, slab0));
+            lit_.push_back(cubeInstance({DispersionSlabX, DispersionSlabY, 0.0f}, yaw, {DispersionScaleX, DispersionScaleY, DispersionDepth}, slab1));
         } else {
             const u32 backdropMaterial = addRasterChecker(scene, "ras-absorption-backdrop", AbsorptionRadiance);
             backdrop_.push_back(instance({0.0f, CameraY, BackdropZ}, identity, {AbsorptionBackdropWidth, AbsorptionBackdropHeight, 1.0f}, backdropMaterial));
@@ -1927,6 +2022,15 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             const u32 waterMaterial = addLiquidWater(scene, "ras-liquid-water", LiquidHint, false);
             lit_.push_back(liquidInstance(plane, {0.0f, 0.0f, LiquidWaterZ}, {s.mirror ? -LiquidWaterWidth : LiquidWaterWidth, 1.0f, LiquidWaterDepth},
                                           waterMaterial));
+        }
+        if (s.liquidDispersion > 0.0f) { // F16 ticket 29: ras-liquid-flat-bed/dispersion=20: the water's volume block disperses
+            const std::optional<u32> water = scene.findMaterial(s.liquidHintZero ? "ras-liquid-water-0" : "ras-liquid-water");
+            if (!water.has_value()) throw std::logic_error("ras-liquid-flat-bed/dispersion=20: the water material is missing");
+            MaterialDescription d = scene.materialDescriptions()[*water];
+            VolumeBlock volume    = d.volume.value_or(VolumeBlock{});
+            volume.dispersion     = s.liquidDispersion;
+            d.volume              = volume;
+            scene.setMaterialDescription(*water, d);
         }
         return;
     }

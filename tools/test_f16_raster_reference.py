@@ -860,5 +860,161 @@ class Liquid(unittest.TestCase):
             self.assertTrue(bool(np.any(read_pfm(tmp / "on" / "render.pfm")[roi] != read_pfm(tmp / "off" / "render.pfm")[roi])))
 
 
+# --- brief 29a1 (B2): `render --dispersion` and `liquid --dispersion`, the control `single-ior` (ticket 29) ----------------------------------
+
+class Dispersion29(unittest.TestCase):
+    """KHR_materials_dispersion on the reference: one pyramid tap per colour channel with its own ior (`channel_ior`, the helper of
+    src/renderer/raster_transport_math.h), the control `single-ior`, the refusal without the flag.  Every number below is typed from the
+    brief, the ticket or the engine's doctests (ior 1.5 / dispersion 20: 1.25 / 1.5 / 1.75), never produced by the code under test."""
+
+    @staticmethod
+    def dispersive(folder, value=20.0):
+        """`pane_snapshot(thin=False)` (a yawed pane of thickness 0.4 m, ior 1.5, 320 x 180) with word 17 of its record 1 set to `value`."""
+        pane_snapshot(folder, thin=False)
+        edit_scene(folder, lambda data: data["material_extensions"]["records"][1].__setitem__(17, fx.bits(value)))
+        return pathlib.Path(folder)
+
+    def go(self, folder, out, *extra):
+        return run(["render", str(folder), "--out", str(out), "--specular-ms", "on", *extra])
+
+    def test_a_channel_ior_is_the_ticket_table(self):
+        for channel, expected in enumerate((1.25, 1.5, 1.75)):  # ior 1.5, dispersion 20 (the ticket's Fixture)
+            self.assertEqual(float(rr.channel_ior(1.5, 20, channel)), expected)
+        self.assertEqual(float(rr.channel_ior(1.02, 100, 0)), 1.0)  # red clamps to 1 (ticket 29: ior 1.02, dispersion 100)
+        for channel, expected in enumerate((1.0, 1.02, 1.07)):
+            self.assertAlmostEqual(float(rr.channel_ior(1.02, 100, channel)), expected, delta=1e-12)
+        for channel, expected in enumerate((1.165, 1.33, 1.495)):  # the 1.33 slab of S3: half spread 0.33 x 0.025 x 20 = 0.165
+            self.assertAlmostEqual(float(rr.channel_ior(1.33, 20, channel)), expected, delta=1e-12)
+        for channel in range(3):  # dispersion 0: every channel is the ior
+            self.assertEqual(float(rr.channel_ior(1.33, 0, channel)), 1.33)
+        both = rr.channel_ior(np.array([1.5, 1.33]), np.array([20.0, 20.0]), 2)  # arrays: one value per element
+        self.assertAlmostEqual(float(both[0]), 1.75, delta=1e-12)
+        self.assertAlmostEqual(float(both[1]), 1.495, delta=1e-12)
+
+    def test_b_selftest_s3_and_s7_carry_the_dispersive_slabs_and_the_control(self):
+        code, out, _ = run(["selftest", "--only", "3,7"])
+        self.assertEqual(code, 0, out)
+        s3 = re.search(r"^S3 PASS (.*)$", out, re.M)
+        self.assertIsNotNone(s3, out)
+        self.assertIn("17 slabs", s3.group(1))  # the 14 existing cases and the three dispersive slabs
+        self.assertIn("dispersive slabs 3", s3.group(1))
+        self.assertIn("single-ior control", s3.group(1))
+        self.assertRegex(out, r"(?m)^S7 PASS .*single-ior ")  # S7 lists the new control among the ones that move their scene
+        self.assertEqual(out.splitlines()[-1], "selftest: PASS")
+        # The global control: the three dispersive cases leave the per-channel oracle, so S3 FAILS and S7 reports it caught.
+        code, out, _ = run(["selftest", "--only", "3,7", "--control", "single-ior"])
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"(?m)^S3 FAIL")
+        self.assertRegex(out, r"(?m)^S7 PASS control single-ior applied to every render: caught by S3")
+        self.assertRegex(out.splitlines()[-1], r"^selftest: FAIL")
+        # Control of the control: a control that moves no S3 scene is not caught (the dispersive cases are what single-ior breaks).
+        code, out, _ = run(["selftest", "--only", "3", "--control", "lod-zero"])
+        self.assertEqual(code, 0, out)  # lod-zero does not leave the oracle on S3's smooth slabs: S3 stays PASS
+
+    def test_c_a_dispersive_glass_is_refused_without_the_flag_and_rendered_with_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = self.dispersive(tmp / "snap")
+            code, out, err = self.go(folder, tmp / "plain")
+            self.assertEqual(code, 17, out + err)
+            self.assertIn("KHR_materials_dispersion", err)
+            self.assertFalse((tmp / "plain" / "render.pfm").exists())  # refused before anything is written
+            code, out, err = self.go(folder, tmp / "disp", "--dispersion")
+            self.assertEqual(code, 0, out + err)
+            self.assertIs(json.loads((tmp / "disp" / "report.json").read_text())["dispersion"], True)
+            self.assertTrue((tmp / "disp" / "render.pfm").is_file())
+
+    def test_d_single_ior_collapses_red_and_blue_onto_the_green_tap_and_only_inside_the_mask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = self.dispersive(tmp / "snap")
+            self.assertEqual(self.go(folder, tmp / "disp", "--dispersion")[0], 0)
+            code, out, err = self.go(folder, tmp / "single", "--dispersion", "--control", "single-ior")
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual(json.loads((tmp / "single" / "report.json").read_text())["controls"], ["single-ior"])
+            disp, single = read_pfm(tmp / "disp" / "render.pfm"), read_pfm(tmp / "single" / "render.pfm")
+            mask = read_pfm(tmp / "disp" / "mask.pfm")[..., 0] > 0.5
+            self.assertGreater(int(mask.sum()), 1000)
+            for channel, name in ((0, "red"), (2, "blue")):  # the ticket: the three taps land 5-8 px apart, nearly every pixel changes
+                differing = int(np.count_nonzero(disp[..., channel][mask] != single[..., channel][mask]))
+                self.assertGreater(differing, 0.9 * int(mask.sum()), name)
+            self.assertTrue(np.array_equal(disp[..., 1][mask], single[..., 1][mask]))  # green decides: its tap is the same in both
+            self.assertTrue(np.array_equal(disp[~mask], single[~mask]))  # nothing outside the mask moves
+            # Control: the dispersive render does differ from the plain one outside nothing but the mask's red and blue (same mask, same green).
+            plain = self.dispersive(tmp / "zero", 0.0)
+            self.assertEqual(self.go(plain, tmp / "zero-out")[0], 0)
+            zero = read_pfm(tmp / "zero-out" / "render.pfm")
+            self.assertTrue(bool(np.any(disp[..., 0][mask] != zero[..., 0][mask])))
+
+    def test_e_single_ior_equals_the_render_of_the_same_snapshot_without_dispersion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = self.dispersive(tmp / "snap")
+            plain = self.dispersive(tmp / "zero", 0.0)
+            self.assertEqual(self.go(folder, tmp / "single", "--dispersion", "--control", "single-ior")[0], 0)
+            self.assertEqual(self.go(plain, tmp / "zero-out")[0], 0)
+            self.assertEqual((tmp / "single" / "render.pfm").read_bytes(), (tmp / "zero-out" / "render.pfm").read_bytes())
+            # Hard constraint 3: a word-17-0 snapshot renders byte-identically with and without --dispersion.
+            self.assertEqual(self.go(plain, tmp / "zero-flag", "--dispersion")[0], 0)
+            for name in ("render.pfm", "mask.pfm", "roi.pfm", "unrefracted.pfm", "classes.pfm"):
+                self.assertEqual((tmp / "zero-flag" / name).read_bytes(), (tmp / "zero-out" / name).read_bytes(), name)
+            self.assertIs(json.loads((tmp / "zero-flag" / "report.json").read_text())["dispersion"], True)
+            self.assertIs(json.loads((tmp / "zero-out" / "report.json").read_text())["dispersion"], False)
+
+    def test_f_the_control_without_the_flag_is_a_usage_error_for_render_and_liquid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = self.dispersive(tmp / "snap")
+            code, out, err = self.go(folder, tmp / "render-out", "--control", "single-ior")
+            self.assertEqual(code, 2, out + err)
+            self.assertIn("single-ior needs --dispersion", err)
+            liquid = liquid_snapshot(tmp / "water")
+            code, out, err = run(["liquid", str(liquid), "--specular-ms", "on", "--out", str(tmp / "liquid-out"), "--control", "single-ior"])
+            self.assertEqual(code, 2, out + err)
+            self.assertIn("single-ior needs --dispersion", err)
+            # Control: the same control with the flag is accepted by both.
+            self.assertEqual(self.go(folder, tmp / "render-ok", "--dispersion", "--control", "single-ior")[0], 0)
+            self.assertEqual(run(["liquid", str(liquid), "--specular-ms", "on", "--out", str(tmp / "liquid-ok"), "--dispersion",
+                                  "--control", "single-ior"])[0], 0)
+
+    def test_g_the_dispersive_liquid_keeps_the_plain_numbers_and_moves_red_and_blue_on_every_roi_pixel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = liquid_snapshot(tmp / "snap")
+            edit_scene(folder, lambda data: data["material_extensions"]["records"][1].__setitem__(17, fx.bits(20.0)))
+            code, out, err = run(["liquid", str(folder), "--specular-ms", "on", "--out", str(tmp / "plain")])
+            self.assertEqual(code, 17, out + err)
+            self.assertIn("KHR_materials_dispersion", err)
+            code, out, err = run(["liquid", str(folder), "--specular-ms", "on", "--out", str(tmp / "disp"), "--dispersion"])
+            self.assertEqual(code, 0, out + err)
+            printed = LIQUID_LINE.search(out)
+            self.assertIsNotNone(printed, out)  # the unchanged line of 28a1: the green path, mask and ROI
+            self.assertEqual((int(printed.group(1)), int(printed.group(2))), (293466, 288064))
+            self.assertAlmostEqual(float(printed.group(3)), 0.531375, delta=1e-5)
+            self.assertAlmostEqual(float(printed.group(4)), 0.682625, delta=1e-5)
+            self.assertAlmostEqual(float(printed.group(5)), 0.149016, delta=1e-5)
+            report = json.loads((tmp / "disp" / "report.json").read_text())
+            self.assertIs(report["dispersion"], True)
+            self.assertEqual((report["mask_pixels"], report["roi_pixels"]), (293466, 288064))
+            for key, value in (("path_min", 0.531375), ("path_mean", 0.598499), ("path_max", 0.682625), ("exit_margin_min", 0.149016)):
+                self.assertAlmostEqual(report[key], value, delta=1e-5, msg=key)
+            code, out, err = run(["liquid", str(folder), "--specular-ms", "on", "--out", str(tmp / "single"), "--dispersion",
+                                  "--control", "single-ior"])
+            self.assertEqual(code, 0, out + err)
+            roi = read_pfm(tmp / "disp" / "roi.pfm")[..., 0] > 0.5
+            self.assertEqual(int(roi.sum()), 288064)
+            disp, single = read_pfm(tmp / "disp" / "render.pfm"), read_pfm(tmp / "single" / "render.pfm")
+            for channel, name in ((0, "red"), (2, "blue")):  # the probe: every ROI pixel differs in red and in blue
+                self.assertEqual(int(np.count_nonzero(disp[..., channel][roi] != single[..., channel][roi])), 288064, name)
+            self.assertTrue(np.array_equal(disp[..., 1][roi], single[..., 1][roi]))  # green keeps 28a1's path, exit point and weights
+            # The single-ior render is the plain closed form of the same snapshot with word 17 = 0.
+            zero = liquid_snapshot(tmp / "zero")
+            self.assertEqual(run(["liquid", str(zero), "--specular-ms", "on", "--out", str(tmp / "zero-out")])[0], 0)
+            self.assertEqual((tmp / "single" / "render.pfm").read_bytes(), (tmp / "zero-out" / "render.pfm").read_bytes())
+            # Hard constraint 3: the word-17-0 snapshot renders byte-identically with and without the flag.
+            self.assertEqual(run(["liquid", str(zero), "--specular-ms", "on", "--out", str(tmp / "zero-flag"), "--dispersion"])[0], 0)
+            self.assertEqual((tmp / "zero-flag" / "render.pfm").read_bytes(), (tmp / "zero-out" / "render.pfm").read_bytes())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

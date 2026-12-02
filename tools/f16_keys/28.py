@@ -13,7 +13,7 @@ Kinds (evaluated over the captures of the key's folder and of its needs, which s
   ras4-fog-report    report-only: the fogged rig beside the unfogged capture (finite, non-negative, ROI luminance statistics, two 8-bit images).
   ras4-route-report  report-only: the `--transparency off` run (`transparency.effective`, the routed count, the image's finiteness).
 `ras-identity` (`@async`, `@transients`) is registered by tools/f16_keys/26.py and evaluates the keys of this module as well;
-`ras4-liquid-dispersion` (key 11, scene None) belongs to ticket 29.
+`ras4-liquid-dispersion` (key 11) is ticket 29's: tools/f16_keys/29.py registers the kind and activates the key.
 Module level is stdlib only (plan mode runs without numpy); numpy, tools/f16_reference.py, tools/f16_raster_compare.py and
 tools/f16_raster_reference.py are imported inside the evaluators (an ImportError is a RuntimeError naming the command), and any other failure
 after the argument checks is an invalid run (RuntimeError, verdict 3).  No number appears in KEYS; the thresholds come from
@@ -55,7 +55,7 @@ KEYS = {
     "ras-liquid-flat-bed@fog": {"gate": None, "kind": "ras4-fog-report", "owner": "28", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": False, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous", "--debug-lighting", "1"], "folder_extra": ["--volume-oracle", "oracle"]},
     "ras-liquid-flat-bed@transparency-off": {"gate": None, "kind": "ras4-route-report", "owner": "28", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--transparency", "off"]},
     "ras-budget-pane/liquid=1@load-raster": {"gate": None, "kind": "support", "owner": "28", "threshold": None, "controls": [], "scene": "ras-budget-pane/liquid=1", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--resolution", "1920x1080"]},
-    "ras-liquid-flat-bed/dispersion=20": {"gate": None, "kind": "ras4-liquid-dispersion", "owner": "29", "threshold": None, "controls": [], "scene": None, "gated": False},
+    "ras-liquid-flat-bed/dispersion=20": {"gate": None, "kind": "ras4-liquid-dispersion", "owner": "29", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed/dispersion=20", "gated": False, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]},
 }
 # f16-keys end
 

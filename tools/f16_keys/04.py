@@ -96,8 +96,8 @@ KEYS = {
     "pending:RAS-3:27": {"gate": "RAS-3", "kind": "pending", "owner": "27", "threshold": "ras3", "controls": ["attenuation-doubled"], "scene": None, "gated": True},
     "pending:RAS-4:28": {"gate": "RAS-4", "kind": "pending", "owner": "28", "threshold": "ras4", "controls": ["thickness-from-hint"], "scene": None, "gated": True},
     "pending:RAS-5:27b": {"gate": "RAS-5", "kind": "pending", "owner": "27b", "threshold": "ras5", "controls": ["edge-clamp"], "scene": None, "gated": True},
-    "ras-dispersion@model": {"gate": "RAS-6", "kind": "capture", "owner": "29", "threshold": "ras6", "controls": ["single-ior"], "scene": None, "gated": True},
-    "ras-dispersion@overflow": {"gate": "RAS-6", "kind": "capture", "owner": "29", "threshold": "ras6", "controls": ["single-ior"], "scene": None, "gated": True},
+    "ras-dispersion@model": {"gate": "RAS-6", "kind": "ras6-dispersion", "owner": "29", "threshold": "ras6", "controls": ["single-ior"], "scene": None, "gated": True},
+    "ras-dispersion@overflow": {"gate": "RAS-6", "kind": "ras6-dispersion", "owner": "29", "threshold": "ras6", "controls": ["single-ior"], "scene": None, "gated": True},
     "cull-lit/normal-tex=1": {"gate": None, "kind": "cull-lit-stats", "owner": "19", "threshold": "lit1", "controls": [], "scene": None, "gated": False},
     # --- PYR (23) ----------------------------------------------------------------------------------------------------------------
     "pending:PYR-1:23": {"gate": "PYR-1", "kind": "pending", "owner": "23", "threshold": "pyr1", "controls": ["box"], "scene": None, "gated": True},
