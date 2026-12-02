@@ -870,12 +870,12 @@ class PlanPurityAndSteps(TmpCase):
         self.assertIn("# row 24 skipped: separate invocation (zsh tools/f16_battery.sh OUT --row 24)", lines)
         self.assertRegex(lines[-1], r"^planned: \d+ steps in rows [\d, -]+; manual 0; owner-open \d+; markers 0 \(\)$")
 
-    def test_manifest_with_files_is_refused_until_46a2(self):
+    def test_manifest_with_an_unreadable_file_is_refused(self):
         (self.empty_manifest / "x.json").write_text("{}")
         code, _, err = run_main(self.plan_args())
         self.assertEqual(code, 2)
         self.assertIn("manifest files present at", err)
-        self.assertIn("the reader is brief 46a2's", err)
+        self.assertIn("x.json: schema None, expected 'phos.f16-battery-brief.v1'", err)
 
     def test_load_manifest_boundary(self):
         self.assertEqual(fb.load_manifest(self.dir / "absent"), fb.EMPTY_MANIFEST)
