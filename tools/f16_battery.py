@@ -139,6 +139,51 @@ BUSY_RULES = {"f16_check.py": 4, "f16_clip_check.py": 4, "f16_costs.py": 4, "f16
               "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1}
 BUSY_REGEX = re.compile(r"GPU busy|another cooperating Phosphor GPU verification owns the lock")
 
+# --- the manifest layer (brief 46a2 B1-B4): every name and number with its source ---------------------------------------------------------
+SCHEMA_BRIEF = "phos.f16-battery-brief.v1"          # B2: the schema ids of the five file kinds
+SUPPORT_SCHEMAS = {"markers.json": "phos.f16-battery-markers.v1", "rows.json": "phos.f16-battery-rows.v1",
+                   "pending.json": "phos.f16-battery-pending.v1", "owner.json": "phos.f16-battery-owner.v1"}
+ENTRY_CLASSES = ("row", "step", "marker", "manual", "prep", "owner", "merge-time", "superseded", "none")   # B2: classes of a step entry
+GATE_CLASSES = ("gate", "row", "marker", "retired", "superseded")                                             # B2: classes of a gates-map entry
+PHASES = ("pre", "post")                            # B2: `phase`; `pre` only in rows 2-26 (a row-1 pre step would run before 1.1 creates the root, R11)
+MIN_ANCHOR_LENGTH = 12                              # B2: an anchor is at least 12 characters
+MANUAL_DEFAULT_ROW = 26                             # R15: a manual entry without `row` is recorded when row 26 runs
+FIRST_ROW, LAST_ROW = 1, 26                         # B2: `row` of a step, a gate entry or a rows.json invocation
+CLIP_PAUSE_ARGS = ["--rest", "120", "--low", "40", "--high", "60"]   # .scratch/f16/briefs/42b.md:801-803 (before EVERY clip --run, review F13)
+MARKER_BUILD_JOBS = "8"                             # B4 1.8: `cmake --build ... -j 8`
+PROCEDURE_START = re.compile(r"^## Orchestrator procedure")          # B2 "Procedure text rule"
+PROCEDURE_START_PARAGRAPH = "Orchestrator procedure (not yours)"
+PROCEDURE_END = re.compile(r"^## ")
+BRIEF_FENCE = "```json f16-brief"
+TYPE_FIELDS = {  # B2 step types: type -> (required fields, optional fields)
+    "f16-run": (("only", "out", "expect"), ("variant", "family", "signal", "extra", "validate", "timeout")),
+    "compare-files": (("left", "right"), ()),
+    "command": (("argv", "expect_exit"), ("env", "lock", "expect_regex", "reject_regex", "timeout", "disk_gib", "min_free_gib")),
+    "log-check": (("out", "keys"), ("suffix", "require", "forbid")),
+    "report-check": (("out", "keys", "fields"), ("suffix",)),
+    "gate": (("ticket", "gates"), ()),
+    "clip": (("group", "subdir", "timeout", "min_free_gib", "continue_exits"), ("disk_gib",))}
+CLASS_FIELDS = {  # B2: class -> (required, optional) beyond id / anchor / class / why; the typed classes also take the fields of their type
+    "row": (("row",), ()), "step": (("row", "type"), ("phase", "owner")),
+    "marker": (("row", "type", "marker", "required", "cwd"), ("phase", "owner", "debug")),
+    "manual": ((), ("row", "owner")), "prep": (("check",), ("owner",)), "owner": (("owner",), ("row", "phase", "type")),
+    "merge-time": ((), ()), "superseded": (("by",), ()), "none": ((), ())}
+GATE_FIELDS = {  # B2 gates map: class -> (required, optional) beyond class / why
+    "gate": (("row",), ()), "row": (("row",), ()), "marker": (("row", "marker", "required"), ()), "retired": ((), ()), "superseded": (("by",), ())}
+PREP_CHECKS = ("allowlist", "process_set", "script_functions")   # B4 0.3
+ROWS_KEYS = ("18", "19", "22")                       # B2 rows.json: the rows with a partition
+INVOCATION_FIELDS = (("id", "only", "why"), ("variant", "signal", "extra", "validate", "timeout"))   # B2 rows.json invocation
+SELECTORS = ("rest", "capture-rest")
+FILE_ID = re.compile(r"^([0-9A-Za-z]+)\.([A-Za-z0-9_-]+)$")          # B2: `<brief>.<label>` (the label has no dot: executor parts follow it)
+BRIEF_FILE = re.compile(r"^([0-9A-Za-z]+)\.json$")
+MARKER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+OWNER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+GATE_STEP_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+HEX40, HEX64 = re.compile(r"^[0-9a-f]{40}$"), re.compile(r"^[0-9a-f]{64}$")
+MARKER_SOURCE = re.compile(r"^(branch f16-battery/(?P<branch>[A-Za-z0-9_-]+)|first-parent (?P<merge>[0-9a-f]{40})|commit (?P<commit>[0-9a-f]{40}))$")
+PLACEHOLDER_MARKER = ("MB", "MBIN", "MROOT", "MDEBUG")   # 46a A2: the marker placeholders
+CHECK_MANIFEST_SCRATCH = "build/f16-check-manifest"       # B3: the throwaway Context of check-manifest (never created)
+
 
 def _base(path):
     return os.path.basename(str(path))
@@ -199,20 +244,30 @@ class Manifest:
     partition: dict = field(default_factory=dict)         # "18" | "19" | "22" -> [Invocation]
     exclusions: dict = field(default_factory=dict)        # key -> reason (row 18 completeness)
     owner_answers: dict = field(default_factory=dict)     # owner item -> answer (None = open)
-    accepted_changes: dict = field(default_factory=dict)  # scenario -> ticket (row 8)
+    accepted_changes: dict = field(default_factory=dict)  # "8" -> {scenario: ticket} (row 8)
+    # brief 46a2 (R13): appended after the six, each with an empty default (46a's positional order and EMPTY_MANIFEST are unchanged)
+    files: tuple = ()                                     # the loaded file names
+    marker_specs: dict = field(default_factory=dict)      # name -> {"commit", "source", "required": bool, "debug": bool}
+    prep: tuple = ()                                      # the 0.3 Steps
+    coverage: tuple = ()                                  # (brief, file id, class, why) of every entry that makes no step
 
 
 EMPTY_MANIFEST = Manifest()
 
 
 def load_manifest(path):
-    """EMPTY_MANIFEST when `path` is absent or holds no file; this brief has no reader (brief 46a2's)."""
+    """EMPTY_MANIFEST when `path` is absent or holds no file; else the Manifest of every file of the folder (brief 46a2 B2 "In-memory form").
+
+    Checks only what needs no brief text and no registry; any problem raises UsageError naming every one (`check-manifest` lists them too)."""
     target = pathlib.Path(path) if path is not None else None
     if target is None or not target.exists():
         return EMPTY_MANIFEST
-    if target.is_file() or any(p.is_file() for p in target.rglob("*")):
-        raise UsageError(f"manifest files present at {target}: the reader is brief 46a2's")
-    return EMPTY_MANIFEST
+    if target.is_dir() and not any(p.is_file() for p in target.rglob("*")):
+        return EMPTY_MANIFEST
+    data = read_manifest_folder(target)
+    if data.problems:
+        raise UsageError(f"manifest files present at {target} do not load (check-manifest lists every problem): " + "; ".join(data.problems))
+    return build_manifest(data)
 
 
 # --- steps -----------------------------------------------------------------------------------------------------------------------------
@@ -263,7 +318,7 @@ class Invocation:
     signal: str = None
     timeout: int = None
     extras: list = field(default_factory=list)
-    selector: str = None               # F16 ticket 46a2 (red stub): "rest" | "capture-rest" for a rows.json selector invocation
+    selector: str = None               # brief 46a2 (R13): "rest" | "capture-rest" for a rows.json selector invocation (resolved by Battery.partition)
 
 
 def selected_rows(options):
@@ -780,30 +835,1241 @@ def check_partition(registry, invocations):
             taken[name] = inv.step_id
 
 
-# --- the manifest layer (brief 46a2) -----------------------------------------------------------------------------------------------------
-def check_manifest(repo, manifest_dir=None, briefs_dir=None, only=None, registry=None):
-    # F16 ticket 46a2 (red stub)
+# --- the manifest layer (brief 46a2): reader -----------------------------------------------------------------------------------------------
+@dataclass
+class Entry:
+    """One entry of the `steps` list of a brief file, after the structure checks (B2)."""
+    stem: str
+    id: str
+    cls: str
+    anchor: str = ""
+    why: str = ""
+    row: int = None
+    phase: str = "post"
+    type: str = None
+    spec: dict = field(default_factory=dict)   # the type's fields, normalised (outs parsed, defaults applied)
+    marker: str = None
+    required: bool = False
+    cwd: str = None
+    debug: bool = False
+    owner: str = None
+    check: dict = None
+    by: str = None
+
+
+@dataclass
+class BriefDoc:
+    stem: str
+    sha: str = ""
+    gates: dict = field(default_factory=dict)       # gate id -> {"class", "row", "marker", "required", "by", "why"}
+    entries: list = field(default_factory=list)
+    accepted: dict = None
+    resolves: list = field(default_factory=list)
+    step_count: int = 0                             # entries of the file's `steps` list, valid or not
+
+
+@dataclass
+class ManifestData:
+    """What the reader found: structure checked, nothing resolved against brief texts or the registry."""
+    path: pathlib.Path = None
+    files: list = field(default_factory=list)
+    briefs: dict = field(default_factory=dict)      # stem -> BriefDoc
+    markers: dict = None                            # name -> {"commit", "source", "why"}; None while markers.json is absent
+    owner: dict = None                              # id -> {"question", "answer", "rows"}
+    pending: list = None                            # [{"id", "trigger", "what"}]
+    rows: dict = None                               # {"invocations": {"18": [Invocation]}, "exclusions": {}, "automatic": {}}
+    problems: list = field(default_factory=list)    # "<file>: <text>"
+    unchecked: dict = field(default_factory=lambda: {"markers.json": 0, "owner.json": 0, "pending.json": 0})
+    ids: dict = field(default_factory=dict)         # file id -> Entry
+
+    def add(self, name, text):
+        self.problems.append(f"{name}: {text}")
+
+
+def _is_str(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_positive_int(value):
+    return _is_int(value) and value > 0
+
+
+def _is_positive_number(value):
+    return _is_number(value) and value > 0
+
+
+def _is_regex(value):
+    try:
+        re.compile(value)
+    except (re.error, TypeError):
+        return False
+    return True
+
+
+def _str_list(value):
+    return isinstance(value, list) and bool(value) and all(_is_str(item) for item in value)
+
+
+def _relative_path(value):
+    return _is_str(value) and not value.startswith("/") and ".." not in value.split("/")
+
+
+def _check_top(data, name, doc, required, allowed, schema):
+    """The common top-level checks of a manifest file: an object, its schema, known keys, required keys."""
+    if not isinstance(doc, dict):
+        data.add(name, "not a JSON object")
+        return False
+    if doc.get("schema") != schema:
+        data.add(name, f"schema {doc.get('schema')!r}, expected {schema!r}")
+    for key in doc:
+        if key not in allowed:
+            data.add(name, f"unknown key {key!r}")
+    for key in required:
+        if key not in doc:
+            data.add(name, f"missing key {key!r}")
+    return True
+
+
+def _check_item(data, name, label, item, required, optional=()):
+    """An object with exactly the known keys (all `required` present); False when it is not an object."""
+    if not isinstance(item, dict):
+        data.add(name, f"{label}: not an object")
+        return False
+    for key in item:
+        if key not in (*required, *optional):
+            data.add(name, f"{label}: unknown key {key!r}")
+    for key in required:
+        if key not in item:
+            data.add(name, f"{label}: missing key {key!r}")
+    return True
+
+
+def _read_markers(data, doc):
+    name = "markers.json"
+    if not _check_top(data, name, doc, ("schema", "markers"), ("schema", "markers"), SUPPORT_SCHEMAS[name]):
+        return {}
+    out = {}
+    if not isinstance(doc.get("markers"), dict):
+        if "markers" in doc:
+            data.add(name, "markers is not an object")
+        return out
+    for marker, item in doc["markers"].items():
+        label = f"marker {marker!r}"
+        if not MARKER_NAME.match(marker):
+            data.add(name, f"{label}: the name must match [A-Za-z0-9][A-Za-z0-9_-]*")
+        if not _check_item(data, name, label, item, ("commit", "source", "why")):
+            continue
+        if not (isinstance(item.get("commit"), str) and HEX40.match(item["commit"])):
+            data.add(name, f"{label}: commit must be 40 hex digits")
+        found = MARKER_SOURCE.match(item.get("source")) if isinstance(item.get("source"), str) else None
+        if not found:
+            data.add(name, f"{label}: source must be 'branch f16-battery/<name>', 'first-parent <40 hex>' or 'commit <40 hex>'")
+        elif found.group("branch") is not None and found.group("branch") != marker:
+            data.add(name, f"{label}: a branch source is f16-battery/{marker}")
+        if not _is_str(item.get("why")):
+            data.add(name, f"{label}: why must be a non-empty text")
+        out[marker] = {"commit": item.get("commit"), "source": item.get("source"), "why": item.get("why")}
+    return out
+
+
+def _read_owner(data, doc):
+    name = "owner.json"
+    if not _check_top(data, name, doc, ("schema", "items"), ("schema", "items"), SUPPORT_SCHEMAS[name]):
+        return {}
+    out = {}
+    if not isinstance(doc.get("items"), dict):
+        if "items" in doc:
+            data.add(name, "items is not an object")
+        return out
+    for item_id, item in doc["items"].items():
+        label = f"item {item_id!r}"
+        if not OWNER_ID.match(item_id):
+            data.add(name, f"{label}: the id must match [A-Za-z0-9][A-Za-z0-9_.-]*")
+        if not _check_item(data, name, label, item, ("question", "answer", "rows")):
+            continue
+        if not _is_str(item.get("question")):
+            data.add(name, f"{label}: question must be a non-empty text")
+        if item.get("answer") is not None and not _is_str(item.get("answer")):
+            data.add(name, f"{label}: answer must be null or a text")
+        rows = item.get("rows")
+        if not (isinstance(rows, list) and all(_is_int(r) and 0 <= r <= LAST_ROW for r in rows)):
+            data.add(name, f"{label}: rows must be a list of rows 0-26")
+        out[item_id] = {"question": item.get("question"), "answer": item.get("answer"), "rows": rows}
+    return out
+
+
+def _read_pending(data, doc):
+    name = "pending.json"
+    if not _check_top(data, name, doc, ("schema", "pending"), ("schema", "pending"), SUPPORT_SCHEMAS[name]):
+        return []
+    out, seen = [], set()
+    if not isinstance(doc.get("pending"), list):
+        if "pending" in doc:
+            data.add(name, "pending is not a list")
+        return out
+    for index, item in enumerate(doc["pending"]):
+        label = f"pending[{index}]"
+        if not _check_item(data, name, label, item, ("id", "trigger", "what")):
+            continue
+        if not _is_str(item.get("id")):
+            data.add(name, f"{label}: id must be a non-empty text")
+            continue
+        label = f"pending {item['id']!r}"
+        if item["id"] in seen:
+            data.add(name, f"{label}: duplicate id")
+        seen.add(item["id"])
+        if not _is_str(item.get("what")):
+            data.add(name, f"{label}: what must be a non-empty text")
+        trigger = item.get("trigger")
+        if not isinstance(trigger, dict) or set(trigger) not in ({"file", "regex"}, {"merged"}):
+            data.add(name, f"{label}: trigger must be {{file, regex}} or {{merged}}")
+            continue
+        if "merged" in trigger:
+            if not (isinstance(trigger["merged"], str) and re.fullmatch(r"[0-9A-Za-z]+", trigger["merged"])):
+                data.add(name, f"{label}: merged must name a brief id")
+                continue
+        else:
+            if not _relative_path(trigger["file"]):
+                data.add(name, f"{label}: file must be a repository-relative path")
+            if not (_is_str(trigger["regex"]) and _is_regex(trigger["regex"])):
+                data.add(name, f"{label}: regex does not compile")
+        out.append({"id": item["id"], "trigger": dict(trigger), "what": item.get("what")})
+    return out
+
+
+def _read_invocation(data, name, row, index, raw):
+    label = f"row{row}[{index}]"
+    required, optional = INVOCATION_FIELDS
+    if not _check_item(data, name, label, raw, required, optional):
+        return None
+    ok = True
+    if not (isinstance(raw.get("id"), str) and re.fullmatch(rf"{row}\.[0-9]+", raw["id"])):
+        data.add(name, f"{label}: id must be '{row}.<n>'")
+        ok = False
+    else:
+        label = raw["id"]
+    selector = None
+    only = raw.get("only")
+    if only in SELECTORS:
+        selector, only = only, []
+    elif not _str_list(only):
+        data.add(name, f"{label}: only must be a list of keys or a selector ({' | '.join(SELECTORS)})")
+        ok = False
+    if "variant" in raw and raw["variant"] != "overflow":
+        data.add(name, f"{label}: variant must be 'overflow'")
+        ok = False
+    if "signal" in raw and raw["signal"] not in f16_check.SIGNALS:
+        data.add(name, f"{label}: unknown signal {raw['signal']!r}")
+        ok = False
+    if "extra" in raw and not (isinstance(raw["extra"], list) and all(_is_str(t) for t in raw["extra"])):
+        data.add(name, f"{label}: extra must be a list of option tokens")
+        ok = False
+    if "validate" in raw and (not isinstance(raw["validate"], bool) or (row == "22" and raw["validate"] is not True)):
+        data.add(name, f"{label}: validate must be a bool (true in row 22)")
+        ok = False
+    if "timeout" in raw and not _is_positive_int(raw["timeout"]):
+        data.add(name, f"{label}: timeout must be a positive integer")
+        ok = False
+    if not _is_str(raw.get("why")):
+        data.add(name, f"{label}: why must be a non-empty text")
+        ok = False
+    if not ok:
+        return None
+    return Invocation(step_id=raw["id"], only=list(only), variant=raw.get("variant"), family="apple9" if row == "19" else None,
+                      validate=row == "22" or bool(raw.get("validate")), signal=raw.get("signal"), timeout=raw.get("timeout"),
+                      extras=list(raw.get("extra", [])), selector=selector)
+
+
+def _read_rows(data, doc):
+    name = "rows.json"
+    allowed = ("schema", *(f"row{r}" for r in ROWS_KEYS), "exclusions", "automatic")
+    out = {"invocations": {}, "exclusions": {}, "automatic": {}}
+    if not _check_top(data, name, doc, ("schema",), allowed, SUPPORT_SCHEMAS[name]):
+        return out
+    seen = set()
+    for row in ROWS_KEYS:
+        items = doc.get(f"row{row}")
+        if items is None:
+            continue
+        if not isinstance(items, list):
+            data.add(name, f"row{row} is not a list")
+            continue
+        invocations = [_read_invocation(data, name, row, index, raw) for index, raw in enumerate(items)]
+        for inv in invocations:
+            if inv is not None and inv.step_id in seen:
+                data.add(name, f"{inv.step_id}: duplicate invocation id")
+            if inv is not None:
+                seen.add(inv.step_id)
+        if sum(1 for inv in invocations if inv is not None and inv.selector) > 1:
+            data.add(name, f"row{row}: more than one selector invocation (at most one of {' / '.join(SELECTORS)} per row)")
+        out["invocations"][row] = [inv for inv in invocations if inv is not None]
+    for kind in ("exclusions", "automatic"):
+        block = doc.get(kind)
+        if block is None:
+            continue
+        if not isinstance(block, dict):
+            data.add(name, f"{kind} is not an object")
+            continue
+        for row, keys in block.items():
+            if row not in ROWS_KEYS:
+                data.add(name, f"{kind}: unknown row {row!r} (rows 18, 19, 22)")
+            elif not (isinstance(keys, dict) and all(_is_str(why) for why in keys.values())):
+                data.add(name, f"{kind}[{row}]: must map key names to a non-empty why")
+            else:
+                out[kind][row] = dict(keys)
+    return out
+
+
+def _parse_out(value, field_name, fail):
+    """`row18` | `step:<file id>` | `marker:<name>:<file id>` -> {"kind", "ref", "marker"} (None when malformed)."""
+    if value == "row18":
+        return {"kind": "row18"}
+    if isinstance(value, str) and value.startswith("step:") and FILE_ID.match(value[5:]):
+        return {"kind": "step", "ref": value[5:]}
+    if isinstance(value, str) and value.startswith("marker:"):
+        marker, _, ref = value[7:].partition(":")
+        if MARKER_NAME.match(marker) and FILE_ID.match(ref):
+            return {"kind": "marker", "marker": marker, "ref": ref}
+    fail(f"{field_name} {value!r} is not row18, step:<file id> or marker:<name>:<file id>")
     return None
 
 
-def procedure_text(path):
-    # F16 ticket 46a2 (red stub)
-    return None
+def _parse_side(side, raw, fail):
+    if not isinstance(raw, dict):
+        fail(f"{side} is not an object")
+        return None
+    bad = False
+    for key in raw:
+        if key not in ("out", "key", "suffix", "files"):
+            fail(f"{side}: unknown key {key!r}")
+            bad = True
+    out = _parse_out(raw.get("out"), f"{side}.out", fail)
+    if not _is_str(raw.get("key")):
+        fail(f"{side}: key must be a key name")
+        bad = True
+    if "suffix" in raw and not isinstance(raw["suffix"], str):
+        fail(f"{side}: suffix must be a text")
+        bad = True
+    files = raw.get("files")
+    if not (isinstance(files, list) and files and all(_relative_path(f) for f in files)):
+        fail(f"{side}: files must be a non-empty list of relative paths")
+        bad = True
+    if bad or out is None:
+        return None
+    return {"out": out, "key": raw["key"], "suffix": raw.get("suffix", ""), "files": list(files)}
 
 
-def merged_briefs(briefs_dir):
-    # F16 ticket 46a2 (red stub)
+def _shell_command(argv):
+    words = argv[1:] if argv and argv[0] == "{LOCK}" else argv
+    return len(words) >= 2 and _base(words[0]) in ("zsh", "bash") and words[1] == "-c"
+
+
+def _regex_values(raw, key, fail):
+    value = raw.get(key)
+    items = [value] if isinstance(value, str) else value
+    if not (isinstance(items, list) and items and all(_is_str(i) and _is_regex(i) for i in items)):
+        fail(f"{key} must be a regex or a list of regexes")
+        return None
+    return value
+
+
+def _parse_type(etype, raw, fail):
+    """The normalised fields of a step type (B2 "Step types"); problems go to `fail`."""
+    spec = {}
+    if etype == "f16-run":
+        if not _str_list(raw.get("only")):
+            fail("only must be a non-empty list of keys")
+        else:
+            spec["only"] = list(raw["only"])
+        for key, allowed in (("out", ("row18", "own")), ("expect", ("green", "red")), ("variant", ("overflow",)), ("family", ("apple9",)),
+                             ("signal", f16_check.SIGNALS)):
+            if key in raw and raw[key] not in allowed:
+                fail(f"{key} {raw[key]!r} is not one of {', '.join(allowed) if len(allowed) < 4 else 'the runner signals'}")
+            elif key in raw:
+                spec[key] = raw[key]
+        if "extra" in raw and not (isinstance(raw["extra"], list) and all(_is_str(t) for t in raw["extra"])):
+            fail("extra must be a list of option tokens")
+        elif "extra" in raw:
+            spec["extra"] = list(raw["extra"])
+        if "validate" in raw and not isinstance(raw["validate"], bool):
+            fail("validate must be a bool")
+        elif "validate" in raw:
+            spec["validate"] = raw["validate"]
+        if "timeout" in raw and not _is_positive_int(raw["timeout"]):
+            fail("timeout must be a positive integer")
+        elif "timeout" in raw:
+            spec["timeout"] = raw["timeout"]
+    elif etype == "compare-files":
+        left, right = _parse_side("left", raw.get("left"), fail), _parse_side("right", raw.get("right"), fail)
+        if left and right and len(left["files"]) != len(right["files"]):
+            fail("left.files and right.files must pair up (same length)")
+        elif left and right:
+            spec.update(left=left, right=right)
+    elif etype == "command":
+        argv = raw.get("argv")
+        if not _str_list(argv):
+            fail("argv must be a non-empty list of words")
+        else:
+            spec["argv"] = list(argv)
+            if _shell_command(argv) and "lock" not in raw:
+                fail("a zsh -c / bash -c command needs `lock` (none | self | gpu_lock): its lock class cannot be derived")
+            if not _shell_command(argv) and "lock" in raw:
+                fail("`lock` is only for zsh -c / bash -c commands (the driver reads it nowhere else)")
+        if "lock" in raw and raw["lock"] not in DECLARABLE_LOCKS:
+            fail(f"lock {raw['lock']!r} is not one of {', '.join(DECLARABLE_LOCKS)}")
+        elif "lock" in raw:
+            spec["lock"] = raw["lock"]
+        codes = raw.get("expect_exit")
+        codes = [codes] if _is_int(codes) else codes
+        if not (isinstance(codes, list) and codes and all(_is_int(c) for c in codes)):
+            fail("expect_exit must be an int or a non-empty list of ints")
+        else:
+            spec["expect_exit"] = tuple(codes)
+        if "env" in raw and not (isinstance(raw["env"], dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in raw["env"].items())):
+            fail("env must map names to texts")
+        elif "env" in raw:
+            spec["env"] = dict(raw["env"])
+        for key in ("expect_regex", "reject_regex"):
+            if key in raw and (value := _regex_values(raw, key, fail)) is not None:
+                spec[key] = value
+        if "timeout" in raw and not _is_positive_int(raw["timeout"]):
+            fail("timeout must be a positive integer")
+        elif "timeout" in raw:
+            spec["timeout"] = raw["timeout"]
+        for key in ("disk_gib", "min_free_gib"):
+            if key in raw and not _is_positive_number(raw[key]):
+                fail(f"{key} must be a positive number")
+            elif key in raw:
+                spec[key] = raw[key]
+    elif etype in ("log-check", "report-check"):
+        out = _parse_out(raw.get("out"), "out", fail)
+        if out is not None:
+            spec["out"] = out
+        if not _str_list(raw.get("keys")):
+            fail("keys must be a non-empty list of keys")
+        else:
+            spec["keys"] = list(raw["keys"])
+        if "suffix" in raw and not isinstance(raw["suffix"], str):
+            fail("suffix must be a text")
+        spec["suffix"] = raw.get("suffix", "") if isinstance(raw.get("suffix", ""), str) else ""
+        if etype == "log-check":
+            for key in ("require", "forbid"):
+                if key in raw and not (isinstance(raw[key], list) and all(_is_str(r) and _is_regex(r) for r in raw[key])):
+                    fail(f"{key} must be a list of regexes")
+                spec[key] = list(raw[key]) if isinstance(raw.get(key), list) else []
+            if not spec["require"] and not spec["forbid"]:
+                fail("a log-check needs require and/or forbid")
+        else:
+            fields = raw.get("fields")
+            if not (isinstance(fields, dict) and fields and all(_is_str(k) for k in fields)):
+                fail("fields must map dotted report paths to values")
+            else:
+                spec["fields"] = dict(fields)
+    elif etype == "gate":
+        if not (isinstance(raw.get("ticket"), str) and f16_brief.TICKET.match(raw["ticket"])):
+            fail("ticket must be a ticket id")
+        else:
+            spec["ticket"] = raw["ticket"]
+        if not (_str_list(raw.get("gates")) and len(set(raw["gates"])) == len(raw["gates"])):
+            fail("gates must be a non-empty list of distinct gate ids")
+        else:
+            spec["gates"] = list(raw["gates"])
+    elif etype == "clip":
+        for key in ("group", "subdir"):
+            if not (_is_str(raw.get(key)) and (key == "group" or MARKER_NAME.match(raw[key]))):
+                fail(f"{key} must be a name" + (" (letters, digits, - and _)" if key == "subdir" else ""))
+            else:
+                spec[key] = raw[key]
+        if not _is_positive_int(raw.get("timeout")):
+            fail("timeout must be a positive integer")
+        else:
+            spec["timeout"] = raw["timeout"]
+        for key in ("min_free_gib", "disk_gib"):
+            if key in raw and not _is_positive_number(raw[key]):
+                fail(f"{key} must be a positive number")
+            elif key in raw:
+                spec[key] = raw[key]
+        codes = raw.get("continue_exits")
+        if not (isinstance(codes, list) and codes and all(_is_int(c) for c in codes)):
+            fail("continue_exits must be a non-empty list of ints")
+        else:
+            spec["continue_exits"] = tuple(codes)
+    return spec
+
+
+def _parse_check(raw, fail):
+    if not (isinstance(raw, dict) and len(raw) == 1 and next(iter(raw)) in PREP_CHECKS):
+        fail(f"check must have exactly one of {', '.join(PREP_CHECKS)}")
+        return None
+    key, value = next(iter(raw.items()))
+    if key == "script_functions":
+        if not _str_list(value):
+            fail("script_functions must be a non-empty list of function names")
+            return None
+    elif not _is_str(value):
+        fail(f"{key} must be a non-empty text")
+        return None
+    return {key: value if key != "script_functions" else list(value)}
+
+
+def _parse_entry(data, name, stem, index, raw):
+    """One step entry; None when it has any problem (every problem is recorded)."""
+    label = raw["id"] if isinstance(raw, dict) and _is_str(raw.get("id")) else f"steps[{index}]"
+    before = len(data.problems)
+
+    def fail(text):
+        data.add(name, f"{label}: {text}")
+
+    if not isinstance(raw, dict):
+        fail("not an object")
+        return None
+    cls = raw.get("class")
+    if cls not in ENTRY_CLASSES:
+        fail(f"unknown class {cls!r}")
+        return None
+    required, optional = CLASS_FIELDS[cls]
+    etype = raw.get("type")
+    if etype is not None and etype not in TYPE_FIELDS:
+        fail(f"unknown type {etype!r}")
+        return None
+    type_required, type_optional = TYPE_FIELDS[etype] if etype is not None else ((), ())
+    allowed = {"id", "anchor", "class", "why", *required, *optional, *type_required, *type_optional}
+    for key in raw:
+        if key not in allowed:
+            fail(f"unknown key {key!r}")
+    for key in ("id", "anchor", "why", *required, *type_required):
+        if key not in raw:
+            fail(f"missing key {key!r}")
+    found = FILE_ID.match(raw["id"]) if isinstance(raw.get("id"), str) else None
+    if not found or found.group(1) != stem:
+        fail(f"id {raw.get('id')!r} is not '{stem}.<label>' (letters, digits, - and _ in the label)")
+    if "anchor" in raw and not _is_str(raw["anchor"]):
+        fail("anchor must be a non-empty text")
+    if "why" in raw and (not _is_str(raw["why"]) or "\n" in raw["why"] or "\r" in raw["why"]):
+        fail("why must be a non-empty single line")
+    row = raw.get("row")
+    if "row" in raw and not (_is_int(row) and FIRST_ROW <= row <= LAST_ROW):
+        fail(f"row {row!r} is not a row 1-26")
+    phase = raw.get("phase", "post")
+    if phase not in PHASES:
+        fail(f"unknown phase {phase!r}")
+    elif phase == "pre" and row == 1:
+        fail("phase pre is not allowed in row 1 (the root does not exist before 1.1)")
+    if cls == "owner" and etype is not None and "row" not in raw:
+        fail("an owner entry with a type needs a row")
+    if cls == "marker" and etype == "clip":
+        fail("a clip is never a marker step")
+    if "owner" in raw and not (isinstance(raw["owner"], str) and OWNER_ID.match(raw["owner"])):
+        fail("owner must be an owner item id")
+    if "marker" in raw and not (isinstance(raw["marker"], str) and MARKER_NAME.match(raw["marker"])):
+        fail("marker must be a marker name")
+    if "required" in raw and not isinstance(raw["required"], bool):
+        fail("required must be a bool")
+    if "cwd" in raw and raw["cwd"] not in ("root", "marker"):
+        fail("cwd must be 'root' or 'marker'")
+    if "debug" in raw and not isinstance(raw["debug"], bool):
+        fail("debug must be a bool")
+    if "by" in raw and not _is_str(raw["by"]):
+        fail("by must be a non-empty text")
+    check = _parse_check(raw["check"], fail) if cls == "prep" and "check" in raw else None
+    spec = _parse_type(etype, raw, fail) if etype is not None else {}
+    if cls == "marker" and etype == "f16-run" and raw.get("out") != "own":
+        fail("a marker f16-run uses out 'own' only")
+    if len(data.problems) != before:
+        return None
+    return Entry(stem=stem, id=raw["id"], cls=cls, anchor=raw["anchor"], why=raw["why"], row=raw.get("row"), phase=phase, type=etype, spec=spec,
+                 marker=raw.get("marker"), required=raw.get("required", False), cwd=raw.get("cwd"), debug=raw.get("debug", False), owner=raw.get("owner"),
+                 check=check, by=raw.get("by"))
+
+
+def _read_gates(data, name, raw):
+    out = {}
+    if not isinstance(raw, dict):
+        if raw is not None:
+            data.add(name, "gates is not an object")
+        return out
+    for gid, item in raw.items():
+        label = f"gates[{gid!r}]"
+        if not isinstance(item, dict) or item.get("class") not in GATE_CLASSES:
+            data.add(name, f"{label}: unknown class {item.get('class') if isinstance(item, dict) else item!r}")
+            continue
+        required, optional = GATE_FIELDS[item["class"]]
+        before = len(data.problems)
+        _check_item(data, name, label, item, ("class", "why", *required), optional)
+        if "row" in item and not (_is_int(item["row"]) and FIRST_ROW <= item["row"] <= LAST_ROW):
+            data.add(name, f"{label}: row {item['row']!r} is not a row 1-26")
+        if "marker" in item and not (isinstance(item["marker"], str) and MARKER_NAME.match(item["marker"])):
+            data.add(name, f"{label}: marker must be a marker name")
+        if "required" in item and not isinstance(item["required"], bool):
+            data.add(name, f"{label}: required must be a bool")
+        if "by" in item and not _is_str(item["by"]):
+            data.add(name, f"{label}: by must be a non-empty text")
+        if not _is_str(item.get("why")) or "\n" in str(item.get("why")):
+            data.add(name, f"{label}: why must be a non-empty single line")
+        if item["class"] in ("gate", "marker") and not GATE_STEP_ID.match(gid):
+            data.add(name, f"{label}: a gate that makes a step needs an id of letters, digits, - and _")
+        if len(data.problems) == before:
+            out[gid] = dict(item)
+    return out
+
+
+def _read_brief(data, name, stem, doc):
+    allowed = ("schema", "brief", "procedure_sha256", "gates", "steps", "accepted_changes", "resolves")
+    if not _check_top(data, name, doc, ("schema", "brief", "procedure_sha256", "gates", "steps"), allowed, SCHEMA_BRIEF):
+        return None
+    brief = BriefDoc(stem=stem)
+    if "brief" in doc and doc["brief"] != stem:
+        data.add(name, f"brief {doc['brief']!r} is not the file stem {stem!r}")
+    if "procedure_sha256" in doc:
+        if not (isinstance(doc["procedure_sha256"], str) and HEX64.match(doc["procedure_sha256"])):
+            data.add(name, "procedure_sha256 must be 64 hex digits")
+        else:
+            brief.sha = doc["procedure_sha256"]
+    brief.gates = _read_gates(data, name, doc.get("gates"))
+    steps = doc.get("steps")
+    if "steps" in doc and not isinstance(steps, list):
+        data.add(name, "steps is not a list")
+        steps = []
+    for index, raw in enumerate(steps or []):
+        entry = _parse_entry(data, name, stem, index, raw)
+        if entry is not None:
+            brief.entries.append(entry)
+    brief.step_count = len(steps or [])
+    accepted = doc.get("accepted_changes")
+    if accepted is not None:
+        if not _check_item(data, name, "accepted_changes", accepted, ("row", "scenarios", "ticket", "why")):
+            pass
+        elif accepted.get("row") != 8 or not _str_list(accepted.get("scenarios")) or not _is_str(accepted.get("ticket")) or not _is_str(accepted.get("why")):
+            data.add(name, "accepted_changes must be {row: 8, scenarios: [...], ticket: text, why: text}")
+        else:
+            brief.accepted = dict(accepted)
+    resolves = doc.get("resolves")
+    if resolves is not None:
+        if not _str_list(resolves):
+            data.add(name, "resolves must be a list of pending ids")
+        else:
+            brief.resolves = list(resolves)
+    return brief
+
+
+def _reference(data, name, label, kind, item, known, absent_file, lenient):
+    """A reference to a marker, an owner item or a pending id: counted when its support file is absent in per-brief mode."""
+    if known is None:
+        if lenient:
+            data.unchecked[absent_file] += 1
+        else:
+            data.add(name, f"{label}: {kind} {item!r} is used but {absent_file} is absent")
+    elif item not in known:
+        data.add(name, f"{label}: unknown {kind} {item!r}" if kind != "pending id" else f"{label}: resolves unknown pending id {item!r}")
+
+
+def _outs(entry):
+    spec = entry.spec
+    if entry.type == "compare-files":
+        return [("left.out", spec["left"]["out"]), ("right.out", spec["right"]["out"])]
+    if entry.type in ("log-check", "report-check"):
+        return [("out", spec["out"])]
     return []
 
 
+def _resolve_out(data, name, label, field_name, out, lenient):
+    if out["kind"] == "row18":
+        return
+    target = data.ids.get(out["ref"])
+    if target is None:
+        if lenient and out["ref"].split(".")[0] not in data.briefs:
+            out["id"] = None   # the referenced brief's file is not read in per-brief mode: nothing to check
+            return
+        data.add(name, f"{label}: {field_name}: unknown file id {out['ref']!r}")
+    elif target.cls not in ("step", "marker", "owner") or target.type is None:
+        data.add(name, f"{label}: {field_name}: {out['ref']} is not a step that runs")
+    elif out["kind"] == "marker" and not (target.cls == "marker" and target.marker == out["marker"]):
+        data.add(name, f"{label}: {field_name}: {out['ref']} is not a marker step of marker {out['marker']}")
+    else:
+        out["id"] = f"{target.row}.{target.id}"
+
+
+def _cross_check(data, lenient):
+    pending_ids = None if data.pending is None else {p["id"] for p in data.pending}
+    owner_ids = None if data.owner is None else set(data.owner)
+    marker_names = None if data.markers is None else set(data.markers)
+    for stem in sorted(data.briefs):
+        for entry in data.briefs[stem].entries:
+            if entry.id in data.ids:
+                data.add(f"{stem}.json", f"{entry.id}: duplicate step id (also in {data.ids[entry.id].stem}.json)")
+            else:
+                data.ids[entry.id] = entry
+    for stem in sorted(data.briefs):
+        name, doc = f"{stem}.json", data.briefs[stem]
+        for entry in doc.entries:
+            if entry.marker:
+                _reference(data, name, entry.id, "marker", entry.marker, marker_names, "markers.json", lenient)
+            if entry.owner:
+                _reference(data, name, entry.id, "owner id", entry.owner, owner_ids, "owner.json", lenient)
+            for field_name, out in _outs(entry):
+                _resolve_out(data, name, entry.id, field_name, out, lenient)
+        for gid, item in doc.gates.items():
+            if item.get("marker"):
+                _reference(data, name, f"gates[{gid!r}]", "marker", item["marker"], marker_names, "markers.json", lenient)
+        for pid in doc.resolves:
+            _reference(data, name, "resolves", "pending id", pid, pending_ids, "pending.json", lenient)
+
+
+def read_manifest_folder(path, only=None):
+    """Read and structure-check every file of a manifest folder (`only` = the brief ids to read in per-brief mode, whose references to
+    an absent support file are counted instead of reported)."""
+    data = ManifestData(path=pathlib.Path(path))
+    lenient = only is not None
+    if not data.path.is_dir():
+        if data.path.exists():
+            data.add(data.path.name, "not a directory")
+        return data
+    support, briefs = [], []
+    for name in sorted(os.listdir(data.path)):
+        found = BRIEF_FILE.match(name)
+        if (data.path / name).is_dir():
+            if not lenient:
+                data.add(name, "unexpected folder in the manifest folder")
+        elif name in SUPPORT_SCHEMAS:
+            support.append(name)
+        elif found:
+            if not lenient or found.group(1) in only:
+                briefs.append(name)
+        elif not lenient:
+            data.add(name, "unknown file name (a manifest folder holds <brief>.json, markers.json, rows.json, pending.json and owner.json)")
+    docs = {}
+    for name in [*support, *briefs]:
+        try:
+            docs[name] = json.loads((data.path / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            data.add(name, f"not readable JSON ({error})")
+    data.files = sorted(docs)
+    if "markers.json" in docs:
+        data.markers = _read_markers(data, docs["markers.json"])
+    if "owner.json" in docs:
+        data.owner = _read_owner(data, docs["owner.json"])
+    if "pending.json" in docs:
+        data.pending = _read_pending(data, docs["pending.json"])
+    if "rows.json" in docs:
+        data.rows = _read_rows(data, docs["rows.json"])
+    for name in briefs:
+        if name in docs:
+            stem = BRIEF_FILE.match(name).group(1)
+            brief = _read_brief(data, name, stem, docs[name])
+            if brief is not None:
+                data.briefs[stem] = brief
+    _cross_check(data, lenient)
+    return data
+
+
+# --- the manifest layer: procedure text, merged briefs, pending triggers, Steps ----------------------------------------------------------
+def procedure_text(path):
+    """B2 "Procedure text rule": from the first `## Orchestrator procedure` line (else the first line that starts with `Orchestrator procedure
+    (not yours)`) up to the next `## ` line or the f16-brief fence, every line right-stripped, joined with a newline; empty without a start line."""
+    lines = pathlib.Path(path).read_text(encoding="utf-8").splitlines()
+    start = next((i for i, line in enumerate(lines) if PROCEDURE_START.match(line)), None)
+    if start is None:
+        start = next((i for i, line in enumerate(lines) if line.startswith(PROCEDURE_START_PARAGRAPH)), None)
+    if start is None:
+        return ""
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        if PROCEDURE_END.match(lines[index]) or lines[index].startswith(BRIEF_FENCE):
+            end = index
+            break
+    return "\n".join(line.rstrip() for line in lines[start:end])
+
+
+def _procedure_sha256(path):
+    return hashlib.sha256(procedure_text(path).encode("utf-8")).hexdigest()
+
+
+def merged_briefs(briefs_dir):
+    """The merged briefs, sorted: `<id>.md` and `<id>-report.md` both exist and the id does not start with 46 (ticket 46 is the battery itself, R3)."""
+    folder = pathlib.Path(briefs_dir)
+    found = []
+    for report in folder.glob("*-report.md"):
+        brief = report.name[:-len("-report.md")]
+        if brief and not brief.startswith("46") and (folder / f"{brief}.md").is_file():
+            found.append(brief)
+    return sorted(found)
+
+
+def _fired(repo, pending, briefs_dir):
+    """{pending id: the file or brief that fired it}: a `file` trigger fires when the file exists and the regex matches (re.M), a `merged` one when the brief is merged."""
+    merged = set(merged_briefs(briefs_dir))
+    fired = {}
+    for item in pending:
+        trigger = item["trigger"]
+        if "merged" in trigger:
+            if trigger["merged"] in merged:
+                fired[item["id"]] = trigger["merged"]
+        else:
+            target = pathlib.Path(repo) / trigger["file"]
+            if target.is_file() and re.search(trigger["regex"], target.read_text(errors="replace"), re.M):
+                fired[item["id"]] = trigger["file"]
+    return fired
+
+
 def fired_pending(repo, pending_doc, briefs_dir=None):
-    # F16 ticket 46a2 (red stub)
-    return {}
+    """The ids of a pending.json document whose trigger fires (B2 `pending.json`)."""
+    briefs_dir = pathlib.Path(briefs_dir) if briefs_dir is not None else pathlib.Path(repo) / ".scratch" / "f16" / "briefs"
+    return set(_fired(repo, pending_doc.get("pending", []), briefs_dir))
 
 
 def manifest_folder(command, repo, out):
-    # F16 ticket 46a2 (red stub)
+    """B4 (R9): `plan` reads `<repo>/tools/f16_battery`; `run` the battery root's copy once `{O}/root` exists, else the phase copy (row 0 runs before 1.1 creates the root)."""
+    repo, out = pathlib.Path(repo), pathlib.Path(out)
+    if command == "run" and (out / "root").exists():
+        return out / "root" / "tools" / "f16_battery"
+    return repo / "tools" / "f16_battery"
+
+
+def _entry_common(entry):
+    return {"marker": entry.marker, "owner": entry.owner, "source": f"{entry.stem}.json:{entry.id}"}
+
+
+def entry_step(entry):
+    """The Step of a manual or typed entry, with the executor id `<row>.<file id>` (R10).  A validate f16-run and a clip are `composite`
+    Steps that Battery.hook expands (they need the registry or the state of the attempts)."""
+    name = f"{entry.stem}: {entry.why}"
+    common = _entry_common(entry)
+    if entry.cls == "manual":
+        row = entry.row if entry.row is not None else MANUAL_DEFAULT_ROW
+        return Step(id=f"{row}.{entry.id}", row=row, name=name, kind="manual", owner=entry.owner, source=common["source"])
+    eid, etype, spec = f"{entry.row}.{entry.id}", entry.type, entry.spec
+    cwd = "{MROOT}" if entry.cwd == "marker" else "{ROOT}"
+    flags = {"debug": entry.debug} if entry.marker else {}
+    if etype == "f16-run":
+        inv = Invocation(step_id=eid, only=list(spec["only"]), variant=spec.get("variant"), family=spec.get("family"), validate=bool(spec.get("validate")),
+                         signal=spec.get("signal"), timeout=spec.get("timeout"), extras=list(spec.get("extra", [])))
+        token = "{CHECK}" if spec["out"] == "row18" else "{STEP}"
+        binary = "{MBIN}" if entry.marker else "{BIN}"
+        timeout = TIMEOUT_ROW18 if spec["out"] == "row18" else DEFAULT_TIMEOUT
+        args = dict(flags, type="f16-run", inv=inv, out=spec["out"], out_token=token, expect=spec["expect"], binary=binary)
+        if inv.validate:
+            return Step(id=eid, row=entry.row, name=name, kind="composite", args=dict(args, composite="f16-run"), timeout=timeout, cwd=cwd, **common)
+        return command_step(eid, name, _check_step(None, inv, entry.row, token, spec["expect"], binary), timeout=timeout, cwd=cwd, args=args, **common)
+    if etype == "command":
+        return command_step(eid, name, spec["argv"], env=dict(spec.get("env", {})), cwd=cwd, expect_exit=spec["expect_exit"], expect_regex=spec.get("expect_regex"),
+                            reject_regex=spec.get("reject_regex"), timeout=spec.get("timeout", DEFAULT_TIMEOUT), disk_gib=spec.get("disk_gib"),
+                            min_free_gib=spec.get("min_free_gib"), declared_lock=spec.get("lock"), args=dict(flags, type="command"), **common)
+    if etype == "gate":
+        argv = ["python3", "-I", "{ROOT}/tools/f16_gates.py", "--ticket", spec["ticket"]]
+        for gid in spec["gates"]:
+            argv += ["--only", gid]
+        argv += ["--repo", "{MROOT}" if entry.marker else "{ROOT}", "--out", "{STEP}/gates"]
+        return command_step(eid, name, argv, cwd=cwd, args=dict(flags, type="gate"), **common)
+    if etype == "clip":
+        return Step(id=eid, row=entry.row, name=name, kind="composite", args=dict(spec, composite="clip", type="clip"), timeout=TIMEOUT_ROW18, cwd=cwd, **common)
+    uses_check = any(out["kind"] == "row18" for _, out in _outs(entry))
+    return builtin_step(eid, name, etype, args={**flags, **spec, "type": etype, "uses_check": uses_check}, **common)
+
+
+def gate_map_step(stem, gid, item):
+    """The step of a gates-map entry of class gate / marker: one gate of the brief through tools/f16_gates.py in its row (post phase)."""
+    marker = item.get("marker")
+    argv = ["python3", "-I", "{ROOT}/tools/f16_gates.py", "--ticket", stem, "--only", gid, "--repo", "{MROOT}" if marker else "{ROOT}", "--out", "{STEP}/gates"]
+    return command_step(f"{item['row']}.{stem}.{gid}", f"{stem}: gate {gid}", argv, cwd="{MROOT}" if marker else "{ROOT}", marker=marker,
+                        source=f"{stem}.json:gates/{gid}", args={"type": "gate"})
+
+
+def prep_step(entry):
+    return builtin_step(f"0.3.{entry.id}", f"{entry.stem}: {entry.why}", "prep", args={"type": "prep", "check": entry.check}, owner=entry.owner,
+                        source=f"{entry.stem}.json:{entry.id}")
+
+
+def build_manifest(data):
+    """The in-memory Manifest of a folder that read without problems (B2 "In-memory form")."""
+    steps, prep, coverage, accepted = {}, [], [], {}
+    flags = {name: {"required": False, "debug": False} for name in (data.markers or {})}
+    for stem in sorted(data.briefs):
+        doc = data.briefs[stem]
+        for entry in doc.entries:
+            if entry.cls == "prep":
+                prep.append(prep_step(entry))
+            elif entry.cls in ("row", "none", "merge-time", "superseded") or (entry.cls == "owner" and entry.type is None):
+                coverage.append((stem, entry.id, entry.cls, entry.why))
+            else:
+                step = entry_step(entry)
+                steps.setdefault((step.row, entry.phase), []).append(step)
+            if entry.cls == "marker" and entry.marker in flags:
+                flags[entry.marker]["required"] |= entry.required
+                flags[entry.marker]["debug"] |= entry.debug
+        for gid, item in doc.gates.items():
+            if item["class"] in ("gate", "marker"):
+                steps.setdefault((item["row"], "post"), []).append(gate_map_step(stem, gid, item))
+                if item["class"] == "marker" and item["marker"] in flags:
+                    flags[item["marker"]]["required"] |= item["required"]
+            else:
+                coverage.append((stem, gid, item["class"], item["why"]))
+        if doc.accepted:
+            accepted.update({scenario: doc.accepted["ticket"] for scenario in doc.accepted["scenarios"]})
+    rows = data.rows or {"invocations": {}, "exclusions": {}, "automatic": {}}
+    markers = data.markers or {}
+    specs = {name: {"commit": m["commit"], "source": m["source"], "required": flags[name]["required"], "debug": flags[name]["debug"]}
+             for name, m in markers.items()}
+    return Manifest(steps=steps, markers=tuple(markers), partition={row: list(invs) for row, invs in rows["invocations"].items() if invs},
+                    exclusions={row: dict(keys) for row, keys in rows["exclusions"].items()},
+                    owner_answers={item: values["answer"] for item, values in (data.owner or {}).items()}, accepted_changes={"8": accepted} if accepted else {},
+                    files=tuple(data.files), marker_specs=specs, prep=tuple(prep), coverage=tuple(coverage))
+
+
+# --- the manifest layer: partitions and the composite steps ---------------------------------------------------------------------------
+def _capture_eligible(spec, name):
+    """The filters `capture_rest` applies after `rest` (A6a): a capture, not a script / self-check / ctest key, no clip, no @apple9."""
+    return f16_check.has_capture(spec) and spec["kind"] not in ("script", "self-check", "ctest") and "clip" not in spec["kind"] and "@apple9" not in name
+
+
+def automatic_keys(registry):
+    """B2 `automatic`: per row exactly the keys 46a's selectors drop by rule that the row would otherwise select."""
+    live = [name for name in registry.keys if name not in registry.retired]
+    row18 = [n for n in live if rigless_script(registry.keys[n], n) or variant_only(registry.keys[n], n)]
+    capture = [n for n in live if variant_only(registry.keys[n], n) and _capture_eligible(registry.keys[n], n)]
+    return {"18": row18, "19": capture, "22": capture}
+
+
+def _spec_of(registry, name):
+    """The spec of a key or of a derived rig key (`<script key>/rig=NAME`), without registering anything."""
+    if name in registry.keys:
+        return registry.keys[name]
+    base, separator, rig = name.partition("/rig=")
+    if separator and rig and base in registry.keys:
+        return dict(registry.keys[base], rig=rig)
     return None
+
+
+def _runs_rt(registry, name):
+    spec = _spec_of(registry, name)
+    return spec is not None and spec.get("scene") is not None and rt_capture(spec)
+
+
+def split_validate(registry, inv):
+    """A `validate` invocation split by rt_capture (review F20): the non-RT part with --validate, the RT part API-layer only (`<id>.api`)."""
+    non_rt = [n for n in inv.only if not _runs_rt(registry, n)]
+    rt = [n for n in inv.only if _runs_rt(registry, n)]
+    return (dataclasses.replace(inv, only=non_rt, validate=True, api_only=False),
+            dataclasses.replace(inv, step_id=f"{inv.step_id}.api", only=rt, validate=False, api_only=True))
+
+
+def resolve_partitions(registry, partition=None, exclusions=None):
+    """{"18": [...], "19": [...], "22": [...]}: the rows.json invocations with their selectors resolved, else 46a's defaults (B2 `rows.json`).
+    `rest` / `capture-rest` are computed FIRST, before any `select` registers a derived rig key; a selector is that list minus the EXPANDED
+    selections of the row's other invocations with the same variant suffix, minus the row's exclusions."""
+    partition, exclusions = partition or {}, exclusions or {}
+    selectors = {"rest": rest(registry), "capture-rest": capture_rest(registry)}
+    defaults = default_partition(registry)
+    scratch = None
+    resolved = {}
+    for row in ROWS_KEYS:
+        invocations = partition.get(row)
+        if not invocations:
+            resolved[row] = defaults[row]
+            continue
+        scratch = scratch or copy.deepcopy(registry)
+        taken = {}
+        for inv in invocations:
+            if inv.selector is None:
+                try:
+                    names = f16_check.select(scratch, list(inv.only))
+                except f16_check.RegistryError as error:
+                    raise PlanError(f"{inv.step_id}: {error}") from error
+                taken.setdefault(f16_check.variant_suffix(inv.variant, inv.signal, inv.family, inv.validate), set()).update(names)
+        excluded = set(exclusions.get(row, {}))
+        out = []
+        for inv in invocations:
+            if inv.selector is not None:
+                suffix = f16_check.variant_suffix(inv.variant, inv.signal, inv.family, inv.validate)
+                inv = dataclasses.replace(inv, only=[n for n in selectors[inv.selector] if n not in taken.get(suffix, ()) and n not in excluded])
+            out.append(inv)
+        resolved[row] = [part for inv in out for part in split_validate(registry, inv)] if row == "22" else out
+    return resolved
+
+
+def f16_run_parts(step, registry):
+    """The plan items of a composite f16-run with `validate: true`: `<id>` (non-RT keys, --validate) and `<id>.api` (RT keys, API layer only)."""
+    args = step.args
+    items = []
+    for part in split_validate(registry, args["inv"]):
+        if not part.only:
+            items.append(f"# {part.step_id} skipped: no selected keys")
+            continue
+        argv = _check_step(None, part, step.row, "{STEP}" if part.api_only else args["out_token"], args["expect"], args["binary"])
+        post = []
+        if part.api_only:
+            argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *argv]
+            post = [("api-validation", {"keys": list(part.only)}, False)]
+        items.append(dataclasses.replace(step, id=part.step_id, kind="command", argv=argv, post=post,
+                                         args=dict(args, composite=None, inv=part, out="own" if part.api_only else args["out"])))
+    return items
+
+
+def clip_run_steps(step):
+    """A clip entry: the battery pause of ticket 46's orchestrator note, then the clip runner (review F13 / F14; R12: the free-space bound is checked by
+    run_step on the step that carries it)."""
+    a = step.args
+    pause = command_step(f"{step.id}.pause", f"battery pause before {step.name}", ["python3", "-I", "{PHASE}/tools/battery_pause.py", *CLIP_PAUSE_ARGS],
+                         source=step.source)
+    run = command_step(step.id, step.name, ["{U}", "tools/f16_clip_check.py", "--binary", "{BIN}", "--run", "--only", a["group"], "--out", f"{{CHECK}}/{a['subdir']}",
+                                            "--timeout", str(a["timeout"])],
+                       timeout=TIMEOUT_ROW18, expect_exit=tuple(a["continue_exits"]), min_free_gib=a["min_free_gib"], disk_gib=a.get("disk_gib"), owner=step.owner,
+                       source=step.source, args={"type": "clip", "group": a["group"], "subdir": a["subdir"]})
+    return [pause, run]
+
+
+# --- the manifest layer: check-manifest ---------------------------------------------------------------------------------------------------
+class _Report:
+    def __init__(self):
+        self.lines, self.problems = [], []
+
+    def problem(self, text):
+        self.problems.append(text)
+        self.lines.append(text)
+
+    def info(self, text):
+        self.lines.append(text)
+
+    def finish(self, success):
+        self.lines.append(f"manifest: {len(self.problems)} problems" if self.problems else success)
+        return self.problems, self.lines
+
+
+def _hash_line(stem, text):
+    return f"{stem}: procedure sha256 {hashlib.sha256(text.encode('utf-8')).hexdigest()}"
+
+
+def _rt_on(argv):
+    return any(word == "--rt=on" or (word == "--rt" and index + 1 < len(argv) and argv[index + 1] == "on") for index, word in enumerate(argv))
+
+
+def _entry_keys(entry):
+    spec = entry.spec
+    if entry.type == "f16-run":
+        return spec["only"]
+    if entry.type == "compare-files":
+        return [spec["left"]["key"], spec["right"]["key"]]
+    return spec["keys"] if entry.type in ("log-check", "report-check") else []
+
+
+class _ManifestCheck:
+    """The rules of B3 that need a brief text, the registry or the other files."""
+
+    def __init__(self, repo, briefs_dir, registry, report):
+        self.repo, self.briefs_dir, self.registry, self.report = repo, briefs_dir, registry, report
+        self.scratch = copy.deepcopy(registry)           # f16_check.select registers derived rig keys: it mutates
+        self.context_out = repo / CHECK_MANIFEST_SCRATCH  # never created: {SHA}, {CHECK} and {STEP of X} stay literal
+        self.step_ids = {}
+        self.invocations = []                             # the f16-run invocations that write {CHECK}
+
+    def key_ok(self, where, name):
+        try:
+            f16_check.select(self.scratch, [name])
+        except f16_check.RegistryError as error:
+            self.report.problem(f"{where}: unknown key {name!r} ({error})")
+
+    def read_ticket(self, ticket):
+        path = self.briefs_dir / f"{ticket}.md"
+        try:
+            return f16_brief.parse_text(path.read_text(encoding="utf-8"))
+        except (OSError, f16_brief.BriefError) as error:
+            raise PlanError(f"cannot read the brief of ticket {ticket}: {error}") from error
+
+    def static_steps(self, step):
+        if step.kind != "composite":
+            return [step]
+        if step.args["composite"] == "f16-run":
+            return [item for item in f16_run_parts(step, self.registry) if isinstance(item, Step)]
+        return clip_run_steps(step)
+
+    def validate(self, where, step):
+        for item in self.static_steps(step):
+            if item.id in self.step_ids:
+                self.report.problem(f"{where}: executor id {item.id} is also produced by {self.step_ids[item.id]}")
+            self.step_ids[item.id] = where
+            if item.args.get("out") == "row18" and item.args.get("inv") is not None:
+                self.invocations.append(item.args["inv"])
+            if item.kind != "command":
+                continue
+            names = {name for word in (*item.argv, *item.env.values(), item.cwd) for name in TOKEN.findall(word)}
+            clean = True
+            for name in sorted(names & set(PLACEHOLDER_MARKER)):
+                if item.marker is None:
+                    self.report.problem(f"{where}: marker placeholder {{{name}}} in a step that is not a marker step")
+                    clean = False
+                elif name == "MDEBUG" and not item.args.get("debug"):
+                    self.report.problem(f"{where}: {{MDEBUG}} needs `debug: true` on the step")
+            if item.env.get("MTL_SHADER_VALIDATION") == "1" and _rt_on(item.argv):
+                self.report.problem(f"{where}: MTL_SHADER_VALIDATION=1 with --rt on (shader validation only where no RT kernel runs, ticket 46 row 22)")
+            if not clean:
+                continue
+            context = Context(self.context_out, self.repo, None, item.marker)
+            try:
+                argv = expand_argv(item.argv, context, item.id, None, False, None)
+                for value in (*item.env.values(), item.cwd):
+                    expand_text(value, context, item.id, None, False, None)
+                validate_step(dataclasses.replace(item, argv=argv), read_brief=self.read_ticket)
+            except UsageError as error:
+                self.report.problem(f"{where}: {error}")
+
+    def check_brief(self, stem, doc):
+        name = f"{stem}.json"
+        path = self.briefs_dir / f"{stem}.md"
+        text = procedure_text(path)
+        sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        if doc.sha and doc.sha != sha:
+            self.report.problem(f"{name}: procedure_sha256 {doc.sha} is stale, expected {sha}")
+        try:
+            brief = f16_brief.parse_text(path.read_text(encoding="utf-8"))
+        except (OSError, f16_brief.BriefError) as error:
+            self.report.problem(f"{stem}.md: {error}")
+            brief = None
+        if brief is not None:
+            weight2 = [g["id"] for g in brief["gates"] if g.get("weight", 2) == 2]
+            for gid in weight2:
+                if gid not in doc.gates:
+                    self.report.problem(f"{name}: weight-2 gate {gid} is not classified in gates")
+            for gid in doc.gates:
+                if gid not in weight2:
+                    self.report.problem(f"{name}: gates id {gid} is not a weight-2 gate of {stem}")
+        for entry in doc.entries:
+            where = f"{name}: {entry.id}"
+            if len(entry.anchor) < MIN_ANCHOR_LENGTH:
+                self.report.problem(f"{where}: anchor shorter than {MIN_ANCHOR_LENGTH} characters")
+            elif entry.anchor not in text:
+                self.report.problem(f"{where}: anchor not found in the procedure text of {stem}.md")
+            if entry.type is not None:
+                for key in _entry_keys(entry):
+                    self.key_ok(where, key)
+            if entry.cls == "prep":
+                continue
+            if entry.cls in ("step", "marker", "manual") or (entry.cls == "owner" and entry.type is not None):
+                self.validate(where, entry_step(entry))
+        for gid, item in doc.gates.items():
+            if item["class"] in ("gate", "marker"):
+                self.validate(f"{name}: gates[{gid!r}]", gate_map_step(stem, gid, item))
+
+    def check_rows(self, data):
+        """rows.json (when present): its keys and its `automatic` lists; then the partitions (rows.json or 46a's defaults) with the f16-run steps."""
+        rows = data.rows
+        keys_ok = True
+        if rows is not None:
+            for invocations in rows["invocations"].values():
+                for inv in invocations:
+                    for key in inv.only:
+                        before = len(self.report.problems)
+                        self.key_ok(f"rows.json: {inv.step_id}", key)
+                        keys_ok = keys_ok and len(self.report.problems) == before
+            for row, keys in rows["exclusions"].items():
+                for key in keys:
+                    before = len(self.report.problems)
+                    self.key_ok(f"rows.json: exclusions[{row}]", key)
+                    keys_ok = keys_ok and len(self.report.problems) == before
+            expected = automatic_keys(self.registry)
+            for row in ROWS_KEYS:
+                listed = rows["automatic"].get(row)
+                if not rows["invocations"].get(row) and listed is None:
+                    continue
+                listed = listed or {}
+                for key in expected[row]:
+                    if key not in listed:
+                        self.report.problem(f"rows.json: automatic[{row}]: missing {key!r} (a key the selectors drop by rule)")
+                for key in listed:
+                    if key not in expected[row]:
+                        self.report.problem(f"rows.json: automatic[{row}]: {key!r} is not dropped by any selector rule of row {row}")
+        if keys_ok:
+            self.check_partitions(rows or {"invocations": {}, "exclusions": {}})
+
+    def check_partitions(self, rows):
+        try:
+            resolved = resolve_partitions(self.registry, {r: i for r, i in rows["invocations"].items() if i}, rows["exclusions"])
+            check_partition(copy.deepcopy(self.registry), [inv for row in ROWS_KEYS for inv in resolved[row]] + self.invocations)
+        except UsageError as error:
+            self.report.problem(f"partition: {error}")
+
+
+def check_manifest(repo, manifest_dir=None, briefs_dir=None, only=None, registry=None):
+    """B1 / B3: validate the manifest folder against the merged briefs and the registry; returns (problems, lines), both lists of strings.
+    Full mode (`only` None) checks every rule; per-brief mode (`only` = brief ids) checks those brief files and the support files alone.
+    Reads only the manifest folder, the briefs folder, the registry and (full mode) the `file` triggers; writes nothing."""
+    repo = pathlib.Path(repo)
+    manifest_dir = pathlib.Path(manifest_dir) if manifest_dir is not None else repo / "tools" / "f16_battery"
+    briefs_dir = pathlib.Path(briefs_dir) if briefs_dir is not None else repo / ".scratch" / "f16" / "briefs"
+    if not briefs_dir.is_dir():
+        raise UsageError(f"briefs folder {briefs_dir} is absent")
+    if registry is None:
+        try:
+            registry = f16_check.load_registry(repo / "tools" / "f16_keys")
+        except f16_check.RegistryError as error:
+            raise UsageError(f"key registry: {error}") from error
+    report = _Report()
+    merged = merged_briefs(briefs_dir)
+    ids = list(only) if only else None
+    if ids is None and not manifest_dir.is_dir():
+        report.problem(f"manifest directory {manifest_dir} is absent")
+        for stem in merged:
+            report.info(_hash_line(stem, procedure_text(briefs_dir / f"{stem}.md")))
+        return report.finish("")
+    data = read_manifest_folder(manifest_dir, only=set(ids) if ids is not None else None)
+    for text in data.problems:
+        report.problem(text)
+    check = _ManifestCheck(repo, briefs_dir, registry, report)
+    if ids is None:
+        for name in data.files:
+            found = BRIEF_FILE.match(name)
+            if found and name not in SUPPORT_SCHEMAS and found.group(1) not in merged:
+                stem = found.group(1)
+                report.problem(f"{name}: " + ("ticket 46 briefs are the battery itself and get no manifest file" if stem.startswith("46") else f"{stem} is not a merged brief"))
+    for stem in merged if ids is None else ids:
+        if stem not in merged:
+            report.problem(f"{stem}: not a merged brief")
+        elif not (manifest_dir / f"{stem}.json").is_file():
+            report.problem(f"{stem}.json: no manifest file for merged brief {stem}")
+            report.info(_hash_line(stem, procedure_text(briefs_dir / f"{stem}.md")))
+        elif stem in data.briefs:
+            check.check_brief(stem, data.briefs[stem])
+    check.check_rows(data)
+    if ids is None:
+        used = {e.marker for doc in data.briefs.values() for e in doc.entries if e.cls == "marker"}
+        used |= {g["marker"] for doc in data.briefs.values() for g in doc.gates.values() if g["class"] == "marker"}
+        for marker in (data.markers or {}):
+            if marker not in used:
+                report.problem(f"markers.json: marker {marker} is used by no step or gates-map entry")
+        if data.pending is not None:
+            fired = _fired(repo, data.pending, briefs_dir)
+            resolved = {pid: stem for stem, doc in data.briefs.items() for pid in doc.resolves}
+            for pid, source in fired.items():
+                if pid not in resolved:
+                    report.problem(f"pending.json: pending {pid} triggered ({source}) and not resolved")
+            for stem, doc in sorted(data.briefs.items()):
+                for pid in doc.resolves:
+                    if pid in {p["id"] for p in data.pending} and pid not in fired:
+                        report.problem(f"{stem}.json: resolves {pid}, which did not fire")
+    else:
+        for name in ("markers.json", "owner.json", "pending.json"):
+            if data.unchecked[name] >= 1:
+                report.info(f"unchecked: {data.unchecked[name]} references ({name} absent)")
+    docs = list(data.briefs.values())
+    if ids is None:
+        classes = {}
+        for doc in docs:
+            for e in doc.entries:
+                classes[e.cls] = classes.get(e.cls, 0) + 1
+        owners = data.owner or {}
+        success = (f"manifest: {len(merged)} merged briefs, {sum(len(d.gates) for d in docs)} weight-2 gates classified, {sum(d.step_count for d in docs)} steps "
+                   f"({' '.join(f'{c}={n}' for c, n in sorted(classes.items()))}), {len(data.markers or {})} markers, {len(data.pending or [])} pending, "
+                   f"{len(owners)} owner items ({sum(1 for o in owners.values() if o['answer'] is None)} open); 0 problems")
+    else:
+        success = (f"manifest (briefs {','.join(ids)}): {sum(d.step_count for d in docs)} steps, {sum(len(d.gates) for d in docs)} weight-2 gates classified; "
+                   "0 problems")
+    return report.finish(success)
 
 
 # --- comparators (A8) -----------------------------------------------------------------------------------------------------------------
@@ -1601,8 +2867,8 @@ def row_1(battery):
     return plan
 
 
-def _check_step(battery, inv, row, out_token):
-    argv = ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", out_token]
+def _check_step(battery, inv, row, out_token, expect="green", binary="{BIN}"):
+    argv = ["{M}", "tools/f16_check.py", "--run", "--expect", expect, "--binary", binary, "--out", out_token]
     if inv.family:
         argv += ["--family", inv.family]
     if inv.variant:
@@ -2427,7 +3693,7 @@ def _parser():
     p.add_argument("--inputs", required=True)
     p.add_argument("--image-diff", required=True)
     p.add_argument("--repo")
-    p = sub.add_parser("check-manifest")  # F16 ticket 46a2 (red stub)
+    p = sub.add_parser("check-manifest")  # brief 46a2 B1
     p.add_argument("--repo")
     p.add_argument("--manifest")
     p.add_argument("--briefs")
@@ -2461,7 +3727,9 @@ def run_invocation(battery, argv_text):
 def _dispatch(args, runner, query, read_brief, clock, argv_text):
     repo = pathlib.Path(args.repo or DEFAULT_REPO)
     if args.command == "check-manifest":
-        return EXIT_OK  # F16 ticket 46a2 (red stub)
+        problems, lines = check_manifest(repo, args.manifest, args.briefs, args.brief or None)
+        print("\n".join(lines))
+        return EXIT_FAILED if problems else EXIT_OK
     if args.command == "self-test":
         lines, ok = battery_self_test(args.out, args.inputs, args.image_diff, repo=repo, query=query)
         print("\n".join(lines))
