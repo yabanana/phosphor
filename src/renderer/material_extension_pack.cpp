@@ -88,7 +88,7 @@ MaterialExtGroup packMaterialExtensions(const MaterialDescription& d, u32 layerF
         r.attenuationDistance = vo.attenuationDistance;
         // F16 ticket 29: word 17 (ticket 02's offset 68); a non-finite or non-positive value (a glTF number past the float range, a
         // description that failed validate()) packs 0, so the shader never sees inf / NaN (0 * inf with ior 1).
-        r.dispersion          = std::isfinite(vo.dispersion) && vo.dispersion > 0.0f ? vo.dispersion : 0.0f;
+        r.dispersion          = packedDispersion(vo.dispersion); // F16 ticket 29 (brief 29b): the predicate the support report shares
         out[1] = toRecord(r);
     }
     // Record 2: subsurface.
