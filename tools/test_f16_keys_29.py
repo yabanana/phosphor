@@ -331,6 +331,11 @@ class ModuleText(unittest.TestCase):
         self.assertEqual(literal(path, "RT_TRANSPORT_EXTRA"), RT_TRANSPORT)
         self.assertEqual(literal(path, "PROBES_EXTRA"), PROBES)
         self.assertEqual(literal(path, "MODEL_CAPTURES"), ("ras-dispersion", "ras-dispersion@opaque"))
+        self.assertEqual(literal(path, "TRANSPORTS"), {"rt-transport": "rt", "probes": "probes"})
+        self.assertEqual(literal(path, "RIG_DISPERSIONS"), [20.0, 1.0])  # the ticket's two slabs
+        self.assertEqual(literal(path, "LIQUID_ROUTED"), 1)
+        self.assertEqual(literal(path, "VOLUME_BITS"), 96)  # TRANSMISSION 32 | VOLUME 64
+        self.assertEqual(literal(path, "DISPERSION_WORD"), 17)  # GPUMaterialExt1::dispersion, offset 68 = word 17
         self.assertIn(ACTIVATES_TEXT, text)  # the wrapping is binding
         self.assertEqual(len(literal(path, "ACTIVATES")), 10)
         # The module's key lines carry the literal extras of the constants (the registry holds no references).

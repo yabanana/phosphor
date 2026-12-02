@@ -184,8 +184,9 @@ public:
     /// compares the listed bases with the runner's scene bases (tools/f16_keys/27b.py).
     [[nodiscard]] static std::span<const std::string_view> rasterExitScenarios();
     /// F16 ticket 28: the liquid rig (ras-liquid-flat-bed), a base like the exit rigs (a valid scenario, not among the ten, not in the other
-    /// lists).  It takes `/hint=0` (the closed box of thickness 0) or `/mirror=1` (one field, once, never both); `/dispersion=20` is refused
-    /// until ticket 29.  `ras-budget-pane/liquid=1` (a budget glass made liquid) is a field of 25b's rig, not listed here (tools/f16_keys/28.py).
+    /// lists).  It takes `/hint=0` (the closed box of thickness 0) or `/mirror=1` (one field, once, never both); F16 ticket 29: also
+    /// `/dispersion=20`, alone or with `/hint=0` (either order).  `ras-budget-pane/liquid=1` (a budget glass made liquid) is a field of
+    /// 25b's rig, not listed here (tools/f16_keys/28.py).
     [[nodiscard]] static std::span<const std::string_view> rasterLiquidScenarios();
     /// F16 ticket 29: the dispersion rig (ras-dispersion; its fields /dispersion=0 and /mirror=1).
     [[nodiscard]] static std::span<const std::string_view> rasterDispersionScenarios();

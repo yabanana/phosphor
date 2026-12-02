@@ -70,7 +70,7 @@ SURFACE_LIMIT = 0.10
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 KERNEL = np.array([1.0, 3.0, 3.0, 1.0], dtype=np.float32) / np.float32(8.0)
 CONTROLS = ("lod-zero", "no-offset", "no-foreground-test", "edge-clamp", "tint-removed", "attenuation-distance-doubled",
-            "thickness-from-hint", "coverage-ignored", "background-env")
+            "thickness-from-hint", "coverage-ignored", "background-env", "single-ior")
 # F16 ticket 27b: the four counts of `exit_classes`, published by `render` (report.json) for the pre-measurement assertions of tools/f16_keys/27b.py.
 EXIT_COUNTS = ("foreground_pixels", "offscreen_pixels", "fade_band_pixels", "foreground_silhouette_pixels")
 # F16 ticket 28: the bed of `liquid` (ticket 28's Fixture: the plane y = -0.5, f(x, z) = 0.6 + 0.3 sin(2 pi x / 0.8) sin(2 pi z / 0.8) on R = G = B)
@@ -79,7 +79,7 @@ LIQUID_BED_Y = -0.5
 LIQUID_BED_MEAN = 0.6
 LIQUID_BED_AMPLITUDE = 0.3
 LIQUID_BED_PERIOD = 0.8
-LIQUID_CONTROLS = ("thickness-from-hint",)
+LIQUID_CONTROLS = ("thickness-from-hint", "single-ior")
 
 
 class Refusal(Exception):
@@ -214,6 +214,15 @@ def lod_for(roughness, ior, w0, levels):
     return np.clip(math.log2(w0) * remapped * gate, 0.0, levels - 1)
 
 
+def channel_ior(ior, dispersion, channel):
+    """rasterTransportDispersionIor (src/renderer/raster_transport_math.h, ticket 29): the index of refraction of colour channel 0 / 1 / 2."""
+    ior = np.asarray(ior, dtype=np.float64)
+    half = (ior - 1.0) * 0.025 * np.asarray(dispersion, dtype=np.float64)
+    if channel == 0:
+        return np.maximum(ior - half, 1.0)
+    return ior + half if channel == 2 else ior
+
+
 def beer_lambert(color, distance, length):
     """c^(length / distance) per channel in float32 with the guards of the engine's Beer-Lambert (colour floor 1e-6, no medium when
     the distance is not in (0, 3e38) or the length is not positive); color (n, k), distance (n,), length (n,)."""
@@ -303,6 +312,7 @@ class Scene:
     def glass_arrays(self):
         n = len(self.instances)
         g = {k: np.zeros(n) for k in ("thickness_w", "thickness_factor", "alpha", "roughness", "ior", "t", "metallic", "att_distance")}
+        g["dispersion"] = np.zeros(n)  # F16 ticket 29: KHR_materials_dispersion (record 1 word 17), 0 for every non-glass instance
         g["is_glass"] = np.zeros(n, dtype=bool)
         g["blend"] = np.zeros(n, dtype=bool)
         g["base"] = np.ones((n, 3))
@@ -319,6 +329,7 @@ class Scene:
             g["alpha"][k], g["blend"][k] = spec["alpha"], spec["blend"]
             g["roughness"][k], g["ior"][k], g["t"][k], g["metallic"][k] = spec["roughness"], spec["ior"], spec["transmission"], spec["metallic"]
             g["base"][k], g["att_color"][k], g["att_distance"][k] = spec["base"], spec["att_color"], spec["att_distance"]
+            g["dispersion"][k] = spec["dispersion"]  # F16 ticket 29
         g["thin"] = g["thickness_w"] == 0.0
         return g
 
@@ -523,7 +534,7 @@ def foreground_silhouette(an, width, height, u, v, z_f, checked):
     return checked & (stack.any(axis=0) != stack.all(axis=0))
 
 
-def shade(an, scene, levels, opaque, ms=True, controls=frozenset()):
+def shade(an, scene, levels, opaque, ms=True, controls=frozenset(), dispersion=False):
     cam = scene.camera
     w, h = cam.width, cam.height
     env = scene.env
@@ -579,6 +590,19 @@ def shade(an, scene, levels, opaque, ms=True, controls=frozenset()):
         weight = np.where(clip_w <= 1e-6, 1.0, weight)
     uv = np.where(own[:, None] | (clip_w <= 1e-6)[:, None], uv_0, uv_r)
     sample = sample_pyramid(levels, uv, lod)
+    if dispersion:
+        # ticket 29 (brief 29 R5): the green channel decided the foreground test, the weight and the fallback above; each refracted pixel's red
+        # and blue channels tap the pyramid at their own exit point and level of detail (the green uv when their clip w <= 1e-6).
+        refracted = ~own & (clip_w > 1e-6)
+        for channel in (0, 2):
+            ior_c = ior if "single-ior" in controls else channel_ior(ior, g["dispersion"][inst], channel)
+            d_c = glsl_refract(dirs, normal, 1.0 / np.maximum(ior_c, 1.0))
+            norm_c = np.linalg.norm(d_c, axis=1)
+            d_c = np.where((norm_c > 1e-12)[:, None], d_c / np.maximum(norm_c, 1e-300)[:, None], dirs)
+            u_c, v_c, w_c = cam.project(point + d_c * thick[:, None])
+            uv_c = np.where((w_c > 1e-6)[:, None], np.stack([u_c, v_c], axis=1), uv)
+            lod_c = np.zeros(len(idx)) if "lod-zero" in controls else lod_for(rough, ior_c, w, len(levels))
+            sample[:, channel] = np.where(refracted, sample_pyramid(levels, uv_c, lod_c)[:, channel], sample[:, channel])
     l_t = weight[:, None] * sample + (1.0 - weight)[:, None] * env
     if "background-env" in controls:
         l_t = np.full_like(sample, env)
@@ -681,15 +705,20 @@ def glass_spec(root, data, instance, material, liquid=False):
         raise Refusal(EXIT_VERTEX_COLOURS, "vertex colours on a raster-transport surface")
     return {"base": [float(c) for c in material["base"][:3]], "alpha": float(material["base"][3]), "blend": bool(flags & FLAG_BLEND),
             "roughness": float(material["roughness"]), "ior": ior, "transmission": tr.f32(r1[9]), "thickness_factor": tr.f32(r1[11]),
-            "att_color": [tr.f32(r1[13]), tr.f32(r1[14]), tr.f32(r1[15])], "att_distance": tr.f32(r1[16]), "metallic": 0.0}
+            "att_color": [tr.f32(r1[13]), tr.f32(r1[14]), tr.f32(r1[15])], "att_distance": tr.f32(r1[16]), "metallic": 0.0,
+            "dispersion": tr.f32(r1[17])}  # F16 ticket 29: GPUMaterialExt1::dispersion, word 17 of record 1 (material_extension_pack.cpp:91)
 
 
 def command_render(args):
+    if "single-ior" in (args.control or []) and not args.dispersion:  # F16 ticket 29
+        raise Refusal(EXIT_USAGE, "single-ior needs --dispersion")
     root = pathlib.Path(args.snapshot).resolve()
     data = json.loads((root / "scene.json").read_text())
     if data.get("schema") != 1 or data.get("linear") is not True:
         raise Refusal(EXIT_USAGE, "unsupported or non-linear snapshot")
     scene = scene_from_snapshot(root, data)
+    if not args.dispersion and any(i["glass"] is not None and i["glass"]["dispersion"] != 0.0 for i in scene.instances):  # F16 ticket 29
+        raise Refusal(EXIT_UNSUPPORTED, "a glass carries KHR_materials_dispersion: render it with --dispersion")
     cam = scene.camera
     opaque = read_pfm(pathlib.Path(args.opaque) if args.opaque else root / "opaque.pfm")
     if opaque.shape[:2] != (cam.height, cam.width):
@@ -698,13 +727,14 @@ def command_render(args):
     out.mkdir(parents=True, exist_ok=True)
     controls = frozenset(args.control or [])
     ms = args.specular_ms == "on"
-    report = {"caster": "mitsuba", "specular_ms": ms, "controls": sorted(controls), "width": cam.width, "height": cam.height}
+    report = {"caster": "mitsuba", "specular_ms": ms, "controls": sorted(controls), "width": cam.width, "height": cam.height,
+              "dispersion": bool(args.dispersion)}  # F16 ticket 29
     if any(i["glass"] is not None for i in scene.instances):
         an = analyse(scene, MitsubaCaster(root, data, args.threads))
         if surface_limit_exceeded(an):
             raise Refusal(EXIT_MULTI_SURFACE, f"more than one counted transparent surface on {an.dropped.sum()} pixels "
                                               f"({an.mask.sum()} in the mask)")
-        shaded = shade(an, scene, build_pyramid(opaque), opaque, ms, controls)
+        shaded = shade(an, scene, build_pyramid(opaque), opaque, ms, controls, dispersion=args.dispersion)  # F16 ticket 29
         image, mask, roi, dropped = shaded.image, an.mask, an.roi, int(an.dropped.sum())
         unref = np.zeros(cam.width * cam.height, dtype=bool)
         unref[an.idx] = shaded.unrefracted
@@ -749,6 +779,8 @@ def command_liquid(args):
     the bed, and b = R + T f(Q.x, Q.z) with R and T the declared reflection and weight terms (steps 8-9 of ticket 25) and f the bed's
     texture function.  Control `thickness-from-hint`: x = the world hint (thickness factor times the smallest column norm of the world
     matrix), the defect the scene-depth path replaces."""
+    if "single-ior" in (args.control or []) and not args.dispersion:  # F16 ticket 29
+        raise Refusal(EXIT_USAGE, "single-ior needs --dispersion")
     root = pathlib.Path(args.snapshot).resolve()
     data = json.loads((root / "scene.json").read_text())
     if data.get("schema") != 1 or data.get("linear") is not True:
@@ -774,6 +806,8 @@ def command_liquid(args):
         raise Refusal(EXIT_UNSUPPORTED, "exactly one liquid instance")
     water = data["instances"][liquids[0]]
     glass = glass_spec(root, data, water, data["materials"][water["material"]], liquid=True)
+    if glass["dispersion"] != 0.0 and not args.dispersion:  # F16 ticket 29
+        raise Refusal(EXIT_UNSUPPORTED, "a glass carries KHR_materials_dispersion: render it with --dispersion")
     world = ref.instance_matrix(water)
     linear = world[:3, :3]
     if float(np.abs(linear - np.diag(np.diag(linear))).max()) >= 1e-6 or not world[1, 1] > 0.0:
@@ -822,6 +856,22 @@ def command_liquid(args):
     t_rgb = transmitted_weight(base, rough, ior, transmission, np.zeros(count), x, att_color, att_distance, n_dot_v, ms)
     declared = tr.declared_pixel(base, rough, ior, transmission, x, att_color, att_distance, n_dot_v, env, variant="spec", ms=ms)
     radiance = (declared - env * t_rgb) + t_rgb * f[:, None]  # coverage 1: alphaMode OPAQUE
+    if args.dispersion:
+        # F16 ticket 29 (brief 29 R6, review finding 1 (a)): ONE scene-depth sample (the layer depth) for the three channels; green keeps
+        # the path, exit point, weights T and absorption above; red and blue refract with their own ior and reach the bed at their own exit point.
+        for channel in (0, 2):
+            ior_c = ior if "single-ior" in controls else channel_ior(ior, glass["dispersion"], channel)
+            r_c = glsl_refract(d, np.tile(np.array([0.0, 1.0, 0.0]), (count, 1)), 1.0 / ior_c)
+            r_c = r_c / np.linalg.norm(r_c, axis=1)[:, None]
+            x_c = np.full(count, hint_world) if "thickness-from-hint" in controls else depth / np.abs(r_c[:, 1])
+            q_c = point + r_c * x_c[:, None]
+            u_c, v_c, w_c = camera.project(q_c)
+            margin_c = np.minimum(np.minimum(u_c, 1 - u_c), np.minimum(v_c, 1 - v_c))
+            if not bool(np.all(w_c > 1e-6)) or not bool(np.all(margin_c > EDGE_BAND)):
+                raise Refusal(EXIT_UNSUPPORTED, "an exit point lies in the edge fade band")
+            f_c = LIQUID_BED_MEAN + LIQUID_BED_AMPLITUDE * (np.sin(2 * np.pi * q_c[:, 0] / LIQUID_BED_PERIOD) *
+                                                        np.sin(2 * np.pi * q_c[:, 2] / LIQUID_BED_PERIOD))
+            radiance[:, channel] = (declared - env * t_rgb)[:, channel] + t_rgb[:, channel] * f_c
     image = np.zeros((height * width, 3))
     image[pick] = radiance
     out = pathlib.Path(args.out)
@@ -833,7 +883,7 @@ def command_liquid(args):
     report = {"caster": "analytic-liquid", "specular_ms": ms, "controls": sorted(controls), "width": width, "height": height,
               "mask_pixels": int(mask.sum()), "roi_pixels": int(count), "depth": float(depth), "ior": float(glass["ior"]),
               "path_min": float(x.min()), "path_mean": float(np.mean(x)), "path_max": float(x.max()), "exit_margin_min": float(margin.min()),
-              "hint_world": hint_world}
+              "hint_world": hint_world, "dispersion": bool(args.dispersion)}  # F16 ticket 29
     write_pfm(out / "render.pfm", image.reshape(height, width, 3).astype(np.float32))
     write_pfm(out / "mask.pfm", plane(mask))
     write_pfm(out / "roi.pfm", plane(roi))
@@ -908,7 +958,7 @@ class Rig:
 
     DEFAULTS = dict(shape="pane", yaw=0.0, thickness_w=0.1, ior=1.5, roughness=0.0, tint=(1.0, 1.0, 1.0), att_color=(1.0, 1.0, 1.0),
                     att_distance=math.inf, env=0.0, blend=False, alpha=1.0, center=(0.0, 1.0, 0.0), column=None, mirrored=False,
-                    transmission=1.0, scale_y=0.5)
+                    transmission=1.0, scale_y=0.5, dispersion=0.0)
 
     def __init__(self, **p):
         self.p = {**self.DEFAULTS, **p}
@@ -930,7 +980,7 @@ class Rig:
         factor = q["thickness_w"] / min_col if q["thickness_w"] > 0 else 0.0
         glass = {"base": list(q["tint"]), "alpha": q["alpha"], "blend": q["blend"], "roughness": q["roughness"], "ior": q["ior"],
                  "transmission": q["transmission"], "thickness_factor": factor, "att_color": list(q["att_color"]),
-                 "att_distance": q["att_distance"], "metallic": 0.0}
+                 "att_distance": q["att_distance"], "metallic": 0.0, "dispersion": q["dispersion"]}
         backdrop = world_matrix((0, 1, BACKDROP_Z), rot_x(math.pi / 2), (40.0, 1.0, 40.0))
         instances = [{"world": backdrop, "glass": None}, {"world": world, "glass": glass}]
         prims = [{"kind": "quad", "instance": 0, "world": backdrop},
@@ -978,7 +1028,7 @@ class Context:
             if len(self.renders) > 40:
                 self.renders.clear()
             image, levels = rig.opaque()
-            self.renders[key] = shade(self.analysis(rig), rig.scene, levels, image, ms, controls)
+            self.renders[key] = shade(self.analysis(rig), rig.scene, levels, image, ms, controls, dispersion=rig.p["dispersion"] != 0.0)
         return self.renders[key]
 
 
@@ -1048,6 +1098,15 @@ def oracle(rig, ms=True):
         near_edge |= np.abs(texel - column[1]) < 1e-6
         exclusion[sel[near_edge]] = True
     expected = weights * value[:, None]
+    if q["dispersion"] > 0.0 and not thin:
+        # ticket 29: channel c's own exit point with its own ior (eta, d, exit point, f_exit per channel), the weights T of the green ior and
+        # the green edge weight; always per channel (the oracle takes no controls).
+        for channel in (0, 2):
+            eta_c = 1.0 / max(float(channel_ior(q["ior"], q["dispersion"], channel)), 1.0)
+            k_c = 1.0 - eta_c * eta_c * (1.0 - cos_i * cos_i)
+            d_c = eta_c * d_in + (eta_c * cos_i - np.sqrt(k_c))[:, None] * normal[None, :]
+            d_c /= np.linalg.norm(d_c, axis=1, keepdims=True)
+            expected[:, channel] = weights[:, channel] * backdrop_at(p_in + d_c * q["thickness_w"]) * weight
     return mask, expected, exclusion, {"sel": sel, "unref": unref, "weight": weight, "weights": weights, "f_exit": f_exit, "f_own": f_own,
                                        "n_dot_v": n_dot_v, "exit": exit_point, "point": p_in, "dirs": d_in, "d": d, "normal": normal,
                                        "origin": origin, "cos_i": cos_i}
@@ -1125,16 +1184,22 @@ def s3_cases():
     cases = [dict(yaw=yaw, thickness_w=th, ior=ior) for yaw in (0.0, 30.0) for th in (0.0, 0.1, 0.3) for ior in (1.33, 1.5)]
     cases.append(dict(yaw=30.0, thickness_w=0.1, ior=1.5, tint=(0.9, 0.6, 0.3)))
     cases.append(dict(yaw=0.0, thickness_w=0.3, ior=1.33, att_color=(0.5, 0.7, 0.9), att_distance=0.4))
+    cases.append(dict(yaw=30.0, thickness_w=0.3, ior=1.5, dispersion=20.0))  # F16 ticket 29: the dispersive slabs
+    cases.append(dict(yaw=0.0, thickness_w=0.1, ior=1.33, dispersion=20.0))
+    cases.append(dict(yaw=30.0, thickness_w=0.3, ior=1.5, dispersion=1.0))
     return cases
 
 
 def s3(ctx):
     worst, count, notes = 0.0, 0, []
     ok = True
+    worst_dispersive = 0.0  # F16 ticket 29
     for case in s3_cases():
         rig = Rig(**case)
         r = compare_to_oracle(ctx, rig)
         worst = max(worst, r["max"])
+        if case.get("dispersion", 0.0) > 0.0:
+            worst_dispersive = max(worst_dispersive, r["max"])
         count += 1
         ok &= r["max"] <= TOLERANCE and r["mismatch"] <= max(2, r["mask"] * 1e-5) and r["compared"] > 10000
     rig = Rig(yaw=30.0, thickness_w=0.3, ior=1.5)
@@ -1150,6 +1215,9 @@ def s3(ctx):
     gap = np.abs(f_exact - info["f_exit"]) / info["f_exit"]
     notes.append(f"{count} slabs, worst relative error {worst:.2e} (limit {TOLERANCE:.0e}); declared vs exact two-refraction slab "
                  f"(30 deg, 0.3 m, ior 1.5): mean {gap.mean():.2e} max {gap.max():.2e} (published, not asserted)")
+    control = compare_to_oracle(ctx, Rig(yaw=30.0, thickness_w=0.3, ior=1.5, dispersion=20.0), controls=("single-ior",))["max"]
+    ok &= control > TOLERANCE
+    notes[-1] += f"; dispersive slabs 3, worst {worst_dispersive:.2e} per channel (single-ior control {control:.2e})"
     return Check(3, bool(ok), "; ".join(notes))
 
 
@@ -1219,6 +1287,7 @@ S7_SCENES = {
     "thickness-from-hint": dict(thickness_w=0.3, yaw=30.0),
     "coverage-ignored": dict(thickness_w=0.0, blend=True, alpha=0.5),
     "background-env": dict(env=0.5, yaw=30.0, thickness_w=0.1),
+    "single-ior": dict(yaw=30.0, thickness_w=0.3, ior=1.5, dispersion=20.0),  # F16 ticket 29
 }
 
 
@@ -1360,11 +1429,13 @@ def main(argv=None):
     r.add_argument("--depth")
     r.add_argument("--control", nargs="*", choices=CONTROLS)
     r.add_argument("--threads", type=int, default=4)
+    r.add_argument("--dispersion", action="store_true")  # F16 ticket 29
     q = sub.add_parser("liquid")
     q.add_argument("snapshot")
     q.add_argument("--specular-ms", choices=("on", "off"), required=True)
     q.add_argument("--out", required=True)
     q.add_argument("--control", nargs="*", choices=LIQUID_CONTROLS)
+    q.add_argument("--dispersion", action="store_true")  # F16 ticket 29
     s = sub.add_parser("selftest")
     s.add_argument("--control", choices=CONTROLS)
     s.add_argument("--only")

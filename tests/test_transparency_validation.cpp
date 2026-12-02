@@ -3816,6 +3816,7 @@ TEST_CASE("F16 29a1 R3: the budget glass's /dispersion=1 and the liquid's /dispe
         // Controls: --transmission rt without --rt on, and an accumulation longer than the frames up to the capture frame, are refused.
         std::vector<std::string> noRt = args;
         rasSet(noRt, "--rt", "off");
+        rasSet(noRt, "--reflections", "off"); // so that the transmission rule, not the RT reflections rule, is the one that refuses
         error.clear();
         CHECK_FALSE(parse(noRt, error));
         CHECK(error.find("--transmission rt requires --rt on") != std::string::npos);
