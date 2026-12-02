@@ -1263,5 +1263,24 @@ class Row24Tests(TmpCase):
         self.assertTrue(any(line.startswith("24.") and "f16_costs.py summarize" in line for line in lines))
 
 
+# --- battery triage 2026-12-02: 10.10 builds f6_check's references from the same Debug build and judges every line ---------------------
+class F6Lines(unittest.TestCase):
+    TEXT = "ok: ctest\nok: visual_check mesh --meshlet-cull two-phase\nok: forced overflow bench 7: full frame via the indexed fallback\nf6 check: all pass\n"
+
+    def test_all_ok_passes_and_every_fail_line_is_judged(self):
+        self.assertEqual(fb.a_f6_lines(None, None, 0, None, {}, self.TEXT), [])
+        for bad in ("FAIL: visual_check mesh --meshlet-cull two-phase: bench 1: 3 of 9 pixels differ",
+                    "FAIL: forced overflow bench 8: 1 of 9 pixels differ (tolerance 0), max delta 67, PSNR 79.74 dB, 0 messages",
+                    "FAIL: references missing: take build/reference-f6base", "FAIL: meshlet self-check bench 7: exit 1"):
+            self.assertEqual(len(fb.a_f6_lines(None, None, 0, None, {}, self.TEXT + bad + "\n")), 1, bad)
+
+    def test_step_takes_its_references_from_the_debug_build(self):
+        text = Path(fb.__file__).read_text()
+        self.assertIn("zsh tools/visual_check.sh {DEBUG} $R/base --update", text)
+        self.assertIn("EXTRA_ARGS='--geometry-path mesh --meshlet-cull off' zsh tools/visual_check.sh {DEBUG} $R/mesh --update", text)
+        self.assertIn("F6_REFERENCE_BASE=$R/base F6_REFERENCE_MESH=$R/mesh zsh tools/f6_check.sh {DEBUG} {B} --quick", text)
+        self.assertNotIn("build/reference-f6base\",", text.split("@row_builder(10)")[1].split("@row_builder(11)")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

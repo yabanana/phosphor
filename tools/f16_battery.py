@@ -3478,10 +3478,16 @@ def row_10(battery):
     for n, corrupt in enumerate(("id", "depth", "count"), start=7):
         plan.append(command_step(f"10.{n}", f"meshlet corruption {corrupt}", [*meshlets, "--debug-meshlets", "8", "--debug-meshlets-corrupt", corrupt],
                                  expect_exit=(1,), expect_regex=r"\| FAIL \|"))
-    main = battery.main_checkout()
-    plan.append(command_step("10.10", "f6_check --quick", [*_LOCKED, "env", f"F6_REFERENCE_BASE={main}/build/reference-f6base",
-                                                          f"F6_REFERENCE_MESH={main}/build/reference-f6mesh", "zsh", "tools/f6_check.sh", "{DEBUG}", "{B}", "--quick"],
-                             expect_exit=(0, 1), expect_regex=r"^f6 check: ", post=[("f6-lines", {}, True)]))  # R13
+    # Battery triage 2026-12-02 (attempt 2): the main checkout's build/reference-f6base / -f6mesh date from 2026-10-04 (F6), so every
+    # visual and forced-overflow line of f6_check differed by millions of pixels against them (R13 recorded only the visual_check lines).
+    # f6_check's references are the indexed path and the mesh path with culling off OF THE SAME BUILD (tools/f6_check.sh:8-11): the step
+    # takes them from {DEBUG} with visual_check --update (API + shader validation as usual), then every line of f6_check is judged.
+    refs = ("set -e; R={STEP}/f6-refs; mkdir -p $R/base $R/mesh; "
+            "EXTRA_ARGS= zsh tools/visual_check.sh {DEBUG} $R/base --update > $R/base.log 2>&1; "
+            "EXTRA_ARGS='--geometry-path mesh --meshlet-cull off' zsh tools/visual_check.sh {DEBUG} $R/mesh --update > $R/mesh.log 2>&1; "
+            "F6_REFERENCE_BASE=$R/base F6_REFERENCE_MESH=$R/mesh zsh tools/f6_check.sh {DEBUG} {B} --quick")
+    plan.append(command_step("10.10", "f6_check --quick", [*_LOCKED, "zsh", "-c", refs], declared_lock="gpu_lock",
+                             expect_exit=(0,), expect_regex=r"^f6 check: all pass", post=[("f6-lines", {}, True)]))  # R13, triage 2026-12-02
     return plan
 
 
@@ -3871,11 +3877,12 @@ def a_copy_defects(battery, step, k, folder, args, text):
 
 @action("f6-lines")
 def a_f6_lines(battery, step, k, folder, args, text):
-    """R13: every `ok:` / `FAIL:` line of the self-check sections must be ok; the visual lines (and the missing-references line) are recorded, not judged."""
+    """R13, battery triage 2026-12-02: 10.10 takes f6_check's references from the same Debug build, so every `ok:` / `FAIL:` line is judged
+    (visual_check of the mesh path, forced overflow, self-checks, controls); a missing reference is a FAIL like any other."""
     problems = []
     for line in text.splitlines():
         found = re.match(r"^(ok|FAIL): (.*)$", line)
-        if found and found.group(1) == "FAIL" and not found.group(2).startswith(("visual_check", "references missing")):
+        if found and found.group(1) == "FAIL":
             problems.append(f"f6-lines: {line.strip()[:160]}")
     return problems
 
