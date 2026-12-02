@@ -48,9 +48,9 @@ CLIP_OUT = "clip-particles"   # the clip tool's --out inside the f16_check out (
 
 
 def _f16_clip_check():
-    tools = str(pathlib.Path(__file__).resolve().parents[1])
+    tools = str(pathlib.Path(__file__).resolve().parent.parent)
     if tools not in sys.path:
-        sys.path.insert(0, tools)
+        sys.path.append(tools)
     import f16_clip_check
     return f16_clip_check
 
