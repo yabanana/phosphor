@@ -1,0 +1,552 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "13b",
+  "procedure_sha256": "4fdb4ec419269b5540a4a7c054952e8acb053505af4811e303c06e3377cfe544",
+  "gates": {},
+  "steps": [
+    {
+      "id": "13b.a1",
+      "anchor": "At merge: decide whether",
+      "class": "prep",
+      "check": {"allowlist": "^\\[WARN\\].*overflow skip not served \\(skip pipeline not final\\)"},
+      "why": ".scratch/f16/briefs/13b.md:1006-1009 the orchestrator's decision of 2026-12-02: 13a's warning line enters tools/testdata/metal_log_allowlist.txt:25 (no trailing blank); met since the orchestrator's prep commit ec00db64"
+    },
+    {
+      "id": "13b.a2",
+      "anchor": "if added, every battery run below also requires the line absent",
+      "class": "step",
+      "row": 18,
+      "type": "log-check",
+      "out": "row18",
+      "suffix": "@overflow",
+      "keys": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-quads/order=sorted"],
+      "forbid": ["overflow skip not served \\(skip pipeline not final\\)"],
+      "why": ".scratch/f16/briefs/13b.md:1007-1009 the allowlisted line must be absent from the forced-overflow captures of row 18's 18.2 invocation (the gate rigs serve the base handles, 13b R13); the same forbid on the outputs of 13b.c and 13b.d sits after the runs it reads"
+    },
+    {
+      "id": "13b.b1",
+      "anchor": "(1) Identity: `visual_check` x4 (plain and `EXTRA_ARGS=` each of",
+      "class": "row",
+      "row": 4,
+      "why": ".scratch/f16/briefs/13b.md:1012-1014 visual_check x4 against build/reference-f16-base and the PIPELINES counts and --dump-graph of the 8 benches and Sponza D2 (the same visual-check run, my reading of the row): 46a's row 4"
+    },
+    {
+      "id": "13b.b2",
+      "anchor": "(1) Identity: `visual_check` x4 (plain and `EXTRA_ARGS=` each of",
+      "class": "row",
+      "row": 7,
+      "why": ".scratch/f16/briefs/13b.md:1013 tools/f16_exact.sh: 46a's row 7"
+    },
+    {
+      "id": "13b.b3",
+      "anchor": "(1) Identity: `visual_check` x4 (plain and `EXTRA_ARGS=` each of",
+      "class": "row",
+      "row": 16,
+      "why": ".scratch/f16/briefs/13b.md:1014-1015 the three F15 overflow scripts PASS with their base numbers: 46a's row 16"
+    },
+    {
+      "id": "13b.b4",
+      "anchor": "(1) Identity: `visual_check` x4 (plain and `EXTRA_ARGS=` each of",
+      "class": "row",
+      "row": 10,
+      "why": ".scratch/f16/briefs/13b.md:1015 --debug-gpu-scene exact on bench 8: 46a's row 10"
+    },
+    {
+      "id": "13b.b5",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "marker",
+      "row": 18,
+      "marker": "pre-13b",
+      "required": true,
+      "cwd": "root",
+      "type": "f16-run",
+      "only": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-quads", "oit-quads/order=sorted", "oit-absorbers", "oit-absorbers/order=sorted", "oit-absorbers/order=front", "oit-quads@overflow-view"],
+      "out": "own",
+      "expect": "green",
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 the OIT keys of 04 / 10b (plain, no variant) on the build of the commit immediately before 13b's merge (build/f16-pre13b, 13b R12); 09c has no key of its own; the final run is row 18's invocations"
+    },
+    {
+      "id": "13b.b6",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-planes-1", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-1", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-planes-1"
+    },
+    {
+      "id": "13b.b7",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-planes-2", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-2", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-planes-2"
+    },
+    {
+      "id": "13b.b8",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-planes-3", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-3", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-planes-3"
+    },
+    {
+      "id": "13b.b9",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-planes-4"
+    },
+    {
+      "id": "13b.b10",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-occluded", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-occluded", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-occluded"
+    },
+    {
+      "id": "13b.b11",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-quads"
+    },
+    {
+      "id": "13b.b12",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-quads/order=sorted", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads/order=sorted", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-quads/order=sorted"
+    },
+    {
+      "id": "13b.b13",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-absorbers", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-absorbers", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-absorbers"
+    },
+    {
+      "id": "13b.b14",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-absorbers/order=sorted", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-absorbers/order=sorted", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-absorbers/order=sorted"
+    },
+    {
+      "id": "13b.b15",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-absorbers/order=front", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-absorbers/order=front", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-absorbers/order=front"
+    },
+    {
+      "id": "13b.b16",
+      "anchor": "commands on `build/f16-pre13b` (normal frames: reset ICB commands;",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13b.b5", "key": "oit-quads@overflow-view", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads@overflow-view", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1015-1016 0 ULP against the same command on build/f16-pre13b: oit-quads@overflow-view (10b's key)"
+    },
+    {
+      "id": "13b.c1",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/13b.md:1017-1021 the /bg=1 precondition, OVF-1 on the five rigs with its overflow-opaque control, OIT-1...4 with --variant overflow and the R9 mesh-order key are keys of 13b.py run by row 18's 18.2 variant invocation (brief 13b1)"
+    },
+    {
+      "id": "13b.c2",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/13b.md:1021 --family apple9 --variant overflow on oit-planes-4: row 19's 19.2 variant invocation"
+    },
+    {
+      "id": "13b.c3",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-4"],
+      "variant": "overflow",
+      "out": "own",
+      "expect": "green",
+      "extra": ["--rt", "on"],
+      "why": ".scratch/f16/briefs/13b.md:1021-1022 --rt on on oit-planes-4 --variant overflow, 0 ULP against the plain overflow capture (13b.c6)"
+    },
+    {
+      "id": "13b.c4",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-4"],
+      "variant": "overflow",
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute"],
+      "why": ".scratch/f16/briefs/13b.md:1021-1022 --debug-async-compute on oit-planes-4 --variant overflow, 0 ULP against the plain overflow capture (13b.c7)"
+    },
+    {
+      "id": "13b.c5",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-4"],
+      "variant": "overflow",
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients"],
+      "why": ".scratch/f16/briefs/13b.md:1021-1022 --debug-graph-transients on oit-planes-4 --variant overflow, 0 ULP against the plain overflow capture (13b.c8)"
+    },
+    {
+      "id": "13b.c6",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.c3", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1021-1022 the --rt on overflow capture equals the plain overflow capture of row 18 (0 ULP)"
+    },
+    {
+      "id": "13b.c7",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.c4", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1021-1022 the async-compute overflow capture equals the plain overflow capture of row 18 (0 ULP)"
+    },
+    {
+      "id": "13b.c8",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.c5", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1021-1022 the graph-transients overflow capture equals the plain overflow capture of row 18 (0 ULP)"
+    },
+    {
+      "id": "13b.c9",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "step",
+      "row": 18,
+      "type": "log-check",
+      "out": "step:13b.c3",
+      "suffix": "@overflow",
+      "keys": ["oit-planes-4"],
+      "forbid": ["overflow skip not served \\(skip pipeline not final\\)"],
+      "why": ".scratch/f16/briefs/13b.md:1007-1009 'if added, every battery run below also requires the line absent': the --rt on overflow run"
+    },
+    {
+      "id": "13b.c10",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "step",
+      "row": 18,
+      "type": "log-check",
+      "out": "step:13b.c4",
+      "suffix": "@overflow",
+      "keys": ["oit-planes-4"],
+      "forbid": ["overflow skip not served \\(skip pipeline not final\\)"],
+      "why": ".scratch/f16/briefs/13b.md:1007-1009 'if added, every battery run below also requires the line absent': the async-compute overflow run"
+    },
+    {
+      "id": "13b.c11",
+      "anchor": "(2) Gates through brief 13b1's keys and procedure",
+      "class": "step",
+      "row": 18,
+      "type": "log-check",
+      "out": "step:13b.c5",
+      "suffix": "@overflow",
+      "keys": ["oit-planes-4"],
+      "forbid": ["overflow skip not served \\(skip pipeline not final\\)"],
+      "why": ".scratch/f16/briefs/13b.md:1007-1009 'if added, every battery run below also requires the line absent': the graph-transients overflow run"
+    },
+    {
+      "id": "13b.d1",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-planes-4@orders", "oit-quads/order=sorted"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-transparency-indexed"],
+      "why": ".scratch/f16/briefs/13b.md:1023-1025 the OIT-1 / OIT-2 keys and oit-quads/order=sorted with --extra=--debug-transparency-indexed into a new out (oit-planes-4@orders brings its order and duplicate captures as needs)"
+    },
+    {
+      "id": "13b.d2",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-1", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-1", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-1"
+    },
+    {
+      "id": "13b.d3",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-2", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-2", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-2"
+    },
+    {
+      "id": "13b.d4",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-3", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-3", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-3"
+    },
+    {
+      "id": "13b.d5",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-4"
+    },
+    {
+      "id": "13b.d6",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-occluded", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-occluded", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-occluded"
+    },
+    {
+      "id": "13b.d7",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-4@order-reversed", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4@order-reversed", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-4@order-reversed (a need of OIT-2's oit-planes-4@orders, which has no capture of its own, tools/f16_keys/04.py:45)"
+    },
+    {
+      "id": "13b.d8",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-4@order-shuffle-1", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4@order-shuffle-1", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-4@order-shuffle-1"
+    },
+    {
+      "id": "13b.d9",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-4@order-shuffle-2", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4@order-shuffle-2", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-4@order-shuffle-2"
+    },
+    {
+      "id": "13b.d10",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-4@order-shuffle-3", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4@order-shuffle-3", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-4@order-shuffle-3"
+    },
+    {
+      "id": "13b.d11",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-4@order-shuffle-4", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4@order-shuffle-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-4@order-shuffle-4"
+    },
+    {
+      "id": "13b.d12",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-4@order-shuffle-5", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4@order-shuffle-5", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-4@order-shuffle-5"
+    },
+    {
+      "id": "13b.d13",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-planes-4/dup=1", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4/dup=1", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1024-1025 cmp of each engine.pfm against the meshlet captures (0 ULP): oit-planes-4/dup=1 (OIT-2's duplicate control)"
+    },
+    {
+      "id": "13b.d14",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13b.d1", "key": "oit-quads/order=sorted", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads/order=sorted", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13b.md:1025 the sorted quads with the switch against their --variant overflow capture (0 ULP)"
+    },
+    {
+      "id": "13b.d15",
+      "anchor": "(3) Every-frame ICB (S7): the OIT-1 / OIT-2 keys",
+      "class": "step",
+      "row": 18,
+      "type": "log-check",
+      "out": "step:13b.d1",
+      "keys": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-quads/order=sorted"],
+      "forbid": ["overflow skip not served \\(skip pipeline not final\\)"],
+      "why": ".scratch/f16/briefs/13b.md:1007-1009 'if added, every battery run below also requires the line absent': the --debug-transparency-indexed run"
+    },
+    {
+      "id": "13b.d16",
+      "anchor": "the control (local patch, recorded, not committed: the second dispatch bound to",
+      "class": "manual",
+      "why": ".scratch/f16/briefs/13b.md:1025-1026 control by local patch (P4's canary): the second dispatch bound to drawGate_ makes the switched oit-planes-4 capture equal oit-planes-4/bg=1; recorded, not committed"
+    },
+    {
+      "id": "13b.d17",
+      "anchor": "Cost and memory:",
+      "class": "marker",
+      "row": 18,
+      "marker": "pre-13b",
+      "required": false,
+      "cwd": "root",
+      "type": "f16-run",
+      "only": ["oit-planes-4"],
+      "out": "own",
+      "expect": "green",
+      "why": ".scratch/f16/briefs/13b.md:1026-1028 memory.categories and passes[] of oit-planes-4 without the switch equal to build/f16-pre13b: the pre-13b run is an optional measurement (C4: required false), read from its report.json against row 18's"
+    },
+    {
+      "id": "13b.d18",
+      "anchor": "Cost and memory:",
+      "class": "row",
+      "row": 23,
+      "why": ".scratch/f16/briefs/13b.md:1028 0 GPU allocations in measured frames with the switch: 46a's row 23 (allocations and leaks)"
+    },
+    {
+      "id": "13b.e1",
+      "anchor": "(4) Validation: `--validate` on `oit-planes-4 --variant overflow`",
+      "class": "step",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["oit-planes-4"],
+      "variant": "overflow",
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "why": ".scratch/f16/briefs/13b.md:1029-1031 --validate on oit-planes-4 --variant overflow: 0 messages, fallbackDraws 0, transparency.deferred_draws 0 (shader validation only without --rt on; this key has --rt off)"
+    },
+    {
+      "id": "13b.e2",
+      "anchor": "(4) Validation: `--validate` on `oit-planes-4 --variant overflow`",
+      "class": "step",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["oit-planes-4"],
+      "variant": "overflow",
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "extra": ["--debug-transparency-indexed"],
+      "why": ".scratch/f16/briefs/13b.md:1029 the same validation with the switch (--debug-transparency-indexed): 0 messages, no redundant-state message"
+    },
+    {
+      "id": "13b.e3",
+      "anchor": "(local patch): the `rasterTable_` rebind removed",
+      "class": "manual",
+      "why": ".scratch/f16/briefs/13b.md:1031-1032 control by local patch, recorded: the rasterTable_ rebind removed, the resolve reads an unbound slot 16 (validation message or counters 0)"
+    },
+    {
+      "id": "13b.e4",
+      "anchor": "R16 (local patch, recorded, not committed: `transparencyIndexedOverflowAllowed`",
+      "class": "manual",
+      "why": ".scratch/f16/briefs/13b.md:1032-1038 R16 control by local patch, recorded, not committed: transparencyIndexedOverflowAllowed without its control || term; oit-planes-4 --variant overflow with --debug-transparency-corrupt overflow-opaque equals the same command on build/f16-pre13b and differs from the unpatched 13b build's capture on the plane pixels"
+    },
+    {
+      "id": "13b.f1",
+      "anchor": "(5) R12's deferred runs on `build/f16-pre13b`.",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/13b.md:1039 R12's deferred runs on build/f16-pre13b are brief 13a's (13a.a, 13a.c) and 09b1's (09b1.g) marker steps, which row 18 carries"
+    },
+    {
+      "id": "13b.f2",
+      "anchor": "Harvest + targeted archive update (+1 descriptor:",
+      "class": "owner",
+      "owner": "W10-R5",
+      "why": ".scratch/f16/briefs/13b.md:1039-1041 the targeted harvest of the constant-28 transparency_vs descriptor depends on owner item W10-R5 (answered: option (a), link order O1); a coverage entry, never executed"
+    },
+    {
+      "id": "13b.f3",
+      "anchor": "`variant_check`. Cost: the empty ICB execution",
+      "class": "row",
+      "row": 5,
+      "why": ".scratch/f16/briefs/13b.md:1041 variant_check: 46a's row 5 (variants)"
+    },
+    {
+      "id": "13b.f4",
+      "anchor": "`variant_check`. Cost: the empty ICB execution",
+      "class": "row",
+      "row": 6,
+      "why": ".scratch/f16/briefs/13b.md:1041 archive_check and hitch_check: 46a's row 6"
+    },
+    {
+      "id": "13b.f5",
+      "anchor": "`variant_check`. Cost: the empty ICB execution",
+      "class": "superseded",
+      "by": "row 24 (the D2 band of record, ticket 46 \"Cost\")",
+      "why": ".scratch/f16/briefs/13b.md:1041-1043 the empty ICB execution cost (< 0.01 ms, 1920 x 1080): replaced by 46a's row 24 band against 06750122 and 45's costs"
+    }
+  ]
+}

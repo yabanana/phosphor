@@ -1,0 +1,93 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "11b",
+  "procedure_sha256": "0d8440c96b49543b56530259a625340674742300f03952b97a0251f4ced88943",
+  "gates": {},
+  "steps": [
+    {
+      "id": "11b.a",
+      "anchor": "(1) `--run --expect green --out build/f16-check/t11",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/11b.md:580-587 the eleven keys of the OIT-5 / same-sequence / @limit / @meshlets run are registry keys run by row 18's rows.json invocations on the final binary"
+    },
+    {
+      "id": "11b.b",
+      "anchor": "(2) `--family apple9` with the same `--out` and the keys of (1)",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/11b.md:588-590 --family apple9 with the keys of (1) without the @meshlets keys (0-ULP comparison with the native captures): row 19's 19.1 capture-rest invocation"
+    },
+    {
+      "id": "11b.c1",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`, each into a NEW",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-quads@same-sequence"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute"],
+      "why": ".scratch/f16/briefs/11b.md:591-592 --extra=--debug-async-compute into its own out on oit-quads and oit-quads@same-sequence: green, engine.pfm identical to (1)"
+    },
+    {
+      "id": "11b.c2",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`, each into a NEW",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-quads@same-sequence"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients"],
+      "why": ".scratch/f16/briefs/11b.md:591-592 --extra=--debug-graph-transients into its own out on oit-quads and oit-quads@same-sequence: green, engine.pfm identical to (1)"
+    },
+    {
+      "id": "11b.c3",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`, each into a NEW",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:11b.c1", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/11b.md:592 cmp: the async-compute capture of oit-quads equals the row-18 capture"
+    },
+    {
+      "id": "11b.c4",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`, each into a NEW",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:11b.c1", "key": "oit-quads/order=sorted", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads/order=sorted", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/11b.md:592 cmp: the async-compute capture of oit-quads/order=sorted (a need of oit-quads@same-sequence, which has no capture of its own, tools/f16_keys/11.py:46) equals the row-18 capture"
+    },
+    {
+      "id": "11b.c5",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`, each into a NEW",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:11b.c2", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/11b.md:592 cmp: the graph-transients capture of oit-quads equals the row-18 capture"
+    },
+    {
+      "id": "11b.c6",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`, each into a NEW",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:11b.c2", "key": "oit-quads/order=sorted", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads/order=sorted", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/11b.md:592 cmp: the graph-transients capture of oit-quads/order=sorted equals the row-18 capture"
+    },
+    {
+      "id": "11b.d",
+      "anchor": "(4) 10b's battery (its procedure) is rerun with `--expect green`",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/11b.md:594 10b's keys rerun green once both briefs are merged: row 18 runs them (oit-quads is active)"
+    }
+  ]
+}
