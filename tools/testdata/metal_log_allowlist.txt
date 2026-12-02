@@ -21,3 +21,5 @@ Validation Enabled
 ^\[WARN\].*Transparent draw skipped: 
 ^TRANSPARENCY-GATE held-frames 
 ^TRANSPARENCY-ACTIVATION frame 
+^\[WARN\].*Transparent order kernel .* threads per threadgroup, needs 
+^\[WARN\].*overflow skip not served \(skip pipeline not final\)
