@@ -514,5 +514,112 @@ class Residues25c(unittest.TestCase):
             self.assertGreater(float(np.median(np.abs(analysis.t - reference.t))), 0.1)
 
 
+# --- brief 27b1 (B2): the exit classes of the pre-measurement assertions of ticket 27b ----------------------------------------
+
+class ExitClasses27b(unittest.TestCase):
+    """`exit_classes(an, shaded)`: class 0 outside the mask, else 1 thin, 5 unrefracted (the foreground test took the own pixel), 4 not thin
+    and not on screen, 3 on screen and refracted with 0 < weight < 1 (the fade band), 2 the rest; the four counts of the report."""
+
+    COUNTS = ("foreground_pixels", "offscreen_pixels", "fade_band_pixels", "foreground_silhouette_pixels")
+
+    def analysed(self, rig, controls=()):
+        ctx = rr.Context()
+        an = ctx.analysis(rig)
+        return ctx, an, ctx.render(rig, controls)
+
+    def test_i_a_thin_pane_has_only_classes_zero_and_one_and_no_count(self):
+        ctx, an, shaded = self.analysed(rr.Rig(thickness_w=0.0))  # a thin pane: the thickness hint 0 (the Rig default is 0.1 m)
+        classes, counts = rr.exit_classes(an, shaded)
+        self.assertEqual(classes.shape, (rr.RIG_H, rr.RIG_W))
+        self.assertEqual(classes.dtype, np.int32)
+        self.assertEqual(set(np.unique(classes).tolist()), {0, 1})
+        self.assertEqual(int((classes == 1).sum()), int(an.mask.sum()))
+        self.assertGreater(int(an.mask.sum()), 1000)
+        self.assertEqual(counts, {name: 0 for name in self.COUNTS})
+        # Control: the Rig default (a 0.1 m pane, not thin) has class 2 pixels and no class 1.
+        _, an, shaded = self.analysed(rr.Rig())
+        classes, _ = rr.exit_classes(an, shaded)
+        self.assertGreater(int((classes == 2).sum()), 1000)
+        self.assertEqual(int((classes == 1).sum()), 0)
+
+    def test_ii_an_interior_exit_is_class_two_everywhere_in_the_roi(self):
+        # ior 1: the exit point lies on the view ray, so its uv is the pixel's own, well inside the screen (no fade band, no foreground).
+        _, an, shaded = self.analysed(rr.Rig(shape="box", ior=1.0, thickness_w=0.3))
+        classes, counts = rr.exit_classes(an, shaded)
+        self.assertGreater(int(an.roi.sum()), 1000)
+        self.assertTrue(bool(np.all(classes[an.roi] == 2)))
+        self.assertEqual(counts["offscreen_pixels"], 0)
+        self.assertEqual(counts["fade_band_pixels"], 0)
+        self.assertEqual(counts["foreground_pixels"], 0)
+        self.assertEqual(counts["foreground_silhouette_pixels"], 0)
+        self.assertTrue(set(np.unique(classes).tolist()) <= {0, 2})
+
+    def test_iii_the_occluder_column_gives_foreground_pixels_and_a_silhouette(self):
+        _, an, shaded = self.analysed(rr.Rig(**rr.S6_CENTRE))
+        classes, counts = rr.exit_classes(an, shaded)
+        self.assertGreaterEqual(counts["foreground_pixels"], 20)  # S6's own floor
+        self.assertGreaterEqual(counts["foreground_silhouette_pixels"], 1)
+        self.assertEqual(counts["foreground_pixels"], int(((classes == 5) & an.roi).sum()))
+        # Control: the same rig without the column has neither.
+        without = {key: value for key, value in rr.S6_CENTRE.items() if key != "column"}
+        _, an, shaded = self.analysed(rr.Rig(**without))
+        classes, counts = rr.exit_classes(an, shaded)
+        self.assertEqual(counts["foreground_pixels"], 0)
+        self.assertEqual(counts["foreground_silhouette_pixels"], 0)
+        self.assertEqual(int((classes == 5).sum()), 0)
+
+    def test_iv_the_edge_rig_has_a_fade_band_and_edge_clamp_moves_only_classes_three_and_four(self):
+        rig = rr.Rig(**{key: value for key, value in rr.S6_EDGE.items() if key != "column"})
+        ctx, an, plain = self.analysed(rig)
+        classes, counts = rr.exit_classes(an, plain)
+        self.assertGreaterEqual(counts["fade_band_pixels"], 5)  # S6's "edge fade would blend" floor
+        clamped = ctx.render(rig, ("edge-clamp",))
+        moved = (clamped.image != plain.image).any(axis=2)
+        self.assertTrue(bool(moved.any()))
+        self.assertTrue(set(np.unique(classes[moved]).tolist()) <= {3, 4}, np.unique(classes[moved]))
+        self.assertEqual(counts["fade_band_pixels"], int(((classes == 3) & an.roi).sum()))
+        self.assertEqual(counts["offscreen_pixels"], int(((classes == 4) & an.roi).sum()))
+
+    def test_the_render_command_writes_the_counts_and_classes_pfm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            thin = pane_snapshot(tmp / "thin")
+            code, out, err = run(["render", str(thin), "--out", str(tmp / "thin-out"), "--specular-ms", "on"])
+            self.assertEqual(code, 0, out + err)
+            report = json.loads((tmp / "thin-out" / "report.json").read_text())
+            for name in self.COUNTS:
+                self.assertEqual(report[name], 0, name)
+            self.assertIn(" offscreen=0 fade=0 foreground_silhouette=0", out)
+            classes = read_pfm(tmp / "thin-out" / "classes.pfm")
+            mask = read_pfm(tmp / "thin-out" / "mask.pfm")[..., 0] > 0.5
+            self.assertEqual(classes.shape, (180, 320, 3))
+            self.assertTrue(np.array_equal(classes[..., 0] == 1.0, mask))  # a thin pane: class 1 exactly on the mask
+            self.assertEqual(float(np.abs(classes[..., 1]).max()), 0.0)    # no silhouette
+            self.assertEqual(float(np.abs(classes[..., 2]).max()), 0.0)
+            volume = pane_snapshot(tmp / "volume", thin=False, shape="cube")
+            code, out, err = run(["render", str(volume), "--out", str(tmp / "volume-out"), "--specular-ms", "on"])
+            self.assertEqual(code, 0, out + err)
+            report = json.loads((tmp / "volume-out" / "report.json").read_text())
+            classes = read_pfm(tmp / "volume-out" / "classes.pfm")
+            roi = read_pfm(tmp / "volume-out" / "roi.pfm")[..., 0] > 0.5
+            mask = read_pfm(tmp / "volume-out" / "mask.pfm")[..., 0] > 0.5
+            self.assertTrue(np.array_equal(classes[..., 0] > 0.0, mask))
+            self.assertLessEqual(float(classes[..., 0].max()), 5.0)
+            self.assertEqual(report["foreground_pixels"], int(((classes[..., 0] == 5.0) & roi).sum()))
+            self.assertEqual(report["offscreen_pixels"], int(((classes[..., 0] == 4.0) & roi).sum()))
+            self.assertEqual(report["fade_band_pixels"], int(((classes[..., 0] == 3.0) & roi).sum()))
+            self.assertEqual(report["foreground_silhouette_pixels"], int((classes[..., 1] > 0.5).sum()))
+            # Control: a scene without a raster-transport instance has zero counts and an all-zero classes.pfm.
+            folder = tmp / "empty"
+            fx.write_snapshot(folder, [], [(0.0, 1.0, -3.0, 9.0, 6.0)], sky=0.5, width=320, height=180)
+            write_pfm(folder / "opaque.pfm", pattern_image(320, 180))
+            code, out, err = run(["render", str(folder), "--out", str(tmp / "empty-out"), "--specular-ms", "on"])
+            self.assertEqual(code, 0, out + err)
+            report = json.loads((tmp / "empty-out" / "report.json").read_text())
+            for name in self.COUNTS:
+                self.assertEqual(report[name], 0, name)
+            self.assertEqual(float(np.abs(read_pfm(tmp / "empty-out" / "classes.pfm")).max()), 0.0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

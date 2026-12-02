@@ -86,6 +86,9 @@ struct TransparencyScenarioSpec {
     bool volumeDoubleSided = false; // F16 ticket 27: /double-sided=1 (slab 0's material double-sided)
     bool absorptionClear = false;   // F16 ticket 27: /clear=1 (every attenuation distance +inf)
     float budgetThickness = 0.0f;   // F16 ticket 27: ras-budget-pane/thickness=0.05 (the glass's volume thickness)
+    std::string_view rasterExit;    // F16 ticket 27b: ras-foreground | ras-offscreen | ras-volume-toggle, empty otherwise
+    std::string_view toggleState;   // F16 ticket 27b: /state= of ras-volume-toggle (empty: it toggles)
+    bool rasterEmitter = false;     // F16 ticket 27b: ras-foreground/emitter=1 (one 33a unlit hard emitter beside the slab, brief 27b R16)
     enum class Lit { None, Grid, Limit, Shadow, GiRoom };
     Lit  lit = Lit::None;        // F16 ticket 14a: the lit rigs (lit-grid-*: sphere grid; lit-limit-N: one pane and N point lights)
     float litAlpha = 1.0f;       // the grid spheres' base alpha
@@ -169,6 +172,11 @@ public:
     /// ten, not in rasterScenarios() nor the other lists).  Fields, each at most once: ras-volume-slab /double-sided=1 and /mirror=1,
     /// ras-absorption /clear=1 (tools/f16_keys/27.py).
     [[nodiscard]] static std::span<const std::string_view> rasterVolumeScenarios();
+    /// F16 ticket 27b: the two capture rigs of ticket 27b (ras-foreground, ras-offscreen), bases like the volume rigs (valid scenarios, not
+    /// among the ten, not in the other lists).  ras-foreground takes `/mirror=1` or `/emitter=1` (one field, once); ras-offscreen takes none.
+    /// `ras-volume-toggle` (and its static references `/state=opaque|blend|absent`) is a script rig and is NOT listed: ticket 04's doctest
+    /// compares the listed bases with the runner's scene bases (tools/f16_keys/27b.py).
+    [[nodiscard]] static std::span<const std::string_view> rasterExitScenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static TransparencyScenarioSpec spec(std::string_view scenario);
     /// Radiance of the scene's declared isotropic environment (0 for an unknown scenario).
@@ -328,6 +336,20 @@ public:
     static constexpr float VolumeSlabIor0 = 1.5f, VolumeSlabIor1 = 1.33f, VolumeSlabRoughness1 = 0.3f;
     static constexpr float AbsorptionSide = 0.6f, AbsorptionDepth = 0.1f, AbsorptionX = 0.8f, AbsorptionY0 = 0.6f, AbsorptionY1 = 1.4f;
     static constexpr float AbsorptionBackdropWidth = 10.0f, AbsorptionBackdropHeight = 8.0f, AbsorptionRadiance = 1.0f, AbsorptionIor = 1.5f;
+    // F16 ticket 27b (ticket 27b's Fixture; tools/f16_keys/27b.py): the exit rigs.  ras-foreground = 25b's narrow checker behind one yawed
+    // single-sided slab (cube scaled Foreground*, thickness factor ForegroundThickness: 0.5 m world) with an emissive post (Post*, base black,
+    // radiance PostRadiance) between the camera and the slab; ras-offscreen = 25b's wide checker behind a far slab (Offscreen*, thickness factor
+    // OffscreenThickness: 2.0 m world) whose exit point leaves the screen; ras-volume-toggle = ras-volume-slab with an entity material on slab 0
+    // (RasterVolumeToggleTarget: OPAQUE <-> BLEND).  Slab and post y = CameraY.  ras-foreground/emitter=1 (RB11, brief 27b R16's device check)
+    // adds one 33a unlit hard emitter (ForegroundEmitter*) left of the slab and in front of the checker.
+    static constexpr std::string_view RasterForeground = "ras-foreground", RasterOffscreen = "ras-offscreen", RasterVolumeToggle = "ras-volume-toggle";
+    static constexpr std::string_view RasterVolumeToggleTarget = "ras-volume-toggle slab-0 entity material";
+    static constexpr float ForegroundSlabWidth = 1.6f, ForegroundSlabHeight = 1.2f, ForegroundSlabDepth = 0.1f, ForegroundSlabYaw = 40.0f;
+    static constexpr float ForegroundThickness = 5.0f, ForegroundRoughness = 0.15f, ForegroundIor = 1.5f;
+    static constexpr float PostWidth = 0.15f, PostHeight = 1.6f, PostDepth = 0.15f, PostX = 0.2f, PostZ = 1.0f, PostRadiance = 4.0f;
+    static constexpr float OffscreenSlabWidth = 2.0f, OffscreenSlabHeight = 1.6f, OffscreenSlabDepth = 0.05f, OffscreenSlabX = 3.2f;
+    static constexpr float OffscreenSlabZ = -0.3f, OffscreenSlabYaw = -105.0f, OffscreenThickness = 40.0f, OffscreenIor = 1.5f;
+    static constexpr float ForegroundEmitterX = -2.0f, ForegroundEmitterHalf = 0.3f, ForegroundEmitterRadius = 0.2f, ForegroundEmitterRate = 120.0f;
 
     // F16 ticket 12: the partial-render fixture (decision 03; not one of the ten names), the camera and backdrop of the ten rigs.  P_far:
     // a screen-filling quad (partialFarQuad) at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances

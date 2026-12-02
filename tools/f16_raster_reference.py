@@ -564,6 +564,11 @@ def shade(an, scene, levels, opaque, ms=True, controls=frozenset()):
     return out
 
 
+def exit_classes(an, shaded):
+    """F16 ticket 27b (red stub: inert)."""
+    return np.zeros((an.height, an.width), dtype=np.int32), {}
+
+
 # --- snapshots -----------------------------------------------------------------------------------------------------------
 
 def ply_properties(path):
