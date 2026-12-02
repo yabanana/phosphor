@@ -12,6 +12,14 @@ Kinds (evaluated over the captures of the key's folder and of its needs, which s
   ras3-absorption RAS-3: the closed form `b = C * c^(0.1 / d)` per pane against the engine's `ras-absorption` capture (need 0 = the
                   `/clear=1` twin C), its control `attenuation-distance-doubled`.
   ras-fog-report  report-only: the fogged volume rig beside the unfogged capture; finite and non-negative, per-half luminance statistics.
+  ras-grazing-report  report-only (the grazing-angle glass case of the F16.2 plan, review finding F-m18..21): `ras-thin-smooth/grazing=1`, the
+                  four thin panes of ticket 25b's rig each yawed about its own Y axis to about 80 degrees of incidence.  It asserts only
+                  correctness invariants (a valid capture, the four panes routed, an opaque colour pyramid, finite and non-negative pixels, a
+                  non-empty ROI per pane) and publishes per pane the Rec. 709 luminance mean and p99, the panes' yaw and incidence, two 8-bit
+                  sRGB images, the routing count, the lighting flags and, when the declared-model reference can run on the `@opaque` support
+                  capture (need 0), its render and its per-pane error (published, never asserted; no decision-12 threshold is involved).  The
+                  pane map is built from the capture's own snapshot (the turned panes do not project onto tools/f16_raster_compare.py's
+                  screen rectangles), not typed.
 `ras-identity` (`@async`, `@transients`) is registered by tools/f16_keys/26.py and evaluates the keys of this module as well.
 Module level is stdlib only (plan mode runs without numpy); numpy, tools/f16_reference.py and tools/f16_raster_compare.py are imported inside
 the evaluators (an ImportError is a RuntimeError naming the command), and any other failure after the argument checks is an invalid run
@@ -52,6 +60,18 @@ CONTROL_SCALES = {"attenuation-distance-doubled": 2.0}
 # src/renderer/gpu_types.h:60) and its `feature_bits` (MATERIAL_FEATURE_TRANSMISSION 1u << 5 | MATERIAL_FEATURE_VOLUME 1u << 6, :96-97).
 MATERIAL_FLAG_DOUBLE_SIDED = 1
 VOLUME_BITS = 96
+# The grazing-angle glass case (`ras-thin-smooth/grazing=1`, report-only): the rig's four panes (TransparencyValidation::RasterThinSmooth,
+# tools/f16_raster_compare.py PANES), each yawed about its own Y axis by +-RasterGrazingYawDegrees (src/testbench/transparency_validation.h),
+# so the camera (0, 1, 4) meets every pane plane at about 80 degrees of incidence (the plain rig: 12.9 degrees).
+GRAZING_RIG = "ras-thin-smooth"
+GRAZING_ROUTED = 4                 # the four panes: transparency.raster_transport_instances
+GRAZING_MIN_INCIDENCE = 60.0       # degrees: below it the /grazing=1 field did not take effect (a sanity bound of the capture, not a gate)
+GRAZING_CENTRE_TOLERANCE = 1e-3    # m: a snapshot instance is pane k when its world translation is within this of the pane centre
+UNIT_QUAD_HALF = 0.5               # src/testbench/transparency_validation.cpp:1107 unitQuad(): the corners (+-0.5, +-0.5, 0) of the panes' mesh
+MATERIAL_FEATURE_TRANSMISSION = 32  # 1u << 5 of the `feature_bits` of scene.json materials (src/renderer/gpu_types.h:96)
+# report.lighting fields published by the grazing report (src/diagnostics/bench_report.cpp:190-210): the flags the capture ran with
+GRAZING_LIGHTING_FIELDS = ("shadows", "direct", "gi", "reflections", "ao", "denoise_requested", "denoise_effective", "denoise_fallback",
+                           "atmosphere", "fog", "clouds", "fog_homogeneous", "sun_index", "volume_oracle")
 
 # f16-keys begin
 KEYS = {
@@ -68,13 +88,16 @@ KEYS = {
     "ras-absorption/clear=1": {"gate": None, "kind": "support", "owner": "27", "threshold": None, "controls": [], "scene": "ras-absorption/clear=1", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]},
     "ras-absorption": {"gate": "RAS-3", "kind": "ras3-absorption", "owner": "27", "threshold": "ras3", "controls": ["attenuation-distance-doubled"], "scene": "ras-absorption", "gated": True, "needs": ["ras-absorption/clear=1"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]},
     "ras-budget-pane/thickness=0.05@load-raster": {"gate": None, "kind": "support", "owner": "27", "threshold": None, "controls": [], "scene": "ras-budget-pane/thickness=0.05", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--resolution", "1920x1080"]},
+    "ras-thin-smooth/grazing=1@opaque": {"gate": None, "kind": "support", "owner": "27", "threshold": None, "controls": [], "scene": "ras-thin-smooth/grazing=1", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--capture-linear-signal", "opaque"]},
+    "ras-thin-smooth/grazing=1@report": {"gate": None, "kind": "ras-grazing-report", "owner": "27", "threshold": None, "controls": [], "scene": "ras-thin-smooth/grazing=1", "gated": False, "needs": ["ras-thin-smooth/grazing=1@opaque"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]},
 }
 # f16-keys end
 
-# The two placeholders this ticket retires (RAS-1 stays pending on tickets 27b and 28), then the eight judged keys of this module (the five
-# support captures need no activation).
+# The two placeholders this ticket retires (RAS-1 stays pending on tickets 27b and 28), then the eight judged keys of this module and the
+# report-only grazing key (the six support captures need no activation).
 ACTIVATES = ["pending:RAS-1:27", "pending:RAS-3:27", "ras-volume-slab@model", "ras-volume-slab@rt", "ras-volume-slab@mirrored",
-             "ras-volume-slab/double-sided=1", "ras-volume-slab@async", "ras-volume-slab@transients", "ras-volume-slab@fog", "ras-absorption"]
+             "ras-volume-slab/double-sided=1", "ras-volume-slab@async", "ras-volume-slab@transients", "ras-volume-slab@fog", "ras-absorption",
+             "ras-thin-smooth/grazing=1@report"]
 
 
 def sanitize(name):
@@ -428,4 +451,212 @@ def ras_fog_report(context, name, spec, folder):
         raise RuntimeError(f"ras-fog-report: invalid run: {type(error).__name__}: {error}") from error
 
 
-KINDS = {"ras1-volume": ras1_volume, "ras-double-sided": ras_double_sided, "ras3-absorption": ras3_absorption, "ras-fog-report": ras_fog_report}
+def _srgb8(np, image):
+    """(H, W, 3) uint8: the sRGB encoding of the linear image clamped to [0, 1] (non-finite values as 0), as tools/f16_keys/26b.py."""
+    x = np.clip(np.nan_to_num(np.asarray(image, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0), 0.0, 1.0)
+    s = np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1.0 / 2.4) - 0.055)
+    return np.round(s * 255.0).astype(np.uint8)
+
+
+def _write_ppm(path, pixels):
+    """A binary P6 PPM of (H, W, 3) uint8 pixels, rows top first."""
+    height, width = pixels.shape[:2]
+    pathlib.Path(path).write_bytes(f"P6\n{width} {height}\n255\n".encode() + pixels.tobytes())
+
+
+def _environment(folder):
+    """The exported snapshot's declared environment (`sky`) and lights, or "not available" (as tools/f16_keys/26b.py)."""
+    try:
+        data = json.loads((pathlib.Path(folder) / "snapshot" / "scene.json").read_text())
+        return {"sky": data["sky"], "lights": [{k: light.get(k) for k in ("type", "direction", "color", "intensity")} for light in data["lights"]]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return "not available"
+
+
+def _fallback_draws(text):
+    """Fallback draws of the last pipeline summary line of an engine log (None without one): tools/f16_check.py fallback_draws."""
+    tools = str(pathlib.Path(__file__).resolve().parents[1])
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import f16_check
+    return f16_check.fallback_draws(text)
+
+
+def pane_geometry(np, data, centres):
+    """([{"pane": k, "world": (4, 4) float64, "yaw_degrees", "incidence_degrees"} or None for each of `centres`], [problems]) from the
+    parsed scene.json `data` of a snapshot.  A pane is the instance whose material holds the transmission feature and whose world
+    translation is within GRAZING_CENTRE_TOLERANCE of the pane centre (a yaw about the pane's own Y axis keeps it); the yaw is the angle of
+    the pane's world normal (the mesh's +Z) about Y, the incidence the angle between that normal and the direction to the camera
+    (0 = face-on, 90 = edge-on; the normal's sign does not matter, a mirrored pane flips it)."""
+    camera = np.asarray(data["camera"]["position"], dtype=np.float64)
+    materials = data["materials"]
+    glass = [instance for instance in data["instances"] if int(materials[instance["material"]].get("feature_bits", 0)) & MATERIAL_FEATURE_TRANSMISSION]
+    panes, problems = [], []
+    for k, (cx, cy, *_size) in enumerate(centres):  # compare.PANES rows are (centre x, centre y, width, height)
+        found = None
+        for instance in glass:
+            world = np.asarray(instance["world"], dtype=np.float64).reshape(4, 4, order="F")
+            if np.max(np.abs(world[:3, 3] - np.array([cx, cy, 0.0]))) <= GRAZING_CENTRE_TOLERANCE:
+                found = world
+                break
+        if found is None:
+            panes.append(None)
+            problems.append(f"pane {k} (centre {cx}, {cy}, 0) is not a transmissive instance of the snapshot")
+            continue
+        normal = found[:3, :3] @ np.array([0.0, 0.0, 1.0])
+        normal = normal / np.linalg.norm(normal)
+        to_camera = camera - found[:3, 3]
+        to_camera = to_camera / np.linalg.norm(to_camera)
+        panes.append({"pane": k, "world": found, "yaw_degrees": float(np.degrees(np.arctan2(normal[0], normal[2]))),
+                      "incidence_degrees": float(np.degrees(np.arccos(min(1.0, abs(float(normal @ to_camera))))))})
+    return panes, problems
+
+
+def grazing_pane_map(np, data, panes):
+    """int32 (height, width): k where the pixel-centre ray of the snapshot's camera first meets the unit quad of pane k (the instance world
+    matrices of `pane_geometry`: the ray taken into the quad's local space, local z = 0, |x|, |y| <= UNIT_QUAD_HALF), -1 elsewhere.  The
+    camera, the rays and the pixel convention are those of tools/f16_raster_reference.py (Camera.rays_at)."""
+    c = data["camera"]
+    width, height = int(c["width"]), int(c["height"])
+    position = np.asarray(c["position"], dtype=np.float64)
+    forward = np.asarray(c["direction"], dtype=np.float64)
+    forward = forward / np.linalg.norm(forward)
+    right = np.cross(forward, np.asarray(c["up"], dtype=np.float64))
+    right = right / np.linalg.norm(right)
+    up = np.cross(right, forward)
+    scale = height / (2.0 * np.tan(float(c["fov_y_radians"]) / 2.0))
+    x = (np.arange(width) + 0.5 - width / 2.0) / scale
+    y = (height / 2.0 - (np.arange(height) + 0.5)) / scale
+    rays = forward[None, None, :] + right[None, None, :] * x[None, :, None] + up[None, None, :] * y[:, None, None]  # (H, W, 3), not unit
+    out = np.full((height, width), -1, dtype=np.int32)
+    nearest = np.full((height, width), np.inf)
+    for pane in panes:
+        if pane is None:
+            continue
+        inverse = np.linalg.inv(pane["world"])
+        origin = inverse[:3, :3] @ position + inverse[:3, 3]
+        local = rays @ inverse[:3, :3].T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = -origin[2] / local[..., 2]
+            hit_x, hit_y = origin[0] + t * local[..., 0], origin[1] + t * local[..., 1]
+        inside = np.isfinite(t) & (t > 0.0) & (np.abs(hit_x) <= UNIT_QUAD_HALF) & (np.abs(hit_y) <= UNIT_QUAD_HALF) & (t < nearest)
+        out[inside] = pane["pane"]
+        nearest[inside] = t[inside]
+    return out
+
+
+def _pane_rows(np, compare, values, roi, panes, count):
+    """One {"pane", "pixels", "mean", "p99"} per pane k < count of `values` (an (H, W) array) over the ROI pixels of that pane (zeros for a
+    pane without ROI pixels: the validity check reports it)."""
+    rows = {row["pane"]: row for row in compare.per_pane(np.asarray(values)[roi], roi, panes)}
+    return [{"pane": k, "pixels": rows[k]["pixels"] if k in rows else 0, "mean": rows[k]["mean"] if k in rows else 0.0,
+             "p99": rows[k]["p99"] if k in rows else 0.0} for k in range(count)]
+
+
+def ras_grazing_report(context, name, spec, folder):
+    """Report-only (the grazing-angle glass case of the F16.2 plan): `ras-thin-smooth/grazing=1`, the four panes yawed to about 80 degrees
+    of incidence.  The pane map is NOT the screen rectangles of tools/f16_raster_compare.py (the turned panes project elsewhere): it is
+    built from the capture's own snapshot (scene.json: the camera and the four transmissive instances' world matrices, `grazing_pane_map`)
+    and eroded as the raster keys do (`compare.erode_same`).  Published: per pane the Rec. 709 luminance mean and p99 over the ROI, the
+    panes' yaw and incidence, two 8-bit sRGB images (the engine's and, when the declared-model reference can run on the opaque capture of
+    need 0, its render), the routing count, the report's lighting flags and the snapshot's environment; and the declared-model error per pane
+    (mean, p99 of decision 12's relative error), never asserted.  `pass` holds only correctness invariants: no fallback draw, the
+    Transparency pass present, `GRAZING_ROUTED` raster-transport instances, an opaque colour pyramid, no non-finite and no negative pixel,
+    the four panes found at their incidence (>= GRAZING_MIN_INCIDENCE) and a non-empty ROI on each.  NEVER raises."""
+    folder = pathlib.Path(folder)
+    try:
+        np, ref, compare = _tools()
+        need = spec["needs"][0]
+        for path in (folder / "engine.pfm", folder / "report.json", folder / "snapshot" / "scene.json"):
+            if not path.is_file():
+                return _finish(folder, {"pass": False, "reason": f"missing {path}: select {name}", "controls": {}})
+        engine = ref.read_pfm(folder / "engine.pfm")
+        report = json.loads((folder / "report.json").read_text())
+        data = json.loads((folder / "snapshot" / "scene.json").read_text())
+        height, width = engine.shape[:2]
+        reasons = []
+        # --- the validity of the capture --------------------------------------------------------------------------------------------
+        log = folder / "engine.log"
+        draws = _fallback_draws(log.read_text(errors="replace")) if log.is_file() else None
+        if draws is None or draws > 0:
+            reasons.append(f"fallback draws {draws!r} (the capture must have none)")
+        transparency = report.get("transparency") if isinstance(report.get("transparency"), dict) else {}
+        lighting = report.get("lighting") if isinstance(report.get("lighting"), dict) else {}
+        routed, pyramid = transparency.get("raster_transport_instances"), transparency.get("pyramid_bytes")
+        if transparency.get("pass_present") is not True:
+            reasons.append("report.transparency.pass_present is not true")
+        if routed != GRAZING_ROUTED:
+            reasons.append(f"raster_transport_instances {routed!r}, expected {GRAZING_ROUTED}")
+        if type(pyramid) is not int or pyramid <= 0:
+            reasons.append(f"report.transparency.pyramid_bytes is {pyramid!r}: the raster glass samples no opaque colour pyramid")
+        finite = np.isfinite(engine).all(axis=-1)
+        nonfinite = int((~finite).sum())
+        negative = int((finite & (np.nan_to_num(engine) < 0.0).any(axis=-1)).sum())
+        if nonfinite:
+            reasons.append(f"{nonfinite} non-finite pixels")
+        if negative:
+            reasons.append(f"{negative} negative pixels (the composite clamps every row)")
+        # --- the pane map of the capture itself ---------------------------------------------------------------------------------------
+        panes_data, problems = pane_geometry(np, data, compare.PANES[GRAZING_RIG])
+        reasons.extend(problems)
+        if (int(data["camera"]["height"]), int(data["camera"]["width"])) != (height, width):
+            raise ValueError(f"the snapshot's camera is {data['camera']['width']}x{data['camera']['height']}, the capture {width}x{height}")
+        for pane in panes_data:
+            if pane is not None and pane["incidence_degrees"] < GRAZING_MIN_INCIDENCE:
+                reasons.append(f"pane {pane['pane']}: incidence {pane['incidence_degrees']:.2f} degrees, the /grazing=1 field did not take effect")
+        pmap = grazing_pane_map(np, data, panes_data)
+        roi = compare.erode_same(pmap)
+        luma = np.asarray(ref.LUMA, dtype=np.float64)
+        engine_y = np.nan_to_num(np.asarray(engine, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0) @ luma
+        rows = _pane_rows(np, compare, engine_y, roi, pmap, len(compare.PANES[GRAZING_RIG]))
+        for row in rows:
+            row["mask_pixels"] = int((pmap == row["pane"]).sum())
+            if row["pixels"] == 0:
+                reasons.append(f"pane {row['pane']} has an empty ROI ({row['mask_pixels']} mask pixels)")
+        per_pane = [{"pane": row["pane"], "mask_pixels": row["mask_pixels"], "pixels": row["pixels"], "engine": {"mean": row["mean"], "p99": row["p99"]},
+                     **({} if panes_data[row["pane"]] is None else
+                        {"yaw_degrees": panes_data[row["pane"]]["yaw_degrees"], "incidence_degrees": panes_data[row["pane"]]["incidence_degrees"]})}
+                    for row in rows]
+        _write_ppm(folder / "grazing-8bit.ppm", _srgb8(np, engine))
+        images = {"hdr": str(folder / "engine.pfm"), "srgb8": str(folder / "grazing-8bit.ppm")}
+        # --- the declared model (published, never asserted) -----------------------------------------------------------------------------
+        declared = {"available": False, "reason": "not run"}
+        opaque = sibling(folder, name, need) / "engine.pfm"
+        try:
+            if not opaque.is_file():
+                raise FileNotFoundError(f"missing {opaque}: select {need}")
+            thresholds = ref.load_thresholds()
+            main = compare.raster_reference(folder / "snapshot", opaque, folder / "reference")
+            metric, relative = compare.ras_metric(engine, main["image"], main["roi"], main["mask"], thresholds)
+            model_y = np.nan_to_num(np.asarray(main["image"], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0) @ luma
+            by_error = {row["pane"]: row for row in compare.per_pane(relative, main["roi"], pmap)}
+            model_rows = _pane_rows(np, compare, model_y, main["roi"], pmap, len(rows))
+            for row, model_row in zip(per_pane, model_rows):
+                row["model"] = {"mean": model_row["mean"], "p99": model_row["p99"], "pixels": model_row["pixels"]}
+                found = by_error.get(row["pane"])
+                row["error"] = {"mean": found["mean"], "p99": found["p99"], "pixels": found["pixels"]} if found else "not available"
+            _write_ppm(folder / "model-8bit.ppm", _srgb8(np, main["image"]))
+            images.update({"model_hdr": str(folder / "reference" / "render.pfm"), "model_srgb8": str(folder / "model-8bit.ppm")})
+            declared = {"available": True, "pooled": metric, "dropped_pixels": main["report"].get("dropped_pixels"),
+                        "unrefracted_pixels": main["report"].get("unrefracted_pixels", 0),
+                        "mask_difference_pixels": int(((pmap >= 0) != np.asarray(main["mask"], dtype=bool)).sum())}
+        except (Exception, SystemExit) as failure:  # noqa: BLE001 - the model is optional: its failure is published, not an invalid run
+            declared = {"available": False, "reason": f"{type(failure).__name__}: {failure}"}
+        result = {"pass": not reasons, "report_only": True, "per_pane": per_pane, "roi_pixels": int(roi.sum()), "mask_pixels": int((pmap >= 0).sum()),
+                  "nonfinite_pixels": nonfinite, "negative_pixels": negative, "raster_transport_instances": routed,
+                  "pass_present": transparency.get("pass_present"), "pyramid_bytes": pyramid, "fallback_draws": draws,
+                  "lighting": {k: lighting.get(k) for k in GRAZING_LIGHTING_FIELDS}, "environment": _environment(folder),
+                  "declared_model": declared, "images": images, "controls": {}}
+        if reasons:
+            result["reason"] = "; ".join(reasons)
+        means = " ".join(f"{row['engine']['mean']:.6f}/{row['engine']['p99']:.6f}" for row in per_pane)
+        incidence = " ".join(f"{row['incidence_degrees']:.1f}" for row in per_pane if "incidence_degrees" in row)
+        print(f"{name}: roi {int(roi.sum())} nonfinite {nonfinite} negative {negative} routed {routed} incidence {incidence} "
+              f"luminance mean/p99 {means} declared model {'yes' if declared['available'] else 'no'}")
+        return _finish(folder, result)
+    except Exception as error:  # noqa: BLE001 - every failure after the inputs exist is an invalid run, never an exception
+        return {"pass": False, "invalid": True, "reason": f"invalid run: {type(error).__name__}: {error}", "controls": {}}
+
+
+KINDS = {"ras1-volume": ras1_volume, "ras-double-sided": ras_double_sided, "ras3-absorption": ras3_absorption, "ras-fog-report": ras_fog_report,
+         "ras-grazing-report": ras_grazing_report}

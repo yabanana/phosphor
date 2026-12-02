@@ -17,7 +17,9 @@ import contextlib
 import importlib.util
 import io
 import json
+import math
 import pathlib
+import re
 import shutil
 import sys
 import tempfile
@@ -39,6 +41,12 @@ SUPPORT = ["ras-volume-slab@opaque", "ras-volume-slab@rt-opaque", "ras-volume-sl
 ACTIVE = ["ras-volume-slab@model", "ras-volume-slab@rt", "ras-volume-slab@mirrored", "ras-volume-slab/double-sided=1", "ras-volume-slab@async",
           "ras-volume-slab@transients", "ras-volume-slab@fog", "ras-absorption"]
 ALL13 = SUPPORT + ACTIVE
+# The grazing-angle glass case (report-only): `ras-thin-smooth/grazing=1`, its opaque support capture and its report key.
+GRAZING_SUPPORT = "ras-thin-smooth/grazing=1@opaque"
+GRAZING_REPORT = "ras-thin-smooth/grazing=1@report"
+GRAZING_YAW = 70.6  # degrees, TransparencyValidation::RasterGrazingYawDegrees (src/testbench/transparency_validation.h): about 80 degrees of incidence
+PANE_CENTRES = ((-0.65, 1.65), (0.65, 1.65), (-0.65, 0.35), (0.65, 0.35))  # ras-p0 ... ras-p3 at z = 0, camera (0, 1, 4) looking along -Z
+PIPELINES_OK = "PIPELINES total 12 compiled 12 fallbacks 0 (draws 0)\n"
 R11 = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
 RT = ["--rt", "on", "--shadows", "rt", "--lighting", "restir", "--reflections", "rt"]
 # The ticket's ras-absorption attenuation: colour per row (lower, upper), distance per column, path 0.1 m (exponents 2, 1, 1/3).
@@ -211,7 +219,7 @@ class ModuleText(unittest.TestCase):
         text = path.read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
-        self.assertEqual(len(lines), 13)
+        self.assertEqual(len(lines), 15)  # the thirteen keys of the brief's B2 and the two keys of the grazing-angle glass case (`ras-thin-smooth/grazing=1`)
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
         imported = set()
@@ -234,6 +242,10 @@ class ModuleText(unittest.TestCase):
         self.assertEqual(literal(path, "ABSORPTION_COLOURS"), COLOURS)
         self.assertEqual(literal(path, "ABSORPTION_DISTANCES"), DISTANCES)
         self.assertEqual(literal(path, "ABSORPTION_PATH"), PATH)
+        self.assertEqual(literal(path, "GRAZING_RIG"), "ras-thin-smooth")
+        self.assertEqual(literal(path, "GRAZING_ROUTED"), 4)
+        self.assertEqual(literal(path, "UNIT_QUAD_HALF"), 0.5)
+        self.assertEqual(literal(path, "MATERIAL_FEATURE_TRANSMISSION"), 32)
         module = load_module("27")
         self.assertEqual([name for name in dir(module) if "ORACLE" in name.upper()], [])  # the directory is key 10's folder_extra
         self.assertEqual(module.RT_EXTRA, literal(KEYS_DIR / "26.py", "RT_EXTRA"))
@@ -652,6 +664,369 @@ class Kinds(Env):
         result = self.kind(self.mod.ras_fog_report, key, dict(self.registry.keys[key]), folder)
         self.assertFalse(result["pass"])
         self.assertIn("select ras-volume-slab@model", result["reason"])
+
+
+# --- (f) the grazing-angle glass case (report-only `ras-thin-smooth/grazing=1`) -----------------------------------------------------------
+def pane_world(cx, cy, yaw_degrees):
+    """The 16 numbers (column-major, as scene.json) of T(cx, cy, 0) * Ry(yaw): a pane turned about its own vertical axis."""
+    c, s = math.cos(math.radians(yaw_degrees)), math.sin(math.radians(yaw_degrees))
+    world = np.array([[c, 0.0, s, cx], [0.0, 1.0, 0.0, cy], [-s, 0.0, c, 0.0], [0.0, 0.0, 0.0, 1.0]])
+    return world.reshape(-1, order="F").tolist()
+
+
+def grazing_scene(yaw=GRAZING_YAW, panes=range(4), signs=(-1.0, 1.0, -1.0, 1.0)):
+    """A scene.json of the rig: the camera (0, 1, 4) looking along -Z at 1280 x 720 (fov_y 60 degrees), one checker cell (not glass) and the
+    panes `panes`, pane k turned by signs[k] * yaw (the bench: +yaw right of the camera axis, -yaw left of it)."""
+    cell = np.diag([0.4, 0.4, 1.0, 1.0])
+    cell[:3, 3] = (0.0, 0.0, -3.0)
+    instances = [{"slot": 0, "material": 0, "world": cell.reshape(-1, order="F").tolist()}]
+    instances += [{"slot": 1 + k, "material": 1, "world": pane_world(*PANE_CENTRES[k], signs[k] * yaw)} for k in panes]
+    return {"camera": {"position": [0.0, 1.0, 4.0], "direction": [0.0, 0.0, -1.0], "up": [0.0, 1.0, 0.0], "fov_y_radians": math.radians(60.0),
+                       "width": W, "height": H},
+            "sky": [0.5, 0.5, 0.5], "lights": [], "materials": [{"feature_bits": 0}, {"feature_bits": 32}], "instances": instances}
+
+
+GOOD_REPORT = {"transparency": {"pass_present": True, "raster_transport_instances": 4, "pyramid_bytes": 1048576},
+               "lighting": {"shadows": "off", "direct": "legacy", "gi": "off", "reflections": "off", "ao": "off", "denoise_requested": "custom",
+                            "denoise_effective": "custom", "denoise_fallback": "none", "atmosphere": False, "fog": False, "clouds": False,
+                            "fog_homogeneous": False, "sun_index": 0, "volume_oracle": ""}}
+
+
+class GrazingRegistry(Env):
+    def test_f_states_owners_kind_and_fields(self):
+        support, report = self.registry.keys[GRAZING_SUPPORT], self.registry.keys[GRAZING_REPORT]
+        self.assertEqual(f16_check.key_state(self.registry, GRAZING_SUPPORT), "support")
+        self.assertEqual(f16_check.key_state(self.registry, GRAZING_REPORT), "active")
+        for spec in (support, report):
+            self.assertEqual((spec["owner"], spec["module"], spec["gate"], spec["threshold"], spec["controls"], spec["gated"]),
+                             ("27", "27", None, None, [], False))
+            self.assertEqual(spec["scene"], "ras-thin-smooth/grazing=1")
+            self.assertEqual(f16_check._numbers(spec), [])
+            self.assertNotIn("folder_extra", spec)
+        self.assertEqual(support["kind"], "support")
+        self.assertEqual(report["kind"], "ras-grazing-report")
+        self.assertEqual(report["needs"], [GRAZING_SUPPORT])
+        self.assertEqual(report["extra"], R11)  # 25b's common arguments (R11)
+        self.assertEqual(support["extra"], R11 + ["--capture-linear-signal", "opaque"])
+        self.assertIn("ras-grazing-report", self.registry.kinds)
+        self.assertEqual(self.registry.kinds["ras-grazing-report"].__module__, "f16_keys_27")
+
+    def test_f_the_capture_lines(self):
+        code, lines, document, out = self.plan(GRAZING_REPORT)
+        self.assertEqual(code, 0, self.stderr)
+        self.assertIn(f"# {GRAZING_REPORT}: active (ticket 27, gate None)", lines)
+        plan = document["plan"]
+        self.assertEqual(list(plan), [GRAZING_REPORT, GRAZING_SUPPORT])  # the need is selected with the key
+        texts = {name: " ".join(plan[name]["capture"]) + " " for name in plan}
+        for name, signal in ((GRAZING_REPORT, "hdr"), (GRAZING_SUPPORT, "opaque")):
+            for part in (" --material-scenario ras-thin-smooth/grazing=1 ", " --transmission raster ", " --specular-ms on ",
+                         " --resolution 1280x720 ", f" --capture-linear-signal {signal} ", " --rt off "):
+                self.assertIn(part, texts[name], (name, part))
+            self.assertEqual(plan[name]["capture"].count("--lighting-denoise"), 1, name)
+            self.assertEqual(plan[name]["capture"].count("--capture-linear-signal"), 1, name)
+            self.assertNotIn("--volume-oracle", texts[name], name)
+        # Control: the plain rig's keys keep their scene.
+        self.assertNotIn("grazing", " ".join(self.plan("ras-thin-smooth@model")[2]["plan"]["ras-thin-smooth@model"]["capture"]))
+
+    def test_f_the_report_key_is_a_report_only_selection_and_asserts_nothing(self):
+        names = f16_check.select(self.registry, report_only=True)
+        self.assertIn(GRAZING_REPORT, names)
+        self.assertIn("ras-volume-slab@fog", names)  # control: the other report-only key of this module is selected the same way
+        self.assertEqual(f16_check.expectation("active", "green", {"pass": False}, gated=False), {"asserted": False, "met": True})
+        entry = {"gated": False, "controls": {}, "expectation": {"met": True}}
+        self.assertEqual(f16_check.verdict([entry], "red")[1], 0)
+
+    def test_f_no_threshold_was_added_and_the_constants_match_the_bench(self):
+        self.assertNotIn("grazing", (REPO / "tools" / "f16_thresholds.json").read_text().lower())
+        header = (REPO / "src" / "testbench" / "transparency_validation.h").read_text()
+        self.assertEqual(float(re.search(r"RasterGrazingYawDegrees = ([0-9.]+)f;", header).group(1)), GRAZING_YAW)
+        self.assertEqual([(p[0], p[1]) for p in compare.PANES["ras-thin-smooth"]], list(PANE_CENTRES))
+        source = (REPO / "src" / "testbench" / "transparency_validation.cpp").read_text()
+        self.assertIn("MeshData unitQuad()", source)
+        self.assertIn("{{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}}", source)  # UNIT_QUAD_HALF = 0.5
+
+
+class GrazingGeometry(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_module("27")
+        self.centres = compare.PANES["ras-thin-smooth"]
+
+    def test_f_the_four_turned_panes_are_found_at_about_80_degrees(self):
+        panes, problems = self.mod.pane_geometry(np, grazing_scene(), self.centres)
+        self.assertEqual(problems, [])
+        self.assertEqual([p["pane"] for p in panes], [0, 1, 2, 3])
+        for pane, sign in zip(panes, (-1.0, 1.0, -1.0, 1.0)):
+            self.assertAlmostEqual(pane["incidence_degrees"], 79.96, delta=0.05)  # acos((4 cos 70.6 - 0.65 sin 70.6) / sqrt(16 + 2 * 0.65^2))
+            self.assertAlmostEqual(pane["yaw_degrees"], sign * GRAZING_YAW, delta=1e-6)
+
+    def test_f_a_face_on_pane_and_a_missing_pane(self):
+        panes, problems = self.mod.pane_geometry(np, grazing_scene(yaw=0.0), self.centres)
+        self.assertEqual(problems, [])
+        for pane in panes:
+            self.assertAlmostEqual(pane["incidence_degrees"], 12.94, delta=0.05)  # acos(4 / sqrt(16 + 2 * 0.65^2)): the plain rig
+        panes, problems = self.mod.pane_geometry(np, grazing_scene(panes=(0, 1, 2)), self.centres)
+        self.assertIsNone(panes[3])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("pane 3", problems[0])
+
+    def test_f_the_map_of_the_turned_panes(self):
+        scene = grazing_scene()
+        panes, _ = self.mod.pane_geometry(np, scene, self.centres)
+        pmap = self.mod.grazing_pane_map(np, scene, panes)
+        self.assertEqual(pmap.shape, (H, W))
+        self.assertEqual(sorted(int(k) for k in np.unique(pmap)), [-1, 0, 1, 2, 3])
+        # Typed from the perspective projection of the turned quads (focal 360 / tan 30 degrees = 623.54 px, camera (0, 1, 4)): pane 1's near
+        # vertical edge x = 0.65 - 0.5 cos 70.6 at depth 4 - 0.5 sin 70.6 projects to column 725.5, its far edge to 753.8, rows 156.8 ... 339.1.
+        rows, columns = np.where(pmap == 1)
+        self.assertAlmostEqual(int(columns.min()), 726, delta=1)
+        self.assertAlmostEqual(int(columns.max()), 753, delta=1)
+        self.assertAlmostEqual(int(rows.min()), 157, delta=1)
+        self.assertAlmostEqual(int(rows.max()), 339, delta=1)
+        _, columns = np.where(pmap == 0)
+        self.assertAlmostEqual(int(columns.min()), 526, delta=1)
+        self.assertAlmostEqual(int(columns.max()), 553, delta=1)
+        for k, (row, column) in enumerate(((259, 539), (259, 741), (461, 539), (461, 741))):  # the projected pane centres
+            self.assertEqual(int(pmap[row, column]), k)
+        self.assertEqual(int(pmap[360, 640]), -1)
+        for k in range(4):
+            self.assertTrue(4300 < int((pmap == k).sum()) < 4650, (k, int((pmap == k).sum())))  # a trapezoid of about 4470 pixels
+        roi = compare.erode_same(pmap)
+        for k in range(4):
+            self.assertTrue(3000 < int((roi & (pmap == k)).sum()) < int((pmap == k).sum()), k)
+
+    def test_f_the_map_is_derived_from_the_snapshot_not_typed(self):
+        panes, _ = self.mod.pane_geometry(np, grazing_scene(), self.centres)
+        pmap = self.mod.grazing_pane_map(np, grazing_scene(), panes)
+        # Control 1: the screen rectangles of the plain rig (compare.pane_map) are nowhere near the turned panes.
+        face_on = compare.pane_map("ras-thin-smooth", W, H)
+        _, face_columns = np.where(face_on == 1)
+        _, columns = np.where(pmap == 1)
+        self.assertGreater(int(face_columns.max()) - int(face_columns.min()), 150)
+        self.assertLess(int(columns.max()) - int(columns.min()), 40)
+        self.assertLess(int((pmap == 1).sum()), int((face_on == 1).sum()) // 3)  # the turned pane covers under a third of the plain rig's rectangle
+        self.assertGreater(int(((face_on == 1) & (pmap != 1)).sum()), 2 * int((pmap == 1).sum()))  # so most of that rectangle is not the pane
+        # Control 2: the same pane turned the other way (towards the camera) gives another mask, so the map follows the snapshot.
+        turned = grazing_scene(signs=(-1.0, -1.0, -1.0, 1.0))
+        panes_back, _ = self.mod.pane_geometry(np, turned, self.centres)
+        other = self.mod.grazing_pane_map(np, turned, panes_back)
+        self.assertNotEqual(int(((other == 1) != (pmap == 1)).sum()), 0)
+        self.assertAlmostEqual(panes_back[1]["incidence_degrees"], 61.76, delta=0.05)  # acos((4 cos 70.6 + 0.65 sin 70.6) / sqrt(16 + 2 * 0.65^2))
+
+    def test_f_a_pane_that_is_not_transmissive_is_not_a_pane(self):
+        scene = grazing_scene()
+        scene["materials"][1]["feature_bits"] = 0  # the materials of the panes lose the transmission feature
+        panes, problems = self.mod.pane_geometry(np, scene, self.centres)
+        self.assertEqual(panes, [None] * 4)
+        self.assertEqual(len(problems), 4)
+
+
+class GrazingKind(Env):
+    def setUp(self):
+        super().setUp()
+        self.mod = load_module("27")
+        self.original = compare.raster_reference
+        self.addCleanup(self.restore)
+        self.calls = []
+        self.base = np.full((H, W, 3), 0.5, dtype=np.float32)
+        self.spec = dict(self.registry.keys[GRAZING_REPORT])
+
+    def restore(self):
+        compare.raster_reference = self.original
+
+    def model(self, value=0.25, fail=False):
+        """A fake of the declared-model reference: an image of `value` with the turned panes' own mask and ROI."""
+
+        def fake(snapshot, opaque_path, out_dir, control=None):
+            self.calls.append((pathlib.Path(opaque_path).parent.name, control))
+            if fail:
+                raise RuntimeError("f16_raster_reference render exit 16")
+            scene = json.loads((pathlib.Path(snapshot) / "scene.json").read_text())
+            panes, _ = self.mod.pane_geometry(np, scene, compare.PANES["ras-thin-smooth"])
+            pmap = self.mod.grazing_pane_map(np, scene, panes)
+            return {"image": np.full((H, W, 3), value, dtype=np.float32), "mask": pmap >= 0, "roi": compare.erode_same(pmap),
+                    "report": {"dropped_pixels": 0, "unrefracted_pixels": 3}}
+
+        compare.raster_reference = fake
+
+    def folder(self, image=None, report=None, log=PIPELINES_OK, scene=None, opaque=True):
+        out = self.fresh()
+        folder = f16_check.key_dir(out, GRAZING_REPORT)
+        (folder / "snapshot").mkdir(parents=True)
+        reftests.write_pfm_bytes(folder / "engine.pfm", self.base if image is None else image)
+        (folder / "report.json").write_text(json.dumps(GOOD_REPORT if report is None else report))
+        if log is not None:
+            (folder / "engine.log").write_text(log)
+        (folder / "snapshot" / "scene.json").write_text(json.dumps(grazing_scene() if scene is None else scene))
+        if opaque:
+            need = f16_check.key_dir(out, GRAZING_SUPPORT)
+            need.mkdir(parents=True)
+            reftests.write_pfm_bytes(need / "engine.pfm", self.base)
+        return folder
+
+    def report(self, folder):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            result = self.mod.ras_grazing_report(None, GRAZING_REPORT, self.spec, folder)
+        self.printed = stdout.getvalue()
+        self.assertNotIn("FAIL", self.printed)
+        self.assertNotIn("ERROR", self.printed)
+        return result
+
+    def with_report(self, **transparency):
+        report = json.loads(json.dumps(GOOD_REPORT))
+        report["transparency"].update(transparency)
+        return report
+
+    def test_f_a_valid_capture_passes_and_publishes_every_figure(self):
+        self.model(0.25)
+        folder = self.folder()
+        result = self.report(folder)
+        self.assertTrue(result["pass"], result)
+        self.assertNotIn("reason", result)
+        self.assertIs(result["report_only"], True)
+        self.assertEqual((result["nonfinite_pixels"], result["negative_pixels"], result["raster_transport_instances"]), (0, 0, 4))
+        self.assertEqual((result["pass_present"], result["pyramid_bytes"], result["fallback_draws"]), (True, 1048576, 0))
+        self.assertEqual(result["controls"], {})
+        self.assertEqual([row["pane"] for row in result["per_pane"]], [0, 1, 2, 3])
+        for row in result["per_pane"]:
+            self.assertGreater(row["pixels"], 3000)
+            self.assertGreater(row["mask_pixels"], row["pixels"])
+            self.assertAlmostEqual(row["engine"]["mean"], 0.5, delta=1e-6)  # Rec. 709 luminance of (0.5, 0.5, 0.5)
+            self.assertAlmostEqual(row["engine"]["p99"], 0.5, delta=1e-6)
+            self.assertAlmostEqual(row["incidence_degrees"], 79.96, delta=0.05)
+            self.assertAlmostEqual(abs(row["yaw_degrees"]), GRAZING_YAW, delta=1e-6)
+            self.assertAlmostEqual(row["model"]["mean"], 0.25, delta=1e-6)
+            self.assertAlmostEqual(row["error"]["mean"], 1.0, delta=1e-6)  # |0.5 - 0.25| / 0.25
+            self.assertAlmostEqual(row["error"]["p99"], 1.0, delta=1e-6)
+        self.assertEqual(result["lighting"]["shadows"], "off")
+        self.assertEqual(result["lighting"]["denoise_effective"], "custom")
+        self.assertIs(result["lighting"]["fog"], False)
+        self.assertEqual(result["environment"]["sky"], [0.5, 0.5, 0.5])
+        model = result["declared_model"]
+        self.assertIs(model["available"], True)
+        self.assertEqual((model["dropped_pixels"], model["unrefracted_pixels"], model["mask_difference_pixels"]), (0, 3, 0))
+        self.assertEqual(self.calls, [("ras-thin-smooth_grazing_1@opaque", None)])
+        for key in ("srgb8", "model_srgb8"):  # the two 8-bit sRGB images, P6 1280 x 720
+            data = pathlib.Path(result["images"][key]).read_bytes()
+            self.assertTrue(data.startswith(b"P6\n1280 720\n255\n"), key)
+            self.assertEqual(len(data), len(b"P6\n1280 720\n255\n") + W * H * 3, key)
+        grey = pathlib.Path(result["images"]["srgb8"]).read_bytes()[-3:]
+        self.assertEqual(list(grey), [188, 188, 188])  # sRGB(0.5) = 0.7354 * 255
+        self.assertEqual(list(pathlib.Path(result["images"]["model_srgb8"]).read_bytes()[-3:]), [137, 137, 137])  # sRGB(0.25) = 0.5370 * 255
+        self.assertTrue((folder / "evaluation.json").is_file())
+        self.assertEqual(json.loads((folder / "evaluation.json").read_text())["pass"], True)
+        self.assertIn(GRAZING_REPORT, self.printed)
+
+    def test_f_the_declared_model_error_is_zero_for_an_identical_render_and_never_asserted(self):
+        self.model(0.5)  # control: a model equal to the engine image
+        result = self.report(self.folder())
+        self.assertTrue(result["pass"], result)
+        for row in result["per_pane"]:
+            self.assertEqual((row["error"]["mean"], row["error"]["p99"]), (0.0, 0.0))
+        self.model(0.05)  # a model nowhere near the engine: the error is published, the verdict does not move
+        result = self.report(self.folder())
+        self.assertTrue(result["pass"], result)
+        self.assertGreater(result["per_pane"][0]["error"]["mean"], 5.0)
+
+    def test_f_a_failing_declared_model_is_published_and_does_not_fail_the_invariants(self):
+        self.model(fail=True)
+        result = self.report(self.folder())
+        self.assertTrue(result["pass"], result)
+        self.assertIs(result["declared_model"]["available"], False)
+        self.assertIn("render exit 16", result["declared_model"]["reason"])
+        self.assertNotIn("model", result["per_pane"][0])
+        self.assertEqual(sorted(result["images"]), ["hdr", "srgb8"])  # only the engine's image
+
+    def test_f_a_missing_opaque_capture_leaves_the_model_out_not_the_verdict(self):
+        self.model()
+        result = self.report(self.folder(opaque=False))
+        self.assertTrue(result["pass"], result)
+        self.assertIs(result["declared_model"]["available"], False)
+        self.assertIn(f"select {GRAZING_SUPPORT}", result["declared_model"]["reason"])
+        self.assertEqual(self.calls, [])
+
+    def assert_fails(self, result, *words):
+        self.assertFalse(result["pass"], result)
+        for word in words:
+            self.assertIn(word, result["reason"])
+
+    def test_f_a_nan_pixel_fails(self):
+        self.model()
+        image = self.base.copy()
+        image[10, 10, 1] = np.nan
+        self.assert_fails(self.report(self.folder(image=image)), "1 non-finite")
+
+    def test_f_a_negative_pixel_fails(self):
+        self.model()
+        image = self.base.copy()
+        image[10, 10, 2] = -0.01
+        self.assert_fails(self.report(self.folder(image=image)), "1 negative")
+
+    def test_f_a_fallback_draw_or_a_missing_log_fails(self):
+        self.model()
+        self.assert_fails(self.report(self.folder(log="PIPELINES total 12 compiled 11 fallbacks 1 (draws 4)\n")), "fallback draws 4")
+        self.assert_fails(self.report(self.folder(log=None)), "fallback draws None")
+        self.assert_fails(self.report(self.folder(log="no summary line\n")), "fallback draws None")
+
+    def test_f_the_transparency_report_must_show_the_pass_the_routing_and_the_pyramid(self):
+        self.model()
+        self.assert_fails(self.report(self.folder(report=self.with_report(pass_present=False))), "pass_present")
+        self.assert_fails(self.report(self.folder(report=self.with_report(raster_transport_instances=3))), "raster_transport_instances 3, expected 4")
+        self.assert_fails(self.report(self.folder(report=self.with_report(pyramid_bytes=0))), "pyramid_bytes is 0")
+        report = self.with_report()
+        del report["transparency"]["pyramid_bytes"]
+        self.assert_fails(self.report(self.folder(report=report)), "pyramid_bytes is None")
+        self.assert_fails(self.report(self.folder(report={"lighting": {}})), "pass_present", "raster_transport_instances None")
+
+    def test_f_a_missing_pane_fails(self):
+        self.model()
+        result = self.report(self.folder(scene=grazing_scene(panes=(0, 1, 2))))
+        self.assert_fails(result, "pane 3 (centre 0.65, 0.35, 0)", "pane 3 has an empty ROI (0 mask pixels)")
+        self.assertEqual(result["per_pane"][3]["pixels"], 0)
+        self.assertGreater(result["per_pane"][2]["pixels"], 0)
+
+    def test_f_panes_that_were_not_turned_fail(self):
+        self.model()
+        result = self.report(self.folder(scene=grazing_scene(yaw=0.0)))
+        self.assert_fails(result, "the /grazing=1 field did not take effect")
+        self.assertEqual(sum("did not take effect" in part for part in result["reason"].split("; ")), 4)
+        for row in result["per_pane"]:
+            self.assertGreater(row["pixels"], 3000)  # control: the face-on panes have ROI pixels, only the incidence is wrong
+
+    def test_f_missing_inputs_name_the_key_to_select(self):
+        self.model()
+        folder = self.folder()
+        (folder / "engine.pfm").unlink()
+        result = self.report(folder)
+        self.assert_fails(result, "missing", "engine.pfm", f"select {GRAZING_REPORT}")
+        folder = self.folder()
+        (folder / "snapshot" / "scene.json").unlink()
+        self.assert_fails(self.report(folder), "scene.json", f"select {GRAZING_REPORT}")
+
+    def test_f_an_unreadable_report_is_an_invalid_run_never_an_exception(self):
+        self.model()
+        folder = self.folder()
+        (folder / "report.json").write_text("{not json")
+        result = self.report(folder)
+        self.assertFalse(result["pass"])
+        self.assertIs(result["invalid"], True)
+        self.assertIn("invalid run", result["reason"])
+        folder = self.folder()
+        reftests.write_pfm_bytes(folder / "engine.pfm", np.full((H // 2, W // 2, 3), 0.5, dtype=np.float32))  # a size the snapshot's camera does not have
+        result = self.report(folder)
+        self.assertIs(result["invalid"], True)
+        self.assertIn("1280x720", result["reason"])
+
+    def test_f_the_registered_kind_is_the_evaluator_and_the_runner_publishes_it(self):
+        self.model()
+        folder = self.folder()
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            result = f16_check.evaluate_key(self.registry, {"out": str(folder.parent)}, GRAZING_REPORT, folder)
+        self.assertTrue(result["pass"], result)
+        self.assertEqual(self.registry.kinds["ras-grazing-report"].__name__, "ras_grazing_report")
+        self.assertEqual(f16_check.expectation("active", "green", result, gated=False), {"asserted": False, "met": True})
+        self.assertEqual(f16_check.expectation("active", "green", {"pass": False}, gated=False), {"asserted": False, "met": True})
 
 
 if __name__ == "__main__":
