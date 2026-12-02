@@ -630,11 +630,11 @@ LIQUID_INVALID = 0xFFFFFFFF
 
 
 def liquid_snapshot(folder, water_mesh=0, water_position=(0.0, 0.0, -1.75), water_scale=(4.8, 1.0, 4.5), water_yaw=0.0, bed_y=-0.5,
-                    second_water=None, ior=1.33):
+                    second_water=None, ior=1.33, hint=0.05):
     """The rig of ticket 28 as an export: the camera (0, 3, 2) -> (0, 0, -1), fov 60 degrees, 1280 x 720, near 0.05, sky 0.5, no light; the
     bed (the unit plane, scale (12, 1, 12), a non-transmissive material); the water (mesh 0 the unit plane, mesh 1 the unit cube), its
     material the flags word 32 | (96 << 8) and the feature bits 96 (the export writes both: src/renderer/offline_reference.cpp:239-240),
-    ior `ior`, transmission 1, thickness factor 0.05, attenuation (0.25, 0.6, 0.8) over 1.0 m."""
+    ior `ior`, transmission 1, thickness factor `hint` (0.05; 0 for the closed box of /hint=0), attenuation (0.25, 0.6, 0.8) over 1.0 m."""
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     fx.write_ply(folder / "mesh_0.ply", fx.plane_mesh())
@@ -646,7 +646,7 @@ def liquid_snapshot(folder, water_mesh=0, water_position=(0.0, 0.0, -1.75), wate
              "alpha_cutoff": 0, "flags": 32 | (96 << 8), "textures": [LIQUID_INVALID] * 5, "feature_bits": 96, "extension_index": 0}
     record0, record1 = [0] * 20, [0] * 20
     record0[0] = fx.bits(ior)
-    record1[9], record1[10], record1[11], record1[12] = fx.bits(1.0), LIQUID_INVALID, fx.bits(0.05), LIQUID_INVALID
+    record1[9], record1[10], record1[11], record1[12] = fx.bits(1.0), LIQUID_INVALID, fx.bits(hint), LIQUID_INVALID
     record1[13], record1[14], record1[15], record1[16] = fx.bits(0.25), fx.bits(0.6), fx.bits(0.8), fx.bits(1.0)
     water_rotation = fx.rotation_matrix(water_yaw, 0.0, False)
     instances = [{"slot": 0, "generation": 1, "flags": 3, "mesh": 0, "material": 0,
@@ -771,7 +771,7 @@ class Liquid(unittest.TestCase):
     def test_d_the_closed_box_gives_the_same_statistics_and_a_zero_control_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
-            folder = liquid_snapshot(tmp / "snap", water_mesh=1, water_position=(0.0, -0.225, -1.75), water_scale=(4.8, 0.45, 4.5))
+            folder = liquid_snapshot(tmp / "snap", water_mesh=1, water_position=(0.0, -0.225, -1.75), water_scale=(4.8, 0.45, 4.5), hint=0.0)
             code, out, err = self.go(folder, tmp / "out")
             self.assertEqual(code, 0, out + err)
             report = json.loads((tmp / "out" / "report.json").read_text())
