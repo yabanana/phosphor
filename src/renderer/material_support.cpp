@@ -362,6 +362,15 @@ MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const 
     // F16 (ticket 28): the scene-depth thickness source (decision 07 "Liquids") is reported as an encoding labelled Phosphor.
     if (sceneDepthThickness(desc))
         r.encodings.push_back(entry("thickness_source", kThicknessSource, "material-description-file", InputLabel::Phosphor));
+    // F16 (ticket 29): KHR_materials_dispersion on an active transmissive volume (the shader reads the word only for TRANSMISSION and
+    // VOLUME) is an encoding (no feature bit of its own) with 03's ids; its transport is attached with the transmission's
+    // (withTransmissionTransport: raster = three pyramid taps; rt / probes = ignored, declared).
+    if (!desc.base.unlit && desc.volume && desc.volume->dispersion > 0.0f && featureActive(desc, MaterialFeature::Volume) &&
+        featureActive(desc, MaterialFeature::Transmission)) {
+        const bool gltf = hasExtension(info.extensions, "KHR_materials_dispersion");
+        r.encodings.push_back(entry("dispersion", table.dispersion, gltf ? "KHR_materials_dispersion" : "material-description-file",
+                                    gltf ? InputLabel::Ratified : InputLabel::Phosphor));
+    }
     switch (info.transformStatus) {
         case TextureTransformStatus::None: break;
         case TextureTransformStatus::Uniform:
@@ -527,6 +536,9 @@ std::vector<MaterialSupportReport> withTransmissionTransport(const std::vector<M
             if (f.feature != transmission) continue;
             f.transport = isRouted ? "raster" : unrouted;
             if (isRouted) f.approximation = table.rasterTransport.approximation;
+        }
+        for (FeatureSupport& e : out[i].encodings) { // F16 ticket 29: the dispersion encoding follows the transmission's transport
+            if (e.feature == "dispersion") e.transport = isRouted ? "raster" : unrouted;
         }
     }
     return out;

@@ -45,6 +45,10 @@ struct Writer {
     }
     void b(const char* key, bool& v) { out[key] = v; }
     void bIfTrue(const char* key, bool& v) { if (v) out[key] = v; }
+    /// F16 (ticket 29): written only when non-zero, so files of materials without the value keep their bytes (apart from the version).
+    void fIfNonZero(const char* key, float& v) {
+        if (v != 0.0f) f(key, v);
+    }
     void e(const char* key, u8& v, const char* const* names, size_t n) {
         if (v >= n) fail(path + "." + key + ": invalid enum value");
         out[key] = names[v];
@@ -112,6 +116,7 @@ struct Reader {
         }
     }
     void bIfTrue(const char* key, bool& v) { b(key, v); }
+    void fIfNonZero(const char* key, float& v) { f(key, v); } // F16 (ticket 29): an absent key keeps the value (0 in a new block)
     void b(const char* key, bool& v) {
         const Json* j = get(key);
         if (!j) return;
@@ -270,6 +275,7 @@ template <class V> void visitVolume(V& v, VolumeBlock& b) {
     v.arr("attenuationColor", b.attenuationColor);
     v.f("attenuationDistance", b.attenuationDistance);
     v.tex("thicknessTexture", b.thicknessTexture);
+    v.fIfNonZero("dispersion", b.dispersion); // F16 ticket 29: KHR_materials_dispersion
 }
 template <class V> void visitSubsurface(V& v, SubsurfaceBlock& s) {
     u8 mode = static_cast<u8>(s.mode), source = static_cast<u8>(s.source);

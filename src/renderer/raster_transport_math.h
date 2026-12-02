@@ -24,8 +24,11 @@
 //   edge fade         F16 ticket 27b: rasterTransportEdgeWeight(u, v, clipW) = clamp(min(u, 1 - u, v, 1 - v) / 0.05, 0, 1), 0 unless
 //                     clipW > 1e-6 (at or behind the camera plane, or a NaN clip w; decision 07 item 5)
 //   liquid            F16 ticket 28: rasterTransportLiquid(flags) = MATERIAL_FLAG_SCENE_THICKNESS and the VOLUME feature bit;
-//                     rasterTransportLiquidPath(viewDistance, depthFragment, depthOpaque, cosV, cosR) = min(viewDistance (depthFragment /
-//                     depthOpaque - 1) cosV / max(cosR, 0.1), 1e4), 1e4 over the cleared depth 0 (decision 07 "Liquids", directive R17)
+//                     rasterTransportLiquidPath(viewDistance, depthFragment, depthOpaque, cosV, cosR) = min(s cosV / max(cosR, 0.1), 1e4)
+//                     with s = viewDistance (depthFragment / depthOpaque - 1); s = 1e4 over the cleared depth 0 (decision 07, R17)
+//   dispersion        F16 ticket 29: rasterTransportDispersionIor(ior, dispersion, channel) = the channel's index of refraction,
+//                     halfSpread = (ior - 1) * 0.025 * dispersion: red max(ior - halfSpread, 1), green ior, blue ior + halfSpread
+//                     (KHR_materials_dispersion implementation note; channel 0 red, 1 green, 2 blue)
 //
 // No fp-contract pragma: nothing here must match bit for bit (RAS-1 is judged at 0.5 % mean / 2 % p99).
 // ---------------------------------------------------------------------------
@@ -196,7 +199,9 @@ PHOSPHOR_RAS_FN float rasterTransportLiquidPath(float viewDistance, float depthF
 /// refraction of colour channel `channel` (0 red, 1 green, 2 blue) -- halfSpread = (ior - 1) * 0.025 * dispersion, red max(ior -
 /// halfSpread, 1), green ior, blue ior + halfSpread.
 PHOSPHOR_RAS_FN float rasterTransportDispersionIor(float ior, float dispersion, u32 channel) {
-    return 0.0f; // F16 ticket 29 (red stub)
+    const float halfSpread = (ior - 1.0f) * 0.025f * dispersion;
+    if (channel == 0u) return PHOSPHOR_RAS_MAX(ior - halfSpread, 1.0f);
+    return channel == 2u ? ior + halfSpread : ior;
 }
 
 } // namespace phosphor
