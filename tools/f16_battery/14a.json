@@ -1,0 +1,289 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "14a",
+  "procedure_sha256": "ac4f5e0c272a6f8cb9317ae2742cfba64cf4ae4cfeb823fbefc7855a1f35394c",
+  "gates": {},
+  "steps": [
+    {
+      "id": "14a.a",
+      "anchor": "Right after the merge, CPU only, before any device step",
+      "class": "merge-time",
+      "why": "CPU-only archive build and metal-tt probes of 14a's merge time (W10-R5 method), 14a.md:2257-2268: not a battery step"
+    },
+    {
+      "id": "14a.b",
+      "anchor": "Consequence to record for 24b1",
+      "class": "none",
+      "why": "ledger note for brief 24b1 (R29, 24b1 merged long ago), 14a.md:2269-2273: nothing to run"
+    },
+    {
+      "id": "14a.c1",
+      "anchor": "(0) R18's pre-measurement FIRST",
+      "class": "step",
+      "why": "row 18 pre, 14a.md:2275-2277: F15 base-grid-sun normal capture; argv = C3a recipe (builder f15 capture_command key base-grid-sun folder {STEP}, nothing removed or appended, {LOCK} prepended)",
+      "row": 18,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "base-grid-sun", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "ssr", "--ao", "off", "--lighting-denoise", "custom", "--reflection-samples", "8", "--lighting-seed", "1", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--debug-lighting", "1", "--pipeline-sync", "--specular-ms", "on", "--capture-linear", "{STEP}/engine.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/snapshot", "--export-reference-frame", "127", "--report", "{STEP}/report.json"],
+      "expect_exit": 0
+    },
+    {
+      "id": "14a.c2",
+      "anchor": "(0) R18's pre-measurement FIRST",
+      "class": "step",
+      "why": "row 18 pre, 14a.md:2275-2277: the same capture with the forced overflow; argv = C3a recipe (builder f15 key base-grid-sun folder {STEP}, append --debug-meshlets 1 --debug-meshlets-corrupt count); exits 1 by design (tools/f16_check.py:16, :68)",
+      "row": 18,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "base-grid-sun", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "ssr", "--ao", "off", "--lighting-denoise", "custom", "--reflection-samples", "8", "--lighting-seed", "1", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--debug-lighting", "1", "--pipeline-sync", "--specular-ms", "on", "--capture-linear", "{STEP}/engine.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/snapshot", "--export-reference-frame", "127", "--report", "{STEP}/report.json", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"],
+      "expect_exit": 1
+    },
+    {
+      "id": "14a.c3",
+      "anchor": "(0) R18's pre-measurement FIRST",
+      "class": "step",
+      "why": "row 18 pre, 14a.md:2275-2277: LIT-1's metric of the forced-overflow capture against the normal one over the grid rig (tools/f16_lit_compare.py --rig grid, numpy via uv); max above 3 % = FAIL: stop and take the number to the planner; the docs/opt-log.md record is by hand",
+      "row": 18,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["zsh", "-c", "uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_lit_compare.py {STEP of 18.14a.c2}/engine.pfm {STEP of 18.14a.c1}/engine.pfm --rig grid | jq -e '.max <= 0.03'"],
+      "lock": "none",
+      "expect_exit": 0
+    },
+    {
+      "id": "14a.d1",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "row",
+      "why": "row 18's partition runs 14a1's keys (--only lit-grid ... --only lit-limit ...), 14a.md:2278",
+      "row": 18
+    },
+    {
+      "id": "14a.d2",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "row",
+      "why": "row 19's forced-Apple9 partition (--family apple9), 14a.md:2278",
+      "row": 19
+    },
+    {
+      "id": "14a.d3",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "row",
+      "why": "row 22's --validate partition, 14a.md:2278-2279",
+      "row": 22
+    },
+    {
+      "id": "14a.d4",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "step",
+      "why": "row 18, 14a.md:2279 (--extra=--rt --extra=on): lit-grid with RT on, an own run (no validation: shader validation never runs RT, ticket 46 row 22)",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-grid"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--rt", "on"]
+    },
+    {
+      "id": "14a.d5",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "step",
+      "why": "row 18, 14a.md:2279 (async / transients 0 ULP): the lit-grid-alpha1 capture with --debug-async-compute, compared with row 18's plain one by 14a.d7",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-grid-alpha1"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute"]
+    },
+    {
+      "id": "14a.d6",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "step",
+      "why": "row 18, 14a.md:2279 (async / transients 0 ULP): the lit-grid-alpha1 capture with --debug-graph-transients, compared with row 18's plain one by 14a.d8",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-grid-alpha1"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients"]
+    },
+    {
+      "id": "14a.d7",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "step",
+      "why": "row 18, 14a.md:2279: engine.pfm of the async run equals row 18's plain lit-grid-alpha1 capture byte for byte (0 ULP)",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "lit-grid-alpha1", "files": ["engine.pfm"]},
+      "right": {"out": "step:14a.d5", "key": "lit-grid-alpha1", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "14a.d8",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "step",
+      "why": "row 18, 14a.md:2279: engine.pfm of the transients run equals row 18's plain lit-grid-alpha1 capture byte for byte (0 ULP)",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "lit-grid-alpha1", "files": ["engine.pfm"]},
+      "right": {"out": "step:14a.d6", "key": "lit-grid-alpha1", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "14a.d9",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "step",
+      "why": "row 18, 14a.md:2279-2280 (09b's OIT keys and the raster-order skew capture pair): 09b1.d's skew form (--debug-oit-skew 2000) on the lit rig",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-grid-alpha1"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-oit-skew", "2000"]
+    },
+    {
+      "id": "14a.d10",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "step",
+      "why": "row 18, 14a.md:2279-2280: the skewed capture equals row 18's plain lit-grid-alpha1 capture byte for byte (OIT-2 0 ULP)",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "lit-grid-alpha1", "files": ["engine.pfm"]},
+      "right": {"out": "step:14a.d9", "key": "lit-grid-alpha1", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "14a.d11",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "step",
+      "why": "row 18, 14a.md:2280-2281 (13b1's OVF-1 keys through the lit pair, R26, and --debug-transparency-indexed): lit-grid with the indexed transparent draw",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-grid"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-transparency-indexed"]
+    },
+    {
+      "id": "14a.d12",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "manual",
+      "why": "bench-switch run (--switch-every) between a declared and a routed scene, 14a.md:2281-2282: the text gives no command and R23 (14a.md:2057-2072) none: printed for the orchestrator, no invented command (46a4 R17)",
+      "row": 6
+    },
+    {
+      "id": "14a.d13",
+      "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
+      "class": "row",
+      "why": "fallbackDraws == 0 and GPU allocations 0 (14a.md:2282): row 23's absence / budget checks",
+      "row": 23
+    },
+    {
+      "id": "14a.e1",
+      "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, 14a.md:2283",
+      "row": 7
+    },
+    {
+      "id": "14a.e2",
+      "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 8 runs the f15_check base-grid-sun / specular-grid-sun states, 14a.md:2283-2284",
+      "row": 8
+    },
+    {
+      "id": "14a.e3",
+      "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 14a.md:2284",
+      "row": 4
+    },
+    {
+      "id": "14a.e4",
+      "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 2 runs the whole ctest, which includes ctest -R pipelines, 14a.md:2284",
+      "row": 2
+    },
+    {
+      "id": "14a.e5",
+      "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 18's captures include the featureless absence runs (memory.categories equal to --transparency off), 14a.md:2285-2286",
+      "row": 18
+    },
+    {
+      "id": "14a.e6",
+      "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "marker",
+      "why": "per-merge identity kept as a device acceptance (14a.md:2253-2255, :2284-2285): PIPELINES line and --dump-graph of the eight benches and the D2 request count (tools/f16_band.py:74-78 with <SPONZA> = assets/sponza/Sponza.gltf, --frames 8 --warmup 0, ticket 15a Commands) on pre-14a, compared by 14a.e8",
+      "row": 18,
+      "marker": "pre-14a",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["{LOCK}", "zsh", "-c", "for b in 1 2 3 4 5 6 7 8; do {MBIN} --scene procedural --bench $b --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --pipeline-sync --dump-graph {STEP}/bench$b.dot | grep '^PIPELINES' > {STEP}/bench$b.pipelines; done; {MBIN} --scene assets/sponza/Sponza.gltf --bench 4 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi --gi-grid 16x8x16 --gi-rays 64 --reflections rt --ao rtao --lighting-denoise custom --atmosphere on --fog on --clouds on --post --upscaler native --temporal-script --fixed-timestep --offscreen --no-ui --no-vsync --resolution 1920x1080 --frames 8 --warmup 0 --gpu-timing-serial --day-length 64 --dump-graph {STEP}/d2.dot | grep '^PIPELINES' > {STEP}/d2.pipelines"],
+      "lock": "gpu_lock",
+      "expect_exit": 0
+    },
+    {
+      "id": "14a.e7",
+      "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "step",
+      "why": "row 18, 14a.md:2284-2285: the same eight-bench and D2 PIPELINES loop on the final binary, compared with 14a.e6's (the 14a-merge build)",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "zsh", "-c", "for b in 1 2 3 4 5 6 7 8; do {BIN} --scene procedural --bench $b --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --pipeline-sync --dump-graph {STEP}/bench$b.dot | grep '^PIPELINES' > {STEP}/bench$b.pipelines; done; {BIN} --scene assets/sponza/Sponza.gltf --bench 4 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi --gi-grid 16x8x16 --gi-rays 64 --reflections rt --ao rtao --lighting-denoise custom --atmosphere on --fog on --clouds on --post --upscaler native --temporal-script --fixed-timestep --offscreen --no-ui --no-vsync --resolution 1920x1080 --frames 8 --warmup 0 --gpu-timing-serial --day-length 64 --dump-graph {STEP}/d2.dot | grep '^PIPELINES' > {STEP}/d2.pipelines"],
+      "lock": "gpu_lock",
+      "expect_exit": 0
+    },
+    {
+      "id": "14a.e8",
+      "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "step",
+      "why": "row 18, 14a.md:2284-2285: PIPELINES counts and graph dumps of the final build equal pre-14a's (diff -r exits 1 on any difference)",
+      "row": 18,
+      "type": "command",
+      "argv": ["zsh", "-c", "diff -r {STEP of 18.14a.e6} {STEP of 18.14a.e7}"],
+      "lock": "none",
+      "expect_exit": 0
+    },
+    {
+      "id": "14a.e9",
+      "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "step",
+      "why": "row 6, 14a.md:2286: the hot reload check on the root's Debug build (shared step: later briefs reference it as 14a.e9); no debug key, {DEBUG} is always built (46a 1.9-1.11)",
+      "row": 6,
+      "type": "command",
+      "argv": ["{LOCK}", "bash", "tools/hot_reload_check.sh", "{DEBUG}"],
+      "expect_exit": 0,
+      "expect_regex": "^hot reload check: all pass$"
+    },
+    {
+      "id": "14a.f1",
+      "anchor": "(3) Targeted archive update AS THE OWNER DECIDES IN W10-R5",
+      "class": "owner",
+      "why": "targeted archive update is the owner's decision W10-R5 (14a.md:2287-2291)",
+      "owner": "W10-R5"
+    },
+    {
+      "id": "14a.f2",
+      "anchor": "(3) Targeted archive update AS THE OWNER DECIDES IN W10-R5",
+      "class": "row",
+      "why": "row 5 runs archive_check.sh, 14a.md:2291",
+      "row": 5
+    },
+    {
+      "id": "14a.f3",
+      "anchor": "(3) Targeted archive update AS THE OWNER DECIDES IN W10-R5",
+      "class": "row",
+      "why": "row 6 runs hitch_check.sh and variant_check.sh, 14a.md:2291",
+      "row": 6
+    },
+    {
+      "id": "14a.g",
+      "anchor": "(4) D2 band (`pipeline_cache.cpp` changed)",
+      "class": "superseded",
+      "why": "the per-ticket D2 band is replaced by 46a's row 24 (46a4 R3), 14a.md:2292",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "14b1",
+  "procedure_sha256": "590524f9556378ad3e90d25e92b6c05c614d982d89bc90970d9c131de3cf7508",
+  "gates": {},
+  "steps": [
+    {
+      "id": "14b1.a",
+      "anchor": "At launch: fill `7b86268ebb`",
+      "class": "none",
+      "why": "launch-time sentinel filling by the orchestrator, 14b1.md:1030-1033: nothing to run"
+    },
+    {
+      "id": "14b1.b1",
+      "anchor": "Final battery (after 14b's merge",
+      "class": "step",
+      "why": "row 18 pre, 14b1.md:1034-1035: tools/f16_vc_assets.py writes build/f16-assets/14b/ (later keys read it) and prints one line per asset: the six names and sha256 of tools/test_f16_keys_14b.py:59-66 (the report's Frozen section points there); CPU only",
+      "row": 18,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["python3", "-I", "tools/f16_vc_assets.py"],
+      "expect_exit": 0,
+      "expect_regex": [
+        "^vc-lit-blend-opaque 57ab05a76e11f1f20d76763d73f5bc4fe42b6f13f53e08c28eda33e9645b9b9e ",
+        "^vc-lit-blend-alpha1 1fdb8206e1f252f86c4dd3114c5bbf27ca2f0c4924ba414d723d235e8f9f40b7 ",
+        "^vc-lit-blend-alpha1@sun 1fdb8206e1f252f86c4dd3114c5bbf27ca2f0c4924ba414d723d235e8f9f40b7 ",
+        "^vc-lit-blend-nocolor 16a67dabf1d004a680a60b045cd6a8da5d3e57ae2ae6a379417d8419807baebb ",
+        "^vc-unlit-blend@alpha1 e0b645a10e3eb4a0c0f584fa010152f7d83b1a3e1b2645703e8e57afe139be28 ",
+        "^vc-unlit-blend-nocolor 8688404f1689245a3292e7ac56098d8ae814399e8073c1a436467d2d6fe58288 "
+      ]
+    },
+    {
+      "id": "14b1.b2",
+      "anchor": "Final battery (after 14b's merge",
+      "class": "row",
+      "why": "row 18's partition runs the ticket's --run --expect green keys (vc-lit-blend, vc-unlit-blend, lit-textured-tt) and --report-only lit-features / lit-textured, 14b1.md:1035-1037",
+      "row": 18
+    },
+    {
+      "id": "14b1.b3",
+      "anchor": "Final battery (after 14b's merge",
+      "class": "row",
+      "why": "row 19's forced-Apple9 partition (--family apple9 --only vc-lit-blend), 14b1.md:1037",
+      "row": 19
+    },
+    {
+      "id": "14b1.b4",
+      "anchor": "Final battery (after 14b's merge",
+      "class": "row",
+      "why": "row 22's validation partition (--validate on vc-lit-blend-alpha1 and lit-textured-alpha1), 14b1.md:1039",
+      "row": 22
+    },
+    {
+      "id": "14b1.b5",
+      "anchor": "Final battery (after 14b's merge",
+      "class": "row",
+      "why": "the --rt / async / transients runs and their cmp are 14b.d4-14b.d8 (same keys and options, 14b1.md:1037-1039 vs 14b.md:1235-1237): no duplicate run (46a4 R18); row 18",
+      "row": 18
+    },
+    {
+      "id": "14b1.b6",
+      "anchor": "Final battery (after 14b's merge",
+      "class": "row",
+      "why": "row 12 runs tools/f15_vertex_color_check.py run (the F15 COLOR_0 check, unchanged verdict), 14b1.md:1039-1040",
+      "row": 12
+    }
+  ]
+}

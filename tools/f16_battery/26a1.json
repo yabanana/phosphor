@@ -1,0 +1,76 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "26a1",
+  "procedure_sha256": "3c00fafb49dbbe8d1211e80de85e97f2b01f9a5efaaac70b3c5a452ba754cb90",
+  "gates": {
+    "26A1-RAS-GREEN": {
+      "class": "gate",
+      "why": "row 18: keys 22-25 of the ticket's first command with Mitsuba renders reused within one --out; control --signal opaque must end RED (26a1.md:779-781, :885-893, :810-812)",
+      "row": 18
+    },
+    "26A1-OVERFLOW-M1": {
+      "class": "gate",
+      "why": "row 18: the two @overflow keys and route-mixed@m1-roi with --variant overflow; without it the three kinds refuse to judge (26a1.md:793-797, :894-900, :813)",
+      "row": 18
+    }
+  },
+  "steps": [
+    {
+      "id": "26a1.a",
+      "anchor": "Fill `2c7676cdcb`",
+      "class": "none",
+      "why": "launch work of the orchestrator (base fill and re-typing at the phase tip), 26a1.md:757-778: nothing to run in the battery"
+    },
+    {
+      "id": "26a1.b",
+      "anchor": "(1) gate 26A1-RAS-GREEN",
+      "class": "none",
+      "why": "the check is the gates-map entry 26A1-RAS-GREEN; the RB21 timeout rule (rerun at the default 300 s and record the time) is read by hand, 26a1.md:779-781"
+    },
+    {
+      "id": "26a1.c1",
+      "anchor": "(2) `R --run --expect green --timeout 120 --only ras-thin-rough@apple9",
+      "class": "row",
+      "why": "row 18's partition runs the variant keys (ras-thin-rough@apple9, ras-thin-smooth@rt, ras-blended-pane@rt, @async, @transients, ras-thin-smooth@mirrored, ras-thin-overlap, route-glass@model) once without validation, 26a1.md:782-786",
+      "row": 18
+    },
+    {
+      "id": "26a1.c2",
+      "anchor": "(2) `R --run --expect green --timeout 120 --only ras-thin-rough@apple9",
+      "class": "step",
+      "why": "row 22, 26a1.md:786-789: the eight variant keys once more with --validate (API + shader validation; the planner splits the RT keys into the API-only part); it must exit 0 AND report 0 validation messages",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["ras-thin-rough@apple9", "ras-thin-smooth@rt", "ras-blended-pane@rt", "ras-thin-rough@async", "ras-thin-rough@transients", "ras-thin-smooth@mirrored", "ras-thin-overlap", "route-glass@model"],
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "timeout": 120
+    },
+    {
+      "id": "26a1.c3",
+      "anchor": "(2) `R --run --expect green --timeout 120 --only ras-thin-rough@apple9",
+      "class": "row",
+      "why": "row 18's partition holds 24's report-only key route-pair (gated False: the run's exit says nothing; its pass and route-off control are ledgered by hand), 26a1.md:789-792",
+      "row": 18
+    },
+    {
+      "id": "26a1.d",
+      "anchor": "(3) gate 26A1-OVERFLOW-M1",
+      "class": "manual",
+      "why": "26a1.md:793-797: 26's R19 patch control (must end RED (exit 1)) needs a patched scratch build, the battery runs one binary and never patches code (46a4 R5): printed for the orchestrator; the gate itself is in the gates map"
+    },
+    {
+      "id": "26a1.e",
+      "anchor": "(4) F4 (ii): ANY commit that applies",
+      "class": "none",
+      "why": "waits for pending P4b (a commit that applies the indexed pyramidLevels = 0 fallback sets OVERFLOW_MODEL = scalar and reruns the M1 gate), 26a1.md:798-801; not fired at ec00db64"
+    },
+    {
+      "id": "26a1.f",
+      "anchor": "(5) 25b's gate 25B-RED keeps running",
+      "class": "none",
+      "why": "25B-RED is 25b's own gates-map entry (marker pre-26), 26a1.md:802: nothing to add here"
+    }
+  ]
+}

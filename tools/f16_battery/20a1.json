@@ -1,0 +1,37 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "20a1",
+  "procedure_sha256": "72cfdbea78c96a108fc89c54449060a1928638d3b150c946f62c98b367f105a7",
+  "gates": {
+    "20A1-PANE": {
+      "class": "gate",
+      "why": "row 18: the runner over the seven reactive-pane keys, then its control reactive-off through the lock (20a1.md:689-697)",
+      "row": 18
+    },
+    "20A1-DENOISED": {
+      "class": "gate",
+      "why": "row 18: the runner over reactive-pane-denoised, then its control reactive-off (20a1.md:698-704); exit 6 with void is recorded, never a pass",
+      "row": 18
+    },
+    "20A1-PARTICLES": {
+      "class": "gate",
+      "why": "row 18: the runner over particles-image-sparse@temporal, then its control reactive-off (20a1.md:705-711)",
+      "row": 18
+    }
+  },
+  "steps": [
+    {
+      "id": "20a1.a1",
+      "anchor": "battery (W5-R2), on a build with 20a merged",
+      "class": "row",
+      "why": "row 18's partition runs the keys of tools/f16_keys/20a.py once more on the final build; the three weight-2 gates above are the gates-map steps of this brief and 20a's identity gates are 20a's own entries, 20a1.md:641-643",
+      "row": 18
+    },
+    {
+      "id": "20a1.a2",
+      "anchor": "If `reactive-pane-denoised` exits 6 with \"void\"",
+      "class": "none",
+      "why": "a void run of the MetalFX denoised scaler is recorded (never a pass) and reported to the owner with the report's lighting.denoise_fallback, 20a1.md:642-643: read from the gate's output, nothing to run"
+    }
+  ]
+}

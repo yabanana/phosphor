@@ -1,0 +1,14 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "25c",
+  "procedure_sha256": "731f6eef7e44bbed9942ca4d40130907f56cf71d3721553322f7bd79a3273110",
+  "gates": {},
+  "steps": [
+    {
+      "id": "25c.a",
+      "anchor": "25c has no device gate",
+      "class": "none",
+      "why": "all three gates of 25c are CPU gates run at merge, 25c.md:236-238: no device step"
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "15a2",
+  "procedure_sha256": "e2e6cb85c5f445fe74e0f159da2ba6f423bac2555b120d800c66dd9dae249fcd",
+  "gates": {},
+  "steps": [
+    {
+      "id": "15a2.a",
+      "anchor": "1. Binding ready check from `phase/f16` (`--canonical`), and the gates below",
+      "class": "none",
+      "why": "ready check, CPU gates, launch sentinels and the pre-15a2 marker creation are the orchestrator's merge-time work, 15a2.md:588-590: nothing to run in the battery"
+    },
+    {
+      "id": "15a2.b",
+      "anchor": "2. After the merge, ledger:",
+      "class": "none",
+      "why": "ledger rows R3, R8, R9, R13 for the residue file, 15a2.md:591-598: nothing to run"
+    },
+    {
+      "id": "15a2.c1",
+      "anchor": "**(a) Defect 1, RT inside the ICBs.**",
+      "class": "step",
+      "why": "row 22, 15a2.md:600-606 (validation command of the ticket plus --debug-transparency-indexed, 15a2.md:601-604); met: 0 Metal messages, PIPELINES failures 0, EXIT 0; the text sets MTL_SHADER_VALIDATION=1 but an RT run keeps the API layer only (ticket 46 row 22): transcribed without it",
+      "row": 22,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "lit-shadow-alpha1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--transparency", "on", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--no-pipeline-archive", "--debug-transparency-indexed"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"},
+      "expect_exit": 0,
+      "expect_regex": ["\\| failures 0 \\|", "^EXIT 0$"]
+    },
+    {
+      "id": "15a2.c2",
+      "anchor": "**(a) Defect 1, RT inside the ICBs.**",
+      "class": "step",
+      "why": "row 18, 15a2.md:607-609 (information run, judged by 15a1's metric: umbrae on the pane): lit-shadow@rt with --debug-transparency-indexed",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-shadow@rt"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-transparency-indexed"]
+    },
+    {
+      "id": "15a2.c3",
+      "anchor": "**(a) Defect 1, RT inside the ICBs.**",
+      "class": "marker",
+      "why": "row 22, 15a2.md:608-610: control = the same validation command on the pre-15a2 build (expected a Metal message about RT in the ICB or a GPU error); its exit is not stated, so it runs as zsh -c with a printed control-exit that the orchestrator reads by hand (46a4 R20); API layer only, no MTL_SHADER_VALIDATION",
+      "row": 22,
+      "marker": "pre-15a2",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["{LOCK}", "zsh", "-c", "{MBIN} --scene procedural --bench 2 --material-scenario lit-shadow-alpha1 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive --debug-transparency-indexed; print -r -- control-exit $?"],
+      "lock": "gpu_lock",
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"},
+      "expect_exit": 0
+    },
+    {
+      "id": "15a2.d1",
+      "anchor": "**(b) Defect 2, reload committed by the capture wait.**",
+      "class": "step",
+      "why": "row 6, 15a2.md:614-625 (arguments 15a2.md:615-619 with build/ -> {DEBUG}/ and OUT/ -> {STEP}/; the root's Debug build, no --pipeline-sync, reloads are refused under it); met: the log has the reload lines and no Fatal:; no debug key ({DEBUG} is always built)",
+      "row": 6,
+      "type": "command",
+      "argv": ["{LOCK}", "{DEBUG}/phosphor", "--scene", "procedural", "--bench", "2", "--material-scenario", "lit-shadow-alpha1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "csm", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--transparency", "on", "--resolution", "1280x720", "--frames", "6", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--no-pipeline-archive", "--debug-hot-reload", "{DEBUG}/shaders/hot-reload-probe.metallib", "--capture", "{STEP}/reload.png"],
+      "expect_exit": 0,
+      "expect_regex": ["Shaders reloaded: generation", "^HOT-RELOAD reloads 1 "],
+      "reject_regex": "^Fatal:"
+    },
+    {
+      "id": "15a2.d2",
+      "anchor": "**(b) Defect 2, reload committed by the capture wait.**",
+      "class": "marker",
+      "why": "row 6, 15a2.md:623-625: control = the same command on the pre-15a2 Debug build, which prints Fatal: RT render consumer tables are not created for this pipeline; its exit is not stated, so zsh -c with a printed control-exit (46a4 R20); {MDEBUG} requires debug true",
+      "row": 6,
+      "marker": "pre-15a2",
+      "required": true,
+      "cwd": "root",
+      "debug": true,
+      "type": "command",
+      "argv": ["{LOCK}", "zsh", "-c", "{MDEBUG}/phosphor --scene procedural --bench 2 --material-scenario lit-shadow-alpha1 --render-path visibility --geometry-path mesh --rt on --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 6 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --no-pipeline-archive --debug-hot-reload {MDEBUG}/shaders/hot-reload-probe.metallib --capture {STEP}/reload.png; print -r -- control-exit $?"],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "Fatal: RT render consumer tables are not created for this pipeline"
+    },
+    {
+      "id": "15a2.e1",
+      "anchor": "**(c) Identity and timing (R3).**",
+      "class": "superseded",
+      "why": "the per-ticket D2 band base / new rotation (15a2.md:626-627) is replaced by 46a's row 24 (46a4 R3)",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    },
+    {
+      "id": "15a2.e2",
+      "anchor": "**(c) Identity and timing (R3).**",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, 15a2.md:628-629",
+      "row": 7
+    },
+    {
+      "id": "15a2.e3",
+      "anchor": "**(c) Identity and timing (R3).**",
+      "class": "row",
+      "why": "the plain hot reload check is the shared step 14a.e9 (row 6), 15a2.md:629: no duplicate run",
+      "row": 6
+    },
+    {
+      "id": "15a2.f",
+      "anchor": "**Pre-fixed fallback (not applied now;",
+      "class": "manual",
+      "why": "conditional pre-fixed fallback applied by the orchestrator only on (a)'s failure or (c)'s regression, 15a2.md:630-645; it fires only with pending P4a (ICB fallbacks), none at ec00db64; printed MANUAL in the default row 26"
+    }
+  ]
+}
