@@ -736,6 +736,37 @@ def furnace_precheck(dump):  # ticket 35a (brief 35a1)
             "ok": bool(exact and inside and outside)}
 
 
+# ticket 35b (brief 35b1)
+# RED STUB of brief 35b1 step 1: the new functions exist and raise; the real text replaces this block in step 2.
+def fog_tint(colour, additive, L, T):
+    raise NotImplementedError("brief 35b1 step 2")
+
+
+def fog_pixel(clip_x, clip_w, sign, n):
+    raise NotImplementedError("brief 35b1 step 2")
+
+
+def particle_fog(dump, camera, export, control=None, pixel_offset=(0, 0)):
+    raise NotImplementedError("brief 35b1 step 2")
+
+
+def floor_depth(camera, height=0.0):
+    raise NotImplementedError("brief 35b1 step 2")
+
+
+def soft_factor(z, near, w, s):
+    raise NotImplementedError("brief 35b1 step 2")
+
+
+def par6_judge(engine, result, thresholds=None, void=None):
+    raise NotImplementedError("brief 35b1 step 2")
+
+
+def par7_judge(engine, result, thresholds=None, void=None):
+    raise NotImplementedError("brief 35b1 step 2")
+# end ticket 35b (brief 35b1)
+
+
 # --- self-test ----------------------------------------------------------------------------------------------------------------
 def _camera(width=1280, height=720, jitter=(0.0, 0.0)):
     return {"position": [0.0, 0.0, 0.0], "direction": [0.0, 0.0, -1.0], "up": [0.0, 1.0, 0.0], "fov_y_radians": math.pi / 3.0,

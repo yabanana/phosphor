@@ -1126,5 +1126,598 @@ class LightCommandLine(unittest.TestCase):
                 self.assertEqual(code, 2)
 
 
+# --- ticket 35b (brief 35b1): fog on particles, the soft fade, their judges and the subcommands ------------------------------------------
+# Every expected value is typed from ticket 35b ("Declared model", "Reference", the acceptance numbers T(0, 6 m) = 0.942 and T(0, 36 m) = 0.698) or
+# from brief 35b1 item 4 / item 6; nothing compares a reference fog pixel or (L, T) with an engine value (RB14).
+import dataclasses  # noqa: E402
+import hashlib  # noqa: E402
+
+import f16_reference  # noqa: E402
+
+WIDTH, HEIGHT = 640, 360
+SCALE = HEIGHT / (2.0 * math.tan(math.pi / 6.0))  # pixels per metre at view depth 1 (fovY 60 degrees, 360 rows)
+SOFT_CAMERA = {"position": [0.0, 6.0, 2.0], "direction": [0.0, -6.0, -2.0], "up": [0.0, 1.0, 0.0], "fov_y_radians": math.pi / 3.0,
+               "near": 0.05, "width": WIDTH, "height": HEIGHT, "jitter_pixels": [0.0, 0.0]}  # the soft fixture's camera (0, 6, 2) -> (0, 0, 0)
+# sha256 of the image bytes, the five masks and the sorted summary JSON of the BASE render (commit 7b99b2ea, before brief 35b1 touched the file)
+BASE_DIGESTS = {"scene_a": "7bcae65227bc48367f5bebaa619b52a77a45db91c59bbdf91f7a3ce64d939164",
+                "scene_b": "73b6077a54f47ce3ad7a79d34281fb9ef3f1c9f5461fe8cece94ed13913a0427",
+                "scene_b_pool_order": "c17d660a87df2dc5a6daf5e168c4ebd9fb6b24691c8908c2c1f137123411cd24",
+                "lit_sheet_excluded": "80416bf71b8b84e8a0bcfcc691f342783710c7feb44caa9dafcebe8311d8e8ba"}
+
+
+def media_dump(soft=0.0, depths=(5.0, 6.0, 7.0), size=0.7, frame=119, step=120):
+    """12 particles for a camera at the origin looking down -z (640 x 360): columns at -240, -80, 80, 240 px, rows at -100, 0, 100 px, view depths
+    cycling through `depths`, emitter k % 3 (0 and 1 alpha, 2 additive), every emitter with softDistance `soft`; the order file is the rule order."""
+    colours = ((0.9, 0.5, 0.2, 0.6), (0.2, 0.6, 0.9, 0.7), (0.3, 0.4, 0.5, 0.5))
+    emitters = [{"color_start": c, "color_end": c, "size_start": 1.0, "size_end": 1.0, "flags": 1 if i == 2 else 0, "soft": soft}
+                for i, c in enumerate(colours)]
+    particles = []
+    for k in range(12):
+        column, row = k % 4, k // 4
+        depth = depths[(k + row) % len(depths)]
+        px, py = (-240.0, -80.0, 80.0, 240.0)[column], (-100.0, 0.0, 100.0)[row]
+        particles.append({"position": (px * depth / SCALE, -py * depth / SCALE, -depth), "age": 0.0, "lifetime": 10.0, "size": size,
+                          "slot": k % 3})
+    unordered = ref.make_dump(particles, emitters, LINEAR_PARAMS, order=list(range(12)), frame=frame, step=step)
+    return dict(unordered, order=ref.rule_order(unordered))
+
+
+def view_row_of(cam):
+    """The sort params' view row (f, -f . position) of a camera dictionary."""
+    f = np.asarray(cam["direction"], dtype=np.float64)
+    f = f / np.linalg.norm(f)
+    return (float(f[0]), float(f[1]), float(f[2]), -float(f @ np.asarray(cam["position"], dtype=np.float64)))
+
+
+def soft_dump(soft=0.5, heights=(0.05, 0.2, 0.35, 0.5), frame=120, step=120, size=0.8):
+    """12 particles above the floor y = 0 seen from SOFT_CAMERA: x in -3 / -1 / 1 / 3, z in -2 / 0 / 2, the heights cycling, radius `size` m,
+    emitter k % 3 (0 and 1 alpha, 2 additive), softDistance `soft`; the sort params carry the camera's view row."""
+    colours = ((0.9, 0.5, 0.2, 0.6), (0.2, 0.6, 0.9, 0.7), (0.3, 0.4, 0.5, 0.5))
+    emitters = [{"color_start": c, "color_end": c, "size_start": 1.0, "size_end": 1.0, "flags": 1 if i == 2 else 0, "soft": soft}
+                for i, c in enumerate(colours)]
+    particles = []
+    for k in range(12):
+        column, row = k % 4, k // 4
+        particles.append({"position": ((-3.0, -1.0, 1.0, 3.0)[column], heights[(k + row) % len(heights)], (-2.0, 0.0, 2.0)[row]), "age": 0.0,
+                          "lifetime": 10.0, "size": size, "slot": k % 3})
+    params = {"view_row": view_row_of(SOFT_CAMERA), "near": 0.05, "sort": True}
+    unordered = ref.make_dump(particles, emitters, params, order=list(range(12)), frame=frame, step=step)
+    return dict(unordered, order=ref.rule_order(unordered))
+
+
+def media_export(sigma=0.01, source=(0.06, 0.08, 0.1), grid=(8, 6, 6), near=0.1, far=64.0, frame=119):
+    """An in-memory fog export (the dict form of `read_fog_export`) of a homogeneous medium seen from the origin looking down -z: `sigma` is a
+    scalar or one value per grid column, the source is constant; the integrated records are the closed form at the end of each slice
+    (T = exp(-sigma (d - near) / cos), L = source (1 - T) / sigma), the exact result of the prefix's piecewise integration."""
+    gx, gy, gz = grid
+    params = f16_reference.fog_camera_params(WIDTH, HEIGHT, (0.0, 0.0, 0.0), (0.0, 0.0, -1.0))
+    params.update({"schema": "phos.f16-fog-export.v1", "integratedStride": 16, "cellStride": 48, "gridX": gx, "gridY": gy, "gridZ": gz,
+                   "nearDistance": near, "farDistance": far, "frame": frame})
+    cosine = f16_reference.fog_view_cos(params, f16_reference.fog_pixel_rays(params, gx, gy))
+    per_column = np.broadcast_to(np.asarray(sigma, dtype=np.float64), (gx,))[None, :]
+    integrated = np.zeros((gz, gy, gx, 4))
+    for k in range(gz):
+        depth = near * (far / near) ** ((k + 1) / gz)
+        transmittance = np.exp(-per_column * (depth - near) / cosine)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            factor = np.where(per_column > 0.0, (1.0 - transmittance) / np.where(per_column > 0.0, per_column, 1.0), (depth - near) / cosine)
+        for channel in range(3):
+            integrated[k, :, :, channel] = source[channel] * factor
+        integrated[k, :, :, 3] = transmittance
+    cells = np.zeros((gz, gy, gx, 3))
+    cells[...] = source
+    return {"params": params, "integrated": integrated, "source": cells, "extinction": np.broadcast_to(per_column, (gz, gy, gx)).copy()}
+
+
+def write_export_files(folder, export):
+    """`--export-fog DIR` files of an in-memory export (src/renderer/fog_export_files.h: params.json, integrated.bin, cells.bin)."""
+    folder = pathlib.Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "params.json").write_text(json.dumps(export["params"]))
+    (folder / "integrated.bin").write_bytes(export["integrated"].astype("<f4").tobytes())
+    gz, gy, gx = export["extinction"].shape
+    cells = np.zeros((gz, gy, gx, 12))
+    cells[..., 0:3] = export["source"]
+    cells[..., 3] = export["extinction"]
+    (folder / "cells.bin").write_bytes(cells.astype("<f4").tobytes())
+
+
+def digest(result):
+    h = hashlib.sha256()
+    h.update(np.ascontiguousarray(result.image).tobytes())
+    for mask in (result.count, result.covered, result.rim, result.tie, result.roi):
+        h.update(np.ascontiguousarray(mask).tobytes())
+    h.update(json.dumps(result.summary, sort_keys=True).encode())
+    return h.hexdigest()
+
+
+class FogTint(unittest.TestCase):
+    COLOUR, INSCATTER = (0.5, 0.25, 1.0), (0.125, 0.0625, 0.25)
+
+    def test_the_two_rows(self):
+        self.assertEqual(ref.fog_tint(self.COLOUR, False, self.INSCATTER, 0.5).tolist(), [0.375, 0.1875, 0.75])   # alpha: C T + L
+        self.assertEqual(ref.fog_tint(self.COLOUR, True, self.INSCATTER, 0.5).tolist(), [0.25, 0.125, 0.5])   # additive: C T, no in-scatter
+
+    def test_per_particle_rows(self):
+        out = ref.fog_tint(np.array([self.COLOUR, self.COLOUR]), np.array([False, True]), np.array([self.INSCATTER, self.INSCATTER]),
+                           np.array([0.5, 0.5]))
+        self.assertEqual(out.tolist(), [[0.375, 0.1875, 0.75], [0.25, 0.125, 0.5]])
+
+    def test_no_extinction_and_no_source_leave_the_colour(self):
+        for additive in (False, True):
+            self.assertEqual(ref.fog_tint(self.COLOUR, additive, (0.0, 0.0, 0.0), 1.0).tolist(), list(self.COLOUR))
+
+
+class FogPixel(unittest.TestCase):
+    def test_typed_values_away_from_the_boundaries(self):
+        self.assertEqual(ref.fog_pixel(0.3001, 1.0, 1, 1280), 832)   # floor((0.3001 + 1) / 2 x 1280) = floor(832.064)
+        self.assertEqual(ref.fog_pixel(0.3001, 1.0, -1, 720), 251)   # floor((-0.3001 + 1) / 2 x 720) = floor(251.964): the y axis flips
+        self.assertEqual(ref.fog_pixel(0.6002, 2.0, 1, 1280), 832)   # c / w
+        self.assertEqual(ref.fog_pixel(-0.3001, 1.0, 1, 1280), 447)   # floor(0.34995 x 1280) = floor(447.936)
+
+    def test_the_clamps_and_a_non_finite_value(self):
+        self.assertEqual(ref.fog_pixel(3.0, 1.0, 1, 1280), 1279)
+        self.assertEqual(ref.fog_pixel(-3.0, 1.0, 1, 1280), 0)
+        self.assertEqual(ref.fog_pixel(3.0, 1.0, -1, 720), 0)
+        self.assertEqual(ref.fog_pixel(-3.0, 1.0, -1, 720), 719)
+        self.assertEqual(ref.fog_pixel(float("nan"), 1.0, 1, 1280), 0)
+
+    def test_arrays_and_a_refused_size(self):
+        self.assertEqual(ref.fog_pixel(np.array([0.3001, -3.0, 3.0]), np.array([1.0, 1.0, 1.0]), 1, 1280).tolist(), [832, 0, 1279])
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.fog_pixel(0.0, 1.0, 1, 0)
+
+
+class ParticleFog(unittest.TestCase):
+    CAMERA = camera(WIDTH, HEIGHT)
+
+    def one(self, position=(0.0, 0.0, -6.0)):
+        return ref.make_dump([particle(position, size=0.7)], [emitter(WHITE, 0.6)], LINEAR_PARAMS, order=[0])
+
+    def test_zero_extinction_and_zero_source_give_l_zero_t_one_and_the_unfogged_image(self):
+        dump, background = media_dump(), np.full((HEIGHT, WIDTH, 3), 0.25)
+        export = media_export(sigma=0.0, source=(0.0, 0.0, 0.0))
+        L, T = ref.particle_fog(dump, self.CAMERA, export)
+        self.assertEqual((L.shape, T.shape), ((12, 3), (12,)))
+        self.assertTrue(np.array_equal(L, np.zeros((12, 3))))
+        np.testing.assert_allclose(T, 1.0, rtol=0, atol=1e-12)
+        plain = ref.render(dump, self.CAMERA, background)
+        fogged = ref.render(dump, self.CAMERA, background, fog=(L, T))
+        np.testing.assert_allclose(fogged.image, plain.image, rtol=0, atol=1e-12)
+        self.assertEqual(fogged.summary["roi_pixels"], plain.summary["roi_pixels"])
+
+    def test_the_closed_form_at_the_centre_pixel_and_the_opaque_depth_control(self):
+        L, T = ref.particle_fog(self.one(), self.CAMERA, media_export())
+        self.assertAlmostEqual(float(T[0]), 0.942, delta=1e-3)   # ticket 35b: T(0, 6 m) = 0.942 for sigma = 0.01 /m
+        for channel, source in enumerate((0.06, 0.08, 0.1)):
+            self.assertAlmostEqual(float(L[0, channel]), source * (1.0 - math.exp(-0.01 * 6.0)) / 0.01, delta=0.005)   # L = s (1 - T) / sigma
+        with mock.patch.object(ref, "FOG_BACKDROP_Z", -36.0):   # a backdrop 36 m in front of the camera at the origin
+            _, T_control = ref.particle_fog(self.one(), self.CAMERA, media_export(), control="fog-at-opaque")
+        self.assertAlmostEqual(float(T_control[0]), 0.698, delta=5e-3)   # ticket 35b: T(0, 36 m) = 0.698
+
+    def test_the_backdrop_constant_is_the_fixtures(self):
+        self.assertEqual(ref.FOG_BACKDROP_Z, -30.0)   # src/testbench/particle_validation.cpp:563-565 (particles-fog's backdrop at z = -30)
+
+    def test_fog_at_opaque_with_the_backdrop_at_the_particle_depth_equals_the_plain_evaluation(self):
+        dump = ref.make_dump([particle((x, y, -6.0), size=0.7) for x, y in ((0.0, 0.0), (1.5, -0.5), (-2.0, 1.0))], [emitter(WHITE, 0.6)],
+                             LINEAR_PARAMS, order=[0, 1, 2])
+        export = media_export()
+        plain = ref.particle_fog(dump, self.CAMERA, export)
+        with mock.patch.object(ref, "FOG_BACKDROP_Z", -6.0):
+            control = ref.particle_fog(dump, self.CAMERA, export, control="fog-at-opaque")
+        self.assertTrue(np.array_equal(control[0], plain[0]))
+        self.assertTrue(np.array_equal(control[1], plain[1]))
+        far = ref.particle_fog(dump, self.CAMERA, export, control="fog-at-opaque")   # control: the real backdrop at z = -30 changes the pair
+        self.assertFalse(np.array_equal(far[1], plain[1]))
+        self.assertTrue(np.all(far[1] < plain[1]))
+
+    def test_the_pixel_offset_moves_the_looked_up_column_and_is_clamped(self):
+        # extinction 0 in the left four grid columns and 0.05 /m in the right four: a particle at pixel column 80 sees T = 1; moved by 480 pixels
+        # it sees the dense half
+        export = media_export(sigma=np.array([0.0] * 4 + [0.05] * 4))
+        dump = ref.make_dump([particle((-240.0 * 6.0 / SCALE, 0.0, -6.0), size=0.7)], [emitter(WHITE, 0.6)], LINEAR_PARAMS, order=[0])
+        _, T = ref.particle_fog(dump, self.CAMERA, export)
+        np.testing.assert_allclose(T, 1.0, rtol=0, atol=1e-12)
+        _, shifted = ref.particle_fog(dump, self.CAMERA, export, pixel_offset=(480, 0))
+        self.assertLess(float(shifted[0]), 0.9)
+        L, clamped = ref.particle_fog(dump, self.CAMERA, export, pixel_offset=(100000, -100000))
+        self.assertTrue(np.isfinite(L).all() and np.isfinite(clamped).all())
+
+    def test_the_one_pixel_tolerance(self):
+        # RB14: the GPU's fast-math divisions may move a fog pixel by one; a homogeneous medium (sigma 0.01 /m, constant source) passes PAR-6
+        dump, background = media_dump(), np.full((HEIGHT, WIDTH, 3), 0.25)
+        export = media_export()
+        exact = ref.render(dump, self.CAMERA, background, fog=ref.particle_fog(dump, self.CAMERA, export))
+        moved = ref.render(dump, self.CAMERA, background, fog=ref.particle_fog(dump, self.CAMERA, export, pixel_offset=(1, 1)))
+        judged = ref.par6_judge(moved.image, exact)
+        self.assertTrue(judged["met"], judged)
+        self.assertFalse(judged["void"])
+        self.assertLessEqual(judged["p99"], 0.01)
+        # control: the judge is sensitive to a real error of the medium (a doubled extinction misses the bound)
+        doubled = ref.render(dump, self.CAMERA, background, fog=ref.particle_fog(dump, self.CAMERA, media_export(sigma=0.02)))
+        self.assertFalse(ref.par6_judge(doubled.image, exact)["met"])
+
+    def test_an_unknown_control_is_refused(self):
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.particle_fog(self.one(), self.CAMERA, media_export(), control="soft-off")
+
+    def test_an_empty_pool_gives_empty_arrays(self):
+        dump = ref.make_dump([], [emitter(WHITE, 0.6)], LINEAR_PARAMS, order=[])
+        L, T = ref.particle_fog(dump, self.CAMERA, media_export())
+        self.assertEqual((L.shape, T.shape), ((0, 3), (0,)))
+
+
+class FloorDepth(unittest.TestCase):
+    def test_a_camera_looking_straight_down_sees_the_height_everywhere(self):
+        cam = {"position": [0.0, 5.0, 0.0], "direction": [0.0, -1.0, 0.0], "up": [0.0, 0.0, -1.0], "fov_y_radians": math.pi / 3.0, "near": 0.05,
+               "width": 128, "height": 72, "jitter_pixels": [0.0, 0.0]}
+        depth = ref.floor_depth(cam)
+        self.assertEqual(depth.shape, (72, 128))
+        np.testing.assert_allclose(depth, 5.0, rtol=0, atol=1e-12)   # the plane is perpendicular to the view axis
+        np.testing.assert_allclose(ref.floor_depth(cam, height=2.0), 3.0, rtol=0, atol=1e-12)
+
+    def test_a_camera_looking_up_meets_the_plane_nowhere(self):
+        cam = {"position": [0.0, 5.0, 0.0], "direction": [0.0, 1.0, 0.0], "up": [0.0, 0.0, 1.0], "fov_y_radians": math.pi / 3.0, "near": 0.05,
+               "width": 16, "height": 9, "jitter_pixels": [0.0, 0.0]}
+        self.assertTrue(np.isinf(ref.floor_depth(cam)).all())
+        self.assertTrue((ref.floor_depth(cam) > 0.0).all())
+
+    def test_the_soft_fixtures_camera_varies_with_the_row_only(self):
+        cam = dict(SOFT_CAMERA, width=127, height=73)   # odd sizes: the middle row's rays pass through the image centre
+        depth = ref.floor_depth(cam)
+        self.assertTrue(np.array_equal(depth, np.tile(depth[:, :1], (1, 127))))
+        self.assertAlmostEqual(float(depth[36, 63]), 6.324555320336759, delta=1e-12)   # sqrt(6^2 + 2^2): the distance along the view axis to y = 0
+        self.assertGreater(float(depth[0, 63]), float(depth[72, 63]))   # looking down the far rows hit the floor farther away
+
+    def test_the_jitter_shifts_the_map_by_the_pixels(self):
+        plain = ref.floor_depth(dict(SOFT_CAMERA, width=128, height=72))
+        down = ref.floor_depth(dict(SOFT_CAMERA, width=128, height=72, jitter_pixels=[0.0, 1.0]))   # the raster adds the jitter to the centres
+        np.testing.assert_allclose(down[1:, :], plain[:-1, :], rtol=1e-12, atol=0)
+        up = ref.floor_depth(dict(SOFT_CAMERA, width=128, height=72, jitter_pixels=[0.0, -1.0]))
+        relative = np.abs(up[1:, :] - plain[:-1, :]) / plain[:-1, :]   # canary: the opposite shift misses by far more than 1e-3
+        self.assertGreater(float(relative.max()), 1e-3)
+
+
+class SoftFactor(unittest.TestCase):
+    NEAR = 0.05
+
+    def test_zero_at_the_floor_one_at_the_soft_distance_above_and_linear_between(self):
+        near = self.NEAR
+        self.assertAlmostEqual(ref.soft_factor(near / 6.0, near, 1.0 / 6.0, 0.5), 0.0, delta=1e-9)    # a particle at the floor plane
+        self.assertAlmostEqual(ref.soft_factor(near / 6.0, near, 1.0 / 5.5, 0.5), 1.0, delta=1e-9)    # softDistance above it
+        self.assertAlmostEqual(ref.soft_factor(near / 6.0, near, 1.0 / 5.75, 0.5), 0.5, delta=1e-9)
+        self.assertAlmostEqual(ref.soft_factor(near / 6.0, near, 1.0 / 6.5, 0.5), 0.0, delta=1e-9)    # below the floor: clamped
+        self.assertAlmostEqual(ref.soft_factor(near / 6.0, near, 1.0 / 4.0, 0.5), 1.0, delta=1e-9)    # far above: clamped
+
+    def test_no_surface_and_no_soft_distance_give_one(self):
+        near = self.NEAR
+        self.assertEqual(ref.soft_factor(0.0, near, 1.0 / 6.0, 0.5), 1.0)   # z == 0: no surface, no fade
+        self.assertEqual(ref.soft_factor(-1.0, near, 1.0 / 6.0, 0.5), 1.0)
+        self.assertEqual(ref.soft_factor(near / 6.0, near, 1.0 / 6.0, 0.0), 1.0)   # softDistance 0: no fade
+        self.assertEqual(ref.soft_factor(float("nan"), near, 1.0 / 6.0, 0.5), 1.0)
+
+    def test_arrays_broadcast(self):
+        near = self.NEAR
+        z = np.array([near / 6.0, near / 6.0, 0.0])
+        out = ref.soft_factor(z, near, np.array([1.0 / 5.75, 1.0 / 5.5, 1.0 / 6.0]), 0.5)
+        np.testing.assert_allclose(out, [0.5, 1.0, 1.0], rtol=0, atol=1e-9)
+
+
+class RenderFog(unittest.TestCase):
+    CAMERA = camera(101, 101)
+    INSCATTER, TRANSMITTANCE = np.array([[0.125, 0.0625, 0.25]]), np.array([0.5])
+
+    def one(self, additive):
+        """One particle of colour (0.5, 0.25, 1) and opacity 0.8 at (0, 0, -5): the camera centre is pixel (50, 50)'s centre, w = 1."""
+        dump = ref.make_dump([particle((0.0, 0.0, -5.0), size=1.0)], [emitter((0.5, 0.25, 1.0), 0.8, 1 if additive else 0)], LINEAR_PARAMS,
+                             order=[0])
+        return dump, np.full((101, 101, 3), 0.25)
+
+    def test_an_alpha_row_is_c_t_plus_l(self):
+        dump, background = self.one(False)
+        result = ref.render(dump, self.CAMERA, background, fog=(self.INSCATTER, self.TRANSMITTANCE))
+        np.testing.assert_allclose(result.image[50, 50], [0.35, 0.2, 0.65], rtol=0, atol=1e-6)   # 0.8 (0.375, 0.1875, 0.75) + 0.2 x 0.25
+        self.assertIs(result.summary["fog"], True)
+        self.assertNotIn("soft", result.summary)
+
+    def test_an_additive_row_has_no_in_scatter_term_unless_the_control_adds_it(self):
+        dump, background = self.one(True)
+        plain = ref.render(dump, self.CAMERA, background, fog=(self.INSCATTER, self.TRANSMITTANCE))
+        np.testing.assert_allclose(plain.image[50, 50], [0.45, 0.35, 0.65], rtol=0, atol=1e-6)   # 0.8 (0.25, 0.125, 0.5) + 0.25
+        added = ref.render(dump, self.CAMERA, background, fog=(self.INSCATTER, self.TRANSMITTANCE), additive_inscatter=True)
+        np.testing.assert_allclose(added.image[50, 50], [0.55, 0.4, 0.85], rtol=0, atol=1e-6)   # 0.8 (0.375, 0.1875, 0.75) + 0.25: C T + L
+        self.assertFalse(np.array_equal(plain.image, added.image))
+
+    def test_the_alpha_row_ignores_the_additive_flag_of_the_control(self):
+        dump, background = self.one(False)
+        a = ref.render(dump, self.CAMERA, background, fog=(self.INSCATTER, self.TRANSMITTANCE))
+        b = ref.render(dump, self.CAMERA, background, fog=(self.INSCATTER, self.TRANSMITTANCE), additive_inscatter=True)
+        self.assertTrue(np.array_equal(a.image, b.image))
+
+    def test_the_shapes_are_checked(self):
+        dump, background = self.one(False)
+        for fog in ((np.zeros((2, 3)), np.ones(2)), (np.zeros((1, 3)), np.ones(2)), (np.zeros((1, 4)), np.ones(1))):
+            with self.subTest(shape=fog[0].shape):
+                with self.assertRaises(ref.ReferenceRefused):
+                    ref.render(dump, self.CAMERA, background, fog=fog)
+
+    def test_fog_does_not_change_the_masks(self):
+        dump, background = media_dump(), np.full((HEIGHT, WIDTH, 3), 0.25)
+        cam = camera(WIDTH, HEIGHT)
+        plain = ref.render(dump, cam, background)
+        fogged = ref.render(dump, cam, background, fog=ref.particle_fog(dump, cam, media_export()))
+        for name in ("count", "covered", "rim", "tie", "roi"):
+            self.assertTrue(np.array_equal(getattr(plain, name), getattr(fogged, name)), name)
+
+
+class RenderSoft(unittest.TestCase):
+    CAMERA = camera(101, 101)
+
+    def one(self, soft):
+        return ref.make_dump([particle((0.0, 0.0, -5.0), size=1.0)], [emitter(WHITE, 0.8, soft=soft)], LINEAR_PARAMS, order=[0])
+
+    def test_a_soft_emitter_is_refused_without_soft_and_accepted_with_it(self):
+        dump, background = self.one(0.5), np.full((101, 101, 3), 0.25)
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.look(dump)
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.screen(dump, self.CAMERA)
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.render(dump, self.CAMERA, background)
+        self.assertAlmostEqual(float(ref.look(dump, soft=True)["tint"][0, 3]), 0.8, delta=1e-6)
+        self.assertEqual(ref.screen(dump, self.CAMERA, soft=True)["drawn"].tolist(), [True])
+        ref.render(dump, self.CAMERA, background, soft=np.full((101, 101), np.inf))
+
+    def test_the_fade_scales_the_opacity_by_the_factor(self):
+        dump, background = self.one(0.5), np.full((101, 101, 3), 0.25)
+        half = ref.render(dump, self.CAMERA, background, soft=np.full((101, 101), 5.25))   # a surface 0.25 m behind, softDistance 0.5: 0.5
+        np.testing.assert_allclose(half.image[50, 50], [0.55] * 3, rtol=0, atol=1e-6)   # a = 0.8 x 0.5 = 0.4; 0.4 + 0.6 x 0.25
+        off = ref.render(dump, self.CAMERA, background, soft=np.full((101, 101), np.inf))   # the soft-off control: factor 1 everywhere
+        np.testing.assert_allclose(off.image[50, 50], [0.85] * 3, rtol=0, atol=1e-6)   # 0.8 + 0.2 x 0.25
+        at_floor = ref.render(dump, self.CAMERA, background, soft=np.full((101, 101), 5.0))
+        np.testing.assert_allclose(at_floor.image[50, 50], [0.25] * 3, rtol=0, atol=1e-6)   # the particle at the floor plane is invisible
+        above = ref.render(dump, self.CAMERA, background, soft=np.full((101, 101), 5.5))
+        np.testing.assert_allclose(above.image[50, 50], [0.85] * 3, rtol=0, atol=1e-6)   # softDistance above the floor: full opacity
+        self.assertIs(half.summary["soft"], True)
+        self.assertNotIn("fog", half.summary)
+
+    def test_an_emitter_without_a_soft_distance_keeps_its_opacity(self):
+        dump, background = self.one(0.0), np.full((101, 101, 3), 0.25)
+        result = ref.render(dump, self.CAMERA, background, soft=np.full((101, 101), 5.0))   # a floor at the particle's depth does not fade it
+        np.testing.assert_allclose(result.image[50, 50], [0.85] * 3, rtol=0, atol=1e-6)
+
+    def test_the_soft_depth_has_the_image_shape(self):
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.render(self.one(0.5), self.CAMERA, np.full((101, 101, 3), 0.25), soft=np.zeros((100, 101)))
+
+    def test_soft_and_fog_compose(self):
+        dump, background = self.one(0.5), np.full((101, 101, 3), 0.25)
+        result = ref.render(dump, self.CAMERA, background, soft=np.full((101, 101), 5.25), fog=(np.zeros((1, 3)), np.ones(1)))
+        np.testing.assert_allclose(result.image[50, 50], [0.55] * 3, rtol=0, atol=1e-6)   # T = 1, L = 0 leaves the faded colour
+        self.assertIs(result.summary["fog"], True)
+        self.assertIs(result.summary["soft"], True)
+
+
+class MediaJudges(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.camera = camera(WIDTH, HEIGHT)
+        cls.dump, cls.export = media_dump(), media_export()
+        cls.background = np.full((HEIGHT, WIDTH, 3), 0.25)
+        cls.fog = ref.render(cls.dump, cls.camera, cls.background, fog=ref.particle_fog(cls.dump, cls.camera, cls.export))
+        cls.soft_dump = soft_dump()
+        cls.soft = ref.render(cls.soft_dump, SOFT_CAMERA, cls.background, soft=ref.floor_depth(SOFT_CAMERA))
+
+    def test_a_capture_equal_to_the_reference_passes_both_gates(self):
+        for name, judge, result, threshold in (("PAR-6", ref.par6_judge, self.fog, 0.01), ("PAR-7", ref.par7_judge, self.soft, 0.01)):
+            with self.subTest(name):
+                judged = judge(result.image, result)
+                self.assertTrue(judged["met"], judged)
+                self.assertEqual(judged["p99"], 0.0)
+                self.assertFalse(judged["void"])
+                self.assertEqual(judged["threshold"], threshold)
+                self.assertGreaterEqual(judged["kept_fraction"], 0.9)   # the fixtures keep their region of interest (a void one redesigns the fixture)
+                self.assertEqual(judged["roi_pixels"], int(result.roi.sum()))
+
+    def test_a_scale_inside_the_bound_is_met_and_one_outside_is_not(self):
+        for name, judge, result in (("PAR-6", ref.par6_judge, self.fog), ("PAR-7", ref.par7_judge, self.soft)):
+            with self.subTest(name):
+                self.assertTrue(judge(result.image * 1.005, result)["met"])
+                outside = judge(result.image * 1.02, result)
+                self.assertFalse(outside["met"])
+                self.assertGreater(outside["p99"], 0.01)
+
+    def test_the_control_references_exceed_the_bound(self):
+        control = ref.render(self.dump, self.camera, self.background,
+                             fog=ref.particle_fog(self.dump, self.camera, self.export, control="fog-at-opaque"))
+        judged = ref.par6_judge(control.image, self.fog)   # the camera sits at the origin: the opaque depth is 30 m, the particles' 5-7 m
+        self.assertFalse(judged["met"])
+        self.assertGreater(judged["p99"], 0.01)
+        soft_off = ref.render(self.soft_dump, SOFT_CAMERA, self.background, soft=np.full((HEIGHT, WIDTH), np.inf))
+        judged = ref.par7_judge(soft_off.image, self.soft)
+        self.assertFalse(judged["met"])
+        self.assertGreater(judged["p99"], 0.01)
+
+    def test_the_thresholds_come_from_the_file_each_from_its_own_gate(self):
+        thresholds = copy.deepcopy(json.loads(ref.THRESHOLDS_PATH.read_text()))
+        thresholds["gates"]["par6"]["p99"] = 0.03
+        self.assertTrue(ref.par6_judge(self.fog.image * 1.02, self.fog, thresholds=thresholds)["met"])
+        self.assertEqual(ref.par6_judge(self.fog.image * 1.02, self.fog, thresholds=thresholds)["threshold"], 0.03)
+        self.assertFalse(ref.par7_judge(self.soft.image * 1.02, self.soft, thresholds=thresholds)["met"])   # par7 is still 0.01
+        thresholds["gates"]["par7"]["p99"] = 0.03
+        self.assertTrue(ref.par7_judge(self.soft.image * 1.02, self.soft, thresholds=thresholds)["met"])
+
+    def test_the_region_of_interest_is_the_render_result_and_the_rim_band_is_the_crossed_pixels(self):
+        band = self.fog.rim & self.fog.covered & ~self.fog.roi   # pixels a drawn rim circle crosses (33a R7), not |d - R| <= 1
+        self.assertTrue(band.any())
+        engine = self.fog.image.copy()
+        engine[band] += 0.5   # an error only in the band leaves the judgement untouched
+        self.assertEqual(ref.par6_judge(engine, self.fog)["p99"], 0.0)
+        engine = self.fog.image.copy()
+        engine[self.fog.roi] *= 1.2   # control: the same error inside the region of interest is caught
+        self.assertFalse(ref.par6_judge(engine, self.fog)["met"])
+
+    def test_a_scene_without_a_region_of_interest_is_void_and_the_caller_may_decide(self):
+        dump = media_dump(size=0.05)
+        small = ref.render(dump, self.camera, self.background, fog=ref.particle_fog(dump, self.camera, self.export))
+        self.assertLess(small.summary["kept_fraction"], 0.9)
+        judged = ref.par6_judge(small.image, small)
+        self.assertTrue(judged["void"])
+        self.assertFalse(judged["met"])
+        decided = ref.par6_judge(small.image, small, void=False)   # the caller's void rule (the additive acceptance judges a subset of the discs)
+        self.assertFalse(decided["void"])
+        self.assertTrue(decided["met"])
+
+    def test_a_wrong_shape_is_refused(self):
+        for judge, result in ((ref.par6_judge, self.fog), (ref.par7_judge, self.soft)):
+            with self.assertRaises(ref.ReferenceRefused):
+                judge(np.zeros((10, 10, 3)), result)
+
+    def test_the_additive_subset_through_exclude_and_the_added_term(self):
+        # the additive acceptance: judge the additive discs only (the alpha particles excluded), the capture is the plain reference
+        additive = ref.look(self.dump)["additive"]
+        self.assertEqual(int(additive.sum()), 4)
+        L, T = ref.particle_fog(self.dump, self.camera, self.export)
+        plain = ref.render(self.dump, self.camera, self.background, fog=(L, T), exclude=~additive)
+        added = ref.render(self.dump, self.camera, self.background, fog=(L, T), exclude=~additive, additive_inscatter=True)
+        self.assertGreater(plain.summary["roi_pixels"], 0)
+        self.assertEqual(plain.summary["excluded_particles"], 8)
+        self.assertTrue(ref.par6_judge(plain.image, plain, void=False)["met"])
+        discrimination = ref.par6_judge(added.image, plain, void=False)   # the reference with the term added against the plain one
+        self.assertFalse(discrimination["met"])
+        self.assertGreater(discrimination["p99"], 0.01)
+
+
+class Identity(unittest.TestCase):
+    def test_the_renders_without_the_new_arguments_are_the_bases_bit_for_bit(self):
+        two = sheet([(-2.5, 0.0, -5.0), (2.5, 0.0, -5.0)], size=2.2)
+        renders = {"scene_a": lambda: ref.render(*scene_a()),
+                   "scene_b": lambda: ref.render(*scene_b()),
+                   "scene_b_pool_order": lambda: ref.render(*scene_b(), control="pool-order"),
+                   "lit_sheet_excluded": lambda: ref.render(two, camera(301, 101), np.full((101, 301, 3), 0.5), light=np.full((2, 3), 0.5),
+                                                            exclude=np.array([False, True]))}
+        for name, make in renders.items():
+            with self.subTest(name):
+                self.assertEqual(digest(make()), BASE_DIGESTS[name])
+
+    def test_explicit_none_arguments_are_the_default(self):
+        dump, cam, background = scene_a()
+        plain = ref.render(dump, cam, background)
+        explicit = ref.render(dump, cam, background, fog=None, soft=None, additive_inscatter=False)
+        self.assertEqual(digest(plain), digest(explicit))
+        self.assertNotIn("fog", plain.summary)
+        self.assertNotIn("soft", plain.summary)
+
+    def test_the_new_keyword_defaults(self):
+        import inspect
+        defaults = {name: p.default for name, p in inspect.signature(ref.render).parameters.items()}
+        self.assertEqual((defaults["fog"], defaults["soft"], defaults["additive_inscatter"]), (None, None, False))
+        self.assertIs(inspect.signature(ref.look).parameters["soft"].default, False)
+        self.assertIs(inspect.signature(ref.screen).parameters["soft"].default, False)
+
+
+class MediaCommandLine(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-35b1-cli-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cam, background = camera(WIDTH, HEIGHT), np.full((HEIGHT, WIDTH, 3), 0.25)
+        dump, export = media_dump(), media_export()
+        write_dump_files(self.tmp / "dump", dump, 119)
+        write_snapshot(self.tmp / "snap", cam)
+        write_export_files(self.tmp / "fog", export)
+        ref.write_pfm(self.tmp / "bg.pfm", background)
+        self.plain = ref.render(dump, cam, background, fog=ref.particle_fog(dump, cam, export))
+        ref.write_pfm(self.tmp / "engine.pfm", self.plain.image)
+        soft = soft_dump()
+        write_dump_files(self.tmp / "soft-dump", soft, 120)
+        write_snapshot(self.tmp / "soft-snap", SOFT_CAMERA)
+        self.soft_plain = ref.render(soft, SOFT_CAMERA, background, soft=ref.floor_depth(SOFT_CAMERA))
+        ref.write_pfm(self.tmp / "soft-engine.pfm", self.soft_plain.image)
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ref.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def fog_arguments(self, out, *extra):
+        return ["render", str(self.tmp / "dump"), "--frame", "119", "--snapshot", str(self.tmp / "snap"), "--background", str(self.tmp / "bg.pfm"),
+                "--out", str(out), *extra]
+
+    def soft_arguments(self, out, *extra):
+        return ["render", str(self.tmp / "soft-dump"), "--frame", "120", "--snapshot", str(self.tmp / "soft-snap"), "--background",
+                str(self.tmp / "bg.pfm"), "--out", str(out), *extra]
+
+    def test_fog_renders_the_fogged_reference_and_judges_it_with_par6(self):
+        out = self.tmp / "out-fog"
+        code, text, _ = self.run_main(self.fog_arguments(out, "--fog", str(self.tmp / "fog"), "--engine", str(self.tmp / "engine.pfm")))
+        self.assertEqual(code, 0)
+        summary = json.loads(text)
+        self.assertIs(summary["fog"], True)
+        self.assertNotIn("soft", summary)
+        self.assertTrue(summary["judge"]["met"], summary["judge"])
+        self.assertEqual(summary["judge"]["threshold"], 0.01)
+        self.assertTrue(np.array_equal(ref.read_pfm(out / "reference.pfm"), self.plain.image.astype(np.float32)))
+        self.assertEqual(json.loads((out / "summary.json").read_text()), summary)
+
+    def test_the_fog_at_opaque_control_exceeds_the_bound(self):
+        out = self.tmp / "out-control"
+        code, text, _ = self.run_main(self.fog_arguments(out, "--fog", str(self.tmp / "fog"), "--control", "fog-at-opaque", "--engine",
+                                                         str(self.tmp / "engine.pfm")))
+        self.assertEqual(code, 0)
+        summary = json.loads(text)
+        self.assertFalse(summary["judge"]["met"])
+        self.assertGreater(summary["judge"]["p99"], 0.01)
+        self.assertFalse(np.array_equal(ref.read_pfm(out / "reference.pfm"), self.plain.image.astype(np.float32)))
+
+    def test_soft_renders_the_faded_reference_and_judges_it_with_par7(self):
+        out = self.tmp / "out-soft"
+        code, text, _ = self.run_main(self.soft_arguments(out, "--soft", "--engine", str(self.tmp / "soft-engine.pfm")))
+        self.assertEqual(code, 0)
+        summary = json.loads(text)
+        self.assertIs(summary["soft"], True)
+        self.assertNotIn("fog", summary)
+        self.assertLess(summary["judge"]["p99"], 1e-6)   # the engine image is the reference stored as float32
+        self.assertEqual(summary["judge"]["threshold"], 0.01)
+        self.assertTrue(np.array_equal(ref.read_pfm(out / "reference.pfm"), self.soft_plain.image.astype(np.float32)))
+
+    def test_the_soft_off_control_exceeds_the_bound(self):
+        out = self.tmp / "out-soft-off"
+        code, text, _ = self.run_main(self.soft_arguments(out, "--soft", "--control", "soft-off", "--engine", str(self.tmp / "soft-engine.pfm")))
+        self.assertEqual(code, 0)
+        summary = json.loads(text)
+        self.assertGreater(summary["judge"]["p99"], 0.01)
+        self.assertFalse(np.array_equal(ref.read_pfm(out / "reference.pfm"), self.soft_plain.image.astype(np.float32)))
+
+    def test_a_control_without_its_input_is_refused(self):
+        for extra in (("--control", "fog-at-opaque"), ("--control", "soft-off"), ("--soft", "--control", "fog-at-opaque"),
+                      ("--fog", str(self.tmp / "fog"), "--control", "soft-off")):
+            with self.subTest(extra):
+                code, _, error = self.run_main(self.fog_arguments(self.tmp / "out-refused", *extra))
+                self.assertEqual(code, 2)
+                self.assertIn("f16_particles_reference: refused:", error)
+
+    def test_a_missing_export_and_an_unknown_control_exit_two(self):
+        code, _, error = self.run_main(self.fog_arguments(self.tmp / "o1", "--fog", str(self.tmp / "no-fog")))
+        self.assertEqual(code, 2)
+        self.assertIn("refused", error)
+        code, _, _ = self.run_main(self.fog_arguments(self.tmp / "o2", "--control", "moon"))
+        self.assertEqual(code, 2)
+
+    def test_the_pool_order_control_still_reaches_render(self):
+        out = self.tmp / "out-pool"
+        code, text, _ = self.run_main(self.fog_arguments(out, "--control", "pool-order"))   # the unfogged, existing path
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(text)["control"], "pool-order")
+        self.assertNotIn("fog", json.loads(text))
+
+
+class MediaSelftest(unittest.TestCase):
+    def test_the_selftest_gains_the_media_items(self):
+        selftest = ref.selftest()
+        for key in ("fog_zero_extinction", "soft_factor_at_floor", "soft_factor_above", "fog_at_opaque_independent", "fog_at_opaque_control"):
+            self.assertIs(selftest[key], True, key)
+
+
 if __name__ == "__main__":
     unittest.main()

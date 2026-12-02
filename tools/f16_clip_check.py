@@ -665,6 +665,15 @@ def glass_groups(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
 CLIP_GROUPS.update(glass_groups())
 
 
+# --- clip group particles (F16 ticket 35b, runner side: brief 35b1) ---------------------------------------------------------------
+# RED STUB of brief 35b1 step 1: an empty group set, replaced by the real section in step 2.
+def particles_groups(*arguments):
+    return {}
+
+
+CLIP_GROUPS.update(particles_groups())
+
+
 # --- clip group decal (F16 ticket 42, runner side: brief 42b) ---------------------------------------------------------------------
 # The decal temporal probe: the rig `decal-clip` (a colour / roughness decal that appears at update 60, moves 3 px per frame and is
 # destroyed at update 180) judged on its HDR linear sequence against the per-frame converged control of the same configuration
