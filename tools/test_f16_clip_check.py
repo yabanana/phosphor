@@ -69,7 +69,7 @@ class Thresholds(unittest.TestCase):
         f16_clip_check.enforce_thresholds(tighter)
 
     def test_the_registry_holds_the_merged_groups(self):
-        self.assertEqual(sorted(f16_clip_check.CLIP_GROUPS), ["blend", "blend-fog", "blend-fog-seeds-0", "blend-fog-seeds-1", "blend-fog-seeds-2", "blend-fog-seeds-3", "blend-lag", "blend-seeds-0", "blend-seeds-1", "blend-seeds-2", "blend-seeds-3", "decal", "decal-seeds-0", "decal-seeds-1", "glass", "glass-fog", "glass-fog-seeds-0", "glass-fog-seeds-1", "glass-fog-seeds-2", "glass-fog-seeds-3", "glass-lag", "glass-seeds-0", "glass-seeds-1", "glass-seeds-2", "glass-seeds-3"])  # F16 tickets 42 (brief 42b; F16_CLIP_DECAL_SEEDS unset), 20b (brief 20b1) and 26b; 35b adds its own
+        self.assertEqual(sorted(f16_clip_check.CLIP_GROUPS), ["blend", "blend-fog", "blend-fog-seeds-0", "blend-fog-seeds-1", "blend-fog-seeds-2", "blend-fog-seeds-3", "blend-lag", "blend-seeds-0", "blend-seeds-1", "blend-seeds-2", "blend-seeds-3", "decal", "decal-seeds-0", "decal-seeds-1", "glass", "glass-fog", "glass-fog-seeds-0", "glass-fog-seeds-1", "glass-fog-seeds-2", "glass-fog-seeds-3", "glass-lag", "glass-seeds-0", "glass-seeds-1", "glass-seeds-2", "glass-seeds-3", "particles", "particles-seeds-0", "particles-seeds-1"])  # F16 tickets 42 (brief 42b; F16_CLIP_DECAL_SEEDS unset), 20b (brief 20b1), 26b and 35b (brief 35b1)
 
 
 class Judge(unittest.TestCase):

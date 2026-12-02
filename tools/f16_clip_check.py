@@ -665,6 +665,141 @@ def glass_groups(width=BLEND_WIDTH, height=BLEND_HEIGHT, frames=BLEND_FRAMES):
 CLIP_GROUPS.update(glass_groups())
 
 
+# --- clip group particles (F16 ticket 35b, runner side: brief 35b1) ---------------------------------------------------------------
+# The particle temporal probe (decision 04 item 5, ticket 35b): the rig `particles-lit-sun/clip=1` (ticket 35a's sun scene, a lit alpha emitter and an
+# unlit additive one, capacity 30 so that the pool is full from step 120 and the particle set is fixed, a directional light swept every frame)
+# judged on its HDR linear sequence against the per-frame converged control of the SAME configuration (8 seeds 1000 + k folded into halves A / B;
+# only the lighting seed differs).  All 360 frames are recorded and judged (the sequence capture writes every frame, src/platform/metal/
+# linear_capture.cpp:89, and the metrics take every frame of a folder: RB5).  Two ROIs, `lit sheet` and `additive`: the projected bounds of each
+# emitter's particle volume (its box grown by the disc radius on every axis), static for the whole clip, inset by 2 px (RB7), with 04's default
+# `error-change` ghost kind and the F13.6 thresholds (`make_roi`).  Controls: 04's `stale-clip` (the control delayed one frame) and `reseed` (the
+# engine's particle seed re-randomised every frame, `--debug-particles-corrupt reseed`, the case `clip-particles-light-reseed`: RB15), which must
+# exceed the flicker bound on `lit sheet`.
+# Invocation rules (RB6; the key `clip-particles-light` of tools/f16_keys/35b.py judges the result):
+#   block order  `particles-seeds-0`, `particles-seeds-1` (four control seeds each), then `particles` (the candidate and the reseed case), every
+#                `--run` with `--out <f16_check out>/clip-particles` and `--timeout 240` (a 360-frame process takes about 150-170 s; the tool's
+#                default of 300 s is unchanged); a timeout is exit 6 of this tool, never a gate result
+#   disk         peaks of 27.9 GB (first block), 43.8 GB (second block) and 35.8 GB (the `particles` invocation, which remains): the `df` stop rule
+#                before each invocation is free space >= 54 GB before a seed block and >= 46 GB before `particles` (else stop)
+#   interpreter  every invocation through `uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_clip_check.py ...`
+#                (`fold_seed` imports numpy and the mise `python3` has none: residue W11-R1)
+import math  # noqa: E402
+
+PARTICLES_GROUP, PARTICLES_OWNER = "particles", "35b"
+PARTICLES_SCENARIO = "particles-lit-sun/clip=1"          # ParticleValidation's clip rig (src/testbench/particle_validation.h:76-80)
+PARTICLES_WIDTH, PARTICLES_HEIGHT, PARTICLES_FRAMES = 1280, 720, 360
+PARTICLES_EYE, PARTICLES_TARGET, PARTICLES_UP = (0.0, 3.5, 5.0), (0.0, 1.0, 0.0), (0.0, 1.0, 0.0)   # the rig's camera (particle_validation.h:65)
+PARTICLES_FOV_Y_DEGREES = 60.0                           # the engine camera (src/app/engine.cpp:462)
+PARTICLES_LIT_ROI, PARTICLES_ADDITIVE_ROI = "lit sheet", "additive"
+# (ROI name, box centre, box half extent, disc radius): the lit sheet (centre (0, 1, 0), half extent (2, 0, 1), radius 0.4 m) and the additive
+# emitter (centre (1.2, 1.6, 0.5), half extent (0.4, 0.2, 0), radius 0.25 m) of particle_validation.h:63, :79
+PARTICLES_EMITTERS = ((PARTICLES_LIT_ROI, (0.0, 1.0, 0.0), (2.0, 0.0, 1.0), 0.4),
+                      (PARTICLES_ADDITIVE_ROI, (1.2, 1.6, 0.5), (0.4, 0.2, 0.0), 0.25))
+PARTICLES_BAND = 2                                       # the ticket's band: each rectangle shrunk by 2 px per side
+PARTICLES_ROI_SCALE = 1.0                                # predeclared radiance scale
+PARTICLES_SEEDS, PARTICLES_SEED_BLOCK, PARTICLES_SEED_BASE = 8, 4, 1000   # the ticket's 8 seeds 1000 + k, four per invocation (RB6)
+PARTICLES_CANDIDATE, PARTICLES_RESEED_CASE = "clip-particles-light", "clip-particles-light-reseed"
+PARTICLES_RESEED_ARGS = ("--debug-particles-corrupt", "reseed")
+PARTICLES_CAPACITY = 30                                  # the pool is full at step 120 and every later birth is dropped (ticket 30 rule 3)
+
+
+def _particles_camera():
+    """(eye, right, up, forward) of the rig's camera, as glm::lookAt builds it (right = forward x world up, up = right x forward)."""
+    def sub(a, b): return tuple(x - y for x, y in zip(a, b))
+    def cross(a, b): return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    def unit(a):
+        length = math.sqrt(sum(x * x for x in a))
+        return tuple(x / length for x in a)
+    forward = unit(sub(PARTICLES_TARGET, PARTICLES_EYE))
+    right = unit(cross(forward, PARTICLES_UP))
+    return PARTICLES_EYE, right, cross(right, forward), forward
+
+
+def particles_project(point, width, height):
+    """Continuous pixel coordinates (x right, y down; pixel (i, j) covers [i, i + 1) x [j, j + 1)) of a world point (decal_project's convention)."""
+    eye, right, up, forward = _particles_camera()
+    d = tuple(p - e for p, e in zip(point, eye))
+    x, y, z = (sum(a * b for a, b in zip(d, axis)) for axis in (right, up, forward))
+    tan_half = math.tan(math.radians(PARTICLES_FOV_Y_DEGREES) / 2.0)
+    return ((x / (z * tan_half * width / height)) * 0.5 + 0.5) * width, (0.5 - 0.5 * y / (z * tan_half)) * height
+
+
+def particles_rois(width=PARTICLES_WIDTH, height=PARTICLES_HEIGHT):
+    """{ROI name: [x, y, w, h]}: each emitter's box grown by its disc radius on every axis (a screen-aligned disc lies inside), its 8 corners projected,
+    the rectangle [floor(min x), floor(min y)] .. [ceil(max x), ceil(max y)] clamped to the image and inset by PARTICLES_BAND px per side; a pure
+    function of the committed literals (RB7)."""
+    rois = {}
+    for name, centre, half, radius in PARTICLES_EMITTERS:
+        corners = [particles_project((centre[0] + sx * (half[0] + radius), centre[1] + sy * (half[1] + radius), centre[2] + sz * (half[2] + radius)),
+                                     width, height)
+                   for sx in (-1.0, 1.0) for sy in (-1.0, 1.0) for sz in (-1.0, 1.0)]
+        x0, x1 = max(0, math.floor(min(c[0] for c in corners))), min(width, math.ceil(max(c[0] for c in corners)))
+        y0, y1 = max(0, math.floor(min(c[1] for c in corners))), min(height, math.ceil(max(c[1] for c in corners)))
+        rect = [x0 + PARTICLES_BAND, y0 + PARTICLES_BAND, x1 - x0 - 2 * PARTICLES_BAND, y1 - y0 - 2 * PARTICLES_BAND]
+        if rect[2] < 1 or rect[3] < 1:
+            raise ValueError(f"ROI {name}: no rectangle left after the {PARTICLES_BAND} px band at {width}x{height}")
+        rois[name] = rect
+    return rois
+
+
+def particles_config(width=PARTICLES_WIDTH, height=PARTICLES_HEIGHT):
+    """The frozen ROI configuration of the particle clip (04's default `error-change` ghost kind; the sun moves every frame and the pool grows in
+    frames 0-119, so both ROIs must change; no events: the clip has no cut)."""
+    rois = particles_rois(width, height)
+    return enforce_thresholds(make_config([make_roi(name, PARTICLES_ROI_SCALE, xywh=rois[name], require_change=True)
+                                           for name in (PARTICLES_LIT_ROI, PARTICLES_ADDITIVE_ROI)]))
+
+
+def particles_clip_command(binary, folder, seed, extra=(), width=PARTICLES_WIDTH, height=PARTICLES_HEIGHT, frames=PARTICLES_FRAMES):
+    """Brief 35b's frozen clip command (pinned through the launcher by tests/test_particle_fog.cpp:1041-1054), `--offscreen` last."""
+    folder = pathlib.Path(folder)
+    return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", PARTICLES_SCENARIO, "--render-path", "visibility",
+            "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off",
+            "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--resolution", f"{width}x{height}", "--frames", str(frames),
+            "--warmup", "0", "--fixed-timestep", "--lighting-seed", str(seed), "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync",
+            "--transparency", "on", "--particle-capacity", str(PARTICLES_CAPACITY), "--capture-linear-sequence", str(folder / "linear"),
+            "--capture-linear-signal", "hdr", "--report", str(folder / "report.json"), *extra, "--offscreen"]
+
+
+def particles_group(width=PARTICLES_WIDTH, height=PARTICLES_HEIGHT, frames=PARTICLES_FRAMES):
+    """The candidate and the reseed case, judged against the control the seed blocks built."""
+    def cases(out, binary):
+        root = pathlib.Path(out) / PARTICLES_GROUP
+        return [{"name": case, "folder": str(root / case), "env": {},
+                 "command": particles_clip_command(binary, root / case, 1, extra, width, height, frames)}
+                for case, extra in ((PARTICLES_CANDIDATE, ()), (PARTICLES_RESEED_CASE, PARTICLES_RESEED_ARGS))]
+
+    return ClipGroup(name=PARTICLES_GROUP, owner=PARTICLES_OWNER, cases=cases, config=lambda: particles_config(width, height), control="control",
+                     candidates=(PARTICLES_CANDIDATE,), negative_delay=1, control_seeds=PARTICLES_SEEDS, seeds=(), frames=frames)
+
+
+def particles_seed_group(first, count, width=PARTICLES_WIDTH, height=PARTICLES_HEIGHT, frames=PARTICLES_FRAMES):
+    """One block of control seeds `particles-control-<first>` ...; a block starts on an even seed and holds an even count (as glass_seed_group)."""
+    if first < 0 or first % 2 or count < 2 or count % 2:
+        raise ValueError(f"particles clip: a seed block starts on an even seed and holds an even count (got first {first}, count {count})")
+    names = tuple(f"{PARTICLES_GROUP}-control-{k}" for k in range(first, first + count))
+
+    def cases(out, binary):
+        root = pathlib.Path(out) / PARTICLES_GROUP
+        return [{"name": name, "folder": str(root / name), "env": {},
+                 "command": particles_clip_command(binary, root / name, PARTICLES_SEED_BASE + first + i, (), width, height, frames)}
+                for i, name in enumerate(names)]
+
+    return ClipGroup(name=PARTICLES_GROUP, owner=PARTICLES_OWNER, cases=cases, config=lambda: particles_config(width, height), control="control",
+                     candidates=(), negative_delay=1, control_seeds=count, seeds=names, frames=frames)
+
+
+def particles_groups(width=PARTICLES_WIDTH, height=PARTICLES_HEIGHT, frames=PARTICLES_FRAMES):
+    """`particles-seeds-<b>` (four seeds each) followed by `particles`; every entry shares the folder <out>/particles."""
+    groups = {f"{PARTICLES_GROUP}-seeds-{b}": particles_seed_group(b * PARTICLES_SEED_BLOCK, PARTICLES_SEED_BLOCK, width, height, frames)
+              for b in range(PARTICLES_SEEDS // PARTICLES_SEED_BLOCK)}
+    groups[PARTICLES_GROUP] = particles_group(width, height, frames)
+    return groups
+
+
+CLIP_GROUPS.update(particles_groups())
+
+
 # --- clip group decal (F16 ticket 42, runner side: brief 42b) ---------------------------------------------------------------------
 # The decal temporal probe: the rig `decal-clip` (a colour / roughness decal that appears at update 60, moves 3 px per frame and is
 # destroyed at update 180) judged on its HDR linear sequence against the per-frame converged control of the same configuration

@@ -108,8 +108,8 @@ KEYS = {
     "pending:PAR-4:33b": {"gate": "PAR-4", "kind": "pending", "owner": "33b", "threshold": "par4", "controls": ["pool-order"], "scene": None, "gated": True},
     "pending:PAR-4b:33b": {"gate": "PAR-4b", "kind": "pending", "owner": "33b", "threshold": "par4b", "controls": ["skip-group"], "scene": None, "gated": True},
     "pending:PAR-5:35a": {"gate": "PAR-5", "kind": "pending", "owner": "35a", "threshold": "par5", "controls": ["lit-forced-unlit"], "scene": None, "gated": True},
-    "particles-fog": {"gate": "PAR-6", "kind": "capture", "owner": "35b", "threshold": "par6", "controls": ["fog-at-opaque-depth"], "scene": None, "gated": True},
-    "particles-soft": {"gate": "PAR-7", "kind": "capture", "owner": "35b", "threshold": "par7", "controls": ["soft-fade-off"], "scene": None, "gated": True},
+    "particles-fog": {"gate": "PAR-6", "kind": "script", "owner": "35b", "threshold": "par6", "controls": ["fog-at-opaque-depth"], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "fog"},
+    "particles-soft": {"gate": "PAR-7", "kind": "script", "owner": "35b", "threshold": "par7", "controls": ["soft-fade-off"], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft"},
     # --- DEC (38b1, 38c, 39, 40, 41) ---------------------------------------------------------------------------------------------
     "pending:DEC-1:38b1": {"gate": "DEC-1", "kind": "pending", "owner": "38b1", "threshold": "dec1", "controls": ["decal-after-guides"], "scene": None, "gated": True},
     "pending:DEC-2:38b1": {"gate": "DEC-2", "kind": "pending", "owner": "38b1", "threshold": "dec2", "controls": ["box-scaled"], "scene": None, "gated": True},
