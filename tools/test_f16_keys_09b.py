@@ -102,7 +102,7 @@ class Registry(Env):
         table = f16_check.gate_table(self.registry)
         self.assertTrue(table["OIT-1"]["active"])
         self.assertTrue(table["OIT-2"]["active"])
-        self.assertEqual(set(table["OIT-1"]["keys"]), set(OIT1_KEYS))
+        self.assertEqual(set(table["OIT-1"]["keys"]), set(OIT1_KEYS) | {"cull-classes"})  # F16 ticket 19 (brief 19b)
         self.assertEqual(set(table["OIT-2"]["keys"]), {ORDERS_KEY})
         for name in OIT1_KEYS:
             self.assertEqual(self.registry.keys[name]["threshold"], "oit1", name)

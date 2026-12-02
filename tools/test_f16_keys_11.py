@@ -141,7 +141,7 @@ class Registry(Env):
     def test_b_the_gate_table_shows_oit_5_active_with_three_keys(self):
         table = f16_check.gate_table(self.registry)
         self.assertTrue(table["OIT-5"]["active"])
-        self.assertEqual(set(table["OIT-5"]["keys"]), {"oit-quads/order=sorted", "oit-quads", "oit-quads@unsorted"})
+        self.assertEqual(set(table["OIT-5"]["keys"]), {"oit-quads/order=sorted", "oit-quads", "oit-quads@unsorted", "cull-mixed-overflow"})  # F16 ticket 19 (brief 19b)
 
     def test_c_the_activation_comes_from_this_module(self):
         without = f16_check.load_registry(self.keys_folder(include_11=False))

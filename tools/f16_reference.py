@@ -281,6 +281,77 @@ def _guard_instance(slot, positions, faces, matrix, ctx):
                                    f"{found[0]:.5f} px from an edge of a blended instance (limit {EDGE_GUARD_PX} px)")
 
 
+def _edge_band_centres(p, q, ctx):
+    """F16 ticket 19 (brief 19b): (i, j) of the pixel centres closer than EDGE_GUARD_PX to the projected segment p-q -- the sampling of
+    _edge_closest_centre with every qualifying sample kept instead of the nearest; empty arrays when the segment stays off the image."""
+    w, h, near, pos, f, r, u, scale, _, _ = ctx
+    empty = (np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64))
+    zp, zq = float((p - pos) @ f), float((q - pos) @ f)
+    if zp < near and zq < near:
+        return empty
+    if zp < near:
+        p, zp = p + (q - p) * ((near - zp) / (zq - zp)), near
+    elif zq < near:
+        q, zq = q + (p - q) * ((near - zq) / (zp - zq)), near
+
+    def project(x, z):
+        v = x - pos
+        return np.array([w / 2.0 + scale * float(v @ r) / z, h / 2.0 - scale * float(v @ u) / z])
+
+    clipped = _clip_segment(project(p, zp), project(q, zq), -1.0, -1.0, w + 1.0, h + 1.0)
+    if clipped is None:
+        return empty
+    a, b = clipped
+    e = b - a
+    length2 = float(e @ e)
+    n = int(math.ceil(max(abs(e[0]), abs(e[1])))) + 1
+    s = np.linspace(0.0, 1.0, n + 1)
+    px, py = a[0] + s * e[0], a[1] + s * e[1]
+    di = np.array([-1, 0, 1])
+    ii = np.rint(px - 0.5).astype(np.int64)[:, None, None] + di[None, :, None]
+    jj = np.rint(py - 0.5).astype(np.int64)[:, None, None] + di[None, None, :]
+    ii, jj = np.broadcast_arrays(ii, jj)
+    cx, cy = ii + 0.5, jj + 0.5
+    sp = np.clip(((cx - a[0]) * e[0] + (cy - a[1]) * e[1]) / length2, 0.0, 1.0) if length2 > 0 else np.zeros(cx.shape)
+    dist = np.hypot(cx - (a[0] + sp * e[0]), cy - (a[1] + sp * e[1]))
+    keep = (ii >= 0) & (ii < w) & (jj >= 0) & (jj < h) & (dist < EDGE_GUARD_PX)
+    return ii[keep], jj[keep]
+
+
+def edge_band(snapshot):
+    """F16 ticket 19 (brief 19b): bool (H, W), True where a pixel centre lies closer than EDGE_GUARD_PX to an edge of a visible blended
+    instance -- exactly the centres the edge guard of analyse() refuses (internal edges of coplanar triangles excluded, as
+    _guard_instance).  The cull keys of tools/f16_keys/19.py exclude these pixels from their domain instead of refusing the snapshot."""
+    snap = read_snapshot(snapshot)
+    camera = snap["camera"]
+    w, h = int(camera["width"]), int(camera["height"])
+    f, r, u, scale = _basis(camera)
+    pos = np.asarray(camera["position"], dtype=np.float64)
+    xs = (np.arange(w) + 0.5 - w / 2.0) / scale
+    ys = (h / 2.0 - np.arange(h) - 0.5) / scale
+    ctx = (w, h, float(camera["near"]), pos, f, r, u, scale, xs, ys)
+    band = np.zeros((h, w), dtype=bool)
+    for instance in sorted((i for i in snap["instances"] if int(i["flags"]) & INSTANCE_VISIBLE), key=lambda i: int(i["slot"])):
+        if not int(_material_of(snap, instance)["flags"]) & MATERIAL_BLEND:
+            continue
+        matrix = np.array(instance["world"], dtype=np.float64).reshape(4, 4, order="F")
+        positions, faces = snap["meshes"][int(instance["mesh"])]
+        wv = positions @ matrix[:3, :3].T + matrix[:3, 3]
+        edges = {}
+        for ti, tri in enumerate(faces):
+            for p, q in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
+                edges.setdefault((min(p, q), max(p, q)), []).append(ti)
+        normals = np.cross(positions[faces[:, 1]] - positions[faces[:, 0]], positions[faces[:, 2]] - positions[faces[:, 0]])
+        for (p, q), tris in sorted(edges.items()):
+            if len(tris) == 2:
+                n1, n2 = normals[tris[0]], normals[tris[1]]
+                if np.linalg.norm(np.cross(n1, n2)) <= 1e-9 * np.linalg.norm(n1) * np.linalg.norm(n2) and float(n1 @ n2) > 0:
+                    continue  # an internal edge of coplanar triangles (the unit quad's diagonal)
+            ii, jj = _edge_band_centres(wv[p], wv[q], ctx)
+            band[jj, ii] = True
+    return band
+
+
 # --- analysis -----------------------------------------------------------------------------------------------------------------
 @dataclasses.dataclass
 class Analysis:
@@ -519,9 +590,9 @@ class BlendResult:
     summary: dict
 
 
-def blend(snapshot, background, rows=DEFAULT_ROWS, controls=()):
+def blend(snapshot, background, rows=DEFAULT_ROWS, controls=(), edge_guard=True):
     snap = read_snapshot(snapshot)
-    analysis = analyse(snap, rows)
+    analysis = analyse(snap, rows, edge_guard=edge_guard)
     background = _check_background(analysis, background)
     image = composite(analysis, background, "sorted")
     images, numbers, listed = {}, {}, {}
