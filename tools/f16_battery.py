@@ -80,7 +80,8 @@ CLIP_SCENARIOS = ("mirror", "roughness", "moving-light", "disocclusion", "rough-
 EXACT_SCENES = ("sponza-d2", "cornell-restir", "cornell-clustered-ssr", "manylights-restir", "grid-sky")  # ticket 01b
 APPLE9_SCENARIOS = ("combo-all-lobes-sun", "subsurface-volumetric-sun", "layers-patch", "transmission-glass-behind-glass",
                     "transmissive-shadow-pane-sun@rt", "texture-coat-sun")  # tools/f16_apple9.sh:72
-VARIANT_ONLY_KINDS = ("ovf-pair", "pr-ovf-pair", "m1-roi")  # tools/f16_keys/13b.py:97-100, 12.py:366-368, 26.py:382-384
+VARIANT_ONLY_KINDS = ("ovf-pair", "pr-ovf-pair", "m1-roi", "ovf-lit")  # tools/f16_keys/13b.py:97-100, 12.py:366-368, 26.py:382-384,
+                                                                     # 19.py ovf_lit (brief 19b: fails outside --variant overflow)
 DEFAULT_DERIVED_RIG_KEYS = (  # the nine derived rig keys the merged procedures name (tools/f16_check.py derive_rig_key)
     "dec-overflow/rig=decal-footprint", "dec-overflow/rig=decal-footprint-half", "dec-overflow/rig=decal-footprint-mirrored",
     "dec-overflow/rig=decal-equals-material-restir", "dec-overflow-textured/rig=decal-textured", "dec-overflow-normal/rig=decal-normal-plane",
@@ -787,7 +788,8 @@ def judge_gate(gate, code, text, control_code, control_text):
 # --- selectors and the manifest-free row partitions (A6a) ----------------------------------------------------------------------------------
 def variant_only(spec, name):
     kind = spec["kind"]
-    return kind in VARIANT_ONLY_KINDS or (kind == "ras1-variant" and name.endswith("@overflow"))
+    # an `@overflow` name of these kinds is judged only in a --variant overflow run (26.py:204-206, 29.py ras6_dispersion)
+    return kind in VARIANT_ONLY_KINDS or (kind in ("ras1-variant", "ras6-dispersion") and name.endswith("@overflow"))
 
 
 def rigless_script(spec, name):

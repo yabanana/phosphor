@@ -926,8 +926,10 @@ def selector_registry():
         "rigless": spec(None, kind="script", scene=None, script="tools/a.sh"),
         "withrig": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r"),
         "ovf-pair-key": spec(None, kind="ovf-pair", scene="s-ovf"),
+        "ovf-lit-key": spec(None, kind="ovf-lit", scene="s-lit", own_capture=False),
         "x@overflow": spec(None, kind="ras1-variant", scene="s-x"),
         "x@rt": spec(None, kind="ras1-variant", scene="s-x", extra=["--rt", "on"]),
+        "d@overflow": spec(None, kind="ras6-dispersion", scene=None),
         "capon": spec(None, kind="oit-blend", scene="s-on", extra=["--rt", "on"]),
         "plain": spec(None, kind="oit-blend", scene="s-plain"),
         "clipk": spec(None, kind="blend-clip", scene="s-clip"),
@@ -945,8 +947,10 @@ class SelectorsTests(TmpCase):
     def test_predicates(self):
         reg = selector_registry()
         self.assertTrue(fb.variant_only(reg.keys["ovf-pair-key"], "ovf-pair-key"))
+        self.assertTrue(fb.variant_only(reg.keys["ovf-lit-key"], "ovf-lit-key"))
         self.assertTrue(fb.variant_only(reg.keys["x@overflow"], "x@overflow"))
         self.assertFalse(fb.variant_only(reg.keys["x@rt"], "x@rt"))
+        self.assertTrue(fb.variant_only(reg.keys["d@overflow"], "d@overflow"))
         self.assertTrue(fb.rigless_script(reg.keys["rigless"], "rigless"))
         self.assertFalse(fb.rigless_script(reg.keys["withrig"], "withrig"))
         self.assertFalse(fb.rigless_script(reg.keys["rigless"], "rigless/rig=r1"))
@@ -961,7 +965,7 @@ class SelectorsTests(TmpCase):
         self.assertEqual([i.step_id for i in row18], ["18.1", "18.2"])
         self.assertEqual(row18[0].only, ["withrig", "x@rt", "capon", "plain", "clipk", "sup", "rigless/rig=r1"])
         self.assertIsNone(row18[0].variant)
-        self.assertEqual((row18[1].only, row18[1].variant), (["ovf-pair-key", "x@overflow"], "overflow"))
+        self.assertEqual((row18[1].only, row18[1].variant), (["ovf-pair-key", "ovf-lit-key", "x@overflow", "d@overflow"], "overflow"))
         self.assertEqual((row19[0].step_id, row19[0].family, row19[0].only), ("19.1", "apple9", ["x@rt", "capon", "plain", "sup"]))
         self.assertEqual((row22[0].step_id, row22[0].validate, row22[0].only), ("22.1", True, ["plain", "sup"]))
         self.assertEqual((row22[1].step_id, row22[1].api_only, row22[1].only), ("22.2", True, ["x@rt", "capon"]))
