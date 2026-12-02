@@ -192,6 +192,13 @@ PHOSPHOR_RAS_FN float rasterTransportLiquidPath(float viewDistance, float depthF
     return PHOSPHOR_RAS_MIN(s * cosSurfaceView / PHOSPHOR_RAS_MAX(cosSurfaceRefracted, 0.1f), 1e4f);
 }
 
+/// F16 ticket 29 (KHR_materials_dispersion implementation note, research note A.1; dispersion = 20 / Abbe number): the index of
+/// refraction of colour channel `channel` (0 red, 1 green, 2 blue) -- halfSpread = (ior - 1) * 0.025 * dispersion, red max(ior -
+/// halfSpread, 1), green ior, blue ior + halfSpread.
+PHOSPHOR_RAS_FN float rasterTransportDispersionIor(float ior, float dispersion, u32 channel) {
+    return 0.0f; // F16 ticket 29 (red stub)
+}
+
 } // namespace phosphor
 
 #undef PHOSPHOR_RAS_FN

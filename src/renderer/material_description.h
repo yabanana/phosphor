@@ -170,6 +170,7 @@ struct VolumeBlock {
     float                attenuationDistance = DESCRIPTION_INFINITY;
     MaterialTextureRef   thicknessTexture    = textureSlot(TextureColorSpace::Linear, TextureChannel::G);
     ThicknessSource      thicknessSource     = ThicknessSource::Hint; // F16 ticket 28: SceneDepth = a liquid
+    float                dispersion          = 0.0f; // F16 ticket 29: KHR_materials_dispersion (20 / Abbe number; 0 = none)
 };
 
 enum class SubsurfaceMode : u8 { Thin, Volumetric };
