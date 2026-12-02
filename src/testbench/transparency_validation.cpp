@@ -84,6 +84,12 @@ constexpr std::array<RasterPane, 1> kRasterBudget{{
 // F16 ticket 26 (brief 26a1): the copy of ras-p1 of ras-thin-overlap (same description, z is TransparencyValidation::RasterOverlapZ).
 constexpr RasterPane kRasterOverlapCopy{"ras-p1-copy", TransparencyValidation::RasterOverlapX, TransparencyValidation::RasterOverlapY,
                                         1.0f, 1.0f, kT0, kT1, kT2, 1.0f, 0.0f, 1.0f, 1.5f, false};
+// F16 ticket 27: the volume rigs (bases outside the ten and every other list; mirrored by tools/f16_keys/27.py).
+constexpr std::array<std::string_view, 2> kRasterVolume{"ras-volume-slab", "ras-absorption"};
+// F16 ticket 27: ras-absorption's attenuation colour per row (lower, upper) and attenuation distance per column (exponents 2, 1, 1/3 over
+// the 0.1 m path; tools/f16_keys/27.py ABSORPTION_COLOURS / ABSORPTION_DISTANCES).
+constexpr std::array<std::array<float, 3>, 2> kAbsorptionColour{{{0.5f, 0.75f, 1.0f}, {1.0f, 0.65f, 0.4f}}};
+constexpr std::array<float, 3> kAbsorptionDistance{0.05f, 0.1f, 0.3f};
 // specular-grid-sun (material_validation.cpp:476-481): ior per column, metallic / specular factor / specular colour per row.
 constexpr std::array<float, 5> kFeatureIor{0.0f, 1.0f, 1.33f, 1.5f, 2.4f};
 constexpr std::array<float, 5> kFeatureMetallic{0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -145,6 +151,7 @@ struct Parsed {
     bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
     bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
     bool back = false; // F16 ticket 26 (brief 26a1): /back=1 on ras-thin-overlap
+    bool volumeDoubleSided = false, absorptionClear = false, budgetThickness = false; // F16 ticket 27
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -200,6 +207,13 @@ std::span<const RasterPane> rasterPanes(std::string_view raster) {
     if (raster == TransparencyValidation::RasterBlendedPane) return kRasterBlended;
     if (raster == TransparencyValidation::RasterBudgetPane) return kRasterBudget;
     if (raster == TransparencyValidation::RasterThinOverlap) return kRasterThinSmooth; // F16 ticket 26 (brief 26a1): setup adds the copy
+    return {};
+}
+
+// F16 ticket 27: the stable view of a volume rig name, empty when `base` is not one.
+std::string_view rasterVolumeStable(std::string_view base) {
+    for (const std::string_view name : kRasterVolume)
+        if (name == base) return name;
     return {};
 }
 
@@ -370,6 +384,7 @@ Parsed parse(std::string_view scenario) {
         out.base = rasterBase;
         bool seenMirror = false, seenBg = false, seenUntinted = false;
         bool seenBack = false; // F16 ticket 26 (brief 26a1)
+        bool seenThickness = false; // F16 ticket 27
         std::string_view rasterRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
         while (slash != std::string_view::npos) {
             const size_t rasterNext = rasterRest.find('/');
@@ -390,6 +405,10 @@ Parsed parse(std::string_view scenario) {
                 if (seenBack) return out;
                 seenBack = true;
                 out.back = true;
+            } else if (field == "thickness=0.05" && rasterBase == TransparencyValidation::RasterBudgetPane) { // F16 ticket 27
+                if (seenThickness) return out;
+                seenThickness = true;
+                out.budgetThickness = true;
             } else {
                 return out;
             }
@@ -398,6 +417,37 @@ Parsed parse(std::string_view scenario) {
         }
         if (out.mirror && out.bg) return out; // no glass to mirror
         if (out.mirror && out.back) return out; // F16 ticket 26 (brief 26a1): /back=1 has no ras-p0 to mirror
+        if (out.budgetThickness && out.bg) return out; // F16 ticket 27: no glass to thicken
+        out.ok = true;
+        return out;
+    }
+    if (const std::string_view volumeBase = rasterVolumeStable(base); !volumeBase.empty()) {
+        // F16 ticket 27: ras-volume-slab takes `/double-sided=1` and `/mirror=1`, ras-absorption takes `/clear=1`, each at most once, in any order.
+        out.base = volumeBase;
+        const bool slab = volumeBase == TransparencyValidation::RasterVolumeSlab;
+        bool seenDoubleSided = false, seenVolumeMirror = false, seenClear = false;
+        std::string_view volumeRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
+        while (slash != std::string_view::npos) {
+            const size_t volumeNext = volumeRest.find('/');
+            const std::string_view field = volumeRest.substr(0, volumeNext);
+            if (field == "double-sided=1" && slab) {
+                if (seenDoubleSided) return out;
+                seenDoubleSided = true;
+                out.volumeDoubleSided = true;
+            } else if (field == "mirror=1" && slab) {
+                if (seenVolumeMirror) return out;
+                seenVolumeMirror = true;
+                out.mirror = true;
+            } else if (field == "clear=1" && !slab) {
+                if (seenClear) return out;
+                seenClear = true;
+                out.absorptionClear = true;
+            } else {
+                return out;
+            }
+            if (volumeNext == std::string_view::npos) break;
+            volumeRest = volumeRest.substr(volumeNext + 1);
+        }
         out.ok = true;
         return out;
     }
@@ -548,6 +598,7 @@ std::string_view stableBase(std::string_view base) {
     if (const std::string_view shadow = litShadowStable(base); !shadow.empty()) return shadow; // F16 ticket 15a
     if (const std::string_view room = giRoomStable(base); !room.empty()) return room; // F16 ticket 16
     if (const std::string_view raster = rasterStable(base); !raster.empty()) return raster; // F16 ticket 25b
+    if (const std::string_view volume = rasterVolumeStable(base); !volume.empty()) return volume; // F16 ticket 27
     if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
     if (const std::string_view cost = costStable(base); !cost.empty()) return cost; // F16 ticket 45
     if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
@@ -732,8 +783,9 @@ u32 addRasterChecker(GpuScene& scene, const std::string& name, float radiance) {
 }
 
 // F16 ticket 25b: a thin glass pane: metallic 0, double-sided, transmission block and an ior in the specular block, no volume block
-// (thickness 0), alphaMode Blend for the blended rig.  `untinted` makes the base colour white.
-u32 addRasterGlass(GpuScene& scene, const RasterPane& pane, bool untinted) {
+// (thickness 0), alphaMode Blend for the blended rig.  `untinted` makes the base colour white.  F16 ticket 27: a `thickness` above 0 adds a
+// volume block of that thickness factor (ras-budget-pane/thickness=0.05); every other caller keeps the default 0 and no volume block.
+u32 addRasterGlass(GpuScene& scene, const RasterPane& pane, bool untinted, float thickness = 0.0f) {
     MaterialDescription d;
     d.base.baseColor = untinted ? std::array<float, 4>{1.0f, 1.0f, 1.0f, pane.alpha} : std::array<float, 4>{pane.r, pane.g, pane.b, pane.alpha};
     d.base.metallic = 0.0f;
@@ -744,9 +796,33 @@ u32 addRasterGlass(GpuScene& scene, const RasterPane& pane, bool untinted) {
     d.transmission = TransmissionBlock{pane.transmission};
     d.specular.emplace();
     d.specular->ior = pane.ior;
+    if (thickness > 0.0f) d.volume = VolumeBlock{thickness}; // F16 ticket 27
     GPUMaterial placeholder{};
     placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
     const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, pane.name, MaterialSupportReport{});
+    scene.setMaterialDescription(index, d);
+    return index;
+}
+
+// F16 ticket 27: a volume glass slab: base (1, 1, 1, 1), metallic 0, `roughness`, `doubleSided`, lit, alphaMode Opaque, transmission factor
+// 1, `ior` in the specular block and a volume block of thickness factor VolumeThicknessFactor (mesh-local units) with the given attenuation
+// colour and distance in world units (+inf: no attenuation).
+u32 addVolumeGlass(GpuScene& scene, const std::string& name, float ior, float roughness, bool doubleSided,
+                   const std::array<float, 3>& attenuationColour, float attenuationDistance) {
+    MaterialDescription d;
+    d.base.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
+    d.base.metallic = 0.0f;
+    d.base.roughness = roughness;
+    d.base.doubleSided = doubleSided;
+    d.base.unlit = false;
+    d.base.alphaMode = MaterialAlphaMode::Opaque;
+    d.transmission = TransmissionBlock{1.0f};
+    d.specular.emplace();
+    d.specular->ior = ior;
+    d.volume = VolumeBlock{TransparencyValidation::VolumeThicknessFactor, attenuationColour, attenuationDistance};
+    GPUMaterial placeholder{};
+    placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
     scene.setMaterialDescription(index, d);
     return index;
 }
@@ -865,6 +941,8 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
     return rgba;
 }
 
+std::span<const std::string_view> TransparencyValidation::rasterVolumeScenarios() { return kRasterVolume; } // F16 ticket 27
+
 std::vector<u8> TransparencyValidation::clipChecker() { // F16 ticket 20b
     std::vector<u8> rgba(static_cast<size_t>(ClipCheckerWidth) * ClipCheckerHeight * 4u);
     for (u32 y = 0; y < ClipCheckerHeight; ++y)
@@ -953,7 +1031,15 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.bg          = p.bg;
         s.untinted    = p.untinted;
         s.rasterBack  = p.back; // F16 ticket 26 (brief 26a1)
+        s.budgetThickness = p.budgetThickness ? RasterBudgetThickness : 0.0f; // F16 ticket 27
         s.environment = RasterEnvironment;
+    }
+    if (!rasterVolumeStable(p.base).empty()) { // F16 ticket 27
+        s.rasterVolume      = stableBase(p.base);
+        s.mirror            = p.mirror;
+        s.volumeDoubleSided = p.volumeDoubleSided;
+        s.absorptionClear   = p.absorptionClear;
+        s.environment       = s.rasterVolume == RasterVolumeSlab ? RasterEnvironment : 0.0f;
     }
     if (p.base == PartialRenderRig) { // F16 ticket 12
         s.partialRender = true;
@@ -1471,7 +1557,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             const std::span<const RasterPane> panes = s.rasterBack ? std::span<const RasterPane>{} : rasterPanes(s.raster); // F16 ticket 26 (brief 26a1): /back=1 keeps only the copy
             for (size_t k = 0; k < panes.size(); ++k) {
                 const RasterPane& pane = panes[k];
-                const u32 material     = addRasterGlass(scene, pane, s.untinted);
+                const u32 material     = addRasterGlass(scene, pane, s.untinted, s.budgetThickness); // F16 ticket 27: 0 except ras-budget-pane/thickness=0.05
                 lit_.push_back(instance({pane.x, pane.y, 0.0f}, glm::quat(1, 0, 0, 0),
                                         {k == 0 && s.mirror ? -pane.width : pane.width, pane.height, 1.0f}, material));
             }
@@ -1480,6 +1566,61 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 lit_.push_back(instance({kRasterOverlapCopy.x, kRasterOverlapCopy.y, RasterOverlapZ}, glm::quat(1, 0, 0, 0),
                                         {kRasterOverlapCopy.width, kRasterOverlapCopy.height, 1.0f}, copyMaterial));
             }
+        }
+        return;
+    }
+    if (!s.rasterVolume.empty()) {
+        // F16 ticket 27: the volume rigs.  A cube of half extent VolumeCubeHalfExtent is uploaded once; the slabs are its instances (static,
+        // visible, casting shadows) in lit_.  ras-volume-slab: 25b's narrow checker (backdrop_), then slab 0 (yaw VolumeSlabYaw0; /mirror=1
+        // scales it (-1, 1, VolumeSlabDepth) in its local space, the position kept) and slab 1 (yaw VolumeSlabYaw1).  ras-absorption: one
+        // emissive quad (backdrop_), then the six slabs row by row (k = 3 r + c).
+        const MeshData cubeMesh = ProceduralMeshes::generateCube(VolumeCubeHalfExtent);
+        const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+        auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = rotation;
+            transform.scale = scale;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle = cube;
+            mi.materialIndex = material;
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            return e;
+        };
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        if (s.rasterVolume == RasterVolumeSlab) {
+            const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
+            const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
+            backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
+            for (int row = 0; row < PyramidRows; ++row)
+                for (int column = 0; column < PyramidColumns; ++column)
+                    backdrop_.push_back(instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                                                 identity, {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+            const u32 slab0 = addVolumeGlass(scene, "ras-slab-0", VolumeSlabIor0, 0.0f, s.volumeDoubleSided, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
+            const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
+            lit_.push_back(cubeInstance({-VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw0), up),
+                                        {s.mirror ? -1.0f : 1.0f, 1.0f, VolumeSlabDepth}, slab0));
+            lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up),
+                                        {1.0f, 1.0f, VolumeSlabDepth}, slab1));
+        } else {
+            const u32 backdropMaterial = addRasterChecker(scene, "ras-absorption-backdrop", AbsorptionRadiance);
+            backdrop_.push_back(instance({0.0f, CameraY, BackdropZ}, identity, {AbsorptionBackdropWidth, AbsorptionBackdropHeight, 1.0f}, backdropMaterial));
+            for (size_t row = 0; row < 2; ++row)
+                for (size_t column = 0; column < 3; ++column) {
+                    std::string name("ras-abs-");
+                    name += std::to_string(3 * row + column);
+                    const u32 material = addVolumeGlass(scene, name, AbsorptionIor, 0.0f, false, kAbsorptionColour[row],
+                                                        s.absorptionClear ? DESCRIPTION_INFINITY : kAbsorptionDistance[column]);
+                    lit_.push_back(cubeInstance({(static_cast<float>(column) - 1.0f) * AbsorptionX, row == 0 ? AbsorptionY0 : AbsorptionY1, 0.0f}, identity,
+                                                {AbsorptionSide, AbsorptionSide, AbsorptionDepth}, material));
+                }
         }
         return;
     }
@@ -2062,6 +2203,7 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
     if (spec(scenario_).paneRoom) return {{0.0f, PaneRoomCameraY, PaneRoomCameraZ}, {0.0f, PaneRoomTargetY, 0.0f}, PaneRoomCameraDistance, false}; // F16 ticket 20a
     if (!spec(scenario_).fog.empty()) return {{0.0f, FogCameraY, 0.0f}, {0.0f, FogCameraY, -1.0f}, 1.0f, false}; // F16 ticket 17
     if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty() || !spec(scenario_).raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
+    if (!spec(scenario_).rasterVolume.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false}; // F16 ticket 27
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
 
