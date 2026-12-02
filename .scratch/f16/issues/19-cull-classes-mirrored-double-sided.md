@@ -2,6 +2,15 @@
 Roadmap: F16.1   Blocked by: 09b — the single transparent draw (culling at Metal's default, none) and the back-face discard of the unlit fragment (A2); 14a — the same discard in the lit fragment and the rig `lit-grid-half` (lit OVF-1, R5); 14b — the `_vc` stages and the rig `vc-unlit-blend` with its `/bg=1` twin (unlit OVF-1, R5); 15a, 15b, 16, 17 — the rigs `lit-shadow/alpha=0.5@rt`, `@csm`, `gi-room/alpha=0.5`, `fog-pane` and the fragments whose lit OVF-1 gates this ticket runs (R5), and 15a's indexed linked pipeline `{transparency_vs, transparency_lit_rt_fs}`, whose forced-overflow validation moved here (R5, round-3 OIT review M5); 11 — back-to-front ordering (OIT-5 on `cull-mixed-overflow`); 13b — the indexed draw of overflow frames and the evaluation kind `ovf-pair` (every OVF-1 gate here; the runner switch `--variant overflow` itself is 04's, directive S5); 44c — the D07 fix the lit OVF-1 gates of the lighting-module rigs (15a, 15b, 16, 17) need; 05 — `tools/f16_reference.py`; 02 — `GPUTransparencyParams::corrupt` and the constant `TRANSPARENCY_CORRUPT_CULL_MIRRORED` (= 9, 02's round-2 encoding of 03's value); 03 — `--debug-transparency-corrupt cull-mirrored`, `sun`, `unsorted`, `overflow-opaque`; 04 — bench rigs and runner keys; 01a — GPU lock; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, forced-Apple9 baselines)   Blocks: 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Status: ready (round 3 corrected). About one agent-day of code and fixtures (the negative-control branch, the `cull-*` rigs) plus
 about 35 min of GPU for the OVF-1 reruns of 14a–17 (runner keys only, no code; R5).
+Status update 2026-12-02: engine side merged as written, NOT verified (19, a64bc9b9; marker f16-battery/pre-19); runner side 19b being written.
+
+Orchestrator note (2026-12-02, correctness review of the 19 merge, `.scratch/f16/reviews/19-correctness-review-2026-12-01.md` finding 1;
+binding): the OIT-1 control sentence "`cull-mirrored`: Q3 disappears and Q4 appears, `e` ≈ 100 % on both" holds on the INDEXED path only.
+On the default meshlet path the object stage's cone test (`shaders/transparency_draw.metal:100-103`, `MESHLET_CULL_CONE` for any
+`--meshlet-cull` other than off) culls Q4's meshlet before the fragment, so the control can only remove faces there: Q3 disappears, Q4 stays
+absent. The gate control still bites through Q3 (and OIT-5 through M2, LIT-1 through L2); normal frames are identical. Brief 19b models
+this in C3 and never judges the control on a Q4 ROI nor pairs meshlet and overflow captures taken with the control. Declared, not a defect
+(owner report).
 
 Objective: the one transparent draw stream of the spec (culling off, A2) shows the right faces and shades them on the right side for
 the three F5 cull classes — a single-sided material shows its front faces only (back faces discarded in the fragment, the mirrored
