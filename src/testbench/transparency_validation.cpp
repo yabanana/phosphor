@@ -156,6 +156,7 @@ struct Parsed {
     bool volumeDoubleSided = false, absorptionClear = false, budgetThickness = false; // F16 ticket 27
     std::string_view toggleState; // F16 ticket 27b: ras-volume-toggle /state=opaque|blend|absent
     bool emitter = false;         // F16 ticket 27b: ras-foreground/emitter=1
+    bool liquidHintZero = false, budgetLiquid = false; // F16 ticket 28
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -981,6 +982,7 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
 
 std::span<const std::string_view> TransparencyValidation::rasterVolumeScenarios() { return kRasterVolume; } // F16 ticket 27
 std::span<const std::string_view> TransparencyValidation::rasterExitScenarios() { return kRasterExit; } // F16 ticket 27b
+std::span<const std::string_view> TransparencyValidation::rasterLiquidScenarios() { return {}; } // F16 ticket 28 (red stub)
 
 std::vector<u8> TransparencyValidation::clipChecker() { // F16 ticket 20b
     std::vector<u8> rgba(static_cast<size_t>(ClipCheckerWidth) * ClipCheckerHeight * 4u);

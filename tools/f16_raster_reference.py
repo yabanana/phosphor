@@ -18,8 +18,9 @@ depth), 6 trilinear clamp-to-edge sample, 7 edge fade towards the declared envir
 term, 10 coverage (alpha when the material is BLEND), 11 image b = (1 - a) opaque + a (R + T L_t).
 
 Interpretations the ticket leaves open (declared): the control `thickness-from-hint` uses the unscaled thicknessFactor as the
-path length (the defect where the instance scale does not reach the fragment); materials with the scene-thickness flag (liquids,
-ticket 28) and ior < 1 are refused; transparent surfaces without transmission are invisible to the tool.
+path length (the defect where the instance scale does not reach the fragment); materials with the scene-thickness flag (liquids, ticket 28) are refused by `render`
+and judged by `liquid` (the closed form of a plane-parallel layer); ior < 1 is refused; transparent surfaces without transmission are
+invisible to the tool.
 
 Usage (uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_raster_reference.py ...):
   pyramid SRC.pfm --out DIR            write the twin chain as DIR/level<k>.pfm
@@ -29,6 +30,7 @@ Usage (uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with 
                                        read at call time)
   render SNAPSHOT --specular-ms on|off --out DIR [--opaque PFM] [--depth PFM] [--control NAME ...]
                                        writes render.pfm, mask.pfm, roi.pfm, unrefracted.pfm, report.json
+  liquid SNAPSHOT --specular-ms on|off --out DIR [--control thickness-from-hint]   writes render.pfm, mask.pfm, roi.pfm, report.json
   selftest [--control NAME] [--only S1,S6]
 Exit codes of the refusals: textures 10, lights 11, fog 12, metallic 13, vertex colours 14, jitter 15, second counted surface on
 more than 10 % of the mask 16, unsupported material or environment 17; usage 2.
@@ -71,6 +73,13 @@ CONTROLS = ("lod-zero", "no-offset", "no-foreground-test", "edge-clamp", "tint-r
             "thickness-from-hint", "coverage-ignored", "background-env")
 # F16 ticket 27b: the four counts of `exit_classes`, published by `render` (report.json) for the pre-measurement assertions of tools/f16_keys/27b.py.
 EXIT_COUNTS = ("foreground_pixels", "offscreen_pixels", "fade_band_pixels", "foreground_silhouette_pixels")
+# F16 ticket 28: the bed of `liquid` (ticket 28's Fixture: the plane y = -0.5, f(x, z) = 0.6 + 0.3 sin(2 pi x / 0.8) sin(2 pi z / 0.8) on R = G = B)
+# and the choices of `liquid --control` (tool constants, not thresholds; ticket 29 appends its own control).
+LIQUID_BED_Y = -0.5
+LIQUID_BED_MEAN = 0.6
+LIQUID_BED_AMPLITUDE = 0.3
+LIQUID_BED_PERIOD = 0.8
+LIQUID_CONTROLS = ("thickness-from-hint",)
 
 
 class Refusal(Exception):
@@ -731,6 +740,10 @@ def command_render(args):
     return 0
 
 
+def command_liquid(args):
+    raise Refusal(EXIT_USAGE, "stub")
+
+
 def command_pyramid(args):
     if args.compare:
         folder = pathlib.Path(args.compare)
@@ -1248,6 +1261,11 @@ def main(argv=None):
     r.add_argument("--depth")
     r.add_argument("--control", nargs="*", choices=CONTROLS)
     r.add_argument("--threads", type=int, default=4)
+    q = sub.add_parser("liquid")
+    q.add_argument("snapshot")
+    q.add_argument("--specular-ms", choices=("on", "off"), required=True)
+    q.add_argument("--out", required=True)
+    q.add_argument("--control", nargs="*", choices=LIQUID_CONTROLS)
     s = sub.add_parser("selftest")
     s.add_argument("--control", choices=CONTROLS)
     s.add_argument("--only")
@@ -1256,7 +1274,7 @@ def main(argv=None):
     except SystemExit as exit_:
         return EXIT_USAGE if exit_.code else 0
     try:
-        return {"pyramid": command_pyramid, "render": command_render, "selftest": command_selftest}[args.command](args)
+        return {"pyramid": command_pyramid, "render": command_render, "liquid": command_liquid, "selftest": command_selftest}[args.command](args)
     except Refusal as refusal:
         print(f"refused ({refusal.code}): {refusal}", file=sys.stderr)
         return refusal.code

@@ -89,6 +89,9 @@ struct TransparencyScenarioSpec {
     std::string_view rasterExit;    // F16 ticket 27b: ras-foreground | ras-offscreen | ras-volume-toggle, empty otherwise
     std::string_view toggleState;   // F16 ticket 27b: /state= of ras-volume-toggle (empty: it toggles)
     bool rasterEmitter = false;     // F16 ticket 27b: ras-foreground/emitter=1 (one 33a unlit hard emitter beside the slab, brief 27b R16)
+    std::string_view rasterLiquid;  // F16 ticket 28: ras-liquid-flat-bed, empty otherwise
+    bool liquidHintZero = false;    // F16 ticket 28: /hint=0 (the closed box of thickness 0)
+    bool budgetLiquid = false;      // F16 ticket 28: ras-budget-pane/liquid=1
     enum class Lit { None, Grid, Limit, Shadow, GiRoom };
     Lit  lit = Lit::None;        // F16 ticket 14a: the lit rigs (lit-grid-*: sphere grid; lit-limit-N: one pane and N point lights)
     float litAlpha = 1.0f;       // the grid spheres' base alpha
@@ -177,6 +180,10 @@ public:
     /// `ras-volume-toggle` (and its static references `/state=opaque|blend|absent`) is a script rig and is NOT listed: ticket 04's doctest
     /// compares the listed bases with the runner's scene bases (tools/f16_keys/27b.py).
     [[nodiscard]] static std::span<const std::string_view> rasterExitScenarios();
+    /// F16 ticket 28: the liquid rig (ras-liquid-flat-bed), a base like the exit rigs (a valid scenario, not among the ten, not in the other
+    /// lists).  It takes `/hint=0` (the closed box of thickness 0) or `/mirror=1` (one field, once, never both); `/dispersion=20` is refused
+    /// until ticket 29.  `ras-budget-pane/liquid=1` (a budget glass made liquid) is a field of 25b's rig, not listed here (tools/f16_keys/28.py).
+    [[nodiscard]] static std::span<const std::string_view> rasterLiquidScenarios();
     /// Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static TransparencyScenarioSpec spec(std::string_view scenario);
     /// Radiance of the scene's declared isotropic environment (0 for an unknown scenario).
@@ -350,6 +357,20 @@ public:
     static constexpr float OffscreenSlabWidth = 2.0f, OffscreenSlabHeight = 1.6f, OffscreenSlabDepth = 0.05f, OffscreenSlabX = 3.2f;
     static constexpr float OffscreenSlabZ = -0.3f, OffscreenSlabYaw = -105.0f, OffscreenThickness = 40.0f, OffscreenIor = 1.5f;
     static constexpr float ForegroundEmitterX = -2.0f, ForegroundEmitterHalf = 0.3f, ForegroundEmitterRadius = 0.2f, ForegroundEmitterRate = 120.0f;
+    // F16 ticket 28 (ticket 28's Fixture; tools/f16_keys/28.py, tools/f16_raster_reference.py `liquid`): ras-liquid-flat-bed = a water plane
+    // (unit plane scaled LiquidWaterWidth x LiquidWaterDepth at y = 0, z = LiquidWaterZ; ior LiquidIor, scene-depth thickness source, hint
+    // LiquidHint, attenuation LiquidAttenuation* over LiquidAttenuationDistance) over an unlit bed (a LiquidBedSide m plane at y = LiquidBedY,
+    // z = LiquidBedZ, LiquidBedTextureSide^2 texels of LiquidBedMean + LiquidBedAmplitude sin sin with period LiquidBedPeriod).  /hint=0:
+    // the water is the closed box of height LiquidBoxHeight centred at y = LiquidBoxY.  Camera (0, LiquidCameraY, LiquidCameraZ) towards
+    // (0, 0, LiquidTargetZ).
+    static constexpr std::string_view RasterLiquidFlatBed = "ras-liquid-flat-bed";
+    static constexpr float LiquidWaterZ = -1.75f, LiquidWaterWidth = 4.8f, LiquidWaterDepth = 4.5f, LiquidBoxHeight = 0.45f, LiquidBoxY = -0.225f;
+    static constexpr float LiquidBedY = -0.5f, LiquidBedZ = -2.0f, LiquidBedSide = 12.0f;
+    static constexpr float LiquidIor = 1.33f, LiquidHint = 0.05f, LiquidAttenuationDistance = 1.0f;
+    static constexpr float LiquidAttenuationR = 0.25f, LiquidAttenuationG = 0.6f, LiquidAttenuationB = 0.8f;
+    static constexpr u32 LiquidBedTextureSide = 1024;
+    static constexpr float LiquidBedMean = 0.6f, LiquidBedAmplitude = 0.3f, LiquidBedPeriod = 0.8f;
+    static constexpr float LiquidCameraY = 3.0f, LiquidCameraZ = 2.0f, LiquidTargetZ = -1.0f, LiquidCameraDistance = 4.2426407f;
 
     // F16 ticket 12: the partial-render fixture (decision 03; not one of the ten names), the camera and backdrop of the ten rigs.  P_far:
     // a screen-filling quad (partialFarQuad) at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances

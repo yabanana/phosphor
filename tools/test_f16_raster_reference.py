@@ -30,6 +30,7 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
 import f15_transmission_fixtures as fx  # noqa: E402
+import f16_reference as fref  # noqa: E402
 from f12_reference import read_pfm, write_pfm  # noqa: E402
 import f16_raster_reference as rr  # noqa: E402
 
@@ -619,6 +620,244 @@ class ExitClasses27b(unittest.TestCase):
             for name in self.COUNTS:
                 self.assertEqual(report[name], 0, name)
             self.assertEqual(float(np.abs(read_pfm(tmp / "empty-out" / "classes.pfm")).max()), 0.0)
+
+
+# --- brief 28a1 (B2): `liquid`, the closed form of a plane-parallel layer over a textured bed (ticket 28) ----------------------------------
+
+LIQUID_LINE = re.compile(r"^liquid: mask=(\d+) roi=(\d+) path=(\d+\.\d+)\.\.(\d+\.\d+) margin=(\d+\.\d+)$", re.M)
+LIQUID_REFUSED = re.compile(r"^refused \(17\): (.*)$", re.M)
+LIQUID_INVALID = 0xFFFFFFFF
+
+
+def liquid_snapshot(folder, water_mesh=0, water_position=(0.0, 0.0, -1.75), water_scale=(4.8, 1.0, 4.5), water_yaw=0.0, bed_y=-0.5,
+                    second_water=None, ior=1.33):
+    """The rig of ticket 28 as an export: the camera (0, 3, 2) -> (0, 0, -1), fov 60 degrees, 1280 x 720, near 0.05, sky 0.5, no light; the
+    bed (the unit plane, scale (12, 1, 12), a non-transmissive material); the water (mesh 0 the unit plane, mesh 1 the unit cube), its
+    material the flags word 32 | (96 << 8) and the feature bits 96 (the export writes both: src/renderer/offline_reference.cpp:239-240),
+    ior `ior`, transmission 1, thickness factor 0.05, attenuation (0.25, 0.6, 0.8) over 1.0 m."""
+    folder = pathlib.Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    fx.write_ply(folder / "mesh_0.ply", fx.plane_mesh())
+    fx.write_ply(folder / "mesh_1.ply", fx.cube_mesh(0.5))
+    identity = fx.rotation_matrix(0.0, 0.0, False)
+    bed = {"base": [1, 1, 1, 1], "emissive": [1, 1, 1], "metallic": 0.0, "roughness": 1.0, "normal_scale": 1, "occlusion_strength": 1,
+           "alpha_cutoff": 0, "flags": 0, "textures": [LIQUID_INVALID] * 5, "feature_bits": 0, "extension_index": -1}
+    water = {"base": [1, 1, 1, 1], "emissive": [0, 0, 0], "metallic": 0.0, "roughness": 0.0, "normal_scale": 1, "occlusion_strength": 1,
+             "alpha_cutoff": 0, "flags": 32 | (96 << 8), "textures": [LIQUID_INVALID] * 5, "feature_bits": 96, "extension_index": 0}
+    record0, record1 = [0] * 20, [0] * 20
+    record0[0] = fx.bits(ior)
+    record1[9], record1[10], record1[11], record1[12] = fx.bits(1.0), LIQUID_INVALID, fx.bits(0.05), LIQUID_INVALID
+    record1[13], record1[14], record1[15], record1[16] = fx.bits(0.25), fx.bits(0.6), fx.bits(0.8), fx.bits(1.0)
+    water_rotation = fx.rotation_matrix(water_yaw, 0.0, False)
+    instances = [{"slot": 0, "generation": 1, "flags": 3, "mesh": 0, "material": 0,
+                  "world": fx.world_words((0.0, bed_y, -2.0), (12.0, 1.0, 12.0), identity)},
+                 {"slot": 1, "generation": 1, "flags": 3, "mesh": water_mesh, "material": 1,
+                  "world": fx.world_words(water_position, water_scale, water_rotation)}]
+    if second_water is not None:
+        instances.append({"slot": 2, "generation": 1, "flags": 3, "mesh": 0, "material": 1,
+                          "world": fx.world_words(second_water, (1.0, 1.0, 1.0), identity)})
+    direction = [0.0, -math.sqrt(0.5), -math.sqrt(0.5)]
+    camera = {"position": [0.0, 3.0, 2.0], "direction": direction, "up": [0, 1, 0], "fov_y_radians": math.radians(60), "near": 0.05, "far": 0,
+              "width": 1280, "height": 720, "jitter_pixels": [0, 0], "projection": "perspective_reverse_z_infinite"}
+    scene = {"schema": 1, "state": "UNVERIFIED_REFERENCE_EXPORT", "linear": True, "units": "metres", "frame": 0, "revisions": [0, 0, 0],
+             "camera": camera, "sky": [0.5, 0.5, 0.5], "sun_angular_radius": 0.00465, "textures": [], "materials": [bed, water],
+             "material_extensions": {"version": 1, "records_per_material": 4, "records": [record0, record1]}, "mesh_version": 2,
+             "meshes": ["mesh_0.ply", "mesh_1.ply"], "instances": instances, "lights": [], "sampled_lights": []}
+    (folder / "scene.json").write_text(json.dumps(scene))
+    return folder
+
+
+class Liquid(unittest.TestCase):
+    """`liquid SNAPSHOT --specular-ms on|off --out DIR [--control thickness-from-hint]`: the exact refraction and path length of a
+    plane-parallel layer over a textured bed (ticket 28's "Reference").  Every number below is typed from the brief (the launch probe of
+    2026-12-02 and an independent script agree on them), never produced by the code under test."""
+
+    def go(self, folder, out, *extra):
+        return run(["liquid", str(folder), "--specular-ms", "on", "--out", str(out), *extra])
+
+    def recording(self, folder, out):
+        """`liquid` with the path array handed to `transmitted_weight` and the exit points handed to `Camera.project` recorded (both in the
+        row-major order of the ROI pixels): (code, stdout, stderr, {"path": (n,), "exit": (n, 3)})."""
+        recorded = {}
+        original_weight, original_project = rr.transmitted_weight, rr.Camera.project
+
+        def weight(*args, **kwargs):
+            recorded["path"] = np.array(args[5], dtype=np.float64)  # (base, roughness, ior, t, metallic, thickness, ...)
+            return original_weight(*args, **kwargs)
+
+        def project(camera, points):
+            recorded["exit"] = np.array(points, dtype=np.float64)
+            return original_project(camera, points)
+
+        with mock.patch.object(rr, "transmitted_weight", weight), mock.patch.object(rr.Camera, "project", project):
+            code, out_text, err_text = self.go(folder, out)
+        return code, out_text, err_text, recorded
+
+    def assert_plain_statistics(self, report):
+        self.assertEqual(report["mask_pixels"], 293466)
+        self.assertEqual(report["roi_pixels"], 288064)
+        for key, value in (("path_min", 0.531375), ("path_mean", 0.598499), ("path_max", 0.682625), ("exit_margin_min", 0.149016)):
+            self.assertAlmostEqual(report[key], value, delta=1e-5, msg=key)
+
+    def test_a_the_flat_bed_counts_the_path_the_exit_margin_and_one_pixel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = liquid_snapshot(tmp / "snap")
+            code, out, err, recorded = self.recording(folder, tmp / "out")
+            self.assertEqual(code, 0, out + err)
+            report = json.loads((tmp / "out" / "report.json").read_text())
+            self.assert_plain_statistics(report)
+            self.assertEqual(report["caster"], "analytic-liquid")
+            self.assertIs(report["specular_ms"], True)
+            self.assertEqual(report["controls"], [])
+            self.assertEqual((report["width"], report["height"]), (1280, 720))
+            self.assertAlmostEqual(report["depth"], 0.5, delta=1e-6)
+            self.assertAlmostEqual(report["ior"], 1.33, delta=1e-6)
+            self.assertAlmostEqual(report["hint_world"], 0.05, delta=1e-6)
+            printed = LIQUID_LINE.search(out)
+            self.assertIsNotNone(printed, out)
+            self.assertEqual((int(printed.group(1)), int(printed.group(2))), (293466, 288064))
+            self.assertAlmostEqual(float(printed.group(3)), 0.531375, delta=1e-5)
+            self.assertAlmostEqual(float(printed.group(4)), 0.682625, delta=1e-5)
+            self.assertAlmostEqual(float(printed.group(5)), 0.149016, delta=1e-5)
+            mask = read_pfm(tmp / "out" / "mask.pfm")[..., 0] > 0.5
+            roi = read_pfm(tmp / "out" / "roi.pfm")[..., 0] > 0.5
+            render = read_pfm(tmp / "out" / "render.pfm")
+            self.assertEqual(render.shape, (720, 1280, 3))
+            self.assertEqual((int(mask.sum()), int(roi.sum())), (293466, 288064))
+            self.assertTrue(bool(np.all(mask | ~roi)))  # the ROI lies inside the mask
+            self.assertEqual(float(np.abs(render[~roi]).max()), 0.0)  # b on the ROI, 0 elsewhere
+            self.assertGreater(float(render[roi].min()), 0.0)
+            # The ROI pixel (640, 360): its path and its exit point on the bed.
+            flat = np.flatnonzero(roi.reshape(-1))
+            index = 360 * 1280 + 640
+            k = int(np.searchsorted(flat, index))
+            self.assertEqual(int(flat[k]), index)
+            self.assertEqual(len(recorded["path"]), len(flat))
+            self.assertAlmostEqual(float(recorded["path"][k]), 0.590161, delta=1e-5)
+            for got, want in zip(recorded["exit"][k], (0.003755, -0.5, -1.308706)):
+                self.assertAlmostEqual(float(got), want, delta=1e-5)
+
+    def test_b_the_hint_control_takes_the_world_hint_as_the_path_and_changes_the_image_far_beyond_the_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = liquid_snapshot(tmp / "snap")
+            self.assertEqual(self.go(folder, tmp / "main")[0], 0)
+            code, out, err = self.go(folder, tmp / "control", "--control", "thickness-from-hint")
+            self.assertEqual(code, 0, out + err)
+            report = json.loads((tmp / "control" / "report.json").read_text())
+            hint = float(np.float32(0.05))  # the record's float32 factor times the minimum column norm 1.0 (not the float64 literal)
+            for key in ("path_min", "path_mean", "path_max", "hint_world"):
+                self.assertEqual(report[key], hint, key)
+            self.assertEqual(report["controls"], ["thickness-from-hint"])
+            self.assertEqual((report["mask_pixels"], report["roi_pixels"]), (293466, 288064))  # the mask and the ROI never depend on the control
+            roi = read_pfm(tmp / "control" / "roi.pfm")[..., 0] > 0.5
+            main_image, control_image = read_pfm(tmp / "main" / "render.pfm"), read_pfm(tmp / "control" / "render.pfm")
+            e, _ = fref.relative_error(control_image, main_image, roi, 0.05)
+            self.assertGreater(float(e.mean()), 0.2)  # the ticket: e about 40 % against RAS-4's 2 % mean
+            self.assertGreater(float(np.percentile(e, 95)), 0.05)
+            # Control: the main image against itself is exactly the gate's zero.
+            same, _ = fref.relative_error(main_image, main_image, roi, 0.05)
+            self.assertEqual(float(same.max()), 0.0)
+
+    def test_c_the_mirrored_water_gives_the_same_counts_and_path_statistics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = liquid_snapshot(tmp / "snap", water_scale=(-4.8, 1.0, 4.5))
+            code, out, err = self.go(folder, tmp / "out")
+            self.assertEqual(code, 0, out + err)
+            self.assert_plain_statistics(json.loads((tmp / "out" / "report.json").read_text()))
+
+    def test_d_the_closed_box_gives_the_same_statistics_and_a_zero_control_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = liquid_snapshot(tmp / "snap", water_mesh=1, water_position=(0.0, -0.225, -1.75), water_scale=(4.8, 0.45, 4.5))
+            code, out, err = self.go(folder, tmp / "out")
+            self.assertEqual(code, 0, out + err)
+            report = json.loads((tmp / "out" / "report.json").read_text())
+            self.assert_plain_statistics(report)  # the top face y = 0 over the same footprint: the base rig's mask, ROI and path
+            self.assertAlmostEqual(report["depth"], 0.5, delta=1e-6)
+            code, out, err = self.go(folder, tmp / "control", "--control", "thickness-from-hint")
+            self.assertEqual(code, 0, out + err)
+            control = json.loads((tmp / "control" / "report.json").read_text())
+            for key in ("path_min", "path_mean", "path_max", "hint_world"):  # the hint of the box is 0: no absorption, no displacement
+                self.assertEqual(control[key], 0.0, key)
+
+    def test_e_a_liquid_outside_the_closed_form_is_refused_with_17(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            cases = (("two liquid instances", dict(second_water=(0.0, 0.0, -1.0)), "exactly one liquid instance"),
+                     ("a rotated liquid (yaw 10 degrees)", dict(water_yaw=10.0), "axis aligned"),
+                     ("no bed at y = -0.5", dict(bed_y=-0.6), "no bed"),
+                     ("an exit point in the edge fade band", dict(water_position=(0.0, 0.0, -8.0)), "edge fade band"))
+            for k, (label, options, fragment) in enumerate(cases):
+                folder = liquid_snapshot(tmp / f"snap{k}", **options)
+                code, out, err = self.go(folder, tmp / f"out{k}")
+                self.assertEqual(code, 17, (label, out, err))
+                refused = LIQUID_REFUSED.search(err)
+                self.assertIsNotNone(refused, (label, err))
+                self.assertIn(fragment, refused.group(1), label)
+            # No liquid at all (the water material without the flag and the feature bits) is the same refusal.
+            folder = liquid_snapshot(tmp / "none")
+            edit_scene(folder, lambda data: data["materials"][1].update(flags=0, feature_bits=0))
+            code, out, err = self.go(folder, tmp / "none-out")
+            self.assertEqual(code, 17, out + err)
+            self.assertIn("exactly one liquid instance", err)
+            # Control: the unmodified rig is accepted (z = -8 above is refused, z = -1.75 is the rig).
+            self.assertEqual(self.go(liquid_snapshot(tmp / "plain"), tmp / "plain-out")[0], 0)
+
+    def test_f_the_snapshot_level_refusals_of_render_are_repeated_with_their_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            light = {"type": 1, "intensity": 3.0, "direction": [0.0, -1.0, 0.0], "color": [1.0, 1.0, 1.0]}
+            cases = ((lambda data: data.update(schema=2), 2, "non-linear"),
+                     (lambda data: data.update(linear=False), 2, "non-linear"),
+                     (lambda data: data["camera"].update(jitter_pixels=[0.25, 0.0]), 15, "jittered"),
+                     (lambda data: data["lights"].append(light), 11, "analytic lights"),
+                     (lambda data: data.update(fog={"density": 0.1}), 12, "fog"),
+                     (lambda data: data.update(sky=[0.5, 0.4, 0.5]), 17, "isotropic and grey"))
+            for k, (edit, code_expected, fragment) in enumerate(cases):
+                folder = liquid_snapshot(tmp / f"snap{k}")
+                edit_scene(folder, edit)
+                code, out, err = self.go(folder, tmp / f"out{k}")
+                self.assertEqual(code, code_expected, (k, out, err))
+                self.assertIn(fragment, err, k)
+
+    def test_g_the_other_refusals_of_glass_spec_stay_and_the_usage_errors_exit_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = liquid_snapshot(tmp / "ior", ior=0.9)
+            code, out, err = self.go(folder, tmp / "ior-out")
+            self.assertEqual((code, "ior < 1" in err), (17, True), out + err)
+            folder = liquid_snapshot(tmp / "texture")
+            edit_scene(folder, lambda data: data["materials"][1]["textures"].__setitem__(0, 0))
+            self.assertEqual(self.go(folder, tmp / "texture-out")[0], 10)
+            folder = liquid_snapshot(tmp / "metallic")
+            edit_scene(folder, lambda data: data["materials"][1].update(metallic=0.5))
+            self.assertEqual(self.go(folder, tmp / "metallic-out")[0], 13)
+            plain = liquid_snapshot(tmp / "plain")
+            self.assertEqual(run(["liquid", str(plain), "--out", str(tmp / "no-ms")])[0], 2)  # --specular-ms is required
+            self.assertEqual(self.go(plain, tmp / "bad", "--control", "no-such-control")[0], 2)  # a control outside LIQUID_CONTROLS
+
+    def test_h_render_still_refuses_the_liquid_with_17(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = liquid_snapshot(tmp / "snap")
+            code, out, err = run(["render", str(folder), "--out", str(tmp / "out"), "--specular-ms", "on"])
+            self.assertEqual(code, 17, out + err)
+            self.assertIn("scene-thickness", err)  # glass_spec without the keyword: the RAS-1 model never judges a liquid
+            self.assertEqual(self.go(folder, tmp / "liquid-out")[0], 0)  # the same snapshot is accepted by `liquid`
+
+    def test_i_the_declared_terms_follow_the_multiple_scattering_switch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            folder = liquid_snapshot(tmp / "snap")
+            self.assertEqual(self.go(folder, tmp / "on")[0], 0)
+            code, out, err = run(["liquid", str(folder), "--specular-ms", "off", "--out", str(tmp / "off")])
+            self.assertEqual(code, 0, out + err)
+            self.assertIs(json.loads((tmp / "off" / "report.json").read_text())["specular_ms"], False)
+            roi = read_pfm(tmp / "on" / "roi.pfm")[..., 0] > 0.5
+            self.assertTrue(bool(np.any(read_pfm(tmp / "on" / "render.pfm")[roi] != read_pfm(tmp / "off" / "render.pfm")[roi])))
 
 
 if __name__ == "__main__":
