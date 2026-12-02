@@ -249,7 +249,7 @@ def _emitter_table(dump):
     return np.stack(dump["emitters"])
 
 
-def look(dump, light=None):  # ticket 35a (brief 35a1): `light` (n, 3) shades the lit emitters
+def look(dump, light=None, soft=False):  # ticket 35a (brief 35a1): `light` (n, 3) shades the lit emitters; ticket 35b (brief 35b1): `soft` accepts softDistance emitters
     """{"f", "radius", "tint" (n, 4), "additive"} per particle, pool order; refuses what the unlit contract does not cover."""
     pool = dump["pool"]
     table = _emitter_table(dump)
@@ -268,7 +268,7 @@ def look(dump, light=None):  # ticket 35a (brief 35a1): `light` (n, 3) shades th
             raise ReferenceRefused(f"emitter slot {slot} is lit: the lit term belongs to tickets 35a / 35b")
         if light is None and floats[slot, E_EMISSIVE] != 0.0:  # ticket 35a (brief 35a1)
             raise ReferenceRefused(f"emitter slot {slot} has emissiveStrength {floats[slot, E_EMISSIVE]}: not covered")
-        if floats[slot, E_SOFT] > 0.0:
+        if not soft and floats[slot, E_SOFT] > 0.0:  # ticket 35b (brief 35b1)
             raise ReferenceRefused(f"emitter slot {slot} has softDistance {floats[slot, E_SOFT]}: not covered")
     f = life_fraction(pool["age"], pool["lifetime"])
     f = np.asarray(f, dtype=np.float64)
@@ -374,7 +374,7 @@ def _basis(camera):
     return f, r, u, scale
 
 
-def screen(dump, camera, light=None):  # ticket 35a (brief 35a1): `light` only lets `look` accept lit emitters
+def screen(dump, camera, light=None, soft=False):  # ticket 35a (brief 35a1): `light` only lets `look` accept lit emitters; ticket 35b (brief 35b1): `soft` likewise for softDistance emitters
     """Per particle {"cx", "cy", "radius_px", "depth", "drawn"} of the snapshot camera in float64 (pixel units, y down)."""
     f, r, u, scale = _basis(camera)
     jx, jy = (camera.get("jitter_pixels") or [0.0, 0.0])[:2]
@@ -382,7 +382,7 @@ def screen(dump, camera, light=None):  # ticket 35a (brief 35a1): `light` only l
     q = pool["position"].astype(np.float64) - np.asarray(camera["position"], dtype=np.float64)
     depth = q @ f
     safe = np.where(depth > 0.0, depth, np.nan)
-    rad = look(dump, light)["radius"]  # ticket 35a (brief 35a1)
+    rad = look(dump, light, soft)["radius"]  # ticket 35a (brief 35a1); ticket 35b (brief 35b1)
     with np.errstate(invalid="ignore", divide="ignore"):
         cx = float(camera["width"]) / 2.0 + scale * (q @ r) / safe + float(jx)
         cy = float(camera["height"]) / 2.0 - scale * (q @ u) / safe + float(jy)
@@ -402,7 +402,7 @@ class RenderResult:
     summary: dict
 
 
-def render(dump, camera, background, control=None, light=None, exclude=None):  # ticket 35a (brief 35a1): light (n, 3), exclude (n,) bool
+def render(dump, camera, background, control=None, light=None, exclude=None, fog=None, soft=None, additive_inscatter=False):  # ticket 35a (brief 35a1): light (n, 3), exclude (n,) bool; ticket 35b (brief 35b1): fog = (L (n, 3), T (n,)), soft = (H, W) scene depth, additive_inscatter
     """Composites every drawn particle back to front by view depth (ties by the dump order's position; pool order with the control) over
     `background`; see the module text."""
     if control not in (None, "pool-order"):
@@ -418,8 +418,13 @@ def render(dump, camera, background, control=None, light=None, exclude=None):  #
         order = dump["order"].astype(np.int64)
     else:
         order = np.arange(alive)
-    look_ = look(dump, light)  # ticket 35a (brief 35a1)
-    scr = screen(dump, camera, light)  # ticket 35a (brief 35a1)
+    look_ = look(dump, light, soft is not None)  # ticket 35a (brief 35a1); ticket 35b (brief 35b1)
+    scr = screen(dump, camera, light, soft is not None)  # ticket 35a (brief 35a1); ticket 35b (brief 35b1)
+    fogged = soft_distance = None  # ticket 35b (brief 35b1)
+    if fog is not None:  # ticket 35b (brief 35b1): the fogged colour of every particle (alpha C T + L, additive C T)
+        fogged = _fogged_tints(look_, fog, additive_inscatter)  # ticket 35b (brief 35b1)
+    if soft is not None:  # ticket 35b (brief 35b1): the scene depth map, each particle's softDistance, the dump's near plane
+        soft_depth, soft_distance, soft_near = _soft_inputs(dump, soft, (height, width))  # ticket 35b (brief 35b1)
     # ticket 35a (brief 35a1): pixels covered by an excluded particle leave the region of interest
     if exclude is not None:
         exclude = np.asarray(exclude, dtype=bool)
@@ -452,8 +457,8 @@ def render(dump, camera, background, control=None, light=None, exclude=None):  #
         r2 = u * u + v * v
         covered = r2 < 1.0
         w = np.where(covered, (1.0 - r2) ** 2, 0.0)
-        tint = look_["tint"][k]
-        a = tint[3] * w
+        tint = look_["tint"][k] if fogged is None else fogged[k]  # ticket 35b (brief 35b1): the fogged colour when `fog` is given
+        a = tint[3] * w if soft_distance is None else tint[3] * w * _soft_fade(soft_depth[y0:y1, x0:x1], soft_near, float(scr["depth"][k]), float(soft_distance[k]))  # ticket 35b (brief 35b1): the soft factor
         t = np.ones_like(a) if look_["additive"][k] else 1.0 - a
         box = (slice(y0, y1), slice(x0, x1))
         image[box] = np.where(covered[..., None], tint[:3][None, None, :] * a[..., None] + t[..., None] * image[box], image[box])
@@ -490,6 +495,10 @@ def render(dump, camera, background, control=None, light=None, exclude=None):  #
     if exclude is not None:  # ticket 35a (brief 35a1)
         summary["excluded_particles"] = int(exclude.sum())
         summary["excluded_pixels"] = int((covered_mask & excluded_mask).sum())
+    if fog is not None:  # ticket 35b (brief 35b1)
+        summary["fog"] = True  # ticket 35b (brief 35b1)
+    if soft is not None:  # ticket 35b (brief 35b1)
+        summary["soft"] = True  # ticket 35b (brief 35b1)
     return RenderResult(image, counts, covered_mask, rim_mask, tie_mask, roi, summary)
 
 
@@ -737,33 +746,206 @@ def furnace_precheck(dump):  # ticket 35a (brief 35a1)
 
 
 # ticket 35b (brief 35b1)
-# RED STUB of brief 35b1 step 1: the new functions exist and raise; the real text replaces this block in step 2.
+# Fog on particles and the soft fade (ticket 35b "Declared model" and "Reference", float64).  The fog of a particle is the four-column prefix of
+# ticket 17's closed form at the particle centre's view depth (tools/f16_reference.py `fog_lookup`, REUSED and not re-implemented: brief 35b1 RB14):
+# alpha rows `C T + L`, additive rows `C T` (no in-scatter term, decision 05).  The soft fade multiplies the opacity by
+# saturate((d_scene - d_fragment) / softDistance), d_scene the analytic view depth of the fixture's floor.  The reference never asserts equality
+# with the engine on a fog pixel or a soft factor (the GPU's fast-math divisions may differ by a pixel or a few ulp, RB14): the judges compare images.
+FOG_BACKDROP_Z = -30.0  # the opaque backdrop plane of `particles-fog` (src/testbench/particle_validation.cpp:563-565: centre (0, 1.5, -30), 48 x 28 m)
+FOG_CONTROL, SOFT_CONTROL = "fog-at-opaque", "soft-off"
+
+
+def _fog_module():
+    """tools/f16_reference.py, imported on first use (python -I puts no script directory on sys.path; the top-level imports stay stdlib + numpy)."""
+    tools = str(pathlib.Path(__file__).resolve().parent)
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import f16_reference
+    return f16_reference
+
+
 def fog_tint(colour, additive, L, T):
-    raise NotImplementedError("brief 35b1 step 2")
+    """The colour of a fogged particle: alpha `C T + L`, additive `C T` (ticket 35b: no in-scatter term for an additive particle); `colour` (..., 3),
+    `additive` (...) bool, `L` (..., 3), `T` (...)."""
+    colour, L, T = (np.asarray(v, dtype=np.float64) for v in (colour, L, T))
+    additive = np.asarray(additive, dtype=bool)
+    return colour * T[..., None] + np.where(additive[..., None], 0.0, L)
 
 
 def fog_pixel(clip_x, clip_w, sign, n):
-    raise NotImplementedError("brief 35b1 step 2")
+    """Brief 35b R3's `particleFogPixel` in float64: floor(((c / w) s + 1) / 2 n) clamped to [0, n - 1] (a non-finite value gives 0); `sign` is +1
+    for x and -1 for y."""
+    if int(n) < 1:
+        raise ReferenceRefused(f"fog_pixel: an extent of {n} pixels")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        value = np.floor((np.asarray(clip_x, dtype=np.float64) / np.asarray(clip_w, dtype=np.float64) * float(sign) + 1.0) / 2.0 * float(n))
+    pixel = np.clip(np.where(np.isfinite(value), value, 0.0), 0.0, float(n) - 1.0).astype(np.int64)
+    return int(pixel) if pixel.ndim == 0 else pixel
 
 
 def particle_fog(dump, camera, export, control=None, pixel_offset=(0, 0)):
-    raise NotImplementedError("brief 35b1 step 2")
+    """Per particle (pool order) `(L (n, 3), T (n,))`: 17b's `fog_lookup(export, px, py, min(far, d))` at the fog pixel of the centre (`fog_pixel` in the
+    snapshot camera, then `pixel_offset` added and clamped again: a test hook) and the centre's view depth `d`, `far` = `export["params"]["farDistance"]`.
+    Control `fog-at-opaque`: `d` is the view depth of the opaque surface behind the centre's pixel, the plane z = FOG_BACKDROP_Z met along the pixel-
+    centre ray, instead of the particle's own (infinite where the ray misses the plane: clamped to `far`)."""
+    if control not in (None, FOG_CONTROL):
+        raise ReferenceRefused(f"unknown fog control {control!r}")
+    module = _fog_module()
+    f, r, u, scale = _basis(camera)
+    width, height = int(camera["width"]), int(camera["height"])
+    position = np.asarray(camera["position"], dtype=np.float64)
+    q = dump["pool"]["position"].astype(np.float64) - position
+    depth = q @ f
+    with np.errstate(divide="ignore", invalid="ignore"):
+        px = fog_pixel((q @ r) * (2.0 * scale / width), depth, 1.0, width)
+        py = fog_pixel((q @ u) * (2.0 * scale / height), depth, -1.0, height)
+    px, py = np.clip(px + int(pixel_offset[0]), 0, width - 1), np.clip(py + int(pixel_offset[1]), 0, height - 1)
+    if control == FOG_CONTROL:
+        a, b = (px + 0.5 - width / 2.0) / scale, (height / 2.0 - (py + 0.5)) / scale
+        with np.errstate(divide="ignore", invalid="ignore"):
+            opaque = (FOG_BACKDROP_Z - position[2]) / (f[2] + a * r[2] + b * u[2])
+        depth = np.where(np.isfinite(opaque) & (opaque > 0.0), opaque, np.inf)
+    return module.fog_lookup(export, px, py, np.minimum(float(export["params"]["farDistance"]), depth))
 
 
 def floor_depth(camera, height=0.0):
-    raise NotImplementedError("brief 35b1 step 2")
+    """(H, W) float64: the view depth of the plane y = `height` along the ray through each pixel's centre in the UNJITTERED camera, at the continuous
+    coordinate (i + 0.5 - jx, j + 0.5 - jy) with (jx, jy) = camera["jitter_pixels"] (the jitter `screen` adds to the centres, so the copy and the raster
+    share it); +inf where the ray meets the plane at no positive distance."""
+    f, r, u, scale = _basis(camera)
+    width, rows = int(camera["width"]), int(camera["height"])
+    jx, jy = (camera.get("jitter_pixels") or [0.0, 0.0])[:2]
+    a = (np.arange(width, dtype=np.float64)[None, :] + 0.5 - float(jx) - width / 2.0) / scale
+    b = (rows / 2.0 - (np.arange(rows, dtype=np.float64)[:, None] + 0.5 - float(jy))) / scale
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (float(height) - float(camera["position"][1])) / (f[1] + a * r[1] + b * u[1])
+    return np.where(np.isfinite(t) & (t > 0.0), t, np.inf)
 
 
 def soft_factor(z, near, w, s):
-    raise NotImplementedError("brief 35b1 step 2")
+    """Ticket 35b's `particleSoftFade`: saturate((near / z - 1 / w) / s), 1 where z <= 0 (no surface) or s <= 0 (no soft distance); `z` is the copy's
+    raw reverse-Z (view depth = near / z), `w` = 1 / the fragment's view depth."""
+    z, w, s = (np.asarray(v, dtype=np.float64) for v in (z, w, s))
+    valid = (z > 0.0) & (s > 0.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        fade = np.clip((float(near) / np.where(valid, z, 1.0) - 1.0 / w) / np.where(valid, s, 1.0), 0.0, 1.0)
+    out = np.where(valid, fade, 1.0)
+    return float(out) if out.ndim == 0 else out
+
+
+def _fogged_tints(look_, fog, additive_inscatter):
+    """`look`'s tints (n, 4) with the colour replaced by `fog_tint` of the particle's (L, T); `additive_inscatter` fogs an additive particle as an
+    alpha one (the additive acceptance's reference with the term added)."""
+    try:
+        L, T = fog
+    except (TypeError, ValueError):
+        raise ReferenceRefused("fog is a pair (L (n, 3), T (n,))") from None
+    L, T = np.asarray(L, dtype=np.float64), np.asarray(T, dtype=np.float64)
+    tint = look_["tint"].copy()
+    if L.shape != (len(tint), 3) or T.shape != (len(tint),):
+        raise ReferenceRefused(f"fog is {L.shape} / {T.shape}, the pool has {len(tint)} particles")
+    tint[:, :3] = fog_tint(tint[:, :3], look_["additive"] & (not additive_inscatter), L, T)
+    return tint
+
+
+def _soft_inputs(dump, soft, shape):
+    """(scene depth (H, W), softDistance per particle, near as the float32 params word 27) of a soft render."""
+    depth = np.asarray(soft, dtype=np.float64)
+    if depth.shape != tuple(shape):
+        raise ReferenceRefused(f"the soft depth is {depth.shape}, the image is {tuple(shape)}")
+    slots = (dump["pool"]["emitter"] & 0xFFFF).astype(np.int64)
+    floats = _emitter_table(dump).view(np.float32).astype(np.float64)
+    distance = floats[slots, E_SOFT] if len(slots) else np.zeros(0)
+    return depth, distance, float(dump["params"].view(np.float32)[P_NEAR])
+
+
+def _soft_fade(depth, near, d_particle, s):
+    """The soft factor over a box of the scene depth map for a particle at view depth `d_particle` (1 when its emitter has no soft distance)."""
+    if not s > 0.0:
+        return 1.0
+    valid = np.isfinite(depth) & (depth > 0.0)
+    z = np.where(valid, near / np.where(valid, depth, 1.0), 0.0)   # the raw reverse-Z: 0 where there is no surface
+    return soft_factor(z, near, 1.0 / d_particle, s)
+
+
+def _judge_p99(engine, result, gate, thresholds, void):
+    th = thresholds if thresholds is not None else json.loads(THRESHOLDS_PATH.read_text())
+    common, bound = th["common"], th["gates"][gate]
+    engine = np.asarray(engine, dtype=np.float64)
+    if engine.shape != result.image.shape:
+        raise ReferenceRefused(f"the engine image is {engine.shape}, the reference is {result.image.shape}")
+    e, floor = relative_error(engine, result.image, result.roi, common["floor_fraction"])  # the render's region of interest: no band of its own
+    kept = result.summary["kept_fraction"]
+    p99 = float(np.percentile(e, 99)) if e.size else 0.0
+    is_void = bool(kept < common["roi_min_fraction"]) if void is None else bool(void)
+    return {"p99": p99, "max": float(e.max()) if e.size else 0.0, "floor": floor, "roi_pixels": result.summary["roi_pixels"],
+            "covered_pixels": result.summary["covered_pixels"], "kept_fraction": kept, "void": is_void,
+            "threshold": bound["p99"], "met": bool((not is_void) and p99 <= bound["p99"])}
 
 
 def par6_judge(engine, result, thresholds=None, void=None):
-    raise NotImplementedError("brief 35b1 step 2")
+    """PAR-6 (fog on particles): PAR-4's metric, `e` over `render()`'s `roi` (covered pixels minus the crossed-pixel rim band of brief 33a R7 and the
+    depth-tie band), p99 against `par6` of tools/f16_thresholds.json; `void` overrides the kept-fraction rule (the additive acceptance judges a subset)."""
+    return _judge_p99(engine, result, "par6", thresholds, void)
 
 
 def par7_judge(engine, result, thresholds=None, void=None):
-    raise NotImplementedError("brief 35b1 step 2")
+    """PAR-7 (soft fade): the same metric against `par7`."""
+    return _judge_p99(engine, result, "par7", thresholds, void)
+
+
+def _homogeneous_export(camera, sigma, source, grid=(8, 6, 6), near=0.1, far=64.0):
+    """An in-memory fog export (the dict form of `read_fog_export`) of a homogeneous medium seen by `camera`: T = exp(-sigma (d - near) / cos),
+    L = source (1 - T) / sigma (source (d - near) / cos for sigma 0) at the end of every slice, the exact result of the prefix's integration."""
+    module = _fog_module()
+    gx, gy, gz = grid
+    position = np.asarray(camera["position"], dtype=np.float64)
+    params = module.fog_camera_params(int(camera["width"]), int(camera["height"]), position, position + np.asarray(camera["direction"], dtype=np.float64))
+    params.update({"gridX": gx, "gridY": gy, "gridZ": gz, "nearDistance": near, "farDistance": far})
+    cosine = module.fog_view_cos(params, module.fog_pixel_rays(params, gx, gy))
+    integrated = np.zeros((gz, gy, gx, 4))
+    for k in range(gz):
+        depth = near * (far / near) ** ((k + 1) / gz)
+        transmittance = np.exp(-sigma * (depth - near) / cosine)
+        factor = (1.0 - transmittance) / sigma if sigma > 0.0 else (depth - near) / cosine
+        for channel in range(3):
+            integrated[k, :, :, channel] = source[channel] * factor
+        integrated[k, :, :, 3] = transmittance
+    cells = np.zeros((gz, gy, gx, 3))
+    cells[...] = source
+    return {"params": params, "integrated": integrated, "source": cells, "extinction": np.full((gz, gy, gx), float(sigma))}
+
+
+def _selftest_media(values):
+    """The self-test items of ticket 35b: zero extinction leaves the unfogged rows, the soft factor is 0 at the floor plane and 1 at softDistance
+    above it, and the `fog-at-opaque` control with the backdrop at the particle's depth equals the plain evaluation (the ticket's independent validation)."""
+    global FOG_BACKDROP_Z
+    width = height = 101
+    cam = _camera(width, height)
+    emitter = _emitter((0.9, 0.5, 0.2), 0.6)
+    dump = make_dump([_one((0.0, 0.0, -6.0), size=1.0), _one((0.4, -0.3, -6.0), size=1.0)], [emitter], _params(), order=[0, 1])
+    background = np.full((height, width, 3), 0.25)
+    plain = render(dump, cam, background)
+    zero = render(dump, cam, background, fog=particle_fog(dump, cam, _homogeneous_export(cam, 0.0, (0.0, 0.0, 0.0))))
+    values["fog_zero_extinction_error"] = float(np.abs(zero.image - plain.image).max())
+    near = float(np.float32(0.05))
+    values["soft_factor_floor"] = soft_factor(near / 6.0, near, 1.0 / 6.0, 0.5)
+    values["soft_factor_above"] = soft_factor(near / 6.0, near, 1.0 / 5.5, 0.5)
+    export = _homogeneous_export(cam, 0.01, (0.3, 0.2, 0.1))
+    own = particle_fog(dump, cam, export)
+    saved = FOG_BACKDROP_Z
+    try:
+        FOG_BACKDROP_Z = -6.0
+        at_particle = particle_fog(dump, cam, export, control=FOG_CONTROL)
+        FOG_BACKDROP_Z = -30.0
+        far = particle_fog(dump, cam, export, control=FOG_CONTROL)
+    finally:
+        FOG_BACKDROP_Z = saved
+    values["fog_at_opaque_error"] = float(max(np.abs(at_particle[0] - own[0]).max(), np.abs(at_particle[1] - own[1]).max()))
+    values["fog_at_opaque_far_gap"] = float(np.abs(far[1] - own[1]).max())
+    return {"fog_zero_extinction": values["fog_zero_extinction_error"] <= EXACT,
+            "soft_factor_at_floor": abs(values["soft_factor_floor"]) <= EXACT, "soft_factor_above": abs(values["soft_factor_above"] - 1.0) <= EXACT,
+            "fog_at_opaque_independent": values["fog_at_opaque_error"] <= EXACT, "fog_at_opaque_control": values["fog_at_opaque_far_gap"] > SUM_BOUND}
 # end ticket 35b (brief 35b1)
 
 
@@ -857,6 +1039,7 @@ def selftest():
         "jitter_shift": shift_err <= EXACT,
         "empty": bool(np.array_equal(render(empty, _camera(101, 101), background).image, background)),
     }
+    results.update(_selftest_media(values))  # ticket 35b (brief 35b1)
     results = {key: bool(value) for key, value in results.items()}
     results["values"] = values
     return results
@@ -877,7 +1060,9 @@ def _parser():
     r.add_argument("--snapshot", required=True)
     r.add_argument("--background", required=True)
     r.add_argument("--out", required=True)
-    r.add_argument("--control", choices=["pool-order"])
+    r.add_argument("--control", choices=["pool-order", "fog-at-opaque", "soft-off"])  # ticket 35b (brief 35b1)
+    r.add_argument("--fog")  # ticket 35b (brief 35b1): the `--export-fog` directory of the run
+    r.add_argument("--soft", action="store_true")  # ticket 35b (brief 35b1): the analytic floor depth of the snapshot camera
     r.add_argument("--engine")
     r.add_argument("--light", choices=["sun", "gi", "unlit"])  # ticket 35a (brief 35a1)
     r.add_argument("--rt", choices=["on", "off"], default="on")
@@ -926,17 +1111,28 @@ def main(argv=None):
             return 0
         camera = read_camera(args.snapshot)
         model = None
+        if args.control == FOG_CONTROL and not args.fog:  # ticket 35b (brief 35b1)
+            raise ReferenceRefused("--control fog-at-opaque needs --fog DIR")  # ticket 35b (brief 35b1)
+        if args.control == SOFT_CONTROL and not args.soft:  # ticket 35b (brief 35b1)
+            raise ReferenceRefused("--control soft-off needs --soft")  # ticket 35b (brief 35b1)
+        control = "pool-order" if args.control == "pool-order" else None  # ticket 35b (brief 35b1): render's own control is the pool-order one
+        fog = None if not args.fog else particle_fog(dump, camera, _fog_module().read_fog_export(args.fog),  # ticket 35b (brief 35b1)
+                                                     control=FOG_CONTROL if args.control == FOG_CONTROL else None)  # ticket 35b (brief 35b1)
+        soft = None if not args.soft else (np.full((int(camera["height"]), int(camera["width"])), np.inf) if args.control == SOFT_CONTROL  # ticket 35b (brief 35b1)
+                                           else floor_depth(camera))  # ticket 35b (brief 35b1): soft-off = factor 1 everywhere, soft emitters accepted
         if args.light:  # ticket 35a (brief 35a1): the lit reference
             inputs = dump_inputs(dump) if args.inputs == "dump" else (None if args.light == "unlit"
                                                                       else fixture_inputs(args.light, args.rt == "on"))
             model = light_model(dump, args.light, inputs)
-            result = render(dump, camera, read_pfm(args.background), control=args.control, light=model["light"],
-                            exclude=model["edge"] if args.exclude_edge else None)
+            result = render(dump, camera, read_pfm(args.background), control=control, light=model["light"],
+                            exclude=model["edge"] if args.exclude_edge else None, fog=fog, soft=soft)  # ticket 35b (brief 35b1)
         else:
-            result = render(dump, camera, read_pfm(args.background), control=args.control)
+            result = render(dump, camera, read_pfm(args.background), control=control, fog=fog, soft=soft)  # ticket 35b (brief 35b1)
         summary = dict(result.summary)
         if args.engine:
-            summary["judge"] = (par5_composite_judge(read_pfm(args.engine), result) if model is not None
+            summary["judge"] = (par6_judge(read_pfm(args.engine), result) if fog is not None  # ticket 35b (brief 35b1)
+                                else par7_judge(read_pfm(args.engine), result) if soft is not None  # ticket 35b (brief 35b1)
+                                else par5_composite_judge(read_pfm(args.engine), result) if model is not None
                                 else par4_judge(read_pfm(args.engine), result))
         out = pathlib.Path(args.out)
         os.makedirs(out, exist_ok=True)

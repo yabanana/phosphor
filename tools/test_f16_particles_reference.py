@@ -1626,7 +1626,8 @@ class MediaCommandLine(unittest.TestCase):
         write_snapshot(self.tmp / "snap", cam)
         write_export_files(self.tmp / "fog", export)
         ref.write_pfm(self.tmp / "bg.pfm", background)
-        self.plain = ref.render(dump, cam, background, fog=ref.particle_fog(dump, cam, export))
+        stored = f16_reference.read_fog_export(self.tmp / "fog")   # the subcommand reads the float32 files, so the expected image does too
+        self.plain = ref.render(dump, cam, background, fog=ref.particle_fog(dump, cam, stored))
         ref.write_pfm(self.tmp / "engine.pfm", self.plain.image)
         soft = soft_dump()
         write_dump_files(self.tmp / "soft-dump", soft, 120)
