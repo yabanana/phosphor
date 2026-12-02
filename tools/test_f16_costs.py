@@ -292,7 +292,7 @@ class TablesTest(CostsBase):
         self.assertEqual(f16_costs.COMMON, common)
         self.assertEqual(f16_costs.RT_OFF, rt_off)
         self.assertEqual(f16_costs.TEMPORAL, temporal)
-        self.assertEqual(self.real_pending, {"6": "27b"})
+        self.assertEqual(self.real_pending, {})  # pending P3 fired (2026-12-02): 27b merged, row 6 measured with the others
         self.assertIs(f16_costs.NOISE_RULE_CONFIRMED, False)
         self.assertEqual(f16_costs.NOISE_DIVISOR, 3)
         self.assertEqual(f16_costs.FAST_STATE_MS, 0.030)
@@ -820,8 +820,8 @@ class SummarizeTest(CostsBase):
         partial = self.dir / "partial"
         self.install(partial, "row4")
         self.assertEqual(self.main(["summarize", "--out", partial])[0], 8)
-        # the real table: row 6 pending, its windows without costs.json
-        f16_costs.PENDING_ROWS = self.real_pending
+        # a pending row (the table before P3 fired: row 6 pending on 27b), its windows without costs.json
+        f16_costs.PENDING_ROWS = {"6": "27b"}
         for name in ("row6", "xcheck-6"):
             path = out / name / "costs.json"
             if path.exists():

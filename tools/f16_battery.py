@@ -3091,7 +3091,7 @@ def row_24(battery):
     common = ["--out", "{O}/costs", "--binary", "{BIN}", "--binary-sha256", "{SHA}"]
     plan = [command_step("24.pre1", "battery status", ["python3", "-I", "{PHASE}/tools/battery_pause.py", "--status"]), *gates,
             command_step("24.4", "costs row 1 known cost", [*costs, "run", "--only", "1", *common, "--base-binary", "build/f16-base/phosphor", "--known-cost", "386"]),
-            command_step("24.5", "costs all rows", [*costs, "run", *common], expect_exit=(0, 8)),
+            command_step("24.5", "costs all rows", [*costs, "run", *common]),  # P3 fired: no pending row, exit 8 (INCOMPLETE) no longer expected
             command_step("24.6", "costs control a-arm-clean", [*costs, "run", "--control", "a-arm-clean", "--only", "4", *common], expect_exit=(6,)),
             command_step("24.7", "costs control no-difference", [*costs, "run", "--control", "no-difference", "--only", "4", *common], expect_exit=(6,)),
             command_step("24.8", "costs row 10 fat", [*costs, "run", "--only", "10", "--fat", "{ROOT}/build/archive-floor/shaders/phosphor-archive.metallib",

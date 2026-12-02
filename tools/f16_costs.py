@@ -48,7 +48,7 @@ DOCTEST_SUMMARY = r"^\[doctest\] test cases:\s*(\d+) \|\s*(\d+) passed \|\s*(\d+
 SMOKE_FRAMES, SMOKE_WARMUP, XCHECK_FRAMES, XCHECK_WARMUP, OVERFLOW_FRAMES, OVERFLOW_WARMUP = 8, 16, 8, 0, 64, 0
 OVERFLOW_ARGS = ("--debug-meshlets", "1", "--debug-meshlets-corrupt", "count")  # tools/f16_check.py:61
 FAST_STATE_MS, NOISE_DIVISOR, NOISE_RULE_CONFIRMED = 0.030, 3, False
-PENDING_ROWS = {"6": "27b"}
+PENDING_ROWS = {}  # pending P3 fired (orchestrator, 2026-12-02): 27b is merged, row 6 (opaque depth copy) runs in row 24
 DEFAULT_BINARY, DEFAULT_BASE_BINARY = "build/release/phosphor", "build/f16-base/phosphor"
 DEFAULT_TESTS_BINARY, DEFAULT_SCRIPT = "build/release/tests/phosphor_tests", "shaders/pipelines.mtl4-json"
 LAYOUT_FILTER = "-sf=*test_f16_layouts.cpp,*test_rt_payload_pins.cpp"
