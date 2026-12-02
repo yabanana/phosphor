@@ -112,12 +112,12 @@ class Registry(Env):
         for name in ALL11:
             self.assertEqual(self.registry.keys[name]["module"], "28", name)
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-        # Key 11 is ticket 29's pending row: listed, never captured, not activated here.
+        # Key 11 is ticket 29's dispersive liquid row: listed here, captured and activated by tools/f16_keys/29.py (brief 29a1 B3).
         pending = self.registry.keys[PENDING]
-        self.assertEqual(f16_check.key_state(self.registry, PENDING), "pending")
+        self.assertEqual(f16_check.key_state(self.registry, PENDING), "active")
         self.assertEqual((pending["owner"], pending["scene"], pending["kind"], pending["gate"], pending["gated"]),
-                         ("29", None, "ras4-liquid-dispersion", None, False))
-        self.assertEqual(sum(1 for name in ALL11 if self.registry.keys[name]["scene"] is not None), 10)
+                         ("29", "ras-liquid-flat-bed/dispersion=20", "ras4-liquid-dispersion", None, False))
+        self.assertEqual(sum(1 for name in ALL11 if self.registry.keys[name]["scene"] is not None), 11)
         # The placeholder of ticket 28's RAS-4 row is retired by this module's activation.
         self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-4:28"), "retired")
         self.assertIn("pending:RAS-4:28", self.registry.retired)
@@ -140,7 +140,7 @@ class Registry(Env):
         for kind in ("ras4-liquid", "ras4-mirrored", "ras4-fog-report", "ras4-route-report"):
             self.assertIn(kind, self.registry.kinds)
             self.assertEqual(self.registry.kinds[kind].__module__, "f16_keys_28", kind)
-        self.assertNotIn("ras4-liquid-dispersion", self.registry.kinds)  # ticket 29 registers it
+        self.assertEqual(self.registry.kinds["ras4-liquid-dispersion"].__module__, "f16_keys_29")  # ticket 29 registers it (brief 29a1)
         self.assertEqual(self.registry.kinds["ras-identity"].__module__, "f16_keys_26")  # 26a1's kind, registered once
         keys = self.registry.keys
         for name in (LIQUID, HINT0):
@@ -174,9 +174,9 @@ class PlanMode(Env):
         self.assertEqual(code, 0, self.stderr)
         self.assertIn("# ras-liquid-flat-bed: active (ticket 28, gate RAS-4)", lines)
         self.assertIn("# ras-liquid-flat-bed/mirror=1@opaque: support (ticket 28, gate None)", lines)
-        self.assertIn(f"# {PENDING}: pending (ticket 29, gate None)", lines)
+        self.assertIn(f"# {PENDING}: active (ticket 29, gate None)", lines)
         plan = document["plan"]
-        self.assertNotIn("capture", plan[PENDING])  # scene None: listed, never captured
+        self.assertIn(" --material-scenario ras-liquid-flat-bed/dispersion=20 ", " ".join(plan[PENDING]["capture"]) + " ")  # brief 29a1: captured
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in ALL11[:10]}
         self.assertEqual(len(texts), 10)
         for name, text in texts.items():

@@ -1095,6 +1095,7 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
 std::span<const std::string_view> TransparencyValidation::rasterVolumeScenarios() { return kRasterVolume; } // F16 ticket 27
 std::span<const std::string_view> TransparencyValidation::rasterExitScenarios() { return kRasterExit; } // F16 ticket 27b
 std::span<const std::string_view> TransparencyValidation::rasterLiquidScenarios() { return kRasterLiquid; } // F16 ticket 28
+std::span<const std::string_view> TransparencyValidation::rasterDispersionScenarios() { return {}; } // F16 ticket 29 (red stub)
 
 std::vector<u8> TransparencyValidation::clipChecker() { // F16 ticket 20b
     std::vector<u8> rgba(static_cast<size_t>(ClipCheckerWidth) * ClipCheckerHeight * 4u);

@@ -788,6 +788,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     for (const std::string_view name : TransparencyValidation::fogScenarios()) benchBases.insert(std::string(name)); // F16 ticket 17
     for (const std::string_view name : TransparencyValidation::rasterExitScenarios()) benchBases.insert(std::string(name)); // F16 ticket 27b
     for (const std::string_view name : TransparencyValidation::rasterLiquidScenarios()) benchBases.insert(std::string(name)); // F16 ticket 28
+    for (const std::string_view name : TransparencyValidation::rasterDispersionScenarios()) benchBases.insert(std::string(name)); // F16 ticket 29
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -801,7 +802,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 239); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own) and seventeen exit keys of ticket 27b (each with a capture of its own) and ten liquid keys of ticket 28 (each with a capture of its own)
+    CHECK(withScene == 256); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own) and seventeen exit keys of ticket 27b (each with a capture of its own) and ten liquid keys of ticket 28 (each with a capture of its own) and seventeen dispersion keys of ticket 29 (the sixteen keys of tools/f16_keys/29.py and the dispersive liquid row of tools/f16_keys/28.py, each with a capture of its own; the two RAS-6 rows of tools/f16_keys/04.py keep no scene)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -3249,7 +3250,7 @@ TEST_CASE("F16 28 R1: the liquid rig is a bench scene outside the ten, the lit l
         CHECK(TransparencyValidation::validScenario(valid));
     }
     for (const char* refused : {"ras-liquid-flat-bed/hint=0/mirror=1", "ras-liquid-flat-bed/mirror=1/hint=0", "ras-liquid-flat-bed/hint=1",
-                                "ras-liquid-flat-bed/hint=0/hint=0", "ras-liquid-flat-bed/mirror=1/mirror=1", "ras-liquid-flat-bed/dispersion=20",
+                                "ras-liquid-flat-bed/hint=0/hint=0", "ras-liquid-flat-bed/mirror=1/mirror=1", "ras-liquid-flat-bed/dispersion=1",
                                 "ras-budget-pane/liquid=1/bg=1", "ras-budget-pane/bg=1/liquid=1", "ras-budget-pane/liquid=1/liquid=1",
                                 "ras-budget-pane/liquid=1/thickness=0.05", "ras-thin-smooth/liquid=1", "ras-liquid"}) {
         CAPTURE(refused);
@@ -3493,6 +3494,354 @@ TEST_CASE("F16 28 R3: the budget glass's /liquid=1 and the argument sets of the 
     {
         // ras-budget-pane/liquid=1@load-raster: the cost variant at 1920x1080 (25b's R11 base, --transmission raster).
         std::vector<std::string> args = rasBase("ras-budget-pane/liquid=1");
+        rasSet(args, "--resolution", "1920x1080");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+    }
+}
+
+// --- F16 29a1: the dispersion rig, the budget glass's /dispersion=1 and the liquid's /dispersion=20 of ticket 29 (numbers typed from the brief and the ticket) ---
+namespace {
+// ras-dispersion's two slabs (the ticket's Fixture): library material, centre and dispersion; both are yawed 40 degrees and scaled (1.0, 1.2, 0.1).
+struct DispersionSlabRow {
+    const char* name;
+    glm::vec3 position;
+    float dispersion;
+};
+constexpr std::array<DispersionSlabRow, 2> kDispersionSlabs{{
+    {"ras-dispersion-0", {-0.75f, 1.0f, 0.0f}, 20.0f},
+    {"ras-dispersion-1", {0.75f, 1.0f, 0.0f}, 1.0f},
+}};
+constexpr std::array<float, 3> kDispersionScale{1.0f, 1.2f, 0.1f};
+} // namespace
+
+TEST_CASE("F16 29a1 R1: the dispersion rig is a bench scene outside the other lists") {
+    const auto dispersion = TransparencyValidation::rasterDispersionScenarios();
+    REQUIRE(dispersion.size() == 1);
+    CHECK(dispersion[0] == "ras-dispersion");
+    for (const char* valid : {"ras-dispersion", "ras-dispersion/dispersion=0", "ras-dispersion/mirror=1", "ras-dispersion/mirror=1/dispersion=0",
+                              "ras-dispersion/dispersion=0/mirror=1", "ras-budget-pane/thickness=0.05/dispersion=1",
+                              "ras-budget-pane/dispersion=1/thickness=0.05", "ras-liquid-flat-bed/dispersion=20",
+                              "ras-liquid-flat-bed/hint=0/dispersion=20", "ras-liquid-flat-bed/dispersion=20/hint=0"}) {
+        CAPTURE(valid);
+        CHECK(TransparencyValidation::validScenario(valid));
+    }
+    for (const char* refused : {"ras-dispersion/dispersion=20", "ras-dispersion/dispersion=0/dispersion=0", "ras-dispersion/mirror=1/mirror=1",
+                                "ras-dispersion/bg=1", "ras-dispersion/dispersion=1", "ras-budget-pane/dispersion=1",
+                                "ras-budget-pane/thickness=0.05/dispersion=1/bg=1", "ras-budget-pane/thickness=0.05/dispersion=1/dispersion=1",
+                                "ras-budget-pane/liquid=1/dispersion=1", "ras-thin-smooth/dispersion=1", "ras-volume-slab/dispersion=0",
+                                "ras-liquid-flat-bed/mirror=1/dispersion=20", "ras-liquid-flat-bed/dispersion=20/mirror=1",
+                                "ras-liquid-flat-bed/dispersion=20/dispersion=20", "ras-liquid-flat-bed/dispersion=1",
+                                "ras-liquid-flat-bed/hint=0/dispersion=20/hint=0", "ras-dispersions"}) {
+        CAPTURE(refused);
+        CHECK_FALSE(TransparencyValidation::validScenario(refused));
+    }
+    const std::string_view name = "ras-dispersion";
+    for (const std::string_view other : TransparencyValidation::scenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::litScenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::litVariantScenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::litShadowScenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::giRoomScenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::cullScenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::fogScenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::rasterScenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::rasterVolumeScenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::rasterExitScenarios()) CHECK(other != name);
+    for (const std::string_view other : TransparencyValidation::rasterLiquidScenarios()) CHECK(other != name);
+    // The resolved fields of the rig's three forms.
+    struct Field {
+        const char* scenario;
+        bool mirror;
+        float dispersion0, dispersion1;
+    };
+    for (const Field& f : {Field{"ras-dispersion", false, 20.0f, 1.0f}, Field{"ras-dispersion/dispersion=0", false, 0.0f, 0.0f},
+                           Field{"ras-dispersion/mirror=1", true, 20.0f, 1.0f}, Field{"ras-dispersion/mirror=1/dispersion=0", true, 0.0f, 0.0f}}) {
+        CAPTURE(f.scenario);
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(f.scenario);
+        CHECK(s.base == "ras-dispersion");
+        CHECK(s.rasterVolume == "ras-dispersion");
+        CHECK(s.raster.empty());       // the rig takes no branch of the thin raster rigs
+        CHECK(s.rasterExit.empty());   // nor of the exit rigs
+        CHECK(s.rasterLiquid.empty()); // nor of the liquid rig
+        CHECK(s.mirror == f.mirror);
+        CHECK(s.dispersion0 == f.dispersion0);
+        CHECK(s.dispersion1 == f.dispersion1);
+        CHECK(s.budgetDispersion == 0.0f);
+        CHECK(s.liquidDispersion == 0.0f);
+        CHECK(s.environment == 0.5f);
+        CHECK(TransparencyValidation::environmentRadiance(f.scenario) == 0.5f);
+        CHECK(MaterialValidation::environmentRadiance(f.scenario) == 0.5f);
+    }
+    // The budget glass: /dispersion=1 needs /thickness=0.05's volume block.
+    const TransparencyScenarioSpec budget = TransparencyValidation::spec("ras-budget-pane/thickness=0.05/dispersion=1");
+    CHECK(budget.budgetDispersion == 1.0f);
+    CHECK(budget.budgetThickness == 0.05f);
+    CHECK(budget.raster == "ras-budget-pane");
+    CHECK(budget.rasterVolume.empty());
+    CHECK(TransparencyValidation::spec("ras-budget-pane/dispersion=1/thickness=0.05").budgetDispersion == 1.0f);
+    CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").budgetDispersion == 0.0f);
+    CHECK(TransparencyValidation::spec("ras-budget-pane").budgetDispersion == 0.0f);
+    // The liquid: /dispersion=20 alone or with /hint=0 (either order), on the unchanged liquid rig.
+    for (const char* scenario : {"ras-liquid-flat-bed/dispersion=20", "ras-liquid-flat-bed/hint=0/dispersion=20", "ras-liquid-flat-bed/dispersion=20/hint=0"}) {
+        CAPTURE(scenario);
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(scenario);
+        CHECK(s.liquidDispersion == 20.0f);
+        CHECK(s.rasterLiquid == "ras-liquid-flat-bed");
+        CHECK(s.base == "ras-liquid-flat-bed");
+        CHECK_FALSE(s.mirror);
+        CHECK(s.dispersion0 == 0.0f);
+        CHECK(s.dispersion1 == 0.0f);
+        CHECK(s.budgetDispersion == 0.0f);
+    }
+    CHECK_FALSE(TransparencyValidation::spec("ras-liquid-flat-bed/dispersion=20").liquidHintZero);
+    CHECK(TransparencyValidation::spec("ras-liquid-flat-bed/hint=0/dispersion=20").liquidHintZero);
+    CHECK(TransparencyValidation::spec("ras-liquid-flat-bed/dispersion=20/hint=0").liquidHintZero);
+    CHECK(TransparencyValidation::spec("ras-liquid-flat-bed").liquidDispersion == 0.0f);
+    CHECK(TransparencyValidation::spec("ras-liquid-flat-bed/hint=0").liquidDispersion == 0.0f);
+    // Controls: the other lists and rigs keep their lists and set none of the dispersion fields.
+    CHECK(TransparencyValidation::rasterScenarios().size() == 4);
+    CHECK(TransparencyValidation::rasterVolumeScenarios().size() == 2);
+    CHECK(TransparencyValidation::rasterLiquidScenarios().size() == 1);
+    const TransparencyScenarioSpec slab = TransparencyValidation::spec("ras-volume-slab");
+    CHECK(slab.dispersion0 == 0.0f);
+    CHECK(slab.dispersion1 == 0.0f);
+    CHECK(slab.budgetDispersion == 0.0f);
+    CHECK(slab.liquidDispersion == 0.0f);
+}
+
+TEST_CASE("F16 29a1 R2: ras-dispersion builds the checker and two yawed dispersive slabs") {
+    struct Form {
+        const char* scenario;
+        bool zero, mirror;
+    };
+    for (const Form& form : {Form{"ras-dispersion", false, false}, Form{"ras-dispersion/dispersion=0", true, false},
+                             Form{"ras-dispersion/mirror=1", false, true}}) {
+        CAPTURE(form.scenario);
+        World w;
+        TransparencyValidation bench(form.scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 386); // 384 backdrop cells + two slabs
+        REQUIRE(bench.backdrop().size() == 384);
+        checkVolumeCamera(bench); // ras-volume-slab's camera: (0, 1, 4) towards (0, 1, 0)
+        auto cell = [&](size_t index) -> const TransformComponent& {
+            return std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[index]);
+        };
+        auto cellMaterial = [&](size_t index) { return std::as_const(w.ecs).getComponent<MeshInstanceComponent>(bench.backdrop()[index]).materialIndex; };
+        const u32 bright = libraryIndex(w.scene, "ras-checker-bright"), dim = libraryIndex(w.scene, "ras-checker-dim");
+        struct Cell {
+            size_t index;
+            float x, y;
+            u32 material;
+        };
+        for (const Cell& c : {Cell{0, -4.6f, -1.0f, bright}, Cell{1, -4.2f, -1.0f, dim}, Cell{24, -4.6f, -0.6f, dim}, Cell{383, 4.6f, 5.0f, bright}}) {
+            CAPTURE(c.index);
+            CHECK(near(cell(c.index).position.x, c.x));
+            CHECK(near(cell(c.index).position.y, c.y));
+            CHECK(near(cell(c.index).position.z, -3.0f));
+            CHECK(near(cell(c.index).scale.x, 0.4f));
+            CHECK(near(cell(c.index).scale.y, 0.4f));
+            CHECK(cellMaterial(c.index) == c.material);
+        }
+        for (size_t k = 0; k < kDispersionSlabs.size(); ++k) {
+            const DispersionSlabRow& slab = kDispersionSlabs[k];
+            CAPTURE(slab.name);
+            const EntityID e = instanceAt(w, slab.position);
+            REQUIRE(e != INVALID_ENTITY);
+            const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
+            // translate * yaw 40 degrees * scale; /mirror=1 scales slab 0 by -1 in its local X (the position kept).
+            const float sx = k == 0 && form.mirror ? -kDispersionScale[0] : kDispersionScale[0];
+            const glm::mat4 expected = glm::translate(glm::mat4(1.0f), slab.position) *
+                                       glm::mat4_cast(glm::angleAxis(glm::radians(40.0f), glm::vec3(0.0f, 1.0f, 0.0f))) *
+                                       glm::scale(glm::mat4(1.0f), glm::vec3(sx, kDispersionScale[1], kDispersionScale[2]));
+            CHECK(sameMatrix(t.worldMatrix, expected));
+            float minimum = 1e9f;
+            for (int column = 0; column < 3; ++column) {
+                const float length = glm::length(glm::vec3(t.worldMatrix[column]));
+                CHECK(near(length, kDispersionScale[static_cast<size_t>(column)])); // scale columns of length 1.0, 1.2, 0.1
+                minimum = std::min(minimum, length);
+            }
+            const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
+            CHECK(index == libraryIndex(w.scene, slab.name));
+            const MaterialDescription& d = w.scene.materialDescriptions()[index];
+            CHECK(d.base.baseColor == std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f});
+            CHECK(d.base.metallic == 0.0f);
+            CHECK(d.base.roughness == 0.0f);
+            CHECK_FALSE(d.base.doubleSided);
+            CHECK_FALSE(d.base.unlit);
+            CHECK(d.base.alphaMode == MaterialAlphaMode::Opaque);
+            CHECK(d.transmission.value_or(TransmissionBlock{}).factor == 1.0f);
+            CHECK(d.specular.has_value());
+            CHECK(d.specular.value_or(SpecularBlock{}).ior == 1.5f);
+            REQUIRE(d.volume.has_value());
+            CHECK(d.volume.value_or(VolumeBlock{}).thickness == 5.0f);
+            CHECK(d.volume.value_or(VolumeBlock{}).attenuationColor == std::array<float, 3>{1.0f, 1.0f, 1.0f});
+            CHECK(d.volume.value_or(VolumeBlock{}).attenuationDistance == DESCRIPTION_INFINITY);
+            CHECK(d.volume.value_or(VolumeBlock{}).dispersion == (form.zero ? 0.0f : slab.dispersion));
+            CHECK(near(d.volume.value_or(VolumeBlock{}).thickness * minimum, 0.5f)); // the world hint: 5 x min(1.0, 1.2, 0.1) = 0.5 m
+            CHECK(featureActive(d, MaterialFeature::Volume));
+            CHECK(volumeBoundaryOf(d)); // 27's predicate fires: the slabs are volume boundaries
+            const GPUMaterial& g = w.scene.materials()[index];
+            CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u);
+            CHECK((g.flags & MATERIAL_FLAG_BLEND) == 0u);
+        }
+        // Only slab 0's instance slot carries INSTANCE_FLAG_MIRRORED, and only with /mirror=1 (the cells never do).
+        const EntityID first = instanceAt(w, kDispersionSlabs[0].position);
+        const auto& instances = std::as_const(w.ecs).getArray<MeshInstanceComponent>();
+        for (u32 i = 0; i < instances.size(); ++i) {
+            const EntityID e = instances.entities()[i];
+            const bool flagged = (w.store.instances()[w.store.slotOf(e)].flags & INSTANCE_FLAG_MIRRORED) != 0u;
+            CHECK(flagged == (form.mirror && e == first));
+        }
+    }
+    // Control: ras-volume-slab's slabs carry no dispersion (existing rigs build byte-identical scenes).
+    World w;
+    TransparencyValidation plain("ras-volume-slab");
+    plain.setup(w.ecs, w.scene, w.textures);
+    for (const char* name : {"ras-slab-0", "ras-slab-1"}) {
+        const MaterialDescription& d = w.scene.materialDescriptions()[libraryIndex(w.scene, name)];
+        REQUIRE(d.volume.has_value());
+        CHECK(d.volume.value_or(VolumeBlock{}).dispersion == 0.0f);
+    }
+}
+
+TEST_CASE("F16 29a1 R3: the budget glass's /dispersion=1 and the liquid's /dispersion=20") {
+    {
+        World w;
+        TransparencyValidation bench("ras-budget-pane/thickness=0.05/dispersion=1");
+        bench.setup(w.ecs, w.scene, w.textures);
+        const MaterialDescription& d = w.scene.materialDescriptions()[libraryIndex(w.scene, "ras-budget-glass")];
+        REQUIRE(d.volume.has_value());
+        CHECK(d.volume.value_or(VolumeBlock{}).thickness == 0.05f);
+        CHECK(d.volume.value_or(VolumeBlock{}).dispersion == 1.0f);
+        CHECK(featureActive(d, MaterialFeature::Volume));
+    }
+    // Controls: the plain budget variants carry no dispersion (the thick glass 0, the thin glass no volume block, the liquid glass 0).
+    {
+        World w;
+        TransparencyValidation bench("ras-budget-pane/thickness=0.05");
+        bench.setup(w.ecs, w.scene, w.textures);
+        const MaterialDescription& d = w.scene.materialDescriptions()[libraryIndex(w.scene, "ras-budget-glass")];
+        REQUIRE(d.volume.has_value());
+        CHECK(d.volume.value_or(VolumeBlock{}).thickness == 0.05f);
+        CHECK(d.volume.value_or(VolumeBlock{}).dispersion == 0.0f);
+    }
+    {
+        World w;
+        TransparencyValidation bench("ras-budget-pane");
+        bench.setup(w.ecs, w.scene, w.textures);
+        const MaterialDescription& d = w.scene.materialDescriptions()[libraryIndex(w.scene, "ras-budget-glass")];
+        CHECK_FALSE(d.volume.has_value());
+    }
+    {
+        World w;
+        TransparencyValidation bench("ras-budget-pane/liquid=1");
+        bench.setup(w.ecs, w.scene, w.textures);
+        const MaterialDescription& d = w.scene.materialDescriptions()[libraryIndex(w.scene, "ras-budget-glass")];
+        REQUIRE(d.volume.has_value());
+        CHECK(d.volume.value_or(VolumeBlock{}).dispersion == 0.0f);
+    }
+    // The liquid: the water carries 20 with the field and 0 without; ras-liquid-water for /dispersion=20, ras-liquid-water-0 for /hint=0.
+    struct Water {
+        const char* scenario;
+        const char* material;
+        float thickness, dispersion;
+    };
+    for (const Water& water : {Water{"ras-liquid-flat-bed/dispersion=20", "ras-liquid-water", 0.05f, 20.0f},
+                               Water{"ras-liquid-flat-bed/hint=0/dispersion=20", "ras-liquid-water-0", 0.0f, 20.0f},
+                               Water{"ras-liquid-flat-bed/dispersion=20/hint=0", "ras-liquid-water-0", 0.0f, 20.0f},
+                               Water{"ras-liquid-flat-bed", "ras-liquid-water", 0.05f, 0.0f},
+                               Water{"ras-liquid-flat-bed/hint=0", "ras-liquid-water-0", 0.0f, 0.0f}}) {
+        CAPTURE(water.scenario);
+        World w;
+        TransparencyValidation bench(water.scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        const MaterialDescription& d = w.scene.materialDescriptions()[libraryIndex(w.scene, water.material)];
+        REQUIRE(d.volume.has_value());
+        CHECK(d.volume.value_or(VolumeBlock{}).dispersion == water.dispersion);
+        CHECK(d.volume.value_or(VolumeBlock{}).thickness == water.thickness);
+        CHECK(d.volume.value_or(VolumeBlock{}).thicknessSource == ThicknessSource::SceneDepth); // the scene depth source is kept
+        CHECK(d.volume.value_or(VolumeBlock{}).attenuationColor == std::array<float, 3>{0.25f, 0.6f, 0.8f});
+        CHECK(d.volume.value_or(VolumeBlock{}).attenuationDistance == 1.0f);
+        CHECK(d.specular.value_or(SpecularBlock{}).ior == 1.33f);
+        CHECK(sceneDepthThickness(d));
+        // The other water material of the rig does not exist: one water per form.
+        CHECK_FALSE(w.scene.findMaterial(std::string(water.material) == "ras-liquid-water" ? "ras-liquid-water-0" : "ras-liquid-water").has_value());
+    }
+    // The argument sets of the dispersion keys (tools/f16_keys/29.py), through the launcher's parser.
+    auto parse = [](const std::vector<std::string>& args, std::string& error) {
+        LaunchOptions o;
+        return parseArgs(args, o, error);
+    };
+    std::string error;
+    CAPTURE(error);
+    for (const char* scenario : {"ras-dispersion", "ras-dispersion/dispersion=0", "ras-dispersion/mirror=1", "ras-budget-pane/thickness=0.05/dispersion=1"}) {
+        CAPTURE(scenario);
+        error.clear();
+        CHECK(parse(rasBase(scenario), error));
+    }
+    for (const char* scenario : {"ras-liquid-flat-bed/dispersion=20", "ras-liquid-flat-bed/hint=0/dispersion=20"}) {
+        CAPTURE(scenario);
+        error.clear();
+        CHECK(parse(liquidBase(scenario), error));
+    }
+    {
+        // ras-dispersion@rt (key 3): 27.py's RT_EXTRA replaces --rt off, --shadows off, --lighting legacy and --reflections off.
+        std::vector<std::string> args = rasBase("ras-dispersion");
+        rasSet(args, "--rt", "on");
+        rasSet(args, "--shadows", "rt");
+        rasSet(args, "--lighting", "restir");
+        rasSet(args, "--reflections", "rt");
+        error.clear();
+        CHECK(parse(args, error));
+        // Control: the same with --rt off kept is refused.
+        rasSet(args, "--rt", "off");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+    }
+    {
+        // ras-dispersion@rt-transport (key 11) and its support capture (key 10): RT_TRANSPORT_EXTRA of tools/f16_keys/29.py on the rig's base.
+        std::vector<std::string> args = rasBase("ras-dispersion/dispersion=0");
+        rasSet(args, "--transmission", "rt");
+        rasSet(args, "--rt", "on");
+        rasSet(args, "--reflections", "rt");
+        rasSet(args, "--frames", "128");
+        rasSet(args, "--capture-linear", "/tmp/f16-29a1/engine.pfm");
+        rasSet(args, "--capture-linear-frame", "127");
+        rasSet(args, "--capture-linear-accumulate", "112");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+        // Controls: --transmission rt without --rt on, and an accumulation longer than the frames up to the capture frame, are refused.
+        std::vector<std::string> noRt = args;
+        rasSet(noRt, "--rt", "off");
+        error.clear();
+        CHECK_FALSE(parse(noRt, error));
+        CHECK(error.find("--transmission rt requires --rt on") != std::string::npos);
+        std::vector<std::string> tooLong = args;
+        rasSet(tooLong, "--capture-linear-accumulate", "129");
+        error.clear();
+        CHECK_FALSE(parse(tooLong, error));
+    }
+    {
+        // ras-dispersion@probes (key 13) and its support capture (key 12): PROBES_EXTRA of tools/f16_keys/29.py.
+        std::vector<std::string> args = rasBase("ras-dispersion/dispersion=0");
+        rasSet(args, "--transmission", "probes");
+        rasSet(args, "--rt", "off");
+        rasSet(args, "--reflections", "probes");
+        rasSet(args, "--lighting-denoise", "off");
+        error.clear();
+        CHECK(parse(args, error));
+        CAPTURE(error);
+        // Control: probes is refused with --rt on.
+        rasSet(args, "--rt", "on");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+    }
+    {
+        // ras-budget-pane/thickness=0.05/dispersion=1@load-raster: the cost variant at 1920x1080 (25b's R11 base, --transmission raster).
+        std::vector<std::string> args = rasBase("ras-budget-pane/thickness=0.05/dispersion=1");
         rasSet(args, "--resolution", "1920x1080");
         error.clear();
         CHECK(parse(args, error));
