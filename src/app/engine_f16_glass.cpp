@@ -33,6 +33,7 @@ void Engine::initF16Glass() {
     if (visibility_) depthCopy_ = std::make_unique<OpaqueDepthCopy>(*context_, *pipelines_);
     if (visibility_) opaquePyramid_ = std::make_unique<OpaquePyramid>(*context_, *pipelines_); // ticket 23: creates and requests nothing too
     if (transparency_ && opaquePyramid_) transparency_->setPyramidSource(opaquePyramid_.get()); // F16 ticket 26: the raster transport's pyramid
+    if (transparency_ && depthCopy_) transparency_->setDepthCopySource(depthCopy_.get()); // F16 ticket 27b: the foreground test's copy
 }
 
 void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
@@ -42,6 +43,7 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     // 27b RasterVolume, 28 Liquid, 34 ParticleCollision, 35b SoftParticles add their bits here.
     if (particles_ && particles_->collidesWithDepth()) consumers |= OpaqueDepthCopy::ParticleCollision; // F16 ticket 34
     if (particles_ && particles_->softFade()) consumers |= OpaqueDepthCopy::SoftParticles; // F16 ticket 35b
+    if (store_ && store_->rasterVolumeInstances() > 0u) consumers |= OpaqueDepthCopy::RasterVolume; // F16 ticket 27b (A7): a routed volume reads the copy
     depthCopy_->setConsumers(consumers);
     depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, opaqueDepthCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
     if (transparency_) transparency_->setParticleDepthCopy(depthCopy_->present()); // F16 ticket 35b: the particle draw's R20 term (before prepareF16Transparency)

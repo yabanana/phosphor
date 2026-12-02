@@ -359,8 +359,8 @@ TEST_CASE("F16 27 P1: raster_transport.h holds the view, the exit uv and the vol
         {"static__attribute__((unused))RasterTransportVecrasterTransportVecOf(float3v){", "returnRasterTransportVec{v.x,v.y,v.z};"},
         {"static__attribute__((unused))float2rasterTransportExitUv(float3P,float3N,float3V,floatior,floatthickness,float4x4viewProjection,threadfloat&clipW){",
          "constRasterTransportVecd=rasterTransportDirection(rasterTransportVecOf(V),rasterTransportVecOf(N),ior);constRasterTransportVece=rasterTransportExit(rasterTransportVecOf(P),d,thickness);constfloat4clip=viewProjection*float4(e.x,e.y,e.z,1.0f);clipW=clip.w;constRasterTransportUvuv=rasterTransportClipUv(clip.x,clip.y,clip.w);returnfloat2(uv.u,uv.v);"},
-        {"static__attribute__((unused))float3rasterTransportVolume(texture2d<float>pyramid,float3worldPos,float3normal,floatior,floatthickness,floatlod,RasterTransportViewview,uint2pixel,uintwidth,uintheight){",
-         "floatclipW=0.0f;constfloat2uv=rasterTransportExitUv(worldPos,normal,normalize(view.eye-worldPos),ior,thickness,view.viewProjection,clipW);constfloat2own=(float2(pixel)+0.5f)/float2(float(width),float(height));returnpyramid.sample(kRasterTransportSampler,clipW>1e-6f?clamp(uv,0.0f,1.0f):own,level(lod)).rgb;"},
+        {"static__attribute__((unused))float3rasterTransportVolume(texture2d<float>pyramid,texture2d<float>opaqueDepth,float3worldPos,float3normal,floatior,floatthickness,floatlod,RasterTransportViewview,uint2pixel,uintwidth,uintheight,floatfragmentDepth,float3fallback){",
+         "floatclipW=0.0f;constfloat2uv=rasterTransportExitUv(worldPos,normal,normalize(view.eye-worldPos),ior,thickness,view.viewProjection,clipW);if(rasterTransportOnScreen(uv.x,uv.y,clipW)){constRasterTransportTexeltexel=rasterTransportTexel(uv.x,uv.y,width,height);if(rasterTransportInFront(opaqueDepth.read(uint2(texel.x,texel.y),0u).x,fragmentDepth))returnrasterTransportThin(pyramid,pixel,lod,width,height);}constfloatw=rasterTransportEdgeWeight(uv.x,uv.y,clipW);if(w<=0.0f)returnfallback;constfloat3sampled=pyramid.sample(kRasterTransportSampler,clamp(uv,0.0f,1.0f),level(lod)).rgb;returnw>=1.0f?sampled:w*sampled+(1.0f-w)*fallback;"},
     }};
 
     const auto viewOk = [&functions](const std::string& c) {
@@ -373,8 +373,8 @@ TEST_CASE("F16 27 P1: raster_transport.h holds the view, the exit uv and the vol
     };
     CHECK(viewOk(code));
 
-    // Canaries: the clipW guard removed, the view vector reversed.
-    CHECK_FALSE(viewOk(damage(code, "clipW>1e-6f?clamp(uv,0.0f,1.0f):own", "clamp(uv,0.0f,1.0f)")));
+    // Canaries: the off-screen / behind-camera return removed (27b R7: an undefined uv would reach the sampler), the view vector reversed.
+    CHECK_FALSE(viewOk(damage(code, "if(w<=0.0f)returnfallback;", "")));
     CHECK_FALSE(viewOk(damage(code, "normalize(view.eye-worldPos)", "normalize(worldPos-view.eye)")));
 }
 
@@ -385,7 +385,7 @@ TEST_CASE("F16 27 P2: transparencyRowAt samples the exit point for a thick volum
     const char* const rowHeadB = ",float3worldPos,RasterTransportViewview){";
     const char* const thick    = "constboolthick=lobeHas(value.lobes.features,MATERIAL_FEATURE_VOLUME)&&value.lobes.volumeThickness>0.0f;";
     const char* const armVolume =
-        "thick?rasterTransportVolume(pyramid,worldPos,value.normal,value.lobes.ior,value.lobes.volumeThickness,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),view,pixel,width,height):";
+        "thick?rasterTransportVolume(pyramid,opaqueDepth,worldPos,value.normal,value.lobes.ior,value.lobes.volumeThickness,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),view,pixel,width,height,fragmentDepth,transparencyFallbackRadiance(worldPos,value.normal,value.lobes.ior,view,fallback)):";
     const char* const armThin = "rasterTransportThin(pyramid,pixel,rasterTransportLod(value.roughness,value.lobes.ior,width,levels),width,height)";
     const std::string arm     = std::string(armVolume) + armThin;
     const char* const boundaryHead = "static__attribute__((unused))booltransparencyVolumeBoundary(uintmaterialFlags){";

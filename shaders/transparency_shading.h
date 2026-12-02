@@ -10,12 +10,14 @@
 //                               dummies' slots to real resources and change bodies, never this list.  The stage-in type is
 //                               the parameter (14b's COLOR_0 twin passes its own).
 //                               F16 ticket 26 appended texture 7 (TF_TEX_PYRAMID, the opaque colour pyramid).
+//                               F16 ticket 27b appended texture 8 (TF_TEX_OPAQUE_DEPTH, the opaque depth copy of ticket 23b).
 //   transparencyRow             the row of a shaded fragment: a = saturate(alpha), colour a * C (emission included), each
 //                               colour channel clamped to the half range and rounded to half as 09b's unlit fragment does.
 //   transparencyRowAt           F16 ticket 26: the row every lit body inserts -- the raster-transport row of a transmissive
 //                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
 //                               F16 ticket 27: its two trailing parameters, worldPos and a RasterTransportView (shaders/
 //                               raster_transport.h), let a volume fragment with a thickness sample the pyramid at its exit point.
+//                               F16 ticket 27b: opaqueDepth, fragmentDepth and a RasterTransportFallback go before them (foreground, fallback).
 //   transparencyFog             F16 ticket 17: the premultiplied colour of a fogged row, a (C T + (1 - transmittedWeight) I)
 //                               (decision 05); transparencyRowFog is transparencyRow with it, and transparencyRowAt takes the
 //                               body's fog switch and (I, T) (shaders/fog_lookup.h, included below).
@@ -23,6 +25,7 @@
 //                               TRANSPARENCY_RASTER_TRANSPORT, the glTF alpha mode (renderer/raster_transport_math.h) with it.
 //   transparencyVolumeBoundary  F16 ticket 27: the back face of a volume boundary is discarded on a raster-transport pipeline whatever
 //                               its doubleSided flag (decision 07 item 5b); every lit body ORs it into its facing discard.
+//   transparencyFallbackRadiance  F16 ticket 27b: L_env of the off-screen fallback (the environment term shadeSurface gives).
 #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
 #error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
 #endif
@@ -61,7 +64,7 @@ struct OitOut {
         texture2d<float> irradiance [[texture(TF_TEX_IRRADIANCE)]], texture2d<float> moments [[texture(TF_TEX_MOMENTS)]],    \
         depth2d<float> cascade0 [[texture(TF_TEX_CASCADE0)]], depth2d<float> cascade1 [[texture(TF_TEX_CASCADE1)]],         \
         depth2d<float> cascade2 [[texture(TF_TEX_CASCADE2)]], depth2d<float> cascade3 [[texture(TF_TEX_CASCADE3)]],         \
-        texture2d<float> pyramid [[texture(TF_TEX_PYRAMID)]]
+        texture2d<float> pyramid [[texture(TF_TEX_PYRAMID)]], texture2d<float> opaqueDepth [[texture(TF_TEX_OPAQUE_DEPTH)]]
 
 struct TransparencyRow {
     half3 premul;        // a * C, each channel clamped to the half range (oitHalfRange) before the rounding
@@ -92,6 +95,16 @@ static __attribute__((unused)) TransparencyRow transparencyRowFog(ShadingResult 
                            transparencyRow(value).transmittance};
 }
 
+// F16 ticket 27b: L_env of the raster transport's off-screen fallback (decision 07 item 5) -- the radiance shadeSurface gives the
+// transmitted environment term (material_shading.h: physicalGI ? environment : hemisphere(transDirection)), along the refracted
+// direction of rasterTransportExitUv (refract(-V, N, 1 / max(ior, 1)), -V when zero), normalised as transDirection is.
+static __attribute__((unused)) float3 transparencyFallbackRadiance(float3 worldPos, float3 normal, float ior, RasterTransportView view,
+                                                                  RasterTransportFallback fallback) {
+    const RasterTransportVec d =
+        rasterTransportDirection(rasterTransportVecOf(normalize(view.eye - worldPos)), rasterTransportVecOf(normal), ior);
+    return fallback.physicalGI ? fallback.environment : hemisphere(normalize(float3(d.x, d.y, d.z)));
+}
+
 // F16 ticket 26: the row of a lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
 // whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
 // bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
@@ -103,6 +116,8 @@ static __attribute__((unused)) TransparencyRow transparencyRowFog(ShadingResult 
 // metallic surface) takes transparencyRow at the coverage above: a routed material that is not blended keeps coverage 1.
 static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult value, texture2d<float> pyramid, uint2 pixel, uint width,
                                                                 uint height, uint levels, uint materialFlags, bool fogOn, float4 fog,
+                                                                texture2d<float> opaqueDepth, float fragmentDepth,
+                                                                RasterTransportFallback fallback,
                                                                 float3 worldPos, RasterTransportView view) {
     if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) {
         if (fogOn) return transparencyRowFog(value, fog); // F16 ticket 17: the fogged blended row
@@ -119,9 +134,11 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
     const bool thick = lobeHas(value.lobes.features, MATERIAL_FEATURE_VOLUME) && value.lobes.volumeThickness > 0.0f;
     const float3 bgR = levels == 0u ? float3(0.0f)
                        : thick
-                           ? rasterTransportVolume(pyramid, worldPos, value.normal, value.lobes.ior, value.lobes.volumeThickness,
+                           ? rasterTransportVolume(pyramid, opaqueDepth, worldPos, value.normal, value.lobes.ior,
+                                                   value.lobes.volumeThickness,
                                                    rasterTransportLod(value.roughness, value.lobes.ior, width, levels), view, pixel,
-                                                   width, height)
+                                                   width, height, fragmentDepth,
+                                                   transparencyFallbackRadiance(worldPos, value.normal, value.lobes.ior, view, fallback))
                            : rasterTransportThin(pyramid, pixel, rasterTransportLod(value.roughness, value.lobes.ior, width, levels),
                                                  width, height);
     const RasterTransportRow row =

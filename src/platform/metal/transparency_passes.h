@@ -22,6 +22,7 @@ class AccelerationStructures;
 class GiPasses; // F16 ticket 16
 class OpaquePyramid; // F16 ticket 26
 class AtmospherePasses; // F16 ticket 17
+class OpaqueDepthCopy; // F16 ticket 27b
 
 // ---------------------------------------------------------------------------
 // TransparencyPasses -- the Transparency pass core of the F16 transparency module (ticket 09a).
@@ -155,6 +156,12 @@ public:
     /// serving rule, directive R20), litReadyFor() its two pipelines final (the BLEND gate's term), the "Transparency" pass reads it at
     /// the Fragment stage and both draws bind it at TF_TEX_PYRAMID.
     void setPyramidSource(const OpaquePyramid* pyramid) { pyramid_ = pyramid; }
+    /// F16 ticket 27b: the opaque depth copy (ticket 23b) the volume fragments of a raster-transport pair read for the foreground test (not
+    /// owned; set once by the glass lane, initF16Glass).  While its RasterVolume consumer bit is set, litReady() requires the copy in this
+    /// frame (the serving rule, directive R20); while it is present with the pyramid the "Transparency" pass reads it at the Fragment stage
+    /// (once, shared with the particle draw's read of ticket 35b) and both surface draws bind it at TF_TEX_OPAQUE_DEPTH (14a's dummy colour
+    /// otherwise).
+    void setDepthCopySource(const OpaqueDepthCopy* copy) { depthCopy_ = copy; }
     /// F16 ticket 17: the atmosphere module whose froxel fog the lit fragments read (not owned; set once after construction, run-
     /// constant): non-null exactly when --fog on.  The parameter word then carries TRANSPARENCY_PARAM_FOG (TransparencyFrameParams::fog),
     /// both draws bind TF_FOG_PARAMS, TF_FOG_INTEGRATED and TF_FOG_CELLS to this frame's parameters and froxel buffers and the
@@ -240,6 +247,15 @@ private:
     void declareRasterTransportRead(TransparencyDrawRefs& reads);
     /// From encodeRaster, before the surface draws: TF_TEX_PYRAMID of both argument tables.
     void bindRasterTransport(rg::PassContext& ctx) const;
+    // F16 ticket 27b (transparency_passes_raster.cpp): the opaque depth copy of the volume fragments' foreground test.
+    /// A routed volume instance asks for the copy this frame (its RasterVolume consumer bit is set).
+    [[nodiscard]] bool rasterVolumeRequested() const;
+    /// The drawn pair can be served: its list bits or the frame need no copy, or the copy is in this frame.
+    [[nodiscard]] bool rasterVolumeServable() const;
+    /// From addToGraph, after declareRasterTransportRead: while the copy and the pyramid are present, the copy of this graph.
+    void declareDepthCopyRead(TransparencyDrawRefs& reads);
+    /// From encodeRaster, before bindRasterTransport: TF_TEX_OPAQUE_DEPTH of both surface draws' argument tables.
+    void bindDepthCopy(rg::PassContext& ctx) const;
     // F16 ticket 17 (transparency_passes_fog.cpp): the froxel fog of the lit fragments and the composite's fog-opaque-depth control.
     /// From addToGraph: while present with a fog source, this graph's froxel buffers (and, under the control, the scene `depth`).
     void declareFogReads(TransparencyDrawRefs& reads, rg::TextureRef depth);
@@ -321,6 +337,8 @@ private:
     MTL::GPUAddress                    fogParams_ = 0;            // F16 ticket 17: TF_FOG_PARAMS of this frame (fog off: the stand-in)
     MTL::GPUAddress                    fogIntegrated_ = 0;        // F16 ticket 17: TF_FOG_INTEGRATED (the frame slot's buffer; or the stand-in)
     MTL::GPUAddress                    fogCells_ = 0;             // F16 ticket 17: TF_FOG_CELLS (the frame slot's buffer; or the stand-in)
+    const OpaqueDepthCopy*             depthCopy_ = nullptr;      // F16 ticket 27b: the foreground test's depth copy (not owned)
+    rg::TextureRef                     depthCopyRef_;             // F16 ticket 27b: the copy this graph's surface draws bind
 };
 
 } // namespace phosphor

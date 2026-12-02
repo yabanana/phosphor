@@ -97,6 +97,7 @@ bool TransparencyPasses::litReady() const {
     // F16 ticket 12 (--debug-oit-burst): the burst pipeline replaces the lit mesh pipeline of the transparent stream; final-only too.
     if (burst_ && !(pipelines_.isFinal(burstMesh_) && pipelines_.render(burstMesh_) != nullptr)) return false;
     if (!rasterTransportServable()) return false; // F16 ticket 26 (directive R20): a raster-transport pair is drawn only with this frame's pyramid
+    if (!rasterVolumeServable()) return false; // F16 ticket 27b (directive R20): a routed volume pair draws only with this frame's depth copy
     return pipelines_.isFinal(pair->mesh) && pipelines_.render(pair->mesh) != nullptr && pipelines_.isFinal(pair->indexed) &&
            pipelines_.render(pair->indexed) != nullptr;
 }

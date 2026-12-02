@@ -43,14 +43,36 @@ static __attribute__((unused)) float2 rasterTransportExitUv(float3 P, float3 N, 
     return float2(uv.u, uv.v);
 }
 
-// F16 ticket 27: bgR of a volume fragment with a thickness -- one trilinear sample of the pyramid at the exit point's uv, clamped to the
-// region, at the roughness level of detail.  Declared interim state until ticket 27b: no depth is consulted (foreground test) and there
-// is no edge fade (off-screen fallback); an exit point at or behind the camera plane (clipW <= 1e-6) samples the fragment's own pixel
-// centre (R8).
-static __attribute__((unused)) float3 rasterTransportVolume(texture2d<float> pyramid, float3 worldPos, float3 normal, float ior, float thickness,
-                                                           float lod, RasterTransportView view, uint2 pixel, uint width, uint height) {
+// F16 ticket 27b: the radiance inputs of the off-screen fallback (decision 07 item 5) -- GPUTransparencyParams::environment and the
+// TRANSPARENCY_PARAM_PHYSICAL_GI bit, the two values every lit body hands shadeSurface -- by value, as RasterTransportView.
+struct RasterTransportFallback {
+    float3 environment;
+    bool   physicalGI;
+};
+
+static __attribute__((unused)) RasterTransportFallback rasterTransportFallback(constant GPUTransparencyParams& p) {
+    return RasterTransportFallback{float3(p.environment[0], p.environment[1], p.environment[2]),
+                                   (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u};
+}
+
+// F16 ticket 27b (decision 07 items 4 and 5, ticket 25 steps 5 and 7): bgR of a volume fragment with a thickness.  On screen, the
+// opaque depth copy at the exit point's texel makes the foreground test: an opaque surface in front of the fragment (relative margin
+// 1e-3 of its view depth) gives the unrefracted sample, the fragment's own pixel exactly as a thin-walled fragment (rasterTransportThin),
+// weight 1.  Otherwise w = rasterTransportEdgeWeight blends the clamped pyramid sample with `fallback`, the declared environment along
+// the refracted direction (transparencyFallbackRadiance): w = 0 off screen and at or behind the camera plane (`fallback` exactly: no
+// texel read, no sample), w = 1 deeper than the 0.05 band (the sample exactly), a linear blend inside the band.
+static __attribute__((unused)) float3 rasterTransportVolume(texture2d<float> pyramid, texture2d<float> opaqueDepth, float3 worldPos,
+                                                           float3 normal, float ior, float thickness, float lod, RasterTransportView view,
+                                                           uint2 pixel, uint width, uint height, float fragmentDepth, float3 fallback) {
     float clipW = 0.0f;
     const float2 uv = rasterTransportExitUv(worldPos, normal, normalize(view.eye - worldPos), ior, thickness, view.viewProjection, clipW);
-    const float2 own = (float2(pixel) + 0.5f) / float2(float(width), float(height));
-    return pyramid.sample(kRasterTransportSampler, clipW > 1e-6f ? clamp(uv, 0.0f, 1.0f) : own, level(lod)).rgb;
+    if (rasterTransportOnScreen(uv.x, uv.y, clipW)) {
+        const RasterTransportTexel texel = rasterTransportTexel(uv.x, uv.y, width, height);
+        if (rasterTransportInFront(opaqueDepth.read(uint2(texel.x, texel.y), 0u).x, fragmentDepth))
+            return rasterTransportThin(pyramid, pixel, lod, width, height);
+    }
+    const float w = rasterTransportEdgeWeight(uv.x, uv.y, clipW);
+    if (w <= 0.0f) return fallback;
+    const float3 sampled = pyramid.sample(kRasterTransportSampler, clamp(uv, 0.0f, 1.0f), level(lod)).rgb;
+    return w >= 1.0f ? sampled : w * sampled + (1.0f - w) * fallback;
 }
