@@ -32,6 +32,38 @@ hitch-only benefit. (b) keeps every existing archive entry byte-identical. Image
 the flexible fallback is the F3 path. The cost is a first-use compile of the transparency pipelines in scenes that have blended materials.
 The battery measures that cost (row 6 hitch check) and reports it, and no hitch gate is silently waived.
 
+### D3 REVISED (same day, after the CPU feasibility probe): option (a)
+**Probe.** Slot B, branch `f16/w10r5-probe`; evidence in the session scratchpad `w10r5-probe/`. Link order O1: the four material modules,
+then
+- `transparency_draw`, `transparency_lit`, `transparency_lit_vc`, `transparency_lit_csm`, `transparency_lit_rt`,
+- `meshlet_transparent`, `meshlet_transparent_order`, `transparency_burst`, `forward_overflow_skip`,
+
+then the rest alphabetically.
+
+**Results.**
+- All 33 F16 probe descriptors translate with `metal-tt`. Under the base order 25 fail with "cannot find private metadata". They
+  cover the indexed and lit transparency pipelines, the 08 candidate kernels and the 11 order kernels.
+- The committed archive (2663 pipelines) translates completely under O1.
+- Compared section by section over the 3186 Mach-O objects, `__TEXT,__text` and the GPU metadata sections are byte-identical.
+  The objects' archive lookup keys change for 1073 of them, because the linker renames static-init globals. The keys stay consistent
+  because the metallib and the archive come from the same build.
+
+So the reorder changes no compiled code. It removes the reason for option (b), which was F16 pipelines missing the archive, counted by
+F15 tools, and skipped transparent draws while final-only pipelines compile.
+
+**Decision: option (a), link order O1** (`cmake/App.cmake`; `tools/archive_check.sh` d-stale mirrors it). The constant-28 pipelines join
+the targeted harvest prep, like the constant-29 ones.
+
+**Residual risks, checked on the device.**
+- Battery rows 5 / 6: `archive_check` with the new keys and the d-stale case, `hitch_check`, `variant_check`.
+- The 56 B imageblock admission.
+- The probe's bisection found that the defect starts past a private-metadata offset (about 186 functions). Under O1 the last
+  static-init function sits about 34 functions below it. A future module linked before `denoise` could break existing entries: a
+  build-time failure (metal-tt), recorded as a handoff risk.
+
+The probe agent's denied characterization command (a scratch bisection script containing `rm -f` of its own temporary file) was not
+re-run by anyone.
+
 ## D4 — G1 (43's four owner baselines)
 Decision: APPROVE the freeze of the four corpus baselines (ClearCoatTest, DiffuseTransmissionTest, IridescenceDielectricSpheres,
 IridescenceMetallicSpheres) under two conditions:
