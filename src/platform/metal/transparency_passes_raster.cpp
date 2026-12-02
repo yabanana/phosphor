@@ -62,6 +62,7 @@ void TransparencyPasses::bindDepthCopy(rg::PassContext& ctx) const {
         throw std::logic_error("Transparent draw bound without its opaque depth texture or argument tables (F16 ticket 27b)");
     rasterTable_->setTexture(texture->gpuResourceID(), TF_TEX_OPAQUE_DEPTH);
     indexedTable_->setTexture(texture->gpuResourceID(), TF_TEX_OPAQUE_DEPTH);
+    surfaceDepthTexture_ = texture; // F16 ticket 27c: the particle draw rebinds it in a frame whose routed volume fragments read it
 }
 
 } // namespace phosphor

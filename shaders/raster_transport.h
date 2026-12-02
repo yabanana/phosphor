@@ -60,7 +60,7 @@ static __attribute__((unused)) RasterTransportFallback rasterTransportFallback(c
 // 1e-3 of its view depth) gives the unrefracted sample, the fragment's own pixel exactly as a thin-walled fragment (rasterTransportThin),
 // weight 1.  Otherwise w = rasterTransportEdgeWeight blends the clamped pyramid sample with `fallback`, the declared environment along
 // the refracted direction (transparencyFallbackRadiance): w = 0 off screen and at or behind the camera plane (`fallback` exactly: no
-// texel read, no sample), w = 1 deeper than the 0.05 band (the sample exactly), a linear blend inside the band.
+// texel read, no sample; F16 ticket 27c: a NaN w too, NaN-safe form), w = 1 deeper than the 0.05 band (the sample exactly), a linear blend inside the band.
 static __attribute__((unused)) float3 rasterTransportVolume(texture2d<float> pyramid, texture2d<float> opaqueDepth, float3 worldPos,
                                                            float3 normal, float ior, float thickness, float lod, RasterTransportView view,
                                                            uint2 pixel, uint width, uint height, float fragmentDepth, float3 fallback) {
@@ -72,7 +72,7 @@ static __attribute__((unused)) float3 rasterTransportVolume(texture2d<float> pyr
             return rasterTransportThin(pyramid, pixel, lod, width, height);
     }
     const float w = rasterTransportEdgeWeight(uv.x, uv.y, clipW);
-    if (w <= 0.0f) return fallback;
+    if (!(w > 0.0f)) return fallback;
     const float3 sampled = pyramid.sample(kRasterTransportSampler, clamp(uv, 0.0f, 1.0f), level(lod)).rgb;
     return w >= 1.0f ? sampled : w * sampled + (1.0f - w) * fallback;
 }
