@@ -1196,7 +1196,10 @@ class Rows6And23(TmpCase):
             "--scene", "procedural", "--bench", "2", "--material-scenario", "particles-image-sparse/late=1", "--render-path", "visibility",
             "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off",
             "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--fixed-timestep", "--no-gpu-timing",
-            "--transparency", "on", "--particle-capacity", "4096", "--particle-sort", "on"])
+            "--transparency", "on", "--particle-capacity", "4096", "--particle-sort", "on", "--warmup", "30"])
+        # Battery triage 2026-12-02: the rig's emitters appear at frame 60, so the last --warmup (the app keeps it) is below 60.
+        argv = self.argv_of("6.7")
+        self.assertLess(int(argv[len(argv) - 1 - argv[::-1].index("--warmup") + 1]), 60)
 
     def test_row_23_2_picks_one_key_per_scene_with_a_non_zero_report(self):
         reg = synth_registry({"k1": spec(None, kind="oit-blend", scene="s1"), "k2": spec(None, kind="oit-blend", scene="s1"),

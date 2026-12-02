@@ -3425,7 +3425,12 @@ def row_6(battery):
                                                                    "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off",
                                                                    "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution",
                                                                    "1280x720", "--fixed-timestep", "--no-gpu-timing", "--transparency", "on",
-                                                                   "--particle-capacity", "4096", "--particle-sort", "on"], expect_regex=r"hitches 0")]
+                                                                   "--particle-capacity", "4096", "--particle-sort", "on",
+                                                                   # battery triage 2026-12-02: the late emitters appear at frame 60
+                                                                   # (ParticleValidation::ImageLateFrame) and the switch is recorded only
+                                                                   # while measuring; the script's --warmup 120 hid it (the app keeps the
+                                                                   # last --warmup)
+                                                                   "--warmup", "30"], expect_regex=r"hitches 0")]
 
 
 @row_builder(7)
