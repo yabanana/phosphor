@@ -66,8 +66,8 @@ if [[ $rt_only -eq 1 ]]; then
         rm -rf "$rt_temp"
     }
     trap cleanup_rt EXIT
-    cp "$repo_dir"/shaders/*.metal "$rt_temp/"
-    cp "$repo_dir"/shaders/*.h "$rt_temp/"
+    # The whole shader tree: material_shading.h includes materials/*.h (F15.2) and the forward modules include *.inc.
+    cp -R "$repo_dir/shaders/." "$rt_temp/"
     cp "$repo_dir/shaders/rt_intersections.metal" "$rt_out/original-rt_intersections.metal"
 
     # Positive: ordinary reload, three frame slots, real MASK materials. A
@@ -209,8 +209,8 @@ fi
 # --- 3. real watcher --------------------------------------------------------------
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-cp "$repo_dir"/shaders/*.metal "$dir/"
-cp "$repo_dir"/shaders/*.h "$dir/"
+# The whole shader tree: material_shading.h includes materials/*.h (F15.2) and the forward modules include *.inc.
+cp -R "$repo_dir/shaders/." "$dir/"
 log="$out_dir/watcher.log"
 # 1500 frames with vsync: >= 12 s even on a 120 Hz display.
 MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog \
