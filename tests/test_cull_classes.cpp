@@ -9,6 +9,7 @@
 #include "core/launch_options.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
+#include "renderer/meshlet_cull_math.h"
 #include "renderer/scene_extract.h"
 #include "renderer/scene_store.h"
 #include "renderer/transparent_candidates.h"
@@ -203,6 +204,21 @@ const GPUMaterial& materialOf(const Rig& r, EntityID e) { return r.world->store.
 std::vector<u32> flagsOf(const Rig& r, u32 mask, bool material) {
     std::vector<u32> out;
     for (const EntityID e : r.bench->cullPrimitives()) out.push_back(((material ? materialOf(r, e).flags : instanceOf(r, e).flags) & mask) != 0u ? 1u : 0u);
+    return out;
+}
+
+// The materials of the live slots (the bucket ranges) that hold none of cullPrimitives(): the floor and the wall of a cull rig, in slot
+// order (merge review of 19, finding 3).
+std::vector<u32> sceneryMaterials(const Rig& r) {
+    std::vector<u32> out;
+    const SceneStore& store = r.world->store;
+    for (const SceneBucket& b : store.buckets()) {
+        for (u32 slot = b.firstSlot; slot < b.firstSlot + b.used; ++slot) {
+            bool primitive = false;
+            for (const EntityID e : r.bench->cullPrimitives()) primitive = primitive || store.slotOf(e) == slot;
+            if (!primitive) out.push_back(store.instances()[slot].materialIndex);
+        }
+    }
     return out;
 }
 
@@ -475,32 +491,70 @@ TEST_CASE("F16 19 C2: cull-classes builds the floor, the wall, Q1..Q6, the cube,
     u32 blendedMaterials = 0;
     for (const GPUMaterial& m : bg.world->store.materials()) blendedMaterials += (m.flags & MATERIAL_FLAG_BLEND) != 0u ? 1u : 0u;
     CHECK(blendedMaterials == 0u);
+    // The floor and the wall (merge review of 19, finding 3): unlit, opaque and double-sided, in the rig and in /bg=1 (the two captures
+    // resolve the opaque scene with the same module).
+    for (const Rig* which : {&r, &bg}) {
+        const std::vector<u32> scenery = sceneryMaterials(*which);
+        REQUIRE(scenery.size() == 2);
+        std::vector<std::string> names;
+        names.reserve(scenery.size());
+        for (const u32 index : scenery) {
+            const u32 flags = which->world->store.materials()[index].flags;
+            names.push_back(which->world->scene.materialNames()[index]);
+            CHECK((flags & MATERIAL_FLAG_UNLIT) != 0u);
+            CHECK((flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u);
+            CHECK((flags & MATERIAL_FLAG_BLEND) == 0u);
+        }
+        std::sort(names.begin(), names.end());
+        CHECK(names == std::vector<std::string>{"cull-floor", "cull-wall"});
+    }
     // The camera.
     const CameraSetup camera = r.bench->getDefaultCamera();
     CHECK(camera.position == glm::vec3(0.0f, 1.8f, 7.0f));
     CHECK(camera.target == glm::vec3(0.0f, 1.8f, 0.0f));
 }
 
-TEST_CASE("F16 19 C3: the facing rule on cull-classes keeps Q1, Q3, Q5, Q6, Q7, Q8; the cull-mirrored control swaps Q3 for Q4") {
+TEST_CASE("F16 19 C3: the facing rule on cull-classes keeps Q1, Q3, Q5, Q6, Q7, Q8; cull-mirrored drops Q3, Q4 appears only on the indexed path") {
     const Rig r = rig("cull-classes");
     const Pinhole camera{{0.0, 1.8, 7.0}};
+    const std::array<float, 3> eye = {0.0f, 1.8f, 7.0f}; // GPUMeshletCullParams::cameraPosition: the rig camera (C2)
     // Q1..Q6, Q7, Q8 (the cube's faces are both kept: double-sided).
     const std::array<u32, 8> quads = {0, 1, 2, 3, 4, 5, 7, 8};
     std::vector<u32> kept, keptControl, facing;
+    std::vector<u32> coneCulled, keptMeshlet, keptMeshletControl; // the meshlet path (merge review of 19, finding 1)
     for (const u32 k : quads) {
         const EntityID e      = r.bench->cullPrimitives()[k];
         const glm::dmat4 m    = modelOf(instanceOf(r, e));
         const bool front      = frontFacing(camera, m);
         const bool mirrored   = (instanceOf(r, e).flags & INSTANCE_FLAG_MIRRORED) != 0u;
         const bool twoSided   = (materialOf(r, e).flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u;
+        // The meshlet path's object stage (shaders/transparency_draw.metal:100-103; MESHLET_CULL_CONE for every --meshlet-cull but off,
+        // src/platform/metal/mesh_renderer.cpp:333) cone-tests every candidate whose class is not None before any fragment runs: the real
+        // meshletConeCulled on the instance matrix and the cooked bounds of the unit quad's one meshlet.
+        const GPUMeshInfo& mesh = r.world->scene.meshInfos()[instanceOf(r, e).meshIndex];
+        REQUIRE(mesh.meshletCount == 1u);
+        const std::optional<CullClass> cls = classOfSlot(r.world->store, r.world->store.slotOf(e));
+        REQUIRE(cls.has_value());
+        const bool cone = cls.value_or(CullClass::None) != CullClass::None &&
+                          meshletConeCulled(instanceOf(r, e).modelMatrix, r.world->scene.meshletBounds()[mesh.meshletOffset], eye.data());
         kept.push_back((twoSided || (front != mirrored)) ? 1u : 0u);          // the fragments' rule (front = frontFacing != mirrored)
         keptControl.push_back((twoSided || front) ? 1u : 0u);                  // --debug-transparency-corrupt cull-mirrored (front = frontFacing)
         facing.push_back((twoSided || authoredFacesCamera(camera, m)) ? 1u : 0u); // the reference's rule (authored normal)
+        coneCulled.push_back(cone ? 1u : 0u);
+        keptMeshlet.push_back((!cone && (twoSided || (front != mirrored))) ? 1u : 0u);  // the fragments' rule after the cone
+        keptMeshletControl.push_back((!cone && (twoSided || front)) ? 1u : 0u);         // the control after the cone
     }
     CHECK(kept == std::vector<u32>{1, 0, 1, 0, 1, 1, 1, 1});
     CHECK(keptControl == std::vector<u32>{1, 0, 0, 1, 1, 1, 1, 1});
     CHECK(facing == kept);
     CHECK(keptControl != kept);
+    // Merge review of 19, finding 1: on the default meshlet path the cone culls Q2 and Q4 (single-sided, authored away from the camera)
+    // before the fragment, so the control only removes Q3 there and Q4 appears only on the indexed overflow path; without the control the
+    // meshlet path keeps exactly the fragments' quads.
+    CHECK(coneCulled == std::vector<u32>{0, 1, 0, 1, 0, 0, 0, 0});
+    CHECK(keptMeshlet == kept);
+    CHECK(keptMeshletControl == std::vector<u32>{1, 0, 0, 0, 1, 1, 1, 1});
+    CHECK(keptMeshletControl != keptControl);
 }
 
 TEST_CASE("F16 19 C4: the Q7 / Q8 overlap is about 32 x 59 px and no other pair of primitives overlaps (at most 2 fragments per pixel)") {
@@ -585,6 +639,21 @@ TEST_CASE("F16 19 C6: cull-lit builds the floor, the wall, L1..L3, the sun and t
             CHECK(m.metallic == 0.0f);
             CHECK(m.normalTex == INVALID_TEXTURE_INDEX);
         }
+        // The floor and the wall (merge review of 19, finding 3): lit, single-sided, opaque, roughness 1.
+        const std::vector<u32> scenery = sceneryMaterials(r);
+        REQUIRE(scenery.size() == 2);
+        std::vector<std::string> names;
+        names.reserve(scenery.size());
+        for (const u32 index : scenery) {
+            const GPUMaterial& g = r.world->store.materials()[index];
+            names.push_back(r.world->scene.materialNames()[index]);
+            CHECK((g.flags & MATERIAL_FLAG_UNLIT) == 0u);
+            CHECK((g.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u);
+            CHECK((g.flags & MATERIAL_FLAG_BLEND) == 0u);
+            CHECK(g.roughness == 1.0f);
+        }
+        std::sort(names.begin(), names.end());
+        CHECK(names == std::vector<std::string>{"cull-floor", "cull-wall"});
         CHECK(r.world->textures.uploads.size() == 4u); // createDefaultTextures: white, normal, black, metal-roughness
         std::vector<GPULight> lights;
         extractLights(r.world->ecs, lights);
@@ -686,11 +755,23 @@ TEST_CASE("F16 19 C8: cull-mirrored in every transparent fragment; the Transpare
     const std::string baseRaw = "const bool front = frontFacing != (in.mirrored != 0u);";
     const std::vector<std::string> shaders = shaderTexts();
     REQUIRE(shaders.size() > 40);
+    // The scan's predicate: at least one shader text holds the base line (merge review of 19, finding 2: its canary below goes through it).
+    auto anyBase = [&baseRaw](const std::vector<std::string>& texts) {
+        return std::any_of(texts.begin(), texts.end(), [&baseRaw](const std::string& text) { return countOf(text, baseRaw) != 0; });
+    };
     for (const std::string& text : shaders) CHECK(countOf(text, baseRaw) == 0);
-    // Canary of that scan: the raw unlit module with the base line put back.
+    CHECK_FALSE(anyBase(shaders));
+    // Canary of that scan: shaderTexts() with the unlit module's entry replaced by its text with the base line put back.
     const std::string rawDraw = repoText("shaders/transparency_draw.metal");
-    CHECK(countOf(damage(rawDraw, "const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);", baseRaw),
-                  baseRaw) == 1);
+    std::vector<std::string> damaged = shaders;
+    size_t replaced = 0;
+    for (std::string& text : damaged) {
+        if (text != rawDraw) continue;
+        text = damage(rawDraw, "const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);", baseRaw);
+        ++replaced;
+    }
+    REQUIRE(replaced == 1);
+    CHECK(anyBase(damaged));
 
     const std::string passes = codeOf("src/platform/metal/transparency_passes.cpp");
     const std::string others = otherTransparencyHostFiles();
