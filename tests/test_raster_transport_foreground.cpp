@@ -840,3 +840,99 @@ TEST_CASE("F16 27b P5: the opaque depth copy's load prewarm") {
     CHECK_FALSE(laneOk(damage(lane, "depthCopy_->prewarm(true);", "depthCopy_->prewarm(false);")));
     CHECK_FALSE(moduleOk(damage(module, "if(loading)pipelines_.waitReady(pipeline_);", "")));
 }
+
+// ===== F16 ticket 27c (brief 27c): the particle draw's TF_TEX_OPAQUE_DEPTH in a routed-volume frame, the band blend's NaN guard =========
+
+namespace {
+
+constexpr const char* CACHE_27C = "surfaceDepthTexture_=texture;";
+constexpr const char* READS_27C = "constboolsurfaceReadsDepth=drawEncoded()&&transparencyNeedsDepthCopy(listBits_,rasterVolumeRequested());";
+constexpr const char* CHOICE_27C =
+    "MTL::Texture*constsoftDepth=particleDepth_!=nullptr?particleDepth_:(surfaceReadsDepth?surfaceDepthTexture_:particleDepthStandIn_);";
+constexpr const char* VOLUME_HEAD_27C =
+    "static__attribute__((unused))float3rasterTransportVolume(texture2d<float>pyramid,texture2d<float>opaqueDepth,float3worldPos,float3normal,floatior,floatthickness,floatlod,RasterTransportViewview,uint2pixel,uintwidth,uintheight,floatfragmentDepth,float3fallback){";
+constexpr const char* GUARD_27C =
+    "constfloatw=rasterTransportEdgeWeight(uv.x,uv.y,clipW);if(!(w>0.0f))returnfallback;constfloat3sampled=";
+
+// Every preprocessor line of a scanned file is an #include or #pragma once: codeOf drops directive lines, so an #if around a pinned
+// statement would hide it from the scans below.
+bool includesOnly27c(const std::string& raw) {
+    std::istringstream lines(raw);
+    std::string line;
+    while (std::getline(lines, line)) {
+        const size_t at = line.find_first_not_of(" \t");
+        if (at == std::string::npos || line[at] != '#') continue;
+        if (line.compare(at, 8, "#include") != 0 && line.compare(at, 12, "#pragma once") != 0) return false;
+    }
+    return true;
+}
+
+// bindDepthCopy caches the texture it bound (the only writer), the particle draw rebinds it while the surface draws' routed volume
+// fragments read slot 8 and keeps 35b's choice otherwise (the soft copy first, the stand-in last), encodeRaster binds before the particle
+// draw (the cache is this frame's), the member is declared once.
+bool particleDepth27cOk(const std::string& raster, const std::string& particles, const std::string& passes, const std::string& header) {
+    const std::string bind = bodyAfter(raster, "voidTransparencyPasses::bindDepthCopy(rg::PassContext&ctx)const{");
+    if (!inOrderOnce(bind, {"rasterTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);",
+                            "indexedTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);", CACHE_27C}))
+        return false;
+    if (countOf(raster, "surfaceDepthTexture_") != 1u) return false;
+    const std::string draw = bodyAfter(particles, "voidTransparencyPasses::encodeParticleDraw(MTL4::RenderCommandEncoder*enc)const{");
+    if (!inOrderOnce(draw, {"rasterTable_->setAddress(drawn->gpuAddress(),TF_PARTICLE_DRAWN);", READS_27C, CHOICE_27C,
+                            "rasterTable_->setTexture(softDepth->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);", "enc->drawMeshThreadgroups("}))
+        return false;
+    if (countOf(particles, "surfaceDepthTexture_") != 1u) return false;
+    const std::string encode = bodyAfter(passes, "voidTransparencyPasses::encodeRaster(rg::PassContext&ctx)const{");
+    if (!inOrderOnce(encode, {"if(drawEncoded())bindDepthCopy(ctx);", "if(particleDrawEncoded())encodeParticleDraw(enc);"})) return false;
+    return countOf(header, "mutableMTL::Texture*surfaceDepthTexture_=nullptr;") == 1u && countOf(header, "surfaceDepthTexture_") == 1u;
+}
+
+} // namespace
+
+TEST_CASE("F16 27c P1: the particle draw rebinds the surface draws' depth copy in a frame whose routed volume reads it") {
+    const std::string raster    = codeOf("src/platform/metal/transparency_passes_raster.cpp");
+    const std::string particles = codeOf("src/platform/metal/transparency_passes_particles.cpp");
+    const std::string passes    = codeOf("src/platform/metal/transparency_passes.cpp");
+    const std::string header    = codeOf("src/platform/metal/transparency_passes.h");
+    CHECK(particleDepth27cOk(raster, particles, passes, header));
+    const std::vector<std::string> files{"src/platform/metal/transparency_passes_raster.cpp", "src/platform/metal/transparency_passes_particles.cpp",
+                                         "src/platform/metal/transparency_passes.cpp", "src/platform/metal/transparency_passes.h"};
+    for (const std::string& file : files) {
+        CAPTURE(file);
+        CHECK(includesOnly27c(repoText(file.c_str())));
+    }
+
+    // Canaries (code under test): an #if line before the rule; 35b's choice back (the stand-in in a routed frame); the copy in every frame
+    // with a surface draw (identity of frames without a routed volume lost); the soft copy no longer first (fading frames changed); the
+    // cache removed; the particle draw encoded before the binding.
+    CHECK_FALSE(includesOnly27c(damage(repoText("src/platform/metal/transparency_passes_particles.cpp"), "    const bool surfaceReadsDepth = ",
+                                       "#if 0\n#endif\n    const bool surfaceReadsDepth = ")));
+    CHECK_FALSE(particleDepth27cOk(raster, damage(particles, CHOICE_27C, "MTL::Texture*constsoftDepth=particleDepth_!=nullptr?particleDepth_:particleDepthStandIn_;"),
+                                   passes, header));
+    CHECK_FALSE(particleDepth27cOk(raster, damage(particles, "drawEncoded()&&transparencyNeedsDepthCopy(listBits_,rasterVolumeRequested())", "drawEncoded()"),
+                                   passes, header));
+    CHECK_FALSE(particleDepth27cOk(raster,
+                                   damage(particles, "particleDepth_!=nullptr?particleDepth_:(surfaceReadsDepth?surfaceDepthTexture_:particleDepthStandIn_)",
+                                          "surfaceReadsDepth?surfaceDepthTexture_:(particleDepth_!=nullptr?particleDepth_:particleDepthStandIn_)"),
+                                   passes, header));
+    CHECK_FALSE(particleDepth27cOk(damage(raster, CACHE_27C, ""), particles, passes, header));
+    const std::string unbound = damage(passes, "if(drawEncoded())bindDepthCopy(ctx);", "");
+    CHECK_FALSE(particleDepth27cOk(raster, particles,
+                                   damage(unbound, "if(particleDrawEncoded())encodeParticleDraw(enc);",
+                                          "if(particleDrawEncoded())encodeParticleDraw(enc);if(drawEncoded())bindDepthCopy(ctx);"),
+                                   header));
+}
+
+TEST_CASE("F16 27c P2: the band blend of rasterTransportVolume returns the fallback for a NaN weight") {
+    const std::string raw  = repoText("shaders/raster_transport.h");
+    const std::string code = codeOf("shaders/raster_transport.h");
+    const auto        guardOk = [](const std::string& c) {
+        return countOf(bodyAfter(c, VOLUME_HEAD_27C), GUARD_27C) == 1u && countOf(c, "if(w<=0.0f)") == 0u;
+    };
+    CHECK(guardOk(code));
+    CHECK(includesOnly27c(raw));
+
+    // Canaries: 27b's comparison back (a NaN weight blends NaN); the guard removed; an #if line before the blend.
+    CHECK_FALSE(guardOk(damage(code, "if(!(w>0.0f))returnfallback;constfloat3sampled=", "if(w<=0.0f)returnfallback;constfloat3sampled=")));
+    CHECK_FALSE(guardOk(damage(code, "if(!(w>0.0f))returnfallback;constfloat3sampled=", "constfloat3sampled=")));
+    CHECK_FALSE(includesOnly27c(damage(raw, "    const float3 sampled = pyramid.sample(", "#if 0\n#endif\n    const float3 sampled = pyramid.sample(")));
+}
