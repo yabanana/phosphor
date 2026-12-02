@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -21,6 +22,15 @@ using namespace phosphor;
 namespace {
 
 constexpr float kDt = 1.0f / 60.0f;
+
+// F16 ticket 30 (brief 30b): decision 12's negative control of PAR-2, gravity-flipped.  tools/f16_check.py runs the ctest
+// f16_par2_ballistic (tests/f16/30b.cmake) with PHOSPHOR_F16_CONTROL=gravity-flipped for the control run of the key par2-ballistic,
+// and the ctest f16_par2_ballistic_control sets it too: the PAR-2 case then compares against the reference with +g (the ticket's
+// gravity-sign-flipped, 157 m away at 4 s against the 0.331 m bound), which must fail.  Without the variable nothing changes.
+bool par2GravityFlipped() {
+    const char* control = std::getenv("PHOSPHOR_F16_CONTROL");
+    return control != nullptr && std::strcmp(control, "gravity-flipped") == 0;
+}
 
 ParticleResim::Params stepParams(float dt) {
     ParticleResim::Params p;
@@ -169,7 +179,7 @@ TEST_CASE("F16.3 PAR-2: the CPU re-simulation of a ballistic emitter stays withi
     Rig rig(256);
     addEmitter(rig.ecs, ballisticSpec(), glm::vec3{0.0f});
     const double dt  = static_cast<double>(1.0f / 60.0f); // the float step value: exact in double
-    const double g   = -9.81;
+    const double g   = par2GravityFlipped() ? 9.81 : -9.81; // F16 ticket 30 (brief 30b): +g only under the runner's control
     const double gf  = static_cast<double>(-9.81f);       // the value the scheme integrates
     const double v0[3] = {2.0, 6.0, 0.0};
     const double gv[3] = {0.0, g, 0.0};
