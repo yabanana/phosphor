@@ -507,3 +507,52 @@ TEST_CASE("F16 29 P4: every lit body passes its material's dispersion right afte
     REQUIRE(found);
     CHECK_FALSE(holds(damaged));
 }
+
+// ===== F16 29b: one predicate for the packed record word and the support report (the 29 merge review's finding 2) ==================
+
+TEST_CASE("F16 29b D5: the support report lists the dispersion exactly when the record packs it (packedDispersion)") {
+    // The shared predicate (src/renderer/material_description.h): a finite positive value is kept, everything else is 0.
+    CHECK(packedDispersion(20.0f) == 20.0f);
+    CHECK(packedDispersion(1.0e38f) == 1.0e38f);
+    const std::vector<float> dropped{std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(), std::nanf(""),
+                                     -1.0f, 0.0f};
+    for (const float value : dropped) {
+        CAPTURE(value);
+        CHECK(packedDispersion(value) == 0.0f);
+    }
+
+    // The finding: +inf was reported (`dispersion > 0`) but packed 0.  Now it is neither reported nor packed.
+    MaterialSourceInfo info;
+    info.name                          = "flint";
+    const MaterialDescription infinite = glass(0.2f, std::numeric_limits<float>::infinity());
+    CHECK(encodingOf(buildSupportReport(infinite, info), "dispersion") == nullptr);
+    CHECK(packMaterialExtensions(infinite)[1].w[17] == 0u);
+
+    // The same through the glTF loader: 1e39 is past the float range, so the parsed value is +inf (validate() only warns).
+    const GltfMaterialParse p = parseOne(
+        R"({"name":"prism","extensions":{"KHR_materials_transmission":{"transmissionFactor":1},"KHR_materials_volume":{"thicknessFactor":0.2},"KHR_materials_dispersion":{"dispersion":1e39}}})");
+    REQUIRE(p.description.volume.has_value());
+    REQUIRE(std::isinf(p.description.volume.value_or(VolumeBlock{}).dispersion));
+    CHECK(encodingOf(buildSupportReport(p.description, p.info), "dispersion") == nullptr);
+    CHECK(packMaterialExtensions(p.description)[1].w[17] == 0u);
+
+    // Agreement on both sides of the predicate: listed <=> packed non-zero (20, 1 and 1e38 are listed and packed: the controls).
+    struct Row {
+        float value;
+        bool  listed;
+    };
+    const std::vector<Row> rows{{20.0f, true},
+                                {1.0f, true},
+                                {1.0e38f, true},
+                                {std::numeric_limits<float>::infinity(), false},
+                                {-std::numeric_limits<float>::infinity(), false},
+                                {std::nanf(""), false},
+                                {-1.0f, false},
+                                {0.0f, false}};
+    for (const Row& row : rows) {
+        CAPTURE(row.value);
+        const MaterialDescription d = glass(0.2f, row.value);
+        CHECK((encodingOf(buildSupportReport(d, info), "dispersion") != nullptr) == row.listed);
+        CHECK((packMaterialExtensions(d)[1].w[17] != 0u) == row.listed);
+    }
+}

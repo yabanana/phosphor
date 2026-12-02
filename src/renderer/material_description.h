@@ -16,6 +16,7 @@
 #include "renderer/gpu_types.h"
 
 #include <array>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -299,6 +300,10 @@ static_assert(MATERIAL_FEATURE_SPECULAR_IOR == (1u << static_cast<u32>(MaterialF
 [[nodiscard]] bool featureActive(const MaterialDescription& desc, MaterialFeature f);
 /// F16 ticket 28: the description has a volume block whose thickness source is the scene depth (a liquid).
 [[nodiscard]] bool sceneDepthThickness(const MaterialDescription& desc);
+/// F16 ticket 29 (brief 29b, the 29 merge review's finding 2): the dispersion the GPU record packs (word 17 of record 1): `dispersion`
+/// when it is finite and positive, else 0 (a glTF number past the float range, a description that failed validate()).  The support
+/// report lists the dispersion encoding exactly when it is positive, so the report and the packed word agree.
+[[nodiscard]] inline float packedDispersion(float dispersion) { return std::isfinite(dispersion) && dispersion > 0.0f ? dispersion : 0.0f; }
 
 /// One bit per active feature (see MaterialFeature).  Core-only materials
 /// give 0.
