@@ -161,7 +161,7 @@ class Registry(Env):
         for name in SUPPORT_OF_19:
             self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
             self.assertEqual(keys[name]["owner"], "19", name)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19c"), "pending")
+        self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19c"), "retired")  # retired by tools/f16_keys/19c.py (brief 19c)
         self.assertEqual(keys["pending:OVF-1:19c"]["owner"], "19c")
         self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19"), "retired")
         # 04's row cull-lit/normal-tex=1 (R3: scene None, no needs, owner 19, re-kinded in place) and its two untouched placeholders.
@@ -181,8 +181,9 @@ class Registry(Env):
         self.assertTrue(table["OIT-5"]["active"])
         self.assertEqual(table["LIT-1"], {"keys": ["lit-grid", "vc-lit-blend", "cull-lit"], "active": True})
         self.assertEqual(set(table["OVF-1"]["keys"]), set(OVF1_OF_13B) | {"cull-classes@ovf", "vc-unlit-blend/alpha=0.5@ovf",
-                                                                          "lit-grid-half@ovf", "lit-shadow-half@rt@ovf", "pending:OVF-1:19c"})
-        self.assertFalse(table["OVF-1"]["active"])
+                                                                          "lit-grid-half@ovf", "lit-shadow-half@rt@ovf", "lit-shadow-half@csm@ovf",
+                                                                          "gi-room-half@gi@ovf", "fog-pane@fog@ovf"})  # brief 19c
+        self.assertTrue(table["OVF-1"]["active"])
         self.assertEqual(set(table["LIT-2"]["keys"]), {"lit-shadow@rt", "lit-shadow@csm"})
         for kind in ("cull-blend", "cull-lit-pair", "cull-lit-stats", "cull-toggle", "ovf-lit", "vc-asset"):
             self.assertIn(kind, self.registry.kinds)

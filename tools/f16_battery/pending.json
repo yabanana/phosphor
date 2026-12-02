@@ -50,6 +50,11 @@
       "id": "P9",
       "trigger": {"merged": "35b1"},
       "what": "35b's final battery through 35b1's keys (the ticket's command block, PAR-6 / PAR-7, the particle clip, the validation run on particles-soft / particles-fog): 35b1.json carries them and lists P9 in resolves"
+    },
+    {
+      "id": "P11",
+      "trigger": {"merged": "19c"},
+      "what": "19c's OVF-1 reruns (decision D6; the registry placeholder pending:OVF-1:19c, tools/f16_keys/19.py:132): 19c.json carries them and lists P11; its three @ovf keys join rows.json automatic.\"18\" and a new row-18 invocation 18.4 (19c R8), never 18.2, in the same commit"
     }
   ]
 }

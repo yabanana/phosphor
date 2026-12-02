@@ -28,6 +28,13 @@
         "dec-overflow-normal/rig=decal-normal-sphere", "dec-overflow/rig=decal-attached", "dec-overflow/rig=decal-order"
       ],
       "why": "the nine derived rig keys the merged procedures name (46a's DEFAULT_DERIVED_RIG_KEYS, tools/f16_check.py derive_rig_key): they exist only by name and are no part of rest; plain, disjoint from 18.1"
+    },
+    {
+      "id": "18.4",
+      "variant": "overflow",
+      "timeout": 900,
+      "only": ["lit-shadow-half@csm@ovf", "gi-room-half@gi@ovf", "fog-pane@fog@ovf"],
+      "why": "brief 19c R8: the lit OVF-1 reruns of ticket 19 R5 (kind ovf-lit, tools/f16_keys/19.py:460-463) in their own --variant overflow invocation into the same {CHECK} (they read 18.1's meshlet captures), so an invalid forced capture (CaptureFailed, tools/f16_check.py:539-541) voids only these three verdicts; --timeout 900 per capture for the 256-frame forced gi-room captures"
     }
   ],
   "row19": [
@@ -71,7 +78,10 @@
       "ras-thin-rough@overflow": "kind ras1-variant, an @overflow name is judged only in a --variant overflow run (tools/f16_keys/26.py:204-206); runs in 18.2",
       "ras-blended-pane@overflow": "kind ras1-variant, an @overflow name is judged only in a --variant overflow run (tools/f16_keys/26.py:204-206); runs in 18.2",
       "route-mixed@m1-roi": "kind m1-roi returns pass False outside --variant overflow (tools/f16_keys/26.py:382-384); runs in 18.2",
-      "ras-dispersion@overflow": "kind ras6-dispersion (briefs 29 / 29a1), an @overflow name is judged only in a --variant overflow run (tools/f16_keys/04.py:100, refusal tools/f16_keys/29.py:245-248); runs in 18.2 with its two plain keys"
+      "ras-dispersion@overflow": "kind ras6-dispersion (briefs 29 / 29a1), an @overflow name is judged only in a --variant overflow run (tools/f16_keys/04.py:100, refusal tools/f16_keys/29.py:245-248); runs in 18.2 with its two plain keys",
+      "lit-shadow-half@csm@ovf": "kind ovf-lit returns pass false outside --variant overflow (tools/f16_keys/19.py:460-463); runs in 18.4 (brief 19c R8)",
+      "gi-room-half@gi@ovf": "kind ovf-lit returns pass false outside --variant overflow (tools/f16_keys/19.py:460-463); runs in 18.4 (brief 19c R8)",
+      "fog-pane@fog@ovf": "kind ovf-lit returns pass false outside --variant overflow (tools/f16_keys/19.py:460-463); runs in 18.4 (brief 19c R8)"
     },
     "19": {
       "ras-thin-rough@overflow": "the variant-only key capture_rest's other filters accept (kind ras1-variant, tools/f16_keys/26.py:204-206); row 19.2 runs the variant keys by name",
