@@ -1,0 +1,13 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "17b",
+  "procedure_sha256": "0c79a0ba03e0063cbba4c7c95b9a8f93bbe309aecba94a1f34a24f7931ac3354",
+  "gates": {},
+  "steps": [
+    {"id": "17b.a", "anchor": "Binding ready check (`--canonical`) and the CPU gates below", "class": "merge-time", "why": "ready check at the merge, not a battery step (.scratch/f16/briefs/17b.md:614)"},
+    {"id": "17b.b", "anchor": "(1) `uv run --offline", "class": "row", "row": 18, "why": "the fog-pane, fog-pane@fog2 and fog-pane-400 keys of 17b run through the runner in 18.1 (.scratch/f16/briefs/17b.md:619)"},
+    {"id": "17b.c", "anchor": "(2) `--family apple9 --only fog-pane", "class": "row", "row": 19, "why": "the same keys under the forced Apple9 family in 19.1 (.scratch/f16/briefs/17b.md:621)"},
+    {"id": "17b.d", "anchor": "(3) `--only fog-pane-csm`", "class": "row", "row": 18, "why": "the CSM rerun key fog-pane-csm is a registry key of 18.1 (.scratch/f16/briefs/17b.md:622)"},
+    {"id": "17b.e", "anchor": "(4) brief 17's procedure (2)-(6)", "class": "row", "row": 18, "why": "brief 17's procedure (2)-(6) on the same build: the F14 cases are keys of 18.1 (.scratch/f16/briefs/17b.md:623)"}
+  ]
+}

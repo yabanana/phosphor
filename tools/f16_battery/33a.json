@@ -1,0 +1,10 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "33a",
+  "procedure_sha256": "ce189700f5b877efb34beb7699ba40ccbeeeccba78ad1019e669f84b048a6ddd",
+  "gates": {},
+  "steps": [
+    {"id": "33a.a", "anchor": "Record as residues: R1", "class": "none", "why": "residue records for the report, no device step (.scratch/f16/briefs/33a.md:769-777)"},
+    {"id": "33a.b", "anchor": "No device run belongs to this ticket alone", "class": "row", "row": 18, "why": "PAR-4 / PAR-4b run in the final battery after 33b: the keys particles-image-sparse, particles-image-dense, particles-budget@count run in 18.1 (.scratch/f16/briefs/33a.md:777-778)"}
+  ]
+}
