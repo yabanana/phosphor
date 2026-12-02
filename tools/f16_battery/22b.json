@@ -47,10 +47,10 @@
       "id": "22b.c3",
       "anchor": "the targeted archive update (owner decision of W10-R5, R14)",
       "class": "step",
-      "why": "row 9, 22b.md:613-614: the F13 / F14 subset of the absence pair; tools/f13_f14_check.py locks itself (no {LOCK})",
+      "why": "row 9, 22b.md:613-614: the F13 / F14 subset of the absence pair; tools/f13_f14_check.py locks itself (no {LOCK}); battery triage 2026-12-02 (attempt 2): without -I, as row 9.1's tools/f16_corpus_freeze.sh runs it: isolated mode drops the script's directory from sys.path and the tool imports tools/run_checked.py (ModuleNotFoundError at f13_f14_check.py:21)",
       "row": 9,
       "type": "command",
-      "argv": ["python3", "-I", "tools/f13_f14_check.py", "--run", "--binary", "{BIN}", "--only", "mirror-ssr", "--only", "probe-box-t0", "--only", "fog-homogeneous-oracle", "--only", "fog-slicing", "--only", "atmo-night", "--out", "{STEP}"],
+      "argv": ["python3", "tools/f13_f14_check.py", "--run", "--binary", "{BIN}", "--only", "mirror-ssr", "--only", "probe-box-t0", "--only", "fog-homogeneous-oracle", "--only", "fog-slicing", "--only", "atmo-night", "--out", "{STEP}"],
       "expect_exit": 0
     },
     {
