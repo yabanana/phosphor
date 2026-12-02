@@ -55,6 +55,11 @@
       "id": "P11",
       "trigger": {"merged": "19c"},
       "what": "19c's OVF-1 reruns (decision D6; the registry placeholder pending:OVF-1:19c, tools/f16_keys/19.py:132): 19c.json carries them and lists P11; its three @ovf keys join rows.json automatic.\"18\" and a new row-18 invocation 18.4 (19c R8), never 18.2, in the same commit"
+    },
+    {
+      "id": "P10",
+      "trigger": {"merged": "27b1"},
+      "what": "27b's procedure (5), the substance of P6: the ras-volume-toggle activation, deferral and load prewarm through 27b1's script keys ras-volume-toggle@activation / @deferral (tools/f16_keys/27b.py:74-75), run green by 18.1: 27b1.json lists P10 (brief 46a6; 46a5 R14)"
     }
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "29b",
+  "procedure_sha256": "3cf0f79df07529e5bf47e9caac61eaf294316dc0101fa9c8dbf8f892f6000fc7",
+  "gates": {},
+  "steps": [
+    {"id": "29b.a", "anchor": "CPU gates (weight 1): 29B-ONE-PREDICATE", "class": "merge-time", "why": "weight-1 CPU gates of the merge (29b.md:292-293)"},
+    {"id": "29b.b", "anchor": "No device gate: nothing changes on the GPU.", "class": "none", "why": "no device step (29b.md:293; 29b-report.md:40)"},
+    {"id": "29b.c", "anchor": "finding 1 stays a battery row (class (c) 0 ULP)", "class": "none", "why": "29.g5 (manual: class (c) 0 ULP with the CONTROL binary; 29b.md:294)"}
+  ]
+}

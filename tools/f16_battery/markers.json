@@ -95,6 +95,11 @@
       "commit": "1e03a4e1a0bd61e4805eb37a444efd1daa597c22",
       "source": "commit 1e03a4e1a0bd61e4805eb37a444efd1daa597c22",
       "why": "22c's control binary ('a 1e03a4e1 binary'), a plain commit and no branch; used by 22c.c and 22c.d (46a4 file)"
+    },
+    "at-27b1": {
+      "commit": "aec1051f04879ff3ba8f92313d44ebefc6c81c9d",
+      "source": "commit aec1051f04879ff3ba8f92313d44ebefc6c81c9d",
+      "why": "27c's procedure (3) and the 27b1 part of (5) (.scratch/f16/briefs/27c.md:528-531, :534-535): the plain build without 27c that holds 27b1's rigs, 27b1's branch tip (= 686e5d27^2, 9d3ca522 not an ancestor); pre-27c (c8844988) has none of them (brief 46a6 R5)"
     }
   }
 }
