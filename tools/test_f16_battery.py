@@ -291,6 +291,13 @@ class LockClasses(TmpCase):
         s = fb.Step(id="9.9", row=9, name="jq", argv=["zsh", "-c", "jq -e .pass x.json"], declared_lock="none")
         self.assertEqual(fb.validate_step(s), "none")
 
+    def test_zsh_c_scan_reads_phosphor_as_a_command_not_as_a_path(self):
+        ok = fb.Step(id="9.9", row=9, name="corpus", argv=["zsh", "-c", "for c in c0 c1; do python3 -I tools/f16_corpus.py --run --binary build/release/phosphor; done"],
+                     declared_lock="self")
+        self.assertEqual(fb.validate_step(ok), "self")
+        self.rejected(["zsh", "-c", "mkdir -p x; build/release/phosphor --scene procedural"], "declared lock self but the string names gpu_lock", declared="self")
+        self.rejected(["zsh", "-c", "env A=1 leaks --atExit -- x"], "declared lock none", declared="none")
+
     def test_gates_without_a_raw_flock_tool_are_accepted(self):
         s = fb.Step(id="9.9", row=9, name="gates", argv=["python3", "-I", "tools/f16_gates.py", "--ticket", "44c", "--only", "G"])
         self.assertEqual(fb.validate_step(s, read_brief=self.fake_read(["python3", "-I", "tools/f16_check.py", "--run"])), "self")
@@ -1108,6 +1115,26 @@ class AttemptsAndDisk(TmpCase):
         self.assertIn("planned 30.0 GiB", text)
         self.assertIn("free 5.0 GiB", text)
         self.assertEqual(runner.calls, [])
+
+    def test_step_with_a_free_space_bound_is_fatal_below_it(self):
+        runner = FakeRunner()
+        battery = self.battery(runner)
+        battery.disk_free = lambda path: 10 * GIB
+        self.assertEqual(battery.execute([step("1.1", "a", min_free_gib=50.0), step("1.2", "b")]), 1)
+        self.assertEqual(len(parse_steps(self.out)), 1)
+        self.assertIn(" FAIL ", parse_steps(self.out)[0])
+        self.assertEqual(runner.calls, [])
+        other = fb.Battery(fb.Context(self.dir / "o2", REPO, self.empty_manifest), runner=runner, query=FakeQuery(), clock=lambda: datetime(2026, 12, 2, 10, 0, 0))
+        other.disk_free = lambda path: 100 * GIB
+        self.assertEqual(other.execute([step("1.1", "a", min_free_gib=50.0)]), 0)
+
+    def test_rows_19_and_22_refuse_without_a_completeness_line(self):
+        p = self.dir / "phosphor"
+        p.write_bytes(b"one")
+        fb.write_binary_sha256(self.out, [p])
+        code, _, err = run_main(["run", str(self.out), "--repo", str(REPO), "--manifest", str(self.empty_manifest), "--row", "19"])
+        self.assertEqual(code, 2)
+        self.assertIn("completeness", err)
 
     def test_disk_check_passes_with_room(self):
         battery = self.battery()

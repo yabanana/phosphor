@@ -627,7 +627,10 @@ def _scan_shell_string(text, declared):
     self_names = [_base(t) for t in (*HEAVY_AWARE_TOOLS, *RAW_FLOCK_TOOLS, GATES_TOOL)]
     gpu_names = [_base(t) for t in GPU_LOCK_TOOLS]
     self_hits = [t for t in self_names if t in text]
-    gpu_hits = [t for t in gpu_names if t in text] + [w for w in GPU_LOCK_COMMANDS if re.search(rf"\b{w}\b", text)]
+    # `phosphor` / `leaks` count as a hit only in COMMAND position (start, after ; & | ( { do then exec, past NAME=value words): a path argument such
+    # as `--binary build/release/phosphor` of a self-locking tool is not a renderer run (the real gates of ticket 43 pass exactly that).
+    command_word = r"(?:^|[;&|({]|\bdo\b|\bthen\b|\bexec\b)\s*(?:env\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:\S*/)?"
+    gpu_hits = [t for t in gpu_names if t in text] + [w for w in GPU_LOCK_COMMANDS if re.search(command_word + rf"{w}(?:\s|$)", text)]
     if declared == "none" and (self_hits or gpu_hits):
         raise PlanError(f"zsh -c step declared lock none but the string names {self_hits + gpu_hits}")
     if declared == "self" and gpu_hits:
@@ -1437,6 +1440,14 @@ class Battery:
             self.current = None
             self.record(step, k, 0, "MANUAL", name)
             return "MANUAL"
+        if step.min_free_gib is not None:  # A3: a step with min_free_gib is preceded by the `disk` check (below the bound: FAIL, fatal)
+            free = self.disk_free(_nearest_existing(out)) / (1 << 30)
+            if free < step.min_free_gib:
+                log.write_text(f"disk: free {free:.1f} GiB below the {step.min_free_gib:.1f} GiB this step needs\n")
+                self.current = None
+                self.record(step, k, 1, "FAIL", f"{name} disk")
+                step.fatal = True
+                return "FAIL"
         try:
             if step.kind == "builtin":
                 verdict, code = self.run_builtin(step, k, folder, log)
@@ -1721,6 +1732,656 @@ def b_hash_debug(battery, step, k, folder):
     return True, line
 
 
+# --- rows 2-17, 20, 21, 23, 25, 26 (A6) --------------------------------------------------------------------------------------------------
+_VISUAL_PASS = r"^visual check: all benches pass$"
+_COPY_VISUAL = [("copytree", {"src": "{B}/visual-check", "dst": "{STEP}/visual-check"}, False)]
+_LOCKED = ["{LOCK}"]
+
+
+@row_builder(2)
+def row_2(battery):
+    return [command_step("2.1", "ctest", ["ctest", "--test-dir", "{B}", "--output-on-failure", "-j", "4"]),
+            builtin_step("2.2", "ctest registration", "registration")]
+
+
+@row_builder(3)
+def row_3(battery):
+    return [command_step("3.1", "Metal host syntax (macOS emulation)", ["zsh", "tools/syntax_check_macos.sh", "{B}"],
+                         expect_regex=r"^syntax check: [0-9]+ files, 1 failed \(1 known\), [0-9]+ warnings$")]  # tools/syntax_check_macos.sh:6-12
+
+
+@row_builder(4)
+def row_4(battery):
+    flags = ("", "--debug-async-compute", "--debug-graph-transients", "--debug-split-encoding")
+    return [command_step(f"4.{n}", f"visual_check {flag or 'default'}", [*_LOCKED, "env", "BENCH8_ARGS=--instances 100000", f"EXTRA_ARGS={flag}", "bash",
+                                                                      "tools/visual_check.sh", "{B}", "build/reference-f16-base"],
+                         expect_regex=_VISUAL_PASS, post=list(_COPY_VISUAL)) for n, flag in enumerate(flags, start=1)]
+
+
+@row_builder(5)
+def row_5(battery):
+    return [command_step("5.1", "variant_check indexed", [*_LOCKED, "bash", "tools/variant_check.sh", "{B}"], expect_regex=r"^variant check: all pass$"),
+            command_step("5.2", "variant_check mesh", [*_LOCKED, "env", "EXTRA_ARGS=--geometry-path mesh --meshlet-cull off", "bash", "tools/variant_check.sh", "{B}"],
+                         expect_regex=r"^variant check: all pass$")]
+
+
+def _xpc(sid, count, **kw):
+    return command_step(sid, f"XPC retry fixture N={count}", [*_LOCKED, "{BIN}", "--scene", "procedural", "--bench", "1", "--frames", "8", "--warmup", "0",
+                                                              "--fixed-timestep", "--no-ui", "--no-vsync", "--offscreen", "--pipeline-sync", "--no-pipeline-archive",
+                                                              "--debug-pipeline-xpc-fail", str(count)], **kw)
+
+
+@row_builder(6)
+def row_6(battery):
+    jit = f16_check.replace_options(f15_check.capture_command("{BIN}", "specular-grid-sun", pathlib.PurePosixPath("{STEP}")),
+                                    ["--rt", "on", "--reflections", "rt", "--no-pipeline-archive", "--harvest-pipelines", "{STEP}/harvest.mtl4-json"])
+    activation = ["bash", "tools/f16_activation_check.sh", "{B}", "600"]
+    return [command_step("6.1", "archive_check", [*_LOCKED, "bash", "tools/archive_check.sh", "{B}", "build/reference-f16-base"],
+                         expect_regex=r"^archive check: all scenarios pass$", owner="W10-R5"),
+            command_step("6.2", "hitch_check", [*_LOCKED, "bash", "tools/hitch_check.sh", "{B}"], expect_regex=r"^OK: no hitches"),
+            command_step("6.3", "runtime JIT of reflection_rt_lobe", [*_LOCKED, "env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *jit],
+                         expect_regex=[r"\| failures 0 \|", r"Pipeline descriptors written to"],
+                         post=[("file-contains", {"path": "{STEP}/harvest.mtl4-json", "text": "reflection_rt_lobe"}, False)]),
+            _xpc("6.4", 2, expect_regex=[r"\| failures 0 \|", r"\| compile retries 2$"]),
+            _xpc("6.5", 4, expect_exit=(1,), expect_regex=r"failed"),
+            command_step("6.6", "activation-toggle", [*_LOCKED, *activation, "--scene", "procedural", "--bench", "2", "--render-path", "visibility",
+                                                      "--geometry-path", "mesh", "--resolution", "1920x1080", "--fixed-timestep", "--lighting-seed", "1",
+                                                      "--material-scenario", "activation-toggle", "--material-toggle-every", "20"], expect_regex=r"hitches 0"),
+            command_step("6.7", "particle emitter activation rig", [*_LOCKED, *activation, "--scene", "procedural", "--bench", "2", "--material-scenario",
+                                                                   "particles-image-sparse/late=1", "--render-path", "visibility", "--geometry-path", "mesh",
+                                                                   "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off",
+                                                                   "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution",
+                                                                   "1280x720", "--fixed-timestep", "--no-gpu-timing", "--transparency", "on",
+                                                                   "--particle-capacity", "4096", "--particle-sort", "on"], expect_regex=r"hitches 0")]
+
+
+@row_builder(7)
+def row_7(battery):
+    return [command_step("7.1", "exactness", [*_LOCKED, "zsh", "tools/f16_exact.sh", "{B}", "{STEP}"]),
+            builtin_step("7.2", "exactness vs 01b", "compare-exact", args={"left": "{STEP of 7.1}", "right": "{ROOT}/build/f16-baseline/exact"})]
+
+
+@row_builder(8)
+def row_8(battery):
+    return [command_step("8.1", "f15_check", ["env", f"TERRAIN_MATERIALS_DIR={TERRAIN_MATERIALS_DIR}", "{M}", "tools/f15_check.py", "--run", "--expect", "green",
+                                              "--binary", "{BIN}", "--out", "{STEP}/f15-check", "--reference-cache", "build/f16-baseline/f15-check"],
+                         expect_exit=(1,), expect_regex=r"^RED \(exit 1\)$", timeout=TIMEOUT_8_1, disk_gib=DISK_F15_CHECK_GIB),  # tools/f15_check.py:2656
+            builtin_step("8.2", "f15 states vs 01b", "f15-states")]
+
+
+@row_builder(9)
+def row_9(battery):
+    return [command_step("9.1", "F13/F14 corpus", ["zsh", "tools/f16_corpus_freeze.sh", "{BIN}", "{STEP}/f13-f14"], timeout=TIMEOUT_9_1, disk_gib=DISK_CORPUS_GIB),
+            builtin_step("9.2", "F13/F14 states vs 01b", "f13-states")]
+
+
+@row_builder(10)
+def row_10(battery):
+    base = [*_LOCKED, "{BIN}", "--scene", "procedural", "--bench", "8", "--instances", "100000", "--frames", "32", "--warmup", "0", "--fixed-timestep", "--no-ui",
+            "--no-vsync", "--offscreen", "--pipeline-sync"]
+    meshlets = [*_LOCKED, "{BIN}", "--scene", "procedural", "--bench", "7", "--geometry-path", "mesh", "--culling-script", "--frames", "32", "--warmup", "0",
+                "--fixed-timestep", "--no-ui", "--no-vsync", "--offscreen", "--pipeline-sync"]
+    plan = [command_step("10.1", "GPU-scene self-check", [*base, "--debug-gpu-scene", "8"], expect_regex=r"^GPU-SCENE .*PASS", reject_regex=r"FAIL")]
+    for n, corrupt in enumerate(("delta", "plane", "command", "touch"), start=2):
+        plan.append(command_step(f"10.{n}", f"GPU-scene corruption {corrupt}", [*base, "--debug-gpu-scene", "8", "--debug-gpu-scene-corrupt", corrupt],
+                                 expect_exit=(1,), expect_regex=r"FAIL"))
+    plan.append(command_step("10.6", "meshlet self-check", [*meshlets, "--debug-meshlets", "8"], expect_regex=r"^MESHLETS .*PASS", reject_regex=r"FAIL"))
+    for n, corrupt in enumerate(("id", "depth", "count"), start=7):
+        plan.append(command_step(f"10.{n}", f"meshlet corruption {corrupt}", [*meshlets, "--debug-meshlets", "8", "--debug-meshlets-corrupt", corrupt],
+                                 expect_exit=(1,), expect_regex=r"\| FAIL \|"))
+    main = battery.main_checkout()
+    plan.append(command_step("10.10", "f6_check --quick", [*_LOCKED, "env", f"F6_REFERENCE_BASE={main}/build/reference-f6base",
+                                                          f"F6_REFERENCE_MESH={main}/build/reference-f6mesh", "zsh", "tools/f6_check.sh", "{DEBUG}", "{B}", "--quick"],
+                             expect_exit=(0, 1), expect_regex=r"^f6 check: ", post=[("f6-lines", {}, True)]))  # R13
+    return plan
+
+
+@row_builder(11)
+def row_11(battery):
+    return [command_step("11.1", "forced Apple9, six F15 scenarios", ["zsh", "tools/f16_apple9.sh", "{BIN}", "{STEP}"],
+                         post=[("apple9", {"baseline": "{ROOT}/build/f16-baseline/apple9-f15"}, False)]),
+            command_step("11.2", "forced Apple9 exactness", [*_LOCKED, "env", "EXTRA=--force-family apple9 --pipeline-sync", "zsh", "tools/f16_exact.sh", "{B}", "{STEP}"],
+                         post=[("compare-exact", {"left": "{STEP}", "right": "{ROOT}/build/f16-baseline/exact-apple9"}, False)]),
+            command_step("11.3", "forced Apple9 visual_check", [*_LOCKED, "env", "BENCH8_ARGS=--instances 100000", "EXTRA_ARGS=--force-family apple9 --pipeline-sync", "bash",
+                                                              "tools/visual_check.sh", "{B}", "build/reference-f16-base-apple9"],
+                         expect_regex=_VISUAL_PASS, post=list(_COPY_VISUAL))]
+
+
+@row_builder(12)
+def row_12(battery):
+    plan = [command_step(f"12.{n}", f"f15_transport_check {case}", ["{U}", "tools/f15_transport_check.py", case, "--binary", "{BIN}", "--out", f"{{STEP}}/{case}"])
+            for n, case in enumerate(("masked", "volume", "thin-backlit", "glass-weights", "csm-thin"), start=1)]
+    plan.append(command_step("12.6", "f15_glass_receiver_check", ["{U}", "tools/f15_glass_receiver_check.py", "--run", "--binary", "{BIN}", "--out", "{STEP}"]))
+    for n, tool in ((7, "f15_texture_transform_check"), (8, "f15_texture_transform_secondary"), (9, "f15_texture_transform_layers")):
+        plan.append(command_step(f"12.{n}", tool, [*_LOCKED, "{U}", f"tools/{tool}.py", "--run", "--binary", "{BIN}", "--out", "{STEP}"]))
+    plan += [command_step("12.10", "f15_vertex_color_check", [*_LOCKED, "{U}", "tools/f15_vertex_color_check.py", "run", "{STEP}", "{BIN}"]),
+             command_step("12.11", "f15_vertex_color_secondary", [*_LOCKED, "{U}", "tools/f15_vertex_color_secondary.py", "--run", "--binary", "{BIN}", "--out", "{STEP}"]),
+             command_step("12.12", "f15_gi_glass_shadow_check", [*_LOCKED, "{U}", "tools/f15_gi_glass_shadow_check.py", "--run", "--binary", "{BIN}", "--out", "{STEP}"]),
+             command_step("12.13", "f15_unlit_gi_check", [*_LOCKED, "{U}", "tools/f15_unlit_gi_check.py", "run", "{STEP}", "{BIN}"]),
+             command_step("12.14", "f15_unlit_lights_check", [*_LOCKED, "{U}", "tools/f15_unlit_lights_check.py", "run", "{STEP}", "{BIN}"]),
+             command_step("12.15", "f15_residue_check", ["{U}", "tools/f15_residue_check.py", "--binary", "{BIN}", "--case", "all", "--out", "{STEP}"]),
+             command_step("12.16", "f15_shadowed_hit_check off", ["{U}", "tools/f15_shadowed_hit_check.py", "--binary", "{BIN}", "--mode", "off", "--out", "{STEP}"]),
+             command_step("12.17", "f15_shadowed_hit_check ddgi", ["{U}", "tools/f15_shadowed_hit_check.py", "--binary", "{BIN}", "--mode", "ddgi", "--out", "{STEP}"]),
+             command_step("12.18", "f15_gi_environment_check", ["{U}", "tools/f15_gi_environment_check.py", "--binary", "{BIN}", "--out", "{STEP}"]),
+             command_step("12.19", "f15_walk_clip_check", ["{U}", "tools/f15_walk_clip_check.py", "--run", "--binary", "{BIN}", "--out", "{STEP}"]),
+             command_step("12.20", "f15_aniso_lobe_check", [*_LOCKED, "{U}", "tools/f15_aniso_lobe_check.py", "--run", "--binary", "{BIN}", "--out", "{STEP}"])]
+    return plan
+
+
+@row_builder(13)
+def row_13(battery):
+    chess = ["{U}", "tools/f15_chess_check.py"]
+    return [command_step("13.1", "chess rigs GREEN", [*chess, "--run", "--expect", "green", "--group", "backlight", "--group", "sidelight", "--group", "shadow",
+                                                      "--binary", "{BIN}", "--out", "{STEP}"]),
+            command_step("13.2", "chess king / queen bound RED as declared", [*chess, "--run", "--expect", "red", "--group", "sssbound", "--binary", "{BIN}", "--out", "{STEP}"],
+                         expect_regex=r"^RED \(exit 0\); details in "),  # tools/f15_chess_check.py:600-608, :722 (R14)
+            command_step("13.3", "chess O7", [*chess, "--o7", "--binary", "{BIN}", "--out", "{STEP}"]),
+            command_step("13.4", "chess validation", [*_LOCKED, "{U}", "tools/f15_chess_validate.py", "run", "{STEP}", "{BIN}"])]
+
+
+@row_builder(14)
+def row_14(battery):
+    return [command_step("14.1", "spot falloff DI paths", [*_LOCKED, "{U}", "tools/f15_spot_falloff_check.py", "run", "{STEP}", "{BIN}"]),
+            command_step("14.2", "spot falloff secondary arms RED as declared", [*_LOCKED, "{U}", "tools/f15_spot_falloff_check.py", "arms-run", "{STEP}", "{BIN}"],
+                         expect_exit=(1,), expect_regex=r"^FAIL$")]  # tools/f15_spot_falloff_check.py:344, :498; docs/F15_HANDOFF.md:226-228 (R14)
+
+
+@row_builder(15)
+def row_15(battery):
+    return [command_step("15.1", "F15.2 permutation equivalence", ["{U}", "tools/f15_permutations.py", "equivalence", "--out", "{STEP}", "--binary", "{BIN}"],
+                         expect_regex=r'^\{"cases": 238, "scenes": 168, "failures": \[\], "cls_bitwise_zero_cases": 238, "cls_max_ulp": 0,')]  # f15_permutations.py:316, :334-336
+
+
+@row_builder(16)
+def row_16(battery):
+    plan = []
+    for n, script in enumerate(("f13_overflow_emission_check.sh", "f15_lobe_guide_overflow_check.sh", "f15_subsurface_overflow_check.sh",
+                                "f15_transport_overflow_check.sh"), start=1):
+        interpreter = shebang_interpreter(battery.ctx.phase / "tools" / script)
+        plan.append(command_step(f"16.{n}", script, [*_LOCKED, interpreter, f"tools/{script}", "{BIN}", "{STEP}"]))
+    plan.append(command_step("16.5", "gate 44c-FIXTURE", ["python3", "-I", "{ROOT}/tools/f16_gates.py", "--ticket", "44c", "--only", "44c-FIXTURE", "--repo", "{ROOT}",
+                                                           "--out", "{STEP}/gates"]))
+    plan.append(builtin_step("16.6", "row-16 coverage by row-18 keys", "covered",
+                             args={"gates": ["OVF-1", "DEC-6", "DEC-7"], "keys": ["dec-overflow", "dec-overflow-textured", "dec-overflow-normal", "dec-emission-overflow",
+                                                                                   *DEFAULT_DERIVED_RIG_KEYS]}))
+    return plan
+
+
+def _transmission_capture(sid, name):
+    gltf = "{ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf"
+    return command_step(sid, name, [*_LOCKED, "{BIN}", "--bench", "4", "--scene", gltf, "--corpus-rig", "0,0", "--render-path", "visibility", "--geometry-path", "mesh",
+                                    "--rt", "off", "--shadows", "csm", "--lighting", "legacy", "--gi", "off", "--reflections", "probes", "--ao", "off",
+                                    "--lighting-denoise", "off", "--post", "--tonemap", "aces", "--upscaler", "native", "--resolution", "1024x768", "--warmup", "48",
+                                    "--frames", "48", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--capture",
+                                    "{STEP}/engine.png", "--report", "{STEP}/report.json"])
+
+
+@row_builder(17)
+def row_17(battery):
+    second = _transmission_capture("17.pre2", "TransmissionTest RT-off, second capture")
+    second.post = [("compare-pair", {"a": "{STEP of 17.pre1}/engine.png", "b": "{STEP}/engine.png"}, False),
+                   ("copy-defects", {"folder": "{STEP}", "dst": "{ROOT}/build/f16-defects/transmissiontest-rtoff"}, False)]
+    gates = [Step(id=f"17.{n}", row=17, name=f"gate {gid}", kind="gate-direct", args={"ticket": "43", "gate": gid}, owner="G1" if gid == "43-RUN" else None)
+             for n, gid in enumerate(("43-RUN", "43-APPLE9", "43-VALIDATE"), start=1)]
+    return [_transmission_capture("17.pre1", "TransmissionTest RT-off, first capture"), second, gates[0], pause_step("17.pause1"), gates[1], pause_step("17.pause2"), gates[2]]
+
+
+@row_builder(20)
+def row_20(battery):
+    return [command_step("20.1", "f15 clip control group", ["{U}", "tools/f15_clip_check.py", "--run", "--group", "control", "--binary", "{BIN}", "--out", "{STEP}"]),
+            command_step("20.2", "f15 clip transmission group", ["{U}", "tools/f15_clip_check.py", "--run", "--group", "transmission", "--binary", "{BIN}", "--out",
+                                                                  "{STEP of 20.1}"])]
+
+
+@row_builder(21)
+def row_21(battery):
+    return [builtin_step("21.1", "no 124-byte in shaders and src", "no-124"),
+            Step(id="21.2", row=21, name="gate 44A-FIXTURE", kind="gate-direct", args={"ticket": "44a", "gate": "44A-FIXTURE"}),
+            command_step("21.3", "f15_glass_receiver_check cache", ["{U}", "tools/f15_glass_receiver_check.py", "--run", "--only", "cache", "--binary", "{BIN}", "--out", "{STEP}"]),
+            builtin_step("21.4", "row-21 coverage by row-18 keys", "covered",
+                         args={"patterns": [r"^particles-pool", r"^decal-mask-64", r"^dec-(attach|order)", r"depth-copy|opaque-depth", r"^oit-partial-render", r"^guide-"]})]
+
+
+@row_builder(23)
+def row_23(battery):
+    o7 = builtin_step("23.2", "warmed-up O7 sub-runs", "o7", args={"uses_check": True},
+                      plan_text="o7: one run per scene with a non-zero row-18 report, chosen after row 18")
+    o7.lock = "gpu_lock"
+    leaks = [*_LOCKED, "leaks", "--atExit", "--", *f16_check.capture_command("{BIN}", battery.registry.keys["oit-planes-4"], pathlib.PurePosixPath("{STEP}"))]
+    return [builtin_step("23.1", "allocations", "allocations", args={"uses_check": True}), o7,
+            command_step("23.3", "leaks of an OIT rig", leaks, expect_regex=r": 0 leaks for 0 total leaked bytes")]
+
+
+@row_builder(25)
+def row_25(battery):
+    metrics = ["python3", "-I", "tools/f16_archive_metrics.py"]
+    return [command_step("25.pre1", "configure the floor archive build", _configure_argv("{ROOT}/build/archive-floor", "Release", ["-DPHOSPHOR_ARCHIVE_ARCHS=floor"]), fatal=True),
+            command_step("25.1", "archive metrics of the native archive", [*metrics, "--script", "shaders/pipelines.mtl4-json", "--archive", "{B}/shaders/phosphor-archive.metallib"],
+                         expect_regex=r"^descriptors: total: \d+$", owner="W10-R5", post=[("descriptors-limit", {}, False)]),
+            command_step("25.2", "build the floor archive", ["{HEAVY:floor}", "cmake", "--build", "{ROOT}/build/archive-floor", "--target", "phosphor_archive", "-j", "8"],
+                         disk_gib=DISK_BUILD_GIB),
+            command_step("25.3", "archive metrics of the floor archive", [*metrics, "--fat", "{ROOT}/build/archive-floor/shaders/phosphor-archive.metallib"],
+                         expect_regex=r"^fat: within budget", owner="W10-R5")]
+
+
+@row_builder(26)
+def row_26(battery):
+    abt = ["{HEAVY:abt}", "python3", "-I", "tools/archive_build_time.py", "--build-dir", "{B}", "--runs", "3"]
+    return [command_step("26.1", "archive build time, final script", abt),
+            command_step("26.2", "archive build time, 06750122 script", [*abt, "--script", "{STEP}/pipelines-06750122.mtl4-json"],
+                         pre=[("write-git-show", {"rev": "06750122", "path": "shaders/pipelines.mtl4-json", "dst": "{STEP}/pipelines-06750122.mtl4-json"})],
+                         post=[("growth", {}, False)])]
+
+
+# --- builtins of rows 0-26 that compare, scan and count (A8) --------------------------------------------------------------------------------
+def _load(path):
+    return json.loads(pathlib.Path(path).read_text())
+
+
+def _verdict(found, header):
+    lines = [header, *[f"  {p}" for p in found.problems], *[f"  note: {n}" for n in found.notes]]
+    return found.ok, "\n".join(lines)
+
+
+@builtin("inputs")
+def b_inputs(battery, step, k, folder):
+    ctx = battery.ctx
+    build = ctx.phase / "build"
+    problems = [f"missing input {build / n}" for n in INPUT_LINKS if not (build / n).exists()]
+    problems += [f"missing {build / ref / f'bench{n}.png'}" for ref in REFERENCE_FOLDERS for n in range(1, 9) if not (build / ref / f"bench{n}.png").is_file()]
+    code, text = battery.query(["shasum", "-a", "256", "-c", "build/f16-baseline/MANIFEST.sha256"], str(ctx.phase), 600)
+    if code != 0:
+        problems.append("shasum -c build/f16-baseline/MANIFEST.sha256 failed: " + text.strip()[:400])
+    main = pathlib.Path(battery.main_checkout())
+    external = [main / "assets/sponza/Sponza.gltf", main / "build/f13-reference-clips-20261110", main / "build/reference-f6base", main / "build/reference-f6mesh",
+                main / "build/quality-venv/bin/python", pathlib.Path(TERRAIN_MATERIALS_DIR),
+                *[main / f"build/f15-reference-clips-ms/{s}/clip/clip_report.json" for s in CLIP_SCENARIOS]]
+    problems += [f"missing external input {p}" for p in external if not p.exists()]
+    code, text = battery.query([*UV_M, "-c", "import mitsuba, numpy"], str(ctx.phase), 600)
+    if code != 0:
+        problems.append("the uv probe (mitsuba, numpy) failed: " + text.strip()[:300])
+    return not problems, "\n".join(problems) if problems else f"inputs ok: {len(INPUT_LINKS)} folders, {len(external)} external inputs, MANIFEST.sha256, uv probe"
+
+
+@builtin("battery-self-test")
+def b_self_test(battery, step, k, folder):
+    inputs = battery.expand_arg(step.args["inputs"], step, k, folder)
+    image_diff = battery.expand_arg(step.args["image_diff"], step, k, folder)
+    lines, ok = battery_self_test(folder, inputs, image_diff, repo=battery.ctx.phase, query=battery.query)
+    return ok, "\n".join(lines)
+
+
+@builtin("registration")
+def b_registration(battery, step, k, folder):
+    code, text = battery.query(["ctest", "--test-dir", str(battery.ctx.b), "--show-only=json-v1"], str(battery.ctx.root), 300)
+    if code != 0:
+        return False, f"ctest --show-only=json-v1 failed: {text.strip()[:300]}"
+    commands = battery.ctx.b / "compile_commands.json"
+    return _verdict(registration(json.loads(text), _load(commands) if commands.is_file() else [], battery.ctx.root), "ctest registration")
+
+
+def compare_exact(left, right):
+    return compare_files([(pathlib.Path(left) / f"{n}.pfm", pathlib.Path(right) / f"{n}.pfm") for n in EXACT_SCENES])
+
+
+@builtin("compare-exact")
+def b_compare_exact(battery, step, k, folder):
+    left = battery.expand_arg(step.args["left"], step, k, folder)
+    return _verdict(compare_exact(left, battery.expand_arg(step.args["right"], step, k, folder)), "exactness: five PFMs byte-identical")
+
+
+def _accepted(battery, row):
+    return battery.manifest.accepted_changes.get(row) or battery.manifest.accepted_changes.get(str(row)) or {}
+
+
+@builtin("f15-states")
+def b_f15_states(battery, step, k, folder):
+    base_dir = battery.ctx.root / "build/f16-baseline/f15-check"
+    run = newest_pass_run(battery.ctx.out, "8.1")
+    if run is None:
+        return False, "no PASS run of 8.1"
+    return _verdict(f15_states(_load(base_dir / "results.json"), _load(run / "f15-check/results.json"), base_dir, run / "f15-check", _accepted(battery, 8)),
+                    "f15_check states against the 01b table")
+
+
+@builtin("f13-states")
+def b_f13_states(battery, step, k, folder):
+    run = newest_pass_run(battery.ctx.out, "9.1")
+    if run is None:
+        return False, "no PASS run of 9.1"
+    return _verdict(f13_states(_load(battery.ctx.root / "build/f16-baseline/f13-f14/summary.json"), _load(run / "f13-f14/summary.json")), "F13/F14 states against 01b")
+
+
+@builtin("covered")
+def b_covered(battery, step, k, folder):
+    registry = battery.registry
+    live = [n for n in registry.keys if n not in registry.retired]
+    lines = []
+    for gate_id in step.args.get("gates", []):
+        lines.append(f"{gate_id}: " + (" ".join(n for n in live if registry.keys[n]["gate"] == gate_id) or "no key"))
+    for pattern in step.args.get("patterns", []):
+        lines.append(f"/{pattern}/: " + (" ".join(n for n in live if re.search(pattern, n)) or "no key"))
+    for name in step.args.get("keys", []):
+        lines.append(f"{name}: {'in the registry' if name in registry.keys or '/rig=' in name else 'absent from the registry'}")
+    return True, "\n".join([*lines, "reported only: judged in 18.C"])
+
+
+def synthetic_documents(registry, drop_gate=None):
+    """The synthetic all-green row-18 documents of a registry (self-test control 5): every non-retired key active and passing, every control failing."""
+    plain, variant = [], []
+
+    def make(name, spec):
+        return {"key": name, "gate": spec["gate"], "kind": spec["kind"], "state": "active", "owner": spec["owner"], "gated": spec["gated"],
+                "result": {"pass": True}, "controls": {c: {"fails_gate": True} for c in spec["controls"]}, "expectation": {"met": True}}
+    for name, spec in registry.keys.items():
+        if name in registry.retired or (drop_gate and spec["gate"] == drop_gate) or rigless_script(spec, name):
+            continue
+        (variant if variant_only(spec, name) else plain).append(make(name, spec))
+    for name in DEFAULT_DERIVED_RIG_KEYS:
+        base = registry.keys[_base_key(name)]
+        if not (drop_gate and base["gate"] == drop_gate):
+            plain.append(make(name, base))
+    return [{"variant": None, "entries": plain}, {"variant": "overflow", "entries": variant}]
+
+
+@builtin("completeness")
+def b_completeness(battery, step, k, folder):
+    out = battery.ctx.out
+    attempt = resolve_check(out, 18, True, battery.current_attempt)
+    documents, problems = [], []
+    seen = set()
+    for record in reversed(read_steps(out)):
+        if record.row == 18 and re.fullmatch(r"18\.\d+", record.id) and record.name.endswith(f" {attempt.name}") and record.id not in seen:
+            seen.add(record.id)
+            copy_path = step_folder(out, record.id, record.k) / "results.json"
+            if copy_path.is_file():
+                documents.append(_load(copy_path))
+            else:
+                problems.append(f"{record.id} r{record.k}: no results.json copy")
+    if not documents:
+        problems.append(f"no row-18 results copies for {attempt.name}")
+    exclusions = battery.manifest.exclusions.get(18) or battery.manifest.exclusions.get("18") or {}
+    found = completeness(battery.registry, documents, exclusions)
+    (folder / "completeness.json").write_text(json.dumps({"attempt": attempt.name, "problems": [str(p) for p in found.problems], "pending": found.data["pending"],
+                                                          "listed": found.data["listed"], "excluded": found.data["excluded"]}, indent=2) + "\n")
+    lines = [f"completeness of {attempt.name} over {len(documents)} document(s)", *problems, *[f"  {p}" for p in found.problems], *[f"  note: {n}" for n in found.notes],
+             *[f"  gated pending: {p}" for p in found.data["pending"]], *[f"  listed (not gated): {p}" for p in found.data["listed"]]]
+    return not problems and found.ok, "\n".join(lines)
+
+
+@builtin("no-124")
+def b_no_124(battery, step, k, folder):
+    hits = []
+    for top in ("shaders", "src"):
+        for path in sorted((battery.ctx.root / top).rglob("*")):
+            if path.is_file() and "124-byte" in path.read_text(errors="ignore"):
+                hits.append(str(path))
+    return not hits, "\n".join(hits) if hits else "no line of a file under shaders or src contains 124-byte"
+
+
+@builtin("o7")
+def b_o7(battery, step, k, folder):
+    check = battery.check_for(23, True)
+    if check is None:
+        raise UsageError("23.2 refuses: no completeness line in steps.txt (run row 18 first)")
+    commands = o7_commands(battery.registry, check, battery.ctx.bin, folder)
+    lines, ok = [], True
+    for key, argv in commands:
+        sub = f16_check.key_dir(folder, key)
+        sub.mkdir(parents=True, exist_ok=True)
+        code = battery.runner([*_lock_words(battery.ctx), *argv], {}, str(battery.ctx.root), str(folder / f"{sub.name}.log"), step.timeout)
+        report = _json(sub / "report.json") or {}
+        alloc = report.get("gpu_allocations")
+        draws = ((report.get("pipelines") or {}).get("measured") or {}).get("fallbackDraws")
+        met = code == 0 and alloc == 0 and draws == 0
+        ok = ok and met
+        lines.append(f"{key}: exit {code}, gpu_allocations {alloc}, fallbackDraws {draws}: {'met' if met else 'not met'}")
+    return ok, "\n".join(lines) if lines else f"no row-18 report of {check.name} has gpu_allocations > 0"
+
+
+@builtin("allocations")
+def b_allocations(battery, step, k, folder):
+    ctx = battery.ctx
+    check = battery.check_for(23, True)
+    patterns = ("report.json", "renderer.json", "*-native.json", "*-apple9.json")
+    reports = set()
+    roots = [ctx.out / "rows" / f"{n:02d}" for n in range(8, 22)] + sorted(ctx.root.glob("build/f16-gate*")) + ([check] if check is not None else [])
+    for top in roots:
+        for pattern in patterns:
+            reports.update(p for p in top.rglob(pattern) if p.is_file())
+    o7 = {}
+    rerun = newest_pass_run(ctx.out, "23.2")
+    if rerun is not None and check is not None:
+        scene_alloc = {battery.registry.keys[key]["scene"]: _read_allocations(f16_check.key_dir(rerun, key) / "report.json")
+                       for key, _ in o7_commands(battery.registry, check, ctx.bin, rerun)}
+        for name in capture_rest(battery.registry):
+            alloc = scene_alloc.get(battery.registry.keys[name]["scene"])
+            if alloc is not None:
+                o7[f16_check.key_dir(check, name).name] = alloc
+    found = allocations(sorted(reports), {"out": ctx.out, "check": check, "baseline": ctx.root / "build/f16-baseline"}, o7)
+    listing = [f"{e['class']:12s} {e['allocations']!s:>6s} {e['path']}" for e in found.data["entries"]]
+    return _verdict(found, f"gpu_allocations of {len(reports)} report(s)\n" + "\n".join(listing))
+
+
+# --- actions (pre / post of a step) ---------------------------------------------------------------------------------------------------------
+def _path(battery, text, step, k, folder):
+    return pathlib.Path(battery.expand_arg(text, step, k, folder))
+
+
+@action("copytree")
+def a_copytree(battery, step, k, folder, args, text):
+    src, dst = _path(battery, args["src"], step, k, folder), _path(battery, args["dst"], step, k, folder)
+    if not src.is_dir():
+        return [f"copytree: {src} does not exist"]
+    if dst.exists():
+        return [f"copytree: {dst} exists (the battery never overwrites)"]
+    shutil.copytree(src, dst)
+    return []
+
+
+@action("copy-file")
+def a_copy_file(battery, step, k, folder, args, text):
+    src, dst = _path(battery, args["src"], step, k, folder), _path(battery, args["dst"], step, k, folder)
+    if not src.is_file():
+        return [f"copy-file: {src} does not exist"]
+    if dst.exists():
+        return [f"copy-file: {dst} exists (the battery never overwrites)"]
+    shutil.copy2(src, dst)
+    return []
+
+
+@action("file-contains")
+def a_file_contains(battery, step, k, folder, args, text):
+    path = _path(battery, args["path"], step, k, folder)
+    if not path.is_file():
+        return [f"file-contains: {path} does not exist"]
+    return [] if args["text"] in path.read_text(errors="replace") else [f"file-contains: {path} does not hold {args['text']}"]
+
+
+@action("compare-pair")
+def a_compare_pair(battery, step, k, folder, args, text):
+    a, b = _path(battery, args["a"], step, k, folder), _path(battery, args["b"], step, k, folder)
+    return [] if files_identical(a, b) else [f"compare-pair: {a} and {b} are not byte-identical (or one is missing)"]
+
+
+@action("copy-defects")
+def a_copy_defects(battery, step, k, folder, args, text):
+    source, dst = _path(battery, args["folder"], step, k, folder), _path(battery, args["dst"], step, k, folder)
+    problems = []
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ("engine.png", "report.json"):
+        if not (source / name).is_file():
+            problems.append(f"copy-defects: {source / name} does not exist")
+        elif (dst / name).exists():
+            if not files_identical(source / name, dst / name):
+                problems.append(f"copy-defects: {dst / name} exists with other bytes (the battery never overwrites)")
+        else:
+            shutil.copy2(source / name, dst / name)
+    return problems
+
+
+@action("f6-lines")
+def a_f6_lines(battery, step, k, folder, args, text):
+    """R13: every `ok:` / `FAIL:` line of the self-check sections must be ok; the visual lines (and the missing-references line) are recorded, not judged."""
+    problems = []
+    for line in text.splitlines():
+        found = re.match(r"^(ok|FAIL): (.*)$", line)
+        if found and found.group(1) == "FAIL" and not found.group(2).startswith(("visual_check", "references missing")):
+            problems.append(f"f6-lines: {line.strip()[:160]}")
+    return problems
+
+
+@action("descriptors-limit")
+def a_descriptors(battery, step, k, folder, args, text):
+    found = re.search(r"^descriptors: total: (\d+)$", text, re.M)
+    if not found:
+        return ["descriptors-limit: no `descriptors: total: N` line"]
+    return [] if int(found.group(1)) <= DESCRIPTOR_LIMIT else [f"descriptors-limit: {found.group(1)} descriptors exceed {DESCRIPTOR_LIMIT} (decision 13)"]
+
+
+@action("apple9")
+def a_apple9(battery, step, k, folder, args, text):
+    return [str(p) for p in apple9_f15(folder, _path(battery, args["baseline"], step, k, folder)).problems]
+
+
+@action("compare-exact")
+def a_compare_exact(battery, step, k, folder, args, text):
+    return [str(p) for p in compare_exact(_path(battery, args["left"], step, k, folder), _path(battery, args["right"], step, k, folder)).problems]
+
+
+@action("compare-keys")
+def a_compare_keys(battery, step, k, folder, args, text):
+    right = _path(battery, args["right"], step, k, folder)
+    problems = []
+    for key in args["keys"]:
+        left_dir, right_dir = f16_check.key_dir(folder, key), f16_check.key_dir(right, key)
+        if not left_dir.is_dir():
+            problems.append(f"compare-keys: no key folder {left_dir}")
+            continue
+        problems += [f"compare-keys: {key}: {p}" for p in compare_tree(left_dir, right_dir, args["pattern"]).problems]
+    return problems
+
+
+@action("api-validation")
+def a_api_validation(battery, step, k, folder, args, text):
+    problems = []
+    for key in args["keys"]:
+        target = f16_check.key_dir(folder, key)
+        if target.is_dir():
+            problems += [f"api-validation: {key}: {p}" for p in f16_check.validation_problems(target, None)]
+    return problems
+
+
+@action("write-git-show")
+def a_write_git_show(battery, step, k, folder, args, text):
+    dst = _path(battery, args["dst"], step, k, folder)
+    code, content = battery.git("show", f"{args['rev']}:{args['path']}")
+    if code != 0:
+        return [f"write-git-show: git show {args['rev']}:{args['path']} failed"]
+    dst.write_text(content)
+    return []
+
+
+@action("growth")
+def a_growth(battery, step, k, folder, args, text):
+    """The F16 growth of the archive build time: median(26.1, final script) / median(26.2, 06750122 script) - 1 (reported, never gated)."""
+    first = newest_pass_run(battery.ctx.out, "26.1")
+    if first is None:
+        return ["growth: no PASS run of 26.1"]
+    log = step_log(battery.ctx.out, "26.1", int(first.name[1:]))
+    medians = []
+    for content in (log.read_text(errors="replace") if log.is_file() else "", text):
+        found = re.findall(r'"median_s": ([0-9.]+)', content)
+        medians.append(float(found[-1]) if found else None)
+    if None in medians or not medians[1]:
+        return ["growth: no median_s in the logs of 26.1 / 26.2"]
+    growth = medians[0] / medians[1] - 1
+    (folder / "growth.txt").write_text(f"median 26.1 {medians[0]} s, median 26.2 {medians[1]} s, growth {growth * 100:.1f} %\n")
+    print(f"archive build time growth (final script vs 06750122): {growth * 100:.1f} %")
+    return []
+
+
+# --- the self-test (A7) -------------------------------------------------------------------------------------------------------------------
+def battery_self_test(out, inputs, image_diff, repo=None, query=None):
+    """Six comparator controls, each fed a pair it MUST report; returns (lines, all six detected)."""
+    query = query or default_query
+    repo = pathlib.Path(repo or DEFAULT_REPO)
+    out, inputs = pathlib.Path(out), pathlib.Path(inputs)
+    out.mkdir(parents=True, exist_ok=True)
+    baseline = inputs / "f16-baseline"
+
+    def control_image_diff():
+        code, text = query([str(image_diff), str(inputs / "reference-f16-base" / "bench1.png"), str(inputs / "reference-f16-base" / "bench2.png")], str(out), QUERY_TIMEOUT)
+        return code == 1 and re.search(r"[1-9][0-9]* of [0-9]+ pixels differ", text) is not None  # tools/image_diff/image_diff.cpp:99, :106
+
+    def control_cmp():
+        a, b = baseline / "exact" / "sponza-d2.pfm", baseline / "exact" / "grid-sky.pfm"
+        for path in (a, b):
+            if not path.is_file():
+                raise FileNotFoundError(path)
+        return not files_identical(a, b)
+
+    def control_f15_states():
+        base = _load(baseline / "f15-check" / "results.json")
+        candidate = copy.deepcopy(base)
+        target = next(s for s in candidate["scenarios"] if s["scenario"] == "base-grid-sun")
+        target["gates_pass"] = not target["gates_pass"]
+        return f15_states(base, candidate, expected_red=None).names() == ["base-grid-sun"]
+
+    def control_green_on_red():  # R8: the ticket's "red folder of ticket 04" does not exist; the CPU fact is shown in process on the real 04.py
+        keys = out / "green-on-red" / "keys"
+        keys.mkdir(parents=True, exist_ok=True)
+        link = keys / "04.py"
+        if not link.is_symlink() and not link.exists():
+            link.symlink_to(repo / "tools" / "f16_keys" / "04.py")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = f16_check.main(["--evaluate", "--expect", "green", "--keys-dir", str(keys), "--out", str(out / "green-on-red" / "red"), "--only", "oit-planes-4"])
+        return code == 1
+
+    def control_completeness():
+        gate_ids = ("ST-1", "ST-2", "ST-3")
+        registry = f16_check.Registry()
+        registry.keys = {f"st-{n}": {"gate": gid, "kind": "support", "owner": "st", "threshold": None, "controls": ["c"], "scene": "s", "gated": True}
+                         for n, gid in enumerate(gate_ids, start=1)}
+        registry.activated = set(registry.keys)
+        positive = completeness(registry, synthetic_documents_of(registry), {}, {}, gate_ids=gate_ids, derived=())
+        real = f16_check.load_registry(repo / "tools" / "f16_keys")
+        kept = completeness(real, synthetic_documents(real), {}, None)
+        dropped = completeness(real, synthetic_documents(real, "PYR-1"), {}, None)
+        return (not positive.problems and not any("PYR-1" in str(p) for p in kept.problems) and any("PYR-1" in str(p) for p in dropped.problems))
+
+    def control_apple9():
+        source = baseline / "apple9-f15"
+        copy_dir = out / "apple9-copy"
+        copy_dir.mkdir(parents=True, exist_ok=True)
+        for f in sorted(source.iterdir()):
+            link = copy_dir / f.name
+            if not link.is_symlink() and not link.exists():
+                link.symlink_to(source / "texture-coat-sun-apple9.png" if f.name == "combo-all-lobes-sun-apple9.png" else f)
+        return apple9_f15(copy_dir, source).names() == ["combo-all-lobes-sun"]
+
+    lines, detected = [], 0
+    for name, control in (("image_diff", control_image_diff), ("cmp", control_cmp), ("f15-states", control_f15_states), ("green-on-red", control_green_on_red),
+                          ("completeness", control_completeness), ("apple9", control_apple9)):
+        try:
+            if control():
+                detected += 1
+                lines.append(f"battery-self-test: {name}: detected")
+            else:
+                lines.append(f"battery-self-test: comparator {name} did not detect a difference")
+        except Exception as error:  # noqa: BLE001 - a control that cannot run is reported, never trusted
+            lines.append(f"battery-self-test: {name}: error {type(error).__name__}: {error}")
+    lines.append(f"battery-self-test: {detected} of 6 comparators detected their difference")
+    return lines, detected == 6
+
+
+def synthetic_documents_of(registry):
+    """One all-green plain document of a small typed registry (self-test control 5, positive half)."""
+    entries = [{"key": n, "gate": s["gate"], "kind": s["kind"], "state": "active", "owner": s["owner"], "gated": s["gated"], "result": {"pass": True},
+                "controls": {c: {"fails_gate": True} for c in s["controls"]}, "expectation": {"met": True}} for n, s in registry.keys.items()]
+    return [{"variant": None, "entries": entries}]
+
+
 # --- the command line -------------------------------------------------------------------------------------------------------------------
 def _parser():
     parser = argparse.ArgumentParser(prog="f16_battery.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1750,6 +2411,8 @@ def run_invocation(battery, argv_text):
     battery.check_code_paths()
     if 1 not in rows:
         check_resume(ctx.out)
+    if {19, 22, 23} & set(rows) and 18 not in rows and choose_attempt(ctx.out) is None:
+        raise UsageError("rows 19 / 22 / 23 refuse: steps.txt has no `completeness a<N>` line to name the attempt they judge (run row 18 first)")
     plan = battery.build_plan()
     ctx.out.mkdir(parents=True, exist_ok=True)
     if not (ctx.out / "head.txt").exists():
