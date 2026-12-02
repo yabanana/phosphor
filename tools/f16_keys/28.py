@@ -59,7 +59,9 @@ KEYS = {
 }
 # f16-keys end
 
-ACTIVATES = ["pending:RAS-4:28", "ras-liquid-flat-bed", "ras-liquid-flat-bed/hint=0", "ras-liquid-flat-bed@rt", "ras-liquid-flat-bed@mirrored",
+# pending:RAS-1:28 is retired WITHOUT a RAS-1 key of ticket 28 (brief 28a1 RB10, confirmed by the owner): ticket 28's frozen gates name
+# RAS-4 only, the RAS-1 model (tools/f16_raster_reference.py render) refuses liquids by design, and RAS-1 keeps the keys of 25b, 26, 27, 27b.
+ACTIVATES = ["pending:RAS-4:28", "pending:RAS-1:28", "ras-liquid-flat-bed", "ras-liquid-flat-bed/hint=0", "ras-liquid-flat-bed@rt", "ras-liquid-flat-bed@mirrored",
              "ras-liquid-flat-bed@async", "ras-liquid-flat-bed@transients", "ras-liquid-flat-bed@fog", "ras-liquid-flat-bed@transparency-off"]
 
 

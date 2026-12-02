@@ -47,7 +47,7 @@ RT_TOKENS = ["--rt", "on", "--shadows", "rt", "--lighting", "restir"]
 MIRRORED_FLAG = 8  # INSTANCE_FLAG_MIRRORED, src/renderer/gpu_types.h:50
 # B3's two ACTIVATES lines, byte for byte (nine names).
 ACTIVATES_TEXT = (
-    'ACTIVATES = ["pending:RAS-4:28", "ras-liquid-flat-bed", "ras-liquid-flat-bed/hint=0", "ras-liquid-flat-bed@rt", "ras-liquid-flat-bed@mirrored",\n'
+    'ACTIVATES = ["pending:RAS-4:28", "pending:RAS-1:28", "ras-liquid-flat-bed", "ras-liquid-flat-bed/hint=0", "ras-liquid-flat-bed@rt", "ras-liquid-flat-bed@mirrored",\n'
     '             "ras-liquid-flat-bed@async", "ras-liquid-flat-bed@transients", "ras-liquid-flat-bed@fog", "ras-liquid-flat-bed@transparency-off"]')
 
 
@@ -129,12 +129,14 @@ class Registry(Env):
             self.assertIn(name, table["RAS-1"]["keys"], name)
 
     def test_a_ras1_placeholder_rb10(self):
-        # Brief 28a1 RB10: owner item open -- pending:RAS-1:28 (tools/f16_keys/04.py:94) stays pending; its retirement is a separate commit.
-        self.assertNotIn("pending:RAS-1:28", literal(KEYS_DIR / "28.py", "ACTIVATES"))
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:28"), "pending")
+        # Brief 28a1 RB10, confirmed by the owner: pending:RAS-1:28 is retired without a RAS-1 key of ticket 28.
+        self.assertIn("pending:RAS-1:28", literal(KEYS_DIR / "28.py", "ACTIVATES"))
+        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:28"), "retired")
         table = f16_check.gate_table(self.registry)
-        self.assertIn("pending:RAS-1:28", table["RAS-1"]["keys"])
-        self.assertFalse(table["RAS-1"]["active"])
+        self.assertNotIn("pending:RAS-1:28", table["RAS-1"]["keys"])
+        self.assertTrue(table["RAS-1"]["active"])
+        with self.assertRaisesRegex(f16_check.RegistryError, "unknown key 'pending:RAS-1:28'"):
+            f16_check.select(self.registry, only=["pending:RAS-1:28"])
 
     def test_a_kinds_gates_needs_and_controls(self):
         for kind in ("ras4-liquid", "ras4-mirrored", "ras4-fog-report", "ras4-route-report"):
@@ -261,7 +263,8 @@ class ModuleText(unittest.TestCase):
         self.assertEqual(activates[0], "pending:RAS-4:28")
         for name in (ALL11[0], ALL11[1], ALL11[2], ALL11[4], ALL11[5], ALL11[6], ALL11[7], ALL11[8]):
             self.assertIn(name, activates)
-        self.assertEqual(len(activates), 9)
+        self.assertEqual(activates[1], "pending:RAS-1:28")  # brief 28a1 RB10, retired on the owner's confirmation
+        self.assertEqual(len(activates), 10)
         for name in (ALL11[3], ALL11[9], ALL11[10]):  # the support captures and ticket 29's row need no activation here
             self.assertNotIn(name, activates)
         self.assertIn(ACTIVATES_TEXT, text)  # the wrapping is binding
