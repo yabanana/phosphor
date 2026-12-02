@@ -1,0 +1,19 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "42",
+  "procedure_sha256": "c42d5d6287a1f668aec3af74849c45ac860e26f22d756fb6366865faadeba75a",
+  "gates": {},
+  "steps": [
+    {"id": "42.a", "anchor": "No archive step", "class": "none", "why": "no archive step: nothing for the battery (.scratch/f16/briefs/42.md:821-823)"},
+    {"id": "42.b1", "anchor": "Then brief 42b on the merged tree", "class": "row", "row": 18, "why": "brief 42b's clip group and key run in 18.1 (42b.b1-b5) (.scratch/f16/briefs/42.md:823)"},
+    {"id": "42.b2", "anchor": "the announced device session of \"Timebox", "class": "manual", "why": "the announced device session of Timebox and decision is an interactive session of the orchestrator with an opt-log entry (.scratch/f16/briefs/42.md:823-824)"},
+    {"id": "42.c", "anchor": "the clip group with the other", "class": "row", "row": 18, "why": "the clip group with the other groups of tools/f16_clip_check.py is 42b.b1-b5 (.scratch/f16/briefs/42.md:824)"},
+    {"id": "42.d", "anchor": "DEC-1/2/3 and 38b2's DEC rows with both switches off", "class": "row", "row": 18, "why": "the DEC-1/2/3 and 38b2 DEC keys run in 18.1; both switches are off by default (.scratch/f16/briefs/42.md:825)"},
+    {"id": "42.e", "anchor": "validation layers on `decal-custom`", "class": "row", "row": 22, "why": "the validation run of decal-custom is 42b.d in row 22 (.scratch/f16/briefs/42.md:825)"},
+    {"id": "42.f1", "anchor": "identity (`visual_check` x3, `f16_exact.sh`, `f15_check`, Sponza `PIPELINES` count)", "class": "row", "row": 4, "why": "visual_check x3 is 46a's row 4 (.scratch/f16/briefs/42.md:826)"},
+    {"id": "42.f2", "anchor": "identity (`visual_check` x3, `f16_exact.sh`, `f15_check`, Sponza `PIPELINES` count)", "class": "row", "row": 7, "why": "f16_exact.sh is 46a's row 7 (7.1) (.scratch/f16/briefs/42.md:826)"},
+    {"id": "42.f3", "anchor": "identity (`visual_check` x3, `f16_exact.sh`, `f15_check`, Sponza `PIPELINES` count)", "class": "row", "row": 8, "why": "f15_check runs in 46a's row 8 (.scratch/f16/briefs/42.md:826)"},
+    {"id": "42.f4", "anchor": "identity (`visual_check` x3, `f16_exact.sh`, `f15_check`, Sponza `PIPELINES` count)", "class": "row", "row": 18, "why": "the Sponza PIPELINES count is the key absence of 18.1 (.scratch/f16/briefs/42.md:826)"},
+    {"id": "42.g", "anchor": "B only: `tools/f16_guide_capture_check.sh`", "class": "manual", "why": "a conditional step for the B variant only: the guide capture check (38a) and the F15 transmission clip group are not part of the A battery (.scratch/f16/briefs/42.md:826-827)"}
+  ]
+}

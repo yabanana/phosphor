@@ -1,0 +1,11 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "39b",
+  "procedure_sha256": "bac6876927291007eab344223803015ca8273b9fc06319481fde0e68db243a96",
+  "gates": {},
+  "steps": [
+    {"id": "39b.a", "anchor": "add `tools/f16_decal_texture_check.sh`", "class": "prep", "check": {"process_set": "zsh tools/f16_decal_texture_check.sh"}, "why": "the wrapper is a GPU process of the protected set tools/f16_gpu_process_set.json, met by the glob f16_*_check.sh (.scratch/f16/briefs/39b.md:458-459)"},
+    {"id": "39b.b", "anchor": "`--only dec-texture` (with its control)", "class": "row", "row": 18, "why": "dec-texture and the eleven decal-textured keys of tools/f16_keys/39.py (the controls inside their keys) run in 18.1 (.scratch/f16/briefs/39b.md:461-463)"},
+    {"id": "39b.c", "anchor": "the reference's validation (c) numbers", "class": "none", "why": "a record of the reference's validation numbers into the ticket's log, no battery step (.scratch/f16/briefs/39b.md:463)"}
+  ]
+}

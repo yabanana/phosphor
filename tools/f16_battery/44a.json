@@ -1,0 +1,24 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "44a",
+  "procedure_sha256": "bc9dfe99104de2d6d480d511a362be845cff3a0fd2e3cf663271c63126d54add",
+  "gates": {
+    "44A-FIXTURE": {"class": "row", "row": 21, "why": "weight-2 gate 44A-FIXTURE (f15_transport_check masked with the control binary) runs through f16_gates.py in 46a's row 21 (.scratch/f16/briefs/44a.md:700-704, gates block :785-793)"},
+    "44A-VISUAL-IDENTITY": {"class": "row", "row": 4, "why": "weight-2 gate 44A-VISUAL-IDENTITY (visual_check against build/reference-f16-base) is 46a's row 4 (.scratch/f16/briefs/44a.md:708-709, gates block :794-798)"},
+    "44A-EXACT-IDENTITY": {"class": "row", "row": 7, "why": "weight-2 gate 44A-EXACT-IDENTITY (f16_exact.sh against the baseline PFMs) is 46a's row 7 (.scratch/f16/briefs/44a.md:708-709, gates block :799-803)"}
+  },
+  "steps": [
+    {"id": "44a.a", "anchor": "On the merged tree ONE CPU archive build", "class": "merge-time", "why": "one CPU archive build on the merged tree (.scratch/f16/briefs/44a.md:696-699)"},
+    {"id": "44a.b1", "anchor": "1. Gate 44A-FIXTURE", "class": "row", "row": 21, "why": "gate 44A-FIXTURE is in 46a's row 21 (.scratch/f16/briefs/44a.md:700-704)"},
+    {"id": "44a.b2", "anchor": "apply the ticket's \"Timebox and fallback\"", "class": "manual", "why": "the per-ROI fallback when the error concentrates at the ROI borders is a decision on a result (.scratch/f16/briefs/44a.md:703-704)"},
+    {"id": "44a.c", "anchor": "2. TransmissionTest RT-off image", "class": "row", "row": 17, "why": "the TransmissionTest RT-off image, twice byte-identical, is 46a's row 17 pre-step 17.pre1 (.scratch/f16/briefs/44a.md:705-707)"},
+    {"id": "44a.d1", "anchor": "3. Identity: gates 44A-VISUAL-IDENTITY", "class": "row", "row": 4, "why": "gate 44A-VISUAL-IDENTITY with the two EXTRA_ARGS runs is 46a's row 4 (.scratch/f16/briefs/44a.md:708-709)"},
+    {"id": "44a.d2", "anchor": "3. Identity: gates 44A-VISUAL-IDENTITY", "class": "row", "row": 7, "why": "gate 44A-EXACT-IDENTITY is 46a's row 7 (7.1) (.scratch/f16/briefs/44a.md:708-709)"},
+    {"id": "44a.d3", "anchor": "`uv run --offline --no-project --python 3.13 --with numpy python -I tools/f15_check.py --run --expect", "class": "row", "row": 8, "why": "the eight transmissive-shadow f15_check keys run in 46a's row 8 (.scratch/f16/briefs/44a.md:709-713)"},
+    {"id": "44a.d4", "anchor": "tools/f15_glass_receiver_check.py --run --out build/f16-defects/glass-receiver", "class": "row", "row": 12, "why": "f15_glass_receiver_check is 46a's row 12 (.scratch/f16/briefs/44a.md:713-714)"},
+    {"id": "44a.d5", "anchor": "`tools/archive_check.sh", "class": "row", "row": 6, "why": "archive_check and hitch_check are 46a's row 6 (.scratch/f16/briefs/44a.md:714-715)"},
+    {"id": "44a.d6", "anchor": "`ctest --test-dir build/release`", "class": "row", "row": 2, "why": "the full ctest run is part of 46a's row 2 (.scratch/f16/briefs/44a.md:715)"},
+    {"id": "44a.e", "anchor": "4. D2 band: `python3 -I tools/f16_band.py", "class": "superseded", "by": "row 24", "why": "the D2 band is measured by 45's rows if wanted (.scratch/f16/briefs/44a.md:716-721)"},
+    {"id": "44a.f", "anchor": "5. Records: R1 (no indexed arm)", "class": "none", "why": "records for the residue ledger, no battery step (.scratch/f16/briefs/44a.md:722-727)"}
+  ]
+}

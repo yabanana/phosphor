@@ -1,0 +1,16 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "44b",
+  "procedure_sha256": "d6d6fa72094d2c113fed15aecdcbf7345eb4a08742c842fea4da3814bbff4d4d",
+  "gates": {
+    "44B-VISUAL-IDENTITY": {"class": "row", "row": 4, "why": "weight-2 gate 44B-VISUAL-IDENTITY (visual_check against build/reference-f16-base) is 46a's row 4 (.scratch/f16/briefs/44b.md:364, gates block :442-446)"},
+    "44B-EXACT-IDENTITY": {"class": "row", "row": 7, "why": "weight-2 gate 44B-EXACT-IDENTITY (f16_exact.sh against the baseline PFMs) is 46a's row 7 (.scratch/f16/briefs/44b.md:364, gates block :447-451)"}
+  },
+  "steps": [
+    {"id": "44b.a1", "anchor": "Final battery (device, W5-R2): gates 44B-VISUAL-IDENTITY", "class": "row", "row": 4, "why": "gate 44B-VISUAL-IDENTITY is 46a's row 4 (.scratch/f16/briefs/44b.md:364)"},
+    {"id": "44b.a2", "anchor": "Final battery (device, W5-R2): gates 44B-VISUAL-IDENTITY", "class": "row", "row": 7, "why": "gate 44B-EXACT-IDENTITY is 46a's row 7 (7.1) (.scratch/f16/briefs/44b.md:364)"},
+    {"id": "44b.a3", "anchor": "evidence `uv run --offline --no-project", "class": "row", "row": 21, "why": "the D02 evidence f15_glass_receiver_check --only cache is 46a's row 21 step 21.3 (.scratch/f16/briefs/44b.md:364-366)"},
+    {"id": "44b.b", "anchor": "No D2 band (the ticket: comments and a string", "class": "none", "why": "no D2 band for this ticket, the AIR gate and the exactness PFMs are the evidence (.scratch/f16/briefs/44b.md:366-367)"},
+    {"id": "44b.c", "anchor": "Ledger: close ticket 03's gate box", "class": "none", "why": "ledger items for the report, no battery step (.scratch/f16/briefs/44b.md:367-371)"}
+  ]
+}
