@@ -210,14 +210,22 @@ class WatchProcessTest(unittest.TestCase):
         self.assertIsNotNone(gpw.coverage_failure(self.out + ".missing", t0, far))
 
 
-if __name__ == "__main__":
-    unittest.main()
+class F16BackendEntryTest(unittest.TestCase):
+    """Brief 22b: the activation / absence backends (wrapper and the Python process it execs) are GPU processes; their unit tests are not."""
+
+    def test_backends_match_tests_do_not(self):
+        gset = gpw.load_set(os.path.join(os.path.dirname(os.path.abspath(__file__)), "f16_gpu_process_set.json"))
+        for stem in ("f16_activation_gate", "f16_absence"):
+            self.assertIsNotNone(gpw.match_process("zsh", f"zsh tools/{stem}.sh", gset))   # the battery's 0.3 prep form
+            self.assertIsNotNone(gpw.match_process("zsh", f"/bin/zsh /repo/tools/{stem}.sh /w/build/phosphor /tmp/o rig", gset))
+            self.assertIsNotNone(gpw.match_process("python3", f"/usr/bin/python3 -I /repo/tools/{stem}.py /w/build/phosphor /tmp/o rig", gset))
+            self.assertIsNone(gpw.match_process("python3", f"/usr/bin/python3 -I /repo/tools/test_{stem}.py", gset))   # control
+
 
 class F16BandEntryTest(unittest.TestCase):
     """Wave 1: f16_band.py counts as a GPU process only when an arm is a real GPU binary."""
 
     def test_fake_arms_do_not_match_real_arms_do(self):
-        import gpu_process_watch as gpw
         gset = gpw.load_set(os.path.join(os.path.dirname(os.path.abspath(__file__)), "f16_gpu_process_set.json"))
         py = "/usr/bin/python3 -I /repo/tools/f16_band.py"
         fake = py + " run --out /tmp/o --arm a=/tmp/x/fake_a --arm b=/tmp/x/fake_b --rest 0"
@@ -227,3 +235,6 @@ class F16BandEntryTest(unittest.TestCase):
         self.assertIsNone(gpw.match_process("python3", summ, gset))
         self.assertIsNotNone(gpw.match_process("python3", real, gset))   # control: a real band run is a GPU process
 
+
+if __name__ == "__main__":
+    unittest.main()

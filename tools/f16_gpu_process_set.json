@@ -202,6 +202,22 @@
    "name": "f15_corpus.py"
   },
   {
+   "name": "f16_activation_gate.sh",
+   "comment": "brief 22b orchestrator procedure (battery prep 22b.a1 / 22b.a2): the activation / absence backends run renderer processes"
+  },
+  {
+   "name": "f16_activation_gate.py",
+   "comment": "brief 22b orchestrator procedure (battery prep 22b.a1 / 22b.a2): the activation / absence backends run renderer processes"
+  },
+  {
+   "name": "f16_absence.sh",
+   "comment": "brief 22b orchestrator procedure (battery prep 22b.a1 / 22b.a2): the activation / absence backends run renderer processes"
+  },
+  {
+   "name": "f16_absence.py",
+   "comment": "brief 22b orchestrator procedure (battery prep 22b.a1 / 22b.a2): the activation / absence backends run renderer processes"
+  },
+  {
    "glob": "f16_*_check.sh"
   },
   {
