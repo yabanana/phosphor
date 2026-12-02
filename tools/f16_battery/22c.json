@@ -1,0 +1,118 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "22c",
+  "procedure_sha256": "c82c1a32c7a77aed6caee689dd1f4f2658ad58846d1e691a05b4c8708b9f38ba",
+  "gates": {},
+  "steps": [
+    {
+      "id": "22c.a",
+      "anchor": "1. Binding ready check from `phase/f16`, and the gates below. Fill",
+      "class": "none",
+      "why": "launch work of the orchestrator (binding ready check, base fill), 22c.md:974-975: nothing to run in the battery"
+    },
+    {
+      "id": "22c.b",
+      "anchor": "2. After the merge, ledger:",
+      "class": "none",
+      "why": "ledger entries after the merge, 22c.md:976-981: nothing to run"
+    },
+    {
+      "id": "22c.c1",
+      "anchor": "**(a) Defect 1: route-toggle re-run**",
+      "class": "step",
+      "why": "row 6, 22c.md:983-987: the route-toggle run on 22b's toggle interval (150) with OUT/trace.csv written to {STEP}/trace.csv; its stdout is the step log (the text's OUT/engine.log); the last TRANSPARENCY-GATE line must carry applies 1 (the held-frames count equals the flag-32 rows: read by hand, 22c.c3)",
+      "row": 6,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--frames", "600", "--warmup", "120", "--no-vsync", "--no-ui", "--frame-trace", "{STEP}/trace.csv", "--scene", "procedural", "--bench", "2", "--material-scenario", "route-toggle", "--material-toggle-every", "150", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1280x720", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--transmission", "auto"],
+      "expect_exit": 0,
+      "expect_regex": "^TRANSPARENCY-GATE held-frames \\d+ \\| applies 1 \\|"
+    },
+    {
+      "id": "22c.c2",
+      "anchor": "**(a) Defect 1: route-toggle re-run**",
+      "class": "step",
+      "why": "row 6, 22c.md:994: tools/f16_activation_check.sh over the same app arguments minus the four frame options and the --frame-trace pair, which the script adds itself (tools/f16_activation_check.sh:13); prints hitches 0",
+      "row": 6,
+      "type": "command",
+      "argv": ["{LOCK}", "bash", "tools/f16_activation_check.sh", "{B}", "600", "--scene", "procedural", "--bench", "2", "--material-scenario", "route-toggle", "--material-toggle-every", "150", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1280x720", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--transmission", "auto"],
+      "expect_exit": 0,
+      "expect_regex": "hitches 0"
+    },
+    {
+      "id": "22c.c3",
+      "anchor": "**(a) Defect 1: route-toggle re-run**",
+      "class": "manual",
+      "why": "22c.md:988-993: every flag-32 row of 22c.c1's trace.csv lies in [29, 179) and none at 329 or later, and held-frames equals their number: read from the trace by hand, no command in the text",
+      "row": 6
+    },
+    {
+      "id": "22c.c4",
+      "anchor": "**(a) Defect 1: route-toggle re-run**",
+      "class": "marker",
+      "why": "row 6, 22c.md:995: the 1e03a4e1 control, 22c.c1 run on the at-22 marker build ({MBIN}); a binary with the defect shows applies 2; optional (the marker build may not exist)",
+      "row": 6,
+      "marker": "at-22",
+      "required": false,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["{LOCK}", "{MBIN}", "--frames", "600", "--warmup", "120", "--no-vsync", "--no-ui", "--frame-trace", "{STEP}/trace.csv", "--scene", "procedural", "--bench", "2", "--material-scenario", "route-toggle", "--material-toggle-every", "150", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1280x720", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--transmission", "auto"],
+      "expect_exit": 0,
+      "expect_regex": "\\| applies 2 \\|"
+    },
+    {
+      "id": "22c.d1",
+      "anchor": "**(b) Defect 2: declared rig, first frame.**",
+      "class": "step",
+      "why": "row 6, 22c.md:996-999: the declared rig on its first frame, outputs under {STEP}; no TRANSPARENCY-GATE line may report held-frames above 0",
+      "row": 6,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--frames", "8", "--warmup", "0", "--no-vsync", "--no-ui", "--frame-trace", "{STEP}/trace.csv", "--report", "{STEP}/report.json", "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1920x1080", "--fixed-timestep", "--lighting-seed", "1", "--material-scenario", "activation-toggle/declared=1", "--material-toggle-every", "1"],
+      "expect_exit": 0,
+      "reject_regex": "held-frames [1-9]"
+    },
+    {
+      "id": "22c.d2",
+      "anchor": "**(b) Defect 2: declared rig, first frame.**",
+      "class": "step",
+      "why": "row 6, 22c.md:1000-1003 (bench_report.cpp:230): transparency.deferred_draws == 0 in 22c.d1's report; the rig has no registered key, so the field is a jq -e on that report (46a4 R19)",
+      "row": 6,
+      "type": "command",
+      "argv": ["jq", "-e", ".transparency.deferred_draws == 0", "{STEP of 6.22c.d1}/report.json"],
+      "expect_exit": 0
+    },
+    {
+      "id": "22c.d3",
+      "anchor": "**(b) Defect 2: declared rig, first frame.**",
+      "class": "manual",
+      "why": "22c.md:1000-1002: no trace row of 22c.d1 with flags & 32: read from the trace by hand, no command in the text",
+      "row": 6
+    },
+    {
+      "id": "22c.d4",
+      "anchor": "**(b) Defect 2: declared rig, first frame.**",
+      "class": "marker",
+      "why": "row 6, 22c.md:1004: the 1e03a4e1 control, 22c.d1 run on the at-22 marker build ({MBIN}); a binary with the defect shows row 0 flagged 32 and held-frames 1; optional",
+      "row": 6,
+      "marker": "at-22",
+      "required": false,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["{LOCK}", "{MBIN}", "--frames", "8", "--warmup", "0", "--no-vsync", "--no-ui", "--frame-trace", "{STEP}/trace.csv", "--report", "{STEP}/report.json", "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1920x1080", "--fixed-timestep", "--lighting-seed", "1", "--material-scenario", "activation-toggle/declared=1", "--material-toggle-every", "1"],
+      "expect_exit": 0,
+      "expect_regex": "held-frames 1 "
+    },
+    {
+      "id": "22c.e",
+      "anchor": "**(c)** 22b's keys run as planned",
+      "class": "row",
+      "why": "row 18's partition runs 22b's keys (activation-sequence@declared, hitch-declared and the rest), no change expected, 22c.md:1007",
+      "row": 18
+    },
+    {
+      "id": "22c.f",
+      "anchor": "**(d) Defect 3:** no device rig",
+      "class": "none",
+      "why": "no device rig (drawable acquisition cannot be forced): CPU evidence C3 only, 22c.md:1008"
+    }
+  ]
+}

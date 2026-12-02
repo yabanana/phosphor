@@ -1,0 +1,88 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "22b",
+  "procedure_sha256": "33336ea3ebdc11d69f6aad4d855c6efa3d13fda6b8673516d80abc6541b102f0",
+  "gates": {},
+  "steps": [
+    {
+      "id": "22b.a1",
+      "anchor": "Before the device runs: add `tools/f16_activation_gate.{sh,py}`",
+      "class": "prep",
+      "why": "22b.md:607-608: the wrapper zsh tools/f16_activation_gate.sh must be in tools/f16_gpu_process_set.json; still open at ec00db64 (gpu_process_watch.match_process returns None), no owner: the orchestrator adds the entry before the battery (46a2's procedure)",
+      "check": {"process_set": "zsh tools/f16_activation_gate.sh"}
+    },
+    {
+      "id": "22b.a2",
+      "anchor": "Before the device runs: add `tools/f16_activation_gate.{sh,py}`",
+      "class": "prep",
+      "why": "22b.md:607-608: the wrapper zsh tools/f16_absence.sh must be in tools/f16_gpu_process_set.json; still open at ec00db64 (gpu_process_watch.match_process returns None), no owner: the orchestrator adds the entry before the battery (46a2's procedure)",
+      "check": {"process_set": "zsh tools/f16_absence.sh"}
+    },
+    {
+      "id": "22b.b",
+      "anchor": "(1) the keys that do not depend on the archive",
+      "class": "row",
+      "why": "row 18's partition runs the absence keys, tiny-quad@memory and activation-sequence@cold / @declared with the hitch, matrix and acceptance keys, 22b.md:609-611",
+      "row": 18
+    },
+    {
+      "id": "22b.c1",
+      "anchor": "the targeted archive update (owner decision of W10-R5, R14)",
+      "class": "owner",
+      "why": "the targeted archive update is the owner's decision W10-R5 (22b.md:612), the archive / cold pairs of the sequence keys follow it",
+      "owner": "W10-R5"
+    },
+    {
+      "id": "22b.c2",
+      "anchor": "the targeted archive update (owner decision of W10-R5, R14)",
+      "class": "step",
+      "why": "row 18, 22b.md:612-613: the with-archive run of activation-sequence and a second activation-sequence@cold for the pair; an own run after the archive update",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["activation-sequence", "activation-sequence@cold"],
+      "out": "own",
+      "expect": "green"
+    },
+    {
+      "id": "22b.c3",
+      "anchor": "the targeted archive update (owner decision of W10-R5, R14)",
+      "class": "step",
+      "why": "row 9, 22b.md:613-614: the F13 / F14 subset of the absence pair; tools/f13_f14_check.py locks itself (no {LOCK})",
+      "row": 9,
+      "type": "command",
+      "argv": ["python3", "-I", "tools/f13_f14_check.py", "--run", "--binary", "{BIN}", "--only", "mirror-ssr", "--only", "probe-box-t0", "--only", "fog-homogeneous-oracle", "--only", "fog-slicing", "--only", "atmo-night", "--out", "{STEP}"],
+      "expect_exit": 0
+    },
+    {
+      "id": "22b.c4",
+      "anchor": "the targeted archive update (owner decision of W10-R5, R14)",
+      "class": "step",
+      "why": "row 9, 22b.md:614-615: the absence comparison of 22b.c3's run against build/f16-baseline/f13-f14 (CPU tool, no GPU process)",
+      "row": 9,
+      "type": "command",
+      "argv": ["python3", "-I", "tools/f16_absence.py", "--f13-f14", "{STEP of 9.22b.c3}", "build/f16-baseline/f13-f14", "{STEP}/absence"],
+      "expect_exit": 0
+    },
+    {
+      "id": "22b.c5",
+      "anchor": "the targeted archive update (owner decision of W10-R5, R14)",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh native with the cmp, 22b.md:616",
+      "row": 7
+    },
+    {
+      "id": "22b.c6",
+      "anchor": "the targeted archive update (owner decision of W10-R5, R14)",
+      "class": "row",
+      "why": "row 11 runs tools/f16_exact.sh forced Apple9 with the cmp, 22b.md:616",
+      "row": 11
+    },
+    {
+      "id": "22b.c7",
+      "anchor": "the targeted archive update (owner decision of W10-R5, R14)",
+      "class": "row",
+      "why": "row 24 runs the D2 band and the tiny-quad band rotation (tools/f16_band.py run, 22b.md:615-616): the rotation is 22.a8, the D2 band is 46a's row 24",
+      "row": 24
+    }
+  ]
+}

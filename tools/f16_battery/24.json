@@ -1,0 +1,135 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "24",
+  "procedure_sha256": "bf3e0be415f0dc085bcf0d6afec30d07829ff36c938c4aba4e20f974389fbec1",
+  "gates": {},
+  "steps": [
+    {
+      "id": "24.a",
+      "anchor": "After the merge: tag the marker branch `f16-battery/pre-14a`",
+      "class": "none",
+      "why": "merge-time work of the orchestrator (tag f16-battery/pre-14a, launch 24b1, re-anchor 14a), 24.md:912-914: nothing to run in the battery"
+    },
+    {
+      "id": "24.b",
+      "anchor": "No metal-tt de-risk of the new descriptors",
+      "class": "none",
+      "why": "statement that no metal-tt probe is run for the new descriptors; the probe belongs to the owner's W10-R5 decision, 24.md:915-916: nothing to run"
+    },
+    {
+      "id": "24.c",
+      "anchor": "on the marker build for the identity pair",
+      "class": "row",
+      "why": "row 18 runs 24b1's keys on the pre-14a marker build: that is 24b1.c1, 24.md:917 (24b1.md:370-373)",
+      "row": 18
+    },
+    {
+      "id": "24.d1",
+      "anchor": "the two F15 runs of the ticket",
+      "class": "step",
+      "why": "row 8, 24.md:917-918 and ticket 24 Commands (.scratch/f16/issues/24-transmission-routing-raster-draw-path.md:206-210): the three F15 transmission scenarios on the final build; tools/f15_check.py locks itself (no {LOCK}), run under the mitsuba uv line {M}",
+      "row": 8,
+      "type": "command",
+      "argv": ["{M}", "tools/f15_check.py", "--run", "--only", "transmission-rtoff", "--only", "transmission-factor-tint", "--only", "transmission-glass-behind-glass", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}"],
+      "expect_exit": 0
+    },
+    {
+      "id": "24.d2",
+      "anchor": "the two F15 runs of the ticket",
+      "class": "step",
+      "why": "row 8, 24.md:917-918: the same three scenarios on the baseline binary build/f16-base/phosphor for the three named captures",
+      "row": 8,
+      "type": "command",
+      "argv": ["{M}", "tools/f15_check.py", "--run", "--only", "transmission-rtoff", "--only", "transmission-factor-tint", "--only", "transmission-glass-behind-glass", "--expect", "green", "--binary", "build/f16-base/phosphor", "--out", "{STEP}"],
+      "expect_exit": 0
+    },
+    {
+      "id": "24.d3",
+      "anchor": "the two F15 runs of the ticket",
+      "class": "step",
+      "why": "row 8, 24.md:917-918 (the ticket's three named captures equal the baseline's): cmp of <out>/<scenario>/engine.pfm of 24.d1 and 24.d2 (folder layout tools/f15_check.py:1464); exit 1 on any difference",
+      "row": 8,
+      "type": "command",
+      "argv": ["zsh", "-c", "for s in transmission-rtoff transmission-factor-tint transmission-glass-behind-glass; do cmp {STEP of 8.24.d1}/$s/engine.pfm {STEP of 8.24.d2}/$s/engine.pfm || exit 1; done"],
+      "lock": "none",
+      "expect_exit": 0
+    },
+    {
+      "id": "24.d4",
+      "anchor": "the two F15 runs of the ticket",
+      "class": "step",
+      "why": "row 8, ticket 24 Commands (.scratch/f16/issues/24-transmission-routing-raster-draw-path.md:208-210): the transmissive-shadow pane keys with --transmission raster passed as engine arguments (each value its own --engine-arg= word because it starts with --)",
+      "row": 8,
+      "type": "command",
+      "argv": ["{M}", "tools/f15_check.py", "--run", "--expect", "green", "--only", "transmissive-shadow-pane-sun@rt", "--only", "transmissive-shadow-pane-sun@csm", "--engine-arg=--transmission", "--engine-arg=raster", "--binary", "{BIN}", "--out", "{STEP}"],
+      "expect_exit": 0
+    },
+    {
+      "id": "24.e",
+      "anchor": "the activation run (R12)",
+      "class": "step",
+      "why": "row 6, 24.md:918 and the activation arguments .scratch/f16/briefs/24.md:786-788 (route-toggle every 20 frames); tools/f16_activation_check.sh adds its own frame options; shared step: 26 and later briefs reference it as 24.e; prints hitches 0",
+      "row": 6,
+      "type": "command",
+      "argv": ["{LOCK}", "bash", "tools/f16_activation_check.sh", "{B}", "600", "--scene", "procedural", "--bench", "2", "--material-scenario", "route-toggle", "--material-toggle-every", "20", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1280x720", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--transmission", "auto"],
+      "expect_exit": 0,
+      "expect_regex": "hitches 0"
+    },
+    {
+      "id": "24.f1",
+      "anchor": "the targeted archive update `--constant 28` on the route",
+      "class": "owner",
+      "why": "the targeted archive update --constant 28 on the route rigs is the owner's decision W10-R5, 24.md:918-920",
+      "owner": "W10-R5"
+    },
+    {
+      "id": "24.f2",
+      "anchor": "the targeted archive update `--constant 28` on the route",
+      "class": "row",
+      "why": "row 5 runs archive_check.sh, 24.md:920",
+      "row": 5
+    },
+    {
+      "id": "24.f3",
+      "anchor": "the targeted archive update `--constant 28` on the route",
+      "class": "row",
+      "why": "row 6 runs hitch_check.sh and variant_check.sh, 24.md:920",
+      "row": 6
+    },
+    {
+      "id": "24.f4",
+      "anchor": "the targeted archive update `--constant 28` on the route",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 (plain and with each graph debug flag), 24.md:921",
+      "row": 4
+    },
+    {
+      "id": "24.g1",
+      "anchor": "the D2 band; absence on Sponza D2 / F15 / F13-F14",
+      "class": "superseded",
+      "why": "the per-ticket D2 band is replaced by 46a's row 24 (46a4 R3), 24.md:921",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    },
+    {
+      "id": "24.g2",
+      "anchor": "the D2 band; absence on Sponza D2 / F15 / F13-F14",
+      "class": "row",
+      "why": "row 18's absence keys on Sponza D2, 24.md:921",
+      "row": 18
+    },
+    {
+      "id": "24.g3",
+      "anchor": "the D2 band; absence on Sponza D2 / F15 / F13-F14",
+      "class": "row",
+      "why": "row 8 runs the F15 absence set (tools/f15_check.py), 24.md:921",
+      "row": 8
+    },
+    {
+      "id": "24.g4",
+      "anchor": "the D2 band; absence on Sponza D2 / F15 / F13-F14",
+      "class": "row",
+      "why": "row 9 runs the F13 / F14 subset (tools/f13_f14_check.py), 24.md:921",
+      "row": 9
+    }
+  ]
+}
