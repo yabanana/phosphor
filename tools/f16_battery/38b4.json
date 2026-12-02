@@ -1,0 +1,11 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "38b4",
+  "procedure_sha256": "bc8e94684cf78c44f4baa5cb024a048fbfd71ce27063b6bd761d6eb1c6b6f818",
+  "gates": {},
+  "steps": [
+    {"id": "38b4.a1", "anchor": "after brief 38b2's targeted archive update", "class": "row", "row": 18, "why": "the keys of tools/f16_keys/38b2.py (the controls inside their keys) run in 18.1 after the archive update (.scratch/f16/briefs/38b4.md:433-437)"},
+    {"id": "38b4.a2", "anchor": "Also record: the lobe-guide lines", "class": "none", "why": "records for the report (lobe-guide lines, rendering counters, no Decals not applied), no battery step (.scratch/f16/briefs/38b4.md:439-440)"},
+    {"id": "38b4.b", "anchor": "The lobe-guide key has no", "class": "none", "why": "a statement about the missing negative control (R14), no battery step (.scratch/f16/briefs/38b4.md:440-441)"}
+  ]
+}

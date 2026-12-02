@@ -1,0 +1,12 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "38b3",
+  "procedure_sha256": "0eca4b52048e6904d62299de2e322c060bdc0f7f421c6be2c8b757afe3854c50",
+  "gates": {},
+  "steps": [
+    {"id": "38b3.a", "anchor": "add `tools/f16_decal_check.sh`", "class": "prep", "check": {"process_set": "zsh tools/f16_decal_check.sh"}, "why": "the wrapper is a GPU process of the protected set tools/f16_gpu_process_set.json, met by the glob f16_*_check.sh (.scratch/f16/briefs/38b3.md:440-441)"},
+    {"id": "38b3.b", "anchor": "with one `--only` per key of `tools/f16_keys/38b1.py`", "class": "row", "row": 18, "why": "the keys of tools/f16_keys/38b1.py (the controls inside their keys) run in 18.1 (.scratch/f16/briefs/38b3.md:441-443)"},
+    {"id": "38b3.c1", "anchor": "then the engine brief's device commands", "class": "row", "row": 6, "why": "the readiness commands without --pipeline-sync are 38b1.d1-d2 in row 6 (.scratch/f16/briefs/38b3.md:444)"},
+    {"id": "38b3.c2", "anchor": "then the engine brief's device commands", "class": "row", "row": 22, "why": "the validation layers on decal-footprint are 38b1.e in row 22 (.scratch/f16/briefs/38b3.md:444)"}
+  ]
+}

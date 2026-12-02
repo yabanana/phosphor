@@ -1,0 +1,13 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "40b",
+  "procedure_sha256": "c6ff355ea00a05bf97a9487d7cc387e871496da55f94c84ee8b6a148864eda14",
+  "gates": {},
+  "steps": [
+    {"id": "40b.a", "anchor": "At launch: substitute `1501d20089`", "class": "none", "why": "launch substitution and re-checks, no battery step (.scratch/f16/briefs/40b.md:448-451)"},
+    {"id": "40b.b", "anchor": "40B-KEYS-PLANNED", "class": "merge-time", "why": "the weight-1 gate 40B-KEYS-PLANNED and its control run at the merge (.scratch/f16/briefs/40b.md:452-456)"},
+    {"id": "40b.c", "anchor": "add `tools/f16_decal_shade_check.sh`", "class": "prep", "check": {"process_set": "zsh tools/f16_decal_shade_check.sh"}, "why": "the wrapper is a GPU process of the protected set tools/f16_gpu_process_set.json, met by the glob f16_*_check.sh (.scratch/f16/briefs/40b.md:457)"},
+    {"id": "40b.d", "anchor": "`--only dec-normal` (with its control)", "class": "row", "row": 18, "why": "dec-normal and the other keys of tools/f16_keys/40.py (the controls inside their keys) run in 18.1 (.scratch/f16/briefs/40b.md:458-462)"},
+    {"id": "40b.e", "anchor": "the validation numbers of the reference", "class": "none", "why": "a record of the reference's validation numbers into the ticket's log, no battery step (.scratch/f16/briefs/40b.md:462)"}
+  ]
+}

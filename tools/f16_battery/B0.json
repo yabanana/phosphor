@@ -1,0 +1,9 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "B0",
+  "procedure_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "gates": {
+    "B0-SL-1": {"class": "gate", "row": 21, "why": "weight-2 gate of brief B0 (no procedure text): tools/f16_gates.py on the root in battery row 21, .scratch/f16/briefs/B0.md gates block, 46a5 C3 B0 line"}
+  },
+  "steps": []
+}

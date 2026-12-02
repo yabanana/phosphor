@@ -1,0 +1,11 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "44c",
+  "procedure_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "gates": {
+    "44c-FIXTURE": {"class": "row", "row": 16, "why": "weight-2 gate 44c-FIXTURE (tools/f16_overflow_environment_check.sh against the reference build, control on the base binary) is in 46a's row 16 (.scratch/f16/briefs/44c.md gates block :51-56; brief 44c has no Orchestrator procedure text)"},
+    "44c-VISUAL-IDENTITY": {"class": "row", "row": 4, "why": "weight-2 gate 44c-VISUAL-IDENTITY (visual_check against build/reference-f16-base) is 46a's row 4 (.scratch/f16/briefs/44c.md gates block :57-61)"},
+    "44c-EXACT-IDENTITY": {"class": "row", "row": 7, "why": "weight-2 gate 44c-EXACT-IDENTITY (f16_exact.sh against the baseline PFMs) is 46a's row 7 (.scratch/f16/briefs/44c.md gates block :62-66)"}
+  },
+  "steps": []
+}

@@ -1,0 +1,13 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "38c1",
+  "procedure_sha256": "80ed9b7a32589fa3a7aaacbc2338e887da47d481dcdf05588ae3fd891c5e7863",
+  "gates": {},
+  "steps": [
+    {"id": "38c1.a", "anchor": "add the wrapper and the backend to the", "class": "prep", "check": {"process_set": "zsh tools/f16_decal_overflow_check.sh"}, "why": "the wrapper is a GPU process of the protected set tools/f16_gpu_process_set.json, met by the glob f16_*_check.sh (.scratch/f16/briefs/38c1.md:337-338)"},
+    {"id": "38c1.b", "anchor": "dec-overflow/rig=decal-footprint", "class": "row", "row": 18, "why": "the dec-overflow rigs and every key of tools/f16_keys/38c.py (the no-overflow control inside each) run in 18.1 after 38c's archive update (.scratch/f16/briefs/38c1.md:338-343)"},
+    {"id": "38c1.c", "anchor": "activation pair of brief 38c R11", "class": "row", "row": 6, "why": "the activation pair is 38c.d1-d2 in row 6 (.scratch/f16/briefs/38c1.md:343-344)"},
+    {"id": "38c1.d", "anchor": "validation layers on `decal-footprint` (meshlet and overflow runs)", "class": "row", "row": 22, "why": "the validation runs of the meshlet and overflow decal-footprint are 38c.e1-e2 in row 22 (.scratch/f16/briefs/38c1.md:345)"},
+    {"id": "38c1.e", "anchor": "the identity commands of the ticket", "class": "row", "row": 4, "why": "the identity commands (visual_check x3 among them) are 46a's row 4 (.scratch/f16/briefs/38c1.md:345)"}
+  ]
+}

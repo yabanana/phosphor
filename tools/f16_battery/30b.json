@@ -1,0 +1,15 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "30b",
+  "procedure_sha256": "fbc1a9b7482408ce0200f22a012ad05f8a8f5514da7815b89fdaeb5b10dc57fd",
+  "gates": {},
+  "steps": [
+    {"id": "30b.a", "anchor": "Binding ready check (`--canonical`), then `python3 -I tools/f16_gates.py --ticket 30b", "class": "merge-time", "why": "ready check and the four weight-1 CPU gates at the merge (.scratch/f16/briefs/30b.md:794)"},
+    {"id": "30b.b", "anchor": "No device step exists for PAR-2", "class": "row", "row": 18, "why": "par2-ballistic (kind ctest, CPU only) runs in 18.1 (rest) (.scratch/f16/briefs/30b.md:795-796)"},
+    {"id": "30b.c", "anchor": "both ctests in row 2", "class": "row", "row": 2, "why": "both ctests run in 46a's row 2 (2.1) (.scratch/f16/briefs/30b.md:803)"},
+    {"id": "30b.d", "anchor": "Battery manifest at the merge", "class": "none", "why": "this file is the manifest the paragraph announces, with resolves P5 (.scratch/f16/briefs/30b.md:800-805)"},
+    {"id": "30b.e", "anchor": "After the merge: tell the", "class": "none", "why": "a message to the re-typers, no battery step (.scratch/f16/briefs/30b.md:806)"},
+    {"id": "30b.f", "anchor": "Ledger: R2 (control name)", "class": "none", "why": "ledger items for the report, no device step (.scratch/f16/briefs/30b.md:808-810)"}
+  ],
+  "resolves": ["P5"]
+}

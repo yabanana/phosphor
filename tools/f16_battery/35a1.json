@@ -1,0 +1,10 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "35a1",
+  "procedure_sha256": "f0bac1bdd81cf1ab3cc38c0693dea7c385503799f425a901f0deff58291eff41",
+  "gates": {},
+  "steps": [
+    {"id": "35a1.a1", "anchor": "Final battery (W5-R2; every GPU run under the lock, battery pacing", "class": "row", "row": 18, "why": "the eleven particles-lit-* keys of tools/f16_keys/35a.py run in 18.1 (.scratch/f16/briefs/35a1.md:477-481)"},
+    {"id": "35a1.a2", "anchor": "read the furnace pre-check before PAR-5", "class": "none", "why": "a reading of the furnace pre-check and the dense sheet's ROI facts for the report, no battery step (.scratch/f16/briefs/35a1.md:481-491)"}
+  ]
+}
