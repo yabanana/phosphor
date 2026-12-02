@@ -429,7 +429,7 @@ TEST_CASE("glTF materials: unknown extensions are listed per material") {
         "KHR_materials_variants":{},"EXT_vendor_thing":{"x":1},"KHR_materials_clearcoat":{"clearcoatFactor":1}}})");
     CHECK_FALSE(contains(p.info.unknownExtensions, "KHR_materials_dispersion")); // F16 ticket 29: parsed into the volume block
     REQUIRE(p.description.volume.has_value());
-    CHECK(p.description.volume->dispersion == 0.5f);
+    CHECK(p.description.volume.value_or(VolumeBlock{}).dispersion == 0.5f);
     CHECK(contains(p.info.unknownExtensions, "KHR_materials_variants"));
     CHECK(contains(p.info.unknownExtensions, "EXT_vendor_thing"));
     CHECK_FALSE(contains(p.info.unknownExtensions, "KHR_materials_clearcoat"));
