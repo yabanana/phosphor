@@ -143,11 +143,12 @@ class Registry(Env):
             else:
                 self.assertIs(self.registry.keys[name]["preset_dependent"], False, name)
 
-    def test_a_the_gate_table_keeps_ovf_1_inactive_while_19_is_pending(self):
+    def test_a_the_gate_table_has_ovf_1_active_once_19c_retires_its_placeholder(self):
         row = f16_check.gate_table(self.registry)["OVF-1"]
-        self.assertFalse(row["active"])
-        self.assertEqual(set(row["keys"]), set(OVF_KEYS) | {"cull-classes@ovf", "vc-unlit-blend/alpha=0.5@ovf",
-                                                            "lit-grid-half@ovf", "lit-shadow-half@rt@ovf", "pending:OVF-1:19c"})
+        self.assertTrue(row["active"])  # brief 19c: tools/f16_keys/19c.py retires pending:OVF-1:19c
+        self.assertEqual(set(row["keys"]), set(OVF_KEYS) | {"cull-classes@ovf", "vc-unlit-blend/alpha=0.5@ovf", "lit-grid-half@ovf",
+                                                            "lit-shadow-half@rt@ovf", "lit-shadow-half@csm@ovf", "gi-room-half@gi@ovf",
+                                                            "fog-pane@fog@ovf"})
         self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19"), "retired")
 
     def test_a_the_r9_key_selects_its_three_needs_and_no_pending_key(self):
