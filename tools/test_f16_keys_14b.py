@@ -209,7 +209,7 @@ class Registry(Env):
 
     def test_c_lit_1_lists_the_blended_plane_beside_the_grid(self):
         table = f16_check.gate_table(self.registry)
-        self.assertEqual(table["LIT-1"], {"keys": ["lit-grid", "vc-lit-blend"], "active": True})
+        self.assertEqual(table["LIT-1"], {"keys": ["lit-grid", "vc-lit-blend", "cull-lit"], "active": True})
 
     def test_c_the_capture_line_is_the_runner_output_with_the_asset_and_the_rig(self):
         command = f16_check.capture_command("/b/phosphor", self.registry.keys["vc-lit-blend-alpha1@sun"], "/o/k")

@@ -779,6 +779,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     benchBases.insert(std::string(TransparencyValidation::PartialRenderRig)); // F16 ticket 12 (brief 12b): the partial-render rig, not one of the ten names
     for (const std::string_view name : TransparencyValidation::rasterScenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : TransparencyValidation::giRoomScenarios()) benchBases.insert(std::string(name));
+    for (const std::string_view name : TransparencyValidation::cullScenarios()) benchBases.insert(std::string(name)); // F16 ticket 19 (brief 19b): the cull rigs
     benchBases.insert(std::string(TransparencyValidation::RasterThinOverlap)); // F16 ticket 26 (brief 26a1): not one of the four raster rigs
     benchBases.insert(std::string(TransparencyValidation::RouteGlass));        // F16 ticket 26 (brief 26a1): route-glass@model, route-glass@m1
     benchBases.insert(std::string(TransparencyValidation::RouteMixed));        // F16 ticket 26 (brief 26a1): route-mixed@m1
@@ -787,7 +788,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
         if (key.kind == "ctest" || key.kind == "script" || key.kind == "absence" || key.kind == "gltf-scene" || key.kind == "clip" ||
-            key.kind == "pending" || key.name.rfind("pending:", 0) == 0 || key.name.rfind("cost-", 0) == 0)
+            key.kind == "vc-asset" || key.kind == "pending" || key.name.rfind("pending:", 0) == 0 || key.name.rfind("cost-", 0) == 0)
             continue;
         if (key.scene.empty()) continue; // no bench scene yet ("scene": None): listed, never captured
         CAPTURE(key.name);
@@ -796,7 +797,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 169); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog)
+    CHECK(withScene == 199); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));

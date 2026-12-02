@@ -146,8 +146,9 @@ class Registry(Env):
     def test_a_the_gate_table_keeps_ovf_1_inactive_while_19_is_pending(self):
         row = f16_check.gate_table(self.registry)["OVF-1"]
         self.assertFalse(row["active"])
-        self.assertEqual(set(row["keys"]), set(OVF_KEYS) | {"pending:OVF-1:19"})
-        self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19"), "pending")
+        self.assertEqual(set(row["keys"]), set(OVF_KEYS) | {"cull-classes@ovf", "vc-unlit-blend/alpha=0.5@ovf",
+                                                            "lit-grid-half@ovf", "lit-shadow-half@rt@ovf", "pending:OVF-1:19c"})
+        self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19"), "retired")
 
     def test_a_the_r9_key_selects_its_three_needs_and_no_pending_key(self):
         names = f16_check.select(self.registry, [R9_KEY])

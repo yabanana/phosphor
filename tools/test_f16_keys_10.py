@@ -137,7 +137,7 @@ class Registry(Env):
         self.assertTrue(table["OIT-4"]["active"])
         self.assertEqual(set(table["OIT-4"]["keys"]), {"oit-absorbers", "oit-absorbers/order=sorted", "oit-absorbers/order=front"})
         self.assertTrue(table["OIT-5"]["active"])  # F16 ticket 11 (brief 11b) activates oit-quads and adds its control
-        self.assertEqual(set(table["OIT-5"]["keys"]), {"oit-quads/order=sorted", "oit-quads", "oit-quads@unsorted"})
+        self.assertEqual(set(table["OIT-5"]["keys"]), {"oit-quads/order=sorted", "oit-quads", "oit-quads@unsorted", "cull-mixed-overflow"})  # F16 ticket 19 (brief 19b)
         self.assertEqual(f16_check.key_state(self.registry, "oit-quads"), "active")
         self.assertEqual(self.registry.keys["oit-quads"]["owner"], "11")
         self.assertEqual(f16_check.key_state(self.registry, "oit-quads/order=sorted"), "active")

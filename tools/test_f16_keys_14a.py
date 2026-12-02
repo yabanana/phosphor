@@ -84,7 +84,7 @@ class Registry(Env):
         self.assertEqual(f16_check.key_state(self.registry, "pending:LIT-1:14a"), "retired")
         table = f16_check.gate_table(self.registry)
         self.assertTrue(table["LIT-1"]["active"])
-        self.assertEqual(table["LIT-1"]["keys"], ["lit-grid", "vc-lit-blend"])
+        self.assertEqual(table["LIT-1"]["keys"], ["lit-grid", "vc-lit-blend", "cull-lit"])
         self.assertIn("lit-pair", self.registry.kinds)
         self.assertIn("lit-limit", self.registry.kinds)
         for name in NINE:
