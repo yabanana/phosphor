@@ -1,0 +1,1230 @@
+#!/usr/bin/env python3
+"""Tests for tools/f16_battery.py (F16 ticket 46, brief 46a).  No GPU and no subprocess: the driver's two seams (`runner` for the commands
+of steps, `query` for its own git / ctest / image_diff queries) are replaced by fakes; the process-group tests replace `POPEN`, `KILLPG` and
+`SIGNAL`; `f16_check.main` and `f16_brief.parse_text` run in process.  Every expected value is typed from the ticket, the decisions or the
+brief, never produced by the driver.
+"""
+import contextlib
+import copy
+import hashlib
+import io
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+sys.path.insert(0, str(HERE))
+import f16_battery as fb  # noqa: E402
+import f16_check  # noqa: E402
+import f16_user_presets  # noqa: E402
+import gpu_process_watch  # noqa: E402
+
+SHA = "a" * 40
+GIB = 1 << 30
+UV_U = "uv run --offline --no-project --python 3.13 --with numpy python -I".split()
+UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I".split()
+STEPS_LINE = re.compile(r"^\d\d:\d\d:\d\d row \d+ step \S+ r\d+ exit -?\d+ (PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) .+$")
+BUSY_TEXT = "GPU busy: the verification lock is held"
+
+
+# --- fakes -----------------------------------------------------------------------------------------------------------------------
+def gate(gid, cmd, control_cmd=None, **extra):
+    return dict({"id": gid, "cmd": cmd, "expect_exit": 0,
+                 "control": {"cmd": control_cmd or ["false"], "expect": "fail", "expect_exit": 1}}, **extra)
+
+
+def brief_text(ticket, gates):
+    obj = {"ticket": ticket, "wave": 10, "base": SHA, "allow": ["tools/x.py"], "red": {"kind": "cpu", "tests": ["t"]}, "tests": ["t"],
+           "gates": gates}
+    return "# Brief\n\ntext\n\n```json f16-brief\n" + json.dumps(obj) + "\n```\n"
+
+
+def default_briefs():
+    return {
+        "43": brief_text("43", [gate(g, ["python3", "-I", "tools/f16_corpus.py", "--run"], timeout=2400) for g in ("43-RUN", "43-APPLE9", "43-VALIDATE")]),
+        "44a": brief_text("44a", [gate("44A-FIXTURE", UV_U + ["tools/f15_transport_check.py", "masked"])]),
+        "44c": brief_text("44c", [gate("44c-FIXTURE", ["python3", "-I", "tools/f16_check.py", "--run"])]),
+        "01a": brief_text("01a", [gate("01a-QUIET", ["python3", "-I", "tools/f16_band.py", "run"])]),
+        "45": brief_text("45", [gate("45-SMOKE-A", ["python3", "-I", "tools/f16_costs.py", "run"]),
+                                gate("45-SMOKE-B", ["python3", "-I", "tools/f16_costs.py", "run"])]),
+    }
+
+
+class FakeQuery:
+    """query(argv, cwd, timeout) -> (exit, stdout): answers the driver's git queries; anything else is exit 0 and empty."""
+
+    def __init__(self, head=SHA, main="/main/checkout", diff="", status="", briefs=None, ctest="{}", extra=None):
+        self.head, self.main, self.diff, self.status = head, main, diff, status
+        self.briefs = default_briefs() if briefs is None else briefs
+        self.ctest, self.extra, self.calls = ctest, extra, []
+
+    def __call__(self, argv, cwd, timeout):
+        self.calls.append(list(argv))
+        if argv[:2] == ["git", "-C"]:
+            sub = argv[3:]
+            if sub[0] == "rev-parse":
+                return 0, self.head + "\n"
+            if sub[:2] == ["worktree", "list"]:
+                return 0, f"worktree {self.main}\nHEAD {self.head}\nbranch refs/heads/main\n\nworktree /other\nHEAD {self.head}\n"
+            if sub[0] == "diff":
+                return 0, self.diff
+            if sub[0] == "status":
+                return 0, self.status
+            if sub[0] == "show":
+                found = re.search(r"briefs/([^/]+)\.md$", sub[1])
+                if found and found.group(1) in self.briefs:
+                    return 0, self.briefs[found.group(1)]
+                return 128, "fatal: path not found"
+        if argv and argv[0] == "ctest":
+            return 0, self.ctest
+        if self.extra:
+            return self.extra(argv)
+        return 0, ""
+
+
+class FakeRunner:
+    """runner(argv, env, cwd, log_path, timeout) -> exit: outcomes are keyed by the LAST token of the argv."""
+
+    def __init__(self, outcomes=None, default=(0, "")):
+        self.outcomes, self.default, self.calls = outcomes or {}, default, []
+
+    def __call__(self, argv, env, cwd, log_path, timeout):
+        self.calls.append({"argv": list(argv), "env": dict(env), "cwd": cwd, "log": str(log_path), "timeout": timeout})
+        code, text = self.outcomes.get(argv[-1] if argv else "", self.default)
+        Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(log_path).write_text(text)
+        return code
+
+
+def run_main(argv, query=None, runner=None):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = fb.main(argv, runner=runner, query=query or FakeQuery())
+    return code, out.getvalue(), err.getvalue()
+
+
+def step(sid, last="x", row=None, **kw):
+    return fb.Step(id=sid, row=int(sid.split(".")[0]) if row is None else row, name=f"name {sid}",
+                   argv=["python3", "-I", "tools/x.py", last], **kw)
+
+
+def parse_steps(out):
+    path = Path(out) / "steps.txt"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+class TmpCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name).resolve()
+        self.out = self.dir / "out"
+        self.empty_manifest = self.dir / "no-manifest"
+        self.empty_manifest.mkdir()
+        self.saved = {n: getattr(fb, n) for n in ("POPEN", "KILLPG", "SIGNAL")}
+
+    def tearDown(self):
+        for name, value in self.saved.items():
+            setattr(fb, name, value)
+        self.tmp.cleanup()
+
+    def ctx(self, phase=None):
+        return fb.Context(self.out, phase or REPO, self.empty_manifest)
+
+    def battery(self, runner=None, query=None, **kw):
+        return fb.Battery(self.ctx(), runner=runner or FakeRunner(), query=query or FakeQuery(),
+                          clock=lambda: datetime(2026, 12, 2, 10, 0, 0), **kw)
+
+    def plan_args(self, *extra):
+        return ["plan", str(self.out), "--repo", str(REPO), "--manifest", str(self.empty_manifest), *extra]
+
+    def plan_lines(self, *extra):
+        code, text, err = run_main(self.plan_args(*extra))
+        self.assertEqual(code, 0, err)
+        return text.splitlines()
+
+    def plan_steps(self):
+        return [i for i in self.battery().build_plan() if isinstance(i, fb.Step)]
+
+    def step_by_id(self, sid):
+        found = [s for s in self.plan_steps() if s.id == sid]
+        self.assertEqual(len(found), 1, sid)
+        return found[0]
+
+    def argv_of(self, sid):
+        s = self.step_by_id(sid)
+        return fb.expand_argv(s.argv, self.ctx(), s.id)
+
+
+# --- T1 -----------------------------------------------------------------------------------------------------------------------------
+class RowSelection(TmpCase):
+    def rows(self, *extra):
+        return [int(m.group(1)) for line in self.plan_lines(*extra) for m in [re.match(r"^# row (\d+):", line)] if m]
+
+    def test_default_rows(self):
+        self.assertEqual(self.rows(), [0, *range(1, 24), 25, 26])
+
+    def test_from_18(self):
+        self.assertEqual(self.rows("--from", "18"), [0, 18, 19, 20, 21, 22, 23, 25, 26])
+
+    def test_row_24_alone(self):
+        self.assertEqual(self.rows("--row", "24"), [0, 24])
+
+    def test_explicit_rows_add_preflight(self):
+        self.assertEqual(self.rows("--row", "7", "--row", "2"), [0, 2, 7])
+
+    def test_row_24_is_never_mixed(self):
+        for extra in (["--row", "24", "--row", "2"], ["--from", "3", "--row", "24"]):
+            code, _, err = run_main(self.plan_args(*extra))
+            self.assertEqual(code, 2, extra)
+            self.assertIn("24", err)
+
+    def test_row_out_of_range_is_usage(self):
+        code, _, _ = run_main(self.plan_args("--row", "27"))
+        self.assertEqual(code, 2)
+
+
+# --- T2 -----------------------------------------------------------------------------------------------------------------------------
+class Placeholders(TmpCase):
+    def test_splice_words(self):
+        ctx = self.ctx()
+        self.assertEqual(fb.expand_argv(["{M}", "tools/x.py"], ctx), UV_M + ["tools/x.py"])
+        self.assertEqual(fb.expand_argv(["{U}", "tools/x.py"], ctx), UV_U + ["tools/x.py"])
+        self.assertEqual(fb.expand_argv(["{LOCK}", "echo"], ctx), ["python3", "-I", f"{REPO}/tools/gpu_lock.py", "echo"])
+        self.assertEqual(fb.expand_argv(["{HEAVY:build}", "echo"], ctx),
+                         ["python3", "-I", f"{REPO}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", "battery:build", "--", "echo"])
+
+    def test_step_folder_numbering(self):
+        self.assertEqual(fb.step_folder(self.out, "7.1"), self.out / "rows/07/7.1/r1")
+        self.assertEqual(fb.step_log(self.out, "7.1"), self.out / "rows/07/7.1.r1.log")
+        for r in ("r1", "r3"):
+            (self.out / "rows/07/7.1" / r).mkdir(parents=True)
+        self.assertEqual(fb.step_folder(self.out, "7.1"), self.out / "rows/07/7.1/r4")
+        self.assertEqual(fb.step_log(self.out, "7.1", 2, ".control"), self.out / "rows/07/7.1.r2.control.log")
+        self.assertEqual(fb.expand_argv(["{STEP}/x"], self.ctx(), "7.1"), [f"{self.out}/rows/07/7.1/r4/x"])
+
+    def test_unknown_token_is_usage_error(self):
+        with self.assertRaises(fb.UsageError) as caught:
+            fb.expand_argv(["a", "{X}"], self.ctx())
+        self.assertIn("{X}", str(caught.exception))
+
+    def test_unknown_values_print_literally_in_plan(self):
+        lines = self.plan_lines("--row", "24")
+        costs = [line for line in lines if line.startswith("24.") and "f16_costs.py" in line and "--binary-sha256" in line]
+        self.assertTrue(costs)
+        self.assertTrue(all("--binary-sha256 {SHA}" in line for line in costs), costs)
+
+    def test_sha_expands_once_the_hashes_exist(self):
+        self.out.mkdir()
+        (self.out / "binary.sha256").write_text("b" * 64 + "  /x/phosphor\n" + "c" * 64 + "  /x/m.metallib\n")
+        self.assertEqual(fb.expand_argv(["--sha", "{SHA}"], self.ctx()), ["--sha", "b" * 64])
+
+    def test_debug_configure_carries_the_dependency_cache(self):
+        argv = self.argv_of("1.9")
+        self.assertIn(f"-DFETCHCONTENT_SOURCE_DIR_GLM={f16_user_presets.DEFAULT_CACHE}/glm-src", argv)
+        self.assertIn("-DCMAKE_BUILD_TYPE=Debug", argv)
+        self.assertIn("-DFETCHCONTENT_FULLY_DISCONNECTED=ON", argv)
+
+
+# --- T3 -----------------------------------------------------------------------------------------------------------------------------
+LOCKW = ["python3", "-I", "/p/tools/gpu_lock.py"]
+
+
+class LockClasses(TmpCase):
+    def fake_read(self, cmd, gate_id="G"):
+        brief = {"ticket": "x", "gates": [gate(gate_id, cmd)]}
+        return lambda ticket: brief
+
+    def test_table(self):
+        table = [
+            (["python3", "-I", "tools/f16_check.py", "--run"], "self"),
+            (["bash", "tools/visual_check.sh", "build/release", "ref"], "gpu_lock"),
+            (["python3", "-I", "tools/f16_gates.py", "--ticket", "44c", "--only", "44c-FIXTURE"], "self"),
+            (["cmake", "--build", "build/x", "-j", "8"], "heavy2"),
+            (["ctest", "--test-dir", "build/x"], "none"),
+            (UV_U + ["tools/f15_chess_check.py", "--run"], "self"),
+            (UV_U + ["tools/f15_chess_validate.py", "run", "o", "b"], "gpu_lock"),
+            (["build/release/phosphor", "--scene", "procedural"], "gpu_lock"),
+            (UV_U + ["tools/f15_residue_check.py", "--binary", "b"], "self"),
+            (UV_U + ["tools/f15_reactive_check.py"], "self"),
+            (["env", "A=1", "bash", "tools/visual_check.sh", "b", "r"], "gpu_lock"),
+            (["/m/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--run"], "gpu_lock"),
+        ]
+        self.assertEqual(len(table), 12)
+        for argv, expected in table:
+            self.assertEqual(fb.lock_class(argv), expected, argv)
+
+    def test_wrapped_commands_keep_their_class(self):
+        self.assertEqual(fb.lock_class(LOCKW + ["zsh", "tools/f16_exact.sh", "b", "o"]), "gpu_lock")
+
+    def test_validation_accepts_the_right_wrappers(self):
+        ok = [fb.Step(id="1.1", row=1, name="a", argv=LOCKW + ["bash", "tools/visual_check.sh", "b", "r"]),
+              fb.Step(id="1.2", row=1, name="b", argv=["python3", "-I", "tools/f16_check.py", "--run"]),
+              fb.Step(id="1.3", row=1, name="c", argv=["ctest", "--test-dir", "b"]),
+              fb.Step(id="1.4", row=1, name="d", argv=["python3", "-I", "/p/tools/heavy_lock.py", "run", "--weight", "2", "--holder", "battery:b",
+                                                      "--", "cmake", "--build", "b"])]
+        self.assertEqual([fb.validate_step(s) for s in ok], ["gpu_lock", "self", "none", "heavy2"])
+
+    def rejected(self, argv, pattern, declared=None, read_brief=None):
+        s = fb.Step(id="9.9", row=9, name="control", argv=argv, declared_lock=declared)
+        with self.assertRaisesRegex(fb.PlanError, pattern):
+            fb.validate_step(s, read_brief=read_brief)
+
+    def test_controls_are_rejected_with_their_message(self):
+        self.rejected(LOCKW + UV_M + ["tools/f16_check.py", "--run"], "self-locking tool f16_check.py")
+        self.rejected(["build/release/phosphor", "--scene", "procedural"], "phosphor needs the gpu_lock wrapper")
+        self.rejected(LOCKW + ["python3", "-I", "tools/f16_gates.py", "--ticket", "44c"], "f16_gates.py is never wrapped")
+        self.rejected(["python3", "-I", "tools/f16_gates.py", "--ticket", "43", "--only", "43-RUN"], "raw-flock tool f16_corpus.py",
+                      read_brief=self.fake_read(["python3", "-I", "tools/f16_corpus.py", "--run"], "43-RUN"))
+        self.rejected(["python3", "-I", "tools/unknown_tool.py"], "no lock class for unknown_tool.py")
+        self.rejected(["zsh", "-c", "python3 -I tools/f16_check.py --run"], "declared lock none", declared="none")
+        self.rejected(["zsh", "-c", "jq -e .pass x.json"], "needs a declared lock")
+
+    def test_zsh_c_declared_none_is_accepted(self):
+        s = fb.Step(id="9.9", row=9, name="jq", argv=["zsh", "-c", "jq -e .pass x.json"], declared_lock="none")
+        self.assertEqual(fb.validate_step(s), "none")
+
+    def test_zsh_c_scan_reads_phosphor_as_a_command_not_as_a_path(self):
+        ok = fb.Step(id="9.9", row=9, name="corpus", argv=["zsh", "-c", "for c in c0 c1; do python3 -I tools/f16_corpus.py --run --binary build/release/phosphor; done"],
+                     declared_lock="self")
+        self.assertEqual(fb.validate_step(ok), "self")
+        self.rejected(["zsh", "-c", "mkdir -p x; build/release/phosphor --scene procedural"], "declared lock self but the string names gpu_lock", declared="self")
+        self.rejected(["zsh", "-c", "env A=1 leaks --atExit -- x"], "declared lock none", declared="none")
+
+    def test_gates_without_a_raw_flock_tool_are_accepted(self):
+        s = fb.Step(id="9.9", row=9, name="gates", argv=["python3", "-I", "tools/f16_gates.py", "--ticket", "44c", "--only", "G"])
+        self.assertEqual(fb.validate_step(s, read_brief=self.fake_read(["python3", "-I", "tools/f16_check.py", "--run"])), "self")
+
+    def test_raw_flock_constant_names_the_fourteen_tools(self):
+        self.assertEqual(len(fb.RAW_FLOCK_TOOLS), 14)
+        self.assertIn("tools/f15_transport_check.py", fb.RAW_FLOCK_TOOLS)
+        self.assertNotIn("tools/f16_check.py", fb.RAW_FLOCK_TOOLS)
+
+
+# --- T4 -----------------------------------------------------------------------------------------------------------------------------
+class ExecutorTests(TmpCase):
+    def test_records_continue_stop_and_verdicts(self):
+        runner = FakeRunner({"s1": (0, "fine\n"), "s2": (1, "bad\n"), "s3": (0, "fine\n"), "s4": (0, "WARN oops here\n"),
+                             "s5": (0, "fine\n"), "s6": (1, "bad\n"), "s7": (0, "never\n")})
+        plan = [step("1.1", "s1"), step("1.2", "s2"), step("1.3", "s3", reject_regex="oops"), step("1.4", "s4", reject_regex="oops"),
+                step("1.5", "s5", owner="W10-R5"), step("1.6", "s6", fatal=True), step("1.7", "s7")]
+        code = self.battery(runner).execute(plan)
+        lines = parse_steps(self.out)
+        self.assertTrue(all(STEPS_LINE.match(line) for line in lines), lines)
+        verdicts = [line.split()[8] for line in lines]
+        self.assertEqual(verdicts, ["PASS", "FAIL", "PASS", "FAIL", "OPEN-OWNER", "FAIL"])
+        self.assertNotIn("1.7", " ".join(lines))
+        self.assertEqual(code, 1)
+        self.assertEqual(len(runner.calls), 6)
+
+    def test_busy_rules_per_tool(self):
+        def run(argv_tool, code, text):
+            runner = FakeRunner({"b": (code, text)})
+            plan = [fb.Step(id="1.1", row=1, name="n", argv=["python3", "-I", argv_tool, "b"]), step("1.2", "later")]
+            out = self.dir / f"o-{len(list(self.dir.glob('o-*')))}"
+            fb.Battery(fb.Context(out, REPO, self.empty_manifest), runner=runner, query=FakeQuery(), clock=lambda: datetime(2026, 12, 2, 1, 2, 3)).execute(plan)
+            return parse_steps(out)
+
+        lines = run("tools/f15_permutations.py", 3, BUSY_TEXT)
+        self.assertEqual([line.split()[8] for line in lines], ["BUSY"])  # busy stops the invocation: no later line
+        lines = run("tools/f15_reactive_check.py", 4, BUSY_TEXT)
+        self.assertEqual(lines[0].split()[8], "FAIL")  # its 4 is "capture failed"
+        lines = run("tools/f13_f14_check.py", 1, "RuntimeError: another cooperating Phosphor GPU verification owns the lock")
+        self.assertEqual(lines[0].split()[8], "BUSY")
+        lines = run("tools/f13_f14_check.py", 1, "some other failure")
+        self.assertEqual(lines[0].split()[8], "FAIL")
+
+    def test_busy_rule_table(self):
+        self.assertTrue(fb.is_busy(["python3", "-I", "tools/f15_permutations.py", "equivalence"], 3, BUSY_TEXT))
+        self.assertFalse(fb.is_busy(["python3", "-I", "tools/f15_reactive_check.py"], 4, BUSY_TEXT))
+        self.assertTrue(fb.is_busy(UV_U + ["tools/f16_check.py", "--run"], 4, BUSY_TEXT))
+        self.assertFalse(fb.is_busy(UV_U + ["tools/f16_check.py", "--run"], 4, "no busy text"))
+        self.assertEqual(fb.BUSY_RULES["f15_clip_check.py"], 3)
+
+    def test_expect_exit_list_and_regex(self):
+        runner = FakeRunner({"r": (8, "ok line\n"), "q": (8, "other\n")})
+        plan = [step("1.1", "r", expect_exit=(0, 8), expect_regex=r"^ok line$"), step("1.2", "q", expect_exit=(0, 8), expect_regex=r"^ok line$")]
+        self.battery(runner).execute(plan)
+        self.assertEqual([line.split()[8] for line in parse_steps(self.out)], ["PASS", "FAIL"])
+
+    def test_folders_logs_and_new_runs(self):
+        runner = FakeRunner({"m": (0, "hello\n")})
+        self.battery(runner).execute([step("2.1", "m")])
+        self.battery(runner).execute([step("2.1", "m")])
+        self.assertTrue((self.out / "rows/02/2.1/r1").is_dir() and (self.out / "rows/02/2.1/r2").is_dir())
+        self.assertEqual((self.out / "rows/02/2.1.r2.log").read_text(), "hello\n")
+        self.assertEqual(runner.calls[0]["cwd"], str(self.out / "root"))
+        self.assertTrue(parse_steps(self.out)[1].split()[4] == "2.1" and parse_steps(self.out)[1].split()[5] == "r2")
+
+    def test_step_of_without_a_pass_run_fails_the_reading_step(self):
+        s = fb.Step(id="3.1", row=3, name="reader", argv=["python3", "-I", "tools/x.py", "{STEP of 3.0}/f"])
+        runner = FakeRunner()
+        self.battery(runner).execute([s])
+        self.assertEqual(parse_steps(self.out)[0].split()[8], "FAIL")
+        self.assertEqual(runner.calls, [])
+        self.assertIn("no PASS run of 3.0", fb.step_log(self.out, "3.1", 1).read_text())
+
+    def test_manual_steps_are_recorded_not_run(self):
+        runner = FakeRunner()
+        self.battery(runner).execute([fb.Step(id="4.1", row=4, name="by hand", kind="manual")])
+        self.assertEqual(parse_steps(self.out)[0].split()[8], "MANUAL")
+        self.assertEqual(runner.calls, [])
+
+
+# --- T5 -----------------------------------------------------------------------------------------------------------------------------
+class HashesResumeCodePaths(TmpCase):
+    def test_binary_sha256_format_and_resume(self):
+        paths = []
+        for n, data in (("phosphor", b"one"), ("phosphor.metallib", b"two"), ("phosphor-archive.metallib", b"three")):
+            p = self.dir / n
+            p.write_bytes(data)
+            paths.append(p)
+        fb.write_binary_sha256(self.out, paths)
+        lines = (self.out / "binary.sha256").read_text().splitlines()
+        self.assertEqual(len(lines), 3)
+        for line, p, data in zip(lines, paths, (b"one", b"two", b"three")):
+            self.assertRegex(line, r"^[0-9a-f]{64}  /.+$")
+            self.assertEqual(line, f"{hashlib.sha256(data).hexdigest()}  {os.path.realpath(p)}")
+        self.assertIsNone(fb.check_resume(self.out))
+        paths[1].write_bytes(b"changed")
+        with self.assertRaises(fb.UsageError) as caught:
+            fb.check_resume(self.out)
+        self.assertIn(f"binary changed since row 1: {os.path.realpath(paths[1])}", str(caught.exception))
+
+    def test_run_from_row_with_a_changed_file_exits_2(self):
+        p = self.dir / "phosphor"
+        p.write_bytes(b"one")
+        fb.write_binary_sha256(self.out, [p])
+        p.write_bytes(b"two")
+        code, _, err = run_main(["run", str(self.out), "--repo", str(REPO), "--manifest", str(self.empty_manifest), "--from", "7"])
+        self.assertEqual(code, 2)
+        self.assertIn(os.path.realpath(p), err)
+
+    def test_resume_line_precedes_the_rows(self):
+        runner = FakeRunner()
+        self.battery(runner).execute([step("7.1", "m")], resume_from=7)
+        lines = parse_steps(self.out)
+        self.assertRegex(lines[0], r"^\d\d:\d\d:\d\d resume from row 7$")
+        self.assertRegex(lines[1], r"^\d\d:\d\d:\d\d row 7 step 7\.1 r1 exit 0 PASS ")
+
+    def test_code_path_rule(self):
+        self.out.mkdir()
+        (self.out / "head.txt").write_text(SHA + "\n")
+        code, _, err = run_main(self.plan_args(), query=FakeQuery(diff=".scratch/f16/x.md\n"))
+        self.assertEqual(code, 0, err)
+        code, _, err = run_main(self.plan_args(), query=FakeQuery(diff="docs/x.md\ntools/f16_battery/a.json\n"))
+        self.assertEqual(code, 0, err)
+        code, _, err = run_main(self.plan_args(), query=FakeQuery(diff=".scratch/f16/x.md\nsrc/app/engine.cpp\n"))
+        self.assertEqual(code, 2)
+        self.assertIn("src/app/engine.cpp", err)
+        self.assertNotIn(".scratch/f16/x.md", err)
+
+
+# --- T6 -----------------------------------------------------------------------------------------------------------------------------
+SIX = ["combo-all-lobes-sun", "subsurface-volumetric-sun", "layers-patch", "transmission-glass-behind-glass", "transmissive-shadow-pane-sun@rt",
+       "texture-coat-sun"]
+
+
+def f15_doc(rows, status="RED"):
+    return {"status": status, "scenarios": [{"scenario": n, "gates_pass": g, "expectation_met": m, "discriminating": d, "pending": p}
+                                            for n, g, m, d, p in rows]}
+
+
+BASE_ROWS = [("s-a", True, True, True, None), ("aniso-narrow-sun", False, False, True, None), ("combo-all-lobes-env", False, False, True, None)]
+
+
+class SelfTestTests(TmpCase):
+    def inputs(self, pfm_same=False, swapped_same=False):
+        root = self.dir / "inputs"
+        (root / "reference-f16-base").mkdir(parents=True)
+        (root / "reference-f16-base/bench1.png").write_bytes(b"png-one")
+        (root / "reference-f16-base/bench2.png").write_bytes(b"png-two")
+        exact = root / "f16-baseline/exact"
+        exact.mkdir(parents=True)
+        (exact / "sponza-d2.pfm").write_bytes(b"pfm-one")
+        (exact / "grid-sky.pfm").write_bytes(b"pfm-one" if pfm_same else b"pfm-two")
+        f15 = root / "f16-baseline/f15-check"
+        f15.mkdir(parents=True)
+        (f15 / "results.json").write_text(json.dumps(f15_doc([("base-grid-sun", True, True, True, None), ("other", True, True, True, None)])))
+        a9 = root / "f16-baseline/apple9-f15"
+        a9.mkdir(parents=True)
+        steps = ["fa22a3594e2f28dc /x/phosphor", "14:48:08 sync=1"]
+        for s in SIX:
+            data = f"png-{s}".encode()
+            for fam in ("native", "apple9"):
+                (a9 / f"{s}-{fam}.png").write_bytes(data)
+                (a9 / f"{s}-{fam}.log").write_text("log\n")
+                (a9 / f"{s}-{fam}.json").write_text(json.dumps({"pipelines": {"measured": {"fallbackDraws": 0}},
+                                                                "hardware": {"effective_capabilities": "apple9" if fam == "apple9" else "apple10"}}))
+                steps.append(f"14:48:14 {s} {fam} (sv=1) exit 0 fallbackDraws 0 validation 0 effective ")
+            steps.append(f"  {s} native vs apple9 (pipeline-sync 1):0 px differ, max delta 0")
+        steps.append("14:48:46 done")
+        (a9 / "steps.txt").write_text("\n".join(steps) + "\n")
+        if swapped_same:
+            (a9 / "texture-coat-sun-apple9.png").write_bytes(b"png-combo-all-lobes-sun")
+        return root
+
+    def image_query(self, text="5 of 100 pixels differ (tolerance 0), max delta 3, PSNR 40.00 dB", code=1):
+        def answer(argv):
+            return (code, text + "\n") if argv and argv[0] == "/fake/image_diff" else (0, "")
+        return FakeQuery(extra=answer)
+
+    def selftest(self, inputs, query=None, name="st"):
+        return fb.battery_self_test(self.dir / name, inputs, "/fake/image_diff", repo=REPO, query=query or self.image_query())
+
+    def test_all_six_detect(self):
+        lines, ok = self.selftest(self.inputs())
+        self.assertTrue(ok, lines)
+        self.assertEqual(lines[:6], [f"battery-self-test: {n}: detected" for n in ("image_diff", "cmp", "f15-states", "green-on-red", "completeness", "apple9")])
+        self.assertEqual(lines[-1], "battery-self-test: 6 of 6 comparators detected their difference")
+
+    def test_the_image_diff_runs_on_bench1_and_bench2(self):
+        query = self.image_query()
+        inputs = self.inputs()
+        self.selftest(inputs, query)
+        calls = [c for c in query.calls if c[0] == "/fake/image_diff"]
+        self.assertEqual(calls, [["/fake/image_diff", str(inputs / "reference-f16-base/bench1.png"), str(inputs / "reference-f16-base/bench2.png")]])
+
+    def not_detected(self, name, **kw):
+        query = kw.pop("query", None)
+        lines, ok = self.selftest(self.inputs(**kw), query)
+        self.assertFalse(ok)
+        self.assertIn(f"battery-self-test: comparator {name} did not detect a difference", lines)
+        self.assertNotIn("battery-self-test: 6 of 6 comparators detected their difference", lines)
+
+    def test_image_diff_that_sees_nothing(self):
+        self.not_detected("image_diff", query=self.image_query("0 of 100 pixels differ (tolerance 0), max delta 0, PSNR inf dB", 0))
+
+    def test_cmp_that_sees_nothing(self):
+        self.not_detected("cmp", pfm_same=True)
+
+    def test_apple9_that_sees_nothing(self):
+        self.not_detected("apple9", swapped_same=True)
+
+    def test_green_on_red_runs_the_real_registry_file(self):
+        lines, ok = self.selftest(self.inputs())
+        self.assertIn("battery-self-test: green-on-red: detected", lines)
+        out, err = io.StringIO(), io.StringIO()
+        keys = self.dir / "keys04"
+        keys.mkdir()
+        (keys / "04.py").symlink_to(REPO / "tools/f16_keys/04.py")
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = f16_check.main(["--evaluate", "--expect", "green", "--keys-dir", str(keys), "--out", str(self.dir / "red"), "--only", "oit-planes-4"])
+        self.assertEqual(code, 1)
+
+    def test_apple9_names_exactly_the_swapped_scenario(self):
+        inputs = self.inputs()
+        copy = self.dir / "copy"
+        copy.mkdir()
+        base = inputs / "f16-baseline/apple9-f15"
+        for f in base.iterdir():
+            (copy / f.name).symlink_to(f)
+        (copy / "combo-all-lobes-sun-apple9.png").unlink()
+        (copy / "combo-all-lobes-sun-apple9.png").symlink_to(base / "texture-coat-sun-apple9.png")
+        self.assertEqual(fb.apple9_f15(copy, base).names(), ["combo-all-lobes-sun"])
+        self.assertEqual(fb.apple9_f15(base, base).names(), [])
+
+    def test_apple9_checks_the_json_and_the_step_lines(self):
+        inputs = self.inputs()
+        base = inputs / "f16-baseline/apple9-f15"
+        bad = self.dir / "bad"
+        bad.mkdir()
+        for f in base.iterdir():
+            (bad / f.name).write_bytes(f.read_bytes())
+        doc = json.loads((bad / "layers-patch-apple9.json").read_text())
+        doc["pipelines"]["measured"]["fallbackDraws"] = 3
+        (bad / "layers-patch-apple9.json").write_text(json.dumps(doc))
+        doc = json.loads((bad / "texture-coat-sun-apple9.json").read_text())
+        doc["hardware"]["effective_capabilities"] = "apple10"
+        (bad / "texture-coat-sun-apple9.json").write_text(json.dumps(doc))
+        text = (bad / "steps.txt").read_text().replace("combo-all-lobes-sun apple9 (sv=1) exit 0 fallbackDraws 0 validation 0",
+                                                       "combo-all-lobes-sun apple9 (sv=1) exit 0 fallbackDraws 0 validation 2")
+        text = text.replace("subsurface-volumetric-sun native vs apple9 (pipeline-sync 1):0 px", "subsurface-volumetric-sun native vs apple9 (pipeline-sync 1):17 px")
+        (bad / "steps.txt").write_text(text)
+        names = fb.apple9_f15(bad, base).names()
+        for expected in ("layers-patch", "texture-coat-sun", "combo-all-lobes-sun", "subsurface-volumetric-sun"):
+            self.assertIn(expected, names)
+
+
+# --- T7 / T8 --------------------------------------------------------------------------------------------------------------------------
+class F15StatesTests(TmpCase):
+    def test_equal_documents(self):
+        doc = f15_doc(BASE_ROWS)
+        self.assertEqual(fb.f15_states(doc, copy.deepcopy(doc)).names(), [])
+
+    def test_flipped_gate_names_the_scenario(self):
+        base = f15_doc(BASE_ROWS)
+        cand = copy.deepcopy(base)
+        cand["scenarios"][0]["gates_pass"] = False
+        self.assertEqual(fb.f15_states(base, cand).names(), ["s-a"])
+
+    def test_scenario_on_one_side_only(self):
+        base = f15_doc(BASE_ROWS)
+        cand = copy.deepcopy(base)
+        cand["scenarios"].append({"scenario": "extra", "gates_pass": True, "expectation_met": True, "discriminating": True, "pending": None})
+        self.assertEqual(fb.f15_states(base, cand).names(), ["extra"])
+
+    def test_pfm_difference_and_accepted_change(self):
+        doc = f15_doc(BASE_ROWS)
+        bdir, cdir = self.dir / "b", self.dir / "c"
+        for d, data in ((bdir, b"one"), (cdir, b"two")):
+            for n in ("s-a", "aniso-narrow-sun"):
+                (d / n).mkdir(parents=True)
+                (d / n / "engine.pfm").write_bytes(data if n == "s-a" else b"same")
+        found = fb.f15_states(doc, copy.deepcopy(doc), baseline_dir=bdir, candidate_dir=cdir)
+        self.assertEqual(found.names(), ["s-a"])
+        self.assertIn("engine.pfm", str(found.problems[0]))
+        accepted = fb.f15_states(doc, copy.deepcopy(doc), baseline_dir=bdir, candidate_dir=cdir, accepted={"s-a": "44a"})
+        self.assertEqual(accepted.names(), [])
+
+    def test_third_red_scenario_and_status(self):
+        rows = BASE_ROWS + [("s-b", True, False, True, None)]
+        base, cand = f15_doc(rows), f15_doc(rows)
+        self.assertEqual(fb.f15_states(base, cand).names(), ["s-b"])
+        cand = f15_doc(BASE_ROWS, status="GREEN")
+        self.assertTrue(fb.f15_states(f15_doc(BASE_ROWS), cand).problems)
+        self.assertEqual(fb.f15_states(base, copy.deepcopy(base), expected_red=None).names(), [])
+
+
+def f13_doc(names=("c1", "c2", "c3")):
+    return {"state": "EXECUTED_CHECKS_ONLY", "functional_passed": True, "corpus_complete": False,
+            "results": [{"name": n, "state": "EXECUTED", "gating_passed": True, "functional_passed": True, "independent_reference_pending": False,
+                         "errors": []} for n in names]}
+
+
+class F13StatesTests(TmpCase):
+    def test_equal(self):
+        self.assertEqual(fb.f13_states(f13_doc(), f13_doc()).names(), [])
+
+    def test_state_changed(self):
+        cand = f13_doc()
+        cand["results"][1]["state"] = "FAILURE"
+        self.assertEqual(fb.f13_states(f13_doc(), cand).names(), ["c2"])
+
+    def test_error_added(self):
+        cand = f13_doc()
+        cand["results"][2]["errors"].append("boom")
+        self.assertEqual(fb.f13_states(f13_doc(), cand).names(), ["c3"])
+
+    def test_top_level_and_missing_case(self):
+        cand = f13_doc(("c1", "c2"))
+        cand["corpus_complete"] = True
+        names = fb.f13_states(f13_doc(), cand).names()
+        self.assertIn("c3", names)
+        self.assertEqual(len(names), 2)
+
+
+# --- T9 -----------------------------------------------------------------------------------------------------------------------------
+class RegistrationTests(TmpCase):
+    def repo(self):
+        for n in ("a", "b", "build", "writer_audit"):
+            p = self.dir / "repo/tools" / f"test_f16_{n}.py"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("# test\n")
+        return self.dir / "repo"
+
+    def ctest(self, skip=()):
+        tests = [{"name": f"t_{n}", "command": ["/usr/bin/python3", "-I", f"/r/tools/test_f16_{n}.py"]} for n in ("a", "b") if n not in skip]
+        tests.append({"name": "phosphor_tests", "command": ["/x/phosphor_tests"]})
+        return {"tests": tests}
+
+    COMPILE = [{"file": "/r/tests/test_f16_layouts.cpp"}, {"file": "/r/tests/test_decal_scene.cpp"}, {"file": "/r/tests/test_decal_math.cpp"}]
+
+    def test_every_registered_means_no_problem_and_the_exclusions_are_printed(self):
+        found = fb.registration(self.ctest(), self.COMPILE, self.repo())
+        self.assertEqual(found.names(), [])
+        notes = "\n".join(found.notes)
+        self.assertIn("tools/test_f16_build.py", notes)
+        self.assertIn("tools/test_f16_writer_audit.py", notes)
+
+    def test_a_dropped_file(self):
+        found = fb.registration(self.ctest(skip=("b",)), self.COMPILE, self.repo())
+        self.assertEqual(found.names(), ["tools/test_f16_b.py"])
+
+    def test_missing_compile_entry_and_phosphor_tests(self):
+        found = fb.registration(self.ctest(), [c for c in self.COMPILE if "decal_math" not in c["file"]], self.repo())
+        self.assertEqual(found.names(), ["tests/test_decal_math.cpp"])
+        ctest = self.ctest()
+        ctest["tests"] = [t for t in ctest["tests"] if t["name"] != "phosphor_tests"]
+        self.assertEqual(fb.registration(ctest, self.COMPILE, self.repo()).names(), ["phosphor_tests"])
+
+    def test_the_twelve_named_files_are_reported_by_name(self):
+        repo = self.repo()
+        (repo / "tools/test_f16_band.py").write_text("# test\n")
+        ctest = self.ctest()
+        ctest["tests"].append({"name": "t_band", "command": ["/usr/bin/python3", "-I", "/r/tools/test_f16_band.py"]})
+        notes = "\n".join(fb.registration(ctest, self.COMPILE, repo).notes)
+        self.assertIn("test_f16_band", notes)
+
+
+# --- T10 ----------------------------------------------------------------------------------------------------------------------------
+def entry(key, gate_id, state="active", passed=True, controls=None, gated=True, met=True, owner="o"):
+    return {"key": key, "gate": gate_id, "kind": "k", "state": state, "owner": owner, "gated": gated, "result": {"pass": passed},
+            "controls": {c: {"fails_gate": f} for c, f in (controls or {}).items()}, "expectation": {"met": met}}
+
+
+def spec(gate_id, controls=(), kind="oit-blend", gated=True, scene="s", **extra):
+    return dict({"gate": gate_id, "kind": kind, "owner": "o", "threshold": None, "controls": list(controls), "scene": scene, "gated": gated}, **extra)
+
+
+def synth_registry(keys, activated=None, retired=()):
+    reg = f16_check.Registry()
+    reg.keys = keys
+    reg.activated = set(keys if activated is None else activated)
+    reg.retired = set(retired)
+    return reg
+
+
+IDS3 = ("G1", "DEC-8", "DEC-3")
+
+
+class CompletenessTests(TmpCase):
+    def registry(self):
+        return synth_registry({"k1": spec("G1", ["c1"]), "k8": spec("DEC-8", ["attach"]), "k3": spec("DEC-3", ["identity"])})
+
+    def entries(self):
+        return [entry("k1", "G1", controls={"c1": True}), entry("k8", "DEC-8", controls={"attach": True}),
+                entry("k3", "DEC-3", controls={"identity": True})]
+
+    def run_c(self, entries=None, reg=None, variant_docs=(), exclusions=None, required=None):
+        docs = [{"variant": None, "entries": self.entries() if entries is None else entries}, *variant_docs]
+        return fb.completeness(reg or self.registry(), docs, exclusions or {}, {"DEC-8": {"controls": ("attach",)}} if required is None else required,
+                               gate_ids=IDS3, derived=())
+
+    def test_all_green(self):
+        self.assertEqual(self.run_c().names(), [])
+
+    def test_gated_pending_key_names_key_and_owner(self):
+        entries = self.entries()
+        entries[0] = entry("k1", "G1", state="pending", passed=False, controls={"c1": True}, owner="30b", met=False)
+        found = self.run_c(entries)
+        self.assertIn("k1", found.names())
+        self.assertTrue(any("30b" in str(p) for p in found.problems))
+
+    def test_gated_false_pending_is_listed_only(self):
+        reg = self.registry()
+        reg.keys["kp"] = spec("G1", gated=False)
+        reg.activated.discard("kp")
+        entries = self.entries() + [entry("kp", "G1", state="pending", passed=False, gated=False, owner="19b")]
+        found = self.run_c(entries, reg)
+        self.assertEqual(found.names(), [])
+        self.assertIn("kp", " ".join(map(str, found.data["listed"])))
+
+    def test_an_id_without_a_passing_gated_entry(self):
+        entries = self.entries()
+        entries[0] = entry("k1", "G1", passed=False, controls={"c1": True}, met=False)
+        names = self.run_c(entries).names()
+        self.assertIn("G1", names)
+
+    def test_a_control_that_does_not_fail(self):
+        entries = self.entries()
+        entries[0] = entry("k1", "G1", controls={"c1": False})
+        found = self.run_c(entries)
+        self.assertTrue(any("G1" in str(p) and "c1" in str(p) for p in found.problems))
+
+    def test_dec8_without_attach(self):
+        entries = self.entries()
+        entries[1] = entry("k8", "DEC-8", controls={"other": True})
+        found = self.run_c(entries)
+        self.assertTrue(any("DEC-8" in str(p) and "attach" in str(p) for p in found.problems))
+
+    def test_an_id_without_a_control(self):
+        entries = self.entries()
+        entries[2] = entry("k3", "DEC-3", controls={})
+        self.assertIn("DEC-3", self.run_c(entries).names())
+
+    def test_a_key_without_an_entry_and_its_exclusion(self):
+        entries = self.entries()[:2]
+        self.assertIn("k3", self.run_c(entries).names())
+        found = self.run_c(entries, exclusions={"k3": "owner accepted"})
+        self.assertNotIn("k3", found.names())
+        self.assertTrue(any("owner accepted" in n for n in found.notes))
+
+    def test_expectation_not_met(self):
+        entries = self.entries()
+        entries[0] = entry("k1", "G1", controls={"c1": True}, met=False)
+        self.assertIn("k1", self.run_c(entries).names())
+
+    def test_rigless_script_covered_by_a_rig_entry(self):
+        reg = self.registry()
+        reg.keys["scr"] = spec("G1", ["c1"], kind="script", scene=None)
+        base = self.entries()
+        self.assertIn("scr", self.run_c(base, reg).names())
+        with_rig = base + [entry("scr/rig=r1", "G1", controls={"c1": True})]
+        self.assertEqual(self.run_c(with_rig, reg).names(), [])
+
+    def test_variant_only_key_needs_a_variant_document_entry(self):
+        reg = self.registry()
+        reg.keys["ovf"] = spec("G1", ["c1"], kind="ovf-pair")
+        plain = self.entries() + [entry("ovf", "G1", controls={"c1": True})]
+        self.assertIn("ovf", self.run_c(plain, reg).names())
+        variant = {"variant": "overflow", "entries": [entry("ovf", "G1", controls={"c1": True})]}
+        self.assertEqual(self.run_c(self.entries(), reg, variant_docs=[variant]).names(), [])
+
+    def real_documents(self, reg, drop_gate=None):
+        plain, variant = [], []
+        for name, s in reg.keys.items():
+            if name in reg.retired or (drop_gate and s["gate"] == drop_gate):
+                continue
+            e = {"key": name, "gate": s["gate"], "kind": s["kind"], "state": "active", "owner": s["owner"], "gated": s["gated"],
+                 "result": {"pass": True}, "controls": {c: {"fails_gate": True} for c in s["controls"]}, "expectation": {"met": True}}
+            if fb.rigless_script(s, name):
+                continue
+            (variant if fb.variant_only(s, name) else plain).append(e)
+        for name in fb.DEFAULT_DERIVED_RIG_KEYS:
+            base = reg.keys[name.split("/rig=")[0]]
+            if not (drop_gate and base["gate"] == drop_gate):
+                plain.append({"key": name, "gate": base["gate"], "kind": "script", "state": "active", "owner": base["owner"], "gated": base["gated"],
+                              "result": {"pass": True}, "controls": {c: {"fails_gate": True} for c in base["controls"]}, "expectation": {"met": True}})
+        return [{"variant": None, "entries": plain}, {"variant": "overflow", "entries": variant}]
+
+    def test_real_registry_names_pyr1_only_when_its_entries_are_removed(self):
+        reg = f16_check.load_registry(REPO / "tools/f16_keys")
+        kept = fb.completeness(reg, self.real_documents(reg), {}, None)
+        self.assertFalse(any("PYR-1" in str(p) for p in kept.problems), [str(p) for p in kept.problems if "PYR-1" in str(p)])
+        dropped = fb.completeness(reg, self.real_documents(reg, "PYR-1"), {}, None)
+        self.assertTrue(any("PYR-1" in str(p) for p in dropped.problems))
+
+
+# --- T11 ----------------------------------------------------------------------------------------------------------------------------
+class AllocationsTests(TmpCase):
+    def report(self, rel, alloc):
+        p = self.dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"gpu_allocations": alloc}))
+        return p
+
+    def test_classes_and_failures(self):
+        out, check, base = self.dir / "O", self.dir / "O/f16-check/a1", self.dir / "base"
+        reports = {
+            "pass": self.report("O/rows/10/10.1/r1/report.json", 0),
+            "eq": self.report("O/rows/08/8.1/r1/f15-check/s1/report.json", 12),
+            "hi": self.report("O/rows/08/8.1/r1/f15-check/s2/report.json", 15),
+            "r9": self.report("O/rows/09/9.1/r1/f13-f14/c1/renderer.json", 70),
+            "r11": self.report("O/rows/11/11.1/r1/x-apple9.json", 90),
+            "clip": self.report("O/f16-check/a1/clip-decal/report.json", 80),
+            "z": self.report("O/f16-check/a1/key-a/report.json", 20),
+            "nz": self.report("O/f16-check/a1/key-b/report.json", 20),
+            "miss": self.report("O/f16-check/a1/key-c/report.json", 20),
+            "f15": self.report("O/rows/12/12.1/r1/foo/report.json", 30),
+        }
+        self.report("base/f15-check/s1/report.json", 12)
+        self.report("base/f15-check/s2/report.json", 12)
+        self.report("base/f13-f14/c1/renderer.json", 61)
+        self.report("base/apple9-f15/x-apple9.json", 90)
+        found = fb.allocations(list(reports.values()), {"out": out, "check": check, "baseline": base}, {"key-a": 0, "key-b": 5})
+        classes = {e["path"]: e["class"] for e in found.data["entries"]}
+        expected = {"pass": "PASS", "eq": "TWIN-EQUAL", "hi": "TWIN-HIGHER", "r9": "TWIN-HIGHER", "r11": "TWIN-EQUAL", "clip": "CLIP",
+                    "z": "O7-ZERO", "nz": "O7-NONZERO", "miss": "O7-MISSING", "f15": "NO-TWIN-F15"}
+        self.assertEqual({k: classes[str(reports[k])] for k in expected}, expected)
+        self.assertEqual(sorted(found.names()), sorted(str(reports[k]) for k in ("hi", "r9", "nz", "miss")))
+        self.assertEqual(found.data["counts"]["TWIN-HIGHER"], 2)
+
+
+# --- T13 / T16 ------------------------------------------------------------------------------------------------------------------------
+IDS = """0.1 0.2 0.4 0.6 0.7
+1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.9 1.10 1.11
+2.1 2.2
+3.1
+4.1 4.2 4.3 4.4
+5.1 5.2
+6.1 6.2 6.3 6.4 6.5 6.6 6.7
+7.1 7.2
+8.1 8.2 8.pause
+9.1 9.2 9.pause
+10.1 10.2 10.3 10.4 10.5 10.6 10.7 10.8 10.9 10.10
+11.1 11.2 11.3
+12.1 12.2 12.3 12.4 12.5 12.6 12.7 12.8 12.9 12.10 12.11 12.12 12.13 12.14 12.15 12.16 12.17 12.18 12.19 12.20 12.pause
+13.1 13.2 13.3 13.4
+14.1 14.2
+15.1
+16.1 16.2 16.3 16.4 16.5 16.6
+17.pre1 17.pre2 17.1 17.pause1 17.2 17.pause2 17.3 17.pause
+18.pre0 18.1 18.2 18.R 18.C 18.pause
+19.1 19.pause
+20.1 20.2 20.pause
+21.1 21.2 21.3 21.4
+22.1 22.2
+23.1 23.2 23.3
+25.pre1 25.1 25.2 25.3
+26.1 26.2""".split()
+
+
+class PlanPurityAndSteps(TmpCase):
+    def test_plan_is_pure_and_prints_the_anchor_lines(self):
+        before = (self.out.exists(), (REPO / "build/f16-final").exists())
+        code, text, err = run_main(self.plan_args())
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.out.exists(), (REPO / "build/f16-final").exists()), before)
+        self.assertFalse(self.out.exists())
+        lines = text.splitlines()
+        self.assertIn(f"7.1 gpu_lock python3 -I {REPO}/tools/gpu_lock.py zsh tools/f16_exact.sh {self.out}/root/build/release {self.out}/rows/07/7.1/r1", lines)
+        self.assertIn(f"# manifest: none at {self.empty_manifest} (A6a defaults)", lines)
+        self.assertIn("# row 24 skipped: separate invocation (zsh tools/f16_battery.sh OUT --row 24)", lines)
+        self.assertRegex(lines[-1], r"^planned: \d+ steps in rows [\d, -]+; manual 0; owner-open \d+; markers 0 \(\)$")
+
+    def test_manifest_with_files_is_refused_until_46a2(self):
+        (self.empty_manifest / "x.json").write_text("{}")
+        code, _, err = run_main(self.plan_args())
+        self.assertEqual(code, 2)
+        self.assertIn("manifest files present at", err)
+        self.assertIn("the reader is brief 46a2's", err)
+
+    def test_load_manifest_boundary(self):
+        self.assertEqual(fb.load_manifest(self.dir / "absent"), fb.EMPTY_MANIFEST)
+        self.assertEqual(fb.load_manifest(self.empty_manifest), fb.EMPTY_MANIFEST)
+        for field in ("steps", "markers", "partition", "exclusions", "owner_answers", "accepted_changes"):
+            self.assertFalse(getattr(fb.EMPTY_MANIFEST, field), field)
+
+    def test_step_ids_match_the_brief(self):
+        steps = self.plan_steps()
+        self.assertEqual([s.id for s in steps], IDS)
+        kinds = {s.id: s.kind for s in steps}
+        for sid in ("17.1", "17.2", "17.3", "21.2"):
+            self.assertEqual(kinds[sid], "gate-direct", sid)
+        for sid in ("6.6", "6.7", "22.1", "22.2", "23.1", "23.2", "23.3"):
+            self.assertIn(sid, kinds)
+        self.assertEqual([s.id for s in self.plan_steps() if s.kind == "builtin"].count("23.1"), 1)
+
+    def test_every_planned_command_has_a_valid_lock_class(self):
+        for s in self.plan_steps():
+            if s.kind == "command":
+                self.assertIn(s.lock, ("none", "self", "gpu_lock", "heavy2"), s.id)
+
+    def test_step_timeouts(self):
+        by_id = {s.id: s for s in self.plan_steps()}
+        self.assertEqual(by_id["8.1"].timeout, 21600)
+        self.assertEqual(by_id["9.1"].timeout, 14400)
+        self.assertEqual(by_id["18.1"].timeout, 28800)
+        self.assertEqual(by_id["18.2"].timeout, 28800)
+        self.assertEqual(by_id["2.1"].timeout, 7200)
+
+    def test_zsh_entry_text(self):
+        text = (HERE / "f16_battery.sh").read_text()
+
+        def entry_ok(t):
+            lines = t.splitlines()
+            return (lines[0] == "#!/bin/zsh" and 'exec caffeinate -dims python3 -I $ROOT/tools/f16_battery.py run "$@"' in lines
+                    and "ROOT=${0:A:h:h}" in lines and "--plan" not in t)
+        self.assertTrue(entry_ok(text))
+        self.assertFalse(entry_ok(text.replace("caffeinate -dims ", "")))
+        gset = gpu_process_watch.load_set()
+        self.assertEqual(gpu_process_watch.match_process("zsh", "zsh tools/f16_battery.sh build/f16-final --from 7", gset), "script:f16_battery.sh")
+        self.assertIsNone(gpu_process_watch.match_process("python3", "python3 -I tools/f16_battery.py plan build/x", gset))
+
+
+# --- T17 ----------------------------------------------------------------------------------------------------------------------------
+def selector_registry():
+    keys = {
+        "rigless": spec(None, kind="script", scene=None, script="tools/a.sh"),
+        "withrig": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r"),
+        "ovf-pair-key": spec(None, kind="ovf-pair", scene="s-ovf"),
+        "x@overflow": spec(None, kind="ras1-variant", scene="s-x"),
+        "x@rt": spec(None, kind="ras1-variant", scene="s-x", extra=["--rt", "on"]),
+        "capon": spec(None, kind="oit-blend", scene="s-on", extra=["--rt", "on"]),
+        "plain": spec(None, kind="oit-blend", scene="s-plain"),
+        "clipk": spec(None, kind="blend-clip", scene="s-clip"),
+        "sup": spec(None, kind="support", scene="s-sup"),
+    }
+    return synth_registry(keys)
+
+
+class SelectorsTests(TmpCase):
+    def test_rest_and_capture_rest(self):
+        reg = selector_registry()
+        self.assertEqual(fb.rest(reg), ["withrig", "x@rt", "capon", "plain", "clipk", "sup"])
+        self.assertEqual(fb.capture_rest(reg), ["x@rt", "capon", "plain", "sup"])
+
+    def test_predicates(self):
+        reg = selector_registry()
+        self.assertTrue(fb.variant_only(reg.keys["ovf-pair-key"], "ovf-pair-key"))
+        self.assertTrue(fb.variant_only(reg.keys["x@overflow"], "x@overflow"))
+        self.assertFalse(fb.variant_only(reg.keys["x@rt"], "x@rt"))
+        self.assertTrue(fb.rigless_script(reg.keys["rigless"], "rigless"))
+        self.assertFalse(fb.rigless_script(reg.keys["withrig"], "withrig"))
+        self.assertFalse(fb.rigless_script(reg.keys["rigless"], "rigless/rig=r1"))
+        self.assertTrue(fb.rt_capture(reg.keys["capon"]))
+        self.assertTrue(fb.rt_capture(reg.keys["x@rt"]))
+        self.assertFalse(fb.rt_capture(reg.keys["plain"]))
+
+    def test_default_partitions(self):
+        reg = selector_registry()
+        p = fb.default_partition(reg, derived=("rigless/rig=r1",))
+        row18, row19, row22 = p["18"], p["19"], p["22"]
+        self.assertEqual([i.step_id for i in row18], ["18.1", "18.2"])
+        self.assertEqual(row18[0].only, ["withrig", "x@rt", "capon", "plain", "clipk", "sup", "rigless/rig=r1"])
+        self.assertIsNone(row18[0].variant)
+        self.assertEqual((row18[1].only, row18[1].variant), (["ovf-pair-key", "x@overflow"], "overflow"))
+        self.assertEqual((row19[0].step_id, row19[0].family, row19[0].only), ("19.1", "apple9", ["x@rt", "capon", "plain", "sup"]))
+        self.assertEqual((row22[0].step_id, row22[0].validate, row22[0].only), ("22.1", True, ["plain", "sup"]))
+        self.assertEqual((row22[1].step_id, row22[1].api_only, row22[1].only), ("22.2", True, ["x@rt", "capon"]))
+
+    def test_same_suffix_invocations_must_be_disjoint(self):
+        reg = selector_registry()
+        fb.check_partition(reg, [fb.Invocation(step_id="18.1", only=["plain"]), fb.Invocation(step_id="18.2", only=["sup"])])
+        fb.check_partition(reg, [fb.Invocation(step_id="18.1", only=["plain"]), fb.Invocation(step_id="18.2", only=["plain"], variant="overflow")])
+        with self.assertRaises(fb.PlanError) as caught:
+            fb.check_partition(reg, [fb.Invocation(step_id="18.1", only=["plain", "sup"]), fb.Invocation(step_id="18.2", only=["sup"])])
+        self.assertIn("sup", str(caught.exception))
+
+    def test_real_plan_row18_has_the_nine_derived_keys_and_no_rigless_base(self):
+        argv = self.argv_of("18.1")
+        only = [argv[i + 1] for i, t in enumerate(argv) if t == "--only"]
+        for derived in ("dec-overflow/rig=decal-footprint", "dec-overflow/rig=decal-attached", "dec-overflow-normal/rig=decal-normal-sphere"):
+            self.assertIn(derived, only)
+        for base in ("dec-overflow", "dec-overflow-textured", "dec-overflow-normal", "oit-planes-1@ovf"):
+            self.assertNotIn(base, only)
+        self.assertIn("--expect", argv)
+        self.assertEqual(argv[argv.index("--expect") + 1], "green")
+        self.assertEqual(argv[argv.index("--out") + 1], f"{self.out}/f16-check/a1")
+        variant_argv = self.argv_of("18.2")
+        self.assertIn("--variant", variant_argv)
+        self.assertIn("oit-planes-1@ovf", [variant_argv[i + 1] for i, t in enumerate(variant_argv) if t == "--only"])
+
+
+# --- T18 ----------------------------------------------------------------------------------------------------------------------------
+class DirectGateTests(TmpCase):
+    BRIEF = {"ticket": "43", "gates": [{"id": "G", "cmd": ["g"], "expect_exit": 0, "expect_regex": "^ok$",
+                                         "control": {"cmd": ["c"], "expect": "fail", "expect_exit": 1, "expect_regex": "^bad$"}}]}
+
+    def run_gate(self, gate_out, control_out):
+        runner = FakeRunner({"g": gate_out, "c": control_out})
+        s = fb.Step(id="17.1", row=17, name="gate G", kind="gate-direct", args={"ticket": "43", "gate": "G"})
+        battery = fb.Battery(self.ctx(), runner=runner, query=FakeQuery(), read_brief=lambda ticket: self.BRIEF,
+                             clock=lambda: datetime(2026, 12, 2, 10, 0, 0))
+        battery.execute([s])
+        return parse_steps(self.out)[0], runner
+
+    def test_pass(self):
+        line, runner = self.run_gate((0, "ok\n"), (1, "bad\n"))
+        self.assertIn(" PASS ", line)
+        self.assertEqual([c["cwd"] for c in runner.calls], [str(self.out / "root")] * 2)
+        self.assertEqual(fb.step_log(self.out, "17.1", 1).read_text(), "ok\n")
+        self.assertEqual(fb.step_log(self.out, "17.1", 1, ".control").read_text(), "bad\n")
+
+    def test_control_that_passes_is_non_discriminating(self):
+        line, _ = self.run_gate((0, "ok\n"), (0, "bad\n"))
+        self.assertIn(" FAIL ", line)
+        self.assertIn("non-discriminating", line)
+
+    def test_control_that_crashes_is_not_the_stated_failure(self):
+        line, _ = self.run_gate((0, "ok\n"), (134, "bad\n"))
+        self.assertIn(" FAIL ", line)
+
+    def test_gate_without_its_regex(self):
+        line, _ = self.run_gate((0, "no\n"), (1, "bad\n"))
+        self.assertIn(" FAIL ", line)
+
+    def test_gate_with_the_wrong_exit(self):
+        line, _ = self.run_gate((2, "ok\n"), (1, "bad\n"))
+        self.assertIn(" FAIL ", line)
+
+
+# --- T19 ----------------------------------------------------------------------------------------------------------------------------
+class FakePopen:
+    instances = []
+
+    def __init__(self, argv, stdout=None, stderr=None, cwd=None, env=None, start_new_session=False):
+        self.pid, self.argv, self.start_new_session, self.killed = 4242, argv, start_new_session, False
+        FakePopen.instances.append(self)
+
+    def wait(self, timeout=None):
+        if timeout is not None:
+            raise subprocess.TimeoutExpired(self.argv, timeout)
+        return -9
+
+    def kill(self):
+        self.killed = True
+
+
+class ProcessGroupTests(TmpCase):
+    def test_timeout_kills_the_group(self):
+        FakePopen.instances.clear()
+        kills = []
+        fb.POPEN = FakePopen
+        fb.KILLPG = lambda pid, sig: kills.append((pid, sig))
+        log = self.dir / "log.txt"
+        code = fb.default_runner(["tool", "x"], {}, str(self.dir), str(log), 5)
+        self.assertEqual(code, 124)
+        self.assertEqual(kills, [(4242, signal.SIGKILL)])
+        self.assertTrue(FakePopen.instances[0].start_new_session)
+        self.assertTrue(log.read_text().rstrip().endswith("process group killed)"), log.read_text())
+        self.assertIn("timeout after 5 s", log.read_text())
+
+    def test_sigterm_during_a_step(self):
+        kills, handlers = [], {}
+        fb.KILLPG = lambda pid, sig: kills.append((pid, sig))
+        fb.SIGNAL = lambda sig, handler: handlers.__setitem__(sig, handler)
+
+        class TermPopen(FakePopen):
+            def wait(inner, timeout=None):
+                handlers[signal.SIGTERM](signal.SIGTERM, None)
+                return 0
+
+        fb.POPEN = TermPopen
+        battery = fb.Battery(self.ctx(), runner=fb.default_runner, query=FakeQuery(), clock=lambda: datetime(2026, 12, 2, 10, 0, 0))
+        with self.assertRaises(SystemExit) as caught:
+            battery.execute([step("2.1", "x")])
+        self.assertEqual(caught.exception.code, 1)
+        self.assertEqual(kills, [(4242, signal.SIGKILL)])
+        self.assertIn(signal.SIGINT, handlers)
+        lines = parse_steps(self.out)
+        self.assertRegex(lines[-1], r"^\d\d:\d\d:\d\d row 2 step 2\.1 r1 exit 143 FAIL interrupted$")
+        self.assertTrue((self.out / "summary.json").is_file() and (self.out / "table.md").is_file())
+
+
+# --- T20 ----------------------------------------------------------------------------------------------------------------------------
+class AttemptsAndDisk(TmpCase):
+    def test_new_attempt_is_highest_plus_one(self):
+        self.assertEqual(fb.next_attempt(self.out), 1)
+        for n in ("a1", "a3"):
+            (self.out / "f16-check" / n).mkdir(parents=True)
+        self.assertEqual(fb.next_attempt(self.out), 4)
+        self.assertEqual(fb.attempt_folder(self.out, 4), self.out / "f16-check/a4")
+
+    def test_attempt_choice_for_rows_19_and_22(self):
+        self.assertIsNone(fb.choose_attempt(self.out))
+        self.out.mkdir()
+        (self.out / "steps.txt").write_text("10:00:00 row 18 step 18.C r1 exit 1 FAIL completeness a1\n"
+                                            "11:00:00 row 18 step 18.C r1 exit 0 PASS completeness a2\n"
+                                            "12:00:00 row 18 step 18.C r1 exit 1 FAIL completeness a3\n")
+        self.assertEqual(fb.choose_attempt(self.out), 2)
+        (self.out / "steps.txt").write_text("10:00:00 row 18 step 18.C r1 exit 1 FAIL completeness a1\n"
+                                            "12:00:00 row 18 step 18.C r1 exit 1 FAIL completeness a3\n")
+        self.assertEqual(fb.choose_attempt(self.out), 3)
+
+    def test_disk_check_fails_fatally_and_prints_both(self):
+        runner = FakeRunner()
+        battery = self.battery(runner)
+        battery.disk_free = lambda path: 5 * GIB
+        plan = [fb.Step(id="0.6", row=0, name="disk", kind="builtin", builtin="disk", fatal=True),
+                step("1.1", "a", disk_gib=10), step("1.2", "b", disk_gib=20), step("1.3", "c")]
+        code = battery.execute(plan)
+        self.assertEqual(code, 1)
+        lines = parse_steps(self.out)
+        self.assertEqual(len(lines), 1)
+        self.assertIn(" FAIL ", lines[0])
+        text = fb.step_log(self.out, "0.6", 1).read_text()
+        self.assertIn("planned 30.0 GiB", text)
+        self.assertIn("free 5.0 GiB", text)
+        self.assertEqual(runner.calls, [])
+
+    def test_step_with_a_free_space_bound_is_fatal_below_it(self):
+        runner = FakeRunner()
+        battery = self.battery(runner)
+        battery.disk_free = lambda path: 10 * GIB
+        self.assertEqual(battery.execute([step("1.1", "a", min_free_gib=50.0), step("1.2", "b")]), 1)
+        self.assertEqual(len(parse_steps(self.out)), 1)
+        self.assertIn(" FAIL ", parse_steps(self.out)[0])
+        self.assertEqual(runner.calls, [])
+        other = fb.Battery(fb.Context(self.dir / "o2", REPO, self.empty_manifest), runner=runner, query=FakeQuery(), clock=lambda: datetime(2026, 12, 2, 10, 0, 0))
+        other.disk_free = lambda path: 100 * GIB
+        self.assertEqual(other.execute([step("1.1", "a", min_free_gib=50.0)]), 0)
+
+    def test_rows_19_and_22_refuse_without_a_completeness_line(self):
+        p = self.dir / "phosphor"
+        p.write_bytes(b"one")
+        fb.write_binary_sha256(self.out, [p])
+        code, _, err = run_main(["run", str(self.out), "--repo", str(REPO), "--manifest", str(self.empty_manifest), "--row", "19"])
+        self.assertEqual(code, 2)
+        self.assertIn("completeness", err)
+
+    def test_disk_check_passes_with_room(self):
+        battery = self.battery()
+        battery.disk_free = lambda path: 100 * GIB
+        plan = [fb.Step(id="0.6", row=0, name="disk", kind="builtin", builtin="disk", fatal=True), step("1.1", "a", disk_gib=10)]
+        self.assertEqual(battery.execute(plan), 0)
+        self.assertIn(" PASS ", parse_steps(self.out)[0])
+
+
+# --- T21 ----------------------------------------------------------------------------------------------------------------------------
+class Rows6And23(TmpCase):
+    def test_row_6_3_jit_command(self):
+        s = self.step_by_id("6.3")
+        argv = self.argv_of("6.3")
+        folder = f"{self.out}/rows/06/6.3/r1"
+        for tokens in (["--rt", "on"], ["--reflections", "rt"], ["--no-pipeline-archive"], ["--harvest-pipelines", f"{folder}/harvest.mtl4-json"]):
+            at = argv.index(tokens[0])
+            self.assertEqual(argv[at:at + len(tokens)], tokens)
+        self.assertEqual(argv[argv.index("--rt") + 1], "on")
+        self.assertEqual(s.lock, "gpu_lock")
+        self.assertIn("MTL_DEBUG_LAYER=1", argv)
+        self.assertIn("MTL_DEBUG_LAYER_WARNING_MODE=nslog", argv)
+        self.assertIn("specular-grid-sun", " ".join(argv))
+
+    def test_row_6_3_file_contains_check(self):
+        folder = self.dir / "step"
+        folder.mkdir()
+        (folder / "harvest.mtl4-json").write_text('{"functions": ["forward_generic"]}')
+        battery = self.battery()
+        s = self.step_by_id("6.3")
+        self.assertTrue(battery.run_post_actions(s, 1, folder, "ignored"))
+        (folder / "harvest.mtl4-json").write_text('{"functions": ["reflection_rt_lobe", "x"]}')
+        self.assertFalse(battery.run_post_actions(s, 1, folder, "ignored"))
+
+    def test_rows_6_6_and_6_7_typed_commands(self):
+        b = f"{self.out}/root/build/release"
+        lock = ["python3", "-I", f"{REPO}/tools/gpu_lock.py", "bash", "tools/f16_activation_check.sh", b, "600"]
+        self.assertEqual(self.argv_of("6.6"), lock + [
+            "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1920x1080",
+            "--fixed-timestep", "--lighting-seed", "1", "--material-scenario", "activation-toggle", "--material-toggle-every", "20"])
+        self.assertEqual(self.argv_of("6.7"), lock + [
+            "--scene", "procedural", "--bench", "2", "--material-scenario", "particles-image-sparse/late=1", "--render-path", "visibility",
+            "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off",
+            "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--fixed-timestep", "--no-gpu-timing",
+            "--transparency", "on", "--particle-capacity", "4096", "--particle-sort", "on"])
+
+    def test_row_23_2_picks_one_key_per_scene_with_a_non_zero_report(self):
+        reg = synth_registry({"k1": spec(None, kind="oit-blend", scene="s1"), "k2": spec(None, kind="oit-blend", scene="s1"),
+                              "k3": spec(None, kind="oit-blend", scene="s2"), "k4": spec(None, kind="oit-blend", scene="s3")})
+        check = self.dir / "check"
+        for key, alloc in (("k1", 10), ("k2", 20), ("k3", 0), ("k4", 5)):
+            (check / key).mkdir(parents=True)
+            (check / key / "report.json").write_text(json.dumps({"gpu_allocations": alloc}))
+        commands = fb.o7_commands(reg, check, "/b/phosphor", self.dir / "step")
+        self.assertEqual([k for k, _ in commands], ["k1", "k4"])
+        for key, argv in commands:
+            self.assertEqual(argv[argv.index("--warmup") + 1], "64")
+            self.assertEqual(argv[0], "/b/phosphor")
+            self.assertIn(str(self.dir / "step" / key / "report.json"), argv)
+
+    def test_row_23_2_plan_line(self):
+        lines = self.plan_lines()
+        self.assertIn("23.2 gpu_lock o7: one run per scene with a non-zero row-18 report, chosen after row 18", lines)
+
+
+# --- T22 ----------------------------------------------------------------------------------------------------------------------------
+class Row24Tests(TmpCase):
+    def test_row_24_refuses_without_the_floor_archive_step(self):
+        self.out.mkdir()
+        (self.out / "steps.txt").write_text("10:00:00 row 25 step 25.2 r1 exit 1 FAIL floor archive build\n")
+        code, _, err = run_main(["run", str(self.out), "--repo", str(REPO), "--manifest", str(self.empty_manifest), "--row", "24"])
+        self.assertEqual(code, 2)
+        self.assertIn("25.2", err)
+
+    def test_row_24_refuses_without_the_floor_archive_file(self):
+        self.out.mkdir()
+        (self.out / "steps.txt").write_text("10:00:00 row 25 step 25.2 r1 exit 0 PASS floor archive build\n")
+        code, _, err = run_main(["run", str(self.out), "--repo", str(REPO), "--manifest", str(self.empty_manifest), "--row", "24"])
+        self.assertEqual(code, 2)
+        self.assertIn("phosphor-archive.metallib", err)
+
+    def test_row_24_plan_has_the_gate_and_costs_steps(self):
+        lines = self.plan_lines("--row", "24")
+        ids = [line.split()[0] for line in lines if re.match(r"^24\.", line)]
+        self.assertEqual(ids[0], "24.pre1")
+        self.assertTrue(any("gate-direct" not in line and "f16_gates.py --ticket 01a --only 01a-QUIET" in line for line in lines))
+        self.assertTrue(any("--control a-arm-clean --only 4" in line for line in lines))
+        self.assertTrue(any("--known-cost 386" in line for line in lines))
+        self.assertTrue(any(line.startswith("24.") and "f16_costs.py summarize" in line for line in lines))
+
+
+if __name__ == "__main__":
+    unittest.main()
