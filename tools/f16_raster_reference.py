@@ -69,6 +69,8 @@ LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 KERNEL = np.array([1.0, 3.0, 3.0, 1.0], dtype=np.float32) / np.float32(8.0)
 CONTROLS = ("lod-zero", "no-offset", "no-foreground-test", "edge-clamp", "tint-removed", "attenuation-distance-doubled",
             "thickness-from-hint", "coverage-ignored", "background-env")
+# F16 ticket 27b: the four counts of `exit_classes`, published by `render` (report.json) for the pre-measurement assertions of tools/f16_keys/27b.py.
+EXIT_COUNTS = ("foreground_pixels", "offscreen_pixels", "fade_band_pixels", "foreground_silhouette_pixels")
 
 
 class Refusal(Exception):
@@ -497,6 +499,21 @@ def glsl_refract(incident, normal, eta):
     return np.where((k >= 0)[:, None], d, 0.0)
 
 
+def foreground_silhouette(an, width, height, u, v, z_f, checked):
+    """F16 ticket 27b: bool over the mask pixels (`an.idx`): True for a checked pixel (not thin, exit point on screen) whose in-front decision
+    of step 5 (`zmap[t] < z_f (1 - FOREGROUND_MARGIN)`) is not the same at all nine texels around its refracted texel (the 3 x 3 window,
+    clamped to the image); False for every unchecked pixel.  Computed whatever the controls."""
+    tx = np.clip(np.floor(np.where(checked, u, 0.0) * width).astype(np.int64), 0, width - 1)
+    ty = np.clip(np.floor(np.where(checked, v, 0.0) * height).astype(np.int64), 0, height - 1)
+    decisions = []
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            x, y = np.clip(tx + dx, 0, width - 1), np.clip(ty + dy, 0, height - 1)
+            decisions.append(an.zmap[y * width + x] < z_f * (1.0 - FOREGROUND_MARGIN))
+    stack = np.stack(decisions)
+    return checked & (stack.any(axis=0) != stack.all(axis=0))
+
+
 def shade(an, scene, levels, opaque, ms=True, controls=frozenset()):
     cam = scene.camera
     w, h = cam.width, cam.height
@@ -545,6 +562,9 @@ def shade(an, scene, levels, opaque, ms=True, controls=frozenset()):
     # step 7: missing background
     m = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v))
     weight = np.where(own, 1.0, edge_weight(m, clip_w))
+    # F16 ticket 27b: what `exit_classes` reads, recorded before the edge-clamp control rewrites the weight and whatever the controls are.
+    out.on_screen, out.thin, out.weight_declared = on_screen, thin, weight.copy()
+    out.silhouette = foreground_silhouette(an, w, h, u, v, z_f, ~thin & on_screen)
     if "edge-clamp" in controls:
         weight = np.where(own | (clip_w > 1e-6), 1.0, 0.0)
         weight = np.where(clip_w <= 1e-6, 1.0, weight)
@@ -565,8 +585,29 @@ def shade(an, scene, levels, opaque, ms=True, controls=frozenset()):
 
 
 def exit_classes(an, shaded):
-    """F16 ticket 27b (red stub: inert)."""
-    return np.zeros((an.height, an.width), dtype=np.int32), {}
+    """F16 ticket 27b: the class of every mask pixel by what its exit point does, and the four counts of the ticket's pre-measurement
+    assertions.  `classes` is int32 (height, width): 0 outside the mask, else (in this order of precedence) 1 thin, 5 unrefracted (the
+    foreground test took the pixel's own sample), 4 not thin and not on screen (off screen or behind the camera), 3 on screen and refracted
+    with 0 < weight < 1 (the fade band), 2 the rest (refracted, weight 1).  `counts`: `foreground_pixels` (class 5), `offscreen_pixels`
+    (class 4) and `fade_band_pixels` (class 3) inside the ROI, `foreground_silhouette_pixels` (the flag of `foreground_silhouette`) over the
+    mask.  It reads what `shade` recorded (`thin`, `on_screen`, `unrefracted`, `weight_declared`, `silhouette`)."""
+    height, width = an.height, an.width
+    classes = np.zeros(height * width, dtype=np.int32)
+    counts = {name: 0 for name in EXIT_COUNTS}
+    if len(an.idx):
+        weight = shaded.weight_declared
+        ids = np.full(len(an.idx), 2, dtype=np.int32)
+        ids[(weight > 0.0) & (weight < 1.0)] = 3
+        ids[~shaded.thin & ~shaded.on_screen] = 4
+        ids[shaded.unrefracted] = 5
+        ids[shaded.thin] = 1
+        classes[an.idx] = ids
+        roi = np.asarray(an.roi).reshape(-1)
+        counts["foreground_pixels"] = int(np.count_nonzero((classes == 5) & roi))
+        counts["offscreen_pixels"] = int(np.count_nonzero((classes == 4) & roi))
+        counts["fade_band_pixels"] = int(np.count_nonzero((classes == 3) & roi))
+        counts["foreground_silhouette_pixels"] = int(np.count_nonzero(shaded.silhouette))
+    return classes.reshape(height, width), counts
 
 
 # --- snapshots -----------------------------------------------------------------------------------------------------------
@@ -658,6 +699,10 @@ def command_render(args):
         image, mask, roi, dropped = shaded.image, an.mask, an.roi, int(an.dropped.sum())
         unref = np.zeros(cam.width * cam.height, dtype=bool)
         unref[an.idx] = shaded.unrefracted
+        classes, counts = exit_classes(an, shaded)  # F16 ticket 27b
+        silhouette = np.zeros(cam.width * cam.height, dtype=np.float32)
+        if len(an.idx):
+            silhouette[an.idx] = shaded.silhouette
         report["mean_layer_transmittance"] = float(layer_transmittance(shaded.t_rgb).mean()) if len(an.idx) else 0.0
         if args.depth:
             depth = read_pfm(pathlib.Path(args.depth))[..., 0].reshape(-1)
@@ -668,15 +713,21 @@ def command_render(args):
         image, mask, roi, dropped = opaque.astype(np.float64), np.zeros((cam.height, cam.width), bool), None, 0
         roi = mask
         unref = np.zeros(cam.width * cam.height, dtype=bool)
+        classes, counts = np.zeros((cam.height, cam.width), dtype=np.int32), {name: 0 for name in EXIT_COUNTS}  # F16 ticket 27b: no glass
+        silhouette = np.zeros(cam.width * cam.height, dtype=np.float32)
     report.update(mask_pixels=int(mask.sum()), roi_pixels=int(roi.sum()), dropped_pixels=dropped, unrefracted_pixels=int(unref.sum()))
+    report.update(counts)  # F16 ticket 27b: foreground_pixels, offscreen_pixels, fade_band_pixels, foreground_silhouette_pixels
     def plane(a):
         return np.repeat(np.asarray(a, dtype=np.float32).reshape(cam.height, cam.width, 1), 3, axis=2)
     write_pfm(out / "render.pfm", image.astype(np.float32))
     write_pfm(out / "mask.pfm", plane(mask))
     write_pfm(out / "roi.pfm", plane(roi))
     write_pfm(out / "unrefracted.pfm", plane(unref))
+    # F16 ticket 27b: channel 0 the class id of `exit_classes`, channel 1 the silhouette flag, channel 2 zero.
+    write_pfm(out / "classes.pfm", np.stack([classes.astype(np.float32), silhouette.reshape(cam.height, cam.width), np.zeros((cam.height, cam.width), np.float32)], axis=2))
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(f"render: mask={report['mask_pixels']} roi={report['roi_pixels']} dropped={dropped} unrefracted={report['unrefracted_pixels']}")
+    print(f"render: mask={report['mask_pixels']} roi={report['roi_pixels']} dropped={dropped} unrefracted={report['unrefracted_pixels']}"
+          f" offscreen={report['offscreen_pixels']} fade={report['fade_band_pixels']} foreground_silhouette={report['foreground_silhouette_pixels']}")
     return 0
 
 

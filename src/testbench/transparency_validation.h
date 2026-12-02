@@ -505,6 +505,7 @@ private:
     std::vector<EntityID> lit_; // F16 ticket 14a: the lit rigs' entities that are not in blended_ (back plane, opaque spheres, lights)
     std::vector<EntityID> spheres_; // F16 ticket 22
     EntityID pane_ = INVALID_ENTITY, quad_ = INVALID_ENTITY, sun_ = INVALID_ENTITY; // F16 ticket 22
+    EntityID toggleSlab_ = INVALID_ENTITY; // F16 ticket 27b
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
     std::vector<u32> listing_;
