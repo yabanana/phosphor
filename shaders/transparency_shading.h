@@ -29,6 +29,8 @@
 //                               its doubleSided flag (decision 07 item 5b); every lit body ORs it into its facing discard.
 //   transparencyFallbackRadiance  F16 ticket 27b: L_env of the off-screen fallback (the environment term shadeSurface gives).
 //   transparencyLiquidBackground  F16 ticket 28: bgR of a liquid -- 27b's volume sample at the liquid path's exit point.
+//   transparencyDispersiveBackground  F16 ticket 29: bgR of a dispersive volume -- one pyramid tap per colour channel at its own exit
+//                               point (KHR_materials_dispersion); transparencyRowAt's parameter `dispersion` (rasterTransportDispersion).
 #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
 #error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
 #endif
@@ -118,6 +120,18 @@ static __attribute__((unused)) float3 transparencyLiquidBackground(texture2d<flo
                                  pixel, width, height, fragmentDepth, transparencyFallbackRadiance(worldPos, normal, ior, view, fallback));
 }
 
+// F16 ticket 29: bgR of a dispersive volume fragment (a liquid's too, ticket 28) -- rasterTransportDispersive with the off-screen
+// fallback radiance of the green channel (transparencyFallbackRadiance at the material's ior).
+static __attribute__((unused)) float3 transparencyDispersiveBackground(texture2d<float> pyramid, texture2d<float> opaqueDepth,
+                                                                      float3 worldPos, float3 normal, float greenIor, float dispersion,
+                                                                      float3 thickness, float roughness, RasterTransportView view,
+                                                                      uint2 pixel, uint width, uint height, uint levels,
+                                                                      float fragmentDepth, RasterTransportFallback fallback) {
+    return rasterTransportDispersive(pyramid, opaqueDepth, worldPos, normal, greenIor, dispersion, thickness, roughness, levels, view,
+                                     pixel, width, height, fragmentDepth,
+                                     transparencyFallbackRadiance(worldPos, normal, greenIor, view, fallback));
+}
+
 // F16 ticket 26: the row of a lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
 // whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
 // bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
@@ -129,6 +143,7 @@ static __attribute__((unused)) float3 transparencyLiquidBackground(texture2d<flo
 // metallic surface) takes transparencyRow at the coverage above: a routed material that is not blended keeps coverage 1.
 static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult value, texture2d<float> pyramid, uint2 pixel, uint width,
                                                                 uint height, uint levels, uint materialFlags, bool fogOn, float4 fog,
+                                                                float dispersion,
                                                                 float3 vertexNormal,
                                                                 texture2d<float> opaqueDepth, float fragmentDepth,
                                                                 RasterTransportFallback fallback,
@@ -147,7 +162,8 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
     const float3 bg0 = levels != 0u ? pyramid.read(pixel, 0u).rgb : float3(0.0f);
     // F16 ticket 28 (decision 07 "Liquids"): a liquid fragment takes its path length from ONE read of the opaque depth copy at its own
     // pixel and its absorption over that path (shadeSurface handed the weight over without the hint's, material_shading.h); tested before
-    // 27's thick predicate, so a thickness hint of 0 never makes a liquid thin-walled.  No read without the pyramid (review F4 (i)).
+    // 27's thick predicate, so a thickness hint of 0 never makes a liquid's bgR thin-walled (bgR only: shadeSurface's analytic lights
+    // keep the hint's thin-walled rule, transThin in material_shading.h, brief 28 R14).  No read without the pyramid (review F4 (i)).
     const bool liquid = levels != 0u && rasterTransportLiquid(materialFlags);
     const float liquidDepth = liquid ? opaqueDepth.read(pixel, 0u).x : 0.0f;
     const float liquidPath =
@@ -157,7 +173,23 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
             float3(value.lobes.attenuationColor[0], value.lobes.attenuationColor[1], value.lobes.attenuationColor[2]),
             value.lobes.attenuationDistance, liquidPath);
     const bool thick = lobeHas(value.lobes.features, MATERIAL_FEATURE_VOLUME) && value.lobes.volumeThickness > 0.0f;
+    // F16 ticket 29 (KHR_materials_dispersion; ticket 28's "three x, three exit points"): a volume or liquid fragment with dispersion > 0
+    // takes one pyramid tap per colour channel; channel c travels dispersiveThickness[c] -- the volume's hint, or the liquid's scene path
+    // for the channel's ior from the ONE depth sample ticket 28 read (green: liquidPath).  Dispersion 0 keeps the arms below (brief 29 R4).
+    const bool dispersive = (thick || liquid) && dispersion > 0.0f;
+    const float3 dispersiveThickness =
+        dispersive && liquid
+            ? float3(rasterTransportLiquidThickness(fragmentDepth, liquidDepth, worldPos, vertexNormal, value.normal,
+                                                    rasterTransportDispersionIor(value.lobes.ior, dispersion, 0u), view),
+                     liquidPath,
+                     rasterTransportLiquidThickness(fragmentDepth, liquidDepth, worldPos, vertexNormal, value.normal,
+                                                    rasterTransportDispersionIor(value.lobes.ior, dispersion, 2u), view))
+            : float3(value.lobes.volumeThickness);
     const float3 bgR = levels == 0u ? float3(0.0f)
+                       : dispersive
+                           ? transparencyDispersiveBackground(pyramid, opaqueDepth, worldPos, value.normal, value.lobes.ior, dispersion,
+                                                              dispersiveThickness, value.roughness, view, pixel, width, height, levels,
+                                                              fragmentDepth, fallback)
                        : liquid
                            ? transparencyLiquidBackground(pyramid, opaqueDepth, worldPos, value.normal, value.lobes.ior, value.roughness,
                                                           liquidPath, view, pixel, width, height, levels, fragmentDepth, fallback)

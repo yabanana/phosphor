@@ -27,6 +27,7 @@ namespace phosphor {
 
 // Version 2 (F16 ticket 06) adds `base.alphaMode`; version-1 files load unchanged (the mode is derived from the cutoff).
 // F16 ticket 28 adds `volume.thicknessSource` to version 2 (written only for scene-depth; a file without it reads Hint).
+// F16 ticket 29 adds `volume.dispersion` to version 2 (written only when non-zero; a file without it reads 0).
 constexpr u32 MATERIAL_DESCRIPTION_VERSION = 2;
 constexpr u32 MATERIAL_LAYER_MAX = 4;
 
@@ -170,6 +171,7 @@ struct VolumeBlock {
     float                attenuationDistance = DESCRIPTION_INFINITY;
     MaterialTextureRef   thicknessTexture    = textureSlot(TextureColorSpace::Linear, TextureChannel::G);
     ThicknessSource      thicknessSource     = ThicknessSource::Hint; // F16 ticket 28: SceneDepth = a liquid
+    float                dispersion          = 0.0f; // F16 ticket 29: KHR_materials_dispersion (20 / Abbe number; 0 = none)
 };
 
 enum class SubsurfaceMode : u8 { Thin, Volumetric };

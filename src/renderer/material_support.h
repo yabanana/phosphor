@@ -115,6 +115,7 @@ struct MaterialSupportReport {
 /// F16 ticket 24: a copy of `reports` with the transport of each valid report's "transmission" feature: "raster" when routed[i] != 0
 /// (its approximation becomes table.rasterTransport's ids), else `unrouted` (the F15 transport of the run, "rt" or "probes").  Other
 /// features, invalid reports and indices at or beyond routed.size() are copied unchanged.
+/// F16 ticket 29: the report's "dispersion" encoding (buildSupportReport) gets the same transport.
 [[nodiscard]] std::vector<MaterialSupportReport> withTransmissionTransport(const std::vector<MaterialSupportReport>& reports,
                                                                            std::span<const u8> routed, const std::string& unrouted,
                                                                            const MaterialSupportTable& table = currentSupportTable());

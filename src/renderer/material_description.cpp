@@ -207,6 +207,8 @@ std::vector<std::string> validate(const MaterialDescription& d, u32 materialCoun
         c.finite("volume.thickness", v.thickness);
         c.eachInRange("volume.attenuationColor", v.attenuationColor, 0.0f, 1.0f);
         if (!(v.attenuationDistance > 0.0f)) c.error("volume.attenuationDistance must be > 0 (or +inf)");
+        c.atLeast("volume.dispersion", v.dispersion, 0.0f); // F16 ticket 29: KHR_materials_dispersion, [0, +inf)
+        c.finite("volume.dispersion", v.dispersion);
     }
     if (d.subsurface) {
         const SubsurfaceBlock& s = *d.subsurface;

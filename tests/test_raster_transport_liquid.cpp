@@ -633,7 +633,7 @@ TEST_CASE("F16 28 P2: transparencyRowAt takes the vertex normal and evaluates th
         "static__attribute__((unused))float3transparencyLiquidBackground(texture2d<float>pyramid,texture2d<float>opaqueDepth,float3worldPos,float3normal,floatior,floatroughness,floatpath,RasterTransportViewview,uint2pixel,uintwidth,uintheight,uintlevels,floatfragmentDepth,RasterTransportFallbackfallback){";
     const char* const ROW_HEAD = "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,";
     const char* const TAIL =
-        ",boolfogOn,float4fog,float3vertexNormal,texture2d<float>opaqueDepth,floatfragmentDepth,RasterTransportFallbackfallback,float3worldPos,RasterTransportViewview){";
+        ",boolfogOn,float4fog,floatdispersion,float3vertexNormal,texture2d<float>opaqueDepth,floatfragmentDepth,RasterTransportFallbackfallback,float3worldPos,RasterTransportViewview){";
     const char* const HELPER_BODY =
         "returnrasterTransportVolume(pyramid,opaqueDepth,worldPos,normal,ior,path,rasterTransportLod(roughness,ior,width,levels),view,pixel,width,height,fragmentDepth,transparencyFallbackRadiance(worldPos,normal,ior,view,fallback));";
     const char* const ABSORPTION =
@@ -649,7 +649,7 @@ TEST_CASE("F16 28 P2: transparencyRowAt takes the vertex normal and evaluates th
                                 "constfloatliquidPath=liquid?rasterTransportLiquidThickness(fragmentDepth,liquidDepth,worldPos,vertexNormal,value.normal,value.lobes.ior,view):0.0f;",
                                 ABSORPTION,
                                 "constboolthick=lobeHas(value.lobes.features,MATERIAL_FEATURE_VOLUME)&&value.lobes.volumeThickness>0.0f;",
-                                "constfloat3bgR=levels==0u?float3(0.0f):liquid?transparencyLiquidBackground(pyramid,opaqueDepth,worldPos,value.normal,value.lobes.ior,value.roughness,liquidPath,view,pixel,width,height,levels,fragmentDepth,fallback):thick?",
+                                "constfloat3bgR=levels==0u?float3(0.0f):dispersive?transparencyDispersiveBackground(pyramid,opaqueDepth,worldPos,value.normal,value.lobes.ior,dispersion,dispersiveThickness,value.roughness,view,pixel,width,height,levels,fragmentDepth,fallback):liquid?transparencyLiquidBackground(pyramid,opaqueDepth,worldPos,value.normal,value.lobes.ior,value.roughness,liquidPath,view,pixel,width,height,levels,fragmentDepth,fallback):thick?",
                                 "constRasterTransportRowrow="}))
             return false;
         return countOf(body, "opaqueDepth.read(pixel,0u)") == 1u; // ONE read of the copy, at the own pixel

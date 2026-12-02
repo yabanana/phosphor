@@ -425,14 +425,16 @@ TEST_CASE("glTF materials: draft KHR_materials_scatter (PR 2579 at a6cd5b4)") {
 }
 
 TEST_CASE("glTF materials: unknown extensions are listed per material") {
-    const auto p = parseOne(R"({"extensions":{"KHR_materials_dispersion":{"dispersion":0.5},
+    const auto p = parseOne(R"({"extensions":{"KHR_materials_dispersion":{"dispersion":0.5},"KHR_materials_volume":{},
         "KHR_materials_variants":{},"EXT_vendor_thing":{"x":1},"KHR_materials_clearcoat":{"clearcoatFactor":1}}})");
-    CHECK(contains(p.info.unknownExtensions, "KHR_materials_dispersion"));
+    CHECK_FALSE(contains(p.info.unknownExtensions, "KHR_materials_dispersion")); // F16 ticket 29: parsed into the volume block
+    REQUIRE(p.description.volume.has_value());
+    CHECK(p.description.volume.value_or(VolumeBlock{}).dispersion == 0.5f);
     CHECK(contains(p.info.unknownExtensions, "KHR_materials_variants"));
     CHECK(contains(p.info.unknownExtensions, "EXT_vendor_thing"));
     CHECK_FALSE(contains(p.info.unknownExtensions, "KHR_materials_clearcoat"));
     const auto report = buildSupportReport(p.description, p.info);
-    CHECK(report.unknownExtensions.size() == 3);
+    CHECK(report.unknownExtensions.size() == 2);
 }
 
 TEST_CASE("glTF materials: malformed extension values are skipped with a warning") {
@@ -643,7 +645,7 @@ TEST_CASE("glTF extensions: required extensions must be rendered, not merely par
     }
     SUBCASE("unsupported required extensions are named") {
         for (const char* name : {"KHR_draco_mesh_compression",
-                                 "KHR_texture_basisu", "EXT_meshopt_compression", "KHR_materials_dispersion"}) {
+                                 "KHR_texture_basisu", "EXT_meshopt_compression"}) { // F16 ticket 29: dispersion is rendered
             const auto m = loadModel(std::string(R"({"asset":{"version":"2.0"},"extensionsUsed":[")") + name +
                                      R"("],"extensionsRequired":[")" + name + R"("]})");
             const auto bad = unsupportedRequiredExtensions(m);
@@ -653,12 +655,12 @@ TEST_CASE("glTF extensions: required extensions must be rendered, not merely par
     }
     SUBCASE("optional unknown extensions are listed, not refused") {
         const auto m = loadModel(R"({"asset":{"version":"2.0"},
-            "extensionsUsed":["KHR_materials_variants","KHR_materials_sheen","KHR_materials_dispersion"]})");
+            "extensionsUsed":["KHR_materials_variants","KHR_materials_sheen","KHR_materials_dispersion","EXT_vendor_thing"]})");
         CHECK(unsupportedRequiredExtensions(m).empty());
         const auto unknown = unknownOptionalExtensions(m);
         REQUIRE(unknown.size() == 2);
         CHECK(unknown[0] == "KHR_materials_variants");
-        CHECK(unknown[1] == "KHR_materials_dispersion");
+        CHECK(unknown[1] == "EXT_vendor_thing"); // F16 ticket 29: KHR_materials_dispersion is understood
     }
 }
 
@@ -666,7 +668,7 @@ TEST_CASE("support report: summary line, detail and JSON") {
     std::vector<MaterialSupportReport> reports;
     {
         const auto p = parseOne(R"({"name":"paint","extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1},"KHR_materials_transmission":{"transmissionFactor":1},
-            "KHR_materials_scatter":{"scatterStrengthFactor":1},"KHR_materials_dispersion":{}}})");
+            "KHR_materials_scatter":{"scatterStrengthFactor":1},"EXT_vendor_thing":{}}})");
         reports.push_back(buildSupportReport(p.description, p.info));
     }
     {
@@ -681,7 +683,7 @@ TEST_CASE("support report: summary line, detail and JSON") {
     CHECK(line.find("clearcoat:approximated(1)") != std::string::npos);
     CHECK(line.find("subsurface:approximated(1)") != std::string::npos);
     CHECK(line.find("KHR_materials_variants") != std::string::npos);
-    CHECK(line.find("KHR_materials_dispersion") != std::string::npos);
+    CHECK(line.find("EXT_vendor_thing") != std::string::npos); // F16 ticket 29: a material's unknown extension (dispersion is parsed)
 
     const std::string detail = formatSupportDetail(reports[0]);
     CHECK(detail.find("'paint'") != std::string::npos);
