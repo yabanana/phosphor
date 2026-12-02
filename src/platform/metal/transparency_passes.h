@@ -339,6 +339,7 @@ private:
     MTL::GPUAddress                    fogCells_ = 0;             // F16 ticket 17: TF_FOG_CELLS (the frame slot's buffer; or the stand-in)
     const OpaqueDepthCopy*             depthCopy_ = nullptr;      // F16 ticket 27b: the foreground test's depth copy (not owned)
     rg::TextureRef                     depthCopyRef_;             // F16 ticket 27b: the copy this graph's surface draws bind
+    mutable MTL::Texture*              surfaceDepthTexture_ = nullptr; // F16 ticket 27c: what bindDepthCopy bound at TF_TEX_OPAQUE_DEPTH last
 };
 
 } // namespace phosphor

@@ -630,7 +630,7 @@ TEST_CASE("F16 27b P1: raster_transport.h and the math header hold the foregroun
     const char* const VOLUME_HEAD =
         "static__attribute__((unused))float3rasterTransportVolume(texture2d<float>pyramid,texture2d<float>opaqueDepth,float3worldPos,float3normal,floatior,floatthickness,floatlod,RasterTransportViewview,uint2pixel,uintwidth,uintheight,floatfragmentDepth,float3fallback){";
     const char* const VOLUME_BODY =
-        "floatclipW=0.0f;constfloat2uv=rasterTransportExitUv(worldPos,normal,normalize(view.eye-worldPos),ior,thickness,view.viewProjection,clipW);if(rasterTransportOnScreen(uv.x,uv.y,clipW)){constRasterTransportTexeltexel=rasterTransportTexel(uv.x,uv.y,width,height);if(rasterTransportInFront(opaqueDepth.read(uint2(texel.x,texel.y),0u).x,fragmentDepth))returnrasterTransportThin(pyramid,pixel,lod,width,height);}constfloatw=rasterTransportEdgeWeight(uv.x,uv.y,clipW);if(w<=0.0f)returnfallback;constfloat3sampled=pyramid.sample(kRasterTransportSampler,clamp(uv,0.0f,1.0f),level(lod)).rgb;returnw>=1.0f?sampled:w*sampled+(1.0f-w)*fallback;";
+        "floatclipW=0.0f;constfloat2uv=rasterTransportExitUv(worldPos,normal,normalize(view.eye-worldPos),ior,thickness,view.viewProjection,clipW);if(rasterTransportOnScreen(uv.x,uv.y,clipW)){constRasterTransportTexeltexel=rasterTransportTexel(uv.x,uv.y,width,height);if(rasterTransportInFront(opaqueDepth.read(uint2(texel.x,texel.y),0u).x,fragmentDepth))returnrasterTransportThin(pyramid,pixel,lod,width,height);}constfloatw=rasterTransportEdgeWeight(uv.x,uv.y,clipW);if(!(w>0.0f))returnfallback;constfloat3sampled=pyramid.sample(kRasterTransportSampler,clamp(uv,0.0f,1.0f),level(lod)).rgb;returnw>=1.0f?sampled:w*sampled+(1.0f-w)*fallback;";
 
     const auto shaderOk = [&](const std::string& c) {
         if (countOf(c, "structRasterTransportFallback{float3environment;boolphysicalGI;};") != 1u) return false;
@@ -658,7 +658,7 @@ TEST_CASE("F16 27b P1: raster_transport.h and the math header hold the foregroun
         code,
         "if(rasterTransportInFront(opaqueDepth.read(uint2(texel.x,texel.y),0u).x,fragmentDepth))returnrasterTransportThin(pyramid,pixel,lod,width,height);",
         "")));
-    const std::string noFallback = damage(code, "if(w<=0.0f)returnfallback;", "");
+    const std::string noFallback = damage(code, "if(!(w>0.0f))returnfallback;constfloat3sampled=", "constfloat3sampled=");
     CHECK_FALSE(shaderOk(damage(noFallback, "returnw>=1.0f?sampled:w*sampled+(1.0f-w)*fallback;", "returnsampled;")));
     CHECK_FALSE(mathOk(damage(math, "m/0.05f", "m/0.5f")));
 }
@@ -754,7 +754,7 @@ TEST_CASE("F16 27b P4: the consumer bit, the serving rule, the read and the bind
             "reads.depthCopy=pyramidRef_.valid()&&depthCopy_!=nullptr&&depthCopy_->present()?depthCopy_->texture():rg::TextureRef{};depthCopyRef_=reads.depthCopy;")
             return false;
         return bodyAfter(c, "voidTransparencyPasses::bindDepthCopy(rg::PassContext&ctx)const{") ==
-               "if(transparencyNeedsDepthCopy(listBits_,rasterVolumeRequested())&&!depthCopyRef_.valid())throwstd::logic_error();MTL::Texture*texture=depthCopyRef_.valid()?static_cast<MTL::Texture*>(ctx.texture(depthCopyRef_)):litColour_;if(texture==nullptr||rasterTable_==nullptr||indexedTable_==nullptr)throwstd::logic_error();rasterTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);indexedTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);";
+               "if(transparencyNeedsDepthCopy(listBits_,rasterVolumeRequested())&&!depthCopyRef_.valid())throwstd::logic_error();MTL::Texture*texture=depthCopyRef_.valid()?static_cast<MTL::Texture*>(ctx.texture(depthCopyRef_)):litColour_;if(texture==nullptr||rasterTable_==nullptr||indexedTable_==nullptr)throwstd::logic_error();rasterTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);indexedTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);surfaceDepthTexture_=texture;";
     };
     CHECK(rasterOk(raster));
 

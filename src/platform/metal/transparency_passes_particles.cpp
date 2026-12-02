@@ -69,7 +69,13 @@ void TransparencyPasses::encodeParticleDraw(MTL4::RenderCommandEncoder* enc) con
     // F16 ticket 35b: the mesh stage's fog slots -- ticket 17's addresses of this frame (with --fog on its GPUFogParams and froxel buffers, else
     // the zeroed GPUFogParams stand-in; read only while TRANSPARENCY_PARAM_FOG is set) -- and particle_fs's opaque depth: the copy while this
     // graph's particle draw fades, else the stand-in (never read: softDistance is 0 for every drawn emitter).
-    MTL::Texture* const softDepth = particleDepth_ != nullptr ? particleDepth_ : particleDepthStandIn_;
+    // F16 ticket 27c: in a frame whose routed volume fragments read TF_TEX_OPAQUE_DEPTH (the surface draws are encoded and
+    // transparencyNeedsDepthCopy holds, so bindDepthCopy bound the copy: it throws otherwise) a draw without a soft emitter rebinds that
+    // same copy instead of the stand-in, so the surface draws read the copy whether or not an argument table is captured per draw (27b's
+    // R16, slot 8).  A fading draw keeps particleDepth_ (the same texture of this graph); every other frame binds what 35b binds.
+    const bool surfaceReadsDepth = drawEncoded() && transparencyNeedsDepthCopy(listBits_, rasterVolumeRequested());
+    MTL::Texture* const softDepth =
+        particleDepth_ != nullptr ? particleDepth_ : (surfaceReadsDepth ? surfaceDepthTexture_ : particleDepthStandIn_);
     if (fogParams_ == 0 || fogIntegrated_ == 0 || fogCells_ == 0 || softDepth == nullptr)
         throw std::logic_error("Particle draw encoded without its fog bindings or its opaque depth (F16 ticket 35b)");
     rasterTable_->setAddress(fogParams_, TF_FOG_PARAMS);

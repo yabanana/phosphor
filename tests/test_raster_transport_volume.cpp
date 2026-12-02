@@ -360,7 +360,7 @@ TEST_CASE("F16 27 P1: raster_transport.h holds the view, the exit uv and the vol
         {"static__attribute__((unused))float2rasterTransportExitUv(float3P,float3N,float3V,floatior,floatthickness,float4x4viewProjection,threadfloat&clipW){",
          "constRasterTransportVecd=rasterTransportDirection(rasterTransportVecOf(V),rasterTransportVecOf(N),ior);constRasterTransportVece=rasterTransportExit(rasterTransportVecOf(P),d,thickness);constfloat4clip=viewProjection*float4(e.x,e.y,e.z,1.0f);clipW=clip.w;constRasterTransportUvuv=rasterTransportClipUv(clip.x,clip.y,clip.w);returnfloat2(uv.u,uv.v);"},
         {"static__attribute__((unused))float3rasterTransportVolume(texture2d<float>pyramid,texture2d<float>opaqueDepth,float3worldPos,float3normal,floatior,floatthickness,floatlod,RasterTransportViewview,uint2pixel,uintwidth,uintheight,floatfragmentDepth,float3fallback){",
-         "floatclipW=0.0f;constfloat2uv=rasterTransportExitUv(worldPos,normal,normalize(view.eye-worldPos),ior,thickness,view.viewProjection,clipW);if(rasterTransportOnScreen(uv.x,uv.y,clipW)){constRasterTransportTexeltexel=rasterTransportTexel(uv.x,uv.y,width,height);if(rasterTransportInFront(opaqueDepth.read(uint2(texel.x,texel.y),0u).x,fragmentDepth))returnrasterTransportThin(pyramid,pixel,lod,width,height);}constfloatw=rasterTransportEdgeWeight(uv.x,uv.y,clipW);if(w<=0.0f)returnfallback;constfloat3sampled=pyramid.sample(kRasterTransportSampler,clamp(uv,0.0f,1.0f),level(lod)).rgb;returnw>=1.0f?sampled:w*sampled+(1.0f-w)*fallback;"},
+         "floatclipW=0.0f;constfloat2uv=rasterTransportExitUv(worldPos,normal,normalize(view.eye-worldPos),ior,thickness,view.viewProjection,clipW);if(rasterTransportOnScreen(uv.x,uv.y,clipW)){constRasterTransportTexeltexel=rasterTransportTexel(uv.x,uv.y,width,height);if(rasterTransportInFront(opaqueDepth.read(uint2(texel.x,texel.y),0u).x,fragmentDepth))returnrasterTransportThin(pyramid,pixel,lod,width,height);}constfloatw=rasterTransportEdgeWeight(uv.x,uv.y,clipW);if(!(w>0.0f))returnfallback;constfloat3sampled=pyramid.sample(kRasterTransportSampler,clamp(uv,0.0f,1.0f),level(lod)).rgb;returnw>=1.0f?sampled:w*sampled+(1.0f-w)*fallback;"},
     }};
 
     const auto viewOk = [&functions](const std::string& c) {
@@ -374,7 +374,7 @@ TEST_CASE("F16 27 P1: raster_transport.h holds the view, the exit uv and the vol
     CHECK(viewOk(code));
 
     // Canaries: the off-screen / behind-camera return removed (27b R7: an undefined uv would reach the sampler), the view vector reversed.
-    CHECK_FALSE(viewOk(damage(code, "if(w<=0.0f)returnfallback;", "")));
+    CHECK_FALSE(viewOk(damage(code, "if(!(w>0.0f))returnfallback;constfloat3sampled=", "constfloat3sampled=")));
     CHECK_FALSE(viewOk(damage(code, "normalize(view.eye-worldPos)", "normalize(worldPos-view.eye)")));
 }
 
