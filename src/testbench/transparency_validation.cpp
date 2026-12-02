@@ -90,6 +90,8 @@ constexpr std::array<std::string_view, 2> kRasterVolume{"ras-volume-slab", "ras-
 // the 0.1 m path; tools/f16_keys/27.py ABSORPTION_COLOURS / ABSORPTION_DISTANCES).
 constexpr std::array<std::array<float, 3>, 2> kAbsorptionColour{{{0.5f, 0.75f, 1.0f}, {1.0f, 0.65f, 0.4f}}};
 constexpr std::array<float, 3> kAbsorptionDistance{0.05f, 0.1f, 0.3f};
+// F16 ticket 27b: the two capture rigs of ticket 27b (bases outside the ten and every other list; mirrored by tools/f16_keys/27b.py).
+constexpr std::array<std::string_view, 2> kRasterExit{"ras-foreground", "ras-offscreen"};
 // specular-grid-sun (material_validation.cpp:476-481): ior per column, metallic / specular factor / specular colour per row.
 constexpr std::array<float, 5> kFeatureIor{0.0f, 1.0f, 1.33f, 1.5f, 2.4f};
 constexpr std::array<float, 5> kFeatureMetallic{0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -152,6 +154,8 @@ struct Parsed {
     bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
     bool back = false; // F16 ticket 26 (brief 26a1): /back=1 on ras-thin-overlap
     bool volumeDoubleSided = false, absorptionClear = false, budgetThickness = false; // F16 ticket 27
+    std::string_view toggleState; // F16 ticket 27b: ras-volume-toggle /state=opaque|blend|absent
+    bool emitter = false;         // F16 ticket 27b: ras-foreground/emitter=1
 };
 
 // F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
@@ -214,6 +218,14 @@ std::span<const RasterPane> rasterPanes(std::string_view raster) {
 std::string_view rasterVolumeStable(std::string_view base) {
     for (const std::string_view name : kRasterVolume)
         if (name == base) return name;
+    return {};
+}
+
+// F16 ticket 27b: the stable view of an exit rig name (kRasterExit) or of ras-volume-toggle, empty when `base` is neither.
+std::string_view rasterExitStable(std::string_view base) {
+    for (const std::string_view name : kRasterExit)
+        if (name == base) return name;
+    if (base == TransparencyValidation::RasterVolumeToggle) return TransparencyValidation::RasterVolumeToggle;
     return {};
 }
 
@@ -451,6 +463,23 @@ Parsed parse(std::string_view scenario) {
         out.ok = true;
         return out;
     }
+    if (const std::string_view exitBase = rasterExitStable(base); !exitBase.empty()) {
+        // F16 ticket 27b: ras-foreground takes `/mirror=1` or `/emitter=1`, ras-volume-toggle `/state=opaque|blend|absent` (one field, once:
+        // the whole rest after the first `/`; the state is stableState's literal), ras-offscreen no field.
+        out.base = exitBase;
+        if (slash != std::string_view::npos) {
+            const std::string_view field      = scenario.substr(slash + 1);
+            const bool             foreground = exitBase == TransparencyValidation::RasterForeground;
+            const bool             toggle     = exitBase == TransparencyValidation::RasterVolumeToggle && field.rfind("state=", 0) == 0;
+            const std::string_view state      = toggle ? stableState(field.substr(6)) : std::string_view{};
+            if (foreground && field == "mirror=1") out.mirror = true;
+            else if (foreground && field == "emitter=1") out.emitter = true;
+            else if (!state.empty()) out.toggleState = state;
+            else return out;
+        }
+        out.ok = true;
+        return out;
+    }
     if (base == TransparencyValidation::PartialRenderRig) {
         // F16 ticket 12: oit-partial-render takes `/bursts=0`, `/no-far=1` or `/over=1` (at most one of them) and `/bg=1`, each once.
         out.base = TransparencyValidation::PartialRenderRig;
@@ -599,6 +628,7 @@ std::string_view stableBase(std::string_view base) {
     if (const std::string_view room = giRoomStable(base); !room.empty()) return room; // F16 ticket 16
     if (const std::string_view raster = rasterStable(base); !raster.empty()) return raster; // F16 ticket 25b
     if (const std::string_view volume = rasterVolumeStable(base); !volume.empty()) return volume; // F16 ticket 27
+    if (const std::string_view exitRig = rasterExitStable(base); !exitRig.empty()) return exitRig; // F16 ticket 27b
     if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
     if (const std::string_view cost = costStable(base); !cost.empty()) return cost; // F16 ticket 45
     if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
@@ -804,11 +834,9 @@ u32 addRasterGlass(GpuScene& scene, const RasterPane& pane, bool untinted, float
     return index;
 }
 
-// F16 ticket 27: a volume glass slab: base (1, 1, 1, 1), metallic 0, `roughness`, `doubleSided`, lit, alphaMode Opaque, transmission factor
-// 1, `ior` in the specular block and a volume block of thickness factor VolumeThicknessFactor (mesh-local units) with the given attenuation
-// colour and distance in world units (+inf: no attenuation).
-u32 addVolumeGlass(GpuScene& scene, const std::string& name, float ior, float roughness, bool doubleSided,
-                   const std::array<float, 3>& attenuationColour, float attenuationDistance) {
+// F16 ticket 27b: the description of addVolumeGlass, also ras-volume-toggle's slab-0 entity material (one source of the description).
+MaterialDescription volumeDescription(float ior, float roughness, bool doubleSided, const std::array<float, 3>& attenuationColour,
+                                      float attenuationDistance, float thicknessFactor) {
     MaterialDescription d;
     d.base.baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
     d.base.metallic = 0.0f;
@@ -819,7 +847,17 @@ u32 addVolumeGlass(GpuScene& scene, const std::string& name, float ior, float ro
     d.transmission = TransmissionBlock{1.0f};
     d.specular.emplace();
     d.specular->ior = ior;
-    d.volume = VolumeBlock{TransparencyValidation::VolumeThicknessFactor, attenuationColour, attenuationDistance};
+    d.volume = VolumeBlock{thicknessFactor, attenuationColour, attenuationDistance};
+    return d;
+}
+
+// F16 ticket 27: a volume glass slab: base (1, 1, 1, 1), metallic 0, `roughness`, `doubleSided`, lit, alphaMode Opaque, transmission factor
+// 1, `ior` in the specular block and a volume block of thickness factor VolumeThicknessFactor (mesh-local units) with the given attenuation
+// colour and distance in world units (+inf: no attenuation).
+u32 addVolumeGlass(GpuScene& scene, const std::string& name, float ior, float roughness, bool doubleSided,
+                   const std::array<float, 3>& attenuationColour, float attenuationDistance,
+                   float thicknessFactor = TransparencyValidation::VolumeThicknessFactor) { // F16 ticket 27b: thicknessFactor
+    const MaterialDescription d = volumeDescription(ior, roughness, doubleSided, attenuationColour, attenuationDistance, thicknessFactor); // F16 ticket 27b
     GPUMaterial placeholder{};
     placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
     const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
@@ -942,6 +980,7 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
 }
 
 std::span<const std::string_view> TransparencyValidation::rasterVolumeScenarios() { return kRasterVolume; } // F16 ticket 27
+std::span<const std::string_view> TransparencyValidation::rasterExitScenarios() { return kRasterExit; } // F16 ticket 27b
 
 std::vector<u8> TransparencyValidation::clipChecker() { // F16 ticket 20b
     std::vector<u8> rgba(static_cast<size_t>(ClipCheckerWidth) * ClipCheckerHeight * 4u);
@@ -1040,6 +1079,14 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.volumeDoubleSided = p.volumeDoubleSided;
         s.absorptionClear   = p.absorptionClear;
         s.environment       = s.rasterVolume == RasterVolumeSlab ? RasterEnvironment : 0.0f;
+    }
+    if (const std::string_view exitRig = rasterExitStable(p.base); !exitRig.empty()) { // F16 ticket 27b
+        s.rasterExit    = exitRig;
+        s.mirror        = p.mirror;
+        s.toggleState   = p.toggleState;
+        s.rasterEmitter = p.emitter;
+        s.environment   = RasterEnvironment;
+        if (exitRig == RasterVolumeToggle && p.toggleState.empty()) s.toggleTarget = RasterVolumeToggleTarget;
     }
     if (p.base == PartialRenderRig) { // F16 ticket 12
         s.partialRender = true;
@@ -1624,6 +1671,97 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         }
         return;
     }
+    if (!s.rasterExit.empty()) {
+        // F16 ticket 27b: the exit rigs.  A cube of half extent VolumeCubeHalfExtent is uploaded once (the slabs and the post are its instances:
+        // static, visible, casting shadows); the checker is 25b's emissive checker (narrow: CellSize cells from PyramidX0 / PyramidY0 for
+        // ras-foreground and ras-volume-toggle, wide: RasterWideCell cells for ras-offscreen), in backdrop_.  ras-foreground: the emissive post
+        // (backdrop_), the slab ras-fg-slab and, with /emitter=1, one 33a emitter (lit_).  ras-offscreen: the slab ras-off-slab (lit_).
+        // ras-volume-toggle: ras-volume-slab's content, slab 0 carrying an entity material (24's route-toggle pattern) unless /state=absent.
+        const MeshData cubeMesh = ProceduralMeshes::generateCube(VolumeCubeHalfExtent);
+        const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+        auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = rotation;
+            transform.scale = scale;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle = cube;
+            mi.materialIndex = material;
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            return e;
+        };
+        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        const bool  wide = s.rasterExit == RasterOffscreen;
+        const float cell = wide ? RasterWideCell : CellSize;
+        const float x0   = wide ? RasterWideX0 : PyramidX0;
+        const float y0   = wide ? RasterWideY0 : PyramidY0;
+        const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
+        const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
+        backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns) + 1u);
+        for (int row = 0; row < PyramidRows; ++row)
+            for (int column = 0; column < PyramidColumns; ++column)
+                backdrop_.push_back(instance({x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ}, identity,
+                                             {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+        if (s.rasterExit == RasterForeground) {
+            backdrop_.push_back(cubeInstance({PostX, CameraY, PostZ}, identity, {PostWidth, PostHeight, PostDepth},
+                                             addRasterChecker(scene, "ras-post", PostRadiance)));
+            const u32 slab = addVolumeGlass(scene, "ras-fg-slab", ForegroundIor, ForegroundRoughness, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY,
+                                            ForegroundThickness);
+            lit_.push_back(cubeInstance({0.0f, CameraY, 0.0f}, glm::angleAxis(glm::radians(ForegroundSlabYaw), up),
+                                        {s.mirror ? -ForegroundSlabWidth : ForegroundSlabWidth, ForegroundSlabHeight, ForegroundSlabDepth}, slab));
+            if (s.rasterEmitter) {
+                // F16 ticket 27b (brief 27b R16's device check): one 33a unlit hard emitter -- particles-image-sparse's first (alpha, unlit,
+                // softDistance 0, colour (4, 0.5, 0.5), opacity 0.6, lifetime 60 s, no motion, seed 21) -- at (ForegroundEmitterX, CameraY, 0),
+                // left of the slab and in front of the checker; ForegroundEmitterRate gives particles inside the 8-frame captures.  Created
+                // after every instance (an emitter entity takes no SceneStore slot), in lit_ (teardown destroys it).
+                ParticleRigEmitter emitter = ParticleValidation::spec("particles-image-sparse").emitters.at(0);
+                emitter.position              = {ForegroundEmitterX, CameraY, 0.0f};
+                emitter.component.shapeExtent = {ForegroundEmitterHalf, ForegroundEmitterHalf, 0.0f};
+                emitter.component.rate        = ForegroundEmitterRate;
+                emitter.component.sizeStart   = ForegroundEmitterRadius;
+                emitter.component.sizeEnd     = ForegroundEmitterRadius;
+                const EntityID e = ecs.createEntity();
+                TransformComponent transform;
+                transform.position = emitter.position;
+                transform.rotation = emitter.rotation;
+                transform.updateMatrix();
+                ecs.addComponent(e, TransformComponent(transform));
+                ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
+                lit_.push_back(e);
+            }
+        } else if (wide) {
+            const u32 slab = addVolumeGlass(scene, "ras-off-slab", OffscreenIor, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY,
+                                            OffscreenThickness);
+            lit_.push_back(cubeInstance({OffscreenSlabX, CameraY, OffscreenSlabZ}, glm::angleAxis(glm::radians(OffscreenSlabYaw), up),
+                                        {OffscreenSlabWidth, OffscreenSlabHeight, OffscreenSlabDepth}, slab));
+        } else {
+            if (s.toggleState != "absent") {
+                addVolumeGlass(scene, "ras-slab-0", VolumeSlabIor0, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
+                toggleSlab_ = cubeInstance({-VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw0), up), {1.0f, 1.0f, VolumeSlabDepth}, 0u);
+                MaterialComponent material;
+                material.baseColorFactor = glm::vec4(1.0f);
+                material.metallicFactor  = 0.0f;
+                material.roughnessFactor = 0.0f;
+                material.doubleSided     = false;
+                material.blend           = s.toggleState == "blend";
+                material.extension       = std::make_shared<MaterialDescription>(
+                    volumeDescription(VolumeSlabIor0, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY, VolumeThicknessFactor));
+                ecs.addComponent(toggleSlab_, std::move(material));
+                lit_.push_back(toggleSlab_);
+            }
+            const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
+            lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up), {1.0f, 1.0f, VolumeSlabDepth},
+                                        slab1));
+        }
+        return;
+    }
     if (s.lit != TransparencyScenarioSpec::Lit::None) {
         // F16 ticket 14a: the lit rigs.  Instances first (no light takes a SceneStore slot), then the lights, in the brief's order.
         auto litInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
@@ -2150,6 +2288,14 @@ void TransparencyValidation::update(float, ECS& ecs) {
         toggleEvent_         = true;
         return;
     }
+    // F16 ticket 27b: ras-volume-toggle flips slab 0's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
+    if (toggleEvery_ != 0 && toggleSlab_ != INVALID_ENTITY) {
+        if (++updates_ % toggleEvery_ != 0) return;
+        MaterialComponent& m = ecs.getComponent<MaterialComponent>(toggleSlab_); // mutable access marks the change
+        m.blend              = !m.blend;
+        toggleEvent_         = true;
+        return;
+    }
     // F16 ticket 24: route-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
     if (toggleEvery_ == 0 || route_.empty() || spec(scenario_).route != RouteToggle) return;
     if (++updates_ % toggleEvery_ != 0) return;
@@ -2165,6 +2311,7 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     route_.clear();
     for (EntityID e : lit_) ecs.destroyEntity(e); // F16 ticket 14a
     lit_.clear();
+    toggleSlab_ = INVALID_ENTITY; // F16 ticket 27b: the entity is in lit_, destroyed by the loop above
     if (occluder_ != INVALID_ENTITY) ecs.destroyEntity(occluder_);
     if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
     for (EntityID e : spheres_) ecs.destroyEntity(e); // F16 ticket 22
@@ -2204,6 +2351,7 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
     if (!spec(scenario_).fog.empty()) return {{0.0f, FogCameraY, 0.0f}, {0.0f, FogCameraY, -1.0f}, 1.0f, false}; // F16 ticket 17
     if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty() || !spec(scenario_).raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
     if (!spec(scenario_).rasterVolume.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false}; // F16 ticket 27
+    if (!spec(scenario_).rasterExit.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false}; // F16 ticket 27b
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
 

@@ -786,6 +786,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     benchBases.insert(std::string(TransparencyValidation::RouteGlass));        // F16 ticket 26 (brief 26a1): route-glass@model, route-glass@m1
     benchBases.insert(std::string(TransparencyValidation::RouteMixed));        // F16 ticket 26 (brief 26a1): route-mixed@m1
     for (const std::string_view name : TransparencyValidation::fogScenarios()) benchBases.insert(std::string(name)); // F16 ticket 17
+    for (const std::string_view name : TransparencyValidation::rasterExitScenarios()) benchBases.insert(std::string(name)); // F16 ticket 27b
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
         // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
@@ -799,7 +800,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 212); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own)
+    CHECK(withScene == 229); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own) and seventeen exit keys of ticket 27b (each with a capture of its own)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -2768,4 +2769,456 @@ TEST_CASE("F16 17b R3: the launcher accepts the frozen capture options and refus
         CHECK_FALSE(parse(args, error));
         CHECK(error.find("--debug-transparency-corrupt fog-opaque-depth requires --fog on") != std::string::npos);
     }
+}
+
+// --- F16 27b: the exit rigs, the toggle rig and the emitter variant of ticket 27b (numbers typed from the brief and the ticket) ---------------
+#include "core/launch_options_f16.h"
+
+namespace {
+// B4's `APP` (tools/f16_raster_toggle_check.py), token for token: the ticket's activation command without its frame and report options.
+std::vector<std::string> toggleApp(const std::string& scenario) {
+    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
+            "--resolution", "1280x720", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off",
+            "--ao", "off", "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--transmission", "auto"};
+}
+
+// The world matrix of a slab of the exit rigs, built here from the ticket's numbers: translate * yaw about +Y * scale.
+glm::mat4 exitSlabMatrix(glm::vec3 position, float yawDegrees, glm::vec3 size) {
+    return glm::translate(glm::mat4(1.0f), position) *
+           glm::mat4_cast(glm::angleAxis(glm::radians(yawDegrees), glm::vec3(0.0f, 1.0f, 0.0f))) * glm::scale(glm::mat4(1.0f), size);
+}
+
+// The pixel column of a world point seen by the bench's camera (the footprint rule of R6): lookAt, the 60 degree perspective of the image,
+// near 0.05, far 100, pixel x = (clip.x / clip.w + 1) * 0.5 * ImageWidth.
+float exitPixelX(const TransparencyValidation& bench, glm::vec3 point) {
+    const CameraSetup camera     = bench.getDefaultCamera();
+    const glm::mat4   view       = glm::lookAt(camera.position, camera.target, glm::vec3(0.0f, 1.0f, 0.0f));
+    const float       aspect     = static_cast<float>(TransparencyValidation::ImageWidth) / static_cast<float>(TransparencyValidation::ImageHeight);
+    const glm::mat4   projection = glm::perspective(glm::radians(TransparencyValidation::FovDegrees), aspect, 0.05f, 100.0f);
+    const glm::vec4   clip       = projection * view * glm::vec4(point, 1.0f);
+    return (clip.x / clip.w + 1.0f) * 0.5f * static_cast<float>(TransparencyValidation::ImageWidth);
+}
+} // namespace
+
+TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside every list but their own") {
+    const auto exits = TransparencyValidation::rasterExitScenarios();
+    REQUIRE(exits.size() == 2);
+    CHECK(exits[0] == "ras-foreground");
+    CHECK(exits[1] == "ras-offscreen");
+    for (const char* valid : {"ras-foreground", "ras-offscreen", "ras-foreground/mirror=1", "ras-foreground/emitter=1", "ras-volume-toggle",
+                              "ras-volume-toggle/state=opaque", "ras-volume-toggle/state=blend", "ras-volume-toggle/state=absent"}) {
+        CAPTURE(valid);
+        CHECK(TransparencyValidation::validScenario(valid));
+        CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
+        CHECK(MaterialValidation::environmentRadiance(valid) == 0.5f);
+    }
+    for (const char* refused : {"ras-offscreen/mirror=1", "ras-foreground/mirror=1/mirror=1", "ras-foreground/mirror=0", "ras-volume-toggle/state=half",
+                                "ras-volume-toggle/state=blend/state=opaque", "ras-volume-toggle/mirror=1", "ras-fore",
+                                "ras-foreground/emitter=1/emitter=1", "ras-foreground/emitter=1/mirror=1", "ras-foreground/mirror=1/emitter=1",
+                                "ras-foreground/emitter=0", "ras-offscreen/emitter=1", "ras-volume-toggle/emitter=1"}) {
+        CAPTURE(refused);
+        CHECK_FALSE(TransparencyValidation::validScenario(refused));
+    }
+    for (const char* name : {"ras-foreground", "ras-offscreen", "ras-volume-toggle"}) {
+        CAPTURE(name);
+        for (const std::string_view other : TransparencyValidation::scenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::litScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::litVariantScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::litShadowScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::giRoomScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::rasterScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::rasterVolumeScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::fogScenarios()) CHECK(other != name);
+        for (const std::string_view other : TransparencyValidation::cullScenarios()) CHECK(other != name);
+    }
+    for (const std::string_view other : exits) CHECK(other != "ras-volume-toggle"); // a script rig, not listed
+    // The toggle target: only the plain ras-volume-toggle declares one.
+    CHECK(TransparencyValidation::toggleTarget("ras-volume-toggle") == TransparencyValidation::RasterVolumeToggleTarget);
+    for (const char* none : {"ras-volume-toggle/state=opaque", "ras-volume-toggle/state=blend", "ras-volume-toggle/state=absent", "ras-foreground",
+                             "ras-offscreen", "ras-foreground/emitter=1"}) {
+        CAPTURE(none);
+        CHECK(TransparencyValidation::toggleTarget(none).empty());
+    }
+    CHECK(transparencyToggleAccepted("ras-volume-toggle", !TransparencyValidation::toggleTarget("ras-volume-toggle").empty()));
+    CHECK_FALSE(transparencyToggleAccepted("ras-volume-toggle/state=blend", !TransparencyValidation::toggleTarget("ras-volume-toggle/state=blend").empty()));
+    // The resolved fields.
+    struct Field {
+        const char* scenario;
+        const char* exitRig;
+        bool mirror, emitter;
+        const char* state;
+    };
+    for (const Field& f : {Field{"ras-foreground", "ras-foreground", false, false, ""}, Field{"ras-foreground/mirror=1", "ras-foreground", true, false, ""},
+                           Field{"ras-foreground/emitter=1", "ras-foreground", false, true, ""}, Field{"ras-offscreen", "ras-offscreen", false, false, ""},
+                           Field{"ras-volume-toggle", "ras-volume-toggle", false, false, ""},
+                           Field{"ras-volume-toggle/state=opaque", "ras-volume-toggle", false, false, "opaque"},
+                           Field{"ras-volume-toggle/state=blend", "ras-volume-toggle", false, false, "blend"},
+                           Field{"ras-volume-toggle/state=absent", "ras-volume-toggle", false, false, "absent"}}) {
+        CAPTURE(f.scenario);
+        const TransparencyScenarioSpec s = TransparencyValidation::spec(f.scenario);
+        CHECK(s.base == f.exitRig);
+        CHECK(s.rasterExit == f.exitRig);
+        CHECK(s.mirror == f.mirror);
+        CHECK(s.rasterEmitter == f.emitter);
+        CHECK(s.toggleState == f.state);
+        CHECK(s.raster.empty());       // the exit rigs take no branch of the thin raster rigs
+        CHECK(s.rasterVolume.empty()); // nor of the volume rigs
+    }
+    // Controls: the earlier lists and fields are untouched.
+    CHECK(TransparencyValidation::rasterScenarios().size() == 4);
+    CHECK(TransparencyValidation::rasterVolumeScenarios().size() == 2);
+    CHECK(TransparencyValidation::spec("ras-thin-smooth").rasterExit.empty());
+}
+
+TEST_CASE("F16 27b R2: ras-foreground builds the narrow checker, the emissive post and one yawed slab") {
+    const glm::vec3 slabAt(0.0f, 1.0f, 0.0f);
+    const glm::mat4 plain = exitSlabMatrix(slabAt, 40.0f, glm::vec3(1.6f, 1.2f, 0.1f));
+    for (const bool mirror : {false, true}) {
+        const char* scenario = mirror ? "ras-foreground/mirror=1" : "ras-foreground";
+        CAPTURE(scenario);
+        World w;
+        TransparencyValidation bench(scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 386); // 384 checker cells, the post and the slab
+        REQUIRE(bench.backdrop().size() == 385); // the cells and the post
+        checkVolumeCamera(bench);
+        auto cell = [&](size_t index) -> const TransformComponent& {
+            return std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[index]);
+        };
+        auto cellMaterial = [&](size_t index) { return std::as_const(w.ecs).getComponent<MeshInstanceComponent>(bench.backdrop()[index]).materialIndex; };
+        const u32 bright = libraryIndex(w.scene, "ras-checker-bright"), dim = libraryIndex(w.scene, "ras-checker-dim");
+        struct Cell {
+            size_t index;
+            float x, y;
+            u32 material;
+        };
+        for (const Cell& c : {Cell{0, -4.6f, -1.0f, bright}, Cell{1, -4.2f, -1.0f, dim}, Cell{24, -4.6f, -0.6f, dim}, Cell{383, 4.6f, 5.0f, bright}}) {
+            CAPTURE(c.index);
+            CHECK(near(cell(c.index).position.x, c.x));
+            CHECK(near(cell(c.index).position.y, c.y));
+            CHECK(near(cell(c.index).position.z, -3.0f));
+            CHECK(near(cell(c.index).scale.x, 0.4f));
+            CHECK(near(cell(c.index).scale.y, 0.4f));
+            CHECK(cellMaterial(c.index) == c.material);
+        }
+        // The post: an opaque emissive box at (0.2, 1, 1), in the backdrop list.
+        const EntityID post = instanceAt(w, glm::vec3(0.2f, 1.0f, 1.0f));
+        REQUIRE(post != INVALID_ENTITY);
+        CHECK(std::find(bench.backdrop().begin(), bench.backdrop().end(), post) != bench.backdrop().end());
+        const TransformComponent& postTransform = std::as_const(w.ecs).getComponent<TransformComponent>(post);
+        CHECK(near(postTransform.scale.x, 0.15f));
+        CHECK(near(postTransform.scale.y, 1.6f));
+        CHECK(near(postTransform.scale.z, 0.15f));
+        CHECK(postTransform.rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        const u32 postIndex = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(post).materialIndex;
+        CHECK(postIndex == libraryIndex(w.scene, "ras-post"));
+        const MaterialDescription& postDescription = w.scene.materialDescriptions()[postIndex];
+        CHECK(postDescription.base.emissive == std::array<float, 3>{4.0f, 4.0f, 4.0f});
+        CHECK(postDescription.base.baseColor == std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
+        CHECK(postDescription.base.alphaMode == MaterialAlphaMode::Opaque);
+        // The slab: translate * yaw 40 degrees * scale (1.6, 1.2, 0.1); /mirror=1 multiplies the local scale (-1, 1, 1), the position kept.
+        const EntityID slab = instanceAt(w, slabAt);
+        REQUIRE(slab != INVALID_ENTITY);
+        const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(slab);
+        const glm::mat4 expected = mirror ? plain * glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f)) : plain;
+        CHECK(sameMatrix(t.worldMatrix, expected));
+        const u32 slabIndex = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(slab).materialIndex;
+        CHECK(slabIndex == libraryIndex(w.scene, "ras-fg-slab"));
+        const MaterialDescription& d = w.scene.materialDescriptions()[slabIndex];
+        CHECK(d.base.baseColor == std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f});
+        CHECK(d.base.metallic == 0.0f);
+        CHECK(d.base.roughness == 0.15f);
+        CHECK_FALSE(d.base.doubleSided);
+        CHECK_FALSE(d.base.unlit);
+        CHECK(d.base.alphaMode == MaterialAlphaMode::Opaque);
+        CHECK(d.transmission.value_or(TransmissionBlock{}).factor == 1.0f);
+        CHECK(d.specular.has_value());
+        CHECK(d.specular.value_or(SpecularBlock{}).ior == 1.5f);
+        CHECK(d.volume.has_value());
+        CHECK(d.volume.value_or(VolumeBlock{}).thickness == 5.0f);
+        CHECK(d.volume.value_or(VolumeBlock{}).attenuationColor == std::array<float, 3>{1.0f, 1.0f, 1.0f});
+        CHECK(d.volume.value_or(VolumeBlock{}).attenuationDistance == DESCRIPTION_INFINITY);
+        CHECK(volumeBoundaryOf(d)); // 27's predicate fires: the slab is a routed volume
+        // Only the mirrored slab's slot carries INSTANCE_FLAG_MIRRORED (the post and the cells never do).
+        const auto& instances = std::as_const(w.ecs).getArray<MeshInstanceComponent>();
+        for (u32 i = 0; i < instances.size(); ++i) {
+            const EntityID e = instances.entities()[i];
+            const bool flagged = (w.store.instances()[w.store.slotOf(e)].flags & INSTANCE_FLAG_MIRRORED) != 0u;
+            CHECK(flagged == (mirror && e == slab));
+        }
+    }
+    // Control: 27a1's ras-slab-0 keeps its volume thickness 1.0 (the default parameter of addVolumeGlass), the foreground slab has 5.0.
+    World w;
+    TransparencyValidation volume("ras-volume-slab");
+    volume.setup(w.ecs, w.scene, w.textures);
+    const MaterialDescription& slab0 = w.scene.materialDescriptions()[libraryIndex(w.scene, "ras-slab-0")];
+    CHECK(slab0.volume.value_or(VolumeBlock{}).thickness == 1.0f);
+    CHECK(slab0.volume.value_or(VolumeBlock{}).thickness != 5.0f);
+}
+
+TEST_CASE("F16 27b R3: ras-offscreen builds the wide checker and the far slab") {
+    World w;
+    TransparencyValidation bench("ras-offscreen");
+    bench.setup(w.ecs, w.scene, w.textures);
+    w.store.sync(w.ecs, w.scene);
+    CHECK(instanceCount(w) == 385); // 384 cells and the slab
+    REQUIRE(bench.backdrop().size() == 384);
+    checkVolumeCamera(bench);
+    const TransformComponent& first = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[0]);
+    const TransformComponent& last  = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[383]);
+    CHECK(near(first.position.x, -9.2f));
+    CHECK(near(first.position.y, -2.0f));
+    CHECK(near(first.position.z, -3.0f));
+    CHECK(near(last.position.x, 9.2f));
+    CHECK(near(last.position.y, 10.0f));
+    CHECK(near(last.position.z, -3.0f));
+    CHECK(near(first.scale.x, 0.8f));
+    CHECK(near(first.scale.y, 0.8f));
+    const EntityID slab = instanceAt(w, glm::vec3(3.2f, 1.0f, -0.3f));
+    REQUIRE(slab != INVALID_ENTITY);
+    const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(slab);
+    CHECK(sameMatrix(t.worldMatrix, exitSlabMatrix(glm::vec3(3.2f, 1.0f, -0.3f), -105.0f, glm::vec3(2.0f, 1.6f, 0.05f))));
+    const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(slab).materialIndex;
+    CHECK(index == libraryIndex(w.scene, "ras-off-slab"));
+    const MaterialDescription& d = w.scene.materialDescriptions()[index];
+    CHECK(d.volume.has_value());
+    CHECK(d.volume.value_or(VolumeBlock{}).thickness == 40.0f);
+    CHECK(d.volume.value_or(VolumeBlock{}).attenuationDistance == DESCRIPTION_INFINITY);
+    CHECK(d.specular.value_or(SpecularBlock{}).ior == 1.5f);
+    CHECK(d.base.roughness == 0.0f);
+    CHECK_FALSE(d.base.doubleSided);
+    CHECK(d.base.alphaMode == MaterialAlphaMode::Opaque);
+    CHECK(d.transmission.value_or(TransmissionBlock{}).factor == 1.0f);
+    CHECK(volumeBoundaryOf(d));
+    // The visible face: R_y(-105 deg) (0, 0, 1) = (-0.9659258, 0, -0.2588190) faces the camera at an incidence of about 68 degrees.
+    const glm::vec3 normal = glm::normalize(glm::vec3(t.worldMatrix * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)));
+    CHECK(std::abs(normal.x - (-0.9659258f)) < 1e-6f);
+    CHECK(std::abs(normal.y) < 1e-6f);
+    CHECK(std::abs(normal.z - (-0.2588190f)) < 1e-6f);
+    const CameraSetup camera = bench.getDefaultCamera();
+    const float facing = glm::dot(normal, glm::normalize(camera.position - t.position));
+    CHECK(facing > 0.0f);
+    CHECK(std::abs(glm::degrees(std::acos(facing)) - 68.3f) < 0.5f);
+    // Control: the foreground slab's thickness factor is 5, not 40.
+    World other;
+    TransparencyValidation foreground("ras-foreground");
+    foreground.setup(other.ecs, other.scene, other.textures);
+    CHECK(other.scene.materialDescriptions()[libraryIndex(other.scene, "ras-fg-slab")].volume.value_or(VolumeBlock{}).thickness != 40.0f);
+}
+
+TEST_CASE("F16 27b R4: ras-volume-toggle is ras-volume-slab with an entity material on slab 0") {
+    World plain, toggle;
+    TransparencyValidation slabs("ras-volume-slab"), toggled("ras-volume-toggle");
+    slabs.setup(plain.ecs, plain.scene, plain.textures);
+    toggled.setup(toggle.ecs, toggle.scene, toggle.textures);
+    plain.store.sync(plain.ecs, plain.scene);
+    toggle.store.sync(toggle.ecs, toggle.scene);
+    REQUIRE(instanceCount(plain) == 386);
+    CHECK(instanceCount(toggle) == 386);
+    const auto& plainInstances  = std::as_const(plain.ecs).getArray<MeshInstanceComponent>();
+    const auto& toggleInstances = std::as_const(toggle.ecs).getArray<MeshInstanceComponent>();
+    for (u32 i = 0; i < plainInstances.size() && i < toggleInstances.size(); ++i) {
+        CAPTURE(i);
+        const glm::mat4& a = std::as_const(plain.ecs).getComponent<TransformComponent>(plainInstances.entities()[i]).worldMatrix;
+        const glm::mat4& b = std::as_const(toggle.ecs).getComponent<TransformComponent>(toggleInstances.entities()[i]).worldMatrix;
+        CHECK(sameMatrix(a, b));
+    }
+    const glm::vec3 slab0At(-0.75f, 1.0f, 0.0f);
+    const EntityID  slab0 = instanceAt(toggle, slab0At);
+    REQUIRE(slab0 != INVALID_ENTITY);
+    const MaterialComponent& entity = std::as_const(toggle.ecs).getComponent<MaterialComponent>(slab0);
+    CHECK_FALSE(entity.blend);
+    CHECK_FALSE(entity.doubleSided);
+    REQUIRE(entity.extension != nullptr);
+    const MaterialDescription& d       = *entity.extension;
+    const MaterialDescription& library = toggle.scene.materialDescriptions()[libraryIndex(toggle.scene, "ras-slab-0")];
+    for (const MaterialDescription* description : {&d, &library}) {
+        CHECK(description->transmission.value_or(TransmissionBlock{}).factor == 1.0f);
+        CHECK(description->specular.has_value());
+        CHECK(description->specular.value_or(SpecularBlock{}).ior == 1.5f);
+        CHECK(description->volume.has_value());
+        CHECK(description->volume.value_or(VolumeBlock{}).thickness == 1.0f);
+        CHECK(description->volume.value_or(VolumeBlock{}).attenuationColor == std::array<float, 3>{1.0f, 1.0f, 1.0f});
+        CHECK(description->volume.value_or(VolumeBlock{}).attenuationDistance == DESCRIPTION_INFINITY);
+    }
+    // The static references: /state=opaque and /state=blend keep slab 0 (blend false / true), /state=absent has 385 instances and no entity material.
+    for (const bool blend : {false, true}) {
+        World w;
+        TransparencyValidation bench(blend ? "ras-volume-toggle/state=blend" : "ras-volume-toggle/state=opaque");
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 386);
+        const EntityID e = instanceAt(w, slab0At);
+        REQUIRE(e != INVALID_ENTITY);
+        CHECK(std::as_const(w.ecs).getComponent<MaterialComponent>(e).blend == blend);
+    }
+    {
+        World w;
+        TransparencyValidation bench("ras-volume-toggle/state=absent");
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 385);
+        CHECK(std::as_const(w.ecs).getArray<MaterialComponent>().size() == 0u);
+        CHECK(instanceAt(w, slab0At) == INVALID_ENTITY);
+    }
+    // With toggleEvery = 20 the bench's update flips slab 0's blend at the 20th and the 40th call (the schedule of 22 and 24: N, 2N, ...).
+    {
+        World w;
+        TransparencyValidation bench("ras-volume-toggle", OitOrder{}, 20);
+        bench.setup(w.ecs, w.scene, w.textures);
+        const EntityID e = instanceAt(w, slab0At);
+        REQUIRE(e != INVALID_ENTITY);
+        for (u32 call = 1; call <= 45; ++call) {
+            CAPTURE(call);
+            bench.update(0.0f, w.ecs);
+            CHECK(bench.takeToggleEvent() == (call == 20 || call == 40));
+            CHECK(std::as_const(w.ecs).getComponent<MaterialComponent>(e).blend == (call >= 20 && call < 40));
+        }
+    }
+    // Control: ras-volume-slab has no MaterialComponent on slab 0, and without a toggle interval the toggle rig never flips.
+    const EntityID plainSlab0 = instanceAt(plain, slab0At);
+    REQUIRE(plainSlab0 != INVALID_ENTITY);
+    CHECK_FALSE(std::as_const(plain.ecs).getArray<MaterialComponent>().has(plainSlab0));
+    for (u32 call = 1; call <= 45; ++call) toggled.update(0.0f, toggle.ecs);
+    CHECK_FALSE(toggled.takeToggleEvent());
+    CHECK_FALSE(std::as_const(toggle.ecs).getComponent<MaterialComponent>(slab0).blend);
+}
+
+TEST_CASE("F16 27b R5: the argument sets of the keys and the toggle command parse") {
+    auto parse = [](const std::vector<std::string>& args, std::string& error) {
+        LaunchOptions o;
+        return parseArgs(args, o, error);
+    };
+    std::string error;
+    CAPTURE(error);
+    for (const char* scenario : {"ras-foreground", "ras-foreground/mirror=1", "ras-foreground/emitter=1", "ras-offscreen"}) {
+        CAPTURE(scenario);
+        error.clear();
+        CHECK(parse(rasBase(scenario), error));
+    }
+    {
+        // The runner's --validate extra (tools/f16_check.py:378) on the emitter variant.
+        std::vector<std::string> args = rasBase("ras-foreground/emitter=1");
+        args.emplace_back("--no-pipeline-archive");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    {
+        // ras-foreground@rt: RT_EXTRA of tools/f16_keys/27b.py.
+        std::vector<std::string> args = rasBase("ras-foreground");
+        rasSet(args, "--rt", "on");
+        rasSet(args, "--shadows", "rt");
+        rasSet(args, "--lighting", "restir");
+        rasSet(args, "--reflections", "rt");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    {
+        // ras-offscreen@atmosphere: ATMOSPHERE_EXTRA (accepted without RT).
+        std::vector<std::string> args = rasBase("ras-offscreen");
+        rasSet(args, "--atmosphere", "on");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    {
+        // ras-foreground@depth: the opaque-depth signal.
+        std::vector<std::string> args = rasBase("ras-foreground");
+        rasSet(args, "--capture-linear-signal", "opaque-depth");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    {
+        // The runner's forcing of the indexed overflow path (--variant overflow).
+        std::vector<std::string> args = rasBase("ras-foreground");
+        rasSet(args, "--debug-meshlets", "1");
+        rasSet(args, "--debug-meshlets-corrupt", "count");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    {
+        // The activation command of tools/f16_raster_toggle_check.py: APP and the toggle interval.
+        std::vector<std::string> args = toggleApp("ras-volume-toggle");
+        args.emplace_back("--material-toggle-every");
+        args.emplace_back("20");
+        error.clear();
+        CHECK(parse(args, error));
+    }
+    {
+        // A static reference has no toggle target: the same with /state=blend is refused, naming the option; without the interval it parses.
+        std::vector<std::string> args = toggleApp("ras-volume-toggle/state=blend");
+        error.clear();
+        CHECK(parse(args, error));
+        args.emplace_back("--material-toggle-every");
+        args.emplace_back("20");
+        error.clear();
+        CHECK_FALSE(parse(args, error));
+        CHECK(error.find("--material-toggle-every") != std::string::npos);
+    }
+}
+
+TEST_CASE("F16 27b R6: ras-foreground/emitter=1 adds one 33a unlit hard emitter left of the slab (brief 27b R16's device check)") {
+    {
+        World w;
+        TransparencyValidation bench("ras-foreground/emitter=1");
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        CHECK(instanceCount(w) == 386); // an emitter entity takes no SceneStore slot: the counts of R2
+        CHECK(bench.backdrop().size() == 385);
+        const EntityID slab = instanceAt(w, glm::vec3(0.0f, 1.0f, 0.0f));
+        REQUIRE(slab != INVALID_ENTITY);
+        const TransformComponent& slabTransform = std::as_const(w.ecs).getComponent<TransformComponent>(slab);
+        CHECK(sameMatrix(slabTransform.worldMatrix, exitSlabMatrix(glm::vec3(0.0f, 1.0f, 0.0f), 40.0f, glm::vec3(1.6f, 1.2f, 0.1f))));
+        const ECS& cecs = w.ecs;
+        const ComponentArray<ParticleEmitterComponent>& emitters = cecs.getArray<ParticleEmitterComponent>();
+        REQUIRE(emitters.size() == 1u);
+        const EntityID emitterEntity = emitters.entities()[0];
+        const ParticleEmitterComponent& c = emitters.get(emitterEntity);
+        const TransformComponent& transform = cecs.getComponent<TransformComponent>(emitterEntity);
+        CHECK(transform.position == glm::vec3(-2.0f, 1.0f, 0.0f));
+        CHECK(transform.rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        CHECK(c.shape == EMITTER_SHAPE_BOX);
+        CHECK(c.shapeExtent == glm::vec3(0.3f, 0.3f, 0.0f));
+        CHECK(c.velocity == glm::vec3(0.0f, 0.0f, 0.0f));
+        CHECK(c.spreadAngle == 0.0f);
+        CHECK(c.rate == 120.0f);
+        CHECK(c.lifetimeMin == 60.0f);
+        CHECK(c.lifetimeMax == 60.0f);
+        CHECK(c.gravityScale == 0.0f);
+        CHECK(c.drag == 0.0f);
+        CHECK(c.sizeStart == 0.2f);
+        CHECK(c.sizeEnd == 0.2f);
+        CHECK(c.speedJitter == 0.0f);
+        CHECK(c.sizeJitter == 0.0f);
+        CHECK(c.colorStart == glm::vec4(4.0f, 0.5f, 0.5f, 0.6f));
+        CHECK(c.colorEnd == glm::vec4(4.0f, 0.5f, 0.5f, 0.6f));
+        CHECK(c.softDistance == 0.0f);
+        CHECK(c.flags == 0u); // alpha, unlit, hard: neither additive nor lit nor depth-colliding
+        CHECK((c.flags & (EMITTER_FLAG_ADDITIVE | EMITTER_FLAG_LIT | EMITTER_FLAG_COLLIDE_DEPTH)) == 0u);
+        CHECK(c.seed == 21u);
+        // The footprint: the particles span pixels outside the slab's projection (the glass mask) and inside the image, in front of the checker.
+        float slabLeft = 1.0e30f;
+        for (const float sx : {-0.5f, 0.5f})
+            for (const float sy : {-0.5f, 0.5f})
+                for (const float sz : {-0.5f, 0.5f})
+                    slabLeft = std::min(slabLeft, exitPixelX(bench, glm::vec3(slabTransform.worldMatrix * glm::vec4(sx, sy, sz, 1.0f))));
+        const float reach        = c.shapeExtent.x + c.sizeStart;
+        const float emitterLeft  = exitPixelX(bench, glm::vec3(transform.position.x - reach, transform.position.y, transform.position.z));
+        const float emitterRight = exitPixelX(bench, glm::vec3(transform.position.x + reach, transform.position.y, transform.position.z));
+        CAPTURE(slabLeft);
+        CAPTURE(emitterLeft);
+        CAPTURE(emitterRight);
+        CHECK(emitterLeft > 0.0f);
+        CHECK(emitterRight + 64.0f < slabLeft);
+        CHECK(transform.position.z > TransparencyValidation::BackdropZ);
+        bench.teardown(w.ecs, w.scene);
+        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
+    }
+    // Control: plain ras-foreground has no emitter.
+    World control;
+    TransparencyValidation plain("ras-foreground");
+    plain.setup(control.ecs, control.scene, control.textures);
+    const ECS& cecs = control.ecs;
+    CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
+    plain.teardown(control.ecs, control.scene);
 }
