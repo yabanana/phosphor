@@ -1,0 +1,39 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "09c",
+  "procedure_sha256": "c97295d49339fcd07f146a4bc7ddafccca078945984ad338aefe1fdf32ee2a62",
+  "gates": {},
+  "steps": [
+    {
+      "id": "09c.a1",
+      "anchor": "Final battery: brief 09b1's procedure (1)-(2) with these keys",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/09c.md:194-196 the six keys and the two backgrounds are keys of the registry, run by row 18's rows.json invocations (the two backgrounds oit-backdrop and oit-occluded/bg=1 are in the rest selection)"
+    },
+    {
+      "id": "09c.a2",
+      "anchor": "Final battery: brief 09b1's procedure (1)-(2) with these keys",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/09c.md:196-198 the --family apple9 rerun of the same keys: row 19's 19.1 capture-rest invocation"
+    },
+    {
+      "id": "09c.b1",
+      "anchor": "Assumptions no merged code confirms",
+      "class": "step",
+      "row": 18,
+      "type": "report-check",
+      "out": "row18",
+      "keys": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded"],
+      "fields": {"transparency.deferred_draws": 0},
+      "why": ".scratch/f16/briefs/09c.md:198-199, :202-205 the runner checks neither deferred_draws nor pass_present on a rig: five of the six keys have a report.json (oit-planes-4@orders has own_capture False, tools/f16_keys/04.py:45, so it has none)"
+    },
+    {
+      "id": "09c.b2",
+      "anchor": "Assumptions no merged code confirms",
+      "class": "none",
+      "why": ".scratch/f16/briefs/09c.md:201-210 the six assumptions are device observations recorded in the battery's notes (rig frames draw the list, unlit pipeline final under --pipeline-sync, PIPELINES fallbacks line, snapshot reader, order permutation, exact-tie count 0); no step"
+    }
+  ]
+}

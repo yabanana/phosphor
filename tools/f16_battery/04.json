@@ -1,0 +1,35 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "04",
+  "procedure_sha256": "08913cb4f28ef0e4484b22e8a7392276be849a2c6082b0851bf3f669fcec47c2",
+  "gates": {},
+  "steps": [
+    {
+      "id": "04.a1",
+      "anchor": "the device gates of the ticket in the final battery",
+      "class": "row",
+      "row": 18,
+      "why": "ticket 04's OIT captures and its --variant overflow keys are keys of the registry, run by row 18's rows.json invocations 18.1 (rest) and 18.2 (variant overflow); .scratch/f16/briefs/04.md:237-238"
+    },
+    {
+      "id": "04.a2",
+      "anchor": "the device gates of the ticket in the final battery",
+      "class": "row",
+      "row": 6,
+      "why": "the toggle event of ticket 04 is 46a's fixed steps 6.6 / 6.7 (activation-toggle and emitter-rig runs, review F15); .scratch/f16/briefs/04.md:237-238"
+    },
+    {
+      "id": "04.a3",
+      "anchor": "the device gates of the ticket in the final battery",
+      "class": "row",
+      "row": 4,
+      "why": "ticket 04's remaining device identity is the visual_check set of 46a's row 4; .scratch/f16/briefs/04.md:237-238"
+    },
+    {
+      "id": "04.b",
+      "anchor": "`python3 -I tools/f15_check.py`",
+      "class": "merge-time",
+      "why": "the plan-mode comparison of tools/f15_check.py on the slot and on the base is a CPU step done at the merge, never a battery step; .scratch/f16/briefs/04.md:237-238"
+    }
+  ]
+}

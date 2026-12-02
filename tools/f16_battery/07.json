@@ -1,0 +1,58 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "07",
+  "procedure_sha256": "6e08d60620a754bb4d749ae53f37180e8cd730af8d521713e23c23f835d1c237",
+  "gates": {},
+  "steps": [
+    {
+      "id": "07.a1",
+      "anchor": "the final battery (residue W5-R2), the probe first",
+      "class": "step",
+      "row": 4,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--debug-imageblock", "48", "--frames", "4", "--warmup", "0", "--offscreen", "--no-ui", "--pipeline-sync", "--resolution", "1280x720"],
+      "expect_exit": 0,
+      "expect_regex": "IMAGEBLOCK probe \\| PASS",
+      "why": "ticket 07's GPU probe imageblock-probe with N = 48 (declared = shader: served, every pixel the pattern checksum), .scratch/f16/issues/07-imageblocks-in-graph-executor-cache.md:71-73; runs first, right after the row-4 header (phase pre)"
+    },
+    {
+      "id": "07.a2",
+      "anchor": "the final battery (residue W5-R2), the probe first",
+      "class": "step",
+      "row": 4,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--debug-imageblock", "52", "--frames", "4", "--warmup", "0", "--offscreen", "--no-ui", "--pipeline-sync", "--resolution", "1280x720"],
+      "expect_exit": 1,
+      "expect_regex": "IMAGEBLOCK probe \\| FAIL",
+      "why": "ticket 07's probe with N = 52 (the graph accepts 52 + 8 = 60, the cache refuses: reported 56 differs from declared 60): exit 1 with the FAIL line is the designed refusal (residue W5-R5), .scratch/f16/issues/07-imageblocks-in-graph-executor-cache.md:71-73"
+    },
+    {
+      "id": "07.a3",
+      "anchor": "the final battery (residue W5-R2), the probe first",
+      "class": "step",
+      "row": 4,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--debug-imageblock", "60", "--frames", "4", "--warmup", "0", "--offscreen", "--no-ui", "--pipeline-sync", "--resolution", "1280x720"],
+      "expect_exit": 1,
+      "expect_regex": "IMAGEBLOCK probe \\| FAIL",
+      "why": "ticket 07's probe with N = 60 (the graph refuses: 68 exceeds 64): exit 1 with the FAIL line is the designed refusal (residue W5-R5), .scratch/f16/issues/07-imageblocks-in-graph-executor-cache.md:71-73"
+    },
+    {
+      "id": "07.a4",
+      "anchor": "the final battery (residue W5-R2), the probe first",
+      "class": "row",
+      "row": 4,
+      "why": "ticket 07's remaining device gates after the probe are 46a's row 4 visual_check set; .scratch/f16/briefs/07.md:163-164"
+    },
+    {
+      "id": "07.a5",
+      "anchor": "the final battery (residue W5-R2), the probe first",
+      "class": "row",
+      "row": 7,
+      "why": "ticket 07's descriptor identity (sampleLength 0 in every group, descriptors byte-identical) is covered by 46a's row 7 exact comparison; .scratch/f16/briefs/07.md:163-164"
+    }
+  ]
+}

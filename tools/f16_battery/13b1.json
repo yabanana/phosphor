@@ -1,0 +1,40 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "13b1",
+  "procedure_sha256": "9369d0841452d081ff28f9ede6dff6b51cea70994755675d029decaeef585df9",
+  "gates": {},
+  "steps": [
+    {
+      "id": "13b1.a",
+      "anchor": "(1) the meshlet captures:",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/13b1.md:410-412 the twelve plain keys (oit-planes-1...4, oit-occluded, oit-planes-4@orders, oit-absorbers, oit-quads/order=sorted, the three /bg=1 twins and oit-backdrop) are registry keys run by row 18's rows.json invocations on the final binary"
+    },
+    {
+      "id": "13b1.b",
+      "anchor": "(2) the same `--out` with `--variant overflow --expect green`",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/13b1.md:413-417 the same keys with --variant overflow plus the six @ovf keys (OVF-1 with its log checks, precondition and overflow-opaque control; the R9 key with its oit-quads@generated control): row 18's 18.2 variant invocation"
+    },
+    {
+      "id": "13b1.c",
+      "anchor": "(3) OIT-3 (RB8), its own `--out`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["zsh", "-c", "jq -es 'all(.[]; .pass == true and (.engine_count | type) == \"number\") and .[0].engine_count == .[1].engine_count' {CHECK}/oit-quads@count/evaluation.json {CHECK}/oit-quads@count@overflow/evaluation.json"],
+      "lock": "none",
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/13b1.md:418-423 OIT-3 (RB8): the evidence is oit-quads@count/evaluation.json and oit-quads@count@overflow/evaluation.json, each pass true and the two engine_count equal; the keys run in row 18's rest and 18.2 invocations (oit-quads@count is in ROW18_VARIANT_KEYS), so the run verdicts are not the evidence and the registry has 11's key (no --expect red)"
+    },
+    {
+      "id": "13b1.d",
+      "anchor": "(4) `--family apple9` with (1) and (2) on `oit-planes-4`",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/13b1.md:423 --family apple9 with (1) and (2) on oit-planes-4 and oit-planes-4@ovf: row 19's 19.1 capture-rest and 19.2 variant invocations"
+    }
+  ]
+}

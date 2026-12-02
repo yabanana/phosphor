@@ -1,0 +1,13 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "01a",
+  "procedure_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "gates": {
+    "01a-QUIET": {
+      "class": "row",
+      "row": 24,
+      "why": "the quiet-machine gate (tools/quiet_gate.py, .scratch/f16/briefs/01a.md:100-105) is run by 46a's row 24 band steps, which hold the quiet requirement for the D2 band of record"
+    }
+  },
+  "steps": []
+}

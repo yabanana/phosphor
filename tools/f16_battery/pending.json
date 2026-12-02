@@ -1,0 +1,55 @@
+{
+  "schema": "phos.f16-battery-pending.v1",
+  "pending": [
+    {
+      "id": "P1",
+      "trigger": {"file": "tools/f16_keys/26b.py", "regex": "^\\s*\"ras-thin-smooth@fog\"\\s*:"},
+      "what": "26b's fog-key activation commit (after 17 and 17b) registers ras-thin-smooth@fog; the brief file of 26b (brief 46a5's 26b.json) carries its fog steps and lists P1 in resolves"
+    },
+    {
+      "id": "P2",
+      "trigger": {"file": "tools/f16_keys/20b.py", "regex": "^ACTIVATES = \\[.*\"blend-fog\""},
+      "what": "20b1's fog group: when tools/f16_keys/20b.py activates blend-fog, the brief file of 20b1 adds the group (20b1.f) and lists P2 in resolves"
+    },
+    {
+      "id": "P3",
+      "trigger": {"file": "tools/f16_costs.py", "regex": "^PENDING_ROWS = \\{\\}"},
+      "what": "45's row 6 after 27b: when PENDING_ROWS is empty, 45.json adds a row-24 step 'run --only 6' and lists P3 in resolves"
+    },
+    {
+      "id": "P4a",
+      "trigger": {"file": "src/renderer/material_support.cpp", "regex": "indexed_transparent_draws_without_csm_sun_visibility|indexed_transparent_draws_without_fog|indexed_raster_transport_without_pyramid_scalar_transmittance|transparent_indexed_draw_without_rt_sun_ray"},
+      "what": "an ICB fallback applied (15b (2'), 17 (5'), 26 F4 (ii), 15a2's fallback): the brief file of the applying brief adds the reruns its text names and lists P4a in resolves"
+    },
+    {
+      "id": "P4b",
+      "trigger": {"file": "tools/f16_keys/26.py", "regex": "^OVERFLOW_MODEL = \"scalar\""},
+      "what": "26a1 (4): when OVERFLOW_MODEL is scalar, 26a1.json adds the rerun of (3) and lists P4b in resolves"
+    },
+    {
+      "id": "P5",
+      "trigger": {"merged": "30b"},
+      "what": "PAR-2 (review F12): ticket 30 never registered its key (pending:PAR-2:30 in tools/f16_keys/04.py, retired since 30b's merge); brief 30b registers it in tools/f16_keys/30.py and 30b.json lists P5 in resolves"
+    },
+    {
+      "id": "P6",
+      "trigger": {"merged": "27b"},
+      "what": "the ras-volume-toggle rig (review F15, .scratch/f16/briefs/27a1.md:378): 27b.json adds the row-6 activation step on ras-volume-toggle (tools/f16_activation_check.sh, ticket 46 row 6) and lists P6 in resolves"
+    },
+    {
+      "id": "P7",
+      "trigger": {"merged": "27a1"},
+      "what": "27's procedure (1) validation on ras-volume-slab, (2) the control binary (manual), (3) RAS-1 / RAS-3 through 27a1's keys: 27a1.json carries what its keys allow and lists P7 in resolves"
+    },
+    {
+      "id": "P8",
+      "trigger": {"merged": "19b"},
+      "what": "19's procedure 3, the gates and acceptance of the ticket through 19b's keys, and cull-classes under --validate: 19b.json carries them and lists P8 in resolves"
+    },
+    {
+      "id": "P9",
+      "trigger": {"merged": "35b1"},
+      "what": "35b's final battery through 35b1's keys (the ticket's command block, PAR-6 / PAR-7, the particle clip, the validation run on particles-soft / particles-fog): 35b1.json carries them and lists P9 in resolves"
+    }
+  ]
+}

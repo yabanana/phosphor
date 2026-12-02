@@ -1,0 +1,193 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "12",
+  "procedure_sha256": "6a431cde93d6af3edd5bd3ad703fc7a76f6a3cd2035ff6f41c4aa4a4dc9b40b8",
+  "gates": {},
+  "steps": [
+    {
+      "id": "12.a",
+      "anchor": "Before the merge, at the branch tip: the archive step",
+      "class": "merge-time",
+      "why": ".scratch/f16/briefs/12.md:1509-1514 the phosphor_archive build (cmake/PipelineArchive.cmake, metal-tt) at the branch tip before the merge is a CPU build step done at the merge; the final battery's rows 1 and 25 rebuild the archive"
+    },
+    {
+      "id": "12.b1",
+      "anchor": "(1) PR-1 and the acceptance through 12b's keys",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/12.md:1518-1526 the at-cap capture, /bursts=0, /bg=1, /no-far=1 and /over=1 are keys of tools/f16_keys/12.py (brief 12b): row 18 runs them on the final binary"
+    },
+    {
+      "id": "12.b2",
+      "anchor": "(1) PR-1 and the acceptance through 12b's keys",
+      "class": "step",
+      "row": 18,
+      "type": "log-check",
+      "out": "row18",
+      "keys": ["oit-partial-render@cap"],
+      "require": ["Pipeline Transparency burst: imageblock sample length declared 56, reported 56"],
+      "forbid": ["Transparent order kernel .* runs at most"],
+      "why": ".scratch/f16/briefs/12.md:1520-1523 first check the at-cap log for the burst 56 / 56 line and for no Transparent order kernel ... runs at most ... warning (mesh_renderer_transparent.cpp:175, item 17)"
+    },
+    {
+      "id": "12.b3",
+      "anchor": "(1) PR-1 and the acceptance through 12b's keys",
+      "class": "step",
+      "row": 18,
+      "type": "report-check",
+      "out": "row18",
+      "keys": ["oit-partial-render@cap"],
+      "fields": {"transparency.deferred_draws": 0},
+      "why": ".scratch/f16/briefs/12.md:1521 transparency.deferred_draws 0 on the at-cap capture"
+    },
+    {
+      "id": "12.c1",
+      "anchor": "(2) The indexed pair (`--variant overflow` on the at-cap rig",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/12.md:1527-1528 the indexed pair (--variant overflow on the at-cap rig and /over=1, 0 ULP against the meshlet captures): the keys oit-partial-render@ovf and oit-partial-render/over=1@ovf run in row 18's 18.2 variant invocation"
+    },
+    {
+      "id": "12.c2",
+      "anchor": "(2) The indexed pair (`--variant overflow` on the at-cap rig",
+      "class": "manual",
+      "why": ".scratch/f16/briefs/12.md:1528-1530 control by local patch, recorded, not committed: the mesh_->bindTransparentAdmission(indexedTable_) line removed (slot 8 unbound); expected P_far and burst 0 drawn on /over=1 --variant overflow, or a validation message (the same control is 12b.c)"
+    },
+    {
+      "id": "12.c3",
+      "anchor": "(2) The indexed pair (`--variant overflow` on the at-cap rig",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/12.md:1530 --family apple9 on /over=1: the same counts, row 19's 19.1 capture-rest invocation"
+    },
+    {
+      "id": "12.c4",
+      "anchor": "(2) The indexed pair (`--variant overflow` on the at-cap rig",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-partial-render/over=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--meshlet-cull", "frustum", "--debug-oit-burst", "--debug-meshlets", "1", "--capture-linear", "{STEP}/oit-partial-render_over_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--report", "{STEP}/oit-partial-render_over_1/report.json"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/12.md:1530-1531 --debug-meshlets 1 on /over=1 exit 0 (the admitted tail): C3a recipe oit-partial-render/over=1 on {BIN}, tokens added --debug-meshlets 1, no option removed"
+    },
+    {
+      "id": "12.c5",
+      "anchor": "(2) The indexed pair (`--variant overflow` on the at-cap rig",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-partial-render/over=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--meshlet-cull", "frustum", "--debug-oit-burst", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "id", "--capture-linear", "{STEP}/oit-partial-render_over_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--report", "{STEP}/oit-partial-render_over_1/report.json"],
+      "expect_exit": 1,
+      "expect_regex": "\\| FAIL \\|",
+      "why": ".scratch/f16/briefs/12.md:1530-1531 FAIL with --debug-meshlets-corrupt id on /over=1: C3a recipe oit-partial-render/over=1 on {BIN}, tokens added --debug-meshlets 1 --debug-meshlets-corrupt id, no option removed; exit 1 with the FAIL line"
+    },
+    {
+      "id": "12.d",
+      "anchor": "(3) Cost: the timing run of the ticket",
+      "class": "step",
+      "row": 24,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-partial-render", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "40", "--warmup", "25", "--fixed-timestep", "--no-ui", "--no-vsync", "--pipeline-sync", "--transparency", "on", "--meshlet-cull", "frustum", "--debug-oit-burst", "--gpu-timing-serial", "--capture-linear", "{STEP}/oit-partial-render@cap/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--report", "{STEP}/oit-partial-render@cap/report.json"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/12.md:1532-1533 the ticket's timing run (.scratch/f16/issues/12-partial-render-in-transparency-pass.md:142-144) with the at-cap command: C3a recipe oit-partial-render@cap on {BIN}, tokens added --frames 40 --warmup 25 --gpu-timing-serial --no-vsync, option removed --no-gpu-timing (R18: the registry command disables the GPU timestamps); reported, a measurement not a budget"
+    },
+    {
+      "id": "12.e1",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "superseded",
+      "by": "rows 4 / 7 / 11 (orchestrator decision per-merge identity, 2026-12-02)",
+      "why": ".scratch/f16/briefs/12.md:1534-1536 every OIT key plain and --variant overflow equals the same commands on build/f16-pre12: per-merge identity pairs are replaced by the final binary's identity rows against the frozen base"
+    },
+    {
+      "id": "12.e2",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "row",
+      "row": 4,
+      "why": ".scratch/f16/briefs/12.md:1536-1537 visual_check x4 against build/reference-f16-base: 46a's row 4"
+    },
+    {
+      "id": "12.e3",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "row",
+      "row": 7,
+      "why": ".scratch/f16/briefs/12.md:1537 tools/f16_exact.sh: 46a's row 7"
+    },
+    {
+      "id": "12.e4",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/12.md:1534-1535, :1538 every OIT key of 04 / 09c / 10b / 11b / 13b1 plain and --variant overflow, and --debug-meshlets 1 on oit-quads and oit-planes-4: keys of the registry run by row 18's invocations"
+    },
+    {
+      "id": "12.e5",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-partial-render@cap"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute"],
+      "why": ".scratch/f16/briefs/12.md:1538-1539 the async-compute rerun of the at-cap capture, 0 ULP (12.e7)"
+    },
+    {
+      "id": "12.e6",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-partial-render@cap"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients"],
+      "why": ".scratch/f16/briefs/12.md:1538-1539 the graph-transients rerun of the at-cap capture, 0 ULP (12.e8)"
+    },
+    {
+      "id": "12.e7",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:12.e5", "key": "oit-partial-render@cap", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-partial-render@cap", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/12.md:1538-1539 the async-compute capture of the at-cap rig equals the row-18 capture (0 ULP)"
+    },
+    {
+      "id": "12.e8",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:12.e6", "key": "oit-partial-render@cap", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-partial-render@cap", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/12.md:1538-1539 the graph-transients capture of the at-cap rig equals the row-18 capture (0 ULP)"
+    },
+    {
+      "id": "12.e9",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "row",
+      "row": 23,
+      "why": ".scratch/f16/briefs/12.md:1539-1540 GPU allocations 0 in measured frames and memory.categories of oit-planes-4: 46a's row 23 (allocations and leaks)"
+    },
+    {
+      "id": "12.e10",
+      "anchor": "Final battery (W5-R2), on the 12 merge build: identity",
+      "class": "row",
+      "row": 6,
+      "why": ".scratch/f16/briefs/12.md:1540 tools/archive_check.sh on the Release build: 46a's row 6"
+    },
+    {
+      "id": "12.f",
+      "anchor": "`shaders/pipelines.mtl4-json` unchanged: no harvest",
+      "class": "none",
+      "why": ".scratch/f16/briefs/12.md:1541 no product pipeline was added: no harvest and nothing to run"
+    },
+    {
+      "id": "12.g",
+      "anchor": "Notes for brief 12b (orchestrator DECISION; not the writer's):",
+      "class": "none",
+      "why": ".scratch/f16/briefs/12.md:1543 notes for brief 12b: instructions to the next writer, not battery steps"
+    }
+  ]
+}

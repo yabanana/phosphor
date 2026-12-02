@@ -1,0 +1,38 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "02",
+  "procedure_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "gates": {
+    "02-VISUAL": {
+      "class": "row",
+      "row": 4,
+      "why": "tools/visual_check.sh on the final binary against the frozen reference-f16-base, .scratch/f16/briefs/02.md:73; 46a's row 4 runs the four visual_check variants"
+    },
+    "02-VISUAL-ASYNC": {
+      "class": "row",
+      "row": 4,
+      "why": "visual_check.sh with EXTRA_ARGS=--debug-async-compute, .scratch/f16/briefs/02.md:74; 46a's row 4 runs it"
+    },
+    "02-VISUAL-TRANSIENTS": {
+      "class": "row",
+      "row": 4,
+      "why": "visual_check.sh with EXTRA_ARGS=--debug-graph-transients, .scratch/f16/briefs/02.md:75; 46a's row 4 runs it"
+    },
+    "02-VISUAL-SPLIT": {
+      "class": "row",
+      "row": 4,
+      "why": "visual_check.sh with EXTRA_ARGS=--debug-split-encoding, .scratch/f16/briefs/02.md:76; 46a's row 4 runs it"
+    },
+    "02-EXACT": {
+      "class": "row",
+      "row": 7,
+      "why": "the exact-pixel identity of the final binary against the frozen base, .scratch/f16/briefs/02.md:77; 46a's row 7 runs the exact comparison"
+    },
+    "02-EXACT-APPLE9": {
+      "class": "row",
+      "row": 11,
+      "why": "the same exact identity under forced Apple9, .scratch/f16/briefs/02.md:82; 46a's row 11 runs it"
+    }
+  },
+  "steps": []
+}

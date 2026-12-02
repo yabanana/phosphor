@@ -1,0 +1,100 @@
+{
+  "schema": "phos.f16-battery-markers.v1",
+  "markers": {
+    "pre-09b": {
+      "commit": "efc35ad8cb9fdb224ac4a081055ad14aa588c55f",
+      "source": "branch f16-battery/pre-09b",
+      "why": "the commit immediately before brief 09b1's merge (part A of 09b merged, 13a's fix included), kept for the pre-09b identity pairs: .scratch/f16/briefs/09b1.md:525-527 (Orchestrator procedure), used by 06.b, 08.b, 09a.a, 09a.b, 09a.d and 09b1.g"
+    },
+    "pre-13b": {
+      "commit": "7a16504129c0b3e2712605ff839e8a49efedfb6e",
+      "source": "branch f16-battery/pre-13b",
+      "why": "13b's pre-merge build (.scratch/f16/briefs/13b.md:1005-1006, R12); engine-identical to c0fc8c9c, the commit immediately before 13b's merge (only tools/f16_keys/11.py, tests and briefs differ), so it is kept and no step runs its tree's runner (cwd marker is forbidden on it: 11's keys would differ); used by 09b1.g, 13a.a, 13a.c, 13b.b and 13b.d"
+    },
+    "pre-14a": {
+      "commit": "1865e01c65d98c632717c629fcdfa6f27a8b5bad",
+      "source": "branch f16-battery/pre-14a",
+      "why": "14a's instruction for the pre-14a build (24's instruction) and the never-created pre-14a-identity at 84e3c066 of .scratch/f16/briefs/14a.md:2253-2255, which it equals engine-wise (only tools and tests differ); cwd marker is forbidden on it; used by 14a.e and 24b1.c (46a4 / 46a5 files)"
+    },
+    "pre-15a2": {
+      "commit": "94fa00baea5bb8775ebd414c9f8801a09c04a10f",
+      "source": "first-parent 32dd45cfd1c4030b22065b9b029877e9fd67d8b9",
+      "why": "the first parent of 15a2's merge 32dd45cf, the build before the 15a2 change (identity acceptance, Debug build too); used by 15a2.c and 15a2.d (46a4 files)"
+    },
+    "pre-15b": {
+      "commit": "f2b5c5af62f8013504b505d7c30309a13cbc16ff",
+      "source": "first-parent 3a0865e312ec945e27d72b6063e3800c992bbcfe",
+      "why": "the first parent of 15b's merge 3a0865e3, the build before the 15b change; used by 15b.h (46a4 file)"
+    },
+    "pre-16": {
+      "commit": "e9a796b5078648a982fdd8b9df96d35218af4205",
+      "source": "first-parent edb2499ac40873974caaac8c6ed258311c2224e5",
+      "why": "the first parent of 16's merge edb2499a, the build before the 16 change; used by 16.c (46a4 file)"
+    },
+    "pre-17": {
+      "commit": "76265d0ecf39fc8ceac0f9fd77cf13ed47f29645",
+      "source": "first-parent c5a5b6f10447ddafad54f128a1553e2de495e801",
+      "why": "the first parent of 17's merge c5a5b6f1, the build before the 17 change; used by 17.d (46a4 file)"
+    },
+    "pre-18b": {
+      "commit": "0f90b09501fa6ed71cf558a8bdddb3ccb470b73f",
+      "source": "first-parent d0759b2a96c6e8b9492243e2c125561c1dad5372",
+      "why": "the first parent of 18b's merge d0759b2a, the build before the 18b change (18b's optional CSM cost A/B, R3); used by 18b.e (46a4 file)"
+    },
+    "pre-19": {
+      "commit": "540a3206dfce6ac7d2d04d2708542681839c64a7",
+      "source": "branch f16-battery/pre-19",
+      "why": "the commit before 19's merge a64bc9b9 (= a64bc9b9^1), identity a device acceptance: .scratch/f16/briefs/19.md:1534 and :1541 (Orchestrator procedure 3); used by 19.c3 and 19.c4 (46a5 file)"
+    },
+    "pre-26": {
+      "commit": "a24854bad20cb8f217fc422cb7c9014f8b720b64",
+      "source": "first-parent 53531b4d25faf21fd240e9fb3f029d890a0bd29f",
+      "why": "the first parent of 26's merge 53531b4d, the build before the 26 change; used by 25B-RED (gates map) and 26.i (46a4 / 46a5 files)"
+    },
+    "pre-26c": {
+      "commit": "35c90369f1c6c0135de49ff210a9664740b5516c",
+      "source": "first-parent 3373bc19fb978d2a1c783d35fe6f92b3146d09ff",
+      "why": "the first parent of 26c's merge 3373bc19, the build before the 26c change; used by 26c.c (46a4 file)"
+    },
+    "pre-27": {
+      "commit": "89eb99e5030c1de333ae68e5e5c1aa8c88004430",
+      "source": "branch f16-battery/pre-27",
+      "why": "the commit before 27's merge (= b88b0525^1), 27's procedure (4) identity table, a device acceptance; used by 27.g3 and 27.g4 (46a5 file)"
+    },
+    "pre-27b": {
+      "commit": "2c94c83c50dd3e8f82ab71e1bd96512f152355f9",
+      "source": "branch f16-battery/pre-27b",
+      "why": "the commit immediately before 27b's merge (= 8c218ba2^1): .scratch/f16/briefs/27b.md:1213 'Create f16-battery/pre-27b at the commit immediately before 27b's merge', and the 0-ULP-against-pre-27b device acceptances of its identity table (27b.md:1007-1009); used by 27b's identity acceptances (46a5's 27b.json)"
+    },
+    "pre-27c": {
+      "commit": "c8844988e2847cbe43ea6122b42c3fbf57fa84dd",
+      "source": "branch f16-battery/pre-27c",
+      "why": "the commit immediately before 27c's merge (= 9d3ca522^1): .scratch/f16/briefs/27c.md:518 'Create f16-battery/pre-27c at the commit immediately before 27c's merge', its identity runs 27c.md:528-535; used by 27c's identity runs (46a6's 27c.json)"
+    },
+    "pre-28": {
+      "commit": "35c35b882be657df6f824c9bc071db274802b75f",
+      "source": "branch f16-battery/pre-28",
+      "why": "the commit immediately before 28's merge (= 6e4fc56a^1): .scratch/f16/briefs/28.md:1177 'Create f16-battery/pre-28 at the commit immediately before 28's merge', its identity table 28.md:977-978; used by 28's identity table and control (46a6's 28.json)"
+    },
+    "pre-29": {
+      "commit": "4384eacc4450a852ed702b411674c44a28cbdf76",
+      "source": "branch f16-battery/pre-29",
+      "why": "the commit immediately before 29's merge (= aa9b4f76^1): .scratch/f16/briefs/29.md:1184 'f16-battery/pre-29 at the commit immediately before 29's merge', its identity table 29.md:1008; used by 29's identity table and control (46a6's 29.json)"
+    },
+    "pre-35b": {
+      "commit": "a64bc9b9fef427a04c42dcf17506a359d5c88385",
+      "source": "branch f16-battery/pre-35b",
+      "why": "the commit before 35b's merge fefca4f9 (= fefca4f9^1), 35b's procedure and R12 (identity a device acceptance); used by 35b.e1 and 35b.e2 (46a5 file)"
+    },
+    "pre-39": {
+      "commit": "27e82239439a8e14896fad5db76021df64f1cbf2",
+      "source": "branch f16-battery/pre-39",
+      "why": "the build before 39's merge, identity a device acceptance of 39's procedure; used by 39.d (46a5 file)"
+    },
+    "at-22": {
+      "commit": "1e03a4e1a0bd61e4805eb37a444efd1daa597c22",
+      "source": "commit 1e03a4e1a0bd61e4805eb37a444efd1daa597c22",
+      "why": "22c's control binary ('a 1e03a4e1 binary'), a plain commit and no branch; used by 22c.c and 22c.d (46a4 file)"
+    }
+  }
+}

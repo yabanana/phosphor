@@ -1,0 +1,131 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "06",
+  "procedure_sha256": "fb7b46ca34f00cb2fe7f7095987f02ca403a25ac51703b4c4bf19dfc2b381753",
+  "gates": {},
+  "steps": [
+    {
+      "id": "06.a1",
+      "anchor": "before the final battery add the writer's allowlist line",
+      "class": "prep",
+      "check": {"allowlist": "^\\[WARN\\].*blended materials rendered opaque: [0-9]+ instance\\(s\\) \\(--transparency off\\)$"},
+      "why": ".scratch/f16/briefs/06.md:337-338 (item 12's warning, --transparency off form): the writer's line is present at tools/testdata/metal_log_allowlist.txt:19"
+    },
+    {
+      "id": "06.a2",
+      "anchor": "before the final battery add the writer's allowlist line",
+      "class": "prep",
+      "check": {"allowlist": "^\\[WARN\\].*blended materials rendered opaque: [0-9]+ instance\\(s\\) \\(legacy forward path\\)$"},
+      "why": ".scratch/f16/briefs/06.md:337-338 (item 12's warning, legacy forward path form): the writer's line is present at tools/testdata/metal_log_allowlist.txt:20"
+    },
+    {
+      "id": "06.b1",
+      "anchor": "the device gates of the ticket in the final battery (residue W5-R2) with the ticket's Commands",
+      "class": "marker",
+      "row": 17,
+      "marker": "pre-09b",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["zsh", "-c", "python3 -I tools/f15_corpus.py --run --binary {MBIN} --out {STEP} --only ClearCoatTest --engine-arg=--transparency --engine-arg=on"],
+      "lock": "self",
+      "expect_exit": 0,
+      "why": "ticket 06's Commands with transparency on for item 12's check, run on the pre-09b build: the blended corpus model ClearCoatTest against the baseline (.scratch/f16/briefs/06.md:338-339, .scratch/f16/briefs/09b1.md:408-410); f15_corpus.py takes the GPU guard itself (lock self) and writes <out>/captures/<model>/ (tools/f15_corpus.py:445)"
+    },
+    {
+      "id": "06.b2",
+      "anchor": "the device gates of the ticket in the final battery (residue W5-R2) with the ticket's Commands",
+      "class": "marker",
+      "row": 17,
+      "marker": "pre-09b",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["zsh", "-c", "python3 -I tools/f15_corpus.py --run --binary {MBIN} --out {STEP} --only DiffuseTransmissionTest --engine-arg=--transparency --engine-arg=on"],
+      "lock": "self",
+      "expect_exit": 0,
+      "why": "ticket 06's Commands with transparency on, pre-09b build: the blended corpus model DiffuseTransmissionTest (.scratch/f16/briefs/06.md:338-339, .scratch/f16/briefs/09b1.md:408-410); self-locking tool, output under <out>/captures/<model>/ (tools/f15_corpus.py:445)"
+    },
+    {
+      "id": "06.b3",
+      "anchor": "the device gates of the ticket in the final battery (residue W5-R2) with the ticket's Commands",
+      "class": "marker",
+      "row": 17,
+      "marker": "pre-09b",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["zsh", "-c", "python3 -I tools/f15_corpus.py --run --binary {MBIN} --out {STEP} --only IridescenceDielectricSpheres --engine-arg=--transparency --engine-arg=on"],
+      "lock": "self",
+      "expect_exit": 0,
+      "why": "ticket 06's Commands with transparency on, pre-09b build: the blended corpus model IridescenceDielectricSpheres (.scratch/f16/briefs/06.md:338-339, .scratch/f16/briefs/09b1.md:408-410); self-locking tool, output under <out>/captures/<model>/ (tools/f15_corpus.py:445)"
+    },
+    {
+      "id": "06.b4",
+      "anchor": "the device gates of the ticket in the final battery (residue W5-R2) with the ticket's Commands",
+      "class": "marker",
+      "row": 17,
+      "marker": "pre-09b",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["zsh", "-c", "python3 -I tools/f15_corpus.py --run --binary {MBIN} --out {STEP} --only IridescenceMetallicSpheres --engine-arg=--transparency --engine-arg=on"],
+      "lock": "self",
+      "expect_exit": 0,
+      "why": "ticket 06's Commands with transparency on, pre-09b build: the blended corpus model IridescenceMetallicSpheres (.scratch/f16/briefs/06.md:338-339, .scratch/f16/briefs/09b1.md:408-410); self-locking tool, output under <out>/captures/<model>/ (tools/f15_corpus.py:445)"
+    },
+    {
+      "id": "06.b5",
+      "anchor": "the device gates of the ticket in the final battery (residue W5-R2) with the ticket's Commands",
+      "class": "step",
+      "row": 17,
+      "type": "command",
+      "argv": ["cmp", "{ROOT}/build/f16-baseline/corpus/captures/ClearCoatTest/engine.png", "{STEP of 17.06.b1}/captures/ClearCoatTest/engine.png"],
+      "expect_exit": 0,
+      "why": "0 px against the corpus baseline (.scratch/f16/briefs/06.md:338-339 baseline path, .scratch/f16/briefs/09b1.md:408-410); a cmp, not a compare-files: the baseline is no out"
+    },
+    {
+      "id": "06.b6",
+      "anchor": "the device gates of the ticket in the final battery (residue W5-R2) with the ticket's Commands",
+      "class": "step",
+      "row": 17,
+      "type": "command",
+      "argv": ["cmp", "{ROOT}/build/f16-baseline/corpus/captures/DiffuseTransmissionTest/engine.png", "{STEP of 17.06.b2}/captures/DiffuseTransmissionTest/engine.png"],
+      "expect_exit": 0,
+      "why": "0 px against the corpus baseline (.scratch/f16/briefs/06.md:338-339 baseline path, .scratch/f16/briefs/09b1.md:408-410); a cmp, not a compare-files: the baseline is no out"
+    },
+    {
+      "id": "06.b7",
+      "anchor": "the device gates of the ticket in the final battery (residue W5-R2) with the ticket's Commands",
+      "class": "step",
+      "row": 17,
+      "type": "command",
+      "argv": ["cmp", "{ROOT}/build/f16-baseline/corpus/captures/IridescenceDielectricSpheres/engine.png", "{STEP of 17.06.b3}/captures/IridescenceDielectricSpheres/engine.png"],
+      "expect_exit": 0,
+      "why": "0 px against the corpus baseline (.scratch/f16/briefs/06.md:338-339 baseline path, .scratch/f16/briefs/09b1.md:408-410); a cmp, not a compare-files: the baseline is no out"
+    },
+    {
+      "id": "06.b8",
+      "anchor": "the device gates of the ticket in the final battery (residue W5-R2) with the ticket's Commands",
+      "class": "step",
+      "row": 17,
+      "type": "command",
+      "argv": ["cmp", "{ROOT}/build/f16-baseline/corpus/captures/IridescenceMetallicSpheres/engine.png", "{STEP of 17.06.b4}/captures/IridescenceMetallicSpheres/engine.png"],
+      "expect_exit": 0,
+      "why": "0 px against the corpus baseline (.scratch/f16/briefs/06.md:338-339 baseline path, .scratch/f16/briefs/09b1.md:408-410); a cmp, not a compare-files: the baseline is no out"
+    },
+    {
+      "id": "06.b9",
+      "anchor": "the device gates of the ticket in the final battery (residue W5-R2) with the ticket's Commands",
+      "class": "row",
+      "row": 17,
+      "why": "the rest of ticket 06's device gates is 46a's row 17 (the corpus freeze of ticket 43, owner item G1); .scratch/f16/briefs/06.md:338-339"
+    },
+    {
+      "id": "06.c",
+      "anchor": "`06-NO-RENDER-PATH-CHANGE`",
+      "class": "merge-time",
+      "why": "a property of the f16/06 branch tip, run at the branch and never on a merged tree (other tickets change those paths); .scratch/f16/briefs/06.md:334-336"
+    }
+  ]
+}

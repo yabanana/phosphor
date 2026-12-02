@@ -1,0 +1,173 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "11",
+  "procedure_sha256": "1f5e2529a03d6e5abc25890dac21adcb1a3108c429deae53f09de772137eea9d",
+  "gates": {},
+  "steps": [
+    {
+      "id": "11.a",
+      "anchor": "Before the merge create the local branch `f16-battery/pre-11`",
+      "class": "none",
+      "why": ".scratch/f16/briefs/11.md:1267 creating the local branch f16-battery/pre-11 is a merge-time orchestrator action; the per-merge identity pair it served is superseded (11.b1) and the marker is dropped (46a3 C4)"
+    },
+    {
+      "id": "11.b1",
+      "anchor": "(1) Identity: the capture command of every OIT key",
+      "class": "superseded",
+      "by": "rows 4 / 7 / 11 (orchestrator decision per-merge identity, 2026-12-02)",
+      "why": ".scratch/f16/briefs/11.md:1270-1272 the OIT keys on this build equal the same command on build/f16-pre11 (cmp of engine.pfm): per-merge identity pairs are replaced by the final binary's identity rows against the frozen base"
+    },
+    {
+      "id": "11.b2",
+      "anchor": "(1) Identity: the capture command of every OIT key",
+      "class": "row",
+      "row": 4,
+      "why": ".scratch/f16/briefs/11.md:1272-1273 visual_check x4 against build/reference-f16-base: 46a's row 4"
+    },
+    {
+      "id": "11.b3",
+      "anchor": "(1) Identity: the capture command of every OIT key",
+      "class": "row",
+      "row": 7,
+      "why": ".scratch/f16/briefs/11.md:1272 tools/f16_exact.sh: 46a's row 7"
+    },
+    {
+      "id": "11.b4",
+      "anchor": "(1) Identity: the capture command of every OIT key",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/11.md:1270-1272 the capture command of every OIT key of tools/f16_keys/04.py is a key of the registry run by row 18's invocations"
+    },
+    {
+      "id": "11.c",
+      "anchor": "(2) Gates through brief 11b's keys (its procedure)",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/11.md:1274-1277 OIT-5, the same-sequence key, the two @limit keys and the four @meshlets self-checks are keys of 11.py (brief 11b): row 18 runs them"
+    },
+    {
+      "id": "11.d1",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-4`",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/11.md:1281 --family apple9 (== native): row 19's 19.1 capture-rest invocation; the Apple9 / temporal rows of the self-check keys are 11b's twin keys oit-quads@meshlets-apple9 / @meshlets-temporal in row 18 (.scratch/f16/briefs/11.md:1283-1286)"
+    },
+    {
+      "id": "11.d2",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-4`",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-planes-4"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute"],
+      "why": ".scratch/f16/briefs/11.md:1281-1282 --extra=--debug-async-compute on oit-quads and oit-planes-4; captures identical to the plain ones (11.d4, 11.d5)"
+    },
+    {
+      "id": "11.d3",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-4`",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-planes-4"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients"],
+      "why": ".scratch/f16/briefs/11.md:1281-1282 --extra=--debug-graph-transients on oit-quads and oit-planes-4; captures identical to the plain ones (11.d6, 11.d7)"
+    },
+    {
+      "id": "11.d4",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-4`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:11.d2", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/11.md:1282 captures identical: the async-compute capture of oit-quads equals the row-18 capture"
+    },
+    {
+      "id": "11.d5",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-4`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:11.d2", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/11.md:1282 captures identical: the async-compute capture of oit-planes-4 equals the row-18 capture"
+    },
+    {
+      "id": "11.d6",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-4`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:11.d3", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/11.md:1282 captures identical: the graph-transients capture of oit-quads equals the row-18 capture"
+    },
+    {
+      "id": "11.d7",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-4`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:11.d3", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/11.md:1282 captures identical: the graph-transients capture of oit-planes-4 equals the row-18 capture"
+    },
+    {
+      "id": "11.e1",
+      "anchor": "(4) Validation: `--validate` on `oit-quads` and `oit-quads/n=3000`",
+      "class": "step",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["oit-quads"],
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "extra": ["--debug-meshlets", "1"],
+      "why": ".scratch/f16/briefs/11.md:1287-1288 --validate on oit-quads with --debug-meshlets 1: 0 messages, fallbackDraws 0, GPU allocations 0"
+    },
+    {
+      "id": "11.e2",
+      "anchor": "(4) Validation: `--validate` on `oit-quads` and `oit-quads/n=3000`",
+      "class": "step",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["oit-quads/n=3000@limit"],
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "why": ".scratch/f16/briefs/11.md:1287-1288 the oit-quads/n=3000 scene: no key oit-quads/n=3000 exists, the registered key oit-quads/n=3000@limit captures it with its own extra --debug-meshlets 1 (tools/f16_keys/11.py:48); an extra of this entry would apply to every key of it, so none is given"
+    },
+    {
+      "id": "11.f1",
+      "anchor": "(5) Archive: `shaders/pipelines.mtl4-json` holds NO",
+      "class": "owner",
+      "owner": "W10-R5",
+      "why": ".scratch/f16/briefs/11.md:1289-1294 the targeted harvest of the constant-28 pipelines (08's three meshlet_tcand_* and the three transparent_order_*) depends on owner item W10-R5 (answered: option (a), link order O1); a coverage entry, never executed"
+    },
+    {
+      "id": "11.f2",
+      "anchor": "(5) Archive: `shaders/pipelines.mtl4-json` holds NO",
+      "class": "row",
+      "row": 6,
+      "why": ".scratch/f16/briefs/11.md:1293 archive_check and hitch_check after the harvest: 46a's row 6"
+    },
+    {
+      "id": "11.g",
+      "anchor": "(7) Log allowlist: at the merge add",
+      "class": "prep",
+      "check": {"allowlist": "^\\[WARN\\].*Transparent order kernel .* threads per threadgroup, needs "},
+      "why": ".scratch/f16/briefs/11.md:1295-1297 item 7's one-time warning line in tools/testdata/metal_log_allowlist.txt:24 (the line ends with a space after needs); met since the orchestrator's prep commit ec00db64"
+    },
+    {
+      "id": "11.h",
+      "anchor": "(6) Cost: GPU time of \"Meshlet candidates\"",
+      "class": "superseded",
+      "by": "row 24 (the D2 band of record, ticket 46 \"Cost\")",
+      "why": ".scratch/f16/briefs/11.md:1298-1300 the Meshlet candidates cost against build/f16-pre11 and the D2 band: replaced by 46a's row 24 band against 06750122 and 45's costs"
+    }
+  ]
+}

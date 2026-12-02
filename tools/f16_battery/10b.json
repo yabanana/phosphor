@@ -1,0 +1,93 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "10b",
+  "procedure_sha256": "aa5697de51e867fd7e34b21f98e51d8c7a8b57195230856138b35cb0dc8ac6ed",
+  "gates": {},
+  "steps": [
+    {
+      "id": "10b.a",
+      "anchor": "(1) `--run --expect red --out build/f16-check/t10",
+      "class": "superseded",
+      "by": "row 18 (11 is merged: oit-quads is active and the battery's run is green)",
+      "why": ".scratch/f16/briefs/10b.md:418-428 the --expect red run was the procedure while ticket 11 was pending (RB4); with 11 merged the same keys run green in row 18's invocations 18.1 / 18.2"
+    },
+    {
+      "id": "10b.b",
+      "anchor": "(2) `--family apple9` with the same `--out` and keys",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/10b.md:429-430 --family apple9 with the same keys (0-ULP comparison with the native captures): row 19's 19.1 capture-rest invocation"
+    },
+    {
+      "id": "10b.c1",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads@count", "oit-quads@overflow-view"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute"],
+      "why": ".scratch/f16/briefs/10b.md:431-433 --extra=--debug-async-compute into its own out: both green, engine.pfm identical to (1)"
+    },
+    {
+      "id": "10b.c2",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads@count", "oit-quads@overflow-view"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients"],
+      "why": ".scratch/f16/briefs/10b.md:431-433 --extra=--debug-graph-transients into its own out: both green, engine.pfm identical to (1)"
+    },
+    {
+      "id": "10b.c3",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10b.c1", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10b.md:432-433 cmp: the async-compute capture of oit-quads (needed by oit-quads@count) equals the row-18 capture; oit-quads@count itself has no capture (tools/f16_keys/04.py:47)"
+    },
+    {
+      "id": "10b.c4",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10b.c1", "key": "oit-quads@overflow-view", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads@overflow-view", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10b.md:432-433 cmp: the async-compute capture of oit-quads@overflow-view equals the row-18 capture"
+    },
+    {
+      "id": "10b.c5",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10b.c2", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10b.md:432-433 cmp: the graph-transients capture of oit-quads equals the row-18 capture"
+    },
+    {
+      "id": "10b.c6",
+      "anchor": "(3) `--extra=--debug-async-compute` and `--extra=--debug-graph-transients`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10b.c2", "key": "oit-quads@overflow-view", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads@overflow-view", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10b.md:432-433 cmp: the graph-transients capture of oit-quads@overflow-view equals the row-18 capture"
+    },
+    {
+      "id": "10b.d",
+      "anchor": "(4) 13b later reruns OIT-3 / OIT-4 with `--variant overflow`",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/10b.md:434 the --variant overflow reruns of OIT-3 / OIT-4 (the counts must not change): row 18's 18.2 variant invocation lists oit-quads@count, oit-quads@overflow-view and the absorbers keys"
+    }
+  ]
+}

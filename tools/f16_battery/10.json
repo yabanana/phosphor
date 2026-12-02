@@ -1,0 +1,237 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "10",
+  "procedure_sha256": "1e288a235f0badaed0fbceb2f3a72354429e8938ddb17202a7c52770ffc03937",
+  "gates": {},
+  "steps": [
+    {
+      "id": "10.a",
+      "anchor": "merge create the local branch `f16-battery/pre-10`",
+      "class": "none",
+      "why": ".scratch/f16/briefs/10.md:801-803 creating the local branch f16-battery/pre-10 is a merge-time orchestrator action; the per-merge identity pair it served is superseded (10.b1) and the marker is dropped (46a3 C4)"
+    },
+    {
+      "id": "10.b1",
+      "anchor": "(1) Identity (the hard constraint)",
+      "class": "superseded",
+      "by": "rows 4 / 7 / 11 (orchestrator decision per-merge identity, 2026-12-02)",
+      "why": ".scratch/f16/briefs/10.md:806-809 the OIT keys on this build equal the same command on build/f16-pre10 (0 ULP): per-merge identity pairs are replaced by the final binary's identity rows against the frozen base"
+    },
+    {
+      "id": "10.b2",
+      "anchor": "(1) Identity (the hard constraint)",
+      "class": "row",
+      "row": 4,
+      "why": ".scratch/f16/briefs/10.md:808-810 visual_check x4 against build/reference-f16-base: 46a's row 4"
+    },
+    {
+      "id": "10.b3",
+      "anchor": "(1) Identity (the hard constraint)",
+      "class": "row",
+      "row": 7,
+      "why": ".scratch/f16/briefs/10.md:809 tools/f16_exact.sh: 46a's row 7"
+    },
+    {
+      "id": "10.b4",
+      "anchor": "(1) Identity (the hard constraint)",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/10.md:806-808 the capture command of every OIT key of tools/f16_keys/04.py is a key of the registry run by row 18's invocations"
+    },
+    {
+      "id": "10.c",
+      "anchor": "(2) Gates through brief 10b's keys",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/10.md:811-812 OIT-3, OIT-4, OIT-5 and the acceptance keys through brief 10b's keys: row 18 runs them (10b.a superseded by the same row)"
+    },
+    {
+      "id": "10.d1",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/10.md:813 --family apple9 (== native): row 19's 19.1 capture-rest invocation"
+    },
+    {
+      "id": "10.d2",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-planes-8"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--rt", "on"],
+      "why": ".scratch/f16/briefs/10.md:813-814 --extra=--rt --extra=on on oit-quads and oit-planes-8; capture identical to the plain one (10.d5, 10.d6)"
+    },
+    {
+      "id": "10.d3",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-planes-8"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute"],
+      "why": ".scratch/f16/briefs/10.md:814 --extra=--debug-async-compute; capture identical to the plain one (10.d7, 10.d8)"
+    },
+    {
+      "id": "10.d4",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-planes-8"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients"],
+      "why": ".scratch/f16/briefs/10.md:814 --extra=--debug-graph-transients; capture identical to the plain one (10.d9, 10.d10)"
+    },
+    {
+      "id": "10.d5",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10.d2", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10.md:814 counters and capture identical: the --rt on capture of oit-quads equals the row-18 capture"
+    },
+    {
+      "id": "10.d6",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10.d2", "key": "oit-planes-8", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-8", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10.md:814 the --rt on capture of oit-planes-8 equals the row-18 capture"
+    },
+    {
+      "id": "10.d7",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10.d3", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10.md:814 the async-compute capture of oit-quads equals the row-18 capture"
+    },
+    {
+      "id": "10.d8",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10.d3", "key": "oit-planes-8", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-8", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10.md:814 the async-compute capture of oit-planes-8 equals the row-18 capture"
+    },
+    {
+      "id": "10.d9",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10.d4", "key": "oit-quads", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10.md:814 the graph-transients capture of oit-quads equals the row-18 capture"
+    },
+    {
+      "id": "10.d10",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:10.d4", "key": "oit-planes-8", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-8", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/10.md:814 the graph-transients capture of oit-planes-8 equals the row-18 capture"
+    },
+    {
+      "id": "10.d11",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-planes-8"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--upscaler", "temporal"],
+      "why": ".scratch/f16/briefs/10.md:814-815 --upscaler temporal (counters equal to native: the resolve runs before the upscale); captured and reported, no byte equality asserted"
+    },
+    {
+      "id": "10.d12",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-8", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1279x719", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--capture-linear", "{STEP}/oit-planes-8/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/oit-planes-8/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-8/report.json"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/10.md:815-817 oit-planes-8 at --resolution 1279x719 (an odd region, the helper-lane check): C3a recipe on {BIN}, tokens added --resolution 1279x719 (replaces the 1280x720 value in place), no option removed; report into {STEP}/oit-planes-8/"
+    },
+    {
+      "id": "10.d13",
+      "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
+      "class": "step",
+      "row": 18,
+      "type": "report-check",
+      "out": "step:10.d12",
+      "keys": ["oit-planes-8"],
+      "fields": {"transparency.overflow_pixels_last": 919601, "transparency.covered_pixels_last": 919601},
+      "why": ".scratch/f16/briefs/10.md:815-817 overflow_pixels_last == covered_pixels_last == 919601 if every pixel still overflows; if the rig refuses the size both fields fail and the refusal is recorded"
+    },
+    {
+      "id": "10.e1",
+      "anchor": "(4) Validation: `--validate` on `oit-quads`",
+      "class": "step",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-planes-8"],
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "why": ".scratch/f16/briefs/10.md:818-819 --validate on oit-quads and oit-planes-8 without --oit-debug overflow: 0 messages, fallbackDraws 0, GPU allocations 0"
+    },
+    {
+      "id": "10.e2",
+      "anchor": "(4) Validation: `--validate` on `oit-quads`",
+      "class": "step",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["oit-quads", "oit-planes-8"],
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "extra": ["--oit-debug", "overflow"],
+      "why": ".scratch/f16/briefs/10.md:818-819 --validate on oit-quads and oit-planes-8 with --oit-debug overflow: 0 messages, fallbackDraws 0, GPU allocations 0"
+    },
+    {
+      "id": "10.f1",
+      "anchor": "(5) Absence and allocations:",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/10.md:820-821 featureless visibility run and oit-backdrop memory.categories equal to the --transparency off run: 22's absence@... keys, run by row 18"
+    },
+    {
+      "id": "10.f2",
+      "anchor": "(5) Absence and allocations:",
+      "class": "row",
+      "row": 23,
+      "why": ".scratch/f16/briefs/10.md:821 oit-planes-4: 3 more Other allocations at the load, 0 in measured frames: 46a's row 23 (allocations and leaks)"
+    },
+    {
+      "id": "10.g1",
+      "anchor": "(6) Cost: `oit-planes-8` at 1920 x 1080",
+      "class": "superseded",
+      "by": "row 24 (the D2 band of record, ticket 46 \"Cost\")",
+      "why": ".scratch/f16/briefs/10.md:822-824 the Transparency group cost on this build against build/f16-pre10: replaced by 46a's row 24 band against 06750122 and 45's costs"
+    },
+    {
+      "id": "10.g2",
+      "anchor": "Timebox fallback if (2) or (3) shows a miscount",
+      "class": "manual",
+      "why": ".scratch/f16/briefs/10.md:823-824 conditional fallback if (2) or (3) shows a miscount: a local patch with one atomic per counted pixel, measured, before any design change"
+    }
+  ]
+}
