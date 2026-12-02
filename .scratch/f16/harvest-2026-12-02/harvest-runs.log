@@ -1,0 +1,29 @@
+harvest start 2026-12-02T10:04:10Z head 48ae8dad
+h1 rc=1 EXIT 1 want=1 raw=yes 10:04:22Z
+h10 rc=0 EXIT 0 want=0 raw=yes 10:04:23Z
+h11a rc=0 EXIT 0 want=0 raw=yes 10:04:24Z
+h11b rc=0 EXIT 0 want=0 raw=yes 10:04:27Z
+rest done 10:06:27Z
+d1 rc=0 EXIT 0 want=0 raw=yes 10:06:30Z
+d2 rc=0 EXIT 0 want=0 raw=yes 10:06:36Z
+d3 rc=0 EXIT 0 want=0 raw=yes 10:06:37Z
+d4 rc=0 EXIT 0 want=0 raw=yes 10:06:38Z
+d5 rc=0 EXIT 0 want=0 raw=yes 10:06:45Z
+d6 rc=0 EXIT 0 want=0 raw=yes 10:06:47Z
+d7 rc=0 EXIT 0 want=0 raw=yes 10:06:49Z
+d8 rc=0 EXIT 0 want=0 raw=yes 10:06:49Z
+rest done 10:08:49Z
+h2 rc=1 EXIT 1 want=1 raw=yes 10:08:57Z
+h3 rc=0 EXIT 0 want=0 raw=yes 10:08:58Z
+h4 rc=0 EXIT 0 want=0 raw=yes 10:08:59Z
+h5 rc=0 EXIT 0 want=0 raw=yes 10:09:00Z
+h6 rc=0 EXIT 0 want=0 raw=yes 10:09:01Z
+h7 rc=0 EXIT 0 want=0 raw=yes 10:09:02Z
+rest done 10:11:02Z
+h8 rc=0 EXIT 0 want=0 raw=yes 10:11:09Z
+h9a rc=0 EXIT 0 want=0 raw=yes 10:11:11Z
+h9b rc=0 EXIT 0 want=0 raw=yes 10:11:12Z
+h9c rc=0 EXIT 0 want=0 raw=yes 10:11:15Z
+h9d rc=0 EXIT 0 want=0 raw=yes 10:11:15Z
+h9e rc=0 EXIT 0 want=0 raw=yes 10:11:16Z
+harvest end 2026-12-02T10:11:16Z
