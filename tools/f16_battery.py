@@ -263,6 +263,7 @@ class Invocation:
     signal: str = None
     timeout: int = None
     extras: list = field(default_factory=list)
+    selector: str = None               # F16 ticket 46a2 (red stub): "rest" | "capture-rest" for a rows.json selector invocation
 
 
 def selected_rows(options):
@@ -777,6 +778,32 @@ def check_partition(registry, invocations):
             if name in taken:
                 raise PlanError(f"{inv.step_id} and {taken[name]} both select {name} with the same variant suffix {suffix!r}: the runner refuses a non-empty folder")
             taken[name] = inv.step_id
+
+
+# --- the manifest layer (brief 46a2) -----------------------------------------------------------------------------------------------------
+def check_manifest(repo, manifest_dir=None, briefs_dir=None, only=None, registry=None):
+    # F16 ticket 46a2 (red stub)
+    return None
+
+
+def procedure_text(path):
+    # F16 ticket 46a2 (red stub)
+    return None
+
+
+def merged_briefs(briefs_dir):
+    # F16 ticket 46a2 (red stub)
+    return []
+
+
+def fired_pending(repo, pending_doc, briefs_dir=None):
+    # F16 ticket 46a2 (red stub)
+    return {}
+
+
+def manifest_folder(command, repo, out):
+    # F16 ticket 46a2 (red stub)
+    return None
 
 
 # --- comparators (A8) -----------------------------------------------------------------------------------------------------------------
@@ -2400,6 +2427,11 @@ def _parser():
     p.add_argument("--inputs", required=True)
     p.add_argument("--image-diff", required=True)
     p.add_argument("--repo")
+    p = sub.add_parser("check-manifest")  # F16 ticket 46a2 (red stub)
+    p.add_argument("--repo")
+    p.add_argument("--manifest")
+    p.add_argument("--briefs")
+    p.add_argument("--brief", action="append", default=[])
     return parser
 
 
@@ -2428,6 +2460,8 @@ def run_invocation(battery, argv_text):
 
 def _dispatch(args, runner, query, read_brief, clock, argv_text):
     repo = pathlib.Path(args.repo or DEFAULT_REPO)
+    if args.command == "check-manifest":
+        return EXIT_OK  # F16 ticket 46a2 (red stub)
     if args.command == "self-test":
         lines, ok = battery_self_test(args.out, args.inputs, args.image_diff, repo=repo, query=query)
         print("\n".join(lines))
