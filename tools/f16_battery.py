@@ -119,8 +119,10 @@ ROW_TITLES = {0: "preflight", 1: "build and hashes", 2: "unit tests", 3: "Metal 
 ROW_ORIGINS = {0: "F16", 1: "F15", 2: "F15", 3: "F15", 4: "F15 + m12", 5: "F15", 6: "F15 + F16", 7: "F15", 8: "F15", 9: "F15", 10: "F15",
                11: "F15 + N2", 12: "F15", 13: "F15", 14: "F15", 15: "F15", 16: "F15 + F16", 17: "F15 + F16", 18: "F16", 19: "F16 + N2",
                20: "F15 + F16", 21: "F16", 22: "F15 + F16", 23: "F15 + F16", 24: "F15 + F16", 25: "F15 + F16", 26: "F15"}
-UV_U = "uv run --offline --no-project --python 3.13 --with numpy python -I".split()
-UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I".split()
+# Battery triage 2026-12-02 (attempt 2): --with pillow, as tools/f16_apple9.sh:30 already has: the F15 texture-transform and vertex-colour
+# checks of row 12 decode their PNGs with PIL (ModuleNotFoundError: No module named 'PIL' at 12.7-12.9).
+UV_U = "uv run --offline --no-project --python 3.13 --with numpy --with pillow python -I".split()
+UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I".split()
 
 # --- lock classes (A4; the membership is the evidence of brief 46a "Code at the base") -------------------------------------------------
 HEAVY_AWARE_TOOLS = ("tools/f16_check.py", "tools/f16_clip_check.py", "tools/f16_band.py", "tools/f16_costs.py", "tools/f16_apple9.sh")

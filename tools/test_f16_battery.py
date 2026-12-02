@@ -29,8 +29,8 @@ import gpu_process_watch  # noqa: E402
 
 SHA = "a" * 40
 GIB = 1 << 30
-UV_U = "uv run --offline --no-project --python 3.13 --with numpy python -I".split()
-UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I".split()
+UV_U = "uv run --offline --no-project --python 3.13 --with numpy --with pillow python -I".split()
+UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I".split()
 STEPS_LINE = re.compile(r"^\d\d:\d\d:\d\d row \d+ step \S+ r\d+ exit -?\d+ (PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) .+$")
 BUSY_TEXT = "GPU busy: the verification lock is held"
 

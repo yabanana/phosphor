@@ -30,8 +30,8 @@ SHA_08 = "932887f1d177668b38bd5bb5c7a4942237158844c34974fbba113f55a00fc853"
 SHA_09C = "c97295d49339fcd07f146a4bc7ddafccca078945984ad338aefe1fdf32ee2a62"
 S_BRIEF, S_MARKERS, S_ROWS, S_PENDING, S_OWNER = ("phos.f16-battery-brief.v1", "phos.f16-battery-markers.v1", "phos.f16-battery-rows.v1",
                                                   "phos.f16-battery-pending.v1", "phos.f16-battery-owner.v1")
-UV_U = "uv run --offline --no-project --python 3.13 --with numpy python -I"
-UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I"
+UV_U = "uv run --offline --no-project --python 3.13 --with numpy --with pillow python -I"
+UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I"
 CLOCK = lambda: datetime(2026, 12, 2, 10, 0, 0)  # noqa: E731
 
 
