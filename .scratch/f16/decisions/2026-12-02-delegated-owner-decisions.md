@@ -1,0 +1,55 @@
+# Owner items decided by the orchestrator on the owner's delegation (2026-12-02)
+
+Owner, 2026-12-02 (verbatim): "prendi le dicisioni migliori al posto mio poi fai tutto il necessario per chiudere F16".
+The open owner items of residues W10-R5, W10-R6, W10-R9, W10-R11, W11-R7 are decided below. Each records the choice, why, and what it
+changes. The standing constraints are unchanged: nothing is pushed without the owner's word, macOS is never modified, one GPU process at
+a time, tasks are ticked only on device evidence.
+
+## D1 — the plan-mode command denied to the 46a3 writer
+Denied by the auto-mode classifier ("Destructive or Unwanted Actions"):
+`python3 -I <slot>/tools/f16_check.py --out <slot>/build/46a3-scratch/keys-0 --only cull-classes@ovf`.
+Decision: the command is NOT re-run, by the orchestrator or by any agent, and no permission setting is changed. A delegation to "decide
+for me" is not a grant of a permission the system refused. The manifest briefs 46a3 / 46a4 / 46a5 (and 46a6) are amended so that no writer runs
+`tools/f16_check.py` in any mode. A capture command is derived by reading the pure builder `capture_command` (`tools/f16_check.py`) and
+the key's registry entry. The writer's test cross-checks every derived command in process against that builder, which
+starts no process and writes no file. The registry facts come from `f16_battery.py check-manifest` / `plan` and from the writer's test,
+both of which already load the registry in process.
+
+## D2 — RAS-1-28 (`pending:RAS-1:28`)
+Decision: RETIRE, without a RAS-1 key of ticket 28 (brief 28a1 RB10's commit, applied verbatim by the orchestrator).
+Why: ticket 28's frozen gates name RAS-4 only; the RAS-1 model refuses liquids by design; the only RAS-1 control available for a smooth
+liquid (`lod-zero`) cannot fail at roughness 0; the liquid's raster arithmetic beyond the path length is 27b's, already judged by RAS-1
+through 27a1 / 27b1 keys; the liquid's own path and absorption are judged by RAS-4 against the exact solution. A rough-liquid RAS-1 rig
+would be new scope that re-tests 27b's code.
+
+## D3 — W10-R5 (metal-tt link-order defect for the constant-28 pipelines)
+Decision: option (b): EXCLUDE the F16 constant-28 pipelines (08 kernels, 11 order kernels, 13b indexed, 14a lit and every later
+constant-28 pipeline) from the targeted archive harvest. They compile through `MTL4::Compiler` at first use: flexible fallback, then the full variant.
+Option (a), reordering the metallib link, is NOT taken in F16. It is recorded as an open candidate for a later OPT/F3 follow-up.
+Why: (a) changes the link order of the whole metallib and needs the 2663 existing archive entries re-translated and re-verified (F3
+archive_check / hitch_check / variant_check) — a large device verification with regression risk on F3-F15 contracts, for a
+hitch-only benefit. (b) keeps every existing archive entry byte-identical. Images are unaffected: tests run with `--pipeline-sync`, and
+the flexible fallback is the F3 path. The cost is a first-use compile of the transparency pipelines in scenes that have blended materials.
+The battery measures that cost (row 6 hitch check) and reports it, and no hitch gate is silently waived.
+
+## D4 — G1 (43's four owner baselines)
+Decision: APPROVE the freeze of the four corpus baselines (ClearCoatTest, DiffuseTransmissionTest, IridescenceDielectricSpheres,
+IridescenceMetallicSpheres) under two conditions:
+- 43-RUN is PASS, or ATTRIBUTED only through the declared causes (R20's `alpha-zero` included);
+- the orchestrator inspects the four `c1` images before copying them (43's procedure step 4).
+A FAIL or an unexplained attribution blocks the freeze and is reported.
+Why: owner decision G1 of the owner batch (`--transparency on` by default, new baselines for exactly these four models) already fixes the
+policy; the freeze is the mechanical consequence once the run is clean.
+
+## D5 — declared approximations (acknowledged, recorded as known limitations in the handoff)
+- 28 R14: a liquid with thickness hint 0 is still thin-walled for analytic lights inside `shadeSurface` (no RAS-4 rig has an analytic light).
+- 28 R12: with `levels == 0`, which is only reachable if 26's F4 (ii) indexed fallback is enabled (it is not), a liquid loses its absorption.
+- 19: on the default meshlet path the cone test culls Q4, so "Q4 appears under cull-mirrored" holds on the indexed path only.
+- The argument-table capture assumption: the MTL4 argument table must be captured per draw, which slots 6-10 rely on since 33b. It is
+  verified on the device by 27b1's `ras-foreground@emitter`. If that check fails, it is a defect to fix, not an approximation.
+
+## D6 — found while resuming: `pending:OVF-1:19c` was never briefed
+Ticket 19 R5 requires OVF-1 reruns on the rigs of 15b (`lit-shadow-half@csm`), 16 (`gi-room-half@gi`) and 17 (`fog-pane@fog`). Brief 19b keyed
+14a's and 15a's rigs and left the placeholder `pending:OVF-1:19c` for "a later runner brief" that was never drafted (the 2026-12-02 "64/64"
+count missed it). Decision: draft, review, write and merge brief 19c (runner keys only, 19b's `ovf-lit` pattern). The battery's row 18 cannot
+pass while the placeholder is pending.
