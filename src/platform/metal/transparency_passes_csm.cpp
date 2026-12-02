@@ -41,10 +41,10 @@ void TransparencyPasses::bindSunCsmSlots(MTL4::ArgumentTable* table) const {
         csmMaps_[3] == nullptr)
         throw std::logic_error("CSM transparent draw bound without the shadow parameters or the cascade maps (ticket 15b)");
     table->setAddress(shadowParams_, TF_SHADOW);
-    table->setTexture(csmMaps_[0]->gpuResourceID(), TF_TEX_CASCADE0);
-    table->setTexture(csmMaps_[1]->gpuResourceID(), TF_TEX_CASCADE1);
-    table->setTexture(csmMaps_[2]->gpuResourceID(), TF_TEX_CASCADE2);
-    table->setTexture(csmMaps_[3]->gpuResourceID(), TF_TEX_CASCADE3);
+    bindSurfaceTexture(table, csmMaps_[0], TF_TEX_CASCADE0); // F16 battery fix F3: the TF_TEXTURES handles
+    bindSurfaceTexture(table, csmMaps_[1], TF_TEX_CASCADE1);
+    bindSurfaceTexture(table, csmMaps_[2], TF_TEX_CASCADE2);
+    bindSurfaceTexture(table, csmMaps_[3], TF_TEX_CASCADE3);
 }
 
 } // namespace phosphor

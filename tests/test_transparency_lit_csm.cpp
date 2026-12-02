@@ -573,8 +573,8 @@ const char* const PREPARE_BODY =
 const char* const BIND_BODY =
     "if(!sunCsm())return;if(table==nullptr||shadowParams_==0||csmMaps_[0]==nullptr||csmMaps_[1]==nullptr||csmMaps_[2]==nullptr||"
     "csmMaps_[3]==nullptr)throwstd::logic_error();table->setAddress(shadowParams_,TF_SHADOW);"
-    "table->setTexture(csmMaps_[0]->gpuResourceID(),TF_TEX_CASCADE0);table->setTexture(csmMaps_[1]->gpuResourceID(),TF_TEX_CASCADE1);"
-    "table->setTexture(csmMaps_[2]->gpuResourceID(),TF_TEX_CASCADE2);table->setTexture(csmMaps_[3]->gpuResourceID(),TF_TEX_CASCADE3);";
+    "bindSurfaceTexture(table,csmMaps_[0],TF_TEX_CASCADE0);bindSurfaceTexture(table,csmMaps_[1],TF_TEX_CASCADE1);" // battery fix F3
+    "bindSurfaceTexture(table,csmMaps_[2],TF_TEX_CASCADE2);bindSurfaceTexture(table,csmMaps_[3],TF_TEX_CASCADE3);";
 
 bool moduleOk(const std::string& code, const std::string& csm) {
     if (!inOrderOnce(bodyAfter(code, "rg::TextureRefTransparencyPasses::addToGraph(rg::RenderGraph&graph,rg::TextureRefhdr,"
@@ -718,8 +718,8 @@ TEST_CASE("F16 15b P4: the module binds the CSM slots after 15a's, resolves the 
     CHECK_FALSE(moduleOk(code, damage(csm, "if(sunCsm()&&present()){", "if(sunCsm()){")));
     CHECK_FALSE(moduleOk(code, damage(csm, "if(!sunCsm()||!drawEncoded())return;", "if(!sunCsm())return;")));
     CHECK_FALSE(moduleOk(code, damage(csm, "table->setAddress(shadowParams_,TF_SHADOW);", "")));
-    CHECK_FALSE(moduleOk(code, damage(csm, "table->setTexture(csmMaps_[1]->gpuResourceID(),TF_TEX_CASCADE1);",
-                                      "table->setTexture(csmMaps_[2]->gpuResourceID(),TF_TEX_CASCADE1);")));
+    CHECK_FALSE(moduleOk(code, damage(csm, "bindSurfaceTexture(table,csmMaps_[1],TF_TEX_CASCADE1);",
+                                      "bindSurfaceTexture(table,csmMaps_[2],TF_TEX_CASCADE1);")));
 }
 
 TEST_CASE("F16 15b P5: requestLit requests the CSM pair while the lookup is on; the switch, SPECULAR_MS and the lane") {

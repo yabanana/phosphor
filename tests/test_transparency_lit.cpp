@@ -351,13 +351,25 @@ const char* const EXPECTED_ARGS =
     "constantGPUShadowParams&shadow[[buffer(TF_SHADOW)]],constantGPUProbeGridParams&probeGrid[[buffer(TF_PROBE_GRID)]],"
     "constdeviceGPUProbeState*probeStates[[buffer(TF_PROBE_STATES)]],constantGPUFogParams&fog[[buffer(TF_FOG_PARAMS)]],"
     "constdeviceGPUFogIntegrated*fogIntegrated[[buffer(TF_FOG_INTEGRATED)]],constdeviceGPUFogCell*fogCells[[buffer(TF_FOG_CELLS)]],"
-    "texture2d<float>irradiance[[texture(TF_TEX_IRRADIANCE)]],texture2d<float>moments[[texture(TF_TEX_MOMENTS)]],"
-    "depth2d<float>cascade0[[texture(TF_TEX_CASCADE0)]],depth2d<float>cascade1[[texture(TF_TEX_CASCADE1)]],"
-    "depth2d<float>cascade2[[texture(TF_TEX_CASCADE2)]],depth2d<float>cascade3[[texture(TF_TEX_CASCADE3)]],"
-    "texture2d<float>pyramid[[texture(TF_TEX_PYRAMID)]],texture2d<float>opaqueDepth[[texture(TF_TEX_OPAQUE_DEPTH)]]"; // F16 tickets 26 / 27b: textures 7 and 8
+    "constdeviceTransparencySurfaceTextures&surfaceTextures[[buffer(TF_TEXTURES)]]"; // battery fix F3: textures 1..8 through the handle table
+
+// Battery fix F3: the handle table in TF_TEX_* slot order (renderer/transparency_bindings.h) and the body prologue that gives its
+// textures the frozen signature's names (tickets 14a / 26 / 27b: textures 1..8).
+const char* const EXPECTED_HANDLES =
+    "texture2d<float>hiz;texture2d<float>irradiance;texture2d<float>moments;depth2d<float>cascade0;depth2d<float>cascade1;"
+    "depth2d<float>cascade2;depth2d<float>cascade3;texture2d<float>pyramid;texture2d<float>opaqueDepth;texture2d<float>reserved;";
+const char* const EXPECTED_TEXTURES =
+    "#defineTRANSPARENCY_FRAGMENT_TEXTURES"
+    "__attribute__((unused))texture2d<float>irradiance=surfaceTextures.irradiance;"
+    "__attribute__((unused))texture2d<float>moments=surfaceTextures.moments;"
+    "__attribute__((unused))depth2d<float>cascade0=surfaceTextures.cascade0;__attribute__((unused))depth2d<float>cascade1=surfaceTextures.cascade1;"
+    "__attribute__((unused))depth2d<float>cascade2=surfaceTextures.cascade2;__attribute__((unused))depth2d<float>cascade3=surfaceTextures.cascade3;"
+    "__attribute__((unused))texture2d<float>pyramid=surfaceTextures.pyramid;"
+    "__attribute__((unused))texture2d<float>opaqueDepth=surfaceTextures.opaqueDepth";
 
 // The body of transparency_lit_fs, whitespace-free (the brief's item S2).
 const char* const EXPECTED_BODY =
+    "TRANSPARENCY_FRAGMENT_TEXTURES;" // battery fix F3: the handle table's textures under the signature's names
     "constfloat2uvDx=dfdx(in.uv);constfloat2uvDy=dfdy(in.uv);constfloat3giGeometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
     "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
     "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||"
@@ -412,8 +424,12 @@ bool stageInOk(const std::string& header, const std::string& drawModule) {
 // P2: the frozen fragment signature (raw header: the macro is a preprocessor line).
 bool signatureOk(const std::string& rawHeader) {
     const std::string args = macroText(rawHeader, "TRANSPARENCY_FRAGMENT_ARGS");
-    return args == EXPECTED_ARGS && countOf(args, "[[buffer(") == 11 && countOf(args, "[[texture(") == 8 &&
-           countOf(rawHeader, "#define TRANSPARENCY_FRAGMENT_ARGS") == 1;
+    // Battery fix F3: no argument-table texture (an ICB-capable pipeline refuses one), the twelfth buffer is the handle table.
+    return args == EXPECTED_ARGS && countOf(args, "[[buffer(") == 12 && countOf(args, "[[texture(") == 0 &&
+           countOf(rawHeader, "#define TRANSPARENCY_FRAGMENT_ARGS") == 1 &&
+           macroText(rawHeader, "TRANSPARENCY_FRAGMENT_TEXTURES") == EXPECTED_TEXTURES &&
+           countOf(rawHeader, "#define TRANSPARENCY_FRAGMENT_TEXTURES") == 1 &&
+           noWs(bodyAfter(stripNonCode(rawHeader), "struct TransparencySurfaceTextures {")) == EXPECTED_HANDLES;
 }
 
 // P3: the fragment's body, the row of the shared header, the skew statements of both fragments.
@@ -491,11 +507,13 @@ bool litHostOk(const std::string& code) {
         "table->setAddress(zeros,TF_SHADOW);",             "table->setAddress(zeros,TF_PROBE_GRID);",
         "table->setAddress(zeros,TF_PROBE_STATES);",       "table->setAddress(zeros,TF_FOG_PARAMS);",
         "table->setAddress(zeros,TF_FOG_INTEGRATED);",     "table->setAddress(zeros,TF_FOG_CELLS);",
-        "table->setTexture(litColour_->gpuResourceID(),TF_TEX_IRRADIANCE);",
-        "table->setTexture(litColour_->gpuResourceID(),TF_TEX_MOMENTS);",
-        "table->setTexture(litDepth_->gpuResourceID(),TF_TEX_CASCADE0);", "table->setTexture(litDepth_->gpuResourceID(),TF_TEX_CASCADE1);",
-        "table->setTexture(litDepth_->gpuResourceID(),TF_TEX_CASCADE2);", "table->setTexture(litDepth_->gpuResourceID(),TF_TEX_CASCADE3);"};
-    if (!eachOnce(bind, slots) || countOf(bind, "table->setAddress(") != 8 || countOf(bind, "table->setTexture(") != 6) return false;
+        "bindSurfaceTexture(table,litColour_,TF_TEX_IRRADIANCE);", // battery fix F3: the TF_TEXTURES handles
+        "bindSurfaceTexture(table,litColour_,TF_TEX_MOMENTS);",
+        "bindSurfaceTexture(table,litDepth_,TF_TEX_CASCADE0);", "bindSurfaceTexture(table,litDepth_,TF_TEX_CASCADE1);",
+        "bindSurfaceTexture(table,litDepth_,TF_TEX_CASCADE2);", "bindSurfaceTexture(table,litDepth_,TF_TEX_CASCADE3);"};
+    if (!eachOnce(bind, slots) || countOf(bind, "table->setAddress(") != 8 || countOf(bind, "bindSurfaceTexture(table,") != 6 ||
+        countOf(bind, "setTexture(") != 0)
+        return false;
     const std::string request = bodyAfter(code, "voidTransparencyPasses::requestLit(boolloading,u32featureUnion){");
     if (request.rfind("if(!litZeros_){litZeros_=context_.memory().newBuffer(TRANSPARENCY_LIT_ZERO_BYTES,MTL::ResourceStorageModeShared,"
                       "MemoryCategory::Other,);",
@@ -569,8 +587,13 @@ TEST_CASE("F16 14a P2: TRANSPARENCY_FRAGMENT_ARGS declares 02's slots of a trans
     CHECK(signatureOk(header));
     REQUIRE(countOf(header, "[[buffer(TF_FOG_CELLS)]]") == 1);
     CHECK_FALSE(signatureOk(replaceOnce(header, "[[buffer(TF_FOG_CELLS)]]", "[[buffer(TF_FOG_INTEGRATED)]]")));
-    REQUIRE(countOf(header, "depth2d<float> cascade3") == 1);
-    CHECK_FALSE(signatureOk(replaceOnce(header, "depth2d<float> cascade3", "texture2d<float> cascade3")));
+    // Battery fix F3 canaries: a handle out of slot order; a body name bound to another handle; an argument-table texture back.
+    REQUIRE(countOf(header, "depth2d<float>   cascade3;") == 1);
+    CHECK_FALSE(signatureOk(replaceOnce(header, "depth2d<float>   cascade3;", "texture2d<float> cascade3;")));
+    REQUIRE(countOf(header, "= surfaceTextures.moments;") == 1);
+    CHECK_FALSE(signatureOk(replaceOnce(header, "= surfaceTextures.moments;", "= surfaceTextures.irradiance;")));
+    REQUIRE(countOf(header, "[[buffer(TF_TEXTURES)]]") == 1);
+    CHECK_FALSE(signatureOk(replaceOnce(header, "[[buffer(TF_TEXTURES)]]", "[[buffer(TF_TEXTURES)]], texture2d<float> extra [[texture(9)]]")));
 }
 
 TEST_CASE("F16 14a P3: transparency_lit_fs shades with shadeSurface, inserts one row and keeps 09b's skew") {
@@ -659,4 +682,95 @@ TEST_CASE("F16 14a P8: the lane hands the union, the scene renderer's record and
     CHECK_FALSE(laneOk14a(damage(damage(lane, bits, ""), litLoad, litLoad + bits), scene, visibility));
     CHECK_FALSE(laneOk14a(lane, damage(scene, "frameConstantsData_=frameConstantsData;", ""), visibility));
     CHECK_FALSE(laneOk14a(lane, scene, damage(visibility, "lightingRecord_=p;", "")));
+}
+
+// ===== F16 battery fix F3 (2026-12-02): the TF_TEXTURES handle table ===============================================================
+// The final battery's rows 6 and 8 failed with "Fragment shader cannot be used with indirect command buffers": Metal refuses an
+// ICB-capable render pipeline whose fragment reads an argument-table texture (13b's "Transparency lit indexed" / "lit rt indexed"
+// with every texture-reading specialisation), and accepts the same texture read through a handle in a buffer (device probe,
+// .scratch/f16/battery/icb-texture-probe.swift).  The lit fragments read textures 1..8 from TF_TEXTURES; the host records each
+// handle per argument table and uploads the table right before each surface draw.
+
+namespace {
+
+struct IcbTextureCode {
+    std::vector<std::string> modules; // the four lit modules, code only
+    std::string header;               // shaders/transparency_shading.h, code only
+    std::string passes;               // transparency_passes.cpp
+    std::vector<std::string> binders; // transparency_passes_{lit,gi,csm,raster}.cpp
+};
+
+IcbTextureCode icbTextureCode() {
+    IcbTextureCode c;
+    for (const char* m : {"shaders/transparency_lit.metal", "shaders/transparency_lit_vc.metal", "shaders/transparency_lit_rt.metal",
+                          "shaders/transparency_lit_csm.metal"})
+        c.modules.push_back(codeOf(m));
+    c.header = codeOf("shaders/transparency_shading.h");
+    c.passes = codeOf("src/platform/metal/transparency_passes.cpp");
+    for (const char* b : {"src/platform/metal/transparency_passes_lit.cpp", "src/platform/metal/transparency_passes_gi.cpp",
+                          "src/platform/metal/transparency_passes_csm.cpp", "src/platform/metal/transparency_passes_raster.cpp"})
+        c.binders.push_back(codeOf(b));
+    return c;
+}
+
+bool icbTexturesOk(const IcbTextureCode& c) {
+    // No argument-table texture in a lit module or the shared header; every lit fragment opens with the handle prologue.
+    if (c.header.find("[[texture(") != std::string::npos) return false;
+    for (const std::string& m : c.modules) {
+        if (m.find("[[texture(") != std::string::npos) return false;
+        const size_t fragments = countOf(m, "fragmentOitOut");
+        if (fragments == 0 || countOf(m, "TRANSPARENCY_FRAGMENT_ARGS(") != fragments ||
+            countOf(m, "{TRANSPARENCY_FRAGMENT_TEXTURES;") != fragments)
+            return false;
+    }
+    // The surface binders write handles only; the upload runs after every binding of its table and before its draw.
+    for (const std::string& b : c.binders)
+        if (countOf(b, "setTexture(") != 0) return false;
+    const std::string mesh = bodyAfter(c.passes, "voidTransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder*enc)const{");
+    if (!inOrderOnce(mesh, {"bindFogSlots(rasterTable_);", "enc->setRenderPipelineState(lit);", "uploadSurfaceTextures(rasterTable_);",
+                            "enc->setArgumentTable(rasterTable_,MTL::RenderStageObject|MTL::RenderStageMesh|MTL::RenderStageFragment);",
+                            "enc->drawMeshThreadgroups(args,"}))
+        return false;
+    const std::string indexed = bodyAfter(c.passes, "voidTransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder*enc)const{");
+    if (!inOrderOnce(indexed, {"bindFogSlots(indexedTable_);", "mesh_->bindTransparentAdmission(indexedTable_);",
+                               "uploadSurfaceTextures(indexedTable_);", "scene_->encodeIcb(enc,indexed,depthTest_,indexedTable_,"}))
+        return false;
+    if (countOf(c.passes, "uploadSurfaceTextures(") != 3) return false; // the two calls and the definition
+    const std::string upload = bodyAfter(c.passes, "voidTransparencyPasses::uploadSurfaceTextures(MTL4::ArgumentTable*table)const{");
+    return inOrderOnce(upload, {"for(u32slot=TF_TEX_IRRADIANCE;slot<=TF_TEX_OPAQUE_DEPTH;++slot)if((*handles)[slot]._impl==0)throwstd::logic_error();",
+                                "table->setAddress(lighting::upload(context_,*handles),TF_TEXTURES);"}) &&
+           countOf(bodyAfter(c.passes, "voidTransparencyPasses::bindSurfaceTexture(MTL4::ArgumentTable*table,MTL::Texture*texture,u32slot)const{"),
+                   "(*handles)[slot]=texture->gpuResourceID();") == 1;
+}
+
+} // namespace
+
+TEST_CASE("F16 battery fix F3: the lit fragments read their textures through TF_TEXTURES, uploaded before both surface draws") {
+    const IcbTextureCode c = icbTextureCode();
+    CHECK(icbTexturesOk(c));
+    // Canaries: an argument-table texture back in the RT module; a fragment without the prologue; a binder writing the table again;
+    // the indexed upload dropped; the mesh upload after its draw; the unbound-handle check removed.
+    IcbTextureCode texture = c;
+    texture.modules[2]     = replaceOnce(c.modules[2], "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]){",
+                                         "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]],texture2d<float>x[[texture(9)]]){");
+    CHECK_FALSE(icbTexturesOk(texture));
+    IcbTextureCode prologue = c;
+    prologue.modules[3]     = replaceOnce(c.modules[3], "{TRANSPARENCY_FRAGMENT_TEXTURES;", "{");
+    CHECK_FALSE(icbTexturesOk(prologue));
+    IcbTextureCode table = c;
+    table.binders[1]     = damage(c.binders[1], "bindSurfaceTexture(table,giMoments_,TF_TEX_MOMENTS);",
+                                  "table->setTexture(giMoments_->gpuResourceID(),TF_TEX_MOMENTS);");
+    CHECK_FALSE(icbTexturesOk(table));
+    IcbTextureCode noIndexed = c;
+    noIndexed.passes         = damage(c.passes, "uploadSurfaceTextures(indexedTable_);", "");
+    CHECK_FALSE(icbTexturesOk(noIndexed));
+    IcbTextureCode late = c;
+    late.passes         = damage(damage(c.passes, "uploadSurfaceTextures(rasterTable_);", ""),
+                                 "enc->drawMeshThreadgroups(args,MTL::Size::Make(MESHLET_OBJECT_GROUP,1,1),MTL::Size::Make(MESHLET_MESH_GROUP,1,1));",
+                                 "enc->drawMeshThreadgroups(args,MTL::Size::Make(MESHLET_OBJECT_GROUP,1,1),MTL::Size::Make(MESHLET_MESH_GROUP,1,1));"
+                                 "uploadSurfaceTextures(rasterTable_);");
+    CHECK_FALSE(icbTexturesOk(late));
+    IcbTextureCode unchecked = c;
+    unchecked.passes         = damage(c.passes, "if((*handles)[slot]._impl==0)throwstd::logic_error();", ";");
+    CHECK_FALSE(icbTexturesOk(unchecked));
 }

@@ -11,6 +11,9 @@
 //                               the parameter (14b's COLOR_0 twin passes its own).
 //                               F16 ticket 26 appended texture 7 (TF_TEX_PYRAMID, the opaque colour pyramid).
 //                               F16 ticket 27b appended texture 8 (TF_TEX_OPAQUE_DEPTH, the opaque depth copy of ticket 23b).
+//                               F16 battery fix F3: the textures moved into the TF_TEXTURES handle table (an ICB-capable
+//                               pipeline refuses a fragment that reads an argument-table texture); every body opens with
+//                               TRANSPARENCY_FRAGMENT_TEXTURES, which declares the same names, so the bodies are unchanged.
 //   transparencyRow             the row of a shaded fragment: a = saturate(alpha), colour a * C (emission included), each
 //                               colour channel clamped to the half range and rounded to half as 09b's unlit fragment does.
 //   transparencyRowAt           F16 ticket 26: the row every lit body inserts -- the raster-transport row of a transmissive
@@ -66,10 +69,36 @@ struct OitOut {
         constant GPUFogParams& fog [[buffer(TF_FOG_PARAMS)]],                                                               \
         const device GPUFogIntegrated* fogIntegrated [[buffer(TF_FOG_INTEGRATED)]],                                         \
         const device GPUFogCell* fogCells [[buffer(TF_FOG_CELLS)]],                                                         \
-        texture2d<float> irradiance [[texture(TF_TEX_IRRADIANCE)]], texture2d<float> moments [[texture(TF_TEX_MOMENTS)]],    \
-        depth2d<float> cascade0 [[texture(TF_TEX_CASCADE0)]], depth2d<float> cascade1 [[texture(TF_TEX_CASCADE1)]],         \
-        depth2d<float> cascade2 [[texture(TF_TEX_CASCADE2)]], depth2d<float> cascade3 [[texture(TF_TEX_CASCADE3)]],         \
-        texture2d<float> pyramid [[texture(TF_TEX_PYRAMID)]], texture2d<float> opaqueDepth [[texture(TF_TEX_OPAQUE_DEPTH)]]
+        const device TransparencySurfaceTextures& surfaceTextures [[buffer(TF_TEXTURES)]]
+
+// F16 battery fix F3 (2026-12-02): the TF_TEXTURES handle table, one MTLResourceID per texture slot of
+// renderer/transparency_bindings.h in slot order (the host writes TF_TEXTURE_BIND_COUNT handles).  Metal refuses an
+// ICB-capable render pipeline whose fragment reads an argument-table texture ("Fragment shader cannot be used with indirect
+// command buffers"; 13b's indexed lit pipelines failed with every texture-reading specialisation), not one that reads a handle.
+struct TransparencySurfaceTextures {
+    texture2d<float> hiz;         // MR_TEX_HIZ: never read by a surface fragment
+    texture2d<float> irradiance;  // TF_TEX_IRRADIANCE
+    texture2d<float> moments;     // TF_TEX_MOMENTS
+    depth2d<float>   cascade0;    // TF_TEX_CASCADE0
+    depth2d<float>   cascade1;    // TF_TEX_CASCADE1
+    depth2d<float>   cascade2;    // TF_TEX_CASCADE2
+    depth2d<float>   cascade3;    // TF_TEX_CASCADE3
+    texture2d<float> pyramid;     // TF_TEX_PYRAMID
+    texture2d<float> opaqueDepth; // TF_TEX_OPAQUE_DEPTH
+    texture2d<float> reserved;    // TF_TEX_RESERVED: never read
+};
+
+// The first statement of every body: the frozen signature's texture names, read from the handle table (a body that does not
+// read one of them leaves it unused).
+#define TRANSPARENCY_FRAGMENT_TEXTURES                                                                                       \
+    __attribute__((unused)) texture2d<float> irradiance  = surfaceTextures.irradiance;                                        \
+    __attribute__((unused)) texture2d<float> moments     = surfaceTextures.moments;                                           \
+    __attribute__((unused)) depth2d<float>   cascade0    = surfaceTextures.cascade0;                                          \
+    __attribute__((unused)) depth2d<float>   cascade1    = surfaceTextures.cascade1;                                          \
+    __attribute__((unused)) depth2d<float>   cascade2    = surfaceTextures.cascade2;                                          \
+    __attribute__((unused)) depth2d<float>   cascade3    = surfaceTextures.cascade3;                                          \
+    __attribute__((unused)) texture2d<float> pyramid     = surfaceTextures.pyramid;                                           \
+    __attribute__((unused)) texture2d<float> opaqueDepth = surfaceTextures.opaqueDepth
 
 struct TransparencyRow {
     half3 premul;        // a * C, each channel clamped to the half range (oitHalfRange) before the rounding

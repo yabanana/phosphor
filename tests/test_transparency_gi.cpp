@@ -359,8 +359,10 @@ bool shadersOk(const ShaderTexts& s) {
         countIdent(stripNonCode(s.rawRt), "giIrradiance") != 2 || countIdent(stripNonCode(s.rawCsm), "giIrradiance") != 2)
         return false;
     const std::vector<std::string> directives = directiveLines(s.rawHeader, false);
-    if (directives.size() != 11 || directives[0] != "#pragma once" || directives[6] != "#include \"renderer/transparency_bindings.h\"" ||
-        directives[7].rfind("#include \"gi_common.h\"", 0) != 0 || directives[10].rfind("#define TRANSPARENCY_FRAGMENT_ARGS", 0) != 0)
+    // Battery fix F3 appended the twelfth directive, TRANSPARENCY_FRAGMENT_TEXTURES (the TF_TEXTURES handles under the frozen names).
+    if (directives.size() != 12 || directives[0] != "#pragma once" || directives[6] != "#include \"renderer/transparency_bindings.h\"" ||
+        directives[7].rfind("#include \"gi_common.h\"", 0) != 0 || directives[10].rfind("#define TRANSPARENCY_FRAGMENT_ARGS", 0) != 0 ||
+        directives[11].rfind("#define TRANSPARENCY_FRAGMENT_TEXTURES", 0) != 0)
         return false;
     return countOf(s.giCommon, GI_LOOKUP_HEAD) == 1;
 }
@@ -379,7 +381,7 @@ const char* const BIND_HEAD = "voidTransparencyPasses::bindGiSlots(MTL4::Argumen
 const char* const BIND_BODY =
     "if(gi_==nullptr)return;if(table==nullptr||giParams_==0||giStates_==0||giIrradiance_==nullptr||giMoments_==nullptr)"
     "throwstd::logic_error();table->setAddress(giParams_,TF_PROBE_GRID);table->setAddress(giStates_,TF_PROBE_STATES);"
-    "table->setTexture(giIrradiance_->gpuResourceID(),TF_TEX_IRRADIANCE);table->setTexture(giMoments_->gpuResourceID(),TF_TEX_MOMENTS);";
+    "bindSurfaceTexture(table,giIrradiance_,TF_TEX_IRRADIANCE);bindSurfaceTexture(table,giMoments_,TF_TEX_MOMENTS);"; // battery fix F3
 
 // P2: the module's statements, each a needle of its own in order after the sibling statements of 15a and 15b (the trio rule: never
 // pinned by adjacency to another ticket's statement): the reads before the passes are declared, the bindings of both draws after
@@ -593,8 +595,8 @@ TEST_CASE("F16 16 P2: the module declares the reads, binds the DDGI slots in bot
                        gi, header));
     // Canaries: the moments atlas bound at the irradiance slot; the reads declared without the presence test (an absent pass);
     // the previous atlas instead of the current one (never resolved: a binding of another resource).
-    CHECK_FALSE(hostOk(code, damage(gi, "table->setTexture(giMoments_->gpuResourceID(),TF_TEX_MOMENTS);",
-                                    "table->setTexture(giIrradiance_->gpuResourceID(),TF_TEX_MOMENTS);"), header));
+    CHECK_FALSE(hostOk(code, damage(gi, "bindSurfaceTexture(table,giMoments_,TF_TEX_MOMENTS);",
+                                    "bindSurfaceTexture(table,giIrradiance_,TF_TEX_MOMENTS);"), header));
     CHECK_FALSE(hostOk(code, damage(gi, "if(gi_==nullptr||!present())return{};", "if(gi_==nullptr)return{};"), header));
     CHECK_FALSE(hostOk(code, damage(gi, "giIrradiance_=executor.texture(giRefs_.irradiance.resource);",
                                     "giIrradiance_=executor.texture(giRefs_.moments.resource);"), header));

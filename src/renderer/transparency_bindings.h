@@ -8,7 +8,8 @@
 //
 // "Transparency arguments" (meshlet draws: Object, Mesh, Fragment; the resolve fragment) and
 // "Transparency indexed arguments" (13b's ICB execution: Vertex, Fragment) agree on every slot a
-// transparent-surface fragment reads: buffers 0, 3, 4, 5, 17-27 and textures 1-9.  Buffer 16
+// transparent-surface fragment reads: buffers 0, 3, 4, 5, 15, 17-27 (textures 1-9 through the
+// TF_TEXTURES handle table since battery fix F3).  Buffer 16
 // (TF_COUNTERS) is read by the resolve fragment only and is unbound in the indexed table;
 // buffers 13 and 14 belong to the particle draw.
 //
@@ -17,12 +18,19 @@
 //                  MR_RANGE, MR_LIST (meshlet table; the particle draw rebinds 6-10).  Indexed table:
 //                  6 = u32 visible[], 7 = previous GPUInstance[], 8 = TF_INDEXED_ADMITTED, 9-12 unbound
 //   buffer 13, 14  TF_PARTICLE_DRAW_RANGE, TF_PARTICLE_DRAWN (particle draw only)
-//   buffer 15      unbound
+//   buffer 15      TF_TEXTURES (surface draws: the handle table of textures 0..9, see below)
 //   buffer 16      TF_COUNTERS (resolve fragment only)
 //   buffer 17..27  TF_PARAMS, TF_TLAS, TF_IFT, TF_SHADOW, TF_PROBE_GRID, TF_PROBE_STATES,
 //                  TF_FOG_PARAMS, TF_FOG_INTEGRATED, TF_FOG_CELLS, TF_RASTER_0, TF_RASTER_1
 //   texture 0..9   MR_TEX_HIZ (meshlet table only), TF_TEX_IRRADIANCE, TF_TEX_MOMENTS,
 //                  TF_TEX_CASCADE0..3, TF_TEX_PYRAMID, TF_TEX_OPAQUE_DEPTH, TF_TEX_RESERVED
+//
+// F16 battery fix F3 (2026-12-02): a render pipeline with supportIndirectCommandBuffers is refused ("Fragment shader cannot be
+// used with indirect command buffers") when its fragment reads an argument-table texture; the same texture read through a
+// resource handle in a buffer compiles (device probe, .scratch/f16/battery/icb-texture-probe.swift).  The transparent-surface
+// fragments therefore read textures 1..8 from TF_TEXTURES: one MTLResourceID per texture slot above (TF_TEXTURE_BIND_COUNT
+// entries, indexed by the TF_TEX_* names), written into a frame-upload slice right before each surface draw.  The particle
+// draw (a mesh pipeline, never in an ICB) still reads TF_TEX_OPAQUE_DEPTH from the argument table.
 // ---------------------------------------------------------------------------
 
 #include "renderer/gpu_types.h"
@@ -38,6 +46,8 @@ PHOSPHOR_GPU_CONSTANT u32 TF_PARTICLE_DRAW_RANGE = 13;
 /// Particle draw only: device atomic_uint[4] (word 0 = particles emitted by the mesh stage, words 1-3 reserved).
 PHOSPHOR_GPU_CONSTANT u32 TF_PARTICLE_DRAWN      = 14;
 /// Blending-array counters (device atomic_uint[4]: covered, overflow, 2 reserved); resolve fragment only, unbound in the indexed table.
+/// Surface draws only (F16 battery fix F3): MTLResourceID[TF_TEXTURE_BIND_COUNT], the handle table of textures 0..9.
+PHOSPHOR_GPU_CONSTANT u32 TF_TEXTURES            = 15;
 PHOSPHOR_GPU_CONSTANT u32 TF_COUNTERS            = 16;
 PHOSPHOR_GPU_CONSTANT u32 TF_PARAMS              = 17; // GPUTransparencyParams
 PHOSPHOR_GPU_CONSTANT u32 TF_TLAS                = 18;

@@ -680,7 +680,8 @@ TEST_CASE("F16 27b P2: transparency_shading.h binds texture 8, takes the three p
         "constRasterTransportVecd=rasterTransportDirection(rasterTransportVecOf(normalize(view.eye-worldPos)),rasterTransportVecOf(normal),ior);returnfallback.physicalGI?fallback.environment:hemisphere(normalize(float3(d.x,d.y,d.z)));";
 
     const auto shadingOk = [&](const std::string& c) {
-        if (countOf(noWs(raw), "texture2d<float>pyramid[[texture(TF_TEX_PYRAMID)]],texture2d<float>opaqueDepth[[texture(TF_TEX_OPAQUE_DEPTH)]]") != 1u)
+        // Battery fix F3: texture 8 is read from the TF_TEXTURES handle table, right after the pyramid (TRANSPARENCY_FRAGMENT_TEXTURES).
+        if (countOf(noWs(raw), "texture2d<float>pyramid=surfaceTextures.pyramid;\\__attribute__((unused))texture2d<float>opaqueDepth=surfaceTextures.opaqueDepth") != 1u)
             return false;
         if (!inOrderOnce(c, {ROW_HEAD_A, ROW_HEAD_B})) return false;
         if (countOf(bodyAfter(c, ROW_TAIL), ARM) != 1u) return false;
@@ -754,7 +755,7 @@ TEST_CASE("F16 27b P4: the consumer bit, the serving rule, the read and the bind
             "reads.depthCopy=pyramidRef_.valid()&&depthCopy_!=nullptr&&depthCopy_->present()?depthCopy_->texture():rg::TextureRef{};depthCopyRef_=reads.depthCopy;")
             return false;
         return bodyAfter(c, "voidTransparencyPasses::bindDepthCopy(rg::PassContext&ctx)const{") ==
-               "if(transparencyNeedsDepthCopy(listBits_,rasterVolumeRequested())&&!depthCopyRef_.valid())throwstd::logic_error();MTL::Texture*texture=depthCopyRef_.valid()?static_cast<MTL::Texture*>(ctx.texture(depthCopyRef_)):litColour_;if(texture==nullptr||rasterTable_==nullptr||indexedTable_==nullptr)throwstd::logic_error();rasterTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);indexedTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);surfaceDepthTexture_=texture;";
+               "if(transparencyNeedsDepthCopy(listBits_,rasterVolumeRequested())&&!depthCopyRef_.valid())throwstd::logic_error();MTL::Texture*texture=depthCopyRef_.valid()?static_cast<MTL::Texture*>(ctx.texture(depthCopyRef_)):litColour_;if(texture==nullptr||rasterTable_==nullptr||indexedTable_==nullptr)throwstd::logic_error();bindSurfaceTexture(rasterTable_,texture,TF_TEX_OPAQUE_DEPTH);bindSurfaceTexture(indexedTable_,texture,TF_TEX_OPAQUE_DEPTH);surfaceDepthTexture_=texture;"; // battery fix F3
     };
     CHECK(rasterOk(raster));
 
@@ -872,8 +873,8 @@ bool includesOnly27c(const std::string& raw) {
 // draw (the cache is this frame's), the member is declared once.
 bool particleDepth27cOk(const std::string& raster, const std::string& particles, const std::string& passes, const std::string& header) {
     const std::string bind = bodyAfter(raster, "voidTransparencyPasses::bindDepthCopy(rg::PassContext&ctx)const{");
-    if (!inOrderOnce(bind, {"rasterTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);",
-                            "indexedTable_->setTexture(texture->gpuResourceID(),TF_TEX_OPAQUE_DEPTH);", CACHE_27C}))
+    if (!inOrderOnce(bind, {"bindSurfaceTexture(rasterTable_,texture,TF_TEX_OPAQUE_DEPTH);", // battery fix F3: the TF_TEXTURES handles
+                            "bindSurfaceTexture(indexedTable_,texture,TF_TEX_OPAQUE_DEPTH);", CACHE_27C}))
         return false;
     if (countOf(raster, "surfaceDepthTexture_") != 1u) return false;
     const std::string draw = bodyAfter(particles, "voidTransparencyPasses::encodeParticleDraw(MTL4::RenderCommandEncoder*enc)const{");

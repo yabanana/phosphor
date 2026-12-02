@@ -565,15 +565,17 @@ BindTable meshletBuffers() {
     return {SLOT(MR_FRAME),     SLOT(MR_VERTICES),         SLOT(MR_INSTANCES),   SLOT(MR_MATERIALS),    SLOT(MR_LIGHTS),
             SLOT(MR_TEXTURES),  SLOT(MR_MESHLETS),         SLOT(MR_MESHLET_VERTICES), SLOT(MR_MESHLET_TRIANGLES), SLOT(MR_BOUNDS),
             SLOT(MR_PARAMS),    SLOT(MR_RANGE),            SLOT(MR_LIST),        SLOT(TF_PARTICLE_DRAW_RANGE), SLOT(TF_PARTICLE_DRAWN),
-            SLOT(TF_COUNTERS),  SLOT(TF_PARAMS),           SLOT(TF_TLAS),        SLOT(TF_IFT),           SLOT(TF_SHADOW),
+            SLOT(TF_TEXTURES),  SLOT(TF_COUNTERS),  SLOT(TF_PARAMS),           SLOT(TF_TLAS),        SLOT(TF_IFT),           SLOT(TF_SHADOW),
             SLOT(TF_PROBE_GRID), SLOT(TF_PROBE_STATES),    SLOT(TF_FOG_PARAMS),  SLOT(TF_FOG_INTEGRATED), SLOT(TF_FOG_CELLS),
             SLOT(TF_RASTER_0),  SLOT(TF_RASTER_1)};
 }
 
-// Indexed table: slots 6 (visible[]) and 7 (previous instances) keep the meshlet numbers; 8 is TF_INDEXED_ADMITTED; 9-16 unbound.
+// Indexed table: slots 6 (visible[]) and 7 (previous instances) keep the meshlet numbers; 8 is TF_INDEXED_ADMITTED; 9-14 and 16
+// unbound; 15 is TF_TEXTURES (battery fix F3).
 BindTable indexedBuffers() {
     return {SLOT(MR_FRAME),     SLOT(MR_VERTICES),    SLOT(MR_INSTANCES),   SLOT(MR_MATERIALS),    SLOT(MR_LIGHTS),
-            SLOT(MR_TEXTURES),  SLOT(MR_MESHLETS),    SLOT(MR_MESHLET_VERTICES), SLOT(TF_INDEXED_ADMITTED), SLOT(TF_PARAMS),
+            SLOT(MR_TEXTURES),  SLOT(MR_MESHLETS),    SLOT(MR_MESHLET_VERTICES), SLOT(TF_INDEXED_ADMITTED), SLOT(TF_TEXTURES),
+            SLOT(TF_PARAMS),
             SLOT(TF_TLAS),      SLOT(TF_IFT),         SLOT(TF_SHADOW),      SLOT(TF_PROBE_GRID),    SLOT(TF_PROBE_STATES),
             SLOT(TF_FOG_PARAMS), SLOT(TF_FOG_INTEGRATED), SLOT(TF_FOG_CELLS), SLOT(TF_RASTER_0),    SLOT(TF_RASTER_1)};
 }
@@ -599,7 +601,8 @@ BindTable compositeTextures() {
 
 #undef SLOT
 
-// Every slot a transparent-surface fragment reads: buffers 0, 3, 4, 5, 17-27 (not 16) and textures 1-9, same content in both tables.
+// Every slot a transparent-surface fragment reads: buffers 0, 3, 4, 5, 15, 17-27 (not 16) and the texture handles 1-9 of TF_TEXTURES,
+// same content in both tables.
 bool fragmentSlotsAgree(const BindTable& meshlet, const BindTable& indexed, const std::vector<u32>& slots) {
     for (const u32 s : slots) {
         const BindSlot* a = findSlot(meshlet, s);
@@ -615,6 +618,7 @@ TEST_CASE("f16 02: Transparency argument tables") {
     // The values of the ticket's tables, as literals.
     CHECK(TF_PARTICLE_DRAW_RANGE == 13);
     CHECK(TF_PARTICLE_DRAWN == 14);
+    CHECK(TF_TEXTURES == 15); // battery fix F3: the surface fragments' texture handle table
     CHECK(TF_COUNTERS == 16);
     CHECK(TF_PARAMS == 17);
     CHECK(TF_TLAS == 18);
@@ -666,7 +670,7 @@ TEST_CASE("f16 02: Transparency argument tables") {
     CHECK(maxSlot(it) < TF_TEXTURE_BIND_COUNT);
     CHECK(TF_BUFFER_BIND_COUNT <= 31); // Metal per-stage buffer limit
 
-    std::vector<u32> bufferSlots = {0, 3, 4, 5};
+    std::vector<u32> bufferSlots = {0, 3, 4, 5, TF_TEXTURES};
     for (u32 s = 17; s <= 27; ++s) bufferSlots.push_back(s);
     CHECK(fragmentSlotsAgree(mb, ib, bufferSlots));
     std::vector<u32> textureSlots;
@@ -676,10 +680,12 @@ TEST_CASE("f16 02: Transparency argument tables") {
     // Buffer 16 is read by the resolve fragment only: bound in the meshlet table, unbound in the indexed one.
     CHECK(findSlot(mb, 16) != nullptr);
     CHECK(findSlot(ib, 16) == nullptr);
-    // Buffers 13 and 14 belong to the particle draw, 15 is unbound in both.
+    // Buffers 13 and 14 belong to the particle draw; 15 is TF_TEXTURES in both (battery fix F3), unbound before.
     CHECK(findSlot(ib, 13) == nullptr);
-    CHECK(findSlot(mb, 15) == nullptr);
-    CHECK(findSlot(ib, 15) == nullptr);
+    REQUIRE(findSlot(mb, 15) != nullptr);
+    REQUIRE(findSlot(ib, 15) != nullptr);
+    CHECK(std::string(findSlot(mb, 15)->name) == "TF_TEXTURES");
+    CHECK(std::string(findSlot(ib, 15)->name) == "TF_TEXTURES");
 
     // Negative control: TF_PARAMS also assigned to slot 23 (TF_FOG_PARAMS) must fail the distinctness check.
     BindTable broken = mb;

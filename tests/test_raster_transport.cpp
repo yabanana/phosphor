@@ -528,7 +528,8 @@ bool includersOk(const SourceFiles& files) {
         "#error \"F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h\"\n"
         "#endif";
     return countOf(*header, block) == 1 && countOf(*header, "#include \"raster_transport.h\"") == 1 &&
-           countOf(noWs(*header), "cascade3[[texture(TF_TEX_CASCADE3)]],\\texture2d<float>pyramid[[texture(TF_TEX_PYRAMID)]]") == 1;
+           // Battery fix F3: texture 7 is read from the TF_TEXTURES handle table, right after cascade 3 (TRANSPARENCY_FRAGMENT_TEXTURES).
+           countOf(noWs(*header), "depth2d<float>cascade3=surfaceTextures.cascade3;\\__attribute__((unused))texture2d<float>pyramid=surfaceTextures.pyramid;") == 1;
 }
 
 // P3: the row call of a lit body, whitespace-free, and its raw two-line form (the continuation starts under `transparencyRowAt(`).
@@ -609,7 +610,7 @@ bool hostOk(const HostCode& h) {
            bodyAfter(h.raster, "voidTransparencyPasses::declareRasterTransportRead(TransparencyDrawRefs&reads){") ==
                "reads.pyramid=present()&&pyramid_!=nullptr&&pyramid_->present()?pyramid_->texture():rg::TextureRef{};pyramidRef_=reads.pyramid;" &&
            bodyAfter(h.raster, "voidTransparencyPasses::bindRasterTransport(rg::PassContext&ctx)const{") ==
-               "if(transparencyNeedsPyramid(listBits_)&&!pyramidRef_.valid())throwstd::logic_error();MTL::Texture*texture=pyramidRef_.valid()?static_cast<MTL::Texture*>(ctx.texture(pyramidRef_)):litColour_;if(texture==nullptr||rasterTable_==nullptr||indexedTable_==nullptr)throwstd::logic_error();rasterTable_->setTexture(texture->gpuResourceID(),TF_TEX_PYRAMID);indexedTable_->setTexture(texture->gpuResourceID(),TF_TEX_PYRAMID);" &&
+               "if(transparencyNeedsPyramid(listBits_)&&!pyramidRef_.valid())throwstd::logic_error();MTL::Texture*texture=pyramidRef_.valid()?static_cast<MTL::Texture*>(ctx.texture(pyramidRef_)):litColour_;if(texture==nullptr||rasterTable_==nullptr||indexedTable_==nullptr)throwstd::logic_error();bindSurfaceTexture(rasterTable_,texture,TF_TEX_PYRAMID);bindSurfaceTexture(indexedTable_,texture,TF_TEX_PYRAMID);" && // battery fix F3
            eachOnce(h.header, {"classOpaquePyramid;", "voidsetPyramidSource(constOpaquePyramid*pyramid){pyramid_=pyramid;}",
                                "boolrasterTransportServable()const;", "boolrasterTransportReadyFor(u32listBits)const;",
                                "voiddeclareRasterTransportRead(TransparencyDrawRefs&reads);", "voidbindRasterTransport(rg::PassContext&ctx)const;",

@@ -43,8 +43,8 @@ void TransparencyPasses::bindGiSlots(MTL4::ArgumentTable* table) const {
         throw std::logic_error("Transparent draw bound without the DDGI parameters, states or atlases (F16 ticket 16)");
     table->setAddress(giParams_, TF_PROBE_GRID);
     table->setAddress(giStates_, TF_PROBE_STATES);
-    table->setTexture(giIrradiance_->gpuResourceID(), TF_TEX_IRRADIANCE);
-    table->setTexture(giMoments_->gpuResourceID(), TF_TEX_MOMENTS);
+    bindSurfaceTexture(table, giIrradiance_, TF_TEX_IRRADIANCE); // F16 battery fix F3: the TF_TEXTURES handles
+    bindSurfaceTexture(table, giMoments_, TF_TEX_MOMENTS);
 }
 
 } // namespace phosphor

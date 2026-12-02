@@ -34,8 +34,8 @@ void TransparencyPasses::bindRasterTransport(rg::PassContext& ctx) const {
     MTL::Texture* texture = pyramidRef_.valid() ? static_cast<MTL::Texture*>(ctx.texture(pyramidRef_)) : litColour_;
     if (texture == nullptr || rasterTable_ == nullptr || indexedTable_ == nullptr)
         throw std::logic_error("Transparent draw bound without its pyramid texture or argument tables (F16 ticket 26)");
-    rasterTable_->setTexture(texture->gpuResourceID(), TF_TEX_PYRAMID);
-    indexedTable_->setTexture(texture->gpuResourceID(), TF_TEX_PYRAMID);
+    bindSurfaceTexture(rasterTable_, texture, TF_TEX_PYRAMID); // F16 battery fix F3: the TF_TEXTURES handles
+    bindSurfaceTexture(indexedTable_, texture, TF_TEX_PYRAMID);
 }
 
 // F16 ticket 27b: the opaque depth copy of the volume fragments' foreground test (directive R20, 23b's interim serving rule).
@@ -60,8 +60,8 @@ void TransparencyPasses::bindDepthCopy(rg::PassContext& ctx) const {
     MTL::Texture* texture = depthCopyRef_.valid() ? static_cast<MTL::Texture*>(ctx.texture(depthCopyRef_)) : litColour_;
     if (texture == nullptr || rasterTable_ == nullptr || indexedTable_ == nullptr)
         throw std::logic_error("Transparent draw bound without its opaque depth texture or argument tables (F16 ticket 27b)");
-    rasterTable_->setTexture(texture->gpuResourceID(), TF_TEX_OPAQUE_DEPTH);
-    indexedTable_->setTexture(texture->gpuResourceID(), TF_TEX_OPAQUE_DEPTH);
+    bindSurfaceTexture(rasterTable_, texture, TF_TEX_OPAQUE_DEPTH); // F16 battery fix F3: the TF_TEXTURES handles
+    bindSurfaceTexture(indexedTable_, texture, TF_TEX_OPAQUE_DEPTH);
     surfaceDepthTexture_ = texture; // F16 ticket 27c: the particle draw rebinds it in a frame whose routed volume fragments read it
 }
 

@@ -137,12 +137,12 @@ void TransparencyPasses::bindLitSlots(MTL4::ArgumentTable* table) const {
     table->setAddress(zeros, TF_FOG_PARAMS);
     table->setAddress(zeros, TF_FOG_INTEGRATED);
     table->setAddress(zeros, TF_FOG_CELLS);
-    table->setTexture(litColour_->gpuResourceID(), TF_TEX_IRRADIANCE);
-    table->setTexture(litColour_->gpuResourceID(), TF_TEX_MOMENTS);
-    table->setTexture(litDepth_->gpuResourceID(), TF_TEX_CASCADE0);
-    table->setTexture(litDepth_->gpuResourceID(), TF_TEX_CASCADE1);
-    table->setTexture(litDepth_->gpuResourceID(), TF_TEX_CASCADE2);
-    table->setTexture(litDepth_->gpuResourceID(), TF_TEX_CASCADE3);
+    bindSurfaceTexture(table, litColour_, TF_TEX_IRRADIANCE); // F16 battery fix F3: the TF_TEXTURES handles, not the table
+    bindSurfaceTexture(table, litColour_, TF_TEX_MOMENTS);
+    bindSurfaceTexture(table, litDepth_, TF_TEX_CASCADE0);
+    bindSurfaceTexture(table, litDepth_, TF_TEX_CASCADE1);
+    bindSurfaceTexture(table, litDepth_, TF_TEX_CASCADE2);
+    bindSurfaceTexture(table, litDepth_, TF_TEX_CASCADE3);
 }
 
 void TransparencyPasses::releaseLit() {

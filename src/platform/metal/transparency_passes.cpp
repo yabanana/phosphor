@@ -218,6 +218,7 @@ void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc)
     metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0});
     if (!indexedEveryFrame_) { // F16 ticket 13b (directive S7): the every-frame ICB replaces the meshlet draw
         enc->setRenderPipelineState(lit);
+        uploadSurfaceTextures(rasterTable_); // F16 battery fix F3: TF_TEXTURES, the fragment's texture handles
         enc->setArgumentTable(rasterTable_, MTL::RenderStageObject | MTL::RenderStageMesh | MTL::RenderStageFragment);
         enc->drawMeshThreadgroups(args, MTL::Size::Make(MESHLET_OBJECT_GROUP, 1, 1), MTL::Size::Make(MESHLET_MESH_GROUP, 1, 1));
     }
@@ -282,6 +283,7 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
     bindGiSlots(indexedTable_); // F16 ticket 16: the probe grid, states and current atlases over 14a's dummies (GI on)
     bindFogSlots(indexedTable_); // F16 ticket 17: the same three buffers (ICB commands inherit the encoder's buffers)
     mesh_->bindTransparentAdmission(indexedTable_); // F16 ticket 12: slot 8, the cap's admission words (transparency_vs)
+    uploadSurfaceTextures(indexedTable_); // F16 battery fix F3: TF_TEXTURES (ICB commands inherit the encoder's buffers)
     // Directives N9 / R10: no winding (the caller's CCW bracket) and no cull mode (Metal's default None); the depth state and
     // the region viewport are the mesh draw's (tracked: no redundant call).
     scene_->encodeIcb(enc, indexed, depthTest_, indexedTable_,
@@ -289,6 +291,31 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
     // Ticket 10: the resolve reads TF_COUNTERS from the table bound at the Fragment stage and the indexed table leaves slot
     // 16 unbound, so the Transparency arguments go back to the Fragment stage before the resolve's pipeline state.
     enc->setArgumentTable(rasterTable_, MTL::RenderStageFragment);
+}
+
+// --- F16 battery fix F3: the surface fragments' texture handle table (TF_TEXTURES) ---
+
+void TransparencyPasses::bindSurfaceTexture(MTL4::ArgumentTable* table, MTL::Texture* texture, u32 slot) const {
+    SurfaceTextureHandles* handles =
+        table != nullptr && table == rasterTable_ ? &rasterSurfaceTextures_ : table != nullptr && table == indexedTable_ ? &indexedSurfaceTextures_ : nullptr;
+    if (handles == nullptr || texture == nullptr || slot >= TF_TEXTURE_BIND_COUNT)
+        throw std::logic_error("Surface texture bound without a transparency argument table, a texture or a valid slot (F16 battery fix F3)");
+    (*handles)[slot] = texture->gpuResourceID();
+}
+
+void TransparencyPasses::uploadSurfaceTextures(MTL4::ArgumentTable* table) const {
+    static_assert(sizeof(MTL::ResourceID) == 8 && sizeof(SurfaceTextureHandles) == TF_TEXTURE_BIND_COUNT * 8,
+                  "TF_TEXTURES handle table ABI (shaders/transparency_shading.h, TransparencySurfaceTextures)");
+    const SurfaceTextureHandles* handles =
+        table != nullptr && table == rasterTable_ ? &rasterSurfaceTextures_ : table != nullptr && table == indexedTable_ ? &indexedSurfaceTextures_ : nullptr;
+    if (handles == nullptr)
+        throw std::logic_error("Surface texture handles uploaded for an unknown argument table (F16 battery fix F3)");
+    // Textures 1..8 (TF_TEX_IRRADIANCE .. TF_TEX_OPAQUE_DEPTH) are bound every frame before the draw (14a's dummies, then 15b, 16,
+    // 26, 27b); slots 0 and 9 are never read by a surface fragment.
+    for (u32 slot = TF_TEX_IRRADIANCE; slot <= TF_TEX_OPAQUE_DEPTH; ++slot)
+        if ((*handles)[slot]._impl == 0)
+            throw std::logic_error("Surface draw encoded with an unbound texture handle (F16 battery fix F3, directive R20)");
+    table->setAddress(lighting::upload(context_, *handles), TF_TEXTURES);
 }
 
 // --- F16 ticket 20b: --debug-transparency-corrupt lag (decision 04's one-frame lag of the transparent composite) ---

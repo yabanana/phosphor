@@ -4,6 +4,7 @@
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/metal_context.h"
 #include "platform/metal/rt_consumer.h"
+#include "renderer/transparency_bindings.h"
 #include "renderer/transparency_pass_rules.h"
 #include "rendergraph/render_graph.h"
 
@@ -203,6 +204,13 @@ private:
     [[nodiscard]] GPUTransparencyParams prepareLights(const TransparencyFrameParams& params);
     /// Binds MR_FRAME, MR_LIGHTS and the dummies into `table` (the meshlet draw's rasterTable_ and 13b's indexedTable_).
     void bindLitSlots(MTL4::ArgumentTable* table) const;
+    // F16 battery fix F3: the surface fragments read textures 1..8 through the TF_TEXTURES handle table, not the argument table
+    // (an ICB-capable render pipeline refuses a fragment that reads an argument-table texture: renderer/transparency_bindings.h).
+    /// Records `texture` at TF_TEX_* `slot` of `table`'s handle copy (rasterTable_ or indexedTable_; anything else throws).
+    void bindSurfaceTexture(MTL4::ArgumentTable* table, MTL::Texture* texture, u32 slot) const;
+    /// Right before a surface draw: writes `table`'s handle copy into a frame-upload slice and binds it at TF_TEXTURES (throws
+    /// while one of textures 1..8 was never bound, directive R20).
+    void uploadSurfaceTextures(MTL4::ArgumentTable* table) const;
     void releaseLit();
     // F16 ticket 15a (transparency_passes_rt.cpp): the RT pair's per-slot intersection function tables, bindings and graph reads.
     /// From requestLit, every call: once both pipelines of the drawn RT pair are final (at the load's wait for a loading request),
@@ -340,6 +348,9 @@ private:
     const OpaqueDepthCopy*             depthCopy_ = nullptr;      // F16 ticket 27b: the foreground test's depth copy (not owned)
     rg::TextureRef                     depthCopyRef_;             // F16 ticket 27b: the copy this graph's surface draws bind
     mutable MTL::Texture*              surfaceDepthTexture_ = nullptr; // F16 ticket 27c: what bindDepthCopy bound at TF_TEX_OPAQUE_DEPTH last
+    using SurfaceTextureHandles = std::array<MTL::ResourceID, TF_TEXTURE_BIND_COUNT>;
+    mutable SurfaceTextureHandles      rasterSurfaceTextures_{};  // F16 battery fix F3: rasterTable_'s TF_TEXTURES handles
+    mutable SurfaceTextureHandles      indexedSurfaceTextures_{}; // F16 battery fix F3: indexedTable_'s TF_TEXTURES handles
 };
 
 } // namespace phosphor

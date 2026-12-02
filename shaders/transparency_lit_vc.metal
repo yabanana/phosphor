@@ -137,6 +137,7 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId                 
 }
 
 fragment OitOut transparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)) {
+    TRANSPARENCY_FRAGMENT_TEXTURES; // F16 battery fix F3: the TF_TEXTURES handles under the frozen signature's names
     // Raster derivatives first, in uniform control flow (09b's order): shadeSurface samples with them.  No mip bias (brief 14a, R6).
     const float2 uvDx = dfdx(in.uv);
     const float2 uvDy = dfdy(in.uv);
