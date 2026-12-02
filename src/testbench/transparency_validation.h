@@ -81,6 +81,7 @@ struct TransparencyScenarioSpec {
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
+    bool grazing = false;        // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth (every pane yawed about its own Y axis by RasterGrazingYawDegrees)
     bool rasterBack = false;     // F16 ticket 26 (brief 26a1): /back=1 on ras-thin-overlap (only the copy of ras-p1)
     std::string_view rasterVolume; // F16 ticket 27: ras-volume-slab | ras-absorption, empty otherwise
     bool volumeDoubleSided = false; // F16 ticket 27: /double-sided=1 (slab 0's material double-sided)
@@ -334,6 +335,15 @@ public:
     static constexpr float RasterEnvironment = 0.5f;
     static constexpr float RasterTintR = 0.9f, RasterTintG = 0.55f, RasterTintB = 0.25f;
     static constexpr float RasterWideCell = 0.8f, RasterWideX0 = -9.6f, RasterWideY0 = -2.4f;
+    // F16 ticket 27 (grazing; the grazing-angle glass case of the F16.2 plan, report-only: tools/f16_keys/27.py
+    // `ras-thin-smooth/grazing=1@report`): /grazing=1 on ras-thin-smooth turns every pane about its own vertical (Y) axis by
+    // +RasterGrazingYawDegrees (panes right of the camera, x > 0) or -RasterGrazingYawDegrees (panes left of it), so each pane's normal
+    // swings AWAY from the camera axis.  The camera (0, CameraY, PyramidCameraZ) = (0, 1, 4) sees the four pane centres (+-0.65, 1 +- 0.65, 0)
+    // along the same angle by symmetry: cos(incidence) = (4 cos(yaw) - 0.65 sin(yaw)) / sqrt(4^2 + 0.65^2 + 0.65^2), which at 70.6 degrees
+    // is an incidence of 79.96 degrees (about 80).  Positions, sizes and materials are unchanged; a pane's world extent becomes
+    // +-0.5 cos(yaw) = +-0.166 m in x and +-0.5 sin(yaw) = +-0.472 m in z around its centre, so every corner stays inside the 60 degree frame
+    // (|x| <= 0.82, z in [-0.48, 0.48], no pane touches another or the checker at z = -3).
+    static constexpr float RasterGrazingYawDegrees = 70.6f;
     // F16 ticket 26 (brief 26a1): ras-thin-overlap = ras-thin-smooth's four panes plus a copy of ras-p1 (material ras-p1-copy) centred at
     // (RasterOverlapX, RasterOverlapY, RasterOverlapZ), behind ras-p1 on 5 904 pixels (tools/f16_raster_layers.py OVERLAP_COPY).
     static constexpr std::string_view RasterThinOverlap = "ras-thin-overlap";

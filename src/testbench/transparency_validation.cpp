@@ -156,6 +156,7 @@ struct Parsed {
     bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
     bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
     bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
+    bool grazing = false;  // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth
     bool back = false; // F16 ticket 26 (brief 26a1): /back=1 on ras-thin-overlap
     bool volumeDoubleSided = false, absorptionClear = false, budgetThickness = false; // F16 ticket 27
     std::string_view toggleState; // F16 ticket 27b: ras-volume-toggle /state=opaque|blend|absent
@@ -412,9 +413,10 @@ Parsed parse(std::string_view scenario) {
     }
     if (const std::string_view rasterBase = rasterStable(base); !rasterBase.empty()) {
         // F16 ticket 25b: the raster rigs take `/mirror=1` (any), `/bg=1` (ras-budget-pane only, not with mirror) and `/untinted=1`
-        // (ras-thin-smooth only), each at most once, in any order.
+        // (ras-thin-smooth only), each at most once, in any order.  F16 ticket 27 (grazing): `/grazing=1` (ras-thin-smooth only), same rule.
         out.base = rasterBase;
         bool seenMirror = false, seenBg = false, seenUntinted = false;
+        bool seenGrazing = false; // F16 ticket 27 (grazing)
         bool seenBack = false; // F16 ticket 26 (brief 26a1)
         bool seenThickness = false; // F16 ticket 27
         bool seenLiquid = false; // F16 ticket 28
@@ -435,6 +437,10 @@ Parsed parse(std::string_view scenario) {
                 if (seenUntinted) return out;
                 seenUntinted = true;
                 out.untinted = true;
+            } else if (field == "grazing=1" && rasterBase == TransparencyValidation::RasterThinSmooth) { // F16 ticket 27 (grazing)
+                if (seenGrazing) return out;
+                seenGrazing = true;
+                out.grazing = true;
             } else if (field == "back=1" && rasterBase == TransparencyValidation::RasterThinOverlap) { // F16 ticket 26 (brief 26a1)
                 if (seenBack) return out;
                 seenBack = true;
@@ -1246,6 +1252,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.mirror      = p.mirror;
         s.bg          = p.bg;
         s.untinted    = p.untinted;
+        s.grazing     = p.grazing; // F16 ticket 27 (grazing)
         s.rasterBack  = p.back; // F16 ticket 26 (brief 26a1)
         s.budgetThickness = p.budgetThickness ? RasterBudgetThickness : 0.0f; // F16 ticket 27
         s.budgetLiquid = p.budgetLiquid; // F16 ticket 28
@@ -1798,7 +1805,12 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             for (size_t k = 0; k < panes.size(); ++k) {
                 const RasterPane& pane = panes[k];
                 const u32 material     = addRasterGlass(scene, pane, s.untinted, s.budgetThickness); // F16 ticket 27: 0 except ras-budget-pane/thickness=0.05
-                lit_.push_back(instance({pane.x, pane.y, 0.0f}, glm::quat(1, 0, 0, 0),
+                // F16 ticket 27 (grazing): /grazing=1 yaws every pane about its own Y axis, +RasterGrazingYawDegrees right of the camera
+                // axis (x > 0) and -RasterGrazingYawDegrees left of it: the normal swings away from the camera (header comment).
+                const glm::quat rotation = s.grazing ? glm::angleAxis(glm::radians(pane.x > 0.0f ? RasterGrazingYawDegrees : -RasterGrazingYawDegrees),
+                                                                       glm::vec3(0.0f, 1.0f, 0.0f))
+                                                     : glm::quat(1, 0, 0, 0);
+                lit_.push_back(instance({pane.x, pane.y, 0.0f}, rotation,
                                         {k == 0 && s.mirror ? -pane.width : pane.width, pane.height, 1.0f}, material));
             }
             if (s.raster == RasterThinOverlap) { // F16 ticket 26 (brief 26a1): the copy of ras-p1 behind it

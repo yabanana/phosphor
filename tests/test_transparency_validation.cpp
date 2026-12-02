@@ -802,7 +802,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 264); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own) and seventeen exit keys of ticket 27b (each with a capture of its own) and ten liquid keys of ticket 28 (each with a capture of its own) and seventeen dispersion keys of ticket 29 (the sixteen keys of tools/f16_keys/29.py and the dispersive liquid row of tools/f16_keys/28.py, each with a capture of its own; the two RAS-6 rows of tools/f16_keys/04.py keep no scene) and eight keys of ticket 19 (brief 19c: tools/f16_keys/19c.py, the three ovf-lit reruns and their five support captures; the rigs and fog-pane-bg@fog stay 15b's, 16's and 17's keys)
+    CHECK(withScene == 266); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own) and seventeen exit keys of ticket 27b (each with a capture of its own) and ten liquid keys of ticket 28 (each with a capture of its own) and seventeen dispersion keys of ticket 29 (the sixteen keys of tools/f16_keys/29.py and the dispersive liquid row of tools/f16_keys/28.py, each with a capture of its own; the two RAS-6 rows of tools/f16_keys/04.py keep no scene) and eight keys of ticket 19 (brief 19c: tools/f16_keys/19c.py, the three ovf-lit reruns and their five support captures; the rigs and fog-pane-bg@fog stay 15b's, 16's and 17's keys) and two keys of ticket 27 (grazing: ras-thin-smooth/grazing=1@opaque and the report-only ras-thin-smooth/grazing=1@report, each with a capture of its own)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -1438,6 +1438,7 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
         CHECK(s.raster == name);
         CHECK_FALSE(s.mirror);
         CHECK_FALSE(s.untinted);
+        CHECK_FALSE(s.grazing); // F16 ticket 27 (grazing)
         CHECK(TransparencyValidation::spec(std::string(name) + "/mirror=1").mirror);
         CHECK(TransparencyValidation::environmentRadiance(name) == 0.5f);
         CHECK(MaterialValidation::environmentRadiance(name) == 0.5f);
@@ -1447,7 +1448,8 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
         for (const std::string_view other : TransparencyValidation::litShadowScenarios()) CHECK(other != name);
     }
     for (const char* valid : {"ras-budget-pane/bg=1", "ras-thin-smooth/untinted=1", "ras-thin-smooth/untinted=1/mirror=1",
-                              "ras-thin-smooth/mirror=1/untinted=1"}) {
+                              "ras-thin-smooth/mirror=1/untinted=1", "ras-thin-smooth/grazing=1", "ras-thin-smooth/grazing=1/untinted=1",
+                              "ras-thin-smooth/untinted=1/grazing=1", "ras-thin-smooth/mirror=1/grazing=1"}) { // F16 ticket 27 (grazing): any order
         CAPTURE(valid);
         CHECK(TransparencyValidation::validScenario(valid));
         CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
@@ -1455,7 +1457,11 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
     }
     for (const char* refused : {"ras-thin-rough/untinted=1", "ras-thin-smooth/bg=1", "ras-budget-pane/bg=1/mirror=1", "ras-budget-pane/mirror=1/bg=1",
                                 "ras-thin-smooth/mirror=1/mirror=1", "ras-thin-smooth/mirror=0", "ras-budget-pane/bg=1/bg=1", "ras-thin",
-                                "ras-volume"}) {
+                                "ras-volume",
+                                // F16 ticket 27 (grazing): /grazing=1 is ras-thin-smooth's, once, with its exact value
+                                "ras-thin-smooth/grazing=1/grazing=1", "ras-thin-smooth/grazing=1/untinted=1/grazing=1", "ras-thin-smooth/grazing=0",
+                                "ras-thin-smooth/grazing", "ras-thin-smooth/grazing=1/", "ras-thin-rough/grazing=1", "ras-blended-pane/grazing=1",
+                                "ras-budget-pane/grazing=1", "ras-thin-overlap/grazing=1", "ras-volume-slab/grazing=1", "pyr-checker/grazing=1"}) {
         CAPTURE(refused);
         CHECK_FALSE(TransparencyValidation::validScenario(refused));
     }
@@ -1634,6 +1640,109 @@ TEST_CASE("F16 25b R3: /mirror=1 mirrors the first pane in its local space (M * 
     for (u32 i = 0; i < instances.size(); ++i)
         if ((w.store.instances()[w.store.slotOf(instances.entities()[i])].flags & INSTANCE_FLAG_MIRRORED) != 0u) ++flagged;
     CHECK(flagged == 0);
+}
+
+TEST_CASE("F16 27 (grazing): /grazing=1 yaws every pane of ras-thin-smooth to about 80 degrees of incidence and changes nothing else") {
+    struct Pane {
+        const char* name;
+        glm::vec3 position;
+        float yawSign; // +1 right of the camera axis (x > 0), -1 left of it
+    };
+    const std::array<Pane, 4> panes{{{"ras-p0", {-0.65f, 1.65f, 0.0f}, -1.0f},
+                                     {"ras-p1", {0.65f, 1.65f, 0.0f}, +1.0f},
+                                     {"ras-p2", {-0.65f, 0.35f, 0.0f}, -1.0f},
+                                     {"ras-p3", {0.65f, 0.35f, 0.0f}, +1.0f}}};
+    World w, plain;
+    TransparencyValidation bench("ras-thin-smooth/grazing=1"), control("ras-thin-smooth");
+    bench.setup(w.ecs, w.scene, w.textures);
+    control.setup(plain.ecs, plain.scene, plain.textures);
+    w.store.sync(w.ecs, w.scene);
+    plain.store.sync(plain.ecs, plain.scene);
+    CHECK(TransparencyValidation::spec("ras-thin-smooth/grazing=1").grazing);
+    CHECK(TransparencyValidation::spec("ras-thin-smooth/grazing=1").base == "ras-thin-smooth");
+    CHECK(instanceCount(w) == 388);
+    CHECK(instanceCount(w) == instanceCount(plain));
+    CHECK(bench.backdrop().size() == 384);
+    CHECK(TransparencyValidation::RasterGrazingYawDegrees == 70.6f);
+    // Same camera as the plain rig: (0, 1, 4) -> (0, 1, 0), 60 degrees vertical field of view, 16:9.
+    const CameraSetup camera = bench.getDefaultCamera();
+    CHECK(camera.position == control.getDefaultCamera().position);
+    CHECK(camera.position == glm::vec3(0.0f, 1.0f, 4.0f));
+    const float tanHalf = std::tan(glm::radians(30.0f)), aspect = 16.0f / 9.0f;
+    // The incidence of the view ray on the pane plane for a given signed yaw (degrees), from the engine's own rotation convention.
+    auto incidenceOf = [&](const Pane& pane, float yawDegrees) {
+        const glm::vec3 normal = glm::angleAxis(glm::radians(yawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, 0.0f, 1.0f);
+        return glm::degrees(std::acos(glm::dot(normal, glm::normalize(camera.position - pane.position))));
+    };
+    for (const Pane& pane : panes) {
+        CAPTURE(pane.name);
+        const EntityID e = instanceAt(w, pane.position); // positions unchanged (exact match)
+        REQUIRE(e != INVALID_ENTITY);
+        const EntityID plainEntity = instanceAt(plain, pane.position);
+        REQUIRE(plainEntity != INVALID_ENTITY);
+        const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
+        const TransformComponent& p = std::as_const(plain.ecs).getComponent<TransformComponent>(plainEntity);
+        // Sizes unchanged, the plain rig's pane keeps the identity rotation.
+        CHECK(t.scale == p.scale);
+        CHECK(t.scale == glm::vec3(1.0f, 1.0f, 1.0f));
+        const glm::vec3 plainNormal = p.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        CHECK(near(plainNormal.x, 0.0f));
+        CHECK(near(plainNormal.z, 1.0f));
+        // A pure yaw about the pane's own Y axis of the documented size and sign.
+        const float yaw = glm::radians(TransparencyValidation::RasterGrazingYawDegrees);
+        const glm::vec3 normal = t.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        const glm::vec3 up = t.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+        CHECK(near(normal.x, pane.yawSign * std::sin(yaw)));
+        CHECK(near(normal.y, 0.0f));
+        CHECK(near(normal.z, std::cos(yaw)));
+        CHECK(near(up.x, 0.0f));
+        CHECK(near(up.y, 1.0f));
+        CHECK(near(up.z, 0.0f));
+        // The normal swings away from the camera axis (its x has the sign of the pane's x) and the incidence is about 80 degrees.
+        CHECK((normal.x > 0.0f) == (pane.position.x > 0.0f));
+        const float incidence = incidenceOf(pane, pane.yawSign * TransparencyValidation::RasterGrazingYawDegrees);
+        CHECK(incidence > 79.5f);
+        CHECK(incidence < 80.5f);
+        // Negative control: the opposite sign (turning towards the camera) gives 61.8 degrees, not about 80: the test measures the sign.
+        CHECK(incidenceOf(pane, -pane.yawSign * TransparencyValidation::RasterGrazingYawDegrees) < 70.0f);
+        // Every corner of the turned pane is inside the frame in front of the camera.
+        for (const float cx : {-0.5f, 0.5f})
+            for (const float cy : {-0.5f, 0.5f}) {
+                const glm::vec3 corner = t.position + t.rotation * glm::vec3(cx * t.scale.x, cy * t.scale.y, 0.0f);
+                const float depth = camera.position.z - corner.z;
+                CHECK(depth > 3.0f);
+                CHECK(std::abs(corner.x - camera.position.x) / depth < tanHalf * aspect);
+                CHECK(std::abs(corner.y - camera.position.y) / depth < tanHalf);
+            }
+        // The material of the pane is the plain rig's (same description and flags, same library index).
+        const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
+        CHECK(index == libraryIndex(w.scene, pane.name));
+        CHECK(index == std::as_const(plain.ecs).getComponent<MeshInstanceComponent>(plainEntity).materialIndex);
+        const MaterialDescription& d = w.scene.materialDescriptions()[index];
+        const MaterialDescription& pd = plain.scene.materialDescriptions()[index];
+        CHECK(d.base.baseColor == pd.base.baseColor);
+        CHECK(d.base.roughness == pd.base.roughness);
+        CHECK(d.base.doubleSided == pd.base.doubleSided);
+        CHECK(d.transmission.value_or(TransmissionBlock{}).factor == pd.transmission.value_or(TransmissionBlock{}).factor);
+        CHECK(d.specular.value_or(SpecularBlock{}).ior == pd.specular.value_or(SpecularBlock{}).ior);
+        CHECK(w.scene.materials()[index].flags == plain.scene.materials()[index].flags);
+    }
+    // Each turned pane stays on its side of the camera axis (its nearest x edge is 0.4 m or more from it): no two panes meet.
+    for (const Pane& pane : panes) {
+        const float halfWidth = 0.5f * std::cos(glm::radians(TransparencyValidation::RasterGrazingYawDegrees));
+        CHECK(std::abs(pane.position.x) - halfWidth > 0.4f);
+    }
+    // /grazing=1 with /untinted=1 turns the same panes (white base colour); /grazing=1/mirror=1 keeps the mirrored first pane.
+    for (const char* scenario : {"ras-thin-smooth/grazing=1/untinted=1", "ras-thin-smooth/grazing=1/mirror=1"}) {
+        CAPTURE(scenario);
+        World v;
+        TransparencyValidation variant(scenario);
+        variant.setup(v.ecs, v.scene, v.textures);
+        const EntityID e = instanceAt(v, panes[1].position);
+        REQUIRE(e != INVALID_ENTITY);
+        const glm::vec3 normal = std::as_const(v.ecs).getComponent<TransformComponent>(e).rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        CHECK(near(normal.x, std::sin(glm::radians(TransparencyValidation::RasterGrazingYawDegrees))));
+    }
 }
 
 TEST_CASE("F16 25b R4: the common arguments (R11) are accepted, --lighting-denoise off is refused, the reference sets parse") {
