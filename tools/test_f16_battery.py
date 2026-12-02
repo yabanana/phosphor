@@ -584,6 +584,23 @@ class F15StatesTests(TmpCase):
         cand["scenarios"].append({"scenario": "extra", "gates_pass": True, "expectation_met": True, "discriminating": True, "pending": None})
         self.assertEqual(fb.f15_states(base, cand).names(), ["extra"])
 
+    def test_key_added_by_an_f16_ticket(self):
+        # Battery triage 2026-12-02: a declared F16 key is accepted on the candidate side only when green and discriminating.
+        base = f15_doc(BASE_ROWS)
+        cand = copy.deepcopy(base)
+        cand["scenarios"].append({"scenario": "new-key", "gates_pass": True, "expectation_met": True, "discriminating": True, "pending": None})
+        found = fb.f15_states(base, cand, added={"new-key": "18a1"})
+        self.assertEqual(found.names(), [])
+        self.assertTrue(any("new-key" in n for n in found.notes))
+        # Controls: the same key not green; not discriminating; undeclared; present in the baseline only.
+        for field, value in (("gates_pass", False), ("discriminating", False), ("pending", "PAR-x")):
+            bad = copy.deepcopy(cand)
+            bad["scenarios"][-1][field] = value
+            self.assertEqual(fb.f15_states(base, bad, added={"new-key": "18a1"}).names(), ["new-key"], field)
+        self.assertEqual(fb.f15_states(base, cand, added={}).names(), ["new-key"])
+        self.assertEqual(fb.f15_states(cand, base, added={"new-key": "18a1"}).names(), ["new-key"])
+        self.assertEqual(set(fb.F16_ADDED_F15_KEYS), {"coverage-shadow-panes-sun@rt", "coverage-shadow-panes-sun@csm"})
+
     def test_pfm_difference_and_accepted_change(self):
         doc = f15_doc(BASE_ROWS)
         bdir, cdir = self.dir / "b", self.dir / "c"
