@@ -365,7 +365,7 @@ MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const 
     // F16 (ticket 29): KHR_materials_dispersion on an active transmissive volume (the shader reads the word only for TRANSMISSION and
     // VOLUME) is an encoding (no feature bit of its own) with 03's ids; its transport is attached with the transmission's
     // (withTransmissionTransport: raster = three pyramid taps; rt / probes = ignored, declared).
-    if (!desc.base.unlit && desc.volume && desc.volume->dispersion > 0.0f && featureActive(desc, MaterialFeature::Volume) &&
+    if (!desc.base.unlit && desc.volume && packedDispersion(desc.volume->dispersion) > 0.0f && featureActive(desc, MaterialFeature::Volume) &&
         featureActive(desc, MaterialFeature::Transmission)) {
         const bool gltf = hasExtension(info.extensions, "KHR_materials_dispersion");
         r.encodings.push_back(entry("dispersion", table.dispersion, gltf ? "KHR_materials_dispersion" : "material-description-file",

@@ -522,7 +522,7 @@ TEST_CASE("glTF loader: an escaping buffer URI fails the load and names the URI"
     CHECK(scene.getMeshCount() == 1);
 }
 
-TEST_CASE("glTF loader: a required extension whose feature is not rendered refuses the asset, an optional one loads") {
+TEST_CASE("glTF loader: a required extension not understood by this loader (KHR_texture_basisu) refuses the asset, an optional one loads") {
     auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents(
         R"({"extensions":{"KHR_materials_transmission":{"transmissionFactor":0.5}}})"));
     model["extensionsUsed"] = {"KHR_materials_transmission"};
