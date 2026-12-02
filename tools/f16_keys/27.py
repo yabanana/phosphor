@@ -428,4 +428,4 @@ def ras_fog_report(context, name, spec, folder):
         raise RuntimeError(f"ras-fog-report: invalid run: {type(error).__name__}: {error}") from error
 
 
-KINDS ={"ras1-volume": ras1_volume, "ras-double-sided": ras_double_sided, "ras3-absorption": ras3_absorption, "ras-fog-report": ras_fog_report}
+KINDS = {"ras1-volume": ras1_volume, "ras-double-sided": ras_double_sided, "ras3-absorption": ras3_absorption, "ras-fog-report": ras_fog_report}
