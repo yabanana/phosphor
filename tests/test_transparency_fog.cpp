@@ -393,7 +393,7 @@ const char* const FOG_BLOCK =
     "constboolfogOn=(p.flags&TRANSPARENCY_PARAM_FOG)!=0u;"
     "constfloat4fogLT=fogOn?fogLookup(uint2(in.position.xy),min(fog.farDistance,1.0f/in.position.w),fog,fogIntegrated,fogCells)"
     ":float4(0.0f,0.0f,0.0f,1.0f);";
-const char* const FOG_CALL = "materials[in.materialIndex].flags,fogOn,fogLT,in.normal,opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));";
+const char* const FOG_CALL = "materials[in.materialIndex].flags,fogOn,fogLT,rasterTransportDispersion(frame,materials[in.materialIndex]),in.normal,opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));";
 
 struct LitModules {
     std::string lit, vc, rt, csm;
@@ -424,7 +424,7 @@ const char* const ROW_FOG_BODY =
     "transparencyRow(value).transmittance};";
 const char* const ROW_AT_HEAD =
     "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,uint2pixel,uintwidth,"
-    "uintheight,uintlevels,uintmaterialFlags,boolfogOn,float4fog,float3vertexNormal,texture2d<float>opaqueDepth,floatfragmentDepth,"
+    "uintheight,uintlevels,uintmaterialFlags,boolfogOn,float4fog,floatdispersion,float3vertexNormal,texture2d<float>opaqueDepth,floatfragmentDepth,"
     "RasterTransportFallbackfallback,float3worldPos,RasterTransportViewview){";
 const char* const ROW_AT_KEY =
     "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u){if(fogOn)returntransparencyRowFog(value,fog);returntransparencyRow(value);}";

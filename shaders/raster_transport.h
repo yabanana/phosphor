@@ -91,3 +91,50 @@ static __attribute__((unused)) float rasterTransportLiquidThickness(float fragme
     const RasterTransportVec r = rasterTransportDirection(rasterTransportVecOf(v), rasterTransportVecOf(normal), ior);
     return rasterTransportLiquidPath(viewDistance, fragmentDepth, depthOpaque, abs(dot(plane, v)), abs(dot(plane, float3(r.x, r.y, r.z))));
 }
+
+// F16 ticket 29: the KHR_materials_dispersion value of a lit fragment's material -- GPUMaterialExt1::dispersion (ticket 02, offset 68)
+// read straight from record 1 as shadeSurface reads it (frame.materialExtensions + extensionIndex + 1), only for a volume boundary
+// (TRANSMISSION and VOLUME in the feature bits, rasterTransportVolumeBoundary: the record exists); 0 for every other material.
+static __attribute__((unused)) float rasterTransportDispersion(constant FrameConstants& frame, const device GPUMaterial& m) {
+    if (!rasterTransportVolumeBoundary(m.flags) || m.extensionIndex == MATERIAL_EXTENSION_INVALID) return 0.0f;
+    return reinterpret_cast<const device GPUMaterialExt1*>(frame.materialExtensions + m.extensionIndex + 1u)->dispersion;
+}
+
+// F16 ticket 29 (support ids three_pyramid_taps_per_channel_ior, green_channel_decides_path_foreground_and_fade): bgR of a dispersive
+// volume fragment.  The green channel (the material's ior) decides as rasterTransportVolume does: its exit point's texel makes the
+// foreground test (an opaque surface in front gives the fragment's own pixel, rasterTransportThin at the green level of detail,
+// weight 1) and its uv gives the edge weight w (not above 0: `fallback` exactly; NaN-safe).  Otherwise each colour channel samples the
+// pyramid once at its own exit point and level of detail (rasterTransportDispersionIor) and keeps its own channel; a red or blue exit
+// point at or behind the camera plane samples at the green uv.  Channel c travels thickness[c] (r, g, b): the volume's hint for all three,
+// a liquid's scene path for the channel's ior (ticket 28: three paths, three exit points; one depth sample).
+static __attribute__((unused)) float3 rasterTransportDispersive(texture2d<float> pyramid, texture2d<float> opaqueDepth, float3 worldPos,
+                                                               float3 normal, float ior, float dispersion, float3 thickness,
+                                                               float roughness, uint levels, RasterTransportView view, uint2 pixel,
+                                                               uint width, uint height, float fragmentDepth, float3 fallback) {
+    const float3 eyeOffset = view.eye - worldPos;
+    const float3 V = eyeOffset * rsqrt(dot(eyeOffset, eyeOffset));
+    const float lodG = rasterTransportLod(roughness, ior, width, levels);
+    float clipW = 0.0f;
+    const float2 uv = rasterTransportExitUv(worldPos, normal, V, ior, thickness.y, view.viewProjection, clipW);
+    if (rasterTransportOnScreen(uv.x, uv.y, clipW)) {
+        const RasterTransportTexel texel = rasterTransportTexel(uv.x, uv.y, width, height);
+        if (rasterTransportInFront(opaqueDepth.read(uint2(texel.x, texel.y), 0u).x, fragmentDepth))
+            return rasterTransportThin(pyramid, pixel, lodG, width, height);
+    }
+    const float w = rasterTransportEdgeWeight(uv.x, uv.y, clipW);
+    if (!(w > 0.0f)) return fallback;
+    const float iorR = rasterTransportDispersionIor(ior, dispersion, 0u);
+    const float iorB = rasterTransportDispersionIor(ior, dispersion, 2u);
+    float clipR = 0.0f;
+    float clipB = 0.0f;
+    const float2 uvR = rasterTransportExitUv(worldPos, normal, V, iorR, thickness.x, view.viewProjection, clipR);
+    const float2 uvB = rasterTransportExitUv(worldPos, normal, V, iorB, thickness.z, view.viewProjection, clipB);
+    const float2 uvG = clamp(uv, 0.0f, 1.0f);
+    const float red = pyramid.sample(kRasterTransportSampler, clipR > 1e-6f ? clamp(uvR, 0.0f, 1.0f) : uvG,
+                                     level(rasterTransportLod(roughness, iorR, width, levels))).r;
+    const float green = pyramid.sample(kRasterTransportSampler, uvG, level(lodG)).g;
+    const float blue = pyramid.sample(kRasterTransportSampler, clipB > 1e-6f ? clamp(uvB, 0.0f, 1.0f) : uvG,
+                                      level(rasterTransportLod(roughness, iorB, width, levels))).b;
+    const float3 sampled = float3(red, green, blue);
+    return w < 1.0f ? w * sampled + (1.0f - w) * fallback : sampled;
+}
