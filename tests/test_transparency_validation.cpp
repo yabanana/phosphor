@@ -2392,7 +2392,8 @@ TEST_CASE("F16 27 R3: ras-absorption builds the emissive backdrop and six attenu
         CHECK(backdrop.base.baseColor == std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
         for (size_t k = 0; k < kAbsorptionRows.size(); ++k) {
             const AbsorptionRow& row = kAbsorptionRows[k];
-            const std::string name = "ras-abs-" + std::to_string(k);
+            std::string name("ras-abs-");
+            name += std::to_string(k);
             CAPTURE(name);
             const EntityID e = instanceAt(w, row.position);
             REQUIRE(e != INVALID_ENTITY);
