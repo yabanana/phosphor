@@ -63,7 +63,7 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["lit-grid", "oit-planes-4", "oit-quads"],
+      "only": ["lit-grid", "oit-planes-4", "oit-quads", "oit-backdrop"],
       "out": "own",
       "expect": "green"
     },

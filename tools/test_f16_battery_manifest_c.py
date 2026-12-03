@@ -61,8 +61,10 @@ GATES = {  # the 20 weight-2 gates: id -> (class, row)
     "B0-SL-1": ("gate", 21)}
 OIT_KEYS = ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded"]
 MARKER_RUNS = {  # run id -> (marker, only, variant, pair id)
-    "19.c3": ("pre-19", OIT_KEYS + ["oit-planes-4@orders", "lit-grid", "vc-lit-blend"], None, "19.c3-cmp"),
-    "19.c4": ("pre-19", OIT_KEYS + ["oit-quads/order=sorted"], "overflow", "19.c4-cmp"),
+    # Battery triage 2026-12-03 (attempt 3): an OIT-1 / OIT-4 / OIT-5 key composites over its background capture, which the same run
+    # must select (tools/f16_keys/05.py:9-11): oit-backdrop, and oit-occluded/bg=1 for the oit-occluded rig.
+    "19.c3": ("pre-19", OIT_KEYS + ["oit-planes-4@orders", "lit-grid", "vc-lit-blend", "oit-backdrop", "oit-occluded/bg=1"], None, "19.c3-cmp"),
+    "19.c4": ("pre-19", OIT_KEYS + ["oit-quads/order=sorted", "oit-backdrop", "oit-occluded/bg=1"], "overflow", "19.c4-cmp"),
     "27.g3": ("pre-27", ["ras-thin-smooth@model", "ras-thin-rough@model", "ras-blended-pane@model", "lit-grid", "vc-lit-blend-alpha1",
                          "lit-shadow-alpha1@rt", "lit-shadow@csm"], None, "27.g4"),
     "27b.h3": ("pre-27b", ["ras-thin-smooth@model", "ras-thin-rough@model", "ras-blended-pane@model", "ras-absorption", "ras-volume-slab@model",

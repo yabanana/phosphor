@@ -16,7 +16,7 @@
       "only": ["oit-planes-4", "oit-quads", "oit-backdrop", "oit-planes-4/bg=1", "oit-quads/bg=1"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1"],
+      "extra": ["--debug-meshlets", "1", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:773-775 on the pre-09b build (nothing draws the list there): the rigs and the two /bg=1 twins with --debug-meshlets 1 through the runner (the twins are registered keys, tools/f16_keys/13b.py:42-43); the text's --expect red described the pre-09b tree, the registry is the final one"
     },
     {
@@ -48,11 +48,11 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1"],
+      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
       "family": "apple9",
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1"],
+      "extra": ["--debug-meshlets", "1", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --force-family apple9 (the runner's --family apple9): the same pairs, folders carry the suffix @apple9"
     },
     {
@@ -84,10 +84,10 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1"],
+      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--rt", "on"],
+      "extra": ["--debug-meshlets", "1", "--rt", "on", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --rt on: the same pairs with ray tracing on"
     },
     {
@@ -119,10 +119,10 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1"],
+      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--upscaler", "temporal"],
+      "extra": ["--debug-meshlets", "1", "--upscaler", "temporal", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --upscaler temporal: the same pairs with the temporal upscaler"
     },
     {
@@ -154,10 +154,10 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1"],
+      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--lighting-denoise", "metalfx"],
+      "extra": ["--debug-meshlets", "1", "--lighting-denoise", "metalfx", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:776 matrix column --lighting-denoise metalfx: the same pairs with the MetalFX denoiser"
     },
     {
@@ -189,10 +189,10 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1"],
+      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--atmosphere", "on", "--fog", "on", "--clouds", "on"],
+      "extra": ["--debug-meshlets", "1", "--atmosphere", "on", "--fog", "on", "--clouds", "on", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:776-777 matrix column --atmosphere on --fog on --clouds on: the same pairs with the sky systems on"
     },
     {
@@ -224,10 +224,10 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1"],
+      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--debug-async-compute"],
+      "extra": ["--debug-meshlets", "1", "--debug-async-compute", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:777 matrix column --debug-async-compute: the same pairs under the async-compute graph"
     },
     {
@@ -259,10 +259,10 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1"],
+      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--debug-graph-transients"],
+      "extra": ["--debug-meshlets", "1", "--debug-graph-transients", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:777-778 matrix column --debug-graph-transients: the same pairs with transient aliasing checks"
     },
     {
@@ -294,10 +294,10 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["oit-planes-4"],
+      "only": ["oit-planes-4", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--oit-debug", "rows"],
+      "extra": ["--debug-meshlets", "1", "--oit-debug", "rows", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:777-778 control: oit-planes-4 with --debug-meshlets 1 --oit-debug rows differs on every pixel of the active region; run through the runner because no C3a argv exists for it"
     },
     {
@@ -333,9 +333,10 @@
       "required": true,
       "cwd": "root",
       "type": "f16-run",
-      "only": ["oit-planes-4"],
+      "only": ["oit-planes-4", "oit-backdrop"],
       "out": "own",
       "expect": "green",
+      "extra": ["--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09a.md:786-787 product run of oit-planes-4 (no --debug-meshlets) on the pre-09b build: no Transparency pass; the runner's capture of the key is the product run"
     },
     {
