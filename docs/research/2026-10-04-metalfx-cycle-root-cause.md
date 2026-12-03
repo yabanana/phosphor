@@ -235,9 +235,10 @@ Correzioni conseguenti (codice):
 
 ## Limiti
 
-- Il rimedio è attivo solo su MetalFX 40.9. Ogni aggiornamento di macOS
-  richiede di rieseguire riproduttore e controllo lifetime: con una versione
-  nuova il motore torna al rilascio semplice finché non è verificata.
+- Il rimedio è attivo solo sulle versioni verificate di MetalFX (40.9, 41.1).
+  Ogni aggiornamento di macOS richiede di rieseguire riproduttore e controllo
+  lifetime: con una versione nuova il motore torna al rilascio semplice finché
+  non è verificata.
 - Con la cattura GPU attiva lo scaler interno non è raggiungibile: ogni
   ricreazione durante una sessione di cattura perde memoria fino all'uscita.
 - Il secondo `release` richiede che l'oggetto sopravviva con un solo
@@ -247,6 +248,27 @@ Correzioni conseguenti (codice):
   riproduttore ARC è in [`APPLE_FEEDBACK.md`](../../bench/f8_spike/APPLE_FEEDBACK.md).
 - Il confronto con macOS 27.0.1 stabile non è più necessario al gate e non è
   stato eseguito.
+
+## Verifica su MetalFX 41.1 (2026-12-03)
+
+macOS 27.3 (26C5047e, installato il 2026-11-27) porta MetalFX 41.1. La
+batteria finale F16 (tentativo 3) lo ha trovato sulla prima cattura con
+`--upscaler temporal` (`decal-clip-unlit-temporal`): rilascio semplice,
+`METALFX-LIFETIME ... retained 1 unknown 1 ... release off | FAIL`, exit 1.
+Sullo stesso M5 Max:
+
+| Prova | Risultato |
+|---|---|
+| `metalfx_lifetime.mm` (rilascio semplice) | 1 scaler vivo, exit 1 (controllo negativo) |
+| matrice temporal4, rilascio semplice, 8 | 8/8 vivi, 167.133.184 B, `leaks` 3476 |
+| matrice temporal4 `--release-cycle`, 41.1 non in lista | `retained=8 unknown=8`: stessa firma alla creazione |
+| matrice temporal4 `--release-cycle`, 41.1 in lista | 0/8 vivi, `cycle_released=8`, 1.720.320 B |
+| `leaks --atExit` temporal3 / temporal4 `--release-cycle` | 0 leak |
+| `tools/metalfx_lifetime_check.py` (diretto, isolato, morte del padre) | `adopted 16 cycle-released 16 retained 0 unknown 0 ... release on \| PASS` |
+| cattura `decal-clip` unlit temporal (240 frame) | PASS, exit 0; con `PHOSPHOR_METALFX_UNVERIFIED=1` FAIL, exit 1 |
+
+Classe e dimensioni identiche a 40.9: il difetto del framework resta, il
+rimedio vale anche su 41.1, che entra in `VerifiedFrameworkVersions`.
 
 Dati compatti: [risultati](../results/MetalFX-in-process-M5Max-2026-10-04.json).
 Grezzi locali: `build/f84-cycle/`.
