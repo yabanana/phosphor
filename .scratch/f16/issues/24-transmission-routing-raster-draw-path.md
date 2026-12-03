@@ -8,7 +8,7 @@ exclusion predicate of the candidate kernels inside "Meshlet candidates" (A7) th
 presence set that gains "raster-transport instance"; 09b — the Transparency pass and its unlit fragment draw the routed instances; 13a —
 the vertex-stage skip of the three opaque overflow passes (`forward_surface_vs`) whose predicate this ticket extends; 23 —
 `OpaquePyramid::setRequested`, the pyramid this ticket requests   Blocks: 25b, 26, 26b, 43, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected)
+Status: written and merged, NOT verified on the device before the final battery (merges: 1865e01c, 24b1 af234bb5; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 24]]. Planning status before writing: ready (round 3 corrected)
 
 Orchestrator note (2026-11-25, after the merges of 09a 3cbc05bb and 13a a2cc7557; binding for this ticket's brief): the overflow skip of 13a is NOT in `forward_surface_vs` (this ticket's text below): it is in the twin vertex functions `forward_surface_tskip_vs` / `forward_surface_tskip_vs_vc` of the new module `shaders/forward_overflow_skip.{inc,metal}`; `forward_surface_vs` is unchanged. Extending `TRANSPARENT_LIST_BITS` changes 13a's doctest S5 ("bit 2 alone") through `allow_test_change`.
 

@@ -9,7 +9,7 @@ Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band
 gates and `tools/f16_reference.py decal`; 38c — the overflow hook (the flat `instanceSlot` statement) and the DEC-6 backend
 `tools/f16_decal_overflow_check.sh` (DEC-6 on the attached and order rigs is a gate here)
 Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the attachment
+Status: written and merged, NOT verified on the device before the final battery (merges: 98bbf809, 41b eb65c26e; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 41]]. Planning status before writing: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the attachment
 contract (incarnation rule, "Decal rows" pass with readiness, slot test) is one result that DEC-2 / DEC-8 can only verify together.
 Named split point if the day is exceeded: 41a = attachment, "Decal rows", the slot test, the `decal-attached` family with DEC-2, DEC-3,
 DEC-6, DEC-8 and the readiness case; 41b = the `decal-order` family (DEC-9, `-swapped`, DEC-6 on it), the budget rotation and the D2

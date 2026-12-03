@@ -4,7 +4,7 @@ module, readiness list, `particles-budget` and `particle_resim_cli`; 31b — the
 `GPUParticleParams` sun / environment words; 03 — the support ids of the `particles` entry this ticket verifies
 (`lighting_isotropic_no_normal`, `sun_visibility_1_without_rt`, `no_local_light_di`; review m7); 01a — GPU lock, band tool; 01b —
 baselines; 04 — runner keys   Blocks: 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Split of ticket 35 (directive N16): this part is the lighting and PAR-5; fog, soft fade and the particle
+Status: written and merged, NOT verified on the device before the final battery (merges: d2832b13, 35a1 74e51cf9; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 35a]]. Planning status before writing: ready (round 3 corrected). Split of ticket 35 (directive N16): this part is the lighting and PAR-5; fog, soft fade and the particle
 clip are 35b.
 
 Objective: a lit particle shows the sun (one lite shadow ray when RT is active, visibility 1 otherwise) and the DDGI field or the declared

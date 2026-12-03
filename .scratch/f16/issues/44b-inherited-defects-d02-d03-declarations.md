@@ -4,7 +4,7 @@ Blocked by: 44a — the support-table transmission sentence "opaque and alpha-ma
 (`src/renderer/material_support.cpp:147`) becomes false only once 44a lands, and 44a's declared COLOR_0 id is added here; 01a — GPU lock,
 `tools/f16_exact.sh`; 01b — `build/reference-f16-base`, `build/f16-baseline/exact` for the identity proof
 Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Split from the former ticket 44; about two hours. The `static_assert` half of D03 is in ticket 02
+Status: written and merged, NOT verified on the device before the final battery (merges: ce18558e; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 44b]]. Planning status before writing: ready (round 3 corrected). Split from the former ticket 44; about two hours. The `static_assert` half of D03 is in ticket 02
 (the spec freezes it there unconditionally).
 
 Objective: the support table no longer declares `csm_static_cache_keeps_casters_opaque` and its transmission text matches the code after

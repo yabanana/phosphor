@@ -5,7 +5,7 @@ A8) and its consumer mask; 06 — material description version 2 (the version bu
 (bit 5); 03 — the support ids of the liquid; 25 / 25b — the declared terms (steps 8-9) the closed-form reference reuses, the common
 engine arguments and variant suffixes; 04 — bench class and runner; 01a — GPU lock, band tool; 01b — baselines
 (`build/reference-f16-base`, `build/f16-base/phosphor`)   Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Owner item C2 answered "in" (2026-11-19). (The dispersive-liquid branch is shared with 29 without an
+Status: written and merged, NOT verified on the device before the final battery (merges: 6e4fc56a, 28a1 858dbfa2; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 28]]. Planning status before writing: ready (round 3 corrected). Owner item C2 answered "in" (2026-11-19). (The dispersive-liquid branch is shared with 29 without an
 edge: written by whichever of 28 / 29 lands second, see Contracts.)
 
 Objective: a transmission + volume material whose thickness source is the scene depth (a liquid) always uses the raster transport and

@@ -3,7 +3,7 @@ Roadmap: F16.2   Blocked by: 01a — GPU lock; 01b — baselines; 04 — the val
 declared environment reaches the engine and the launcher rule) and `tools/f16_check.py`; 24 — `--transmission` is accepted and routes (the
 keys must run, and fail, before the model exists; the BLEND rig needs 24's routing of blended transmissive materials); 25 — the reference
 tool (steps 1-11, `coverage-ignored`)   Blocks: 26, 26b, 27, 27b, 28, 29, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Split out of ticket 25; reduced in round 2 (glass review m14): the volume rigs moved to 27 and the
+Status: written and merged, NOT verified on the device before the final battery (merges: ab23615a; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 25b]]. Planning status before writing: ready (round 3 corrected). Split out of ticket 25; reduced in round 2 (glass review m14): the volume rigs moved to 27 and the
 foreground / off-screen rigs to 27b, so each rig is created in the same commit as its gate (04's rule) and this ticket stays about one
 agent-day.
 

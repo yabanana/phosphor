@@ -7,7 +7,7 @@ reference and the particle draw; 31a — the readiness list; 02 — `GPUEmitter:
 offset 172); 03 — the option value `--debug-particles-corrupt reseed` (index 5, first user 35b) and the `particles` support id
 `additive_particles_add_no_in_scatter`; 01a — GPU lock, band tool; 01b — baselines; 04 — runner keys and `tools/f16_clip_check.py` (the clip
 tool, its converged-control judge and its registry, to which this ticket adds the group `particles`, directive N4)   Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Split of ticket 35 (directive N16). PAR-6 and PAR-7 are frozen gates of decision 12 (round 1, N27;
+Status: written and merged, NOT verified on the device before the final battery (merges: fefca4f9, 35b1 e9b241ef; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 35b]]. Planning status before writing: ready (round 3 corrected). Split of ticket 35 (directive N16). PAR-6 and PAR-7 are frozen gates of decision 12 (round 1, N27;
 directive R3): gated here, runner keys, thresholds verbatim. Directive S11: this ticket owns decision 04's particle clip (an emitter under a
 moving light) and implements its `reseed` control; about one agent-day: the shader edits are two formulas and one switch, the clip is one
 group of the existing tool (most of the time is GPU time).

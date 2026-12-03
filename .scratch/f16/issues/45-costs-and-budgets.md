@@ -12,7 +12,7 @@ code or shaders, because row 1 is the Sponza D2 band of record of the final tree
 33a, 33b, 34, 35a, 35b, 36, 38a, 38b1, 38b2, 38c, 39, 40, 41, 42, 44a, 44b, 44c; 43 — no archive miss left on real content before the
 archive row is measured.
 Blocks: 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected) — one agent-day plus waits for quiet windows, one result (the decision-13 table measured on the final
+Status: written and merged, NOT verified on the device before the final battery (merges: e8c67e32; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 45]]. Planning status before writing: ready (round 3 corrected) — one agent-day plus waits for quiet windows, one result (the decision-13 table measured on the final
 tree), one owner; nothing measured. Budgets FROZEN by the owner (H1–H3, decision 13): a missed budget makes the
 ticket partial and goes back to the owner; no budget is widened after its measurement.
 

@@ -11,7 +11,7 @@ activation run must miss nothing but this ticket's pipelines, which it adds) and
 D07: the lit overflow fragment passes a zero sun angular radius (`shaders/forward_surface.inc:190`), so the lit HDR comparison of this
 ticket would measure D07, not decals. (No edge to 22: directive R26 moves the activation script to 04.)
 Blocks: 39, 40, 41, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14, review round 3 m11): the
+Status: written and merged, NOT verified on the device before the final battery (merges: f34bd0c9, 38c1 9290a7be; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 38c]]. Planning status before writing: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14, review round 3 m11): the
 four overflow sites, the two serving rules and the receiver lambda are one contract (DEC-6 cannot pass with a subset: an overflow frame
 mixes the colour fragments and the receivers), and the DEC-6 backend is what every later decal ticket calls. Named split point if the
 day is exceeded: 38c-i = shader sites, serving and readiness, receiver lambda, `tools/f16_decal_overflow.py` with its unit test, DEC-6

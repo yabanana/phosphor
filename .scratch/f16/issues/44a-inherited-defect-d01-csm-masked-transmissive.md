@@ -5,7 +5,7 @@ Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools
 scan of `shadow_passes.cpp`) for blended casters: one owner at a time on those lines, and 18's blended rule must exist before the
 masked rule is added next to it (decision 10, comment).
 Blocks: 43, 44b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Split from the former ticket 44 (44a D01, 44b D02 + D03 comments, 44c D07); about one agent-day.
+Status: written and merged, NOT verified on the device before the final battery (merges: 2ad8f60a; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 44a]]. Planning status before writing: ready (round 3 corrected). Split from the former ticket 44 (44a D01, 44b D02 + D03 comments, 44c D07); about one agent-day.
 
 Objective: a transmissive AND alpha-masked caster gives the same sun shadow with `--shadows csm` as with `--shadows rt`: no shadow
 where the texel is cut out, the tint where it is kept (the RT rule since F15 ticket 14). The existing fixture `masked` gains CSM arms;

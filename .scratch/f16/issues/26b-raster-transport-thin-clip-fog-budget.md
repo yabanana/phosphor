@@ -7,7 +7,7 @@ evaluate, GPU lock, converged control, registry of clip groups, N4), `tools/f16_
 False`), the bench class; 25b — the `@fog` suffix (R11 arguments plus fog, directive S12), the `ras-thin-smooth` rig and the budget rig
 `ras-budget-pane` with its `/bg=1` twin; 24 — `tools/f15_check.py --engine-arg` (R14) for the published runs; 01a — GPU lock, band tool;
 01b — baselines (`build/reference-f16-base`)   Blocks: 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Created in round 3 by splitting ticket 26 (directive S14, review m12) and assigning it the raster-glass
+Status: written and merged, NOT verified on the device before the final battery (merges: 38b87319; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 26b]]. Planning status before writing: ready (round 3 corrected). Created in round 3 by splitting ticket 26 (directive S14, review m12) and assigning it the raster-glass
 half of decision 04's orbit clip (directive S11, review M1); no engine code, about one agent-day of which most is GPU time.
 
 Objective: a thin raster-transport glass passes the F13.6 thresholds under a camera orbit in the native lit path (`clip-glass-orbit`, the

@@ -6,7 +6,7 @@ set by 09b on Transparency pipelines) and the frozen signature `TRANSPARENCY_FRA
 transmissive instances are drawn by the Transparency pass, the pyramid is requested, the rigs `route-glass` / `route-mixed` exist;
 25 / 25b — the reference (coverage term included), the thin rigs, the BLEND rig, the red keys and the measured residual of the declared
 terms   Blocks: 26b, 27, 43, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Split (directive S14, review m12): this ticket keeps the `shadeSurface` edit, the math and shader headers,
+Status: written and merged, NOT verified on the device before the final battery (merges: 53531b4d, 26a1 877bc580, 26c 3373bc19; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 26]]. Planning status before writing: ready (round 3 corrected). Split (directive S14, review m12): this ticket keeps the `shadeSurface` edit, the math and shader headers,
 the serving rule, the RAS-1 / RAS-2 gates with their matrix variants, the identity proofs (incl. M1) and the D2 band — about one agent-day
 (one shared-code edit behind bit 3, two small headers, keys that 25b already wrote red); 26b takes the raster-glass orbit clip (directive
 S11), the `@fog` measurement (directive S12), the decision-13 budget run and the published F15 raster runs.

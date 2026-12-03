@@ -6,7 +6,7 @@ bench class, runner, `tools/f16_activation_check.sh` with the toggle event and t
 R26: the edge 27b ← 22 is removed); 02 — the slot `TF_TEX_OPAQUE_DEPTH` (texture 8) this ticket binds and `GPUTransparencyParams::
 regionWidth` / `regionHeight` / `environment` it reads (review m7); 01a — GPU lock, band tool; 01b — baselines (`build/reference-f16-base`,
 `build/f16-base/phosphor`)   Blocks: 28, 29, 43, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Split out of ticket 27.
+Status: written and merged, NOT verified on the device before the final battery (merges: 8c218ba2, 27b1 686e5d27; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 27b]]. Planning status before writing: ready (round 3 corrected). Split out of ticket 27.
 
 Objective: the raster transport of a volume surface uses the unrefracted sample when the refracted texel belongs to an opaque surface in
 front of the fragment (relative margin 1e-3 of the fragment's view depth), and the declared environment with an edge fade inside the

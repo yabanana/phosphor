@@ -16,7 +16,7 @@ Not blocked by: 04 (the corpus runner is `tools/f16_corpus.py`, not the bench cl
 overflows: `meshlets.overflow_frames == 0` is asserted per capture); 29 (no corpus model uses `KHR_materials_dispersion`); 12, 20a,
 20b, 22 (no image of this matrix depends on them). 44c IS a blocker (above; review round 2 m10).
 Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected) — about one agent-day (one corpus run with its columns, comparisons and notes), one owner; nothing run yet. The spec, decision 12 "Regression" and owner item G1 now name the four models.
+Status: written and merged, NOT verified on the device before the final battery (merges: 3dc60941; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 43]]. Planning status before writing: ready (round 3 corrected) — about one agent-day (one corpus run with its columns, comparisons and notes), one owner; nothing run yet. The spec, decision 12 "Regression" and owner item G1 now name the four models.
 
 Objective: the 24-model corpus (commit 8f49239, `tools/khronos_corpus.json:3`) is rendered again and gives three results: with
 `--transparency off` every model is byte-identical to the main baseline; with the defaults only the four models that contain a blended

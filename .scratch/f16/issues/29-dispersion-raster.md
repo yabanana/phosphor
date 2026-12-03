@@ -4,7 +4,7 @@ reuses (green channel); 02 — `GPUMaterialExt1::dispersion` at offset 68 (repla
 `dispersion` support entry and its three ids; 25 / 25b — the reference (per-channel flag, control `single-ior`), the common engine
 arguments, backdrop and variant suffixes; 04 — bench class and runner; 01a — GPU lock, band tool; 01b — baselines
 (`build/reference-f16-base`, `build/f16-base/phosphor`)   Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: ready (round 3 corrected). Owner item C3 answered "in, raster transport only" (2026-11-19). Not on the critical path.
+Status: written and merged, NOT verified on the device before the final battery (merges: aa9b4f76, 29a1 00a25207, 29b 60a88330; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 29]]. Planning status before writing: ready (round 3 corrected). Owner item C3 answered "in, raster transport only" (2026-11-19). Not on the critical path.
 
 Objective: `KHR_materials_dispersion` is parsed, stored and rendered on the raster transport by three pyramid taps with a per-channel
 index of refraction, and RAS-6 of decision 12 holds on `ras-dispersion`; on the RT transport and with probes the parameter is ignored and

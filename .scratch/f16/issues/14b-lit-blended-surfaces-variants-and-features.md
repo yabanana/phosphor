@@ -1,6 +1,6 @@
 # 14b: Lit blended surfaces (part b): COLOR_0 and texture-transform variants, feature and textured measurements
 Roadmap: F16.1   Blocked by: 14a — the fragment `transparency_lit_fs`, its signature `TRANSPARENCY_FRAGMENT_ARGS` and pipelines that this ticket specialises; 09b — the stages `transparency_mesh` / `transparency_vs` whose `_vc` twins this ticket adds (N7); 03 — the support ids `textured_surfaces_use_raster_derivatives` and `transparent_fragments_use_fast_resolve_module` (03's round-2 name); 04 — bench rigs, runner keys and the report-only key class (`"gated": False`); 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, forced-Apple9 baselines)   Blocks: 19, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: ready (round 3 corrected). Second of two files split from ticket 14 (about one agent-day).
+Status: written and merged, NOT verified on the device before the final battery (merges: daa5d68c, 14b1 072b2155; status corrected by 46b, 2026-12-03, from the git log). Final battery: [[BATTERY 14b]]. Planning status before writing: ready (round 3 corrected). Second of two files split from ticket 14 (about one agent-day).
 
 Objective: the Transparency pipelines are specialised exactly like the scene's opaque pipelines — `TEXTURE_TRANSFORM` (26) when a live
 material carries per-slot KHR_texture_transform, `VERTEX_COLOR` (27) with the `_vc` stage twins when the scene has COLOR_0 — so that a
