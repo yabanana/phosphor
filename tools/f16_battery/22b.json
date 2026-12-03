@@ -47,11 +47,12 @@
       "id": "22b.c3",
       "anchor": "the targeted archive update (owner decision of W10-R5, R14)",
       "class": "step",
-      "why": "row 9, 22b.md:613-614: the F13 / F14 subset of the absence pair; tools/f13_f14_check.py locks itself (no {LOCK}); battery triage 2026-12-02 (attempt 2): without -I, as row 9.1's tools/f16_corpus_freeze.sh runs it: isolated mode drops the script's directory from sys.path and the tool imports tools/run_checked.py (ModuleNotFoundError at f13_f14_check.py:21)",
+      "why": "row 9, 22b.md:613-614: the F13 / F14 subset of the absence pair; tools/f13_f14_check.py locks itself (no {LOCK}); battery triage 2026-12-02 (attempt 2): without -I, as row 9.1's tools/f16_corpus_freeze.sh runs it: isolated mode drops the script's directory from sys.path and the tool imports tools/run_checked.py (ModuleNotFoundError at f13_f14_check.py:21) ; battery triage 2026-12-03 (attempt 3): the subset runs without --references (22b.md:613 names none), so the independent-clip case probe-box-t0 stays independent_reference_pending and the checker exits 1 with every gate met; its independent-clip verdict belongs to the full corpus (row 9.1, references from tools/f16_corpus_freeze.sh:59-62; attempt 2: independent-clip 12/12, probe-box-t0 gating_passed).  This step needs the five functional checks green, every other role passed and nothing but that pending reference",
       "row": 9,
       "type": "command",
       "argv": ["python3", "tools/f13_f14_check.py", "--run", "--binary", "{BIN}", "--only", "mirror-ssr", "--only", "probe-box-t0", "--only", "fog-homogeneous-oracle", "--only", "fog-slicing", "--only", "atmo-night", "--out", "{STEP}"],
-      "expect_exit": 0
+      "expect_exit": 1,
+      "expect_regex": ["^gating by reference role: control 1/1, independent-clip 0/1, numerical 3/3$", "^F13/F14 functional checks PASS; selected evidence PENDING/FAIL; remaining controls PENDING; phase acceptance NOT CLAIMED$"]
     },
     {
       "id": "22b.c4",
