@@ -1276,6 +1276,11 @@ class StepFilter(unittest.TestCase):
         with self.assertRaises(fb.UsageError):
             fb.selected_rows(fb.Options(steps=("24.1", "6.1")))
 
+    def test_explicit_rows_stay_whole(self):
+        self.assertEqual(fb.selected_rows(fb.Options(from_row=18, rows=(1,), steps=("6.14a.e9",))), [0, 1, 6, 18, 19, 20, 21, 22, 23, 25, 26])
+        text = Path(fb.__file__).read_text()
+        self.assertIn("item.row in (0, 1) or item.row in whole or item.id in wanted", text)
+
 
 # --- battery triage 2026-12-02: 10.10 builds f6_check's references from the same Debug build and judges every line ---------------------
 class F6Lines(unittest.TestCase):

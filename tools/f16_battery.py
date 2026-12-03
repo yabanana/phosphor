@@ -318,7 +318,7 @@ class Options:
     rows: tuple = ()
     markers: str = "required"
     allow_open_prep: bool = False
-    steps: tuple = ()                  # battery triage 2026-12-03: --step ID (targeted rerun: rows 0-1 plus the named steps and their row pauses)
+    steps: tuple = ()                  # battery triage 2026-12-03: --step ID (targeted rerun: rows 0-1, rows named by --row / --from whole, plus the named steps and their row pauses)
 
 
 @dataclass
@@ -2766,7 +2766,8 @@ class Battery:
             if missing:
                 raise UsageError(f"--step: not in the plan: {', '.join(missing)}")
             keep_rows = {s.row for s in full if s.id in wanted}
-            plan = [item for item in plan if not isinstance(item, Step) or item.row in (0, 1) or item.id in wanted
+            whole = set(self.options.rows) | ({r for r in range(self.options.from_row, 27) if r != 24} if self.options.from_row is not None else set())
+            plan = [item for item in plan if not isinstance(item, Step) or item.row in (0, 1) or item.row in whole or item.id in wanted
                     or (item.id == f"{item.row}.pause" and item.row in keep_rows)]
             markers = set(self.used_markers(plan))   # the 1.8 builds of markers no named step uses are dropped
             plan = [item for item in plan if not (isinstance(item, Step) and item.id.startswith("1.8.") and item.marker not in markers)]
