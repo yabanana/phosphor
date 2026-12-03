@@ -3551,7 +3551,11 @@ def row_14(battery):
 
 @row_builder(15)
 def row_15(battery):
-    return [command_step("15.1", "F15.2 permutation equivalence", ["{U}", "tools/f15_permutations.py", "equivalence", "--out", "{STEP}", "--binary", "{BIN}"],
+    # Battery triage 2026-12-03 (attempt 2): the chess and corpus cases need KHRONOS_CORPUS_DIR (tools/f15_permutations.py:79, :120-122);
+    # the corpus is the root's build/khronos-corpus, the folder 17.pre1 already reads.
+    return [command_step("15.1", "F15.2 permutation equivalence",
+                         ["env", "KHRONOS_CORPUS_DIR={ROOT}/build/khronos-corpus", "{U}", "tools/f15_permutations.py", "equivalence", "--out", "{STEP}",
+                          "--binary", "{BIN}"],
                          expect_regex=r'^\{"cases": 238, "scenes": 168, "failures": \[\], "cls_bitwise_zero_cases": 238, "cls_max_ulp": 0,')]  # f15_permutations.py:316, :334-336
 
 
