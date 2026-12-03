@@ -80,7 +80,7 @@ was not re-run.
 2. `docs/plans/F16.md:43-81`, every implementation and acceptance word: interpenetrating and reversed order, tile memory, partial
    render, overflow quality; flat and thick glass, missing background, grazing angle (in the rigs of 27, writer finding F-m18..21), no
    illegal feedback; full pool, kill / reuse, pause, seed, no hidden overflow, sim + raster cost, "collisioni depth/capsule" (capsule
-   collision is Out of Scope in the spec, `spec.md:545-546`: quoted as a declared exclusion); decal overlaps, edges, alpha and normal
+   collision is Out of Scope in the spec, `spec.md:560`: quoted as a declared exclusion); decal overlaps, edges, alpha and normal
    blend.
 3. The spec: 40 user stories (each mapped to a gate, a test or a declared exclusion), the composition-order contract, every "owner"
    placeholder resolved, "Out of Scope" unchanged.
@@ -98,7 +98,7 @@ was not re-run.
    DEC-9 included; 04 pins the same 39 in its id test); any gate fixed or changed after a measurement is listed with its date and owner
    decision (F15 lesson, audit R34).
 8. Declared approximations: every id of 03's support table is in the table, in the report of a scene that uses the feature, and in
-   the handoff, word for word; and the spec's ELEVEN (`spec.md:517-538`), each matched to its ids: (1) blending array exact to 4
+   the handoff, word for word; and the spec's ELEVEN (`spec.md:534-553`), each matched to its ids: (1) blending array exact to 4
    fragments, merge beyond, overflow counted; (2) reduced light set, one unfiltered shadow ray, lite rays see glass as opaque; (3) no
    aerial perspective, none inside or above the clouds, MetalFX temporal denoised: reactive 1 and raster transport refused; (4)
    raster-transport model; (5) liquids by one scene-depth lookup; (6) particle collision against the visible depth only, no shadows,
