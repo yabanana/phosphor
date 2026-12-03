@@ -935,6 +935,8 @@ class PlanPurityAndSteps(TmpCase):
         self.assertEqual(by_id["18.1"].timeout, 28800)
         self.assertEqual(by_id["18.2"].timeout, 28800)
         self.assertEqual(by_id["2.1"].timeout, 7200)
+        self.assertEqual(by_id["13.2"].timeout, 21600)  # battery triage 2026-12-03: the Mitsuba chess reference
+        self.assertIn("/build/f16-chess-reference-cache", " ".join(by_id["13.2"].argv))
 
     def test_zsh_entry_text(self):
         text = (HERE / "f16_battery.sh").read_text()
