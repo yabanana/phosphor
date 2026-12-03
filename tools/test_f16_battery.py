@@ -1295,8 +1295,8 @@ class F6Lines(unittest.TestCase):
 
     def test_step_takes_its_references_from_the_debug_build(self):
         text = Path(fb.__file__).read_text()
-        self.assertIn("zsh tools/visual_check.sh {DEBUG} $R/base --update", text)
-        self.assertIn("EXTRA_ARGS='--geometry-path mesh --meshlet-cull off' zsh tools/visual_check.sh {DEBUG} $R/mesh --update", text)
+        self.assertIn("bash tools/visual_check.sh {DEBUG} $R/base --update", text)
+        self.assertIn("EXTRA_ARGS='--geometry-path mesh --meshlet-cull off' bash tools/visual_check.sh {DEBUG} $R/mesh --update", text)
         self.assertIn("F6_REFERENCE_BASE=$R/base F6_REFERENCE_MESH=$R/mesh zsh tools/f6_check.sh {DEBUG} {B} --quick", text)
         self.assertNotIn("build/reference-f6base\",", text.split("@row_builder(10)")[1].split("@row_builder(11)")[0])
 

@@ -3507,8 +3507,8 @@ def row_10(battery):
     # f6_check's references are the indexed path and the mesh path with culling off OF THE SAME BUILD (tools/f6_check.sh:8-11): the step
     # takes them from {DEBUG} with visual_check --update (API + shader validation as usual), then every line of f6_check is judged.
     refs = ("set -e; R={STEP}/f6-refs; mkdir -p $R/base $R/mesh; "
-            "EXTRA_ARGS= zsh tools/visual_check.sh {DEBUG} $R/base --update > $R/base.log 2>&1; "
-            "EXTRA_ARGS='--geometry-path mesh --meshlet-cull off' zsh tools/visual_check.sh {DEBUG} $R/mesh --update > $R/mesh.log 2>&1; "
+            "EXTRA_ARGS= bash tools/visual_check.sh {DEBUG} $R/base --update > $R/base.log 2>&1; "
+            "EXTRA_ARGS='--geometry-path mesh --meshlet-cull off' bash tools/visual_check.sh {DEBUG} $R/mesh --update > $R/mesh.log 2>&1; "
             "F6_REFERENCE_BASE=$R/base F6_REFERENCE_MESH=$R/mesh zsh tools/f6_check.sh {DEBUG} {B} --quick")
     plan.append(command_step("10.10", "f6_check --quick", [*_LOCKED, "zsh", "-c", refs], declared_lock="gpu_lock",
                              expect_exit=(0,), expect_regex=r"^f6 check: all pass", post=[("f6-lines", {}, True)]))  # R13, triage 2026-12-02
