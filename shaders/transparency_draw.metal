@@ -177,7 +177,10 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
     const float4 world = model * float4(v.px, v.py, v.pz, 1.0);
 
     TransparencyVertexOut out;
-    out.position      = loadMatrix(frame.viewProjection) * world;
+    // F16 battery triage 2026-12-03 (OVF-1, 18.16.b3: 21 px differed by one half-float step between this path and the meshlet path
+    // on gi-room-alpha1@gi): the clip position is the meshlet twin's expression, (viewProjection * model) * vertex, not
+    // viewProjection * world; both round differently, so the rasteriser's interpolants differed.  worldPos stays model * vertex.
+    out.position      = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);
     out.worldPos      = world.xyz;
     // Inverse-transpose direction, normalized after interpolation in the FS.
     out.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));

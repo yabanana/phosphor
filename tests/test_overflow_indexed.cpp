@@ -794,3 +794,22 @@ TEST_CASE("F16 13b P4 c: --debug-transparency-indexed selects the every-frame IC
     // Canary: the condition without the option.
     CHECK_FALSE(laneS7Ok(damage(lane, LANE_S7_IF, "if(transparency_&&renderer_){")));
 }
+
+// F16 battery triage 2026-12-03 (18.16.b3, OVF-1 at 0 ULP): the indexed twins of the transparent meshlet draws compute the clip position
+// with the meshlet twin's expression, (viewProjection * model) * vertex; viewProjection * world rounds differently and moved the
+// rasteriser's interpolants (21 px, one half-float step, on gi-room-alpha1@gi).
+namespace {
+constexpr const char* kTwinClip  = "loadMatrix(frame.viewProjection)*model*float4(v.px,v.py,v.pz,1.0)";
+constexpr const char* kWorldClip = "loadMatrix(frame.viewProjection)*world";
+bool twinClipOk(const std::string& code) { return countOf(code, kTwinClip) == 2 && countOf(code, kWorldClip) == 0; }
+} // namespace
+
+TEST_CASE("F16 battery triage: the indexed transparency twins take the meshlet twin's clip-position expression") {
+    for (const char* module : {"shaders/transparency_draw.metal", "shaders/transparency_lit_vc.metal"}) {
+        const std::string code = codeOf(module);
+        REQUIRE_FALSE(code.empty());
+        CHECK_MESSAGE(twinClipOk(code), module);
+        // Canary: the pre-triage indexed expression.
+        CHECK_FALSE(twinClipOk(damage(code, std::string("out.position=") + kTwinClip, std::string("out.position=") + kWorldClip)));
+    }
+}

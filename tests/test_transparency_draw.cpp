@@ -306,6 +306,9 @@ bool vsOk(const std::string& module, const std::string& base) {
                                   "const device GPUInstance* instances [[buffer(2)]], const device GPUMaterial* materials [[buffer(3)]],");
     b.body   = replaceExactlyOnce(b.body, "PLN_OUT out;", "TransparencyVertexOut out;");
     b.body   = replaceExactlyOnce(b.body, "out.color = frame.vertexColors[vertexId]; ", "");
+    // F16 battery triage 2026-12-03 (18.16.b3, OVF-1): the clip position is transparency_mesh's product (D6 g'), not viewProjection * world.
+    b.body   = replaceExactlyOnce(b.body, "out.position = loadMatrix(frame.viewProjection) * world;",
+                                  "out.position = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);");
     b.body   = replaceExactlyOnce(
         b.body, "return out;",
         "out.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); "
@@ -546,7 +549,10 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
     const float4 world = model * float4(v.px, v.py, v.pz, 1.0);
 
     TransparencyVertexOut out;
-    out.position      = loadMatrix(frame.viewProjection) * world;
+    // F16 battery triage 2026-12-03 (OVF-1, 18.16.b3: 21 px differed by one half-float step between this path and the meshlet path
+    // on gi-room-alpha1@gi): the clip position is the meshlet twin's expression, (viewProjection * model) * vertex, not
+    // viewProjection * world; both round differently, so the rasteriser's interpolants differed.  worldPos stays model * vertex.
+    out.position      = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);
     out.worldPos      = world.xyz;
     // Inverse-transpose direction, normalized after interpolation in the FS.
     out.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));
