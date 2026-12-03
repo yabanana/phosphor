@@ -757,5 +757,29 @@ class Apple9(Env):
         self.assertIn("baseline comparison is the key kind's", entry["result"]["apple9"]["note"])
 
 
+class BurstArchiveMissTests(unittest.TestCase):
+    """Battery attempt 3: the never-archived burst pipeline's archive-miss line is the one allowed error line of a burst capture."""
+
+    PREFIX = "[INFO] [2026-12-03 21:19:10] /Users/x/phase-f16/src/platform/metal/pipeline_cache.cpp:590: Pipeline archive miss: "
+    BURST = PREFIX + ("Transparency burst (Failed with error: Failed to find fragment function transparency_burst_fs with key:Key:   "
+                      "3A71 Function hash  0000 air-nt   0F13 air-nt plugin  1312 metal framework)")
+    OTHER = PREFIX + "Transparency resolve (Failed with error: Failed to find fragment function transparency_resolve_fs with key:Key: 2DAB)"
+
+    def scrub(self, text, command):
+        from run_checked import scrub_allowed_error_lines
+        return scrub_allowed_error_lines(text, f16_check.capture_allowed_error_lines(command))
+
+    def test_only_the_burst_miss_of_a_burst_capture_is_allowed(self):
+        burst_run = ["phosphor", "--debug-oit-burst"]
+        scrubbed, matches = self.scrub(self.BURST + "\n" + self.OTHER + "\n", burst_run)
+        self.assertEqual([m["line"] for m in matches], [1])
+        self.assertNotIn("Transparency burst", scrubbed)
+        self.assertIn("Transparency resolve", scrubbed)  # control: another pipeline's miss still reaches the error rule
+        _, matches = self.scrub(self.BURST + "\n", ["phosphor"])  # control: not allowed without --debug-oit-burst
+        self.assertEqual(matches, [])
+        _, matches = self.scrub(self.BURST.replace("[INFO]", "[ERROR]") + "\n", burst_run)  # control: an error-level line
+        self.assertEqual(matches, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

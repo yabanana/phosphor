@@ -378,11 +378,23 @@ VALIDATE_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1", "MTL_DEBUG
 VALIDATE_ARGS = ["--no-pipeline-archive"]
 
 
+# F16 ticket 12 (battery attempt 3): --debug-oit-burst requests the debug burst pipeline, never archived by design (brief 12), so its
+# archive lookup always misses and the INFO line quotes Metal's "Failed with error:", which run_checked's log rule reads as an error.
+# That single line is allowed in a capture that requests the burst; any other archive miss still fails the capture.
+BURST_ARCHIVE_MISS = (r"\[INFO\] \[[^\]]+\] \S+/src/platform/metal/pipeline_cache\.cpp:\d+: "
+                      r"Pipeline archive miss: Transparency burst \(Failed with error: .*\)")
+
+
+def capture_allowed_error_lines(command):
+    return (BURST_ARCHIVE_MISS,) if "--debug-oit-burst" in command else ()
+
+
 def capture(command, log, timeout, expected=0, env=None):
     """One renderer process through run_checked (tests replace this); `env` is added to the inherited environment."""
     import os
     from run_checked import run_checked
-    return run_checked(command, log, expected=expected, timeout=timeout, env=dict(os.environ, **env) if env else None)
+    return run_checked(command, log, expected=expected, timeout=timeout, env=dict(os.environ, **env) if env else None,
+                       allowed_error_lines=capture_allowed_error_lines(command))
 
 
 def run_backend(command, log, timeout):
