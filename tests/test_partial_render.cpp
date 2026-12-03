@@ -1401,6 +1401,11 @@ TEST_CASE("F16 12 P5: transparency_vs's reject and the burst module against its 
     CHECK_FALSE(burstModuleOk(damage(burst, "o.extra11 = world * 12.0f;", ""), draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "if (p.corrupt == OIT_BURST_NEVER)", "if (p.corrupt == 0u)"), draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "#include \"surface_geometry.h\"", "#include \"surface_geometry.h\"\n#include \"renderer/transparent_candidates.h\""), draw));
+    // Timebox D2 applied (F16 battery attempt 3): Metal refused the 128 / 128 burst mesh output (36 864 B > 32 768 B), so the
+    // declaration carries the default cook's literals, which B1 pins to MESHLET_MAX_VERTICES / MESHLET_MAX_TRIANGLES.
+    const std::string burstCode = codeOf("shaders/transparency_burst.metal");
+    CHECK(burstCode.find("metal::mesh<TransparencyBurstVertexOut,void,64,124,topology::triangle>") != std::string::npos);
+    CHECK(burstCode.find("metal::mesh<TransparencyBurstVertexOut,void,MESHLET_MESH_GROUP,MESHLET_MESH_GROUP") == std::string::npos);
 }
 
 TEST_CASE("F16 12 P6: the self-check reads the admitted tail with the frame's budget") {

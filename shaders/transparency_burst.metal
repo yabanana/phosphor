@@ -54,8 +54,13 @@ struct TransparencyBurstVertexOut {
     float4 extra11;
 };
 
+// Brief 12 timebox D2 (pre-fixed amendment, F16 battery attempt 3, 2026-12-03): the device refused the 128 / 128 declaration
+// ("Total mesh size (36864) exceeds the maximum mesh size allowed (32768)": 128 x 276 B vertices + 128 x 12 B indices), so
+// the output is capped at MESHLET_MAX_VERTICES / MESHLET_MAX_TRIANGLES of core/types.h (64 / 124, the default cook; the C++
+// constants do not exist in MSL, tests/test_partial_render.cpp pins both values): 64 x 276 + 124 x 12 = 19 152 B.  The
+// burst pipeline therefore serves meshlets of the default cook only (the fixture's commands pass no --meshlet-max-* option).
 using TransparencyBurstMesh =
-    metal::mesh<TransparencyBurstVertexOut, void, MESHLET_MESH_GROUP, MESHLET_MESH_GROUP, topology::triangle>;
+    metal::mesh<TransparencyBurstVertexOut, void, 64, 124, topology::triangle>;
 
 static float4x4 loadMatrix(const device float* m) {
     return float4x4(float4(m[0],  m[1],  m[2],  m[3]),
