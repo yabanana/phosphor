@@ -937,6 +937,7 @@ class PlanPurityAndSteps(TmpCase):
         self.assertEqual(by_id["2.1"].timeout, 7200)
         self.assertEqual(by_id["13.2"].timeout, 21600)  # battery triage 2026-12-03: the Mitsuba chess reference
         self.assertIn("/build/f16-chess-reference-cache", " ".join(by_id["13.2"].argv))
+        self.assertIn("--reference-from", by_id["13.2"].argv)
         self.assertIn("KHRONOS_CORPUS_DIR={ROOT}/build/khronos-corpus", by_id["15.1"].argv)  # battery triage 2026-12-03
 
     def test_zsh_entry_text(self):

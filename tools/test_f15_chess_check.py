@@ -360,5 +360,47 @@ class SssBound(unittest.TestCase):
         self.assertTrue(any(s["group"] == "sssbound" for s in cc.CAPTURES.values()))
 
 
+class ReferenceReuse(unittest.TestCase):
+    """F16 battery triage 2026-12-03: a finished reference is reused only when it was rendered from the same snapshot, script and settings."""
+
+    def setUp(self):
+        import hashlib
+        import json
+        import tempfile
+        import f15_subsurface_reference as sub
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.folder = self.tmp / "run" / "rw-w100"
+        (self.folder / "snapshot").mkdir(parents=True)
+        (self.folder / "snapshot" / "scene.json").write_text('{"camera": 1}')
+        self.source = self.tmp / "source"
+        self.ref = self.source / "rw-w100" / "reference"
+        self.ref.mkdir(parents=True)
+        for name in ("reference.pfm", "masks.npz"):
+            (self.ref / name).write_bytes(b"x")
+        script = hashlib.sha256((cc.REPO / "tools" / "f15_chess_subsurface_reference.py").read_bytes()).hexdigest()
+        self.record = {"snapshot_sha256": sub.scene_digest(self.folder / "snapshot"), "tool_sha256": script,
+                       "classes_per_piece": cc.REFERENCE_CLASSES, "spp_per_grey_render": cc.REFERENCE_SPP}
+        self.json = json
+
+    def write(self, **change):
+        (self.ref / "reference.json").write_text(self.json.dumps({**self.record, **change}))
+
+    def test_defaults_are_f15_recorded_settings(self):
+        self.assertEqual((cc.REFERENCE_CLASSES, cc.REFERENCE_SPP), (6, 512))
+        self.assertEqual(cc.reference_command(pathlib.Path("f"))[-4:], ["--classes", "6", "--spp", "512"])
+
+    def test_same_inputs_are_reused(self):
+        self.write()
+        self.assertIn("reused from", cc.reuse_reference(self.folder, self.source))
+        self.assertTrue((self.folder / "reference" / "reference.json").is_file())
+
+    def test_any_differing_input_renders(self):
+        for change in ({"snapshot_sha256": "0" * 64}, {"tool_sha256": "0" * 64}, {"classes_per_piece": 8}, {"spp_per_grey_render": 2048}):
+            self.write(**change)
+            self.assertIsNone(cc.reuse_reference(self.folder, self.source), change)
+            self.assertFalse((self.folder / "reference").exists(), change)
+        self.assertIsNone(cc.reuse_reference(self.folder, None))
+
+
 if __name__ == "__main__":
     unittest.main()

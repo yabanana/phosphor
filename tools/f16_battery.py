@@ -3528,15 +3528,18 @@ def row_12(battery):
 @row_builder(13)
 def row_13(battery):
     chess = ["{U}", "tools/f15_chess_check.py"]
-    # Battery triage 2026-12-03 (attempt 2): 13.2 timed out at 7200 s inside the Mitsuba subsurface reference (2 views x 8 classes x 3 grey
-    # channels at 2048 spp: 25 of 48 renders in 1 h 46 min on 4 threads; F15's caches hold no matching key). The reference renders are
-    # cached by content (tools/f15_chess_subsurface_reference.py:166-190), so the step uses a persistent cache in the main checkout (a
-    # rerun reuses every finished render; a changed scene or medium is a different key) and a 6 h timeout.
-    cache = f"F15_REFERENCE_CACHE={battery.main_checkout()}/build/f16-chess-reference-cache"
+    # Battery triage 2026-12-03 (attempt 2): 13.2 timed out at 7200 s inside the Mitsuba subsurface reference, rendered at the tool's
+    # default 8 classes / 2048 spp that F15's recorded result never used (F15 ticket 20: 6 classes, 512 spp; the default is now that).
+    # The battery's chess snapshots have F15's digests (white 641068ed..., black 5304ceeb...), so 13.2 reuses F15's battery-r5 reference
+    # (copied to <main>/build/f16-chess-reference) through --reference-from, which checks snapshot digest, script sha256 and settings
+    # (tools/f15_chess_check.py reuse_reference); any mismatch renders, with a persistent content-keyed cache and a 6 h timeout.
+    main = battery.main_checkout()
+    cache = f"F15_REFERENCE_CACHE={main}/build/f16-chess-reference-cache"
     return [command_step("13.1", "chess rigs GREEN", [*chess, "--run", "--expect", "green", "--group", "backlight", "--group", "sidelight", "--group", "shadow",
                                                       "--binary", "{BIN}", "--out", "{STEP}"]),
             command_step("13.2", "chess king / queen bound RED as declared",
-                         ["env", cache, *chess, "--run", "--expect", "red", "--group", "sssbound", "--binary", "{BIN}", "--out", "{STEP}"],
+                         ["env", cache, *chess, "--run", "--expect", "red", "--group", "sssbound", "--binary", "{BIN}", "--out", "{STEP}",
+                          "--reference-from", f"{main}/build/f16-chess-reference"],
                          timeout=21600, expect_regex=r"^RED \(exit 0\); details in "),  # tools/f15_chess_check.py:600-608, :722 (R14)
             command_step("13.3", "chess O7", [*chess, "--o7", "--binary", "{BIN}", "--out", "{STEP}"]),
             command_step("13.4", "chess validation", [*_LOCKED, "{U}", "tools/f15_chess_validate.py", "run", "{STEP}", "{BIN}"])]

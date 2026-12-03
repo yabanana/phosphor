@@ -506,7 +506,13 @@ def evaluate_group_shadow(np, out):
 SSS_VIEWS = (("white", "rw"), ("black", "rb"))
 
 
-def reference_command(folder, classes=8, spp=2048):
+# F16 battery triage 2026-12-03: the defaults are the settings of F15's recorded result (ticket 20, `.scratch/f15/issues/20-chess-fixture.md`
+# "Reference": 6 classes per piece and 512 spp per grey render, reference.json of build/final2/chess-sss-ms-on); the tool's own default
+# 8 / 2048 was never the evidence and costs about 5x (attempt 2's 13.2 was killed at 7200 s with 25 of 96 renders done).
+REFERENCE_CLASSES, REFERENCE_SPP = 6, 512
+
+
+def reference_command(folder, classes=REFERENCE_CLASSES, spp=REFERENCE_SPP):
     return ["uv", "run", "--offline", "--no-project", "--python", "3.13", "--with", "mitsuba==3.9.1", "--with", "numpy", "python", "-I",
             str(REPO / "tools" / "f15_chess_subsurface_reference.py"), "render", str(folder / "snapshot"), "--out", str(folder / "reference"),
             "--classes", str(classes), "--spp", str(spp)]
@@ -532,7 +538,36 @@ def require_base_control(folder, label):
                                f"or the walk (fallback reason: {section.get('fallback_reason') or 'none reported'})")
 
 
-def evaluate_group_sssbound(np, out):
+REFERENCE_FILES = ("reference.json", "reference.pfm", "masks.npz")
+
+
+def reuse_reference(folder, source):
+    """F16 battery triage 2026-12-03: copy a finished Mitsuba reference into `folder`/reference when it was rendered from the SAME inputs: its
+    reference.json names the snapshot digest of `folder`/snapshot (tools/f15_subsurface_reference.py scene_digest), the sha256 of this
+    tool's reference script and the settings REFERENCE_CLASSES / REFERENCE_SPP.  The script is deterministic in those inputs (fixed seeds,
+    content-keyed cache), so the copy is the render it would produce.  Returns a line for the log, or None (render it)."""
+    import hashlib
+    import shutil
+    import f15_subsurface_reference as sub
+    if source is None:
+        return None
+    src = pathlib.Path(source) / folder.name / "reference"
+    if not all((src / name).is_file() for name in REFERENCE_FILES):
+        return None
+    record = json.loads((src / "reference.json").read_text())
+    script = hashlib.sha256((REPO / "tools" / "f15_chess_subsurface_reference.py").read_bytes()).hexdigest()
+    digest = sub.scene_digest(folder / "snapshot")
+    wanted = {"snapshot_sha256": digest, "tool_sha256": script, "classes_per_piece": REFERENCE_CLASSES, "spp_per_grey_render": REFERENCE_SPP}
+    if any(record.get(k) != v for k, v in wanted.items()):
+        print(f"REFERENCE not reused from {src}: " + ", ".join(f"{k} {record.get(k)!r} != {v!r}" for k, v in wanted.items() if record.get(k) != v))
+        return None
+    (folder / "reference").mkdir(parents=True, exist_ok=True)
+    for name in REFERENCE_FILES:
+        shutil.copy2(src / name, folder / "reference" / name)
+    return f"REFERENCE {folder.name} reused from {src} (snapshot {digest[:16]}, tool {script[:16]}, {REFERENCE_CLASSES} classes, {REFERENCE_SPP} spp)"
+
+
+def evaluate_group_sssbound(np, out, reference_from=None):
     """The textured volumetric subsurface bound of the RT tier: per view, the pieces the weight-0 control does NOT pass are gated at the side-lit
     bound (mean 0.10, p95 0.25, 5 % floor; ticket 17 / decision 11) on the pooled estimator (tools/f15_check.py pool_noisy_term with the lights-off
     twin).  A piece that the base model (weight 0) already satisfies does not discriminate subsurface: it is reported, not gated (the fixture
@@ -547,7 +582,11 @@ def evaluate_group_sssbound(np, out):
         folder = out / f"{prefix}-w100"
         reference_dir = folder / "reference"
         if not (reference_dir / "reference.json").is_file():
-            subprocess.run(reference_command(folder), check=True)
+            line = reuse_reference(folder, reference_from)
+            if line:
+                print(line)
+            else:
+                subprocess.run(reference_command(folder), check=True)
         reference = read_pfm(reference_dir / "reference.pfm")
         masks = dict(np.load(reference_dir / "masks.npz"))
         report = json.loads((reference_dir / "reference.json").read_text())
@@ -632,6 +671,8 @@ def build_parser():
     mode.add_argument("--evaluate", action="store_true")
     mode.add_argument("--o7", action="store_true", help="one process per rig with --warmup 64: 0 GPU allocations, 0 archive misses, 0 compiles")
     parser.add_argument("--expect", choices=["red", "green"], default="green")
+    parser.add_argument("--reference-from", type=pathlib.Path, default=None,
+                        help="sssbound: a run folder whose <view>-w100/reference was rendered from the same snapshot, script and settings (reused)")
     parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--timeout", type=float, default=900)
     parser.add_argument("--seed", type=int, default=1)
@@ -709,7 +750,7 @@ def run(argv=None):
     if "shadow" in groups:
         entries.append(evaluate_group_shadow(np, out))
     if "sssbound" in groups:
-        entries.append(evaluate_group_sssbound(np, out))
+        entries.append(evaluate_group_sssbound(np, out, args.reference_from))
     if set(groups) == {"backlight", "sidelight", "shadow"}:
         entries.append({**evaluate_support_group(out), "controls_fail": True})
     pipelines = evaluate_pipelines(out, names)
