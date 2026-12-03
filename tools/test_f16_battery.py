@@ -1267,6 +1267,16 @@ class Row24Tests(TmpCase):
         self.assertTrue(any(line.startswith("24.") and "f16_costs.py summarize" in line for line in lines))
 
 
+# --- battery triage 2026-12-03: --step (targeted rerun: rows 0-1, the named steps, their row pauses, only the markers they use) ----------
+class StepFilter(unittest.TestCase):
+    def test_selected_rows_follow_the_steps(self):
+        self.assertEqual(fb.selected_rows(fb.Options(rows=(1,), steps=("6.14a.e9", "13.2"))), [0, 1, 6, 13])
+        with self.assertRaises(fb.UsageError):
+            fb.selected_rows(fb.Options(steps=("bad",)))
+        with self.assertRaises(fb.UsageError):
+            fb.selected_rows(fb.Options(steps=("24.1", "6.1")))
+
+
 # --- battery triage 2026-12-02: 10.10 builds f6_check's references from the same Debug build and judges every line ---------------------
 class F6Lines(unittest.TestCase):
     TEXT = "ok: ctest\nok: visual_check mesh --meshlet-cull two-phase\nok: forced overflow bench 7: full frame via the indexed fallback\nf6 check: all pass\n"

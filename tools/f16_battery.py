@@ -318,6 +318,7 @@ class Options:
     rows: tuple = ()
     markers: str = "required"
     allow_open_prep: bool = False
+    steps: tuple = ()                  # battery triage 2026-12-03: --step ID (targeted rerun: rows 0-1 plus the named steps and their row pauses)
 
 
 @dataclass
@@ -342,6 +343,12 @@ def selected_rows(options):
     if options.from_row is not None and not 0 <= options.from_row <= 26:
         raise UsageError(f"--from {options.from_row}: rows are 0-26")
     if 24 in rows and (len(rows) > 1 or options.from_row is not None):
+        raise UsageError("row 24 (a timing window) never shares an invocation with another row or --from: run it as --row 24 alone")
+    for step in options.steps:
+        if not re.fullmatch(r"\d+\.\S+", step):
+            raise UsageError(f"--step {step}: expected ROW.ID")
+        rows.add(int(step.split(".")[0]))
+    if 24 in rows and options.steps and (len(rows) > 1 or options.from_row is not None):
         raise UsageError("row 24 (a timing window) never shares an invocation with another row or --from: run it as --row 24 alone")
     if not rows and options.from_row is None:
         rows = {r for r in range(27) if r != 24}
@@ -2751,12 +2758,26 @@ class Battery:
                 plan.append(pause_step(f"{row}.pause"))
         if not skip_done:
             plan.append(skip_line)
+        if self.options.steps:   # battery triage 2026-12-03: a targeted rerun keeps rows 0-1 (preflight, build) and the named steps
+            full = [item for item in plan if isinstance(item, Step)]
+            self.check_plan_partitions(rows, full)
+            wanted = set(self.options.steps)
+            missing = sorted(wanted - {s.id for s in full})
+            if missing:
+                raise UsageError(f"--step: not in the plan: {', '.join(missing)}")
+            keep_rows = {s.row for s in full if s.id in wanted}
+            plan = [item for item in plan if not isinstance(item, Step) or item.row in (0, 1) or item.id in wanted
+                    or (item.id == f"{item.row}.pause" and item.row in keep_rows)]
+            markers = set(self.used_markers(plan))   # the 1.8 builds of markers no named step uses are dropped
+            plan = [item for item in plan if not (isinstance(item, Step) and item.id.startswith("1.8.") and item.marker not in markers)]
+            self.building = [name for name in self.building if name in markers]
         used = self.used_markers(plan)
         if used:   # B4 0.5: planned ONLY when a planned step uses a marker, between 0.4 and 0.6
             at = next(i for i, item in enumerate(plan) if isinstance(item, Step) and item.id == "0.4")
             plan.insert(at + 1, builtin_step("0.5", "marker sources", "markers", fatal=True, args={"names": used}))
         steps = [item for item in plan if isinstance(item, Step)]
-        self.check_plan_partitions(rows, steps)
+        if not self.options.steps:   # a targeted rerun checked the partitions on the whole plan above
+            self.check_plan_partitions(rows, steps)
         for step in steps:
             self.finalize(step)
         self.planned = steps
@@ -4064,6 +4085,7 @@ def _parser():
         p.add_argument("--manifest")
         p.add_argument("--from", dest="from_row", type=int)
         p.add_argument("--row", dest="rows", type=int, action="append", default=[])
+        p.add_argument("--step", dest="steps", action="append", default=[])           # battery triage 2026-12-03: targeted rerun
         p.add_argument("--markers", choices=["required", "all"], default="required")  # which markers row 1.8 builds (brief 46a2 B4)
         p.add_argument("--allow-open-prep", action="store_true")                       # an unmet prep check is not fatal (brief 46a2 B4 0.3)
     p = sub.add_parser("self-test")
@@ -4115,7 +4137,7 @@ def _dispatch(args, runner, query, read_brief, clock, argv_text):
         lines, ok = battery_self_test(args.out, args.inputs, args.image_diff, repo=repo, query=query)
         print("\n".join(lines))
         return EXIT_OK if ok else EXIT_FAILED
-    options = Options(args.from_row, tuple(args.rows), args.markers, args.allow_open_prep)
+    options = Options(args.from_row, tuple(args.rows), args.markers, args.allow_open_prep, tuple(args.steps))
     selected_rows(options)
     out = pathlib.Path(os.path.abspath(args.out))
     manifest_dir = args.manifest or manifest_folder(args.command, repo, out)   # B4 (R9): `run` before row 1 reads the phase copy of the manifest
