@@ -90,6 +90,9 @@ here = pathlib.Path(__file__).resolve().parent
 argv = sys.argv[1:]
 with (here / "argv.jsonl").open("a") as record:
     record.write(json.dumps(argv) + "\\n")
+import os
+with (here / "env.jsonl").open("a") as record:
+    record.write(json.dumps([argv, os.environ.get("PHOSPHOR_TRACE_FALLBACK_USE")]) + "\\n")
 case = json.loads((here / "case.json").read_text())
 
 
@@ -165,6 +168,7 @@ class Env(unittest.TestCase):
         (self.build / "case.json").write_text(json.dumps(case))
         shutil.rmtree(self.out, ignore_errors=True)
         (self.build / "argv.jsonl").unlink(missing_ok=True)
+        (self.build / "env.jsonl").unlink(missing_ok=True)
         argv = [str(self.binary), str(self.out), rig] + (["--control", control] if control else [])
         return self.run_main(argv, env)
 
@@ -280,6 +284,29 @@ class Deferral(Env):
     def test_a_fallback_draw_fails(self):
         code, summary = self.run_rig("deferral", deferral_case(seq_report=report_of(fallback=2)))
         self.assert_verdict(code, summary, 1, "fallbackDraws 2")
+
+    def test_the_f15_load_transients_named_by_the_trace_are_allowed(self):
+        # decision D8: F15's material-union and glass temporal-shadow fallbacks (image-identical) may be drawn, when the trace names every use
+        lines = [f"[INFO] [t] /r/src/pipeline/pipeline_registry.cpp:138: Pipeline fallback use {n}: feature pipelines (material union)" for n in (1, 2)]
+        lines.append("[INFO] [t] /r/src/pipeline/pipeline_registry.cpp:138: Pipeline fallback use 3: transmission pipelines (full payload, slot 1)")
+        code, summary = self.run_rig("deferral", deferral_case(seq_report=report_of(fallback=3), seq_log=lines))
+        self.assert_verdict(code, summary, 0)
+        self.assertEqual(summary["published"]["fallback_sites"], {"feature pipelines (material union)": 2,
+                                                                  "transmission pipelines (full payload, slot 1)": 1})
+        traced = [json.loads(line) for line in (self.build / "env.jsonl").read_text().splitlines()]
+        self.assertEqual([value for argv, value in traced if str(self.out / "seq") in argv], ["1"])   # only the sequence is traced
+        self.assertEqual({value for argv, value in traced if str(self.out / "seq") not in argv}, {None})
+
+    def test_a_traced_fallback_outside_the_material_union_fails_naming_its_site(self):
+        # the RT sun's slot 0 serves the F16 blended casters: not one of F15's load transients
+        lines = ["Pipeline fallback use 1: feature pipelines (material union)", "Pipeline fallback use 2: transmission pipelines (full payload, slot 0)"]
+        code, summary = self.run_rig("deferral", deferral_case(seq_report=report_of(fallback=2), seq_log=lines))
+        self.assert_verdict(code, summary, 1, "transmission pipelines (full payload, slot 0)")
+
+    def test_a_trace_that_names_fewer_uses_than_the_report_fails(self):
+        lines = ["Pipeline fallback use 1: feature pipelines (material union)"]
+        code, summary = self.run_rig("deferral", deferral_case(seq_report=report_of(fallback=2), seq_log=lines))
+        self.assert_verdict(code, summary, 1, "names 1 use(s)")
 
     def test_two_identical_references_are_an_invalid_run(self):
         code, summary = self.run_rig("deferral", deferral_case(refs={"blend": "opaque"}))

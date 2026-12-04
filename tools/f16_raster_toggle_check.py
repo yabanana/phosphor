@@ -14,7 +14,7 @@ this file imports and reuses (no copy of their code).  Rigs (the app arguments a
               capture sequence equals, 0 px, the F15-glass state (`/state=opaque`), the raster state (`/state=blend`) or the frame with the
               slab deferred (`/state=absent`: the Transparency pass is present, only the surface draw is skipped, the composite leaves every
               uncovered pixel untouched), `opaque_depth_deferred_frames_total` and `deferred_draws` above 0, no validation message, no fallback
-              draw; and the `declared` run (brief 27b R14: a declared routed volume never defers) with both counters 0.
+              draw outside F15's load transients (decision D8: named by PHOSPHOR_TRACE_FALLBACK_USE, F15_TRANSIENT_SITES below); and the `declared` run (brief 27b R14: a declared routed volume never defers) with both counters 0.
               Control pipeline-sync adds `--pipeline-sync` to the sequence only: nothing defers, the gate must fail.
 
 Exit status: 0 gate met, 1 gate failed, 2 usage, 3 invalid run (a crash, a signal, a timeout, an exhausted budget, a missing or wrong EXIT line,
@@ -56,6 +56,16 @@ ACTIVATION_FRAMES = "600"
 SEQUENCE_FRAMES = 120
 REFERENCE_FRAMES = 8
 REFERENCE_FRAME = 7
+# Battery attempt 4 (2026-12-04, delegated owner decision D8): the sequence's fallback draws are named by the engine's opt-in trace
+# (PHOSPHOR_TRACE_FALLBACK_USE=1, src/pipeline/pipeline_registry.cpp: one "Pipeline fallback use N: SITE" line per use).  Directive R20 is
+# about the F16 optional passes; the fallbacks this sequence may draw are F15's load transients of src/platform/metal/feature_pipelines.h:
+# the material-union serve (F15.1, the scene's base pipeline while the union-specialised one compiles) and the temporal shadow kernel of a
+# glass scene (TransmissionPipelines slot 1, F15 ticket 24).  On the device all 18 fell in the startup frames, before the first toggle
+# (frame 19), and the 0 px classification of every frame proves them image-identical.  Every other site fails (the RT sun's slot 0 too: the
+# F16 blended casters), and the trace must name exactly the measured count (--warmup 0).
+FALLBACK_TRACE = {"PHOSPHOR_TRACE_FALLBACK_USE": "1"}
+FALLBACK_USE = re.compile(r"Pipeline fallback use \d+: (.+)$", re.M)
+F15_TRANSIENT_SITES = ("feature pipelines (material union)", "transmission pipelines (full payload, slot 1)")
 
 
 def app(scenario=SCENARIO):
@@ -155,7 +165,7 @@ def judge_deferral(ctx, rig, control):
     if control == "pipeline-sync":
         argv.append("--pipeline-sync")  # the control: with the compiles on the render thread nothing is deferred
     argv += ["--capture-sequence", str(sequence), "--report", str(report_path)]
-    ag.run_engine(ctx, "seq", argv, sequence, debug_layer=True)
+    _, sequence_log = ag.run_engine(ctx, "seq", argv, sequence, debug_layer=True, extra_env=FALLBACK_TRACE)
     ag.require_frames("seq", sequence, SEQUENCE_FRAMES)
     digests = {state: run_reference(ctx, state) for state in ag.STATES}
     if len(set(digests.values())) != len(ag.STATES):
@@ -174,8 +184,13 @@ def judge_deferral(ctx, rig, control):
     published.update({"opaque_depth_deferred_frames_total": deferred_total, "deferred_draws": deferred_draws, "fallback_draws": fallback})
     if deferred_total == 0 or deferred_draws == 0:
         reasons.append(f"the deferral was not exercised: opaque_depth_deferred_frames_total {deferred_total}, deferred_draws {deferred_draws}")
-    if fallback != 0:
-        reasons.append(f"pipelines.measured.fallbackDraws {fallback}")
+    sites = [site.strip() for site in FALLBACK_USE.findall(sequence_log)]
+    published["fallback_sites"] = {site: sites.count(site) for site in sorted(set(sites))}
+    other = sorted({site for site in sites if site not in F15_TRANSIENT_SITES})
+    if len(sites) != fallback:
+        reasons.append(f"pipelines.measured.fallbackDraws {fallback}, but the fallback trace names {len(sites)} use(s)")
+    if other:
+        reasons.append(f"pipelines.measured.fallbackDraws {fallback}: fallback use outside F15's load transients ({', '.join(other)})")
     # The declared run (brief 27b R14, review decision 2): a declared routed volume never defers, so the load prewarm must hold.
     declared = ctx.out / "declared"
     declared.mkdir(parents=True, exist_ok=True)
