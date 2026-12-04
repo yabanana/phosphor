@@ -197,13 +197,11 @@
       "anchor": "(4) Validation: `--validate` on `oit-quads`",
       "class": "step",
       "row": 22,
-      "type": "f16-run",
-      "only": ["oit-quads", "oit-planes-8", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "validate": true,
-      "extra": ["--oit-debug", "overflow"],
-      "why": ".scratch/f16/briefs/10.md:818-819 --validate on oit-quads and oit-planes-8 with --oit-debug overflow: 0 messages, fallbackDraws 0, GPU allocations 0"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}", "--validate", "--extra=--oit-debug", "--extra=overflow", "--only", "oit-quads", "--only", "oit-planes-8", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": ["^RED \\(exit 1\\)$", "^\\| oit-quads \\| OIT-5 \\| active \\| False \\| False \\|$", "^\\| oit-planes-8 \\| None \\| support \\| True \\| True \\|$", "^\\| oit-backdrop \\| None \\| support \\| True \\| True \\|$"],
+      "why": ".scratch/f16/briefs/10.md:818-819 --validate on oit-quads and oit-planes-8 with --oit-debug overflow: 0 messages, fallbackDraws 0, GPU allocations 0. Battery attempt 4 (2026-12-04): --oit-debug overflow captures the overflow mask, not the composite, so oit-quads' image gate OIT-5 fails by construction (the brief asks only 0 messages, fallbackDraws 0 and allocations 0 here; allocations are row 23's).  The step is a command expecting the RED verdict with that single failed row: reaching the evaluation proves valid captures (a validation message or a fallback draw is exit 6)."
     },
     {
       "id": "10.f1",
