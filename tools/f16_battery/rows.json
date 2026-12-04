@@ -52,8 +52,8 @@
       "id": "19.2",
       "extra": ["--no-pipeline-archive"],
       "variant": "overflow",
-      "only": ["oit-planes-4@ovf"],
-      "why": "13b1 (4): --family apple9 with --variant overflow on oit-planes-4@ovf, the indexed pair under forced Apple9 (.scratch/f16/briefs/13b1.md:423)"
+      "only": ["oit-planes-4@ovf", "oit-backdrop"],
+      "why": "13b1 (4): --family apple9 with --variant overflow on oit-planes-4@ovf, the indexed pair under forced Apple9 (.scratch/f16/briefs/13b1.md:423). oit-backdrop: the OIT-1 background of the expanded oit-planes-4 is read from this invocation's own folder (oit-backdrop@overflow@apple9, tools/f16_keys/05.py:9-11), as 18.2 selects it; battery attempt 4 (2026-12-04): without it 19.2 is RED on `missing .../oit-backdrop@overflow@apple9/engine.pfm: select oit-backdrop`"
     }
   ],
   "row22": [
@@ -80,7 +80,8 @@
     },
     "19": {
       "ras-budget-pane/bg=1@absence": "the row-18 exclusion of the same key (engine defect: a flat scene with --lighting-denoise aborts with 'Fatal: invalid probe capture', fix 948abeb1 on fix/f16-a4-probe): an invalid run (exit 6) ends the whole 19.1 capture-rest invocation, so the forced-Apple9 row would hide every later key (battery attempt 4, 2026-12-04: the two row-18 exclusions that belong to capture-rest)",
-      "particles-pool-late@async-compile": "the row-18 exclusion of the same key (tool-rule defect: the late / async-compile rule counts the cumulative PIPELINES fallback draws from start-up instead of judging the captured frames): an invalid run (exit 6) ends the whole 19.1 capture-rest invocation (battery attempt 4, 2026-12-04: the two row-18 exclusions that belong to capture-rest)"
+      "particles-pool-late@async-compile": "the row-18 exclusion of the same key (tool-rule defect: the late / async-compile rule counts the cumulative PIPELINES fallback draws from start-up instead of judging the captured frames): an invalid run (exit 6) ends the whole 19.1 capture-rest invocation (battery attempt 4, 2026-12-04: the two row-18 exclusions that belong to capture-rest)",
+      "ras-dispersion": "folder collision: under --family apple9 the support capture's folder is {CHECK}/ras-dispersion@apple9 (key_dir + variant_suffix, tools/f16_check.py:298-299, :369-370), the folder of the registered RAS-6 key ras-dispersion@apple9 that row 18 captures into the same {CHECK}; f16_check refuses a non-empty key folder as a usage error (tools/f16_check.py:529-532) and 19.1 ended with exit 2 before any capture (battery attempt 4, 2026-12-04, 05:58).  The forced-Apple9 dispersion path is judged by that key (row 18); the only collision of rows 19 and 22"
     },
     "22": {
       "ras-budget-pane/bg=1@absence": "the row-18 exclusion of the same key (engine defect: a flat scene with --lighting-denoise aborts with 'Fatal: invalid probe capture', fix 948abeb1 on fix/f16-a4-probe): an invalid run (exit 6) ends the whole 22.1 capture-rest invocation, so the validation row would hide every later key (battery attempt 4, 2026-12-04: the two row-18 exclusions that belong to capture-rest)",
