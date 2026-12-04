@@ -1235,6 +1235,17 @@ class Rows6And23(TmpCase):
             self.assertEqual(argv[argv.index("--warmup") + 1], "64")
             self.assertEqual(argv[0], "/b/phosphor")
             self.assertIn(str(self.dir / "step" / key / "report.json"), argv)
+            # battery attempt 4: no one-shot output (an export in the measured frames allocated 1-3 GPU resources), the rest kept
+            for option in fb.O7_OUTPUT_OPTIONS:
+                self.assertNotIn(option, argv)
+            self.assertFalse(any(token.endswith(("engine.pfm", "snapshot")) for token in argv))
+            self.assertEqual(argv[argv.index("--material-scenario") + 1], reg.keys[key]["scene"])
+            self.assertIn("--pipeline-sync", argv)
+
+    def test_without_options_drops_each_option_with_its_values_only(self):
+        argv = ["/b", "--frames", "8", "--export-fog", "/o/fog", "--no-ui", "--volume-oracle", "/o/v", "--report", "/o/r.json"]
+        self.assertEqual(fb.without_options(argv, ("--export-fog", "--volume-oracle")), ["/b", "--frames", "8", "--no-ui", "--report", "/o/r.json"])
+        self.assertEqual(fb.without_options(argv, ()), argv)
 
     def test_row_23_2_plan_line(self):
         lines = self.plan_lines()
