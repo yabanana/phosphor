@@ -3620,9 +3620,17 @@ def row_17(battery):
 
 @row_builder(20)
 def row_20(battery):
-    return [command_step("20.1", "f15 clip control group", ["{U}", "tools/f15_clip_check.py", "--run", "--group", "control", "--binary", "{BIN}", "--out", "{STEP}"]),
-            command_step("20.2", "f15 clip transmission group", ["{U}", "tools/f15_clip_check.py", "--run", "--group", "transmission", "--binary", "{BIN}", "--out",
-                                                                  "{STEP of 20.1}"])]
+    # Battery attempt 4 (2026-12-04): the control group ran first and, after its seeds, stopped in write_control, which takes the PFM
+    # header of the clips from transmission-rt8 (tools/f15_clip_check.py:293), a transmission capture.  F15's order (ticket 13): the
+    # transmission captures (judged "no converged control", exit 5), the control seeds into the same out, then the transmission
+    # evaluation against the converged control (no GPU process).
+    clip = ["{U}", "tools/f15_clip_check.py"]
+    return [command_step("20.1", "f15 clip transmission captures", [*clip, "--run", "--group", "transmission", "--binary", "{BIN}", "--out", "{STEP}"],
+                         expect_exit=(5,), expect_regex=r"^CONTROL NOT CONVERGED: NOT JUDGED \(exit 5\)$"),  # tools/f15_clip_check.py:641-646, :802-819
+            command_step("20.2", "f15 clip control group", [*clip, "--run", "--group", "control", "--binary", "{BIN}", "--out", "{STEP of 20.1}"],
+                         expect_regex=r"^control converged$"),
+            command_step("20.3", "f15 clip transmission judged", [*clip, "--evaluate", "--group", "transmission", "--binary", "{BIN}", "--out", "{STEP of 20.1}"],
+                         expect_regex=r"^ALL EXPECTATIONS MET \(exit 0\)$")]
 
 
 @row_builder(21)
