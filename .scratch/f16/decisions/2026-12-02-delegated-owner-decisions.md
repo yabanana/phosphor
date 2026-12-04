@@ -97,3 +97,18 @@ evaluator excluded only exact ties (2^-22).  Decision: OIT-2 is judged outside t
 0 ULP); the band pixels that differ are reported per order (`differing_in_band`), not judged.  On the a5 captures: 0 ULP outside the band
 for all six orders, `differing_in_band` 1/1/1/0/1/0, control `dup` still fails the gate outside the band (5414912 ULP, 821484 px).
 Implementation: tools/f16_keys/05.py `oit_orders`; tests tools/test_f16_keys_05_orders.py (with a control one pixel outside the band).
+
+## D8 (2026-12-04): ras-volume-toggle@deferral judges named fallback sites
+
+- Finding: measured fallbackDraws 18 with every frame 0 px equal to a reference; PHOSPHOR_TRACE_FALLBACK_USE (4c50bdfa) names all 18 in the
+  startup frames before the first toggle: 17 F15.1 material-union serves, 1 F15 ticket 24 glass temporal-shadow serve (slot 1).
+- Decision: R20 concerns the F16 optional passes; the rig requires the trace to name exactly the measured count and admits only those two
+  F15 load transients (RT sun slot 0, the F16 blended casters, fails).  Commit a056b19a; negative control: the old rig fails the 3 new tests.
+
+## D9 (2026-12-04): particles-lit-sun-late publishes its held-frame count
+
+- Finding: under --pipeline-sync (brief 35a R15) the run-time lit kernels are final at their request: deferred_frames_total 0 on attempt 4
+  and on the fix build; 'at least 1' could not hold.
+- Decision: published, not gated; the first lit frame's records stay gated (lit_acceptance); the readiness term is pinned by doctest.
+  Coverage gap for the handoff: no device key exercises the asynchronous lit hold.  Commit d15ae96e.
+
