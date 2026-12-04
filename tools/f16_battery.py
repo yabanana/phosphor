@@ -3037,7 +3037,10 @@ def row_1(battery):
                                  cwd="{PHASE}", fatal=True))
     plan += [command_step("1.2", "user presets", ["python3", "-I", "{ROOT}/tools/f16_user_presets.py", "--worktree", "{ROOT}"], fatal=True),
              command_step("1.3", "configure f16-reference", ["cmake", "--preset", "f16-reference"], fatal=True),
-             command_step("1.4", "build the root", ["{HEAVY:build}", "cmake", "--build", "{ROOT}/build/f16-reference", "-j", "8"], fatal=True,
+             # battery attempt 4 (2026-12-04): gate B0-SL-1 (row 21) runs --debug-shader-log, whose metallib target is not part of ALL
+             # (cmake/App.cmake:207-235): the root builds it with ALL
+             command_step("1.4", "build the root", ["{HEAVY:build}", "cmake", "--build", "{ROOT}/build/f16-reference", "-j", "8",
+                                                    "--target", "all", "phosphor_shader_log_shaders"], fatal=True,
                           disk_gib=DISK_BUILD_GIB),
              builtin_step("1.5", "input links", "links", fatal=True),
              builtin_step("1.6", "binary hashes", "hashes", fatal=True),
