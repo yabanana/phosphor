@@ -109,72 +109,38 @@
     {
       "id": "09a.a10",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "marker",
-      "row": 18,
-      "marker": "pre-09b",
-      "required": true,
-      "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--upscaler", "temporal", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --upscaler temporal: the same pairs with the temporal upscaler"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --upscaler temporal: the same pairs with the temporal upscaler. not runnable on this device (battery attempt 4, 2026-12-04): the pre-09b tree's metalfx_lifetime knows only MetalFX 40.9, so with the installed framework 41.1 every temporal run ends 'METALFX-LIFETIME ... unknown 1 ... framework 41.1 release off | FAIL' (exit 1); 41.1 support came later (ee95ed08) and a marker is a fixed commit. Recorded as an evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a11",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "step",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "marker:pre-09b:09a.a10", "key": "oit-planes-4", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-09b:09a.a10", "key": "oit-planes-4/bg=1", "files": ["engine.pfm"]},
-      "why": ".scratch/f16/briefs/09a.md:775-776 temporal column: oit-planes-4 equals its /bg=1 twin"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:775-776 temporal column: oit-planes-4 equals its /bg=1 twin. Its capture step 09a.a10 is not runnable on this device (battery attempt 4, 2026-12-04; see 09a.a10); evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a12",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "step",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "marker:pre-09b:09a.a10", "key": "oit-quads", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-09b:09a.a10", "key": "oit-quads/bg=1", "files": ["engine.pfm"]},
-      "why": ".scratch/f16/briefs/09a.md:775-776 temporal column: oit-quads equals its /bg=1 twin"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:775-776 temporal column: oit-quads equals its /bg=1 twin. Its capture step 09a.a10 is not runnable on this device (battery attempt 4, 2026-12-04; see 09a.a10); evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a13",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "marker",
-      "row": 18,
-      "marker": "pre-09b",
-      "required": true,
-      "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--lighting-denoise", "metalfx", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:776 matrix column --lighting-denoise metalfx: the same pairs with the MetalFX denoiser"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:776 matrix column --lighting-denoise metalfx: the same pairs with the MetalFX denoiser. not runnable on this device (battery attempt 4, 2026-12-04): on the pre-09b tree --lighting-denoise metalfx aborts the flat OIT scenes with 'Fatal: invalid probe capture' (the reflection probe box has no extent on the scene's normal axis: the defect fixed on the final tree by 948abeb1; a marker is a fixed commit). Recorded as an evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a14",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "step",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "marker:pre-09b:09a.a13", "key": "oit-planes-4", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-09b:09a.a13", "key": "oit-planes-4/bg=1", "files": ["engine.pfm"]},
-      "why": ".scratch/f16/briefs/09a.md:776 metalfx column: oit-planes-4 equals its /bg=1 twin"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:776 metalfx column: oit-planes-4 equals its /bg=1 twin. Its capture step 09a.a13 is not runnable on this device (battery attempt 4, 2026-12-04; see 09a.a13); evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a15",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "step",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "marker:pre-09b:09a.a13", "key": "oit-quads", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-09b:09a.a13", "key": "oit-quads/bg=1", "files": ["engine.pfm"]},
-      "why": ".scratch/f16/briefs/09a.md:776 metalfx column: oit-quads equals its /bg=1 twin"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:776 metalfx column: oit-quads equals its /bg=1 twin. Its capture step 09a.a13 is not runnable on this device (battery attempt 4, 2026-12-04; see 09a.a13); evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a16",
