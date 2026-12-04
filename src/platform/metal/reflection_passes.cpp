@@ -157,7 +157,9 @@ struct ReflectionPasses::Impl {
         if(options.reflectionCaptureProbe&&!rtCapture){
             if(!staticIDs.empty())bounds=reflectionProbeWorldBounds(store.instances(),geometryBounds,probeWorlds,staticIDs);
         }else bounds=reflectionProbeWorldBounds(store.instances(),geometryBounds,probeWorlds);
-        const glm::vec3 low=bounds?bounds->minimum:glm::vec3(-10),high=bounds?bounds->maximum:glm::vec3(10),center=(low+high)*.5f;
+        // F16 battery: a flat scene has no extent on its normal axis; only such an axis is widened (a valid box is kept bit for bit).
+        const ReflectionProbeBounds box=reflectionProbePlacementBox(bounds?*bounds:ReflectionProbeBounds{glm::vec3(-10),glm::vec3(10)});
+        const glm::vec3 low=box.minimum,high=box.maximum,center=(low+high)*.5f;
         // F13.5: the projection box is the geometry box itself; receivers on
         // its faces keep full weight (the fade is outside, see the shader).
         bool changed=!probePlaced;for(u32 i=0;i<3;++i){const float minimum=low[i],maximum=high[i];

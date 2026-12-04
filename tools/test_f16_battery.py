@@ -879,10 +879,10 @@ IDS = """0.1 0.2 0.4 0.6 0.7
 17.pre1 17.pre2 17.1 17.pause1 17.2 17.pause2 17.3 17.pause
 18.pre0 18.1 18.2 18.R 18.C 18.pause
 19.1 19.pause
-20.1 20.2 20.pause
+20.1 20.2 20.3 20.pause
 21.1 21.2 21.3 21.4
 22.1 22.2
-23.1 23.2 23.3
+23.2 23.1 23.3
 25.pre1 25.1 25.2 25.3
 26.1 26.2""".split()
 
@@ -1235,6 +1235,17 @@ class Rows6And23(TmpCase):
             self.assertEqual(argv[argv.index("--warmup") + 1], "64")
             self.assertEqual(argv[0], "/b/phosphor")
             self.assertIn(str(self.dir / "step" / key / "report.json"), argv)
+            # battery attempt 4: no one-shot output (an export in the measured frames allocated 1-3 GPU resources), the rest kept
+            for option in fb.O7_OUTPUT_OPTIONS:
+                self.assertNotIn(option, argv)
+            self.assertFalse(any(token.endswith(("engine.pfm", "snapshot")) for token in argv))
+            self.assertEqual(argv[argv.index("--material-scenario") + 1], reg.keys[key]["scene"])
+            self.assertIn("--pipeline-sync", argv)
+
+    def test_without_options_drops_each_option_with_its_values_only(self):
+        argv = ["/b", "--frames", "8", "--export-fog", "/o/fog", "--no-ui", "--volume-oracle", "/o/v", "--report", "/o/r.json"]
+        self.assertEqual(fb.without_options(argv, ("--export-fog", "--volume-oracle")), ["/b", "--frames", "8", "--no-ui", "--report", "/o/r.json"])
+        self.assertEqual(fb.without_options(argv, ()), argv)
 
     def test_row_23_2_plan_line(self):
         lines = self.plan_lines()
@@ -1299,6 +1310,41 @@ class F6Lines(unittest.TestCase):
         self.assertIn("EXTRA_ARGS='--geometry-path mesh --meshlet-cull off' bash tools/visual_check.sh {DEBUG} $R/mesh --update", text)
         self.assertIn("F6_REFERENCE_BASE=$R/base F6_REFERENCE_MESH=$R/mesh zsh tools/f6_check.sh {DEBUG} {B} --quick", text)
         self.assertNotIn("build/reference-f6base\",", text.split("@row_builder(10)")[1].split("@row_builder(11)")[0])
+
+
+
+class SponzaLinks(TmpCase):
+    """Battery attempt 4 (2026-12-04): 1.5 and a marker's release-link step link assets/sponza to the main checkout's."""
+
+    def fake(self):
+        import types
+        main, root, phase = self.dir / "main", self.dir / "root", self.dir / "phase"
+        (main / "assets" / "sponza").mkdir(parents=True)
+        (root / "build" / "f16-reference").mkdir(parents=True)
+        for name in fb.INPUT_LINKS:
+            (phase / "build" / name).mkdir(parents=True)
+        ctx = types.SimpleNamespace(root=root, phase=phase, marker_root=lambda: root)
+        battery = types.SimpleNamespace(ctx=ctx, main_checkout=lambda: str(main), ctx_for=lambda step: ctx)
+        return battery, main, root
+
+    def test_the_root_and_a_marker_root_get_the_link_and_a_wrong_one_is_refused(self):
+        battery, main, root = self.fake()
+        ok, text = fb.b_links(battery, None, None, None)
+        self.assertTrue(ok, text)
+        link = root / "assets" / "sponza"
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(os.readlink(link), str(main / "assets" / "sponza"))
+        self.assertTrue(fb.b_links(battery, None, None, None)[0])  # idempotent
+        ok, text = fb.b_marker_links(battery, None, None, None)  # the marker root is the same folder here: the link is accepted as is
+        self.assertTrue(ok, text)
+        # control: a link to another target is a problem, never replaced
+        link.unlink()
+        link.symlink_to(self.dir)
+        ok, text = fb.b_links(battery, None, None, None)
+        self.assertFalse(ok)
+        self.assertIn("expected " + str(main / "assets" / "sponza"), text)
+        self.assertFalse(fb.b_marker_links(battery, None, None, None)[0])
+        self.assertEqual(os.readlink(link), str(self.dir))
 
 
 if __name__ == "__main__":

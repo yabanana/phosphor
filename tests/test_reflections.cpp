@@ -4,6 +4,7 @@
 #include "renderer/transform_reference.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <cstring>
+#include <stdexcept>
 #include <doctest/doctest.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
@@ -218,4 +219,27 @@ TEST_CASE("F13.5 prefiltered probe lookup follows the GGX dominant direction") {
     }
     // At roughness 0.9 (the probe-box failure) the lookup is well above the horizon.
     CHECK(reflectionProbeDominantDirection(n,r,0.9f).y>0.7f);
+}
+
+TEST_CASE("F16 probe placement widens only the flat axes of a scene box") {
+    // F16 battery attempt 4: ticket 23's pyr-checker is 24 x 16 cells at z = -3, so its world box has no z extent.
+    const ReflectionProbeBounds flat{glm::vec3(-4.8f,-2.2f,-3.f),glm::vec3(4.8f,4.2f,-3.f)};
+    const auto place=[](const ReflectionProbeBounds& box){GPUReflectionProbe p{};p.enabled=1;p.blendDistance=1;p.mipCount=6;p.generation=1;
+        for(u32 i=0;i<3;++i){p.boxMin[i]=box.minimum[i];p.boxMax[i]=box.maximum[i];p.capturePosition[i]=(box.minimum[i]+box.maximum[i])*.5f;}return p;};
+    // Negative control: the box as placed before the fix is not a valid probe and its capture matrices throw.
+    const auto before=place(flat);CHECK_FALSE(validReflectionProbe(before));CHECK_THROWS_AS((void)reflectionProbeViewProjection(before,0,.05f,100.f),std::invalid_argument);
+    const auto widened=reflectionProbePlacementBox(flat);
+    CHECK(widened.minimum.z==-3.f-ReflectionProbeMinHalfExtent);CHECK(widened.maximum.z==-3.f+ReflectionProbeMinHalfExtent);
+    for(u32 i=0;i<2;++i){CHECK(widened.minimum[i]==flat.minimum[i]);CHECK(widened.maximum[i]==flat.maximum[i]);}
+    const auto after=place(widened);REQUIRE(validReflectionProbe(after));
+    for(u32 face=0;face<6;++face)CHECK_NOTHROW((void)reflectionProbeViewProjection(after,face,.05f,100.f));
+    // A box that was valid before is returned bit for bit (no image of a scene that ran before can change).
+    const ReflectionProbeBounds solid{glm::vec3(-2.f,-1.f,-3.f),glm::vec3(2.f,1.f,3.000001f)};
+    const auto kept=reflectionProbePlacementBox(solid);CHECK(std::memcmp(&kept,&solid,sizeof solid)==0);
+    // Far from the origin the half extent rounds away: one float step on each side still gives a positive extent.
+    const ReflectionProbeBounds far{glm::vec3(1e9f,0.f,0.f),glm::vec3(1e9f,1.f,1.f)};
+    const auto stepped=reflectionProbePlacementBox(far);CHECK(stepped.maximum.x>stepped.minimum.x);
+    CHECK(stepped.minimum.x==std::nextafter(1e9f,-std::numeric_limits<float>::infinity()));
+    // Every axis flat (a single point): all three widened, the probe is valid.
+    const ReflectionProbeBounds point{glm::vec3(1.f,2.f,3.f),glm::vec3(1.f,2.f,3.f)};CHECK(validReflectionProbe(place(reflectionProbePlacementBox(point))));
 }

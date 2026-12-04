@@ -376,12 +376,12 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
             if (visibilityAlphaVC_[k] == pipe::INVALID_PIPELINE)
                 visibilityAlphaVC_[k] = pipelines_.request(pipe::forward::withVertexColor(visibilityRasterDesc(2, k == 1u)));
             if (pipelines_.isFinal(visibilityAlphaVC_[k])) alphaServed_ = visibilityAlphaVC_[k];
-            else pipelines_.noteFallbackUse();
+            else pipelines_.noteFallbackUse("mesh visibility alpha (vertex colour)");
         } else if (scene_.textureTransformInUse()) {
             if (visibilityAlphaTT_ == pipe::INVALID_PIPELINE)
                 visibilityAlphaTT_ = pipelines_.request(visibilityRasterDesc(2, true));
             if (pipelines_.isFinal(visibilityAlphaTT_)) alphaServed_ = visibilityAlphaTT_;
-            else pipelines_.noteFallbackUse();
+            else pipelines_.noteFallbackUse("mesh visibility alpha (texture transform)");
         }
     } else {
         // Pipelines: the forward variant of the frame (SceneRenderer chose it),
@@ -409,7 +409,7 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         if (!pipeline_)
             pipeline_ = pipelines_.render(generic_);
         if (usingFallback_)
-            pipelines_.noteFallbackUse();
+            pipelines_.noteFallbackUse("meshlet forward");
     }
 
     // Draw tables (both phases): forward bindings + meshlet buffers.

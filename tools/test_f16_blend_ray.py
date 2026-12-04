@@ -100,8 +100,9 @@ RIG_TABLE["ghost-lights"] = (
 RIG_TABLE["ghost-checks"] = ("checks", [A("pane-debug-rt", GHOST_PANE, "ghost-A", ("--debug-rt", "1"), capture=False, contract="debug-rt")], {})
 # brief 18b1 (item 3): the CSM rigs
 CACHE = ("--shadow-cache", "on")
-GHOST_CSM = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere on "
-             "--atmo-freeze-clock --fog on --clouds off")
+# D12 (battery attempt 4): F14 off, so the scene sun reaches the room (the clock sun of F14 lies behind its back wall).
+GHOST_CSM = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere off "
+             "--fog off --clouds off")
 RIG_TABLE["coverage-csm"] = ("shd2", [A("coverage", PANES, "f15csm")], {"caster-opaque": [A("coverage", PANES, "f15csm", CASTER_OPAQUE)]})
 RIG_TABLE["coverage-csm-cache"] = ("shd2", [A("coverage", PANES, "f15csm", CACHE)],
                                    {"caster-opaque": [A("coverage", PANES, "f15csm", CACHE + CASTER_OPAQUE)]})

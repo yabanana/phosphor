@@ -12,12 +12,11 @@
       "marker": "pre-13b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "variant": "overflow",
-      "out": "own",
-      "expect": "green",
-      "why": ".scratch/f16/briefs/13a.md:734-737 on the pre-13b build (13b R12, .scratch/f16/briefs/13b.md:789-798: with 13b the planes are drawn): the unlit rigs under --variant overflow, each capture valid (exit 1, meshlets.overflow_frames == 8); the /bg=1 twins now run through their registered keys (tools/f16_keys/13b.py:42-43) instead of direct runs; the text's --expect red described the pre-13b registry"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--variant", "overflow", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-planes-4/bg=1", "--only", "oit-quads/bg=1", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/13a.md:734-737 on the pre-13b build (13b R12, .scratch/f16/briefs/13b.md:789-798: with 13b the planes are drawn): the unlit rigs under --variant overflow, each capture valid (exit 1, meshlets.overflow_frames == 8); the /bg=1 twins now run through their registered keys (tools/f16_keys/13b.py:42-43) instead of direct runs; the text's --expect red described the pre-13b registry. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "13a.a2",
@@ -47,13 +46,11 @@
       "marker": "pre-13b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-backdrop"],
-      "variant": "overflow",
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-transparency-corrupt", "overflow-opaque"],
-      "why": ".scratch/f16/briefs/13a.md:738-740 control: the rigs run again with --extra=--debug-transparency-corrupt --extra=overflow-opaque (valid capture, planes drawn opaque), on the pre-13b build"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--variant", "overflow", "--extra=--debug-transparency-corrupt", "--extra=overflow-opaque", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/13a.md:738-740 control: the rigs run again with --extra=--debug-transparency-corrupt --extra=overflow-opaque (valid capture, planes drawn opaque), on the pre-13b build. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "13a.a5",
@@ -257,13 +254,11 @@
       "marker": "pre-13b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-planes-4/bg=1", "oit-backdrop"],
-      "variant": "overflow",
-      "family": "apple9",
-      "out": "own",
-      "expect": "green",
-      "why": ".scratch/f16/briefs/13a.md:749-750 the /bg=1 half of (3) on the pre-13b build (13b R12, .scratch/f16/briefs/13b.md:792-795: with 13b the planes are drawn, so the /bg=1 half no longer holds): --family apple9 --variant overflow on oit-planes-4 and its /bg=1 twin; folders carry @overflow@apple9"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--family", "apple9", "--variant", "overflow", "--only", "oit-planes-4", "--only", "oit-planes-4/bg=1", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/13a.md:749-750 the /bg=1 half of (3) on the pre-13b build (13b R12, .scratch/f16/briefs/13b.md:792-795: with 13b the planes are drawn, so the /bg=1 half no longer holds): --family apple9 --variant overflow on oit-planes-4 and its /bg=1 twin; folders carry @overflow@apple9. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "13a.c4",

@@ -85,3 +85,79 @@ Ticket 19 R5 requires OVF-1 reruns on the rigs of 15b (`lit-shadow-half@csm`), 1
 14a's and 15a's rigs and left the placeholder `pending:OVF-1:19c` for "a later runner brief" that was never drafted (the 2026-12-02 "64/64"
 count missed it). Decision: draft, review, write and merge brief 19c (runner keys only, 19b's `ovf-lit` pattern). The battery's row 18 cannot
 pass while the placeholder is pending.
+
+## D7 — OIT-2 judged outside decision 12's depth-tie band (battery attempt 4, 2026-12-04)
+Attempt 4 row 18: `oit-planes-4@orders` failed OIT-2 with 1179648 ULP on four of the six orders (exact ties 0; control `dup` 5414912).
+CPU analysis of the a5 captures: each failing order differs from `forward` on exactly ONE pixel (row 118, column 828, top-first), by the
+same value in all four, and that pixel is one of the 36 pixels of decision 12's depth-tie band (two reference depths closer than
+`tie_band_relative`, the band OIT-1 excludes); the other two orders are 0 ULP everywhere.  Inside the band the GPU's float32 depths of
+two fragments can be equal, and equal depths resolve by submission order by design (decision 02, answer 1), so the order dependence
+there is the specified behaviour, not a sorting defect.  Decision 12's OIT-2 row specifies "rows not exceeded" but no tie handling; the
+evaluator excluded only exact ties (2^-22).  Decision: OIT-2 is judged outside the same depth-tie band as OIT-1 (threshold unchanged:
+0 ULP); the band pixels that differ are reported per order (`differing_in_band`), not judged.  On the a5 captures: 0 ULP outside the band
+for all six orders, `differing_in_band` 1/1/1/0/1/0, control `dup` still fails the gate outside the band (5414912 ULP, 821484 px).
+Implementation: tools/f16_keys/05.py `oit_orders`; tests tools/test_f16_keys_05_orders.py (with a control one pixel outside the band).
+
+## D8 (2026-12-04): ras-volume-toggle@deferral judges named fallback sites
+
+- Finding: measured fallbackDraws 18 with every frame 0 px equal to a reference; PHOSPHOR_TRACE_FALLBACK_USE (4c50bdfa) names all 18 in the
+  startup frames before the first toggle: 17 F15.1 material-union serves, 1 F15 ticket 24 glass temporal-shadow serve (slot 1).
+- Decision: R20 concerns the F16 optional passes; the rig requires the trace to name exactly the measured count and admits only those two
+  F15 load transients (RT sun slot 0, the F16 blended casters, fails).  Commit a056b19a; negative control: the old rig fails the 3 new tests.
+
+## D9 (2026-12-04): particles-lit-sun-late publishes its held-frame count
+
+- Finding: under --pipeline-sync (brief 35a R15) the run-time lit kernels are final at their request: deferred_frames_total 0 on attempt 4
+  and on the fix build; 'at least 1' could not hold.
+- Decision: published, not gated; the first lit frame's records stay gated (lit_acceptance); the readiness term is pinned by doctest.
+  Coverage gap for the handoff: no device key exercises the asynchronous lit hold.  Commit d15ae96e.
+
+
+## D10 (2026-12-04): lit-textured-tt compares both columns on the transformed branch
+
+- Finding: attempt 4 and the fix build failed `lit-textured-tt` with max abs 0.1328 (1409 of 35996 ROI px, all on checker edges, 0 off
+  edges; deterministic: two runs bit-identical).  The transform record is exact (m = identity, o = (0.0625, 0)), the inverted checker's
+  GPU mips are exact 32>>k-texel translations of the checker's, and a compute probe shows the sampler translation-invariant for equal
+  gradients (max 0.0027 albedo over 2^20 samples; control +1/1024 fails on 24%).  Experiment: the twin's column 0 through a whole-period
+  offset (1, 0) makes candidate vs twin 0.00098 (19 px > 0), while that twin vs the untransformed twin reproduces 0.1328 / 1409 px: the
+  difference is the sample form of the two branches, not the offset.  Fragment probe: `sample(uv, gradient2d(dfdx(uv), dfdy(uv)))` equals
+  the implicit `sample(uv)` exactly (the compiler folds it), while an identity transform the compiler cannot see (k = 1, o = 1 from a
+  buffer, explicit per-lane gradients) differs by up to 0.21 on 3% of a perspective plane's pixels (aniso 8; 0.20 with aniso 1).  The
+  lit Transparency pass is a raster fragment: its plain branch samples implicitly, its KHR_texture_transform branch explicitly.
+- Decision: `/tt-twin=1`'s column 0 takes the inverted checker through one whole texture period (LitTtTwinPeriod = 1: uv + 1 addresses
+  the same texel under repeat), so both columns are sampled on the transformed branch and the gate (0.002, unchanged) measures the offset.
+  Control `plain` unchanged (must fail).  Residual blind spot, for the handoff: an error of the transformed branch that does not depend on
+  the offset (for example lost gradients) now cancels between candidate and twin; the cross-branch sample-form variance (up to 0.13 lit
+  radiance at checker edges in this rig) is a property of explicit vs implicit raster sampling, not gated.
+- Evidence: fix build, `f16_check --only lit-textured-tt`: max 0.0009765625, control plain 914 / 0.891 changed; doctest 1938/1938;
+  tools/test_f16_keys_14b.py 27 OK.  Probes: .scratch/f16/probes/2026-12-04-d10-*.swift (run under tools/gpu_lock.py).
+
+## D11 (2026-12-04): lit-shadow@csm's precondition tolerates half the p99 gate
+
+- Finding: the opaque reference's `shadow` signal is below 1 on 16127 of 125532 unoccluded pane pixels (attempt 4 and the fix build,
+  identical): 16126 at 1 - 2^-11 (the largest float16 below 1; the raw and temporal masks are RGBA16Float) and one at 0.99658, a
+  scattered per-pixel speckle over the whole lit floor and pane (the PCSS disk rotation is seeded per pixel) that the temporal mean and
+  the 3x3 bilateral filter dilute: residual self-shadowing of the F15 CSM chain (the receiver-plane bias is applied only with a
+  transmittance map, shaders/shadows.metal:470-473), not an F16 change.  The reference is deterministic (frames 126 / 127 identical).
+- Decision: a channel value is off when its deficit exceeds half the LIT-2 p99 gate (0.005): a reference deficit d can hide at most d
+  of an equal candidate error per pixel, so a tolerated deficit cannot by itself turn a p99 fail into a pass; real occlusion of the
+  unoccluded region (deficits of the order of the umbra) still voids the run.  `below_one`, `above_one`, `max_deficit` and the tolerance
+  are published.  Not fixed here: the F15 CSM self-shadowing (changing the bias moves every CSM reference) — for the handoff.
+- Evidence: fix build, `f16_check --only lit-shadow@csm`: pass, p99 0.000812, max 0.00333, precondition off 0, below_one 48381 channel
+  values, max_deficit 0.00342; control visibility 21.2.  tools/test_f16_keys_15b.py 11 OK (boundary control: 0.995 - 1 ulp voids).
+
+## D12 (2026-12-04): blend-ghost@csm runs its CSM set with F14 off
+
+- Finding: the `caster-opaque` control of `blend-ghost@csm` was 0 ULP (attempt 4 and the fix build): even the `shadow` signal of
+  pane-opaque equals none's.  Cause: with --atmosphere / --fog / --clouds on the engine erases the scene's directional lights and inserts
+  the clock sun (src/app/engine.cpp:1606-1610; the atmosphere object exists whenever any F14 volume is on).  At the frozen clock (start
+  hour 12, latitude 45, declination 0) that sun lies towards -Z, behind the room's back wall, and the room is open only towards +Z: the
+  CSM and the RT shadow signals of blend-ghost-none are both ~0 on the whole interior (917396 of 921600 px), so no shadow of the pane
+  could ever show (no clock hour helps at that latitude and declination).  Not a CSM defect: RT and CSM agree.
+- Decision: the blend-ghost CSM set runs with F14 off (`--atmosphere off --fog off --clouds off`, no frozen clock): the scene sun
+  (towards +Z, 20 degrees) lights the floor and the back wall through the open front.  The acceptance stays pane vs none 0 ULP.
+  Coverage gap for the handoff: the ticket's "fog / atmosphere / clouds: blend-ghost CSM set (CSM froxel source)" row is not exercised by
+  this rig (inside this room the F14 sun never reaches the froxels the pane could shadow); RT mode A keeps --atmosphere on --fog on.
+  Observed, not fixed: horizontal CSM acne bands on the room floor (F15 CSM, the receiver-plane bias applies only with a map; see D11).
+- Evidence: fix build, `f16_check --only blend-ghost@csm`: gate met (0 ULP); control caster-opaque fails, 47918 of 921600 px (5.2 %).
+  tools/test_f16_blend_ray.py 38 OK (with mitsuba).

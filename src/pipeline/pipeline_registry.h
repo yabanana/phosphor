@@ -137,8 +137,9 @@ public:
     [[nodiscard]] bool reloadPending() const { return pendingGeneration_ != generation_; }
     [[nodiscard]] u32  pendingGeneration() const { return pendingGeneration_; }
 
-    /// Count an encode that used a fallback object (stats only).
-    void noteFallbackUse() { ++stats_.fallbackDraws; }
+    /// Count an encode that used a fallback object (stats only).  `site` names the serving code for the opt-in trace
+    /// (PHOSPHOR_TRACE_FALLBACK_USE=1 logs every use with its site: battery attempt 4 diagnosis, like PHOSPHOR_TRACE_GPU_ALLOCATIONS).
+    void noteFallbackUse(const char* site = nullptr);
     void recordRenderThreadCompile(float ms);
 
     /// Count a retried transient compile failure (any compile thread).

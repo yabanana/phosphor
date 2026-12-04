@@ -122,12 +122,13 @@ def toggles_150():
 TOGGLES_150 = toggles_150()
 
 
-def environment(debug_layer=False):
+def environment(debug_layer=False, extra=None):
     """The inherited environment without MTL_DEBUG_LAYER / MTL_SHADER_VALIDATION (tools/f16_activation_check.sh:34); the overflow row sets the
-    debug layer only."""
+    debug layer only.  `extra`: variables added for one run (27b's deferral sequence: PHOSPHOR_TRACE_FALLBACK_USE)."""
     env = {key: value for key, value in os.environ.items() if key not in ("MTL_DEBUG_LAYER", "MTL_SHADER_VALIDATION")}
     if debug_layer:
         env["MTL_DEBUG_LAYER"] = "1"
+    env.update(extra or {})
     return env
 
 
@@ -139,7 +140,7 @@ def timeout_for(ctx, name):
     return min(RUN_TIMEOUT_SECONDS, left)
 
 
-def run_engine(ctx, name, argv, folder, expected=(0,), debug_layer=False):
+def run_engine(ctx, name, argv, folder, expected=(0,), debug_layer=False, extra_env=None):
     """Runs one renderer; returns (returncode, log text).  VALID only when it ended by itself, with a returncode in `expected` and a last
     non-blank log line `EXIT <returncode>`; otherwise InvalidRun (a crash, a signal or a timeout never counts as a failed gate)."""
     folder = pathlib.Path(folder)
@@ -151,7 +152,7 @@ def run_engine(ctx, name, argv, folder, expected=(0,), debug_layer=False):
     begun = time.monotonic()
     with log.open("wb") as output:
         try:
-            record["returncode"] = subprocess.run(argv, stdout=output, stderr=subprocess.STDOUT, timeout=timeout, env=environment(debug_layer),
+            record["returncode"] = subprocess.run(argv, stdout=output, stderr=subprocess.STDOUT, timeout=timeout, env=environment(debug_layer, extra_env),
                                                   check=False).returncode
         except subprocess.TimeoutExpired:
             record["seconds"] = round(time.monotonic() - begun, 2)

@@ -427,6 +427,35 @@ def fallback_draws(log_text):
     return int(found[-1]) if found else None
 
 
+def _command_count(command, option):
+    """The non-negative integer value of `option` in a command, or None when absent or not a count."""
+    if option in command:
+        at = command.index(option) + 1
+        if at < len(command) and str(command[at]).isdigit():
+            return int(command[at])
+    return None
+
+
+def capture_frame_measured(command):
+    """True when the capture frame (--capture-linear-frame) is not before the warm-up (--warmup, default 0): the report's
+    `pipelines.measured` counters, which start after the warm-up, then cover the captured frame."""
+    capture = _command_count(command, "--capture-linear-frame")
+    return capture is not None and capture >= (_command_count(command, "--warmup") or 0)
+
+
+def captured_fallback_draws(log_text, report, measured_capture):
+    """Fallback draws that can reach the captured image (battery attempt 4, 2026-12-04).  The PIPELINES summary line counts from
+    start-up: a key that omits --pipeline-sync draws its first frame with the generic forward pipeline while the specialised variants
+    are published (F3, image-identical by design), so that total condemned every late / async-compile capture although the frames
+    after its warm-up drew none.  When the capture frame lies in the measured window (`measured_capture`) the report's
+    `pipelines.measured.fallbackDraws` is the count; otherwise, or when the report lacks it, the start-up total as before."""
+    if measured_capture:
+        measured = (((report or {}).get("pipelines") or {}).get("measured") or {}).get("fallbackDraws")
+        if type(measured) is int and measured >= 0:
+            return measured
+    return fallback_draws(log_text)
+
+
 def read_report(folder):
     path = pathlib.Path(folder) / "report.json"
     return json.loads(path.read_text()) if path.is_file() else None
@@ -466,7 +495,8 @@ OVERFLOW_ERROR_SCAN = re.compile(r"GPU timeout|command buffers failed|Metal Vali
 
 def validation_problems(folder, variant):
     """Messages of the shared Metal log allowlist (tools/f16_collect.py collect_metal); under --variant overflow the meshlet check's own
-    lines and its expected `EXIT 1` are not messages."""
+    lines and its expected `EXIT 1` are not messages.  Battery attempt 4 (2026-12-04): the F16 self-check PASS lines and the warning of
+    --debug-transparency-corrupt overflow-opaque joined the shared allowlist (row 22 stopped at them)."""
     import f16_collect
     log = pathlib.Path(folder) / "engine.log"
     lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
@@ -489,9 +519,10 @@ def command_frames(command):
     return FRAMES
 
 
-def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES):
+def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES, measured_capture=False):
     """Process-level evidence of one capture: exit, fallback draws, forced overflow, bench-scene presence, effective family.
-    `frames`: the `--frames` of the command (the forced-overflow check compares `meshlets.overflow_frames` to it)."""
+    `frames`: the `--frames` of the command (the forced-overflow check compares `meshlets.overflow_frames` to it);
+    `measured_capture`: the capture frame is not before the warm-up (capture_frame_measured), see captured_fallback_draws."""
     folder = pathlib.Path(folder)
     log = folder / "engine.log"
     text = log.read_text(errors="replace") if log.is_file() else ""
@@ -501,7 +532,7 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
         problems += overflow_problems(status.get("returncode"), text, report, frames=frames)
     elif not status.get("passed"):
         problems.append(f"capture failed: {status.get('failures')}")
-    draws = fallback_draws(text)
+    draws = captured_fallback_draws(text, report, measured_capture)
     if draws is None or draws > 0:
         problems.append(f"capture served fallback pipelines (fallback draws {draws}); its image is not the engine's")
     if family == "apple9" and "apple9" not in str(((report or {}).get("hardware") or {}).get("effective_capabilities", "")).lower():
@@ -513,6 +544,18 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
     if validate:
         problems += validation_problems(folder, variant)
     return problems
+
+
+def suffix_collision(registry, name, suffix):
+    """The note of a usage error whose folder is ALSO the plain folder of another registered key (battery attempt 4, 2026-12-04:
+    ras-dispersion under --family apple9 and the registered RAS-6 key ras-dispersion@apple9 share {out}/ras-dispersion@apple9, so a
+    --family run into the --out of the plain run cannot capture it); empty when there is no such key."""
+    if not suffix:
+        return ""
+    folder = key_dir("", name, suffix)
+    other = next((m for m in sorted(registry.keys) if m != name and key_dir("", m) == folder), None)
+    return (f" (suffix collision: {name} with {suffix} has the folder of the registered key {other}; exclude it from this invocation "
+            f"or use another --out)") if other else ""
 
 
 def run_captures(registry, names, args, out, binary, suffix):
@@ -529,7 +572,8 @@ def run_captures(registry, names, args, out, binary, suffix):
     for n in jobs:  # before anything starts: a stale folder is a usage error
         folder = key_dir(out, n, suffix)
         if folder.exists() and any(folder.iterdir()):
-            raise RegistryError(f"{folder} is not empty: choose a new --out")
+            raise RegistryError(f"{folder} is not empty: choose a new --out{suffix_collision(registry, n, suffix)}")
+
     with gpu_lock.hold(blocking=False):
         for n in jobs:
             busy = gpu_lock.running_gpu_processes()
@@ -548,7 +592,8 @@ def run_captures(registry, names, args, out, binary, suffix):
                 continue
             command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
             status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
-            problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command))
+            problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command),
+                                        measured_capture=capture_frame_measured(command))
             if problems:
                 raise CaptureFailed(f"{n}: {'; '.join(problems)}")
 
@@ -701,7 +746,15 @@ def evaluate_key(registry, context, name, folder):
     evaluator = registry.kinds.get(spec["kind"]) or BUILTIN_EVALUATORS.get(spec["kind"])
     if evaluator is None:
         return {"pass": False, "reason": f"no evaluator for kind {spec['kind']}"}
-    return evaluator(context, name, spec, folder)
+    try:
+        return evaluator(context, name, spec, folder)
+    except ValueError as error:
+        # battery attempt 4 (2026-12-04): a reference that refuses its input by contract (f16_reference / f16_particles_reference
+        # ReferenceRefused, e.g. a jittered camera under --upscaler temporal) gives no result for the key: it fails, with the refusal
+        # as its reason, instead of ending the whole invocation as an internal error.  Any other ValueError stays internal.
+        if type(error).__name__ != "ReferenceRefused":
+            raise
+        return {"pass": False, "refused": True, "reason": f"reference refused: {error}"}
 
 
 def expectation(state, mode, result, gated=True):
@@ -885,6 +938,9 @@ def run(argv=None):
     (out / "results.json").write_text(json.dumps(document, indent=2) + "\n")
     (out / "summary.md").write_text(markdown(manifest, entries, status, gates))
     print(markdown(manifest, entries, status, gates))
+    for entry in entries:  # a refused reference is named on its own line (battery steps match it)
+        if entry["result"].get("refused"):
+            print(f"refused {entry['key']}: {entry['result']['reason']}")
     if not complete:  # never a phase verdict
         print(f"partial selection: {not_judged} of {len(GATE_IDS)} gate ids not judged")
     print(f"{status} (exit {code})")

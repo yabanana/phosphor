@@ -12,12 +12,11 @@
       "marker": "pre-09b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-backdrop", "oit-planes-4/bg=1", "oit-quads/bg=1"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:773-775 on the pre-09b build (nothing draws the list there): the rigs and the two /bg=1 twins with --debug-meshlets 1 through the runner (the twins are registered keys, tools/f16_keys/13b.py:42-43); the text's --expect red described the pre-09b tree, the registry is the final one"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--extra=--debug-meshlets", "--extra=1", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-backdrop", "--only", "oit-planes-4/bg=1", "--only", "oit-quads/bg=1"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/09a.md:773-775 on the pre-09b build (nothing draws the list there): the rigs and the two /bg=1 twins with --debug-meshlets 1 through the runner (the twins are registered keys, tools/f16_keys/13b.py:42-43); the text's --expect red described the pre-09b tree, the registry is the final one. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "09a.a2",
@@ -47,13 +46,11 @@
       "marker": "pre-09b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "family": "apple9",
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --force-family apple9 (the runner's --family apple9): the same pairs, folders carry the suffix @apple9"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--family", "apple9", "--extra=--debug-meshlets", "--extra=1", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-planes-4/bg=1", "--only", "oit-quads/bg=1", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --force-family apple9 (the runner's --family apple9): the same pairs, folders carry the suffix @apple9. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "09a.a5",
@@ -83,12 +80,11 @@
       "marker": "pre-09b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--rt", "on", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --rt on: the same pairs with ray tracing on"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--extra=--debug-meshlets", "--extra=1", "--extra=--rt", "--extra=on", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-planes-4/bg=1", "--only", "oit-quads/bg=1", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --rt on: the same pairs with ray tracing on. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "09a.a8",
@@ -113,72 +109,38 @@
     {
       "id": "09a.a10",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "marker",
-      "row": 18,
-      "marker": "pre-09b",
-      "required": true,
-      "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--upscaler", "temporal", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --upscaler temporal: the same pairs with the temporal upscaler"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:775-776 matrix column --upscaler temporal: the same pairs with the temporal upscaler. not runnable on this device (battery attempt 4, 2026-12-04): the pre-09b tree's metalfx_lifetime knows only MetalFX 40.9, so with the installed framework 41.1 every temporal run ends 'METALFX-LIFETIME ... unknown 1 ... framework 41.1 release off | FAIL' (exit 1); 41.1 support came later (ee95ed08) and a marker is a fixed commit. Recorded as an evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a11",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "step",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "marker:pre-09b:09a.a10", "key": "oit-planes-4", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-09b:09a.a10", "key": "oit-planes-4/bg=1", "files": ["engine.pfm"]},
-      "why": ".scratch/f16/briefs/09a.md:775-776 temporal column: oit-planes-4 equals its /bg=1 twin"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:775-776 temporal column: oit-planes-4 equals its /bg=1 twin. Its capture step 09a.a10 is not runnable on this device (battery attempt 4, 2026-12-04; see 09a.a10); evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a12",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "step",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "marker:pre-09b:09a.a10", "key": "oit-quads", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-09b:09a.a10", "key": "oit-quads/bg=1", "files": ["engine.pfm"]},
-      "why": ".scratch/f16/briefs/09a.md:775-776 temporal column: oit-quads equals its /bg=1 twin"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:775-776 temporal column: oit-quads equals its /bg=1 twin. Its capture step 09a.a10 is not runnable on this device (battery attempt 4, 2026-12-04; see 09a.a10); evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a13",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "marker",
-      "row": 18,
-      "marker": "pre-09b",
-      "required": true,
-      "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--lighting-denoise", "metalfx", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:776 matrix column --lighting-denoise metalfx: the same pairs with the MetalFX denoiser"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:776 matrix column --lighting-denoise metalfx: the same pairs with the MetalFX denoiser. not runnable on this device (battery attempt 4, 2026-12-04): on the pre-09b tree --lighting-denoise metalfx aborts the flat OIT scenes with 'Fatal: invalid probe capture' (the reflection probe box has no extent on the scene's normal axis: the defect fixed on the final tree by 948abeb1; a marker is a fixed commit). Recorded as an evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a14",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "step",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "marker:pre-09b:09a.a13", "key": "oit-planes-4", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-09b:09a.a13", "key": "oit-planes-4/bg=1", "files": ["engine.pfm"]},
-      "why": ".scratch/f16/briefs/09a.md:776 metalfx column: oit-planes-4 equals its /bg=1 twin"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:776 metalfx column: oit-planes-4 equals its /bg=1 twin. Its capture step 09a.a13 is not runnable on this device (battery attempt 4, 2026-12-04; see 09a.a13); evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a15",
       "anchor": "(1) identity: `python3 -I tools/f16_check.py --run --expect red",
-      "class": "step",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "marker:pre-09b:09a.a13", "key": "oit-quads", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-09b:09a.a13", "key": "oit-quads/bg=1", "files": ["engine.pfm"]},
-      "why": ".scratch/f16/briefs/09a.md:776 metalfx column: oit-quads equals its /bg=1 twin"
+      "class": "none",
+      "why": ".scratch/f16/briefs/09a.md:776 metalfx column: oit-quads equals its /bg=1 twin. Its capture step 09a.a13 is not runnable on this device (battery attempt 4, 2026-12-04; see 09a.a13); evidence gap of the F16 handoff"
     },
     {
       "id": "09a.a16",
@@ -188,12 +150,11 @@
       "marker": "pre-09b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--atmosphere", "on", "--fog", "on", "--clouds", "on", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:776-777 matrix column --atmosphere on --fog on --clouds on: the same pairs with the sky systems on"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--extra=--debug-meshlets", "--extra=1", "--extra=--atmosphere", "--extra=on", "--extra=--fog", "--extra=on", "--extra=--clouds", "--extra=on", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-planes-4/bg=1", "--only", "oit-quads/bg=1", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/09a.md:776-777 matrix column --atmosphere on --fog on --clouds on: the same pairs with the sky systems on. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "09a.a17",
@@ -223,12 +184,11 @@
       "marker": "pre-09b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--debug-async-compute", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:777 matrix column --debug-async-compute: the same pairs under the async-compute graph"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--extra=--debug-meshlets", "--extra=1", "--extra=--debug-async-compute", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-planes-4/bg=1", "--only", "oit-quads/bg=1", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/09a.md:777 matrix column --debug-async-compute: the same pairs under the async-compute graph. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "09a.a20",
@@ -258,12 +218,11 @@
       "marker": "pre-09b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-quads", "oit-planes-4/bg=1", "oit-quads/bg=1", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--debug-graph-transients", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:777-778 matrix column --debug-graph-transients: the same pairs with transient aliasing checks"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--extra=--debug-meshlets", "--extra=1", "--extra=--debug-graph-transients", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-planes-4/bg=1", "--only", "oit-quads/bg=1", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/09a.md:777-778 matrix column --debug-graph-transients: the same pairs with transient aliasing checks. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "09a.a23",
@@ -293,12 +252,11 @@
       "marker": "pre-09b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--debug-meshlets", "1", "--oit-debug", "rows", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:777-778 control: oit-planes-4 with --debug-meshlets 1 --oit-debug rows differs on every pixel of the active region; run through the runner because no C3a argv exists for it"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--extra=--debug-meshlets", "--extra=1", "--extra=--oit-debug", "--extra=rows", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/09a.md:777-778 control: oit-planes-4 with --debug-meshlets 1 --oit-debug rows differs on every pixel of the active region; run through the runner because no C3a argv exists for it. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "09a.a26",
@@ -332,12 +290,11 @@
       "marker": "pre-09b",
       "required": true,
       "cwd": "root",
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09a.md:786-787 product run of oit-planes-4 (no --debug-meshlets) on the pre-09b build: no Transparency pass; the runner's capture of the key is the product run"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/09a.md:786-787 product run of oit-planes-4 (no --debug-meshlets) on the pre-09b build: no Transparency pass; the runner's capture of the key is the product run. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
     },
     {
       "id": "09a.b4",

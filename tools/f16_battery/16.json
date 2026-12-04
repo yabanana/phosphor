@@ -64,7 +64,6 @@
       "id": "16.c1",
       "anchor": "(2) EARLY (R13 decision): GI off",
       "class": "marker",
-      "why": "row 18, 16.md:1556-1558: lit-grid-alpha1 on the pre-16 build (marker run on {MBIN}), the GI-off identity acceptance (R13)",
       "row": 18,
       "marker": "pre-16",
       "required": true,
@@ -72,7 +71,9 @@
       "type": "f16-run",
       "only": ["lit-grid-alpha1"],
       "out": "own",
-      "expect": "green"
+      "expect": "green",
+      "extra": ["--no-pipeline-archive"],
+      "why": "row 18, 16.md:1556-1558: lit-grid-alpha1 on the pre-16 build (marker run on {MBIN}), the GI-off identity acceptance (R13). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive."
     },
     {
       "id": "16.c2",

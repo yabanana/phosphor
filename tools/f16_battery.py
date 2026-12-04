@@ -74,6 +74,10 @@ O7_WARMUP = "64"                # tools/f15_chess_check.py:12 (`--o7` runs with 
 CODE_PATHS = ("shaders", "src", "cmake", "CMakeLists.txt", "CMakePresets.json", "tests", "tools")  # review F20, R26
 CODE_PATHS_EXCLUDED = ("tools/f16_battery/",)
 TERRAIN_MATERIALS_DIR = "/Users/danielsan/Documents/phosphor/.claude/worktrees/f15-plan-c38b51/build/terrain-materials"  # residue W3-R2
+# Battery attempt 4 (2026-12-04): worktrees have no assets/sponza (gitignored, .gitignore:34), and tools that run from a tree's root
+# name the scene relatively (tools/f7_f8_check.py:73, :89, :100, :119; 14a.e6), so 20a.c4 / 20a.c5 / gate 20B1-F7F8 failed with 'Required
+# scene failed to load'.  1.5 and every marker's release-link step link it to the main checkout's (ignored by git: the trees stay clean).
+SPONZA_DIR = "assets/sponza"
 INPUT_LINKS = ("f16-base", "f16-baseline", "reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control", "khronos-corpus")
 REFERENCE_FOLDERS = ("reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control")
 CLIP_SCENARIOS = ("mirror", "roughness", "moving-light", "disocclusion", "rough-emitter", "probe-box")  # tools/f16_corpus_freeze.sh:33-41
@@ -2371,8 +2375,29 @@ def allocations(reports, base, o7):
     return found
 
 
+# Battery attempt 4 (2026-12-04): the one-shot outputs of a capture command.  23.2 kept them, and every scene capturing in the measured
+# frames (frame 127 of --frames 128 after --warmup 64: 41 of 102) reported 1-3 GPU allocations, 60 of 61 scenes capturing at frame 7
+# (inside the warm-up) 0.  Traced on the device (PHOSPHOR_TRACE_GPU_ALLOCATIONS=1, lit-grid-opaque): the measured allocation is the
+# lazily created 'Linear HDR RGBA32Float readback' at the capture frame, and the run without these options reports 0.  F15's O7 runs
+# have no capture (tools/f15_chess_check.py:138): the re-run measures the frame loop without them, as there.
+O7_OUTPUT_OPTIONS = ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--capture-linear-accumulate",
+                     "--export-reference", "--export-reference-frame", "--volume-oracle", "--export-fog")
+
+
+def without_options(command, options):
+    """`command` without each option of `options` and its value tokens (up to the next `--` token)."""
+    out, skipping = [], False
+    for token in command:
+        if token.startswith("--"):
+            skipping = token in options
+        if not skipping:
+            out.append(token)
+    return out
+
+
 def o7_commands(registry, check, binary, step_dir):
-    """Row 23.2: one warmed-up re-run per distinct scene among the row-18 capture keys whose report has gpu_allocations > 0 (first key in registry order)."""
+    """Row 23.2: one warmed-up re-run per distinct scene among the row-18 capture keys whose report has gpu_allocations > 0 (first key in registry order),
+    without the capture's one-shot outputs (O7_OUTPUT_OPTIONS)."""
     seen, commands = set(), []
     for name in capture_rest(registry):
         spec = registry.keys[name]
@@ -2380,7 +2405,8 @@ def o7_commands(registry, check, binary, step_dir):
         if not alloc or alloc <= 0 or spec["scene"] in seen:
             continue
         seen.add(spec["scene"])
-        commands.append((name, f16_check.replace_options(f16_check.capture_command(binary, spec, f16_check.key_dir(step_dir, name)), ["--warmup", O7_WARMUP])))
+        command = f16_check.replace_options(f16_check.capture_command(binary, spec, f16_check.key_dir(step_dir, name)), ["--warmup", O7_WARMUP])
+        commands.append((name, without_options(command, O7_OUTPUT_OPTIONS)))
     return commands
 
 
@@ -3033,7 +3059,10 @@ def row_1(battery):
                                  cwd="{PHASE}", fatal=True))
     plan += [command_step("1.2", "user presets", ["python3", "-I", "{ROOT}/tools/f16_user_presets.py", "--worktree", "{ROOT}"], fatal=True),
              command_step("1.3", "configure f16-reference", ["cmake", "--preset", "f16-reference"], fatal=True),
-             command_step("1.4", "build the root", ["{HEAVY:build}", "cmake", "--build", "{ROOT}/build/f16-reference", "-j", "8"], fatal=True,
+             # battery attempt 4 (2026-12-04): gate B0-SL-1 (row 21) runs --debug-shader-log, whose metallib target is not part of ALL
+             # (cmake/App.cmake:207-235): the root builds it with ALL
+             command_step("1.4", "build the root", ["{HEAVY:build}", "cmake", "--build", "{ROOT}/build/f16-reference", "-j", "8",
+                                                    "--target", "all", "phosphor_shader_log_shaders"], fatal=True,
                           disk_gib=DISK_BUILD_GIB),
              builtin_step("1.5", "input links", "links", fatal=True),
              builtin_step("1.6", "binary hashes", "hashes", fatal=True),
@@ -3178,6 +3207,8 @@ def b_links(battery, step, k, folder):
     problems = []
     wanted = [(ctx.root / "build" / "release", "f16-reference", ctx.root / "build" / "f16-reference")]
     wanted += [(ctx.root / "build" / name, str(ctx.phase / "build" / name), ctx.phase / "build" / name) for name in INPUT_LINKS]
+    sponza = pathlib.Path(battery.main_checkout()) / SPONZA_DIR
+    wanted.append((ctx.root / SPONZA_DIR, str(sponza), sponza))  # battery attempt 4: see SPONZA_DIR
     for link, target, must_exist in wanted:
         if not must_exist.exists():
             problems.append(f"{must_exist} does not exist")
@@ -3189,7 +3220,7 @@ def b_links(battery, step, k, folder):
         else:
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(target)
-    return not problems, "\n".join(problems) if problems else f"{len(wanted)} links in place under {ctx.root}/build"
+    return not problems, "\n".join(problems) if problems else f"{len(wanted)} links in place under {ctx.root}"
 
 
 @builtin("hashes")
@@ -3277,7 +3308,18 @@ def b_marker_links(battery, step, k, folder):
     else:
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to("f16-reference")
-    return True, f"{link} -> f16-reference"
+    sponza, assets = pathlib.Path(battery.main_checkout()) / SPONZA_DIR, root / SPONZA_DIR  # battery attempt 4: see SPONZA_DIR
+    if not sponza.exists():
+        return False, f"{sponza} does not exist"
+    if assets.is_symlink():
+        if os.readlink(assets) != str(sponza):
+            return False, f"{assets} is a link to {os.readlink(assets)}, expected {sponza}"
+    elif assets.exists():
+        return False, f"{assets} is in the way (the battery never deletes)"
+    else:
+        assets.parent.mkdir(parents=True, exist_ok=True)
+        assets.symlink_to(sponza)
+    return True, f"{link} -> f16-reference; {assets} -> {sponza}"
 
 
 @builtin("marker-hashes")
@@ -3620,9 +3662,17 @@ def row_17(battery):
 
 @row_builder(20)
 def row_20(battery):
-    return [command_step("20.1", "f15 clip control group", ["{U}", "tools/f15_clip_check.py", "--run", "--group", "control", "--binary", "{BIN}", "--out", "{STEP}"]),
-            command_step("20.2", "f15 clip transmission group", ["{U}", "tools/f15_clip_check.py", "--run", "--group", "transmission", "--binary", "{BIN}", "--out",
-                                                                  "{STEP of 20.1}"])]
+    # Battery attempt 4 (2026-12-04): the control group ran first and, after its seeds, stopped in write_control, which takes the PFM
+    # header of the clips from transmission-rt8 (tools/f15_clip_check.py:293), a transmission capture.  F15's order (ticket 13): the
+    # transmission captures (judged "no converged control", exit 5), the control seeds into the same out, then the transmission
+    # evaluation against the converged control (no GPU process).
+    clip = ["{U}", "tools/f15_clip_check.py"]
+    return [command_step("20.1", "f15 clip transmission captures", [*clip, "--run", "--group", "transmission", "--binary", "{BIN}", "--out", "{STEP}"],
+                         expect_exit=(5,), expect_regex=r"^CONTROL NOT CONVERGED: NOT JUDGED \(exit 5\)$"),  # tools/f15_clip_check.py:641-646, :802-819
+            command_step("20.2", "f15 clip control group", [*clip, "--run", "--group", "control", "--binary", "{BIN}", "--out", "{STEP of 20.1}"],
+                         expect_regex=r"^control converged$"),
+            command_step("20.3", "f15 clip transmission judged", [*clip, "--evaluate", "--group", "transmission", "--binary", "{BIN}", "--out", "{STEP of 20.1}"],
+                         expect_regex=r"^ALL EXPECTATIONS MET \(exit 0\)$")]
 
 
 @row_builder(21)
@@ -3640,7 +3690,9 @@ def row_23(battery):
                       plan_text="o7: one run per scene with a non-zero row-18 report, chosen after row 18")
     o7.lock = "gpu_lock"
     leaks = [*_LOCKED, "leaks", "--atExit", "--", *f16_check.capture_command("{BIN}", battery.registry.keys["oit-planes-4"], pathlib.PurePosixPath("{STEP}"))]
-    return [builtin_step("23.1", "allocations", "allocations", args={"uses_check": True}), o7,
+    # Battery attempt 4 (2026-12-04): 23.1 classes each non-zero row-18 report by 23.2's warmed-up re-run of its scene
+    # (newest_pass_run(out, "23.2") in b_allocations), so 23.2 runs first; in id order 23.1 found no re-run and classed 571 reports O7-MISSING.
+    return [o7, builtin_step("23.1", "allocations", "allocations", args={"uses_check": True}),
             command_step("23.3", "leaks of an OIT rig", leaks, expect_regex=r": 0 leaks for 0 total leaked bytes")]
 
 

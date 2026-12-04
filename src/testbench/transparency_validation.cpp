@@ -856,10 +856,10 @@ u32 addLitFeatureMaterial(GpuScene& scene, const std::string& name, float alpha,
 }
 
 // F16 ticket 14b: the lit-textured sphere: base colour factor (1, 1, 1, alpha) times `baseTexture`, the constant normal `normalTexture`,
-// lit-grid's metallic per row and roughness per column; `offset` puts KHR_texture_transform offset (LitTtOffset, 0) on the base colour slot
+// lit-grid's metallic per row and roughness per column; `uOffset` != 0 puts KHR_texture_transform offset (uOffset, 0) on the base colour slot
 // only (the normal slot stays plain: a per-slot transform, analyzeTextureTransforms == PerSlot, applied on the GPU).
 u32 addLitTexturedMaterial(GpuScene& scene, const std::string& name, float alpha, u32 row, u32 column, bool blend, u32 baseTexture,
-                           u32 normalTexture, bool offset) {
+                           u32 normalTexture, float uOffset) {
     MaterialDescription d;
     d.base.baseColor = {1.0f, 1.0f, 1.0f, alpha};
     d.base.metallic = kLitMetallic[row];
@@ -869,7 +869,7 @@ u32 addLitTexturedMaterial(GpuScene& scene, const std::string& name, float alpha
     d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
     d.base.baseColorTexture.index = baseTexture;
     d.base.normalTexture.index = normalTexture;
-    if (offset) d.base.baseColorTexture.transform = UvTransform{{TransparencyValidation::LitTtOffset, 0.0f}, 0.0f, {1.0f, 1.0f}};
+    if (uOffset != 0.0f) d.base.baseColorTexture.transform = UvTransform{{uOffset, 0.0f}, 0.0f, {1.0f, 1.0f}};
     GPUMaterial placeholder{};
     placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
     const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
@@ -2171,6 +2171,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
                 // F16 ticket 14b: lit-features omits columns 0 and 6 (specular-grid-sun's five columns sit at x = -2 .. 2); lit-textured
                 // registers its checker (and, for /tt-twin=1, the inverted checker) after the four defaults and uses the default normal.
+                // Column 0: offset LitTtOffset (one check), the inverted checker through a whole period for /tt-twin=1 (D10), plain for /tt-plain=1.
                 const bool features = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Features;
                 const bool textured = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Textured;
                 u32 checker = INVALID_TEXTURE_INDEX, inverted = INVALID_TEXTURE_INDEX;
@@ -2190,7 +2191,8 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                         name += '-';
                         name += std::to_string(column);
                         const bool twinColumn = column == 0 && s.litTtTwin;
-                        const bool offset     = column == 0 && !s.litTtTwin && !s.litTtPlain;
+                        const float offset    = column != 0 || s.litTtPlain ? 0.0f
+                                                : (s.litTtTwin ? TransparencyValidation::LitTtTwinPeriod : TransparencyValidation::LitTtOffset);
                         u32 material = 0;
                         if (features) material = addLitFeatureMaterial(scene, name, s.litAlpha, row, column - 1, s.litBlend);
                         else if (textured)

@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <stdexcept>
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/metal_context.h"
@@ -24,6 +25,12 @@ u64 alignUp(u64 v, u64 alignment) { return (v + alignment - 1) & ~(alignment - 1
 // metal-cpp exposes the values but no mask.
 constexpr MTL::ResourceOptions kStorageModeMask = 0xF0;
 
+// F16 battery attempt 4 (O7 re-runs with 1-3 allocations after the warm-up): PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 logs every counted GPU
+// allocation (INFO: no check reads it) with its ordinal, category, label and size, so a measured-frame allocation can be named.
+bool traceGpuAllocations() {
+    static const bool on = [] { const char* v = std::getenv("PHOSPHOR_TRACE_GPU_ALLOCATIONS"); return v && v[0] == '1' && v[1] == '\0'; }();
+    return on;
+}
 } // namespace
 
 GpuMemory::GpuMemory(MetalContext& context) : context_(context) {}
@@ -86,6 +93,9 @@ bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
     heap->setLabel(str("Placement heap"));
     context_.makeResident(heap, cls); // one residency entry for everything placed in it
     ++allocationCount_;
+    if (traceGpuAllocations())
+        LOG_INFO("GPU allocation %llu: placement heap %llu bytes", static_cast<unsigned long long>(allocationCount_),
+                 static_cast<unsigned long long>(heap->size()));
     PH_ALLOC(heap, heap->size(), "GPU heap pages");
 
     // Reuse a slot left by a trimmed heap so indices stay small.
@@ -154,6 +164,11 @@ void GpuMemory::account(MTL::Resource* resource, MemoryCategory category) {
     s.bytes += bytes;
     ++s.count;
     ++allocationCount_;
+    if (traceGpuAllocations()) {
+        const NS::String* label = resource->label();
+        LOG_INFO("GPU allocation %llu: %s '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_), memoryCategoryName(category),
+                 label ? label->utf8String() : "(no label)", static_cast<unsigned long long>(bytes));
+    }
     PH_ALLOC(resource, bytes, tracyPool(category));
 
     // Log when a category crosses into Warning or Over (once per crossing).

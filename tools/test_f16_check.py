@@ -14,6 +14,7 @@ import pathlib
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -399,6 +400,19 @@ class Runs(Env):
         (self.keys / "05.py").unlink()
         self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
 
+    def test_a_refused_reference_is_a_failed_key_and_any_other_value_error_is_internal(self):
+        # battery attempt 4 (2026-12-04): oit_exact refuses a jittered camera (--upscaler temporal) with f16_reference.ReferenceRefused
+        refuse = ('class ReferenceRefused(ValueError):\n    pass\n'
+                  'def refuse(context, name, spec, folder):\n    raise ReferenceRefused("m.json: a jittered camera is refused")\n'
+                  'KEYS = {}\nKINDS = {"oit-blend": refuse}\n')
+        self.module("05", refuse)
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
+        self.assertIn("refused oit-planes-2: reference refused: m.json: a jittered camera is refused", self.stdout)
+        # control: another ValueError of an evaluator is still an internal error, never a gate result
+        self.module("05", refuse.replace("raise ReferenceRefused(", "raise ValueError("))
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 5)
+        self.assertNotIn("refused oit-planes-2", self.stdout)
+
     def test_a_control_that_passes_its_gate_exits_3(self):
         self.module("05", 'def bad(context, name, spec, folder):\n    return {"pass": False, "controls": {"submission-order": {"fails_gate": False}}}\n'
                           'KEYS = {}\nKINDS = {"oit-blend": bad}\n')
@@ -425,6 +439,75 @@ class Runs(Env):
     def test_a_capture_with_fallback_draws_exits_6(self):
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=3)), 6)
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=0)), 0)
+
+    def test_the_measured_fallback_draws_decide_when_the_capture_frame_is_measured(self):
+        # battery attempt 4 (2026-12-04): the late / async-compile keys draw their first frame with the generic forward pipeline
+        # (start-up total 8) and none after the warm-up; the capture frame 7 of the default command is not before --warmup 0
+        def report(measured):
+            pipelines = {"fallbackDraws": 8}
+            if measured is not None:
+                pipelines["measured"] = {"fallbackDraws": measured}
+            return {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}, "pipelines": pipelines}
+        run = lambda r: self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=8, report=r))
+        self.assertEqual(run(report(0)), 0)
+        self.assertEqual(run(report(2)), 6)     # a draw in the measured window still invalidates the capture
+        self.assertEqual(run(report(None)), 6)  # no measured counter: the start-up total of the log, as before
+        self.assertEqual(run(report("0")), 6)   # not an integer: the log total
+
+    def test_a_suffixed_folder_that_is_a_registered_keys_folder_is_named_in_the_usage_error(self):
+        # battery attempt 4 (2026-12-04): ras-dispersion under --family apple9 lands in the folder of the registered ras-dispersion@apple9
+        registry = types.SimpleNamespace(keys={"ras-dispersion": {}, "ras-dispersion@apple9": {}, "oit-backdrop": {}, "k/rig=a": {}, "k_rig_a@x": {}})
+        note = f16_check.suffix_collision(registry, "ras-dispersion", "@apple9")
+        self.assertIn("suffix collision", note)
+        self.assertIn("registered key ras-dispersion@apple9", note)
+        self.assertEqual(f16_check.suffix_collision(registry, "oit-backdrop", "@apple9"), "")  # control: no registered twin
+        self.assertEqual(f16_check.suffix_collision(registry, "ras-dispersion", ""), "")       # a plain run has no suffix to collide
+        self.assertIn("registered key k_rig_a@x", f16_check.suffix_collision(registry, "k/rig=a", "@x"))  # sanitised names compare
+
+    def test_the_f16_self_check_pass_lines_are_no_validation_messages_and_their_failures_are(self):
+        # battery attempt 4 (2026-12-04): row 22 stopped at the warning oit-planes-1@overflow-opaque's control flag announces
+        allowed = ["PARTICLES checks 255 | failures 0 | PASS",
+                   "PARTICLES frame 1 step 1 | count ok | order ok | drops ok | state ok (1 skipped: depth collision) | sort ok (slices 1, control 0) | PASS",
+                   "PARTICLES frame 9 step 9 | count ok | order ok | drops ok | state ok | sort ok (identity) | PASS",
+                   "LIGHTING check frame 0 | PASS", "DECALS check frame 0 | PASS missing 0 outside-band 0 band 0 counter 2384 nonzero 2384",
+                   "DECALS check frame 0 | absent", "DEPTHCOPY frame 3 | texels 1280 x 720 | mismatches 0 | PASS",
+                   "METALFX-LIFETIME adopted 1 released 0 cycle-released 1 retained 0 unknown 0 wrapped 0 max-release-us 2519 framework 41.1 release on | PASS",
+                   "[WARN] [2026-12-04 06:44:59] /x/src/renderer/overflow_skip.cpp:124: Visibility overflow fallback: overflow skip not served "
+                   "(--debug-transparency-corrupt overflow-opaque); transparent instances are drawn opaque by this pass if the frame overflows",
+                   "LOBE-GUIDE check frame 63 | pixels 43116 extended 41364 base 1752 unverified 0 | PASS",
+                   # the framework notice of every flexible specialisation (docs/opt-log.md:186-192) and its headers
+                   "2026-12-04 06:50:32.799 phosphor[31034:59738321] Render Pipeline with Descriptor Validation",
+                   "2026-12-04 06:50:32.824 phosphor[31034:59738321] Render Pipeline Descriptor for Specialization Validation",
+                   "2026-12-04 06:50:32.824 phosphor[31034:59738321] Render Pipeline by Specialization with Descriptor Validation",
+                   "blend state set to disabled, but blending substate set to Unspecialized. Blending substate is ignored.",
+                   "[INFO] anything", "EXIT 0"]
+        folder = self.tmp / "validate-pass"
+        folder.mkdir()
+        (folder / "engine.log").write_text("\n".join(allowed) + "\n")
+        self.assertEqual(f16_check.validation_problems(folder, None), [])
+        # controls: the failing forms of the same checks stay messages
+        for bad in ("PARTICLES checks 255 | failures 1 | FAIL", "LIGHTING check frame 0 | FAIL",
+                    "DEPTHCOPY frame 3 | texels 1280 x 720 | mismatches 4 | FAIL",
+                    "METALFX-LIFETIME adopted 1 released 0 cycle-released 0 retained 1 unknown 1 wrapped 0 max-release-us 1 framework 41.1 release off | FAIL",
+                    "DECALS check frame 0 | FAIL missing 3 outside-band 0 band 0 counter 2384 nonzero 2381",
+                    "[WARN] x: overflow skip not served (no skip pipeline); transparent instances are drawn opaque by this pass if the frame overflows",
+                    "LOBE-GUIDE check frame 63 | FAIL (snapshot pass did not run)", "Redundant call to setRenderPipelineState."):
+            folder = self.tmp / f"validate-bad-{abs(hash(bad))}"
+            folder.mkdir()
+            (folder / "engine.log").write_text("\n".join(allowed + [bad]) + "\n")
+            self.assertEqual(len(f16_check.validation_problems(folder, None)), 1, bad)
+
+    def test_a_capture_frame_inside_the_warm_up_is_not_measured(self):
+        measured = f16_check.capture_frame_measured
+        self.assertTrue(measured(["x", "--warmup", "0", "--capture-linear-frame", "7"]))
+        self.assertTrue(measured(["x", "--capture-linear-frame", "7"]))
+        self.assertTrue(measured(["x", "--warmup", "120", "--capture-linear-frame", "120"]))
+        self.assertFalse(measured(["x", "--warmup", "120", "--capture-linear-frame", "119"]))
+        self.assertFalse(measured(["x", "--warmup", "0"]))
+        report = {"pipelines": {"fallbackDraws": 8, "measured": {"fallbackDraws": 0}}}
+        log = "PIPELINES requests 3 | fallbacks 0 (draws 8)\n"
+        self.assertEqual(f16_check.captured_fallback_draws(log, report, True), 0)
+        self.assertEqual(f16_check.captured_fallback_draws(log, report, False), 8)  # control: outside the window the log total
 
     def test_a_capture_without_a_pipeline_summary_exits_6(self):
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(log="nothing\n")), 6)

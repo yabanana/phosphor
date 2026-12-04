@@ -27,12 +27,26 @@ struct ReferenceSnapshot::Impl {
     }
     void prepare(const ShadowPasses::Frame& f,ReferenceCamera camera,std::span<const GPULight> lights,const GiEnvironment& environment,const SceneStore& store,DirectLightingPasses* di){
         const bool was=requested;requested=!done && f.index==captureFrame;slot=f.slot;frame=f;direct=di;
-        if(was!=requested)++graphVersion;if(!requested)return;
+        if(was!=requested)++graphVersion;
+        // Battery attempt 4 (F16.46, rule O7): the capture frame's witness, light and emitter buffers were created at that frame, inside the
+        // measured frames of a late rig (particles-lit-sun-late: 'Reference primary material witnesses').  The slot the capture frame records
+        // in (f % N, MetalContext::beginFrame) gets them on the frames before it; the capture frame grows them only if it needs more.
+        if(!done && f.index<captureFrame && f.slot==captureFrame%slots.size())reserve(slots[f.slot],f,di);
+        if(!requested)return;
         auto& s=slots[slot];s.instanceCount=store.slotCapacity();s.materialCount=store.materials().size();s.extensions.assign(store.extensions().begin(),store.extensions().end()); /* F15.1: CPU mirror of this frame */ s.lightCount=di?di->lightCount():0;s.camera=camera;s.frame=f.index;s.punctual.assign(lights.begin(),lights.end());
         s.environment=environment;
-        if(di)s.surfaces=lighting::buffer(c,u64(f.width)*f.height*sizeof(GPUDISurface),"Reference primary material witnesses",true);
+        reserve(s,f,di);
         if(s.instances->length()<u64(s.instanceCount)*sizeof(GPUInstance)||s.materials->length()<u64(s.materialCount)*sizeof(GPUMaterial))throw std::logic_error("Reference snapshot capacity grew before capture");
-        if(s.lightCount){s.lights=lighting::buffer(c,u64(s.lightCount)*sizeof(GPUSampledLight),"Reference world sampled lights",true);s.emitters=lighting::buffer(c,u64(s.lightCount)*sizeof(GPUEmissiveSurface),"Reference emitter metadata",true);}++graphVersion;
+        ++graphVersion;
+    }
+    // The capture's per-frame buffers for this frame: the witnesses exactly its extent (the snapshot pass copies the whole buffer), the
+    // lights and emitters at least its light count (copied by count); another one is released (deferred) and replaced.
+    void reserve(Slot& s,const ShadowPasses::Frame& f,DirectLightingPasses* di){
+        const auto ensure=[&](MTL::Buffer*& b,u64 bytes,const char* label,bool exact){if(!bytes||(b&&(exact?b->length()==bytes:b->length()>=bytes)))return;c.memory().release(b,MemoryCategory::RayTracing);b=lighting::buffer(c,bytes,label,true);};
+        if(di)ensure(s.surfaces,u64(f.width)*f.height*sizeof(GPUDISurface),"Reference primary material witnesses",true);
+        const u32 lightCount=di?di->lightCount():0;
+        ensure(s.lights,u64(lightCount)*sizeof(GPUSampledLight),"Reference world sampled lights",false);
+        ensure(s.emitters,u64(lightCount)*sizeof(GPUEmissiveSurface),"Reference emitter metadata",false);
     }
     void add(rg::RenderGraph& g){using namespace rg;if(!requested)return;auto& s=slots[slot];instanceRef=g.importBuffer("Reference world instance snapshot",{s.instances->length()},ImportPerFrame|ImportOutput);materialRef=g.importBuffer("Reference material snapshot",{s.materials->length()},ImportPerFrame|ImportOutput);vertexRef=g.importBuffer("Reference raster geometry snapshot",{s.vertices->length()},ImportPerFrame|ImportOutput);
         if(s.lightCount){lightRef=g.importBuffer("Reference sampled lights snapshot",{s.lights->length()},ImportPerFrame|ImportOutput);emitterRef=g.importBuffer("Reference emitter records snapshot",{s.emitters->length()},ImportPerFrame|ImportOutput);}else{lightRef={};emitterRef={};}

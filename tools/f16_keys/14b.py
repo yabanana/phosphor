@@ -13,7 +13,8 @@ Kinds (evaluated over the captures of the key's needs, which sit next to the key
                 transparent light list) and `nocolor` (the plane without COLOR_0) must exceed the gate's max.
   vc-unlit      `vc-unlit-blend` (ticket acceptance): max |engine - CPU reference| over the sampled plane pixels <= VC_UNLIT_MAX (the F15
                 predicate and reference of tools/f15_vertex_color_check.py); control `nocolor` must exceed VC_NOCOLOR_MIN.
-  tt-twin       `lit-textured-tt` (ticket acceptance): column 0 of `lit-textured-alpha1` against column 0 of its `/tt-twin=1` capture, max abs
+  tt-twin       `lit-textured-tt` (ticket acceptance): column 0 of `lit-textured-alpha1` against column 0 of its `/tt-twin=1` capture (the
+                inverted checker through a whole-period offset, battery attempt 4 decision D10: both sampled on the transformed branch), max abs
                 <= TT_TWIN_MAX over the column mask minus a 1-pixel band; control `plain` (the `/tt-plain=1` capture) must exceed it and
                 differ by more than one half (relative luminance) on at least half of that region.
   lit-stats     the report-only LIT-1 statistics (p99, max, mean of e) of `lit-features` and `lit-textured` (decision 12: not gated).

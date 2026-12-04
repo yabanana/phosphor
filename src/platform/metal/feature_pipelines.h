@@ -53,7 +53,7 @@ public:
         // fallback use (transient after a load or a feature toggle).
         if (cache.available(spec)) return spec;
         if (all != pipe::INVALID_PIPELINE && cache.available(all)) return all;
-        cache.noteFallbackUse();
+        cache.noteFallbackUse("feature pipelines (material union)");
         return base;
     }
 
@@ -101,13 +101,18 @@ private:
 // ---------------------------------------------------------------------------
 class TransmissionPipelines {
 public:
+    // `required` false: the frame wants the full kernel served once final but the cheap one is exact for it (F16.46: blended casters that
+    // the blend gate still holds), so serving the cheap one is not a fallback use.
     template <typename MakeFull>
-    pipe::PipelineHandle serve(PipelineCache& cache, u32 slot, pipe::PipelineHandle cheap, bool transmissive, MakeFull&& makeFull) {
+    pipe::PipelineHandle serve(PipelineCache& cache, u32 slot, pipe::PipelineHandle cheap, bool transmissive, MakeFull&& makeFull,
+                               bool required = true) {
         if (!transmissive) return cheap;
         auto it = full_.find(slot);
         if (it == full_.end()) it = full_.emplace(slot, cache.request(makeFull())).first;
         if (cache.isFinal(it->second) || cache.available(it->second)) return it->second;
-        cache.noteFallbackUse();
+        // The trace site names the slot (ShadowPasses: 0 = the RT sun kernel, 1 = the temporal shadow kernel of glass scenes).
+        static constexpr const char* sites[] = {"transmission pipelines (full payload, slot 0)", "transmission pipelines (full payload, slot 1)"};
+        if (required) cache.noteFallbackUse(slot < 2 ? sites[slot] : "transmission pipelines (full payload)");
         return cheap;
     }
     [[nodiscard]] size_t requests() const { return full_.size(); }
