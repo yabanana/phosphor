@@ -239,10 +239,10 @@
       "id": "14a.e8",
       "anchor": "(2) Identity: `tools/f16_exact.sh` PFM `cmp`",
       "class": "step",
-      "why": "row 18, 14a.md:2284-2285: PIPELINES counts and graph dumps of the final build equal pre-14a's (diff -r exits 1 on any difference)",
+      "why": "row 18, 14a.md:2284-2285: PIPELINES counts and graph dumps of the final build equal pre-14a's (diff exits 1 on any difference). Battery attempt 5 (2026-12-04): a plain diff -r failed on wall-clock fields only (D2's 'compiler calls 12 (2608.5 ms, max 239.6 ms)' vs '(2767.7 ms, max 251.5 ms)', counts equal), so every 'N.N ms' is normalised before the diff; both folders must hold the 18 files (eight benches and D2, .pipelines + .dot), else exit 2.",
       "row": 18,
       "type": "command",
-      "argv": ["zsh", "-c", "diff -r {STEP of 18.14a.e6} {STEP of 18.14a.e7}"],
+      "argv": ["zsh", "-c", "a={STEP of 18.14a.e6}; b={STEP of 18.14a.e7}; fa=( $a/*(.N) ); fb=( $b/*(.N) ); print -r -- \"files $#fa / $#fb\"; (( $#fa == 18 && $#fb == 18 )) || exit 2; diff <(cd $a && for f in *(.N); do print -r -- \"== $f\"; sed -E 's/[0-9]+[.][0-9]+ ms/<t> ms/g' $f; done) <(cd $b && for f in *(.N); do print -r -- \"== $f\"; sed -E 's/[0-9]+[.][0-9]+ ms/<t> ms/g' $f; done)"],
       "lock": "none",
       "expect_exit": 0
     },
