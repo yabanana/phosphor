@@ -640,11 +640,12 @@ class LateRow(Base):
             particles={"checks": 3, "deferred_frames_total": 2}, gpu_allocations=3))), 1)
         self.assertIn("gpu_allocations 3", self.reason())
 
-    def test_no_held_frame_fails_the_gate(self):
+    def test_no_held_frame_is_published_not_gated(self):
+        # decision D9: under --pipeline-sync the run-time lit kernels are final at their request (0 held frames); the count is a fact
         scene = LitScene()
         report = lit_report(particles={"checks": 3, "deferred_frames_total": 0})
-        self.assert_verdict(self.run_case("sun-late", late_canned(scene, report=report)), 1)
-        self.assertIn("deferred_frames_total", self.reason())
+        self.assert_verdict(self.run_case("sun-late", late_canned(scene, report=report)), 0)
+        self.assertEqual(self.summary()["facts"]["deferred_frames_total"], 0)
 
     def test_a_missing_activation_line_is_an_invalid_run(self):
         self.assert_verdict(self.run_case("sun-late", late_canned(LitScene(), activation=())), 3)

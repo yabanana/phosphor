@@ -16,7 +16,7 @@ fixture constants, never from the engine's dump, except on the atmosphere row (b
   sun-clouds                one run: valid evidence, finite lit records, particles.effective; the image is published, not judged.
   sun-overflow              the plain run and the forced-overflow run: lit, pool and order dumps byte-identical.
   sun-async | sun-transients  the plain run and the variant run: 0 px at 8 bit and a byte-identical lit dump.
-  sun-late                  the lit emitter appears at run time (frame 60): activation lines, held frames, gpu_allocations == 0, the first lit
+  sun-late                  the lit emitter appears at run time (frame 60): activation lines, the held-frame count (published, decision D9), gpu_allocations == 0, the first lit
                             dump equal to the model, the CLI's pool at the run's step.
 Every run is invalid (3), not a failed gate, when the evidence is not of the declared configuration (a PARTICLES FAIL, a return code that is not
 0, fallback pipelines, a skipped particle draw, a refused dump, flags that are not the row's, a snapshot that is not the fixture).  Disagreeing
@@ -669,8 +669,11 @@ def run_late_rig(binary, outdir, rig, control, summary, deadline):
                 reasons.append(f"first lit frame {first}: PAR-5 (a) mean {first_judge['mean']:.4g} above the threshold {first_judge['threshold']}")
     except ref.ReferenceRefused as error:
         raise InvalidRun(f"reference refused: {error}") from error
-    if deferred_frames < 1:
-        reasons.append(f"particles.deferred_frames_total is {deferred_frames}, expected at least 1")
+    # Battery attempt 4 (2026-12-04, delegated owner decision D9): the late run keeps --pipeline-sync (brief 35a R15), under which the run-time
+    # lit kernels compile at their request and are final in that frame, so R14's hold leaves 0 held frames (attempt 4 and the fix build:
+    # deferred_frames_total 0, every particle kernel requested at frame 60).  The count is published (facts), not gated; what R14 protects,
+    # no frame drawing unwritten lit records, is gated above on the first lit frame (lit_acceptance), and the readiness term is pinned by
+    # tests/test_particle_light.cpp (particleLightReady, modulePinsOk).
     if allocations != 0:
         reasons.append(f"gpu_allocations {allocations}, expected 0")
     if cli_pool.read_bytes() != (out / "dump" / f"pool-{frame}.bin").read_bytes():
