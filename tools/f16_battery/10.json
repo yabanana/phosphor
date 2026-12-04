@@ -156,8 +156,8 @@
       "type": "command",
       "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}", "--extra=--upscaler", "--extra=temporal", "--extra=--no-pipeline-archive", "--only", "oit-quads", "--only", "oit-planes-8", "--only", "oit-backdrop"],
       "expect_exit": 1,
-      "expect_regex": ["^RED \\(exit 1\\)$", "^refused oit-quads: reference refused: .*a jittered camera is refused$", "^refused oit-planes-8: reference refused: .*a jittered camera is refused$"],
-      "why": ".scratch/f16/briefs/10.md:814-815 --upscaler temporal (counters equal to native: the resolve runs before the upscale); captured and reported, no byte equality asserted. Battery attempt 4 (2026-12-04): the CPU references refuse a jittered camera (tools/f16_reference.py read_snapshot), so under --upscaler temporal the OIT keys have no equality to assert; f16_check now reports a refused reference as the key's failure with its reason (it ended the run as an internal error, exit 5).  The step asserts the valid captures (exit 6 fails it), the RED verdict and the refusal line of every judged key."
+      "expect_regex": ["^RED \\(exit 1\\)$", "^refused oit-quads: reference refused: .*a jittered camera is refused$", "^\\| oit-planes-8 \\| None \\| support \\| True \\| True \\|$"],
+      "why": ".scratch/f16/briefs/10.md:814-815 --upscaler temporal (counters equal to native: the resolve runs before the upscale); captured and reported, no byte equality asserted. Battery attempt 4 (2026-12-04): the CPU references refuse a jittered camera (tools/f16_reference.py read_snapshot), so under --upscaler temporal the OIT keys have no equality to assert; f16_check now reports a refused reference as the key's failure with its reason (it ended the run as an internal error, exit 5).  The step asserts the valid captures (exit 6 fails it), the RED verdict and the refusal line of every judged key.  Battery attempt 5 (2026-12-04): oit-planes-8 is a support key in this selection (capture valid, functional check only: no reference, so no refusal line); the step asserts its support row instead."
     },
     {
       "id": "10.d12",
