@@ -426,6 +426,32 @@ class Runs(Env):
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=3)), 6)
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=0)), 0)
 
+    def test_the_measured_fallback_draws_decide_when_the_capture_frame_is_measured(self):
+        # battery attempt 4 (2026-12-04): the late / async-compile keys draw their first frame with the generic forward pipeline
+        # (start-up total 8) and none after the warm-up; the capture frame 7 of the default command is not before --warmup 0
+        def report(measured):
+            pipelines = {"fallbackDraws": 8}
+            if measured is not None:
+                pipelines["measured"] = {"fallbackDraws": measured}
+            return {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}, "pipelines": pipelines}
+        run = lambda r: self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=8, report=r))
+        self.assertEqual(run(report(0)), 0)
+        self.assertEqual(run(report(2)), 6)     # a draw in the measured window still invalidates the capture
+        self.assertEqual(run(report(None)), 6)  # no measured counter: the start-up total of the log, as before
+        self.assertEqual(run(report("0")), 6)   # not an integer: the log total
+
+    def test_a_capture_frame_inside_the_warm_up_is_not_measured(self):
+        measured = f16_check.capture_frame_measured
+        self.assertTrue(measured(["x", "--warmup", "0", "--capture-linear-frame", "7"]))
+        self.assertTrue(measured(["x", "--capture-linear-frame", "7"]))
+        self.assertTrue(measured(["x", "--warmup", "120", "--capture-linear-frame", "120"]))
+        self.assertFalse(measured(["x", "--warmup", "120", "--capture-linear-frame", "119"]))
+        self.assertFalse(measured(["x", "--warmup", "0"]))
+        report = {"pipelines": {"fallbackDraws": 8, "measured": {"fallbackDraws": 0}}}
+        log = "PIPELINES requests 3 | fallbacks 0 (draws 8)\n"
+        self.assertEqual(f16_check.captured_fallback_draws(log, report, True), 0)
+        self.assertEqual(f16_check.captured_fallback_draws(log, report, False), 8)  # control: outside the window the log total
+
     def test_a_capture_without_a_pipeline_summary_exits_6(self):
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(log="nothing\n")), 6)
 

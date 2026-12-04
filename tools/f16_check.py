@@ -427,6 +427,35 @@ def fallback_draws(log_text):
     return int(found[-1]) if found else None
 
 
+def _command_count(command, option):
+    """The non-negative integer value of `option` in a command, or None when absent or not a count."""
+    if option in command:
+        at = command.index(option) + 1
+        if at < len(command) and str(command[at]).isdigit():
+            return int(command[at])
+    return None
+
+
+def capture_frame_measured(command):
+    """True when the capture frame (--capture-linear-frame) is not before the warm-up (--warmup, default 0): the report's
+    `pipelines.measured` counters, which start after the warm-up, then cover the captured frame."""
+    capture = _command_count(command, "--capture-linear-frame")
+    return capture is not None and capture >= (_command_count(command, "--warmup") or 0)
+
+
+def captured_fallback_draws(log_text, report, measured_capture):
+    """Fallback draws that can reach the captured image (battery attempt 4, 2026-12-04).  The PIPELINES summary line counts from
+    start-up: a key that omits --pipeline-sync draws its first frame with the generic forward pipeline while the specialised variants
+    are published (F3, image-identical by design), so that total condemned every late / async-compile capture although the frames
+    after its warm-up drew none.  When the capture frame lies in the measured window (`measured_capture`) the report's
+    `pipelines.measured.fallbackDraws` is the count; otherwise, or when the report lacks it, the start-up total as before."""
+    if measured_capture:
+        measured = (((report or {}).get("pipelines") or {}).get("measured") or {}).get("fallbackDraws")
+        if type(measured) is int and measured >= 0:
+            return measured
+    return fallback_draws(log_text)
+
+
 def read_report(folder):
     path = pathlib.Path(folder) / "report.json"
     return json.loads(path.read_text()) if path.is_file() else None
@@ -489,9 +518,10 @@ def command_frames(command):
     return FRAMES
 
 
-def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES):
+def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES, measured_capture=False):
     """Process-level evidence of one capture: exit, fallback draws, forced overflow, bench-scene presence, effective family.
-    `frames`: the `--frames` of the command (the forced-overflow check compares `meshlets.overflow_frames` to it)."""
+    `frames`: the `--frames` of the command (the forced-overflow check compares `meshlets.overflow_frames` to it);
+    `measured_capture`: the capture frame is not before the warm-up (capture_frame_measured), see captured_fallback_draws."""
     folder = pathlib.Path(folder)
     log = folder / "engine.log"
     text = log.read_text(errors="replace") if log.is_file() else ""
@@ -501,7 +531,7 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
         problems += overflow_problems(status.get("returncode"), text, report, frames=frames)
     elif not status.get("passed"):
         problems.append(f"capture failed: {status.get('failures')}")
-    draws = fallback_draws(text)
+    draws = captured_fallback_draws(text, report, measured_capture)
     if draws is None or draws > 0:
         problems.append(f"capture served fallback pipelines (fallback draws {draws}); its image is not the engine's")
     if family == "apple9" and "apple9" not in str(((report or {}).get("hardware") or {}).get("effective_capabilities", "")).lower():
@@ -548,7 +578,8 @@ def run_captures(registry, names, args, out, binary, suffix):
                 continue
             command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
             status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
-            problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command))
+            problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command),
+                                        measured_capture=capture_frame_measured(command))
             if problems:
                 raise CaptureFailed(f"{n}: {'; '.join(problems)}")
 
