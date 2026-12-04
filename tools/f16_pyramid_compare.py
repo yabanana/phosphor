@@ -7,7 +7,8 @@ DIR holds `opaque.pfm` (the lit and fogged opaque image the pyramid reads) and `
 levels, `--capture-linear-signal opaque-pyramid --capture-linear-level k`).  The twin is the independent filter of ticket 25
 (tools/f16_raster_reference.py `source_level`, `reduce_level`, `level_sizes`: imported, never re-implemented):
 
-  level 0       the clamped source rounded to half against the engine's level 0, distance in half ULPs (the ordered key of the uint16
+  level 0       the clamped source converted to half by truncation, as the GPU texture write (source_level), against the engine's level 0,
+                distance in half ULPs (the ordered key of the uint16
                 pattern, +0 and -0 equal); met when the largest distance is at most the `level0_ulp` of the threshold object
   level k >= 1  the twin applied to the engine's OWN level k - 1 (as float16) against the engine's level k, relative difference in
                 float64 with the absolute floor of the threshold object; met when the largest one is at most `relative`

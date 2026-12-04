@@ -74,13 +74,24 @@ def box_chain(image):
 
 
 class PyramidTwin(unittest.TestCase):
+    def test_level_zero_truncates_like_the_gpu_texture_write(self):
+        # battery attempt 4 (2026-12-04): the engine's RGBA16Float level 0 is the truncated conversion of the opaque capture
+        values = np.array([[[0.37, 1.0, 0.0], [65520.0, -2.0, np.nan], [1.0 + 2.0 ** -11, 1.0 + 3 * 2.0 ** -12, 2.0 ** -25]]], np.float32)
+        got = rr.source_level(values).view(np.uint16)
+        expect = np.array([[[0x35EB, 0x3C00, 0x0000], [0x7BFF, 0x0000, 0x0000], [0x3C00, 0x3C00, 0x0000]]], np.uint16)
+        self.assertTrue(np.array_equal(got, expect), got)
+        # control: numpy's round-to-nearest-even differs exactly where it rounds up (0.37, 1 + 3 * 2^-12)
+        nearest = np.where(np.isfinite(values), np.clip(values, 0.0, 65504.0), 0.0).astype(np.float16).view(np.uint16)
+        self.assertEqual(int(np.count_nonzero(nearest != expect)), 2)
+
     def test_constant_impulse_mean_and_sizes(self):
         constant = np.full((36, 64, 3), 0.37, dtype=np.float32)
         levels = rr.build_pyramid(constant)
         self.assertEqual(len(levels), 7)
         self.assertEqual([lv.shape[:2] for lv in levels], [(36, 64), (18, 32), (9, 16), (4, 8), (2, 4), (1, 2), (1, 1)])
+        kept = np.float16(0.3698)  # 0.37 truncated to half (RTE gives 0.37 = 0x35EC; the truncated value is 0x35EB)
         for lv in levels:
-            self.assertTrue(np.all(lv == np.float16(0.37)))
+            self.assertTrue(np.all(lv == kept))
         impulse = np.zeros((36, 64, 3), dtype=np.float32)
         impulse[6, 10, :] = 1.0
         level1 = rr.build_pyramid(impulse)[1].astype(np.float64)

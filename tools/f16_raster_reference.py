@@ -95,10 +95,18 @@ def pyramid_level_count(width, height):
 
 
 def source_level(image):
-    """Level 0: float16(min(max(x, 0), 65504)), non-finite -> 0."""
+    """Level 0: min(max(x, 0), 65504) converted to float16 ROUNDING TOWARD ZERO, non-finite -> 0.  The engine writes level 0 as float
+    into an RGBA16Float texture and the GPU's write conversion truncates (battery attempt 4, 2026-12-04: the level-0 captures of the
+    pyr-checker rt and f14 arms equal the truncated conversion of their opaque captures on 100% of 2 764 800 values and the
+    round-to-nearest-even one, numpy's astype, on 68% / 50%; the default arm's source is already exact in half).  The clamped value
+    is non-negative, so truncation is RTE minus one ULP wherever RTE rounded up."""
     a = np.asarray(image, dtype=np.float32)
     a = np.where(np.isfinite(a), a, np.float32(0.0))
-    return np.minimum(np.maximum(a, np.float32(0.0)), np.float32(65504.0)).astype(np.float16)
+    a = np.minimum(np.maximum(a, np.float32(0.0)), np.float32(65504.0))
+    nearest = a.astype(np.float16)
+    bits = nearest.view(np.uint16).copy()
+    bits[nearest.astype(np.float32) > a] -= np.uint16(1)
+    return bits.view(np.float16)
 
 
 def reduce_level(prev, width, height):
@@ -1137,7 +1145,8 @@ def s1(ctx):
     notes = []
     constant = np.full((36, 64, 3), 0.37, dtype=np.float32)
     levels = build_pyramid(constant)
-    ok = len(levels) == 7 and all(np.all(lv == np.float16(0.37)) for lv in levels)
+    kept = source_level(np.full((1, 1, 1), 0.37, dtype=np.float32))[0, 0, 0]  # level 0 truncates (source_level); the chain keeps it
+    ok = len(levels) == 7 and all(np.all(lv == kept) for lv in levels) and kept == np.float16(0.3698)
     notes.append("constant")
     impulse = np.zeros((36, 64, 3), dtype=np.float32)
     impulse[6, 10] = 1.0
