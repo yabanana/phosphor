@@ -3668,7 +3668,9 @@ def row_23(battery):
                       plan_text="o7: one run per scene with a non-zero row-18 report, chosen after row 18")
     o7.lock = "gpu_lock"
     leaks = [*_LOCKED, "leaks", "--atExit", "--", *f16_check.capture_command("{BIN}", battery.registry.keys["oit-planes-4"], pathlib.PurePosixPath("{STEP}"))]
-    return [builtin_step("23.1", "allocations", "allocations", args={"uses_check": True}), o7,
+    # Battery attempt 4 (2026-12-04): 23.1 classes each non-zero row-18 report by 23.2's warmed-up re-run of its scene
+    # (newest_pass_run(out, "23.2") in b_allocations), so 23.2 runs first; in id order 23.1 found no re-run and classed 571 reports O7-MISSING.
+    return [o7, builtin_step("23.1", "allocations", "allocations", args={"uses_check": True}),
             command_step("23.3", "leaks of an OIT rig", leaks, expect_regex=r": 0 leaks for 0 total leaked bytes")]
 
 
