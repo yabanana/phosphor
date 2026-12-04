@@ -464,6 +464,32 @@ class Runs(Env):
         self.assertEqual(f16_check.suffix_collision(registry, "ras-dispersion", ""), "")       # a plain run has no suffix to collide
         self.assertIn("registered key k_rig_a@x", f16_check.suffix_collision(registry, "k/rig=a", "@x"))  # sanitised names compare
 
+    def test_the_f16_self_check_pass_lines_are_no_validation_messages_and_their_failures_are(self):
+        # battery attempt 4 (2026-12-04): row 22 stopped at the warning oit-planes-1@overflow-opaque's control flag announces
+        allowed = ["PARTICLES checks 255 | failures 0 | PASS",
+                   "PARTICLES frame 1 step 1 | count ok | order ok | drops ok | state ok (1 skipped: depth collision) | sort ok (slices 1, control 0) | PASS",
+                   "PARTICLES frame 9 step 9 | count ok | order ok | drops ok | state ok | sort ok (identity) | PASS",
+                   "LIGHTING check frame 0 | PASS", "DECALS check frame 0 | PASS missing 0 outside-band 0 band 0 counter 2384 nonzero 2384",
+                   "DECALS check frame 0 | absent", "DEPTHCOPY frame 3 | texels 1280 x 720 | mismatches 0 | PASS",
+                   "METALFX-LIFETIME adopted 1 released 0 cycle-released 1 retained 0 unknown 0 wrapped 0 max-release-us 2519 framework 41.1 release on | PASS",
+                   "[WARN] [2026-12-04 06:44:59] /x/src/renderer/overflow_skip.cpp:124: Visibility overflow fallback: overflow skip not served "
+                   "(--debug-transparency-corrupt overflow-opaque); transparent instances are drawn opaque by this pass if the frame overflows",
+                   "[INFO] anything", "EXIT 0"]
+        folder = self.tmp / "validate-pass"
+        folder.mkdir()
+        (folder / "engine.log").write_text("\n".join(allowed) + "\n")
+        self.assertEqual(f16_check.validation_problems(folder, None), [])
+        # controls: the failing forms of the same checks stay messages
+        for bad in ("PARTICLES checks 255 | failures 1 | FAIL", "LIGHTING check frame 0 | FAIL",
+                    "DEPTHCOPY frame 3 | texels 1280 x 720 | mismatches 4 | FAIL",
+                    "METALFX-LIFETIME adopted 1 released 0 cycle-released 0 retained 1 unknown 1 wrapped 0 max-release-us 1 framework 41.1 release off | FAIL",
+                    "DECALS check frame 0 | FAIL missing 3 outside-band 0 band 0 counter 2384 nonzero 2381",
+                    "[WARN] x: overflow skip not served (no skip pipeline); transparent instances are drawn opaque by this pass if the frame overflows"):
+            folder = self.tmp / f"validate-bad-{abs(hash(bad))}"
+            folder.mkdir()
+            (folder / "engine.log").write_text("\n".join(allowed + [bad]) + "\n")
+            self.assertEqual(len(f16_check.validation_problems(folder, None)), 1, bad)
+
     def test_a_capture_frame_inside_the_warm_up_is_not_measured(self):
         measured = f16_check.capture_frame_measured
         self.assertTrue(measured(["x", "--warmup", "0", "--capture-linear-frame", "7"]))
