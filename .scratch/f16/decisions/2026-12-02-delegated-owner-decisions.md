@@ -145,3 +145,19 @@ Implementation: tools/f16_keys/05.py `oit_orders`; tests tools/test_f16_keys_05_
   are published.  Not fixed here: the F15 CSM self-shadowing (changing the bias moves every CSM reference) — for the handoff.
 - Evidence: fix build, `f16_check --only lit-shadow@csm`: pass, p99 0.000812, max 0.00333, precondition off 0, below_one 48381 channel
   values, max_deficit 0.00342; control visibility 21.2.  tools/test_f16_keys_15b.py 11 OK (boundary control: 0.995 - 1 ulp voids).
+
+## D12 (2026-12-04): blend-ghost@csm runs its CSM set with F14 off
+
+- Finding: the `caster-opaque` control of `blend-ghost@csm` was 0 ULP (attempt 4 and the fix build): even the `shadow` signal of
+  pane-opaque equals none's.  Cause: with --atmosphere / --fog / --clouds on the engine erases the scene's directional lights and inserts
+  the clock sun (src/app/engine.cpp:1606-1610; the atmosphere object exists whenever any F14 volume is on).  At the frozen clock (start
+  hour 12, latitude 45, declination 0) that sun lies towards -Z, behind the room's back wall, and the room is open only towards +Z: the
+  CSM and the RT shadow signals of blend-ghost-none are both ~0 on the whole interior (917396 of 921600 px), so no shadow of the pane
+  could ever show (no clock hour helps at that latitude and declination).  Not a CSM defect: RT and CSM agree.
+- Decision: the blend-ghost CSM set runs with F14 off (`--atmosphere off --fog off --clouds off`, no frozen clock): the scene sun
+  (towards +Z, 20 degrees) lights the floor and the back wall through the open front.  The acceptance stays pane vs none 0 ULP.
+  Coverage gap for the handoff: the ticket's "fog / atmosphere / clouds: blend-ghost CSM set (CSM froxel source)" row is not exercised by
+  this rig (inside this room the F14 sun never reaches the froxels the pane could shadow); RT mode A keeps --atmosphere on --fog on.
+  Observed, not fixed: horizontal CSM acne bands on the room floor (F15 CSM, the receiver-plane bias applies only with a map; see D11).
+- Evidence: fix build, `f16_check --only blend-ghost@csm`: gate met (0 ULP); control caster-opaque fails, 47918 of 921600 px (5.2 %).
+  tools/test_f16_blend_ray.py 38 OK (with mitsuba).

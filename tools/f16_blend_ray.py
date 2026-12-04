@@ -25,7 +25,7 @@ Rigs (gate arms; judge) and controls (the arms the control runs; the same judge)
   coverage-csm-apple9  as coverage-csm with --force-family apple9                                         shd2
   coverage-csm-async / -transients    coverage-async | -transients and coverage (f15 CSM form)           ulp
                          caster-opaque: the extra arm + caster-opaque, and coverage
-  ghost-csm            pane and none in the CSM set (--rt off --shadows csm --lighting legacy)           ulp
+  ghost-csm            pane and none in the CSM set (--rt off --shadows csm --lighting legacy, F14 off: D12) ulp
                          caster-opaque: pane-opaque (+ --debug-transparency-corrupt caster-opaque) and none
 Judges: shd1 / shd2 = f15's own evaluator on the f15 capture folder OUTDIR/coverage (the reference, its reference-side controls and the
 model check are rendered in process; shd2 also requires the reference's coverage_ring_m to be the CSM ring 0.045); checks = every arm's RT check passed; twin = the floor pixels of the alpha-1 pane's shadow region must be
@@ -93,8 +93,12 @@ SHD1_KEY = "coverage-shadow-panes-sun@rt"
 SHD2_KEY = "coverage-shadow-panes-sun@csm"
 F15_KEYS = {"f15": SHD1_KEY, "f15csm": SHD2_KEY}  # the Arm forms whose command is the capture of an f15 key
 CACHE = ("--shadow-cache", "on")  # src/core/launch_options.cpp:599-602, refused without --shadows csm :1431
-GHOST_CSM = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere on "
-             "--atmo-freeze-clock --fog on --clouds off")  # ticket 18b Fixtures, the blend-ghost CSM set (brief 18b "Frozen for brief 18b1")
+# The blend-ghost CSM set (ticket 18b Fixtures, brief 18b "Frozen for brief 18b1") with F14 off: battery attempt 4 decision D12.  With
+# --atmosphere / --fog / --clouds on the engine replaces the scene's directional lights by the clock sun (src/app/engine.cpp:1606-1610),
+# which at the frozen noon (latitude 45, declination 0) lies towards -Z, behind the room's back wall: no sunlight reached the room, the
+# pane's CSM shadow could not show and the caster-opaque control was 0 ULP.  The scene sun (towards +Z, 20 degrees) lights it.
+GHOST_CSM = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere off "
+             "--fog off --clouds off")
 CONTROL_MIN_FRACTION = 0.01  # ticket SHD-3 control: more than 1 % of the pixels differ
 TWIN_PANE = (1.6, 0.8)  # world x, y of caster 3 (blendPane(1.6f, 1.0f, false) at CasterHeight, transmissive_shadow_validation.cpp:233, .h:98)
 TWIN_ULP = 0  # ticket acceptance: 0 ULP on the pane's floor pixels
