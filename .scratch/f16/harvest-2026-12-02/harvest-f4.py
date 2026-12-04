@@ -24,6 +24,11 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[3]
 H = REPO / "build/f16-harvest/f4"
 MISS = re.compile(r"Pipeline archive miss: ([^(]+?) \(Failed with error: Specialized function (\w+)")
+# Battery attempt 4 (2026-12-04): kernels the archive does not hold at all miss with "Failed to find <stage> function: NAME"
+# (volume_*, di_guide_capture); filter_pipeline_harvest.py keeps them through --function.  The burst pipeline is never archived by design
+# (tools/f16_check.py BURST_ARCHIVE_MISS); marker trees run their own old binaries (their steps now pass --no-pipeline-archive).
+MISSING = re.compile(r"Pipeline archive miss: ([^(]+?) \(Failed with error: Failed to find \w+ function:? (\w+)")
+NEVER_ARCHIVED = ("Transparency burst",)
 OUTPUT_PREFIXES = ("--capture", "--export", "--report", "--harvest-pipelines", "--gpu-capture", "--dump-graph", "--frame-trace")
 NOLINK = pathlib.Path(__file__).with_name("harvest-nolink.py")
 CANON = pathlib.Path(__file__).with_name("harvest-canon.py")
@@ -90,11 +95,13 @@ def scan(folders):
                 break
     for folder in folders:
         for log in sorted(list(pathlib.Path(folder).glob("**/*.log")) + list(pathlib.Path(folder).glob("**/log.txt"))):
-            pairs = {(label.strip(), function) for label, function in MISS.findall(log.read_text(errors="replace"))}
+            text = log.read_text(errors="replace")
+            pairs = {(label.strip(), function) for label, function in MISS.findall(text) + MISSING.findall(text)
+                     if label.strip() not in NEVER_ARCHIVED}
             if not pairs:
                 continue
             command = command_of(log, steps)
-            if not command:
+            if not command or "/markers/" in command[0]:
                 continue
             args = strip(command)
             key = " ".join(args)
@@ -129,6 +136,33 @@ def cover(found):
         left -= gain
         n += 1
     return chosen
+
+
+def drop_framework_libraries(doc):
+    """Battery attempt 4 (2026-12-04): a --upscaler temporal run also records MetalFX's own library (/System/Library/Frameworks/...),
+    its functions and the pipelines that use them; the archive is for phosphor.metallib only, so they are dropped (the rest unchanged)."""
+    framework = {lib["label"] for lib in doc.get("libraries", []) if lib.get("path", "").startswith("/System/Library/Frameworks/")}
+    if not framework:
+        return doc
+    functions = doc.get("function_descriptors", {})
+    dropped = {d["label"] for d in functions.get("library_function_descriptors", []) if d.get("library") in framework}
+    specialized = functions.get("specialized_function_descriptors", [])
+    dropped |= {d["label"] for d in specialized if d["function_descriptor"][len("fnd:"):] in dropped}
+
+    def refs(value):
+        if isinstance(value, str):
+            return [value[len("fnd:"):]] if value.startswith("fnd:") else []
+        if isinstance(value, dict):
+            return [r for v in value.values() for r in refs(v)]
+        if isinstance(value, list):
+            return [r for v in value for r in refs(v)]
+        return []
+
+    doc["pipeline_descriptors"] = {k: [d for d in v if not set(refs(d)) & dropped] for k, v in doc.get("pipeline_descriptors", {}).items()}
+    functions["library_function_descriptors"] = [d for d in functions.get("library_function_descriptors", []) if d["label"] not in dropped]
+    functions["specialized_function_descriptors"] = [d for d in specialized if d["label"] not in dropped]
+    doc["libraries"] = [lib for lib in doc["libraries"] if lib["label"] not in framework]
+    return doc
 
 
 def main(argv):
@@ -183,7 +217,7 @@ def main(argv):
                 code = subprocess.run(["python3", "-I", "tools/gpu_lock.py", binary, *run["args"]], cwd=REPO, stdout=log,
                                       stderr=subprocess.STDOUT).returncode
             text = log_path.read_text(errors="replace")
-            misses = sorted({f"{a.strip()}:{f}" for a, f in MISS.findall(text)})
+            misses = sorted({f"{a.strip()}:{f}" for a, f in MISS.findall(text) + MISSING.findall(text) if a.strip() not in NEVER_ARCHIVED})
             hits = re.findall(r"archive hits (\d+), misses (\d+)", text)
             marker = re.findall(r"^EXIT (-?\d+)$", text, re.M)
             bad += bool(misses) or code != 0
@@ -201,7 +235,7 @@ def main(argv):
             if not raw.is_file():
                 print(f"{name} NO RAW")
                 return 1
-            doc = json.loads(raw.read_text())
+            doc = drop_framework_libraries(json.loads(raw.read_text()))
             if len(doc.get("libraries", [])) != 1:
                 print(f"{name} STOP libraries={len(doc.get('libraries', []))}")
                 return 1
