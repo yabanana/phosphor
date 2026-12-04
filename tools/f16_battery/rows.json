@@ -64,6 +64,9 @@
       "why": "API + shader validation over every capture key of the rest selector; the reader splits it by rt_capture into the non-RT part (--validate) and the RT part (API layer only), 46a A6a and ticket 46 row 22"
     }
   ],
+  "exclusions": {
+    "18": {"reactive-pane-denoised": "brief 20a1 gate 20A1-DENOISED runs this key in its own f16_check invocation (20a1.md:698-704) and the brief expects exit 6 with \"void\" when the MetalFX denoised scaler is not ready (20a1.md:642-643; ticket 20a: void is recorded and reported, never a pass). In the rest invocation 18.1 that exit 6 (backend exit 3 = invalid run, tools/f16_check.py:568-570) ended the run at this key and left the following keys uncaptured (battery attempt 4, a3, 2026-12-04): the f16-reference preset builds without PHOSPHOR_METALFX_DENOISED_FACTORY (cmake/App.cmake:519, default OFF), so lighting.denoise_fallback reads 'PipelineCache denoised gateway is not installed; custom fallback'. The gate step records the case; row 18 completeness notes the exclusion."}
+  },
   "automatic": {
     "18": {
       "dec-overflow": "a script key without a rig: run_script raises RegistryError (tools/f16_check.py:553-554, keys tools/f16_keys/04.py:119-121); its derived rig keys in 18.3 count for it",
