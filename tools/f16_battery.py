@@ -2375,10 +2375,11 @@ def allocations(reports, base, o7):
     return found
 
 
-# Battery attempt 4 (2026-12-04): the one-shot outputs of a capture command.  23.2 kept them, and every scene whose export fell in the
-# measured frames (frame 127 of --frames 128 after --warmup 64: 41 of 102) reported 1-3 GPU allocations, every scene exporting at frame 7
-# (inside the warm-up) 0, and the one key with the linear capture at 127 but the reference export at 7 also 0.  F15's O7 runs have no
-# capture (tools/f15_chess_check.py:138): the re-run measures the frame loop without them, as there.
+# Battery attempt 4 (2026-12-04): the one-shot outputs of a capture command.  23.2 kept them, and every scene capturing in the measured
+# frames (frame 127 of --frames 128 after --warmup 64: 41 of 102) reported 1-3 GPU allocations, 60 of 61 scenes capturing at frame 7
+# (inside the warm-up) 0.  Traced on the device (PHOSPHOR_TRACE_GPU_ALLOCATIONS=1, lit-grid-opaque): the measured allocation is the
+# lazily created 'Linear HDR RGBA32Float readback' at the capture frame, and the run without these options reports 0.  F15's O7 runs
+# have no capture (tools/f15_chess_check.py:138): the re-run measures the frame loop without them, as there.
 O7_OUTPUT_OPTIONS = ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--capture-linear-accumulate",
                      "--export-reference", "--export-reference-frame", "--volume-oracle", "--export-fog")
 
