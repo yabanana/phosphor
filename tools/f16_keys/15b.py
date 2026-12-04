@@ -8,9 +8,13 @@ Kinds (evaluated over the captures of the key's needs, which sit next to the key
                  band and the 2-pixel band around the analytic umbra, p99 / max of the relative luminance error against `gates.lit2`; the
                  control `visibility` is the capture `lit-shadow-alpha1@csm@visibility` (--debug-transparency-corrupt visibility) judged the
                  same way and must exceed the gate.
-                 PRECONDITION (ticket round 4 m5): the `shadow` linear signal of the opaque rig
-                 (`lit-shadow-opaque-shadow@csm`, --capture-linear-signal shadow) equals exactly 1 on every channel of the unoccluded
-                 pane (lit2's roi without the analytic umbra); otherwise the run is void (an invalid run, verdict 3), never a gate fail.
+                 PRECONDITION (ticket round 4 m5; battery attempt 4 decision D11): the `shadow` linear signal of the opaque rig
+                 (`lit-shadow-opaque-shadow@csm`, --capture-linear-signal shadow) is 1 on every channel of the unoccluded pane (lit2's
+                 roi without the analytic umbra) within a deficit of PRECONDITION_GATE_FRACTION of the gate's p99 (a reference deficit d
+                 can hide at most d of an equal candidate error per pixel, so it cannot by itself turn a p99 fail into a pass); otherwise
+                 the run is void (an invalid run, verdict 3), never a gate fail.  The values below 1 and the largest deficit are
+                 published (attempt 4: 16126 pixels at 1 - 2^-11, the largest float16 below 1, and one at 0.99658, the F15 CSM chain's
+                 residual self-shadowing; .scratch/f16/decisions/2026-12-02-delegated-owner-decisions.md D11).
                  DETERMINISM RECORD: the opaque capture of frame 126 must be identical to the one of frame 127 (the PCSS seed is the pixel
                  index, shaders/shadows.metal:536, so no temporal term is expected; --lighting-seed reaches no module these flags create);
                  a difference voids the run.
@@ -22,6 +26,9 @@ import json
 import pathlib
 import re
 import sys
+
+# D11: the precondition's tolerated deficit of the opaque shadow signal, as a fraction of the LIT-2 p99 gate.
+PRECONDITION_GATE_FRACTION = 0.5
 
 UV_COMMAND = ("uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_check.py "
               "--evaluate ...")
@@ -88,7 +95,8 @@ def _load(ref, folder, name, others):
 def lit2_csm_pair(context, name, spec, folder):
     """LIT-2 @csm: the blended alpha-1 pane against the opaque pane (reference) under the cascaded shadow maps, on the visible pane minus
     the silhouette and umbra-boundary bands; the `visibility` control capture must exceed the gate.  Two preconditions void the run (an
-    invalid run, not a gate fail): the opaque `shadow` signal must be exactly 1 on the unoccluded pane (ticket round 4 m5), and the opaque
+    invalid run, not a gate fail): the opaque `shadow` signal must be 1 on the unoccluded pane within PRECONDITION_GATE_FRACTION of the
+    p99 gate (ticket round 4 m5, decision D11), and the opaque
     captures of frames 126 and 127 must be identical (no temporal term)."""
     np, ref, compare = _tools()
     folder = pathlib.Path(folder)
@@ -109,12 +117,16 @@ def lit2_csm_pair(context, name, spec, folder):
         band = compare.dilate(visible & shadow, 2) & compare.dilate(visible & ~shadow, 2)
         unoccluded = compare.erode(visible) & ~band & ~shadow
         n = int(np.count_nonzero(unoccluded))
-        off = int(np.count_nonzero(signal[unoccluded] != np.float32(1.0)))
-        if off > 0:
-            reason = (f"precondition: the opaque shadow signal differs from 1 on {off} channel values of the unoccluded pane "
-                      f"({n} pixels)")
-            _finish(folder, {"pass": False, "void": True, "reason": reason, "controls": {},
-                             "precondition": {"unoccluded_pixels": n, "off": off}})
+        tolerance = float(g["p99"]) * PRECONDITION_GATE_FRACTION
+        values = signal[unoccluded].astype(np.float64)
+        deficit = np.float64(1.0) - values
+        precondition = {"unoccluded_pixels": n, "off": int(np.count_nonzero(deficit > tolerance)),
+                        "below_one": int(np.count_nonzero(values != 1.0)), "above_one": int(np.count_nonzero(values > 1.0)),
+                        "max_deficit": float(max(0.0, float(deficit.max()))) if deficit.size else 0.0, "tolerance": tolerance}
+        if precondition["off"] > 0 or not np.all(np.isfinite(values)):
+            reason = (f"precondition: the opaque shadow signal is below 1 by more than {tolerance:g} on {precondition['off']} channel "
+                      f"values of the unoccluded pane ({n} pixels; largest deficit {precondition['max_deficit']:.6f})")
+            _finish(folder, {"pass": False, "void": True, "reason": reason, "controls": {}, "precondition": precondition})
             raise RuntimeError(reason)
 
         deterministic = bool(np.array_equal(f126, reference))
@@ -127,7 +139,7 @@ def lit2_csm_pair(context, name, spec, folder):
         m = compare.lit2(candidate, reference, visible, shadow, thresholds)
         passed = (not m["void"]) and m["p99"] <= g["p99"] and m["max"] <= g["max"]
         c = compare.lit2(control, reference, visible, shadow, thresholds)
-        result = {"pass": bool(passed), **m, "precondition": {"unoccluded_pixels": n, "off": 0}, "deterministic": True,
+        result = {"pass": bool(passed), **m, "precondition": precondition, "deterministic": True,
                   "controls": {"visibility": {"fails_gate": bool(c["max"] > g["max"]), "max": c["max"]}}}
         if not passed:
             result["reason"] = (f"LIT-2: p99 {m['p99']:.6f} (gate {g['p99']}), max {m['max']:.6f} (gate {g['max']}), "

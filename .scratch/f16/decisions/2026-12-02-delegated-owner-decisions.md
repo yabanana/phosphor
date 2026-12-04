@@ -131,3 +131,17 @@ Implementation: tools/f16_keys/05.py `oit_orders`; tests tools/test_f16_keys_05_
   radiance at checker edges in this rig) is a property of explicit vs implicit raster sampling, not gated.
 - Evidence: fix build, `f16_check --only lit-textured-tt`: max 0.0009765625, control plain 914 / 0.891 changed; doctest 1938/1938;
   tools/test_f16_keys_14b.py 27 OK.  Probes: .scratch/f16/probes/2026-12-04-d10-*.swift (run under tools/gpu_lock.py).
+
+## D11 (2026-12-04): lit-shadow@csm's precondition tolerates half the p99 gate
+
+- Finding: the opaque reference's `shadow` signal is below 1 on 16127 of 125532 unoccluded pane pixels (attempt 4 and the fix build,
+  identical): 16126 at 1 - 2^-11 (the largest float16 below 1; the raw and temporal masks are RGBA16Float) and one at 0.99658, a
+  scattered per-pixel speckle over the whole lit floor and pane (the PCSS disk rotation is seeded per pixel) that the temporal mean and
+  the 3x3 bilateral filter dilute: residual self-shadowing of the F15 CSM chain (the receiver-plane bias is applied only with a
+  transmittance map, shaders/shadows.metal:470-473), not an F16 change.  The reference is deterministic (frames 126 / 127 identical).
+- Decision: a channel value is off when its deficit exceeds half the LIT-2 p99 gate (0.005): a reference deficit d can hide at most d
+  of an equal candidate error per pixel, so a tolerated deficit cannot by itself turn a p99 fail into a pass; real occlusion of the
+  unoccluded region (deficits of the order of the umbra) still voids the run.  `below_one`, `above_one`, `max_deficit` and the tolerance
+  are published.  Not fixed here: the F15 CSM self-shadowing (changing the bias moves every CSM reference) — for the handoff.
+- Evidence: fix build, `f16_check --only lit-shadow@csm`: pass, p99 0.000812, max 0.00333, precondition off 0, below_one 48381 channel
+  values, max_deficit 0.00342; control visibility 21.2.  tools/test_f16_keys_15b.py 11 OK (boundary control: 0.995 - 1 ulp voids).
