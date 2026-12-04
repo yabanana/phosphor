@@ -493,26 +493,10 @@ def overflow_problems(returncode, log_text, report, frames=FRAMES):
 OVERFLOW_ERROR_SCAN = re.compile(r"GPU timeout|command buffers failed|Metal Validation Error|GPU feedback failure|\[ERROR\]")
 
 
-# Battery attempt 4 (2026-12-04): row 22's --validate run ended at its first key, oit-planes-1@overflow-opaque, whose log carries the
-# warning its own control flag announces.  A scan of every row-18 capture log against the shared allowlist (which must stay in sync
-# with tools/visual_check.sh) found only these F16 self-check PASS lines and that warning: they are allowed in f16_check's validation
-# runs only, each in its passing form (a FAIL line stays a message).  The decal "absent" line is no check (a frame without the pass).
-F16_VALIDATE_ALLOWED = [re.compile(p) for p in (
-    r"^PARTICLES checks [0-9]+ \| failures 0 \| PASS$",
-    r"^PARTICLES frame [0-9]+ step [0-9]+ \| count ok \| order ok \| drops ok \| state ok( \([0-9]+ skipped: depth collision\))? \| "
-    r"sort ok \((slices [0-9]+, control [0-9]+|identity)\) \| PASS$",
-    r"^LIGHTING check frame [0-9]+ \| PASS$",
-    r"^DECALS check frame [0-9]+ \| PASS missing 0 outside-band 0 band 0 counter [0-9]+ nonzero [0-9]+$",
-    r"^DECALS check frame [0-9]+ \| absent$",
-    r"^DEPTHCOPY frame [0-9]+ \| texels [0-9]+ x [0-9]+ \| mismatches 0 \| PASS$",
-    r"^METALFX-LIFETIME .* \| PASS$",
-    r"^\[WARN\].*: overflow skip not served \(--debug-transparency-corrupt overflow-opaque\); transparent instances are drawn opaque by "
-    r"this pass if the frame overflows$")]
-
-
 def validation_problems(folder, variant):
-    """Messages of the shared Metal log allowlist (tools/f16_collect.py collect_metal) plus F16_VALIDATE_ALLOWED; under --variant
-    overflow the meshlet check's own lines and its expected `EXIT 1` are not messages."""
+    """Messages of the shared Metal log allowlist (tools/f16_collect.py collect_metal); under --variant overflow the meshlet check's own
+    lines and its expected `EXIT 1` are not messages.  Battery attempt 4 (2026-12-04): the F16 self-check PASS lines and the warning of
+    --debug-transparency-corrupt overflow-opaque joined the shared allowlist (row 22 stopped at them)."""
     import f16_collect
     log = pathlib.Path(folder) / "engine.log"
     lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
@@ -520,7 +504,7 @@ def validation_problems(folder, variant):
         lines = [line for line in lines if not line.startswith("MESHLETS") and line != "EXIT 1"]
     filtered = pathlib.Path(folder) / "validate-log.txt"
     filtered.write_text("\n".join(lines) + "\n")
-    found = f16_collect.collect_metal(folder, {"log_path": str(filtered)}, f16_collect.load_allowlist() + F16_VALIDATE_ALLOWED)
+    found = f16_collect.collect_metal(folder, {"log_path": str(filtered)})
     if not found:
         return []
     return [f"{found['unmatched_count']} Metal validation or unexpected log message(s), first: {found['unmatched_sample'][0][:120]}"]
