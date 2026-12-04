@@ -545,6 +545,18 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
     return problems
 
 
+def suffix_collision(registry, name, suffix):
+    """The note of a usage error whose folder is ALSO the plain folder of another registered key (battery attempt 4, 2026-12-04:
+    ras-dispersion under --family apple9 and the registered RAS-6 key ras-dispersion@apple9 share {out}/ras-dispersion@apple9, so a
+    --family run into the --out of the plain run cannot capture it); empty when there is no such key."""
+    if not suffix:
+        return ""
+    folder = key_dir("", name, suffix)
+    other = next((m for m in sorted(registry.keys) if m != name and key_dir("", m) == folder), None)
+    return (f" (suffix collision: {name} with {suffix} has the folder of the registered key {other}; exclude it from this invocation "
+            f"or use another --out)") if other else ""
+
+
 def run_captures(registry, names, args, out, binary, suffix):
     """Serial captures and backends under the lock; the GPU guard runs before EVERY process."""
     variant, family, validate = args.variant, args.family, args.validate
@@ -559,7 +571,8 @@ def run_captures(registry, names, args, out, binary, suffix):
     for n in jobs:  # before anything starts: a stale folder is a usage error
         folder = key_dir(out, n, suffix)
         if folder.exists() and any(folder.iterdir()):
-            raise RegistryError(f"{folder} is not empty: choose a new --out")
+            raise RegistryError(f"{folder} is not empty: choose a new --out{suffix_collision(registry, n, suffix)}")
+
     with gpu_lock.hold(blocking=False):
         for n in jobs:
             busy = gpu_lock.running_gpu_processes()

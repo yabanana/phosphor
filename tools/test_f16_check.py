@@ -14,6 +14,7 @@ import pathlib
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -439,6 +440,16 @@ class Runs(Env):
         self.assertEqual(run(report(2)), 6)     # a draw in the measured window still invalidates the capture
         self.assertEqual(run(report(None)), 6)  # no measured counter: the start-up total of the log, as before
         self.assertEqual(run(report("0")), 6)   # not an integer: the log total
+
+    def test_a_suffixed_folder_that_is_a_registered_keys_folder_is_named_in_the_usage_error(self):
+        # battery attempt 4 (2026-12-04): ras-dispersion under --family apple9 lands in the folder of the registered ras-dispersion@apple9
+        registry = types.SimpleNamespace(keys={"ras-dispersion": {}, "ras-dispersion@apple9": {}, "oit-backdrop": {}, "k/rig=a": {}, "k_rig_a@x": {}})
+        note = f16_check.suffix_collision(registry, "ras-dispersion", "@apple9")
+        self.assertIn("suffix collision", note)
+        self.assertIn("registered key ras-dispersion@apple9", note)
+        self.assertEqual(f16_check.suffix_collision(registry, "oit-backdrop", "@apple9"), "")  # control: no registered twin
+        self.assertEqual(f16_check.suffix_collision(registry, "ras-dispersion", ""), "")       # a plain run has no suffix to collide
+        self.assertIn("registered key k_rig_a@x", f16_check.suffix_collision(registry, "k/rig=a", "@x"))  # sanitised names compare
 
     def test_a_capture_frame_inside_the_warm_up_is_not_measured(self):
         measured = f16_check.capture_frame_measured
