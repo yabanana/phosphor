@@ -160,7 +160,12 @@ def oit_overflow(context, name, spec, folder):
 
 
 def oit_orders(context, name, spec, folder):
-    """OIT-2: the seven creation orders are 0 ULP of each other over the whole image; `/dup=1` must differ (control)."""
+    """OIT-2: the seven creation orders are 0 ULP of each other outside the depth-tie band; `/dup=1` must differ there (control).
+
+    Battery attempt 4 (2026-12-04, delegated owner decision D7): the band is decision 12's, the one OIT-1 excludes (two reference depths
+    closer than tie_band_relative).  Inside it the GPU's float32 depths of two fragments can be equal, and equal depths resolve by
+    submission order by design (decision 02, answer 1): oit-planes-4 differed between orders on exactly one pixel, inside the band
+    (36 pixels), in 4 of 6 orders by the same value.  The band pixels that differ are reported (`differing_in_band`), not judged."""
     np, ref = _tools()
     folder = pathlib.Path(folder)
     needs = list(spec["needs"])
@@ -173,15 +178,27 @@ def oit_orders(context, name, spec, folder):
     snapshot_dir = paths[orders[0]] / "snapshot"
     if not (snapshot_dir / "scene.json").is_file():
         return _finish(folder, _missing(snapshot_dir, orders[0]))
-    exact = ref.analyse(snapshot_dir).summary["exact_tie_pixels"]
+    analysis = ref.analyse(snapshot_dir)
+    exact = analysis.summary["exact_tie_pixels"]
     if exact != 0:
         return _finish(folder, {"pass": False, "reason": "precondition", "exact_tie_pixels": int(exact), "controls": {}})
     gate = ref.load_thresholds()["gates"][spec["threshold"]]
+    band = np.asarray(analysis.tie, dtype=bool)
     first = ref.read_pfm(paths[orders[0]] / "engine.pfm")
-    worst = {k: int(ref.ulp_distance(ref.read_pfm(paths[k] / "engine.pfm"), first).max()) for k in orders[1:]}
-    out = {"pass": all(v <= int(gate["ulp"]) for v in worst.values()), "ulp": worst, "exact_tie_pixels": 0, "controls": {}}
+    if band.shape != first.shape[:2]:
+        raise ValueError(f"oit-orders: tie band {band.shape} vs capture {first.shape[:2]}")
+    outside = ~band
+
+    def distance(key):
+        per_pixel = ref.ulp_distance(ref.read_pfm(paths[key] / "engine.pfm"), first).max(axis=-1)
+        return int(per_pixel[outside].max()) if outside.any() else 0, int(np.count_nonzero(per_pixel[band]))
+
+    measured = {k: distance(k) for k in orders[1:]}
+    worst = {k: v[0] for k, v in measured.items()}
+    out = {"pass": all(v <= int(gate["ulp"]) for v in worst.values()), "ulp": worst, "exact_tie_pixels": 0,
+           "tie_band_pixels": int(band.sum()), "differing_in_band": {k: v[1] for k, v in measured.items()}, "controls": {}}
     for key in duplicates:
-        d = int(ref.ulp_distance(ref.read_pfm(paths[key] / "engine.pfm"), first).max())
+        d = distance(key)[0]
         out["controls"]["dup"] = {"fails_gate": d > int(gate["ulp"]), "ulp": d}
     return _finish(folder, out)
 

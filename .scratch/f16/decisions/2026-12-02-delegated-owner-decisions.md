@@ -85,3 +85,15 @@ Ticket 19 R5 requires OVF-1 reruns on the rigs of 15b (`lit-shadow-half@csm`), 1
 14a's and 15a's rigs and left the placeholder `pending:OVF-1:19c` for "a later runner brief" that was never drafted (the 2026-12-02 "64/64"
 count missed it). Decision: draft, review, write and merge brief 19c (runner keys only, 19b's `ovf-lit` pattern). The battery's row 18 cannot
 pass while the placeholder is pending.
+
+## D7 — OIT-2 judged outside decision 12's depth-tie band (battery attempt 4, 2026-12-04)
+Attempt 4 row 18: `oit-planes-4@orders` failed OIT-2 with 1179648 ULP on four of the six orders (exact ties 0; control `dup` 5414912).
+CPU analysis of the a5 captures: each failing order differs from `forward` on exactly ONE pixel (row 118, column 828, top-first), by the
+same value in all four, and that pixel is one of the 36 pixels of decision 12's depth-tie band (two reference depths closer than
+`tie_band_relative`, the band OIT-1 excludes); the other two orders are 0 ULP everywhere.  Inside the band the GPU's float32 depths of
+two fragments can be equal, and equal depths resolve by submission order by design (decision 02, answer 1), so the order dependence
+there is the specified behaviour, not a sorting defect.  Decision 12's OIT-2 row specifies "rows not exceeded" but no tie handling; the
+evaluator excluded only exact ties (2^-22).  Decision: OIT-2 is judged outside the same depth-tie band as OIT-1 (threshold unchanged:
+0 ULP); the band pixels that differ are reported per order (`differing_in_band`), not judged.  On the a5 captures: 0 ULP outside the band
+for all six orders, `differing_in_band` 1/1/1/0/1/0, control `dup` still fails the gate outside the band (5414912 ULP, 821484 px).
+Implementation: tools/f16_keys/05.py `oit_orders`; tests tools/test_f16_keys_05_orders.py (with a control one pixel outside the band).
