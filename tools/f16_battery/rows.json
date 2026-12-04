@@ -77,6 +77,14 @@
       "particles-lit-sun": "PAR-5 (b) precondition: the region of interest is void (kept fraction 0.7229 below the threshold) and the control lit-forced-unlit exits 3: fixture calibration item for the owner (battery attempt 4 scout, 2026-12-04: one f16_check per key over the 351 keys 18.1 had not reached; an invalid run in a multi-key invocation hides every later key)",
       "particles-lit-gi": "PAR-5 (b) precondition: the region of interest is void (kept fraction 0.4699 below the threshold) and the control lit-forced-unlit exits 3: fixture calibration item for the owner (battery attempt 4 scout, 2026-12-04: one f16_check per key over the 351 keys 18.1 had not reached; an invalid run in a multi-key invocation hides every later key)",
       "lit-shadow@csm": "the LIT-2 evaluator raises on its precondition ('the opaque shadow signal differs from 1 on 48381 channel values of the unoccluded pane', 125532 pixels), f16_check then exits 5 and the whole invocation has no results: finding under investigation (scout folder build/f16-scout-a4b/019-lit-shadow@csm) (battery attempt 4 scout, 2026-12-04: one f16_check per key over the 351 keys 18.1 had not reached; an invalid run in a multi-key invocation hides every later key)"
+    },
+    "19": {
+      "ras-budget-pane/bg=1@absence": "the row-18 exclusion of the same key (engine defect: a flat scene with --lighting-denoise aborts with 'Fatal: invalid probe capture', fix 948abeb1 on fix/f16-a4-probe): an invalid run (exit 6) ends the whole 19.1 capture-rest invocation, so the forced-Apple9 row would hide every later key (battery attempt 4, 2026-12-04: the two row-18 exclusions that belong to capture-rest)",
+      "particles-pool-late@async-compile": "the row-18 exclusion of the same key (tool-rule defect: the late / async-compile rule counts the cumulative PIPELINES fallback draws from start-up instead of judging the captured frames): an invalid run (exit 6) ends the whole 19.1 capture-rest invocation (battery attempt 4, 2026-12-04: the two row-18 exclusions that belong to capture-rest)"
+    },
+    "22": {
+      "ras-budget-pane/bg=1@absence": "the row-18 exclusion of the same key (engine defect: a flat scene with --lighting-denoise aborts with 'Fatal: invalid probe capture', fix 948abeb1 on fix/f16-a4-probe): an invalid run (exit 6) ends the whole 22.1 capture-rest invocation, so the validation row would hide every later key (battery attempt 4, 2026-12-04: the two row-18 exclusions that belong to capture-rest)",
+      "particles-pool-late@async-compile": "the row-18 exclusion of the same key (tool-rule defect: the late / async-compile rule counts the cumulative PIPELINES fallback draws from start-up instead of judging the captured frames): an invalid run (exit 6) ends the whole 22.1 capture-rest invocation (battery attempt 4, 2026-12-04: the two row-18 exclusions that belong to capture-rest)"
     }
   },
   "automatic": {
