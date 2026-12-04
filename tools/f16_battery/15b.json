@@ -175,7 +175,6 @@
       "id": "15b.h2",
       "anchor": "(4) Memory (R8, a decision-13 risk)",
       "class": "marker",
-      "why": "row 18, 15b.md:1721-1722: the same key on the pre-15b build (marker run on {MBIN}); the two graph.heap_bytes numbers are recorded by hand for decision 13's 20 MiB row (46a4 R16)",
       "row": 18,
       "marker": "pre-15b",
       "required": true,
@@ -183,7 +182,9 @@
       "type": "f16-run",
       "only": ["lit-shadow-alpha1@csm"],
       "out": "own",
-      "expect": "green"
+      "expect": "green",
+      "extra": ["--no-pipeline-archive"],
+      "why": "row 18, 15b.md:1721-1722: the same key on the pre-15b build (marker run on {MBIN}); the two graph.heap_bytes numbers are recorded by hand for decision 13's 20 MiB row (46a4 R16). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive."
     },
     {
       "id": "15b.i",

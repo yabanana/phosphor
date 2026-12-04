@@ -12,8 +12,8 @@
       "type": "log-check",
       "out": "row18",
       "keys": ["oit-planes-4"],
-      "require": ["Pipeline Transparency unlit: imageblock sample length declared 56, reported 56"],
-      "why": ".scratch/f16/briefs/09b.md:883-885 a declared scene (oit-planes-4, product run) logs the unlit imageblock line 56 / 56; the row-18 run of the key is the product run on the final binary"
+      "require": ["Pipeline Transparency lit: imageblock sample length declared 56, reported 56"],
+      "why": ".scratch/f16/briefs/09b.md:883-885 a declared scene (oit-planes-4, product run) logs the unlit imageblock line 56 / 56; the row-18 run of the key is the product run on the final binary. Battery attempt 4 (2026-12-04): 14a (54420584) replaced 09b's 'Transparency unlit' mesh pipeline of the transparent stream by 'Transparency lit' (src/renderer/transparency_pass_rules.h), so the final tree logs that name; the stale pattern found nothing."
     },
     {
       "id": "09b.a2",

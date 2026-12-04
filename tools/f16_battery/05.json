@@ -18,9 +18,9 @@
       "row": 18,
       "type": "command",
       "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "red", "--binary", "{BIN}", "--out", "{STEP}", "--extra=--transparency", "--extra=off", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-occluded", "--only", "oit-backdrop", "--only", "oit-occluded/bg=1", "--extra=--no-pipeline-archive"],
-      "expect_exit": 1,
-      "expect_regex": "^UNEXPECTED_RESULT \\(exit 1\\)$",
-      "why": ".scratch/f16/briefs/05.md:367-369: three captures with --extra=--transparency --extra=off, expect red because their OIT evaluation lacks a background there; only the images and snapshots are used by 05.c1-05.c6. Battery triage 2026-12-03 (attempt 3): the three keys are active at the phase tip (09b), so a red run of them cannot be EXPECTED_RED_CONFIRMED: with transparency off they fail and the runner reports UNEXPECTED_RESULT, exit 1 (tools/f16_check.py:695-714); exit 6 (an invalid capture) still fails the step. The backgrounds are selected (tools/f16_keys/05.py:9-11)"
+      "expect_exit": 3,
+      "expect_regex": "^BLOCKED_NON_DISCRIMINATING_FIXTURE \\(exit 3\\)$",
+      "why": ".scratch/f16/briefs/05.md:367-369: three captures with --extra=--transparency --extra=off, expect red because their OIT evaluation lacks a background there; only the images and snapshots are used by 05.c1-05.c6. Battery triage 2026-12-03 (attempt 3): the three keys are active at the phase tip (09b), so a red run of them cannot be EXPECTED_RED_CONFIRMED: with transparency off they fail and the runner reports UNEXPECTED_RESULT, exit 1 (tools/f16_check.py:695-714); exit 6 (an invalid capture) still fails the step. The backgrounds are selected (tools/f16_keys/05.py:9-11). Battery attempt 4 (2026-12-04): with --transparency off the submission-order controls of the OIT keys cannot fail (nothing transparent is drawn), and the runner reports non-discriminating controls before the expectations (tools/f16_check.py verdict), so the run ends BLOCKED_NON_DISCRIMINATING_FIXTURE, exit 3; the step only produces the images 05.c1-05.c6 read."
     },
     {
       "id": "05.c1",

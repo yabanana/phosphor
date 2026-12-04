@@ -119,7 +119,7 @@ RECIPES = {
     "09b1.f1": ("oit-planes-4", "{BIN}", ["--no-pipeline-archive"], ["--pipeline-sync"]),
     "09b1.g1": ("oit-planes-4", "{MBIN}", [*DMC, *CORRUPT_COUNT, *OVERFLOW_OPAQUE], []),
     "09b1.g2": ("oit-planes-4", "{MBIN}", [*DMC, *CORRUPT_COUNT, *OVERFLOW_OPAQUE], []),
-    "10.d12": ("oit-planes-8", "{BIN}", ["--resolution", "1279x719"], []),
+    "10.d12": ("oit-planes-8", "{BIN}", ["--resolution", "1279x719", "--offscreen"], []),  # battery attempt 4: odd size needs --offscreen
     "12.c4": ("oit-partial-render/over=1", "{BIN}", DMC, []),
     "12.c5": ("oit-partial-render/over=1", "{BIN}", [*DMC, "--debug-meshlets-corrupt", "id"], []),
     "12.d": ("oit-partial-render@cap", "{BIN}", ["--frames", "40", "--warmup", "25", "--gpu-timing-serial", "--no-vsync"], ["--no-gpu-timing"]),

@@ -37,9 +37,9 @@
       "type": "log-check",
       "out": "row18",
       "keys": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded"],
-      "require": ["Pipeline Transparency unlit: imageblock sample length declared 56, reported 56"],
+      "require": ["Pipeline Transparency lit: imageblock sample length declared 56, reported 56"],
       "forbid": ["Transparent draw skipped"],
-      "why": ".scratch/f16/briefs/09b1.md:537 the log line Pipeline Transparency unlit: imageblock sample length declared 56, reported 56 and no skipped-draw warning (the warning text is allowlisted by 09b1.a, so the log is checked for it here)"
+      "why": ".scratch/f16/briefs/09b1.md:537 the log line Pipeline Transparency unlit: imageblock sample length declared 56, reported 56 and no skipped-draw warning (the warning text is allowlisted by 09b1.a, so the log is checked for it here). Battery attempt 4 (2026-12-04): 14a (54420584) replaced 09b's 'Transparency unlit' mesh pipeline of the transparent stream by 'Transparency lit' (src/renderer/transparency_pass_rules.h), so the final tree logs that name; the stale pattern found nothing."
     },
     {
       "id": "09b1.c1",
@@ -119,12 +119,11 @@
       "anchor": "(2) Path matrix: `--family apple9` on the same keys",
       "class": "step",
       "row": 18,
-      "type": "f16-run",
-      "only": ["oit-planes-4", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--upscaler", "temporal", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/09b1.md:540 --upscaler temporal captured and reported (no equality asserted)"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}", "--extra=--upscaler", "--extra=temporal", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": ["^RED \\(exit 1\\)$", "^refused oit-planes-4: reference refused: .*a jittered camera is refused$"],
+      "why": ".scratch/f16/briefs/09b1.md:540 --upscaler temporal captured and reported (no equality asserted). Battery attempt 4 (2026-12-04): the CPU references refuse a jittered camera (tools/f16_reference.py read_snapshot), so under --upscaler temporal the OIT keys have no equality to assert; f16_check now reports a refused reference as the key's failure with its reason (it ended the run as an internal error, exit 5).  The step asserts the valid captures (exit 6 fails it), the RED verdict and the refusal line of every judged key."
     },
     {
       "id": "09b1.c9",

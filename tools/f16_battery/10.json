@@ -153,12 +153,11 @@
       "anchor": "(3) Path matrix on `oit-quads` and `oit-planes-8`",
       "class": "step",
       "row": 18,
-      "type": "f16-run",
-      "only": ["oit-quads", "oit-planes-8", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--upscaler", "temporal", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/10.md:814-815 --upscaler temporal (counters equal to native: the resolve runs before the upscale); captured and reported, no byte equality asserted"
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}", "--extra=--upscaler", "--extra=temporal", "--extra=--no-pipeline-archive", "--only", "oit-quads", "--only", "oit-planes-8", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": ["^RED \\(exit 1\\)$", "^refused oit-quads: reference refused: .*a jittered camera is refused$", "^refused oit-planes-8: reference refused: .*a jittered camera is refused$"],
+      "why": ".scratch/f16/briefs/10.md:814-815 --upscaler temporal (counters equal to native: the resolve runs before the upscale); captured and reported, no byte equality asserted. Battery attempt 4 (2026-12-04): the CPU references refuse a jittered camera (tools/f16_reference.py read_snapshot), so under --upscaler temporal the OIT keys have no equality to assert; f16_check now reports a refused reference as the key's failure with its reason (it ended the run as an internal error, exit 5).  The step asserts the valid captures (exit 6 fails it), the RED verdict and the refusal line of every judged key."
     },
     {
       "id": "10.d12",
@@ -166,9 +165,9 @@
       "class": "step",
       "row": 18,
       "type": "command",
-      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-8", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1279x719", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--capture-linear", "{STEP}/oit-planes-8/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/oit-planes-8/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-8/report.json"],
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-8", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1279x719", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--offscreen", "--capture-linear", "{STEP}/oit-planes-8/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/oit-planes-8/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-8/report.json"],
       "expect_exit": 0,
-      "why": ".scratch/f16/briefs/10.md:815-817 oit-planes-8 at --resolution 1279x719 (an odd region, the helper-lane check): C3a recipe on {BIN}, tokens added --resolution 1279x719 (replaces the 1280x720 value in place), no option removed; report into {STEP}/oit-planes-8/"
+      "why": ".scratch/f16/briefs/10.md:815-817 oit-planes-8 at --resolution 1279x719 (an odd region, the helper-lane check): C3a recipe on {BIN}, tokens added --resolution 1279x719 (replaces the 1280x720 value in place), no option removed; report into {STEP}/oit-planes-8/. Battery attempt 4 (2026-12-04): a windowed odd resolution cannot be honoured on a 2x Retina display (the drawable is rounded, src/app/engine.cpp:226-237), so the run is --offscreen, which renders the exact 1279x719."
     },
     {
       "id": "10.d13",

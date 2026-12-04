@@ -57,7 +57,6 @@
       "id": "17.d1",
       "anchor": "(3) Fog off / blended identity",
       "class": "marker",
-      "why": "row 18, 17.md:1606-1608: lit-grid, oit-planes-4 and oit-quads on the pre-17 build (marker run on {MBIN}); a difference to the final build stops the battery and is reported (R13)",
       "row": 18,
       "marker": "pre-17",
       "required": true,
@@ -65,7 +64,9 @@
       "type": "f16-run",
       "only": ["lit-grid", "oit-planes-4", "oit-quads", "oit-backdrop"],
       "out": "own",
-      "expect": "green"
+      "expect": "green",
+      "extra": ["--no-pipeline-archive"],
+      "why": "row 18, 17.md:1606-1608: lit-grid, oit-planes-4 and oit-quads on the pre-17 build (marker run on {MBIN}); a difference to the final build stops the battery and is reported (R13). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive."
     },
     {
       "id": "17.d2",

@@ -24,11 +24,11 @@
       "class": "step",
       "row": 18,
       "type": "f16-run",
-      "only": ["oit-quads@count", "oit-quads@overflow-view"],
+      "only": ["oit-quads@count", "oit-quads@overflow-view", "oit-backdrop"],
       "out": "own",
       "expect": "green",
       "extra": ["--debug-async-compute", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/10b.md:431-433 --extra=--debug-async-compute into its own out: both green, engine.pfm identical to (1)"
+      "why": ".scratch/f16/briefs/10b.md:431-433 --extra=--debug-async-compute into its own out: both green, engine.pfm identical to (1). Battery attempt 4 (2026-12-04): oit-quads (OIT-5, the need of oit-quads@count) reads the background capture of its own --out (tools/f16_keys/05.py:9-11), so oit-backdrop is selected."
     },
     {
       "id": "10b.c2",
@@ -36,11 +36,11 @@
       "class": "step",
       "row": 18,
       "type": "f16-run",
-      "only": ["oit-quads@count", "oit-quads@overflow-view"],
+      "only": ["oit-quads@count", "oit-quads@overflow-view", "oit-backdrop"],
       "out": "own",
       "expect": "green",
       "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
-      "why": ".scratch/f16/briefs/10b.md:431-433 --extra=--debug-graph-transients into its own out: both green, engine.pfm identical to (1)"
+      "why": ".scratch/f16/briefs/10b.md:431-433 --extra=--debug-graph-transients into its own out: both green, engine.pfm identical to (1). Battery attempt 4 (2026-12-04): oit-quads (OIT-5, the need of oit-quads@count) reads the background capture of its own --out (tools/f16_keys/05.py:9-11), so oit-backdrop is selected."
     },
     {
       "id": "10b.c3",
