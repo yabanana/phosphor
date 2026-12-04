@@ -2983,7 +2983,7 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
 
 TEST_CASE("F16 27b R2: ras-foreground builds the narrow checker, the emissive post and one yawed slab") {
     const glm::vec3 slabAt(0.0f, 1.0f, 0.0f);
-    const glm::mat4 plain = exitSlabMatrix(slabAt, 40.0f, glm::vec3(1.6f, 1.2f, 0.1f));
+    const glm::mat4 plain = exitSlabMatrix(slabAt, 40.0f, glm::vec3(2.0f, 1.2f, 0.1f));
     for (const bool mirror : {false, true}) {
         const char* scenario = mirror ? "ras-foreground/mirror=1" : "ras-foreground";
         CAPTURE(scenario);
@@ -3028,7 +3028,7 @@ TEST_CASE("F16 27b R2: ras-foreground builds the narrow checker, the emissive po
         CHECK(postDescription.base.emissive == std::array<float, 3>{4.0f, 4.0f, 4.0f});
         CHECK(postDescription.base.baseColor == std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
         CHECK(postDescription.base.alphaMode == MaterialAlphaMode::Opaque);
-        // The slab: translate * yaw 40 degrees * scale (1.6, 1.2, 0.1); /mirror=1 multiplies the local scale (-1, 1, 1), the position kept.
+        // The slab: translate * yaw 40 degrees * scale (2.0, 1.2, 0.1); /mirror=1 multiplies the local scale (-1, 1, 1), the position kept.
         const EntityID slab = instanceAt(w, slabAt);
         REQUIRE(slab != INVALID_ENTITY);
         const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(slab);
@@ -3279,7 +3279,7 @@ TEST_CASE("F16 27b R6: ras-foreground/emitter=1 adds one 33a unlit hard emitter 
         const EntityID slab = instanceAt(w, glm::vec3(0.0f, 1.0f, 0.0f));
         REQUIRE(slab != INVALID_ENTITY);
         const TransformComponent& slabTransform = std::as_const(w.ecs).getComponent<TransformComponent>(slab);
-        CHECK(sameMatrix(slabTransform.worldMatrix, exitSlabMatrix(glm::vec3(0.0f, 1.0f, 0.0f), 40.0f, glm::vec3(1.6f, 1.2f, 0.1f))));
+        CHECK(sameMatrix(slabTransform.worldMatrix, exitSlabMatrix(glm::vec3(0.0f, 1.0f, 0.0f), 40.0f, glm::vec3(2.0f, 1.2f, 0.1f))));
         const ECS& cecs = w.ecs;
         const ComponentArray<ParticleEmitterComponent>& emitters = cecs.getArray<ParticleEmitterComponent>();
         REQUIRE(emitters.size() == 1u);

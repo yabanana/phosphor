@@ -367,7 +367,11 @@ public:
     // adds one 33a unlit hard emitter (ForegroundEmitter*) left of the slab and in front of the checker.
     static constexpr std::string_view RasterForeground = "ras-foreground", RasterOffscreen = "ras-offscreen", RasterVolumeToggle = "ras-volume-toggle";
     static constexpr std::string_view RasterVolumeToggleTarget = "ras-volume-toggle slab-0 entity material";
-    static constexpr float ForegroundSlabWidth = 1.6f, ForegroundSlabHeight = 1.2f, ForegroundSlabDepth = 0.1f, ForegroundSlabYaw = 40.0f;
+    // ForegroundSlabWidth was 1.6: battery attempt 4 (2026-12-04) measured the post's foreground silhouette at 340 of 33 286 mask pixels
+    // (1.02 %, the RAS-1 precondition needs < 1 %: the rig is widened, never the threshold).  The silhouette follows the post's two
+    // vertical edges across the slab's height, so it does not grow with the width: the reference over the attempt's own snapshot with
+    // the slab widened to 2.0 gives 340 of 43 628 (0.78 %), foreground 3020, offscreen 0, no ROI pixel off the checker.
+    static constexpr float ForegroundSlabWidth = 2.0f, ForegroundSlabHeight = 1.2f, ForegroundSlabDepth = 0.1f, ForegroundSlabYaw = 40.0f;
     static constexpr float ForegroundThickness = 5.0f, ForegroundRoughness = 0.15f, ForegroundIor = 1.5f;
     static constexpr float PostWidth = 0.15f, PostHeight = 1.6f, PostDepth = 0.15f, PostX = 0.2f, PostZ = 1.0f, PostRadiance = 4.0f;
     static constexpr float OffscreenSlabWidth = 2.0f, OffscreenSlabHeight = 1.6f, OffscreenSlabDepth = 0.05f, OffscreenSlabX = 3.2f;
