@@ -109,7 +109,7 @@ struct TransparencyScenarioSpec {
     bool costBigPool = false;    // F16 ticket 45: cost-particles/n=1048576 (rate CostBigRate per emitter)
     enum class LitMaterials { Base, Features, Textured };
     LitMaterials litMaterials = LitMaterials::Base; // F16 ticket 14b: lit-features-* (specular-grid-sun's materials), lit-textured-*
-    bool litTtTwin  = false;     // F16 ticket 14b: lit-textured-alpha1/tt-twin=1: column 0 untransformed, on the inverted checker
+    bool litTtTwin  = false;     // F16 ticket 14b: lit-textured-alpha1/tt-twin=1: column 0 on the inverted checker through a whole-period offset (D10)
     bool litTtPlain = false;     // F16 ticket 14b: lit-textured-alpha1/tt-plain=1: column 0 untransformed, on the checker (control)
     enum class Cull { None, Classes, Lit, Mixed };
     Cull cull = Cull::None;      // F16 ticket 19: cull-classes | cull-lit-opaque, cull-lit-alpha1 | cull-mixed-overflow
@@ -317,6 +317,12 @@ public:
     static constexpr u32 LitCheckerSide = 512, LitCheckerCell = 32;
     static constexpr u8  LitCheckerDark = 51, LitCheckerBright = 230;
     static constexpr float LitTtOffset = 1.0f / 16.0f;
+    // Battery attempt 4, delegated decision D10: /tt-twin=1's column 0 takes KHR_texture_transform offset (LitTtTwinPeriod, 0), one whole
+    // texture period (uv + 1 addresses the same texel under repeat): the twin is sampled on the transformed branch like the candidate.  A
+    // raster fragment samples the plain branch with gradient2d(dfdx(uv), dfdy(uv)), which the compiler folds into the implicit-derivative
+    // sample, and the transformed branch with explicit per-lane gradients: the two forms differ by up to 0.21 at checker edges (fragment probe,
+    // .scratch/f16/decisions/2026-12-02-delegated-owner-decisions.md D10), so an untransformed twin measured the sample form, not the offset.
+    static constexpr float LitTtTwinPeriod = 1.0f;
     // F16 ticket 15a: the lit-shadow rigs: a 4 m blended (or opaque) pane at y = 0.5 over a 16 m floor, three opaque casters (a bar, a plate,
     // a sphere) between the sun and the pane, seen from (0, LitShadowCameraY, LitShadowCameraZ) towards (0, LitShadowPaneY, 0).
     static constexpr float LitShadowCameraY = 3.2f, LitShadowCameraZ = 4.2f, LitShadowCameraDistance = 4.993f;

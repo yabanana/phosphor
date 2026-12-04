@@ -1157,8 +1157,13 @@ TEST_CASE("F16 14b1 R6: lit-textured carries the checker, the default normal and
         CHECK(texelRed(w.textures.uploads[5].rgba, 32, 0) == 51);
         const MaterialDescription& c0 = descriptionOf(w, "lit-sphere-2-0");
         CHECK(c0.base.baseColorTexture.index == 5u);
-        CHECK_FALSE(c0.base.baseColorTexture.transform.has_value());
-        CHECK_FALSE(w.store.textureTransformInUse());
+        // D10: the twin's column 0 takes one whole texture period, so it is sampled on the transformed branch like the candidate.
+        REQUIRE(c0.base.baseColorTexture.transform.has_value());
+        CHECK(c0.base.baseColorTexture.transform->offset[0] == TransparencyValidation::LitTtTwinPeriod);
+        CHECK(c0.base.baseColorTexture.transform->offset[1] == 0.0f);
+        CHECK(analyzeTextureTransforms(c0).status == TextureTransformStatus::PerSlot);
+        CHECK_FALSE(descriptionOf(w, "lit-sphere-2-1").base.baseColorTexture.transform.has_value());
+        CHECK(w.store.textureTransformInUse());
     }
     {
         World w;

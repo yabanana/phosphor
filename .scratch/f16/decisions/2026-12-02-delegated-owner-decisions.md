@@ -112,3 +112,22 @@ Implementation: tools/f16_keys/05.py `oit_orders`; tests tools/test_f16_keys_05_
 - Decision: published, not gated; the first lit frame's records stay gated (lit_acceptance); the readiness term is pinned by doctest.
   Coverage gap for the handoff: no device key exercises the asynchronous lit hold.  Commit d15ae96e.
 
+
+## D10 (2026-12-04): lit-textured-tt compares both columns on the transformed branch
+
+- Finding: attempt 4 and the fix build failed `lit-textured-tt` with max abs 0.1328 (1409 of 35996 ROI px, all on checker edges, 0 off
+  edges; deterministic: two runs bit-identical).  The transform record is exact (m = identity, o = (0.0625, 0)), the inverted checker's
+  GPU mips are exact 32>>k-texel translations of the checker's, and a compute probe shows the sampler translation-invariant for equal
+  gradients (max 0.0027 albedo over 2^20 samples; control +1/1024 fails on 24%).  Experiment: the twin's column 0 through a whole-period
+  offset (1, 0) makes candidate vs twin 0.00098 (19 px > 0), while that twin vs the untransformed twin reproduces 0.1328 / 1409 px: the
+  difference is the sample form of the two branches, not the offset.  Fragment probe: `sample(uv, gradient2d(dfdx(uv), dfdy(uv)))` equals
+  the implicit `sample(uv)` exactly (the compiler folds it), while an identity transform the compiler cannot see (k = 1, o = 1 from a
+  buffer, explicit per-lane gradients) differs by up to 0.21 on 3% of a perspective plane's pixels (aniso 8; 0.20 with aniso 1).  The
+  lit Transparency pass is a raster fragment: its plain branch samples implicitly, its KHR_texture_transform branch explicitly.
+- Decision: `/tt-twin=1`'s column 0 takes the inverted checker through one whole texture period (LitTtTwinPeriod = 1: uv + 1 addresses
+  the same texel under repeat), so both columns are sampled on the transformed branch and the gate (0.002, unchanged) measures the offset.
+  Control `plain` unchanged (must fail).  Residual blind spot, for the handoff: an error of the transformed branch that does not depend on
+  the offset (for example lost gradients) now cancels between candidate and twin; the cross-branch sample-form variance (up to 0.13 lit
+  radiance at checker edges in this rig) is a property of explicit vs implicit raster sampling, not gated.
+- Evidence: fix build, `f16_check --only lit-textured-tt`: max 0.0009765625, control plain 914 / 0.891 changed; doctest 1938/1938;
+  tools/test_f16_keys_14b.py 27 OK.  Probes: .scratch/f16/probes/2026-12-04-d10-*.swift (run under tools/gpu_lock.py).
