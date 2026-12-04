@@ -400,6 +400,19 @@ class Runs(Env):
         (self.keys / "05.py").unlink()
         self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
 
+    def test_a_refused_reference_is_a_failed_key_and_any_other_value_error_is_internal(self):
+        # battery attempt 4 (2026-12-04): oit_exact refuses a jittered camera (--upscaler temporal) with f16_reference.ReferenceRefused
+        refuse = ('class ReferenceRefused(ValueError):\n    pass\n'
+                  'def refuse(context, name, spec, folder):\n    raise ReferenceRefused("m.json: a jittered camera is refused")\n'
+                  'KEYS = {}\nKINDS = {"oit-blend": refuse}\n')
+        self.module("05", refuse)
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
+        self.assertIn("refused oit-planes-2: reference refused: m.json: a jittered camera is refused", self.stdout)
+        # control: another ValueError of an evaluator is still an internal error, never a gate result
+        self.module("05", refuse.replace("raise ReferenceRefused(", "raise ValueError("))
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 5)
+        self.assertNotIn("refused oit-planes-2", self.stdout)
+
     def test_a_control_that_passes_its_gate_exits_3(self):
         self.module("05", 'def bad(context, name, spec, folder):\n    return {"pass": False, "controls": {"submission-order": {"fails_gate": False}}}\n'
                           'KEYS = {}\nKINDS = {"oit-blend": bad}\n')

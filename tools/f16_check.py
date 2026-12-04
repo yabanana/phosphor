@@ -745,7 +745,15 @@ def evaluate_key(registry, context, name, folder):
     evaluator = registry.kinds.get(spec["kind"]) or BUILTIN_EVALUATORS.get(spec["kind"])
     if evaluator is None:
         return {"pass": False, "reason": f"no evaluator for kind {spec['kind']}"}
-    return evaluator(context, name, spec, folder)
+    try:
+        return evaluator(context, name, spec, folder)
+    except ValueError as error:
+        # battery attempt 4 (2026-12-04): a reference that refuses its input by contract (f16_reference / f16_particles_reference
+        # ReferenceRefused, e.g. a jittered camera under --upscaler temporal) gives no result for the key: it fails, with the refusal
+        # as its reason, instead of ending the whole invocation as an internal error.  Any other ValueError stays internal.
+        if type(error).__name__ != "ReferenceRefused":
+            raise
+        return {"pass": False, "refused": True, "reason": f"reference refused: {error}"}
 
 
 def expectation(state, mode, result, gated=True):
@@ -929,6 +937,9 @@ def run(argv=None):
     (out / "results.json").write_text(json.dumps(document, indent=2) + "\n")
     (out / "summary.md").write_text(markdown(manifest, entries, status, gates))
     print(markdown(manifest, entries, status, gates))
+    for entry in entries:  # a refused reference is named on its own line (battery steps match it)
+        if entry["result"].get("refused"):
+            print(f"refused {entry['key']}: {entry['result']['reason']}")
     if not complete:  # never a phase verdict
         print(f"partial selection: {not_judged} of {len(GATE_IDS)} gate ids not judged")
     print(f"{status} (exit {code})")
