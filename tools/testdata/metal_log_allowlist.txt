@@ -32,3 +32,9 @@ Validation Enabled
 ^DEPTHCOPY frame [0-9]+ \| texels [0-9]+ x [0-9]+ \| mismatches 0 \| PASS$
 ^METALFX-LIFETIME .* \| PASS$
 ^\[WARN\].*: overflow skip not served \(--debug-transparency-corrupt overflow-opaque\); transparent instances are drawn opaque by this pass if the frame overflows$
+^LOBE-GUIDE check frame [0-9]+ \| pixels [0-9]+ extended [0-9]+ base [0-9]+ unverified [0-9]+ \| PASS$
+^LOBE-GUIDE check frame [0-9]+ \| scene has no material features: guide not allocated \| PASS$
+^[0-9-]+ [0-9:.]+ phosphor\[[0-9]+:[0-9]+\] Render Pipeline with Descriptor Validation$
+^[0-9-]+ [0-9:.]+ phosphor\[[0-9]+:[0-9]+\] Render Pipeline Descriptor for Specialization Validation$
+^[0-9-]+ [0-9:.]+ phosphor\[[0-9]+:[0-9]+\] Render Pipeline by Specialization with Descriptor Validation$
+^blend state set to disabled, but blending substate set to Unspecialized\. Blending substate is ignored\.$

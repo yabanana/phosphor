@@ -474,6 +474,12 @@ class Runs(Env):
                    "METALFX-LIFETIME adopted 1 released 0 cycle-released 1 retained 0 unknown 0 wrapped 0 max-release-us 2519 framework 41.1 release on | PASS",
                    "[WARN] [2026-12-04 06:44:59] /x/src/renderer/overflow_skip.cpp:124: Visibility overflow fallback: overflow skip not served "
                    "(--debug-transparency-corrupt overflow-opaque); transparent instances are drawn opaque by this pass if the frame overflows",
+                   "LOBE-GUIDE check frame 63 | pixels 43116 extended 41364 base 1752 unverified 0 | PASS",
+                   # the framework notice of every flexible specialisation (docs/opt-log.md:186-192) and its headers
+                   "2026-12-04 06:50:32.799 phosphor[31034:59738321] Render Pipeline with Descriptor Validation",
+                   "2026-12-04 06:50:32.824 phosphor[31034:59738321] Render Pipeline Descriptor for Specialization Validation",
+                   "2026-12-04 06:50:32.824 phosphor[31034:59738321] Render Pipeline by Specialization with Descriptor Validation",
+                   "blend state set to disabled, but blending substate set to Unspecialized. Blending substate is ignored.",
                    "[INFO] anything", "EXIT 0"]
         folder = self.tmp / "validate-pass"
         folder.mkdir()
@@ -484,7 +490,8 @@ class Runs(Env):
                     "DEPTHCOPY frame 3 | texels 1280 x 720 | mismatches 4 | FAIL",
                     "METALFX-LIFETIME adopted 1 released 0 cycle-released 0 retained 1 unknown 1 wrapped 0 max-release-us 1 framework 41.1 release off | FAIL",
                     "DECALS check frame 0 | FAIL missing 3 outside-band 0 band 0 counter 2384 nonzero 2381",
-                    "[WARN] x: overflow skip not served (no skip pipeline); transparent instances are drawn opaque by this pass if the frame overflows"):
+                    "[WARN] x: overflow skip not served (no skip pipeline); transparent instances are drawn opaque by this pass if the frame overflows",
+                    "LOBE-GUIDE check frame 63 | FAIL (snapshot pass did not run)", "Redundant call to setRenderPipelineState."):
             folder = self.tmp / f"validate-bad-{abs(hash(bad))}"
             folder.mkdir()
             (folder / "engine.log").write_text("\n".join(allowed + [bad]) + "\n")
