@@ -57,7 +57,7 @@
       "only": ["oit-planes-4", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--rt", "on"],
+      "extra": ["--rt", "on", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09b1.md:538-540 oit-planes-4 with --extra=--rt --extra=on (the background oit-backdrop selected with it); equals the plain capture (09b1.c5)"
     },
     {
@@ -69,7 +69,7 @@
       "only": ["oit-planes-4", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"],
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09b1.md:539-540 oit-planes-4 with --extra=--debug-async-compute; equals the plain capture (09b1.c6)"
     },
     {
@@ -81,7 +81,7 @@
       "only": ["oit-planes-4", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"],
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09b1.md:539-540 oit-planes-4 with --extra=--debug-graph-transients; equals the plain capture (09b1.c7)"
     },
     {
@@ -123,7 +123,7 @@
       "only": ["oit-planes-4", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--upscaler", "temporal"],
+      "extra": ["--upscaler", "temporal", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09b1.md:540 --upscaler temporal captured and reported (no equality asserted)"
     },
     {
@@ -135,7 +135,7 @@
       "only": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-backdrop", "oit-occluded/bg=1"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1"],
+      "extra": ["--debug-meshlets", "1", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09b1.md:540-541 --debug-meshlets 1 on the five rigs: valid"
     },
     {
@@ -158,7 +158,7 @@
       "only": ["oit-planes-4", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-oit-skew", "2000"],
+      "extra": ["--debug-oit-skew", "2000", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/09b1.md:542-543 oit-planes-4 with --extra=--debug-oit-skew --extra=2000"
     },
     {

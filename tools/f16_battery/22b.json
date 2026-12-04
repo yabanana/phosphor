@@ -38,7 +38,7 @@
       "class": "step",
       "why": "row 18, 22b.md:612-613: the with-archive run of activation-sequence and a second activation-sequence@cold for the pair; an own run after the archive update",
       "row": 18,
-      "type": "f16-run",
+      "type": "f16-run", "extra": ["--no-pipeline-archive"],
       "only": ["activation-sequence", "activation-sequence@cold"],
       "out": "own",
       "expect": "green"

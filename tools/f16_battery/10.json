@@ -61,7 +61,7 @@
       "only": ["oit-quads", "oit-planes-8", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--rt", "on"],
+      "extra": ["--rt", "on", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/10.md:813-814 --extra=--rt --extra=on on oit-quads and oit-planes-8; capture identical to the plain one (10.d5, 10.d6)"
     },
     {
@@ -73,7 +73,7 @@
       "only": ["oit-quads", "oit-planes-8", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"],
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/10.md:814 --extra=--debug-async-compute; capture identical to the plain one (10.d7, 10.d8)"
     },
     {
@@ -85,7 +85,7 @@
       "only": ["oit-quads", "oit-planes-8", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"],
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/10.md:814 --extra=--debug-graph-transients; capture identical to the plain one (10.d9, 10.d10)"
     },
     {
@@ -157,7 +157,7 @@
       "only": ["oit-quads", "oit-planes-8", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--upscaler", "temporal"],
+      "extra": ["--upscaler", "temporal", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/10.md:814-815 --upscaler temporal (counters equal to native: the resolve runs before the upscale); captured and reported, no byte equality asserted"
     },
     {

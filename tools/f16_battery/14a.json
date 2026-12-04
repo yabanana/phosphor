@@ -81,7 +81,7 @@
       "only": ["lit-grid"],
       "out": "own",
       "expect": "green",
-      "extra": ["--rt", "on"]
+      "extra": ["--rt", "on", "--no-pipeline-archive"]
     },
     {
       "id": "14a.d5",
@@ -93,7 +93,7 @@
       "only": ["lit-grid-alpha1"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"]
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"]
     },
     {
       "id": "14a.d6",
@@ -105,7 +105,7 @@
       "only": ["lit-grid-alpha1"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"]
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"]
     },
     {
       "id": "14a.d7",
@@ -137,7 +137,7 @@
       "only": ["lit-grid-alpha1"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-oit-skew", "2000"]
+      "extra": ["--debug-oit-skew", "2000", "--no-pipeline-archive"]
     },
     {
       "id": "14a.d10",
@@ -159,7 +159,7 @@
       "only": ["lit-grid"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-transparency-indexed"]
+      "extra": ["--debug-transparency-indexed", "--no-pipeline-archive"]
     },
     {
       "id": "14a.d12",

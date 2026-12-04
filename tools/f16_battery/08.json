@@ -13,7 +13,7 @@
       "only": ["oit-backdrop", "oit-planes-4", "oit-quads", "oit-occluded", "oit-occluded/bg=1"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-meshlets", "1"],
+      "extra": ["--debug-meshlets", "1", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/08.md:905-907: the four rigs with --extra=--debug-meshlets --extra=1, every capture valid (exit 0: the self-check passed on 8 frames); expected green at the phase tip, the text's --expect red described the pre-09b tree"
     },
     {
@@ -153,7 +153,7 @@
       "only": ["oit-quads", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute", "--debug-meshlets", "1"],
+      "extra": ["--debug-async-compute", "--debug-meshlets", "1", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/08.md:919-920: oit-quads with --extra=--debug-async-compute and --debug-meshlets 1, valid"
     },
     {
@@ -165,7 +165,7 @@
       "only": ["oit-quads", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients", "--debug-meshlets", "1"],
+      "extra": ["--debug-graph-transients", "--debug-meshlets", "1", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/08.md:919-920: oit-quads with --extra=--debug-graph-transients and --debug-meshlets 1, valid"
     },
     {

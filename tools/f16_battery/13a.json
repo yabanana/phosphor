@@ -285,7 +285,7 @@
       "variant": "overflow",
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"],
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/13a.md:750-751 --extra=--debug-async-compute on oit-planes-4 --variant overflow == the plain overflow capture (0 ULP, 13a.c7); re-run on the final binary (13b R12)"
     },
     {
@@ -298,7 +298,7 @@
       "variant": "overflow",
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"],
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/13a.md:750-751 --extra=--debug-graph-transients on oit-planes-4 --variant overflow == the plain overflow capture (0 ULP, 13a.c8); re-run on the final binary (13b R12)"
     },
     {

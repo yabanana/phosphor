@@ -53,7 +53,7 @@
       "only": ["vc-lit-blend"],
       "out": "own",
       "expect": "green",
-      "extra": ["--rt", "on"]
+      "extra": ["--rt", "on", "--no-pipeline-archive"]
     },
     {
       "id": "14b.d5",
@@ -65,7 +65,7 @@
       "only": ["vc-lit-blend-alpha1"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"]
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"]
     },
     {
       "id": "14b.d6",
@@ -77,7 +77,7 @@
       "only": ["vc-lit-blend-alpha1"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"]
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"]
     },
     {
       "id": "14b.d7",

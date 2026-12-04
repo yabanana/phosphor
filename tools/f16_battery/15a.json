@@ -112,7 +112,7 @@
       "only": ["lit-shadow-alpha1@rt"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"]
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"]
     },
     {
       "id": "15a.d8",
@@ -124,7 +124,7 @@
       "only": ["lit-shadow-alpha1@rt"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"]
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"]
     },
     {
       "id": "15a.d9",
@@ -163,7 +163,7 @@
       "only": ["lit-shadow-alpha1@csm"],
       "out": "own",
       "expect": "green",
-      "extra": ["--rt", "on"]
+      "extra": ["--rt", "on", "--no-pipeline-archive"]
     },
     {
       "id": "15a.f",

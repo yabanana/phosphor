@@ -33,7 +33,7 @@
       "only": ["oit-partial-render@cap"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"],
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/12b.md:906-908 the at-cap capture with --extra=--debug-async-compute into its own out; engine.pfm equal to the plain one (12b.d3)"
     },
     {
@@ -45,7 +45,7 @@
       "only": ["oit-partial-render@cap"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"],
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/12b.md:907-908 the same with --extra=--debug-graph-transients; engine.pfm equal to the plain one (12b.d4)"
     },
     {

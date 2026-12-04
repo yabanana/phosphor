@@ -176,7 +176,7 @@
       "class": "step",
       "why": "row 18, 26.md:1210-1213 (46a4 R16): ras-thin-rough@load-raster (25b's raster key of that rig at 1280x720) on the final build; its report.json carries graph.heap_bytes, judged by hand against decision 13's rows (<= 20 MiB Transparency pass, <= 24 MiB pyramid at 1080p)",
       "row": 18,
-      "type": "f16-run",
+      "type": "f16-run", "extra": ["--no-pipeline-archive"],
       "only": ["ras-thin-rough@load-raster"],
       "out": "own",
       "expect": "green"

@@ -53,7 +53,7 @@
       "only": ["lit-shadow-alpha1@csm"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-transparency-indexed"]
+      "extra": ["--debug-transparency-indexed", "--no-pipeline-archive"]
     },
     {
       "id": "15b.e2",
@@ -119,7 +119,7 @@
       "only": ["lit-shadow-alpha1@csm"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"]
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"]
     },
     {
       "id": "15b.g7",
@@ -131,7 +131,7 @@
       "only": ["lit-shadow-alpha1@csm"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"]
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"]
     },
     {
       "id": "15b.g8",
@@ -166,7 +166,7 @@
       "class": "step",
       "why": "row 18, 15b.md:1721-1723 (R8, report graph.heap_bytes of lit-shadow-alpha1@csm, src/diagnostics/bench_report.cpp:308): the final build's number, read from the key folder's report.json; judged against decision 13's 20 MiB row (46a4 R16)",
       "row": 18,
-      "type": "f16-run",
+      "type": "f16-run", "extra": ["--no-pipeline-archive"],
       "only": ["lit-shadow-alpha1@csm"],
       "out": "own",
       "expect": "green"

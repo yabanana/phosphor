@@ -21,7 +21,7 @@
       "only": ["gi-room-alpha1@gi"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-transparency-indexed"]
+      "extra": ["--debug-transparency-indexed", "--no-pipeline-archive"]
     },
     {
       "id": "16.b2",
@@ -30,7 +30,7 @@
       "why": "row 18 pre, 16.md:1550-1552: the meshlet capture of the same rig, run on its own because row 18 has not captured yet (46a4 R14)",
       "row": 18,
       "phase": "pre",
-      "type": "f16-run",
+      "type": "f16-run", "extra": ["--no-pipeline-archive"],
       "only": ["gi-room-alpha1@gi"],
       "out": "own",
       "expect": "green"
@@ -120,7 +120,7 @@
       "only": ["gi-room-alpha1@gi"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"]
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"]
     },
     {
       "id": "16.e3",
@@ -132,7 +132,7 @@
       "only": ["gi-room-alpha1@gi"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"]
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"]
     },
     {
       "id": "16.e4",

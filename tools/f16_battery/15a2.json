@@ -38,7 +38,7 @@
       "only": ["lit-shadow@rt"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-transparency-indexed"]
+      "extra": ["--debug-transparency-indexed", "--no-pipeline-archive"]
     },
     {
       "id": "15a2.c3",

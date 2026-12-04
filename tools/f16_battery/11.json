@@ -61,7 +61,7 @@
       "only": ["oit-quads", "oit-planes-4", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"],
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/11.md:1281-1282 --extra=--debug-async-compute on oit-quads and oit-planes-4; captures identical to the plain ones (11.d4, 11.d5)"
     },
     {
@@ -73,7 +73,7 @@
       "only": ["oit-quads", "oit-planes-4", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"],
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/11.md:1281-1282 --extra=--debug-graph-transients on oit-quads and oit-planes-4; captures identical to the plain ones (11.d6, 11.d7)"
     },
     {

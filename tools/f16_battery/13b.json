@@ -200,7 +200,7 @@
       "variant": "overflow",
       "out": "own",
       "expect": "green",
-      "extra": ["--rt", "on"],
+      "extra": ["--rt", "on", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/13b.md:1021-1022 --rt on on oit-planes-4 --variant overflow, 0 ULP against the plain overflow capture (13b.c6)"
     },
     {
@@ -213,7 +213,7 @@
       "variant": "overflow",
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"],
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/13b.md:1021-1022 --debug-async-compute on oit-planes-4 --variant overflow, 0 ULP against the plain overflow capture (13b.c7)"
     },
     {
@@ -226,7 +226,7 @@
       "variant": "overflow",
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"],
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/13b.md:1021-1022 --debug-graph-transients on oit-planes-4 --variant overflow, 0 ULP against the plain overflow capture (13b.c8)"
     },
     {
@@ -304,7 +304,7 @@
       "only": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-planes-4@orders", "oit-quads/order=sorted", "oit-backdrop", "oit-occluded/bg=1"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-transparency-indexed"],
+      "extra": ["--debug-transparency-indexed", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/13b.md:1023-1025 the OIT-1 / OIT-2 keys and oit-quads/order=sorted with --extra=--debug-transparency-indexed into a new out (oit-planes-4@orders brings its order and duplicate captures as needs)"
     },
     {

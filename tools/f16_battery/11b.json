@@ -27,7 +27,7 @@
       "only": ["oit-quads", "oit-quads@same-sequence", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-async-compute"],
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/11b.md:591-592 --extra=--debug-async-compute into its own out on oit-quads and oit-quads@same-sequence: green, engine.pfm identical to (1)"
     },
     {
@@ -39,7 +39,7 @@
       "only": ["oit-quads", "oit-quads@same-sequence", "oit-backdrop"],
       "out": "own",
       "expect": "green",
-      "extra": ["--debug-graph-transients"],
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
       "why": ".scratch/f16/briefs/11b.md:591-592 --extra=--debug-graph-transients into its own out on oit-quads and oit-quads@same-sequence: green, engine.pfm identical to (1)"
     },
     {
