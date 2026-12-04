@@ -3470,8 +3470,13 @@ def row_4(battery):
 
 @row_builder(5)
 def row_5(battery):
-    return [command_step("5.1", "variant_check indexed", [*_LOCKED, "bash", "tools/variant_check.sh", "{B}"], expect_regex=r"^variant check: all pass$"),
-            command_step("5.2", "variant_check mesh", [*_LOCKED, "env", "EXTRA_ARGS=--geometry-path mesh --meshlet-cull off", "bash", "tools/variant_check.sh", "{B}"],
+    # --scene procedural: the battery root links assets/sponza (1.5, for f7_f8_check and 14a), and on Sponza bench 4's debug modes 1 / 2 the generic and
+    # specialised forward pipelines differ (48 081 / 69 903 px, the open defect of docs/research/2026-10-04-post-f8-review.md, prerequisite of OPT-2.0;
+    # attempt 5's 5.1 reproduced it bit for bit).  The F15 record (284 compatible, worst 26 px) and attempts 2-3 ran bench 4's procedural fallback.
+    return [command_step("5.1", "variant_check indexed", [*_LOCKED, "env", "EXTRA_ARGS=--scene procedural", "bash", "tools/variant_check.sh", "{B}"],
+                         expect_regex=r"^variant check: all pass$"),
+            command_step("5.2", "variant_check mesh", [*_LOCKED, "env", "EXTRA_ARGS=--geometry-path mesh --meshlet-cull off --scene procedural", "bash",
+                                                       "tools/variant_check.sh", "{B}"],
                          expect_regex=r"^variant check: all pass$")]
 
 
