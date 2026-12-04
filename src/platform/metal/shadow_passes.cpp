@@ -498,14 +498,16 @@ struct ShadowPasses::Impl {
             if(cached){t->setAddress(cls==0?slot.staticParams[cascade]:slot.dynamicParams[cascade],18);t->setAddress(slot.classificationAddress,19);}
             if(range.meshShader) {
                 auto* state=pipelines.render(casterPipeline(cached?cacheMesh:transmit?transmitMesh:meshDepth,cached?3u:transmit?9u:1u));
-                if(!transmit || state!=current){e->setRenderPipelineState(state);current=state;} // the transmit pass skips the redundant per-draw sets
+                // Every caster pass skips the redundant per-draw sets (F16 battery attempt 4: lit-shadow-alpha1@csm under validation reported
+                // 'Redundant call to setRenderPipelineState' for the depth casters, which F15 had fixed for the transmit pass only).
+                if(state!=current){e->setRenderPipelineState(state);current=state;}
                 e->setArgumentTable(t,MTL::RenderStageMesh|MTL::RenderStageFragment);
                 e->drawMeshThreadgroups(MTL::Size::Make(range.meshletCount,range.slotCount,1),
                     MTL::Size::Make(1,1,1),MTL::Size::Make(128,1,1));
             } else {
                 const auto& info=geometry[range.mesh];
                 auto* state=pipelines.render(casterPipeline(cached?cacheIndexed:transmit?transmitIndexed:indexed,cached?2u:transmit?9u:0u));
-                if(!transmit || state!=current){e->setRenderPipelineState(state);current=state;}
+                if(state!=current){e->setRenderPipelineState(state);current=state;}
                 e->setArgumentTable(t,MTL::RenderStageVertex|MTL::RenderStageFragment);
                 // instance_id starts at zero. Shader adds range.firstSlot,
                 // explicitly, so the offset cannot be applied twice.
