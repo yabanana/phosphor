@@ -1301,5 +1301,40 @@ class F6Lines(unittest.TestCase):
         self.assertNotIn("build/reference-f6base\",", text.split("@row_builder(10)")[1].split("@row_builder(11)")[0])
 
 
+
+class SponzaLinks(TmpCase):
+    """Battery attempt 4 (2026-12-04): 1.5 and a marker's release-link step link assets/sponza to the main checkout's."""
+
+    def fake(self):
+        import types
+        main, root, phase = self.dir / "main", self.dir / "root", self.dir / "phase"
+        (main / "assets" / "sponza").mkdir(parents=True)
+        (root / "build" / "f16-reference").mkdir(parents=True)
+        for name in fb.INPUT_LINKS:
+            (phase / "build" / name).mkdir(parents=True)
+        ctx = types.SimpleNamespace(root=root, phase=phase, marker_root=lambda: root)
+        battery = types.SimpleNamespace(ctx=ctx, main_checkout=lambda: str(main), ctx_for=lambda step: ctx)
+        return battery, main, root
+
+    def test_the_root_and_a_marker_root_get_the_link_and_a_wrong_one_is_refused(self):
+        battery, main, root = self.fake()
+        ok, text = fb.b_links(battery, None, None, None)
+        self.assertTrue(ok, text)
+        link = root / "assets" / "sponza"
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(os.readlink(link), str(main / "assets" / "sponza"))
+        self.assertTrue(fb.b_links(battery, None, None, None)[0])  # idempotent
+        ok, text = fb.b_marker_links(battery, None, None, None)  # the marker root is the same folder here: the link is accepted as is
+        self.assertTrue(ok, text)
+        # control: a link to another target is a problem, never replaced
+        link.unlink()
+        link.symlink_to(self.dir)
+        ok, text = fb.b_links(battery, None, None, None)
+        self.assertFalse(ok)
+        self.assertIn("expected " + str(main / "assets" / "sponza"), text)
+        self.assertFalse(fb.b_marker_links(battery, None, None, None)[0])
+        self.assertEqual(os.readlink(link), str(self.dir))
+
+
 if __name__ == "__main__":
     unittest.main()

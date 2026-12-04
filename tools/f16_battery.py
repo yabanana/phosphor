@@ -74,6 +74,10 @@ O7_WARMUP = "64"                # tools/f15_chess_check.py:12 (`--o7` runs with 
 CODE_PATHS = ("shaders", "src", "cmake", "CMakeLists.txt", "CMakePresets.json", "tests", "tools")  # review F20, R26
 CODE_PATHS_EXCLUDED = ("tools/f16_battery/",)
 TERRAIN_MATERIALS_DIR = "/Users/danielsan/Documents/phosphor/.claude/worktrees/f15-plan-c38b51/build/terrain-materials"  # residue W3-R2
+# Battery attempt 4 (2026-12-04): worktrees have no assets/sponza (gitignored, .gitignore:34), and tools that run from a tree's root
+# name the scene relatively (tools/f7_f8_check.py:73, :89, :100, :119; 14a.e6), so 20a.c4 / 20a.c5 / gate 20B1-F7F8 failed with 'Required
+# scene failed to load'.  1.5 and every marker's release-link step link it to the main checkout's (ignored by git: the trees stay clean).
+SPONZA_DIR = "assets/sponza"
 INPUT_LINKS = ("f16-base", "f16-baseline", "reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control", "khronos-corpus")
 REFERENCE_FOLDERS = ("reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control")
 CLIP_SCENARIOS = ("mirror", "roughness", "moving-light", "disocclusion", "rough-emitter", "probe-box")  # tools/f16_corpus_freeze.sh:33-41
@@ -3178,6 +3182,8 @@ def b_links(battery, step, k, folder):
     problems = []
     wanted = [(ctx.root / "build" / "release", "f16-reference", ctx.root / "build" / "f16-reference")]
     wanted += [(ctx.root / "build" / name, str(ctx.phase / "build" / name), ctx.phase / "build" / name) for name in INPUT_LINKS]
+    sponza = pathlib.Path(battery.main_checkout()) / SPONZA_DIR
+    wanted.append((ctx.root / SPONZA_DIR, str(sponza), sponza))  # battery attempt 4: see SPONZA_DIR
     for link, target, must_exist in wanted:
         if not must_exist.exists():
             problems.append(f"{must_exist} does not exist")
@@ -3189,7 +3195,7 @@ def b_links(battery, step, k, folder):
         else:
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(target)
-    return not problems, "\n".join(problems) if problems else f"{len(wanted)} links in place under {ctx.root}/build"
+    return not problems, "\n".join(problems) if problems else f"{len(wanted)} links in place under {ctx.root}"
 
 
 @builtin("hashes")
@@ -3277,7 +3283,18 @@ def b_marker_links(battery, step, k, folder):
     else:
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to("f16-reference")
-    return True, f"{link} -> f16-reference"
+    sponza, assets = pathlib.Path(battery.main_checkout()) / SPONZA_DIR, root / SPONZA_DIR  # battery attempt 4: see SPONZA_DIR
+    if not sponza.exists():
+        return False, f"{sponza} does not exist"
+    if assets.is_symlink():
+        if os.readlink(assets) != str(sponza):
+            return False, f"{assets} is a link to {os.readlink(assets)}, expected {sponza}"
+    elif assets.exists():
+        return False, f"{assets} is in the way (the battery never deletes)"
+    else:
+        assets.parent.mkdir(parents=True, exist_ok=True)
+        assets.symlink_to(sponza)
+    return True, f"{link} -> f16-reference; {assets} -> {sponza}"
 
 
 @builtin("marker-hashes")
