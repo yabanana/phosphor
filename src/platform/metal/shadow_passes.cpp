@@ -383,7 +383,7 @@ struct ShadowPasses::Impl {
             // F15 closure (COLOR_0): a scene with a colour stream compiles the vertex colour into the receiver prepass (alpha test, vertex stage emits it).
             const u32 k=(store.textureTransformInUse()?1u:0u)|(store.vertexColorInUse()?2u:0u);
             if(receiverVariants[k]==pipe::INVALID_PIPELINE){auto d=receiverDesc(store.textureTransformInUse());if(store.vertexColorInUse())d=pipe::forward::withVertexColor(d);receiverVariants[k]=pipelines.request(d);}
-            if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];else pipelines.noteFallbackUse();
+            if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];else pipelines.noteFallbackUse("shadow receiver variant");
         }
         receiverServed=serveOverflowSkip(overflowSkip,pipelines,receiverServed); // F16 ticket 13a: the skip twin on a frame whose skip runs
         const bool glassScene=(store.featureUnion()&MATERIAL_FEATURE_TRANSMISSION)!=0u;
@@ -454,7 +454,10 @@ struct ShadowPasses::Impl {
             // gate), so the lite kernel, which cannot attenuate, never traces a blended caster once the full kernel is final (22's readiness).
             const bool effective=options.visibility&&options.transparency;
             const u32 blended=store.blendedInstanceCount(),held=effective?store.heldBlendInstanceCount():0u;
-            sunServed=transmitPipes.serve(pipelines,0,kernels[Sun],transmittedShadowCasters(store.featureUnion(),effective,blended,held),[&]{return lighting::kernel("shadow_sun_rt",true);});
+            // F16.46 (battery attempt 4, activation-matrix@rt): casters the gate only holds are still opaque this frame, so the lite kernel
+            // serving them is exact, not a fallback use; an applied blended caster or a transmissive feature requires the full kernel.
+            sunServed=transmitPipes.serve(pipelines,0,kernels[Sun],transmittedShadowCasters(store.featureUnion(),effective,blended,held),[&]{return lighting::kernel("shadow_sun_rt",true);},
+                                          transmittedShadowCasters(store.featureUnion(),effective,blended,0u));
             coverageSun=!blendedCastersRequested(effective,blended,held)||sunServed!=kernels[Sun];
             sunConsumer->prepare(f.slot,sunServed);
         }

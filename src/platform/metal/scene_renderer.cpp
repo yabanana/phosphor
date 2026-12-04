@@ -644,7 +644,7 @@ u32 SceneRenderer::encodeFallbackClass(MTL4::RenderCommandEncoder* enc, u32 cull
 void SceneRenderer::encode(MTL4::RenderCommandEncoder* enc, u32 chunk, u32 chunks) const {
     PH_ZONE("Forward encode");
     if (usingFallback_ && chunk == 0)
-        pipelines_.noteFallbackUse();
+        pipelines_.noteFallbackUse("forward encode");
     encodeForward(enc, pipeline_, depthState_, chunk, chunks, 1 + std::min(chunk, kMaxChunks - 1));
 }
 

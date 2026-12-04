@@ -1,8 +1,11 @@
 #include "pipeline/pipeline_registry.h"
+#include "core/log.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <utility>
 
 namespace phosphor::pipe {
@@ -123,6 +126,16 @@ void* PipelineRegistry::get(PipelineHandle h) const {
 
 bool PipelineRegistry::isFinal(PipelineHandle h) const {
     return h < entries_.size() && entries_[h].final != nullptr;
+}
+
+void PipelineRegistry::noteFallbackUse(const char* site) {
+    ++stats_.fallbackDraws;
+    static const bool trace = [] {
+        const char* value = std::getenv("PHOSPHOR_TRACE_FALLBACK_USE");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    if (trace)
+        LOG_INFO("Pipeline fallback use %llu: %s", static_cast<unsigned long long>(stats_.fallbackDraws), site ? site : "(unnamed)");
 }
 
 void PipelineRegistry::recordRenderThreadCompile(float ms) {
