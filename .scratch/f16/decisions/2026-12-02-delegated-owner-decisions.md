@@ -161,3 +161,38 @@ Implementation: tools/f16_keys/05.py `oit_orders`; tests tools/test_f16_keys_05_
   Observed, not fixed: horizontal CSM acne bands on the room floor (F15 CSM, the receiver-plane bias applies only with a map; see D11).
 - Evidence: fix build, `f16_check --only blend-ghost@csm`: gate met (0 ULP); control caster-opaque fails, 47918 of 921600 px (5.2 %).
   tools/test_f16_blend_ray.py 38 OK (with mitsuba).
+
+## D13 (2026-12-05): gate 43 after the diag columns: Thinwall attributed to 44a's codegen, C1-BLEND unattributed, G1 not frozen
+
+- C3-IDENTITY TransmissionThinwallTestGrid 299 px (max delta 1, deterministic in attempts 2-5): attributed by a strip experiment
+  (scratchpad `thinwall/`, attempt-3 binaries, `--no-pipeline-archive`): the tip's shaders rebuilt unchanged (ctl) 299 px; without the
+  single `// 44A-BRANCH` line of `shaders/shadows.metal` (no44a) 0 px; without 18b's lines only (no18b) 299 px; both 0 px; archive vs
+  JIT identical; base repeat 0 px.  Thinwall has no alpha-masked material (13 of 13 OPAQUE), so the branch is never taken: the 1-LSB
+  change is the backend code generation of the module that gained it, the risk brief 44a declared ("the backend code generation of the
+  changed modules is not proven identical", 44a.md:507-509) and asked to list with its cause (44a.md:584-585).  Decision: listed with
+  this cause, accepted; no shader change (a shader change would reopen every shadow row for one LSB on 299 px).  The gate keeps
+  printing `C3-IDENTITY FAIL` for it (the gate never relaxes a pixel).
+- C1-BLEND with the diag column (43's procedure item 1, run 2026-12-05 on attempt 5's run folder with `--c3-override` as 17.1):
+  outside px 8910 / 11702 / 27436 -> unattributed 566 (ClearCoatTest, 4 components) / 19 (IridescenceDielectricSpheres, 1) / 612
+  (IridescenceMetallicSpheres, 4); every other component (thousands) is attributed (shadows, reflections, alpha-zero); C0, C1-UNCHANGED,
+  C1-REPEAT, C1-GRAPH-FLAGS, C2-C4-TRANSPORT, PATH-CHECKS PASS; the four controls FAIL as required.  Apple9: 565 / 19 / 612, the same
+  components.  Per-pixel look (CPU, `f16_corpus` helpers, scratchpad `g43a5/joint.py`): every pixel of the two Iridescence models'
+  components has a zero diff under at least one declared cause (reflections and alpha-zero mixed inside one component, which the
+  per-component rule cannot express); ClearCoatTest keeps 14 px with no cause: two isolated holes of the coverage mask inside the
+  covered pane (c1 206 = background through an alpha-0 texel the transparency draw drops, c0 0 = the opaque texel; diag-c0-mask still
+  0, so the cutoff-2^-24 override does not drop those two texels on the opaque path) and 12 px inside reflection-dominated components.
+  Decision: the gate's rule stands ("unattributed pixels keep the ticket open", 43.md:890): 43-RUN is FAIL, reported with this analysis.
+- G1 (D4): not frozen.  D4's condition (PASS, or ATTRIBUTED through the declared causes) is not met; the four baselines stay as they
+  are, the four FREEZE_CANDIDATE hashes are recorded in the handoff for the owner.
+
+## D14 (2026-12-05): R18 (14a's forced-overflow pre-measurement) exceeds the stop rule on F15 itself
+
+F15 `build/f16-base`: p99 0.116 %, max 18.46 %; final: p99 0.099 %, max 3.95 % (same roi).  The stop rule measures the F15 indexed
+overflow fallback, not 14a's shading: 14a stays accepted on its LIT-1 gates; the residual goes to the planner.  Recorded in
+`docs/opt-log.md` (2026-12-05 entry).
+
+## D15 (2026-12-05): 09a.d1 is a defect of the final binary, fixed; the step moves to {BIN}
+
+The readiness run (oit-planes-4 --debug-meshlets 1 without --pipeline-sync) failed at frame 1 on the final binary too (archive and
+JIT): the overflow fallback's feature-specialised base became final the frame before its skip twin.  Fixed in the engine
+(OverflowSkipPipelines holds the last final twin of a base that differs only in constants; c064b50a); 09a.d1 / d2 run on {BIN}.
