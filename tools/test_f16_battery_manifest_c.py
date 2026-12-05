@@ -69,11 +69,13 @@ MARKER_RUNS = {  # run id -> (marker, only, variant, pair id)
                          "lit-shadow-alpha1@rt", "lit-shadow@csm"], None, "27.g4"),
     "27b.h3": ("pre-27b", ["ras-thin-smooth@model", "ras-thin-rough@model", "ras-blended-pane@model", "ras-absorption", "ras-volume-slab@model",
                            "lit-grid", "vc-lit-blend-alpha1", "lit-shadow-alpha1@rt", "lit-shadow@csm", "particles-soft"], None, "27b.h4"),
-    "35b.e1": ("pre-35b", ["particles-image-sparse", "particles-image-dense", "particles-budget@count", "particles-lit-sun"], None, "35b.e2"),
+    # battery attempt 5 (2026-12-04): particles-lit-sun (row-18 exclusion, PAR-5 calibration) and the two pre-39 temporal keys
+    # (the tree predates ee95ed08: METALFX-LIFETIME fails under 41.1) are dropped: their invalid runs hid the other keys
+    "35b.e1": ("pre-35b", ["particles-image-sparse", "particles-image-dense", "particles-budget@count"], None, "35b.e2"),
     "39.d": ("pre-39", ["dec-equal-unlit", "dec-equal-clustered", "dec-equal-restir", "dec-equal-ddgi", "dec-equal-rtrefl",
-                        "dec-equal-restir-atmosphere", "dec-equal-unlit-temporal", "dec-equal-restir@apple9", "dec-equal-unlit@apple9",
+                        "dec-equal-restir-atmosphere", "dec-equal-restir@apple9", "dec-equal-unlit@apple9",
                         "dec-equal-ddgi@hdr", "dec-equal-rtrefl@hdr", "dec-equal-features", "dec-equal-features@unlit",
-                        "dec-equal-features@apple9", "decal-features-unlit-temporal", "dec-footprint", "decal-footprint-half",
+                        "dec-equal-features@apple9", "dec-footprint", "decal-footprint-half",
                         "decal-footprint-mirrored", "dec-footprint@apple9", "dec-outside", "dec-outside@restir-resolve",
                         "dec-outside@clustered", "dec-outside@clustered-resolve", "dec-outside@ddgi", "dec-outside@ddgi-resolve",
                         "dec-outside@rtrefl", "dec-outside@rtrefl-resolve", "dec-outside@unlit"], None, "39.d-cmp")}

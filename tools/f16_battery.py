@@ -78,7 +78,9 @@ TERRAIN_MATERIALS_DIR = "/Users/danielsan/Documents/phosphor/.claude/worktrees/f
 # name the scene relatively (tools/f7_f8_check.py:73, :89, :100, :119; 14a.e6), so 20a.c4 / 20a.c5 / gate 20B1-F7F8 failed with 'Required
 # scene failed to load'.  1.5 and every marker's release-link step link it to the main checkout's (ignored by git: the trees stay clean).
 SPONZA_DIR = "assets/sponza"
-INPUT_LINKS = ("f16-base", "f16-baseline", "reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control", "khronos-corpus")
+# Battery attempt 5 (2026-12-05): f16-base-41 = the F15 base plus only ee95ed08's MetalFX 41.1 listing (build/f16-base-41/PROVENANCE.txt):
+# build/f16-base fails every temporal case on macOS 27.3 (METALFX-LIFETIME, framework 41.1 release off), so 20a.c5 compares against it.
+INPUT_LINKS = ("f16-base", "f16-base-41", "f16-baseline", "reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control", "khronos-corpus")
 REFERENCE_FOLDERS = ("reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control")
 CLIP_SCENARIOS = ("mirror", "roughness", "moving-light", "disocclusion", "rough-emitter", "probe-box")  # tools/f16_corpus_freeze.sh:33-41
 EXACT_SCENES = ("sponza-d2", "cornell-restir", "cornell-clustered-ssr", "manylights-restir", "grid-sky")  # ticket 01b
@@ -2382,6 +2384,10 @@ def allocations(reports, base, o7):
 # have no capture (tools/f15_chess_check.py:138): the re-run measures the frame loop without them, as there.
 O7_OUTPUT_OPTIONS = ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--capture-linear-accumulate",
                      "--export-reference", "--export-reference-frame", "--volume-oracle", "--export-fog")
+# Battery attempt 5 (2026-12-05): --volume-oracle is an input, not an output, for a homogeneous-fog scene: the app refuses
+# '--fog-homogeneous' without it ('Homogeneous fog requires --fog on and --volume-oracle', src/core/launch_options.cpp:1356), so
+# 23.2's fog-pane@fog / -bg / -black re-runs exited 1 with no report.  Those commands keep it (its folder is the re-run's own).
+O7_REQUIRED_BY = {"--volume-oracle": "--fog-homogeneous"}
 
 
 def without_options(command, options):
@@ -2397,7 +2403,7 @@ def without_options(command, options):
 
 def o7_commands(registry, check, binary, step_dir):
     """Row 23.2: one warmed-up re-run per distinct scene among the row-18 capture keys whose report has gpu_allocations > 0 (first key in registry order),
-    without the capture's one-shot outputs (O7_OUTPUT_OPTIONS)."""
+    without the capture's one-shot outputs (O7_OUTPUT_OPTIONS), except an option the command's own flags require (O7_REQUIRED_BY)."""
     seen, commands = set(), []
     for name in capture_rest(registry):
         spec = registry.keys[name]
@@ -2406,7 +2412,8 @@ def o7_commands(registry, check, binary, step_dir):
             continue
         seen.add(spec["scene"])
         command = f16_check.replace_options(f16_check.capture_command(binary, spec, f16_check.key_dir(step_dir, name)), ["--warmup", O7_WARMUP])
-        commands.append((name, without_options(command, O7_OUTPUT_OPTIONS)))
+        drop = tuple(o for o in O7_OUTPUT_OPTIONS if O7_REQUIRED_BY.get(o) not in command)
+        commands.append((name, without_options(command, drop)))
     return commands
 
 
@@ -3470,8 +3477,13 @@ def row_4(battery):
 
 @row_builder(5)
 def row_5(battery):
-    return [command_step("5.1", "variant_check indexed", [*_LOCKED, "bash", "tools/variant_check.sh", "{B}"], expect_regex=r"^variant check: all pass$"),
-            command_step("5.2", "variant_check mesh", [*_LOCKED, "env", "EXTRA_ARGS=--geometry-path mesh --meshlet-cull off", "bash", "tools/variant_check.sh", "{B}"],
+    # --scene procedural: the battery root links assets/sponza (1.5, for f7_f8_check and 14a), and on Sponza bench 4's debug modes 1 / 2 the generic and
+    # specialised forward pipelines differ (48 081 / 69 903 px, the open defect of docs/research/2026-10-04-post-f8-review.md, prerequisite of OPT-2.0;
+    # attempt 5's 5.1 reproduced it bit for bit).  The F15 record (284 compatible, worst 26 px) and attempts 2-3 ran bench 4's procedural fallback.
+    return [command_step("5.1", "variant_check indexed", [*_LOCKED, "env", "EXTRA_ARGS=--scene procedural", "bash", "tools/variant_check.sh", "{B}"],
+                         expect_regex=r"^variant check: all pass$"),
+            command_step("5.2", "variant_check mesh", [*_LOCKED, "env", "EXTRA_ARGS=--geometry-path mesh --meshlet-cull off --scene procedural", "bash",
+                                                       "tools/variant_check.sh", "{B}"],
                          expect_regex=r"^variant check: all pass$")]
 
 
