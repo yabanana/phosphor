@@ -1242,6 +1242,25 @@ class Rows6And23(TmpCase):
             self.assertEqual(argv[argv.index("--material-scenario") + 1], reg.keys[key]["scene"])
             self.assertIn("--pipeline-sync", argv)
 
+    def test_row_23_2_keeps_the_volume_oracle_a_homogeneous_fog_scene_requires(self):
+        # battery attempt 5 (2026-12-05): without it the app refuses --fog-homogeneous (fog-pane@fog / -bg / -black exited 1)
+        fog = ["--fog", "on", "--fog-homogeneous", "--debug-lighting", "1"]
+        folder = ["--volume-oracle", "oracle", "--export-fog", "fog"]
+        reg = synth_registry({"fog": spec(None, kind="support", scene="f1", extra=fog, folder_extra=folder),
+                              "plain": spec(None, kind="support", scene="f2", extra=["--fog", "on", "--debug-lighting", "1"], folder_extra=folder)})
+        check = self.dir / "check"
+        for key in ("fog", "plain"):
+            (check / key).mkdir(parents=True)
+            (check / key / "report.json").write_text(json.dumps({"gpu_allocations": 3}))
+        commands = dict(fb.o7_commands(reg, check, "/b/phosphor", self.dir / "step"))
+        argv = commands["fog"]
+        self.assertEqual(argv[argv.index("--volume-oracle") + 1], str(self.dir / "step" / "fog" / "oracle"))
+        for option in set(fb.O7_OUTPUT_OPTIONS) - {"--volume-oracle"}:
+            self.assertNotIn(option, argv)
+        # negative control: the same folder tokens without --fog-homogeneous lose the oracle like every other one-shot output
+        for option in fb.O7_OUTPUT_OPTIONS:
+            self.assertNotIn(option, commands["plain"])
+
     def test_without_options_drops_each_option_with_its_values_only(self):
         argv = ["/b", "--frames", "8", "--export-fog", "/o/fog", "--no-ui", "--volume-oracle", "/o/v", "--report", "/o/r.json"]
         self.assertEqual(fb.without_options(argv, ("--export-fog", "--volume-oracle")), ["/b", "--frames", "8", "--no-ui", "--report", "/o/r.json"])

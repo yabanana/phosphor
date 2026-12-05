@@ -2382,6 +2382,10 @@ def allocations(reports, base, o7):
 # have no capture (tools/f15_chess_check.py:138): the re-run measures the frame loop without them, as there.
 O7_OUTPUT_OPTIONS = ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--capture-linear-accumulate",
                      "--export-reference", "--export-reference-frame", "--volume-oracle", "--export-fog")
+# Battery attempt 5 (2026-12-05): --volume-oracle is an input, not an output, for a homogeneous-fog scene: the app refuses
+# '--fog-homogeneous' without it ('Homogeneous fog requires --fog on and --volume-oracle', src/core/launch_options.cpp:1356), so
+# 23.2's fog-pane@fog / -bg / -black re-runs exited 1 with no report.  Those commands keep it (its folder is the re-run's own).
+O7_REQUIRED_BY = {"--volume-oracle": "--fog-homogeneous"}
 
 
 def without_options(command, options):
@@ -2397,7 +2401,7 @@ def without_options(command, options):
 
 def o7_commands(registry, check, binary, step_dir):
     """Row 23.2: one warmed-up re-run per distinct scene among the row-18 capture keys whose report has gpu_allocations > 0 (first key in registry order),
-    without the capture's one-shot outputs (O7_OUTPUT_OPTIONS)."""
+    without the capture's one-shot outputs (O7_OUTPUT_OPTIONS), except an option the command's own flags require (O7_REQUIRED_BY)."""
     seen, commands = set(), []
     for name in capture_rest(registry):
         spec = registry.keys[name]
@@ -2406,7 +2410,8 @@ def o7_commands(registry, check, binary, step_dir):
             continue
         seen.add(spec["scene"])
         command = f16_check.replace_options(f16_check.capture_command(binary, spec, f16_check.key_dir(step_dir, name)), ["--warmup", O7_WARMUP])
-        commands.append((name, without_options(command, O7_OUTPUT_OPTIONS)))
+        drop = tuple(o for o in O7_OUTPUT_OPTIONS if O7_REQUIRED_BY.get(o) not in command)
+        commands.append((name, without_options(command, drop)))
     return commands
 
 
