@@ -103,13 +103,18 @@ public:
     /// Before the owner's prepare: whether the skip runs, whether the control is active and whether the scene still wants
     /// twins (false disarms).
     void setFrame(bool skip, bool control, bool wanted);
-    /// The handle to encode: `base` or its twin (see overflowSkipServe).
+    /// The handle to encode: `base` or its twin (see overflowSkipServe).  A miss holds the last final twin instead when its base
+    /// differs from `base` only in specialisation constants and it carries the frame's list bits (the feature pipeline of
+    /// FeaturePipelines::serve becoming final the frame before its twin, F16 battery attempt 5, 18.09a.d1): same functions and
+    /// attachments, transparent instances still skipped; served() is true and holds() counts it.
     [[nodiscard]] pipe::PipelineHandle serve(OverflowSkipCache& cache, pipe::PipelineHandle base);
     [[nodiscard]] bool ready(const OverflowSkipCache& cache) const;
     [[nodiscard]] bool served() const { return served_; }
     [[nodiscard]] u64 misses() const { return misses_; }
     [[nodiscard]] u64 warnings() const { return warnings_; }
     [[nodiscard]] u64 lookups() const { return twins_.size(); }
+    /// Frames that served the held twin of an earlier base (see serve(); battery attempt 5, 18.09a.d1).
+    [[nodiscard]] u64 holds() const { return holds_; }
     /// F16 ticket 24: the list bits of the twins requested from now on (the frame's transparentListBits); a change requests the twins of
     /// the new value once, earlier ones stay cached.  0 is ignored (no list machinery this frame: the lane disarms the owners through
     /// wanted), as TransparencyPasses::setListBits.
@@ -134,7 +139,10 @@ private:
     u32 listBits_ = TRANSPARENCY_BLEND; // F16 ticket 24: TRANSPARENT_LIST_BITS until the lane sets the frame's bits
     pipe::PipelineHandle lastTwin_ = pipe::INVALID_PIPELINE;
     pipe::PipelineHandle lastBase_ = pipe::INVALID_PIPELINE; // F16 ticket 22: the base of the last serve() (ticket 22c: or of the load prewarm before it)
-    u64 misses_ = 0, warnings_ = 0;
+    // The last final twin this owner encoded or waited for at the load, with its base and list bits (the hold of serve()).
+    pipe::PipelineHandle heldTwin_ = pipe::INVALID_PIPELINE, heldBase_ = pipe::INVALID_PIPELINE;
+    u32 heldBits_ = 0;
+    u64 misses_ = 0, warnings_ = 0, holds_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
 };
 

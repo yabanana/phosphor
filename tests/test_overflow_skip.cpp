@@ -1059,6 +1059,84 @@ TEST_CASE("F16 13a S10: the per-pass twin state machine") {
         cache.finals.insert(cache.lastRequested);
         CHECK(owner.ready(cache));
     }
+    // F16 battery attempt 5 (18.09a.d1): FeaturePipelines::serve switches from the load's base (vs | fs[25=1]) to the specialised one
+    // (fs[22=1,25=1]) the frame it becomes final, one frame before that base's twin: the owner holds the last final twin.
+    SUBCASE("i: a miss holds the last final twin of a base that differs only in constants, until the new twin is final") {
+        FakeCache cache;
+        const pipe::PipelineHandle first  = cache.addBase(typedBase());
+        const pipe::PipelineHandle second = cache.addBase(secondBase());
+        OverflowSkipPipelines owner("Visibility overflow fallback");
+        owner.request(cache, first, true);
+        const pipe::PipelineHandle firstTwin = cache.lastRequested;
+        REQUIRE(cache.isFinal(firstTwin));
+        owner.setFrame(true, false, true);
+        CHECK(owner.serve(cache, first) == firstTwin);
+        CHECK(owner.serve(cache, second) == firstTwin);
+        CHECK(owner.served());
+        CHECK(owner.holds() == 1);
+        CHECK(owner.misses() == 0);
+        CHECK(owner.warnings() == 0);
+        const pipe::PipelineHandle secondTwin = cache.lastRequested;
+        CHECK(secondTwin != firstTwin);
+        CHECK_FALSE(owner.ready(cache)); // the gate still waits for the twin of the base it was given
+        cache.finals.insert(secondTwin);
+        CHECK(owner.serve(cache, second) == secondTwin);
+        CHECK(owner.holds() == 1);
+        CHECK(owner.ready(cache));
+    }
+    SUBCASE("j: no hold across attachments, list bits, the control, a disarmed owner or a lost twin") {
+        const auto prewarmed = [](FakeCache& cache, OverflowSkipPipelines& owner) {
+            const pipe::PipelineHandle first = cache.addBase(typedBase());
+            owner.request(cache, first, true);
+            owner.setFrame(true, false, true);
+            return cache.lastRequested;
+        };
+        {
+            FakeCache cache;
+            OverflowSkipPipelines owner("Visibility overflow fallback");
+            (void)prewarmed(cache, owner);
+            pipe::PipelineDesc wider = typedBase();
+            wider.output(1, rg::Format::RGBA32Float);
+            const pipe::PipelineHandle other = cache.addBase(wider);
+            CHECK(owner.serve(cache, other) == other);
+            CHECK_FALSE(owner.served());
+            CHECK(owner.misses() == 1);
+            CHECK(owner.holds() == 0);
+        }
+        {
+            FakeCache cache;
+            OverflowSkipPipelines owner("Visibility overflow fallback");
+            (void)prewarmed(cache, owner);
+            const pipe::PipelineHandle second = cache.addBase(secondBase());
+            owner.setListBits(TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT);
+            CHECK(owner.serve(cache, second) == second);
+            CHECK(owner.misses() == 1);
+            CHECK(owner.holds() == 0);
+        }
+        {
+            FakeCache cache;
+            OverflowSkipPipelines owner("Visibility overflow fallback");
+            (void)prewarmed(cache, owner);
+            const pipe::PipelineHandle second = cache.addBase(secondBase());
+            owner.setFrame(true, true, true);
+            CHECK(owner.serve(cache, second) == second);
+            CHECK(owner.holds() == 0);
+            owner.setFrame(true, false, false);
+            const pipe::PipelineHandle third = cache.addBase(secondBase());
+            CHECK(owner.serve(cache, third) == third);
+            CHECK(owner.holds() == 0);
+        }
+        {
+            FakeCache cache;
+            OverflowSkipPipelines owner("Visibility overflow fallback");
+            const pipe::PipelineHandle firstTwin = prewarmed(cache, owner);
+            const pipe::PipelineHandle second = cache.addBase(secondBase());
+            cache.finals.erase(firstTwin);
+            CHECK(owner.serve(cache, second) == second);
+            CHECK(owner.misses() == 1);
+            CHECK(owner.holds() == 0);
+        }
+    }
 }
 
 namespace {

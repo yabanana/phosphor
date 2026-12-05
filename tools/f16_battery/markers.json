@@ -4,7 +4,7 @@
     "pre-09b": {
       "commit": "efc35ad8cb9fdb224ac4a081055ad14aa588c55f",
       "source": "branch f16-battery/pre-09b",
-      "why": "the commit immediately before brief 09b1's merge (part A of 09b merged, 13a's fix included), kept for the pre-09b identity pairs: .scratch/f16/briefs/09b1.md:525-527 (Orchestrator procedure), used by 06.b, 08.b, 09a.a, 09a.b, 09a.d and 09b1.g"
+      "why": "the commit immediately before brief 09b1's merge (part A of 09b merged, 13a's fix included), kept for the pre-09b identity pairs: .scratch/f16/briefs/09b1.md:525-527 (Orchestrator procedure), used by 06.b, 08.b, 09a.a, 09a.b and 09b1.g (09a.d runs on {BIN} since battery attempt 5)"
     },
     "pre-13b": {
       "commit": "7a16504129c0b3e2712605ff839e8a49efedfb6e",

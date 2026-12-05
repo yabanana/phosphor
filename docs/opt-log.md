@@ -2703,3 +2703,24 @@ M5 Max, macOS 27.3, Release `f16_spike` built from the spike branches (no `PHOSP
 
 Consequences: tickets 09b and 33b take the mesh route (their gates still run as written); the conditional "13b-0" split is not needed;
 the B0 diagnostic switch `--debug-shader-log PASS` is built (D1), `--debug-shader-validation` is not (D2).
+
+## 2026-12-05 — F16 ticket 14a R18: the forced-overflow pre-measurement of `base-grid-sun` (RECORDED, stop rule exceeded on F15 itself)
+
+R18 (`.scratch/f16/briefs/14a.md:2031-2033`, procedure item 0): LIT-1's metric (`tools/f16_lit_compare.py --rig grid`, the sphere mask
+minus the band) between the normal and the forced-overflow capture (`--debug-meshlets 1 --debug-meshlets-corrupt count`) of
+`base-grid-sun`; stop rule: max above 3 %, the number goes to the planner. The battery ran it on the final binary (steps 14a.c1 / c2 /
+c3, attempts 2-5, deterministic); the F15 measurement R18 names was run after battery attempt 5 on `build/f16-base` (main 06750122),
+same command, same evaluator, M5 Max:
+
+| binary | roi px (of 248 480) | kept | p99 | max |
+|---|---|---|---|---|
+| F15 base 06750122 | 235 356 | 0.947 | 0.116 % | 18.46 % |
+| F16 final 475d7393 (battery attempt 5, 18.14a.c1 / c2) | 235 356 | 0.947 | 0.099 % | 3.95 % |
+
+- The forced-overflow frame draws every instance through the indexed overflow fallback instead of the meshlet path; on F15 that path
+  already differs from the normal frame by 18.46 % at the worst pixel, so the 3 % stop rule cannot be met by any lit overflow shading:
+  it measures the F15 fallback, not ticket 14a. F16 reduces both numbers (the lit pair of 14a on the fallback).
+- Decision (orchestrator, on the owner's delegation; `.scratch/f16/decisions/2026-12-02-delegated-owner-decisions.md` D14): 14a stays
+  accepted on its own gates (LIT-1 keys of row 18, met in attempt 5); the 3.95 % residual of the overflow fallback against the meshlet
+  path goes to the planner as a candidate (not F16 work). Evidence: scratchpad `r18/` captures (raw PFMs not kept), battery
+  `build/f16-final-a5/rows/18/18.14a.c*`.
