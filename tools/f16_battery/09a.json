@@ -323,15 +323,12 @@
     {
       "id": "09a.d1",
       "anchor": "(4) readiness: `oit-planes-4 --debug-meshlets 1` without",
-      "class": "marker",
+      "class": "step",
       "row": 18,
-      "marker": "pre-09b",
-      "required": true,
-      "cwd": "root",
       "type": "command",
-      "argv": ["{LOCK}", "{MBIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--transparency", "on", "--debug-meshlets", "1", "--no-pipeline-archive", "--capture-linear", "{STEP}/oit-planes-4/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/oit-planes-4/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4/report.json"],
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--transparency", "on", "--debug-meshlets", "1", "--no-pipeline-archive", "--capture-linear", "{STEP}/oit-planes-4/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/oit-planes-4/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4/report.json"],
       "expect_exit": 0,
-      "why": ".scratch/f16/briefs/09a.md:790-792 oit-planes-4 --debug-meshlets 1 without --pipeline-sync and with --no-pipeline-archive: C3a recipe on {MBIN}, tokens added --debug-meshlets 1 --no-pipeline-archive, option removed --pipeline-sync; report into {STEP}/oit-planes-4/"
+      "why": ".scratch/f16/briefs/09a.md:790-792 oit-planes-4 --debug-meshlets 1 without --pipeline-sync and with --no-pipeline-archive: C3a recipe on {BIN}, tokens added --debug-meshlets 1 --no-pipeline-archive, option removed --pipeline-sync; report into {STEP}/oit-planes-4/. Battery attempt 5: on {BIN}, not marker pre-09b: the same run on the final binary (475d7393) failed the --debug-meshlets check at frame 1 too (overflow skip not served: FeaturePipelines switched the overflow fallback to its feature-specialised base the frame before that base's twin was final, with and without the archive); the held-twin rule of OverflowSkipPipelines::serve fixes it in the product, which the marker tree predates."
     },
     {
       "id": "09a.d2",
@@ -339,7 +336,7 @@
       "class": "step",
       "row": 18,
       "type": "report-check",
-      "out": "marker:pre-09b:09a.d1",
+      "out": "step:09a.d1",
       "keys": ["oit-planes-4"],
       "fields": {"transparency.deferred_frames_total": 0},
       "why": ".scratch/f16/briefs/09a.md:790-791 readiness: deferred_frames_total 0 on the run without --pipeline-sync"

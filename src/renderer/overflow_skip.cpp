@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "pipeline/forward_variants.generated.h"
+#include "pipeline/pipeline_key.h"
 #include "renderer/transparent_candidates.h"
 
 #include <utility>
@@ -105,8 +106,20 @@ void OverflowSkipPipelines::request(OverflowSkipCache& cache, pipe::PipelineHand
     if (!loading || base == pipe::INVALID_PIPELINE) return;
     lastBase_ = base; // F16 ticket 22c: until the first serve(), the gate's readiness (readyFor / prewarm) reads the twin prewarmed here
     lastTwin_ = twinOf(cache, base); // prewarm: the twin of the pass's base pipeline, waited for at the scene load
-    if (lastTwin_ != pipe::INVALID_PIPELINE) cache.waitReady(lastTwin_);
+    if (lastTwin_ != pipe::INVALID_PIPELINE) {
+        cache.waitReady(lastTwin_);
+        heldTwin_ = lastTwin_;
+        heldBase_ = base;
+        heldBits_ = listBits_;
+    }
 }
+
+namespace {
+// Two bases one pass may encode in turn: equal but for their specialisation constants (the label is not part of the key).
+bool sameButConstants(const pipe::PipelineDesc& a, const pipe::PipelineDesc& b) {
+    return pipe::pipelineKey(a.generic()) == pipe::pipelineKey(b.generic());
+}
+} // namespace
 
 pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe::PipelineHandle base) {
     lastBase_ = base; // F16 ticket 22: readyFor / prewarm
@@ -115,10 +128,25 @@ pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe
     const bool valid = lastTwin_ != pipe::INVALID_PIPELINE;
     switch (overflowSkipServe(skip_, valid, valid && cache.isFinal(lastTwin_))) {
     case OverflowSkipServe::Twin:
-        served_ = true;
-        warned_ = false;
+        served_   = true;
+        warned_   = false;
+        heldTwin_ = lastTwin_;
+        heldBase_ = base;
+        heldBits_ = listBits_;
         return lastTwin_;
     case OverflowSkipServe::Miss:
+        // F16 battery attempt 5 (18.09a.d1): the feature-specialised base became final one frame before its twin; the last final
+        // twin of a base that differs only in constants skips the same instances with the same attachments, so it serves instead.
+        // Never under the control or for an owner that is not armed: those encode the base by design.
+        if (armed_ && !control_ && heldTwin_ != pipe::INVALID_PIPELINE && heldBase_ != base && heldBits_ == listBits_ &&
+            cache.isFinal(heldTwin_) &&
+            sameButConstants(cache.descriptor(heldBase_), cache.descriptor(base))) {
+            if (holds_++ == 0)
+                LOG_INFO("%s: the twin of the served base is not final yet; the final twin of an earlier base (same functions and attachments) serves",
+                         pass_);
+            served_ = true;
+            return heldTwin_;
+        }
         ++misses_;
         if (!warned_) {
             LOG_WARN("%s", overflowSkipWarning(pass_, control_, valid).c_str());

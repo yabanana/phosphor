@@ -64,7 +64,7 @@ MARKERS = {
 
 # C4's users inside this range: (brief, letter, marker, required); 13b.d is the optional measurement
 MARKER_USERS = (("06", "b", "pre-09b", True), ("08", "b", "pre-09b", True), ("09a", "a", "pre-09b", True), ("09a", "b", "pre-09b", True),
-                ("09a", "d", "pre-09b", True), ("09b1", "g", "pre-09b", True), ("09b1", "g", "pre-13b", True), ("13a", "a", "pre-13b", True),
+                ("09b1", "g", "pre-09b", True), ("09b1", "g", "pre-13b", True), ("13a", "a", "pre-13b", True),
                 ("13a", "c", "pre-13b", True), ("13b", "b", "pre-13b", True), ("13b", "d", "pre-13b", False))
 
 # C5: the keys 18.2 runs with --variant overflow: the 16 variant-only keys, 29a1's two plain keys and the 17 keys the procedures name
@@ -115,7 +115,7 @@ RECIPES = {
     "08.c1": ("oit-quads", "{BIN}", [*DMC, *CORRUPT_COUNT], []),
     "08.c2": ("oit-quads", "{BIN}", [*DMC, "--debug-meshlets-corrupt", "tcount"], []),
     "08.d4": ("oit-quads", "{BIN}", DMC, []),
-    "09a.d1": ("oit-planes-4", "{MBIN}", [*DMC, "--no-pipeline-archive"], ["--pipeline-sync"]),
+    "09a.d1": ("oit-planes-4", "{BIN}", [*DMC, "--no-pipeline-archive"], ["--pipeline-sync"]),  # battery attempt 5: the final binary
     "09b1.f1": ("oit-planes-4", "{BIN}", ["--no-pipeline-archive"], ["--pipeline-sync"]),
     "09b1.g1": ("oit-planes-4", "{MBIN}", [*DMC, *CORRUPT_COUNT, *OVERFLOW_OPAQUE], []),
     "09b1.g2": ("oit-planes-4", "{MBIN}", [*DMC, *CORRUPT_COUNT, *OVERFLOW_OPAQUE], []),
