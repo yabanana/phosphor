@@ -55,21 +55,25 @@
       "id": "20a.c4",
       "anchor": "3. Device (final battery, W5-R2, under the GPU lock",
       "class": "step",
-      "why": "row 20, 20a.md:1277-1279: the F7/F8 quality suite on the final build (scenes without the feature: the temporal path without blended content); the quality-venv interpreter is transparent to the lock class, tools/f7_f8_check.py is caller-locked",
+      "why": "row 20, 20a.md:1277-1279: the F7/F8 quality suite on the final build (scenes without the feature: the temporal path without blended content); the quality-venv interpreter is transparent to the lock class, tools/f7_f8_check.py is caller-locked. Battery attempt 5 (2026-12-05): history-1 FAILs on the base build too (deterministic, also without validation), and the suite stopped at that first FAIL on both builds, so 20a.c6 never ran (it needs a PASS run of this step) and nothing past history-1 was compared. Now --keep-going runs every case, --no-pane leaves out ticket 20b's pane entry (the base binary has no pane-room scenario; gate 20B1-F7F8 measures it), exit 1 is accepted (a FAIL present in both builds is the base's state, judged by 20a.c6), and the run must reach the last case (quality-b4-tile) without a traceback.",
       "row": 20,
       "type": "command",
-      "argv": ["{LOCK}", "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--build", "{B}", "--quality", "--out", "{STEP}"],
-      "expect_exit": 0
+      "argv": ["{LOCK}", "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--build", "{B}", "--quality", "--keep-going", "--no-pane", "--out", "{STEP}"],
+      "expect_exit": [0, 1],
+      "expect_regex": "^(PASS|FAIL): quality-b4-tile$",
+      "reject_regex": ["^Traceback"]
     },
     {
       "id": "20a.c5",
       "anchor": "3. Device (final battery, W5-R2, under the GPU lock",
       "class": "step",
-      "why": "row 20, 20a.md:1279-1280: the same suite on the base reference build build/f16-base (the pre-20a reference of the battery), compared with 20a.c4 by 20a.c6",
+      "why": "row 20, 20a.md:1279-1280: the same suite on the base reference build build/f16-base (the pre-20a reference of the battery), compared with 20a.c4 by 20a.c6. Battery attempt 5 (2026-12-05): history-1 FAILs on the base build too (deterministic, also without validation), and the suite stopped at that first FAIL on both builds, so 20a.c6 never ran (it needs a PASS run of this step) and nothing past history-1 was compared. Now --keep-going runs every case, --no-pane leaves out ticket 20b's pane entry (the base binary has no pane-room scenario; gate 20B1-F7F8 measures it), exit 1 is accepted (a FAIL present in both builds is the base's state, judged by 20a.c6), and the run must reach the last case (quality-b4-tile) without a traceback. The base is build/f16-base-41 (the F15 base plus only ee95ed08's MetalFX 41.1 listing, build/f16-base-41/PROVENANCE.txt): build/f16-base fails every temporal case on macOS 27.3 with METALFX-LIFETIME 'framework 41.1 release off' (16 FAILs against the final build's 6), an environment state, not the base's rendering; device check 2026-12-05: 36 PASS / 6 FAIL, the same 51-entry map as the final build.",
       "row": 20,
       "type": "command",
-      "argv": ["{LOCK}", "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--build", "build/f16-base", "--quality", "--out", "{STEP}"],
-      "expect_exit": 0
+      "argv": ["{LOCK}", "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--build", "build/f16-base-41", "--quality", "--keep-going", "--no-pane", "--out", "{STEP}"],
+      "expect_exit": [0, 1],
+      "expect_regex": "^(PASS|FAIL): quality-b4-tile$",
+      "reject_regex": ["^Traceback"]
     },
     {
       "id": "20a.c6",
