@@ -41,6 +41,7 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
 | STEPS | every other open box of `open-boxes.txt` without a WP above: a battery step (argv, expected verdict) or the citation of existing evidence | step fragments only (+ new keys in the ticket's `tools/f16_keys/<t>.py`) |
 | TESTS | LOW review findings (weak assertions), 20b lag-reset hazards, `maxTotalThreadsPerThreadgroup` readout, coverage gaps D9 / D10 / D12, 28.j3 legacy forward key, 27c case (iv) | `tests/*` named in the handoff, the readout |
 | F78 | F7/F8 suite history-1/2/3, apple9, tile-guides, exposure FAIL on F16 and on the F15 base: bisect and fix | wherever the regression is |
+| EXCL | every `exclusions` entry of `tools/f16_battery/rows.json` (rows 18/19/22): `run_script` drops `--family`/`--extra` (script keys never ran under forced Apple9), the late/async-compile rule (5 particle keys), the probe-capture keys, the ras-dispersion@apple9 folder collision, `lit-shadow@csm` (F15 CSM fully lit = 1 - 2^-11, D11) | `tools/f16_check.py`, `rows.json` exclusions |
 | LINUX | 30:141, 36:100/103: Linux build + ctest + `metal_syntax_check` + `phosphor_core` free of Metal headers (colima container) | none |
 
 Step fragments: each WP that needs battery steps writes `.scratch/f16/closure-a7/steps/<WP>.json` (a JSON list of steps in the existing
