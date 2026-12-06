@@ -6,8 +6,8 @@ inside the GPU lock the battery holds (`{LOCK}`), one renderer process at a time
 
 ## (1) Direct readout of the threadgroup limits (box: 46 "maxTotalThreadsPerThreadgroup of the 1024-thread and collision kernels")
 
-(1a) readout gate: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR` runs three short rigs with `PHOSPHOR_LOG_COMPUTE_LIMITS=1` (oit-quads,
-particles-bounce with the order sort, decal-mask-64) and requires, for every kernel of the 1024-thread and collision profiles, that each logged
+(1a) readout gate: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR` runs four short rigs with `PHOSPHOR_LOG_COMPUTE_LIMITS=1` (oit-quads,
+particles-bounce with the order sort, decal-mask-64, and decal-attached for the rows kernel that exists only with an attached row) and requires, for every kernel of the 1024-thread and collision profiles, that each logged
 pipeline reports `maxThreads` at or above the group size its dispatch uses (the group sizes are read from the layout headers).  Exit 0.
 
 (1b) control no-collision: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR --control no-collision` runs the particle rig on a scene without

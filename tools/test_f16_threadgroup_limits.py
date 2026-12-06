@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE))
 import f16_threadgroup_limits as tool  # noqa: E402
 
 CONSTANTS = tool.read_constants()
-ALL = ["oit", "particles", "collision", "decals"]
+ALL = ["oit", "particles", "collision", "decals", "decal_rows"]
 
 
 def line(function, maximum=1024, static=0, label="label"):
@@ -153,7 +153,7 @@ class Judging(unittest.TestCase):
                 tool.judge([healthy_text() + bad + "\n"], ALL, CONSTANTS)
 
     def test_the_logs_of_several_runs_are_pooled(self):
-        rows, problems = tool.judge([healthy_text(["oit"]), healthy_text(["particles", "collision", "decals"])], ALL, CONSTANTS)
+        rows, problems = tool.judge([healthy_text(["oit"]), healthy_text(["particles", "collision", "decals", "decal_rows"])], ALL, CONSTANTS)
         self.assertEqual(problems, [])
         self.assertEqual({row["verdict"] for row in rows}, {"ok"})
 
@@ -189,6 +189,7 @@ class Runs(unittest.TestCase):
         (self.tmp / "particles-bounce.txt").write_text(healthy_text(["particles", "collision"], overrides, drop))
         (self.tmp / "particles-pool.txt").write_text(healthy_text(["particles"], overrides, drop))
         (self.tmp / "decal-mask-64.txt").write_text(healthy_text(["decals"], overrides, drop))
+        (self.tmp / "decal-attached.txt").write_text(healthy_text(["decal_rows"], overrides, drop))
 
     def run_main(self, *extra):
         out, err = io.StringIO(), io.StringIO()
@@ -205,10 +206,10 @@ class Runs(unittest.TestCase):
         self.assertEqual(code, 0, stdout)
         summary = self.summary()
         self.assertEqual(summary["exit"], 0)
-        self.assertEqual(sorted(summary["runs"]), ["decals", "oit", "particles"])
+        self.assertEqual(sorted(summary["runs"]), ["decal-rows", "decals", "oit", "particles"])
         self.assertEqual({row["verdict"] for row in summary["rows"]}, {"ok"})
         self.assertIn("particle_update_depth", stdout)
-        self.assertEqual((self.tmp / "scenes.txt").read_text().split(), ["oit-quads", "particles-bounce", "decal-mask-64"])
+        self.assertEqual((self.tmp / "scenes.txt").read_text().split(), ["oit-quads", "particles-bounce", "decal-mask-64", "decal-attached"])
         self.assertEqual(set((self.tmp / "env.txt").read_text().split()), {"1"})
 
     def test_the_collision_kernel_below_its_group_fails_the_run(self):
@@ -258,6 +259,10 @@ class Runs(unittest.TestCase):
         self.assertIn("--particle-sort", commands["particles"])
         self.assertIn("--pipeline-sync", commands["particles"])  # the pipelines are final at their request: every kernel is logged in 24 frames
         self.assertIn("decal-mask-64", commands["decals"])
+        # the rows kernel exists only on a rig with an attached row (measured: decal-mask-64 never creates it)
+        self.assertEqual(commands["decal-rows"][commands["decal-rows"].index("--material-scenario") + 1], "decal-attached")
+        self.assertIn("decal_rows_resolve", [name for name, _ in tool.PROFILES["decal_rows"]])
+        self.assertNotIn("decal_rows_resolve", [name for name, _ in tool.PROFILES["decals"]])
         self.assertEqual(tool.commands("BIN", "no-collision")["particles"][commands["particles"].index("--material-scenario") + 1],
                          "particles-pool")
 

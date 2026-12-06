@@ -20,7 +20,7 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "tools"))
 import f16_reference as ref  # noqa: E402
 
-PATCHES = {"left-floor": (520, 700, 330, 480), "centre-floor": (560, 700, 560, 720)}  # rows R0..R1, columns C0..C1 (1280 x 720 captures)
+PATCHES = {"left-floor": (520, 700, 400, 540), "centre-floor": (560, 700, 560, 720)}  # rows R0..R1, columns C0..C1 (1280 x 720 captures)
 
 
 def luminance(image):
@@ -56,7 +56,8 @@ def main(argv):
         print(__doc__)
         return 2
     csm, rt = (ref.read_pfm(pathlib.Path(p)) for p in argv[:2])
-    for name, (rows, columns) in PATCHES.items():
+    for name, (r0, r1, c0, c1) in PATCHES.items():
+        rows, columns = (r0, r1), (c0, c1)
         a, b = band_stats(luminance(csm), rows, columns), band_stats(luminance(rt), rows, columns)
         print(f"{name}: csm mean {a['mean']:.4f} row_rms {a['row_rms']:.5f} col_rms {a['col_rms']:.5f} | rt mean {b['mean']:.4f} "
               f"row_rms {b['row_rms']:.5f} col_rms {b['col_rms']:.5f} | row/col ratio csm {a['row_rms'] / max(a['col_rms'], 1e-12):.2f} "

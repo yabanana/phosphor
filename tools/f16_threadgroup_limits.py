@@ -49,11 +49,12 @@ PROFILES = {
                   ("particle_order_count", "PARTICLE_STEP_GROUP"), ("particle_order_scan", "PARTICLE_STEP_GROUP"),
                   ("particle_order_write", "PARTICLE_STEP_GROUP")],
     "collision": [("particle_update_depth", "PARTICLE_STEP_GROUP")],
-    "decals": [("decal_rows_resolve", "DECAL_ROWS_GROUP"), ("decal_rects", "DECAL_RECTS_GROUP"),
-               ("decal_tile_mask", "DECAL_MASK_GROUP_X * DECAL_MASK_GROUP_Y")],
+    "decals": [("decal_rects", "DECAL_RECTS_GROUP"), ("decal_tile_mask", "DECAL_MASK_GROUP_X * DECAL_MASK_GROUP_Y")],
+    # the "Decal rows" pass exists only while a frame's uploaded rows have an attached row (decal-attached), never on decal-mask-64
+    "decal_rows": [("decal_rows_resolve", "DECAL_ROWS_GROUP")],
 }
 # The rigs of a run: name -> profiles its log must satisfy.
-RUN_PROFILES = {"oit": ("oit",), "particles": ("particles", "collision"), "decals": ("decals",)}
+RUN_PROFILES = {"oit": ("oit",), "particles": ("particles", "collision"), "decals": ("decals",), "decal-rows": ("decal_rows",)}
 
 
 class InvalidRun(Exception):
@@ -166,8 +167,8 @@ def particle_command(binary, scene):
             "--particle-capacity", "4096", "--particle-sort", "on"]
 
 
-def decal_command(binary):
-    return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", "decal-mask-64", "--render-path", "visibility",
+def decal_command(binary, scene="decal-mask-64"):
+    return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", scene, "--render-path", "visibility",
             "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off",
             "--ao", "off", "--lighting-denoise", "off", "--resolution", "1280x720", "--warmup", "8", "--frames", "8", "--fixed-timestep",
             "--no-ui", "--no-vsync", "--offscreen", "--pipeline-sync", "--debug-decals", "1"]
@@ -176,7 +177,8 @@ def decal_command(binary):
 def commands(binary, control=None):
     """{run: argv}.  The `no-collision` control swaps the bounce scene (depth collision) for the plain pool scene, which has none."""
     scene = "particles-pool" if control == "no-collision" else "particles-bounce"
-    return {"oit": oit_command(binary), "particles": particle_command(binary, scene), "decals": decal_command(binary)}
+    return {"oit": oit_command(binary), "particles": particle_command(binary, scene), "decals": decal_command(binary),
+            "decal-rows": decal_command(binary, "decal-attached")}
 
 
 def launch(argv, log_path, environment):
