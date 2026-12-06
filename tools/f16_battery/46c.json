@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "9c1dd94124a2ca42ffa46f64ed048b5d527fa42d8ddab82ae1edf120a6c3860a",
+  "procedure_sha256": "afdd9ebb72a311b40989bfdecb0adbe523d4c5e3254de2913e94ae19c851e8e8",
   "gates": {},
   "steps": [
     {
@@ -1833,7 +1833,8 @@
       ],
       "reject_regex": [
         "^GATE \\S+ (FAIL|INVALID) ",
-        "by-cause .*unattributed="
+        "by-cause .*unattributed=",
+        "by-cause .*alpha-edge="
       ],
       "timeout": 5400,
       "min_free_gib": 10
@@ -1861,7 +1862,7 @@
       "row": 17,
       "type": "command",
       "owner": "G1",
-      "why": "box 43:108 (G1, owner approval D4 in owner.json), G43.md: each C1 image of the four BLEND models captured twice more (freeze-1, freeze-2), byte-identical to each other and to the judged c1 image, then the images, freeze-candidates.json and FREEZE.json written to build/f16-baseline/corpus-f16 (the 01b MANIFEST untouched, N5); refused unless 43.run-a7 judged PASS or ATTRIBUTED on this binary; frozen once (an existing folder is refused)",
+      "why": "box 43:108 (G1, owner approval D4 in owner.json), G43.md: each C1 image of the four BLEND models captured twice more (freeze-1, freeze-2), byte-identical to each other and to the judged c1 image, then the images, freeze-candidates.json and FREEZE.json written to build/f16-baseline/corpus-f16 (the 01b MANIFEST untouched, N5); refused unless 43.run-a7 judged PASS or ATTRIBUTED on this binary; frozen once (an existing folder is refused); the four FROZEN hashes are pinned to the G43b images (transparency footprint fix, measured on binaries c252c2a2 and e457208d)",
       "argv": [
         "python3",
         "-I",
@@ -1875,10 +1876,10 @@
       ],
       "expect_exit": 0,
       "expect_regex": [
-        "^FROZEN ClearCoatTest [0-9a-f]+$",
-        "^FROZEN DiffuseTransmissionTest [0-9a-f]+$",
-        "^FROZEN IridescenceDielectricSpheres [0-9a-f]+$",
-        "^FROZEN IridescenceMetallicSpheres [0-9a-f]+$",
+        "^FROZEN ClearCoatTest 2efebc25c2cb231f18862820b3efe6fc3514181a646b5bc1b9427a9fa4abcf81$",
+        "^FROZEN DiffuseTransmissionTest 0c636cdadb57e69b453b1ec127a75b26faefcea2daaa5470fc99105a492fc563$",
+        "^FROZEN IridescenceDielectricSpheres f4f5a59152d4523c6d999407a389b04850315b3b65c39c1b3dfc3dfa6bb908a0$",
+        "^FROZEN IridescenceMetallicSpheres 134994fa66cbb5a63b2d230eb16f04679c20c41d945a5ec672a681b32caac8af$",
         "^VERDICT PASS \\(exit 0\\)$"
       ],
       "reject_regex": "^FREEZE_REFUSED ",
@@ -1945,7 +1946,8 @@
       ],
       "reject_regex": [
         "^GATE \\S+ (FAIL|INVALID) ",
-        "by-cause .*unattributed="
+        "by-cause .*unattributed=",
+        "by-cause .*alpha-edge="
       ],
       "timeout": 2400,
       "min_free_gib": 10
