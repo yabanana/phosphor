@@ -1728,10 +1728,10 @@ arms interleaved, median of per-replica deltas, quiet gate 50 % per process).
 | 2 | one 64x64 px blended quad | +0.134 ms frame, +0.166 MiB | 0.4 ms, 20 MiB | met |
 | 3 | lit blended pane per full-screen equivalent (RT sun, DDGI, fog) | 0.810 ms per pane (b3 - aa +0.943 ms, rule of ticket 45) | 1.2 ms | met |
 | 4 | four lit panes, 50 % each | +1.869 ms (`--transparency off` twin +0.207) | 2.8 ms | met |
-| 5 | opaque colour pyramid 1080p | 0.075 ms, 21.093 MiB | 0.5 ms, 24 MiB | inside, unjudged (xcheck-5 not run) |
-| 6 | opaque depth copy 1080p (R32F) | 0.015 ms, 7.910 MiB | 0.05 ms, 8 MiB | inside, unjudged (xcheck-6 not run) |
+| 5 | opaque colour pyramid 1080p | 0.075 ms, 21.093 MiB | 0.5 ms, 24 MiB | met (2026-12-06 rerun with xcheck-5) |
+| 6 | opaque depth copy 1080p (R32F) | 0.015 ms, 7.910 MiB | 0.05 ms, 8 MiB | met (2026-12-06, xcheck-6 equal) |
 | 7 | raster glass pane, 50 % of the screen | +1.874 ms (spread 0.005) | 1.6 ms | MISSED |
-| 8 | 65 536 particles | - | - | VOID 3 / 3 (macOS daemons) |
+| 8 | 65 536 particles | sim 0.452 ms, raster 0.298 ms, 9.098 MiB | 0.8 / 1.5 ms, 12 MiB | met (2026-12-06; VOID 3 / 3 in window 3) |
 | 9 | 64 decals, 25 % of the screen | resolve +0.046 / mask 0.014 ms, 0.190 MiB | 0.6 / 0.05 ms, 1 MiB | met |
 
 - Row 7 attribution (per-pass p50 medians, `costs/row7/attempt-1`): F16 passes +0.760 ms (`Transparency` 0.651, `Opaque colour pyramid`
@@ -1740,5 +1740,9 @@ arms interleaved, median of per-replica deltas, quiet gate 50 % per process).
   no F16 pass) costs +1.865 ms.  Row 5 arm b holds RayTracing +474.8 MiB: "Lobe guide: 3 frame slots x 158.2 MiB ... feature union 0x20"
   (MATERIAL_FEATURE_TRANSMISSION): `SceneStore::featureUnion()` counts the raster-routed glass, so the F15.1 lobe guide and feature
   pipelines stay on for every opaque pixel.  Timing side of that cause not verified; fix candidate recorded in `docs/F16_HANDOFF.md`.
-- Not measured in this window (24.5 hit its 7200 s step timeout): rep3-linearity (VOID x2), rep8-big, rep9-variants, rep-rt-off,
-  rep-temporal, rep-overflow, xcheck-5, xcheck-6.
+- Supplementary window 2026-12-06 01:50-03:32 and row-5 rerun 03:33-03:41, same binary, AC, lid open (`build/f16-final-a6/costs-supp`,
+  `costs-row5.noindex`; window 3's 24.5 had hit its 7200 s step timeout): rows 5, 6, 8 met as above; reported windows: linearity one pane
+  0.946 / two panes 1.956 ms (second pane 1.010); 1 048 576 particles frame 8.509 / sim 4.779 / raster 3.647 ms (+132.0 MiB scene); decal
+  variants textured 0.080 / attached 0.244 / rows 0.004 ms; RT off quad 0.328 / pane 0.298 / four panes 0.898 ms; temporal -0.014 ms; forced
+  overflow frame p50 6.434 / p95 6.517 ms.  Row 5's first try in the supplementary folder was VOID 3 / 3 on Spotlight (corespotlightd 143,
+  mds_stores 79) and duetexpertd: the `.noindex` output folder of the rerun passed at the first attempt.
