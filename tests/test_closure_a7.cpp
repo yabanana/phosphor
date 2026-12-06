@@ -134,7 +134,7 @@ TEST_CASE("F16 18c OG1: the open ghost scenes are the ghost rig without the room
     CHECK(ghost.blend);
     CHECK(ghost.alpha == 0.0f);                   // invisible: base alpha 0, so it activates no transmittance map (shadowCoverageActivates)
     CHECK(ghost.emissive == glm::vec3(2.0f));
-    // The geometry the rig is made for: a vertical pane facing +Z (local +Y -> +Z), 4 m x 4 m, centre (0, 5, 0.5): y in [3, 7].
+    // The geometry the rig is made for: a vertical pane facing +Z (local +Y -> +Z), 4 m x 4 m, centre (0, 5.7, 0.5): y in [3.7, 7.7].
     const glm::vec3 normal = ghost.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
     CHECK(normal.z == doctest::Approx(1.0f).epsilon(1e-5));
     CHECK(std::abs(normal.x) < 1e-5f);
@@ -143,15 +143,28 @@ TEST_CASE("F16 18c OG1: the open ghost scenes are the ghost rig without the room
     CHECK(down.y == doctest::Approx(-1.0f).epsilon(1e-5));
     CHECK(ghost.glass.scale.x == 4.0f);
     CHECK(ghost.glass.scale.z == 4.0f);
-    CHECK(ghost.glass.center == glm::vec3(0.0f, 5.0f, 0.5f));
+    CHECK(ghost.glass.center == glm::vec3(0.0f, 5.7f, 0.5f));
     // The reason of the rig (D12): at the frozen clock sun (45 degrees, towards -Z) the pane's sun-shadow volume holds the points with
-    // y + z in [3.5, 7.5], and the floor shadow falls at z in [3.5, 7.5]; the camera (target distance 4 at 6 degrees above the target) sits at
-    // z = 4 cos 6 = 3.98: its near field is cut by the volume while the floor shadow is (almost) behind it.
+    // y + z in [4.2, 8.2], and the floor shadow falls at z in [4.2, 8.2]; the camera (target distance 4 at 6 degrees above the target) sits at
+    // z = 4 cos 6 = 3.98: its near field is cut by the volume while the floor shadow is behind it.
     const float cameraY = pane.cameraTarget.y + pane.cameraDistance * std::sin(glm::radians(pane.cameraElevationDegrees));
     const float cameraZ = pane.cameraTarget.z + pane.cameraDistance * std::cos(glm::radians(pane.cameraElevationDegrees));
     CHECK(cameraZ == doctest::Approx(3.98f).epsilon(0.001));
-    CHECK(cameraY + cameraZ > 3.5f);   // the camera itself sits above the lower edge of the volume's slab ...
-    CHECK(cameraY + cameraZ < 7.5f);   // ... and below its upper edge: lines of sight from it start inside or cross the volume
+    CHECK(cameraY + cameraZ > 4.2f);   // the camera itself sits above the lower edge of the volume's slab ...
+    CHECK(cameraY + cameraZ < 8.2f);   // ... and below its upper edge: lines of sight from it start inside or cross the volume
+    // Review of the closure round: NO part of the pane is in the camera's direct view.  The camera looks at its target (6 degrees down) with a 60-degree
+    // vertical field of view (Engine: Camera(glm::radians(60.0f), ...)), so it sees up to pitch + 30 degrees above the horizon; the pane's lower edge, seen from
+    // the eye, must stand above that with a margin of five degrees (a pane edge at the frustum's top plane would be drawn at the image's top rows).
+    const float paneLowerY   = ghost.glass.center.y - 0.5f * ghost.glass.scale.z;
+    const float pitchDegrees = glm::degrees(std::atan2(cameraY - pane.cameraTarget.y, cameraZ - pane.cameraTarget.z)); // the downward pitch
+    const float topOfView    = 30.0f - pitchDegrees;                                                                      // degrees above the horizon
+    const float lowerEdge    = glm::degrees(std::atan2(paneLowerY - cameraY, cameraZ - ghost.glass.center.z));
+    CHECK(paneLowerY == doctest::Approx(3.7f).epsilon(1e-5));
+    CHECK(topOfView == doctest::Approx(24.0f).epsilon(0.01));
+    CHECK(lowerEdge > topOfView + 5.0f);
+    // The control of that arithmetic: the first placement (lower edge y = 3) was in view, and the room rig's pane (y in [0.5, 2.5]) is in plain view.
+    CHECK(glm::degrees(std::atan2(3.0f - cameraY, cameraZ - ghost.glass.center.z)) < topOfView);
+    CHECK(glm::degrees(std::atan2(2.5f - cameraY, cameraZ - 0.5f)) < topOfView);
     // The control of the geometry check: the existing room rig's pane lies at y in [0.5, 2.5], where its volume reaches the floor in the view.
     const ShadowScenarioSpec& room = Bench::spec("blend-ghost");
     CHECK_FALSE(room.floorPlane);

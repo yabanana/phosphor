@@ -281,10 +281,13 @@ std::vector<ShadowScenarioSpec> specs() {
         all.push_back(std::move(s));
     }
     // 10. blend-ghost-open (F16 closure round, decision D12): the blend-ghost rig WITHOUT the room, on the 16 m floor, with the invisible emissive pane
-    //     high above it (world y in [3, 7], z = 0.5, facing +Z): under the F14 clock sun (the frozen noon lies towards -Z at 45 degrees elevation) its
-    //     sun-shadow volume cuts the line of sight of the near field (the points with y + z in [3.5, 7.5]), while its shadow on the floor falls at
-    //     z in [3.5, 7.5], behind the camera: the CSM froxel source is the only image path on which the pane could show.  blend-ghost-open-none is the
-    //     same scene without the pane.
+    //     high above it (world y in [3.7, 7.7], z = 0.5, facing +Z): under the F14 clock sun (the frozen noon lies towards -Z at 45 degrees elevation) its
+    //     sun-shadow volume cuts the line of sight of the near field (the points with y + z in [4.2, 8.2]; the camera at y + z = 5.6 sits inside it),
+    //     while its shadow on the floor falls at z in [4.2, 8.2], behind the camera (z = 3.98).  The camera (60 degrees vertical field of view, 6 degrees
+    //     above its target, so looking 6 degrees down) sees up to +24 degrees; the pane's lower edge stands at +30.9 degrees (3.478 m away, 2.082 m
+    //     above the eye), so NO part of the pane is in direct view (review of the closure round: the first placement, y in [3, 7], had its lower edge
+    //     at +21.7 degrees, about 2 % of the pane in view): the CSM froxel source is the only image path on which the pane could show.
+    //     blend-ghost-open-none is the same scene without the pane.
     for (const bool withPane : {true, false}) {
         ShadowScenarioSpec s;
         s.name = withPane ? "blend-ghost-open" : "blend-ghost-open-none";
@@ -295,11 +298,11 @@ std::vector<ShadowScenarioSpec> specs() {
         s.casters.push_back(sphere);
         if (withPane) {
             ShadowCaster pane = thinPane(0.0f, 4.0f, glm::vec3(0.8f));
-            pane.glass.center = {0.0f, 5.0f, 0.5f};
+            pane.glass.center = {0.0f, 5.7f, 0.5f};
             pane.blend = true;
             pane.alpha = 0.0f;
             pane.emissive = glm::vec3(2.0f);
-            pane.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0)); // local +Y -> world +Z, local Z -> world -Y: y in [3, 7]
+            pane.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0)); // local +Y -> world +Z, local Z -> world -Y: y in [3.7, 7.7]
             s.casters.push_back(pane);
         }
         s.sun = true;
