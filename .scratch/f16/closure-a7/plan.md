@@ -1,0 +1,68 @@
+# F16 closure round (attempt 7) — plan
+
+Owner decision 2026-12-06: close F16 with "method 1": every open item is fixed, measured or given a battery step; no item is left
+"declared open" when it can be fixed or measured. Then one new final battery (attempt 7) on one binary, triage, docs, roadmap ticks.
+
+Inputs: `docs/F16_HANDOFF.md` (sections "Declared limitations", "Open and partial", "Closure verification"),
+`.scratch/f16/closure-a7/handoff-open.md` (copy of "Open and partial"), `.scratch/f16/closure-a7/open-boxes.txt` (the 90 open ticket
+boxes, `ticket:line: reason`), `.scratch/f16/issues/*.md` (tickets), `.scratch/f16/briefs/*.md` (briefs), battery driver
+`tools/f16_battery.py` + manifests `tools/f16_battery/*.json` + `markers.json`, attempt-6 evidence `build/f16-final-a6/` (steps.txt,
+rows/, f16-check/, costs*/), triage `.scratch/f16/battery/triage-2026-12-03.md`.
+
+Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
+
+## Decisions taken under the owner's delegation (2026-12-06)
+
+- D1. The RT shader-validation ban (`tools/f16_battery.py:1938`, ticket 46 row 22 "shader validation only where no RT kernel runs") is
+  a rule inherited from F15 a9_sync, not a Metal limit: F15 corpus / chess / reactive checks and F9-K1 run RT under
+  `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`. Lift it: every RT rig gets an API + shader validation run with
+  `--no-pipeline-archive --pipeline-sync` (archive lookups are rejected under shader validation).
+- D2. Gate 43 C3 Thinwall 299 px (1 LSB, backend code generation of the `// 44A-BRANCH` line): the gate gets a hash-pinned attributed
+  exception (model, exact pixel count, max delta, attribution evidence); the gate passes only on that exact signature.
+- D3. Ticket 45's A/A noise rule and every "proposed addition, owner-unconfirmed" listed in the handoff are confirmed as implemented.
+- D4. Pre-F3 marker gaps (16 R13, 17.d2, 17.26c.c4, the 21 pre-F3 identity steps of row 18) are closed by marker builds with F3
+  (`ed4654e8`) hand-ported, not declared.
+- D5. 6.14a.d12: O7 / fallback criteria are judged on measured frames (load frames of each switch excluded, as O7 defines them),
+  with `--pipeline-sync`; the literal 1 -> 3 switch is made reachable.
+
+## Work packages (one agent each; own branch `closure/a7-<wp>` from phase/f16)
+
+| WP | Scope | Owns (other WPs do not edit) |
+|---|---|---|
+| R7 | cost row 7: visibility-path feature union without raster-routed materials (lobe guide, material resolve, reflection composite / denoise lobe config); image identity on every transmission scene; RT hit shading keeps the full union | `src/renderer/scene_store.*`, `src/platform/metal/{direct_lighting,reflection,visibility_renderer,gi}_passes*` / `visibility_renderer.*`, new doctest |
+| PAR5 | PAR-5 void ROI on `particles-lit-sun@apple9`, `-gi@apple9`, `-sun@rt-off`, `-sun@atmosphere`; base keys' calibration item; ticket 35a boxes | particle rigs / keys (`src/testbench/*particle*`, `tools/f16_keys/35*.py`), particle lighting code if a defect |
+| G43 | gate 43: ClearCoatTest 14 px without a cause (coverage-mask holes over alpha-0 texels on the opaque path), per-pixel attribution for mixed components, D2 exception, G1 freeze procedure, 43.g3 | gate-43 tool / corpus tools, the alpha-cutoff code path if a defect |
+| O7DEC | ticket 42 clip allocations (149-159 under `--warmup 0`), O7 0 on the decal capture rigs (warmed twins), boxes 38b1/38b2/39/40/41/42 O7 parts | `src/platform/metal/decal*`, `src/renderer/decal*` |
+| OIT5 | ticket 11 OIT-5 on the overflow path (`oit-quads`, box 11:80), 11:92 | OIT overflow shaders / transparency passes |
+| TINY | 24.22.a8 tiny-quad budget (VOID x3, box 22:179) with a method that compositor noise cannot void; 22:213 | `tools/f16_band.py`, tiny-quad testdata, row-24 rig |
+| BAT | driver: lift D1 and add RT validation steps; new step type `patch-run` (apply a recorded patch to a copy of the root, build, run, expect red); 23.1 tool scope (23.2 warmed-up selection must cover script and ras1-variant keys); merge closure step fragments into one closure manifest | `tools/f16_battery.py`, `tools/test_f16_battery*.py`, closure manifest + brief |
+| MARK | markers: D4 (pre-F3 + F3 hand-port), red-first markers (25b:107, 27:116, 27b:129, 33a:113, 44b:41), earlier-capture markers (10:81, 11:94, 29:95/99, 35a:146) | `tools/f16_battery/markers.json`, marker branches `f16-battery/*` |
+| CTRL | manual-26 patched controls: 8 frozen-control-only engine red proofs, 11 CPU-pin-only device effects, 3 NOT RUN (09b1.d3, 29.g5, 31c.e), 22.15a2.c3 UNCLEAR, 28:141, 45:145 layout-canary, cost A/Bs 28.k2 / 29.h1 / 29.h2 | `tools/f16_battery/patches/*` |
+| STEPS | every other open box of `open-boxes.txt` without a WP above: a battery step (argv, expected verdict) or the citation of existing evidence | step fragments only (+ new keys in the ticket's `tools/f16_keys/<t>.py`) |
+| TESTS | LOW review findings (weak assertions), 20b lag-reset hazards, `maxTotalThreadsPerThreadgroup` readout, coverage gaps D9 / D10 / D12, 28.j3 legacy forward key, 27c case (iv) | `tests/*` named in the handoff, the readout |
+| F78 | F7/F8 suite history-1/2/3, apple9, tile-guides, exposure FAIL on F16 and on the F15 base: bisect and fix | wherever the regression is |
+| LINUX | 30:141, 36:100/103: Linux build + ctest + `metal_syntax_check` + `phosphor_core` free of Metal headers (colima container) | none |
+
+Step fragments: each WP that needs battery steps writes `.scratch/f16/closure-a7/steps/<WP>.json` (a JSON list of steps in the existing
+manifest step schema: classes `step` / `marker`, types `command`, `f16-run`, `compare-files`, `log-check`, `report-check`, `clip`, or
+`patch-run` once BAT lands it) plus `.scratch/f16/closure-a7/steps/<WP>.md` (the procedure text each step's `anchor` quotes, with the
+ticket box each step closes). BAT merges them into the closure manifest.
+
+## Rules for every agent
+
+- Work only in your own worktree/branch; first `git reset --hard phase/f16` (fresh worktree) and check `git log -1`. Never push, never touch
+  branch `phase/f16`, never open a PR. Commit on `closure/a7-<wp>` with a message prefixed `F16.<ticket>:` or `F16.46:` and the trailer
+  lines `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` and
+  `Claude-Session: https://claude.ai/code/session_013g6s6zTX1wqHayAfUa6LGb`.
+- Builds: `python3 -I tools/f16_user_presets.py --worktree <W>`, `cmake -S <W> --preset f16-reference -B <W>/build/release`, then
+  `python3 -I tools/heavy_lock.py run --weight 1 --holder build:<wp> -- cmake --build <W>/build/release --target phosphor -j 4`
+  (unit tests: the same with the test targets, `ctest --test-dir ...`).
+- GPU runs only through `python3 -I tools/heavy_lock.py run --weight 2 --holder gpu:<wp> -- <cmd>` (one GPU process at a time).
+  Correctness runs only: NO timing / cost measurement (the orchestrator measures on a quiet machine). `tools/f16_gates.py` only with
+  `--only` CPU gates.
+- Never sudo, never change macOS settings, never edit CLAUDE.md / permission settings / config, never kill processes you did not start.
+- Code, comments, commits in English. Absolute paths; `ls` is eza (use `/bin/ls`); the shell is zsh.
+- A fix needs a failing-first check (the check fails before, passes after) and image identity where the brief demands it.
+- If something cannot be fixed or measured, stop and report exactly why with evidence; never declare a limitation yourself.
+- Final report (<= 40 lines) into `.scratch/f16/closure-a7/reports/<WP>.md` in YOUR worktree, committed: what changed (commits), evidence
+  (commands, numbers, paths), boxes closed, what remains and why, files touched outside your ownership.
