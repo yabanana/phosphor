@@ -151,6 +151,7 @@ struct Parsed {
     bool mirror = false;  // F16 ticket 24: /mirror=1 on route-glass and route-twin-blend
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
+    bool activationGrow = false; // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1
     bool costEnv0 = false, costVolume = false, costBigPool = false; // F16 ticket 45
     bool fogOpaque = false; // F16 ticket 17 (brief 17b): /opaque=1 on fog-pane-400
     bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
@@ -621,7 +622,8 @@ Parsed parse(std::string_view scenario) {
         return out;
     }
     if (base == TransparencyValidation::ActivationToggle || base == TransparencyValidation::TinyQuad) {
-        // F16 ticket 22: at most ONE field: declared=1 and state=opaque|blend|absent (activation-toggle), bg=1 (tiny-quad).
+        // F16 ticket 22: at most ONE field: declared=1 and state=opaque|blend|absent (activation-toggle), bg=1 (tiny-quad); F16 closure
+        // (OIT5, second review 1(e)): grow=1 (activation-toggle).
         const bool toggle = base == TransparencyValidation::ActivationToggle;
         out.activation    = toggle ? TransparencyValidation::ActivationToggle : TransparencyValidation::TinyQuad;
         out.base          = out.activation;
@@ -631,6 +633,7 @@ Parsed parse(std::string_view scenario) {
         }
         const std::string_view field = scenario.substr(slash + 1);
         if (toggle && field == "declared=1") out.declared = true;
+        else if (toggle && field == "grow=1") out.activationGrow = true;
         else if (toggle && field.rfind("state=", 0) == 0) {
             out.state = stableState(field.substr(6));
             if (out.state.empty()) return out;
@@ -1304,6 +1307,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     if (!p.activation.empty()) { // F16 ticket 22
         s.activation = p.activation;
         s.declared   = p.declared;
+        s.activationGrow = p.activationGrow; // F16 closure (OIT5, second review 1(e))
         s.state      = p.state;
         s.bg         = p.bg;
         if (p.activation == ActivationToggle && p.state.empty()) s.toggleTarget = ActivationToggleTarget;
@@ -2319,6 +2323,11 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 ecs.addComponent(e, MeshInstanceComponent(mi));
                 spheres_.push_back(e);
             }
+        if (s.activationGrow) { // F16 closure (OIT5, second review 1(e)): the small opaque spheres, each with its entity material
+            growMesh_ = sphere;
+            grow_.reserve(static_cast<size_t>(ActivationGrowColumns) * ActivationGrowRows);
+            for (u32 i = 0; i < ActivationGrowColumns * ActivationGrowRows; ++i) grow_.push_back(spawnGrowSphere(ecs, i, false));
+        }
         if (s.declared)
             addLitMaterial(scene, "activation-declared", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, 0.0f,
                            ActivationPaneRoughness, true); // never referenced
@@ -2566,6 +2575,22 @@ void TransparencyValidation::update(float, ECS& ecs) {
         toggleEvent_              = true;
         return;
     }
+    // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1 -- update N blends the pane, 2N destroys the small spheres, 2N + 1
+    // spawns them blended (recycled ids, slots and material records); nothing after.
+    if (toggleEvery_ != 0 && pane_ != INVALID_ENTITY && growMesh_ != ~0u) {
+        ++updates_;
+        if (updates_ == toggleEvery_) {
+            ecs.getComponent<MaterialComponent>(pane_).blend = true; // mutable access marks the change
+            toggleEvent_ = true;
+        } else if (updates_ == 2u * toggleEvery_) {
+            for (EntityID e : grow_) ecs.destroyEntity(e);
+            toggleEvent_ = true;
+        } else if (updates_ == 2u * toggleEvery_ + 1u) {
+            for (u32 i = 0; i < grow_.size(); ++i) grow_[i] = spawnGrowSphere(ecs, i, true);
+            toggleEvent_ = true;
+        }
+        return;
+    }
     // F16 ticket 22: activation-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
     if (toggleEvery_ != 0 && pane_ != INVALID_ENTITY) {
         if (++updates_ % toggleEvery_ != 0) return;
@@ -2590,6 +2615,33 @@ void TransparencyValidation::update(float, ECS& ecs) {
     toggleEvent_         = true;
 }
 
+EntityID TransparencyValidation::spawnGrowSphere(ECS& ecs, u32 index, bool blend) {
+    // F16 closure (OIT5, second review 1(e)): small sphere `index` of activation-toggle/grow=1 (row by row), its own entity material.
+    const EntityID e = ecs.createEntity();
+    TransformComponent transform;
+    transform.position = {ActivationGrowX0 + float(index % ActivationGrowColumns) * ActivationGrowSpacing,
+                          ActivationGrowY0 + float(index / ActivationGrowColumns) * ActivationGrowSpacing, ActivationGrowZ};
+    transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    transform.scale    = glm::vec3(ActivationGrowScale);
+    transform.updateMatrix();
+    ecs.addComponent(e, TransformComponent(transform));
+    MeshInstanceComponent mi;
+    mi.meshHandle    = growMesh_;
+    mi.materialIndex = 0;
+    mi.setVisible(true);
+    mi.setCastsShadows(true);
+    ecs.addComponent(e, MeshInstanceComponent(mi));
+    MaterialComponent material;
+    material.baseColorFactor = glm::vec4(ActivationPaneR, ActivationPaneG, ActivationPaneB, blend ? ActivationGrowAlpha : 1.0f);
+    material.metallicFactor  = 0.0f;
+    material.roughnessFactor = ActivationPaneRoughness;
+    material.doubleSided     = false; // the grid spheres' cull class: the spawn reuses their bucket's slots
+    material.blend           = blend;
+    material.extension       = nullptr;
+    ecs.addComponent(e, std::move(material));
+    return e;
+}
+
 void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : blended_) ecs.destroyEntity(e);
     for (EntityID e : backdrop_) ecs.destroyEntity(e);
@@ -2602,6 +2654,11 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
     for (EntityID e : spheres_) ecs.destroyEntity(e); // F16 ticket 22
     spheres_.clear();
+    // F16 closure (OIT5, 1(e)): between the updates 2N and 2N + 1 the small spheres are already destroyed.
+    if (const bool destroyed = growMesh_ != ~0u && toggleEvery_ != 0 && updates_ == 2u * toggleEvery_; !destroyed)
+        for (EntityID e : grow_) ecs.destroyEntity(e);
+    grow_.clear();
+    growMesh_ = ~0u;
     if (pane_ != INVALID_ENTITY) ecs.destroyEntity(pane_);
     if (quad_ != INVALID_ENTITY) ecs.destroyEntity(quad_);
     if (sun_ != INVALID_ENTITY) ecs.destroyEntity(sun_);
