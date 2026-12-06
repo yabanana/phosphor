@@ -4,7 +4,8 @@
 A script key's backend (tools/f16_*_check.sh, started as `zsh <script> <binary> <outdir> <rig>`) builds its renderer commands itself, so
 23.2 cannot rebuild them.  23.2 instead gives the backend a shim folder (write_shim): `<folder>/phosphor` is this module's entry point and
 every other entry of the real build folder is linked beside it (the backends find `particle_resim_cli` and the ctest folder next to the
-binary).  For each renderer process the shim first runs the O7 TWIN -- the same arguments with `--warmup 0` (TWIN_WARMUP), the one-shot
+binary).  For each renderer process the shim first runs the O7 TWIN -- the same arguments with `--warmup 0` (TWIN_WARMUP; a command
+that warms up for W frames runs W more frames, so its timeline is unchanged), the one-shot
 outputs dropped (TWIN_DROP, except an option the command's own flags require, REQUIRED_BY), `--report` moved to `<report stem>.o7.json` and
 PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 in its environment (TRACE_ENV: src/platform/metal/gpu_memory.cpp logs every counted allocation with the
 frame it happens in) -- then execs the original command, so the backend sees exactly its row-18 / 19 / 22 process (its verdict is not
@@ -67,7 +68,12 @@ def twin_argv(argv):
     if report is None:
         return None
     drop = {o for o in TWIN_DROP if REQUIRED_BY.get(o) not in argv} | {"--report", "--warmup"}
-    return [*_without(argv, drop), "--warmup", str(TWIN_WARMUP), "--report", twin_report(report)]
+    warmup, frames = _value(argv, "--warmup"), _value(argv, "--frames")
+    total = []   # a command that warms up keeps its timeline: its warm-up frames join the frame count (a toggle at frame T stays at frame T)
+    if warmup not in (None, "0") and frames is not None and warmup.isdigit() and frames.isdigit():
+        drop.add("--frames")
+        total = ["--frames", str(int(frames) + int(warmup))]
+    return [*_without(argv, drop), *total, "--warmup", str(TWIN_WARMUP), "--report", twin_report(report)]
 
 
 def main(real, argv, run=subprocess.run, execv=os.execv, tokens=()):

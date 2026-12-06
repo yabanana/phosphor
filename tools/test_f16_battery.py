@@ -1423,7 +1423,9 @@ class Rows6And23(TmpCase):
         argv = ["--scene", "procedural", "--warmup", "8", "--frames", "8", "--capture-linear", "/o/a.pfm", "--capture-linear-frame", "7",
                 "--debug-particles-dump", "/o/d", "--report", "/o/x/report.json"]
         twin = f16_o7_shim.twin_argv(argv)
-        self.assertEqual(twin, ["--scene", "procedural", "--frames", "8", "--warmup", "0", "--report", "/o/x/report.o7.json"])
+        self.assertEqual(twin, ["--scene", "procedural", "--frames", "16", "--warmup", "0", "--report", "/o/x/report.o7.json"])   # timeline kept
+        self.assertEqual(f16_o7_shim.twin_argv(["--frames", "8", "--warmup", "0", "--report", "r.json"]),
+                         ["--frames", "8", "--warmup", "0", "--report", "r.o7.json"])
         self.assertIsNone(f16_o7_shim.twin_argv(["--scene", "procedural"]))   # no report: nothing to class
         self.assertEqual(f16_o7_shim.twin_argv(["--warmup", "90", "--report", "r.json"])[-3:], ["0", "--report", "r.o7.json"])
         self.assertEqual(f16_o7_shim.twin_log("/o/x/report.o7.json"), "/o/x/report.o7.log")
@@ -1438,7 +1440,7 @@ class Rows6And23(TmpCase):
         tokens = ["--no-pipeline-archive", "--force-family", "apple9"]
         f16_o7_shim.main("/real/phosphor", list(local), run=lambda cmd, **kw: calls.append(("run", cmd)), execv=lambda p, a: calls.append(("exec", a)),
                          tokens=tokens)
-        self.assertEqual(calls[0][1][-6:-4], ["--force-family", "apple9"])
+        self.assertEqual(calls[0][1][-8:-6], ["--force-family", "apple9"])
         self.assertEqual(calls[1], ("exec", ["/real/phosphor", *local, *tokens]))
         self.assertEqual(f16_o7_shim.twin_argv(local)[-1], str(self.dir / "x" / "report.o7.json"))
         self.assertTrue((self.dir / "x").is_dir())   # the twin's log folder
