@@ -143,6 +143,11 @@ public:
     /// the build (the counts follow every later instance and material write).  Default: disabled (every count 0).
     void setTransmissionRouting(bool enabled, bool routeAll);
 
+    /// Battery decision D10 (--debug-transparency-corrupt tt-gradient): TT_DEBUG_* bits OR-ed into the slot mask of every texture-transform
+    /// block (packTextureTransforms), so the transformed branch of sampleSlot runs its injected defect.  A setting like the BLEND gate: kept
+    /// across clear() and rebuilds, set before the build; default 0 (the product bytes).
+    void setTextureTransformDebug(u32 bits);
+
     // --- Mirror (slot space; what the GPU buffers must hold) -------------------
     [[nodiscard]] std::span<const GPUInstance>      instances() const;  // slotCapacity()
     [[nodiscard]] std::span<const GPUMaterial>      materials() const;

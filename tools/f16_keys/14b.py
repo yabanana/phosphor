@@ -17,6 +17,11 @@ Kinds (evaluated over the captures of the key's needs, which sit next to the key
                 inverted checker through a whole-period offset, battery attempt 4 decision D10: both sampled on the transformed branch), max abs
                 <= TT_TWIN_MAX over the column mask minus a 1-pixel band; control `plain` (the `/tt-plain=1` capture) must exceed it and
                 differ by more than one half (relative luminance) on at least half of that region.
+  tt-xf         `lit-textured-xf` (battery decision D10, closure round): column 0 of `lit-textured-alpha1/xf-candidate=1` (scale 2, a quarter
+                turn and an offset on the transformed branch) against column 0 of `/xf-twin=1` (the same checker pre-baked through that
+                matrix, offset only), max abs <= TT_XF_MAX over the column mask minus a 1-pixel band; control `tt-gradient` (the
+                candidate captured with `--debug-transparency-corrupt tt-gradient`: the transformed branch keeps the untransformed
+                derivatives) must exceed it on at least TT_XF_CONTROL_FRACTION of that region.
   lit-stats     the report-only LIT-1 statistics (p99, max, mean of e) of `lit-features` and `lit-textured` (decision 12: not gated).
 Module level is stdlib only (plan mode runs without numpy); numpy, tools/f16_reference.py, tools/f16_lit_compare.py and
 tools/f15_vertex_color_check.py are imported inside the evaluators (an ImportError is a RuntimeError naming the command), and any other
@@ -38,6 +43,12 @@ ASSET_BASE = TOOLS.parent  # the repository root the asset paths are relative to
 VC_UNLIT_MAX = 0.004
 VC_NOCOLOR_MIN = 0.1
 TT_TWIN_MAX = 2e-3
+# D10's twin key (a closure-round key, not a ticket bound).  Measured on the M5 Max (under API + shader validation, 35,996 pixels of column 0): the clean
+# pair differs by at most 1.953e-3 = 2^-9, one half-precision step at values in [2, 4), on a single pixel (99.9 % of the pixels differ by less than
+# 2.5e-4); the bound is two such steps, 2^-8.  The control (the defect moves the mip level by one) differs by up to 54 and exceeds the bound on 38.7 %
+# of the region (flat cell interiors do not move), so the control must exceed it on at least a quarter of it.
+TT_XF_MAX = 3.90625e-3
+TT_XF_CONTROL_FRACTION = 0.25
 
 LIT_EXTRA = ["--frames", "128", "--capture-linear-frame", "127", "--export-reference-frame", "127", "--lighting-seed", "1", "--specular-ms",
              "on", "--atmosphere", "off", "--fog", "off", "--clouds", "off"]
@@ -85,12 +96,16 @@ KEYS = {
     "lit-textured": {"gate": None, "kind": "lit-stats", "owner": "14b", "threshold": "lit1", "controls": [], "scene": "lit-textured-alpha1", "gated": False, "own_capture": False, "needs": ["lit-textured-opaque", "lit-textured-alpha1"]},
     "lit-textured-alpha1/tt-twin=1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/tt-twin=1", "gated": False, "extra": LIT_EXTRA},
     "lit-textured-alpha1/tt-plain=1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/tt-plain=1", "gated": False, "extra": LIT_EXTRA},
+    "lit-textured-alpha1/xf-candidate=1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/xf-candidate=1", "gated": False, "extra": LIT_EXTRA},
+    "lit-textured-alpha1/xf-twin=1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/xf-twin=1", "gated": False, "extra": LIT_EXTRA},
+    "lit-textured-alpha1/xf-candidate=1@tt-gradient": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/xf-candidate=1", "gated": False, "extra": [*LIT_EXTRA, "--debug-transparency-corrupt", "tt-gradient"]},
     "lit-textured-tt": {"gate": None, "kind": "tt-twin", "owner": "14b", "threshold": None, "controls": ["plain"], "scene": "lit-textured-alpha1", "gated": True, "own_capture": False, "needs": ["lit-textured-alpha1", "lit-textured-alpha1/tt-twin=1", "lit-textured-alpha1/tt-plain=1"]},
+    "lit-textured-xf": {"gate": None, "kind": "tt-xf", "owner": "14b", "threshold": None, "controls": ["tt-gradient"], "scene": "lit-textured-alpha1/xf-candidate=1", "gated": True, "own_capture": False, "needs": ["lit-textured-alpha1/xf-candidate=1", "lit-textured-alpha1/xf-twin=1", "lit-textured-alpha1/xf-candidate=1@tt-gradient"]},
 }
 # f16-keys end
 
 ACTIVATES = ["vc-lit-blend-opaque", "vc-lit-blend-alpha1", "vc-lit-blend-alpha1@sun", "vc-lit-blend-nocolor", "vc-lit-blend",
-             "vc-unlit-blend@alpha1", "vc-unlit-blend-nocolor", "vc-unlit-blend", "lit-features", "lit-textured", "lit-textured-tt"]
+             "vc-unlit-blend@alpha1", "vc-unlit-blend-nocolor", "vc-unlit-blend", "lit-features", "lit-textured", "lit-textured-tt", "lit-textured-xf"]
 
 
 def sibling(folder, own_name, other_name):
@@ -276,6 +291,36 @@ def tt_twin(context, name, spec, folder):
         raise RuntimeError(f"tt-twin: invalid run: {type(error).__name__}: {error}") from error
 
 
+def tt_xf(context, name, spec, folder):
+    """D10: column 0 through scale 2 + a quarter turn + an offset == the pre-baked checker under an offset; control: the untransformed gradients."""
+    np, ref, compare, _ = _tools()
+    folder = pathlib.Path(folder)
+    try:
+        keys = ["lit-textured-alpha1/xf-candidate=1", "lit-textured-alpha1/xf-twin=1", "lit-textured-alpha1/xf-candidate=1@tt-gradient"]
+        images, problem = _bench_images(ref, folder, name, keys)
+        if problem:
+            return _finish(folder, problem)
+        candidate, twin, broken = (images[k] for k in keys)
+        if not (candidate.shape == twin.shape == broken.shape):
+            raise ValueError("tt-xf: the captures differ in size")
+        height, width = candidate.shape[:2]
+        roi = compare.erode(compare.grid_mask(width, height, columns=(0,)))
+        if not roi.any():
+            raise ValueError("tt-xf: the column-0 mask is empty")
+        twin_max = float(np.abs(candidate - twin)[roi].max())
+        broken_diff = np.abs(broken - twin)[roi]
+        broken_max = float(broken_diff.max())
+        over = float((broken_diff.max(axis=-1) > TT_XF_MAX).mean())
+        result = {"pass": bool(twin_max <= TT_XF_MAX), "max_abs": twin_max, "roi_pixels": int(roi.sum()),
+                  "controls": {"tt-gradient": {"fails_gate": bool(broken_max > TT_XF_MAX and over >= TT_XF_CONTROL_FRACTION),
+                                               "max_abs": broken_max, "fraction_over_bound": over}}}
+        if twin_max > TT_XF_MAX:
+            result["reason"] = f"lit-textured-xf: max abs {twin_max:.6f} > {TT_XF_MAX} on column 0"
+        return _finish(folder, result)
+    except Exception as error:  # noqa: BLE001 - any failure after the argument checks is an invalid run
+        raise RuntimeError(f"tt-xf: invalid run: {type(error).__name__}: {error}") from error
+
+
 # The report-only pairs: (reference, candidate, the grid columns of the mask: specular-grid-sun's five, the textured grid's seven).
 STATS = {"lit-features": ("lit-features-opaque", "lit-features-alpha1", (1, 2, 3, 4, 5)),
          "lit-textured": ("lit-textured-opaque", "lit-textured-alpha1", (0, 1, 2, 3, 4, 5, 6))}
@@ -303,4 +348,4 @@ def lit_stats(context, name, spec, folder):
         raise RuntimeError(f"lit-stats: invalid run: {type(error).__name__}: {error}") from error
 
 
-KINDS = {"gltf-scene": gltf_scene, "vc-lit-pair": vc_lit_pair, "vc-unlit": vc_unlit, "tt-twin": tt_twin, "lit-stats": lit_stats}
+KINDS = {"gltf-scene": gltf_scene, "vc-lit-pair": vc_lit_pair, "vc-unlit": vc_unlit, "tt-twin": tt_twin, "tt-xf": tt_xf, "lit-stats": lit_stats}

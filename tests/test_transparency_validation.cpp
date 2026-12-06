@@ -802,7 +802,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 268); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own) and seventeen exit keys of ticket 27b (each with a capture of its own) and ten liquid keys of ticket 28 (each with a capture of its own) and seventeen dispersion keys of ticket 29 (the sixteen keys of tools/f16_keys/29.py and the dispersive liquid row of tools/f16_keys/28.py, each with a capture of its own; the two RAS-6 rows of tools/f16_keys/04.py keep no scene) and eight keys of ticket 19 (brief 19c: tools/f16_keys/19c.py, the three ovf-lit reruns and their five support captures; the rigs and fog-pane-bg@fog stay 15b's, 16's and 17's keys) and two keys of ticket 27 (grazing: ras-thin-smooth/grazing=1@opaque and the report-only ras-thin-smooth/grazing=1@report, each with a capture of its own) and two keys of the closure round (27c case iv: the soft emitter's support capture ras-foreground/emitter=soft@opaque and ras-foreground@emitter-soft, each with a capture of its own)
+    CHECK(withScene == 272); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own) and seventeen exit keys of ticket 27b (each with a capture of its own) and ten liquid keys of ticket 28 (each with a capture of its own) and seventeen dispersion keys of ticket 29 (the sixteen keys of tools/f16_keys/29.py and the dispersive liquid row of tools/f16_keys/28.py, each with a capture of its own; the two RAS-6 rows of tools/f16_keys/04.py keep no scene) and eight keys of ticket 19 (brief 19c: tools/f16_keys/19c.py, the three ovf-lit reruns and their five support captures; the rigs and fog-pane-bg@fog stay 15b's, 16's and 17's keys) and two keys of ticket 27 (grazing: ras-thin-smooth/grazing=1@opaque and the report-only ras-thin-smooth/grazing=1@report, each with a capture of its own) and two keys of the closure round (27c case iv: the soft emitter's support capture ras-foreground/emitter=soft@opaque and ras-foreground@emitter-soft, each with a capture of its own)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -1057,8 +1057,21 @@ TEST_CASE("F16 14b1 R4: the lit variant rigs are bench scenes outside the ten an
     const TransparencyScenarioSpec plain = TransparencyValidation::spec("lit-textured-alpha1/tt-plain=1");
     CHECK(plain.litTtPlain);
     CHECK_FALSE(plain.litTtTwin);
+    // D10 (closure round): the two scenes of the transformed-gradient twin.
+    CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/xf-candidate=1"));
+    CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/xf-twin=1"));
+    const TransparencyScenarioSpec xfc = TransparencyValidation::spec("lit-textured-alpha1/xf-candidate=1");
+    CHECK(xfc.base == "lit-textured-alpha1");
+    CHECK(xfc.litXfCandidate);
+    CHECK_FALSE(xfc.litXfTwin);
+    CHECK_FALSE(xfc.litTtTwin);
+    const TransparencyScenarioSpec xft = TransparencyValidation::spec("lit-textured-alpha1/xf-twin=1");
+    CHECK(xft.litXfTwin);
+    CHECK_FALSE(xft.litXfCandidate);
     for (const char* bad : {"lit-textured-opaque/tt-twin=1", "lit-features-alpha1/tt-twin=1", "lit-textured-alpha1/tt-twin=1/tt-plain=1",
-                            "lit-textured-alpha1/tt-twin=0", "lit-textured-alpha1/bg=1", "lit-features", "lit-textured-half"}) {
+                            "lit-textured-alpha1/tt-twin=0", "lit-textured-alpha1/bg=1", "lit-features", "lit-textured-half",
+                            "lit-textured-opaque/xf-candidate=1", "lit-features-alpha1/xf-twin=1", "lit-textured-alpha1/xf-twin=0",
+                            "lit-textured-alpha1/xf-candidate=1/xf-twin=1", "lit-textured-alpha1/xf-candidate=1/tt-twin=1"}) {
         CAPTURE(bad);
         CHECK_FALSE(TransparencyValidation::validScenario(bad));
     }
@@ -1166,6 +1179,45 @@ TEST_CASE("F16 14b1 R6: lit-textured carries the checker, the default normal and
         CHECK(w.store.textureTransformInUse());
     }
     {
+        // D10: the candidate's column 0 goes through scale 2, a quarter turn and an offset on the base colour slot only (a per-slot transform, so the
+        // transformed branch of sampleSlot runs with a matrix that is not the identity); no texture of its own.
+        World w;
+        TransparencyValidation bench("lit-textured-alpha1/xf-candidate=1");
+        buildVariant(w, bench);
+        CHECK(w.textures.uploads.size() == 5);
+        const MaterialDescription& c0 = descriptionOf(w, "lit-sphere-2-0");
+        CHECK(c0.base.baseColorTexture.index == 4u);
+        REQUIRE(c0.base.baseColorTexture.transform.has_value());
+        const UvTransform& t = *c0.base.baseColorTexture.transform;
+        CHECK(t.scale[0] == TransparencyValidation::LitXfScale);
+        CHECK(t.scale[1] == TransparencyValidation::LitXfScale);
+        CHECK(t.rotation == TransparencyValidation::LitXfRotation);
+        CHECK(t.offset[0] == TransparencyValidation::LitXfCandidateOffset);
+        CHECK(t.offset[1] == 0.0f);
+        CHECK(analyzeTextureTransforms(c0).status == TextureTransformStatus::PerSlot);
+        CHECK_FALSE(descriptionOf(w, "lit-sphere-2-1").base.baseColorTexture.transform.has_value());
+        CHECK(w.store.textureTransformInUse());
+    }
+    {
+        // D10: the twin's column 0 carries the pre-baked checker (a sixth texture) under an offset-only transform, so it is sampled on the transformed
+        // branch too, with an identity linear part.
+        World w;
+        TransparencyValidation bench("lit-textured-alpha1/xf-twin=1");
+        buildVariant(w, bench);
+        REQUIRE(w.textures.uploads.size() == 6);
+        const MaterialDescription& c0 = descriptionOf(w, "lit-sphere-2-0");
+        CHECK(c0.base.baseColorTexture.index == 5u);
+        REQUIRE(c0.base.baseColorTexture.transform.has_value());
+        const UvTransform& t = *c0.base.baseColorTexture.transform;
+        CHECK(t.scale[0] == 1.0f);
+        CHECK(t.scale[1] == 1.0f);
+        CHECK(t.rotation == 0.0f);
+        CHECK(t.offset[0] == 0.0f);
+        CHECK(t.offset[1] == TransparencyValidation::LitXfTwinOffsetV);
+        CHECK(analyzeTextureTransforms(c0).status == TextureTransformStatus::PerSlot);
+        CHECK(w.store.textureTransformInUse());
+    }
+    {
         World w;
         TransparencyValidation bench("lit-textured-alpha1/tt-plain=1");
         buildVariant(w, bench);
@@ -1181,6 +1233,32 @@ TEST_CASE("F16 14b1 R6: lit-textured carries the checker, the default normal and
         buildVariant(w, bench);
         const GPUMaterial& g = w.scene.materials()[libraryIndex(w.scene, "lit-sphere-2-3")];
         CHECK((g.flags & MATERIAL_FLAG_BLEND) == 0);
+    }
+    // D10: the pre-baked checker is the plain checker looked up through uv' = M uv (M = [[0, -2], [2, 0]]), typed here from that matrix at every texel centre,
+    // and the offsets of the pair differ by exactly one checker period after the matrix (so the pair is equal, not shifted).
+    {
+        const std::vector<u8> plainTexels = TransparencyValidation::litChecker(false);
+        const std::vector<u8> bakedTexels = TransparencyValidation::litXfTwinChecker();
+        REQUIRE(bakedTexels.size() == plainTexels.size());
+        u32 mismatches = 0, dark = 0;
+        for (u32 y = 0; y < 512; ++y)
+            for (u32 x = 0; x < 512; ++x) {
+                const double u = (x + 0.5) / 512.0, v = (y + 0.5) / 512.0;
+                const double mu = -2.0 * v, mv = 2.0 * u; // M z
+                const int tx = int(std::floor(mu * 512.0)) & 511, ty = int(std::floor(mv * 512.0)) & 511;
+                const u8 want = plainTexels[(size_t(ty) * 512 + size_t(tx)) * 4];
+                const u8 got = bakedTexels[(size_t(y) * 512 + size_t(x)) * 4];
+                if (want != got) ++mismatches;
+                if (got == 51) ++dark;
+            }
+        CHECK(mismatches == 0u);
+        CHECK(dark == 512u * 512u / 2u); // a checker: half of the texels
+        CHECK(bakedTexels != plainTexels);
+        const double twinShift = double(TransparencyValidation::LitXfTwinOffsetV) * 2.0; // M * (0, offsetV) = (-2 offsetV, 0)
+        const double period    = 2.0 * 32.0 / 512.0;                                    // two cells of the plain checker, in uv
+        const double delta     = double(TransparencyValidation::LitXfCandidateOffset) + twinShift;
+        CHECK(std::fabs(delta / period - std::round(delta / period)) < 1e-6);
+        CHECK(std::round(delta / period) == 1.0);
     }
     const std::vector<u8> plainChecker = TransparencyValidation::litChecker(false);
     CHECK(plainChecker.size() == 1048576);

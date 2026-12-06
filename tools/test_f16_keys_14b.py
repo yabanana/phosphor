@@ -38,7 +38,7 @@ KEYS_DIR = REPO / "tools" / "f16_keys"
 BIN = "/b/phosphor"
 W, H = 1280, 720
 ELEVEN = ["vc-lit-blend-opaque", "vc-lit-blend-alpha1", "vc-lit-blend-alpha1@sun", "vc-lit-blend-nocolor", "vc-lit-blend",
-          "vc-unlit-blend@alpha1", "vc-unlit-blend-nocolor", "vc-unlit-blend", "lit-features", "lit-textured", "lit-textured-tt"]
+          "vc-unlit-blend@alpha1", "vc-unlit-blend-nocolor", "vc-unlit-blend", "lit-features", "lit-textured", "lit-textured-tt", "lit-textured-xf"]
 RIG_LOG = "INFO CORPUS_RIG: 1 instances, bounds min (-2.0000 -2.0000 -0.5000) max (3.1000 3.1000 0.0000), camera distance 6.0000\n"
 RIG = ([0.55, 0.55, -0.25], 6.0)
 
@@ -201,7 +201,7 @@ class Registry(Env):
         self.assertEqual(placeholder["module"], "04")
         self.assertEqual(placeholder["owner"], "14b")
         self.assertNotIn("vc-unlit-blend/bg=1", self.registry.activated)
-        for kind in ("gltf-scene", "vc-lit-pair", "vc-unlit", "tt-twin", "lit-stats"):
+        for kind in ("gltf-scene", "vc-lit-pair", "vc-unlit", "tt-twin", "tt-xf", "lit-stats"):
             self.assertIn(kind, self.registry.kinds)
         for name, spec in self.registry.keys.items():
             if spec["module"] == "14b":
@@ -233,11 +233,11 @@ class Registry(Env):
 
 
 class ModuleText(unittest.TestCase):
-    def test_d_seventeen_key_lines_and_stdlib_imports(self):
+    def test_d_twenty_one_key_lines_and_stdlib_imports(self):
         text = (KEYS_DIR / "14b.py").read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
-        self.assertEqual(len(lines), 17)
+        self.assertEqual(len(lines), 21)
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
         imported = []
@@ -430,6 +430,67 @@ class Evaluators(Env):
         result, _ = self.twin(skip="lit-textured-alpha1/tt-twin=1")
         self.assertFalse(result["pass"])
         self.assertIn("select lit-textured-alpha1/tt-twin=1", result["reason"])
+
+    # --- tt-xf (battery decision D10, closure round)
+    def xf(self, broken_delta=0.05, twin_delta=0.0, broken_cells=1.0, skip=None):
+        out = self.fresh()
+        mask = lit.grid_mask(W, H, columns=(0,))
+        candidate = np.full((H, W, 3), 0.1, dtype=np.float32)
+        candidate[mask] = 0.9
+        twin = candidate.copy()
+        twin[mask] += np.float32(twin_delta)
+        broken = candidate.copy()
+        rows = np.flatnonzero(mask.any(axis=1))
+        cut = rows[0] + int((rows[-1] - rows[0] + 1) * broken_cells)
+        part = mask.copy()
+        part[cut:] = False
+        broken[part] += np.float32(broken_delta)
+        images = {"lit-textured-alpha1/xf-candidate=1": candidate, "lit-textured-alpha1/xf-twin=1": twin,
+                  "lit-textured-alpha1/xf-candidate=1@tt-gradient": broken}
+        for key, image in images.items():
+            if key != skip:
+                self.put(out, key, image, log=None)
+        folder = f16_check.key_dir(out, "lit-textured-xf")
+        return self.mod.tt_xf(None, "lit-textured-xf", self.registry.keys["lit-textured-xf"], folder), folder
+
+    def test_f_xf_an_equal_twin_passes_and_the_broken_gradient_control_fails_the_gate(self):
+        result, folder = self.xf()
+        self.assertTrue(result["pass"], result)
+        self.assertEqual(result["max_abs"], 0.0)
+        self.assertTrue(result["controls"]["tt-gradient"]["fails_gate"])
+        self.assertGreater(result["controls"]["tt-gradient"]["fraction_over_bound"], 0.9)
+        self.assertTrue((folder / "evaluation.json").is_file())
+
+    def test_f_xf_a_control_equal_to_the_candidate_blocks_the_run(self):
+        result, _ = self.xf(broken_delta=0.0)
+        self.assertTrue(result["pass"])
+        self.assertFalse(result["controls"]["tt-gradient"]["fails_gate"])
+        entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
+        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+
+    def test_f_xf_a_control_that_differs_on_a_few_pixels_only_does_not_discriminate(self):
+        result, _ = self.xf(broken_cells=0.05)
+        self.assertGreater(result["controls"]["tt-gradient"]["max_abs"], self.mod.TT_XF_MAX)
+        self.assertLess(result["controls"]["tt-gradient"]["fraction_over_bound"], self.mod.TT_XF_CONTROL_FRACTION)
+        self.assertFalse(result["controls"]["tt-gradient"]["fails_gate"])
+
+    def test_f_xf_a_twin_off_by_more_than_the_bound_fails(self):
+        result, _ = self.xf(twin_delta=0.01)
+        self.assertFalse(result["pass"])
+        self.assertAlmostEqual(result["max_abs"], 0.01, places=4)
+
+    def test_f_xf_a_missing_capture_names_the_key_to_select(self):
+        result, _ = self.xf(skip="lit-textured-alpha1/xf-candidate=1@tt-gradient")
+        self.assertFalse(result["pass"])
+        self.assertIn("select lit-textured-alpha1/xf-candidate=1@tt-gradient", result["reason"])
+
+    def test_f_xf_the_control_capture_carries_the_corruption_and_the_pair_does_not(self):
+        keys = self.registry.keys
+        control = keys["lit-textured-alpha1/xf-candidate=1@tt-gradient"]
+        self.assertEqual(control["scene"], keys["lit-textured-alpha1/xf-candidate=1"]["scene"])
+        self.assertIn("tt-gradient", control["extra"])
+        for name in ("lit-textured-alpha1/xf-candidate=1", "lit-textured-alpha1/xf-twin=1"):
+            self.assertNotIn("--debug-transparency-corrupt", keys[name]["extra"], name)
 
     # --- lit-stats
     def test_f_the_report_only_statistics_of_identical_captures_are_zero(self):

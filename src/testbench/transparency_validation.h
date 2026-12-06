@@ -112,6 +112,8 @@ struct TransparencyScenarioSpec {
     LitMaterials litMaterials = LitMaterials::Base; // F16 ticket 14b: lit-features-* (specular-grid-sun's materials), lit-textured-*
     bool litTtTwin  = false;     // F16 ticket 14b: lit-textured-alpha1/tt-twin=1: column 0 on the inverted checker through a whole-period offset (D10)
     bool litTtPlain = false;     // F16 ticket 14b: lit-textured-alpha1/tt-plain=1: column 0 untransformed, on the checker (control)
+    bool litXfCandidate = false; // D10 (closure round): lit-textured-alpha1/xf-candidate=1: column 0 on the checker through scale 2, a quarter turn and an offset
+    bool litXfTwin  = false;     // D10: lit-textured-alpha1/xf-twin=1: column 0 on the checker pre-baked through that matrix, under an offset-only transform
     enum class Cull { None, Classes, Lit, Mixed };
     Cull cull = Cull::None;      // F16 ticket 19: cull-classes | cull-lit-opaque, cull-lit-alpha1 | cull-mixed-overflow
     bool cullLitBlend = false;   // F16 ticket 19: cull-lit-alpha1 (L1..L3 blended, alpha 1); false for cull-lit-opaque
@@ -144,7 +146,7 @@ public:
     /// bases like pyr-checker: valid scenarios, not among the ten.
     [[nodiscard]] static std::span<const std::string_view> litScenarios();
     /// F16 ticket 14b: the four lit variant rigs (lit-features-opaque, lit-features-alpha1, lit-textured-opaque, lit-textured-alpha1), bases
-    /// like the lit rigs (valid scenarios, not among the ten, not in litScenarios()); lit-textured-alpha1 takes /tt-twin=1 or /tt-plain=1.
+    /// like the lit rigs (valid scenarios, not among the ten, not in litScenarios()); lit-textured-alpha1 takes /tt-twin=1, /tt-plain=1, /xf-candidate=1 or /xf-twin=1.
     [[nodiscard]] static std::span<const std::string_view> litVariantScenarios();
     /// F16 ticket 19: the four cull-class rigs (cull-classes, cull-lit-opaque, cull-lit-alpha1, cull-mixed-overflow), bases like the lit
     /// rigs (valid scenarios, not among the ten nor in the other lists).  Fields, at most one: cull-classes /bg=1, /toggle=1 or
@@ -176,6 +178,10 @@ public:
     /// (x / LitCheckerCell + y / LitCheckerCell) is even, else LitCheckerBright (linear bytes 51 / 230 = 0.2 / 0.902); `inverted` swaps the
     /// two; alpha 255.
     [[nodiscard]] static std::vector<u8> litChecker(bool inverted);
+    /// D10: the RGBA8 texels of /xf-twin=1's column 0: litChecker(false) looked up through uv' = (-2 v, 2 u) (texel (x, y) holds the cell of the 2 x 2 block
+    /// of the plain checker it covers: a quarter turn and a scale of two), so that sampling it at uv + (0, LitXfTwinOffsetV) equals sampling the plain
+    /// checker at the candidate's transformed uv.
+    [[nodiscard]] static std::vector<u8> litXfTwinChecker();
     /// F16 ticket 27: the two volume rigs (ras-volume-slab, ras-absorption), bases like the raster rigs (valid scenarios, not among the
     /// ten, not in rasterScenarios() nor the other lists).  Fields, each at most once: ras-volume-slab /double-sided=1 and /mirror=1,
     /// ras-absorption /clear=1 (tools/f16_keys/27.py).
@@ -324,6 +330,15 @@ public:
     // sample, and the transformed branch with explicit per-lane gradients: the two forms differ by up to 0.21 at checker edges (fragment probe,
     // .scratch/f16/decisions/2026-12-02-delegated-owner-decisions.md D10), so an untransformed twin measured the sample form, not the offset.
     static constexpr float LitTtTwinPeriod = 1.0f;
+    // Battery decision D10, closed on the device in the closure round: the transformed branch of the texture sample carries its derivatives through the
+    // matrix, and `lit-textured-tt` cannot see an error of that: the identity matrix leaves the derivatives alone and a plain twin differs by the sample
+    // form.  /xf-candidate=1's column 0 takes KHR_texture_transform scale LitXfScale, rotation LitXfRotation (a quarter turn: uv' = (-2 v, 2 u)) and offset
+    // (LitXfCandidateOffset, 0) on the plain checker; /xf-twin=1's column 0 carries the checker pre-baked through the same matrix (litXfTwinChecker:
+    // T'(z) = T(M z), cells of half the size, inverted) under the offset-only transform (0, LitXfTwinOffsetV).  Both are sampled on the transformed branch, but
+    // only the candidate's derivatives go through a matrix that is not the identity, so a derivative error cannot cancel; a scale of two and a quarter turn keep
+    // the pair bit-comparable (one mip level up and one cell larger on the candidate: the footprint relative to the cell is equal).  The offsets differ by one
+    // whole period of the checker (M * twin offset = (1/16, 0), candidate offset = that + 1/8), so an offset that leaks into the derivatives does not cancel either.
+    static constexpr float LitXfScale = 2.0f, LitXfRotation = 1.57079632679f, LitXfCandidateOffset = 3.0f / 16.0f, LitXfTwinOffsetV = -1.0f / 32.0f;
     // F16 ticket 15a: the lit-shadow rigs: a 4 m blended (or opaque) pane at y = 0.5 over a 16 m floor, three opaque casters (a bar, a plate,
     // a sphere) between the sun and the pane, seen from (0, LitShadowCameraY, LitShadowCameraZ) towards (0, LitShadowPaneY, 0).
     static constexpr float LitShadowCameraY = 3.2f, LitShadowCameraZ = 4.2f, LitShadowCameraDistance = 4.993f;

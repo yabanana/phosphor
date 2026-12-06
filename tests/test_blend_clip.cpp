@@ -591,8 +591,9 @@ TEST_CASE("F16 20b L8: a bench switch invalidates the lag target (source scan)")
 // F16 closure round, decision D10 (coverage gap): `lit-textured-tt` compares two captures that are both sampled on the transformed branch, so an error of
 // that branch that does not depend on the offset (a derivative that is not carried through the matrix, a gradient that is dropped, an offset added to the
 // derivatives) cancels between candidate and twin and the key cannot see it; the rig's transform is the identity matrix, so even a plain capture could
-// not tell.  This is a source-level guard of the three statements that carry the gradients, NOT a device check: the device half (a non-identity matrix
-// on a fine checker against a plain-branch twin, with an engine-side control) is recorded as open in the TESTS report.
+// not tell.  This is a source-level guard of the three statements that carry the gradients; the device half is the key `lit-textured-xf` (a scale of two
+// and a quarter turn on a fine checker against a pre-baked twin, tools/f16_keys/14b.py) with its control `--debug-transparency-corrupt tt-gradient`,
+// whose one injection point (the debug bit of the transform record, the guarded statements after texXfUvOn) this scan also pins.
 TEST_CASE("F16 14b D10: the transformed sample form carries its gradients through the matrix (source scan)") {
     const std::string core = codeOf("shaders/texture_transform_core.h");
     const std::string shading = codeOf("shaders/material_shading.h");
@@ -610,7 +611,8 @@ TEST_CASE("F16 14b D10: the transformed sample form carries its gradients throug
     // 3. The transformed branch of sampleSlot samples with the transformed uv and the transformed gradients (the plain branch keeps its own).
     const std::string slot = bodyAfter(shading, "statichalf4sampleSlot(constdeviceTextureHandle*table,uintindex,uintslot,TexXfxf,float2uv,half4fallback,float2dx,float2dy){");
     REQUIRE_FALSE(slot.empty());
-    const std::string branch = "float2uv2=uv,dx2=dx,dy2=dy;texXfUvOn(xf,slot,uv2,dx2,dy2);returnhalf4(table[index].tex.sample(kMaterialSampler,uv2,gradient2d(dx2,dy2)));";
+    const std::string inject = "if((xf.mask&TT_DEBUG_GRADIENT_UNTRANSFORMED)!=0u){dx2=dx;dy2=dy;}";
+    const std::string branch = "float2uv2=uv,dx2=dx,dy2=dy;texXfUvOn(xf,slot,uv2,dx2,dy2);" + inject + "returnhalf4(table[index].tex.sample(kMaterialSampler,uv2,gradient2d(dx2,dy2)));";
     CHECK(countOf(slot, branch) == 1);
     CHECK(countOf(slot, "returnhalf4(table[index].tex.sample(kMaterialSampler,uv,gradient2d(dx,dy)));") == 1);
     // Canaries: each defect leaves the scan failing (the injected defects of the D10 blind spot, one per statement).
@@ -620,3 +622,14 @@ TEST_CASE("F16 14b D10: the transformed sample form carries its gradients throug
     CHECK(countOf(damage(slot, "texXfUvOn(xf,slot,uv2,dx2,dy2);", ""), branch) == 0);                            // the transform dropped
     CHECK(countOf(damage(linearBody, "t.m[2]*d.x+t.m[3]*d.y", "t.m[2]*d.x+t.m[3]*d.y+t.o[1]"), linear) == 0);   // the offset on the second row
 }
+    // The control is injected in that branch alone: the debug bit is read nowhere else in the shaders, and the plain branch is untouched.
+    CHECK(countOf(shading, "TT_DEBUG_GRADIENT_UNTRANSFORMED") == 1);
+    CHECK(countOf(core, "TT_DEBUG_GRADIENT_UNTRANSFORMED") == 0);
+    CHECK(countOf(damage(slot, inject, ""), branch) == 0);                                                         // the control dropped: the key cannot fail
+    CHECK(countOf(damage(slot, "dx2=dx;dy2=dy;}", "dx2=dx;}"), branch) == 0);                                      // a control that breaks one derivative only
+    // 4. The debug bit has one writer, and it is the control: the engine sets it for `tt-gradient` and for nothing else.
+    const std::string engine = codeOf("src/app/engine.cpp");
+    const std::string setter = "store_->setTextureTransformDebug(options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_TT_GRADIENT?TT_DEBUG_GRADIENT_UNTRANSFORMED:0u);";
+    CHECK(countOf(engine, setter) == 1);
+    CHECK(countOf(engine, "setTextureTransformDebug(") == 1);
+    CHECK(countOf(damage(engine, "TRANSPARENCY_CORRUPT_TT_GRADIENT?TT_DEBUG_GRADIENT_UNTRANSFORMED:0u", "TRANSPARENCY_CORRUPT_TT_GRADIENT?TT_DEBUG_GRADIENT_UNTRANSFORMED:TT_DEBUG_GRADIENT_UNTRANSFORMED"), setter) == 0);

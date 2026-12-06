@@ -90,6 +90,30 @@ TEST_CASE("F15.1 ticket 22: the transform block packs one transform per slot at 
         for (u32 w : r.w) CHECK(w == 0u);
 }
 
+TEST_CASE("F16 D10: the debug bits of the transform block are OR-ed into the mask of a block with a transformed slot, and nowhere else") {
+    const MaterialDescription d = perSlotDescription();
+    const TextureTransformBlock plain = packTextureTransforms(d);
+    const TextureTransformBlock same  = packTextureTransforms(d, false, 0u); // the product call: the bytes are the ones of the default arguments
+    CHECK(std::memcmp(plain.data(), same.data(), sizeof(plain)) == 0);
+    const TextureTransformBlock dbg = packTextureTransforms(d, false, TT_DEBUG_GRADIENT_UNTRANSFORMED);
+    CHECK(record(dbg, 0).slotMask == (record(plain, 0).slotMask | TT_DEBUG_GRADIENT_UNTRANSFORMED));
+    CHECK((record(plain, 0).slotMask & TT_DEBUG_GRADIENT_UNTRANSFORMED) == 0u);
+    // No slot bit is displaced (the debug bit sits above the 25 slot bits) and every other word of the block is equal.
+    CHECK(TT_DEBUG_GRADIENT_UNTRANSFORMED > (1u << (TT_SLOT_COUNT - 1u)));
+    for (u32 r = 0; r < MATERIAL_TT_RECORDS; ++r) {
+        GPUTextureTransformRecord a = record(plain, r), b = record(dbg, r);
+        if (r == 0) b.slotMask = a.slotMask;
+        CHECK(std::memcmp(&a, &b, sizeof(a)) == 0);
+    }
+    // A material that needs no block packs nothing, debug bits or not (a uniform transform is baked into UV0).
+    MaterialDescription uniform;
+    uniform.base.baseColorTexture.index = 1;
+    uniform.base.baseColorTexture.transform = makeTransform(0.1f, 0.2f, 0.0f, 2.0f, 2.0f);
+    const TextureTransformBlock none = packTextureTransforms(uniform, false, TT_DEBUG_GRADIENT_UNTRANSFORMED);
+    for (const auto& r : none)
+        for (u32 w : r.w) CHECK(w == 0u);
+}
+
 TEST_CASE("F15.1 ticket 22: every slot name of forEachTexture maps to a distinct transform slot (layer textures to none)") {
     MaterialDescription d = perSlotDescription();
     d.specular = SpecularBlock{};

@@ -158,7 +158,7 @@ bool needsTextureTransformBlock(const MaterialDescription& desc, bool layerTarge
     return st == TextureTransformStatus::PerSlot || (layerTarget && st == TextureTransformStatus::Uniform);
 }
 
-TextureTransformBlock packTextureTransforms(const MaterialDescription& desc, bool force) {
+TextureTransformBlock packTextureTransforms(const MaterialDescription& desc, bool force, u32 debugBits) {
     TextureTransformBlock block{};
     if (!needsTextureTransformBlock(desc, force)) return block;
     std::array<GPUTextureTransformRecord, MATERIAL_TT_RECORDS> recs{};
@@ -169,7 +169,7 @@ TextureTransformBlock packTextureTransforms(const MaterialDescription& desc, boo
         recs[s / 3].t[s % 3] = makeGpuTextureTransform(*ref.transform);
         mask |= 1u << s;
     });
-    recs[0].slotMask = mask;
+    recs[0].slotMask = mask != 0u ? (mask | debugBits) : mask; // debugBits: TT_DEBUG_* of a negative control, never set in a product run
     for (u32 i = 0; i < MATERIAL_TT_RECORDS; ++i) std::memcpy(&block[i], &recs[i], sizeof(GPUMaterialExtRecord));
     return block;
 }

@@ -188,6 +188,7 @@ struct SceneStore::Impl {
     std::vector<u32> materialUses_;
     std::vector<u8>  heldBlend_;
     bool blendGateOpen_ = true;
+    u32  ttDebugBits_ = 0u; // D10: TT_DEBUG_* bits of the negative control (a setting: survives clear() and rebuilds)
     // F16 (ticket 24): routing settings (kept across clear(), like the gate) and the counts of the APPLIED records.
     bool routingEnabled_ = false, routeAll_ = false;
     u32 rtInstances_ = 0, rtMaterials_ = 0;
@@ -457,7 +458,7 @@ struct SceneStore::Impl {
             matTt_[idx] = block;
         }
         if (block != NONE) {
-            const TextureTransformBlock recs = tt ? packTextureTransforms(*desc, true) : TextureTransformBlock{};
+            const TextureTransformBlock recs = tt ? packTextureTransforms(*desc, true, ttDebugBits_) : TextureTransformBlock{};
             for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(block + k, recs[k]);
         }
         gm.flags = (gm.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
@@ -1278,7 +1279,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
                     if (groupOwned[g + k]) return fmt("material %u: transform block %u shared", idx, g);
                     groupOwned[g + k] = 1;
                 }
-                const TextureTransformBlock want = tt ? packTextureTransforms(*desc, true) : TextureTransformBlock{};
+                const TextureTransformBlock want = tt ? packTextureTransforms(*desc, true, ttDebugBits_) : TextureTransformBlock{};
                 for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k)
                     if (!sameBytes(ext_[blk + k], want[k])) return fmt("material %u: transform record %u differs", idx, k);
             } else if (tt) {
@@ -1633,6 +1634,7 @@ u32 SceneStore::maxDepth() const {
 }
 bool SceneStore::hasEmissive() const { return impl_->emissiveCount_ > 0; }
 void SceneStore::setBlendGate(bool open) { impl_->blendGateOpen_ = open; }
+void SceneStore::setTextureTransformDebug(u32 bits) { impl_->ttDebugBits_ = bits; }
 u32 SceneStore::blendMaterialCount() const { return impl_->blendCount_; }
 u32 SceneStore::blendedInstanceCount() const { return impl_->blendedInstances_; }
 u32 SceneStore::heldBlendMaterialCount() const { return impl_->heldCount_; }

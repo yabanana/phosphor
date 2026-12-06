@@ -1333,6 +1333,7 @@ void Engine::switchTestBench(TestBenchType type) {
     // reaches the GPU there); otherwise open for the build (ticket 22: build-time materials are applied and prewarmed, a declared scene never
     // defers) and set before every later sync from the readiness of what a held edit needs (beginF16BlendSync).
     store_->setBlendGate(options_.visibility && options_.transparency);
+    store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
     store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
     store_->sync(*ecs_, *gpuScene_);
     warnF16OpaqueBlend();

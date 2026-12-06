@@ -238,7 +238,7 @@ namespace phosphor {
 //   --debug-imageblock N  explicit imageblock bytes, 4 ... 128, multiple of 4 (needs --render-path visibility and --frames)
 //   --export-fog DIR   export the fog volume of the run (needs --fog on and --frames)
 //   --debug-transparency-corrupt unsorted|overflow-opaque|sun|visibility|gi-normal|fog-opaque-depth|caster-opaque|tlas-opaque|
-//                      cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off  negative controls of the
+//                      cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset  negative controls of the
 //                      transparency checks (visibility path, transparency on; each value has its own prerequisite)
 //   --debug-transparency-indexed  draw transparent instances through the every-frame ICB instead of the meshlet draw
 //   --debug-meshlets-corrupt tcount  (existing option, F16 value) transparent list capacity forced to 0
