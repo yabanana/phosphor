@@ -275,6 +275,13 @@ class LockClasses(TmpCase):
         for argv, expected in table:
             self.assertEqual(fb.lock_class(argv), expected, argv)
 
+    def test_the_cpu_particle_reference_needs_no_lock(self):
+        # closure a7 (bat2): WP PAR5's steps run tools/f16_particles_reference.py (fixture-roi through the CPU particle_resim_cli,
+        # lit-dump, furnace-walls): numpy on dumps, no renderer process
+        self.assertEqual(fb.lock_class(UV_U + ["tools/f16_particles_reference.py", "fixture-roi", "--cli", "b/particle_resim_cli"]), "none")
+        with self.assertRaises(fb.PlanError):   # control: a tool outside the tables still has no class (no default to none)
+            fb.lock_class(UV_U + ["tools/f16_particle_light_check.py", "--run"])
+
     def test_wrapped_commands_keep_their_class(self):
         self.assertEqual(fb.lock_class(LOCKW + ["zsh", "tools/f16_exact.sh", "b", "o"]), "gpu_lock")
 
@@ -931,6 +938,18 @@ class PlanPurityAndSteps(TmpCase):
             self.assertIn(sid, kinds)
         self.assertEqual([s.id for s in self.plan_steps() if s.kind == "builtin"].count("23.1"), 1)
 
+    def test_row_17_skips_a_gate_that_43_json_marks_superseded(self):
+        # closure a7 (bat2): WP G43's 46c steps replace gates 43-RUN / 43-APPLE9 (17.1, 17.2); the merge marks them superseded in 43.json
+        def row17(*coverage):
+            plan = self.battery(manifest=fb.Manifest(coverage=tuple(coverage))).build_plan()
+            return [i.id for i in plan if isinstance(i, fb.Step) and i.row == 17]
+
+        both = (("43", "43-RUN", "superseded", "w"), ("43", "43-APPLE9", "superseded", "w"), ("43", "43-VALIDATE", "row", "w"))
+        self.assertEqual(row17(*both), ["17.pre1", "17.pre2", "17.3", "17.pause"])
+        self.assertEqual(row17(("43", "43-RUN", "superseded", "w")), ["17.pre1", "17.pre2", "17.2", "17.pause2", "17.3", "17.pause"])
+        self.assertEqual(row17(("44", "43-RUN", "superseded", "w"), ("43", "43-RUN", "row", "w")),   # controls: another brief, another class
+                         ["17.pre1", "17.pre2", "17.1", "17.pause1", "17.2", "17.pause2", "17.3", "17.pause"])
+
     def test_every_planned_command_has_a_valid_lock_class(self):
         for s in self.plan_steps():
             if s.kind == "command":
@@ -1458,6 +1477,7 @@ class SponzaLinks(TmpCase):
 from test_f16_backend_validation import Commands as BackendValidationCommands, Main as BackendValidationMain  # noqa: E402,F401
 from test_f16_backend_validation import RealRunner as BackendValidationRunner, SharedAllowlist as BackendSharedAllowlist  # noqa: E402,F401
 from test_f16_closure_merge import Ids as ClosureMergeIds, Render as ClosureMergeRender, RealTree as ClosureMergeRealTree  # noqa: E402,F401
+from test_f16_closure_merge import TicketIds as ClosureMergeTicketIds, Supersession as ClosureMergeSupersession  # noqa: E402,F401
 from test_f16_battery_closure import (BinaryRelevant as ClosureBinaryRelevant, PatchTrees as ClosurePatchTrees,  # noqa: E402,F401
                                       PatchRunPlan as ClosurePatchRunPlan, Prebuild as ClosurePrebuild, TreeDelta as ClosureTreeDelta,
                                       QuietGate as ClosureQuietGate)

@@ -157,7 +157,7 @@ GPU_LOCK_COMMANDS = ("phosphor", "leaks")
 HEAVY2_TOOLS = ("tools/archive_build_time.py",)
 NONE_TOOLS = ("tools/f16_user_presets.py", "tools/syntax_check_macos.sh", "tools/f16_archive_metrics.py", "tools/battery_pause.py",
               "tools/f16_reference.py", "tools/f16_lit_compare.py", "tools/f16_vc_assets.py", "tools/f16_absence.py", "tools/f16_collect.py",
-              "tools/f16_activation_allocations.py")
+              "tools/f16_activation_allocations.py", "tools/f16_particles_reference.py")   # the last: CPU numpy on dumps (closure a7, PAR5)
 NONE_COMMANDS = ("ctest", "git", "stat", "jq", "diff", "cmp", "test", "shasum", "ls", "true", "echo")
 DECLARABLE_LOCKS = ("none", "self", "gpu_lock")
 SHADER_VALIDATION_FLAGS = ("--no-pipeline-archive", "--pipeline-sync")   # decision D1 (2026-12-06): what every shader-validated renderer run carries
@@ -4148,9 +4148,16 @@ def row_17(battery):
     second = _transmission_capture("17.pre2", "TransmissionTest RT-off, second capture")
     second.post = [("compare-pair", {"a": "{STEP of 17.pre1}/engine.png", "b": "{STEP}/engine.png"}, False),
                    ("copy-defects", {"folder": "{STEP}", "dst": "{ROOT}/build/f16-defects/transmissiontest-rtoff"}, False)]
-    gates = [Step(id=f"17.{n}", row=17, name=f"gate {gid}", kind="gate-direct", args={"ticket": "43", "gate": gid}, owner="G1" if gid == "43-RUN" else None)
-             for n, gid in enumerate(("43-RUN", "43-APPLE9", "43-VALIDATE"), start=1)]
-    return [_transmission_capture("17.pre1", "TransmissionTest RT-off, first capture"), second, gates[0], pause_step("17.pause1"), gates[1], pause_step("17.pause2"), gates[2]]
+    # closure a7 (WP G43, merged by tools/f16_closure_merge.py): a gate that 43.json's gates map marks `superseded` is not run here;
+    # its replacement steps (46c) run in this row's post hook.  The pause before gate n stays only when an earlier gate remains.
+    superseded = {gid for stem, gid, cls, _ in battery.manifest.coverage if stem == "43" and cls == "superseded"}
+    steps = [_transmission_capture("17.pre1", "TransmissionTest RT-off, first capture"), second]
+    active = [(n, gid) for n, gid in enumerate(("43-RUN", "43-APPLE9", "43-VALIDATE"), start=1) if gid not in superseded]
+    for index, (n, gid) in enumerate(active):
+        if index:
+            steps.append(pause_step(f"17.pause{n - 1}"))
+        steps.append(Step(id=f"17.{n}", row=17, name=f"gate {gid}", kind="gate-direct", args={"ticket": "43", "gate": gid}, owner="G1" if gid == "43-RUN" else None))
+    return steps
 
 
 @row_builder(20)
