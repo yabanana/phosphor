@@ -19,6 +19,20 @@ bool parse(std::vector<const char*> args, LaunchOptions& out, std::string& error
 
 } // namespace
 
+TEST_CASE("launch options: --switch-sequence") {
+    LaunchOptions o;
+    std::string err;
+    REQUIRE(parse({"--bench", "2", "--frames", "100", "--switch-every", "20", "--switch-sequence", "2,4"}, o, err));
+    REQUIRE(o.switchSequence.size() == 2);
+    CHECK(o.switchSequence[0] == 1);
+    CHECK(o.switchSequence[1] == 3);
+    LaunchOptions bad;
+    CHECK_FALSE(parse({"--bench", "2", "--switch-every", "20", "--switch-sequence", "4,2"}, bad, err)); // must start at --bench
+    CHECK_FALSE(parse({"--bench", "2", "--switch-every", "20", "--switch-sequence", "2,"}, bad, err));  // empty entry
+    CHECK_FALSE(parse({"--bench", "2", "--switch-every", "20", "--switch-sequence", "2,9"}, bad, err)); // beyond the bench count
+    CHECK_FALSE(parse({"--bench", "2", "--switch-sequence", "2,4"}, bad, err));                          // needs --switch-every
+}
+
 TEST_CASE("launch options: defaults are interactive") {
     LaunchOptions o;
     std::string err;

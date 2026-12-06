@@ -380,6 +380,7 @@ private:
     // Benchmark mode (--frames): presented frames so far and measured samples.
     u32                      presentedFrames_ = 0;
     u32                      framesOnBench_   = 0; // for --switch-every
+    size_t                   switchSequenceIndex_ = 0; // for --switch-sequence (index of the current bench in the list)
     u32                      simulatedFrames_ = 0; // for --simulate-pressure
     u32                      ignoredInputEvents_ = 0; // benchmark mode ignores input
     std::vector<FrameSample> samples_;

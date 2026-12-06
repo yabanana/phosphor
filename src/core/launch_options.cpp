@@ -202,6 +202,23 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.simulatePressure = true;
         } else if (arg == "--switch-every") {
             if (!needCount(out.switchEvery)) return false;
+        } else if (arg == "--switch-sequence") {
+            // F16 6.14a.d12: the benches --switch-every visits, in order and cyclically (1-based like --bench).
+            const auto value = needValue();
+            if (!value) return false;
+            out.switchSequence.clear();
+            size_t begin = 0;
+            while (begin <= value->size()) {
+                size_t end = value->find(',', begin);
+                if (end == std::string_view::npos) end = value->size();
+                u32 bench = 0;
+                if (!parseU32(value->substr(begin, end - begin), bench) || bench < 1 || bench > static_cast<u32>(benchCount)) {
+                    error = "--switch-sequence: expected a comma list of benches 1.." + std::to_string(benchCount) + ", got '" + std::string(*value) + "'";
+                    return false;
+                }
+                out.switchSequence.push_back(bench - 1);
+                begin = end + 1;
+            }
         } else if (arg == "--resize-every") {
             if (!needCount(out.resizeEvery)) return false;
         } else if (arg == "--capture") {
@@ -1406,6 +1423,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     // --reflections off --lighting-denoise off (F15.1 ticket 08: --adaptive-shading compares two plain-resolve renders).
     if(!out.legacyEnvironment && !out.materialScene.empty() && out.reflections==ReflectionMode::Off && out.lightingDenoise==LightingDenoiseMode::Off && MaterialValidation::environmentRadiance(out.materialScene)>0.0f){error="--material-scenario with --reflections off requires --lighting-denoise custom (lit resolve)";return false;}
     if(!out.lightingScene.empty() && (!out.bench || *out.bench!=5)){error="--lighting-scene requires --bench 6";return false;}
+    if(!out.switchSequence.empty() && (out.switchEvery==0 || !out.bench || out.switchSequence.front()!=static_cast<u32>(*out.bench))){error="--switch-sequence requires --switch-every and its first bench equal to --bench";return false;}
     if(!out.captureLinear.empty() && !out.captureLinearSequence.empty()){error="Choose single linear capture or linear sequence";return false;}
     if(out.captureLinearAccumulate>0 && (out.captureLinear.empty() || out.captureLinearFrame+1<out.captureLinearAccumulate)){
         error="--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1 (the averaged frames end at the capture frame)";return false;}
