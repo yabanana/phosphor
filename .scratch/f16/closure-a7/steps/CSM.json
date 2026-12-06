@@ -1,0 +1,76 @@
+[
+  {
+    "id": "CSM.d1",
+    "anchor": "Step CSM.d1: the five doctests `F16.46 *` of `phosphor_tests`",
+    "class": "step",
+    "row": 2,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nt={B}/tests/phosphor_tests\n[[ -x $t ]]\n$t -tc='F16.46 *' 2>&1"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^\\[doctest\\] test cases: +5 \\| +5 passed \\| +0 failed",
+      "^\\[doctest\\] Status: SUCCESS!$"
+    ],
+    "why": "D11: the portable math of the receiver-plane tap (renderer/shadow_math.h, fp contract off) and the launch option --debug-csm-plane; the test 'a lit tilted plane never self-shadows; the F15 constant-depth rule does, in bands' is the in-test negative control (it proves the F15 rule leaks on the same fixture)"
+  },
+  {
+    "id": "CSM.d2",
+    "anchor": "Step CSM.d2: `tools/test_f16_csm_check.py`",
+    "class": "step",
+    "row": 2,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nuv run --offline --no-project --python 3.13 --with numpy python -I tools/test_f16_csm_check.py -v 2>&1"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^test_acne_bands_fail_the_gate .* \\.\\.\\. ok$",
+      "^test_one_ulp_step_fails .* \\.\\.\\. ok$",
+      "^test_contact_mass_gate_fails_on_shrunk_and_on_fattened_shadows .* \\.\\.\\. ok$",
+      "^Ran 16 tests",
+      "^OK$"
+    ],
+    "why": "D11: the judge of tools/f16_csm_check.py proves on synthetic captures that each of its gates can fail (banded floor, a 2^-11 step, a shrunk or fattened contact shadow)"
+  },
+  {
+    "id": "CSM.j1",
+    "anchor": "Step CSM.j1: `tools/f16_csm_check.py run --binary {BIN} --out {STEP} --control plane-ignored`",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nuv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_csm_check.py run --binary {BIN} --out {STEP} --control plane-ignored 2>&1"
+    ],
+    "lock": "gpu_lock",
+    "timeout": 1800,
+    "expect_exit": 0,
+    "expect_regex": [
+      "^PASS: 7 runs, 0 failed$",
+      "^PASS: 4 runs, 0 failed$",
+      "^GATE BANDS PASS ",
+      "^GATE LIT-EXACT PASS ",
+      "^GATE EDGES PASS ",
+      "^CONTROL plane-ignored-bands FAILS ",
+      "^CONTROL plane-ignored-lit-exact FAILS ",
+      "^CONTROL plane-ignored-contact FAILS ",
+      "^VERDICT PASS$"
+    ],
+    "reject_regex": [
+      "^GATE [A-Z-]+ FAIL ",
+      "^CONTROL [a-z-]+ PASSES ",
+      "^CAPTURE .* FAILED"
+    ],
+    "why": "D11: the acne bands, the exactness of a fully lit receiver and the edge displacement, judged against the RT sun on the F15 CSM path under API + shader validation (--no-pipeline-archive --pipeline-sync, tools/run_checked.py + tools/f16_collect.py --only metal per capture); the F15 tap rule (--debug-csm-plane off) is the negative control and must fail BANDS, LIT-EXACT and the contact mass"
+  }
+]
