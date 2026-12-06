@@ -871,6 +871,104 @@ class Forwarding(Env):
         self.assertEqual(self.calls[1][-5:], ["--debug-x-corrupt", "seed", "--no-pipeline-archive", "--force-family", "apple9"])
 
 
+FAKE_RENDERER = """#!/bin/sh
+printf '%s\\n' "$@" > "$F16_FORWARD_ARGS"
+printf 'debug=%s shader=%s\\n' "${MTL_DEBUG_LAYER:-}" "${MTL_SHADER_VALIDATION:-}" > "$F16_FORWARD_ARGS.env"
+[ -n "${F16_FAKE_STDERR:-}" ] && printf '%s\\n' "$F16_FAKE_STDERR" >&2
+exit 0
+"""
+
+
+class ValidateForwarding(Env):
+    """Closure attempt 7 (WP EXCL, decision 2): --validate never reached the script keys (run_script ran the backend with the inherited
+    environment, rows 19/22 did not select them), so no script key ran under the validation layers.  Failing first: before the change
+    the backend got neither VALIDATE_ENV nor --no-pipeline-archive, and a validation message on a renderer's stderr passed."""
+
+    def setUp(self):
+        super().setUp()
+        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
+        self.binary.write_text(FAKE_RENDERER)
+        self.binary.chmod(0o755)
+        self.envs, self.stderr_lines = [], {}
+
+    def backend(self, args=("--frames", "8"), strip=False, stderr=""):
+        def fake(command, log, timeout, env=None):
+            self.envs.append(env)
+            folder = pathlib.Path(command[3])
+            folder.mkdir(parents=True, exist_ok=True)
+            child = dict(os.environ, **(env or {}), F16_FORWARD_ARGS=str(folder / "args.txt"), F16_FAKE_STDERR=stderr)
+            if strip:  # a timing backend: tools/f16_absence.py environment()
+                child = {k: v for k, v in child.items() if k not in ("MTL_DEBUG_LAYER", "MTL_SHADER_VALIDATION")}
+            done = subprocess.run([command[2], *args], env=child, capture_output=True, text=True, check=True)
+            self.stderr_lines[str(folder)] = done.stderr  # the backend still sees the renderer's stderr
+            (folder / "summary.json").write_text("{}")
+            return 1 if "--control" in command else 0
+        return fake
+
+    def run_key(self, *args, **kwargs):
+        out = self.out()
+        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args,
+                         backend=self.backend(**kwargs))
+        return code, out / "dec-overflow_rig_decal-attached@validate"
+
+    def test_the_tokens(self):
+        self.assertEqual(f16_check.forwarded_tokens(validate=True), ["--no-pipeline-archive"])
+        self.assertEqual(f16_check.forwarded_tokens("apple9", ["--x"], True), ["--x", "--no-pipeline-archive", "--force-family", "apple9"])
+
+    def test_a_validate_run_gives_the_backend_the_layers_and_the_wrapper_shader_validation(self):
+        code, folder = self.run_key("--validate")
+        self.assertEqual(code, 0, self.stderr)
+        self.assertEqual(self.envs, [f16_check.VALIDATE_ENV] * 2)  # the gate run and the control run
+        self.assertEqual((folder / "args.txt").read_text().splitlines(), ["--frames", "8", "--no-pipeline-archive"])
+        self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=1\n")
+        result = json.loads((folder / "script-result.json").read_text())
+        self.assertEqual(result["validation"]["modes"], {"shader": 1})
+        self.assertEqual(result["validation"]["controls"], {"no-overflow": {"modes": {"shader": 1}, "messages": 0}})
+
+    def test_an_rt_renderer_gets_the_api_layer_only(self):
+        code, folder = self.run_key("--validate", args=("--rt", "off", "--rt", "on"))
+        self.assertEqual(code, 0, self.stderr)
+        self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=\n")
+        self.assertEqual(json.loads((folder / "script-result.json").read_text())["validation"]["modes"], {"api": 1})
+
+    def test_a_validation_message_on_the_renderer_stderr_fails_the_key(self):
+        code, folder = self.run_key("--validate", stderr="-[MTLDebugRenderCommandEncoder draw]: Metal Validation Error: x")
+        self.assertEqual(code, 6)
+        self.assertIn("Metal Validation Error", (folder / "validate-log.txt").read_text())
+        # the copy does not take the stream from the backend
+        self.assertTrue(any("Metal Validation Error" in text for text in self.stderr_lines.values()), self.stderr_lines)
+
+    def test_a_backend_that_strips_the_layers_is_not_a_validated_run(self):
+        code, folder = self.run_key("--validate", strip=True)
+        self.assertEqual(code, 6)
+        self.assertEqual(json.loads((folder / "script-result.json").read_text())["validation"]["modes"], {"none": 1})
+
+    def test_control_without_validate_the_backend_gets_no_environment(self):
+        out = self.out()
+        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached",
+                         backend=self.backend(stderr="Metal Validation Error: x"))
+        self.assertEqual(code, 0, self.stderr)
+        self.assertEqual(self.envs, [None, None])
+
+    def test_a_self_check_gate_run_is_judged_and_an_rt_command_gets_the_api_layer(self):
+        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\nACTIVATES = ['sc']\n")
+        envs = []
+        def fake(command, log_path, timeout, expected=0, env=None):
+            envs.append(env)
+            code = 1 if "--debug-x-corrupt" in command else 0
+            pathlib.Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+            extra = "Metal Validation Error: y\n" if self.dirty and not code else ""
+            pathlib.Path(log_path).write_text(f"{extra}PARTICLES checks 4 | failures {code} | {'FAIL' if code else 'PASS'}\nEXIT {code}\n")
+            return {"passed": code == expected, "returncode": code, "failures": []}
+        self.dirty = True
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--validate", capture=fake), 6)
+        self.dirty = False
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--validate",
+                                   "--extra=--rt", "--extra=on", capture=fake), 0, self.stderr)
+        self.assertEqual(envs[0], f16_check.VALIDATE_ENV)
+        self.assertEqual(envs[-1], f16_check.VALIDATE_API_ENV)
+
+
 def kind_module(kind, passes, extra=""):
     return f'def evaluator(context, name, spec, folder):\n    return {{"pass": {passes}}}\nKINDS = {{"{kind}": evaluator}}\n{extra}'
 

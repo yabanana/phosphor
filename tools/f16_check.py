@@ -22,7 +22,9 @@ has `transparency.order_shortfall_frames` must have it 0 (a short transparent or
 --family and --extra also reach the script and self-check keys (closure attempt 7, WP EXCL): a script backend is given a wrapper of the
 binary that appends them to every renderer process (ForwardedBinary), a self-check command ends with them; under --family apple9 a
 backend run without a renderer process through the wrapper, or with a report that is not effective apple9, is invalid.  The folders
-of a --family apple9 run live in `<out>/family-apple9/` (key_dir).  --validate does NOT reach the script keys (open, WP EXCL report).
+of a --family apple9 run live in `<out>/family-apple9/` (key_dir).  --validate reaches them too (WP EXCL decision 2): the backend gets
+VALIDATE_ENV, the wrapper keeps shader validation only where no RT kernel runs and copies the renderer stderr, which the shared
+allowlist judges (run_script, run_self_check); a backend that strips the layers from every renderer process is not a validated run.
 A capture's fallback draws are judged on the frames its evidence holds (process_fallback_draws, report pipelines.lastFallbackFrame).
 A key's `omit` (list of `--option` names) removes those options and their values from the capture command (ticket 31a: the held-frame
 key runs without `--pipeline-sync`); the forced-overflow check compares `meshlets.overflow_frames` to the `--frames` value of the command.
@@ -422,9 +424,34 @@ def capture(command, log, timeout, expected=0, env=None):
                        allowed_error_lines=capture_allowed_error_lines(command))
 
 
-def forwarded_tokens(family=None, extras=()):
-    """The renderer arguments --extra and --family add to every renderer process of a backend key (closure attempt 7, WP EXCL)."""
-    return [*extras, *(["--force-family", "apple9"] if family == "apple9" else [])]
+def forwarded_tokens(family=None, extras=(), validate=False):
+    """The renderer arguments --extra, --validate and --family add to every renderer process of a backend key (closure attempt 7,
+    WP EXCL): --validate adds VALIDATE_ARGS, as it does to a capture."""
+    return [*extras, *(VALIDATE_ARGS if validate else []), *(["--force-family", "apple9"] if family == "apple9" else [])]
+
+
+# Closure attempt 7 (WP EXCL, decision 2): --validate reaches the backend keys.  The runner gives the backend VALIDATE_ENV in its
+# environment, so a backend that strips the validation variables from a renderer process on purpose (the timing and hitch gates,
+# tools/f16_activation_gate.py environment, tools/f16_absence.py) keeps doing so; the wrapper of ForwardedBinary then decides per
+# renderer process: shader validation where no RT kernel runs (the last --rt of the command line is not `on`), the API layer only
+# where one does (row 22's rule for the captures, f16_battery split_validate), and copies the process's stderr (the validation
+# layers report there, VALIDATE_ENV) to a log the runner scans with the shared allowlist (validation_problems).
+VALIDATE_WRAPPER = """#!/bin/zsh -f
+args=("$@" {tokens})
+rt=off
+for (( i = 1; i < ${{#args}}; i++ )); do [[ ${{args[i]}} == --rt ]] && rt=${{args[i+1]}}; done
+mode=none
+if [[ ${{MTL_DEBUG_LAYER:-0}} != 0 ]]; then
+  mode=api
+  if [[ ${{MTL_SHADER_VALIDATION:-0}} != 0 ]]; then
+    if [[ $rt == on ]]; then unset MTL_SHADER_VALIDATION; else mode=shader; fi
+  fi
+fi
+print -r -- "$$ $mode" >> {log}
+exec {binary} "${{args[@]}}" 2> >(tee -a {logs}/$$.log >&2; : > {logs}/$$.done)
+"""
+VALIDATE_MODES = ("shader", "api", "none")
+STDERR_COPY_WAIT_S = 30  # the tee of a finished renderer writes its last bytes after the backend saw the exit
 
 
 class ForwardedBinary:
@@ -433,25 +460,54 @@ class ForwardedBinary:
     and finds siblings next to it (particle_resim_cli, the build directory of ctest and of traces), so the stand-in is a temporary
     directory holding a symlink to every entry of the binary's directory and, in place of the binary, an executable wrapper that
     appends `tokens` to every renderer command line (an option keeps its last value, so an --extra option replaces the backend's own
-    value as capture_command does) and appends one line per renderer process to a log, so the runner can prove the forward applied."""
+    value as capture_command does) and appends one line per renderer process to a log, so the runner can prove the forward applied.
+    `validate` (decision 2): the wrapper is VALIDATE_WRAPPER, whose log line also names the validation mode of the process."""
 
-    def __init__(self, binary, tokens):
+    def __init__(self, binary, tokens, validate=False):
         import shlex
         import tempfile
-        self.binary, self.tokens = pathlib.Path(binary), list(tokens)
+        self.binary, self.tokens, self.validate = pathlib.Path(binary), list(tokens), validate
         self.root = pathlib.Path(tempfile.mkdtemp(prefix="f16-forward-"))
         for entry in sorted(self.binary.parent.iterdir()):
             if entry.name != self.binary.name:
                 (self.root / entry.name).symlink_to(entry)
         self.log = self.root / ".f16-forward-processes"
+        self.logs = self.root / ".f16-forward-stderr"
         self.path = self.root / self.binary.name
-        self.path.write_text("#!/bin/sh\n"
-                             f"printf '%s\\n' \"$$\" >> {shlex.quote(str(self.log))}\n"
-                             f"exec {shlex.quote(str(self.binary))} \"$@\" {' '.join(shlex.quote(token) for token in self.tokens)}\n")
+        quoted = " ".join(shlex.quote(token) for token in self.tokens)
+        if validate:
+            self.logs.mkdir()
+            self.path.write_text(VALIDATE_WRAPPER.format(tokens=quoted, log=shlex.quote(str(self.log)), logs=shlex.quote(str(self.logs)),
+                                                         binary=shlex.quote(str(self.binary))))
+        else:
+            self.path.write_text("#!/bin/sh\n"
+                                 f"printf '%s\\n' \"$$\" >> {shlex.quote(str(self.log))}\n"
+                                 f"exec {shlex.quote(str(self.binary))} \"$@\" {quoted}\n")
         self.path.chmod(0o755)
 
     def processes(self):
         return len(self.log.read_text().splitlines()) if self.log.is_file() else 0
+
+    def modes(self, since=0):
+        """{mode: count} of the renderer processes after the first `since` (validate wrappers only)."""
+        lines = self.log.read_text().splitlines()[since:] if self.log.is_file() else []
+        found = [line.split()[-1] for line in lines]
+        return {mode: found.count(mode) for mode in VALIDATE_MODES if mode in found}
+
+    def take_stderr(self, wait_s=STDERR_COPY_WAIT_S):
+        """(text, unfinished): the stderr copies of the renderer processes since the last call, in process order, then removed; a copy
+        whose tee did not finish within `wait_s` is counted in `unfinished` (and read as it is)."""
+        import time
+        logs = sorted(self.logs.glob("*.log"), key=lambda path: int(path.stem)) if self.logs.is_dir() else []
+        deadline = time.monotonic() + wait_s
+        while any(not path.with_suffix(".done").exists() for path in logs) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        unfinished = sum(not path.with_suffix(".done").exists() for path in logs)
+        text = "".join(path.read_text(errors="replace") for path in logs)
+        for path in logs:
+            path.unlink(missing_ok=True)
+            path.with_suffix(".done").unlink(missing_ok=True)
+        return text, unfinished
 
     def close(self):
         import shutil
@@ -474,8 +530,9 @@ def family_problems(folder, family, processes):
     return problems
 
 
-def run_backend(command, log, timeout):
-    """One backend process (a `script` or `ctest` key); returns its exit status (tests replace this).
+def run_backend(command, log, timeout, env=None):
+    """One backend process (a `script` or `ctest` key); returns its exit status (tests replace this).  `env` is added to the inherited
+    environment (VALIDATE_ENV under --validate; the runner passes it only then).
 
     The backend leads its own process group and a timeout kills the whole group before the GPU lock is released: a
     script key is `zsh` exec'ing `uv`, whose python child starts the renderer processes, so killing only the direct
@@ -483,7 +540,8 @@ def run_backend(command, log, timeout):
     import os
     import signal
     with pathlib.Path(log).open("wb") as output:
-        process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
+                                   env=dict(os.environ, **env) if env else None)
         try:
             return process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -655,13 +713,16 @@ def overflow_problems(returncode, log_text, report, frames=FRAMES):
 OVERFLOW_ERROR_SCAN = re.compile(r"GPU timeout|command buffers failed|Metal Validation Error|GPU feedback failure|\[ERROR\]")
 
 
-def validation_problems(folder, variant):
+def validation_problems(folder, variant, text=None):
     """Messages of the shared Metal log allowlist (tools/f16_collect.py collect_metal); under --variant overflow the meshlet check's own
     lines and its expected `EXIT 1` are not messages.  Battery attempt 4 (2026-12-04): the F16 self-check PASS lines and the warning of
-    --debug-transparency-corrupt overflow-opaque joined the shared allowlist (row 22 stopped at them)."""
+    --debug-transparency-corrupt overflow-opaque joined the shared allowlist (row 22 stopped at them).  `text`: the log to scan in place
+    of `folder`/engine.log (a backend key's renderer stderr, ForwardedBinary.take_stderr)."""
     import f16_collect
     log = pathlib.Path(folder) / "engine.log"
-    lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
+    if text is None:
+        text = log.read_text(errors="replace") if log.is_file() else ""
+    lines = text.splitlines()
     if variant == "overflow":
         lines = [line for line in lines if not line.startswith("MESHLETS") and line != "EXIT 1"]
     filtered = pathlib.Path(folder) / "validate-log.txt"
@@ -745,8 +806,10 @@ def run_captures(registry, names, args, out, binary, suffix):
         if folder.exists() and any(folder.iterdir()):
             raise RegistryError(f"{folder} is not empty: choose a new --out{suffix_collision(registry, n, suffix)}")
 
-    tokens = forwarded_tokens(family, args.extra)  # closure attempt 7 (WP EXCL): what the backend keys get of --family / --extra
-    forward = ForwardedBinary(binary, tokens) if tokens and any(registry.keys[n]["kind"] == "script" for n in jobs) else None
+    # closure attempt 7 (WP EXCL): what the backend keys get of --family / --extra / --validate
+    tokens = forwarded_tokens(family, args.extra, validate)
+    scripts = any(registry.keys[n]["kind"] == "script" for n in jobs)
+    forward = ForwardedBinary(binary, tokens, validate) if tokens and scripts else None
     try:
         with gpu_lock.hold(blocking=bool(getattr(args, "wait_lock", False))):
             for n in jobs:
@@ -756,13 +819,13 @@ def run_captures(registry, names, args, out, binary, suffix):
                 spec, folder = registry.keys[n], key_dir(out, n, suffix)
                 folder.mkdir(parents=True, exist_ok=True)
                 if spec["kind"] == "script":
-                    run_script(spec, n, folder, binary, args.timeout, forward, family)
+                    run_script(spec, n, folder, binary, args.timeout, forward, family, env)
                     continue
                 if spec["kind"] == "ctest":
                     run_ctest(spec, n, folder, binary, args.timeout)
                     continue
                 if spec.get("self_check"):
-                    run_self_check(spec, n, folder, binary, args.timeout, env, tokens, family)
+                    run_self_check(spec, n, folder, binary, args.timeout, env, tokens, family, validate)
                     continue
                 command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
                 status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
@@ -781,18 +844,45 @@ def script_rig(name, spec):
     return match.group(1) if match else spec.get("rig")
 
 
-def run_script(spec, name, folder, binary, timeout, forward=None, family=None):
+def backend_validation_problems(folder, modes, text, unfinished):
+    """Why the gate run of a backend key is not a clean --validate run (empty = it is), decision 2: no renderer process went through
+    the wrapper, every renderer process ran without the validation layers (its backend strips them: a timing or hitch gate, never a
+    validated run), a stderr copy did not finish, or a message outside the shared allowlist (validation_problems)."""
+    problems = []
+    if not modes:
+        problems.append("no renderer process went through the forwarded binary: --validate did not reach the backend")
+    elif set(modes) == {"none"}:
+        problems.append(f"every renderer process ran without the validation layers (modes {modes}): the backend strips them")
+    if unfinished:
+        problems.append(f"{unfinished} renderer stderr copy(ies) did not finish")
+    return problems + validation_problems(folder, None, text)
+
+
+def run_script(spec, name, folder, binary, timeout, forward=None, family=None, env=None):
     """`zsh <script> <binary> <folder> <rig> [--control NAME]`: the gate run, then one run per control (which must fail).  With
-    --family / --extra the backend is given the ForwardedBinary's wrapper instead of the binary (closure attempt 7, WP EXCL); the
-    renderer processes it started and the forwarded tokens are recorded in script-result.json, and under --family apple9 a run in
-    which no renderer process went through the wrapper, or a report that is not effective apple9, is invalid (family_problems)."""
+    --family / --extra / --validate the backend is given the ForwardedBinary's wrapper instead of the binary (closure attempt 7,
+    WP EXCL); the renderer processes it started and the forwarded tokens are recorded in script-result.json, and under --family
+    apple9 a run in which no renderer process went through the wrapper, or a report that is not effective apple9, is invalid
+    (family_problems).  Under --validate (`env` = VALIDATE_ENV, decision 2) every backend run gets `env`, the validation modes of
+    the renderer processes are recorded, and the gate run must be a clean validated run (backend_validation_problems); a control
+    run's messages are counted in script-result.json (a control is meant to fail its gate, not to be judged)."""
     rig = script_rig(name, spec)
     if not spec.get("script") or not rig:
         raise RegistryError(f"script key {name!r} has no script or no rig (set `rig` or name it `{name}/rig=NAME`)")
     script = str(REPO / spec["script"])
     given = str(forward.path) if forward is not None else str(binary)
     before = forward.processes() if forward is not None else 0
-    result = {"exit": run_backend(["zsh", script, given, str(folder), rig], folder / "backend.log", timeout), "controls": {}}
+    validating = forward is not None and forward.validate
+    backend_env = {"env": env} if validating and env else {}
+    if validating:
+        forward.take_stderr(wait_s=0)  # nothing left from an earlier key
+    result = {"exit": run_backend(["zsh", script, given, str(folder), rig], folder / "backend.log", timeout, **backend_env), "controls": {}}
+    validation = []
+    if validating:
+        modes = forward.modes(before)
+        text, unfinished = forward.take_stderr()
+        validation = backend_validation_problems(folder, modes, text, unfinished)
+        result["validation"] = {"modes": modes, "problems": validation, "controls": {}}
     if result["exit"] not in (0, 1):
         raise CaptureFailed(f"{name}: backend exit {result['exit']} is an invalid run")
     if result["exit"] == 0:  # `summary.json` is the summary the script writes in the directory it is given
@@ -803,7 +893,12 @@ def run_script(spec, name, folder, binary, timeout, forward=None, family=None):
     for control in spec["controls"]:
         control_dir = folder / f"control-{control}"
         control_dir.mkdir(parents=True, exist_ok=True)
-        code = run_backend(["zsh", script, given, str(control_dir), rig, "--control", control], control_dir / "backend.log", timeout)
+        start = forward.processes() if validating else 0
+        code = run_backend(["zsh", script, given, str(control_dir), rig, "--control", control], control_dir / "backend.log", timeout,
+                           **backend_env)
+        if validating:
+            text, _ = forward.take_stderr()
+            result["validation"]["controls"][control] = {"modes": forward.modes(start), "messages": len(validation_problems(control_dir, None, text))}
         if code not in (0, 1):
             raise CaptureFailed(f"{name}: backend control {control} exit {code} is an invalid run")
         result["controls"][control] = code
@@ -811,6 +906,7 @@ def run_script(spec, name, folder, binary, timeout, forward=None, family=None):
         result["forward"] = {"tokens": forward.tokens, "renderer_processes": forward.processes() - before}
     (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
     problems = family_problems(folder, family, result["forward"]["renderer_processes"]) if forward is not None else []
+    problems += validation
     if problems:
         raise CaptureFailed(f"{name}: {'; '.join(problems)}")
 
@@ -825,21 +921,41 @@ def self_check_outcome(code, text, line):
     return None
 
 
-def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), family=None):
+VALIDATE_API_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"}  # row 22's RT form (f16_battery f16_run_parts)
+
+
+def runs_rt(command):
+    """The last `--rt` of a renderer command line is `on` (an RT kernel runs; f16_battery rt_capture's rule)."""
+    indexes = [i for i, word in enumerate(command) if word == "--rt"]
+    return bool(indexes) and indexes[-1] + 1 < len(command) and command[indexes[-1] + 1] == "on"
+
+
+def validation_env(command):
+    """The --validate environment of one renderer command: shader validation only where no RT kernel runs (ticket 46 row 22)."""
+    return VALIDATE_API_ENV if runs_rt(command) else VALIDATE_ENV
+
+
+def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), family=None, validate=False):
     """The engine run named by the key (no linear capture): the gate run, then one run per control with its extra arguments (it must
     FAIL).  `self_check` = {"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}.  The
-    --family / --extra tokens (forwarded_tokens) end every command line (closure attempt 7, WP EXCL)."""
+    --family / --extra / --validate tokens (forwarded_tokens) end every command line (closure attempt 7, WP EXCL).  Under --validate
+    (decision 2) a command that runs an RT kernel gets the API layer only (validation_env), and the gate run's log must hold no
+    message outside the shared allowlist (validation_problems)."""
     check = spec["self_check"]
     if not check.get("args") or not check.get("line"):
         raise RegistryError(f"self-check key {name!r} needs self_check args and line")
     result = {"exit": None, "controls": {}}
     runs = [(None, folder, [])] + [(c, folder / f"control-{c}", check.get("control_args", {}).get(c)) for c in spec["controls"]]
+    validation = []
     for control, directory, extra in runs:
         if extra is None:
             raise RegistryError(f"self-check key {name!r} has no control_args for control {control!r}")
         directory.mkdir(parents=True, exist_ok=True)
-        status = capture([str(binary), *check["args"], *extra, *tokens], directory / "engine.log", timeout, 0, env)
+        command = [str(binary), *check["args"], *extra, *tokens]
+        status = capture(command, directory / "engine.log", timeout, 0, validation_env(command) if validate else env)
         text = (directory / "engine.log").read_text(errors="replace")
+        if validate and control is None:
+            validation = validation_problems(directory, None)
         outcome = self_check_outcome(status.get("returncode"), text, check["line"])
         if outcome is None:
             raise CaptureFailed(f"{name}: {'control ' + control if control else 'gate'} run is invalid (exit {status.get('returncode')}, "
@@ -849,7 +965,7 @@ def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), fam
         else:
             result["controls"][control] = outcome
     (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
-    problems = family_problems(folder, family, len(runs))
+    problems = family_problems(folder, family, len(runs)) + validation
     if problems:
         raise CaptureFailed(f"{name}: {'; '.join(problems)}")
 
