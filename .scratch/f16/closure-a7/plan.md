@@ -106,3 +106,4 @@ Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 
    (row 7, tiny-quad R27, 01a A/A, 09a/12/13b costs, 28.k2 / 29.h1 / 29.h2) on a quiet machine, AC power, `.noindex` output folders.
    Added: OIT5 order-ICB per-frame cost (before/after the reduction); R7 caveat — GI back-irradiance on a routed thin-subsurface scene
    with the lobe guide removed ("every receiver" vs "lobe guide" variant), base vs R7; fix if it regresses.
+   Also MARK a7m.29cost0 / a7m.29cost1 (box 29:99, written, timing only).
