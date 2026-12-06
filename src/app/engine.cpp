@@ -1323,6 +1323,7 @@ void Engine::switchTestBench(TestBenchType type) {
     if (mesh_) mesh_->syncGeometry(*gpuScene_);
     // F6.5: a new scene has no history.
     ++sceneEpoch_;
+    if (transparency_) transparency_->invalidateLag(); // F16 closure (20b): the lag target holds the previous scene's accumulation
     for (u32 view=0;view<HistoryRegistry::MaxViews;++view)
         hizRegistry_.invalidate(view,"bench switch");
     histories_ = {};

@@ -279,9 +279,19 @@ const char* const MODULE_BIND      = "voidTransparencyPasses::bindFrame(MetalGra
 const char* const LAG_BIND_LINE = "if(lagRef_.valid())executor.bindTexture(lagRef_,lag_);";
 const char* const LAG_COMPOSITE = "ctx.texture(lagRef_.valid()?lagRef_:accumulation_)";
 
+// F16 closure (20b lag-reset hazards, residue W10-R10): the gap rule's lines.
+const char* const MODULE_DECLARE_LAG = "voidTransparencyPasses::declareLag(rg::RenderGraph&graph,rg::TextureRefdepth,TransparencyDrawRefs&reads){";
+const char* const LAG_GAP_PREPARE    = "if(!lagWanted_||!present())lagCarried_=false;";
+
 bool lagModuleOk(const std::string& code) {
+    const std::string declare = bodyAfter(code, MODULE_DECLARE_LAG);
     return inOrderOnce(bodyAfter(code, MODULE_PREPARE),
-                       {"shadowParams_=params.shadowParamsAddress;", "lagWanted_=params.corrupt==TRANSPARENCY_CORRUPT_LAG;"}) &&
+                       {"shadowParams_=params.shadowParamsAddress;", "lagWanted_=params.corrupt==TRANSPARENCY_CORRUPT_LAG;", LAG_GAP_PREPARE}) &&
+           // declareLag: the gap flag is cleared on the early return, the reallocation decision is the portable function's, and the
+           // flag is set once the import is declared.
+           inOrderOnce(declare, {"if(!lagWanted_||!present()){lagCarried_=false;return;}", "transparencyLagNeedsIdentity(lag_!=nullptr,",
+                                 "lagRef_=reads.lag;lagCarried_=true;"}) &&
+           countOf(code, "lagCarried_=") == 3 && countOf(code, "transparencyLagNeedsIdentity(") == 1 &&
            inOrderOnce(bodyAfter(code, MODULE_ADD),
                        {"declareSunCsmReads(reads);", "declareLag(graph,depth,reads);", "[this](rg::PassContext&ctx){encodeComposite(ctx);},reads);"}) &&
            countOf(bodyAfter(code, MODULE_COMPOSITE), LAG_COMPOSITE) == 1 &&
@@ -544,4 +554,36 @@ TEST_CASE("F16 20b L6: the module wiring (source scan)") {
     CHECK_FALSE(lagModuleOk(movedBind));
     const std::string plainComposite = damage(code, LAG_COMPOSITE, "ctx.texture(accumulation_)");
     CHECK_FALSE(lagModuleOk(plainComposite));
+    // Closure canaries (residue W10-R10): each of the three gap-rule lines is needed.
+    CHECK_FALSE(lagModuleOk(damage(code, LAG_GAP_PREPARE, "")));
+    CHECK_FALSE(lagModuleOk(damage(code, "if(!lagWanted_||!present()){lagCarried_=false;return;}", "if(!lagWanted_||!present())return;")));
+    CHECK_FALSE(lagModuleOk(damage(code, "lagRef_=reads.lag;lagCarried_=true;", "lagRef_=reads.lag;")));
+    CHECK_FALSE(lagModuleOk(damage(code, "transparencyLagNeedsIdentity(lag_!=nullptr,", "transparencyLagNeedsIdentity(true,")));
+}
+
+TEST_CASE("F16 20b L7: the lag target is replaced at the identity after any gap (residue W10-R10)") {
+    // (haveTarget, target w, target h, w, h, carried from the previous graph) -> replaced at identity
+    CHECK(transparencyLagNeedsIdentity(false, 0, 0, 1280, 720, false)); // first allocation
+    CHECK(transparencyLagNeedsIdentity(false, 0, 0, 1280, 720, true));  // no target whatever the flag says
+    CHECK_FALSE(transparencyLagNeedsIdentity(true, 1280, 720, 1280, 720, true)); // steady state: the lag IS the previous frame
+    CHECK(transparencyLagNeedsIdentity(true, 1280, 720, 1920, 1080, true));      // resize
+    CHECK(transparencyLagNeedsIdentity(true, 1280, 720, 1280, 1080, true));      // height alone
+    CHECK(transparencyLagNeedsIdentity(true, 1280, 720, 1920, 720, true));       // width alone
+    // The hazard: a presence gap or a bench switch at EQUAL size used to replay the stale accumulation.
+    CHECK(transparencyLagNeedsIdentity(true, 1280, 720, 1280, 720, false));
+}
+
+TEST_CASE("F16 20b L8: a bench switch invalidates the lag target (source scan)") {
+    const std::string code = codeOf("src/app/engine.cpp");
+    const std::string head = "voidEngine::switchTestBench(TestBenchTypetype){";
+    const std::string body = bodyAfter(code, head);
+    REQUIRE_FALSE(body.empty());
+    const std::string hook = "++sceneEpoch_;if(transparency_)transparency_->invalidateLag();";
+    CHECK(countOf(body, hook) == 1);
+    // Canary: without the hook the scan fails; the hook is the only caller.
+    CHECK(countOf(damage(body, hook, "++sceneEpoch_;"), hook) == 0);
+    CHECK(countOf(code, "invalidateLag()") == 1);
+    const std::string header = codeOf("src/platform/metal/transparency_passes.h");
+    CHECK(countOf(header, "voidinvalidateLag(){lagCarried_=false;}") == 1);
+    CHECK(countOf(header, "boollagCarried_=false;") == 1);
 }

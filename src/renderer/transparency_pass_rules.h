@@ -550,6 +550,16 @@ struct TransparencyDrawRefs {
                                rg::ImportContentsDefined | rg::ImportOutput);
 }
 
+/// F16 closure (ticket 20b's lag-reset hazards, residue W10-R10): whether a graph that declares "Transparency lag" must first give it
+/// a fresh target cleared to the identity composite.  The target keeps the previous frame's accumulation across frames, so it is only
+/// valid while every graph since its last write imported it: a missing target, a new accumulation size, or a gap (a graph without the
+/// import because the module was not present, or a bench switch) all replay a stale accumulation unless the target is replaced.
+/// `carriedFromPreviousGraph` is false after such a gap.
+[[nodiscard]] inline bool transparencyLagNeedsIdentity(bool haveTarget, u32 targetWidth, u32 targetHeight, u32 width, u32 height,
+                                                       bool carriedFromPreviousGraph) {
+    return !haveTarget || targetWidth != width || targetHeight != height || !carriedFromPreviousGraph;
+}
+
 /// F16 ticket 20b: one row of the lag target's initial contents, RGBA16Float texels (0, 0, 0, 1): the identity composite
 /// (oitCompositeIdentity: no row, transmittance 1); 0x3C00 is binary16 1.0.
 [[nodiscard]] inline std::vector<u16> transparencyLagIdentityRow(u32 width) {

@@ -111,6 +111,7 @@ void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const Transp
     paramsAddress_ = present() ? lighting::upload(context_, prepareLights(params)) : 0; // F16 ticket 14a: light list and lit fields
     shadowParams_  = params.shadowParamsAddress; // F16 ticket 15a: TF_SHADOW of the RT pair (bindSunRaySlots)
     lagWanted_     = params.corrupt == TRANSPARENCY_CORRUPT_LAG; // F16 ticket 20b: a launch constant (ticket 03's value 10)
+    if (!lagWanted_ || !present()) lagCarried_ = false; // F16 closure (20b): this frame's graph has no lag import: a presence gap
 }
 
 rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth,
@@ -322,9 +323,15 @@ void TransparencyPasses::uploadSurfaceTextures(MTL4::ArgumentTable* table) const
 
 void TransparencyPasses::declareLag(rg::RenderGraph& graph, rg::TextureRef depth, TransparencyDrawRefs& reads) {
     lagRef_ = {};
-    if (!lagWanted_ || !present()) return;
+    if (!lagWanted_ || !present()) {
+        lagCarried_ = false;
+        return;
+    }
     const rg::TextureDesc d = graph.resources().at(depth.resource).texture; // the accumulation's size (addTransparencyPasses)
-    if (!lag_ || lag_->width() != d.width || lag_->height() != d.height) {
+    // F16 closure (20b, residue W10-R10): also a fresh identity target after a gap in the graphs that import it (a presence gap or a
+    // bench switch at equal size would replay a stale accumulation); the old target is released deferred, as on a resize.
+    if (transparencyLagNeedsIdentity(lag_ != nullptr, lag_ ? static_cast<u32>(lag_->width()) : 0u, lag_ ? static_cast<u32>(lag_->height()) : 0u, d.width,
+                                     d.height, lagCarried_)) {
         if (lag_) context_.memory().release(lag_, MemoryCategory::RenderTargets);
         MTL::TextureDescriptor* desc = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA16Float, d.width, d.height, false);
         desc->setStorageMode(MTL::StorageModeShared);
@@ -339,6 +346,7 @@ void TransparencyPasses::declareLag(rg::RenderGraph& graph, rg::TextureRef depth
     reads.lag     = importTransparencyLag(graph, d.width, d.height);
     reads.lagCopy = [this](rg::PassContext& ctx) { encodeLagCopy(ctx); };
     lagRef_       = reads.lag;
+    lagCarried_   = true;
 }
 
 void TransparencyPasses::encodeLagCopy(rg::PassContext& ctx) const {

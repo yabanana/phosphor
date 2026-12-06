@@ -236,6 +236,12 @@ private:
     /// From addToGraph while present with the switch: (re)allocates the target at the accumulation's size (`depth`'s descriptor),
     /// cleared to the identity composite, and declares its import and the copy in `reads`; otherwise clears lagRef_.
     void declareLag(rg::RenderGraph& graph, rg::TextureRef depth, TransparencyDrawRefs& reads);
+public:
+    /// F16 closure (ticket 20b, residue W10-R10): the lag target no longer follows from the previous graph (a bench switch): the next
+    /// graph that declares it replaces the target with a fresh one cleared to the identity composite.  A frame without the module
+    /// present does the same from prepareFrame (a presence gap).
+    void invalidateLag() { lagCarried_ = false; }
+private:
     void encodeLagCopy(rg::PassContext& ctx) const;
     // F16 ticket 16 (transparency_passes_gi.cpp): the lit fragments' DDGI lookup.
     /// From addToGraph: while present with a GI module, the probe states and current atlases of this graph (else empty).
@@ -331,6 +337,7 @@ private:
     bool                               lagWanted_ = false;        // F16 ticket 20b: --debug-transparency-corrupt lag (prepareFrame)
     MTL::Texture*                      lag_ = nullptr;            // F16 ticket 20b: the lag target (Shared RGBA16Float, accumulation size)
     rg::TextureRef                     lagRef_;                   // F16 ticket 20b: its import in the current graph
+    bool                               lagCarried_ = false;       // F16 closure (20b): the previous graph imported the lag target and no bench switch intervened
     const GiPasses*                    gi_ = nullptr;             // F16 ticket 16: the DDGI lookup's source (null: GI off)
     TransparencyGiRefs                 giRefs_;                   // F16 ticket 16: the DDGI reads of the current graph
     MTL::GPUAddress                    giParams_ = 0;             // F16 ticket 16: TF_PROBE_GRID of this frame
