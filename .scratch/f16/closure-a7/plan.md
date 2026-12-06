@@ -97,3 +97,5 @@ Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 
 6. Disk: free attempt-6 PFM captures once attempt 7's matching rows exist (attempt 6 = 128 GB, free 108 GiB at 15:00).
 7. Invocations: (A) correctness rows, (B) closure manifest on the same binary sha256, (C) timing rows + the orchestrator's cost windows
    (row 7, tiny-quad R27, 01a A/A, 09a/12/13b costs, 28.k2 / 29.h1 / 29.h2) on a quiet machine, AC power, `.noindex` output folders.
+   Added: OIT5 order-ICB per-frame cost (before/after the reduction); R7 caveat — GI back-irradiance on a routed thin-subsurface scene
+   with the lobe guide removed ("every receiver" vs "lobe guide" variant), base vs R7; fix if it regresses.
