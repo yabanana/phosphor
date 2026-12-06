@@ -19,6 +19,11 @@ Capture options: --variant overflow (appends `--debug-meshlets 1 --debug-meshlet
 has `transparency.order_shortfall_frames` must have it 0 (a short transparent order ICB never ships an image),
 --family apple9 (appends `--force-family apple9`, keeps --pipeline-sync, checks `hardware.effective_capabilities`), --signal NAME
 (replaces `--capture-linear-signal hdr`), --extra ARG (repeatable; an option already in the command has its value replaced).
+--family and --extra also reach the script and self-check keys (closure attempt 7, WP EXCL): a script backend is given a wrapper of the
+binary that appends them to every renderer process (ForwardedBinary), a self-check command ends with them; under --family apple9 a
+backend run without a renderer process through the wrapper, or with a report that is not effective apple9, is invalid.  The folders
+of a --family apple9 run live in `<out>/family-apple9/` (key_dir).  --validate does NOT reach the script keys (open, WP EXCL report).
+A capture's fallback draws are judged on the frames its evidence holds (process_fallback_draws, report pipelines.lastFallbackFrame).
 A key's `omit` (list of `--option` names) removes those options and their values from the capture command (ticket 31a: the held-frame
 key runs without `--pipeline-sync`); the forced-overflow check compares `meshlets.overflow_frames` to the `--frames` value of the command.
 A key's `folder_extra` (option and value tokens like `extra`) takes its VALUE tokens as paths relative to the key's own capture folder
@@ -39,7 +44,7 @@ exit codes:
   1  unexpected result
   2  usage error (also a registry error, a missing renderer, a non-empty key folder)
   3  a negative control does not fail its gate (non-discriminating fixture)
-  4  GPU busy: the lock is held or another GPU job runs
+  4  GPU busy: the lock is held or another GPU job runs (with --wait-lock only when a GPU job starts between two keys)
   5  internal error
   6  a capture failed or is invalid (exit status, fallback draws, forced overflow not forced, ...)
 """
@@ -304,8 +309,19 @@ def has_capture(spec):
     return spec["scene"] is not None and spec.get("own_capture", True)
 
 
+FAMILY_FOLDER = "family-apple9"  # closure attempt 7 (WP EXCL): the directory of every --family apple9 key folder inside --out
+
+
 def key_dir(out, name, suffix=""):
-    return pathlib.Path(out) / (re.sub(r"[/:=]", "_", name) + suffix)
+    """The folder of a key's run: `<out>/<name with / : = as _><suffix>`.  A suffix that carries the forced family (`@apple9` from
+    variant_suffix) puts it one level down, in `<out>/family-apple9/` (closure attempt 7, WP EXCL): registered keys named
+    `<key>@apple9` (e.g. RAS-6 `ras-dispersion@apple9`) own `<out>/<key>@apple9`, which the --family apple9 run of `<key>` into the
+    same out took too (battery attempt 4, row 19 exit 2).  Every key of one invocation has the same suffix, so a sibling derived next
+    to a folder (`folder.parent / (name + suffix)`, the key modules' rule) stays in that directory, and the leaf names are unchanged."""
+    base = pathlib.Path(out)
+    if "apple9" in suffix.split("@")[1:]:
+        base = base / FAMILY_FOLDER
+    return base / (re.sub(r"[/:=]", "_", name) + suffix)
 
 
 def option_groups(tokens):
@@ -406,6 +422,58 @@ def capture(command, log, timeout, expected=0, env=None):
                        allowed_error_lines=capture_allowed_error_lines(command))
 
 
+def forwarded_tokens(family=None, extras=()):
+    """The renderer arguments --extra and --family add to every renderer process of a backend key (closure attempt 7, WP EXCL)."""
+    return [*extras, *(["--force-family", "apple9"] if family == "apple9" else [])]
+
+
+class ForwardedBinary:
+    """--family / --extra for the backend keys (closure attempt 7, WP EXCL; run_script used to drop them, so a --family apple9 run of
+    a script key was the native run in an `@apple9` folder).  A backend starts its renderer processes from the binary path it is given
+    and finds siblings next to it (particle_resim_cli, the build directory of ctest and of traces), so the stand-in is a temporary
+    directory holding a symlink to every entry of the binary's directory and, in place of the binary, an executable wrapper that
+    appends `tokens` to every renderer command line (an option keeps its last value, so an --extra option replaces the backend's own
+    value as capture_command does) and appends one line per renderer process to a log, so the runner can prove the forward applied."""
+
+    def __init__(self, binary, tokens):
+        import shlex
+        import tempfile
+        self.binary, self.tokens = pathlib.Path(binary), list(tokens)
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix="f16-forward-"))
+        for entry in sorted(self.binary.parent.iterdir()):
+            if entry.name != self.binary.name:
+                (self.root / entry.name).symlink_to(entry)
+        self.log = self.root / ".f16-forward-processes"
+        self.path = self.root / self.binary.name
+        self.path.write_text("#!/bin/sh\n"
+                             f"printf '%s\\n' \"$$\" >> {shlex.quote(str(self.log))}\n"
+                             f"exec {shlex.quote(str(self.binary))} \"$@\" {' '.join(shlex.quote(token) for token in self.tokens)}\n")
+        self.path.chmod(0o755)
+
+    def processes(self):
+        return len(self.log.read_text().splitlines()) if self.log.is_file() else 0
+
+    def close(self):
+        import shutil
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+def family_problems(folder, family, processes):
+    """Why a backend run is not a --family run (empty = it is): no renderer process went through the forwarded binary, or a report
+    under the key folder whose hardware.effective_capabilities does not say the family (33b1's rule, as capture_problems)."""
+    if family != "apple9":
+        return []
+    problems = [] if processes else ["no renderer process went through the forwarded binary: --family apple9 did not reach the backend"]
+    for path in sorted(pathlib.Path(folder).rglob("report.json")):
+        try:
+            effective = ((json.loads(path.read_text()).get("hardware") or {}).get("effective_capabilities"))
+        except (OSError, ValueError, AttributeError):
+            effective = None
+        if "apple9" not in str(effective or "").lower():
+            problems.append(f"{path.relative_to(folder)}: hardware.effective_capabilities is {effective!r}, expected apple9")
+    return problems
+
+
 def run_backend(command, log, timeout):
     """One backend process (a `script` or `ctest` key); returns its exit status (tests replace this).
 
@@ -452,25 +520,75 @@ def capture_frame_measured(command):
     return capture is not None and capture >= (_command_count(command, "--warmup") or 0)
 
 
-def capture_window_measured(command):
-    """True when the report's measured window judges the fallback draws of a capture: the capture frame is not before the warm-up
-    (capture_frame_measured), or the command omits --pipeline-sync and has a warm-up (closure round, attempt 7: a late / async-compile key
-    captures frame 7 inside its warm-up, and its first frame draws with the generic pipeline by design, F3; the engine waits for the final
-    pipelines before every capture frame, so the frames after the warm-up are the evidence)."""
-    if capture_frame_measured(command):
-        return True
-    return (_command_count(command, "--capture-linear-frame") is not None and "--pipeline-sync" not in command
-            and (_command_count(command, "--warmup") or 0) > 0)
+CAPTURE_FRAME_OPTIONS = (("--capture-linear", "--capture-linear-frame"), ("--export-reference", "--export-reference-frame"))
+SEQUENCE_CAPTURE_OPTIONS = ("--capture-linear-sequence", "--capture-sequence")
+PARTICLE_CHECK_OPTIONS = ("--debug-particles", "--debug-particles-dump")
 
 
-def captured_fallback_draws(log_text, report, measured_capture):
+def first_judged_frame(command, report=None):
+    """The first frame whose output a run's evidence holds (closure attempt 7, WP EXCL, task 2: the late / async-compile rule judges
+    the captured frames): the frame of every --capture-linear (minus its --capture-linear-accumulate window) and --export-reference
+    capture (default 0, the engine's default), 0 for a capture sequence, and with --debug-particles / --debug-particles-dump the report's
+    `particles.first_step_frame` (the checks and dumps start at the first step; the depth collision reads the frame's depth), 0 when the
+    report lacks it.  A command that names none of them is judged on every frame (0)."""
+    frames = []
+    for path_option, frame_option in CAPTURE_FRAME_OPTIONS:
+        if path_option in command or frame_option in command:
+            frame = _command_count(command, frame_option) if frame_option in command else 0
+            if frame is not None and path_option == "--capture-linear":
+                accumulate = _command_count(command, "--capture-linear-accumulate")
+                if accumulate:
+                    frame = max(0, frame + 1 - accumulate)
+            frames.append(0 if frame is None else frame)
+    if any(option in command for option in SEQUENCE_CAPTURE_OPTIONS):
+        frames.append(0)
+    if any(option in command for option in PARTICLE_CHECK_OPTIONS):
+        first = ((report or {}).get("particles") or {}).get("first_step_frame")
+        frames.append(first if type(first) is int and first >= 0 else 0)
+    return min(frames) if frames else 0
+
+
+def capture_window_measured(command, report=None):
+    """True when the report's measured window (the frames from --warmup on, `pipelines.measured`) holds every judged frame
+    (first_judged_frame).  Closure attempt 7 (WP EXCL, task 2) replaces the WP STEPS branch (a capture inside the warm-up of a command
+    without --pipeline-sync judged on the measured window): that branch left the captured frame itself unjudged, and the engine waits
+    for the final pipelines only before a --capture frame and a linear capture of signal >= 6 (src/app/engine.cpp, waitAllFinal), not
+    before an hdr linear capture, so a fallback draw in a captured frame inside the warm-up passed it."""
+    return first_judged_frame(command, report) >= (_command_count(command, "--warmup") or 0)
+
+
+def process_fallback_draws(log_text, report, command=()):
+    """The fallback draws that can reach the evidence of one renderer process (closure attempt 7, WP EXCL, task 2): with the report's
+    `pipelines.lastFallbackFrame` (the frame of the last fallback draw, src/pipeline/pipeline_registry.h) none when it lies before the
+    judged start, else the measured window when it holds every judged frame, else the start-up total (captured_fallback_draws).  The
+    judged start is the first judged frame (first_judged_frame) or the warm-up, whichever comes first: a frame before a captured one can
+    reach it through history, and no command is judged on fewer frames than by the measured window it was judged on before.  Without a
+    command (a canned result) the start-up total, as before."""
+    if not command:
+        return fallback_draws(log_text)
+    warmup = _command_count(command, "--warmup") or 0
+    first = first_judged_frame(command, report)
+    return captured_fallback_draws(log_text, report, first >= warmup, first_frame=min(first, warmup))
+
+
+def captured_fallback_draws(log_text, report, measured_capture, first_frame=None):
     """Fallback draws that can reach the captured image (battery attempt 4, 2026-12-04).  The PIPELINES summary line counts from
     start-up: a key that omits --pipeline-sync draws its first frame with the generic forward pipeline while the specialised variants
     are published (F3, image-identical by design), so that total condemned every late / async-compile capture although the frames
-    after its warm-up drew none.  When the capture frame lies in the measured window (`measured_capture`) the report's
-    `pipelines.measured.fallbackDraws` is the count; otherwise, or when the report lacks it, the start-up total as before."""
+    it judges drew none.  `first_frame` (closure attempt 7, WP EXCL): the first judged frame; when the report carries
+    `pipelines.lastFallbackFrame` and its `fallbackDraws` equals the log total, the count is 0 when no draw used a fallback or the last
+    one lies before `first_frame`, else that total (a fallback draw in a judged frame).  Otherwise, when the judged frames lie in the
+    measured window (`measured_capture`), the report's `pipelines.measured.fallbackDraws`; otherwise, or when the report lacks it, the
+    start-up total as before."""
+    pipelines = (report or {}).get("pipelines") or {}
+    if first_frame is not None and "lastFallbackFrame" in pipelines:
+        total, last = pipelines.get("fallbackDraws"), pipelines.get("lastFallbackFrame")
+        if type(total) is int and total >= 0 and total == fallback_draws(log_text):
+            if total == 0 or (type(last) is int and 0 <= last < first_frame):
+                return 0
+            return total
     if measured_capture:
-        measured = (((report or {}).get("pipelines") or {}).get("measured") or {}).get("fallbackDraws")
+        measured = (pipelines.get("measured") or {}).get("fallbackDraws")
         if type(measured) is int and measured >= 0:
             return measured
     return fallback_draws(log_text)
@@ -563,10 +681,12 @@ def command_frames(command):
     return FRAMES
 
 
-def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES, measured_capture=False):
+def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES, measured_capture=False,
+                     command=()):
     """Process-level evidence of one capture: exit, fallback draws, forced overflow, bench-scene presence, effective family.
     `frames`: the `--frames` of the command (the forced-overflow check compares `meshlets.overflow_frames` to it);
-    `measured_capture`: the capture frame is not before the warm-up (capture_frame_measured), see captured_fallback_draws."""
+    `command` (closure attempt 7, WP EXCL): the capture command, whose judged frames decide the fallback draws (process_fallback_draws);
+    without it `measured_capture` (the capture frame is not before the warm-up), see captured_fallback_draws."""
     folder = pathlib.Path(folder)
     log = folder / "engine.log"
     text = log.read_text(errors="replace") if log.is_file() else ""
@@ -582,7 +702,7 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
         problems += order_shortfall_problems(report, required=required)
         if not status.get("passed"):
             problems.append(f"capture failed: {status.get('failures')}")
-    draws = captured_fallback_draws(text, report, measured_capture)
+    draws = process_fallback_draws(text, report, command) if command else captured_fallback_draws(text, report, measured_capture)
     if draws is None or draws > 0:
         problems.append(f"capture served fallback pipelines (fallback draws {draws}); its image is not the engine's")
     if family == "apple9" and "apple9" not in str(((report or {}).get("hardware") or {}).get("effective_capabilities", "")).lower():
@@ -599,7 +719,8 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
 def suffix_collision(registry, name, suffix):
     """The note of a usage error whose folder is ALSO the plain folder of another registered key (battery attempt 4, 2026-12-04:
     ras-dispersion under --family apple9 and the registered RAS-6 key ras-dispersion@apple9 share {out}/ras-dispersion@apple9, so a
-    --family run into the --out of the plain run cannot capture it); empty when there is no such key."""
+    --family run into the --out of the plain run cannot capture it; closure attempt 7 moved the family folders to `<out>/family-apple9/`,
+    key_dir, so that case is gone); empty when there is no such key."""
     if not suffix:
         return ""
     folder = key_dir("", name, suffix)
@@ -624,28 +745,34 @@ def run_captures(registry, names, args, out, binary, suffix):
         if folder.exists() and any(folder.iterdir()):
             raise RegistryError(f"{folder} is not empty: choose a new --out{suffix_collision(registry, n, suffix)}")
 
-    with gpu_lock.hold(blocking=False):
-        for n in jobs:
-            busy = gpu_lock.running_gpu_processes()
-            if busy:
-                raise GpuBusy(f"refusing to start {n}: other GPU jobs are running: {', '.join(busy)}")
-            spec, folder = registry.keys[n], key_dir(out, n, suffix)
-            folder.mkdir(parents=True, exist_ok=True)
-            if spec["kind"] == "script":
-                run_script(spec, n, folder, binary, args.timeout)
-                continue
-            if spec["kind"] == "ctest":
-                run_ctest(spec, n, folder, binary, args.timeout)
-                continue
-            if spec.get("self_check"):
-                run_self_check(spec, n, folder, binary, args.timeout, env)
-                continue
-            command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
-            status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
-            problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command),
-                                        measured_capture=capture_window_measured(command))
-            if problems:
-                raise CaptureFailed(f"{n}: {'; '.join(problems)}")
+    tokens = forwarded_tokens(family, args.extra)  # closure attempt 7 (WP EXCL): what the backend keys get of --family / --extra
+    forward = ForwardedBinary(binary, tokens) if tokens and any(registry.keys[n]["kind"] == "script" for n in jobs) else None
+    try:
+        with gpu_lock.hold(blocking=bool(getattr(args, "wait_lock", False))):
+            for n in jobs:
+                busy = gpu_lock.running_gpu_processes()
+                if busy:
+                    raise GpuBusy(f"refusing to start {n}: other GPU jobs are running: {', '.join(busy)}")
+                spec, folder = registry.keys[n], key_dir(out, n, suffix)
+                folder.mkdir(parents=True, exist_ok=True)
+                if spec["kind"] == "script":
+                    run_script(spec, n, folder, binary, args.timeout, forward, family)
+                    continue
+                if spec["kind"] == "ctest":
+                    run_ctest(spec, n, folder, binary, args.timeout)
+                    continue
+                if spec.get("self_check"):
+                    run_self_check(spec, n, folder, binary, args.timeout, env, tokens, family)
+                    continue
+                command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
+                status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
+                problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command),
+                                            command=command)
+                if problems:
+                    raise CaptureFailed(f"{n}: {'; '.join(problems)}")
+    finally:
+        if forward is not None:
+            forward.close()
 
 
 def script_rig(name, spec):
@@ -654,13 +781,18 @@ def script_rig(name, spec):
     return match.group(1) if match else spec.get("rig")
 
 
-def run_script(spec, name, folder, binary, timeout):
-    """`zsh <script> <binary> <folder> <rig> [--control NAME]`: the gate run, then one run per control (which must fail)."""
+def run_script(spec, name, folder, binary, timeout, forward=None, family=None):
+    """`zsh <script> <binary> <folder> <rig> [--control NAME]`: the gate run, then one run per control (which must fail).  With
+    --family / --extra the backend is given the ForwardedBinary's wrapper instead of the binary (closure attempt 7, WP EXCL); the
+    renderer processes it started and the forwarded tokens are recorded in script-result.json, and under --family apple9 a run in
+    which no renderer process went through the wrapper, or a report that is not effective apple9, is invalid (family_problems)."""
     rig = script_rig(name, spec)
     if not spec.get("script") or not rig:
         raise RegistryError(f"script key {name!r} has no script or no rig (set `rig` or name it `{name}/rig=NAME`)")
     script = str(REPO / spec["script"])
-    result = {"exit": run_backend(["zsh", script, str(binary), str(folder), rig], folder / "backend.log", timeout), "controls": {}}
+    given = str(forward.path) if forward is not None else str(binary)
+    before = forward.processes() if forward is not None else 0
+    result = {"exit": run_backend(["zsh", script, given, str(folder), rig], folder / "backend.log", timeout), "controls": {}}
     if result["exit"] not in (0, 1):
         raise CaptureFailed(f"{name}: backend exit {result['exit']} is an invalid run")
     if result["exit"] == 0:  # `summary.json` is the summary the script writes in the directory it is given
@@ -671,11 +803,16 @@ def run_script(spec, name, folder, binary, timeout):
     for control in spec["controls"]:
         control_dir = folder / f"control-{control}"
         control_dir.mkdir(parents=True, exist_ok=True)
-        code = run_backend(["zsh", script, str(binary), str(control_dir), rig, "--control", control], control_dir / "backend.log", timeout)
+        code = run_backend(["zsh", script, given, str(control_dir), rig, "--control", control], control_dir / "backend.log", timeout)
         if code not in (0, 1):
             raise CaptureFailed(f"{name}: backend control {control} exit {code} is an invalid run")
         result["controls"][control] = code
+    if forward is not None:
+        result["forward"] = {"tokens": forward.tokens, "renderer_processes": forward.processes() - before}
     (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
+    problems = family_problems(folder, family, result["forward"]["renderer_processes"]) if forward is not None else []
+    if problems:
+        raise CaptureFailed(f"{name}: {'; '.join(problems)}")
 
 
 def self_check_outcome(code, text, line):
@@ -688,9 +825,10 @@ def self_check_outcome(code, text, line):
     return None
 
 
-def run_self_check(spec, name, folder, binary, timeout, env=None):
+def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), family=None):
     """The engine run named by the key (no linear capture): the gate run, then one run per control with its extra arguments (it must
-    FAIL).  `self_check` = {"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}."""
+    FAIL).  `self_check` = {"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}.  The
+    --family / --extra tokens (forwarded_tokens) end every command line (closure attempt 7, WP EXCL)."""
     check = spec["self_check"]
     if not check.get("args") or not check.get("line"):
         raise RegistryError(f"self-check key {name!r} needs self_check args and line")
@@ -700,7 +838,7 @@ def run_self_check(spec, name, folder, binary, timeout, env=None):
         if extra is None:
             raise RegistryError(f"self-check key {name!r} has no control_args for control {control!r}")
         directory.mkdir(parents=True, exist_ok=True)
-        status = capture([str(binary), *check["args"], *extra], directory / "engine.log", timeout, 0, env)
+        status = capture([str(binary), *check["args"], *extra, *tokens], directory / "engine.log", timeout, 0, env)
         text = (directory / "engine.log").read_text(errors="replace")
         outcome = self_check_outcome(status.get("returncode"), text, check["line"])
         if outcome is None:
@@ -711,6 +849,9 @@ def run_self_check(spec, name, folder, binary, timeout, env=None):
         else:
             result["controls"][control] = outcome
     (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
+    problems = family_problems(folder, family, len(runs))
+    if problems:
+        raise CaptureFailed(f"{name}: {'; '.join(problems)}")
 
 
 # ticket 30 (brief 30b): the control runs of a ctest key and the validity of every ctest run
@@ -946,6 +1087,9 @@ def build_parser():
     parser.add_argument("--validate", action="store_true", help="API + shader validation (MTL_* in the child environment, --no-pipeline-archive); "
                                                                 "any Metal message makes the capture invalid")
     parser.add_argument("--timeout", type=float, default=300)
+    parser.add_argument("--wait-lock", action="store_true",
+                        help="wait for the shared GPU lock and for running GPU processes before the first capture instead of exiting 4 "
+                             "(closure attempt 7, WP EXCL: non-blocking attempts never won the lock against blocking gpu_lock.py waiters)")
     return parser
 
 

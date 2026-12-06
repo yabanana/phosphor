@@ -859,6 +859,8 @@ class AllocationsTests(TmpCase):
             "nz": self.report("O/f16-check/a1/key-b/report.json", 20),
             "miss": self.report("O/f16-check/a1/key-c/report.json", 20),
             "f15": self.report("O/rows/12/12.1/r1/foo/report.json", 30),
+            # closure attempt 7 (WP EXCL): a --family apple9 key folder lives in family-apple9/ and keeps its O7 lookup
+            "fam": self.report("O/f16-check/a1/family-apple9/key-a@apple9/report.json", 20),
         }
         self.report("base/f15-check/s1/report.json", 12)
         self.report("base/f15-check/s2/report.json", 12)
@@ -867,7 +869,7 @@ class AllocationsTests(TmpCase):
         found = fb.allocations(list(reports.values()), {"out": out, "check": check, "baseline": base}, {"key-a": 0, "key-b": 5})
         classes = {e["path"]: e["class"] for e in found.data["entries"]}
         expected = {"pass": "PASS", "eq": "TWIN-EQUAL", "hi": "TWIN-HIGHER", "r9": "TWIN-HIGHER", "r11": "TWIN-EQUAL", "clip": "CLIP",
-                    "z": "O7-ZERO", "nz": "O7-NONZERO", "miss": "O7-MISSING", "f15": "NO-TWIN-F15"}
+                    "z": "O7-ZERO", "nz": "O7-NONZERO", "miss": "O7-MISSING", "f15": "NO-TWIN-F15", "fam": "O7-ZERO"}
         self.assertEqual({k: classes[str(reports[k])] for k in expected}, expected)
         self.assertEqual(sorted(found.names()), sorted(str(reports[k]) for k in ("hi", "r9", "nz", "miss")))
         self.assertEqual(found.data["counts"]["TWIN-HIGHER"], 2)

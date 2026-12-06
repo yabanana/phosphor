@@ -1372,5 +1372,22 @@ class VariantRegistry(unittest.TestCase):
         self.assertEqual(lines, ["# particles-image-sparse: active (ticket 33b, gate PAR-4)"])
 
 
+class JudgedFrameFallbacks(unittest.TestCase):
+    """Closure attempt 7 (WP EXCL, task 2): the late async-compile run omits --pipeline-sync, so its first frame draws with the generic
+    pipeline (F3); the fallback draws are judged from the first judged frame (report pipelines.lastFallbackFrame), not from start-up.
+    Failing first: the start-up total condemned every such run; a fallback draw in a judged frame still fails."""
+
+    def problems(self, last, command):
+        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
+        return [p for p in check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, tuple(command))) if "fallback" in p]
+
+    def test_the_first_frame_draws_pass_and_a_draw_in_a_judged_frame_fails(self):
+        command = check.late_command("/bin/phosphor", pathlib.Path("/tmp/x"), "late")
+        self.assertNotIn("--pipeline-sync", command)
+        self.assertEqual(self.problems(0, command), [])
+        self.assertEqual(len(self.problems(119, command)), 1)
+        self.assertEqual(len(check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", {"pipelines": {"fallbackDraws": 8}}, tuple(command)))), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

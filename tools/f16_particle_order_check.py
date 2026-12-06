@@ -190,7 +190,7 @@ def write_summary(outdir, summary):
 
 # --- the verdicts ------------------------------------------------------------------------------------------------------------------
 
-def invalid_reason(rig, forced_overflow, returncode, text, report, parsed):
+def invalid_reason(rig, forced_overflow, returncode, text, report, parsed, command=()):
     """Why the run is NOT a valid run of the rig (None when valid): the rules that make a verdict meaningless, before any gate."""
     checks, summaries, malformed = parsed
     exit_lines = [m.group(1) for m in (EXIT_LINE.match(line) for line in text.splitlines()) if m]
@@ -200,7 +200,7 @@ def invalid_reason(rig, forced_overflow, returncode, text, report, parsed):
         return f"return code {returncode}"
     if not exit_lines or int(exit_lines[-1]) != returncode:
         return f"the last EXIT line ({exit_lines[-1] if exit_lines else 'missing'}) differs from the return code {returncode}"
-    draws = f16_check.fallback_draws(text)
+    draws = f16_check.process_fallback_draws(text, report, command)  # closure attempt 7 (WP EXCL): the captured frames' window
     if draws is None or draws > 0:
         return f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines"
     if report is None:
@@ -426,12 +426,14 @@ def run(binary, outdir, rig):
     base_outdir = None
     if rig in BASE_RIGS:
         base_outdir = outdir / "base"
-        returncode, text, report, parsed = run_renderer(build_command(binary, base_outdir, BASE_RIG), base_outdir)
-        reason = invalid_reason(BASE_RIG, False, returncode, text, report, parsed)
+        base_command = build_command(binary, base_outdir, BASE_RIG)
+        returncode, text, report, parsed = run_renderer(base_command, base_outdir)
+        reason = invalid_reason(BASE_RIG, False, returncode, text, report, parsed, base_command)
         if reason:
             return finish(outdir, rig, EXIT_INVALID, returncode, ([], [], []), [], f"base run (the plain {BASE_RIG} command): {reason}")
-    returncode, text, report, parsed = run_renderer(build_command(binary, outdir, rig), outdir)
-    reason = invalid_reason(rig, rig == "overflow", returncode, text, report, parsed)
+    command = build_command(binary, outdir, rig)
+    returncode, text, report, parsed = run_renderer(command, outdir)
+    reason = invalid_reason(rig, rig == "overflow", returncode, text, report, parsed, command)
     if reason:
         return finish(outdir, rig, EXIT_INVALID, returncode, parsed, [], reason)
     reasons, compared = gate_reasons(rig, outdir, parsed, report, base_outdir)

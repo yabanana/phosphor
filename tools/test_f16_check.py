@@ -14,6 +14,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import subprocess
 import tempfile
 import types
 import unittest
@@ -457,6 +458,18 @@ class Runs(Env):
         self.assertEqual(self.calls, [])
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop"), 0)  # control: the lock is free again
 
+    def test_wait_lock_waits_for_the_lock_instead_of_exiting_4(self):
+        """Closure attempt 7 (WP EXCL): a held lock exits 4 without --wait-lock and is waited for with it."""
+        import threading
+        handle = open(self.tmp / "gpu.lock", "a+")
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop"), 4)
+        timer = threading.Timer(0.3, lambda: (fcntl.flock(handle, fcntl.LOCK_UN), handle.close()))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        self.assertEqual(self.main("--run", "--wait-lock", "--out", str(self.out()), "--only", "oit-backdrop"), 0, self.stderr)
+        self.assertEqual(len(self.calls), 1)
+
     def test_a_running_gpu_process_exits_4(self):
         (self.tmp / "ps.txt").write_text("4242 1 /x/phosphor\n")
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop"), 4)
@@ -481,14 +494,25 @@ class Runs(Env):
         self.assertEqual(run(report("0")), 6)   # not an integer: the log total
 
     def test_a_suffixed_folder_that_is_a_registered_keys_folder_is_named_in_the_usage_error(self):
-        # battery attempt 4 (2026-12-04): ras-dispersion under --family apple9 lands in the folder of the registered ras-dispersion@apple9
+        # battery attempt 4 (2026-12-04): ras-dispersion under --family apple9 landed in the folder of the registered ras-dispersion@apple9;
+        # closure attempt 7 (WP EXCL): the family folders live in <out>/family-apple9/, so that collision is gone and the note stays for others
         registry = types.SimpleNamespace(keys={"ras-dispersion": {}, "ras-dispersion@apple9": {}, "oit-backdrop": {}, "k/rig=a": {}, "k_rig_a@x": {}})
-        note = f16_check.suffix_collision(registry, "ras-dispersion", "@apple9")
-        self.assertIn("suffix collision", note)
-        self.assertIn("registered key ras-dispersion@apple9", note)
-        self.assertEqual(f16_check.suffix_collision(registry, "oit-backdrop", "@apple9"), "")  # control: no registered twin
+        self.assertEqual(f16_check.suffix_collision(registry, "ras-dispersion", "@apple9"), "")
         self.assertEqual(f16_check.suffix_collision(registry, "ras-dispersion", ""), "")       # a plain run has no suffix to collide
         self.assertIn("registered key k_rig_a@x", f16_check.suffix_collision(registry, "k/rig=a", "@x"))  # sanitised names compare
+
+    def test_family_folders_live_in_their_own_directory_and_keep_their_leaf_names(self):
+        """Closure attempt 7 (WP EXCL, task 4): `ras-dispersion` under --family apple9 and the registered RAS-6 key `ras-dispersion@apple9`
+        had the same folder (failing first: the old rule gave both `<out>/ras-dispersion@apple9`)."""
+        out = self.tmp / "o"
+        family = f16_check.key_dir(out, "ras-dispersion", "@apple9")
+        self.assertNotEqual(family, f16_check.key_dir(out, "ras-dispersion@apple9"))
+        self.assertEqual(family, out / "family-apple9" / "ras-dispersion@apple9")
+        self.assertEqual(f16_check.key_dir(out, "a/b=c", "@overflow@apple9@validate"), out / "family-apple9" / "a_b_c@overflow@apple9@validate")
+        self.assertEqual(f16_check.key_dir(out, "k", "@overflow@validate"), out / "k@overflow@validate")  # control: no family, no directory
+        self.assertEqual(f16_check.key_dir(out, "k@apple9"), out / "k@apple9")  # a registered @apple9 key keeps its plain folder
+        # a sibling a key module derives next to its folder (folder.parent / (other + suffix)) is the family folder of the other key
+        self.assertEqual(family.parent / ("oit-backdrop" + family.name[len("ras-dispersion"):]), f16_check.key_dir(out, "oit-backdrop", "@apple9"))
 
     def test_the_f16_self_check_pass_lines_are_no_validation_messages_and_their_failures_are(self):
         # battery attempt 4 (2026-12-04): row 22 stopped at the warning oit-planes-1@overflow-opaque's control flag announces
@@ -535,26 +559,53 @@ class Runs(Env):
         self.assertEqual(f16_check.captured_fallback_draws(log, report, True), 0)
         self.assertEqual(f16_check.captured_fallback_draws(log, report, False), 8)  # control: outside the window the log total
 
-    def test_a_late_key_without_pipeline_sync_is_judged_on_the_measured_window(self):
-        """Closure round (attempt 7), box 31a:150 / 31a:154: `particles-pool-late@async-compile` captures frame 7 inside a warm-up of 128 and omits
-        --pipeline-sync, so the start-up total (8 generic-pipeline draws of the first frame, F3 design) condemned it although every frame of the measured
-        window drew none and the engine waits for the final pipelines before a capture frame (src/app/engine.cpp, waitAllFinal)."""
-        window = f16_check.capture_window_measured
-        late = ["x", "--warmup", "128", "--capture-linear-frame", "7"]
-        self.assertTrue(window(late))
-        self.assertFalse(window(late + ["--pipeline-sync"]))  # control: a synchronised key keeps the start-up total
-        self.assertFalse(window(["x", "--warmup", "128"]))    # no capture frame, nothing to judge
-        self.assertTrue(window(["x", "--warmup", "120", "--capture-linear-frame", "120"]))  # the earlier rule still holds
-        report = {"pipelines": {"fallbackDraws": 8, "measured": {"fallbackDraws": 0}}}
+    def test_a_fallback_draw_in_a_captured_frame_inside_the_warm_up_fails(self):
+        """Closure attempt 7 (WP EXCL, task 2), failing first.  `particles-pool-late@async-compile` captures frame 7 inside a warm-up of 128 and
+        omits --pipeline-sync.  The WP STEPS rule judged it on the measured window (frames >= 128), so a fallback draw IN frame 7 passed: the
+        engine waits for the final pipelines only before a --capture frame and a linear capture of signal >= 6, not before an hdr capture.
+        The report's pipelines.lastFallbackFrame (src/pipeline/pipeline_registry.h) judges the captured frames."""
+        late = ["x", "--warmup", "128", "--capture-linear", "e.pfm", "--capture-linear-frame", "7", "--export-reference", "s",
+                "--export-reference-frame", "7"]
         log = "PIPELINES requests 3 | fallbacks 0 (draws 8)\n"
-        spec = {"scene": "particles-pool-late"}
-        folder = self.tmp / "late-window"
-        folder.mkdir()
-        (folder / "engine.log").write_text(log)
-        (folder / "report.json").write_text(json.dumps(report))
-        status = {"passed": True}
-        self.assertEqual(f16_check.capture_problems("k", spec, folder, status, measured_capture=window(late)), [])
-        self.assertEqual(len(f16_check.capture_problems("k", spec, folder, status, measured_capture=window(late + ["--pipeline-sync"]))), 1)
+        injected = {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 7, "measured": {"fallbackDraws": 0}}}
+        self.assertEqual(f16_check.captured_fallback_draws(log, injected, True), 0)  # the WP STEPS rule accepted the injected draw
+        self.assertEqual(f16_check.process_fallback_draws(log, injected, late), 8)  # now it fails
+        first_frame_only = {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 0, "measured": {"fallbackDraws": 0}}}
+        self.assertEqual(f16_check.process_fallback_draws(log, first_frame_only, late), 0)  # the F3 first-frame draws precede the capture
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 6}}, late), 0)
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "measured": {"fallbackDraws": 0}}}, late), 8)  # no frame: start-up total
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 9, "lastFallbackFrame": 0}}, late), 8)  # disagrees with the log
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": None}}, late), 8)
+        self.assertEqual(f16_check.process_fallback_draws("PIPELINES requests 3 | fallbacks 0 (draws 0)\n",
+                                                          {"pipelines": {"fallbackDraws": 0, "lastFallbackFrame": None}}, late), 0)
+        export_first = late[:6] + ["--export-reference", "s", "--export-reference-frame", "5"]  # the earliest captured frame counts
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 6}}, export_first), 8)
+        spec, status = {"scene": "particles-pool-late"}, {"passed": True}
+        for report, problems in ((first_frame_only, 0), (injected, 1)):
+            folder = self.tmp / f"late-{problems}"
+            folder.mkdir()
+            (folder / "engine.log").write_text(log)
+            (folder / "report.json").write_text(json.dumps(report))
+            self.assertEqual(len(f16_check.capture_problems("k", spec, folder, status, command=late)), problems)
+
+    def test_the_judged_start_is_the_first_judged_frame_or_the_warm_up(self):
+        first = f16_check.first_judged_frame
+        self.assertEqual(first(["x", "--capture-linear", "e", "--capture-linear-frame", "10", "--capture-linear-accumulate", "4"]), 7)
+        self.assertEqual(first(["x", "--capture-linear", "e"]), 0)  # the engine's default capture frame
+        self.assertEqual(first(["x", "--capture-linear-sequence", "d", "--capture-linear-frame", "9"]), 0)
+        self.assertEqual(first(["x", "--warmup", "128"]), 0)  # nothing named: every frame
+        particles = ["x", "--warmup", "128", "--debug-particles", "1", "--debug-particles-dump", "d"]
+        self.assertEqual(first(particles, {"particles": {"first_step_frame": 60}}), 60)  # the checks and dumps start at the first step
+        self.assertEqual(first(particles, {"particles": {}}), 0)
+        log = "PIPELINES requests 3 | fallbacks 0 (draws 8)\n"
+        step = lambda last: {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
+        self.assertEqual(f16_check.process_fallback_draws(log, step(59), particles), 0)
+        self.assertEqual(f16_check.process_fallback_draws(log, step(60), particles), 8)  # a fallback draw in the first checked step
+        # history: a key judged on its measured window before is never judged on fewer frames (warm-up 0, capture frame 7)
+        plain = ["x", "--warmup", "0", "--capture-linear", "e", "--capture-linear-frame", "7"]
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 3}}, plain), 8)
+        self.assertTrue(f16_check.capture_window_measured(["x", "--warmup", "120", "--capture-linear-frame", "120"]))
+        self.assertFalse(f16_check.capture_window_measured(["x", "--warmup", "120", "--capture-linear-frame", "119"]))
 
     def test_a_capture_without_a_pipeline_summary_exits_6(self):
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(log="nothing\n")), 6)
@@ -748,6 +799,76 @@ class Scripts(Env):
         self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
                                    backend=self.backend(0, 1)), 0)
         self.assertEqual(self.recorded, [])
+
+
+class Forwarding(Env):
+    """Closure attempt 7 (WP EXCL, task 1): run_script dropped --family / --extra, so a --family apple9 run of a script key was the native
+    run in an `@apple9` folder (row 19 never covered the script keys).  Failing first: the backend received the plain binary."""
+
+    def setUp(self):
+        super().setUp()
+        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
+        self.binary.write_text('#!/bin/sh\nprintf \'%s\\n\' "$@" > "$F16_FORWARD_ARGS"\n')
+        self.binary.chmod(0o755)
+        (self.tmp / "particle_resim_cli").write_text("cli")
+        self.recorded = []
+
+    def backend(self, start_renderer=True, effective="apple9"):
+        def fake(command, log, timeout):
+            self.recorded.append(list(command))
+            folder = pathlib.Path(command[3])
+            folder.mkdir(parents=True, exist_ok=True)
+            if start_renderer:
+                args = folder / "args.txt"
+                subprocess.run([command[2], "--frames", "8"], env=dict(os.environ, F16_FORWARD_ARGS=str(args)), check=True)
+                self.forwarded = args.read_text().splitlines()
+                self.sibling = (pathlib.Path(command[2]).parent / "particle_resim_cli").read_text()
+            (folder / "report.json").write_text(json.dumps({"hardware": {"effective_capabilities": effective}}))
+            (folder / "summary.json").write_text("{}")
+            return 1 if "--control" in command else 0
+        return fake
+
+    def run_key(self, *args, **kwargs):
+        out = self.out()
+        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args,
+                         backend=self.backend(**kwargs))
+        return code, out
+
+    def test_the_tokens(self):
+        self.assertEqual(f16_check.forwarded_tokens(), [])
+        self.assertEqual(f16_check.forwarded_tokens("apple9", ["--no-pipeline-archive"]), ["--no-pipeline-archive", "--force-family", "apple9"])
+
+    def test_a_family_run_gives_the_backend_a_wrapper_that_appends_the_tokens(self):
+        code, out = self.run_key("--family", "apple9", "--extra=--no-pipeline-archive")
+        self.assertEqual(code, 0, self.stderr)
+        self.assertNotEqual(self.recorded[0][2], str(self.binary.resolve()))
+        self.assertEqual(self.forwarded, ["--frames", "8", "--no-pipeline-archive", "--force-family", "apple9"])
+        self.assertEqual(self.sibling, "cli")  # the binary's siblings are reachable next to the wrapper
+        result = json.loads((out / "family-apple9" / "dec-overflow_rig_decal-attached@apple9" / "script-result.json").read_text())
+        self.assertEqual(result["forward"], {"tokens": ["--no-pipeline-archive", "--force-family", "apple9"], "renderer_processes": 2})
+        self.assertFalse(pathlib.Path(self.recorded[0][2]).exists())  # the wrapper directory is removed
+
+    def test_a_family_run_without_a_renderer_process_or_with_a_native_report_is_invalid(self):
+        self.assertEqual(self.run_key("--family", "apple9", start_renderer=False)[0], 6)
+        self.assertEqual(self.run_key("--family", "apple9", effective="apple10")[0], 6)
+
+    def test_control_a_plain_run_gives_the_backend_the_binary(self):
+        self.assertEqual(self.run_key(effective="apple10")[0], 0, self.stderr)
+        self.assertEqual(self.recorded[0][2], str(self.binary.resolve()))
+        self.assertEqual(self.forwarded, ["--frames", "8"])
+
+    def test_a_self_check_key_gets_the_tokens(self):
+        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\nACTIVATES = ['sc']\n")
+        def fake(command, log_path, timeout, expected=0, env=None):
+            self.calls.append(list(command))
+            code = 1 if "--debug-x-corrupt" in command else 0
+            pathlib.Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path(log_path).write_text(f"PARTICLES checks 4 | {'FAIL' if code else 'PASS'}\nEXIT {code}\n")
+            return {"passed": code == expected, "returncode": code, "failures": []}
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--family", "apple9",
+                                   "--extra=--no-pipeline-archive", capture=fake), 0, self.stderr)
+        self.assertEqual(self.calls[0][-3:], ["--no-pipeline-archive", "--force-family", "apple9"])
+        self.assertEqual(self.calls[1][-5:], ["--debug-x-corrupt", "seed", "--no-pipeline-archive", "--force-family", "apple9"])
 
 
 def kind_module(kind, passes, extra=""):

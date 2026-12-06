@@ -2653,7 +2653,8 @@ def allocations(reports, base, o7, o7_paths=None):
                 twin_alloc = _read_allocations(twin)
                 klass = "TWIN-HIGHER" if alloc > twin_alloc else ("TWIN-EQUAL" if alloc == twin_alloc else "TWIN-LOWER")
             elif check is not None and check in path.parents:
-                folder = path.relative_to(check).parts[0]
+                parts = path.relative_to(check).parts  # a --family apple9 folder is <check>/family-apple9/<key folder> (f16_check.key_dir)
+                folder = parts[1] if parts[0] == f16_check.FAMILY_FOLDER and len(parts) > 2 else parts[0]
                 relative = str(path.relative_to(check))
                 if folder.startswith("clip-"):
                     klass = "CLIP"

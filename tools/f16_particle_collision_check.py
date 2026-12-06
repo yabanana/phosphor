@@ -183,7 +183,7 @@ def write_summary(outdir, summary):
     (pathlib.Path(outdir) / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 
-def invalid_reason(rig_name, timeout, returncode, text, report, parsed):
+def invalid_reason(rig_name, timeout, returncode, text, report, parsed, command=()):
     """Why one renderer run is not valid evidence (None = valid): the rules of every rig."""
     checks, summaries, malformed = parsed
     exit_lines = [m.group(1) for m in (EXIT_LINE.match(line) for line in text.splitlines()) if m]
@@ -193,7 +193,7 @@ def invalid_reason(rig_name, timeout, returncode, text, report, parsed):
         return f"return code {returncode}"
     if not exit_lines or int(exit_lines[-1]) != returncode:
         return f"the last EXIT line ({exit_lines[-1] if exit_lines else 'missing'}) differs from the return code {returncode}"
-    draws = f16_check.fallback_draws(text)
+    draws = f16_check.process_fallback_draws(text, report, command)  # closure attempt 7 (WP EXCL): the captured frames' window
     if draws is None or draws > 0:
         return f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines"
     if report is None:
@@ -233,7 +233,7 @@ def execute(binary, folder, rig_name, control, timeout, label="", facts=None):
     text = (folder / "engine.log").read_text(errors="replace")
     report = read_report_file(folder)
     parsed = parse_particles(text)
-    reason = invalid_reason(rig_name, timeout, returncode, text, report, parsed)
+    reason = invalid_reason(rig_name, timeout, returncode, text, report, parsed, command)
     if reason:
         raise Invalid((label + ": " if label else "") + reason)
     return {"returncode": returncode, "text": text, "report": report, "parsed": parsed}
