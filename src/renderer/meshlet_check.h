@@ -99,8 +99,8 @@ struct MeshletCheckResult {
 /// readback that checkMeshletFrame compares with the CPU reference):
 ///   "MESHLET transparent list | instances N | materials fnv1a XXXXXXXX | s0:m0,s1:m1,..."
 /// with the instances of the list's entries [0, range count) in list order, consecutive entries of one slot once (N of them):
-/// the FNV-1a hash (32 bits over the little-endian u32 material indices, the identity of a rig's primitive whatever slot its
-/// creation order gave it) and the first `limit` "slot:material" pairs ("..." after them).  "" when the frame ran no
+/// the FNV-1a hash (32 bits over the little-endian u32 material indices in list order: order-dependent, and independent of the slot
+/// its creation order gave each instance) and the first `limit` "slot:material" pairs ("..." after them).  "" when the frame ran no
 /// transparent list or overflowed (no list was written).
 [[nodiscard]] std::string formatTransparentListDump(const MeshletCheckInput& in, u32 limit = 64);
 

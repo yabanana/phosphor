@@ -198,6 +198,12 @@ TEST_CASE("F16 closure OIT5: the transparent list dump names each instance's slo
     CHECK(formatTransparentListDump(in) == "MESHLET transparent list | instances 2 | materials fnv1a 68659531 | 5:3,2:7");
     range.count = 4; // slot 5 again after slot 2: a new run
     CHECK(formatTransparentListDump(in, 1) == "MESHLET transparent list | instances 3 | materials fnv1a 330e3652 | 5:3,...");
+    // Review R6: the hash is order-dependent -- the same two instances in the other order (materials 7, 3) hash differently.
+    const std::vector<GPUMeshletCandidate> reversed = {{2, 4}, {5, 10}};
+    in.transparentCandidates = reversed;
+    range.count = 2;
+    CHECK(formatTransparentListDump(in) == "MESHLET transparent list | instances 2 | materials fnv1a 339114f1 | 2:7,5:3");
+    in.transparentCandidates = list;
     range.count = 0;
     CHECK(formatTransparentListDump(in) == "MESHLET transparent list | instances 0 | materials fnv1a 811c9dc5 | ");
     range.count = 3;
@@ -249,11 +255,17 @@ TEST_CASE("F16 closure OIT5: MeshRenderer allocates, binds and executes the tran
         "constu32orderCommands=std::max(slotCap_,1u);",
         "if(f.orderIcb)m.release(f.orderIcb,MemoryCategory::Scene);",
         "f.orderIcb=m.newIndirectCommandBuffer(orderIcbDesc,orderCommands,MTL::ResourceStorageModePrivate,MemoryCategory::Scene,);",
+        // Review R3: a failed allocation throws with the command count (never a null ICB dereferenced).
+        "if(!f.orderIcb){orderIcbDesc->release();throwstd::runtime_error(+std::to_string(orderCommands)+);}",
+        // Review R2: a new container per allocation, the old one released after the frames in flight (never rewritten in place).
+        "if(f.orderIcbContainer)m.release(f.orderIcbContainer,MemoryCategory::Scene);"
+        "f.orderIcbContainer=sharedBuffer(sizeof(MTL::ResourceID),);",
         "constMTL::ResourceIDorderIcbId=f.orderIcb->gpuResourceID();",
         "std::memcpy(f.orderIcbContainer->contents(),&orderIcbId,sizeof(orderIcbId));",
         "orderIcbDesc->release();",
         "tOrderIcbCap_=orderCommands;"};
     CHECK(inOrderOnce(ensure, ensureNeedles));
+    CHECK(countOf(ensure, "if(!f.orderIcbContainer)") == 0u); // canary of R2: the container reused and rewritten in place
     const std::string release = bodyAfter(code, "voidMeshRenderer::releaseTransparentFrames(){");
     CHECK(inOrderOnce(release, {"if(f.orderIcb)m.release(f.orderIcb,MemoryCategory::Scene);f.orderIcb=nullptr;",
                                 "if(f.orderIcbContainer)m.release(f.orderIcbContainer,MemoryCategory::Scene);f.orderIcbContainer=nullptr;",

@@ -22,6 +22,7 @@
 #include <cassert>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace phosphor {
@@ -144,7 +145,15 @@ void MeshRenderer::ensureTransparentFrames() {
         if (f.orderIcb) m.release(f.orderIcb, MemoryCategory::Scene);
         f.orderIcb = m.newIndirectCommandBuffer(orderIcbDesc, orderCommands, MTL::ResourceStorageModePrivate, MemoryCategory::Scene,
                                                 "Meshlet transparent order ICB");
-        if (!f.orderIcbContainer) f.orderIcbContainer = sharedBuffer(sizeof(MTL::ResourceID), "Meshlet transparent order ICB container");
+        if (!f.orderIcb) {
+            orderIcbDesc->release();
+            throw std::runtime_error("Meshlet transparent order ICB of " + std::to_string(orderCommands) +
+                                     " commands: allocation failed (F16 closure)");
+        }
+        // A new container per allocation: a frame still in flight reads the old one (its ICB's resource ID) until the deferred
+        // release, so it is never rewritten in place.
+        if (f.orderIcbContainer) m.release(f.orderIcbContainer, MemoryCategory::Scene);
+        f.orderIcbContainer = sharedBuffer(sizeof(MTL::ResourceID), "Meshlet transparent order ICB container");
         const MTL::ResourceID orderIcbId = f.orderIcb->gpuResourceID();
         std::memcpy(f.orderIcbContainer->contents(), &orderIcbId, sizeof(orderIcbId));
         if (!f.range) {

@@ -392,7 +392,8 @@ std::string formatTransparentListDump(const MeshletCheckInput& in, u32 limit) {
     const u64 entries = std::min<u64>(in.transparentRange->count, in.transparentCandidates.size());
     std::string tokens;
     u32 runs = 0;
-    u32 hash = 2166136261u; // FNV-1a (32 bits) over the material indices: the order-invariant identity of a rig's primitive
+    u32 hash = 2166136261u; // FNV-1a (32 bits) over the material indices in list order (order-dependent: two lists of the same
+                            // materials in another order hash differently; independent of the slots creation order gave the instances)
     for (u64 i = 0; i < entries; ++i) {
         const u32 slot = in.transparentCandidates[i].slot;
         if (i != 0 && in.transparentCandidates[i - 1].slot == slot) continue;
