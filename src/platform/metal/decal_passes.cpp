@@ -54,6 +54,7 @@ void DecalPasses::release() {
     for (MTL::Buffer*& b : readback_) context_.memory().release(b, MemoryCategory::Other);
     rects_ = counters_ = masks_ = readback_ = {};
     active_ = false;
+    buffersAllocated_ = false;
     for (MTL4::ArgumentTable*& t : rowTables_) { // F16 ticket 41
         if (t) t->release();
         t = nullptr;
@@ -83,22 +84,34 @@ void DecalPasses::allocateMasks(u32 words) {
     state_.setCapacity(words);
 }
 
-// First row: through GpuMemory only, then the two pipeline requests (after PipelineCache::startupDone: waitAllReady never waits for
-// them).  A counted structure change: version() moves.
-void DecalPasses::activate(u32 allocationWidth, u32 allocationHeight) {
-    if (active_) return;
-    for (MTL4::ArgumentTable*& t : tables_) t = lighting::table(context_, DK_BUFFER_BIND_COUNT, 1);
-    rectsPipeline_ = pipelines_.request(lighting::kernel("decal_rects"));
-    maskPipeline_ = pipelines_.request(lighting::kernel("decal_tile_mask"));
-    readiness_ = {rectsPipeline_, maskPipeline_};
+// The per-slot buffers of the module, through GpuMemory only: the tile rectangles, the counters and the masks (and the `--debug-decals`
+// readback).  Called once, by a reservation at scene load or by the activation.
+void DecalPasses::allocateBuffers(u32 allocationWidth, u32 allocationHeight) {
+    if (buffersAllocated_) return;
     for (u32 slot = 0; slot < METAL_FRAMES_IN_FLIGHT; ++slot) {
         rects_[slot] = newBuffer(static_cast<u64>(DECAL_MAX) * sizeof(DecalTileRect), MTL::ResourceStorageModePrivate, "Decal tile rects");
         counters_[slot] = newBuffer(static_cast<u64>(DECAL_COUNTER_WORDS) * 4u, MTL::ResourceStorageModeShared, "Decal counters");
         std::memset(counters_[slot]->contents(), 0, counters_[slot]->length());
     }
     allocateMasks(decalMaskWords(allocationWidth, allocationHeight));
+    buffersAllocated_ = true;
+}
+
+// F16 closure (rule O7): at scene load, for a scene whose decals appear later.  Allocation events are not counted: this is the load.
+void DecalPasses::reserve(u32 allocationWidth, u32 allocationHeight) { allocateBuffers(allocationWidth, allocationHeight); }
+
+// First row: the argument tables and the two pipeline requests (after PipelineCache::startupDone: waitAllReady never waits for them), and
+// the buffers unless a reservation already made them.  A counted structure change: version() moves.
+void DecalPasses::activate(u32 allocationWidth, u32 allocationHeight) {
+    if (active_) return;
+    for (MTL4::ArgumentTable*& t : tables_) t = lighting::table(context_, DK_BUFFER_BIND_COUNT, 1);
+    rectsPipeline_ = pipelines_.request(lighting::kernel("decal_rects"));
+    maskPipeline_ = pipelines_.request(lighting::kernel("decal_tile_mask"));
+    readiness_ = {rectsPipeline_, maskPipeline_};
+    const bool allocated = !buffersAllocated_;
+    allocateBuffers(allocationWidth, allocationHeight);
     active_ = true;
-    ++allocationEvents_;
+    if (allocated) ++allocationEvents_;
 }
 
 // F16 ticket 41: the first attached row: the "Decal rows" kernel request (it joins the readiness list) and the per-slot resolved rows.  A counted

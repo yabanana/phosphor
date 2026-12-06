@@ -87,6 +87,9 @@ void Engine::loadF16Decals() {
     u32 width = 0, height = 0;
     allocationExtent(renderBackingWidth_, renderBackingHeight_, context_->width(), context_->height(), options_.referenceScale, width, height);
     decals_->loadScene(*ecs_, *store_, width, height);
+    // F16 closure (rule O7): a bench that creates its decals after setup (decal-clip, decal-appear, decal-mask-appear, decal-toggle) takes the module's
+    // per-slot buffers here, not at the update that creates the first row (frame 60 of a clip: 9 GPU allocations inside the measured frames).
+    if (activeBench_ && activeBench_->createsDecalsLate()) decals_->reserve(width, height);
     // F16 ticket 38b1: prewarm the DECALS site handles (requested, never waited for); prepareF16Decals asks isFinal every frame.
     if (decals_->hasRows() && visibility_)
         (void)requestDecalSites(decalSitePlan(decalSiteFacts(true, *store_, options_, directLighting_ != nullptr)), *visibility_, directLighting_.get(),

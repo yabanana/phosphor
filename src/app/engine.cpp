@@ -1351,6 +1351,18 @@ void Engine::switchTestBench(TestBenchType type) {
     if(referenceSnapshot_)referenceSnapshot_->loadScene(*gpuScene_,*store_,*textures_);
     loadF16Particles(); // F16 ticket 31a
     loadF16Decals(); // F16 ticket 37
+    if (linearCapture_) {
+        // F16 closure (rule O7): the capture's readback buffers (one per frame slot) take the extent of the first frame here, before the main
+        // loop, instead of one slot at a time at frames 0-2 (a sequence) or at the frames before the capture window (a single capture).  The
+        // scale is the one frame() starts with (render scale on the post path, the reference scale, dynamic scale 1.0 at frame 0, resolution
+        // script entry 0); any other extent still grows at LinearCapture::prepareFrame.
+        float scale = post_ ? options_.renderScale : 1.0f;
+        if (post_ && options_.dynamicResolution) scale = dynamicScale_;
+        if (post_ && options_.resolutionScript) scale = 1.0f;
+        if (options_.referenceScale > 1) scale = float(options_.referenceScale);
+        linearCapture_->reserve(std::max(32u, static_cast<u32>(std::ceil(float(context_->width()) * scale))),
+                                std::max(32u, static_cast<u32>(std::ceil(float(context_->height()) * scale))));
+    }
     if (options_.debugRtDeform && gpuScene_->getMeshCount()) {
         const u32 first = gpuScene_->meshInfos()[0].vertexOffset;
         const u32 end = gpuScene_->getMeshCount() > 1 ? gpuScene_->meshInfos()[1].vertexOffset

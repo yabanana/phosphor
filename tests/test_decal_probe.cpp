@@ -1536,3 +1536,17 @@ TEST_CASE("F16 42: decal_hook.h returns the key through the keyed call (C11 c)")
     CHECK_FALSE(hookKeyProblems(replaced(good, "return 0u;", "return;")).empty());
     CHECK_FALSE(hookKeyProblems(replaced(good, "s, keyed, g,", "s, g,")).empty());
 }
+
+// F16 closure (rule O7): the benches that create their decals after setup take the decal module's buffers at scene load (the engine reads
+// TestBench::createsDecalsLate in loadF16Decals); every other rig, and every other bench, keeps the activation at its first row.
+TEST_CASE("F16 closure O7: createsDecalsLate is true exactly for the rigs whose decals appear or toggle after setup") {
+    const std::vector<std::string_view> late = {"decal-clip", "decal-appear", "decal-mask-appear", "decal-toggle"};
+    for (const std::string_view name : late) CHECK_MESSAGE(DecalValidation(std::string(name)).createsDecalsLate(), name);
+    int others = 0;
+    for (const std::string_view name : DecalValidation::scenarios()) {
+        if (std::find(late.begin(), late.end(), name) != late.end()) continue;
+        ++others;
+        CHECK_MESSAGE(!DecalValidation(std::string(name)).createsDecalsLate(), name);
+    }
+    CHECK(others > 50);
+}

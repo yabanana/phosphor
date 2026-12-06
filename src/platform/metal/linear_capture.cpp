@@ -78,6 +78,32 @@ LinearCapture::~LinearCapture() {
         context_.memory().release(slot.readback, MemoryCategory::Other);
     }
 }
+void LinearCapture::growSlot(Slot& slot, u64 pixels) {
+    if (pixels > std::numeric_limits<size_t>::max() / (4 * sizeof(float)) || pixels > std::numeric_limits<u32>::max())
+        throw std::overflow_error("Linear capture buffer size overflow");
+    if (pixels <= slot.capacityPixels) return;
+    // Only this drained slot grows. Other slots may still own immutable
+    // pending frame tags/readbacks; retain their buffers until consumed.
+    auto* buffer = context_.memory().newBuffer(pixels * 4 * sizeof(float), MTL::ResourceStorageModeShared,
+                                               MemoryCategory::Other, "Linear HDR RGBA32Float readback");
+    if (!buffer) throw std::runtime_error("Linear capture readback allocation failed");
+    context_.memory().release(slot.readback, MemoryCategory::Other);
+    slot.readback = buffer;
+    slot.capacityPixels = pixels;
+}
+void LinearCapture::reserve(u32 width, u32 height) {
+    if (config_.path.empty() && config_.sequence.empty()) return;
+    if (!width || !height) return;
+    if (config_.levelSource) {
+        // A level the chain lacks is refused at the capture frame (ticket 03's run-time refusal), never here.
+        if (config_.level >= opaquePyramidLevels(width, height)) return;
+        const OpaquePyramidExtent levelExtent = opaquePyramidCaptureExtent(config_.level, width, height);
+        width = levelExtent.width;
+        height = levelExtent.height;
+    }
+    for (auto& slot : slots_)
+        if (!slot.pending) growSlot(slot, u64(width) * height);
+}
 void LinearCapture::prepareFrame(u32 index, u64 frameIndex, u32 width, u32 height,const std::string& metadata) {
     auto& slot = slots_.at(index);
     if (slot.pending) throw std::logic_error("Consume completed linear capture before reusing its frame slot");
@@ -101,19 +127,7 @@ void LinearCapture::prepareFrame(u32 index, u64 frameIndex, u32 width, u32 heigh
     currentSlot_ = index;
     currentWidth_ = width;
     currentHeight_ = height;
-    const auto grow = [&](u64 pixels) {
-        if (pixels > std::numeric_limits<size_t>::max() / (4 * sizeof(float)) || pixels > std::numeric_limits<u32>::max())
-            throw std::overflow_error("Linear capture buffer size overflow");
-        if (pixels <= slot.capacityPixels) return;
-        // Only this drained slot grows. Other slots may still own immutable
-        // pending frame tags/readbacks; retain their buffers until consumed.
-        auto* buffer = context_.memory().newBuffer(pixels * 4 * sizeof(float), MTL::ResourceStorageModeShared,
-                                                   MemoryCategory::Other, "Linear HDR RGBA32Float readback");
-        if (!buffer) throw std::runtime_error("Linear capture readback allocation failed");
-        context_.memory().release(slot.readback, MemoryCategory::Other);
-        slot.readback = buffer;
-        slot.capacityPixels = pixels;
-    };
+    const auto grow = [&](u64 pixels) { growSlot(slot, pixels); };
     if (!active_) {
         // Battery attempt 4 (F16.46, rule O7): a single capture inside the measured frames allocated its readback there (every late rig
         // and O7 command capturing at frame 127 / 119 reported one GPU allocation).  The slots the capture window will use (frame f

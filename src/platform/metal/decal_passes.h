@@ -68,6 +68,11 @@ public:
     /// Scene load (GPU idle): the presence restarts, the table is rebuilt, the module activates when it has a row.  The allocation size
     /// is the largest render area the frames can take.
     void loadScene(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight);
+    /// F16 closure (rule O7): a scene that creates its decals after setup (an appearance or a toggle script) takes the per-slot buffers of the
+    /// module at scene load, before the first frame, instead of at the update that creates the first row.  Only buffers: no pipeline is
+    /// requested, no argument table is created and the module stays inactive (absent from the graph) until the first row, so the readiness
+    /// and deferral rules are the ones of an unreserved scene.  Scene load, GPU idle; a second call (or an activation) finds them.
+    void reserve(u32 allocationWidth, u32 allocationHeight);
     /// Every frame after the store sync: the table; activates at the first row (a counted structure change).
     void sync(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight);
     /// Every frame after context.beginFrame(): presence, the capacity check, the rows and the frame block of the slot.
@@ -127,6 +132,7 @@ private:
     };
 
     void activate(u32 allocationWidth, u32 allocationHeight);
+    void allocateBuffers(u32 allocationWidth, u32 allocationHeight); // rects, counters, masks (and the debug readback): the buffers a reservation or the activation creates
     void allocateMasks(u32 words);
     void release();
     [[nodiscard]] MTL::Buffer* newBuffer(u64 bytes, MTL::ResourceOptions options, const char* label);
@@ -147,6 +153,7 @@ private:
     DecalStaleRows stale_; // F16 ticket 42
     DecalPassState state_;
     bool           active_ = false;
+    bool           buffersAllocated_ = false; // F16 closure: rects_, counters_ and masks_ exist (a reservation at scene load, or the activation)
     bool           sitesReady_ = false, unsupportedWarned_ = false; // F16 ticket 38b1
 
     std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> tables_{};
