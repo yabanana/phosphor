@@ -38,11 +38,28 @@ exit "$code"
 
 RETURNS = "Switching to test bench: Transparency validation\n"
 SWITCH_LOG = RETURNS + "Switching to test bench: Other\n" + RETURNS
+TOGGLE = [40, 119, 199, 279, 359, 439]  # the first return is held one frame, the others are not (ticket 22)
+REGION = [0, 30, 60, 90, 120, 150]
+CAP = list(range(0, 600, 8))  # 75 frames: the report lists the first 64 and counts all of them
 
 
-def report(resets, allocations=0):
-    return {"gpu_allocations": allocations, "transparency": {"present": True, "lag_resets": resets}}
+def report(resets, allocations=0, count=None, held=None, deferred_frames=0):
+    """A report whose count is the list's length unless told (the cap rig lists 64 of 75)."""
+    if count is None:
+        count = len(resets) if isinstance(resets, (list, dict, str)) else 0
+    transparency = {"present": True, "lag_resets": resets, "lag_reset_count": count,
+                    "deferred_frames_total": deferred_frames}
+    if held is not None:
+        transparency["deferred_draws"] = held
+    return {"gpu_allocations": allocations, "transparency": transparency}
 
+
+def toggle_report(resets=TOGGLE, **extra):
+    return report(resets, held=extra.pop("held", 1), **extra)
+
+
+def cap_report(resets=CAP):
+    return report(resets[:64], count=len(resets))
 
 class Base(unittest.TestCase):
     def setUp(self):
@@ -70,18 +87,28 @@ class Base(unittest.TestCase):
     def summary(self):
         return json.loads((self.out / "summary.json").read_text())
 
-
 class Expectation(unittest.TestCase):
     def test_the_switch_frames_are_the_returns_to_the_first_bench(self):
         self.assertEqual(tool.expected_switch_frames(), [0, 160])
         self.assertEqual(tool.expected_switch_frames(frames=400), [0, 160, 320])
         self.assertEqual(tool.expected_switch_frames(frames=100, every=20, benches=2), [0, 40, 80])
 
+    def test_the_cap_rig_predicts_more_resets_than_the_list_holds(self):
+        frames = tool.expected_switch_frames(tool.CAP_FRAMES, tool.CAP_EVERY)
+        self.assertEqual(frames, CAP)
+        self.assertGreater(len(frames), tool.LIST_MAX)
 
     def test_the_region_frames_are_the_scale_changes(self):
-        self.assertEqual(tool.expected_region_frames(), [0, 30, 60, 90, 120, 150])
+        self.assertEqual(tool.expected_region_frames(), REGION)
         self.assertEqual(tool.expected_region_frames(frames=100, every=25), [0, 25, 50, 75])
 
+    def test_the_toggle_frames_are_the_returns_and_the_first_one_is_held(self):
+        # flips at the updates 40, 80, 120, ... = frames 39, 79, 119, ...: the odd flips list the pane again, the first one a frame late
+        self.assertEqual(tool.expected_toggle_frames(), TOGGLE)
+        self.assertEqual([b - a for a, b in zip(TOGGLE, TOGGLE[1:])], [79, 80, 80, 80, 80])
+        self.assertEqual(tool.expected_toggle_frames(held=0), [39, 119, 199, 279, 359, 439])
+        self.assertEqual(tool.expected_toggle_frames(frames=300), [40, 119, 199, 279])
+        self.assertEqual(tool.expected_toggle_frames(frames=40), [], "the flip at update 40 lists the pane at frame 40, past a 40-frame run")
 
 class Command(unittest.TestCase):
     def test_the_switch_command(self):
@@ -92,6 +119,7 @@ class Command(unittest.TestCase):
         self.assertEqual(c[c.index("--warmup") + 1], "0")
         self.assertEqual(c[c.index("--debug-transparency-corrupt") + 1], "lag")
         self.assertEqual(c[c.index("--temporal-views") + 1], "1")  # the lag switch needs one view (the launcher refuses otherwise)
+        self.assertIn("--pipeline-sync", c)
         self.assertEqual(c[-2:], ["--report", "OUT/report.json"])
 
     def test_the_toggle_command(self):
@@ -109,13 +137,18 @@ class Command(unittest.TestCase):
         self.assertEqual(c[c.index("--frames") + 1], "180")
         self.assertNotIn("--switch-every", c)
 
+    def test_the_cap_command_switches_every_frame(self):
+        c = tool.command("BIN", "OUT", "cap")
+        self.assertEqual(c[c.index("--switch-every") + 1], "1")
+        self.assertEqual(c[c.index("--frames") + 1], "600")
+        self.assertIn("--pipeline-sync", c)
+
     def test_the_control_only_changes_the_corrupt_kind(self):
         for rig in tool.RIGS:
             clean = tool.command("BIN", "OUT", rig)
             control = tool.command("BIN", "OUT", rig, "no-reset")
             self.assertEqual([t for t in clean if t != "lag"], [t for t in control if t != "lag-no-reset"])
             self.assertEqual(control[control.index("--debug-transparency-corrupt") + 1], "lag-no-reset")
-
 
 class Judging(unittest.TestCase):
     def test_the_switch_passes_with_exactly_the_switch_frames(self):
@@ -125,7 +158,7 @@ class Judging(unittest.TestCase):
         for resets in ([0], [0, 159], [0, 160, 161], [160], [], [0, 160, 160]):
             with self.subTest(resets=resets):
                 problems = tool.judge("switch", report(resets), SWITCH_LOG)
-                self.assertEqual(len(problems), 1)
+                self.assertTrue(problems)
                 self.assertIn("lag_resets", problems[0])
 
     def test_the_switch_needs_the_return_to_the_oit_bench(self):
@@ -133,38 +166,68 @@ class Judging(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("did not come back", problems[0])
 
+    def test_the_count_must_equal_the_expectation_too(self):
+        problems = tool.judge("switch", report([0, 160], count=3), SWITCH_LOG)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("lag_reset_count is 3", problems[0])
+
+    def test_the_cap_rig_passes_with_the_first_64_listed_and_all_counted(self):
+        self.assertEqual(tool.judge("cap", cap_report()), [])
+
+    def test_the_cap_rig_fails_when_the_list_is_not_capped_or_the_count_stops_at_the_list(self):
+        self.assertTrue(tool.judge("cap", report(CAP)))  # all 75 listed: the list is unbounded
+        self.assertTrue(tool.judge("cap", report(CAP[:64])))  # the count stops at 64: the rest was not counted
+        self.assertTrue(tool.judge("cap", report(CAP[:63], count=75)))  # one frame short in the list
+        self.assertTrue(tool.judge("cap", report(CAP[1:65], count=75)))  # the wrong 64
+        self.assertTrue(tool.judge("cap", report([0], count=1)))  # the lag-no-reset shape
+
     def test_the_region_passes_with_every_scale_change(self):
-        self.assertEqual(tool.judge("region", report([0, 30, 60, 90, 120, 150])), [])
+        self.assertEqual(tool.judge("region", report(REGION)), [])
 
     def test_the_region_fails_on_a_missing_or_extra_reset(self):
         for resets in ([0], [0, 30, 60, 90, 120], [0, 30, 60, 90, 120, 150, 151], [30, 60, 90, 120, 150], []):
             with self.subTest(resets=resets):
                 problems = tool.judge("region", report(resets))
-                self.assertEqual(len(problems), 1)
+                self.assertTrue(problems)
                 self.assertIn("render-scale change", problems[0])
 
-    def test_the_toggle_passes(self):
-        self.assertEqual(tool.judge("toggle", report([60, 120, 200, 280, 360])), [])
-        self.assertEqual(tool.judge("toggle", report([60, 120, 200, 280])), [])
+    def test_the_toggle_passes_with_exactly_the_returns(self):
+        self.assertEqual(tool.judge("toggle", toggle_report()), [])
+
+    def test_the_toggle_is_an_exact_equality_not_a_floor(self):
+        # a reset-every-frame rule, an extra or a missing or a shifted reset all fail (the review: the old judge was a floor)
+        for resets in (list(range(40, 500)), TOGGLE + [440], TOGGLE[:-1], TOGGLE[1:], [39] + TOGGLE[1:], [40, 120, 200, 280, 360, 440],
+                       sorted(TOGGLE + [60]), [], [40]):
+            with self.subTest(resets=resets[:8]):
+                problems = tool.judge("toggle", toggle_report(resets))
+                self.assertTrue(problems)
+                self.assertIn("lag_resets", problems[0])
 
     def test_the_toggle_fails_on_allocations(self):
-        problems = tool.judge("toggle", report([60, 120, 200, 280, 360], allocations=2))
+        problems = tool.judge("toggle", toggle_report(allocations=2))
         self.assertEqual(len(problems), 1)
         self.assertIn("gpu_allocations", problems[0])
-        self.assertTrue(tool.judge("toggle", {"transparency": {"lag_resets": [60, 120, 200, 280]}}))  # an absent counter is not zero
+        absent = toggle_report()
+        del absent["gpu_allocations"]
+        self.assertTrue(tool.judge("toggle", absent))  # an absent counter is not zero
+
+    def test_the_toggle_needs_the_one_held_frame_that_explains_the_first_interval(self):
+        for held in (0, 2, None):
+            with self.subTest(held=held):
+                rep = toggle_report()
+                if held is None:
+                    del rep["transparency"]["deferred_draws"]
+                else:
+                    rep["transparency"]["deferred_draws"] = held
+                problems = tool.judge("toggle", rep)
+                self.assertEqual(len(problems), 1)
+                self.assertIn("deferred_draws", problems[0])
 
     def test_the_toggle_control_shape_fails(self):
         # the lag-no-reset control: the first allocation only, no reset after the presence gaps
-        problems = tool.judge("toggle", report([60]))
-        self.assertEqual(len(problems), 1)
-        self.assertIn("reset(s) after the warm-up", problems[0])
-
-    def test_the_toggle_first_allocation_must_be_in_the_warmup(self):
-        self.assertTrue(tool.judge("toggle", report([110, 200, 280, 360])))
-        self.assertTrue(tool.judge("toggle", report([])))
-
-    def test_the_toggle_resets_are_strictly_increasing(self):
-        self.assertTrue(tool.judge("toggle", report([60, 120, 120, 200, 280])))
+        problems = tool.judge("toggle", toggle_report([40]))
+        self.assertTrue(problems)
+        self.assertIn("lag_resets", problems[0])
 
     def test_a_malformed_counter_fails(self):
         for resets in (None, "x", [1.5], [True], {"a": 1}):
@@ -173,12 +236,17 @@ class Judging(unittest.TestCase):
         for rep in ({}, {"transparency": None}, [], {"transparency": {}}):
             with self.subTest(rep=rep):
                 self.assertTrue(tool.judge("toggle", rep))
-
+        for count in (None, "2", -1, True, 1.0):
+            with self.subTest(count=count):
+                rep = report([0, 160])
+                rep["transparency"]["lag_reset_count"] = count
+                self.assertEqual(len(tool.judge("switch", rep, SWITCH_LOG)), 1)
 
 class Runs(Base):
     def test_a_switch_run_meets_the_gate(self):
         self.assertEqual(self.run_case(rep=report([0, 160])), 0, self.stdout)
         self.assertEqual(self.summary()["lag_resets"], [0, 160])
+        self.assertEqual(self.summary()["lag_reset_count"], 2)
         argv = (self.tmp / "argv.txt").read_text().splitlines()
         self.assertEqual(argv[argv.index("--debug-transparency-corrupt") + 1], "lag")
         env = dict(line.split("=", 1) for line in (self.tmp / "env.txt").read_text().splitlines())
@@ -192,14 +260,19 @@ class Runs(Base):
         self.assertIn("gate failed", self.stdout)
 
     def test_a_region_run_meets_the_gate_and_its_control_fails(self):
-        self.assertEqual(self.run_case(rig="region", rep=report([0, 30, 60, 90, 120, 150]), log="frame\n"), 0, self.stdout)
+        self.assertEqual(self.run_case(rig="region", rep=report(REGION), log="frame\n"), 0, self.stdout)
         self.assertEqual(self.run_case(rig="region", rep=report([0]), log="frame\n", control="no-reset"), 1, self.stdout)
 
     def test_a_toggle_run_meets_the_gate(self):
-        self.assertEqual(self.run_case(rig="toggle", rep=report([60, 120, 200, 280, 360]), log="frame\n"), 0, self.stdout)
+        self.assertEqual(self.run_case(rig="toggle", rep=toggle_report(), log="frame\n"), 0, self.stdout)
 
     def test_a_toggle_control_fails_the_gate(self):
-        self.assertEqual(self.run_case(rig="toggle", rep=report([60]), log="frame\n", control="no-reset"), 1, self.stdout)
+        self.assertEqual(self.run_case(rig="toggle", rep=toggle_report([40]), log="frame\n", control="no-reset"), 1, self.stdout)
+
+    def test_a_cap_run_meets_the_gate_and_its_control_fails(self):
+        self.assertEqual(self.run_case(rig="cap", rep=cap_report(), log="frame\n"), 0, self.stdout)
+        self.assertEqual(self.summary()["lag_reset_count"], 75)
+        self.assertEqual(self.run_case(rig="cap", rep=report([0], count=1), log="frame\n", control="no-reset"), 1, self.stdout)
 
     def test_a_validation_message_is_an_invalid_run(self):
         for bad in ("[ERROR] something\n", "Metal Validation Error: x\n", "failed assertion `x'\n", "Shader Validation Error\n"):
@@ -215,7 +288,6 @@ class Runs(Base):
         self.assertEqual(self.run_case(rep=None), 3)
         self.assertIn("report.json is missing", self.summary()["reason"])
         self.assertEqual(self.run_case(rep="{not json"), 3)
-
 
 class Usage(Base):
     def test_bad_arguments_exit_two(self):

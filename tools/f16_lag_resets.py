@@ -6,20 +6,29 @@
 `--debug-transparency-corrupt lag` makes the Transparency composite read the previous frame's accumulation.  That target is only valid for a frame whose
 history it is, so the engine resets it (TransparencyPasses::updateLag): the composite reads the identity composite in the first frame after a presence
 gap, a scene epoch change (a bench switch, a shader generation, a history cut) or a change of the render region, and the target is reallocated only when
-its backing size really changes.  The report lists the frames of the resets: `transparency.lag_resets` (the engine's frame indices, warm-up included).
-Three rigs, one renderer process each, API and shader validation (the run ends clean or it is an invalid run):
+its backing size really changes.  The report lists the frames of the resets: `transparency.lag_resets` (the engine's frame indices, warm-up included;
+the module keeps the first LIST_MAX = 64 of them) and `transparency.lag_reset_count` (all of them).  Every judgement below is an EXACT equality of the
+list with the frames the rig's schedule predicts, and of the count with their number.  Four rigs, one renderer process each, API and shader validation
+(the run ends clean or it is an invalid run):
 
   switch  `oit-quads` with `--switch-every 20` over 200 frames, warm-up 0: the eight benches come round, the transparency pass is present on the first
-          bench only, so the module's frames at a switch are 0 (the first allocation) and 160 (back on the first bench after a presence gap).  The
-          reset frames must EQUAL the switch frames at which the module's bench is current, and the run must come back to the oit bench (the log).
-  toggle  `activation-toggle` with `--material-toggle-every 40` over 400 frames, warm-up 100: the pane's blend flag flips every 40 updates, so the
-          transparency pass has a presence gap every other 40 frames at an unchanged size.  The first use (frame < warm-up) allocates the target; every
-          later return must reset by the identity and allocate NOTHING: the report's `gpu_allocations` over the measured frames is 0 (rule O7), and at
-          least TOGGLE_MIN_RESETS resets are listed after the warm-up.
+          bench only, so the module's frames at a switch are 0 (the first allocation) and 160 (back on the first bench after a presence gap AND a scene
+          epoch change).  The run must come back to the oit bench (the log).
+  toggle  `activation-toggle` with `--material-toggle-every 40` over 400 frames, warm-up 100: the pane's blend flag flips at the engine updates 40, 80,
+          120, ... (TransparencyValidation::update: `++updates_ % toggleEvery_`; update u runs in frame u - 1), the pane starts opaque, so the odd
+          flips bring the pane back to the transparent list and the even ones take it away: the transparency pass has a presence gap every other 40
+          frames at an unchanged size.  The returns are the frames u - 1 = 119, 199, 279, 359, 439 and the FIRST activation, which lists the pane at
+          frame 40, not 39: SceneStore holds a BLEND edit until Engine::f16BlendGateOpen says every pipeline of the new gate bits is final (ticket 22),
+          the first activation of this run requests them, so exactly one frame is held (the report's `deferred_draws` counts held frames: HELD_FRAMES = 1)
+          and the pane is applied one frame later; the later returns find every pipeline final and are not held.  Hence the first interval is 79 frames
+          (119 - 40) and the others 80: [40, 119, 199, 279, 359, 439].  Nothing is allocated by a reset: the report's `gpu_allocations` over the measured
+          frames is 0 (rule O7; the first allocation is at frame 40, inside the warm-up).
   region  `oit-quads` at 1280x720 with `--post --resolution-script 30` over 180 frames, warm-up 0: the render scale cycles 1.0, 0.75, 0.5, 0.875 every 30
           frames at a FIXED output size, so the lag target's backing size (max of the output and the render size) never changes while the region its
           content covers does: the reset frames are the frame 0 allocation and every region change, [0, 30, 60, 90, 120, 150] (review of the reset:
           a size-only rule missed this).
+  cap     the switch rig with `--switch-every 1` over 600 frames: the first bench returns every 8 frames, 75 resets; the report lists the first 64 and
+          counts all 75 (the list cannot grow without bound).
 
 The control `no-reset` runs the same rig with `--debug-transparency-corrupt lag-no-reset` (the lag switch with its reset rule disabled, the target still
 created when missing): the same predicate must fail (no reset after the first allocation), which exits 1.
@@ -38,19 +47,21 @@ import run_checked  # noqa: E402
 
 EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 TIMEOUT_SECONDS = 300
-USAGE = "usage: f16_lag_resets.py BINARY OUTDIR switch|toggle|region [--control no-reset]"
+USAGE = "usage: f16_lag_resets.py BINARY OUTDIR switch|toggle|region|cap [--control no-reset]"
 VALIDATE_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
                 "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"}  # tools/f16_check.py VALIDATE_ENV
+LIST_MAX = 64  # TransparencyPasses::LagResetListMax: the report lists the first 64 reset frames and counts the rest (tests/test_blend_clip.cpp L6)
 SWITCH_FRAMES, SWITCH_EVERY, SWITCH_BENCHES = 200, 20, 8  # 8 benches, a switch every 20 frames: the first bench returns at frame 160
+CAP_FRAMES, CAP_EVERY = 600, 1  # a switch every frame: the first bench returns every 8 frames, 75 resets (more than LIST_MAX)
 TOGGLE_FRAMES, TOGGLE_WARMUP, TOGGLE_EVERY = 400, 100, 40
-TOGGLE_MIN_RESETS = 3  # the returns at 120, 200, 280, 360 (the first presence is inside the warm-up); three is the floor of the judgement
+TOGGLE_HELD_FRAMES = 1  # the first activation's held BLEND edit (ticket 22: SceneStore holds it until the gate bits' pipelines are final)
 REGION_FRAMES, REGION_EVERY = 180, 30  # --resolution-script cycles four render scales (src/app/engine.cpp), one every REGION_EVERY frames
 RETURN_LINE = "Switching to test bench: Transparency validation"
-RIGS = ("switch", "toggle", "region")
-
+RIGS = ("switch", "toggle", "region", "cap")
 COMMON = ["--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off",
           "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--fixed-timestep", "--no-ui",
-          "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--offscreen", "--no-pipeline-archive", "--transparency", "on", "--temporal-views", "1"]
+          "--no-vsync", "--no-gpu-timing", "--offscreen", "--no-pipeline-archive", "--transparency", "on", "--temporal-views", "1"]
+SYNC = ["--pipeline-sync"]  # the schedule does not depend on compile timing
 
 
 class InvalidRun(Exception):
@@ -68,18 +79,54 @@ def expected_region_frames(frames=REGION_FRAMES, every=REGION_EVERY):
     return [f for f in range(frames) if f % every == 0]
 
 
+def expected_toggle_frames(frames=TOGGLE_FRAMES + TOGGLE_WARMUP, every=TOGGLE_EVERY, held=TOGGLE_HELD_FRAMES):
+    """The frames at which the toggled pane is listed again.  The flag flips at the engine updates every, 2 every, ... (update u runs in frame u - 1);
+    the pane starts opaque, so the odd flips (every, 3 every, ...) bring it back: frame u - 1, and `held` frames later for the very first one (the
+    gate's one held frame).  `frames` is the number of engine frames of the run (warm-up included)."""
+    out = []
+    flip = 1
+    while flip * every <= frames:
+        if flip % 2 == 1:
+            frame = flip * every - 1 + (held if flip == 1 else 0)
+            if frame < frames:
+                out.append(frame)
+        flip += 1
+    return out
+
+
 def command(binary, outdir, rig, control=None):
     corrupt = "lag-no-reset" if control == "no-reset" else "lag"
     if rig == "switch":
-        specific = ["--material-scenario", "oit-quads", "--resolution", "1280x720", "--frames", str(SWITCH_FRAMES), "--warmup", "0", "--switch-every",
-                    str(SWITCH_EVERY)]
+        specific = SYNC + ["--material-scenario", "oit-quads", "--resolution", "1280x720", "--frames", str(SWITCH_FRAMES), "--warmup", "0",
+                           "--switch-every", str(SWITCH_EVERY)]
+    elif rig == "cap":
+        specific = SYNC + ["--material-scenario", "oit-quads", "--resolution", "1280x720", "--frames", str(CAP_FRAMES), "--warmup", "0",
+                           "--switch-every", str(CAP_EVERY)]
     elif rig == "region":
-        specific = ["--material-scenario", "oit-quads", "--resolution", "1280x720", "--post", "--resolution-script", str(REGION_EVERY), "--frames",
-                    str(REGION_FRAMES), "--warmup", "0"]
+        specific = SYNC + ["--material-scenario", "oit-quads", "--resolution", "1280x720", "--post", "--resolution-script", str(REGION_EVERY),
+                           "--frames", str(REGION_FRAMES), "--warmup", "0"]
     else:
-        specific = ["--material-scenario", "activation-toggle", "--material-toggle-every", str(TOGGLE_EVERY), "--resolution", "960x540", "--frames",
-                    str(TOGGLE_FRAMES), "--warmup", str(TOGGLE_WARMUP)]
+        specific = SYNC + ["--material-scenario", "activation-toggle", "--material-toggle-every", str(TOGGLE_EVERY), "--resolution", "960x540",
+                           "--frames", str(TOGGLE_FRAMES), "--warmup", str(TOGGLE_WARMUP)]
     return [str(binary), *COMMON, *specific, "--debug-transparency-corrupt", corrupt, "--report", str(pathlib.Path(outdir) / "report.json")]
+
+
+def _is_frame_list(value):
+    return isinstance(value, list) and all(isinstance(f, int) and not isinstance(f, bool) for f in value)
+
+
+def _is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def reset_problems(resets, count, expected, label):
+    """Exact equality of the listed frames with the first LIST_MAX expected ones and of the count with all of them."""
+    problems = []
+    if resets != expected[:LIST_MAX]:
+        problems.append(f"transparency.lag_resets is {resets}, expected {label} {expected[:LIST_MAX]}")
+    if count != len(expected):
+        problems.append(f"transparency.lag_reset_count is {count!r}, expected {len(expected)} ({label})")
+    return problems
 
 
 def judge(rig, report, log_text=""):
@@ -87,32 +134,32 @@ def judge(rig, report, log_text=""):
     transparency = report.get("transparency") if isinstance(report, dict) else None
     if not isinstance(transparency, dict):
         return ["the report has no transparency object"]
-    resets = transparency.get("lag_resets")
-    if not isinstance(resets, list) or not all(isinstance(f, int) and not isinstance(f, bool) for f in resets):
+    resets, count = transparency.get("lag_resets"), transparency.get("lag_reset_count")
+    if not _is_frame_list(resets):
         return [f"transparency.lag_resets is {resets!r}, expected a list of frame indices"]
+    if not _is_count(count):
+        return [f"transparency.lag_reset_count is {count!r}, expected a count"]
     problems = []
     if rig == "switch":
-        expected = expected_switch_frames()
-        if resets != expected:
-            problems.append(f"transparency.lag_resets is {resets}, expected the switch frames {expected} of the module's bench")
+        problems += reset_problems(resets, count, expected_switch_frames(), "the switch frames of the module's bench")
         returns = log_text.count(RETURN_LINE)
         if returns < 2:
             problems.append(f"the run did not come back to the oit bench ({returns} '{RETURN_LINE}' lines, expected at least 2)")
+    elif rig == "cap":
+        expected = expected_switch_frames(CAP_FRAMES, CAP_EVERY)
+        problems += reset_problems(resets, count, expected, "the first %d switch frames of the module's bench" % LIST_MAX)
+        if len(expected) <= LIST_MAX:
+            problems.append(f"the rig predicts {len(expected)} resets, not more than the list cap {LIST_MAX}: it does not exercise the cap")
     elif rig == "region":
-        expected = expected_region_frames()
-        if resets != expected:
-            problems.append(f"transparency.lag_resets is {resets}, expected the first allocation and every render-scale change {expected}")
+        problems += reset_problems(resets, count, expected_region_frames(), "the first allocation and every render-scale change")
     else:
         allocations = report.get("gpu_allocations")
         if allocations != 0:
             problems.append(f"gpu_allocations is {allocations!r} over the measured frames, expected 0 (a reset after a presence gap must not allocate)")
-        if not resets or resets[0] >= TOGGLE_WARMUP:
-            problems.append(f"the first lag allocation is at frame {resets[0] if resets else None}, expected inside the warm-up (< {TOGGLE_WARMUP})")
-        measured = [f for f in resets if f >= TOGGLE_WARMUP]
-        if len(measured) < TOGGLE_MIN_RESETS:
-            problems.append(f"{len(measured)} reset(s) after the warm-up, expected at least {TOGGLE_MIN_RESETS} (the presence returns of the toggle)")
-        if resets != sorted(set(resets)):
-            problems.append(f"transparency.lag_resets {resets} is not strictly increasing")
+        problems += reset_problems(resets, count, expected_toggle_frames(), "the toggle's returns (the first one held %d frame)" % TOGGLE_HELD_FRAMES)
+        if transparency.get("deferred_draws") != TOGGLE_HELD_FRAMES:
+            problems.append(f"transparency.deferred_draws is {transparency.get('deferred_draws')!r}, expected {TOGGLE_HELD_FRAMES} "
+                            "(the first activation's held frame explains the first interval of 79 frames)")
     return problems
 
 
@@ -125,13 +172,13 @@ def run(binary, outdir, rig, control):
     if not status["passed"]:
         raise InvalidRun("the renderer run failed: " + "; ".join(status["failures"]))
     try:
-        report = json.loads((out / "report.json").read_text())
-    except (OSError, ValueError) as error:
-        raise InvalidRun(f"report.json is missing or unreadable: {error}") from None
-    try:
         log_text = log.read_text(errors="replace")
     except OSError:
         log_text = ""
+    try:
+        report = json.loads((out / "report.json").read_text())
+    except (OSError, ValueError) as error:
+        raise InvalidRun(f"report.json is missing or unreadable: {error}") from None
     return judge(rig, report, log_text), report
 
 
@@ -146,7 +193,7 @@ def main(argv=None):
         control = arguments[at + 1]
         del arguments[at:at + 2]
     if len(arguments) != 3 or control not in (None, "no-reset") or arguments[2] not in RIGS:
-        print(f"{USAGE}\nerror: expected BINARY OUTDIR switch|toggle|region [--control no-reset]", file=sys.stderr)
+        print(f"{USAGE}\nerror: expected BINARY OUTDIR {'|'.join(RIGS)} [--control no-reset]", file=sys.stderr)
         return EXIT_USAGE
     binary, outdir, rig = arguments
     if not pathlib.Path(binary).is_file():
@@ -156,7 +203,9 @@ def main(argv=None):
     try:
         problems, report = run(binary, outdir, rig, control)
         transparency = report.get("transparency") if isinstance(report, dict) else None
-        summary["lag_resets"] = transparency.get("lag_resets") if isinstance(transparency, dict) else None
+        transparency = transparency if isinstance(transparency, dict) else {}
+        for key in ("lag_resets", "lag_reset_count", "deferred_draws", "deferred_frames_total"):
+            summary[key] = transparency.get(key)
         summary["gpu_allocations"] = report.get("gpu_allocations") if isinstance(report, dict) else None
         verdict, reason = (EXIT_FAILED, "; ".join(problems)) if problems else (EXIT_MET, "")
     except InvalidRun as error:
