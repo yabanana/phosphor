@@ -29,6 +29,21 @@ one-sided; `--two-sided` judges the absolute value).  The absolute limit (`--abs
 to the frame GPU p95 of the D2 default scene only (no --pass, no --budget-ms, no --scene-args) unless `--abs-ms` is given.
 memory.categories.<name>.bytes_max is printed per arm and as a delta in MiB when the reports carry it (schema 13).
 
+Tiny-rig judging (F16 closure round, 24.22.a8; every option optional and stored with the window, so `summarize` repeats it):
+`--sum-passes` judges the `--pass` values as ONE row, the sum of their per-run statistics (decision 13's "the pass is present": the
+exclusive GPU time of the units, an arm that must not list them contributes 0); `--with-frame` judges the frame GPU time too, in
+the same window; `--memory-budget-mib X` judges the median over replicas of the summed `memory.categories.*.bytes_max` delta against X MiB;
+`--aa ARM` (repeatable) names an A/A arm (a second copy of the A arm): it is never judged against the budget, and |ARM - A| >= limit / 3
+on a judged row (ticket 45's noise rule) makes the window VOID (exit 7: the clock state or the machine moved between the runs);
+`--controls-apart` keeps a detected `--control` arm out of the verdict (exit 0 means "every real arm met AND every control was
+detected"; a control inside still gives exit 3): a control shifts the frame GPU time by construction, so with `--with-frame` it is judged
+on the frame row only and printed (no verdict) on the pass rows.
+
+Directive R27: a timing window never presents to the display.  Every run command must carry `--offscreen` (scene or arm argument),
+otherwise `plan` and `run` refuse with exit 2 (`--allow-windowed` lifts it for a deliberate windowed experiment).  A windowed run is paced
+by the display (120 fps while it is on screen, 700-850 fps when it is not: the same rig moved its frame rate by 7x inside one window),
+which moves the GPU clock state, and every present is work for WindowServer: 24.22.a8 was VOID three times on WindowServer 50-57 %.
+
 Directive R18: timing arms never carry debug checks.  An arm or scene argument naming a self-check or a corruption is refused with exit 2:
 --debug-particles, --debug-particles-dump, --debug-decals, --debug-meshlets, --debug-gpu-scene, --debug-lighting, --debug-rt,
 --debug-lobe-guide, every --debug-*-corrupt, and --debug-opaque-depth N with N <= frames + warmup.  Presence-forcing flags that run
@@ -66,9 +81,12 @@ EXIT_NO_WINDOW = 75
 
 DEFAULT_BAND_MS = 0.10
 DEFAULT_ABS_MS = 16.67
+NOISE_DIVISOR = 3  # ticket 45's A/A rule (tools/f16_costs.py): |A/A - A| must stay below the limit / 3
+MIB = 1048576
 MIN_REPLICAS = 5
 SENTINEL_SKY = "Physical sky and aerial perspective"
 SENTINEL_REFLECTION = "F13 reflection sample 0"
+SENTINEL_KNOWN_COST = "Known cost"  # --debug-gpu-cost: the clock sentinel of a tiny rig (same cost in every arm of a window)
 SPONZA_TOKEN = "<SPONZA>"
 
 D2_SCENE_ARGS = (
@@ -170,6 +188,17 @@ def refused_argument(tokens, frames, warmup):
     return None
 
 
+def check_offscreen(scene_tokens, arms, allow_windowed=False):
+    """Directive R27: every run command of a timing window carries --offscreen (no present, no display pacing, no compositor load)."""
+    if allow_windowed:
+        return
+    for arm in arms:
+        tokens = scene_tokens + arm["args"]
+        if not any(split_flag(token)[0] == "--offscreen" for token in tokens):
+            raise Usage(f"arm {arm['name']} presents to a window (no --offscreen): the display paces it and WindowServer composites every "
+                        "present, so the window is void or biased (directive R27; --allow-windowed lifts it)")
+
+
 def read_scene_tokens(scene_args_file):
     if scene_args_file is None:
         return list(D2_SCENE_ARGS)
@@ -268,6 +297,13 @@ def statistic_value(report, statistic, pass_name, arm_forbids):
     raise Invalid(f"pass {pass_name!r} is absent from a report and not declared absent with --forbid-pass")
 
 
+def row_value(report, statistic, names, arm_forbids):
+    """The value a judged row takes in one report: the frame GPU time (names None) or the sum of the named passes' statistic."""
+    if names is None:
+        return statistic_value(report, statistic, None, arm_forbids)
+    return sum(statistic_value(report, statistic, name, arm_forbids) for name in names)
+
+
 def fmt(value, spec=".3f"):
     return "n/a" if value is None else format(value, spec)
 
@@ -277,8 +313,10 @@ def run_line(label, report):
     sky = names.get(SENTINEL_SKY, {}).get("p95")
     refl = names.get(SENTINEL_REFLECTION, {})
     gpu, frame = report.get("gpu_ms", {}), report.get("frame_ms", {})
+    known = names.get(SENTINEL_KNOWN_COST, {}).get("p50")
     return (f"{label} gpu p50 {fmt(gpu.get('p50'), '.2f')} p95 {fmt(gpu.get('p95'), '.2f')} frame p95 {fmt(frame.get('p95'), '.2f')} "
-            f"alloc {report.get('gpu_allocations')} | sky p95 {fmt(sky)} | refl0 p50 {fmt(refl.get('p50'))} p95 {fmt(refl.get('p95'))}")
+            f"alloc {report.get('gpu_allocations')} | sky p95 {fmt(sky)} | refl0 p50 {fmt(refl.get('p50'))} p95 {fmt(refl.get('p95'))}"
+            + ("" if known is None else f" | known p50 {fmt(known)}"))
 
 
 def memory_bytes(report):
@@ -319,8 +357,12 @@ def quiet_verdict(path, default_path):
     if record.get("ran") is False:
         return EXIT_NO_WINDOW, ["quiet: the gate found no quiet window; nothing was measured"]
     if record.get("disturbed"):
-        return EXIT_VOID, [f"VOID: the window was disturbed (busy_seen: {', '.join(record.get('busy_seen', [])) or 'load only'}; "
-                           f"load max {record.get('load_max')}); the result is never interpreted"]
+        lines = [f"VOID: the window was disturbed (busy_seen: {', '.join(record.get('busy_seen', [])) or 'load only'}; "
+                 f"load max {record.get('load_max')}); the result is never interpreted"]
+        who = quiet_gate.attribution(record)
+        if who:
+            lines.append(f"  attribution: {who}")
+        return EXIT_VOID, lines
     return None, [f"quiet: window not disturbed (load max {record.get('load_max')}, waited {record.get('waited_s')} s)"]
 
 
@@ -369,6 +411,11 @@ def summarize_dir(out, opts, quiet_path=None):
     controls = set(pick("control", []))
     estimator = pick("estimator", None)
     abs_ms = pick("abs_ms", None)
+    sum_passes = bool(pick("sum_passes", False))
+    with_frame = bool(pick("with_frame", False))
+    memory_budget = pick("memory_budget_mib", None)
+    aa_arms = set(pick("aa", []))
+    controls_apart = bool(pick("controls_apart", False))
     forbid_specs = list(pick("forbid_pass", []))
     forbid = {name: set() for name in order}
     for spec in forbid_specs:
@@ -381,6 +428,13 @@ def summarize_dir(out, opts, quiet_path=None):
         if arm not in found or arm == order[0]:
             print(f"refused: --control {arm!r} must name an arm other than the first")
             return EXIT_USAGE
+    for arm in aa_arms:
+        if arm not in found or arm == order[0] or arm in controls:
+            print(f"refused: --aa {arm!r} must name an arm other than the first that is not a control")
+            return EXIT_USAGE
+    if (sum_passes or with_frame) and not passes:
+        print("refused: --sum-passes / --with-frame need at least one --pass")
+        return EXIT_USAGE
     scene_args = bool(meta.get("scene_args", False))
     replica_sets = [set(found[n]) for n in order]
     replicas = sorted(replica_sets[0])
@@ -410,14 +464,21 @@ def summarize_dir(out, opts, quiet_path=None):
             print("  " + run_line(f"r{replica}-{name}", reports[(replica, name)]))
 
     a = order[0]
-    rows = passes or [None]
+    if passes and sum_passes:
+        rows = [("pass sum " + " + ".join(repr(p) for p in passes), tuple(passes))]
+    elif passes:
+        rows = [(f"pass {p!r}", (p,)) for p in passes]
+    else:
+        rows = [("frame GPU time", None)]
+    if with_frame:
+        rows.insert(0, ("frame GPU time", None))
+    has_frame_row = any(names is None for _, names in rows)
     limit = budget if budget is not None else band
     limit_kind = "budget" if budget is not None else "band"
-    exceeded, control_inside = False, False
+    exceeded, control_inside, noisy = False, False, False
     try:
-        for row in rows:
-            label = f"pass {row!r}" if row else "frame GPU time"
-            values = {(r, n): statistic_value(reports[(r, n)], statistic, row, forbid[n]) for r in replicas for n in order}
+        for label, names in rows:
+            values = {(r, n): row_value(reports[(r, n)], statistic, names, forbid[n]) for r in replicas for n in order}
             print(f"{label} ({statistic}): " + ", ".join(
                 f"{n} median {statistics.median(values[(r, n)] for r in replicas):.3f} "
                 f"(min {min(values[(r, n)] for r in replicas):.3f} max {max(values[(r, n)] for r in replicas):.3f})" for n in order))
@@ -429,10 +490,19 @@ def summarize_dir(out, opts, quiet_path=None):
                 print(f"  delta {b} - {a}, per replica: " + " ".join(f"{d:+.3f}" for d in deltas))
                 print(f"  median delta ({b} - {a}): {median:+.3f} ms; spread (max-min): {max(deltas) - min(deltas):.3f} ms; "
                       f"{limit_kind} {limit:.3f} ms{' (two-sided)' if two_sided else ''}")
-                if b in controls:
+                if b in aa_arms:
+                    noise_limit = limit / NOISE_DIVISOR
+                    within = abs(median) < noise_limit
+                    print(f"  A/A {b} - {a}: {median:+.3f} ms against the noise limit {noise_limit:.3f} ms (limit / {NOISE_DIVISOR}): "
+                          f"{'within' if within else 'NOISY'}")
+                    noisy |= not within
+                elif b in controls:
+                    if controls_apart and has_frame_row and names is not None:
+                        print(f"  control {b}: {median:+.3f} ms on this row (printed, not judged: a control shifts the frame GPU time)")
+                        continue
                     print(f"  verdict {b} (control): {'inside the ' + limit_kind + ' (the control did not shift the statistic)' if inside else 'outside the ' + limit_kind + ' (detected, as it must be)'}")
                     control_inside |= inside
-                    exceeded |= not inside
+                    exceeded |= (not inside) and not controls_apart
                 else:
                     print(f"  verdict {b}: {'met' if inside else 'exceeded'} ({judged:+.3f} against {limit:.3f} ms)")
                     exceeded |= not inside
@@ -467,6 +537,23 @@ def summarize_dir(out, opts, quiet_path=None):
                            for b in order[1:] if category in memory[b] and category in memory[a])
         print(f"memory {category}: {cells}" + (f"; delta vs {a}: {deltas}" if deltas else ""))
 
+    if memory_budget is not None:
+        judged_arms = [b for b in order[1:] if b not in aa_arms and b not in controls]
+        for b in judged_arms:
+            if not all(memory_bytes(reports[(r, n)]) for r in replicas for n in (a, b)):
+                print(f"invalid: --memory-budget-mib needs memory.categories in every report of {a} and {b}")
+                return EXIT_INVALID
+            deltas = [sum(memory_bytes(reports[(r, b)]).values()) - sum(memory_bytes(reports[(r, a)]).values()) for r in replicas]
+            median = statistics.median(deltas) / MIB
+            met = median <= memory_budget
+            print(f"memory total delta ({b} - {a}): median {median:+.2f} MiB over the categories; budget {memory_budget:g} MiB: "
+                  f"{'met' if met else 'exceeded'}")
+            exceeded |= not met
+
+    if noisy:
+        print("result: VOID (A/A noise): the A/A arm moved by the noise limit or more, so the clock state or the machine moved "
+              "between the runs of this window; its verdicts are not interpreted (exit 7)")
+        return EXIT_VOID
     if control_inside:
         print("result: a control arm is inside the band (exit 3)")
         return EXIT_CONTROL_INSIDE
@@ -480,6 +567,7 @@ def cmd_plan(args):
     arms = parse_arms(args.arm)
     scene_tokens = read_scene_tokens(args.scene_args)
     check_r18(scene_tokens, arms)
+    check_offscreen(scene_tokens, arms, args.allow_windowed)
     rows = plan_schedule([a["name"] for a in arms], args.replicas)
     if args.commands:
         scene_tokens, _ = resolve_scene(args, scene_tokens)
@@ -496,7 +584,8 @@ def cmd_plan(args):
 def judge_options(args):
     return {"statistic": args.statistic, "passes": args.passes, "budget_ms": args.budget_ms, "band_ms": args.band_ms,
             "abs_ms": args.abs_ms, "two_sided": args.two_sided, "control": args.control, "estimator": args.estimator,
-            "forbid_pass": args.forbid_pass}
+            "forbid_pass": args.forbid_pass, "sum_passes": args.sum_passes, "with_frame": args.with_frame,
+            "memory_budget_mib": args.memory_budget_mib, "aa": args.aa, "controls_apart": args.controls_apart}
 
 
 def cmd_run(args):
@@ -505,6 +594,7 @@ def cmd_run(args):
     arms = parse_arms(args.arm)
     scene_tokens = read_scene_tokens(args.scene_args)
     check_r18(scene_tokens, arms)
+    check_offscreen(scene_tokens, arms, args.allow_windowed)
     rows = plan_schedule([a["name"] for a in arms], args.replicas)
     scene_tokens, sponza = resolve_scene(args, scene_tokens)
     for arm in arms:
@@ -539,7 +629,7 @@ def cmd_run(args):
             sampler = quiet_gate.Window(args.max_load, args.interval).start()
             status = EXIT_OK
             try:
-                status = execute(args, out, rows, by_name, scene_tokens)
+                status = execute(args, out, rows, by_name, scene_tokens, sampler)
             finally:
                 record = {"cmd": ["f16_band.py", "run"], "ran": True, "waited_s": window["waited_s"],
                           "load_before": window["load_before"], "exit": status}
@@ -553,7 +643,7 @@ def cmd_run(args):
     return summarize_dir(out, args)
 
 
-def execute(args, out, rows, by_name, scene_tokens):
+def execute(args, out, rows, by_name, scene_tokens, sampler=None):
     forbid = {}
     for spec in args.forbid_pass:
         arm, _, name = spec.partition("=")
@@ -569,15 +659,21 @@ def execute(args, out, rows, by_name, scene_tokens):
             label = f"r{replica}-{name}"
             report_path, log_path = out / f"{label}.json", out / f"{label}.log"
             command = command_for(by_name[name], scene_tokens, report_path)
-            with open(log_path, "w") as log:
-                try:
-                    code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout).returncode
-                except subprocess.TimeoutExpired:
-                    print(f"invalid run {label}: no exit within {args.timeout:g} s")
-                    return EXIT_INVALID
-                except OSError as problem:
-                    print(f"invalid run {label}: cannot start {command[0]}: {problem}")
-                    return EXIT_INVALID
+            if sampler is not None:
+                sampler.run_started()
+            try:
+                with open(log_path, "w") as log:
+                    try:
+                        code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout).returncode
+                    except subprocess.TimeoutExpired:
+                        print(f"invalid run {label}: no exit within {args.timeout:g} s")
+                        return EXIT_INVALID
+                    except OSError as problem:
+                        print(f"invalid run {label}: cannot start {command[0]}: {problem}")
+                        return EXIT_INVALID
+            finally:
+                if sampler is not None:
+                    sampler.run_finished()
             lines = [line for line in log_path.read_text(errors="replace").splitlines() if line.strip()]
             problems = []
             if code != 0:
@@ -631,6 +727,14 @@ def build_parser():
     parser.add_argument("--control", action="append", default=[], metavar="ARM")
     parser.add_argument("--forbid-pass", action="append", default=[], metavar="ARM=PASS")
     parser.add_argument("--estimator", choices=["aba"], default=None)
+    parser.add_argument("--sum-passes", action="store_true", help="judge the --pass values as one row, the sum of the passes")
+    parser.add_argument("--with-frame", action="store_true", help="with --pass: judge the frame GPU time in the same window too")
+    parser.add_argument("--memory-budget-mib", type=float, default=None, help="judge the summed memory.categories bytes_max delta")
+    parser.add_argument("--aa", action="append", default=[], metavar="ARM",
+                        help="an A/A arm: never judged against the budget, void when |ARM - A| >= limit / 3")
+    parser.add_argument("--controls-apart", action="store_true",
+                        help="a detected --control arm does not make the exit code 1 (exit 0: real arms met and controls detected)")
+    parser.add_argument("--allow-windowed", action="store_true", help="lift directive R27 (--offscreen is required in every run command)")
     parser.add_argument("--quiet", type=Path, help="summarize: quiet-gate record (default OUT/quiet.json)")
     parser.add_argument("--rest", type=float, default=20.0, help="seconds of rest between runs")
     parser.add_argument("--timeout", type=float, default=1200.0, help="seconds allowed to one run")

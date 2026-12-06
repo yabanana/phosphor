@@ -12,6 +12,11 @@ Exit: the command's exit code; with --require-quiet and the code 0, 7 when the r
 2 usage.
 
 Module: busy_procs(), wait_quiet(), watch(process), Window (a sampling thread for windows that span several processes).
+Attribution (F16 closure round, 24.22.a8): a window that knows when its renderer runs (`Window.run_started()` / `run_finished()`)
+records `busy_during_runs` (busy processes sampled while a renderer ran, or within GRACE_SAMPLES samples after it: `ps` reports a
+decaying average) and `busy_between_runs`.  `disturbed` is NEVER relaxed by it: a busy machine voids the window whoever caused the
+load; `attribution(record)` only says which of the two it was, so a self-inflicted load (a windowed rig presenting to the compositor)
+is told apart from an external one.
 Test-only variable F16_QUIET_GATE_PS_FILE: a file whose text replaces the `ps -Ao pcpu=,comm=` output.
 """
 import argparse
@@ -24,6 +29,8 @@ import time
 from pathlib import Path
 
 BUSY = ("clang", "metal", "ninja", "cmake", "swift-frontend", "ld", "air-lld", "metallib", "metal-tt")
+COMPOSITOR = ("WindowServer",)  # names whose load a presenting rig can cause
+GRACE_SAMPLES = 2  # samples after a renderer run that still count as "during" it (ps pcpu is a decaying average)
 
 
 def _ps_text():
@@ -86,12 +93,30 @@ class Window:
     def __init__(self, max_load=4.0, interval=2.0):
         self.max_load, self.interval = max_load, interval
         self.load_max, self.seen = 0.0, set()
+        self.seen_during, self.seen_between = set(), set()
+        self._active, self._grace = False, 0
+        self._guard = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
+    def run_started(self):
+        """The caller starts a renderer process: busy samples from now on are attributed to it."""
+        with self._guard:
+            self._active, self._grace = True, 0
+
+    def run_finished(self):
+        with self._guard:
+            self._active, self._grace = False, GRACE_SAMPLES
+
     def _sample(self):
         self.load_max = max(self.load_max, os.getloadavg()[0])
-        self.seen.update(busy_procs())
+        hits = busy_procs()
+        with self._guard:
+            during = self._active or self._grace > 0
+            if not self._active and self._grace > 0:
+                self._grace -= 1
+        self.seen.update(hits)
+        (self.seen_during if during else self.seen_between).update(hits)
 
     def _loop(self):
         while True:
@@ -108,13 +133,40 @@ class Window:
         self._thread.join()
         self._sample()
         return {"load_after": os.getloadavg()[0], "load_max": self.load_max, "busy_seen": sorted(self.seen),
+                "busy_during_runs": sorted(self.seen_during), "busy_between_runs": sorted(self.seen_between),
                 "disturbed": bool(self.seen) or self.load_max > self.max_load * 1.5}
+
+
+def attribution(record):
+    """One sentence on who caused the busy processes of a window record, or None when it has none or no attribution fields.
+    Never changes `disturbed`: it tells a load seen only while the window's own renderer ran (self-inflicted) from one seen
+    between the runs (external)."""
+    during, between = record.get("busy_during_runs"), record.get("busy_between_runs")
+    if not record.get("busy_seen") or during is None or between is None:
+        return None
+    names = lambda items: sorted({item.rsplit(":", 1)[0] for item in items})  # noqa: E731
+    external = names(between)
+    only_during = sorted(set(names(during)) - set(external))
+    parts = []
+    compositor = [name for name in only_during if name in COMPOSITOR]
+    other = [name for name in only_during if name not in COMPOSITOR]
+    if compositor:
+        parts.append(f"{', '.join(compositor)} busy only while a renderer of this window ran (load caused by the measured process: "
+                     "a windowed rig presenting to the compositor; run it with --offscreen)")
+    if other:
+        parts.append(f"{', '.join(other)} busy only while a renderer of this window ran (the renderer's own side effect or an external "
+                     "job that coincided with the runs; the window stays void, repeat it)")
+    if external:
+        parts.append(f"{', '.join(external)} busy between the runs (external load)")
+    return "; ".join(parts) if parts else None
 
 
 def watch(process, max_load=4.0, interval=2.0):
     """Sample while `process` (a Popen) runs; returns the window fields (load_after, load_max, busy_seen, disturbed)."""
     window = Window(max_load, interval).start()
+    window.run_started()
     process.wait()
+    window.run_finished()
     return window.stop()
 
 
@@ -151,11 +203,13 @@ def main(argv=None):
         return 75
     record = {"cmd": command, "ran": True, "waited_s": window["waited_s"], "load_before": window["load_before"]}
     sampler = Window(options.max_load, options.interval).start()
+    sampler.run_started()
     try:
         code = subprocess.run(command).returncode
     except OSError as problem:
         print(f"quiet_gate: cannot run {command[0]}: {problem}", file=sys.stderr)
         code = 127
+    sampler.run_finished()
     record["exit"] = code
     record.update(sampler.stop())
     write_record(options.tag, record)
