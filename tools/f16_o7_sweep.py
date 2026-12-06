@@ -15,7 +15,7 @@ the lighting stack: engine-wide, not decal or capture specific), and the allocat
 rejected under shader validation) through tools/run_checked.py --record, then tools/f16_collect.py --only metal, and records the message counts.
 The sha256 of every capture file is recorded, so two sweeps (the phase binary and the closure binary) are compared with --compare.
 
-  f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed] [--validate] [--ticket T ...] [--only SUBSTRING ...] [--all-runs] [--warmup W] [--list]
+  f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed] [--validate] [--ticket T ...] [--only SUBSTRING|@NAME ...] [--all-runs] [--warmup W] [--list]
   f16_o7_sweep.sh --compare A/results.json B/results.json
 
 Tickets: 38b1 and 38b2 (tools/f16_decal_check.py rigs), 38c (overflow), 39 (texture), 40 (shade), 41 (attach), 42 (the clips).
@@ -324,7 +324,7 @@ def main(argv=None):
     if not args.all_runs and not args.only:
         configs = [c for c in configs if c["first"]]
     if args.only:
-        configs = [c for c in configs if any(token in c["name"] for token in args.only)]
+        configs = [c for c in configs if any((token[1:] == c["name"]) if token.startswith("@") else (token in c["name"]) for token in args.only)]
     if args.ticket:
         keep = set()
         for ticket in args.ticket:
