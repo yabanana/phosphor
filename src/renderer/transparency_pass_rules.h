@@ -19,6 +19,7 @@
 #include <array>
 #include <functional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -487,13 +488,15 @@ struct TransparencyDrawRefs {
     /// invalid declares nothing.
     rg::BufferRef counters;
     /// F16 ticket 13b: SceneRenderer::frameListsRef() ("Scene frame lists": the F5 ICB, its arguments and the visible list,
-    /// written by "Draw build"), read by the indexed draw as IndirectArgs at StageVertex (the F5 rule, spike S5); with it the
-    /// scene data is also read at StageVertex.  Invalid declares nothing.
+    /// written by "Draw build"), read by the indexed draw as IndirectArgs at StageVertex (the F5 rule, spike S5: directive S7's
+    /// every-frame ICB executes the F5 ICB, and bindIcbInputs binds the frame's visible list).  F16 closure (OIT5, second review
+    /// item 3): required exactly when indexedDraw is set -- the read is tied to the draw, and addTransparencyPasses refuses an indexed
+    /// draw without the F5 lists (and the F5 lists without an indexed draw) with std::logic_error.
     rg::BufferRef sceneLists;
     /// F16 closure (OIT5, review R4): the pass encodes the indexed draw (TransparencyPasses::encodeIndexedDraw: transparency_vs through
-    /// the transparent order ICB and the guard's F5 fallback).  Its vertex stage reads the scene data and the meshlet frame lists (the
-    /// order ICB's commands, the cap's admission words, the guard's fallback words, all written by "Meshlet transparent order" at
-    /// Dispatch), so both reads carry StageVertex with it -- tied to the draw itself, not to sceneLists.  False declares nothing.
+    /// the transparent order ICB, or directive S7's F5 ICB).  Its vertex stage reads the scene data, the meshlet frame lists (the order
+    /// ICB's commands and the cap's admission words, written by "Meshlet transparent order" at Dispatch) and the F5 lists, so all three
+    /// reads carry StageVertex with it -- tied to the draw itself.  False declares nothing of the indexed draw.
     bool indexedDraw = false;
     /// F16 ticket 33b: the particle draw -- ParticlePasses::drawRefs() ("Particle pool current" and "Particle order lists", which hold the
     /// draw-order list and "Particle draw arguments"; written by "Particle step" / "Particle order" this frame, read at Object|Mesh) and the
@@ -572,6 +575,11 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
                                                    rg::TextureRef depth, rg::ExecuteFn raster, rg::ExecuteFn composite,
                                                    const TransparencyDrawRefs& draw = {}) {
     TransparencyGraphRefs refs;
+    // F16 closure (OIT5, second review item 3): the indexed draw's Vertex read of the F5 lists is tied to the draw -- one without the
+    // other is a caller error, never a pass with an undeclared Vertex consumer of "Draw build".
+    if (draw.indexedDraw != draw.sceneLists.valid())
+        throw std::logic_error(draw.indexedDraw ? "Transparency pass: the indexed draw without the F5 frame lists (F16 closure, OIT5)"
+                                                : "Transparency pass: the F5 frame lists without the indexed draw (F16 closure, OIT5)");
     if (!state.present()) return refs;
     const rg::TextureDesc depthDesc = graph.resources().at(depth.resource).texture;
     graph.addPass(
@@ -588,8 +596,8 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             // F16 ticket 09b: the transparent draw's reads (mesh arguments and object-stage reads of compute data at
             // Object|Mesh, never Vertex: CLAUDE.md F6); every producer is a compute pass earlier in the frame.  F16 closure (OIT5,
             // review R4): the indexed draw adds StageVertex to both -- transparency_vs reads the scene data, and the order ICB it
-            // executes plus the admission and fallback words it reads (MB_T_ADMITTED, MB_T_FALLBACK_ADMITTED) are compute-written
-            // parts of the meshlet frame lists: a draw consuming compute-written commands waits at Vertex (CLAUDE.md F5, spike S5).
+            // executes plus the admission words it reads (MB_T_ADMITTED) are compute-written parts of the meshlet frame lists: a
+            // draw consuming compute-written commands waits at Vertex (CLAUDE.md F5, spike S5).
             if (draw.sceneData.valid())
                 b.read(draw.sceneData, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh | rg::StageFragment |
                        (draw.indexedDraw ? rg::StageVertex : rg::StageNone));
@@ -598,8 +606,9 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
                        (draw.indexedDraw ? rg::StageVertex : rg::StageNone));
             if (draw.hiz.valid()) b.read(draw.hiz, rg::Usage::ShaderRead, rg::StageObject);
             // F16 ticket 13b: the indexed draw executes the F5 ICB written by "Draw build" (compute): a draw consuming
-            // compute-written indirect arguments waits at the Vertex stage (CLAUDE.md F5; never Object | Mesh for an ICB).
-            if (draw.sceneLists.valid()) b.read(draw.sceneLists, rg::Usage::IndirectArgs, rg::StageVertex);
+            // compute-written indirect arguments waits at the Vertex stage (CLAUDE.md F5; never Object | Mesh for an ICB).  F16
+            // closure (OIT5, second review item 3): declared with the indexed draw (the lists are required with it, above).
+            if (draw.indexedDraw) b.read(draw.sceneLists, rg::Usage::IndirectArgs, rg::StageVertex);
             // F16 ticket 10: the resolve fragment adds into the frame slot's counters; nothing in the frame reads them (the
             // CPU reads the slot after its frame completed), so no barrier follows.
             if (draw.counters.valid()) refs.counters = b.write(draw.counters, rg::Usage::ShaderWrite, rg::StageFragment);
@@ -640,7 +649,7 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             if (draw.frameLists.valid())
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
                                     "transparency_fullscreen_vs,transparency_resolve_fs");
-            if (draw.sceneLists.valid())
+            if (draw.indexedDraw)
                 b.setProfileShaders("transparency_clear_rows,transparency_object,transparency_mesh,transparency_lit_fs,"
                                     "transparency_vs,transparency_fullscreen_vs,transparency_resolve_fs");
             // F16 ticket 15a: the RT pair traces from its fragment (the consumer side of the "RT TLAS" queue barrier is Fragment).
