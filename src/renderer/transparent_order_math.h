@@ -17,12 +17,14 @@
 //           above the limit GPUTransparentCounters::unsortedRegions = 1 (never silent).
 //   words   MB_GROUP_SUMS gains one word after its five channels: [5g] = the transparent slot total (the scan writes it).
 //   ICB     F16 closure (OIT-5 on the indexed overflow path): transparent_order_write also rewrites the frame slot's transparent
-//           order ICB, one command per scene-store slot index i < slotCount, every frame: on an overflow frame command i draws
-//           the instance of ordered pair i (its whole mesh, one instance, base instance = its slot) when the cap admitted it,
-//           every other command is reset.  The Transparency pass executes the commands in index order in place of the F5 ICB
-//           (class, bucket, slot), so an overflow frame submits the transparent instances in the list's order: back to front,
-//           or slot order where the list keeps it (above the limit, `unsorted`).  The two slots below are read by that kernel
-//           only; they live here, not in meshlet_layout.h, so no base shader's include changes.
+//           order ICB, commands i < transparentOrderCommands every frame (review R1: a CPU bound of the ordered pairs, not every
+//           scene-store slot): on an overflow frame command i draws the instance of ordered pair i (its whole mesh, one instance,
+//           base instance = its slot) when the cap admitted it, every other command is reset.  The Transparency pass executes
+//           those commands in index order in place of the F5 ICB (class, bucket, slot), so an overflow frame submits the
+//           transparent instances in the list's order: back to front, or slot order where the list keeps it (above the limit,
+//           `unsorted`).  Pairs beyond the commands (transparentOrderShort) never truncate: every command is reset and the F5 ICB
+//           executed after the order ICB draws the admitted instances through MB_T_FALLBACK_ADMITTED.  The slots below are read
+//           by that kernel only; they live here, not in meshlet_layout.h, so no base shader's include changes.
 // ---------------------------------------------------------------------------
 
 #include "renderer/cull_math.h"
@@ -53,7 +55,10 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_ORDER_PAD     = 0xFFFFFFFFu; // key and sl
 // MB_T_BIND_COUNT slots of ticket 02; the transparent kernels' argument table is created with MB_T_ORDER_BIND_COUNT.
 PHOSPHOR_GPU_CONSTANT u32 MB_T_ORDER_ICB        = 21; // container of the frame slot's transparent order ICB (one resource ID)
 PHOSPHOR_GPU_CONSTANT u32 MB_T_INDICES          = 22; // u32[]: the scene index buffer (the commands' index data)
-PHOSPHOR_GPU_CONSTANT u32 MB_T_ORDER_BIND_COUNT = 23;
+// F16 closure (OIT5, review R1): u32[slotCapacity] by scene-store slot, the admission words of the guard's fallback (the F5 ICB drawn
+// after the order ICB reads them as TF_INDEXED_ADMITTED): the cap's words when the order ICB is short this frame, else 0.
+PHOSPHOR_GPU_CONSTANT u32 MB_T_FALLBACK_ADMITTED = 23;
+PHOSPHOR_GPU_CONSTANT u32 MB_T_ORDER_BIND_COUNT = 24;
 
 /// The view depth of a world point from row 3 of the column-major viewProj: ((m3 x + m7 y) + m11 z) + m15.
 PHOSPHOR_TO_FN float transparentViewDepth(float m3, float m7, float m11, float m15, float x, float y, float z) {
@@ -114,12 +119,27 @@ PHOSPHOR_TO_FN u32 transparentSlotWeight(u32 meshletCount) {
 /// MB_GROUP_SUMS word of the transparent slot total: right after the five channels of `groupCount` slot groups.
 PHOSPHOR_TO_FN u32 transparentSlotTotalIndex(u32 groupCount) { return groupCount * TRANSPARENT_GROUP_SUM_CHANNELS; }
 
-/// F16 closure (OIT-5 on the indexed overflow path): command `entry` of the transparent order ICB draws ordered pair `entry`
-/// (the instance of its slot) iff the frame overflowed (`gate` nonzero: the meshlet lists were not written and the
-/// Transparency pass draws indexed), the entry is one of the `pairs` ordered pairs and the cap admitted its slot
-/// (`admitted`: its MB_T_ADMITTED word); otherwise the command is reset (normal frames execute empty commands).
-PHOSPHOR_TO_FN bool transparentOrderCommandDraws(u32 gate, u32 entry, u32 pairs, u32 admitted) {
-    return gate != 0u && entry < pairs && admitted != 0u;
+/// F16 closure (OIT5, review R1): the frame's `pairs` exceed the order ICB's `commands` (GPUMeshletCullParams::
+/// transparentOrderCommands, the CPU bound renderer/transparent_list.h transparentOrderBound): the bound is broken (or the ocount
+/// control forced one command).  The list is never truncated: no command draws, the fallback admission words hand the frame's
+/// admitted instances to the F5 ICB the Transparency pass executes after the order ICB (13b's order, complete), and
+/// GPUTransparentCounters::orderShortfall counts the excess (the self-check and the host report it).
+PHOSPHOR_TO_FN bool transparentOrderShort(u32 pairs, u32 commands) { return pairs > commands; }
+PHOSPHOR_TO_FN u32 transparentOrderShortfall(u32 pairs, u32 commands) { return pairs > commands ? pairs - commands : 0u; }
+
+/// F16 closure (OIT-5 on the indexed overflow path): command `entry` (< `commands`) of the transparent order ICB draws ordered pair
+/// `entry` (the instance of its slot) iff the frame overflowed (`gate` nonzero: the meshlet lists were not written and the
+/// Transparency pass draws indexed), the entry is one of the `pairs` ordered pairs, the order ICB holds them all (review R1:
+/// !transparentOrderShort) and the cap admitted its slot (`admitted`: its MB_T_ADMITTED word); otherwise the command is reset
+/// (normal frames execute empty commands).
+PHOSPHOR_TO_FN bool transparentOrderCommandDraws(u32 gate, u32 entry, u32 pairs, u32 admitted, u32 commands) {
+    return gate != 0u && entry < pairs && !transparentOrderShort(pairs, commands) && admitted != 0u;
+}
+
+/// F16 closure (OIT5, review R1): the fallback admission word of a scene-store slot (MB_T_FALLBACK_ADMITTED) -- its cap admission word
+/// when the order ICB is short this frame, else 0 (every instance of the fallback's F5 ICB lands outside the clip volume).
+PHOSPHOR_TO_FN u32 transparentOrderFallbackAdmission(u32 pairs, u32 commands, u32 admitted) {
+    return transparentOrderShort(pairs, commands) ? admitted : 0u;
 }
 
 #ifndef __METAL_VERSION__
@@ -130,7 +150,7 @@ PHOSPHOR_TO_FN bool transparentOrderCommandDraws(u32 gate, u32 entry, u32 pairs,
 PHOSPHOR_STATIC_ASSERT(TRANSPARENT_ORDER_THREADS == MESHLET_SCAN_GROUP, "the order kernels run one candidate-kernel group");
 PHOSPHOR_STATIC_ASSERT(TRANSPARENT_SORT_MAX == 2u * TRANSPARENT_ORDER_THREADS, "one compare-exchange per thread and step");
 PHOSPHOR_STATIC_ASSERT(MB_T_ORDER_ICB == MB_T_BIND_COUNT && MB_T_INDICES == MB_T_ORDER_ICB + 1u &&
-                           MB_T_ORDER_BIND_COUNT == MB_T_INDICES + 1u,
+                           MB_T_FALLBACK_ADMITTED == MB_T_INDICES + 1u && MB_T_ORDER_BIND_COUNT == MB_T_FALLBACK_ADMITTED + 1u,
                        "the order ICB's slots follow ticket 02's transparent slots");
 
 } // namespace phosphor

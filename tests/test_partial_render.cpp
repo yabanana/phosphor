@@ -372,6 +372,7 @@ struct Frame {
         set(5, INSTANCE_FLAG_VALID, 2, 2, 1);
         params.candidateCapacity = kCapacity;
         params.slotCount = 6;
+        params.transparentOrderCommands = 6; // F16 closure (OIT5, R1): the order ICB holds every ordered pair (at most the slots)
     }
     void set(u32 slot, u32 flags, u32 mesh, u32 material, u32 visible) {
         GPUInstance& in = instances[slot];

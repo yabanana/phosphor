@@ -5,6 +5,7 @@
 #include "renderer/material_extension_pack.h"
 #include "renderer/raster_transport_math.h"
 #include "renderer/transmission_route.h"
+#include "renderer/transparent_candidates.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 
@@ -191,6 +192,9 @@ struct SceneStore::Impl {
     // F16 (ticket 24): routing settings (kept across clear(), like the gate) and the counts of the APPLIED records.
     bool routingEnabled_ = false, routeAll_ = false;
     u32 rtInstances_ = 0, rtMaterials_ = 0;
+    // F16 closure (OIT5, review R1): valid slots whose APPLIED material is blended or transmissive (candidateTransparentAnyBits):
+    // a bound of the transparent slots of any frame whatever its list bits, routing settings or gate state (transparentOrderBound).
+    u32 tcInstances_ = 0;
     [[nodiscard]] bool routed(const GPUMaterial& m) const {
         return routingEnabled_ && rasterTransportMaterial(m.flags, m.extensionIndex, routeAll_);
     }
@@ -370,6 +374,7 @@ struct SceneStore::Impl {
     void addUse(u32 m) {
         ++materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) ++blendedInstances_;
+        if (candidateTransparentAnyBits(materials_[m].flags)) ++tcInstances_; // F16 closure (OIT5)
         if (routed(materials_[m])) { ++rtInstances_; if (materialUses_[m] == 1u) ++rtMaterials_; } // F16 (ticket 24)
         if (routedVolume(materials_[m])) ++rvInstances_; // F16 (ticket 27b)
         if (routedLiquid(materials_[m])) ++lqInstances_; // F16 (ticket 28)
@@ -377,6 +382,7 @@ struct SceneStore::Impl {
     void removeUse(u32 m) {
         --materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) --blendedInstances_;
+        if (candidateTransparentAnyBits(materials_[m].flags)) --tcInstances_; // F16 closure (OIT5)
         if (routed(materials_[m])) { --rtInstances_; if (materialUses_[m] == 0u) --rtMaterials_; } // F16 (ticket 24)
         if (routedVolume(materials_[m])) --rvInstances_; // F16 (ticket 27b)
         if (routedLiquid(materials_[m])) --lqInstances_; // F16 (ticket 28)
@@ -399,6 +405,10 @@ struct SceneStore::Impl {
         if ((cur.flags ^ gm.flags) & MATERIAL_FLAG_BLEND) {
             if (gm.flags & MATERIAL_FLAG_BLEND) { ++blendCount_; blendedInstances_ += materialUses_[idx]; }
             else                                { --blendCount_; blendedInstances_ -= materialUses_[idx]; }
+        }
+        if (candidateTransparentAnyBits(cur.flags) != candidateTransparentAnyBits(gm.flags)) { // F16 closure (OIT5): the applied record
+            if (candidateTransparentAnyBits(gm.flags)) tcInstances_ += materialUses_[idx];
+            else                                       tcInstances_ -= materialUses_[idx];
         }
         if (routed(cur) != routed(gm) && materialUses_[idx] > 0u) { // F16 (ticket 24): the routed count follows the applied record
             if (routed(gm)) { rtInstances_ += materialUses_[idx]; ++rtMaterials_; }
@@ -912,6 +922,7 @@ struct SceneStore::Impl {
         liveCount_ = emissiveCount_ = 0;
         blendCount_ = blendedInstances_ = heldCount_ = 0; // blendGateOpen_ is a setting: kept
         rtInstances_ = rtMaterials_ = 0; // F16 (ticket 24): the routing settings are kept
+        tcInstances_ = 0; // F16 closure (OIT5)
         rvInstances_ = 0; // F16 (ticket 27b)
         lqInstances_ = 0; // F16 (ticket 28)
         materialUses_.clear(); heldBlend_.clear();
@@ -1526,6 +1537,11 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             }
         }
         if (rtInstances != rtInstances_) return "raster-transport instance count differs";
+        // F16 closure (OIT5, review R1): the transparent-candidate count, by brute force over the valid slots.
+        u32 tcInstances = 0;
+        for (const GPUInstance& gi : instances_)
+            if ((gi.flags & INSTANCE_FLAG_VALID) && candidateTransparentAnyBits(materials_[gi.materialIndex].flags)) ++tcInstances;
+        if (tcInstances != tcInstances_) return "transparent-candidate instance count differs";
         if (rtMaterials != rtMaterials_) return "raster-transport material count differs";
         // F16 (ticket 27b): the routed volume count, by brute force over the valid slots.
         u32 rvInstances = 0;
@@ -1647,6 +1663,7 @@ void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
     impl_->routeAll_       = routeAll;
 }
 u32 SceneStore::rasterTransportInstances() const { return impl_->rtInstances_; }
+u32 SceneStore::transparentCandidateInstances() const { return impl_->tcInstances_; } // F16 closure (OIT5, review R1)
 u32 SceneStore::rasterTransportMaterials() const { return impl_->rtMaterials_; }
 u32 SceneStore::rasterVolumeInstances() const { return impl_->rvInstances_; } // F16 (ticket 27b)
 u32 SceneStore::liquidInstances() const { return impl_->lqInstances_; } // F16 (ticket 28)

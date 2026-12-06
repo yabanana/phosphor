@@ -71,6 +71,7 @@ struct Frame {
         set(5, INSTANCE_FLAG_VALID, 2, 2, 1);
         params.candidateCapacity = kCapacity;
         params.slotCount = 6;
+        params.transparentOrderCommands = 6; // F16 closure (OIT5, R1): the order ICB holds every ordered pair (at most the slots)
     }
     void set(u32 slot, u32 flags, u32 mesh, u32 material, u32 visible) {
         GPUInstance& in = instances[slot];
@@ -255,4 +256,46 @@ TEST_CASE("F16 08 C12: the id corruption of both lists fails both comparisons") 
     CHECK(contains(line, "FAIL"));
     CHECK(contains(line, "candidates: entry 0 GPU {4,5} CPU {4,4}"));
     CHECK(contains(line, "transparent: entry 0 GPU {2,2} CPU {2,1}"));
+}
+
+TEST_CASE("F16 closure OIT5 R1: the self-check fails a frame whose order ICB did not hold its ordered pairs") {
+    // Behavioural (review R5): the fixture's ordered pairs are its three kept blended slots (2, 3, 5: slot 1 is not visible).
+    {
+        Frame f;
+        f.fill(true);
+        CHECK(checkMeshletFrame(f.input()).pass); // six commands, no GPU shortfall
+        f.params.transparentOrderCommands = 3;    // exactly the pairs
+        CHECK(checkMeshletFrame(f.input()).pass);
+        f.params.transparentOrderCommands = 2; // one short (the bound broken)
+        const MeshletCheckResult r = checkMeshletFrame(f.input());
+        CHECK_FALSE(r.pass);
+        CHECK(contains(r.failures, "order icb: pairs CPU 3 commands 2 GPU shortfall 0"));
+    }
+    {
+        Frame f;
+        f.fill(true);
+        f.tCounters.orderShortfall = 2; // the GPU guard fired
+        const MeshletCheckResult r = checkMeshletFrame(f.input());
+        CHECK_FALSE(r.pass);
+        CHECK(contains(r.failures, "order icb: pairs CPU 3 commands 6 GPU shortfall 2"));
+    }
+    {
+        // The ocount control's frame: a forced overflow with one command.  The order icb reason does not start with "overflow", so the
+        // overflow variant of tools/f16_check.py rejects the run (detection on the overflow keys).
+        Frame f;
+        f.overflowFrame();
+        f.params.transparentOrderCommands = 1;
+        f.tCounters.orderShortfall        = 2;
+        const std::string line = lineOf(f);
+        CHECK(contains(line, "overflow: overflow 1 gate 1 (capacity 16); "));
+        CHECK(contains(line, "order icb: pairs CPU 3 commands 1 GPU shortfall 2; "));
+    }
+    {
+        // A frame without the list checks nothing of the order ICB.
+        Frame f;
+        f.fill(false);
+        f.params.transparentOrderCommands = 0;
+        f.tCounters.orderShortfall        = 5;
+        CHECK_FALSE(contains(lineOf(f), "order icb"));
+    }
 }

@@ -210,7 +210,8 @@ TEST_CASE("f16 02: GPUOpaquePyramidParams, GPUTransparencyParams, GPUTransparent
     CHECK(offsetof(GPUTransparentCounters, trianglesCapped) == 12);
     CHECK(offsetof(GPUTransparentCounters, instancesCapped) == 16);
     CHECK(offsetof(GPUTransparentCounters, unsortedRegions) == 20);
-    CHECK(offsetof(GPUTransparentCounters, reserved) == 24);
+    CHECK(offsetof(GPUTransparentCounters, orderShortfall) == 24); // F16 closure (OIT5, review R1)
+    CHECK(offsetof(GPUTransparentCounters, reserved) == 28);
 }
 
 TEST_CASE("f16 02: OitBlendingArray members") {
@@ -262,7 +263,8 @@ TEST_CASE("f16 02: grown structs keep every earlier offset") {
     CHECK(offsetof(GPUMeshletCullParams, minPixels) == 264);
     CHECK(offsetof(GPUMeshletCullParams, corruptId) == 268);
     CHECK(offsetof(GPUMeshletCullParams, transparentTriangleBudget) == 272);
-    CHECK(offsetof(GPUMeshletCullParams, reserved) == 276);
+    CHECK(offsetof(GPUMeshletCullParams, transparentOrderCommands) == 276); // F16 closure (OIT5, review R1)
+    CHECK(offsetof(GPUMeshletCullParams, reserved) == 280);
 }
 
 TEST_CASE("f16 02: GPUMaterialExt1 keeps 80 bytes and gains dispersion at 68") {

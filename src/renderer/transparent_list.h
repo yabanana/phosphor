@@ -125,6 +125,32 @@ struct TransparentListFacts {
 /// whenever the machinery is wanted and no held edit becomes routed.
 [[nodiscard]] u32 transparentGateBits(const TransparentListFacts& facts);
 
+/// F16 closure (OIT5, review R1): the commands of the transparent order ICB (MeshRenderer's, written by transparent_order_write and
+/// executed by 13b's indexed overflow draw), sized and executed on the transparent instances instead of every scene-store slot.
+///   frame     an upper bound of this frame's ordered pairs (transparent_order_write's `pairs`: kept valid slots with
+///             candidateTransparent(applied material flags, list bits) that write meshlets): SceneStore::transparentCandidateInstances()
+///             counts the valid slots whose applied material is blended or transmissive, which candidateTransparent implies for every
+///             list-bits value -- so it holds on every route (the BLEND bit, a raster-transport material routed by the bits, a pending
+///             route) whatever bits the frame's kernels run with, and a held BLEND edit (stored without the bit) counts once applied.
+///   capacity  frame + SceneStore::heldBlendInstanceCount(): the order ICBs are allocated on it, so the gate's opening, which applies the
+///             held edits, needs no allocation in the frame it flips (decision 11 / O7).
+/// The GPU still guards the bound (transparentOrderShort): pairs beyond the commands never truncate the list.
+struct TransparentOrderBound {
+    u32 frame    = 0;
+    u32 capacity = 0;
+};
+[[nodiscard]] TransparentOrderBound transparentOrderBound(const SceneStore& store);
+
+/// F16 closure (OIT5): the commands of a (re)allocation of the order ICBs -- `have` while it covers `need` (grow only), else
+/// need + need / 2, at least TRANSPARENT_ORDER_MIN_COMMANDS.
+inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
+[[nodiscard]] u32 transparentOrderIcbCommands(u32 have, u32 need);
+
+/// F16 closure (OIT5): the commands the frame writes and executes -- the bound's `frame` clamped to the frame's scene-store slots (the
+/// pairs never exceed them); with `shortControl` (--debug-meshlets-corrupt ocount) at most one, so the GPU guard must fire on a frame
+/// with two ordered pairs or more.
+[[nodiscard]] u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortControl);
+
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
 /// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /
 /// `setSlotCap`: what it was sized for; `baseCapacity` / `baseSlotCap`: the base lists' sizes now; `listRuns`: this frame

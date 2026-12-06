@@ -157,6 +157,19 @@ void checkTransparentOrder(const MeshletCheckInput& in, const TransparentOrderRe
     fail.add("transparent order", detail);
 }
 
+// F16 closure (OIT5, review R1): the transparent order ICB held every ordered pair of the frame (overflow or not) -- the reference
+// pairs (the kept transparent slots that write meshlets: the slots of the split reference's transparent list) are at most the
+// frame's commands (params.transparentOrderCommands, the CPU bound), and the GPU counted no shortfall (its guard did not fire).
+void checkTransparentOrderCommands(const MeshletCheckInput& in, const MeshletListRef& transparent, Failures& fail) {
+    u32 pairs = 0;
+    for (size_t i = 0; i < transparent.list.size(); ++i)
+        if (i == 0 || transparent.list[i].slot != transparent.list[i - 1].slot) ++pairs;
+    const u32 commands = in.params.transparentOrderCommands;
+    if (pairs <= commands && in.transparentCounters.orderShortfall == 0u) return;
+    fail.add("order icb", "pairs CPU " + std::to_string(pairs) + " commands " + std::to_string(commands) + " GPU shortfall " +
+                              std::to_string(in.transparentCounters.orderShortfall));
+}
+
 } // namespace
 
 HiZPyramid pyramidFromReadback(std::span<const float> data, u32 width0, u32 height0, u32 levels) {
@@ -184,6 +197,12 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     Failures fail{r};
     const GPUMeshletCullParams& p = in.params;
 
+    // F16 ticket 08: with the list the opaque list is the split one; without it no meshlet of the frame may be transparent.
+    const MeshletSplitRef split = buildSplitCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount,
+                                                                in.transparencyBits);
+    // F16 closure (OIT5, review R1): every frame that ran the list, overflow included (the indexed draw executes the order ICB then).
+    if (in.transparentList) checkTransparentOrderCommands(in, split.transparent, fail);
+
     // ---- overflow ---------------------------------------------------------------------
     const bool transparentOverflow = in.transparentList && in.transparentCounters.overflow != 0; // F16 ticket 08
     if (in.counters.overflow != 0 || in.gate != 0 || transparentOverflow) {
@@ -194,9 +213,6 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     }
 
     // ---- candidates ---------------------------------------------------------------------
-    // F16 ticket 08: with the list the opaque list is the split one; without it no meshlet of the frame may be transparent.
-    const MeshletSplitRef split = buildSplitCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount,
-                                                                in.transparencyBits);
     const MeshletListRef cand = in.transparentList ? split.opaque
                                                    : buildCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags,
                                                                               in.slotCount);

@@ -168,6 +168,25 @@ u32 transparentGateBits(const TransparentListFacts& facts) {
                : 0u;
 }
 
+TransparentOrderBound transparentOrderBound(const SceneStore& store) {
+    TransparentOrderBound b;
+    b.frame = store.transparentCandidateInstances();
+    const u32 held = store.heldBlendMaterialCount() > 0u ? store.heldBlendInstanceCount() : 0u; // O(materials) only with a held edit
+    b.capacity = static_cast<u32>(std::min<u64>(u64{b.frame} + held, 0xFFFFFFFFull));
+    return b;
+}
+
+u32 transparentOrderIcbCommands(u32 have, u32 need) {
+    if (have != 0u && need <= have) return have;
+    const u64 grown = u64{need} + need / 2u;
+    return static_cast<u32>(std::clamp<u64>(grown, TRANSPARENT_ORDER_MIN_COMMANDS, 0xFFFFFFFFull));
+}
+
+u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortControl) {
+    const u32 commands = std::min(frameBound, slotCount);
+    return shortControl ? std::min(commands, 1u) : commands;
+}
+
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
     const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;
     return (allocated || listRuns) && differs;

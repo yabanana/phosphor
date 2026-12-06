@@ -242,6 +242,7 @@ namespace phosphor {
 //                      transparency checks (visibility path, transparency on; each value has its own prerequisite)
 //   --debug-transparency-indexed  draw transparent instances through the every-frame ICB instead of the meshlet draw
 //   --debug-meshlets-corrupt tcount  (existing option, F16 value) transparent list capacity forced to 0
+//   --debug-meshlets-corrupt ocount  (existing option, F16 closure value) transparent order ICB of one command on a forced-overflow frame
 //   --debug-particles N  particle self-check every N frames (needs --frames and --fixed-timestep, particles and transparency on)
 //   --debug-particles-corrupt order|seed|drop|skip-group|reseed  negative controls of the particle checks
 //   --debug-particles-dump DIR  pool export at every check frame (needs --debug-particles N)
@@ -301,7 +302,9 @@ enum class SceneCorruption : u8 { None, Delta, Plane, Command, Touch, Extension 
 enum class GeometryPath : u8 { Indexed, Mesh };
 enum class MeshletCull : u8 { Off, Frustum, TwoPhase };
 enum class HiZPath : u8 { Auto, Compute, Sampler };
-enum class MeshletCorruption : u8 { None, Id, Depth, Count, TCount }; // TCount (F16 ticket 03): the transparent list capacity forced to 0
+enum class MeshletCorruption : u8 { None, Id, Depth, Count, TCount, OCount }; // TCount (F16 ticket 03): the transparent list capacity forced to 0
+// OCount (F16 closure, OIT5 review R1): the transparent order ICB executes at most one command on a forced-overflow frame (the guard's
+// negative control: GPUTransparentCounters::orderShortfall > 0, the F5 ICB draws the frame)
 enum class MeshletDebugView : u8 { None, Meshlets, Cull, HiZ, RT };
 
 /// F16 (ticket 03): requested transport of transmissive materials (--transmission) and the OIT debug view (--oit-debug).

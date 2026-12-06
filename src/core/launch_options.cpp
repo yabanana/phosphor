@@ -472,8 +472,9 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else if (*value == "depth") out.debugMeshletsCorrupt = MeshletCorruption::Depth;
             else if (*value == "count") out.debugMeshletsCorrupt = MeshletCorruption::Count;
             else if (*value == "tcount") out.debugMeshletsCorrupt = MeshletCorruption::TCount; // F16 ticket 03
+            else if (*value == "ocount") out.debugMeshletsCorrupt = MeshletCorruption::OCount; // F16 closure (OIT5, review R1)
             else {
-                error = "--debug-meshlets-corrupt: expected id, depth, count or tcount, got '" + std::string(*value) + "'";
+                error = "--debug-meshlets-corrupt: expected id, depth, count, tcount or ocount, got '" + std::string(*value) + "'";
                 return false;
             }
         } else if (arg == "--rt") {

@@ -353,6 +353,17 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     // F16 ticket 12: the per-pass transparent triangle budget (decision 03: the cap minus the particle reservation), written only on a
     // frame that runs the list, so every other frame's parameters are unchanged (read only behind kTransparency).
     if (frame_.transparentList) p.transparentTriangleBudget = transparentTriangleBudget(particleCapacity_);
+    // F16 closure (OIT5, review R1): the transparent order ICB's commands of this frame -- the engine's bound of the ordered pairs
+    // (transparentOrderBound) clamped to the slots, at most one under --debug-meshlets-corrupt ocount (the guard must fire), written
+    // only on a frame that runs the list.  A bound above the order ICBs grew them in prepareTransparentList.
+    tOrderCommands_ = frame_.transparentList
+                          ? transparentOrderFrameCommands(tOrderBound_.frame, slotCount_, params.corrupt == MeshletCorruption::OCount)
+                          : 0u;
+    if (tOrderCommands_ > tOrderIcbCap_)
+        throw std::logic_error("Transparent order ICB below the frame's commands (F16 closure, review R1)");
+    p.transparentOrderCommands = tOrderCommands_;
+    // ocount also forces the overflow path (count's capacity 0), so the guard's fallback draws the frame.
+    if (params.corrupt == MeshletCorruption::OCount) p.candidateCapacity = 0;
     corruptDepth_ = params.corrupt == MeshletCorruption::Depth;
     {
         const UploadRing::Slice s = context_.frameUploads().allocate(sizeof(p));

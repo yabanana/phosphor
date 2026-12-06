@@ -496,6 +496,12 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
     CHECK(static_cast<u32>(MeshletCorruption::TCount) == 4);
     CHECK_FALSE(parseArgs({"--debug-meshlets-corrupt", "bogus"}, o, error)); // negative control
     CHECK(error.find("tcount") != std::string::npos);
+    // ocount (F16 closure, OIT5 review R1): the order ICB guard's negative control, appended after tcount.
+    CHECK(error.find("ocount") != std::string::npos);
+    REQUIRE(parseArgs({"--debug-meshlets-corrupt", "ocount", "--geometry-path", "mesh"}, o, error));
+    CHECK(o.debugMeshletsCorrupt == MeshletCorruption::OCount);
+    CHECK(static_cast<u32>(MeshletCorruption::OCount) == 5);
+    CHECK_FALSE(parseArgs({"--debug-meshlets-corrupt", "ocount"}, o, error)); // needs the mesh path, as every value
 }
 
 TEST_CASE("F16 03: capture-signal ids 13-20 by name, scalar flag, error text") {

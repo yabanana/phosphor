@@ -15,3 +15,6 @@ endif()
 
 # F16 closure round (attempt 7, WP OIT5): the transparent order ICB of the indexed overflow draw and the transparent list dump.
 target_sources(phosphor_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../test_transparent_order_icb.cpp)
+
+# F16 closure round (attempt 7, WP OIT5, review R1): the proven bound of the order ICB, its sizing and the guard (behavioural).
+target_sources(phosphor_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../test_transparent_order_bound.cpp)

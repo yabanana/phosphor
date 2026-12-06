@@ -42,6 +42,9 @@ namespace phosphor {
 //               blended meshlet left in the opaque list fails, decision 11)
 //               F16 ticket 12: the reference is the admitted tail of the counted cap (transparentAdmission, the frame's budget)
 //   joint gate  (F16 ticket 08) an overflow frame with the list has gate 1, both counts 0 and empty ranges
+//   order icb   (F16 closure, OIT5 review R1) every frame with the list, overflow included: the reference ordered pairs (kept
+//               transparent slots that write meshlets) <= params.transparentOrderCommands and GPUTransparentCounters::
+//               orderShortfall == 0 (the order ICB held them all; --debug-meshlets-corrupt ocount must FAIL here)
 //   counters    candidates, drawnA + frustum + cone + history (+ size) ==
 //               candidates, testedB == history rejects == B total, drawnB +
 //               occludedB == testedB, and the counts equal the decisions

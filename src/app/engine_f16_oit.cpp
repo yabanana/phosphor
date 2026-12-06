@@ -121,6 +121,7 @@ void Engine::warnF16OpaqueBlend() {
 
 void Engine::loadF16TransparentList() {
     if (!mesh_) return;
+    mesh_->setTransparentOrderBound(transparentOrderBound(*store_)); // F16 closure (OIT5, review R1): sizes the order ICBs at the load
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     // Prewarm: the scene load waits for the final kernels.
     if (transparentKernelsWanted(facts)) mesh_->requestTransparentKernels(true);
@@ -138,6 +139,9 @@ void Engine::loadF16TransparentList() {
 
 bool Engine::prepareF16TransparentList() {
     if (!mesh_) return false;
+    // F16 closure (OIT5, review R1): this frame's bound of the transparent instances, before the requests below (a growth of the order
+    // ICBs then allocates inside the activation accounting of the frame that raised it).
+    mesh_->setTransparentOrderBound(transparentOrderBound(*store_));
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     if (transparentKernelsWanted(facts)) { // a material that becomes blended at run time (22 drives the gate)
         const u64 before = mesh_->transparentAllocations();

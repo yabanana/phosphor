@@ -184,6 +184,11 @@ public:
     [[nodiscard]] u32 heldBlendMaterialCount() const;
     /// F16 (ticket 06): valid instance slots that reference a held material (computed on demand).
     [[nodiscard]] u32 heldBlendInstanceCount() const;
+    /// F16 closure (OIT5, review R1): valid instance slots whose APPLIED material is blended or transmissive
+    /// (renderer/transparent_candidates.h candidateTransparentAnyBits).  candidateTransparent implies that predicate for every list-bits
+    /// value, so this bounds the transparent slots of any frame whatever its kernels' bits, the routing settings or the gate (a held
+    /// edit counts once applied); O(1), checked by brute force in the consistency check.
+    [[nodiscard]] u32 transparentCandidateInstances() const;
     /// F16 (ticket 24): valid instance slots whose material is a raster-transport material (0 while routing is disabled).  THE presence
     /// fact of the routed path (list, Transparency pass, pyramid).
     [[nodiscard]] u32 rasterTransportInstances() const;

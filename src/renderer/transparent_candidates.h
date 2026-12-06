@@ -8,6 +8,9 @@
 //   transparent   candidateTransparent: the slot's material is blended (MATERIAL_FLAG_BLEND) and the constant 28 of the
 //                 kernel (TRANSPARENT_LIST_BITS) carries TRANSPARENCY_BLEND, or (ticket 24) the material is a raster-transport
 //                 candidate for the constant (renderer/transmission_route.h rasterTransportCandidate).
+//   any bits      candidateTransparentAnyBits (F16 closure, OIT5 review R1): blended or transmissive -- implied by candidateTransparent
+//                 for EVERY list-bits value (its second clause needs transmissiveFeature), so the valid slots whose applied material
+//                 has it bound the transparent slots of any frame (SceneStore::transparentCandidateInstances, the order ICB's commands).
 //   grids         candidateObjectGroups / candidateDirectGridX / candidateDirectGridY: the object grid (one group of
 //                 MESHLET_OBJECT_GROUP candidates) and the direct 2D mesh grid (x <= MESHLET_DIRECT_GRID_X) of one draw.
 //   overflow      candidateTransparentCapacity / candidateListsOverflow: the JOINT gate (either list over its capacity);
@@ -47,6 +50,9 @@ PHOSPHOR_TC_FN u32 candidateCullClass(u32 instanceFlags, u32 materialFlags) {
 PHOSPHOR_TC_FN bool candidateTransparent(u32 materialFlags, u32 transparencyBits) {
     return ((transparencyBits & TRANSPARENCY_BLEND) != 0u && (materialFlags & MATERIAL_FLAG_BLEND) != 0u) ||
            rasterTransportCandidate(materialFlags, transparencyBits); // F16 ticket 24: the routed instances
+}
+PHOSPHOR_TC_FN bool candidateTransparentAnyBits(u32 materialFlags) { // F16 closure (OIT5, review R1)
+    return (materialFlags & MATERIAL_FLAG_BLEND) != 0u || transmissiveFeature(materialFlags);
 }
 PHOSPHOR_TC_FN u32 candidateObjectGroups(u32 count) { return (count + MESHLET_OBJECT_GROUP - 1u) / MESHLET_OBJECT_GROUP; }
 PHOSPHOR_TC_FN u32 candidateDirectGridX(u32 count) { return count < MESHLET_DIRECT_GRID_X ? count : MESHLET_DIRECT_GRID_X; }
