@@ -134,7 +134,7 @@ bool VisibilityRenderer::requestDecalResolve(const SceneStore &store) {
     if (adaptive_ || tileResolve_)
         throw std::logic_error("Decals: the DECALS resolve does not exist on the tile and adaptive resolves");
     DecalResolveFacts facts;
-    facts.featureUnion = store.featureUnion();
+    facts.featureUnion = store.visibilityFeatureUnion(); // F16 R7: the union prepareFrame specialises the resolve with
     facts.markers = store.pipelineFeatureUnion() & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
     facts.lighting = lighting_;
     facts.binning = binning_;
@@ -235,7 +235,12 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
     // (its own cache slots: the same union without subsurface keeps its pipelines).
     {
         // --resolve-features all: the all-lobes pipeline resolves the whole scene (reference of the class pipelines).
-        const u32 mask = forceAllLobes_ && store.featureUnion() != 0u ? MATERIAL_FEATURES_ALL : store.featureUnion();
+        // F16 R7 (cost row 7): the resolve shades only what the visibility buffer holds, so it takes the visibility-path union: the
+        // materials routed to the raster transport are drawn by the Transparency pass, never resolved here (an opaque glass routed by
+        // --transmission raster no longer specialises the resolve or turns on the feature bins).  Transitional caveat: on a frame whose
+        // routed instances still reach the visibility buffer (raster-transport kernels not ready yet, or an overflow frame without its skip
+        // twin) their pixels are resolved without their routed-only lobes, the same degraded-frame class as blended instances drawn opaque.
+        const u32 mask = forceAllLobes_ && store.visibilityFeatureUnion() != 0u ? MATERIAL_FEATURES_ALL : store.visibilityFeatureUnion();
         // F15.1 (ticket 22): per-slot texture transforms: the marker rides on the mask the shading pipelines are served with (the
         // lobe-only `mask` keeps deciding binning, subsurface and the tile path).
         textureTransform_ = store.textureTransformInUse();
@@ -251,6 +256,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         // Ticket 17/18: the optional RT walk replaces the diffusion when the acceleration structures exist and its kernel is resident.
         // F15.1 (ticket 14, round 3): a scene with transmissive materials is served by the glass walk (full payload, shadow rays through glass). F16 ticket 18a: also for blended casters.
         if (walkWanted_ && sssWalkLite_ != pipe::INVALID_PIPELINE) {
+            // F16 R7: the full union here: the walk's shadow rays cross every transmissive caster, routed glass included.
             const bool glass = transmittedShadowCasters(store.featureUnion(), transparencyEffective_, store.blendedInstanceCount(), // F16 ticket 18a
                                                         transparencyEffective_ ? store.heldBlendInstanceCount() : 0u);
             if (glass && sssWalkGlass_ == pipe::INVALID_PIPELINE) sssWalkGlass_ = pipelines_.request(lighting::kernel("subsurface_walk_glass", true, false));
@@ -311,7 +317,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
             throw std::logic_error("Decals: the DECALS overflow fallback is not final (ticket 38c's readiness rule)");
         servedFallback_ = serveOverflowSkip(overflowSkip_, pipelines_, servedFallback_); // F16 ticket 13a: the skip twin on a frame whose skip runs
     }
-    featureBins_ = binning_ && !forceAllLobes_ && store.featureUnion() != 0u;
+    featureBins_ = binning_ && !forceAllLobes_ && store.visibilityFeatureUnion() != 0u; // F16 R7: the resolve's union (mask above)
     if (featureBins_) {
         // F15.2 (ticket 21): one pipeline per class of the scene's class table (the archived class pipelines of the
         // generator) plus the all-lobes overflow bin when the scene has more classes than the budget; while one is not

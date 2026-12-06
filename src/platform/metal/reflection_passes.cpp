@@ -198,6 +198,12 @@ struct ReflectionPasses::Impl {
     void prepare(const SceneStore& store,const ShadowPasses::Frame& f,bool useCustom,u64 signalEpoch){
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 frame extent or view");
+        // F16 R7 (cost row 7): the lobe transports, the composite and the denoiser's lobe configuration read the lobe guide of the primary
+        // pixels: they take the guide's union (SceneStore::lobeFeatureUnion, as DirectLightingPasses), without the materials routed to the
+        // raster transport.  With RT reflections and a transmissive material it is the full union: the base reflection_rt traces the lite
+        // payload (glass opaque to its secondary shadow rays) while reflection_rt_lobe carries the full payload through glass, routed or not,
+        // and serves only with a valid guide.
+        const u32 lobeMask=store.lobeFeatureUnion(options.reflections==ReflectionMode::RT);
         frame=f;if(!rawCube)throw std::logic_error("F13 loadScene must precede prepareFrame");
         if(custom!=useCustom){custom=useCustom;denoise.invalidateAll("F13 denoiser path change");++graphVersion;}reserve();
         const bool recordsChanged=staticStructure!=store.structureVersion()||store.stats().fullInstances||store.stats().fullNodes||store.materialsChanged()||
@@ -237,7 +243,7 @@ struct ReflectionPasses::Impl {
         // Same condition as DirectLightingPasses' DI_REFLECTED_EMITTER_SPECULAR.
         if(reflectionPathsSeeEmitters(options))params.flags|=REFLECTION_DI_EMITTER_BAND;
         if(options.debugProbeNoParallax)params.flags|=REFLECTION_DEBUG_NO_PARALLAX;
-        {const u32 mask=store.featureUnion();const pipe::PipelineHandle baseTransport=options.reflections==ReflectionMode::Probes?probeOnly:rtReflection?reflectionRT:reflectionSSR;
+        {const u32 mask=lobeMask;const pipe::PipelineHandle baseTransport=options.reflections==ReflectionMode::Probes?probeOnly:rtReflection?reflectionRT:reflectionSSR;
             transportServed=baseTransport;composeServed=compose;lobeGuide=false;
             if(mask&LOBE_GUIDE_RESOLVED_FEATURES){
                 const bool transport=options.reflections!=ReflectionMode::Off;pipe::PipelineHandle served=baseTransport;
@@ -293,7 +299,7 @@ struct ReflectionPasses::Impl {
         // alone keeps the temporalAlpha floor.
         auto& camera=lastCamera.at(f.view);const bool sameCamera=cameraKnown.at(f.view)&&std::memcmp(camera.data(),f.unjitteredVP,sizeof(f.unjitteredVP))==0;
         std::memcpy(camera.data(),f.unjitteredVP,sizeof(f.unjitteredVP));cameraKnown.at(f.view)=true;
-        if(custom){denoise.configureLobe((store.featureUnion()&LOBE_GUIDE_RESOLVED_FEATURES)?store.featureUnion():0u,lobeGuide);const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
+        if(custom){denoise.configureLobe((lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide);const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
             denoise.prepareFrame(frame,signalEpoch,revisions,options.directLighting!=DirectLightingMode::Legacy&&!slots[f.slot].skipLocalDenoise,
                                  1u<<DENOISE_SIGNAL_SPECULAR,softChange,sameCamera);}
         // F13.6 start-up boost: the first frames of a specular history (after a

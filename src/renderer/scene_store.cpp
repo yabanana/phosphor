@@ -153,6 +153,8 @@ struct SceneStore::Impl {
     std::vector<u32>              extDirty_;
     u32 extHigh_ = 0, extCap_ = 0;            // groups handed out / capacity (groups)
     u32 featureCount_[MATERIAL_FEATURE_COUNT] = {};
+    // F16 R7 (cost row 7): featureCount_ over the APPLIED records that are not routed to the raster transport (visibilityFeatureUnion).
+    u32 visFeatureCount_[MATERIAL_FEATURE_COUNT] = {};
     u64 editVersion_ = 0;                     // GpuScene::materialEditVersion mirrored
     bool extCapChanged_ = false;
     std::vector<u32>              slotEntity_;
@@ -376,6 +378,11 @@ struct SceneStore::Impl {
         const u32 bits = materialFeatureBits(m);
         for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
             if (bits & (1u << f)) featureCount_[f] = u32(int(featureCount_[f]) + delta);
+        // F16 R7: a routed record never reaches the visibility buffer.  routed() reads the record itself (flags and extension group),
+        // so the -1 of the old record and the +1 of the new one each see their own routing.
+        if (routed(m)) return;
+        for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
+            if (bits & (1u << f)) visFeatureCount_[f] = u32(int(visFeatureCount_[f]) + delta);
     }
 
     // F16 (ticket 06): a use of material m by a valid instance slot.  The blended-instance count follows the APPLIED bit.
@@ -938,6 +945,7 @@ struct SceneStore::Impl {
         ext_.clear(); extStamp_.clear(); matGroup_.clear(); extFree_.clear(); matTt_.clear(); ttFree_.clear(); ttCount_ = 0; extRecs_.clear(); extDirty_.clear();
         extHigh_ = extCap_ = 0;
         std::memset(featureCount_, 0, sizeof(featureCount_));
+        std::memset(visFeatureCount_, 0, sizeof(visFeatureCount_));
         work_.clear(); dirtyParents_.clear();
         matFree_.clear();
         matHigh_ = matCap_ = 0;
@@ -1628,6 +1636,15 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         }
         for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
             if (counts[f] != featureCount_[f]) return fmt("feature %u count differs", f);
+        // F16 R7: the visibility-path counters, the same brute force without the records routed to the raster transport.
+        u32 visCounts[MATERIAL_FEATURE_COUNT] = {};
+        for (const GPUMaterial& m : materials_) {
+            if (routed(m)) continue;
+            const u32 bits = materialFeatureBits(m);
+            for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f) visCounts[f] += (bits >> f) & 1u;
+        }
+        for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
+            if (visCounts[f] != visFeatureCount_[f]) return fmt("visibility feature %u count differs", f);
     }
 
     // CSR.
@@ -1754,6 +1771,16 @@ u32 SceneStore::featureUnion() const {
     for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
         if (impl_->featureCount_[f] > 0) u |= 1u << f;
     return u;
+}
+u32 SceneStore::visibilityFeatureUnion() const {
+    u32 u = 0;
+    for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
+        if (impl_->visFeatureCount_[f] > 0) u |= 1u << f;
+    return u;
+}
+u32 SceneStore::lobeFeatureUnion(bool rtReflections) const {
+    const u32 all = featureUnion();
+    return rtReflections && (all & MATERIAL_FEATURE_TRANSMISSION) != 0u ? all : visibilityFeatureUnion();
 }
 bool SceneStore::volumetricSubsurface() const {
     if ((featureUnion() & MATERIAL_FEATURE_SUBSURFACE) == 0u) return false;

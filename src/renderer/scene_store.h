@@ -52,7 +52,8 @@ class GpuScene;
 // reallocates; its records are produced by packMaterialExtensions from the
 // library description (GpuScene::materialDescriptions) or the entity's
 // MaterialComponent::extension and travel as deltas exactly like materials.
-// featureUnion() is the OR of the feature bits of the live materials.
+// featureUnion() is the OR of the feature bits of the live materials; visibilityFeatureUnion() (F16 R7) leaves out the materials
+// routed to the raster transport.
 //
 // Hierarchy (F5.2): an entity with a HierarchyComponent is a child: its
 // slot has a GPUTransformNode (local matrix = its TransformComponent's
@@ -256,6 +257,22 @@ public:
     /// F15.1: OR of the feature bits (MaterialFeature bit values, unshifted) of
     /// the live materials; 0 for a scene without features (Sponza, benches).
     [[nodiscard]] u32 featureUnion() const;
+    /// F16 R7 (cost row 7): the visibility-path feature union -- the OR of the feature bits of the live materials whose instances can
+    /// reach the visibility buffer: featureUnion() without the materials routed to the F16 raster transport (routedToRasterTransport:
+    /// drawn by the Transparency pass, never resolved from the visibility buffer).  Maintained incrementally on the APPLIED records like
+    /// featureUnion(), library materials counted referenced or not.  A material whose BLEND edit is held by the closed gate is not
+    /// routed yet (pendingRasterTransportInstances counts its instances: they are still drawn into the visibility buffer) and keeps
+    /// counting until the edit is applied; an edit that removes the BLEND bit counts again in the same sync.  Equal to featureUnion()
+    /// while routing is disabled (--transparency off, forward path).  Like the routed counts it follows setTransmissionRouting only for
+    /// writes after the call (set it before the build; verifyAgainstEcs reports a stale counter).  Only the consumers that shade primary
+    /// visibility-resolved surfaces take it; RT hit shading, shadows and load-time decisions keep featureUnion().
+    [[nodiscard]] u32 visibilityFeatureUnion() const;
+    /// F16 R7: the union of the lobe guide and of everything that reads it (the DI guide producers and lobe kernels, the reflection
+    /// transport and composite, the denoiser's lobe configuration): visibilityFeatureUnion(), except with `rtReflections`
+    /// (--reflections rt) in a scene that holds a transmissive material: the RT reflection transport traces its secondary shadow rays
+    /// through glass with the full payload only in its lobe form (shaders/reflections.metal: the base reflection_rt links rt_alpha_lite,
+    /// glass opaque), which serves only with a valid guide, so those consumers keep featureUnion() there (the pre-R7 configuration).
+    [[nodiscard]] u32 lobeFeatureUnion(bool rtReflections) const;
     /// F15.1 (ticket 22): a live material carries per-slot KHR_texture_transform data (MATERIAL_FLAG_TEXTURE_TRANSFORM): the scene's
     /// shading pipelines compile the transform (reserved constant TEXTURE_TRANSFORM); false for Sponza and every featureless scene.
     [[nodiscard]] bool textureTransformInUse() const;

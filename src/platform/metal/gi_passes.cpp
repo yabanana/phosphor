@@ -51,6 +51,8 @@ struct GiPasses::Impl {
     ~Impl(){c.waitIdle();if(referenceTable)referenceTable->release();releaseVolume();for(auto& f:slots){for(auto* b:{f.fresh,f.temporal,f.spatial,f.check})c.memory().release(b,MemoryCategory::RayTracing);for(auto* t:f.tables)if(t)t->release();}for(auto* b:histories)c.memory().release(b,MemoryCategory::RayTracing);}
     void releaseVolume(){for(auto* b:{states,cache})c.memory().release(b,MemoryCategory::RayTracing);states=cache=nullptr;for(auto* t:{previousIrr,nextIrr,previousDist,nextDist})c.memory().release(t,MemoryCategory::RayTracing);previousIrr=nextIrr=previousDist=nextDist=nullptr;for(auto& f:slots){c.memory().release(f.rays,MemoryCategory::RayTracing);c.memory().release(f.cacheCandidates,MemoryCategory::RayTracing);f.rays=f.cacheCandidates=nullptr;}}
     void load(const GpuScene& g,const SceneStore& s){
+        // F16 R7: the full union, not the visibility-path one: a load-time decision that requests the back-irradiance kernels once, robust to
+        // later routing changes; a routed thin-subsurface material needs no back irradiance, so the full union is only a harmless superset.
         thinScene=(s.featureUnion()&MATERIAL_FEATURE_SUBSURFACE)!=0u;
         if(options.gi!=GiMode::Off&&thinScene&&options.thinGiBack){kernels[ResolveBack]=p.request(lighting::kernel("ddgi_resolve_back"));kernels[ResolveBackAll]=p.request(lighting::kernel("ddgi_resolve_back_all"));}
         c.waitIdle();releaseVolume();config=ProbeGridConfig{};config.raysPerProbe=options.giRays;

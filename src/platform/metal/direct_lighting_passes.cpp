@@ -42,15 +42,25 @@ struct DirectLightingPasses::Impl {
     FeaturePipelines features;pipe::PipelineHandle guideServed{},receiverServed{};
     bool decalsApplied=false;rg::BufferRef decalMasks{}; // F16 ticket 38b1
     rg::BufferRef decalRows{}; // F16 ticket 41
+    // F16 R7 (cost row 7): the lobe guide, its two producers and the DI lobe kernels concern the primary pixels resolved from the visibility
+    // buffer, so they take SceneStore::lobeFeatureUnion: the materials routed to the raster transport never reach that buffer (a scene
+    // whose only feature material is routed glass allocates no guide).  With RT reflections and a transmissive material it stays the full
+    // union: the reflection transport shades its hits through glass with the lobe kernel only (reflection_passes.cpp), which serves only
+    // with a valid guide.  Shadows keep the full union (shadow_passes.cpp: routed glass still casts transmitted shadows).
+    u32 guideUnion(const SceneStore& s) const{return s.lobeFeatureUnion(options.reflections==ReflectionMode::RT);}
+    // The lobes with the markers, the mask prepare() serves the producers with (before DECALS).
+    u32 guideShadeUnion(const SceneStore& s) const{
+        return guideUnion(s)|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
+    }
     // F16 tickets 38b1 / 38b2: requests (never serves) the guides kernel with DECALS for the markers and lobes of `s` (feature scenes too: the
-    // twin is phx_decal::material_lighting_guides + MATERIAL_FEATURES); the lane asks isFinal on it.
+    // twin is phx_decal::material_lighting_guides + MATERIAL_FEATURES); the lane asks isFinal on it.  F16 R7: the guide's union, as prepare().
     pipe::PipelineHandle requestDecalGuides(const SceneStore& s){
-        return features.request(p,200,s.pipelineFeatureUnion()|FEATURE_UNION_DECALS,[&]{return lighting::kernel("material_lighting_guides");});
+        return features.request(p,200,guideShadeUnion(s)|FEATURE_UNION_DECALS,[&]{return lighting::kernel("material_lighting_guides");});
     }
     // F16 ticket 38c: requests (never serves) the DI receiver pipeline with DECALS (slot 201) for the markers and lobes of `s`; the lane
-    // asks isFinal on it (all or nothing with the guides kernel).
+    // asks isFinal on it (all or nothing with the guides kernel).  F16 R7: the guide's union, as prepare().
     pipe::PipelineHandle requestDecalReceiver(const SceneStore& s){
-        const u32 mask=s.pipelineFeatureUnion()|FEATURE_UNION_DECALS;
+        const u32 mask=guideShadeUnion(s)|FEATURE_UNION_DECALS;
         return features.request(p,201,mask,[&]{return receiverDesc(receiverFragment(mask,options.debugLobeGuideNoRog));});
     }
     // F15.1 (ticket 07): the DI kernels that evaluate the BRDF, "<name>_lobe" entry points (restir_common.h) specialised like
@@ -157,7 +167,8 @@ struct DirectLightingPasses::Impl {
         // F15.1: guide buffer and the producers specialised by the feature union (all-lobes pipelines while they compile;
         // the base pipelines write no guide and the flexible fallback objects of a render pipeline are unspecialised, so
         // the guide is valid for consumers only when both producers are final and none is the base pipeline).
-        reserveGuide(s.featureUnion(),u64(f.backingWidth)*f.backingHeight);
+        // F16 R7: the lobe union (guideUnion above), not featureUnion(): routed materials never write the visibility buffer.
+        reserveGuide(guideUnion(s),u64(f.backingWidth)*f.backingHeight);
         // F15.1 (ticket 22): both producers sample material textures: a scene with per-slot texture transforms compiles them in
         // (the marker rides on the mask; featureUnion stays the lobe union that decides the guide).
         const u32 shadeUnion=featureUnion|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
