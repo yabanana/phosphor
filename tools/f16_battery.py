@@ -213,7 +213,7 @@ GATE_FIELDS = {  # B2 gates map: class -> (required, optional) beyond class / wh
 PREP_CHECKS = ("allowlist", "process_set", "script_functions")   # B4 0.3
 ROWS_KEYS = ("18", "19", "22")                       # B2 rows.json: the rows with a partition
 INVOCATION_FIELDS = (("id", "only", "why"), ("variant", "signal", "extra", "validate", "timeout"))   # B2 rows.json invocation
-BACKEND_SELECTOR = "capture-and-backend-rest"  # WP EXCL decision 2 (backend_rest); under validate: VALIDATION_STRIPPED_SCRIPTS left out
+BACKEND_SELECTOR = "capture-and-backend-rest"  # WP EXCL decision 2 (backend_rest); under validate: the strip-all rigs left out (VALIDATION_STRIPPED)
 SELECTORS = ("rest", "capture-rest", BACKEND_SELECTOR)
 FILE_ID = re.compile(r"^([0-9A-Za-z]+)\.([A-Za-z0-9_-]+)$")          # B2: `<brief>.<label>` (the label has no dot: executor parts follow it)
 BRIEF_FILE = re.compile(r"^([0-9A-Za-z]+)\.json$")
@@ -865,24 +865,42 @@ def capture_rest(registry):
 
 
 # Closure attempt 7 (WP EXCL, decision 2): the backend keys capture_rest leaves out never ran under --family apple9 or --validate.
-# A backend whose every renderer process runs without the validation layers on purpose cannot be a --validate run
-# (f16_check backend_validation_problems): f16_absence.py environment() strips MTL_DEBUG_LAYER / MTL_SHADER_VALIDATION from all its
-# runs (tools/f16_absence.py:167-168, a timing comparison).  f16_activation_gate.sh and f16_raster_toggle_check.sh strip them from the
-# hitch runs but keep the API layer on their overflow / sequence runs (tools/f16_activation_gate.py:123-131), so they stay.
-VALIDATION_STRIPPED_SCRIPTS = ("tools/f16_absence.sh",)
+# A rig whose every renderer process runs without the validation layers on purpose cannot be a --validate run (f16_check
+# backend_validation_problems refuses it as invalid: device sample 2026-12-06, activation-sequence and activation-hitch exit 6 with
+# modes {'none': N}).  VALIDATION_STRIPPED maps a backend script to its strip-all rigs ("*": every rig):
+#   f16_absence.sh            environment() strips MTL_DEBUG_LAYER / MTL_SHADER_VALIDATION from every run (tools/f16_absence.py:167-168).
+#   f16_activation_gate.sh    environment() strips both unless debug_layer (tools/f16_activation_gate.py:125-131); only judge_overflow
+#                             passes debug_layer=True (:606), so every other handler's rig strips all (judge_acceptance :573, the rest
+#                             through run_engine).  activation-matrix@overflow keeps the API layer and stays.
+#   f16_raster_toggle_check.sh  judge_activation runs tools/f16_activation_check.sh with ag.environment() (:96, the script unsets both
+#                             itself, tools/f16_activation_check.sh:34); judge_deferral keeps the API layer (debug_layer=True, :149/:168/:200).
+# A rig missing here fails loudly (exit 6) instead of dropping out silently; tools/test_f16_battery.py pins the lists to the handlers.
+VALIDATION_STRIPPED = {
+    "tools/f16_absence.sh": "*",
+    "tools/f16_activation_gate.sh": ("sequence", "sequence-cold", "sequence-declared", "hitch", "hitch-declared", "toggle-acceptance",
+                                     "matrix-apple9", "matrix-rt", "matrix-csm", "matrix-temporal", "matrix-atmosphere", "matrix-async",
+                                     "matrix-transients"),
+    "tools/f16_raster_toggle_check.sh": ("activation",),
+}
+
+
+def validation_stripped(name, spec):
+    """The key's backend runs every renderer process without the validation layers (VALIDATION_STRIPPED)."""
+    rigs = VALIDATION_STRIPPED.get(spec.get("script"))
+    return rigs == "*" or (rigs is not None and f16_check.script_rig(name, spec) in rigs)
 
 
 def backend_rest(registry, validate=False):
     """The active script and self-check keys of the rest selector whose shape applies to row 19 (--family apple9) or, with `validate`,
-    row 22: not a key that forces the family itself (`apple9` in its name), and under `validate` not a key of
-    VALIDATION_STRIPPED_SCRIPTS."""
+    row 22: not a key that forces the family itself (`apple9` in its name), and under `validate` not a strip-all rig
+    (validation_stripped)."""
     out = []
     for name in rest(registry):
         spec = registry.keys[name]
         backend = spec["kind"] == "script" or bool(spec.get("self_check"))
         if not backend or f16_check.key_state(registry, name) != "active" or "apple9" in name:
             continue
-        if validate and spec.get("script") in VALIDATION_STRIPPED_SCRIPTS:
+        if validate and validation_stripped(name, spec):
             continue
         out.append(name)
     return out

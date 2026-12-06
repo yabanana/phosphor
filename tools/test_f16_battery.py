@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from datetime import datetime
 from pathlib import Path
 
@@ -1009,23 +1010,56 @@ class SelectorsTests(TmpCase):
 
     def test_backend_rest_and_its_selector(self):
         """WP EXCL decision 2: rows 19 / 22 never selected a script or self-check key.  The new selector adds them to capture_rest
-        (minus the keys that force the family, and under validate minus VALIDATION_STRIPPED_SCRIPTS); capture-rest is unchanged."""
+        (minus the keys that force the family, and under validate minus the strip-all rigs of VALIDATION_STRIPPED: every f16_absence rig,
+        the activation-gate rigs but matrix-overflow, the raster-toggle activation rig); capture-rest is unchanged."""
         reg = selector_registry()
+        gate, toggle = "tools/f16_activation_gate.sh", "tools/f16_raster_toggle_check.sh"
         reg.keys.update({"strip": spec(None, kind="script", scene=None, script="tools/f16_absence.sh", rig="r"),
+                         "ag-seq": spec(None, kind="script", scene=None, script=gate, rig="sequence"),
+                         "ag-hitch": spec(None, kind="script", scene=None, script=gate, rig="hitch"),
+                         "ag-ovf": spec(None, kind="script", scene=None, script=gate, rig="matrix-overflow"),
+                         "rt-act": spec(None, kind="script", scene=None, script=toggle, rig="activation"),
+                         "rt-def": spec(None, kind="script", scene=None, script=toggle, rig="deferral"),
                          "s@apple9": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r"),
                          "sc": spec(None, kind="self-check", scene=None, self_check={"args": ["--x"], "line": "X"}),
                          "dead": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
         reg.activated = set(reg.keys) - {"dead"}
-        self.assertEqual(fb.backend_rest(reg), ["withrig", "strip", "sc"])
-        self.assertEqual(fb.backend_rest(reg, validate=True), ["withrig", "sc"])
+        backend = ["withrig", "strip", "ag-seq", "ag-hitch", "ag-ovf", "rt-act", "rt-def", "sc"]
+        self.assertEqual(fb.backend_rest(reg), backend)
+        self.assertEqual(fb.backend_rest(reg, validate=True), ["withrig", "ag-ovf", "rt-def", "sc"])
         self.assertEqual(fb.capture_rest(reg), ["x@rt", "capon", "plain", "sup"])
         partition = {"19": [fb.Invocation(step_id="19.1", only=[], family="apple9", selector=fb.BACKEND_SELECTOR)],
                      "22": [fb.Invocation(step_id="22.1", only=[], validate=True, selector=fb.BACKEND_SELECTOR)]}
         resolved = fb.resolve_partitions(reg, partition, {"22": {"plain": "excluded"}})
-        self.assertEqual(resolved["19"][0].only, ["x@rt", "capon", "plain", "sup", "withrig", "strip", "sc"])
+        self.assertEqual(resolved["19"][0].only, ["x@rt", "capon", "plain", "sup", *backend])
         plain, api = resolved["22"]
-        self.assertEqual((plain.only, plain.validate), (["sup", "withrig", "sc"], True))  # backend keys run --validate (no scene)
+        self.assertEqual((plain.only, plain.validate), (["sup", "withrig", "ag-ovf", "rt-def", "sc"], True))  # backend keys run --validate
         self.assertEqual((api.only, api.api_only), (["x@rt", "capon"], True))
+
+    def test_validation_stripped_rigs_match_the_backends(self):
+        """WP EXCL (c) item 1: VALIDATION_STRIPPED is pinned to the backends.  f16_activation_gate keeps the API layer only in judge_overflow
+        (debug_layer=True), f16_raster_toggle_check only in judge_deferral; every other handler's rig is listed, and every active registry
+        key of the two scripts names a handled rig.  The environments strip both variables (absence: always; gate: API layer only)."""
+        import f16_absence
+        import f16_activation_gate as ag
+        import f16_raster_toggle_check as rtc
+        kept_gate = {rig for rig, handler in ag.HANDLERS.items() if handler == "judge_overflow"}
+        self.assertEqual(kept_gate, {"matrix-overflow"})
+        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_activation_gate.sh"]), set(ag.HANDLERS) - kept_gate)
+        kept_toggle = {rig for rig, handler in rtc.HANDLERS.items() if handler is rtc.judge_deferral}
+        self.assertEqual(kept_toggle, {"deferral"})
+        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_raster_toggle_check.sh"]), set(rtc.HANDLERS) - kept_toggle)
+        self.assertEqual(fb.VALIDATION_STRIPPED["tools/f16_absence.sh"], "*")
+        layers = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1"}
+        with unittest.mock.patch.dict(os.environ, layers):
+            self.assertFalse(set(layers) & set(f16_absence.environment()))
+            self.assertFalse(set(layers) & set(ag.environment()))
+            self.assertEqual({k: v for k, v in ag.environment(debug_layer=True).items() if k in layers}, {"MTL_DEBUG_LAYER": "1"})
+        reg = f16_check.load_registry()
+        handled = {"tools/f16_activation_gate.sh": set(ag.HANDLERS), "tools/f16_raster_toggle_check.sh": set(rtc.HANDLERS)}
+        for name, s in reg.keys.items():
+            if s.get("script") in handled and name not in reg.retired and f16_check.key_state(reg, name) == "active":
+                self.assertIn(f16_check.script_rig(name, s), handled[s["script"]], name)
 
     def test_predicates(self):
         reg = selector_registry()
