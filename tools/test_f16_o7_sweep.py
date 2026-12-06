@@ -57,6 +57,12 @@ class Adapt(unittest.TestCase):
         self.assertEqual(warmed[warmed.index("--frames") + 1], "232")
         self.assertIn("--capture-linear-sequence", warmed)
 
+    def test_a_short_command_never_gets_zero_frames(self):
+        config = {"command": ["/bin/phosphor", "--frames", "8", "--warmup", "0", "--report", "r.json"], "env": {}}
+        for mode in ("warmed", "twin"):
+            command = sweep.adapt(config, mode, 8, False, False)
+            self.assertEqual((command[command.index("--warmup") + 1], command[command.index("--frames") + 1]), ("4", "4"))
+
     def test_twin_is_warmed_without_the_capture_outputs(self):
         for name, dropped in (("clip.decal-custom", ("--capture-linear-sequence", "--capture-linear-signal")),
                               ("rig.dc.footprint.FP-guide-albedo", ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal",

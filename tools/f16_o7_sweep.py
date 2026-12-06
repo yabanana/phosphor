@@ -173,7 +173,8 @@ def adapt(config, mode, warmup, strip_sequence, validate):
         current = int(command[command.index("--warmup") + 1]) if "--warmup" in command else 0
         if current < warmup:  # a command that already warms up longer is left as it is
             total = int(command[command.index("--frames") + 1]) + current  # frames rendered in all: unchanged
-            command = f16_check.replace_options(command, ["--warmup", str(warmup), "--frames", str(total - warmup)])
+            warm = min(warmup, total // 2)  # `--frames 0` would run forever: a short command keeps at least half of its frames measured
+            command = f16_check.replace_options(command, ["--warmup", str(warm), "--frames", str(total - warm)])
     if mode == "twin":  # row 23.2's warmed twin: the capture's one-shot outputs go (tools/f16_battery.py O7_OUTPUT_OPTIONS)
         import f16_battery
 
