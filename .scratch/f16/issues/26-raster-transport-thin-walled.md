@@ -134,23 +134,23 @@ terms equal `declared_pixel`; S11: the coverage closed form); the two physical r
 before they judge (25b).
 
 Gates (decision 12, verbatim; frozen):
-- [ ] RAS-1 model — reference: independent Python implementation of the declared model applied to the engine's opaque capture and its
+- [x] RAS-1 model — reference: independent Python implementation of the declared model applied to the engine's opaque capture and its
       own pyramid; metric: `e` over the glass mask minus a 2-pixel band; threshold: mean <= 0.5 %, p99 <= 2 % — negative control: level
       of detail forced to 0 on a rough fixture (`lod-zero` on `ras-thin-rough`; expected mean above 5 %: pane P1 at lod 4.95 averages
       cells of 2.0 and 1.0). Keys `ras-thin-rough@model`, `ras-thin-rough@overflow` (pending 13b, R5).
-- [ ] RAS-1 model on blended glass (directive R16) — same reference with the coverage term (25 step 10), same metric and threshold — negative
+- [x] RAS-1 model on blended glass (directive R16) — same reference with the coverage term (25 step 10), same metric and threshold — negative
       controls: `lod-zero` (B1 at lod 4.95: expected mean above 5 %) and `coverage-ignored` (alpha forced to 1 in the reference: expected
       mean about 20 % on B1, 25b). Keys `ras-blended-pane@model`, `ras-blended-pane@overflow` (pending 13b, R5), `ras-blended-pane@rt`.
-- [ ] RAS-2 physics, thin-walled smooth glass — reference: F15 RT transport (converged) and Mitsuba 3.9.1 on the exported snapshot;
+- [x] RAS-2 physics, thin-walled smooth glass — reference: F15 RT transport (converged) and Mitsuba 3.9.1 on the exported snapshot;
       metric: `e` over the glass mask; threshold: mean <= 5 %, p95 <= 15 % (the F15 transmission bound) — negative control: tint removed
       (`transmission-not-tinted`; expected about 40 % on P1 and P3, whose tint has luminance 0.60 against 1 in the untinted reference).
       Keys `ras-thin-smooth@physics-rt`, `ras-thin-smooth@physics-mitsuba`.
 Ticket-specific acceptance:
-- [ ] `ras-thin-smooth@model` reported (mean, p99, max) next to the gated keys.
-- [ ] doctests of `raster_transport_math.h` equal the S2 table and the S11 coverage values of ticket 25.
-- [ ] `ras-thin-overlap`: no negative pixel in the HDR capture (the composite clamp), the RAS-1 metric on the overlap pixels published
+- [x] `ras-thin-smooth@model` reported (mean, p99, max) next to the gated keys.
+- [x] doctests of `raster_transport_math.h` equal the S2 table and the S11 coverage values of ticket 25.
+- [x] `ras-thin-overlap`: no negative pixel in the HDR capture (the composite clamp), the RAS-1 metric on the overlap pixels published
       (declared: the second row refracts only the opaque image, decision 07 item 6).
-- [ ] the routed rigs of 24 change as expected: `route-glass --transmission raster` no longer equals `route-twin-blend` (shaded glass vs
+- [x] the routed rigs of 24 change as expected: `route-glass --transmission raster` no longer equals `route-twin-blend` (shaded glass vs
       unlit twin); the keys `route-glass` / `route-twin-blend` identity pair of 24 is retired from `--expect green` in this commit and
       replaced by `route-glass@model` (RAS-1 on 24's rig, reported).
 (The decision-13 budget run on `ras-budget-pane` and the published F15 raster runs moved to ticket 26b, split S14.)

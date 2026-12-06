@@ -84,22 +84,22 @@ Reference: ticket 25's tool with `--dispersion` (deterministic; the same declare
 entry). Independent validation: its S3 self-test per channel (three closed-form slab solutions) and the doctest table of the ior helper.
 
 Gates (decision 12, verbatim; frozen; directive R3):
-- [ ] RAS-6 dispersion — reference: ticket 25's tool with per-channel ior; metric: RAS-1 error per colour channel (maximum over RGB) over
+- [x] RAS-6 dispersion — reference: ticket 25's tool with per-channel ior; metric: RAS-1 error per colour channel (maximum over RGB) over
       the glass mask minus a 2-pixel band; threshold: mean <= 0.5 %, p99 <= 2 % (RAS-1's) — negative control: `single-ior` (the three taps
       collapse to the green one; expected on slab 0: red and blue samples land 5–8 px from the green one on 36 px cells, so about a fifth
       of the pixels change one channel by a factor of two: per-channel max `e` near 50–100 % there, p99 above 50 %, mean above 5 %). Keys
-      `ras-dispersion@model`, `ras-dispersion@overflow` (pending 13b), `ras-dispersion@apple9`, `ras-dispersion@rt`.
+      `ras-dispersion@model`, `ras-dispersion@overflow` (pending 13b), `ras-dispersion@apple9`, `ras-dispersion@rt`. — final battery (attempt 6): `ras-dispersion@model`, `@rt` and `@apple9` met in 18.1, `@overflow` met in 18.2 (control `single-ior` fails in all four)
 Ticket-specific acceptance (identities, no threshold needed):
-- [ ] loader: an asset with `KHR_materials_dispersion` in `extensionsRequired` loads; the value reaches `VolumeBlock::dispersion`, the
+- [x] loader: an asset with `KHR_materials_dispersion` in `extensionsRequired` loads; the value reaches `VolumeBlock::dispersion`, the
       extension record word at offset 68 and the support report; the rewritten tests pass.
 - [ ] dispersion 0: every `ras-*` capture and `ras-dispersion/dispersion=0` 0 ULP against the previous ticket; `tools/f15_check.py`
-      transmission keys keep their states and the three captures of ticket 24 stay 0 ULP (the record word was 0 before).
-- [ ] RT transport and probes ignore the value: 0 ULP between dispersion 0 and 20 (`--lighting-seed 1`).
-- [ ] red first: before the shader change `ras-dispersion@model` fails RAS-6 (the image of `single-ior`).
+      transmission keys keep their states and the three captures of ticket 24 stay 0 ULP (the record word was 0 before). — open at the final battery (attempt 6): manual 26.29.g5 (0 ULP of the raster path against the control binary) NOT RUN: it needs the 29.e1 control binary; only the IR side was verified at the merge (W11-R7)
+- [x] RT transport and probes ignore the value: 0 ULP between dispersion 0 and 20 (`--lighting-seed 1`). — final battery (attempt 6): `ras-dispersion@rt-transport` and `@probes` equal to their dispersion-0 twins, 0 px (18.1, 19.1)
+- [ ] red first: before the shader change `ras-dispersion@model` fails RAS-6 (the image of `single-ior`). — open at the final battery (attempt 6): manual 26.29.e1 / 29a1.b COVERED-JUDGE only: the key control `single-ior` fails RAS-6 on the final binary but the pre-29 engine was never run
 - [ ] cost: 25b's `ras-budget-pane/thickness=0.05` with dispersion 0 against the previous ticket's binary: GPU p50 delta inside the A/A
       spread of the band tool's rotation (else the branch moves behind a constant bit, with the planner's approval); with dispersion 1
       (`ras-budget-pane/thickness=0.05/dispersion=1` against `ras-budget-pane/bg=1`, R24): delta reported (two more taps; provisional, 45
-      re-measures).
+      re-measures). — open at the final battery (attempt 6): UNMEASURED: manual 26.29.h1 (dispersion 0 against the control binary) and 26.29.h2 (dispersion 1 delta) not run, no cost entry in `docs/perf-log.md`
 
 Feasibility: the reference and the engine evaluate the same three closed-form exit points; the differences are those of RAS-1 (fixed-point
 sampler weights on checker edges, half-float pyramid), taken per channel: a channel's error is bounded like RAS-1's luminance error, and

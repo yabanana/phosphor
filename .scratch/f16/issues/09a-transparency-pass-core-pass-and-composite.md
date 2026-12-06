@@ -1,7 +1,7 @@
 # 09a: Transparency pass core (part a): the pass, the blending-array clear and resolve, the composite
 Roadmap: F16.1   Blocked by: 07 — the pass declares its explicit imageblock through `PassBuilder::setExplicitImageblock` and the cache checks the sample length; 08 — blended instances must have left the opaque list, or the identity below cannot hold; 03 — `--transparency`, `--oit-debug` and the `transparency` report object (`pass_present`, `deferred_frames_total`); 04 — the rigs and the runner; 02 — `OitBlendingArray` / `oit_layout.h`, `GPUTransparencyParams`, `TRANSPARENCY_FRAGMENT` and the argument tables of `src/renderer/transparency_bindings.h` (already reached through 07 and 08); 06 — `SceneStore::blendedInstanceCount()` (presence) and `blendMaterialCount()` / `heldBlendMaterialCount()` (request rule) (already reached through 08); 01a — lock, band tool, `tools/f16_exact.sh`; 01b — base references   Blocks: 09b, 12, 13b, 20a, 20b, 22, 24, 33b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: 3cbc05bb; residues W5-R2, W8-R6, W8-R7, W8-R8): doctests, MSL syntax and CPU gates green on the merged tree; read-only review found no defect; no box is ticked — every device gate of the brief's item 10 waits for the final battery. STAGED with 08: the pass exists only with `--debug-meshlets > 0` until 09b. Planning status before writing: ready (round 3 corrected) — nothing written yet. Ticket 09 is split in two parts of about one agent-day each (09a here, 09b draws
-and OIT-1 / OIT-2); 09b starts when 09a is green.
+and OIT-1 / OIT-2); 09b starts when 09a is green. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 18.09a.a2-a3 / a5-a6 / a8-a9 / a17-a18 / a20-a21 / a23-a24 PASS (marker tree: `oit-planes-4` and `oit-quads` equal their `/bg=1` twins plain and with the apple9, `--rt on`, atmosphere, async-compute and graph-transients columns) and a26 (`--oit-debug rows` control differs); 18.09a.b4 `pass_present` false on the pre-09b build; 18.09a.d1 / d2 `deferred_frames_total 0` (FAIL -> PASS in attempt 6, held-twin fix c064b50a); 22.09a.c `--validate` PASS; 18.09b.a1 sample length 56 / 56; 24 of 24 attempt-6 18.09a steps PASS; PARTIAL: the temporal and MetalFX-denoiser matrix columns are not runnable on this device (09a.a10-a15), the `requestAll(false)` readiness control (26.09a.d3) was not run (pin only) and the no-draw cost is not measured separately
 
 Objective: on the visibility path, a scene with a referenced blended instance gets the standalone raster pass "Transparency" (tile 32×16,
 explicit `OitBlendingArray`, RGBA16F "Transparent accumulation" cleared to (0, 0, 0, 1), scene depth loaded read-only and stored) whose
@@ -119,22 +119,22 @@ Reference: the engine's own `/bg=1` capture (no blended instance at all) — the
 
 Gates (no decision-12 id applies: OIT-1 / OIT-2 are 09b's):
 - [ ] `oit-planes-4` and `oit-quads` captures == their `/bg=1` captures, 0 ULP (`cmp` of the PFM), plain and with each matrix column above
-      — negative control `--oit-debug rows`: the same capture must differ on every pixel of the active region (rows 0 → C 0, T 0 → black).
-- [ ] Featureless scenes on the visibility path (S9; the scenes of the path-matrix line above): pass absent, `pass_present == false`,
+      — negative control `--oit-debug rows`: the same capture must differ on every pixel of the active region (rows 0 → C 0, T 0 → black). — open at the final battery (attempt 6): the `--upscaler temporal` and `--lighting-denoise metalfx` matrix columns are not runnable on this device (09a.a10-a15, evidence gap of the F16 handoff); the plain, apple9, `--rt on`, atmosphere, async and transients columns and the `--oit-debug rows` control PASS (18.09a.a2-a26)
+- [x] Featureless scenes on the visibility path (S9; the scenes of the path-matrix line above): pass absent, `pass_present == false`,
       0 px / `cmp`-identical PFM, pipeline descriptors byte-identical — negative control: `oit-planes-4` has the two passes in
       `--dump-graph` and `pass_present: true`.
-- [ ] API + shader validation (`MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`) on `oit-planes-4`: 0 messages, `fallbackDraws == 0`, `GPU
+- [x] API + shader validation (`MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`) on `oit-planes-4`: 0 messages, `fallbackDraws == 0`, `GPU
       allocations 0` in measured frames (O7).
 - [ ] Requests and readiness (R20, m10): `oit-backdrop`, the five `f16_exact.sh` cases and `specular-grid-env` (visibility path, S9)
       request no Transparency pipeline and allocate nothing for it (the report's `pipelines.requests` and `memory.categories` equal the
       base binary's); `oit-planes-4` declared at load with `--pipeline-sync` has `deferred_frames_total ==
       0` and the passes from frame 0 — negative control: the same declared run with the prewarm replaced by a non-blocking request and
       `--no-pipeline-archive` (local patch, recorded) reports `deferred_frames_total > 0` and still 0 validation messages (the passes are
-      absent, never empty).
+      absent, never empty). — open at the final battery (attempt 6): open: the negative control (`requestAll(false)` local patch, manual step 26.09a.d3) was not run (row 26: COVERED-PIN by `tests/test_blend_gate.cpp:1052`, device effect unobserved); the positive half PASSES on a6 (18.09a.d1 / d2 `deferred_frames_total 0`, absence keys of 18.1)
 Ticket acceptance:
-- [ ] The cache logs no sample-length refusal (ticket 07): declared 56 == `imageblockSampleLength()` of the tile and resolve pipelines.
+- [x] The cache logs no sample-length refusal (ticket 07): declared 56 == `imageblockSampleLength()` of the tile and resolve pipelines.
 - [ ] Cost of "Transparency" + "Transparency composite" with no draw at 1920×1080 measured and recorded in `docs/perf-log.md`, compared with
-      the decision-13 row "present, negligible coverage" (<= 0.40 ms, <= 20 MiB via `memory.categories`; its fixture belongs to 22).
+      the decision-13 row "present, negligible coverage" (<= 0.40 ms, <= 20 MiB via `memory.categories`; its fixture belongs to 22). — open at the final battery (attempt 6): no separate no-draw measurement: decision-13 cost row 2 (`Transparency pass present, negligible coverage`, one 64x64 px blended quad at 1080p) +0.134 ms / +0.166 MiB against 0.4 ms / 20 MiB, met (`docs/perf-log.md:1731`, `build/f16-final-a6/costs/summary.md`)
 
 Feasibility: F16-S3 measured clear + resolve of 4 rows at 1080p, 32×16, RGBA16F: 0.045 ms (`pass_ms.F1K4_32x16.RGBA16F.b2f.P0`); the
 in-place composite reads 8 B/pixel of accumulation and writes only covered pixels (≈ 16.6 MB read at 1080p); the depth store adds 8.3 MB.

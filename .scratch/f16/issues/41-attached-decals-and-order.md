@@ -9,7 +9,7 @@ Blocked by: 01a — GPU lock, `tools/f16_exact.sh`, `tools/f16_band.py` (D2 band
 gates and `tools/f16_reference.py decal`; 38c — the overflow hook (the flat `instanceSlot` statement) and the DEC-6 backend
 `tools/f16_decal_overflow_check.sh` (DEC-6 on the attached and order rigs is a gate here)
 Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device before the final battery (merges: 98bbf809, 41b eb65c26e; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-8 1/1 (1/1), DEC-9 1/1 (1/1), DEC-2 2/2 (2/2), DEC-3 2/2 (1/1), 14/14 keys including `decal-attached-rows` (control `mask` fails); 6.41.e and 22.41.f1 PASS; D2 band met (+0.008 ms) and cost row 9 met (resolve 0.049 ms, mask 0.014 ms, 0.190 MiB); verified on M5 for its gates. Planning status before writing: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the attachment
+Status: written and merged, NOT verified on the device before the final battery (merges: 98bbf809, 41b eb65c26e; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-8 1/1 (1/1), DEC-9 1/1 (1/1), DEC-2 2/2 (2/2), DEC-3 2/2 (1/1), 14/14 keys including `decal-attached-rows` (control `mask` fails); 6.41.e and 22.41.f1 PASS; D2 band met (+0.008 ms) and cost row 9 met (resolve 0.049 ms, mask 0.014 ms, 0.190 MiB); PARTIAL: device gates met; open boxes: shader validation not run on its RT rig (battery rule) and GPU allocations 0 not evidenced on the capture rig. Planning status before writing: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the attachment
 contract (incarnation rule, "Decal rows" pass with readiness, slot test) is one result that DEC-2 / DEC-8 can only verify together.
 Named split point if the day is exceeded: 41a = attachment, "Decal rows", the slot test, the `decal-attached` family with DEC-2, DEC-3,
 DEC-6, DEC-8 and the readiness case; 41b = the `decal-order` family (DEC-9, `-swapped`, DEC-6 on it), the budget rotation and the D2
@@ -163,43 +163,43 @@ shadow-position` capture (allowed in mode R: `src/core/launch_options.cpp:1408` 
 panel pixels.
 
 ## Gates (frozen before measurement; ids and thresholds verbatim from decisions/12)
-- [ ] DEC-2 footprint | analytic projection of the box on planes, constant decal | albedo guide (`guide-albedo`) inside the footprint
+- [x] DEC-2 footprint | analytic projection of the box on planes, constant decal | albedo guide (`guide-albedo`) inside the footprint
       minus a 1-pixel band | max abs <= 2^-10 | negative control: box scaled by 1.05 in the reference (expected max abs >= 0.3 on the
       enlarged rim: decal green against stage grey) — on `decal-attached`, `-hier`, `-mirrored`, `decal-order` (each decal's visible
       part, the overlaps with the order rule applied).
-- [ ] DEC-3 outside | capture with the decal parked out of view (`-away`) | guides outside the footprint plus a 1-pixel band, every mode;
+- [x] DEC-3 outside | capture with the decal parked out of view (`-away`) | guides outside the footprint plus a 1-pixel band, every mode;
       HDR only in legacy mode (realised by mode U, conventions) | 0 ULP | none (identity) — on `decal-attached` (signals `guide-albedo`,
       `guide-normal`, `guide-material`, `guide-emission`, `resolve-normal`) and `decal-attached-unlit` (HDR). The ~870 post pixels inside
       the box belong to another slot and count as "outside".
-- [ ] DEC-6 overflow | meshlet capture vs forced indexed overflow capture | constant decals: max abs on the albedo / roughness guides
+- [x] DEC-6 overflow | meshlet capture vs forced indexed overflow capture | constant decals: max abs on the albedo / roughness guides
       minus a 1-pixel footprint band | <= 2e-3 | decal hook removed from the overflow fragment (`--debug-decals-corrupt no-overflow`;
       expected max abs >= 0.3 inside the footprint) — on `decal-attached` and `decal-order` (runner key `dec-overflow`, red control
       `dec-overflow-no-overflow` of 38c).
-- [ ] DEC-8 attachment slot | the parked-decal twin | `guide-albedo` on pixels of a foreign instance slot inside an attached decal's
+- [x] DEC-8 attachment slot | the parked-decal twin | `guide-albedo` on pixels of a foreign instance slot inside an attached decal's
       box | 0 ULP | negative control: `--debug-decals-corrupt attach` (about 870 pixels must change). (Copied verbatim from decision
       12.) Realised as: runner key `dec-attach` = `guide-albedo` of `decal-attached` (and `-hier`, `-mirrored`) against `-away` on the
       pixels of slot "post" inside the attached box (the mask comes from the reference's surface identity, ~870 pixels at frame 127):
       0 ULP; red key `dec-attach-control` = the same with `--debug-decals-corrupt attach`: expected about 870 pixels with |delta R| =
       0.4 (decal green 0.1 against grey 0.5), runner exit 3 if it does not differ.
-- [ ] DEC-9 creation-order independence | captures of the same decals created in 7 orders | `guide-albedo` between any two | 0 ULP |
+- [x] DEC-9 creation-order independence | captures of the same decals created in 7 orders | `guide-albedo` between any two | 0 ULP |
       negative control: `--debug-decals-corrupt order` (reversed tie order must differ in the overlap). (Copied verbatim from decision
       12.) Realised as: runner key `dec-order` = `guide-albedo` of `decal-order-o0`..`-o6`, 0 ULP between any two (21 pairs); red key
       `dec-order-control` = `--debug-decals-corrupt order` on `-o1` (reversed creation, table left in creation order): must differ from
       `-o0` in A∩B (A over B instead of B over A, delta >= 0.8) and in B∩C (the B / C tie reversed).
 Ticket acceptance:
-- [ ] `-swapped`: in A∩B minus C the albedo is A's colour (B's in the unswapped rig); in B∩C: B x 0.5 + C x 0.5 when C has the higher
+- [x] `-swapped`: in A∩B minus C the albedo is A's colour (B's in the unswapped rig); in B∩C: B x 0.5 + C x 0.5 when C has the higher
       entity id (the reference decides from the entity ids in the report).
-- [ ] `--debug-decals 1`: resolved rows match the CPU twin on `decal-attached` and `-hier` every frame; `--debug-decals-corrupt mask`
+- [x] `--debug-decals 1`: resolved rows match the CPU twin on `decal-attached` and `-hier` every frame; `--debug-decals-corrupt mask`
       still fails (37's control unaffected).
-- [ ] `-orphan` and `-orphan-reuse`: frame-70 guide captures equal `decal-attached-away` outside the panel's former area (0 ULP) and the
+- [x] `-orphan` and `-orphan-reuse`: frame-70 guide captures equal `decal-attached-away` outside the panel's former area (0 ULP) and the
       reused-id quad is not decorated; `decals.rejected_last == 1`.
 - [ ] API + shader validation clean on `decal-attached`; `GPU allocations` 0 in measured frames; earlier decal gates unchanged
-      (DEC-1/2/3 of 38b1 re-run: free rows are copies).
-- [ ] Readiness without `--pipeline-sync` (path matrix, M1): as stated there.
-- [ ] Budget (decision 13, verbatim row "Decals, 64 decals covering 25 % of the screen | resolve + guides delta <= 0.6 ms; tile mask
+      (DEC-1/2/3 of 38b1 re-run: free rows are copies). — open at the final battery (attempt 6): shader validation not run (RT rig, 22.41.f1 API layer only) and GPU allocations 0 not evidenced (capture runs report 84-87 one-shot readback allocations, no warmed twin)
+- [x] Readiness without `--pipeline-sync` (path matrix, M1): as stated there.
+- [x] Budget (decision 13, verbatim row "Decals, 64 decals covering 25 % of the screen | resolve + guides delta <= 0.6 ms; tile mask
       <= 0.05 ms; <= 1 MiB") re-measured on `cost-decals` and on `cost-decals/attached=1` with the band tool's rotation (directive R24;
       A arm `cost-decals/bg=1` for both); the "Decal rows" p50 (median over replicas, minima published) is reported next to it.
-- [ ] D2 band (review round 2 m9): `tools/f16_band.py` defaults (5 replicas, median of the per-replica GPU p95 deltas <= 0.10 ms against
+- [x] D2 band (review round 2 m9): `tools/f16_band.py` defaults (5 replicas, median of the per-replica GPU p95 deltas <= 0.10 ms against
       main 06750122, absolute <= 16.67 ms, 0 allocations, quiet gate): the slot test adds a guarded statement inside the hook.
 
 ## Feasibility

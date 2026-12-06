@@ -6,7 +6,7 @@ capture-signal name `opaque-depth` and the report fields `transparency.opaque_de
 `depth-copy`, `depth-copy@overflow`, `depth-copy@overflow-control`, `depth-copy@rt`, `depth-copy@temporal`, `depth-copy@f14`,
 `depth-copy@async`, `depth-copy@transients`, `depth-copy@apple9`, each "expect PASS line" or "expect FAIL line", key kind
 `self-check`)   Blocks: 27b, 28, 34, 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 06f64989 + 84ff13fb; residues W5-R2, W6-R3, W6-R6): the doctest and Python gates are green on the merged tree; no box is ticked — the eight depth-copy keys with the meshlet-depth control, presence / absence, identity, the budget and the archive update wait for the final battery. Planning status before writing: ready (round 3 corrected)
+Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 06f64989 + 84ff13fb; residues W5-R2, W6-R3, W6-R6): the doctest and Python gates are green on the merged tree; no box is ticked — the eight depth-copy keys with the meshlet-depth control, presence / absence, identity, the budget and the archive update wait for the final battery. Planning status before writing: ready (round 3 corrected) Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 18.1 depth-copy self-check 8 / 8 keys met (`mismatches 0` on meshlet, overflow, `--rt on`, temporal, F14, apple9, async and transients; the `depth-copy@overflow` `meshlet-depth` control fails), row 4 0 px x4; cost row 6 (`Opaque depth copy` at 1080p, R32F) 0.015 ms and 7.910 MiB (8 294 400 B) against 0.05 ms / 8 MiB, met on 2026-12-06 on the same binary; PARTIAL: the non-synchronous presence run, the absence set and the validation-layer run of the fixture have no battery step
 
 Objective: one compute pass "Opaque depth copy" writes the final scene depth of the frame (after the indexed overflow fallback and
 the shadow receiver prepass have written it) into an R32Float texture of the depth allocation's size, present in the graph only while
@@ -127,12 +127,12 @@ with the camera distance of three hand-picked Sponza pixels (floor, column, arch
 (printed, a sanity check of the conversion that ticket 25 uses, not a gate).
 
 Gates (no decision-12 id applies: a contract identity of directive A8):
-- [ ] copy == depth: `mismatches 0` on every check of the meshlet, forced-overflow, `--rt on`, MetalFX temporal, F14, forced-Apple9 and
+- [x] copy == depth: `mismatches 0` on every check of the meshlet, forced-overflow, `--rt on`, MetalFX temporal, F14, forced-Apple9 and
       graph-flag runs — negative control `meshlet-depth` (forced overflow): `mismatches` > 0, FAIL, exit 1.
 - [ ] absence (directive S9): on the visibility-path set of the matrix (Sponza D2, the F15 material scenarios, the F13/F14 fog cases),
       without the flag, no pass, no pipeline request, `opaque_depth_bytes == 0`, 0 px against 01b; `tools/visual_check.sh` 8 benches 0 px
       (regression) — negative control: the Sponza D2 command with `--debug-opaque-depth 1000` must show the pass in `--dump-graph` (the
-      absence check can fail).
+      absence check can fail). — open at the final battery (attempt 6): the absence set (Sponza D2, F15 material scenarios, F13 / F14 fog cases: no pass, no request, `opaque_depth_bytes == 0`, 0 px against 01b) and the flagged-Sponza control have no step; only row 4 (0 px x4) covers part of it
 - [ ] presence (R20; review m5: the check pass exists only on check frames, graph key `capture` pattern, so a run with check frames
       recompiles at every check frame and the frame after — the compile count is therefore asserted on a run WITHOUT check frames): (a) the
       fixture with `--debug-opaque-depth 1000 --no-pipeline-archive` (first check frame 999, beyond the run: the copy is forced present, no
@@ -141,12 +141,12 @@ Gates (no decision-12 id applies: a contract identity of directive A8):
       exactly one extra `FrameGraphCompile` when the pipeline becomes final (the only key change in the run); (b) the same run with
       `--debug-opaque-depth 4` (check frames 3, 7, …): every check frame on which the copy exists prints PASS, a check frame on which it is
       absent prints `DEPTHCOPY frame N | absent` and is not counted as a check (its compile count is not asserted) — negative control of
-      (a): the same run with `--pipeline-sync` reports `opaque_depth_deferred_frames_total == 0` and no extra compile.
-- [ ] budget of decision 13 "Opaque depth copy at 1080p (R32F) <= 0.05 ms, <= 8 MiB": the pass's own `passes[]` GPU p50 in the B arm of
+      (a): the same run with `--pipeline-sync` reports `opaque_depth_deferred_frames_total == 0` and no extra compile. — open at the final battery (attempt 6): no step runs the non-synchronous presence run: `tools/f16_depth_copy_check.py` runs with `--pipeline-sync` and asserts `opaque_depth_deferred_frames_total` 0
+- [x] budget of decision 13 "Opaque depth copy at 1080p (R32F) <= 0.05 ms, <= 8 MiB": the pass's own `passes[]` GPU p50 in the B arm of
       the band tool's rotation on Sponza 1920×1080 (R24; A arm: no flag, pass absent; B arm: `--debug-opaque-depth 1000`, whose first check
       frame 999 lies beyond the 384 frames of the run, so no check pass, readback or CPU comparison runs: no debug check work in the timing
-      arm, R18, asserted by the absence of any `DEPTHCOPY` line in the arm's log) and `opaque_depth_bytes` = 8 294 400 B = 7.91 MiB.
-- [ ] validation layers silent (API + shader validation) on the fixture; `GPU allocations 0` in the measured frames of the timing run.
+      arm, R18, asserted by the absence of any `DEPTHCOPY` line in the arm's log) and `opaque_depth_bytes` = 8 294 400 B = 7.91 MiB. — final battery (attempt 6): met on 2026-12-06 on the same binary (`docs/perf-log.md:1731-1740`, row 6: 0.015 ms, 7.910 MiB; xcheck-6 equal)
+- [ ] validation layers silent (API + shader validation) on the fixture; `GPU allocations 0` in the measured frames of the timing run. — open at the final battery (attempt 6): no step runs the depth-copy fixture under API + shader validation (`tools/f16_depth_copy_check.py` sets no validation environment)
 Feasibility: `depth.read` of a Depth32Float texel returns the stored 32-bit float and `write` of an R32Float texel stores it unchanged
 (no conversion, no filtering): equality is exact by construction; the risk is only a wrong version (the control proves the check sees
 it). Cost: one read and one write per texel, 2.07 M texels at 1080p, about 16 MiB of traffic: estimate 0.02–0.04 ms. The bimodal cost of

@@ -75,17 +75,17 @@ elsewhere. Temporal: expected mask = `max(existing, min(1 − ΠT, 0.9))`; denoi
 Band: 2 pixels around pane edges.
 
 Gates: no decision-12 id applies to 20a (the temporal gates are 20b's); contract checks:
-- [ ] `reactive-pane`: |captured − expected| <= 1/255 (one R8Unorm step) on every pixel outside the 2-pixel band — negative control:
+- [x] `reactive-pane`: |captured − expected| <= 1/255 (one R8Unorm step) on every pixel outside the 2-pixel band — negative control:
       `--debug-transparency-corrupt reactive-off`; expected: pane pixels read `existing` (0) instead of 0.5 / 0.8 / 0.9, must fail.
 - [ ] `reactive-pane-denoised` (the report's MetalFX denoised status must be ready, else the case is void and reported, never a pass):
       pane pixels read 1.0, all other pixels equal the `/bg=1` capture, 0 px outside the band — negative control: `reactive-off`,
-      pane pixels read `existing`, must fail.
-- [ ] No depth and no motion write: in the `--dump-graph` of `reactive-pane` the Transparency pass binds "Depth" as `Usage::DepthRead`
+      pane pixels read `existing`, must fail. — open at the final battery (attempt 6): `reactive-pane-denoised` is void with the MetalFX denoised factory off (owner B3 exclusion; 18.20a1.20A1-DENOISED FAIL, never a pass): the gate is non-discriminating
+- [x] No depth and no motion write: in the `--dump-graph` of `reactive-pane` the Transparency pass binds "Depth" as `Usage::DepthRead`
       (`src/rendergraph/render_graph.h:116`) and neither it nor the composite writes "Depth" or "Motion pixels" — control: the same
       dump check run on the frame's raster passes must report the opaque raster pass writing "Depth" (the check can see a write).
-- [ ] Native path: `reactive-pane` with `--upscaler native` has no "Reactive mask with transparents" texture in the graph and its
+- [x] Native path: `reactive-pane` with `--upscaler native` has no "Reactive mask with transparents" texture in the graph and its
       reactive capture equals `/bg=1`'s, 0 px.
-- [ ] `docs/RENDERING_F7_F8.md` updated in the same commit.
+- [x] `docs/RENDERING_F7_F8.md` updated in the same commit. — final battery (attempt 6): the 20a commit 58bdd256 changes `docs/RENDERING_F7_F8.md` together with the code (checked 2026-12-06)
 
 Feasibility: T per pane is known: 0.5 is exact in half float, 0.2 rounds by at most 2^-11 relative, and `half(0.5) · half(0.2)`
 stays within 1e-4 of 0.1, far below one R8Unorm step (1/255 = 0.0039). What breaks it: the mask written at the wrong size

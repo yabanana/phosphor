@@ -1,6 +1,6 @@
 # 13b: Indexed overflow, part b: the Transparency pass draws transparent instances indexed (OVF-1)
 Roadmap: F16.1   Blocked by: 13a — the opaque overflow passes must leave transparent instances out; 09b — `transparency_vs`, `transparency_unlit_fs`, `shaders/oit_rows.h` and the encoder's winding state; 10 — the overflow counter and mark that OIT-3 reads on the indexed path; 05 — the blending-array reference; 09a — the request list (`requestAll`) and `passReady()` the indexed pipeline joins; 07 — the pipeline-descriptor field `imageblockSampleLength` and the cache's sample-length check; 02 — the "Transparency indexed arguments" table; 03 — options, the `overflow-opaque` control and `--debug-transparency-indexed` (the switch of the always-built every-frame ICB, directive S7); 04 — rigs, runner and its `--variant overflow` switch (implemented by 04, directive S5); 01a — lock; 01b — base references   Blocks: 12, 19, 20a, 22, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device before the final battery (merges: 599bcffd, 13b1 266cf44d; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): OVF-1 5/5 keys met (5/5 controls fail; 12/12 over 13b, 19 and 19c), 24/24 keys; 41 steps 18.13b.* / 18.13b1.c and 22.13b.e1 / e2 PASS; manual local-patch controls 26.13b.d16 covered by device key 18.13b.d5, e3 / e4 pin-level only (manual-26-audit.md); verified on M5 for its gates. Planning status before writing: ready (round 3 corrected) — split from ticket 13 (review m9). Nothing written yet. One agent-day (the every-frame ICB of directive
+Status: written and merged, NOT verified on the device before the final battery (merges: 599bcffd, 13b1 266cf44d; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): OVF-1 5/5 keys met (5/5 controls fail; 12/12 over 13b, 19 and 19c), 24/24 keys; 41 steps 18.13b.* / 18.13b1.c and 22.13b.e1 / e2 PASS; manual local-patch controls 26.13b.d16 covered by device key 18.13b.d5, e3 / e4 pin-level only (manual-26-audit.md); PARTIAL: device gates met; open boxes: the Transparency-unit and empty-ICB costs are not reported. Planning status before writing: ready (round 3 corrected) — split from ticket 13 (review m9). Nothing written yet. One agent-day (the every-frame ICB of directive
 S7 reuses "Draw build" and `encodeIcb` unchanged: one extra dispatch, one buffer, one switch).
 
 Orchestrator note (2026-11-25, after the merges of 09a 3cbc05bb and 13a a2cc7557; binding for this ticket's brief): 13a's skip is STAGED: `overflowSkipRuns(listRan, debugMeshlets)` returns `listRan && debugMeshlets > 0` (`src/renderer/transparent_list.{h,cpp}`, line marked `// F16 ticket 13a staging`). This ticket deletes the second operand IN THE SAME COMMIT that lets its indexed transparent draw run on product frames — otherwise a product overflow frame draws every blended instance twice (opaque through the base overflow pipelines and transparent here) — and lists 13a's doctest S1 product-run lines in its `allow_test_change`. Owner API of the three passes (`VisibilityRenderer`, `ShadowPasses`, `DirectLightingPasses`): `requestTransparentOverflow(bool loading)`, `transparentOverflowReady() const`, `setTransparentOverflowSkip(bool skip, bool control, bool wanted)`, `transparentOverflowServed() const`. A not-final twin FAILS the meshlet check on frames whose skip ran (reason `overflow skip: not served by K of N passes (<names>); `). The support keys `oit-planes-4/bg=1`, `oit-quads/bg=1`, `oit-planes-4/light=1`, `oit-planes-4/light=1/bg=1` that this ticket's precondition gate needs are NOT registered: register them under this ticket's own stem and update `tests/test_transparency_validation.cpp` (`withScene == 34`) through `allow_test_change`.
@@ -88,24 +88,24 @@ Reference: the meshlet capture of the same rig (OVF-1) and ticket 05's blending-
 
 Gates (decision 12, frozen; copied verbatim; directive A11 replaces decision 12's `--debug-meshlet-capacity`, which does not exist, by
 `--debug-meshlets 1 --debug-meshlets-corrupt count`):
-- [ ] Precondition of OVF-1 (OIT review m9): `oit-planes-4/bg=1`, `oit-occluded/bg=1` and `oit-quads/bg=1` (`oit-backdrop`) meshlet
+- [x] Precondition of OVF-1 (OIT review m9): `oit-planes-4/bg=1`, `oit-occluded/bg=1` and `oit-quads/bg=1` (`oit-backdrop`) meshlet
       captures == their `--variant overflow` captures, 0 ULP — the opaque background is drawn by "Visibility overflow fallback"
       (`visibility_renderer.cpp:615-633`, fast-module forward fragment) in the overflow frame and resolved by the exact-module resolve in
       the meshlet frame (`forward_variants.cpp:102-104`; the unlit rigs are feature scenes); OVF-1 is evaluated only when this holds. If it
       fails, the background difference is localised and reported to the owner (OVF-1 would fail by construction; the threshold is not
       changed) — negative control: none needed (identity of an existing F15 path), the pair is the F15 overflow rule.
-- [ ] OVF-1 forced overflow = meshlet — capture with the forced indexed path vs the meshlet capture, same rig: unlit blended rigs: 0 ULP
+- [x] OVF-1 forced overflow = meshlet — capture with the forced indexed path vs the meshlet capture, same rig: unlit blended rigs: 0 ULP
       (same fragment function, same rows, same order for tied sort keys); keys `oit-planes-1…4`, `oit-occluded` (rows not exceeded:
       order independent, so the ICB order (class, bucket, slot) cannot change the image) — negative control: blended instances left in the
       opaque overflow passes (`--debug-transparency-corrupt overflow-opaque`, ticket 13a: must differ; every plane of these rigs has alpha
       < 1 — 0.25 to 0.75 — so an opaque draw changes every covered pixel and the control can fail, the intent of directive N22). The lit form (mean abs <= 2e-3) is
       gated by 14a–17 on their rigs.
-- [ ] OIT-1 rows not exceeded on the `--variant overflow` captures of `oit-planes-1…4`, `oit-occluded`: p99 <= 0.3 %, max <= 0.5 % — negative
+- [x] OIT-1 rows not exceeded on the `--variant overflow` captures of `oit-planes-1…4`, `oit-occluded`: p99 <= 0.3 %, max <= 0.5 % — negative
       control: reference composited in submission order on `-2`, `-3`, `-4`, `oit-occluded`; `not-premultiplied` on `oit-planes-1` (as 09b).
-- [ ] OIT-2 order independence on the 7 overflow captures of `oit-planes-4`: 0 ULP between any two — negative control: `oit-planes-4/dup=1`.
-- [ ] OIT-3 overflow counted on `oit-quads --variant overflow`: engine count == reference count (exact) — control `rows-minus-one`.
-- [ ] OIT-4 background weight on `oit-absorbers --variant overflow`: max <= 0.5 % — control `absorber-skipped`.
-- [ ] Mesh-shader raster order beyond K (directive R9, OIT review M6; a contract gate, no decision-12 id): `oit-quads/order=sorted`
+- [x] OIT-2 order independence on the 7 overflow captures of `oit-planes-4`: 0 ULP between any two — negative control: `oit-planes-4/dup=1`.
+- [x] OIT-3 overflow counted on `oit-quads --variant overflow`: engine count == reference count (exact) — control `rows-minus-one`.
+- [x] OIT-4 background weight on `oit-absorbers --variant overflow`: max <= 0.5 % — control `absorber-skipped`.
+- [x] Mesh-shader raster order beyond K (directive R9, OIT review M6; a contract gate, no decision-12 id): `oit-quads/order=sorted`
       meshlet capture == its `--variant overflow` capture, 0 ULP. Both submit the same back-to-front sequence: the quads share one mesh and
       are double sided (one ICB bucket of class None, slot order = creation order = back to front, ticket 04), and the meshlet list is the
       same sequence (slot order before 11, the sorted order after it: the keys `3.0 + 0.05·π(q)` are distinct and follow creation); every
@@ -113,7 +113,7 @@ Gates (decision 12, frozen; copied verbatim; directive A11 replaces decision 12'
       negative control: `oit-quads` as generated with `--variant overflow` (ICB order = creation order, not sorted) against the meshlet
       `oit-quads/order=sorted` capture must differ on the overflow pixels (F16-S2: 0.28 vs 0.004–0.006). If the gate fails, the fixed
       fallback below applies.
-- [ ] Every-frame ICB (directive S7; a contract gate, no decision-12 id): with `--debug-transparency-indexed` (the always-built path
+- [x] Every-frame ICB (directive S7; a contract gate, no decision-12 id): with `--debug-transparency-indexed` (the always-built path
       selected, no meshlet transparent draw), `oit-planes-1…4` and `oit-occluded` == their meshlet captures, 0 ULP, and the 7
       `oit-planes-4` orders are 0 ULP between any two (same fragment and rows, at most 4 fragments per pixel: order independent, the OVF-1
       argument); `oit-quads/order=sorted` with the switch == its `--variant overflow` capture, 0 ULP (both draw the same sorted creation
@@ -124,11 +124,11 @@ Ticket acceptance:
 - [ ] Every-frame ICB cost and memory: `oit-quads` with the switch, GPU time of the Transparency unit reported next to the meshlet draw
       (the cost a fallback would declare); 0 GPU allocations in measured frames with the switch; without it no "Transparent ICB"
       allocation and no second "Draw build" dispatch (report `memory.categories` and `passes[]` of `oit-planes-4` equal to the run with the
-      path compiled out, local patch).
-- [ ] `oit-quads` (beyond K: ICB order vs back-to-front order): `e` against the reference reported; OIT-5 does not apply to overflow frames
-      (not sorted; declared, support id `indexed_overflow_frames_not_sorted_back_to_front`, ticket 03).
-- [ ] `fallbackDraws == 0`, API + shader validation 0 messages on `oit-planes-4 --variant overflow`; 0 GPU allocations in measured frames.
-- [ ] Normal frames: the empty ICB execution in the Transparency pass costs < 0.01 ms on `oit-planes-4` (measured, reported).
+      path compiled out, local patch). — open at the final battery (attempt 6): the Transparency-unit cost with `--debug-transparency-indexed` is not reported (no step or perf-log entry); `memory.categories` / `passes[]` equality was read against `build/f16-pre13b` (18.13b.d17, optional step), not against the compiled-out patch
+- [x] `oit-quads` (beyond K: ICB order vs back-to-front order): `e` against the reference reported; OIT-5 does not apply to overflow frames
+      (not sorted; declared, support id `indexed_overflow_frames_not_sorted_back_to_front`, ticket 03). — final battery (attempt 6): `e` reported (18.2 `oit-quads` p99 0.0766, max 0.0943); the registry still evaluates OIT-5 on this key and reports it unmet (declared, ticket 11)
+- [x] `fallbackDraws == 0`, API + shader validation 0 messages on `oit-planes-4 --variant overflow`; 0 GPU allocations in measured frames.
+- [ ] Normal frames: the empty ICB execution in the Transparency pass costs < 0.01 ms on `oit-planes-4` (measured, reported). — open at the final battery (attempt 6): no step or perf-log entry reports the empty-ICB execution cost on `oit-planes-4` (< 0.01 ms); the final-against-base band (+0.008 ms, 24.4) is a whole-frame figure
 
 Feasibility: `transparency_vs` is `forward_vs`'s body, and `meshlet_mesh` (twin of `transparency_mesh`) shares those vertex maths
 (`shaders/meshlet.metal:491-494`: "The vertex maths are forward_vs's"; `position` is `[[invariant]]`), so coverage and depth are identical;

@@ -5,7 +5,7 @@ Blocked by: 01a — GPU lock (`tools/gpu_lock.py`), `tools/f16_exact.sh`, `tools
 fixture is a versioned script on an existing `MaterialValidation` scenario (no bench rig, no `f16_check` key, so 04 is not needed).
 Blocks: 19, 38c, 40, 43, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: partial (wave 3, merged at f7763ebb: correctness gates and the overflow procedure green; D2 band pending, residue W3-R10;
-gate boxes below not yet reconciled). Original status: ready (round 3 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
+gate boxes below not yet reconciled). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): gate 44c-FIXTURE PASS (16.5, attempt 5 carried: the fixture fails on the base binary and passes on the fixed one), the four F13 / F15 overflow scripts 16.1-16.4 PASS (attempt 5, carried), 44c-VISUAL-IDENTITY (row 4, 0 px x4) and 44c-EXACT-IDENTITY (row 7, 5 / 5 byte-identical, attempt 5 carried); the sun-variant report and a before / after table of the four scripts' mean differences have no battery step; PARTIAL: device gates met; open boxes: the sun-variant reading and the before / after mean-difference comparison have no step. Original status: ready (round 3 corrected). New ticket split from the former 44 (review B2: D07 was in the owner's scope J2 and in the index but
 in no ticket); about half an agent-day.
 
 Objective: a frame drawn through the indexed overflow fallback passes the same declared environment and sun angular radius to
@@ -69,13 +69,13 @@ sun-disk term differs).
 The meshlet capture of the same frame (the visibility resolve, which already passes the declared values). Deterministic, no noise.
 
 ## Gates (frozen before measurement; the F15 overflow rule, which decision 12's OVF-1 / DEC-6 cite)
-- [ ] Fixture first: on the unfixed tree (and with the frozen base binary `build/f16-base/phosphor`) `roughness-extremes` FAILS: mean
+- [x] Fixture first: on the unfixed tree (and with the frozen base binary `build/f16-base/phosphor`) `roughness-extremes` FAILS: mean
       |overflow - normal| over the covered pixels > 2e-3. After the fix: mean |overflow - normal| <= 2e-3 over the frame and over the
       covered pixels (any channel of either capture above 0.01), the measure of `tools/f15_subsurface_overflow_check.sh:24-36` —
       negative control: the base binary run (the defect itself) must fail; it is re-run with the fixed binary in the same session.
 - [ ] `roughness-extremes-sun`: reported (difference before and after), not gated (a sun disk of 0.00465 rad may not move the mean
-      above 2e-3: no failing-first guarantee).
-- [ ] The four existing F15/F13 overflow scripts keep their verdict (PASS) and their mean differences do not grow.
+      above 2e-3: no failing-first guarantee). — open at the final battery (attempt 6): no battery step reads the sun variant (reported item; 44c-FIXTURE runs `roughness-extremes` only)
+- [ ] The four existing F15/F13 overflow scripts keep their verdict (PASS) and their mean differences do not grow. — open at the final battery (attempt 6): verdicts PASS (16.1-16.4, attempt 5 carried); no before / after mean-difference comparison recorded
 
 ## Feasibility
 Before the fix the overflow pixels of the metallic spheres lose the ambient specular `environment x envSpecularWeight`

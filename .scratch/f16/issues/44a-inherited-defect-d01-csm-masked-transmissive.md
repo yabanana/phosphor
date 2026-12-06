@@ -75,14 +75,14 @@ T measured as (M - O) / (lit - O) with the opaque-pane arm O (`:434-445`), so am
 the RT arm (`masked` passed in F15, `docs/F15_HANDOFF.md:96-97`), re-run here as the independent side.
 
 ## Gates (frozen before measurement; no decision-12 id: F15 bound reused, see Proposed additions)
-- [ ] Fixture first: arm `csm` on the tree with only the fixture commit FAILS (right half T ~ 0 against 0.9 / 0.5 / 0.3); after the fix
+- [x] Fixture first: arm `csm` on the tree with only the fixture commit FAILS (right half T ~ 0 against 0.9 / 0.5 / 0.3); after the fix
       relative error per channel and ROI <= 0.05 (`BOUND`, `tools/f15_transport_check.py:53`, the F15 transmission bound) — negative
       controls: `opaque-model` and `ignored-model` (`:455`) must fail on the fixed tree; the frozen base binary given as
       `--control-binary build/f16-base/phosphor` must fail the CSM gate (`:26`).
-- [ ] Arms `csm-cache`, `csm-indexed`, `csm-mirrored`, `csm-legacy`, `csm-apple9`: each within the same bound (same controls).
-- [ ] `tests/test_shadows.cpp:320` inverted first and failing before the change of `shadow_math.h` — negative control: `:317` (masked
+- [x] Arms `csm-cache`, `csm-indexed`, `csm-mirrored`, `csm-legacy`, `csm-apple9`: each within the same bound (same controls).
+- [x] `tests/test_shadows.cpp:320` inverted first and failing before the change of `shadow_math.h` — negative control: `:317` (masked
       without transmission stays out) unchanged and passing.
-- [ ] CSM and RT agree: |T_csm - T_rt| / T_rt <= 0.05 per channel and ROI (both arms measured in the same run).
+- [x] CSM and RT agree: |T_csm - T_rt| / T_rt <= 0.05 per channel and ROI (both arms measured in the same run).
 
 ## Feasibility
 The transmittance map already accumulates the ln-tint of every transmissive fragment and the opaque maps already drop transmissive

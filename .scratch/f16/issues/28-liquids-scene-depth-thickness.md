@@ -125,25 +125,25 @@ validation: the doctest of `rasterTransportLiquidPath` reproduces `x` from synth
 ticket 25's S3 and S9 validate the projection and the declared terms.
 
 Gates (decision 12, verbatim; frozen):
-- [ ] RAS-4 liquid, flat bed — reference: exact refraction and path length of a plane-parallel layer over a procedurally textured bed;
+- [x] RAS-4 liquid, flat bed — reference: exact refraction and path length of a plane-parallel layer over a procedurally textured bed;
       metric: `e` over the water mask minus a 2-pixel band; threshold: mean <= 2 %, p95 <= 5 % — negative control: thickness taken from the
       hint instead of the scene (expected on the base rig: transmittance `c^0.05 = (0.93, 0.97, 0.99)` against `c^0.59 = (0.44, 0.74,
       0.88)`: luminance 0.963 against 0.686, `e` about 40 %, plus the displaced bed lookup; on `/hint=0`: transmittance 1 and no
       displacement, `e` about 46 %). Keys
       `ras-liquid-flat-bed`, `ras-liquid-flat-bed/hint=0`, `ras-liquid-flat-bed@overflow` and `ras-liquid-flat-bed/hint=0@overflow` (pending
-      13b), `ras-liquid-flat-bed@rt`, `ras-liquid-flat-bed@apple9`.
+      13b), `ras-liquid-flat-bed@rt`, `ras-liquid-flat-bed@apple9`. — final battery (attempt 6): `ras-liquid-flat-bed` and `/hint=0` met in 18.1 (mean 0.0016, p95 0.0037 against 2 % / 5 %; control `thickness-from-hint` fails), `@rt` met, apple9 in 19.1, overflow in 18.28a1.c2 (PASS); the engine-level image of the control is not produced (judge level)
 Ticket-specific acceptance:
-- [ ] description round trip: a version-2 file with `"thicknessSource": "scene-depth"` saves and loads identically; a version-1 file loads
+- [x] description round trip: a version-2 file with `"thicknessSource": "scene-depth"` saves and loads identically; a version-1 file loads
       with `Hint`; `validate()` refuses the three illegal combinations (`tests/test_material_description.cpp`,
       `tests/test_material_description_io.cpp`).
-- [ ] `featureActive(Volume)` true for (thickness 0, scene depth) and unchanged for every F15 description (the existing feature-mask tests
+- [x] `featureActive(Volume)` true for (thickness 0, scene depth) and unchanged for every F15 description (the existing feature-mask tests
       pass unchanged).
 - [ ] the m7 discriminator, recorded once (local patch, not committed): with 27's discard keyed on `volumeThickness > 0` instead of the
-      volume bit, `ras-liquid-flat-bed/hint=0` must FAIL RAS-4 (the bottom face's second row).
-- [ ] with `--transparency off` the rig renders through the F15 routing without a validation message and the report says `effective:
-      off`; with the legacy forward path likewise (declared, not measured).
-- [ ] the F15 key `transmissive-shadow-water-sun@rt` (`tools/f15_check.py:848`) keeps its state (its water has no scene-depth source;
-      proves the feature-mask rule did not move it).
+      volume bit, `ras-liquid-flat-bed/hint=0` must FAIL RAS-4 (the bottom face's second row). — open at the final battery (attempt 6): manual 26.28.h is COVERED-PIN only: `tests/test_raster_transport_volume.cpp:391-405` pins the `transparencyVolumeBoundary` body so a `return false;` patch fails a doctest, but the device effect (`hint=0` failing RAS-4) was never observed
+- [x] with `--transparency off` the rig renders through the F15 routing without a validation message and the report says `effective:
+      off`; with the legacy forward path likewise (declared, not measured). — final battery (attempt 6): `ras-liquid-flat-bed@transparency-off` met in 18.1 and under validation in 22.1 (report `effective: false`, 0 raster instances), 18.28.j3 PASS; the legacy forward half stays declared, not measured
+- [x] the F15 key `transmissive-shadow-water-sun@rt` (`tools/f15_check.py:848`) keeps its state (its water has no scene-depth source;
+      proves the feature-mask rule did not move it). — final battery (attempt 6): `transmissive-shadow-water-sun@rt` pass, met in 8.1 / 8.2 (attempt 5, carried; states equal 01b)
 
 Feasibility: for parallel planes the view ray travels `s = H / cos(theta_i)` between the surface and the bed, so `s cos(theta_i) = H` and
 `x = H / cos(theta_t)` exactly, with any shading normal as long as the plane normal is the geometric one, and the own-pixel depth lookup

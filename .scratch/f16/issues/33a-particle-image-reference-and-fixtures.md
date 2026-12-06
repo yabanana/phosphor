@@ -2,7 +2,7 @@
 Roadmap: F16.3   Blocked by: 31b — the pool dump (`--debug-particles-dump`, with `"step"`); 32 — the order dump and the slice rule the
 depth-tie band uses; 31a — `particle_resim_cli` and the `particles-budget` rig; 04 — bench class, `tools/f16_check.py`,
 `THRESHOLDS["PAR-4"]` / `["PAR-4b"]`; 01a — GPU lock   Blocks: 33b, 35a, 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 9, 2026-11-26: reference side eefd113d, runner side brief 33a1 merged later, 779ae062; residues W5-R2, W9-R3): doctests, MSL syntax, Python reference tests and CPU gates green; keys stay pending until 33b. Planning status before writing: ready (round 3 corrected). Split of ticket 33 (directive N16): this part is the CPU reference, the normative appearance contract
+Status: written and merged, NOT verified on the device (wave 9, 2026-11-26: reference side eefd113d, runner side brief 33a1 merged later, 779ae062; residues W5-R2, W9-R3): doctests, MSL syntax, Python reference tests and CPU gates green; keys stay pending until 33b. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): PAR-4 2/2 (2/2) and PAR-4b 2/2 (2/2) judged through 33b's keys (`particles-image-sparse`, `particles-image-dense`, `particles-budget@count`, `particles-cap@count`); the CPU reference reports `same_slice_pairs` 0 on both image fixtures and kept fractions 0.947 sparse / 0.932 dense, its self-tests are inside ctest 182/182 (2.1); the red-mode run (`--expect red`) has no battery step; PARTIAL: device gates met; open boxes: red-mode run has no battery step. Planning status before writing: ready (round 3 corrected). Split of ticket 33 (directive N16): this part is the CPU reference, the normative appearance contract
 and the red keys; the engine raster is 33b.
 
 Orchestrator note (2026-11-26, brief 33a reviewed; binding): (1) the runner keys of PAR-4 / PAR-4b are DEFINED by this ticket (`tools/f16_keys/33a.py`, owner "33b", `ACTIVATES = []`) and stay PENDING until 33b activates them — 04's placeholders are owned by 33b; this ticket's acceptance item 3 (`--expect red`) is superseded: vacuous under the runner (a pending script key starts no backend), replaced by the backend's CPU cases of brief 33a1. (2) The rim band of PAR-4: "pixels within 1 px of any particle rim" becomes "the pixels whose square a drawn particle's rim circle crosses" (decision 12's "1-pixel band" read literally): |d - R| <= 1 would keep only 89.6 % of the dense fixture and void the gate; the crossed set is a strict subset of it on covered pixels. (3) The CLI dumps cannot feed the reference (no emitter / params words, no order file): engine-form CPU dumps are written by an export doctest. (4) The image and count commands carry `--particle-sort on` (32 is staged).
@@ -98,22 +98,22 @@ of `particles-pool-orbit` (the order recomputed from the slices equals the dump)
 3 of them with the centre view depth below the near plane, gives 7, whatever surface triangle count is passed (R12: no particle cap).
 
 Gates (decision 12, verbatim; this ticket creates the keys red, 33b turns them green):
-- [ ] PAR-4 image — reference: CPU raster of the read-back pool (`--debug-particles-dump`, analytic disc alpha at pixel centres) composited
+- [x] PAR-4 image — reference: CPU raster of the read-back pool (`--debug-particles-dump`, analytic disc alpha at pixel centres) composited
       in the engine's draw order; metric: `e` over covered pixels minus a 1-pixel band and a depth-tie band (two particles of one depth
       slice), on fixtures with particle radii >= 32 px; threshold: p99 <= 1 % — negative control: particles composited in pool order when
       depth ordering is on. Keys `particles-image-sparse`, `particles-image-dense`.
-- [ ] PAR-4b small particles — reference: drawn-particle count of the budget fixture (radii of a few pixels have no ROI); metric: equal to
+- [x] PAR-4b small particles — reference: drawn-particle count of the budget fixture (radii of a few pixels have no ROI); metric: equal to
       the alive count after culling; threshold: exact — negative control: one particle group skipped. Key `particles-budget@count` (33b
       adds `particles-cap@count`).
 Ticket acceptance:
-- [ ] self-tests (a)–(e) pass.
-- [ ] before any engine image is gated, the reference reports `same_slice_pairs == 0` for the dense fixture at frame 119 (CPU only, from
+- [x] self-tests (a)–(e) pass.
+- [x] before any engine image is gated, the reference reports `same_slice_pairs == 0` for the dense fixture at frame 119 (CPU only, from
       `particle_resim_cli`'s dump); a non-zero value changes the seed before measurement (recorded here). The ROI bookkeeping (covered
       pixels, rim band, depth-tie band, kept fraction >= 90 %) is printed per key: estimated excluded 6 % sparse, 8 % dense.
 - [ ] `tools/f16_check.py --run --expect red --only particles-image-sparse --only particles-image-dense --only particles-budget@count`:
       every gated key FAILS (no particle drawn: the image equals the background; `particles.drawn_last` 0 against about 65 536) and the PAR-4
       control fails its bound too on the reference side (pool order against draw order differs by more than 1 % p99 on the sparse fixture:
-      about 30 % of its covered pixels hold two or more particles of different colour whose pool order is not their depth order).
+      about 30 % of its covered pixels hold two or more particles of different colour whose pool order is not their depth order). — open at the final battery (attempt 6): red-mode run (`--expect red`) has no battery step (superseded by the green row 18; weak carrier)
 
 Feasibility: the reference is a closed-form evaluation; the controls discriminate by construction (above). The 90 % ROI rule is met by
 the large radii (PAR-4) and is not applied to PAR-4b (a count).

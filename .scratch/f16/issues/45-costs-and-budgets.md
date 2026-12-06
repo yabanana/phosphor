@@ -133,17 +133,17 @@ budget goes to the owner with the minima (37's fallback), never re-measured with
 known-cost arm of 01 (`--debug-gpu-cost N`) re-run in the window of row 1 must be reported outside the band.
 
 ## Gates (frozen before measurement: decision 13, owner H1–H3)
-- [ ] Row 1: median of the five per-replica GPU p95 deltas <= 0.10 ms against main 06750122, absolute GPU p95 <= 16.67 ms, 0 GPU
+- [x] Row 1: median of the five per-replica GPU p95 deltas <= 0.10 ms against main 06750122, absolute GPU p95 <= 16.67 ms, 0 GPU
       allocations, window not disturbed — negative control: `known-cost` (01) in the same window must be reported outside the band.
 - [ ] Rows 2–9 (row 3 with rows 2 and 3 in one window, its two `/bg=1` A arms; rows 5 and 6 with the A arm `cost-glass-pane/bg=1`):
       each measured value <= its budget, 0 GPU allocations and 0 fallback draws in every run, window not disturbed, A/A noise reported
       (the noise rule applies only once the owner confirms it, Reference) — negative controls: `a-arm-clean` (the A arm containing an F16 pass is rejected, exit 6);
       `no-difference` (B run against itself as if it were A: the tool must report "no feature difference" for the pass rows and a
-      delta inside the A/A noise for the frame rows, and refuse the verdict).
-- [ ] Row 10: descriptors <= 2876 and last slice offset < 3.8e9 B — negative control: the unit tests of 01 (a script with 2877
+      delta inside the A/A noise for the frame rows, and refuse the verdict). — open at the final battery (attempt 6): cost row 7 missed (1.874 vs 1.6 ms)
+- [x] Row 10: descriptors <= 2876 and last slice offset < 3.8e9 B — negative control: the unit tests of 01 (a script with 2877
       descriptors, a fat header with a last offset of 3.9e9 B) fail.
-- [ ] Row 11: the four sizes — negative control: ticket 02's `layout-canary`.
-- [ ] The reported values (above) are published with their window state.
+- [ ] Row 11: the four sizes — negative control: ticket 02's `layout-canary`. — open at the final battery (attempt 6): not run (manual patch control `layout-canary`, row 26); row 11 itself met (27 cases, 27 passed)
+- [x] The reported values (above) are published with their window state.
 
 ## Feasibility
 Rows 2 and 3 rest on measurements (clear + resolve 0.04–0.08 ms, F16-S3; lookups 0.56–0.79 ms per full-screen pane, F16-S5, quiet

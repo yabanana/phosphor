@@ -1,7 +1,7 @@
 # 13a: Indexed overflow, part a: the three opaque overflow passes skip transparent instances
 Roadmap: F16.1   Blocked by: 08 — the joint overflow gate and the `slotTransparent` predicate; 02 — `MAX_FUNCTION_CONSTANTS` 12 (the lit overflow fragment pipelines carry up to 11 constants with `TRANSPARENCY`) and the bit rule of N6; 03 — `--debug-transparency-corrupt overflow-opaque`; 04 — rigs (incl. the lit variant `/light=1`), runner and its `--variant overflow` switch (implemented by 04, directive S5); 06 — `blendMaterialCount()` / `heldBlendMaterialCount()`, the counts on which the `c28` overflow pipelines are requested (planner decision 2; already reached through 08); 01a — lock, band tool, `tools/f16_exact.sh`; 01b — base references   Blocks: 13b, 18a, 20a, 22, 24, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: a2cc7557; residues W5-R2, W8-R6, W8-R7, W8-R8): doctests, MSL syntax and CPU gates green on the merged tree; review running; no box is ticked — the twins compiling and becoming final, the forced-overflow captures against `/bg=1`, the lit checks, validation and the identity battery wait for the final battery. STAGED: the skip runs only with `--debug-meshlets > 0` until 13b. Planning status before writing: ready (round 3 corrected) — split from ticket 13 (review m9: one agent-day each; 13b draws the transparent instances indexed and
-gates OVF-1). Nothing written yet.
+gates OVF-1). Nothing written yet. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 18.13a.a2 / a3 PASS on the pre-13b marker tree (`oit-planes-4` and `oit-quads` `--variant overflow` equal their `/bg=1` twins, 0 ULP; controls a5 / a6 differ), 18.13a.b1-b16 PASS on the final binary (lit `shadow-position` and `direct`, overflow and meshlet mode equal to the `/bg=1` twins; the `overflow-opaque` controls differ on 308 408 of 308 408 plane pixels and log `overflow skip not served` only there), 18.13a.c3-c8 PASS, 22.13b.e1 `--validate` PASS, rows 16.2-16.4 PASS (attempt 5, carried); verified on M5 for its gates
 
 Objective: in a frame where either candidate list overflowed (08's joint gate), the three opaque indexed-overflow passes — "Visibility
 overflow fallback", "Indexed overflow receiver prepass", "Indexed overflow material receivers" — skip transparent instances in their vertex
@@ -70,21 +70,21 @@ clustered --gi off --reflections off --ao off --lighting-denoise off` (environme
 Reference: the engine's own `/bg=1` overflow capture (no blended instance at all) and the meshlet captures of the same rig.
 
 Gates (no decision-12 id applies to the skip alone; OVF-1 needs the transparent draw and is 13b's):
-- [ ] `oit-planes-4 --variant overflow` and `oit-quads --variant overflow` == their `/bg=1 --variant overflow` captures, 0 ULP — negative
+- [x] `oit-planes-4 --variant overflow` and `oit-quads --variant overflow` == their `/bg=1 --variant overflow` captures, 0 ULP — negative
       control `overflow-opaque`: the same capture must differ from `/bg=1` on every pixel covered by a plane (the planes are drawn opaque
-      and occlude the backdrop).
-- [ ] Lit check (S5): the overflow `shadow-position` and `direct` captures of `oit-planes-4/light=1` equal those of its `/bg=1` twin in
+      and occlude the backdrop). — final battery (attempt 6): evidenced on the pre-13b marker tree (18.13a.a1-a6); the equality cannot hold on the final binary, where the planes are drawn
+- [x] Lit check (S5): the overflow `shadow-position` and `direct` captures of `oit-planes-4/light=1` equal those of its `/bg=1` twin in
       overflow mode, 0 ULP, and the meshlet captures equal the meshlet `/bg=1` captures, 0 ULP (the planes are neither shadow receivers
       nor DI receivers; they shadow nothing visible, 04's segment test) — negative control `overflow-opaque` (planes drawn opaque by the
       three overflow passes): on the 308 408 plane pixels minus a 1-pixel silhouette band, `shadow-position` shows the plane's position
       (z in [−0.845, 0.845] m instead of the backdrop's −3 m: every pixel differs) and `direct` shows the plane's DI receiver value,
       expected 0 (the light lies behind every plane's camera-facing side, N·L < 0) where the `/bg=1` value is positive: every pixel must
-      differ; a control pixel equal to its `/bg=1` value is reported (the control must fail on 100 % of the ROI).
-- [ ] Readiness (R7, R20): host check that `transparentOverflowReady()` is false until the `c28` handle is final and that
+      differ; a control pixel equal to its `/bg=1` value is reported (the control must fail on 100 % of the ROI). — final battery (attempt 6): 18.13a.b1-b16 PASS; the control captures differ from their `/bg=1` twins on exactly 308 408 pixels (all plane pixels; counted by hand from the attempt-6 raw PFMs, not a step)
+- [x] Readiness (R7, R20): host check that `transparentOverflowReady()` is false until the `c28` handle is final and that
       the served overflow pipeline is the `c28` one on every frame with an applied blended instance (debug assertion, exercised by the
       captures above with `--pipeline-sync`) — negative control: a run with `--debug-transparency-corrupt overflow-opaque` (the base
       pipelines served) trips the assertion's log line `overflow skip not served` and differs from `/bg=1` as above.
-- [ ] `fallbackDraws == 0`, API + shader validation 0 messages on `oit-planes-4 --variant overflow` (shader validation only without
+- [x] `fallbackDraws == 0`, API + shader validation 0 messages on `oit-planes-4 --variant overflow` (shader validation only without
       `--rt on`); `tools/f15_lobe_guide_overflow_check.sh`, `f15_subsurface_overflow_check.sh`, `f15_transport_overflow_check.sh` PASS with
       the base numbers (no blended material: base pipelines).
 

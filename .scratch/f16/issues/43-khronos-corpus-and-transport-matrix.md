@@ -99,23 +99,23 @@ the Render Fidelity goldens are not approved for download (audit R37). The numer
 SHD-1…3 and RAS-1…5 on the procedural rigs. Independent check used here: the coverage mask of a second capture with `--oit-debug rows`.
 
 ## Gates (identity criterion of the spec and decision 12 "Regression"; no new threshold)
-- [ ] C0: 24 of 24 byte-identical to the 01b baseline — negative control `c1-differs`: the same comparison applied to C1 of ClearCoatTest
+- [x] C0: 24 of 24 byte-identical to the 01b baseline — negative control `c1-differs`: the same comparison applied to C1 of ClearCoatTest
       must report differing pixels.
 - [ ] C1, 20 models: 0 px, pass absent. C1, four models: pass present, `covered_pixels_last > 0`, every pixel that differs from C0 lies
       inside the mask of a second capture with `--oit-debug rows` (pixels with at least one row) or in a region attributed by the
       diagnostic captures (Timebox), 0 fallback draws, 0 archive misses, exit 0 with the `EXIT 0` marker — negative control
-      `mask-shifted`: the subset test with the mask shifted by 64 px must fail (unit test and one real pair).
+      `mask-shifted`: the subset test with the mask shifted by 64 px must fail (unit test and one real pair). — open at the final battery (attempt 6): C1-BLEND FAIL by the gate rule (unattributed 566 / 19 / 612 px after the diag column, D13); C1-UNCHANGED 20 models PASS (attempt 5, carried)
 - [ ] Baseline freeze of the four models (G1): each C1 image captured twice and byte-identical, frozen only when every ticket of the
-      "Blocked by" list has landed (N5); recorded with sha256 in the ticket log and in `build/f16-baseline/corpus-f16/`.
+      "Blocked by" list has landed (N5); recorded with sha256 in the ticket log and in `build/f16-baseline/corpus-f16/`. — open at the final battery (attempt 6): G1 baselines not frozen (D13); C1-REPEAT 4 models PASS (twice captured, byte-identical)
 - [ ] C3: eight models byte-identical to the base binary, TransmissionTest byte-identical to the 44a image (owner item C1: `auto` keeps
-      the F15 behaviour without RT) — negative control: C4 of TransmissionTest must differ from C3.
-- [ ] C2 and C4: 9 of 9 render, 0 fallback draws, 0 archive misses; the support report of every transmission material names its
+      the F15 behaviour without RT) — negative control: C4 of TransmissionTest must differ from C3. — open at the final battery (attempt 6): C3-IDENTITY FAIL: TransmissionThinwallTestGrid differs by 299 px, attributed to 44a's code generation and accepted (D13), not a pass by rule
+- [x] C2 and C4: 9 of 9 render, 0 fallback draws, 0 archive misses; the support report of every transmission material names its
       transport (user story 21) — negative control: C2 of TransmissionTest must differ from C1 (otherwise the option is not routed).
 - [ ] A9 (a)–(c) above — negative control: (a)'s comparison applied to C1 vs C0 under Apple9 of ClearCoatTest must report differing
-      pixels.
-- [ ] `--validate` (API + shader validation, archive off, as `tools/f15_corpus.py:17`) on C1 of the four models and C2 / C4 of the nine:
+      pixels. — open at the final battery (attempt 6): 43-APPLE9 FAIL: A9-C1-BLEND unattributed 565 / 19 / 612 px (D13)
+- [x] `--validate` (API + shader validation, archive off, as `tools/f15_corpus.py:17`) on C1 of the four models and C2 / C4 of the nine:
       0 validation failures, only the known notices (`KNOWN_NOTICE`, `tools/f15_corpus.py:176`).
-- [ ] `rg -n "until F16" src tools` returns nothing; the notes of the four models state what is composited and which approximations apply.
+- [x] `rg -n "until F16" src tools` returns nothing; the notes of the four models state what is composited and which approximations apply.
 
 ## Feasibility
 C0, C3 and A9 (a) are identities of unchanged code paths behind options (C3's TransmissionTest against the image of the tree that

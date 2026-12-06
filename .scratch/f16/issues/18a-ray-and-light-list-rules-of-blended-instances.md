@@ -1,6 +1,6 @@
 # 18a: Ray and light-list rules of blended instances (SHD-1, SHD-3)
 Roadmap: F16.1   Blocked by: 06 — `MATERIAL_FLAG_BLEND` on the GPU material, the scene's blended counts and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name), `tools/f15_corpus.py --engine-arg` and the `--transparency off` corpus gate whose image half 06 delegates here; 02 — the debug constants `RT_CORRUPT_BLEND_OPAQUE` (4) and `RT_TRANSMITTANCE_BLEND_OPAQUE` (`1u << 2`) and the option indices `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) / `_TLAS_OPAQUE` (8) (02's round-2 names, R1); 08 — blended instances out of the visibility buffer (`blend-ghost` needs the pane drawn by nothing opaque); 09b — the pane drawn by the Transparency pass and the identity composite of 09a; 13a — the three opaque overflow passes leave blended instances out, which the `blend-ghost` forced-overflow line needs (before 13a they draw the alpha-0 pane opaque, 08's declared interim; directive S6, round-3 OIT review M4); 13b is not needed for it: whether or not the indexed transparent draw adds the alpha-0 pane's rows, they are the identity (`(0·C, 1)`); 04 — the bench room helper and `tools/f16_check.py` (`blend-ghost` keys); 03 — `--debug-transparency-corrupt caster-opaque` (SHD-1 and, through 18b, SHD-2) and `tlas-opaque` (SHD-3), 03's names; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, `build/f16-baseline/corpus`, forced-Apple9 baselines)   Blocks: 18b, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device before the final battery (merges: 9795c32f, 18a1 84e3c066; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): SHD-1 1/1 (1/1), SHD-3 3/3 (3/3), 13/13 keys including the RT-check keys (`coverage-rt-checks`, 3 controls fail), `shd1-coverage@rt-apple9` and `blend-ghost` under overflow, Apple9, async and transients; verified on M5 for its gates. Planning status before writing: ready (round 3 corrected). First of two files split from ticket 18 (18a rays, light list, RT proxy, CPU check; 18b CSM);
+Status: written and merged, NOT verified on the device before the final battery (merges: 9795c32f, 18a1 84e3c066; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): SHD-1 1/1 (1/1), SHD-3 3/3 (3/3), 13/13 keys including the RT-check keys (`coverage-rt-checks`, 3 controls fail), `shd1-coverage@rt-apple9` and `blend-ghost` under overflow, Apple9, async and transients; PARTIAL: device gates met; open boxes: the `--transparency off` corpus identity of the four blended models has no step. Planning status before writing: ready (round 3 corrected). First of two files split from ticket 18 (18a rays, light list, RT proxy, CPU check; 18b CSM);
 about one agent-day.
 
 Objective: every ray system of decision 10 treats an instance whose material has `MATERIAL_FLAG_BLEND` by one rule — transmitted
@@ -99,30 +99,30 @@ the masks, envelopes (0.06 m `rt`) and the ratio evaluator of the F15 runner (`t
 truth, the engine capture is the 8-frame mean. `blend-ghost`: `blend-ghost-none` of the same mode (identity, 0 ULP).
 
 Gates (decision 12, frozen, copied verbatim):
-- [ ] SHD-1 RT coverage shadow — per caster region, received light ratio vs reference: mean error <= 5 %, p95 <= 15 % (the F15
+- [x] SHD-1 RT coverage shadow — per caster region, received light ratio vs reference: mean error <= 5 %, p95 <= 15 % (the F15
       transmissive-shadow bounds), on `coverage-shadow-panes-sun@rt` — negative control: blended caster treated as opaque
       (`--debug-transparency-corrupt caster-opaque`); expected T = 0 for every pane: errors of 100 % (alpha 0.25), 100 % (0.5), 100 %
       (0.75), must exceed mean 5 %.
-- [ ] SHD-3 ghost — a blended surface with alpha 0: 0 ULP against the scene without it, in every RT mode (`blend-ghost` vs
+- [x] SHD-3 ghost — a blended surface with alpha 0: 0 ULP against the scene without it, in every RT mode (`blend-ghost` vs
       `blend-ghost-none`, modes A, B, C, linear HDR capture) — negative control: blended instance kept opaque in the TLAS
       (`--debug-transparency-corrupt tlas-opaque`); expected: the pane shadows the back wall and appears in reflections and GI, more
       than 1 % of the pixels differ.
 Ticket acceptance:
-- [ ] `RT checks N failures 0` (`src/app/engine.cpp:1081`) with `--debug-rt 1` on `coverage-shadow` for each `--rt-probe`; the
+- [x] `RT checks N failures 0` (`src/app/engine.cpp:1081`) with `--debug-rt 1` on `coverage-shadow` for each `--rt-probe`; the
       existing controls `--debug-rt-corrupt transform|mask|blas` still fail.
-- [ ] `opaqueAlphaTests == 0` in the RT counters of `coverage-shadow@rt` and `blend-ghost` mode A.
-- [ ] Alpha 1.0 pane: its shadow region equals that of the same pane authored OPAQUE, 0 ULP on its floor pixels (the ray ends at a
-      blocker in both).
-- [ ] The light list of `blend-ghost` has no triangle light: `DirectLightingPasses::lightCount()` equal to `-none` (mode A).
-- [ ] `blend-ghost` mode A forced overflow (above) 0 ULP against `-none`.
-- [ ] `reflection_rt_lobe` JIT with `--no-pipeline-archive` on F15 `specular-grid-sun --reflections rt`: PIPELINES failures 0.
+- [x] `opaqueAlphaTests == 0` in the RT counters of `coverage-shadow@rt` and `blend-ghost` mode A. — final battery (attempt 6): `opaque_alpha_zero` true on `blend-ghost-rt-checks@A` and `opaque_alpha_tests` 0 on every `coverage-rt-checks` arm (published in summary.json, not part of the key verdict)
+- [x] Alpha 1.0 pane: its shadow region equals that of the same pane authored OPAQUE, 0 ULP on its floor pixels (the ray ends at a
+      blocker in both). — final battery (attempt 6): `coverage-opaque-twin` judge: 8136 region pixels, max 0 ULP, 0 differing
+- [x] The light list of `blend-ghost` has no triangle light: `DirectLightingPasses::lightCount()` equal to `-none` (mode A). — final battery (attempt 6): `blend-ghost-lights@A` sampled_lights 0 / 0 for pane and none, control `transparency-off` fails
+- [x] `blend-ghost` mode A forced overflow (above) 0 ULP against `-none`.
+- [x] `reflection_rt_lobe` JIT with `--no-pipeline-archive` on F15 `specular-grid-sun --reflections rt`: PIPELINES failures 0. — final battery (attempt 6): 6.3 `runtime JIT of reflection_rt_lobe` PASS
 - [ ] `--transparency off` identity of BLEND scenes, image half (written in 06, delegated by 06 to the first readers of bit 4,
       directive R5 / S13, round-3 OIT review m8; run here as 06 states it): the four corpus models with blended materials
       (ClearCoatTest, DiffuseTransmissionTest, IridescenceDielectricSpheres, IridescenceMetallicSpheres) captured by `tools/f15_corpus.py
       --engine-arg=--transparency --engine-arg=off` (06's repeatable option; the corpus rig `tools/f15_corpus.py:151-165` traces RT
       shadows and RT reflections, the systems this ticket changes) are 0 px (`image_diff` of the 8-bit `engine.png`) against 01b's
       `build/f16-baseline/corpus` — control: ClearCoatTest without the two `--engine-arg` must differ (bit 4 applied: its blended
-      materials are drawn by the Transparency pass and follow this ticket's ray rules), proving the comparison sees the bit.
+      materials are drawn by the Transparency pass and follow this ticket's ray rules), proving the comparison sees the bit. — open at the final battery (attempt 6): no battery step runs the `--transparency off` corpus identity of the four blended models with the ClearCoatTest control on the final binary: 17.06.b1-b8 ran them transparency-on on the pre-09b tree (0 px, attempt 5 carried) and gate 43-RUN FAIL by rule (C1-BLEND unattributed 566 / 19 / 612 px)
 
 Feasibility: SHD-1: the accumulation is the F15 path with a scalar factor: order independent (sum of logarithms), bounded (dedup list
 of 8; a ninth surface is counted once per invocation: the declared F15 limit). T = 1 − a holds exactly for a straight ray through one

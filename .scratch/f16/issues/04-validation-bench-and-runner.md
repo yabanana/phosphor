@@ -5,7 +5,7 @@ deliverables share one class and one runner and are mostly copied F15 mechanics 
 `hitch_check.sh`); splitting them would add an index edge to some fifty tickets for no schedule gain. **Split point if it overruns:**
 04a = the bench class (rigs, `/light=1`, doctests) and `tools/f16_check.py` (39 ids, `--variant overflow`, key kinds); 04b = the
 `tools/f16_clip_check.py` skeleton, `tools/f16_activation_check.sh` and the toggle event — no ticket before 20b / 22 / 24 / 27b / 38c /
-42 needs 04b, so 05–13b would depend on 04a only.
+42 needs 04b, so 05–13b would depend on 04a only. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 18.1 RED exit 1 (543 keys judged, unmet only the four PAR-5 keys), 18.2 RED as expected (68 keys, unmet only `oit-quads`), 18.3 GREEN (DEC-6), 18.4 GREEN (overflow), 18.R determinism re-capture PASS, 18.C completeness FAIL as expected, 19.1 / 19.2 GREEN, row 20 8 / 8 PASS; ctest 182/182 on a2eb6287 (bench, runner and skeleton doctests / Python tests); PARTIAL: the red-mode run on the 23 OIT captures (G13) has no battery step and the literal specular-grid-env toggle command (G12) is not a step
 
 Objective: `--bench 2 --material-scenario oit-*` loads ten frozen blending-array rigs (plus the lit `/light=1` variant of directive S5);
 `tools/f16_check.py` (plan / `--run` / `--evaluate`, with the forced-overflow switch `--variant overflow`) lists **every one of the 39
@@ -229,38 +229,38 @@ the feature — `oit-backdrop` and every `/bg=1` twin: `report.transparency.pass
 Reference: none in this ticket (05 adds the blending-array reference; until then every OIT key is `pending`).
 
 Gates (contract checks; no decision-12 id is evaluated here):
-- [ ] Bench: exactly the ten names; plane table, backdrop, the generated quads and the coverage / tie numbers above equal the literals
+- [x] Bench: exactly the ten names; plane table, backdrop, the generated quads and the coverage / tie numbers above equal the literals
       (doctest) — negative control: the doctest's generator with seed 8 must not reproduce Q0.
-- [ ] Slot order: for `oit-planes-4` under each of the 7 `--debug-oit-order` values the SceneStore slots of the four planes follow the
+- [x] Slot order: for `oit-planes-4` under each of the 7 `--debug-oit-order` values the SceneStore slots of the four planes follow the
       creation order (doctest on a CPU SceneStore) — negative control: the same doctest with P2 given a second mesh must fail (two
       buckets break creation order).
-- [ ] Environment rule (R11): the launch-option cases above — negative control: the same test with the `TransparencyValidation` line
+- [x] Environment rule (R11): the launch-option cases above — negative control: the same test with the `TransparencyValidation` line
       removed from `environmentRadiance` must accept the environment-0.5 rig with `--lighting-denoise off` (it fails the test).
-- [ ] Runner table (R2, S2): `THRESHOLDS` equals a second literal copy of decision 12 in `tools/test_f16_check.py` (39 ids, PR-1 and
+- [x] Runner table (R2, S2): `THRESHOLDS` equals a second literal copy of decision 12 in `tools/test_f16_check.py` (39 ids, PR-1 and
       DEC-7…9 included); the id test asserts the literal list of the 39 ids above and the count 39; each id has at least one key and one
       negative control, and the temporal row has at least one key; `--expect green` exits 1 while any of the 39 is pending — negative
       controls `threshold-edit` (the test with `oit1.p99` changed to 0.004 fails) and `id-missing` (the test's copy with the PYR-1 row
       removed, and a second copy with the PR-1 row removed, must each fail the id check).
-- [ ] Forced-overflow switch (S5, unit tests with a fake `capture`): a run printing `MESHLETS checks 8 | failures 8 | FAIL` with every
+- [x] Forced-overflow switch (S5, unit tests with a fake `capture`): a run printing `MESHLETS checks 8 | failures 8 | FAIL` with every
       failure reason "overflow", exit 1 and `meshlets.overflow_frames == 8` is accepted; exit 0, exit 2, `overflow_frames == 7`, or an
       extra `LIGHTING … FAIL` line are each invalid (exit 6); the recorded argv ends with `--debug-meshlets 1 --debug-meshlets-corrupt
       count` — negative control: the test's copy of the acceptance rule that ignores the exit code must accept the exit-0 case (it fails
       the test). GPU: `oit-backdrop --variant overflow` is a valid capture (exit 1 accepted, `overflow_frames` = 8).
-- [ ] `script` key kind (S3, unit test): a fake backend exiting 0 makes `dec-overflow` (forced active in the test) green, exit 1 red, exit
+- [x] `script` key kind (S3, unit test): a fake backend exiting 0 makes `dec-overflow` (forced active in the test) green, exit 1 red, exit
       3 invalid; the runner passes `<binary> <dir> <rig>` and, for the control, `--control no-overflow`; `/rig=decal-attached` reaches the
       backend's third argument — negative control: a backend that exits 0 for the control run must make the runner exit 3.
-- [ ] Lit variant (S5): doctest — `oit-planes-4/light=1` has 308 408 covered pixel centres with the 1 / 2 / 3 / 4-fragment split above,
+- [x] Lit variant (S5): doctest — `oit-planes-4/light=1` has 308 408 covered pixel centres with the 1 / 2 / 3 / 4-fragment split above,
       one point light at (0, 1, −1.5), lit materials, unchanged slot order; the segment test (light to every backdrop pixel centre against
       the four plane quads) finds no crossing — negative control: the same doctest with the planes' half extent left at 20 m finds
       crossings (P0 / P1 pass in front of the backdrop near x = ±6.4 m).
-- [ ] Red state: `f16_check.py --evaluate --expect red` exits 0 and `--expect green` exits 1 on the same folder — negative control: a
+- [x] Red state: `f16_check.py --evaluate --expect red` exits 0 and `--expect green` exits 1 on the same folder — negative control: a
       unit test in which a `pending` key passes its gate must exit 1 (an unexpected green is an error, `f15_check.py:1923-1924`).
-- [ ] A control that passes its gate exits 3; a held lock exits 4; a capture whose log reports fallback draws exits 6 (unit tests with a
+- [x] A control that passes its gate exits 3; a held lock exits 4; a capture whose log reports fallback draws exits 6 (unit tests with a
       fake `capture`, as `tools/test_f15_check.py:921,1081,1233`; the lock test holds a real `flock`).
-- [ ] Clip skeleton (no GPU): `tools/test_f16_clip_check.py` feeds `evaluate` a synthetic 16-frame PFM sequence of a moving square: the
+- [x] Clip skeleton (no GPU): `tools/test_f16_clip_check.py` feeds `evaluate` a synthetic 16-frame PFM sequence of a moving square: the
       sequence against itself passes every F13.6 gate; the same sequence lagged by one frame (`stale_clip` pattern, delay 1) must exceed
       the ghost-fraction bound — negative control: that lagged case; `THRESHOLDS` is the object of `f13_f14_check` (identity check, not a copy).
-- [ ] Activation skeleton (no GPU): `tools/test_f16_activation_check.py`: a fake app printing `SWITCH n=3 … hitches 0` gives exit 0, `hitches
+- [x] Activation skeleton (no GPU): `tools/test_f16_activation_check.py`: a fake app printing `SWITCH n=3 … hitches 0` gives exit 0, `hitches
       2` gives exit 1, `SWITCH n=0 …` and a missing line give exit 1 with "no switch record"; the recorded argv contains `--frame-trace`
       and `--warmup 120` and neither `--switch-every` nor `--pipeline-sync` unless the caller passed it — negative control: the test's copy
       of the script with `--switch-every 20` added must fail the argv check.
@@ -268,11 +268,11 @@ Gates (contract checks; no decision-12 id is evaluated here):
       --material-scenario specular-grid-env --material-toggle-every 20 --render-path visibility --rt on --lighting
       clustered --reflections ssr --lighting-denoise custom` reports `SWITCH n=` > 0 (one record per toggle) — negative control: the same
       without `--material-toggle-every` exits 1 ("no switch record"); doctests: `--material-toggle-every 20 --material-scenario
-      oit-planes-4` is refused (no toggle target).
+      oit-planes-4` is refused (no toggle target). — open at the final battery (attempt 6): the literal `specular-grid-env` toggle command is not a battery step; the same script and `--material-toggle-every` toggle event run on 6.6 (activation-toggle SWITCH n=30 hitches 0), 6.24.e, 6.22c.c1 / c2 and 6.38c.d1 (attempt 6)
 - [ ] GPU: `--run --only` on the 23 OIT captures (backdrop, six plane rigs, three quad orders, three absorber orders, occluded and its
       `/bg=1`, six extra `--debug-oit-order` values, `/dup=1`, one `--transparency off` twin) exits 0 in red mode with 0 fallback draws;
       the same set under API + shader validation shows 0 messages — negative control: `oit-planes-4` captured now equals its
-      `--transparency off` capture byte for byte (blended surfaces still drawn opaque: the keys are red for the right reason).
+      `--transparency off` capture byte for byte (blended surfaces still drawn opaque: the keys are red for the right reason). — open at the final battery (attempt 6): the red-mode run (pre-09 state: `oit-planes-4` equal to its `--transparency off` capture) has no battery step and cannot hold on the final binary where the planes are blended; the captures are valid on the final binary (18.1, 543 keys, 0 fallback draws) and row 22 validation PASS (weak carrier, `.scratch/f16/battery/46b/item5-tickets.md:13`)
 
 Feasibility: bench and runners are data plus the F15 runner mechanics; the GPU dependency is that `--export-reference` writes a snapshot
 without a lighting module (the snapshot takes `directLighting_.get()` as an optional pointer, `src/app/engine.cpp:1846`; first step).

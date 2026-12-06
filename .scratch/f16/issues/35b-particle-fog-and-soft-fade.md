@@ -139,14 +139,14 @@ extinction the fogged colour equals the unfogged; the soft factor is 0 at the fl
 `fog-at-opaque` control with the backdrop at the particle depth equals the plain evaluation.
 
 Gates (frozen, decision 12, verbatim; directive R3):
-- [ ] PAR-6 fog on particles — reference: the closed form from the exported fog buffers at the particle centres (FOG-1's method); metric:
+- [x] PAR-6 fog on particles — reference: the closed form from the exported fog buffers at the particle centres (FOG-1's method); metric:
       `e` over covered pixels minus a 1-pixel band and the depth-tie band; threshold: p99 <= 1 % (FOG-1's) — negative control: fog applied
       at the opaque depth instead of the particle's (`--control fog-at-opaque`, must exceed the bound). Key `particles-fog` (and
       `@apple9`, `@rt-off` with their own exports).
-- [ ] PAR-7 soft fade — reference: the analytic scene depth of the fixture's planes; metric: PAR-4's (`e` over covered pixels minus a
+- [x] PAR-7 soft fade — reference: the analytic scene depth of the fixture's planes; metric: PAR-4's (`e` over covered pixels minus a
       1-pixel band and the depth-tie band); threshold: p99 <= 1 % (PAR-4's) — negative control: soft fade off (`--control soft-off`, must
       exceed the bound). Key `particles-soft` (and `@overflow`, `@temporal`).
-- [ ] Particle clip (decision 04 item 5; decision 12 "Temporal", F13.6 thresholds unchanged, imported from `tools/f13_f14_check.py:28-29`)
+- [x] Particle clip (decision 04 item 5; decision 12 "Temporal", F13.6 thresholds unchanged, imported from `tools/f13_f14_check.py:28-29`)
       — `clip-particles-light`, per ROI ("lit sheet", "additive"): linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02,
       ghost fraction <= 0.25, recovery <= 4 frames, against the converged control of the same configuration — negative control (decision
       04): a particle seed re-randomised every frame (`--debug-particles-corrupt reseed`, `clip-particles-light/reseed=1`); expected: every
@@ -154,19 +154,19 @@ Gates (frozen, decision 12, verbatim; directive R3):
       between the floor (radiance about 0.06) and a lit disc (`C·a` up to 0.57) from frame to frame: residual flicker mean of order 0.1 or
       more, must exceed 0.02 (the flicker bound).
 Ticket acceptance:
-- [ ] control discrimination computed before any engine measurement (decision 12: a fixture whose control passes is redesigned, never the
+- [x] control discrimination computed before any engine measurement (decision 12: a fixture whose control passes is redesigned, never the
       threshold): PAR-6 — at the particle centres `T(0, 6 m) = 0.942` vs `T(0, 36 m) = 0.698` (σ = 0.01 /m): the `fog-at-opaque` row
       changes by `a·C·0.244` plus the in-scatter difference; the tool prints the control's p99 from the first `--particles off` export (the
       fog buffers do not depend on the particles); if it is not above 1 %, the backdrop moves farther before measurement. PAR-7 — the
       `soft-off` control changes `a` by a factor 1 − saturate(gap / 0.5) on most covered pixels; its p99 is printed the same way.
-- [ ] the fixtures of 33a and 35a without fog or soft fade: 0 ULP against 35a's captures.
-- [ ] additive emitter of `particles-fog`: its rows carry no in-scatter (the reference with the term added must differ on its pixels).
+- [x] the fixtures of 33a and 35a without fog or soft fade: 0 ULP against 35a's captures.
+- [x] additive emitter of `particles-fog`: its rows carry no in-scatter (the reference with the term added must differ on its pixels).
 - [ ] two runs: captures byte-identical; `fallbackDraws == 0`; 0 validation messages on `particles-soft` and `particles-fog`;
-      `archive_check`, `hitch_check`, `pipelines script` green.
-- [ ] `reseed`: with the switch, the pool dump of `particles-lit-sun` is byte-identical to the run without it (the switch acts only on the
+      `archive_check`, `hitch_check`, `pipelines script` green. — open at the final battery (attempt 6): no two-run byte-identity step for the `particles-fog` / `particles-soft` captures (18.R re-captures `particles-image-sparse` only)
+- [x] `reseed`: with the switch, the pool dump of `particles-lit-sun` is byte-identical to the run without it (the switch acts only on the
       drawn centre) and the capture differs; the `particle_math.h` doctests of ticket 30 pass unchanged after the extraction of
       `particleSpawnPosition`.
-- [ ] clip control noise: the A / B self-test of the control seeds passes (one third of each gate), else the seed count is raised before
+- [x] clip control noise: the A / B self-test of the control seeds passes (one third of each gate), else the seed count is raised before
       the candidate is judged (exit 5 otherwise).
 
 Feasibility: particle clip — the particle term is a deterministic function of the frame (static centres, one unjittered shadow ray per

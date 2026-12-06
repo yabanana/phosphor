@@ -4,7 +4,7 @@ pool dump and the check line this ticket extends; 30 — the step contract and t
 opaque depth copy (sole owner, A8) this ticket reads, its consumer mask and its presence; 02 — `GPUParticleParams::inverseViewProjection`
 (256 B, N13), `GPUEmitter::collisionThickness` / `restitution` and the resting-tolerance constant requested below; 03 — report field
 `particles.collided_total`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: engine side 4967c6cf, runner side brief 34b merged later, ac7c9813; residues W5-R2, W8-R6, W8-R11): doctests, MSL syntax and CPU gates green; read-only review found no defect; no box is ticked — PAR-3 on the bounce rigs with its controls, the path matrix and the thread-group size of the depth kernel wait for the final battery. Planning status before writing: ready (round 3 corrected)
+Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: engine side 4967c6cf, runner side brief 34b merged later, ac7c9813; residues W5-R2, W8-R6, W8-R11): doctests, MSL syntax and CPU gates green; read-only review found no defect; no box is ticked — PAR-3 on the bounce rigs with its controls, the path matrix and the thread-group size of the depth kernel wait for the final battery. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): PAR-3 8/8 (2/2 controls `restitution-1` fail), 13/13 keys including `particles-bounce-offscreen` (control `onscreen` fails); 18.34b.c1 / c2 (every key a second time, dumps byte-identical) and 22.34b.f (API layer only: the lit rig runs `--rt on`) PASS, `particles-bounce-late` 0 allocations; key `particles-bounce-late@async-compile` excluded from row 18 (late / async-compile tool-rule defect, no verdict) and patched control 26.34.c (`rest-strict`) not run; PARTIAL: `particles-bounce-late@async-compile` has no verdict on the final binary. Planning status before writing: ready (round 3 corrected)
 
 Orchestrator note (2026-11-25, brief 34, reviewed; binding): independent validation (a) below is WRONG as written ("returns to its start height within 1e-3 m after each bounce") and is replaced by: for restitution 1 and no drag the reference conserves Q = v²/2 + g·y − (g·dt/2)·v between impacts (v the stored velocity after the step; semi-implicit Euler of `particle_math.h`); a reflection at the fraction f = d0/(d0 − d1) of a step changes Q by g·|v|·dt·(1 − 2f) (v the integrated velocity of the impact step), so each apex equals the previous one plus |v|·dt·(1 − 2f), up to g·dt²/8 = 0.34 mm. On particles-bounce the first impact has f = 0.513 (−3.9 mm); with the analytic plane at y = +0.06 / −0.06 m, f = 0.106 / 0.921 (+0.116 / −0.124 m). Returning to the start height is a property of the continuous bounce, not of the declared scheme. Derived by the drafter and re-derived independently by the brief reviewer from the code. PAR-3 is unaffected (it compares the GPU with the same discrete scheme). Also: "rebound heights halve" below reads "rebound speeds halve (heights ×1/4)". The rigs run 256 frames (the first colliding frame is always held), the late rig 320, the late-async rig 128 + 472.
 
@@ -135,22 +135,22 @@ reconstruction error inside the tolerance) still never goes below the offset pla
 not gated (decision 12: the integrator alone is off by `g·t·dt/2` = 7.4 cm, 1.9 % of H, at the first impact).
 
 Gates (frozen, decision 12, verbatim):
-- [ ] PAR-3 collision — reference: the declared integration scheme (semi-implicit Euler at the fixed step, the declared response) run
+- [x] PAR-3 collision — reference: the declared integration scheme (semi-implicit Euler at the fixed step, the declared response) run
       against the analytic plane (discrete reference; the difference to the continuous-time solution is published, not gated); metric: max
       position error over the run; threshold: <= 1 % of the fall height (= 3.975 cm here) — negative control: restitution set to 1 (in the
       reference: at step 90 after birth the heights differ by more than 1 m, must exceed the bound). Evaluated on `particles-bounce` and
       `particles-bounce-lit` over the 8 particles × every step of their lives, resting contact included.
 Ticket acceptance:
-- [ ] `particles-bounce-offscreen`: `particles.collided_total == 0` and every particle born before step 60 below y = 0 at step 120
+- [x] `particles-bounce-offscreen`: `particles.collided_total == 0` and every particle born before step 60 below y = 0 at step 120
       (an on-screen particle would hit at step 54 of its life; declared limit shown, not hidden) — negative control: the same rig with the
       emitter at (0, 4, 0) on the enlarged floor gives `collided_total > 0`.
-- [ ] tunnelling control (doctest): a particle crossing more than tau in one step does not collide.
+- [x] tunnelling control (doctest): a particle crossing more than tau in one step does not collide.
 - [ ] resting contact (N14): on `particles-bounce`, no evaluated particle is ever more than `kRestTolerance` below y = 0 in any dump —
       negative control `rest-strict` (local patch, recorded, not committed: rule 4 with `d0 >= 0` and no clamp, the round-0 contract): at
-      least one evaluated particle falls below y = −0.1 m before its death.
-- [ ] two runs of each key: dumps byte-identical (the collision reads a deterministic depth).
-- [ ] PAR-1 of ticket 31b still PASS on `particles-pool` (no collision there: the texture-free kernel, no consumer bit).
-- [ ] `fallbackDraws == 0`, 0 validation messages on `particles-bounce-lit`, `archive_check` and `pipelines script` green; O7
+      least one evaluated particle falls below y = −0.1 m before its death. — open at the final battery (attempt 6): patched control `rest-strict` not run (manual patch control, 26.34.c); `particles-bounce` met
+- [x] two runs of each key: dumps byte-identical (the collision reads a deterministic depth).
+- [x] PAR-1 of ticket 31b still PASS on `particles-pool` (no collision there: the texture-free kernel, no consumer bit).
+- [x] `fallbackDraws == 0`, 0 validation messages on `particles-bounce-lit`, `archive_check` and `pipelines script` green; O7
       (`gpu_allocations == 0`) on `particles-bounce-late` (warm-up past creation).
 
 Feasibility: for a planar floor the tangent plane `(S, n)` is the true plane up to the precision of its inputs. Depth: float32 reverse-Z at

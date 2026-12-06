@@ -7,7 +7,7 @@ mipScale` (frozen there; this ticket reads them); 03 — `--debug-decals-corrupt
 basis and `mipScale` (directive S13), which this ticket's doctest pins; 38b1 — hook, `decal_apply.h`, decal stage, `tools/f16_reference.py
 decal`, guide-capture rigs; 38c — the overflow statements and the DEC-6 backend `tools/f16_decal_overflow_check.sh` (with `tools/f16_decal_overflow.py`; textured form, `/rig=decal-textured`)
 Blocks: 40, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device before the final battery (merges: f346984b, 39b 9be56d64; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-5 3/3 (1/1), DEC-1 2/2, DEC-6 1/1 (1/1), 11/11 keys; 18.39.d / d-cmp and 22.39.e1 PASS, the conditional fix brief 26.39.h was not needed; D2 band met (+0.008 ms) and cost row 9 met (resolve 0.049 ms against 0.6 ms); verified on M5 for its gates. Planning status before writing: ready (round 3 corrected) — one agent-day, risky (timebox and fallback below), one result (textured decals with analytic
+Status: written and merged, NOT verified on the device before the final battery (merges: f346984b, 39b 9be56d64; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-5 3/3 (1/1), DEC-1 2/2, DEC-6 1/1 (1/1), 11/11 keys; 18.39.d / d-cmp and 22.39.e1 PASS, the conditional fix brief 26.39.h was not needed; D2 band met (+0.008 ms) and cost row 9 met (resolve 0.049 ms against 0.6 ms); PARTIAL: device gates met; open boxes: shader validation not run on its RT rig (battery rule) and GPU allocations 0 not evidenced on the capture rig. Planning status before writing: ready (round 3 corrected) — one agent-day, risky (timebox and fallback below), one result (textured decals with analytic
 gradients at every site), one owner. Nothing built yet.
 
 Orchestrator note (2026-11-25, brief 38b1, reviewed; binding for this ticket's brief): 38b1 applies decals through `#ifdef PHOSPHOR_DECAL_MODULE` blocks compiled only in a NEW shader module (`shaders/material_passes_decals.metal`, functions `phx_decal::…`, plus function constant 29), not through `if (kDecals)` branches in existing functions, so the existing modules' AIR stays byte-identical (gate 38B1-BASE-AIR). The decal arithmetic lives in `src/renderer/decal_apply.h` (C++ / MSL, `PHOSPHOR_FP_STRICT`); `shaders/decal_hook.h` only copies values (a doctest forbids arithmetic there). Where this ticket's text below says otherwise, this note wins: the `shaders/decal_apply.h` this ticket names (sampler, texture alpha) is `src/renderer/decal_apply.h` plus the glue `shaders/decal_hook.h`; texture sampling is not arithmetic but the hook's arithmetic scan (38b1 doctest A11(c)) must still pass or be changed through `allow_test_change` with a reason. Its D2-band item may be replaced by the AIR gate (orchestrator decision at the brief).
@@ -115,33 +115,33 @@ pixels whose view depths, computed from the `shadow-position` capture and the ex
 depth (the 0.5 m step at about 4 m gives ~12 %; adjacent floor pixels differ by about 0.3 % at this camera); restricted to the footprints.
 
 ## Gates (frozen before measurement; verbatim from decisions/12)
-- [ ] DEC-5 texture | procedural textured decal, reference with the same trilinear rule and the per-pixel surface from the position
+- [x] DEC-5 texture | procedural textured decal, reference with the same trilinear rule and the per-pixel surface from the position
       capture | `e` inside the footprint, including ROI_edge (pixels within 2 px of a depth discontinuity) | p99 <= 2 % — negative
       control: emulated quad differences (`--debug-decals-corrupt quad-derivatives`) at the discontinuity (ROI_edge error must exceed
       the bound). `e` = decision 12's relative error on linear luminance of `guide-albedo`, floor 0.05 x mean_ROI. ROI = the union of
       the four footprints minus a 1-pixel band at the box boundary (ROI_edge kept, no band at the depth edge); the excluded fraction is
       reported, the gate is void below 90 %. Expected control: p99 of `e` on ROI_edge > 2 % (about a quarter of ROI_edge has a quad
       partner on the other surface, with LOD 4-8 instead of 0-1).
-- [ ] DEC-6 overflow (textured form) | meshlet capture vs forced indexed overflow capture | textured decals: mean abs (the F15 overflow
+- [x] DEC-6 overflow (textured form) | meshlet capture vs forced indexed overflow capture | textured decals: mean abs (the F15 overflow
       rule) | <= 2e-3 — negative control: decal hook removed from the overflow fragment (`--debug-decals-corrupt no-overflow`); expected
       mean abs inside the footprints >= 0.1. Signals: `guide-albedo` (rgb) and `guide-material` (roughness, metallic, occlusion), each
       channel separately, over the footprints of `decal-textured` (valid pixels of both captures). Realised as the runner key
       `dec-overflow-textured` (defined by 04, bound here to `decal-textured`, directive S3) with the red control key
       `dec-overflow-textured-no-overflow`; backend = 38c's `tools/f16_decal_overflow_check.sh` (textured column of the comparator table of `tools/f16_decal_overflow.py`).
 Ticket acceptance:
-- [ ] DEC-5's metric and threshold also on `guide-material` (roughness, metallic, occlusion from T2) and on ROI_edge alone (reported
+- [x] DEC-5's metric and threshold also on `guide-material` (roughness, metallic, occlusion from T2) and on ROI_edge alone (reported
       with the control's value next to it).
-- [ ] `decal-textured-1x1` A against B: 0 px in `-unlit` (HDR) and `-restir` (HDR and guides) (a white texel keeps DEC-1's exactness:
+- [x] `decal-textured-1x1` A against B: 0 px in `-unlit` (HDR) and `-restir` (HDR and guides) (a white texel keeps DEC-1's exactness:
       `value x 1.0`).
-- [ ] Doctests of `decalPositionGradients` / `decalUvGradients` (control: no plane term must fail).
-- [ ] Alpha edge of T1: no pixel where the reference texel alpha is 0 at every tap differs from the `-away` capture (0 ULP).
-- [ ] `tools/f16_exact.sh` 5 PFM byte-identical and the DEC-1/2/3 captures of 38b1 0 ULP against their pre-39 captures with the debug
+- [x] Doctests of `decalPositionGradients` / `decalUvGradients` (control: no plane term must fail).
+- [x] Alpha edge of T1: no pixel where the reference texel alpha is 0 at every tap differs from the `-away` capture (0 ULP).
+- [x] `tools/f16_exact.sh` 5 PFM byte-identical and the DEC-1/2/3 captures of 38b1 0 ULP against their pre-39 captures with the debug
       block compiled in (review m7: the guarded block moves no product code).
-- [ ] API + shader validation clean; `GPU allocations` 0 in measured frames.
-- [ ] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` (37, constant decals) re-measured after this
+- [ ] API + shader validation clean; `GPU allocations` 0 in measured frames. — open at the final battery (attempt 6): shader validation not run (RT rig, 22.39.e1 API layer only) and GPU allocations 0 not evidenced (capture runs report 85-86 one-shot readback allocations, no warmed twin)
+- [x] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` (37, constant decals) re-measured after this
       ticket with the band tool's rotation (directive R24; A `cost-decals/bg=1`); the variant `cost-decals/tex=1` (registered here: the
       same 64 decals with T1 and T2 bound) is measured in the same window against the same A arm and reported next to it.
-- [ ] D2 band (review round 2 m9): `tools/f16_band.py` defaults (5-replica paired rotation, order reversed every replica, median of the
+- [x] D2 band (review round 2 m9): `tools/f16_band.py` defaults (5-replica paired rotation, order reversed every replica, median of the
       per-replica GPU p95 deltas <= 0.10 ms against main 06750122, absolute <= 16.67 ms, 0 allocations, quiet gate): this ticket adds
       statements to `shadeSurface` behind `kDecals`, the codegen situation of `material_shading.h:104-105`.
 

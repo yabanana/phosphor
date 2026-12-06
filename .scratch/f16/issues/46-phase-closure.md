@@ -135,12 +135,18 @@ feature tickets; this ticket adds none.
       differing pixels, `cmp` on two different exactness PFMs must fail, the state comparison of row 8 with one key's state flipped in a
       copy must report that key, `f16_check.py --expect green` on the red folder of ticket 04 must exit 1, the row-18 completeness assertion fed
       a copy of the green plan with the PYR-1 key removed must fail, the apple9 comparison of row
-      11 fed a native capture as the "apple9" side of a preset-dependent scene must report differing pixels.
+      11 fed a native capture as the "apple9" side of a preset-dependent scene must report differing pixels. — open at the final battery (attempt 6):
+      battery-self-test PASS (step 1.7, every comparator detected its difference), but rows 17, 18, 23 and 24 are not as expected (gate 43 by rule,
+      PAR-5 / `oit-quads` / pre-F3 marker runs, 23.1 tool scope, cost row 7 missed, 24.22.a8 VOID); see docs/F16_HANDOFF.md "Closure verification".
 - [ ] Identity (spec, decision 12 "Regression"): rows 4, 7, 8, 9, 11 and the C0 column of row 17 at 0 px / 0 ULP / state unchanged;
       the only changed images are the four owner-decided corpus baselines (G1, ticket 43) and the images accepted under J2 that 44a
-      and 44c list per fixture (directive N5).
-- [ ] Row 24: Sponza D2 median of the five per-replica GPU p95 deltas <= 0.10 ms against 06750122, absolute <= 16.67 ms, 0
+      and 44c list per fixture (directive N5). — open at the final battery (attempt 6): rows 4 (0 px x4), 7 (5 / 5 PFMs identical), 8, 9 and 11
+      PASS (rows 7-11 attempt 5, carried); row 17's C0 column and the corpus keep unattributed C1-BLEND pixels (566 / 19 / 612 px, D13) and the
+      Thinwall 299 px accepted under D13; G1 baselines not frozen.
+- [x] Row 24: Sponza D2 median of the five per-replica GPU p95 deltas <= 0.10 ms against 06750122, absolute <= 16.67 ms, 0
       allocations, window not disturbed — negative control: the known-cost arm of 01 in the same window must be reported outside.
+      Final battery (attempt 6, window 3, `build/f16-final-a6/costs/row1`): +0.008 ms (replicas -0.036 / +0.046 / +0.008 / +0.008 / +0.053),
+      absolute 14.951 ms base / 14.963 ms final, 0 allocations, not disturbed (load max 1.57); known cost +0.298 ms, outside the band.
 - [ ] Residue audit items 1–9 written in the handoff with evidence per line; no roadmap box ticked for an ID that has a partial line —
       negative control: a second reader (a read-only review agent) is given the audit and one randomly chosen ticket and must find its
       status line consistent with the audit; a mismatch reopens the audit.

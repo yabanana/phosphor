@@ -2,7 +2,7 @@
 Roadmap: F16.3   Blocked by: 31a — the pool, the alive word, the readiness list and `particles-budget`; 31b — the readback check and the
 dump it extends; 30 — `particle_math.h`; 02 — `GPUParticleParams::viewRow` / `nearPlane` / `sortSlices` and the slice-count constant; 03 —
 report fields `particles.sorted`, `particles.slices` and option `--particle-sort`; 01a — GPU lock, band tool; 04 — runner keys   Blocks: 33a, 33b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: engine side 6df0bdd7, runner side brief 32b merged later, ba632356 + 7abc8b2e; residues W5-R2, W8-R6, W8-R9): doctests, MSL syntax and CPU gates green; review running; no box is ticked — the order list against the reference on the device, the controls, the cost band and the archive wait for the final battery. STAGED against E3 until 33b. Planning status before writing: ready (round 3 corrected). Owner item E3 answered: ordering on by default.
+Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: engine side 6df0bdd7, runner side brief 32b merged later, ba632356 + 7abc8b2e; residues W5-R2, W8-R6, W8-R9): doctests, MSL syntax and CPU gates green; review running; no box is ticked — the order list against the reference on the device, the controls, the cost band and the archive wait for the final battery. STAGED against E3 until 33b. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): no decision-12 gate; 11/11 keys met (`particles-pool-orbit` and its `@still` / `@overflow` / `@apple9` / `@rt` / `@async` / `@transients` variants, `particles-pool-late@sort`, `particles-budget@sort`, `particles-pool@sort-off` / `@sort-default`; the control `reference-front-to-back` runs inside every sorted check); 18.32b.d1 / d2 (two runs, `order-599.bin` byte-identical), 22.32b.e (shader validation) and 6.1 PASS, 23.2 `particles-budget` 0 allocations; key `particles-pool-late@sort-async-compile` excluded from row 18 (late / async-compile tool-rule defect, no verdict) and patched control 26.32.c (`no-clear`) not run; PARTIAL: `particles-pool-late@sort-async-compile` has no verdict on the final binary. Planning status before writing: ready (round 3 corrected). Owner item E3 answered: ordering on by default.
 
 Orchestrator note (2026-11-25, brief 32, reviewed; binding): STAGING, a temporary deviation from owner decision E3 (sorting on by default). Until ticket 33b draws the ordered list, `particleOrderMode` is None without a `--particle-sort` option (nothing created, no pass, no params word, no sort field), Sorted with `--particle-sort on`, Identity with `off`, so every existing particle run (31a / 31b / 31c rigs) stays byte-identical while device verification is deferred. 33b restores E3 (`particleSort ? Sorted : Identity`): the six-point hand-off is in brief 32, R2. The owner was told (2026-11-25). PAR-2 is not this ticket's gate (decision 12: PAR-2 belongs to ticket 30); the runner keys of brief 32b carry no gate id.
 
@@ -114,17 +114,17 @@ slice, and that particles of equal slice appear in ascending pool index.
 Gates: none of decision 12 is owned by this ticket — the ordering reaches a frozen gate only through the image
 (PAR-4 and its control "particles composited in pool order when depth ordering is on", ticket 33b).
 Ticket acceptance (exact equalities, no threshold):
-- [ ] order list == reference on all 10 checks of `particles-pool-orbit` and on `particles-budget`.
+- [x] order list == reference on all 10 checks of `particles-pool-orbit` and on `particles-budget`.
       Negative control `reference-front-to-back` (reference with the ascending comparison): the check must
       report a mismatch on every checked frame with more than one occupied slice.
-- [ ] stability control: doctest with 2048 particles at one depth: order == identity.
-- [ ] `--particle-sort off`: order list == identity, no "Particle order" pass in `--dump-graph`.
-- [ ] two runs: `order-<frame>.bin` byte-identical; PAR-1 of ticket 31b still PASS on the same runs (the pool is
+- [x] stability control: doctest with 2048 particles at one depth: order == identity.
+- [x] `--particle-sort off`: order list == identity, no "Particle order" pass in `--dump-graph`.
+- [x] two runs: `order-<frame>.bin` byte-identical; PAR-1 of ticket 31b still PASS on the same runs (the pool is
       untouched by ordering).
 - [ ] histogram reset (m12): two consecutive check frames of `particles-pool-orbit` with the camera held still between them
       (bench variant `@still`) give identical order lists — negative control `no-clear` (local patch, recorded, not committed:
-      `particle_order_clear` not dispatched): the second frame's slice bases accumulate and the order check fails.
-- [ ] `gpu_allocations == 0` on the `particles-budget` run (warm-up 128), 0 validation messages, `fallbackDraws == 0`,
+      `particle_order_clear` not dispatched): the second frame's slice bases accumulate and the order check fails. — open at the final battery (attempt 6): patched control `no-clear` not run (manual patch control, 26.32.c); `particles-pool-orbit@still` met
+- [x] `gpu_allocations == 0` on the `particles-budget` run (warm-up 128), 0 validation messages, `fallbackDraws == 0`,
       `archive_check` and the `pipelines script` test green.
 
 Feasibility: after `d_i` every step is integer arithmetic, atomics with commutative operations (min, max, add)

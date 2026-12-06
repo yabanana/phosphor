@@ -4,7 +4,7 @@ Blocked by: 44a — the support-table transmission sentence "opaque and alpha-ma
 (`src/renderer/material_support.cpp:147`) becomes false only once 44a lands, and 44a's declared COLOR_0 id is added here; 01a — GPU lock,
 `tools/f16_exact.sh`; 01b — `build/reference-f16-base`, `build/f16-baseline/exact` for the identity proof
 Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device before the final battery (merges: ce18558e; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 21.1 no `124-byte` in shaders or src PASS, 21.3 `f15_glass_receiver_check` cache@csm PASS, ctest 182/182 (D02 doctest), row 4 0 px; verified on M5 for its gates. Planning status before writing: ready (round 3 corrected). Split from the former ticket 44; about two hours. The `static_assert` half of D03 is in ticket 02
+Status: written and merged, NOT verified on the device before the final battery (merges: ce18558e; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 21.1 no `124-byte` in shaders or src PASS, 21.3 `f15_glass_receiver_check` cache@csm PASS, ctest 182/182 (D02 doctest), row 4 0 px; PARTIAL: the `cachebefore@csm` control of its first gate is not among 21.3's runs. Planning status before writing: ready (round 3 corrected). Split from the former ticket 44; about two hours. The `static_assert` half of D03 is in ticket 02
 (the spec freezes it there unconditionally).
 
 Objective: the support table no longer declares `csm_static_cache_keeps_casters_opaque` and its transmission text matches the code after
@@ -40,10 +40,10 @@ The code: `shadow_passes.cpp:282-289` (map with the static cache) and the F15 me
 ## Gates (contract checks; no decision-12 id)
 - [ ] D02: the new doctest fails before the edit and passes after it — negative control: the doctest run against the unchanged string
       (recorded); `tools/f15_glass_receiver_check.py` case `cache@csm` within its 5 % bound as it stands — negative control: its
-      `cachebefore@csm` arm (`:425`, pre-fix binary) must fail.
-- [ ] D03: `rg -n "124-byte" shaders src` returns nothing (covers `shaders/reflections.metal:416`, `shaders/shadows.metal:516`,
+      `cachebefore@csm` arm (`:425`, pre-fix binary) must fail. — open at the final battery (attempt 6): negative control `cachebefore@csm` (pre-fix arm) not in 21.3's run (edge@csm and cache@csm only); cache@csm within its 5 % bound and ctest 182/182 PASS
+- [x] D03: `rg -n "124-byte" shaders src` returns nothing (covers `shaders/reflections.metal:416`, `shaders/shadows.metal:516`,
       `src/platform/metal/feature_pipelines.h:91`) — negative control: the same command on the unchanged tree lists the three lines.
-- [ ] `ctest` green; `tools/test_f15_corpus.py`, `tools/f15_check.py` and the corpus tools do not read the removed id (`rg`).
+- [x] `ctest` green; `tools/test_f15_corpus.py`, `tools/f15_check.py` and the corpus tools do not read the removed id (`rg`).
 
 ## Feasibility
 Text edits; the doctest reads a string.

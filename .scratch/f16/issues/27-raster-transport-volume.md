@@ -100,26 +100,26 @@ channel (environment 0 and no light make the reflection term exactly 0, so the r
 cross-check with ticket 25's `render` on the same rig. Noise: none. Independent validation: S3, S4 and S8 of ticket 25.
 
 Gates (decision 12, verbatim; frozen; directive R3 for the feature control):
-- [ ] RAS-1 model — reference: independent Python implementation of the declared model applied to the engine's opaque capture and its
+- [x] RAS-1 model — reference: independent Python implementation of the declared model applied to the engine's opaque capture and its
       own pyramid; metric: `e` over the glass mask minus a 2-pixel band; threshold: mean <= 0.5 %, p99 <= 2 % — negative controls: level
       of detail forced to 0 on a rough fixture (`lod-zero`; slab 1 has roughness 0.3, level of detail 1.84: expected mean above 2 % on
       that slab) and the frozen feature control `no-offset` (decision 12: "volume slab"; the exit offset removed in the reference: slab 0
       at 0.2 m and 25 degrees moves the lookup by about 0.03 m = 2.7 px on 35.6 px cells, slab 1 by about 0.06 m: about 15 % of the slab
       pixels change by half the 2.0 / 1.0 contrast, expected mean above 2 %, p99 above 20 %). Keys `ras-volume-slab@model`,
-      `ras-volume-slab@overflow` (pending 13b), `ras-volume-slab@apple9`, `ras-volume-slab@rt`.
-- [ ] RAS-3 absorption — reference: closed form `c^(x/d)` over the declared path; metric: per-pane mean; threshold: <= 1 % — negative
+      `ras-volume-slab@overflow` (pending 13b), `ras-volume-slab@apple9`, `ras-volume-slab@rt`. — final battery (attempt 6): `ras-volume-slab@model` and `@rt` met in 18.1 (controls `lod-zero` and `no-offset` fail); overflow in 18.27a1.c2 (PASS); apple9 in 19.1 (`ras-volume-slab@model` met)
+- [x] RAS-3 absorption — reference: closed form `c^(x/d)` over the declared path; metric: per-pane mean; threshold: <= 1 % — negative
       control: attenuation distance doubled (expected: the pane with exponent 2 and c = 0.5 is 0.25 in the engine against 0.5 in the
-      control: 50 %). Keys `ras-absorption`, `ras-absorption@overflow` (pending 13b).
+      control: 50 %). Keys `ras-absorption`, `ras-absorption@overflow` (pending 13b). — final battery (attempt 6): `ras-absorption` met in 18.1 (worst 0.0004 against 1 %, control `attenuation-distance-doubled` fails); overflow in 18.27a1.c2 (PASS)
 Ticket-specific acceptance:
-- [ ] doctests of the refraction and exit-point helpers (ticket 25's S3 numbers).
-- [ ] `ras-volume-slab/double-sided=1` gives the same capture as `ras-volume-slab` (0 px): back faces discarded by the volume bit.
+- [x] doctests of the refraction and exit-point helpers (ticket 25's S3 numbers).
+- [x] `ras-volume-slab/double-sided=1` gives the same capture as `ras-volume-slab` (0 px): back faces discarded by the volume bit.
 - [ ] red first: before the shader change, `ras-volume-slab@model` and `ras-absorption` fail (thin-walled sample of 26, no absorption
       path change is needed for RAS-3, so `ras-absorption` may already pass: recorded either way; the red proof of this ticket is
-      `ras-volume-slab@model` and the `no-offset` control).
+      `ras-volume-slab@model` and the `no-offset` control). — open at the final battery (attempt 6): no run of the keys against a pre-27 build in the battery (the pre-27 marker is pre-F3 and cannot render lit transparency; 18.27.g3 / g4 FAIL); the feature controls `lod-zero` / `no-offset` failing on the final binary are the substitute
 - [ ] published, not gated: `transmission-roughness-ior`, `transmission-attenuation`, `transmission-single-sided` (F15 keys, curved thick
       glass) with `--engine-arg=--transmission --engine-arg=raster` (R14, 24's option) in their own RT configuration (`--rt on --reflections
       rt`; adding `--rt off` would be refused, `launch_options.cpp:1364`) against Mitsuba: per-object mean and p95, and the analytic slab
-      gap printed by ticket 25's S3 (declared model against two refractions).
+      gap printed by ticket 25's S3 (declared model against two refractions). — open at the final battery (attempt 6): 8.27.h published the per-object mean and p95 of the three F15 keys in its log (attempt 5, carried; EXPECTED_RED_CONFIRMED) but the analytic slab gap of ticket 25's S3 is not printed there
 
 Feasibility: RAS-1: the exit `uv` is computed in float32 against double (1e-6 of a pixel at these depths); the bilinear tap at a
 non-centre position uses fixed-point weights (1/256 of the contrast between neighbours: 0.4 % on the 2.0 / 1.0 edges, a few per cent of

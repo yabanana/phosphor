@@ -7,7 +7,7 @@ readiness list and held-frame state; 02 — the particle-draw slots of the "Tran
 `TF_PARTICLE_DRAWN`) and `GPUParticleDrawRange`; 03 —
 option value `--debug-particles-corrupt skip-group`, report fields `particles.drawn_last`, `transparency.deferred_draws`; 01a — GPU lock, band
 tool; 01b — baselines; 04 — runner   Blocks: 35a, 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device before the final battery (merges: 9f5ba83d, 33b1 6b925c78; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): PAR-4 2/2 (2/2), PAR-4b 2/2 (2/2), 15/15 keys including `particles-image-sparse@temporal`; 22.33b.d PASS; key `particles-image-late` (late activation) excluded from row 18 (late / async-compile tool-rule defect, no verdict) and patched control 26.33b.c2 (no-reservation) not run; PARTIAL: `particles-image-late` has no verdict on the final binary. Planning status before writing: ready (round 3 corrected). Split of ticket 33 (directive N16): this part is the engine raster. Size (directive S14, review m12;
+Status: written and merged, NOT verified on the device before the final battery (merges: 9f5ba83d, 33b1 6b925c78; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): PAR-4 2/2 (2/2), PAR-4b 2/2 (2/2), 15/15 owned keys (`particles-image-sparse@temporal` is registered under owner 20a in results.json); 22.33b.d PASS; key `particles-image-late` (late activation) excluded from row 18 (late / async-compile tool-rule defect, no verdict) and patched control 26.33b.c2 (no-reservation) not run; PARTIAL: `particles-image-late` has no verdict on the final binary. Planning status before writing: ready (round 3 corrected). Split of ticket 33 (directive N16): this part is the engine raster. Size (directive S14, review m12;
 exception argued, split point named): one mesh function (four vertices per thread, the 2D-grid pattern of `meshlet_mesh_direct`), one
 fragment that calls 09b's insertion function, a one-thread argument kernel, one reservation call, all against keys and a reference that 33a
 already wrote red; the ten keys are runner invocations (about 6 min GPU) — about one agent-day. Split point if it overruns: the
@@ -142,22 +142,22 @@ Reference: `tools/f16_particles_reference.py` (ticket 33a), deterministic (noise
 `particles-cap` surface counts from ticket 12's portable suffix-rule twin (doctest) fed with the rig's triangle list and the budget above.
 
 Gates (frozen, decision 12, verbatim):
-- [ ] PAR-4 image — reference: CPU raster of the read-back pool (`--debug-particles-dump`, analytic disc alpha at pixel centres) composited
+- [x] PAR-4 image — reference: CPU raster of the read-back pool (`--debug-particles-dump`, analytic disc alpha at pixel centres) composited
       in the engine's draw order; metric: `e` over covered pixels minus a 1-pixel band and a depth-tie band (two particles of one depth
       slice), on fixtures with particle radii >= 32 px; threshold: p99 <= 1 % — negative control: particles composited in pool order when
       depth ordering is on (`--control pool-order`, must exceed the bound). Evaluated on `particles-image-sparse` and
       `particles-image-dense`.
-- [ ] PAR-4b small particles — reference: drawn-particle count of the budget fixture (radii of a few pixels have no ROI); metric: equal to
+- [x] PAR-4b small particles — reference: drawn-particle count of the budget fixture (radii of a few pixels have no ROI); metric: equal to
       the alive count after culling; threshold: exact — negative control: one particle group skipped (`--debug-particles-corrupt
       skip-group`: `drawn_last` must be lower than the reference count by 32). Evaluated on `particles-budget@count` and
       `particles-cap@count`.
 Ticket acceptance:
 - [ ] `particles-cap@count`: the surface counts above exactly — negative control `no-reservation` (local patch, recorded, not committed:
-      `setParticleCapacity` not called): `capped_triangles == 0` and `capped_instances == 0`, which must differ.
-- [ ] dense fixture with `--particle-sort off`: `e` p99 and max reported next to the sorted result (declared, not gated, as OIT-5 does for
+      `setParticleCapacity` not called): `capped_triangles == 0` and `capped_instances == 0`, which must differ. — open at the final battery (attempt 6): patched control `no-reservation` not run (manual patch control, 26.33b.c2); `particles-cap@count` met
+- [x] dense fixture with `--particle-sort off`: `e` p99 and max reported next to the sorted result (declared, not gated, as OIT-5 does for
       unsorted submission).
-- [ ] `particles.drawn_last` on `particles-budget/n=1048576@count` equals the reference count (the 2D grid launched every threadgroup).
-- [ ] two runs: captures byte-identical; `gpu_allocations == 0` on the `particles-budget` timing arm (warm-up 128); `fallbackDraws == 0`;
+- [x] `particles.drawn_last` on `particles-budget/n=1048576@count` equals the reference count (the 2D grid launched every threadgroup).
+- [x] two runs: captures byte-identical; `gpu_allocations == 0` on the `particles-budget` timing arm (warm-up 128); `fallbackDraws == 0`;
       0 validation messages (`MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`, sparse key, archive off as validation requires); `archive_check`,
       `hitch_check`, `pipelines script` green.
 

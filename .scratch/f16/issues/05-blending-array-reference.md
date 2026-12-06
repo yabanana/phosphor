@@ -1,6 +1,6 @@
 # 05: Independent blending-array reference
 Roadmap: F16.1   Blocked by: 04 — the rigs, their snapshots, the runner hooks (`tools/f16_check.py`, which holds the GPU lock) and the coverage numbers it pins; 01a — `tools/gpu_lock.py`, imported by the runner for the five validation captures   Blocks: 09b, 10, 11, 12, 13b, 17, 19, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 9d302494; residues W5-R2, W6-R1, W6-R6): the Python and doctest gates are green on the merged tree; no box is ticked — the t05-on / t05-off captures, the validity check on device snapshots and the evaluation kinds on real captures wait for the final battery. The intra-instance submission-order gate line cannot be observed as written (W6-R1). Planning status before writing: ready (round 3 corrected) — nothing written yet. One agent-day.
+Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 9d302494; residues W5-R2, W6-R1, W6-R6): the Python and doctest gates are green on the merged tree; no box is ticked — the t05-on / t05-off captures, the validity check on device snapshots and the evaluation kinds on real captures wait for the final battery. The intra-instance submission-order gate line cannot be observed as written (W6-R1). Planning status before writing: ready (round 3 corrected) — nothing written yet. One agent-day. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 18.05.c1-c6 PASS (blend reference with its five controls on `oit-planes-4`, `oit-quads`, `oit-occluded`; validity against the `--transparency off` captures), 18.05.d1-d8 PASS (snapshot counts reproduced: quads max 15 fragments, 401 920 px above 4 = 43.6 %, covered 812 544 = 88.2 %, absorbers 8 and 92 928 px = 10.1 %, tie band 0 / 0 / 36 / 36 / 188 / 370 px, exact-tie 0 px on planes 1-4), 18.05.b exits 3 as designed, 11 `oit-blend` keys and 1 `oit-count` key met in 18.1; ctest 182/182; verified on M5 for its gates
 
 Objective: `tools/f16_reference.py blend` computes, from a rig's exported snapshot and the engine's capture of the opaque scene, the
 exactly sorted composite of the blended primitives per pixel centre in double precision, the fragment count per pixel, the tie and
@@ -67,7 +67,7 @@ magnitude below one third of the tightest gate (0.1 %). Modelled approximations:
 12. Independent validation: the `alpha-one` equality with the engine's opaque render (decision 12), on existing engine code.
 
 Gates:
-- [ ] Unit tests (no GPU), expected values analytic: one full-screen plane of alpha a over a constant background gives a·c + (1 − a)·b at
+- [x] Unit tests (no GPU), expected values analytic: one full-screen plane of alpha a over a constant background gives a·c + (1 − a)·b at
       every pixel; two interpenetrating planes swap order across their intersection line, whose pixels are in the tie band; three
       overlapping pixel-aligned rectangles give the analytic areas of the 1-, 2-, 3-fragment regions; an opaque rectangle removes the
       fragments behind it; a shuffled instance list gives a bit-identical output; PFM rows round-trip bottom to top — negative controls:
@@ -76,16 +76,16 @@ Gates:
       tie (m6): a closed box of one instance whose far face comes LATER in the index buffer than its near face gives a
       `submission-order` composite that differs from the sorted one by more than 0.5 % on the overlap, and the same box with the face
       order swapped gives the sorted composite exactly.
-- [ ] Reference validity (decision 12, verbatim: "with every alpha set to 1 its image must equal the engine's opaque render of the same
+- [x] Reference validity (decision 12, verbatim: "with every alpha set to 1 its image must equal the engine's opaque render of the same
       primitives: 0 ULP outside the depth-tie band, ROI rule as above") on `oit-planes-4`, `oit-quads`, `oit-occluded`: `alpha-one` over
       the `/bg=1` capture against the capture of the same rig with `--transparency off` (blended materials drawn opaque as in F15), ROI at
       least 90 % of the pixels — negative control `farthest-wins`: must differ from the engine's opaque capture on every pixel with two
       or more fragments of different colour.
-- [ ] Counts reproduced from the snapshot alone (the numbers pinned by ticket 04): `oit-quads` maximum 15 fragments per pixel, 43.6 % of
+- [x] Counts reproduced from the snapshot alone (the numbers pinned by ticket 04): `oit-quads` maximum 15 fragments per pixel, 43.6 % of
       the pixels above 4, 88.2 % covered; `oit-absorbers` 8 and 10.1 %; covered pixels 821 520 (`oit-planes-1`) and 921 600
       (`oit-planes-2…4`); tie band 0 / 0 / 36 / 36 / 188 / 370 px for 1 / 2 / 3 / 4 / 6 / 8 planes; exact-tie candidates 0 px for
       `oit-planes-1…4` (the OIT-2 precondition) — negative control `rows-minus-one`: the overflow count with K = 3 must be larger.
-- [ ] The excluded fraction (tie band) is at most 10 % on every rig (the ROI rule); the computed values are below 0.05 %.
+- [x] The excluded fraction (tie band) is at most 10 % on every rig (the ROI rule); the computed values are below 0.05 %.
 
 Feasibility: unlit surfaces display their base colour exactly (F15 measured "centre value = base colour with error 0.00000",
 `tools/f15_corpus_notes.json:190`), the rigs' colours are exact in float32 and half (the RGBA16F chain of 04), and with alpha 1 every

@@ -4,7 +4,7 @@ Roadmap: F16.4   Blocked by: 02 — `GPUDecal` (128 B, `reserved[2]` at 96), `DE
 (No dependency on 01, 03 or 04: no option, no bench rig, no GPU capture, no timing.)
 Blocks: 37, 41, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: written and merged (wave 4, 43a2b038 + 8f24d758, verified on M5 2026-11-24; residues W4-R5, W4-R9, W4-R12, W4-R13): every
-check ticked below is verified on macOS; open: the doctest run and the link in the Linux build (CI job `core-linux` at the PR).
+check ticked below is verified on macOS; open: the doctest run and the link in the Linux build (CI job `core-linux` at the PR). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): no device gate (portable code); row 2.1 ctest 182/182 (the decal doctests 1-8 and `test_decal_scene`) and 3.1 Metal host syntax PASS; the Linux ctest run and link stay at the PR (CI `core-linux`); PARTIAL: device gates met; open boxes: Linux CI pending (runs at the PR).
 Original status: ready (round 3 corrected) — half an agent-day, one result (portable table + header), one owner.
 
 Objective: a `DecalComponent` on a root entity becomes, on the CPU, one row of a per-frame table of `GPUDecal` records sorted by
@@ -98,14 +98,14 @@ Independent validation: item 6 (shrunk rectangle fails) and item 4's double-prec
 No decision-12 gate is measurable without a GPU capture; DEC-2 (ticket 38b1) is the first gate that depends on this maths.
 Ticket acceptance (separate checkboxes):
 - [ ] doctests 1-8 pass on Linux (`build/linux`) and macOS — negative control: item 6, expected > 0 misses; and for item 7, the same
-      function with rules 1 and 2 swapped (test-local copy) must return FULL for the behind-the-eye boxes (the order check can fail).
+      function with rules 1 and 2 swapped (test-local copy) must return FULL for the behind-the-eye boxes (the order check can fail). — open at the final battery (attempt 6): Linux build runs at the PR (CI `core-linux`); macOS doctests green (ctest 182/182, row 2.1)
 - [x] `sizeof(GPUDecal) == 128` static_assert present (from 02) and every byte written by `extractDecals`, reserved words 0 (item 8).
 - [ ] `phosphor_core` stays free of Metal/Apple headers (the Linux build links the two new files).
       Partial (2026-11-24): doctests 1-8 green in release and ASan at bc89cf3d (item 6 control 4 696 misses; item 7 control = float
       copy with rules 1 and 2 swapped, FULL for all 200 behind-the-eye boxes; item 4 at 0.992 of the owner tolerance, W4-R5); gate
       36-PORTABLE green on the merged tree (no Apple include in the three new files); the Linux doctest run and link happen at the
       PR (CI `core-linux`). `metal_syntax_check`: `tools/syntax_check_macos.sh` green in the canonical ready. Item 8 and the
-      static_assert: `tests/test_decal_scene.cpp`, green.
+      static_assert: `tests/test_decal_scene.cpp`, green. — open at the final battery (attempt 6): the Linux build links the two new files at the PR (CI `core-linux`)
 - [x] `metal_syntax_check` still passes (no Metal host code touched; run because `gpu_types.h` consumers are type-checked).
 
 ## Feasibility

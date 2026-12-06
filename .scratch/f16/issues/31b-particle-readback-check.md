@@ -3,7 +3,7 @@ Roadmap: F16.3   Blocked by: 31a — the pool, the counters, the step index, `pa
 (rules 1, 5, 6: pause and step clock); 03 — options `--debug-particles`, `--debug-particles-corrupt order|seed|drop`,
 `--debug-particles-dump DIR` and the report fields `particles.checks`, `check_failures`; 04 — runner keys and `THRESHOLDS["PAR-1"]`; 01a —
 GPU lock   Blocks: 32, 33a, 34, 35a, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: engine side 096130be + b9f4c4c8, runner side (brief 31c) c721f9fb; residues W5-R2, W8-R2, W8-R4): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — PAR-1 on the nine keys with the three controls failing on their own field, the two corrupt pipelines, the upload-queue copy under `--debug-async-compute`, O7 on the late rig, byte-identical reruns and the validation layers wait for the final battery. Planning status before writing: ready (round 3 corrected). Split of ticket 31 (directive N16): this part is the self-check and the frozen gate PAR-1.
+Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: engine side 096130be + b9f4c4c8, runner side (brief 31c) c721f9fb; residues W5-R2, W8-R2, W8-R4): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — PAR-1 on the nine keys with the three controls failing on their own field, the two corrupt pipelines, the upload-queue copy under `--debug-async-compute`, O7 on the late rig, byte-identical reruns and the validation layers wait for the final battery. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): PAR-1 6/6 (controls `seed`, `order`, `drop` 3/3 fail), 9/9 keys including `particles-pool-pause`, `particles-pool-late` and `particles-check@no-emitter`; 18.31c.c1 / c2 (two runs, `pool-599.bin` byte-identical) and 22.31c.d PASS, `particles-pool-late` 0 allocations; patched control 26.31c.e (`pause-kills`) not run; PARTIAL: device gates met; open boxes: patched control `pause-kills` not run (26.31c.e). Planning status before writing: ready (round 3 corrected). Split of ticket 31 (directive N16): this part is the self-check and the frozen gate PAR-1.
 
 Objective: `--debug-particles N` proves, every N frames, that the read-back pool equals the CPU re-simulation of ticket 30 at the same step
 index bit for bit (count, order, drops for every emitter; state for non-colliding emitters) and exits 1 otherwise; each corruption switch
@@ -73,19 +73,19 @@ validation: PAR-2 and the discrete closed form in ticket 30; the meshlet dump is
 the same script and step count (`cmp`), a second CPU path outside the engine process.
 
 Gates (frozen, decision 12, verbatim):
-- [ ] PAR-1 pool state — reference: CPU re-simulation sharing the integrator header (contraction off), no collision; metric: alive count,
+- [x] PAR-1 pool state — reference: CPU re-simulation sharing the integrator header (contraction off), no collision; metric: alive count,
       order, dropped count, positions and velocities after 600 steps; threshold: exact (0 ULP on the read-back pool) — negative controls:
       seed + 1 (`--debug-particles-corrupt seed`); unstable compaction switch (`order`); drop switch (`drop`) — each must print FAIL and
       exit 1.
 Ticket acceptance:
-- [ ] two runs of the key: `pool-599.bin` byte-identical (`cmp`), and identical to `particle_resim_cli`'s `pool-s600.bin`.
+- [x] two runs of the key: `pool-599.bin` byte-identical (`cmp`), and identical to `particle_resim_cli`'s `pool-s600.bin`.
 - [ ] pause (`particles-pool-pause`, review M5): PASS on every frame; the dumps of frames 399–429 byte-identical (31 files: the frame
       before the pause and the 30 paused frames), every one with `"step": 400`; `pool-629.bin` byte-identical to the un-paused
       `particles-pool`'s `pool-599.bin` (both at step 600) — negative control `pause-kills` (the local patch of ticket 30, recorded, not
-      committed, here with E1 destroyed at frame 410 instead of step 300): the dumps inside the pause differ.
-- [ ] report `particles.alive_last`, `spawned_total`, `dropped_total` equal the re-simulation's; `checks == 1`, `check_failures == 0`; 0
+      committed, here with E1 destroyed at frame 410 instead of step 300): the dumps inside the pause differ. — open at the final battery (attempt 6): patched control `pause-kills` not run (manual patch control, 26.31c.e); `particles-pool-pause` itself met
+- [x] report `particles.alive_last`, `spawned_total`, `dropped_total` equal the re-simulation's; `checks == 1`, `check_failures == 0`; 0
       validation messages under `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1` on a 120-frame run of the key; `fallbackDraws == 0`.
-- [ ] O7: `gpu_allocations == 0` on `particles-pool-late` (warm-up past the creation frame and past the first check-buffer allocation —
+- [x] O7: `gpu_allocations == 0` on `particles-pool-late` (warm-up past the creation frame and past the first check-buffer allocation —
       the readback buffers are created at module construction when the flag is set, m11).
 
 Feasibility: as ticket 31a (strict arithmetic on both sides, integer counts); the check reads the same words the kernels wrote, after the

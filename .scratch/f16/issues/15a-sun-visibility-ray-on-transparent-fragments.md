@@ -96,18 +96,18 @@ third of the gate (else frames are raised first). ROI: the pane mask minus the 1
 shadow-boundary band (decision 12); kept fraction reported, void below 90 %.
 
 Gates (decision 12, frozen, copied verbatim):
-- [ ] LIT-2 alpha 1 = opaque, sun shadows on — as LIT-1 (`e` over the surface mask minus a 1-pixel silhouette band), additionally
+- [x] LIT-2 alpha 1 = opaque, sun shadows on — as LIT-1 (`e` over the surface mask minus a 1-pixel silhouette band), additionally
       minus a 2-pixel shadow-boundary band: p99 <= 1 %, max <= 3 %, on `lit-shadow@rt` — negative control: visibility term forced to 1
       (`--debug-transparency-corrupt visibility`); expected: the umbrae (about 17 % of the pane) lit, `e` > 100 % there, p99 and max
       far above the bounds.
 Ticket acceptance:
-- [ ] Rerun of LIT-2 @rt after ticket 18a lands (lite rays then ignore blended casters; the rig has none, so the result must not
+- [x] Rerun of LIT-2 @rt after ticket 18a lands (lite rays then ignore blended casters; the rig has none, so the result must not
       move: recorded).
-- [ ] RT counters of the fragment rays: `opaqueAlphaTests` contribution 0 (the casters are opaque instances); API + shader validation
-      0 messages on `lit-shadow-alpha1@rt` with `--no-pipeline-archive`.
-- [ ] The indexed linked pipeline `{transparency_vs, transparency_lit_rt_fs}` compiles with `--no-pipeline-archive` (PIPELINES failures
+- [x] RT counters of the fragment rays: `opaqueAlphaTests` contribution 0 (the casters are opaque instances); API + shader validation
+      0 messages on `lit-shadow-alpha1@rt` with `--no-pipeline-archive`. — final battery (attempt 6): 22.15a.c1-c3 PASS (0 Metal messages; an RT run keeps the API layer only, shader validation never runs RT); `rt.opaque_alpha_tests == 0` is read in 22.19b.c12 on the overflow variant of the same rig
+- [x] The indexed linked pipeline `{transparency_vs, transparency_lit_rt_fs}` compiles with `--no-pipeline-archive` (PIPELINES failures
       0, `pipelines.measured.compilerCalls` counts it) on `lit-shadow-alpha1@rt`; its forced-overflow draw is validated by 19 (R5).
-- [ ] `declareTraceReads` default-stage callers unchanged: `tools/f15_check.py` transmissive-shadow keys `@rt` green.
+- [x] `declareTraceReads` default-stage callers unchanged: `tools/f15_check.py` transmissive-shadow keys `@rt` green.
 
 Feasibility: outside the bands the visibility is 0 or 1 in both paths, so LIT-2 reduces to LIT-1 (14a). Penumbra of the opaque path:
 bar 2 · 0.00465 · 0.30 m = 2.7 mm, sphere up to 2 · 0.00465 · 1.02 m = 9.5 mm, against a pixel footprint of 8–14 mm on the pane

@@ -106,31 +106,31 @@ the foreground depth of the reference comes from its own ray cast; the engine's 
 converted by the tool) is compared with it as a cross-check (every ROI pixel, relative 1e-5). Deterministic.
 
 Gates (decision 12, verbatim; frozen; directive R3 for the feature controls):
-- [ ] RAS-5 missing background — reference: the declared fallback (environment along the refracted direction, edge fade); metric: `e`
+- [x] RAS-5 missing background — reference: the declared fallback (environment along the refracted direction, edge fade); metric: `e`
       over pixels whose exit point is off screen; threshold: p99 <= 2 % — negative control: fallback replaced by edge clamping
       (`edge-clamp`; expected: the clamped sample is 2.0 or 1.0 against the environment 0.5, an error of 100 % or more on every ROI pixel).
-      Keys `ras-offscreen@fallback`, `ras-offscreen@overflow` (pending 13b).
-- [ ] RAS-1 model on the foreground rig — reference: independent Python implementation of the declared model applied to the engine's
+      Keys `ras-offscreen@fallback`, `ras-offscreen@overflow` (pending 13b). — final battery (attempt 6): `ras-offscreen@fallback` met in 18.1 (p99 0.0019 against 2 %, control `edge-clamp` fails); overflow in 18.27b1.c5 (PASS)
+- [x] RAS-1 model on the foreground rig — reference: independent Python implementation of the declared model applied to the engine's
       opaque capture and its own pyramid; metric: `e` over the glass mask minus a 2-pixel band; threshold: mean <= 0.5 %, p99 <= 2 % —
       negative controls: level of detail forced to 0 on a rough fixture (`lod-zero` on `ras-foreground`, lod 1.18; glass review m15,
       expected failing value: about a quarter of the mask lies within 3 px of a checker edge (cells of 35.6 px), where the level-1.18
       sample differs from the level-0 sample by 10–40 %: p99 above 10 %, mean about 3 %) and the frozen feature control
       `no-foreground-test` (decision 12: "foreground rig"; expected: >= 1 500 ROI pixels, about 4 % of the mask, take the post's 4.0
       instead of the 1.0 / 2.0 backdrop, errors of 100–300 % there: p99 above 100 %, mean above 4 %). Keys `ras-foreground@model`,
-      `ras-foreground@overflow` (pending 13b), `ras-foreground@rt`.
-- [ ] RAS-1 model on the off-screen rig (glass review M1: no longer conditional) — the same reference, metric over the whole glass mask
+      `ras-foreground@overflow` (pending 13b), `ras-foreground@rt`. — final battery (attempt 6): `ras-foreground@model` and `@rt` met in 18.1 (controls `lod-zero` and `no-foreground-test` fail); overflow in 18.27b1.c5 (PASS)
+- [x] RAS-1 model on the off-screen rig (glass review M1: no longer conditional) — the same reference, metric over the whole glass mask
       minus a 2-pixel band (fade band included), threshold mean <= 0.5 %, p99 <= 2 % — negative control: the frozen feature control
       `edge-clamp` (decision 12: "off-screen rig"; expected: the >= 5 000 off-screen pixels err by 100 % or more and the >= 2 000 fade-band
       pixels partly: mean above 10 %, p99 above 100 %). Key `ras-offscreen@model`. (The rig is smooth, so `lod-zero` does not discriminate
-      here; decision 12 names `edge-clamp` as this rig's control.)
+      here; decision 12 names `edge-clamp` as this rig's control.) — final battery (attempt 6): `ras-offscreen@model` met in 18.1 (control `edge-clamp` fails)
 Ticket-specific acceptance:
-- [ ] `opaque-depth` capture equals the reference's ray-cast depth (relative 1e-5) on `ras-foreground`, in the meshlet run and (once 13b
-      is merged) in the forced-overflow run.
+- [x] `opaque-depth` capture equals the reference's ray-cast depth (relative 1e-5) on `ras-foreground`, in the meshlet run and (once 13b
+      is merged) in the forced-overflow run. — final battery (attempt 6): `ras-foreground@depth` met in 18.1 (relative error over the ROI 1.6e-07 against 1e-5, control `depth-scaled` fails); overflow in 18.27b1.c5 (PASS)
 - [ ] red first: before the shader change `ras-foreground@model` fails (the refracted texel on the post is sampled) and
-      `ras-offscreen@fallback` fails (the clamped sample is used): the image of the two feature controls.
-- [ ] the deferral rule (R20): `ras-volume-toggle` without `--pipeline-sync` and with `--no-pipeline-archive`: no frame samples a missing
+      `ras-offscreen@fallback` fails (the clamped sample is used): the image of the two feature controls. — open at the final battery (attempt 6): no run against a pre-27b build in the battery (the pre-27b marker is pre-F3 and cannot render lit transparency; 18.27b.h3 / h4 FAIL); the feature controls `no-foreground-test` / `edge-clamp` failing on the final binary are the substitute
+- [x] the deferral rule (R20): `ras-volume-toggle` without `--pipeline-sync` and with `--no-pipeline-archive`: no frame samples a missing
       copy (no validation message; every frame equals, 0 px, the F15-glass state or a frame with the slab deferred, or the raster state),
-      `opaque_depth_deferred_frames_total` and `deferred_draws` > 0.
+      `opaque_depth_deferred_frames_total` and `deferred_draws` > 0. — final battery (attempt 6): `ras-volume-toggle@deferral` and `@activation` met in 18.1 (controls `pipeline-sync` and `no-toggle` fail)
 
 Feasibility: RAS-5: on the ROI both sides evaluate `R + T * L_env` in closed form (no pyramid tap, w = 0): float32 against double. The
 classification "off screen" is made by the reference; a pixel within float error of the edge has w near 0 on both sides (the weight is

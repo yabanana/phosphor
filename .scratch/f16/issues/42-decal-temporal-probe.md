@@ -5,7 +5,7 @@ and the bench class `TransparencyValidation` that holds the clip rig (directive 
 guides sites (the code under test); 03 — `--debug-decals-corrupt stale | after-guides`. Ticket 01a (GPU lock) is reached through 04
 and 38b1 (transitive, no separate edge).
 Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 9, 2026-11-26: engine side ab13d6bf, runner side 42b merged later, eeb64ee4; residues W5-R2, W9-R3): doctests, MSL syntax and the base-AIR gate green; no box is ticked — the clip measurement (outcome A / B) is the orchestrator's device session. Planning status before writing: ready (round 3 corrected) — one agent-day (owner item K2, timeboxed), one result (the A / B decision backed by a clip), one
+Status: written and merged, NOT verified on the device (wave 9, 2026-11-26: engine side ab13d6bf, runner side 42b merged later, eeb64ee4; residues W5-R2, W9-R3): doctests, MSL syntax and the base-AIR gate green; no box is ticked — the clip measurement (outcome A / B) is the orchestrator's device session. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): `clip-decal` 1/1 met, outcome A (controls `stale-clip` and `decal-stale` 2/2 fail; the history fallback is DISCARDED, `docs/opt-log.md` entry 2026-12-05 "F16 ticket 42: decal histories"); 18.42b.b1-b4 and 22.42b.d (API layer, RT kernels run) PASS; the clip runs report 149-159 GPU allocations under the frozen `--warmup 0` (declared O7 deviation); the outcome-B step 42.g does not apply; PARTIAL: device gates met; open boxes: GPU allocations not 0 in the clip runs (149-159 under the frozen --warmup 0). Planning status before writing: ready (round 3 corrected) — one agent-day (owner item K2, timeboxed), one result (the A / B decision backed by a clip), one
 owner. Nothing run yet.
 
 Orchestrator note (2026-11-25, brief 38b1, reviewed; binding for this ticket's brief): 38b1 applies decals through `#ifdef PHOSPHOR_DECAL_MODULE` blocks compiled only in a NEW shader module (`shaders/material_passes_decals.metal`, functions `phx_decal::…`, plus function constant 29), not through `if (kDecals)` branches in existing functions, so the existing modules' AIR stays byte-identical (gate 38B1-BASE-AIR). The decal arithmetic lives in `src/renderer/decal_apply.h` (C++ / MSL, `PHOSPHOR_FP_STRICT`); `shaders/decal_hook.h` only copies values (a doctest forbids arithmetic there). Where this ticket's text below says otherwise, this note wins: `ShadingResult` gaining `decalKey` and the modified `visibility_resolve.metal` line must be `#ifdef` / `#else` blocks (not pure additions): 38b1's "additions only" hunk counts change through `allow_test_change`, and the base-AIR gate must still hold for the existing modules.
@@ -117,22 +117,22 @@ approximations: none (same renderer, more samples, same decal). Independent vali
 the control's mean with only sampling noise (`tools/f15_clip_bias.py`).
 
 ## Gates (frozen before measurement; verbatim from decisions/12 "Temporal" and decisions/04 item 5)
-- [ ] F13.6 thresholds unchanged (`tools/f13_f14_check.py:28-29`): linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02,
+- [x] F13.6 thresholds unchanged (`tools/f13_f14_check.py:28-29`): linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02,
       ghost fraction <= 0.25, recovery <= 4 frames — on R_path of `decal-custom`, for "a decal that appears, moves and
       disappears (history recovery <= 4 frames, residual flicker <= 0.02)" — negative control (decision 04): "a stale decal (the previous
       frame's decal row applied) (ghost fraction must exceed)": `decal-stale`, error-change ghost fraction on R_path must exceed 0.25
       (expected about 1: a one-frame delay gives 1, `tools/temporal_light_metrics.py:155-160`); runner exit 3 if it does not.
 Ticket acceptance:
-- [ ] R_far and R_wall: the same metrics hold on `decal-custom` (the decal must not disturb a surface it does not touch; R_wall sees no
+- [x] R_far and R_wall: the same metrics hold on `decal-custom` (the decal must not disturb a surface it does not touch; R_wall sees no
       decal through RT reflections, so it is a stability check, not decal evidence).
-- [ ] `decal-after-guides` reported (information, review M7: a steady bias, which the error-change ghost cancels by design,
+- [x] `decal-after-guides` reported (information, review M7: a steady bias, which the error-change ghost cancels by design,
       `temporal_light_metrics.py:155-158`; not a control).
 - [x] The decision is recorded in `docs/opt-log.md` (entry "F16 ticket 42: decal histories", ADOPTED or DISCARDED for the fallback) with
       the table of metrics per case and ROI.
 - [ ] Outcome B only: the gates hold with the fallback; the no-decal identity above; DEC-1/2/3 of 38b1 unchanged; (after 38c)
-      forced-overflow revision words equal.
+      forced-overflow revision words equal. — open at the final battery (attempt 6): not applicable (outcome B did not occur: outcome A, the history fallback is DISCARDED)
 - [ ] Validation layers clean on `decal-custom` (API validation; RT kernels run, so no shader validation, as the F15 clips); `GPU
-      allocations` 0 in measured frames; `fallbackDraws == 0`.
+      allocations` 0 in measured frames; `fallbackDraws == 0`. — open at the final battery (attempt 6): GPU allocations 0 not met: the clip runs report 149-159 under the frozen `--warmup 0` (declared O7 deviation, class CLIP in 23.1); API validation 22.42b.d PASS
 
 ## Feasibility
 Outcome A can pass: the denoiser already rejects history on a normal change, but a colour / roughness decal changes neither normal,

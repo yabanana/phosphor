@@ -8,7 +8,7 @@ DEC-7 overflow arm); 39 — the normal texture is sampled with its gradients and
 in mode R is valid only once the lit overflow fragment receives the declared environment and sun angular radius (D07; decision 12
 DEC-7, directive S1)
 Blocks: 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device before the final battery (merges: 7b86268e, 40b ff8e5c24; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-4 4/4 (1/1), DEC-7 4/4 (1/1), DEC-3 2/2, DEC-6 2/2 (2/2), 18/18 keys; 22.40.e1 / e2 PASS, the conditional fix brief 26.40.h was not needed; D2 band met (+0.008 ms) and cost row 9 met (resolve 0.049 ms against 0.6 ms); verified on M5 for its gates. Planning status before writing: ready (round 3 corrected) — one agent-day (the two channels share one edit of `shadeSurface` and one rig family), one owner of
+Status: written and merged, NOT verified on the device before the final battery (merges: 7b86268e, 40b ff8e5c24; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-4 4/4 (1/1), DEC-7 4/4 (1/1), DEC-3 2/2, DEC-6 2/2 (2/2), 18/18 keys; 22.40.e1 / e2 PASS, the conditional fix brief 26.40.h was not needed; D2 band met (+0.008 ms) and cost row 9 met (resolve 0.049 ms against 0.6 ms); PARTIAL: device gates met; open boxes: shader validation not run on its RT rig (battery rule) and GPU allocations 0 not evidenced on the capture rig. Planning status before writing: ready (round 3 corrected) — one agent-day (the two channels share one edit of `shadeSurface` and one rig family), one owner of
 DEC-4, DEC-6 normal form and DEC-7 (directive S2). Nothing built yet.
 
 Orchestrator note (2026-11-25, brief 38b1, reviewed; binding for this ticket's brief): 38b1 applies decals through `#ifdef PHOSPHOR_DECAL_MODULE` blocks compiled only in a NEW shader module (`shaders/material_passes_decals.metal`, functions `phx_decal::…`, plus function constant 29), not through `if (kDecals)` branches in existing functions, so the existing modules' AIR stays byte-identical (gate 38B1-BASE-AIR). The decal arithmetic lives in `src/renderer/decal_apply.h` (C++ / MSL, `PHOSPHOR_FP_STRICT`); `shaders/decal_hook.h` only copies values (a doctest forbids arithmetic there). Where this ticket's text below says otherwise, this note wins: its two `if (kDecals …)` statements in `material_shading.h` become `#ifdef PHOSPHOR_DECAL_MODULE` blocks and the hook signature changes there; 38b1's block counts (one named constant per count in its doctest A11 and Python test) change through `allow_test_change`.
@@ -114,18 +114,18 @@ normal is compared with the analytic radial direction (expected <= 0.15 deg for 
 Emission: the `-away` capture plus the constant, in float.
 
 ## Gates (frozen before measurement; verbatim from decisions/12)
-- [ ] DEC-4 normal | analytic normal of a constant tilted decal normal on a plane and on a sphere | angle between guide normal and
+- [x] DEC-4 normal | analytic normal of a constant tilted decal normal on a plane and on a sphere | angle between guide normal and
       reference | <= 0.2 degrees — negative control: blend with the projector direction instead of surface gradients (sphere must
       exceed) (`--debug-decals-corrupt normal-lerp`). Expected: on the sphere, 30 deg off the projector axis, the control returns the
       decal's world normal whatever N0 is: an error of order 30 deg; on the aligned plane the control may agree (which is why the sphere
       decides). ROI: footprint minus a 1-pixel band; on the sphere additionally N0 . V >= 0.3 (silhouette band declared, fraction
       reported; void below 90 % of the footprint's pixels). Signal `guide-normal`; rigs `decal-normal-plane` (three patches), `-half`,
       `-mirrored`, `decal-normal-sphere`.
-- [ ] DEC-6 overflow (normal form) | meshlet capture vs forced indexed overflow capture | normals by angle | <= 0.2 degrees — negative
+- [x] DEC-6 overflow (normal form) | meshlet capture vs forced indexed overflow capture | normals by angle | <= 0.2 degrees — negative
       control: decal hook removed from the overflow fragment (`--debug-decals-corrupt no-overflow`); expected angle >= 10 deg inside the
       sphere footprint. Signal `guide-normal`, valid pixels of both captures inside the footprints minus a 1-pixel band; rigs
       `decal-normal-plane`, `decal-normal-sphere`.
-- [ ] DEC-7 emission | the decal's emission colour over the parked-decal twin | HDR − HDR(twin) inside the footprint minus a 1-pixel
+- [x] DEC-7 emission | the decal's emission colour over the parked-decal twin | HDR − HDR(twin) inside the footprint minus a 1-pixel
       band in the float32-HDR modes only (ReSTIR mode R, and the forced-overflow HDR pair in mode R; the unlit mode's RGBA16F target
       rounds at about 1e-3); `guide-emission` vs twin; with SSR the same difference | max abs <= 1e-5 (mode R, overflow in mode R),
       <= 1e-4 (with SSR); 0 ULP outside every footprint; `guide-emission` 0 ULP — negative control: `--debug-decals-corrupt
@@ -143,17 +143,17 @@ Emission: the `-away` capture plus the constant, in float.
       - E4 (runner key `dec-emission-overflow`, 38c's backend): E1's metric on the forced-overflow HDR pair `decal-emission-restir` /
         `-away` in mode R (lit overflow fragment, `float4` output, valid after 44c).
 Ticket acceptance:
-- [ ] DEC-4's metric on `resolve-normal` (half float) and `guide-normal` vs `resolve-normal` max abs <= 2^-10.
-- [ ] DEC-3 re-run on the three rigs: outside the footprints `guide-normal`, `resolve-normal` 0 ULP against `-away`; inside a footprint of
+- [x] DEC-4's metric on `resolve-normal` (half float) and `guide-normal` vs `resolve-normal` max abs <= 2^-10.
+- [x] DEC-3 re-run on the three rigs: outside the footprints `guide-normal`, `resolve-normal` 0 ULP against `-away`; inside a footprint of
       a decal WITHOUT the normal channel (`decal-footprint` of 38b1) `guide-normal` 0 ULP against `-away`.
-- [ ] Reported (not gated, directive S1): `decal-emission-unlit` vs `-away` (U, meshlet and forced overflow): the HDR difference inside
+- [x] Reported (not gated, directive S1): `decal-emission-unlit` vs `-away` (U, meshlet and forced overflow): the HDR difference inside
       D1's footprint next to the half-float expectation (spacing 2^-9 at values in [2, 4): deviations up to about 1e-3 expected), and
       0 ULP outside every footprint — the unlit resolve and the `forward_surface_fs` overflow site carry the emission term.
 - [ ] Doctests of `decal_math.h`; `tools/f16_exact.sh` 5 PFM byte-identical; API + shader validation clean; `GPU allocations` 0; DEC-1/2/3
-      of 38b1 and DEC-5 of 39 still hold.
-- [ ] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` re-measured with the band tool's rotation
+      of 38b1 and DEC-5 of 39 still hold. — open at the final battery (attempt 6): shader validation not run (RT rig, 22.40.e1 / e2 API layer only) and GPU allocations 0 not evidenced (capture runs report 83-87 one-shot readback allocations, no warmed twin)
+- [x] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` re-measured with the band tool's rotation
       (directive R24; A `cost-decals/bg=1`); `cost-decals/tex=1` with TN bound as well (39's variant) reported next to it.
-- [ ] D2 band (review round 2 m9): `tools/f16_band.py` defaults (5 replicas, median of the per-replica GPU p95 deltas <= 0.10 ms against
+- [x] D2 band (review round 2 m9): `tools/f16_band.py` defaults (5 replicas, median of the per-replica GPU p95 deltas <= 0.10 ms against
       main 06750122, absolute <= 16.67 ms, 0 allocations, quiet gate): two guarded statements are added inside `shadeSurface`.
 
 ## Feasibility

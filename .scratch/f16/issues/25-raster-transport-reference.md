@@ -3,7 +3,7 @@ Roadmap: F16.2   Blocked by: — (a CPU tool on the existing snapshot export of 
 code, no GPU process, no runner key: it can start at once; the comparison with the engine's pyramid is ticket 23's PYR-1 gate, directive
 R5 / glass review m4)   Blocks: 23, 25b, 26, 27, 27b, 28, 29, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
 Status: written and merged, CPU-verified in wave 1 (d3a1daba, status commit 749debc7); residue W7-R3 closed by brief 25c (768c9605, 2026-11-26; residue W9-R3); device items (depth cross-check on a real capture, mirrored export, render cost) wait for 25b / 26 / 27b. Planning status before writing: ready (round 3 corrected). Split already made: the rigs, the red runner keys and the measured residual of the declared terms are
-ticket 25b; this ticket is the CPU tool only (about one agent-day).
+ticket 25b; this ticket is the CPU tool only (about one agent-day). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): ctest 182/182 on a2eb6287 (`tools/test_f16_raster_reference.py`: self-test S1-S11 and the refusal exit codes); the tool judges the real captures of the row-18 raster keys on the final binary (RAS-1 15 / 15, RAS-2 2 / 2, RAS-3 1 / 1, RAS-4 3 / 3, RAS-5 1 / 1, RAS-6 4 / 4 keys met, controls failing); no decision-12 gate applies to the tool; verified on M5 for its gates
 
 Objective: `tools/f16_raster_reference.py`, written from this text and decision 07 / 12 and never from the MSL, evaluates the declared
 raster model of decision 07 for every pixel of a raster-transport surface (including alpha as coverage for alphaMode BLEND, directive
@@ -140,16 +140,16 @@ and 10-11; S9 checks steps 8-9 against the F15 tool; the comparison with the eng
 8-9 against the ENGINE is measured by ticket 25b (directive N8).
 
 Gates (decision 12 names this tool as the reference of RAS-1, RAS-6 and PYR-1; the tool has no gate of its own):
-- [ ] no decision-12 gate applies to the tool.
+- [x] no decision-12 gate applies to the tool.
 Ticket-specific acceptance:
-- [ ] `selftest` S1 (exact), S2 (5 values to 4 decimals), S4 (float32 equality with the C++ doctest values), S5 (exact), S8 (100 %),
+- [x] `selftest` S1 (exact), S2 (5 values to 4 decimals), S4 (float32 equality with the C++ doctest values), S5 (exact), S8 (100 %),
       S9, S10, S11 (1e-12) pass.
-- [ ] S3 and S6 pass with the tool self-test tolerance (relative error <= 1e-3 with absolute floor 1e-4: a property of the tool, not an
+- [x] S3 and S6 pass with the tool self-test tolerance (relative error <= 1e-3 with absolute floor 1e-4: a property of the tool, not an
       engine gate); S7: every control fails it.
-- [ ] the tool refuses, with distinct exit codes, snapshots with textures on the glass, analytic lights, fog, metallic > 0 on a
+- [x] the tool refuses, with distinct exit codes, snapshots with textures on the glass, analytic lights, fog, metallic > 0 on a
       raster-transport surface, vertex colours on a raster-transport surface, a jitter, or more than one COUNTED transparent surface on
       more than 10 % of the mask (S8 proves a closed volume is not refused).
-- [ ] `ctest -R f16_raster_reference` runs `tools/test_f16_raster_reference.py` (registered by this ticket, R27).
+- [x] `ctest -R f16_raster_reference` runs `tools/test_f16_raster_reference.py` (registered by this ticket, R27).
 
 Feasibility: S3's pattern has a period of 1.6 m = 142 px at the backdrop (89 px/m at 7 m); bilinear interpolation of a sinusoid of
 period p pixels has a relative error below `(pi / p)^2 / 2 = 2.4e-4`, so a tolerance of 1e-3 is reachable and still more than one order

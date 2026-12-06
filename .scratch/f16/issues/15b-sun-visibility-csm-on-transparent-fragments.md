@@ -72,18 +72,18 @@ the opaque capture with seeds 1 and 2 must be identical, recorded). ROI: the pan
 2-pixel shadow-boundary band; kept fraction reported, void below 90 %.
 
 Gates (decision 12, frozen, copied verbatim):
-- [ ] LIT-2 alpha 1 = opaque, sun shadows on — as LIT-1, additionally minus a 2-pixel shadow-boundary band: p99 <= 1 %, max <= 3 %, on
+- [x] LIT-2 alpha 1 = opaque, sun shadows on — as LIT-1, additionally minus a 2-pixel shadow-boundary band: p99 <= 1 %, max <= 3 %, on
       `lit-shadow@csm` — negative control: visibility term forced to 1 (`--debug-transparency-corrupt visibility`); expected: the umbrae
-      (about 17 % of the pane) lit, `e` > 100 % there.
+      (about 17 % of the pane) lit, `e` > 100 % there. — final battery (attempt 6): carried from the fix-branch device run (`.scratch/f16/battery/triage-2026-12-03.md:233`, D11: p99 0.000812, max 0.00333, control 21.2); `lit-shadow@csm` is excluded from row 18 of the final binary
 Ticket acceptance:
-- [ ] `git diff --exit-code <start> -- shaders/fog.metal shaders/shadows.metal` is empty (the fog and opaque CSM kernels cannot change)
-      and the F15 CSM keys `transmissive-shadow-*@csm` keep their states.
-- [ ] Cascade doctest (`tests/test_transparency_validation.cpp`): with the bench camera's near plane and the default
+- [x] `git diff --exit-code <start> -- shaders/fog.metal shaders/shadows.metal` is empty (the fog and opaque CSM kernels cannot change)
+      and the F15 CSM keys `transmissive-shadow-*@csm` keep their states. — final battery (attempt 6): at the 15b merge 3a0865e3 `git diff 3a0865e3^1 3a0865e3 -- shaders/fog.metal shaders/shadows.metal` is empty (checked 2026-12-06; later tickets 17, 18b, 44a, 44b change those files by design); F15 `@csm` states equal 01b (row 8, attempt 5, carried)
+- [x] Cascade doctest (`tests/test_transparency_validation.cpp`): with the bench camera's near plane and the default
       `ShadowSettings` (`distance` 120, `splitLambda` 0.6, `src/renderer/shadow_settings.h:17`), `shadowCascadeSplits`
       (`src/renderer/shadow_settings.cpp:37-47`) puts every pane corner (view depths 3.3–6.7 m) in cascade 0 and below the start of
       its blend region (`splitFar − 0.1 · (splitFar − splitNear)`, about 11.1 m; `shaders/shadows.metal:491`), so the opaque reference
       blends no second cascade inside the ROI.
-- [ ] API + shader validation 0 messages on `lit-shadow-alpha1@csm`; `fallbackDraws == 0`.
+- [x] API + shader validation 0 messages on `lit-shadow-alpha1@csm`; `fallbackDraws == 0`.
 
 Feasibility: outside the bands the visibility is 0 or 1 in both paths, so LIT-2 reduces to LIT-1. `--shadow-map-size 8192` keeps a
 texel of about 2–2.5 mm in cascade 0 (radius of the 0.1–12.4 m slice, about 9–10 m), against a pixel footprint of 8–14 mm on the

@@ -99,17 +99,17 @@ Reference:
 - Noise: none (analytic fixture, history off). Band: 1-pixel silhouette band of each pane; kept fraction reported.
 
 Gates (decision 12, frozen, copied verbatim):
-- [ ] FOG-1 closed form from the engine's fog buffers (exported with `--export-fog DIR`) — `e` over a pane of opacity 0.5 in
+- [x] FOG-1 closed form from the engine's fog buffers (exported with `--export-fog DIR`) — `e` over a pane of opacity 0.5 in
       homogeneous fog: p99 <= 1 % (each pane) — negative control: fog applied to the composite at the opaque depth
       (`--debug-transparency-corrupt fog-opaque-depth`); expected: pane A gets T(0, 120 m) = 0.30 instead of T(0, 20 m) = 0.82, `e` of
       tens of percent; must exceed 1 %.
-- [ ] FOG-2 analytic homogeneous medium — mean of `e` over the pane: <= 5 % (froxel discretisation) — negative control: extinction
+- [x] FOG-2 analytic homogeneous medium — mean of `e` over the pane: <= 5 % (froxel discretisation) — negative control: extinction
       doubled in the reference; expected mean `e` above 10 % on pane B (T 0.55 against 0.30); must exceed 5 %.
 Ticket acceptance:
 - [ ] Fog kernels after the move: `fog-pane-bg` and the F14 cases `fog-slicing`, `fog-slicing-height`, `fog-homogeneous-oracle`
-      (`tools/f13_f14_check.py:307-330`) unchanged: 0 ULP on the captures, oracle states unchanged.
-- [ ] `fog-pane-400`: mean and maximum of the omitted aerial-perspective term over the pane, reported for both hours (decision 05).
-- [ ] Fog off: 14a's `lit-grid-alpha1` 0 ULP against its capture before this ticket.
+      (`tools/f13_f14_check.py:307-330`) unchanged: 0 ULP on the captures, oracle states unchanged. — open at the final battery (attempt 6): per-merge identity against pre-17 not demonstrated (declared pre-F3 marker gap, 18.17.d1-d4 FAIL); F14 oracle states equal 01b (row 9, attempt 5, carried)
+- [x] `fog-pane-400`: mean and maximum of the omitted aerial-perspective term over the pane, reported for both hours (decision 05). — final battery (attempt 6): `fog-pane-400` (18.1 `fog-ap-report`) publishes mean / max of the omitted aerial-perspective term for both hours (h12 mean 0.0102, max 0.0109; h7 mean 0.0023, max 0.0025)
+- [ ] Fog off: 14a's `lit-grid-alpha1` 0 ULP against its capture before this ticket. — open at the final battery (attempt 6): 18.17.d2 (pre-17 marker, `lit-grid-alpha1` 0 ULP) FAIL: the pre-F3 marker cannot render lit transparency (declared gap)
 
 Feasibility: FOG-1 compares two evaluations of the same formula on the same buffers: the differences are float against double,
 `1/position.w` against the analytic depth (1e-6 relative), half-float rows (2^-11 = 0.049 %): well below 1 %. The opaque `bg` comes

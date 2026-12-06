@@ -5,7 +5,7 @@ ticked below is verified; open: `--material-toggle-every` with the four F16 rigs
 `transmission` entry check of 44b. Original status: ready (round 3 corrected). Single owner (directives N12, N15, R1, R27) of every F16 option, option value,
 report field, support id and capture-signal id: a feature ticket only implements the behaviour behind a name listed here and fills the
 field; a name missing here is added here first. Numeric encodings of debug kinds are ticket 02's constants. Defaults are the owner's
-(batch 2026-11-19, G1/G2/C1/E1/E3). One agent-day: parsing, serialisation and literal tables, every check a doctest.
+(batch 2026-11-19, G1/G2/C1/E1/E3). One agent-day: parsing, serialisation and literal tables, every check a doctest. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): gate `03-REPORT` green (21.03.03-REPORT); the schema-13 `transparency` / `particles` / `decals` fields are judged by row-18 keys and by row-6 jq steps (e.g. 6.22c.d2 `transparency.deferred_draws == 0`); the toggle rigs run `--material-toggle-every` on the final binary (6.6 `activation-toggle` SWITCH n=30 hitches 0, 6.24.e, 6.22c.c1 / c2 `route-toggle`, 6.38c.d1 `decal-toggle`, 18.1 `ras-volume-toggle@activation` / `@deferral`); ctest 182/182 (options, report and support-table doctests); row 4 0 px x4; verified on M5 for its gates
 
 Objective: the F16 command-line surface of the table below exists, parses, validates and refuses the declared combinations; the report
 JSON is schema 13 with the objects `transparency`, `particles`, `decals` and `memory` (requested / effective state, every field at zero
@@ -207,11 +207,11 @@ Gates (contract checks; no decision-12 id):
 - [x] Capture signals 13–20 parse, 15 is scalar, 16–19 are refused without a `DirectLightingPasses` producer (`--shadows csm` alone is
       refused), 20 is accepted on the unlit visibility path — negative controls: `--capture-linear-signal guide-albedo --shadows csm --rt
       off` must fail to parse; the doctest that expects `resolve-normal` to be refused without lighting must fail.
-- [ ] `--material-toggle-every 20` with each of the four F16 toggle rigs parses once 04 / 22 declare them, and is refused with
+- [x] `--material-toggle-every 20` with each of the four F16 toggle rigs parses once 04 / 22 declare them, and is refused with
       `oit-planes-4` (no toggle target) — negative control: the unchanged `:1385` rule refuses `activation-toggle`.
 - [x] `schema_version == 13`; the four objects exist with every key of the report table when `present`, are absent otherwise; every key
       of schema 12 is still there — negative control: a report built with `transparency.present = false` must not contain the key.
-- [ ] Support-table completeness: 77 ids, each in exactly one entry, the spec-coverage map above checked by the test, the two fallback-only
+- [x] Support-table completeness: 77 ids, each in exactly one entry, the spec-coverage map above checked by the test, the two fallback-only
       ids absent, the edited `transmission` entry checked by 44b's test — negative control `missing-id`: the test's own copy with
       `no_shadows_cast` removed must fail the completeness check.
       Partial (2026-11-24): 79 ids (W4-R1), completeness, spec-coverage map, fallback-only ids and the `missing-id` control are green
@@ -219,7 +219,7 @@ Gates (contract checks; no decision-12 id):
       Evidence of the ticked gates: red at b8bbf81f (`phosphor_tests` failing on the missing options); doctests in
       `tests/test_f16_options.cpp` / `test_f16_report.cpp` / `test_f16_support_table.cpp` green in release and ASan at bc89cf3d; GPU
       gates 03-REPORT, 03-CAPTURE-GUARD, VISUAL x4 (0 px), EXACT (identical) green with failing controls (W4-R13). Identity: metallib
-      byte-identical to the parent (same-preset sha256 of the merged tree = slot A = de862d97 + 30, 2026-11-24).
+      byte-identical to the parent (same-preset sha256 of the merged tree = slot A = de862d97 + 30, 2026-11-24). — final battery (attempt 6): ticked at the delivered 79 ids (W4-R1; the box's 77 is the planned count); the `transmission` entry check is `tests/test_f16_support_table.cpp:285-312` (44b, ba952910); ctest 182/182 on a2eb6287
 
 Feasibility: parsing and serialisation only; every check is a doctest.
 Identity: 0 px and 0 ULP, both resolve modules: default values reach no consumer yet. Proof: `visual_check` 8 benches 0 px against

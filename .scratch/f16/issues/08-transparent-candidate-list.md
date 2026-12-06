@@ -1,6 +1,6 @@
 # 08: Transparent candidate list (blended instances leave the opaque list; one transparent stream)
 Roadmap: F16.1   Blocked by: 06 — the kernels test `MATERIAL_FLAG_BLEND`, the enable condition is `SceneStore::blendedInstanceCount() > 0` (applied bits only) and the run-time BLEND gate of R7 is 06's; 02 — `GPUTransparentCounters`, the constant `TRANSPARENCY`, the candidate-kernel slots `MB_T_*` / `MB_T_BIND_COUNT` and the `MB_GROUP_SUMS` layout; 03 — `--transparency` and the `tcount` corruption value; 04 — the OIT rigs and the runner the gates run through; 01a — `tools/gpu_lock.py`, `tools/f16_band.py`, `tools/f16_exact.sh`; 01b — base references   Blocks: 09a, 09b, 11, 12, 13a, 18a, 18b, 22, 24, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: 1516e3ee + d072f5ca; residues W5-R2, W8-R1, W8-R4): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — the kernel lists against the CPU reference on the four rigs, `transparentKernelsReady()` on M5, the joint gate under `count` / `tcount`, the same-frame regrow on a real capacity growth and the identity battery wait for the final battery. STAGED: the list runs only with `--debug-meshlets > 0` until 09b. Planning status before writing: ready (round 3 corrected) — nothing written yet. One agent-day.
+Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: 1516e3ee + d072f5ca; residues W5-R2, W8-R1, W8-R4): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — the kernel lists against the CPU reference on the four rigs, `transparentKernelsReady()` on M5, the joint gate under `count` / `tcount`, the same-frame regrow on a real capacity growth and the identity battery wait for the final battery. STAGED: the list runs only with `--debug-meshlets > 0` until 09b. Planning status before writing: ready (round 3 corrected) — nothing written yet. One agent-day. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 18.08.a1-a4 PASS (`--debug-meshlets 1` exit 0 on the four rigs, 8 checked frames, `| transparent N |` field present on the blended rigs and absent on `oit-backdrop`, `--debug-meshlets-corrupt id` control exits 1 on `oit-quads`), 18.08.b1-b5 PASS (pre-09b marker tree: `oit-planes-4` equals its `/bg=1` twin, the `--transparency off` control differs), 18.08.c1 / c2 PASS (`corrupt count` / `tcount` exit 1 with the joint-gate overflow line), 18.08.d2-d4 PASS (async compute, graph transients, compute limits >= 1024); ctest 182/182 (list, six-slot fixture and enable-invariant doctests); verified on M5 for its gates
 
 Objective: with `--transparency on` on the visibility path and a referenced blended instance in the scene, the "Meshlet candidates" pass
 writes the blended instances' meshlets into **one** transparent candidate list (one range, one set of indirect arguments for ONE draw:
@@ -100,15 +100,15 @@ opaque list is built … own candidate list … one joint overflow gate"); indep
 pass yet, a blended instance is drawn by nothing, so the `oit-planes-4` capture must equal its `/bg=1` capture.
 
 Gates (no decision-12 id applies; contract checks):
-- [ ] `--debug-meshlets 1` exit 0, 8 checked frames, on the four rigs — negative controls: `--debug-meshlets-corrupt id` must FAIL on
+- [x] `--debug-meshlets 1` exit 0, 8 checked frames, on the four rigs — negative controls: `--debug-meshlets-corrupt id` must FAIL on
       `oit-quads` (exit 1, "candidate" mismatch); a reference built with `splitTransparent = false` (doctest) must mismatch the GPU list.
-- [ ] `oit-planes-4` linear capture == `oit-planes-4/bg=1` capture, 0 ULP (`cmp`) — negative control: the same pair with `--transparency
-      off` must differ (the planes are drawn opaque).
-- [ ] Joint gate: with `count` and with `tcount`, gate = 1 and both counts 0 on every checked frame (report and self-check log) —
+- [x] `oit-planes-4` linear capture == `oit-planes-4/bg=1` capture, 0 ULP (`cmp`) — negative control: the same pair with `--transparency
+      off` must differ (the planes are drawn opaque). — final battery (attempt 6): evidenced on the pre-09b marker tree (18.08.b1-b5); the equality cannot hold on the final binary, where the planes are blended
+- [x] Joint gate: with `count` and with `tcount`, gate = 1 and both counts 0 on every checked frame (report and self-check log) —
       negative control: a doctest scan with the transparent overflow excluded from the gate (opaque-only rule) must leave the gate at 0
       for `tcount`.
-- [ ] Doctest: the six-slot fixture gives the expected two lists (literal), a 7th slot index beyond `slotCount` is ignored.
-- [ ] Enable invariant (R7, R20): a CPU SceneStore with the gate closed and one held blended material gives `transparentList == false`;
+- [x] Doctest: the six-slot fixture gives the expected two lists (literal), a 7th slot index beyond `slotCount` is ignored.
+- [x] Enable invariant (R7, R20): a CPU SceneStore with the gate closed and one held blended material gives `transparentList == false`;
       after `setBlendGate(true)` it gives `true` — negative control: an enable rule written on `heldBlend + applied` instances (the
       library-inclusive count) enables the list while the gate is closed and fails the doctest.
 

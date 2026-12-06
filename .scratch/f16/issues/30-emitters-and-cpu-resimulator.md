@@ -1,7 +1,7 @@
 # 30: Emitter component, emitter table and CPU particle re-simulator (PAR-2)
 Roadmap: F16.3   Blocked by: 02 — `GPUParticle` (48 B), `GPUEmitter` (208 B, with `spawnFirst` at 200 and `sinSpread` at 204) and `GPUParticleParams` (256 B) are frozen there   Blocks: 31a, 31b, 32, 34, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Status: written and merged (wave 4, 449e783a + bc89cf3d, verified on M5 2026-11-24; residues W4-R10, W4-R12, W4-R13): every check
-ticked below is verified on macOS; open: the ctest run in the Linux build (CI job `core-linux` at the PR). Original status: ready
+ticked below is verified on macOS; open: the ctest run in the Linux build (CI job `core-linux` at the PR). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): PAR-2 1/1 (1/1 controls fail: `par2-ballistic`, control `gravity-flipped`), row 2.1 ctest 182/182 (the `particle_math` and re-simulator doctests); the Linux ctest run stays at the PR (CI `core-linux`); PARTIAL: device gates met; open boxes: Linux CI pending (runs at the PR). Original status: ready
 (round 3 corrected). Portable code only (`phosphor_core`): no Metal header, no GPU process (so not blocked by 01 / 04).
 
 Objective: an emitter placed in the ECS produces, every step, one deterministic emitter table (stable slots,
@@ -144,7 +144,7 @@ Ticket acceptance:
       Evidence of the ticked checks: red at ba1cf58f (re-recorded by Opus, W4-R8: the two source-text cases fail, header missing);
       writer's measured maxima (PAR-2 0.9878 of the bound, control 155 m; discrete 5.4e-5 m; sampling 1.7e-7, worst bin 2.71 sigma);
       once-recorded controls run by Opus as local patches: `pause-kills` (1 of 2 pause cases fails), negative zero (3 cases fail),
-      `division-canary` (2026-11-24: `x = x / 2.0f` in `particleUnit` makes the scan fail, a `// a/b` comment does not; restored).
+      `division-canary` (2026-11-24: `x = x / 2.0f` in `particleUnit` makes the scan fail, a `// a/b` comment does not; restored). — open at the final battery (attempt 6): Linux build runs at the PR (CI `core-linux`); macOS ctest 182/182 (row 2.1)
 
 Feasibility: the scheme is linear in `g` and its discrete closed form is exact, so the PAR-2 error is exactly
 `g·dt·t/2` plus rounding. Rounding term (review m6: the round-2 figure assumed magnitudes below 32 m), worst case, one

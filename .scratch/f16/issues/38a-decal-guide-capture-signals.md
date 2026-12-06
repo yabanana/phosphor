@@ -6,7 +6,7 @@ Blocked by: 03 — owner of the option table and of the capture-signal names, id
 and `build/f16-baseline/exact` of the identity proof; 04 — `tools/f16_check.py`, whose capture-command builder passes these signals
 for the decal keys of 38b1-41 and in which this ticket registers the key `guide-capture` (verdict of the script below)
 Blocks: 38b1, 38c, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 7, 2026-11-25: 4037c3d5; residues W5-R2, W7-R1, W7-R5): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — the six guide-capture keys with the pre-pack control, absence on existing runs and the validation layers wait for the final battery. Planning status before writing: ready (round 3 corrected) — half an agent-day, one result (the five capture signals and their readback proof), one owner.
+Status: written and merged, NOT verified on the device (wave 7, 2026-11-25: 4037c3d5; residues W5-R2, W7-R1, W7-R5): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — the six guide-capture keys with the pre-pack control, absence on existing runs and the validation layers wait for the final battery. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 6/6 keys met (`guide-capture` and its `@overflow` / `@apple9` / `@rt` / `@async` / `@transients` variants; control `pre-pack` fails on `@overflow`), `resolve-normal` against `guide-normal` 5.4e-4 (meshlet) and 2.6e-4 (overflow) against the 2^-10 bound, 43 116 valid pixels equal in both paths; 22.38a.d (shader validation) PASS and 16.38a.g2 PASS (attempt 5, carried); the GPU-allocation clause stays open (the capture run reports 66 one-shot readback allocations, no warmed twin); PARTIAL: device gates met; open boxes: GPU allocations 0 not evidenced on the capture rig (one-shot readbacks, no warmed twin). Planning status before writing: ready (round 3 corrected) — half an agent-day, one result (the five capture signals and their readback proof), one owner.
 
 Objective: `--capture-linear-signal guide-albedo | guide-normal | guide-material | guide-emission | resolve-normal` export, as linear
 PFM, the per-pixel values the lighting consumed: the `GPUDISurface` record after the indexed-overflow pack, and the resolve's
@@ -96,16 +96,16 @@ for the guide part). Deterministic, no noise. Independent of the new kernel (bli
 
 ## Gates (frozen before measurement; ids from decisions/12)
 None of decision 12 applies (a measurement seam). Ticket acceptance:
-- [ ] Captures 16-19 equal the readback field by field, 0 ULP, on every pixel (albedo, shadingNormal, roughness, metallic, occlusion,
+- [x] Captures 16-19 equal the readback field by field, 0 ULP, on every pixel (albedo, shadingNormal, roughness, metallic, occlusion,
       valid; emission compared after `unpackEmission3`) — meshlet run.
-- [ ] The same under forced overflow, and the count of valid pixels equals the meshlet run's — negative control:
+- [x] The same under forced overflow, and the count of valid pixels equals the meshlet run's — negative control:
       `PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE=pre-pack` under forced overflow, expected: overflow pixels read the pre-pack record (invalid,
       zero) and the equality FAILS on >= 1 % of the valid pixels (every pixel of the frame is an overflow pixel in that mode).
-- [ ] `resolve-normal` vs `guide-normal`: max abs <= 2^-10 on valid pixels minus a 1-pixel silhouette band (half-float target:
+- [x] `resolve-normal` vs `guide-normal`: max abs <= 2^-10 on valid pixels minus a 1-pixel silhouette band (half-float target:
       relative 2^-11 on unit components).
-- [ ] Validation rule doctest (above) with its negative control.
+- [x] Validation rule doctest (above) with its negative control.
 - [ ] API + shader validation clean on the meshlet run (`MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 --no-pipeline-archive`);
-      `GPU allocations` 0 in measured frames; without the option the pass list is unchanged.
+      `GPU allocations` 0 in measured frames; without the option the pass list is unchanged. — open at the final battery (attempt 6): GPU allocations 0 not evidenced on the capture rig (the run reports 66 one-shot readback allocations, no warmed twin); shader validation 22.38a.d PASS
 
 ## Feasibility
 A field copy: equality is exact by construction once the pass is after the pack; the control shows the ordering matters. The readback

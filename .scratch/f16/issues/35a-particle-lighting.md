@@ -141,18 +141,18 @@ Gates (frozen, decision 12, verbatim; review m13: evaluated twice, both must pas
       0.05 m of the blocker's shadow edge (ROI >= 90 % or void) and of `particles-lit-gi` minus the rim band; control `--light unlit` in the
       reference: about 16 % on the sun fixture's lit particles with the dark floor, far above 100 % on the shadowed ones; on the furnace,
       over the open background `bg = L = 0.5`: engine `(1 − a)·0.5 + a·0.45`, control `(1 − a)·0.5 + a·0.9`, `e = 0.45·a / (0.5 − 0.05·a)`,
-      78 % at a disc centre (a = 0.8) and about 24 % averaged over the disc (mean `a` = 0.8 · 1/3) — must exceed 5 %.
+      78 % at a disc centre (a = 0.8) and about 24 % averaged over the disc (mean `a` = 0.8 · 1/3) — must exceed 5 %. — open at the final battery (attempt 6): PAR-5 unverified: 0/4 judged keys met (void-ROI (b) precondition), base keys `particles-lit-sun` / `-gi` excluded as the owner's calibration item
 Ticket acceptance:
-- [ ] `particles-image-sparse`, `-dense`, `particles-budget`: captures 0 ULP against ticket 33b's.
+- [ ] `particles-image-sparse`, `-dense`, `particles-budget`: captures 0 ULP against ticket 33b's. — open at the final battery (attempt 6): step 35a.c2 is superseded: no 0 ULP comparison against 33b's captures on the final binary
 - [ ] lit dump (`lit-dump`, CPU): every record finite; shadowed particles of the sun fixture have `light == 0` exactly, lit ones `E/(4π)`
-      within 1e-6 relative; furnace records reported per particle (their mean is gate (a)) with `sunVisibility` irrelevant (`E_sun = 0`).
+      within 1e-6 relative; furnace records reported per particle (their mean is gate (a)) with `sunVisibility` irrelevant (`E_sun = 0`). — open at the final battery (attempt 6): PAR-5 unverified: no passing lit-dump key (`particles-lit-sun` excluded)
 - [ ] furnace pre-check (before PAR-5 is read, reported, not a gate): the dump's `GPUParticleParams::environment` equals `L = 0.5` and
       `sunIrradiance == 0`; the reference asserts that every particle centre ± 0.02 m lies inside the grid and that no probe lies inside a
       wall (both from the fixture's numbers); the `hdr` capture of the two albedo-1 walls is published next to `L` (a Lambertian albedo-1
       wall in the converged field shows `L` plus its small dielectric specular term): a field visibly away from `L` is a fixture or GI defect,
-      diagnosed before the ticket is declared partial (never a threshold change).
+      diagnosed before the ticket is declared partial (never a threshold change). — open at the final battery (attempt 6): PAR-5 unverified: furnace key `particles-lit-gi` excluded (void ROI, kept fraction 0.4699)
 - [ ] two runs: captures and lit dumps byte-identical; `fallbackDraws == 0`; 0 validation messages on `particles-lit-sun`;
-      `archive_check`, `hitch_check`, `pipelines script` green.
+      `archive_check`, `hitch_check`, `pipelines script` green. — open at the final battery (attempt 6): PAR-5 unverified: no two-run byte-identity step for the lit captures and dumps; 22.35a.d1 is API layer only (RT rig)
 
 Feasibility: the sun term is closed form and the ray is exact against the box (F16-S5: 0 of 518 400 lite rays disagreed with the CPU BVH),
 so the sun fixture's error is the PAR-4 raster error (<= 1 %). The open furnace converges to a constant field by construction: a probe ray

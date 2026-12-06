@@ -10,7 +10,7 @@ Single owner (directive R1, no exceptions) of every F16 GPU layout, material
 flag, shared constant, debug-kind index constant, reserved function constant and its bits, argument-table slot (the Transparency tables
 in `src/renderer/transparency_bindings.h`, the candidate-kernel slots `MB_T_*`) and of `GPUMaterialExt1::pad[0]` = dispersion; later
 tickets only READ them (a ticket that needs another field stops and comes back here). Option values, report fields, support ids and
-capture-signal names are ticket 03's.
+capture-signal names are ticket 03's. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): ctest 182/182 on a2eb6287 (row 2.1: layout, flag, constant, slot and argument-table doctests with their own failing copies; the metallib of the final binary compiles the MSL `static_assert`s); the compile-requiring controls (layout canaries, 13th constant, `RtPayloadLite` word, flag overlap, `SurfaceInput` shader diff) were run at the merge 4688a2ae; row 4 0 px x4, 6.2 hitch_check n=15 hitches 0, row 7 5 / 5 PFMs byte-identical (attempt 5, carried), row 24 D2 band of the final tip met (+0.008 ms against 0.100 ms, final vs base; the per-tip `t02` band of W3-R10 has no step and is replaced by it); verified on M5 for its gates
 
 Objective: one reviewed change in which every F16 GPU layout, flag, shared constant, argument-table slot and reserved function constant
 exists with its `static_assert` and an `offsetof` doctest per field, a pipeline descriptor accepts 12 function constants and a 13th is a
@@ -208,12 +208,12 @@ hold-outs (32×32, 24, [R8, R8]) fits, (32×32, 28, [R8, R8]) no (rounded 8). In
 `OIT_SAMPLE_BYTES` with `imageblockSampleLength()` of the real pipeline.
 
 Gates (no decision-12 id applies; these are contract checks):
-- [ ] Every size and offset of the two tables is asserted (`static_assert` for sizes, doctest `offsetof` for every field, including the
+- [x] Every size and offset of the two tables is asserted (`static_assert` for sizes, doctest `offsetof` for every field, including the
       eight blending-array members, `GPUParticleParams::inverseViewProjection` at 192, `GPUParticleDrawRange` and
       `GPUMaterialExt1::dispersion` at 68) — negative control `layout-canary` (run once, recorded, not committed): a `u32` inserted before
       `GPUParticle::lifetime` must fail the build at the size assert; `GPUDecal::roughness` and `metallic` swapped must fail the doctest
       (the size assert alone passes).
-- [ ] `sizeof(FrameConstants) == 200`, `offsetof(decalFrame) == 192`, `sizeof(GPUMeshletCullParams) == 288`,
+- [x] `sizeof(FrameConstants) == 200`, `offsetof(decalFrame) == 192`, `sizeof(GPUMeshletCullParams) == 288`,
       `offsetof(transparentTriangleBudget) == 272`, every earlier offset of both unchanged (doctest lists them all); the three
       `SurfaceInput` members are read by nothing in this ticket (OIT review m2: the names `pixel`, `instanceSlot`, `geometricNormal` occur
       throughout `shaders/`, e.g. `forward_surface.inc:51`, so a bare `rg` cannot decide it): `git diff 06750122 -- shaders/` adds the
@@ -221,26 +221,26 @@ Gates (no decision-12 id applies; these are contract checks):
       `.instanceSlot` or `.geometricNormal` on a `SurfaceInput` value (the six construction sites are untouched) — negative control: a
       local patch adding `surface.instanceSlot` to `forward_surface.inc:134`'s initialiser is reported by the diff check. The rule "read
       only behind `kDecals`" is enforced by 38b1, whose added reads are each inside an `if (kDecals …)` block (its review rule).
-- [ ] `GPUMaterial` 80 B, `GPUDISurface` 96 B, `RtPayload` 128 B, `RtPayloadLite` 16 B, `GPUMaterialExt1` 80 B unchanged (decision 13) —
+- [x] `GPUMaterial` 80 B, `GPUDISurface` 96 B, `RtPayload` 128 B, `RtPayloadLite` 16 B, `GPUMaterialExt1` 80 B unchanged (decision 13) —
       negative control: a word added to `RtPayloadLite` must fail the shader build at the new assert (macOS only: MSL is compiled only there).
-- [ ] The six material flags are distinct single bits below bit 8; the four `TRANSPARENCY_*` bits are distinct single bits below 16; the
+- [x] The six material flags are distinct single bits below bit 8; the four `TRANSPARENCY_*` bits are distinct single bits below 16; the
       four `DECALS_*` values are distinct and the debug bits do not include bit 0; `FEATURE_UNION_DECALS` is outside `MATERIAL_FEATURES_ALL`
       and differs from the two existing markers — negative control: `MATERIAL_FLAG_BLEND` set to `1u << 3` must fail the assert at
       `gpu_types.h:73-75`.
-- [ ] Corruption constants: `RT_CORRUPT_*` values distinct (0–4), `SHADOW_CORRUPT_*` distinct (0–5), `RT_TRANSMITTANCE_*` distinct single
+- [x] Corruption constants: `RT_CORRUPT_*` values distinct (0–4), `SHADOW_CORRUPT_*` distinct (0–5), `RT_TRANSMITTANCE_*` distinct single
       bits, `TRANSPARENCY_CORRUPT_*` 0–14 and `PARTICLE_CORRUPT_*` 0–5 distinct and equal to ticket 03's parser table (doctest shared with
       03) — negative control: the doctest's copy with `SHADOW_CORRUPT_BLEND_DEPTH = 3` (18b's original proposal) must fail on
       `SHADOW_CORRUPT_HISTORY`.
-- [ ] Candidate-kernel slots: `MB_*` (0–13) and `MB_T_*` (14–20) distinct and below `MB_T_BIND_COUNT`; `MB_BIND_COUNT` still 14 —
+- [x] Candidate-kernel slots: `MB_*` (0–13) and `MB_T_*` (14–20) distinct and below `MB_T_BIND_COUNT`; `MB_BIND_COUNT` still 14 —
       negative control: the doctest's copy with `MB_T_RANGE = 13` must fail.
-- [ ] `imageblockFits` returns the 16 rows above — negative control: a predicate without `roundUp8` must disagree with (32×16, 60,
+- [x] `imageblockFits` returns the 16 rows above — negative control: a predicate without `roundUp8` must disagree with (32×16, 60,
       [RGBA8]) and (32×32, 28, [R8, R8]); one that ignores the tile memory fails on (32×32, 24, [RGBA32F]); one that always returns true
       fails the 7 "no" rows.
-- [ ] 12 constants are accepted, the 13th throws; the test is written first and fails on the unchanged tree (a 9th constant is dropped
+- [x] 12 constants are accepted, the 13th throws; the test is written first and fails on the unchanged tree (a 9th constant is dropped
       silently, `pipeline_desc.cpp:14`) — negative control `thirteenth-constant`: `CHECK_THROWS_AS(desc.constant(…), std::logic_error)`.
-- [ ] `gen::kTransparencyConstantIndex == 28`, `gen::kDecalsConstantIndex == 29`; a descriptor that sets neither keeps its canonical
+- [x] `gen::kTransparencyConstantIndex == 28`, `gen::kDecalsConstantIndex == 29`; a descriptor that sets neither keeps its canonical
       string (literals of `tests/test_pipeline_key.cpp:141,149,163` unchanged) — negative control: a descriptor with `c28:u=1` has another key.
-- [ ] Argument-table doctest: the constants of `transparency_bindings.h` equal the two tables and the composite table above, no two
+- [x] Argument-table doctest: the constants of `transparency_bindings.h` equal the two tables and the composite table above, no two
       names of one table share a slot, every slot a transparent-surface fragment reads (0, 3, 4, 5, 17–27, textures 1–9; not 16, which
       the indexed table leaves unbound) has the same content in both tables, the bind counts cover every slot; the same values are
       asserted on the MSL side by `shaders/transparency_bindings_check.metal` (metallib build, macOS) — negative control: the doctest's copy with

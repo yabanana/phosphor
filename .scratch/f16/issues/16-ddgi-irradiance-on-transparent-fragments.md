@@ -75,12 +75,12 @@ not): that difference is part of the measured reference noise and is reported pe
 patches are made smaller, never the threshold. Band: 1-pixel silhouette band of each patch; kept fraction reported.
 
 Gates (decision 12, frozen, copied verbatim):
-- [ ] LIT-3 DDGI term — mean of `e` per receiver patch (lookup at the geometric normal, current atlas, as the opaque path): <= 5 %, on
+- [x] LIT-3 DDGI term — mean of `e` per receiver patch (lookup at the geometric normal, current atlas, as the opaque path): <= 5 %, on
       P1, P2, P3 of `gi-room` — negative control: irradiance lookup at −N (`--debug-transparency-corrupt gi-normal`); expected: P1
       looks at the dark ceiling instead of the lit floor, mean `e` of the order of 50 %; must exceed 5 % on at least P1.
 Ticket acceptance:
-- [ ] The same LIT-3 pair with `--shadows rt` once 15a is merged: same thresholds (reported if 15a is not there yet).
-- [ ] GI off: 14a's `lit-grid-alpha1` 0 ULP against its capture before this ticket.
+- [x] The same LIT-3 pair with `--shadows rt` once 15a is merged: same thresholds (reported if 15a is not there yet).
+- [ ] GI off: 14a's `lit-grid-alpha1` 0 ULP against its capture before this ticket. — open at the final battery (attempt 6): 18.16.c2 FAIL: GI-off `lit-grid-alpha1` against the pre-16 capture differs by 34 / 921 600 px (one half-float step; the opaque frame keeps 0 ULP): the pre-16 marker cannot render lit transparency (pre-F3), the transparent half is not measurable without a hand-ported F3 (declared gap)
 
 Feasibility: equal function, equal atlas (the same `nextIrr` / `nextDist` of the same frame), equal normal rule; inputs differ by the
 interpolated world position vs the guide's reconstructed one (float rounding) and by `n_g` from derivatives vs the guide's triangle

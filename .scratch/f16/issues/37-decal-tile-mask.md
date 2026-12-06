@@ -7,7 +7,7 @@ are added to it) and `tools/f16_check.py` (keys and runner); 01a — `tools/gpu_
 `tools/f16_band.py` used by the budget measurement; 01b — the base references `build/reference-f16-base` and
 `build/f16-baseline/exact` used by the identity proof
 Blocks: 38b1, 39, 41, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 7, 2026-11-25: 7cea38dd + 5f6f918f, runner side 37b 4147440c; residues W5-R2, W7-R2, W7-R5): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — the twelve decal-mask keys with the mask control, GPU / CPU-twin agreement, absence, identity and the budget rig wait for the final battery. Planning status before writing: ready (round 3 corrected) — one to one and a half agent-days, argued exception to the one-day rule (directive S14): one
+Status: written and merged, NOT verified on the device (wave 7, 2026-11-25: 7cea38dd + 5f6f918f, runner side 37b 4147440c; residues W5-R2, W7-R2, W7-R5): the doctest, MSL-syntax and Python gates are green on the merged tree; no box is ticked — the twelve decal-mask keys with the mask control, GPU / CPU-twin agreement, absence, identity and the budget rig wait for the final battery. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 12/12 keys met (`decal-mask-64` with its `mask` control failing, both resolutions, resize, render scale 0.75, near, behind, appear and appear-nosync, forced Apple9, async, transients, temporal); 22.37.c1 (API layer, no-sync activation) and 22.37.c2 (shader validation) PASS, 0 GPU allocations on `decal-mask-64`, `-appear` and `-scale`; cost row 9 met (tile mask 0.014 ms against 0.05 ms, 0.190 MiB against 1 MiB); verified on M5 for its gates. Planning status before writing: ready (round 3 corrected) — one to one and a half agent-days, argued exception to the one-day rule (directive S14): one
 contract (the mask pass and its frame block) whose presence rule, self-check and rigs cannot be verified apart. Named split point if the
 day is exceeded: 37a = shader, pass class, presence / readiness, frame block, rigs and the `--debug-decals` self-check (every acceptance
 item except the budget); 37b = the budget rotation on `cost-decals` and the targeted archive update (+2 descriptors). Nothing built yet.
@@ -184,25 +184,25 @@ bits / covered tiles` on `decal-mask-64` (information). Independent validation: 
 
 ## Gates (frozen before measurement; ids from decisions/12)
 No decision-12 gate names the mask; its correctness is gated through DEC-2 and DEC-3 in 38b1. Ticket acceptance:
-- [ ] `--debug-decals 1`: every frame PASS (0 missing bits against the exact per-pixel coverage; GPU == CPU twin on every tile outside
+- [x] `--debug-decals 1`: every frame PASS (0 missing bits against the exact per-pixel coverage; GPU == CPU twin on every tile outside
       the one-tile margin band; counter consistent) on `decal-mask-64` (both resolutions, `--resize-every 20`, `--render-scale 0.75`),
       `decal-mask-near`, `decal-mask-behind`, `decal-mask-appear` — negative control: `--debug-decals-corrupt mask` on `decal-mask-64`,
       expected FAIL lines with `outside-band O > 0` and exit 1 (every 7th non-zero tile loses a bit; at 1280x720 each footprint is about
       6 x 6 tiles, so most of those tiles are interior tiles of their rectangle, outside the band, where the CPU twin still has the bit).
       The `band` count of every PASS run is published (expected 0 or a few tiles; it is information, R23).
-- [ ] `decal-mask-near`: `decals.tiles_touched_last == tilesX * tilesY`; `decal-mask-behind`: `tiles_touched_last == 0`.
-- [ ] Activation without `--pipeline-sync` (M1 above): no crash, exit 0, 0 validation lines, `deferred_frames_total >= 1`, pass present
+- [x] `decal-mask-near`: `decals.tiles_touched_last == tilesX * tilesY`; `decal-mask-behind`: `tiles_touched_last == 0`.
+- [x] Activation without `--pipeline-sync` (M1 above): no crash, exit 0, 0 validation lines, `deferred_frames_total >= 1`, pass present
       at the end, self-check PASS on every present frame.
-- [ ] Budget (decision 13, verbatim from the row "Decals, 64 decals covering 25 % of the screen"): "tile mask <= 0.05 ms; <= 1 MiB",
+- [x] Budget (decision 13, verbatim from the row "Decals, 64 decals covering 25 % of the screen"): "tile mask <= 0.05 ms; <= 1 MiB",
       on `cost-decals` at 1920x1080 with the band tool's rotation (directive R24: 5 replicas, order reversed every replica, one quiet-gate
       window; arms `cost-decals/bg=1` and `cost-decals`): statistic = median over the replicas of the per-replica p50 of the pass "Decal
       tile mask" (absent in A by construction); the per-replica minimum of the pass is published next to it; memory = B minus A of the
       Other category in `memory.categories` (`bytes_max`). This is the ticket's own measurement of decision 13's estimate; 45 measures the
       row of record on the final tree.
-- [ ] API + shader validation clean (`MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`) on `decal-mask-64`.
-- [ ] `GPU allocations` during measured frames: 0 (also on `decal-mask-appear` and with `--render-scale 0.75`).
-- [ ] Report fields present and equal to the CPU table (`count_last`, `dropped_last`, `rejected_last`).
-- [ ] Doctest of `decalMaskWords` (values above).
+- [x] API + shader validation clean (`MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`) on `decal-mask-64`.
+- [x] `GPU allocations` during measured frames: 0 (also on `decal-mask-appear` and with `--render-scale 0.75`).
+- [x] Report fields present and equal to the CPU table (`count_last`, `dropped_last`, `rejected_last`).
+- [x] Doctest of `decalMaskWords` (values above).
 
 ## Feasibility
 (a) is strict and holds by construction: the rectangle bounds the projection of all eight corners and is padded by one pixel (36), and

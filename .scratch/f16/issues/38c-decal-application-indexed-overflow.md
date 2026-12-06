@@ -11,7 +11,7 @@ activation run must miss nothing but this ticket's pipelines, which it adds) and
 D07: the lit overflow fragment passes a zero sun angular radius (`shaders/forward_surface.inc:190`), so the lit HDR comparison of this
 ticket would measure D07, not decals. (No edge to 22: directive R26 moves the activation script to 04.)
 Blocks: 39, 40, 41, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device before the final battery (merges: f34bd0c9, 38c1 9290a7be; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-6 6/6 (6/6 controls `no-overflow` fail, judged in 18.3 on the forced overflow path), 19/19 keys; 6.38c.d1 (n=4, hitches 0) with its control 6.38c.d2 (1 hitch, exit 1 as designed) and 22.38c.e1 / e2 PASS; verified on M5 for its gates. Planning status before writing: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14, review round 3 m11): the
+Status: written and merged, NOT verified on the device before the final battery (merges: f34bd0c9, 38c1 9290a7be; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-6 6/6 (6/6 controls `no-overflow` fail, judged in 18.3 on the forced overflow path), 19/19 keys; 6.38c.d1 (n=4, hitches 0) with its control 6.38c.d2 (1 hitch, exit 1 as designed) and 22.38c.e1 / e2 PASS; PARTIAL: device gates met; open boxes: archive-diff check without step; GPU allocations 0 not evidenced on the capture rigs. Planning status before writing: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14, review round 3 m11): the
 four overflow sites, the two serving rules and the receiver lambda are one contract (DEC-6 cannot pass with a subset: an overflow frame
 mixes the colour fragments and the receivers), and the DEC-6 backend is what every later decal ticket calls. Named split point if the
 day is exceeded: 38c-i = shader sites, serving and readiness, receiver lambda, `tools/f16_decal_overflow.py` with its unit test, DEC-6
@@ -192,7 +192,7 @@ Independent validation: the `-away` twin under forced overflow must meet the sam
 passes without decals), and the existing `tools/f15_lobe_guide_overflow_check.sh` still passes.
 
 ## Gates (frozen before measurement; verbatim from decisions/12)
-- [ ] DEC-6 overflow | meshlet capture vs forced indexed overflow capture | constant decals: max abs on the albedo / roughness guides
+- [x] DEC-6 overflow | meshlet capture vs forced indexed overflow capture | constant decals: max abs on the albedo / roughness guides
       minus a 1-pixel footprint band | <= 2e-3 — negative control: decal hook removed from the overflow fragment
       (`--debug-decals-corrupt no-overflow`); expected max abs on `guide-albedo` >= 0.3 inside the footprints (decal colour against
       grey 0.5). Rigs: `decal-footprint`, `-half`, `-mirrored`, `decal-equals-material-restir` (all lit: the guides exist, R22).
@@ -200,20 +200,20 @@ passes without decals), and the existing `tools/f15_lobe_guide_overflow_check.sh
       valid in only one capture is reported. Realised as the runner key `dec-overflow` (directive S3) with the red control key
       `dec-overflow-no-overflow`.
 Ticket acceptance (no decision-12 id; bounds of the F15 overflow rule, not new thresholds):
-- [ ] Metallic and occlusion channels of `guide-material`: max abs <= 2e-3 on the same ROI (reported per channel).
-- [ ] HDR: mean |overflow − meshlet| <= 2e-3 over the frame and inside each footprint, on `decal-footprint-unlit` (U: HDR only, R22;
+- [x] Metallic and occlusion channels of `guide-material`: max abs <= 2e-3 on the same ROI (reported per channel).
+- [x] HDR: mean |overflow − meshlet| <= 2e-3 over the frame and inside each footprint, on `decal-footprint-unlit` (U: HDR only, R22;
       both sides fast module, no D07 exposure) and on `decal-footprint` (R; valid after 44c).
-- [ ] `decal-features-restir`: `--debug-lobe-guide 1` PASS in both runs (the guide receiver with `DECALS`).
-- [ ] `decal-footprint-vc`: same verdict as `decal-footprint` (the `_vc` twins carry the hook).
-- [ ] DEC-1 pair A / B under forced overflow, `-unlit` (HDR) and `-restir` (HDR and guides): 0 px between A and B.
-- [ ] R28 closed: under forced overflow `decals.unapplied_overflow_frames_total == 0` while `meshlets.overflow_frames > 0`.
+- [x] `decal-features-restir`: `--debug-lobe-guide 1` PASS in both runs (the guide receiver with `DECALS`).
+- [x] `decal-footprint-vc`: same verdict as `decal-footprint` (the `_vc` twins carry the hook).
+- [x] DEC-1 pair A / B under forced overflow, `-unlit` (HDR) and `-restir` (HDR and guides): 0 px between A and B.
+- [x] R28 closed: under forced overflow `decals.unapplied_overflow_frames_total == 0` while `meshlets.overflow_frames > 0`.
 - [ ] Receiver descriptors of scenes without decals unchanged (R27): `tools/f15_texture_transform_check.py` and
       `tools/f15_vertex_color_check.py` keep their verdicts, the archive diff has additions with constant 29 only, `tests/test_pipeline_script`
-      green.
-- [ ] `tools/test_f16_decal_overflow.py` green inside ctest, with its mode-blind negative control failing.
+      green. — open at the final battery (attempt 6): the archive-diff check (additions with constant 29 only) has no battery step; receiver checks (row 12, attempt 5 carried) and ctest pipelines PASS
+- [x] `tools/test_f16_decal_overflow.py` green inside ctest, with its mode-blind negative control failing.
 - [ ] `tools/f16_activation_check.sh` on `decal-toggle`: 0 hitches — negative control: the same run with `--pipeline-sync` (compiles on
       the render thread by definition, decision 11) must report hitches > 0; API + shader validation clean in both runs of
-      `decal-footprint`; `GPU allocations` 0 in measured frames; the overflow run reports `overflow frames == frames`.
+      `decal-footprint`; `GPU allocations` 0 in measured frames; the overflow run reports `overflow frames == frames`. — open at the final battery (attempt 6): GPU allocations 0 not evidenced (capture runs report 84-87 one-shot readback allocations, no warmed twin) and shader validation API layer only (RT rig, 22.38c.e1 / e2); the activation pair 6.38c.d1 / d2 PASS
 
 ## Feasibility
 Inside a footprint both paths compute the decal value from the same row: `guide-albedo` differs only by the half-float storage of the

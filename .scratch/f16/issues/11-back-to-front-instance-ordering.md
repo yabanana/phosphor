@@ -82,16 +82,16 @@ Gates (decision 12, frozen 2026-11-18; copied verbatim):
       reported next to it, now produced by the engine with `--debug-transparency-corrupt unsorted` (review M4: before this switch existed
       the control and the gated capture would be the same image); expected far above the bound (F16-S2: random order 0.28 max error,
       28 953 of 262 144 pixels above 0.05). Decision 12 declares this control "reported, not gated"; the runner still requires it to
-      exceed the bound, so a control that does not exceed redesigns the fixture.
+      exceed the bound, so a control that does not exceed redesigns the fixture. — open at the final battery (attempt 6): OIT-5 `oit-quads` unmet on the indexed overflow path (18.2: p99 0.0766 against 0.5 %, unsorted by declaration, ticket 13b); met on the meshlet path (18.1: p99 0.00079, control `oit-quads@unsorted` p99 0.0766 fails the gate)
 Ticket acceptance:
-- [ ] `oit-quads` (generated) capture == `oit-quads/order=sorted` capture, 0 ULP, and == `oit-quads/order=front` capture, 0 ULP (all three
+- [x] `oit-quads` (generated) capture == `oit-quads/order=sorted` capture, 0 ULP, and == `oit-quads/order=front` capture, 0 ULP (all three
       submit the same back-to-front sequence).
-- [ ] `--debug-meshlets 1` exit 0 on `oit-quads`, `oit-quads/n=2048`, `oit-planes-4` — negative control: the reference with ties broken by
+- [x] `--debug-meshlets 1` exit 0 on `oit-quads`, `oit-quads/n=2048`, `oit-planes-4` — negative control: the reference with ties broken by
       descending slot must mismatch on `oit-planes-4` (equal keys).
-- [ ] `oit-quads/n=3000`: `unsorted_frames_total` equals the frame count and the self-check compares against slot order for those frames.
+- [x] `oit-quads/n=3000`: `unsorted_frames_total` equals the frame count and the self-check compares against slot order for those frames.
 - [ ] OIT-2 still varies the submission: the 7 transparent lists of `oit-planes-4` differ (self-check dump) — the planes' keys are
-      bit-equal (centre exactly C, ticket 04) and `--debug-oit-order` sets the slot order that breaks the ties.
-- [ ] OIT-1…4 unchanged (0 ULP on every rig whose order did not change).
+      bit-equal (centre exactly C, ticket 04) and `--debug-oit-order` sets the slot order that breaks the ties. — open at the final battery (attempt 6): no battery step dumps the seven transparent lists of `oit-planes-4` (self-check dump); the OIT-2 key shows the orders reach the image (six orders 0 ULP, `differing_in_band` 1 / 1 / 1 / 0 / 1 / 0 px)
+- [ ] OIT-1…4 unchanged (0 ULP on every rig whose order did not change). — open at the final battery (attempt 6): '0 ULP on every rig whose order did not change' not measured literally: OIT-1 12 / 12, OIT-2 2 / 2, OIT-3 4 / 4, OIT-4 6 / 6 met on the final binary; no step compares with the pre-11 captures
 
 Feasibility: the key uses the cull sphere of `shaders/gpu_scene.metal:86`, already bit-shared with the CPU; a bitonic sort of ≤ 2048 pairs
 in one threadgroup is ~66 compare-exchange steps; S2 measured sorted submission at 0.004–0.006 max error vs 0.28 unsorted, so OIT-5 on the

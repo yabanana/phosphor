@@ -78,7 +78,7 @@ raster row with fog — a `--fog on` run creates the atmosphere module, `src/app
 which ticket 25's tool refuses; ticket 17's FOG-1 reference models unlit constant-colour panes only).
 
 Gates (decision 12 "Temporal", frozen, copied verbatim: F13.6 thresholds unchanged, `tools/f13_f14_check.py:28-29`):
-- [ ] `clip-glass-orbit`, ROI `pane-g`: linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02, ghost fraction <= 0.25,
+- [x] `clip-glass-orbit`, ROI `pane-g`: linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02, ghost fraction <= 0.25,
       recovery <= 4 frames (no event in the orbit: recovery not applicable) — negative control (decision 04 item 5, applied to the raster
       row): `clip-glass-orbit/lag=1`, a one-frame lag of the transparent composite (`--debug-transparency-corrupt lag`); the composite
       shows the glass row of frame n − 1 (its silhouette and its signed refraction term `T_rgb · bgR − t_l · bg0`) over the image of frame
@@ -87,14 +87,14 @@ Gates (decision 12 "Temporal", frozen, copied verbatim: F13.6 thresholds unchang
       plan before any GPU run is the expected value — and it must exceed the ghost bound 0.25. If the synthetic value is not above 0.25,
       the rig is redesigned (finer checker on pane G) before any GPU run, never the threshold.
 Ticket acceptance:
-- [ ] Synthetic expectation of the `lag` control (no GPU), in `tools/test_f16_clip_check.py`: a 240-frame float sequence of pane G's
+- [x] Synthetic expectation of the `lag` control (no GPU), in `tools/test_f16_clip_check.py`: a 240-frame float sequence of pane G's
       transmitted checker `T_rgb · bg` with `T_rgb` ∈ {0.25, 1.0} · w, `w = max(1 − E − C_ms, 0)` evaluated by ticket 25's tool at
       N·V = 1, roughness 0.2, ior 1.5 (about 0.96; the ratio below does not depend on it), over a uniform background 0.5, area-weighted
       edges, cells 17 px, translated by the clip's displacement profile 85 px · sin(2π n / 120), evaluated by `analyse_clips` on the
       `pane-g` rectangle: against itself every gate passes and the ghost fraction is 0; the delay-1 copy (the `stale_clip` of 04's
       skeleton test) gives a support ghost above 0.25 — expected about 0.6, 20b's (4.6 − 1.5) / 4.6 argument for the same placement,
       camera and cells; the computed value is recorded as the expected value of the GPU control.
-- [ ] `ras-thin-smooth@fog` measured and published (report-only, never asserted): HDR and 8-bit images; per-pane mean and p99 of the HDR
+- [x] `ras-thin-smooth@fog` measured and published (report-only, never asserted): HDR and 8-bit images; per-pane mean and p99 of the HDR
       glass pixels beside the same statistics of the unfogged `ras-thin-smooth@model` capture; the run's declared environment and sun read
       from the report; 0 validation messages, `fallbackDraws == 0`, no non-finite and no negative pixel (the composite clamp); the support
       table declares the fogged raster row (03's id `refraction_samples_fogged_opaque_image_layer_adds_own_in_scatter`, and the S12
@@ -102,12 +102,12 @@ Ticket acceptance:
 - [ ] the budget of decision 13 "Raster glass fixture (one pane, 50 % of the screen, with pyramid) <= 1.6 ms": GPU p50 of
       `ras-budget-pane` against `ras-budget-pane/bg=1` at 1920×1080 in the rotation of `tools/f16_band.py` (R24: the `/bg` twin as A arm, no
       debug check in either arm), measured with legacy lighting and re-measured by ticket 45 in the full lighting configuration
-      (provisional per-ticket measurement; a miss is reported to 45).
+      (provisional per-ticket measurement; a miss is reported to 45). — open at the final battery (attempt 6): MISSED: decision-13 row 7 (raster glass fixture, one pane, 50 % of the screen, with pyramid) +1.874 ms (spread 0.005) against 1.6 ms in the ticket-45 cost run (`build/f16-final-a6/costs/summary.md`, `docs/perf-log.md:1735`); the budget is not widened and the miss is reported to 45
 - [ ] published, not gated: the F15 keys `transmission-thin-volume`, `transmission-thin-rough`, `transmission-roughness-ior`,
       `transmission-glass-behind-glass` run with `--engine-arg=--transmission --engine-arg=raster` (R14, 24's option) in their own RT
       configuration (`--rt on --reflections rt`, `tools/f15_check.py:764-808`; adding `--rt off` would be refused, `launch_options.cpp:1364`)
-      against their Mitsuba references: per-object mean and p95 in the handoff.
-- [ ] clip control noise: the A / B self-test of the control seeds passes before the candidate is judged.
+      against their Mitsuba references: per-object mean and p95 in the handoff. — open at the final battery (attempt 6): 8.26b.f published the per-object mean and p95 of the four F15 keys in its step log (attempt 5, carried; EXPECTED_RED_CONFIRMED) but they are not in `docs/F16_HANDOFF.md`
+- [x] clip control noise: the A / B self-test of the control seeds passes before the candidate is judged.
 
 Feasibility: native: the raster glass is a deterministic function of the frame — one pyramid sample of the current frame's opaque image and
 the reflective lobes of `shadeSurface` (ticket 26) — so in the pane ROI the candidate's error against the control is `T_rgb` times the

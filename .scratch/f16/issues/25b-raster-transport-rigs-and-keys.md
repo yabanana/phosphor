@@ -86,7 +86,7 @@ Fixture (common unless stated): camera (0, 1, 4) → (0, 1, 0), fov_y 60 degrees
 
 Gates and keys (decision 12, verbatim; `e = |a - b| / max(b, 0.05 * mean_ROI(b))` on linear luminance; every ROI excludes its declared
 band and a gate is void when its ROI keeps less than 90 % of the fixture's pixels):
-- [ ] RAS-1 model — reference: independent Python implementation of the declared model applied to the engine's opaque capture and its
+- [x] RAS-1 model — reference: independent Python implementation of the declared model applied to the engine's opaque capture and its
       own pyramid; metric: `e` over the glass mask minus a 2-pixel band; threshold: mean <= 0.5 %, p99 <= 2 % — negative control: level of
       detail forced to 0 on a rough fixture. Keys created here (turned green by 26): `ras-thin-rough@model` (control `lod-zero`: P1 at lod
       4.95 averages cells of 2.0 and 1.0, expected mean above 5 %) and `ras-blended-pane@model` (controls `lod-zero`, expected mean above
@@ -94,26 +94,26 @@ band and a gate is void when its ROI keeps less than 90 % of the fixture's pixel
       `T_rgb L_t` ≈ 0.58 × 1.5 against the 1.0 / 2.0 cells); `ras-thin-smooth@model` is evaluated and reported, not gated (the named
       control cannot discriminate on a smooth pane). The feature-specific frozen controls of decision 12 (`no-offset`,
       `no-foreground-test`, `edge-clamp`, directive R3) belong to the rigs of 27 and 27b.
-- [ ] RAS-2 physics, thin-walled smooth glass — reference: F15 RT transport (converged) and Mitsuba 3.9.1 on the exported snapshot;
+- [x] RAS-2 physics, thin-walled smooth glass — reference: F15 RT transport (converged) and Mitsuba 3.9.1 on the exported snapshot;
       metric: `e` over the glass mask; threshold: mean <= 5 %, p95 <= 15 % (the F15 transmission bound) — negative control: tint removed
       (`transmission-not-tinted`; must exceed on the tinted panes P1-P3: their tint has luminance 0.60 against 1, expected about 40 %).
       Keys: `ras-thin-smooth@physics-rt`, `ras-thin-smooth@physics-mitsuba`; mask as in F15 (2-pixel erosion).
 (RAS-3 and its rigs are created by ticket 27, RAS-5 and the foreground rig by 27b, RAS-4 by 28, RAS-6 by 29.)
 Ticket-specific acceptance:
-- [ ] every rig loads and renders 8 frames with the common arguments, with `--transmission auto --rt off` and with `--transmission rt
+- [x] every rig loads and renders 8 frames with the common arguments, with `--transmission auto --rt off` and with `--transmission rt
       --rt on --reflections rt` under API + shader validation: no message, `fallbackDraws == 0`; launch-option doctest (with 04's cases):
       `ras-thin-smooth` with `--reflections off --lighting-denoise off` is refused by `:1391` and accepted with `--lighting-denoise custom`
       (the negative control of the R11 rule).
 - [ ] `tools/f16_check.py --run --only <the keys> --expect red`: every gated key FAILS and every negative control FAILS its gate too
-      (exit 0); a control that passes exits 3 and the rig is redesigned.
-- [ ] RAS-2 noise: Mitsuba at 1024 spp with `--seed 1` and `--seed 2`: `e` between the two over the ROI has mean < 1.67 % and p95 < 5 %
+      (exit 0); a control that passes exits 3 and the rig is redesigned. — open at the final battery (attempt 6): 18.25b.25B-RED FAIL: the red-mode run is non-discriminating (the pre-26 marker is pre-F3 and cannot render lit transparency)
+- [x] RAS-2 noise: Mitsuba at 1024 spp with `--seed 1` and `--seed 2`: `e` between the two over the ROI has mean < 1.67 % and p95 < 5 %
       (one third of the gate), else the sample count is raised (×4 steps) first; the same rule for the F15 RT transport with
       `--lighting-seed 1` and `2` (`--transmission rt --rt on --reflections rt --lighting-denoise off --reflection-samples 8
       --capture-linear-accumulate 112 --frames 128`, the F15 convention, `tools/f15_check.py:261-265`; accepted: `--reflections rt` needs
-      `--rt on`, and with reflections on the :1391 rule does not apply). Both pairs are recorded in the key's manifest.
-- [ ] the F15 RT capture of `ras-thin-smooth` meets the F15 transmission gate against Mitsuba (mean <= 5 %, p95 <= 15 %: the existing
-      gate of `tools/f15_check.py:228`), so the two references agree before they judge.
-- [ ] measured residual of the declared terms (N8), keys `ras-thin-smooth@declared-residual` and `ras-thin-rough@declared-residual`
+      `--rt on`, and with reflections on the :1391 rule does not apply). Both pairs are recorded in the key's manifest. — final battery (attempt 6): the keys publish the noise: Mitsuba seeds 1 / 2 mean 0.0028, p95 0.0087 (1024 spp); F15 RT `--lighting-seed` 1 / 2 mean 0.0040, p95 0.0112
+- [x] the F15 RT capture of `ras-thin-smooth` meets the F15 transmission gate against Mitsuba (mean <= 5 %, p95 <= 15 %: the existing
+      gate of `tools/f15_check.py:228`), so the two references agree before they judge. — final battery (attempt 6): `references_agree` worst mean 0.0060, worst p95 0.0147 (18.1 `ras-thin-smooth@physics-mitsuba`)
+- [x] measured residual of the declared terms (N8), keys `ras-thin-smooth@declared-residual` and `ras-thin-rough@declared-residual`
       (recorded, not gated): the engine draws the rig's glass through the F15 declared model in the resolve (the common arguments with
       `--transmission auto` instead of `raster`: the glass stays in the visibility buffer and the resolve evaluates the F15 declared model
       with the constant `L_env`, exact module; recorded once more with `--debug-material-module fast`, the module the Transparency fragments
@@ -121,7 +121,7 @@ Ticket-specific acceptance:
       L_env`, equal to `declared_pixel` by self-test S9 of ticket 25). Recorded: mean, p99 and max of `e` over the glass ROI per pane. This
       is the only number ticket 26 may cite for the reflection and weight terms; if it is >= 0.5 % mean or >= 2 % p99 (the RAS-1 bounds)
       the reference is corrected before ticket 26 starts (never the threshold).
-- [ ] ROI bookkeeping printed per key: mask pixels, band pixels, kept fraction (>= 90 %), pixels dropped for a second counted surface.
+- [x] ROI bookkeeping printed per key: mask pixels, band pixels, kept fraction (>= 90 %), pixels dropped for a second counted surface. — final battery (attempt 6): published in the key results (mask 97 344 px, band 4 928 px, kept fraction 0.949 on `ras-thin-smooth@model`)
 
 F16 path matrix (the rigs are content; each column is exercised by the implementing ticket):
 - meshlet: the keys above. indexed overflow | forced Apple9 | `--rt on` | fog | mirrored | async-compute / graph-transients: N/A here —

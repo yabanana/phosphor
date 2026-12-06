@@ -1,6 +1,6 @@
 # 14b: Lit blended surfaces (part b): COLOR_0 and texture-transform variants, feature and textured measurements
 Roadmap: F16.1   Blocked by: 14a — the fragment `transparency_lit_fs`, its signature `TRANSPARENCY_FRAGMENT_ARGS` and pipelines that this ticket specialises; 09b — the stages `transparency_mesh` / `transparency_vs` whose `_vc` twins this ticket adds (N7); 03 — the support ids `textured_surfaces_use_raster_derivatives` and `transparent_fragments_use_fast_resolve_module` (03's round-2 name); 04 — bench rigs, runner keys and the report-only key class (`"gated": False`); 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, forced-Apple9 baselines)   Blocks: 19, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device before the final battery (merges: daa5d68c, 14b1 072b2155; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): LIT-1 `vc-lit-blend` 1/1 (2/2 controls fail), `vc-unlit-blend` and `lit-textured-tt` keys met with failing controls, 18/18 keys; 18.14b1.b1 and 18.14b.d4-d8 PASS; verified on M5 for its gates. Planning status before writing: ready (round 3 corrected). Second of two files split from ticket 14 (about one agent-day).
+Status: written and merged, NOT verified on the device before the final battery (merges: daa5d68c, 14b1 072b2155; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): LIT-1 `vc-lit-blend` 1/1 (2/2 controls fail), `vc-unlit-blend` and `lit-textured-tt` keys met with failing controls, 18/18 keys; 18.14b1.b1 and 18.14b.d4-d8 PASS; PARTIAL: device gates met; open boxes: one LIT-1 statistics box open. Planning status before writing: ready (round 3 corrected). Second of two files split from ticket 14 (about one agent-day).
 
 Objective: the Transparency pipelines are specialised exactly like the scene's opaque pipelines — `TEXTURE_TRANSFORM` (26) when a live
 material carries per-slot KHR_texture_transform, `VERTEX_COLOR` (27) with the `_vc` stage twins when the scene has COLOR_0 — so that a
@@ -69,23 +69,23 @@ the vertex colours at the world point under each pixel centre, independent of th
 of the plane.
 
 Gates (decision 12, frozen, copied verbatim):
-- [ ] LIT-1 alpha 1 = opaque, shadows off — `e` over the surface mask minus a 1-pixel silhouette band: p99 <= 1 %, max <= 3 %, on
+- [x] LIT-1 alpha 1 = opaque, shadows off — `e` over the surface mask minus a 1-pixel silhouette band: p99 <= 1 %, max <= 3 %, on
       `vc-lit-blend` — negative controls: sun term dropped from the blended path (`--debug-transparency-corrupt sun`; the plane is
       sun-lit, expected `e` ≈ 100 % on most of the mask), and `vc-lit-blend-nocolor` against `vc-lit-blend-opaque` (COLOR_0 ignored:
       expected `e` > 50 % where the colour is below 0.5), each must exceed max 3 %.
 Ticket acceptance:
-- [ ] `vc-unlit-blend` (alpha 1): max |engine − CPU reference| <= 0.004 over the sampled pixels (the F15 predicate) — control:
+- [x] `vc-unlit-blend` (alpha 1): max |engine − CPU reference| <= 0.004 over the sampled pixels (the F15 predicate) — control:
       `vc-unlit-blend-nocolor` must fail it (error > 0.1).
-- [ ] `lit-textured-alpha1` column 0 vs `lit-textured-alpha1/tt-twin=1` column 0: max abs <= 2e-3 over the column mask minus a 1-pixel
+- [x] `lit-textured-alpha1` column 0 vs `lit-textured-alpha1/tt-twin=1` column 0: max abs <= 2e-3 over the column mask minus a 1-pixel
       band (identical texels, bilinear weights of `uv + 1/16` vs `uv` differ by rounding only) — control: `lit-textured-alpha1` with
       the transform but the non-inverted checker on the twin side must differ (> 0.5 on half the checks).
 - [ ] `lit-features` and `lit-textured`: LIT-1 statistics (p99, max, mean of `e`) measured and published in `docs/opt-log.md`, **not
       gated** (decision 12: feature scenes resolve the opaque side in the exact module while transparent fragments run the fast module;
       textured surfaces differ by raster vs analytic derivatives); runner keys of the report-only class of 04 (`"gated": False`).
       Support ids (03's names, R1 / R27): `transparent_fragments_use_fast_resolve_module` and `textured_surfaces_use_raster_derivatives`
-      in the `alphaBlend` entry.
-- [ ] The generator without the new arguments writes byte-identical files (`cmp` against the base tree's output).
-- [ ] `fallbackDraws == 0`; API + shader validation 0 messages on `vc-lit-blend-alpha1` and `lit-textured-alpha1`.
+      in the `alphaBlend` entry. — open at the final battery (attempt 6): LIT-1 statistics are measured on the final binary (18.1 `lit-stats`: `lit-features` p99 0.00090 / max 0.00241, `lit-textured` p99 0.0684 / max 0.845, not gated) but not published in `docs/opt-log.md` (no entry)
+- [x] The generator without the new arguments writes byte-identical files (`cmp` against the base tree's output).
+- [x] `fallbackDraws == 0`; API + shader validation 0 messages on `vc-lit-blend-alpha1` and `lit-textured-alpha1`.
 
 Feasibility: `vc-lit-blend` differs from 14a's gated rigs only by the colour stream, which enters both paths through the same
 `surface.vertexColor` multiplication; interpolation differs by float rounding (head-on plane, constant colour per vertex). The twin

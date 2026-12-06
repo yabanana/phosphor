@@ -29,16 +29,20 @@ detected. Decision-13 costs on the final binary: rows 1-6 and 8-11 met (rows 6 a
 cross-check in a one-folder rerun the same night); row 7 (raster glass fixture) MISSED, 1.874 ms against 1.6 ms.
 
 Roadmap boxes F16.1-F16.4 are unticked in this document. They are ticked only where every audit line has device evidence (ticket 46, rule 1);
-the owner makes the call. PROPOSAL (orchestrator, not a verdict):
-- F16.1: leave unticked unless the owner accepts two F16.1-scope items as declared follow-ups: 43-RUN's unattributed C1-BLEND pixels on the
+the owner makes the final call. Orchestrator decision under the owner's delegation (2026-12-06, after the ticket and box reconciliation): no
+F16 box is ticked, because each ID still has PARTIAL ticket lines and ticket 46's closure gates 1, 2 and 4 are open. Per ID:
+- F16.1: leave unticked; besides the PARTIAL ticket lines (10, 11, 12, 13b, 14a, 14b, 16, 17, 18a, 18b, 19, 20a, 22, ...), two F16.1-scope items need the owner: 43-RUN's unattributed C1-BLEND pixels on the
   blended corpus models (G1 baselines not frozen, D13) and ticket 16's R13 (partial: transparent half not measurable without a hand-ported F3).
   Otherwise measured and met: OIT-1..4, PR-1, OVF-1, LIT-1..3, SHD-1..3, FOG-1..2; OIT-5 except the declared `oit-quads` overflow case (ticket 11);
   cost rows 2-4; the D2 band.
 - F16.2: leave unticked: cost row 7 (raster glass fixture) missed, 1.874 ms against 1.6 ms (budget not widened); cost rows 5 / 6 met; PYR-1 and
   RAS-1..6 met; Thinwall C3-IDENTITY 299 px attributed and accepted (D13).
 - F16.3: leave unticked: PAR-5 has no passing gated entry. PAR-1..4, PAR-4b, PAR-6, PAR-7 met; cost row 8 met (sim 0.452 ms, raster 0.298 ms, 9.098 MiB).
-- F16.4: tick once the residue audit's F16.4 lines close: DEC-1..9 met with every control failing, K2 outcome A, cost row 9 met (resolve 0.049 ms,
-  mask 0.014 ms, 0.190 MiB).
+- F16.4: leave unticked, the closest to acceptance: DEC-1..9 met with every control failing, K2 outcome A, cost row 9 met (resolve 0.049 ms, mask
+  0.014 ms, 0.190 MiB), decal variants measured (rep9-variants), O7 0 allocations in every benchmark-mode decal window (row 9, rep9-variants).
+  Open: shader validation is never run on the RT decal rigs (battery rule `tools/f16_battery.py:1938`: shader validation only where no RT kernel
+  runs), GPU allocations 0 is not evidenced on the decal capture rigs (their 66-87 allocations are one-shot readbacks; no warmed twin was run)
+  and the temporal clip runs of ticket 42 count 149-159 allocations under the frozen `--warmup 0`; archive-diff checks of 38b2 / 38c without a step.
 
 ## Owner decisions
 
@@ -418,7 +422,10 @@ engine vs declared model per-pane mean error at most 0.000510 and p99 at most 0.
 
 ## Open and partial
 
-Every roadmap box stays unticked until the audit lines below close. 20 of 425 ticket gate boxes were ticked at the audit; boxes are reconciled from the battery record.
+Every roadmap box stays unticked until the audit lines below close. Ticket reconciliation (2026-12-06, every ticket file against the final battery):
+14 tickets verified on M5 for their gates (01b, 02, 03, 05, 07, 08, 13a, 15a, 15b, 20b, 24, 25, 37, 44a), 49 PARTIAL (reason in each status line),
+3 superseded (31, 33, 35), 1 OUT (21); ticket 46 is this closure (gate 3, the D2 band, ticked; gates 1, 2, 4 open). Gate boxes: 338 ticked, 91 open,
+each open box annotated "open at the final battery (attempt 6): <reason>".
 
 **Device and timing (final binary)**
 - OPEN: cost row 7 (raster glass fixture) MISSED, 1.874 ms against 1.6 ms (24.5 log arm b median delta +1.876 ms, spread 0.005 ms; the t arm +1.865 ms); a measured
@@ -482,9 +489,9 @@ Every roadmap box stays unticked until the audit lines below close. 20 of 425 ti
   and collision items are inferred from passing keys.
 
 **Not depending on the battery**
-- OPEN: ticket status lines: 35 tickets were corrected by 46b on 2026-12-03 from the git log ("written and merged, NOT verified on the device before the final
-  battery") and each still ends with a "Final battery:" placeholder (`grep -l '\[\[BATTERY' .scratch/f16/issues/*.md` = 35 files); fill them from this document.
-  01a, 02, 44c say "gate boxes not yet reconciled".
+- Ticket status lines and gate boxes (done 2026-12-06): every ticket's status line ends with a "Final battery: attempt 6 ..." clause and verdict (counts
+  under "Open and partial"); the older "NOT verified on the device" wording before it is kept as history. Reconciliation conflicts recorded in the boxes:
+  01a's floor-archive bytes (3 484 220 368 in the ticket against 3 481 610 432 in `residues.md:31`), 03's "77 ids" against 79 delivered (W4-R1).
 - Document edits named by ticket 46 (done 2026-12-06): GLOSSARY.md F16 terms, `docs/RENDERING_F7_F8.md:52`, `docs/opt-log.md` F16 entries (earlier);
   `docs/perf-log.md` F16 entry (6.2, row 26, D2 band, cost table, row 7 attribution); `docs/plans/HARDWARE_VALIDATION.md` F16 row; `docs/RENDERER.md` F16
   options and a pointer to this document (RENDERER.md has no pass table: the options table is the closest place); `CLAUDE.md` F16 state and verify lines;

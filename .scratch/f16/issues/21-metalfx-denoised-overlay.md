@@ -3,7 +3,7 @@ Roadmap: F16.1   Blocked by: 20 — the reactive-mask rule in the composite, the
 runner   Blocks: 26 (whether the raster transport is declared unavailable in this mode), 46
 Status: **OUT of F16** (owner B3, 2026-11-19: MetalFX temporal denoised excluded; the scaler runs only under `--metalfx-native-diagnostic`). The declared exclusion (reactive 1, raster transport refused with `--lighting-denoise metalfx`) is implemented by tickets 03 and 20. Text kept as the candidate's record; the remainder of this line is historical: the ticket existed only if the owner kept items B3 / K1 of
 `decisions/00-owner-batch.md` (the batch is open; the alternative there excludes the mode from F16); timebox **one day**, fallback
-fixed in advance by decision 04 item 4. Not started. See finding F12 before scheduling: the mode is a diagnostic today.
+fixed in advance by decision 04 item 4. Not started. See finding F12 before scheduling: the mode is a diagnostic today. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): OUT of F16 (decision B3, owner 2026-11-19): not implemented and not measured; the declared exclusion (reactive 1, raster transport refused with `--lighting-denoise metalfx`) is carried by tickets 03 and 20 (`reactive-pane-denoised` void, 18.20a1.20A1-DENOISED FAIL as a non-discriminating gate); OUT of F16 (decision B3)
 
 Names by role as in ticket 14 / 20 (`TransparencyPasses`, the composite and the accumulation target of ticket 09,
 `tools/f16_clip_check.py` of ticket 20, `$SCN`).
@@ -75,15 +75,15 @@ self-test. Band: 2 pixels around the pane edges.
 Gates (decision 12 "Temporal", frozen; `tools/f13_f14_check.py:28-29`), on the adopted route:
 - [ ] `clip-pane-orbit`, per pane ROI: linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02, ghost fraction <= 0.25,
       recovery <= 4 frames — negative control (proposed, none in decision 04): overlay enabled with a zero texture and an
-      opaque-only colour: the panes vanish, RMSE p95 in the pane ROIs far above 0.06; must fail.
+      opaque-only colour: the panes vanish, RMSE p95 in the pane ROIs far above 0.06; must fail. — open at the final battery (attempt 6): not applicable (ticket OUT of F16, decision B3): no implementation, no measurement
 Ticket acceptance (decision rule, fixed before measuring):
 - [ ] `overlay-static`: mean `e` over the pane for P and for S, reported. Route (a) is eligible only if exactly one of the two is
-      below 1/3 of the other and the eligible variant then passes the clip gate above.
+      below 1/3 of the other and the eligible variant then passes the clip gate above. — open at the final battery (attempt 6): not applicable (ticket OUT of F16, decision B3): no implementation, no measurement
 - [ ] otherwise, or when the timebox ends: fallback (b) is implemented, passes or fails the clip gate, and the result is recorded;
-      a failing (b) leaves the mode declared "blended surfaces not qualified with the MetalFX denoised scaler" by owner decision.
+      a failing (b) leaves the mode declared "blended surfaces not qualified with the MetalFX denoised scaler" by owner decision. — open at the final battery (attempt 6): not applicable (ticket OUT of F16, decision B3): no implementation, no measurement
 - [ ] `--lighting-denoise metalfx` without the diagnostic flag: `clip-pane-orbit` frame 120 equals the `--lighting-denoise custom`
-      capture, 0 ULP (the product path of this option).
-- [ ] the outcome, the numbers of both routes and the support-table sentence are in `docs/opt-log.md`.
+      capture, 0 ULP (the product path of this option). — open at the final battery (attempt 6): not applicable (ticket OUT of F16, decision B3): no implementation, no measurement
+- [ ] the outcome, the numbers of both routes and the support-table sentence are in `docs/opt-log.md`. — open at the final battery (attempt 6): not applicable (ticket OUT of F16, decision B3): no implementation, no measurement
 
 Feasibility: route (b) cannot fail to produce the right mean image (the scaler sees the composited colour); reactive 1 makes it
 ignore history under the panes, which bounds ghosting at the cost of an undenoised opaque image behind a pane: flicker of the

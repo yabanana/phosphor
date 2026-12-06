@@ -3,7 +3,7 @@ Roadmap: method (F16.1–F16.4)   Blocked by: 01a — `tools/gpu_lock.py`, `tool
 Status: done (2026-11-23) — every step reproduces the F15 record (record below; step 6 after the reference-clip fix of residue
 W3-R14) and `build/f16-baseline/MANIFEST.sha256` verifies. Split from ticket 01 (directive R6): the baselines half. Measured cost: far
 above the ≈ 5 h estimate, which assumed reused references: `f15_check` alone took 6 h 21 min (23 min of captures, the rest 590 serial
-Mitsuba renders without a cache, 1-4 of 18 CPUs); the F13/F14 corpus 2 h 43 min per run, run twice (W3-R14).
+Mitsuba renders without a cache, 1-4 of 18 CPUs); the F13/F14 corpus 2 h 43 min per run, run twice (W3-R14). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): baselines used as the identity reference by the battery: row 4 0 px x4 against `build/reference-f16-base` (attempt 6); rows 7-17 attempt 5 (carried): row 7 5 / 5 PFMs byte-identical to the exact baselines, row 8 `f15_check` states equal to 01b plus the two F16-added keys `coverage-shadow-panes-sun@rt` / `@csm`, row 9 F13 / F14 states equal, row 11 six F15 scenarios native vs forced Apple9 0 px (exactness and visual_check PASS), row 17 `C0-IDENTITY` 24 / 24; verified on M5 for its gates
 
 Objective: a frozen clone of main 06750122 (`build/f16-base/`, sha256 of phosphor, metallib and archive in
 `build/f16-base/binaries.sha256`) and its artefacts, native and forced Apple9 (directive N2), against which every later ticket states

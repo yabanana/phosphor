@@ -84,15 +84,15 @@ own noise bounded by the self-test. `clip-pane`: the 4× supersampled native cli
 rectangles are shrunk.
 
 Gates (decision 12 "Temporal", frozen, copied verbatim: F13.6 thresholds unchanged, `tools/f13_f14_check.py:28-29`):
-- [ ] `clip-blend-orbit`, per ROI (`pane-a`, `pane-b`): linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02, ghost
+- [x] `clip-blend-orbit`, per ROI (`pane-a`, `pane-b`): linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02, ghost
       fraction <= 0.25, recovery <= 4 frames (no event in the orbit: recovery not applicable) — negative control (decision 04 item 5):
       `clip-blend-orbit/lag=1`, the pane clip with a one-frame lag of the transparent composite, evaluated on `pane-a`; expected: ghost
       fraction about 0.6 (the value computed by the synthetic case below and recorded in the plan before any GPU run), must exceed the
       ghost bound 0.25.
-- [ ] `clip-pane-temporal` through `temporal_check.measure` with the same five thresholds (identical values in
-      `tools/testdata/temporal_thresholds.json:6-10`) — negative control of the suite: `lag=3` must fail.
+- [x] `clip-pane-temporal` through `temporal_check.measure` with the same five thresholds (identical values in
+      `tools/testdata/temporal_thresholds.json:6-10`) — negative control of the suite: `lag=3` must fail. — final battery (attempt 6): the pane entry of the F7/F8 suite (20.20b1.20B1-F7F8 PASS) measures `clip-pane-temporal` with the shared thresholds and the lag-3 negative
 Ticket acceptance:
-- [ ] Synthetic expectation of the `lag` control (round-3 review M7; no GPU), in `tools/test_f16_clip_check.py`: a 240-frame float
+- [x] Synthetic expectation of the `lag` control (round-3 review M7; no GPU), in `tools/test_f16_clip_check.py`: a 240-frame float
       sequence of pane A's checker (cells 17 px, values 0.25 · (0.2, 0.5, 0.9) and (0.2, 0.5, 0.9), alpha 0.5 over a uniform 0.5
       background, area-weighted edges) translated by the clip's per-frame displacement profile (85 px · sin(2π n / 120)), evaluated by
       `analyse_clips` on the `pane-a` rectangle: against itself every gate passes and the ghost fraction is 0; the one-frame-lagged
@@ -100,11 +100,11 @@ Ticket acceptance:
       (support, radius 1; the error-change kind is also reported): the computed value is the expected value of the GPU control. If the
       synthetic value is not above 0.25, the fixture is redesigned before any GPU run (decision 12: a fixture whose control passes is
       redesigned), never the threshold.
-- [ ] `clip-pane-temporal` with `reactive-off` and with `reactive-limit-1`: measured and reported beside the gated run (decision 04).
-      If the gated run fails, the ticket is partial and item B2 goes back to the owner; no threshold moves.
-- [ ] The suite's other thresholds file entries (its PSNR floor, `temporal_thresholds.json:5`) are evaluated by `measure` as for every
-      F8.7 clip and reported.
-- [ ] Camera and ROI doctest (above); the `lag` switch with each graph debug flag: exit 0, 0 validation messages.
+- [x] `clip-pane-temporal` with `reactive-off` and with `reactive-limit-1`: measured and reported beside the gated run (decision 04).
+      If the gated run fails, the ticket is partial and item B2 goes back to the owner; no threshold moves. — final battery (attempt 6): `clip-pane-reactive-off` and `-reactive-limit-1` are measured and reported (report-only) beside the gated run in 20.20b1.20B1-F7F8
+- [x] The suite's other thresholds file entries (its PSNR floor, `temporal_thresholds.json:5`) are evaluated by `measure` as for every
+      F8.7 clip and reported. — final battery (attempt 6): evaluated by `measure` inside 20.20b1.20B1-F7F8
+- [x] Camera and ROI doctest (above); the `lag` switch with each graph debug flag: exit 0, 0 validation messages.
 
 Feasibility: native: the composite is a deterministic function of the frame, so in a pane ROI the candidate's error against the
 control is `(1 − a)` times the error of the opaque image behind it plus the noise of the pane's own lit terms (the DDGI lookup reads

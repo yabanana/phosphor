@@ -1,6 +1,6 @@
 # 06: Blend mode end to end (description, loader, GPU flag, referenced-instance count, the SceneStore BLEND gate, the bench rigs)
 Roadmap: F16.1   Blocked by: 02 — `MATERIAL_FLAG_BLEND` (bit 4) and its disjointness assert; 03 — `--transparency`, its effective state (`transparency.effective/reason`), the fields `blended_instances_last` / `held_blend_materials_last` and the `alphaBlend` support entry this ticket attaches per material; 04 — the OIT rigs, whose blended materials this ticket switches from the direct GPU flag to `alphaMode blend` (directive R5: the blend-dependent rig acceptance lives here); 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 08, 09a, 13a, 18a, 18b, 22, 24, 28, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 97b7c473; residues W5-R2, W6-R2, W6-R6): the doctest and Python gates are green on the merged tree; no box is ticked — the identity battery, the four blended corpus models, the warning runs, the rig presence captures and Sponza wait for the final battery. Planning status before writing: ready (round 3 corrected) — nothing written yet. One agent-day.
+Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 97b7c473; residues W5-R2, W6-R2, W6-R6): the doctest and Python gates are green on the merged tree; no box is ticked — the identity battery, the four blended corpus models, the warning runs, the rig presence captures and Sponza wait for the final battery. Planning status before writing: ready (round 3 corrected) — nothing written yet. One agent-day. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): ctest 182/182 on a2eb6287 (blend-mode, SceneStore gate and rig doctests; the four item-15 local controls were run at the merge 97b7c473, `.scratch/f16/briefs/06-report.md:13-17`); row 4 0 px x4; rows 7-17 attempt 5 (carried): row 7 5 / 5 PFMs byte-identical, rows 8 / 9 states equal, 17.06.b5-b8 0 px for the four blended corpus models on the pre-09b build; rig presence read from the 18.1 reports of the final binary; PARTIAL: the `--transparency off` corpus identity form with its report-field check, and the three warning runs, have no battery step
 
 Objective: glTF `alphaMode BLEND`, a material description `alphaMode: "blend"` and an ECS `MaterialComponent::blend` all reach the GPU
 as `MATERIAL_FLAG_BLEND`; `SceneStore::blendedInstanceCount()` counts the live instance slots whose material is blended exactly (also
@@ -120,16 +120,16 @@ Independent check: a version-1 file saved by the base binary (`build/f16-base/ph
 `fixtures/chess/chess-subsurface.overrides.json`) loads in the new binary and re-saves byte-identical except `"version": 2`.
 
 Gates (no decision-12 id applies: contract checks):
-- [ ] glTF BLEND sets bit 4, OPAQUE and MASK do not; the KHR_materials_unlit + BLEND material keeps bit 2 and gains bit 4 — negative
+- [x] glTF BLEND sets bit 4, OPAQUE and MASK do not; the KHR_materials_unlit + BLEND material keeps bit 2 and gains bit 4 — negative
       control: the doctest written first fails on the unchanged loader (no material has bit 4).
-- [ ] `blendedInstanceCount()` and `blendMaterialCount()` equal brute-force counts after every step of fixture (2), and `verify()` returns
+- [x] `blendedInstanceCount()` and `blendMaterialCount()` equal brute-force counts after every step of fixture (2), and `verify()` returns
       empty — negative controls (local patches, recorded, not committed): `setInstance` without the use update makes `verify()` return
       "blended instance count differs"; `setMaterial` without the counter update returns "blend count differs".
-- [ ] Version 1 and 2 load; version 3 is refused with the version in the message — negative control: the old exact-version test
+- [x] Version 1 and 2 load; version 3 is refused with the version in the message — negative control: the old exact-version test
       (`test_material_description_io.cpp:148`) rewritten for version 2 must fail before `parseDocument` changes.
-- [ ] `alphaMode: "mask"` with `alphaCutoff: 0` and `alphaMode: "opaque"` with `alphaCutoff: 0.5` are refused by `validate()`; an ECS
+- [x] `alphaMode: "mask"` with `alphaCutoff: 0` and `alphaMode: "opaque"` with `alphaCutoff: 0.5` are refused by `validate()`; an ECS
       `MaterialComponent{blend = true, alphaCutoff = 0.5}` reaches the GPU with bit 4 and cutoff 0 (OIT review m14).
-- [ ] BLEND gate (R7 hook): fixture (2) with the gate closed before the step "E2 reassigned to L1" and an edit "L0 → blend": L0's GPU
+- [x] BLEND gate (R7 hook): fixture (2) with the gate closed before the step "E2 reassigned to L1" and an edit "L0 → blend": L0's GPU
       record keeps bit 4 clear, `blendedInstanceCount()` stays at its pre-edit value, `heldBlendMaterialCount() == 1`; editing L0 back to
       opaque while held gives 0 held and no change of the record; `setBlendGate(true)` after a second blend edit applies bit 4 to L0 in
       one sync and the counts equal the brute force; a material blended at `build()` with the gate closed afterwards is never held; with
@@ -137,7 +137,7 @@ Gates (no decision-12 id applies: contract checks):
       3` on fixture (2)) —
       negative control (local patch, recorded, not committed): `setMaterial` without the gate test sets bit 4 while the gate is closed
       and the doctest fails.
-- [ ] Bench rigs (R5): the GPU material buffer of every OIT rig is byte-identical before and after the switch to `alphaMode blend`
+- [x] Bench rigs (R5): the GPU material buffer of every OIT rig is byte-identical before and after the switch to `alphaMode blend`
       (doctest over the ten rigs' `GpuScene` materials) — negative control: a rig description that also sets `doubleSided = false`
       differs in bit 0.
 - [ ] `--transparency off` identity of BLEND scenes (planner decision 1): the four corpus models with blended materials (ClearCoatTest,
@@ -149,14 +149,14 @@ Gates (no decision-12 id applies: contract checks):
       never uploaded; the SceneStore doctest above proves the record bytes) — negative control (local patch, recorded): the gate left open
       at build with `--transparency off` reports `blended_instances_last > 0`. In this ticket nothing reads bit 4 yet, so the image half of the gate is re-run by 18a and
       18b, which add the first readers (directive R5: the later ticket re-runs it) — each with the corpus command of Commands below and
-      `image_diff` against `build/f16-baseline/corpus` in its own Gates and Commands (OIT review m8: requested from the 14–22 lane).
+      `image_diff` against `build/f16-baseline/corpus` in its own Gates and Commands (OIT review m8: requested from the 14–22 lane). — open at the final battery (attempt 6): the `--transparency off` form of the four corpus models and its `blended_instances_last == 0` / `held_blend_materials_last > 0` check have no battery step: 17.06.b1-b8 ran them with transparency on, on the pre-09b build (0 px, attempt 5 carried)
 Ticket acceptance:
-- [ ] Identity below (0 px, descriptors byte-identical, PFM `cmp`).
+- [x] Identity below (0 px, descriptors byte-identical, PFM `cmp`). — final battery (attempt 6): row 4 0 px x4, row 7 5 / 5 byte-identical (attempt 5, carried), 17.06.b5-b8 0 px (attempt 5, carried)
 - [ ] The engine warning appears once with `--transparency off` and once on the forward path for ClearCoatTest, and not on the visibility
-      path with transparency on (log grep, 3 runs of 4 frames); `transparency.blended_instances_last` > 0 there and 0 on Sponza.
-- [ ] Rig presence (R5, moved from 04): `transparency.blended_instances_last` = 1, 2, 3, 4, 6, 8 on `oit-planes-1…8`, 64 on `oit-quads`,
+      path with transparency on (log grep, 3 runs of 4 frames); `transparency.blended_instances_last` > 0 there and 0 on Sponza. — open at the final battery (attempt 6): no battery step runs the three warning acceptance runs (06.a1 / a2 only prove the allowlist lines exist) and no Sponza `blended_instances_last == 0` check
+- [x] Rig presence (R5, moved from 04): `transparency.blended_instances_last` = 1, 2, 3, 4, 6, 8 on `oit-planes-1…8`, 64 on `oit-quads`,
       32 on `oit-absorbers`, 4 on `oit-occluded`, 0 on `oit-backdrop` and every `/bg=1` twin; `held_blend_materials_last` 0 everywhere
-      (04's capture command, 8 frames, through the runner) — negative control: `oit-planes-4/dup=1` reports 5.
+      (04's capture command, 8 frames, through the runner) — negative control: `oit-planes-4/dup=1` reports 5. — final battery (attempt 6): read from the 18.1 reports of the final binary (`build/f16-final-a6/f16-check/a1/<key>/report.json`; no step judges the counters)
 
 Feasibility: data plumbing on existing patterns (`unlit` bit, `ttCount_`, the slot write path); no shader or pipeline is touched, so no
 image can change.

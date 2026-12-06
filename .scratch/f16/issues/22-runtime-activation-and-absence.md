@@ -172,33 +172,33 @@ frame trace's own steady-state statistics (`analyzeHitches`) and the three stati
 through the band tool (a disturbed window is void).
 
 Gates (frozen):
-- [ ] Regression (decision 12): Sponza D2, `tools/visual_check.sh` (8 benches, with each graph debug flag), the F13/F14 corpus and
+- [x] Regression (decision 12): Sponza D2, `tools/visual_check.sh` (8 benches, with each graph debug flag), the F13/F14 corpus and
       `tools/f15_check.py` stay at 0 px and at their recorded states.
-- [ ] D2 band (decision 13, owner H1): 5-replica paired rotation, order reversed every replica, median of the per-replica GPU p95 deltas
+- [x] D2 band (decision 13, owner H1): 5-replica paired rotation, order reversed every replica, median of the per-replica GPU p95 deltas
       <= 0.10 ms against main 06750122; absolute GPU p95 <= 16.67 ms; 0 GPU allocations in measured frames; quiet gate.
 - [ ] "Transparency pass present, negligible coverage (one 64×64 px blended quad)" (decision 13): <= 0.40 ms, <= 20 MiB on `tiny-quad`
-      against `tiny-quad/bg=1` (GPU p50 delta through the band tool's rotation, R24; memory from `memory.categories`, ticket 03).
-- [ ] Hitch (user story 25, the existing bench-switch bound): `SWITCH … hitches 0` on `activation-toggle` and on
+      against `tiny-quad/bg=1` (GPU p50 delta through the band tool's rotation, R24; memory from `memory.categories`, ticket 03). — open at the final battery (attempt 6): the ticket's R24 rotation on `tiny-quad` (24.22.a8) is VOID in windows 2 and 3 (macOS daemons); the same decision-13 row measured on the `cost-quad64` rig against its `/bg=1` twin in the ticket-45 cost run (24.5 r3): +0.134 ms, +0.166 MiB against 0.4 ms / 20 MiB, met (`docs/perf-log.md:1731`)
+- [x] Hitch (user story 25, the existing bench-switch bound): `SWITCH … hitches 0` on `activation-toggle` and on
       `activation-toggle/declared=1`: no render-thread compile and no frame of the 10 after a toggle or an apply frame above
       `max(1.5 × p99, p99 + 0.5 ms)` of the steady frames (`src/diagnostics/frame_trace.h:84-88`, `frame_trace.cpp:38-40`,
       `:110-146`) — negative control: the same run with `--pipeline-sync --no-pipeline-archive` (round-2 review m6: without the archive
       every request is a full compile on the render thread; with the archive the targeted entries would turn them into lookups):
       `renderThreadCompileMs > 0`, expected `hitches >= 1` (script exit 1).
 Ticket acceptance:
-- [ ] Absence, structural (directive S9, round-3 review M8): on every scene of the absence set the `--dump-graph` output has no pass
+- [x] Absence, structural (directive S9, round-3 review M8): on every scene of the absence set the `--dump-graph` output has no pass
       named "Transparency" or "Transparency composite" ((a), (b), (d), (e)), the report has `transparency.pass_present == false`, and
       `pipelines.requests` equals the base binary's on the same command ((a), (b), (d), (e)) or 01b's F13/F14 report ((c)) — negative
       control: `--debug-transparency-corrupt always-present` with `--render-path visibility` (03's refusal requires it; `base-grid-sun`'s
       command is a visibility-path command) on `base-grid-sun`: the three checks fail (two passes in the dump, `pass_present` true,
       the module's requests counted) while the HDR capture stays 0 ULP against the run without the switch (identity composite:
       `T = 1`, colour 0).
-- [ ] Absence, allocation (round-3 review m11): on (a) and on `base-grid-sun`, `memory.categories.<name>.bytes_max` and `.count_last`
+- [x] Absence, allocation (round-3 review m11): on (a) and on `base-grid-sun`, `memory.categories.<name>.bytes_max` and `.count_last`
       (03) equal, per category, those of the same command with `--transparency off` (no module) — negative control: `always-present`
       on `base-grid-sun` must differ in at least one category (10's counters at first presence, the accumulation transient's heap);
       this check also fails while any transparency buffer is allocated at module construction (Proposed addition 1).
-- [ ] `ctest -R pipelines`: the "pipelines script" test is green with an unchanged `shaders/pipelines.mtl4-json` for featureless scenes
+- [x] `ctest -R pipelines`: the "pipelines script" test is green with an unchanged `shaders/pipelines.mtl4-json` for featureless scenes
       (descriptors byte-identical).
-- [ ] Activation (R7 sequence check): on the sequence run of `activation-toggle`, once with the archive and once with
+- [x] Activation (R7 sequence check): on the sequence run of `activation-toggle`, once with the archive and once with
       `--no-pipeline-archive` (a long cold window), every frame between the BLEND request (frame 120) and the first frame with
       `transparencyReady()` equals `state=opaque` (0 px), every later frame up to the OPAQUE edit equals `state=blend`, every frame after
       it `state=opaque`; 0 frames equal `state=absent` or neither state; `transparency.deferred_draws` equals the number of held frames
@@ -211,10 +211,10 @@ Ticket acceptance:
       the `== 0` check; its image violations (frames equal `state=absent`,
       or opaque frames while the bit is applied) are counted and reported.
 - [ ] `GPU allocations` during measured frames: 0 on `declared=1`; on the run-time case only at the first activation, listed with their
-      frame index.
-- [ ] 04's `--material-toggle-every` acceptance on `activation-toggle`; `tools/f16_activation_check.sh` exits 1 on `activation-toggle` with
+      frame index. — open at the final battery (attempt 6): no step asserts it: the BENCH lines of 6.22c.d1 (`declared=1`, 8 frames, no warm-up) and 6.22c.c1 (run-time case) report `GPU allocations` 15 and 30, counted from frame 0, and no step lists first-activation allocations with their frame index
+- [x] 04's `--material-toggle-every` acceptance on `activation-toggle`; `tools/f16_activation_check.sh` exits 1 on `activation-toggle` with
       `--material-toggle-every 0` (`SWITCH n=0`: no record) — control: the same run with `--material-toggle-every 20` exits 0.
-- [ ] The RT matrix row (`--rt on --shadows rt --lighting restir --gi ddgi`): `fallbackDraws == 0` and no frame with an applied blended
+- [x] The RT matrix row (`--rt on --shadows rt --lighting restir --gi ddgi`): `fallbackDraws == 0` and no frame with an applied blended
       instance before `coverageSunReady()` (reported with the frame trace).
 
 Feasibility: the opaque path of the fixture does not change when the pane toggles except for the pane, so the steady p99 is stable and

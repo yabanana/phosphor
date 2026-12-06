@@ -113,26 +113,26 @@ handles the three classes since F5 (`tests/test_procedural.cpp`, the mirrored ba
 binary. Noise: none. Bands: depth-tie band 1e-5 relative (OIT), 1-pixel silhouette (LIT-1).
 
 Gates (decision 12, frozen, copied verbatim):
-- [ ] OIT-1 rows not exceeded — `e` over pixels with 1..K fragments, depth-tie band excluded: p99 <= 0.3 %, max <= 0.5 %, on
+- [x] OIT-1 rows not exceeded — `e` over pixels with 1..K fragments, depth-tie band excluded: p99 <= 0.3 %, max <= 0.5 %, on
       `cull-classes` — negative controls: reference composited in submission order (decision 12; 05's `submission-order` = instance
       slot order), evaluated on the overlap of the multi-instance pair Q7 / Q8, where slot order is the reverse of depth order
       (directive S13, round-3 review m6: two faces of the one cube instance have no slot order): Q8 composited over Q7 gives red
       0.5·0.1 + 0.25·0.9 = 0.275 instead of 0.5·0.9 + 0.25·0.1 = 0.475 (background term equal), `e` of tens of percent; and
       `cull-mirrored`: Q3 disappears and Q4 appears, `e` ≈ 100 % on both; each must exceed max 0.5 %. The cube keeps its role for the
       facing of a double-sided closed mesh (both faces present, OIT-1 on its pixels).
-- [ ] OIT-5 overflow error — `e` over overflow pixels, coherent submission (sorted): p99 <= 0.5 %, on `cull-mixed-overflow` — decision
+- [x] OIT-5 overflow error — `e` over overflow pixels, coherent submission (sorted): p99 <= 0.5 %, on `cull-mixed-overflow` — decision
       12's control: unsorted submission of the same fixture (`--debug-transparency-corrupt unsorted`, ticket 11's switch) reported next
       to it (declared, not gated); failing control: `cull-mirrored` (the mirrored single-sided quad at z = −0.2 is discarded: 5 instead
       of 6 fragments), must exceed p99 0.5 %.
-- [ ] LIT-1 alpha 1 = opaque, shadows off — `e` over the surface mask minus a 1-pixel silhouette band: p99 <= 1 %, max <= 3 %, on
+- [x] LIT-1 alpha 1 = opaque, shadows off — `e` over the surface mask minus a 1-pixel silhouette band: p99 <= 1 %, max <= 3 %, on
       `cull-lit` (untextured) — negative controls: sun term dropped from the blended path (`--debug-transparency-corrupt sun`), and
       `cull-mirrored` (L2 discarded), each must exceed max 3 %.
-- [ ] OVF-1 forced overflow = meshlet, unlit rigs: 0 ULP, on `cull-classes` (this ticket) and `vc-unlit-blend/alpha=0.5` (14b's rig,
+- [x] OVF-1 forced overflow = meshlet, unlit rigs: 0 ULP, on `cull-classes` (this ticket) and `vc-unlit-blend/alpha=0.5` (14b's rig,
       R5) — precondition (13b's rule, round-2 OIT review m9): the background twin (`cull-classes/bg=1`, `vc-unlit-blend/bg=1`) meshlet
       == forced overflow, 0 ULP, recorded before the gate is evaluated (a failing precondition stops the evaluation and goes to the
       planner; the threshold does not move) — negative control: blended instances left in the opaque overflow passes
       (`--debug-transparency-corrupt overflow-opaque`, 13a): the alpha-0.5 surfaces become opaque, must differ.
-- [ ] OVF-1 forced overflow = meshlet, lit rigs: mean abs <= 2e-3 (the F15 overflow rule, over the frame and over each blended-object
+- [x] OVF-1 forced overflow = meshlet, lit rigs: mean abs <= 2e-3 (the F15 overflow rule, over the frame and over each blended-object
       ROI, `tools/f15_transport_overflow_check.sh:7`), on `lit-grid-half` (14a), `lit-shadow/alpha=0.5@rt` (15a),
       `lit-shadow/alpha=0.5@csm` (15b), `gi-room/alpha=0.5` (16, same seed and frame count) and `fog-pane` (17) — negative control:
       `--debug-transparency-corrupt overflow-opaque` (13a): the half-transparent surfaces become opaque under their rows, mean abs over
@@ -141,14 +141,14 @@ Gates (decision 12, frozen, copied verbatim):
 Ticket acceptance:
 - [ ] `cull-lit/normal-tex=1`: LIT-1's statistics (p99, max, mean of `e`) and the L1-vs-L2 perturbed-normal symmetry measured and
       published in `docs/opt-log.md` (reported, not gated: decision 12 restricts LIT gates to untextured materials; a constant texel
-      makes the derivatives irrelevant, recorded as the reason the number is expected small).
-- [ ] `cull-classes/toggle=1`: Q5 present in the frames where its material is double-sided and absent otherwise (each capture 0 px
+      makes the derivatives irrelevant, recorded as the reason the number is expected small). — open at the final battery (attempt 6): `cull-lit/normal-tex=1` LIT-1 statistics are measured on the final binary (18.1 `cull-lit-stats`, reported, not gated) but not published in `docs/opt-log.md` (no entry)
+- [x] `cull-classes/toggle=1`: Q5 present in the frames where its material is double-sided and absent otherwise (each capture 0 px
       against `cull-classes` or against its single-sided twin); 0 validation messages.
-- [ ] API + shader validation on `cull-classes` (`--frames 8 --no-pipeline-archive`) and on `cull-classes` with `--variant overflow`:
+- [x] API + shader validation on `cull-classes` (`--frames 8 --no-pipeline-archive`) and on `cull-classes` with `--variant overflow`:
       0 messages (the layer rejects redundant state, R10); `fallbackDraws == 0`.
-- [ ] Moved from 15a (R5, round-3 OIT review M5): `lit-shadow-alpha1@rt` with `--variant overflow --no-pipeline-archive` under API +
+- [x] Moved from 15a (R5, round-3 OIT review M5): `lit-shadow-alpha1@rt` with `--variant overflow --no-pipeline-archive` under API +
       shader validation: 15a's indexed linked pipeline `{transparency_vs, transparency_lit_rt_fs}` draws (exit code 1 only with the
-      self-check reason "overflow"), 0 validation messages, `fallbackDraws == 0`, RT counters `opaqueAlphaTests` contribution 0.
+      self-check reason "overflow"), 0 validation messages, `fallbackDraws == 0`, RT counters `opaqueAlphaTests` contribution 0. — final battery (attempt 6): 22.19b.c11.api PASS (RT run: API layer only) and 22.19b.c12 `rt.opaque_alpha_tests == 0` PASS
 
 Feasibility: face selection is a function of `[[front_facing]]`, the winding the pass sets and the instance flag, already validated on
 the opaque path through the same expression (`material_shading.h:938`); unlit quads are constant colour: OIT-1's bound was met by the

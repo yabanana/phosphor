@@ -1,6 +1,6 @@
 # 07: Explicit imageblocks in the graph, executor and pipeline cache, with the capacity predicate
 Roadmap: F16.1   Blocked by: 02 — `src/renderer/oit_layout.h` (`imageblockFits`, `OitBlendingArray`, `OIT_*` constants); 03 — the probe option `--debug-imageblock N`; 01a — `tools/gpu_lock.py`, `tools/f16_exact.sh`, `tools/syntax_check_macos.sh`; 01b — the identity proof against `build/reference-f16-base` / `build/f16-baseline/exact`   Blocks: 09a, 09b, 12, 13b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device (wave 5, 2026-11-25: af1a1f51 + c548b794; residues W5-R2, W5-R5, W5-R7..R9): the doctest gates (rows, graph refusals, key suffix) are green on the merged tree; no box is ticked — the probe gates (N = 48 / 52 / 60), the identity proof and the `--dump-graph` check wait for the final battery, the probe first. Planning status before writing: ready (round 3 corrected). One agent-day.
+Status: written and merged, NOT verified on the device (wave 5, 2026-11-25: af1a1f51 + c548b794; residues W5-R2, W5-R5, W5-R7..R9): the doctest gates (rows, graph refusals, key suffix) are green on the merged tree; no box is ticked — the probe gates (N = 48 / 52 / 60), the identity proof and the `--dump-graph` check wait for the final battery, the probe first. Planning status before writing: ready (round 3 corrected). One agent-day. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): ctest 182/182 (imageblock predicate and graph-compile doctests); 4.07.a1 `IMAGEBLOCK probe | PASS | N=48 declared=56`, 921 600 px, 0 mismatches; 4.07.a2 (N=52, declared 60, the cache refuses both pipelines) and 4.07.a3 (N=60, the graph refuses) exit 1 = the designed refusals; 18.09b.a1 `imageblock sample length declared 56, reported 56`; verified on M5 for its gates
 
 Objective: a raster pass can declare an explicit imageblock of N bytes per sample; the graph compiler refuses (hard error with every size
 in the message) a render group whose tile size, explicit bytes and colour attachments fail `imageblockFits`, or whose colour formats are
@@ -76,16 +76,16 @@ Reference: the F16-S1 measurement (21 / 21 GPU failures and predicate refusals c
 the predicate source; independent check: the driver's `imageblockSampleLength()` on the engine's own pipelines.
 
 Gates (no decision-12 id applies: contract checks):
-- [ ] All doctest rows above fit / are refused as measured — negative control `predicate-no-rounding`: the doctest's copy of the rule
+- [x] All doctest rows above fit / are refused as measured — negative control `predicate-no-rounding`: the doctest's copy of the rule
       without `roundUp8` must disagree with two measured refusals: RGBA8Unorm at 32×16 with 60 B (60 + 4 = 64 "fits", measured refused)
       and R8 + R8 at 32×32 with 28 B (28 + 2 = 30, 30 720 B per tile "fits", measured refused).
-- [ ] A graph whose pass declares 60 B with an RGBA16F attachment at 32×16 fails to compile with the four numbers in the message; a pass
+- [x] A graph whose pass declares 60 B with an RGBA16F attachment at 32×16 fails to compile with the four numbers in the message; a pass
       with an `RG16Float` attachment fails with the format message — negative control: the same graph with 56 B and RGBA16F compiles (the
       tests are written first and fail on the unchanged graph, which ignores both).
-- [ ] Probe N = 48: declared 56 == `imageblockSampleLength()` of the tile and fragment pipelines; every pixel correct (`IMAGEBLOCK probe |
+- [x] Probe N = 48: declared 56 == `imageblockSampleLength()` of the tile and fragment pipelines; every pixel correct (`IMAGEBLOCK probe |
       PASS`) — negative control N = 60: the graph refuses to compile (exit 1 with the message), the GPU is never asked to run a silently
       failing pass.
-- [ ] Probe N = 52: the cache refuses both pipelines (log shows declared 60 and reported 56), the probe pass is never present (R20: no
+- [x] Probe N = 52: the cache refuses both pipelines (log shows declared 60 and reported 56), the probe pass is never present (R20: no
       failed pipeline is bound, no empty encoder) and the run exits 1 with FAIL — negative control: N = 48 is served (gate above).
 
 Feasibility: the rule is the measured one (S1, 315 cases, 0 mismatches); the descriptor value equals what S1 set per pass (the max over the

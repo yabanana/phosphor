@@ -2,7 +2,7 @@
 Roadmap: method (F16.1–F16.4)   Blocked by: — (tools only; no engine change; the frozen base is main 06750122)   Blocks: 01b, 02, 03, 04, 05, 06, 07, 08, 09a, 09b, 10, 11, 12, 13a, 13b, 14a, 14b, 15a, 15b, 16, 17, 18a, 18b, 19, 20a, 20b, 22, 23, 23b, 24, 25b, 26, 26b, 27, 27b, 28, 29, 31a, 31b, 32, 33a, 33b, 34, 35a, 35b, 37, 38a, 38b1, 38b2, 38c, 39, 40, 41, 43, 44a, 44b, 44c, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
 Status: partial (wave 1, merged at c89aad69: correctness verified; timing gates pending in a quiet AC window, residue W1-R2; gate
 boxes below not yet reconciled). Original status: ready (round 3 corrected). Split from ticket 01 (directive R6): this file is the tools half
-(about one agent-day), 01b the baselines half. The two land and are verified separately.
+(about one agent-day), 01b the baselines half. The two land and are verified separately. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): ctest 182/182 on a2eb6287 (row 2.1, `tools/test_f16_band.py` included); 24.1 r3 `01a-QUIET` green (spinner control disturbed, `sleep 25` twin quiet); 24.4 r3 D2 band met (final against base +0.008 ms for a 0.100 ms band, spread 0.090 ms), known cost N = 386 detected (+0.298 ms, outside the band, "detected, as it must be"), absolute base median 14.951 ms against 16.67 ms, 0 allocations; 25.1 / 25.3 archive metrics PASS (final tree 2830 descriptors, native 529.9 MB, floor last offset 3.730 GB within budget); PARTIAL: base-vs-base2 A/A has no battery step (row 24 compares final against base), the 06750122 floor-archive record numbers are not reproduced (toolchain drift, residue W1-R3) and the "one live run" of the lock gate has no step
 
 Objective: `tools/f16_band.py` measures the Sponza D2 band of owner H1 / decision 13 — **paired rotation of 5 replicas, order reversed every
 replica, median of the per-replica GPU p95 deltas <= 0.10 ms, absolute GPU p95 <= 16.67 ms, quiet gate** (directive A1) — and, with the
@@ -105,28 +105,28 @@ independent validation: the known-cost control.
 
 Gates (thresholds copied from decision 13 / owner H1; nothing new):
 - [ ] A/A: arms `base` and `base2` = the same frozen binary, 5-replica paired rotation: |median of the five per-replica GPU p95 deltas| <=
-      0.10 ms; the five deltas and their spread are published — negative control: `known-cost` (below) in the same window.
-- [ ] Absolute: GPU p95 of `base` <= 16.67 ms (median of its five runs) in a window that is not disturbed; 0 GPU allocations in every
+      0.10 ms; the five deltas and their spread are published — negative control: `known-cost` (below) in the same window. — open at the final battery (attempt 6): A/A (`base` vs `base2`) has no battery step: row 24 compares final against base only (24.4 r3 band +0.008 ms); `01a-QUIET` 24.1 r3 green
+- [x] Absolute: GPU p95 of `base` <= 16.67 ms (median of its five runs) in a window that is not disturbed; 0 GPU allocations in every
       run — negative control: unit test with a report carrying `gpu_allocations: 1` (the run must be invalid, exit 6).
-- [ ] Detection — negative control `known-cost`: arm `base` + `--debug-gpu-cost N` (`src/core/launch_options.h:99-100`, pass "Known
+- [x] Detection — negative control `known-cost`: arm `base` + `--debug-gpu-cost N` (`src/core/launch_options.h:99-100`, pass "Known
       cost", `src/platform/metal/known_cost_pass.h:12-19`, added on every path at `src/app/engine.cpp:2393`). N calibrated first: start at
       N = 64, scale linearly until the pass's own p50 in `passes[]` is 0.30 ± 0.05 ms (three times the band); N recorded. The 5-replica band
       value must exceed 0.10 ms and the tool exit 1 (exit 3 if it does not). First step: confirm that "Known cost" appears in `passes[]`
       of the D2 report; if it does not on the visibility path, the ticket stops and reports (no substitute assumed).
-- [ ] Void window — negative control `disturbed`: `python3 tools/quiet_gate.py --tag build/f16-band/disturbed.json -- sh -c 'python3 -c
+- [x] Void window — negative control `disturbed`: `python3 tools/quiet_gate.py --tag build/f16-band/disturbed.json -- sh -c 'python3 -c
       "while True: pass" & P=$!; sleep 25; kill $P'` must record `disturbed: true` with the spinning process in `busy_seen`; the same
       record fed to `f16_band.py summarize` must print VOID and exit 7. Its twin with `sleep 25` alone must record `disturbed: false`.
-- [ ] Schedule (unit test): `plan` with 2 arms emits exactly A B / B A / A B / B A / A B; `--replicas 3` exits 2 — negative control: a
+- [x] Schedule (unit test): `plan` with 2 arms emits exactly A B / B A / A B / B A / A B; `--replicas 3` exits 2 — negative control: a
       plan with the order not reversed in replica 2 must fail the test.
-- [ ] Budget mode (unit test, synthetic reports): `--scene-args` with `--statistic p50 --budget-ms 0.40` gives exit 0 for five p50 deltas
+- [x] Budget mode (unit test, synthetic reports): `--scene-args` with `--statistic p50 --budget-ms 0.40` gives exit 0 for five p50 deltas
       of 0.30 ms and exit 1 for 0.50 ms; an arm `…,--debug-particles,300` exits 2 (R18) while `…,--debug-opaque-pyramid` and
       `…,--debug-opaque-depth,1000` (beyond 384 frames) are accepted; `--forbid-pass a=Transparency` exits 6 on an A
       report that lists "Transparency" — negative control: the same unit test with the R18 filter removed must accept the debug arm (it
       fails the test).
-- [ ] Lock: a second `gpu_lock.py` holder makes `f16_band.py run` exit 4 (unit test holding the `flock`, and one live run).
+- [ ] Lock: a second `gpu_lock.py` holder makes `f16_band.py run` exit 4 (unit test holding the `flock`, and one live run). — open at the final battery (attempt 6): the unit test is green (ctest 182/182) but the "one live run" is not a battery step
 - [ ] Archive metrics equal the record: 2663 descriptors (1664 / 251 / 654 / 94), native archive 495.9 MB (`docs/F15_HANDOFF.md:190`),
       floor archive 8 slices, last offset 3 484 220 368 B, total 3 979 796 544 B (commit 06750122) — negative control: unit tests with one
-      descriptor removed (2662) and with a synthetic fat header whose last offset is 3.9e9 B (must report over the 3.8 GB budget).
+      descriptor removed (2662) and with a synthetic fat header whose last offset is 3.9e9 B (must report over the 3.8 GB budget). — open at the final battery (attempt 6): equality with the 06750122 record not reproduced: floor archive last offset 3 481 610 432 B, total 3 976 366 208 B against the box's 3 484 220 368 / 3 979 796 544 B (toolchain drift, `.scratch/f16/residues.md:31` W1-R3); row 25 on the final tree PASS (2830 descriptors, native 529.9 MB, floor last offset 3.730 GB)
 
 Feasibility: F15 measured the paired estimator at −0.059, −0.047, −0.037 and +0.043 ms between unchanged or nearly unchanged binaries
 with 3 replicas (`docs/perf-log.md:1543-1546`, spread ~0.08 ms); 5 replicas lower the spread of the median (owner H1's reason), so an A/A

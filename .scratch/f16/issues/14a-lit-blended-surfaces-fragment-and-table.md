@@ -141,22 +141,22 @@ evaluates (analytic lights unshadowed `material_shading.h:1021-1048`, hemisphere
 Excluded band: 1-pixel silhouette band of the analytic sphere projections; kept fraction reported, gate void below 90 %.
 
 Gates (decision 12, frozen, copied verbatim):
-- [ ] LIT-1 alpha 1 = opaque, shadows off — `e` over the surface mask minus a 1-pixel silhouette band: p99 <= 1 %, max <= 3 %, on
+- [x] LIT-1 alpha 1 = opaque, shadows off — `e` over the surface mask minus a 1-pixel silhouette band: p99 <= 1 %, max <= 3 %, on
       `lit-grid` — negative control: sun term dropped from the blended path (`--debug-transparency-corrupt sun`); expected: the
       sun-lit half of every sphere loses most of its radiance, max ≈ 100 %, p99 > 30 %; must exceed max 3 %.
 Ticket acceptance:
-- [ ] `lit-limit-12` == `lit-limit-8ref` over the pane mask, 0 ULP (the same eight `GPULight` records in the same order) — control:
+- [x] `lit-limit-12` == `lit-limit-8ref` over the pane mask, 0 ULP (the same eight `GPULight` records in the same order) — control:
       `lit-limit-12` != `lit-limit-7ref` over the pane mask.
-- [ ] doctest of `selectTransparentLights`: directional first in list order, nearest locals, ties by index, `sunOut` remapped, `sunIn`
+- [x] doctest of `selectTransparentLights`: directional first in list order, nearest locals, ties by index, `sunOut` remapped, `sunIn`
       dropped with the `sun` switch — control: a list with an equal-distance pair whose index order is reversed must change the output.
-- [ ] 09b's OIT rigs through `transparency_lit_fs`: OIT-1 thresholds and OIT-2 0 ULP, unchanged keys of `tools/f16_check.py`.
-- [ ] 12's partial-render fixture rerun with this fragment: its own acceptance unchanged.
+- [x] 09b's OIT rigs through `transparency_lit_fs`: OIT-1 thresholds and OIT-2 0 ULP, unchanged keys of `tools/f16_check.py`.
+- [x] 12's partial-render fixture rerun with this fragment: its own acceptance unchanged.
 - [ ] Pre-measurement, before any F16 shading code: LIT-1's metric between the normal and the forced-overflow capture of F15
-      `base-grid-sun` (fragment `shadeSurface` vs the compute resolve, existing code) recorded in `docs/opt-log.md`.
-- [ ] `frameConstantsData()` copy: with 12 local lights the uploaded copy equals the scene renderer's record byte for byte except
+      `base-grid-sun` (fragment `shadeSurface` vs the compute resolve, existing code) recorded in `docs/opt-log.md`. — open at the final battery (attempt 6): recorded in `docs/opt-log.md:2707` only at the final battery (not before any F16 shading code); 18.14a.c3 FAIL: max 3.949 % against the 3 % stop rule, measuring the F15 indexed overflow fallback itself (F15 binary max 18.46 %, D14, 14a stays accepted on its LIT-1 keys)
+- [x] `frameConstantsData()` copy: with 12 local lights the uploaded copy equals the scene renderer's record byte for byte except
       `lightCount` (doctest on the CPU record) — control: a copy built from the engine's `constants` (without `materialExtensions` /
       `vertexColors`) must differ.
-- [ ] API + shader validation on `lit-grid-alpha1`: 0 messages; `fallbackDraws == 0`; 0 GPU allocations in measured frames.
+- [x] API + shader validation on `lit-grid-alpha1`: 0 messages; `fallbackDraws == 0`; 0 GPU allocations in measured frames.
 
 Feasibility:
 1. Same function, constants and tables (`frame.dfgTable`, `frame.sheenTable` through the same `FrameConstants`); inputs differ only

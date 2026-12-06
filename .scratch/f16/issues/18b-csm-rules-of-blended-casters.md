@@ -1,6 +1,6 @@
 # 18b: CSM rules of blended casters: out of the depth maps, coverage in the transmittance map (SHD-2)
 Roadmap: F16.1   Blocked by: 18a — the `coverage` caster kind, the `coverage-shadow` scenario, the F15 runner keys and the engine predicate of requested blended casters; 06 — `MATERIAL_FLAG_BLEND` and the blend gate's `heldBlendInstanceCount()` (R7 hook, 06's name), `tools/f15_corpus.py --engine-arg` and the `--transparency off` corpus gate whose image half 06 delegates here; 02 — the debug constant `SHADOW_CORRUPT_BLEND_DEPTH` (02's round-2 value 5: 3 is taken by `SHADOW_CORRUPT_HISTORY`, `src/renderer/gpu_types.h:835`) and the option index `TRANSPARENCY_CORRUPT_CASTER_OPAQUE` (7) (R1); 08, 09b — `blend-ghost` in its CSM set needs the pane out of the visibility buffer and drawn by the Transparency pass; 03 — `--debug-transparency-corrupt caster-opaque` (03's one name for the SHD-1 / SHD-2 controls) and the support id `csm_coverage_of_blended_casters_ignores_color0_alpha` (03's round-2 name); 04 — the runner key `blend-ghost@csm`; 01a — GPU lock and band tool; 01b — baselines (`build/reference-f16-base`, `build/f16-baseline/exact`, `build/f16-baseline/corpus`, the base binary `build/f16-base/phosphor`, forced-Apple9 baselines)   Blocks: 15b, 43, 44a, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device before the final battery (merges: d0759b2a, 18b1 3bd9ac7f; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): SHD-2 2/2 (2/2 controls fail), 6/6 keys (`shd2-coverage@csm`, `@csm-cache`, `@csm-apple9`, `blend-ghost@csm`, async, transients); verified on M5 for its gates. Planning status before writing: ready (round 3 corrected). Second of two files split from ticket 18; about one agent-day.
+Status: written and merged, NOT verified on the device before the final battery (merges: d0759b2a, 18b1 3bd9ac7f; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): SHD-2 2/2 (2/2 controls fail), 6/6 keys (`shd2-coverage@csm`, `@csm-cache`, `@csm-apple9`, `blend-ghost@csm`, async, transients); PARTIAL: device gates met; open boxes: the `--transparency off` / `--shadows csm` identity against the base binary has no step. Planning status before writing: ready (round 3 corrected). Second of two files split from ticket 18; about one agent-day.
 
 Objective: a blended caster is never in the CSM depth maps and, while the transmittance map is active, attenuates it by coverage
 `1 − a`; SHD-2 holds on the coverage-shadow rig at `@csm`, glass keeps its F15 rule, and a scene without blended casters is unchanged.
@@ -60,15 +60,15 @@ Reference: the analytic product for planar panes (decision 12), as 18a, with the
 (`tools/f15_check.py:231-238`); `blend-ghost`: `-none` (identity).
 
 Gates (decision 12, frozen, copied verbatim):
-- [ ] SHD-2 CSM coverage shadow (transmittance map active) — as SHD-1: per caster region, received light ratio vs reference: mean
+- [x] SHD-2 CSM coverage shadow (transmittance map active) — as SHD-1: per caster region, received light ratio vs reference: mean
       error <= 5 %, p95 <= 15 %, on `coverage-shadow-panes-sun@csm` (and the `--shadow-cache on` run) — negative control: blended
       caster left in the depth maps (`--debug-transparency-corrupt caster-opaque`); expected T = 0 under every pane, errors of 100 %
       on the alpha 0.25 / 0.5 / 0.75 panes; must exceed mean 5 %.
 Ticket acceptance:
-- [ ] `blend-ghost` == `blend-ghost-none` in the CSM set, 0 ULP (`ln(1 − 0) = 0` in the map, the pane out of the depth maps) — control:
+- [x] `blend-ghost` == `blend-ghost-none` in the CSM set, 0 ULP (`ln(1 − 0) = 0` in the map, the pane out of the depth maps) — control:
       `caster-opaque` must differ (the alpha-0 pane shadows the back wall).
-- [ ] Alpha 1.0 pane: shadow region within SHD-2's bounds against T = 0 (the map's `log(1e-6)` floor gives T = 1e-6).
-- [ ] The F15 keys `transmissive-shadow-*@csm` unchanged (glass rule untouched).
+- [x] Alpha 1.0 pane: shadow region within SHD-2's bounds against T = 0 (the map's `log(1e-6)` floor gives T = 1e-6).
+- [x] The F15 keys `transmissive-shadow-*@csm` unchanged (glass rule untouched).
 - [ ] `--transparency off` identity of BLEND scenes, image half (written in 06, delegated by 06 to the first readers of bit 4,
       directive R5 / S13, round-3 OIT review m8): (a) 06's comparison as written — the four corpus models with blended materials
       (ClearCoatTest, DiffuseTransmissionTest, IridescenceDielectricSpheres, IridescenceMetallicSpheres) captured by `tools/f15_corpus.py
@@ -78,7 +78,7 @@ Ticket acceptance:
       `src/core/launch_options.cpp:586`) are 0 px between this build with `--transparency off` and the base binary
       `build/f16-base/phosphor` without it (01b stored no CSM corpus baseline; `--engine-arg` is an option of this tree's
       `tools/f15_corpus.py`, which passes the arguments to either binary) — control: ClearCoatTest with `--shadows csm` and transparency on must differ from
-      the base binary (bit 4 applied: the blended casters leave the depth maps).
+      the base binary (bit 4 applied: the blended casters leave the depth maps). — open at the final battery (attempt 6): no battery step runs the `--transparency off` (and `--shadows csm` against the base binary) corpus identity of the four blended models with the ClearCoatTest control on the final binary; 17.06.b1-b8 ran them transparency-on on the pre-09b tree (attempt 5 carried), gate 43-RUN FAIL by rule
 
 Feasibility: one additive texel per layer, receiver behind the nearest depth: exact for one pane; the F15 CSM keys pass the same bounds
 through the same evaluator and map; PCSS acts inside the 0.08 m envelope the evaluator excludes. The cache run composes the opaque

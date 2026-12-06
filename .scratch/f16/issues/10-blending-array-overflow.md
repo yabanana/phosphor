@@ -1,6 +1,6 @@
 # 10: Blending-array overflow: mark, counters, debug view, report (OIT-3, OIT-4, OIT-5)
 Roadmap: F16.1   Blocked by: 09b — the insertion with the merge rule (`shaders/oit_rows.h`) and the resolve; 05 — the reference's counts and controls; 03 — `--oit-debug overflow` and the report fields; 02 — `TF_COUNTERS`, `GPUTransparencyParams::debugMode`; 04 — rigs and runner; 01a — lock; 01b — base references   Blocks: 13b, 43, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device before the final battery (merges: 77b6eb99, 10b 290abf33; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): OIT-3 4/4 keys met (4/4 controls fail), OIT-4 6/6 (6/6), OIT-5 `oit-quads/order=sorted` 2/2 (its unsorted control is ticket 11's `oit-quads@unsorted`, which fails the gate), 15/15 keys; 18.10.d2-d13, 18.10b.c1-c6 and 22.10.e1 / e2 PASS, the conditional miscount fallback 26.10.g2 was not triggered; verified on M5 for its gates. Planning status before writing: ready (round 3 corrected) — nothing written yet. One agent-day.
+Status: written and merged, NOT verified on the device before the final battery (merges: 77b6eb99, 10b 290abf33; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): OIT-3 4/4 keys met (4/4 controls fail), OIT-4 6/6 (6/6), OIT-5 `oit-quads/order=sorted` 2/2 (its unsorted control is ticket 11's `oit-quads@unsorted`, which fails the gate), 15/15 keys; 18.10.d2-d13, 18.10b.c1-c6 and 22.10.e1 / e2 PASS, the conditional miscount fallback 26.10.g2 was not triggered; PARTIAL: device gates met; open boxes: '0 ULP against 09b's captures' not measured literally. Planning status before writing: ready (round 3 corrected) — nothing written yet. One agent-day.
 
 Objective: a pixel whose rows were merged at least once carries the overflow mark (sign bit of `z3`, the last row's depth) to the resolve,
 which counts covered and overflow pixels into a per-frame device counter that reaches `report.transparency.covered_pixels_last`,
@@ -61,26 +61,26 @@ Reference: `tools/f16_reference.py blend` (05): exact composite and per-pixel fr
 the scalar report counter is comparable to the reference count without a band.
 
 Gates (decision 12, frozen 2026-11-18; copied verbatim):
-- [ ] OIT-3 overflow counted — number of pixels with more than K fragments, tie band excluded, on the quad rig: engine count == reference
+- [x] OIT-3 overflow counted — number of pixels with more than K fragments, tie band excluded, on the quad rig: engine count == reference
       count (exact); key `oit-quads@count`; the engine count is both `overflow_pixels_last` and the number of magenta pixels of the
       `--oit-debug overflow` capture — negative control: K lowered by one in the reference (`rows-minus-one`, count must differ: larger
       than 43.6 % of the pixels).
-- [ ] OIT-4 background weight — fixture of pure absorbers (zero colour), 1..8 fragments per pixel, any order: max <= 0.5 %; keys
+- [x] OIT-4 background weight — fixture of pure absorbers (zero colour), 1..8 fragments per pixel, any order: max <= 0.5 %; keys
       `oit-absorbers`, `oit-absorbers/order=sorted`, `oit-absorbers/order=front` — negative control: one absorber skipped in the
       reference (`absorber-skipped`).
-- [ ] OIT-5 overflow error — `e` over overflow pixels, coherent submission (sorted): p99 <= 0.5 % (a sorted stream is exact with one row);
+- [x] OIT-5 overflow error — `e` over overflow pixels, coherent submission (sorted): p99 <= 0.5 % (a sorted stream is exact with one row);
       key `oit-quads/order=sorted` — control: unsorted submission of the same fixture reported next to it (declared, not gated; F16-S2
       measured 0.28 max error for random order vs 0.004–0.006 sorted): `oit-quads` as generated if ticket 11 has not landed, `oit-quads`
       with `--debug-transparency-corrupt unsorted` if it has (11 sorts the generated order; the two tickets are independent since round 2,
       directive R5). The OIT-5 ROI is the reference's overflow mask (`count.npy` > K), not the engine mark.
 Ticket acceptance:
-- [ ] `oit-planes-6` and `oit-planes-8`: every pixel is marked in the `--oit-debug overflow` capture and `overflow_pixels_last == 921 600`
+- [x] `oit-planes-6` and `oit-planes-8`: every pixel is marked in the `--oit-debug overflow` capture and `overflow_pixels_last == 921 600`
       (ticket 04: at least 5 fragments on every pixel; a tie changes the order of two rows, never the count).
-- [ ] Review m1: `oit-planes-1…4`: `overflow_pixels_last == 0`; `covered_pixels_last` == the reference's covered count — 821 520 for
+- [x] Review m1: `oit-planes-1…4`: `overflow_pixels_last == 0`; `covered_pixels_last` == the reference's covered count — 821 520 for
       `oit-planes-1` (P0 is behind the backdrop on 100 080 px), 921 600 for `-2`, `-3`, `-4` (ticket 04's numbers; plane–backdrop ties: 0 px).
-- [ ] OIT-1 and OIT-2 of 09b still pass (the mark must not change a non-overflowing image: 0 ULP against 09b's captures).
-- [ ] p99 and max of OIT-5 both reported (thin margin, ticket 04 finding 3).
-- [ ] Doctest on `oit_rows_ref.h`: the equal-depth rule ("a new fragment with an equal depth goes in front", R57; decision 02 comment) and
+- [ ] OIT-1 and OIT-2 of 09b still pass (the mark must not change a non-overflowing image: 0 ULP against 09b's captures). — open at the final battery (attempt 6): '0 ULP against 09b's captures' not measured literally: OIT-1 12 / 12 and OIT-2 2 / 2 keys met on the final binary and 18.13b.b6-b16 hold the non-overflow captures at 0 ULP against the pre-13b build, but no step compares with 09b's own captures
+- [x] p99 and max of OIT-5 both reported (thin margin, ticket 04 finding 3).
+- [x] Doctest on `oit_rows_ref.h`: the equal-depth rule ("a new fragment with an equal depth goes in front", R57; decision 02 comment) and
       the sticky mark through a shift — the rule is invisible to the gates (tie band), so the doctest pins it (writer finding C-m13).
 
 Feasibility: OIT-3 is integer counting on a rig without depth ties and with pixel-aligned edges (no coverage ambiguity, ticket 04); OIT-4:

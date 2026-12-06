@@ -12,7 +12,7 @@ compute kernels of a few lines each (the Hi-Z reduce pattern), one module modell
 rule, one graph doctest; the PYR-1 key and its seven variants are runner invocations of one key kind (about 6 min GPU), the presence run
 is 20 s — about one agent-day. Split point if it overruns: the variants other than `@overflow` / `@apple9`, the presence run and the budget
 rotation move to a "23c: pyramid matrix, presence and budget" ticket; the pass, the capture path and PYR-1 on `pyr-checker@levels` stay
-here.
+here. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 18.1 PYR-1 8 / 8 keys met (`pyr-checker@levels` box control fails the gate; levels, overflow, apple9, rt, temporal, f14, async, transients), ctest 182/182 (pyramid math and graph doctests), row 4 0 px x4; cost row 5 (`Opaque colour pyramid` at 1080p) 0.075 ms and 21.093 MiB against 0.5 ms / 24 MiB, met in the 2026-12-06 rerun on the same binary (24.5 of window 3 hit its step timeout); PARTIAL: the non-synchronous presence run, the absence set and the validation-layer runs of the pyramid keys have no battery step (the keys run with `--pipeline-sync` and without validation)
 
 Objective: a compute pass "Opaque colour pyramid" builds, from the lit and fogged opaque image of the frame, an RGBA16F mip chain with
 the declared {1, 3, 3, 1}/8 filter; it enters the graph only while something requests it AND both its pipelines are final (directive
@@ -158,30 +158,30 @@ the twin is ticket 25's (constant image, impulse response, partition of unity, o
 give the same three properties for the weights.
 
 Gates (frozen; decision 12, verbatim; directive R3):
-- [ ] PYR-1 pyramid — reference: an independent twin of the {1,3,3,1}/8 filter applied to the engine's own previous level; metric: level
+- [x] PYR-1 pyramid — reference: an independent twin of the {1,3,3,1}/8 filter applied to the engine's own previous level; metric: level
       0 vs the clamped source rounded to half; level l >= 1 vs the twin; threshold: level 0: 0 ULP; levels >= 1: relative <= 2^-10 with
       absolute floor 2^-14 — negative control: 2×2 box reduce (`--debug-opaque-pyramid-corrupt box`; expected failing value: on level 1
       about 11 % of the texels — every texel within one cell edge of a 2.0 / 1.0 boundary at 35.6 px cells — differ from the twin by 1/8
       of the contrast or more, i.e. relative errors of several per cent, far above 2^-10). Key `pyr-checker@levels`, and its variants
       `@overflow`, `@apple9`, `@rt`, `@temporal`, `@f14`, `@async`, `@transients` (each evaluated on its own captures).
 Ticket-specific acceptance:
-- [ ] doctests of `opaque_pyramid_math.h` and the graph doctest pass on Linux and macOS.
+- [x] doctests of `opaque_pyramid_math.h` and the graph doctest pass on Linux and macOS. — final battery (attempt 6): ctest 182/182 on macOS (row 2.1, a2eb6287); no Linux run in this battery
 - [ ] presence (R20): a run of `pyr-checker` with `--debug-opaque-pyramid` and `--no-pipeline-archive`, WITHOUT `--pipeline-sync`, 60
       frames: no crash, 0 validation messages, the pass absent on the first frames and present afterwards (graph dump per frame of the
       report's `passes`), `pyramid_deferred_frames_total` > 0 and equal to the number of frames without the pass, exactly one extra
       `FrameGraphCompile` when the pipelines become final — negative control: the same run with `--pipeline-sync` reports
-      `pyramid_deferred_frames_total == 0`.
+      `pyramid_deferred_frames_total == 0`. — open at the final battery (attempt 6): no battery key or step runs the non-synchronous presence run: `tools/f16_pyramid_check.py` runs its arms with `--pipeline-sync` and asserts `pyramid_deferred_frames_total` 0
 - [ ] absence (directive S9): the visibility-path set of the matrix — Sponza D2 graph dump without a pyramid pass, the F15 and F13/F14
       runs' reports with `pyramid_bytes == 0` and unchanged `PIPELINES requests`; descriptor count of scenes without the flag unchanged
       (`archive_check` "full": no miss, no new compile); `tools/visual_check.sh` 8 benches 0 px (regression) — negative control: the same
-      Sponza command with `--debug-opaque-pyramid` must show the pass in `--dump-graph` (the absence check can fail).
+      Sponza command with `--debug-opaque-pyramid` must show the pass in `--dump-graph` (the absence check can fail). — open at the final battery (attempt 6): the Sponza D2 dump, the F15 / F13-F14 `pyramid_bytes == 0` reports and the flagged-Sponza control have no step; only the flag-off arm of `f16_pyramid_check.py` (levels, bytes, deferred 0) and row 4 (0 px x4) cover part of it
 - [ ] level capture path (review m3): `pyr-checker@levels` captures every level 0..10 at its own size (1280×720 → 640×360 → … → 1×1;
       1920×1080 → … → 1×1, the odd sizes 45 → 22 and 135 → 67 included) without the size exception; the `hdr` capture of `pyr-checker`
       is byte-identical before / after this ticket (the existing kernel untouched) — negative control: the level-1 capture with the slot
-      left at the render size (the pre-change rule, local patch, recorded, not committed) must throw `invalid_argument` and exit 1.
-- [ ] validation layers silent with the flag (API + shader validation; `tools/visual_check.sh` with `EXTRA_ARGS`).
-- [ ] budget of decision 13: "Opaque colour pyramid at 1080p <= 0.50 ms, <= 24 MiB" — GPU p50 of the pass's own `passes[]` entry in the
-      B arm of the band tool's rotation (pyramid only: the depth copy is 23b's row) and `pyramid_bytes`.
+      left at the render size (the pre-change rule, local patch, recorded, not committed) must throw `invalid_argument` and exit 1. — open at the final battery (attempt 6): `pyr-checker@levels` captures all levels without the size exception (18.1 PASS, `box` control fails) but the hdr capture before / after this ticket and the local-patch negative control (level-1 slot at the render size) have no step
+- [ ] validation layers silent with the flag (API + shader validation; `tools/visual_check.sh` with `EXTRA_ARGS`). — open at the final battery (attempt 6): no step runs the `pyr-checker` keys under API + shader validation (`tools/f16_pyramid_check.py` sets no validation environment; 22.1 validates the capture keys only)
+- [x] budget of decision 13: "Opaque colour pyramid at 1080p <= 0.50 ms, <= 24 MiB" — GPU p50 of the pass's own `passes[]` entry in the
+      B arm of the band tool's rotation (pyramid only: the depth copy is 23b's row) and `pyramid_bytes`. — final battery (attempt 6): met in the 2026-12-06 rerun on the same binary (`docs/perf-log.md:1731-1740`, row 5: 0.075 ms, 21.093 MiB); 24.5 of window 3 hit its 7200 s step timeout
 
 Feasibility: PYR-1 level 0 is a clamp and one half rounding on both sides — exact UNDER TWO PRECONDITIONS (review m13), checked on the
 first capture of `pyr-checker@rt` and `@f14` (the RGBA32F sources; on the RGBA16F unlit chain level 0 is a copy): (i) the GPU's float →

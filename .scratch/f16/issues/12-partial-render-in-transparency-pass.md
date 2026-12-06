@@ -1,6 +1,6 @@
 # 12: Partial render in the Transparency pass: the counted 4 M triangle cap and the fixture at the cap
 Roadmap: F16.1   Blocked by: 11 — the cap is applied in `transparent_order_prefix`, the one-threadgroup prefix over the transparent list in submission order (a contiguous admitted tail needs a global prefix; see Timebox for 11's fallback); 13b — this ticket binds `TF_INDEXED_ADMITTED` in 13b's indexed table, makes `transparency_vs` read it and gates the at-cap fixture on the indexed path; 09b — the pass with real transparent draws, `transparency_vs` and the explicit imageblock; 09a — the burst pipeline replaces the unlit one in 09a's request list (`requestAll`, `passReady()`); 08 — `MeshRenderer::transparentCounters`, the `FrameSet` buffers `tAdmitted` is allocated with and the transparent-list enable condition; 07 — the sample-length declaration; 02 — `TRANSPARENT_TRIANGLE_CAP`, `PARTICLE_TRIANGLES_PER_PARTICLE`, `GPUMeshletCullParams::transparentTriangleBudget`, `GPUTransparentCounters`, `MB_T_ADMITTED`; 03 — `transparency.capped_triangles` and companions, `--debug-oit-burst`; 04 — rigs and runner; 05 — the N = 0 reference; 01a — lock; 01b — base references   Blocks: 33b, 45, 46 (the reverse of the Blocked-by lines in 00-index.md, round 4)
-Status: written and merged, NOT verified on the device before the final battery (merges: 0f90b095, 12b 2d0e648d; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): PR-1 1/1 (control no-far fails), `@n0` (no-far fails), `/over=1@capped` (at-cap fails), `/over=1@meshlets` (id fails), `@ovf` pair and `@counts-apple9` met, 14/14 keys; 18.12.b2-e8, 18.12b.d1-d4 and the at-cap timing run 24.12.d PASS; manual local-patch controls 26.12.c2 / 26.12b.c covered by device key `oit-partial-render/over=1@ovf` (manual-26-audit.md); verified on M5 for its gates. Planning status before writing: ready (round 3 corrected) — rewritten to decision 03 and owner K3 (directive A3) in round 1, cap contract unified in round 2
+Status: written and merged, NOT verified on the device before the final battery (merges: 0f90b095, 12b 2d0e648d; status corrected by 46b, 2026-12-03, from the git log). Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): PR-1 1/1 (control no-far fails), `@n0` (no-far fails), `/over=1@capped` (at-cap fails), `/over=1@meshlets` (id fails), `@ovf` pair and `@counts-apple9` met, 14/14 keys; 18.12.b2-e8, 18.12b.d1-d4 and the at-cap timing run 24.12.d PASS; manual local-patch controls 26.12.c2 / 26.12b.c covered by device key `oit-partial-render/over=1@ovf` (manual-26-audit.md); PARTIAL: device gates met; open boxes: one reporting box of the at-cap timing run open. Planning status before writing: ready (round 3 corrected) — rewritten to decision 03 and owner K3 (directive A3) in round 1, cap contract unified in round 2
 (directive R12), owner of the frozen gate PR-1 since round 3 (directive S2); nothing written yet. One agent-day.
 
 Decision 03 (verbatim in substance, `decisions/03-partial-render.md`): no loss of imageblock contents was observed in any executed case of
@@ -101,28 +101,28 @@ F16 path matrix:
   on a 3-instance list as well).
 
 Gates (decision 12, frozen; copied verbatim; directive S2: this ticket owns PR-1):
-- [ ] PR-1 at the cap — the Transparency pass at the 4 M-triangle cap (16-varying burst between two planes) vs the CPU result of the two
+- [x] PR-1 at the cap — the Transparency pass at the 4 M-triangle cap (16-varying burst between two planes) vs the CPU result of the two
       planes: 0 ULP — key `oit-partial-render` (ticket 04's row, evaluation kind `pr-exact` added here: the float32 pixel words of the
       engine PFM and of the reference PFM above compared bit for bit after parsing both headers — 0 ULP; the tool writes the engine's PFM
       header, `src/renderer/offline_reference.h:76-78`, so `cmp` of the two files holds too — plus `triangles_last == 4 194 304` and `capped_triangles == 0` in the key's report) — negative control:
       the store draw skipped (`oit-partial-render/no-far`, P_far omitted): every pixel must differ from the reference (P_far's colour
       (2, 0.5, 0.25) at alpha 0.5 changes every channel of both checker colours).
 Ticket acceptance:
-- [ ] At the cap, the capture == the `/bursts=0` capture, 0 ULP (`cmp`; the N = 0 engine equality of decision 03), and `/bursts=0` == the
+- [x] At the cap, the capture == the `/bursts=0` capture, 0 ULP (`cmp`; the N = 0 engine equality of decision 03), and `/bursts=0` == the
       reference, 0 ULP.
-- [ ] Over the cap (`/over=1`): `capped_triangles == 1 048 577`, `capped_instances == 2`, `capped_frames_total` == frames, and the capture
+- [x] Over the cap (`/over=1`): `capped_triangles == 1 048 577`, `capped_instances == 2`, `capped_frames_total` == frames, and the capture
       == the `/no-far` capture, 0 ULP — negative control: a doctest of the admission rule with the prefix taken from the front (keeping
       the farthest) must give a different admitted set on the same list.
-- [ ] Doctest (portable twin of the suffix rule): lists of 0, 1, 3 and 2049 entries, budgets 0, exact, exact − 1; with a particle capacity
+- [x] Doctest (portable twin of the suffix rule): lists of 0, 1, 3 and 2049 entries, budgets 0, exact, exact − 1; with a particle capacity
       of 1 048 576 the budget is 2 097 152; the at-cap list with C = 65 536 skips exactly burst 0 and P_far (1 048 577 triangles, 2
       instances: the `particles-cap` numbers above); an empty list (emitter-only scene) gives 0 / 0.
-- [ ] Indexed path (R5): `oit-partial-render --variant overflow` == `oit-partial-render` (meshlet), 0 ULP, `triangles_last == 4 194 304`;
+- [x] Indexed path (R5): `oit-partial-render --variant overflow` == `oit-partial-render` (meshlet), 0 ULP, `triangles_last == 4 194 304`;
       `/over=1 --variant overflow` == `/over=1`, 0 ULP, `capped_triangles == 1 048 577` — negative control: the same `/over=1` overflow run
       with slot 8 left unbound (local patch, recorded: `transparency_vs` treats every slot as admitted) must differ (P_far and burst 0
       drawn).
 - [ ] Cost: the Transparency unit's GPU time at the cap (`--gpu-timing-serial --no-vsync`, median of 15 measured frames) reported in
       `docs/perf-log.md` (S4: ≈ 5.3 ns per triangle at 16 varyings, ≈ 22 ms; a measurement, not a budget); every command buffer stays far
-      below 1 s (GPU safety).
+      below 1 s (GPU safety). — open at the final battery (attempt 6): the at-cap timing run 24.12.d ran (exit 0 on both attempts, frame GPU 4.236 / 4.277 ms, 40 frames) but its Transparency-unit time is not recorded in `docs/perf-log.md`
 
 Feasibility: S4 kept the explicit contents intact up to 40 M triangles at 16 varyings in every variant, 10× the cap; the count is integer
 arithmetic on one threadgroup; the fixture's triangle numbers are exact by construction.

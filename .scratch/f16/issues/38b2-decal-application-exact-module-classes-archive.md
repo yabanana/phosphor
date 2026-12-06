@@ -8,7 +8,7 @@ ticket first verifies (`class_pipelines_compile_on_demand_with_material_binning`
 which 03 lists under 38b1, is verified on this ticket's feature rig); 04 — the runner
 and bench class in which the `decal-features-restir` rig and its keys are registered.
 Blocks: 38c, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 9, 2026-11-25: engine side a76e21de, runner side brief 38b4 merged later, 8d78fdfb; residues W5-R2, W9-R1): doctests, MSL syntax, the base-AIR gate, the CPU archive build with four material modules and the metal-tt single-entry probe green; review running; no box is ticked — DEC-1 in the exact module and with binning, the controls, the harvest and the archive update wait for the final battery. Planning status before writing: ready (round 3 corrected) — one agent-day, one result (every resolve site that a product run with decals can be served by
+Status: written and merged, NOT verified on the device (wave 9, 2026-11-25: engine side a76e21de, runner side brief 38b4 merged later, 8d78fdfb; residues W5-R2, W9-R1): doctests, MSL syntax, the base-AIR gate, the CPU archive build with four material modules and the metal-tt single-entry probe green; review running; no box is ticked — DEC-1 in the exact module and with binning, the controls, the harvest and the archive update wait for the final battery. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-1 3/3 (3 controls, all fail), 14/14 keys (`decal-binning-unlit` / `-restir` with the `binning-no-marker` control failing, `decal-features-lobe-guide`); 22.38b2.e (API layer only: mode R runs `--rt on`), 6.1 archive_check and row 25 (2830 descriptors against 2876) PASS; the harvest-diff checks and the archive-miss counts of the six no-sync product runs have no battery step, and the validation / GPU-allocation clause of `decal-features-restir` stays open; PARTIAL: device gates met; open boxes: archive harvest-diff / miss-count checks without step; shader validation not run on its RT rig (battery rule); GPU allocations 0 not evidenced on the capture rig. Planning status before writing: ready (round 3 corrected) — one agent-day, one result (every resolve site that a product run with decals can be served by
 carries `DECALS`, and the archive holds the harvested set), one owner. Nothing built yet.
 
 Orchestrator note (2026-11-25, brief 38b1, reviewed; binding for this ticket's brief): 38b1 applies decals through `#ifdef PHOSPHOR_DECAL_MODULE` blocks compiled only in a NEW shader module (`shaders/material_passes_decals.metal`, functions `phx_decal::…`, plus function constant 29), not through `if (kDecals)` branches in existing functions, so the existing modules' AIR stays byte-identical (gate 38B1-BASE-AIR). The decal arithmetic lives in `src/renderer/decal_apply.h` (C++ / MSL, `PHOSPHOR_FP_STRICT`); `shaders/decal_hook.h` only copies values (a doctest forbids arithmetic there). Where this ticket's text below says otherwise, this note wins: the "exact module: no source edit" and "no shader change; D2 band N/A" lines no longer hold — this ticket adds a module `material_passes_exact_decals.metal` built with `-fmetal-math-mode=safe` (a FLAG: also the per-file flag tables of `tools/archive_check.sh` and `src/platform/metal/shader_reloader.cpp`), its descriptor families are `phx_decal::…` and an exact-decal prefix (the guides kernel with constant 22 is `phx_decal::material_lighting_guides`), and in `binPipeline` → `describe` (`visibility_renderer.cpp`) `inExactModule` runs LAST, so the decal mapping must also map `phx_exact::X` (else an exact bin gets a fast kernel; `tools/exact_module_archive.py` keys on `phx_exact::`). Until this ticket lifts 38b1's rule, scenes with material features, `--material-binning on` and `--debug-material-module exact-all` are counted and warned, never decorated — the Reference and the "Timebox and fallback" DEC-1 diagnosis below cannot rely on `exact-all` decorating before then.
@@ -110,7 +110,7 @@ gated by DEC-1..3). No noise. Independent validation: `--debug-material-module e
 default run bit for bit (the guides kernel is fast in both) and DEC-2 of 38b1 holds on its exact-module HDR-independent guides.
 
 ## Gates (frozen before measurement; verbatim from decisions/12)
-- [ ] DEC-1 decal = material | the same object with the decal's parameters as its material; both sides carry a decal (the reference
+- [x] DEC-1 decal = material | the same object with the decal's parameters as its material; both sides carry a decal (the reference
       side's decal is parked out of view) so both run `DECALS` pipelines; occlusion 1 | HDR in unlit (no lighting module), clustered DI
       and ReSTIR DI modes (each with GI, reflections, AO and denoise off, no local lights); guides and the `direct` signal in DDGI and
       RT-reflection modes (secondary hits do not see decals: declared, the HDR difference is published) | 0 px — negative control:
@@ -120,8 +120,8 @@ default run bit for bit (the guides kernel is fast in both) and DEC-2 of 38b1 ho
       `dec-equal-features-after-guides`, must differ; the HDR of the R and U pairs — the `--decals off` arm (A with `--decals off`
       against B), key `dec-equal-features-decals-off`, must differ (> 0 px on the sphere: stage grey against (0.8, 0.2, 0.1)).
 Ticket acceptance:
-- [ ] `decal-features-restir`: `--debug-lobe-guide 1` PASS on both sides (the lobe guide is unchanged by decals).
-- [ ] Binning: `decal-footprint` with `--material-binning on` (U: HDR; R: HDR and `guide-*`) 0 px against the same rig without it;
+- [x] `decal-features-restir`: `--debug-lobe-guide 1` PASS on both sides (the lobe guide is unchanged by decals).
+- [x] Binning: `decal-footprint` with `--material-binning on` (U: HDR; R: HDR and `guide-*`) 0 px against the same rig without it;
       `decal-features-binned-restir` 0 px against `decal-features-restir` A; `decals.deferred_frames_total == 0` under
       `--pipeline-sync` in every run. Negative control `binning-no-marker` (the class handles served without the marker, a test-only
       environment switch `PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER=1`): the binned run must count deferred frames and differ.
@@ -130,8 +130,8 @@ Ticket acceptance:
       `visibility_tile` or a feature class bin (checked by `jq` on the diff); the count is reported and `tools/f16_archive_metrics.py
       --script` stays <= 2876 (45 row 10 is the record); `tools/material_class_archive.py check` passes, `tools/archive_check.sh`
       passes, `tests/test_pipeline_script` green; each of the six product runs without `--pipeline-sync` reports `archiveMisses == 0`
-      after warm-up — negative control: the same runs with `--no-pipeline-archive` report the misses as compiles.
-- [ ] API + shader validation clean on `decal-features-restir`; `GPU allocations` 0 in measured frames.
+      after warm-up — negative control: the same runs with `--no-pipeline-archive` report the misses as compiles. — open at the final battery (attempt 6): harvest-diff `jq` checks and the archive-miss counts of the six no-sync product runs (with the `--no-pipeline-archive` control) have no battery step; row 25 (2830 descriptors <= 2876), 6.1 archive_check and ctest PASS
+- [ ] API + shader validation clean on `decal-features-restir`; `GPU allocations` 0 in measured frames. — open at the final battery (attempt 6): shader validation not run (RT rig, 22.38b2.e API layer only) and GPU allocations 0 not evidenced (capture runs report 90-91 one-shot readback allocations, no warmed twin)
 
 ## Feasibility
 The exact module is the same source compiled with safe maths, contraction off and precise builtins: the argument of 38b1 (both sides

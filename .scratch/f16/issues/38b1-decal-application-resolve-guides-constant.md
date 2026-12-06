@@ -9,7 +9,7 @@ listed under 38b1 in 03's table; 04 — bench class `TransparencyValidation` (ri
 (keys `dec-equal-*`, `dec-footprint`, `dec-outside`); 37 — tile mask pass, `masksRef()`, the frame block written by
 `DecalPasses::prepareFrame`; 38a — the `guide-*` / `resolve-normal` captures that DEC-1..3 read.
 Blocks: 38b2, 38c, 39, 40, 41, 42, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: engine side 86d7abce, runner side brief 38b3 merged later, d42474c8 + 88e34cd8; residues W5-R2, W8-R5, W8-R8): doctests, MSL syntax, the base-AIR gate and the CPU archive build green on the merged tree; read-only review found no defect in the engine side; no box is ticked — DEC-1 / DEC-2 / DEC-3, the path matrix and the identity battery wait for the final battery. Planning status before writing: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the hook, the four
+Status: written and merged, NOT verified on the device (wave 8, 2026-11-25: engine side 86d7abce, runner side brief 38b3 merged later, d42474c8 + 88e34cd8; residues W5-R2, W8-R5, W8-R8): doctests, MSL syntax, the base-AIR gate and the CPU archive build green on the merged tree; read-only review found no defect in the engine side; no box is ticked — DEC-1 / DEC-2 / DEC-3, the path matrix and the identity battery wait for the final battery. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): DEC-1 11/11 (7/7 controls fail), DEC-2 4/4 (1/1), DEC-3 8/8, 31/31 keys; 6.38b1.d1 / d2 (readiness), 18.38b1.f, 22.38b1.e (API layer only: mode R runs `--rt on`) and 23.38b1.h6 (leaks 0) PASS; cost row 9 met (resolve 0.049 ms against 0.6 ms); the validation / GPU-allocation clause of `decal-footprint` stays open (shader validation not run on an RT rig; 84-85 one-shot capture allocations, no warmed twin); PARTIAL: device gates met; open boxes: shader validation not run on its RT rig (battery rule) and GPU allocations 0 not evidenced on the capture rig. Planning status before writing: ready (round 3 corrected) — about 1.5 agent-days, argued exception to the one-day rule (directive S14): the hook, the four
 site statements and the readiness rule are one contract that DEC-1 can only verify together (a site without the hook, or the hook
 without readiness, gives a wrong image). Named split point if the day is exceeded: 38b1a = hook, sites, readiness, rigs, DEC-1 in U /
 C / R, DEC-2, DEC-3 and the reference tool; 38b1b = the D / X guide pairs, forced Apple9, MetalFX temporal, tile / adaptive inactivity,
@@ -206,7 +206,7 @@ pixel count of each footprint must match the closed-form projected area of the f
 recomputes two footprint corners by hand (in the test file, not with the tool's code). DEC-3: rig `-away`.
 
 ## Gates (frozen before measurement; rows copied verbatim from decisions/12)
-- [ ] DEC-1 decal = material | the same object with the decal's parameters as its material; both sides carry a decal (the reference
+- [x] DEC-1 decal = material | the same object with the decal's parameters as its material; both sides carry a decal (the reference
       side's decal is parked out of view) so both run `DECALS` pipelines; occlusion 1 | HDR in unlit (no lighting module), clustered DI
       and ReSTIR DI modes (each with GI, reflections, AO and denoise off, no local lights); guides and the `direct` signal in DDGI and
       RT-reflection modes (secondary hits do not see decals: declared, the HDR difference is published) | 0 px — negative control:
@@ -223,30 +223,30 @@ recomputes two footprint corners by hand (in the test file, not with the tool's 
       (ii) guide captures of C, R, D, X and `direct` / HDR of D and X: decision 12's control "decal applied after the guides"
       (`--debug-decals-corrupt after-guides`: the guides kernel served without `DECALS`); expected `guide-albedo` of A = stage grey 0.5
       against B's (0.8, 0.2, 0.1) inside the sphere: > 0 px; key `dec-equal-after-guides`.
-- [ ] DEC-2 footprint | analytic projection of the box on planes, constant decal | albedo guide (`--capture-linear-signal
+- [x] DEC-2 footprint | analytic projection of the box on planes, constant decal | albedo guide (`--capture-linear-signal
       guide-albedo`) inside the footprint minus a 1-pixel band | max abs <= 2^-10 — negative control: box scaled by 1.05 in the
       reference; expected max abs >= 0.3 (decal colour against grey 0.5 in the 5 % rim). Rig `decal-footprint` (R).
-- [ ] DEC-3 outside | capture with the decal parked out of view | guides outside the footprint plus a 1-pixel band, every mode; HDR
+- [x] DEC-3 outside | capture with the decal parked out of view | guides outside the footprint plus a 1-pixel band, every mode; HDR
       only in legacy mode (spatial reuse, denoisers and SSR legitimately change it elsewhere) | 0 ULP — negative control: none
       (identity). Realised as: `guide-albedo`, `guide-normal`, `guide-material`, `guide-emission`, `resolve-normal` and `reactive` of
       `decal-footprint` vs `decal-footprint-away` in R, C, D and X; `hdr` and `reactive` of `decal-footprint-unlit` vs
       `decal-footprint-away-unlit` (decision 12's "legacy mode" is the configuration U, review B1).
 Ticket acceptance:
-- [ ] DEC-2's metric and threshold also on `guide-material` (roughness, metallic, occlusion) of `decal-footprint`, and on
+- [x] DEC-2's metric and threshold also on `guide-material` (roughness, metallic, occlusion) of `decal-footprint`, and on
       `decal-footprint-half` and `decal-footprint-mirrored`.
-- [ ] N3: `decal-footprint-unlit` with `--tile-resolve` and with `--adaptive-shading`: `decals.inactive_reason` = `"tile resolve"` /
+- [x] N3: `decal-footprint-unlit` with `--tile-resolve` and with `--adaptive-shading`: `decals.inactive_reason` = `"tile resolve"` /
       `"adaptive shading"` (03's strings, R27, review round 2 m2), "Decal tile mask" absent from `passes[]`, HDR 0 px against the same
       run with `--decals off`.
-- [ ] Readiness (R20): `decal-appear` without `--pipeline-sync` (above): all-or-nothing frames only, `deferred_frames_total >= 1`, no
+- [x] Readiness (R20): `decal-appear` without `--pipeline-sync` (above): all-or-nothing frames only, `deferred_frames_total >= 1`, no
       crash, `fallbackDraws == 0` (the marker never reaches `serve` before it is final).
-- [ ] Interim overflow (R28): `decal-footprint-overflow-undecorated` as stated in the path matrix.
+- [x] Interim overflow (R28): `decal-footprint-overflow-undecorated` as stated in the path matrix.
 - [ ] API + shader validation clean on `decal-footprint`; `GPU allocations` 0 in measured frames; report `decals.count_last == 3`,
-      `deferred_frames_total == 0` under `--pipeline-sync` on the meshlet path.
-- [ ] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` (rig and args file frozen by 37) at
+      `deferred_frames_total == 0` under `--pipeline-sync` on the meshlet path. — open at the final battery (attempt 6): shader validation not run (RT rig, 22.38b1.e API layer only) and GPU allocations 0 not evidenced (capture runs report 84-85 one-shot readback allocations, no warmed twin)
+- [x] Budget (decision 13, verbatim): "resolve + guides delta <= 0.6 ms" on `cost-decals` (rig and args file frozen by 37) at
       1920x1080 with the band tool's rotation (directive R24: 5 replicas, order reversed every replica, one quiet-gate window, A
       `cost-decals/bg=1`, B `cost-decals`): median over the replicas of the per-replica delta of the p50 of "Material resolve" +
       "Pre-resolve material lighting guides". Constant decals only here (textures: 39, 40 re-measure); 45 measures the row of record.
-- [ ] `tools/test_f16_reference_decal.py` green inside `ctest` (`f16_reference_decal_python`); its control (a reference with the box
+- [x] `tools/test_f16_reference_decal.py` green inside `ctest` (`f16_reference_decal_python`); its control (a reference with the box
       half extent 0.5 x 1.05) fails validation (b).
 
 ## Feasibility

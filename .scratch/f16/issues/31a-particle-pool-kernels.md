@@ -4,7 +4,7 @@ Roadmap: F16.3   Blocked by: 30 — step contract (rules 1–6, incl. the step c
 `particles` (incl. the round-2 fields `deferred_frames_total`, `steps_total`, `first_step_frame`); 04 — bench class and `tools/f16_check.py`
 (scenarios `particles-pool`, `particles-pool-late`, `particles-budget`; the `--variant overflow` switch, directive S5); 01a — GPU lock,
 band tool; 01b — baselines   Blocks: 31b, 32, 33a, 33b, 34, 35a, 35b, 45, 46 (reverse of the Blocked-by lines, regenerated in round 4; the reasons are in the blocked tickets' Blocked-by lines)
-Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 6fb47b0a; residues W5-R2, W6-R4, W6-R6; closes W4-R4 and W4-R10): the doctest, CLI and MSL-syntax gates are green on the merged tree; no box is ticked — the count keys against the CLI, held frames, absence, identity and the budget rig wait for the final battery. Planning status before writing: ready (round 3 corrected). Split of ticket 31 (directive N16): this part is the GPU module; the readback check and PAR-1 are 31b.
+Status: written and merged, NOT verified on the device (wave 6, 2026-11-25: 6fb47b0a; residues W5-R2, W6-R4, W6-R6; closes W4-R4 and W4-R10): the doctest, CLI and MSL-syntax gates are green on the merged tree; no box is ticked — the count keys against the CLI, held frames, absence, identity and the budget rig wait for the final battery. Final battery: attempt 6 (final binary a2eb6287 / sha256 6861463b, 2026-12-05): 9/9 entries met (the five particle-counts keys `particles-pool@counts` / `-rt` / `-async` / `-transients` and `particles-pool-late@counts`, each with its control failing, and the `particles-budget` support keys); 22.31c.d, 6.1 archive_check and 6.2 hitch_check PASS, `particles-pool-late` and 23.2 `particles-budget` 0 allocations; key `particles-pool-late@async-compile` excluded from row 18 (late / async-compile tool-rule defect, no verdict) and patched control `step-on-held` without a battery step; PARTIAL: `particles-pool-late@async-compile` has no verdict on the final binary. Planning status before writing: ready (round 3 corrected). Split of ticket 31 (directive N16): this part is the GPU module; the readback check and PAR-1 are 31b.
 Size (directive S14, review m12; exception argued, split point named): four kernels that transcribe the `scene_cull_flags` / scan / write
 pattern of `shaders/gpu_scene.metal:74-164` and one bounded binary search; a module modelled on `gi_passes`; the CLI target reuses ticket
 30's `ParticleResim` unchanged; the three rigs are table entries of 04's bench; the six keys are count comparisons of one runner kind — about
@@ -150,14 +150,14 @@ Ticket acceptance:
 - [ ] report `alive_last`, `spawned_total`, `dropped_total` at frame 599 equal the CLI's totals for the same script at the same step index
       (exact) on the meshlet, overflow, Apple9, `--rt on`, async, transients, late and late-async-compile runs — negative control: the CLI
       run with E0's seed + 1 must give a different `dropped_total` or `alive_last` (the comparison can fail: drops depend on lifetimes, which
-      depend on the seed).
+      depend on the seed). — open at the final battery (attempt 6): late-async-compile run excluded from row 18 without verdict (`particles-pool-late@async-compile`, late / async-compile tool-rule defect); the other runs met
 - [ ] held frames (R13, R20): on `particles-pool-late@async-compile` no frame encodes "Particle step" before `ready()` (graph dump of the
       first creation frame) and the counts equal the CLI at `steps_total` — negative control `step-on-held` (local patch, recorded, not
-      committed: the emit clocks advance during held frames): the counts differ from the CLI at the same step index.
-- [ ] two runs: report counters identical; 0 validation messages under `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1` on a 120-frame run;
+      committed: the emit clocks advance during held frames): the counts differ from the CLI at the same step index. — open at the final battery (attempt 6): `particles-pool-late@async-compile` excluded from row 18 without verdict (late / async-compile tool-rule defect); patched control `step-on-held` has no battery step
+- [x] two runs: report counters identical; 0 validation messages under `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1` on a 120-frame run;
       `fallbackDraws == 0`.
-- [ ] `tools/archive_check.sh`, `tools/hitch_check.sh`, the `pipelines script` unit test green.
-- [ ] O7: `gpu_allocations == 0` on `particles-pool-late` (warm-up past creation) and on the `particles-budget` timing arm (warm-up 128).
+- [x] `tools/archive_check.sh`, `tools/hitch_check.sh`, the `pipelines script` unit test green.
+- [x] O7: `gpu_allocations == 0` on `particles-pool-late` (warm-up past creation) and on the `particles-budget` timing arm (warm-up 128).
 
 Feasibility: every particle operation is `+ − ×` on values read from the pool or uploaded by the CPU, evaluated with contraction and
 reassociation off on both sides (the mechanism measured bit-exact for the world matrices, `src/renderer/transform_math.h:10-17`); counts

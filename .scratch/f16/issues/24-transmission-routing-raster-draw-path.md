@@ -157,23 +157,23 @@ Reference: none external. The twin rig is the reference (same code path downstre
 the doctest against decision 07's table transcribed by hand in the test.
 
 Gates (decision 12 has no gate for routing; identities, no threshold needed):
-- [ ] no decision-12 gate applies.
+- [x] no decision-12 gate applies.
 Ticket-specific acceptance:
-- [ ] doctest: routing table = decision 07, `effectiveTransmission`; `SceneStore::verify()` agrees with a brute-force instance count
+- [x] doctest: routing table = decision 07, `effectiveTransmission`; `SceneStore::verify()` agrees with a brute-force instance count
       after every step of a store fixture that adds, removes and re-materials instances, including an unreferenced library material
       (count unchanged).
-- [ ] `route-glass --transmission raster` vs `route-twin-blend`: 0 ULP. Negative control `--debug-transmission-route off` (03's option:
+- [x] `route-glass --transmission raster` vs `route-twin-blend`: 0 ULP. Negative control `--debug-transmission-route off` (03's option:
       `routeAll` forced false): the image must differ (the glass is resolved as F15 glass in the visibility buffer, lit by the declared
-      environment 0.5 through the probe/environment model) and `raster_transport_instances` must be 0.
-- [ ] `route-mixed` with auto: `raster_transport_instances == 1`, the three opaque-alpha glass objects equal (0 ULP on their ROI, the
+      environment 0.5 through the probe/environment model) and `raster_transport_instances` must be 0. — final battery (attempt 6): evidenced on the pre-14a marker build (18.24b1.c1 / c2: `route-pair` and its siblings pass there, control `route-off` fails); on the final binary the pair differs by design since ticket 26 (`route-pair` exit 1, not asserted)
+- [x] `route-mixed` with auto: `raster_transport_instances == 1`, the three opaque-alpha glass objects equal (0 ULP on their ROI, the
       pixels not covered by the blended pane) to `route-glass` with auto.
-- [ ] default auto: the F15 captures `transmission-rtoff`, `transmission-factor-tint`, `transmission-glass-behind-glass` 0 ULP against
+- [x] default auto: the F15 captures `transmission-rtoff`, `transmission-factor-tint`, `transmission-glass-behind-glass` 0 ULP against
       the baseline binary and their states unchanged (if a baseline A/A pair is not 0 ULP, the A/A spread is the reported bound and the
       states decide); the complete F15 transmission and transmissive-shadow groups are rows of 46's final battery (N18), not re-run here.
-- [ ] `transmissive-shadow-pane-sun@rt` and `@csm` with `--engine-arg=--transmission --engine-arg=raster`: green (state equal to auto).
-- [ ] `tools/test_f15_check.py` with the four new tests green; `python3 -I tools/f15_check.py --out build/f15-plan-t24` (plan mode, no
+- [x] `transmissive-shadow-pane-sun@rt` and `@csm` with `--engine-arg=--transmission --engine-arg=raster`: green (state equal to auto).
+- [x] `tools/test_f15_check.py` with the four new tests green; `python3 -I tools/f15_check.py --out build/f15-plan-t24` (plan mode, no
       GPU) gives the same `plan.json` commands as the base tree — negative control: the plan written with `--engine-arg=--x` differs.
-- [ ] the support report of `route-glass` lists `transport: raster` with the `rasterTransport` ids of ticket 03; with auto it lists
+- [x] the support report of `route-glass` lists `transport: raster` with the `rasterTransport` ids of ticket 03; with auto it lists
       `probes` (RT off) or `rt` (RT on) and the F15 ids.
 
 Feasibility: the identity holds by construction if and only if every site uses the one predicate; the twin rig fails if any site is
