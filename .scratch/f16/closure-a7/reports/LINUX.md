@@ -48,3 +48,31 @@ Boxes: 30:141, 36:100, 36:103. Linux half run in a colima container (ubuntu 24.0
 ## Outside my files
 tests/test_scene_extract.cpp (ticket 14a), tests/test_overflow_skip.cpp (13a), tests/test_decal_math.cpp (36), tools/test_f16_corpus.py (43).
 Remaining: nothing open for the three boxes (the control and the final macOS rerun above are green).
+
+## Follow-up: ticket 36 item 4, is the pinned draw hiding a bound? (answer: the owner tolerance is mis-specified, the maths is not)
+Measured with the opt-in sweep `PHOSPHOR_DECAL_SWEEP_SEEDS=512 build/release/tests/phosphor_tests -tc='36 item 4 sweep*' -ni` (macOS, 26 s; the same
+sweep on Linux aarch64 clang 18 + libstdc++, 64 seeds, gives identical numbers, with a 113-bit long double). Logs (local): `build/decal-sweep/sweep512.out`,
+`build/decal-sweep/linux-run.out`. Fixture = item 4 unchanged (10000 boxes x 16 points, 160000 samples per seed), seeds 1..512, both polar pair orders.
+- Max error / owner tolerance (2e-5 * max(1, 0.1 / s_min)), per seed. libc++ order: median 0.878, p90 1.026, p95 1.059, p99 1.140, max 1.295; 72 of 512 seeds
+  above 1; 81 of 81.92 M samples above 1 (0.99 per million). libstdc++ order: median 0.876, p90 1.029, p95 1.074, p99 1.164, max 1.339; 71 of 512 seeds above 1;
+  90 samples (1.10 per million). Seed 1 in libstdc++ order = 1.05597, 1 sample (the Linux failure, reproduced on macOS: the emulation is exact). The pinned draw
+  (seed 1, libc++) is one of the 86 % of seeds that pass (0.9925).
+- All 171 exceeding samples: thin and far boxes. s_min 0.0501-0.1074, |t| 9.6-16.9 m, |world| 9.6-17.6 m, the worst component is the thin axis (170 of 171; the
+  other box has two thin axes, 0.090 and 0.085), other scales up to 4.99 (anisotropy 7-95), 17 of 171 mirrored. Error / (u S_i) = 1.09-1.87, with
+  u = 2^-24 and S_i = sum of the absolute terms of the row (the offset |r_i3| is 35-50 % of it). In world units error * s_min = 2.0e-6 .. 2.7e-6 m, i.e. 1-3 ulp
+  of a float world coordinate of magnitude 8-32 m (ulp 0.95e-6 .. 1.9e-6 m): the owner tolerance is 2e-6 m flat for s_min < 0.1, below what float rows can give at 17 m.
+- References: glm double, long double (53 bit on macOS arm64, 113 bit on Linux aarch64) and a double-double (about 106 bit) reference agree to 1.0e-13 absolute
+  (errors under study >= 2e-5): the exceedances are real errors of the float evaluation, not of the reference. `|q| - 1` of the rotations <= 2.2e-16 (no
+  unnormalised quaternion; the box matrix is rounded to float before the reference, so its rounding is not in the error either).
+- Error budget (largest over the sweep, in units of u S_i): rows stored in float 0.97 (half an ulp per coefficient), float evaluation 3.08 (three products and three
+  sums of terms of size |t| / s_min that cancel to O(1): in 161 of 171 hits the evaluation error exceeds the storage error). Total <= 3.38 u S_i < 5 u S_i.
+- Cause (a), no defect (b): float evaluation of `dot(row, p) + offset` is bounded by 5 u S_i for ANY input (4 u from products and sums, u from rounding the rows;
+  derivation in the comment of `runItem4`) and S_i <= (|world| + |t|) / s_min by Cauchy-Schwarz. The owner formula keeps 1 / s_min but fixes |world| + |t|; it is
+  exactly met at k * (|world| + |t|) = 33.5 (k = 1.09-1.87 realised: 34-57 needed in the hits). No code path of decal_math.h loses precision beyond that bound; the
+  only way to do better is another formulation (centre-relative: R^T (p - t) / s, or rows in a camera-relative frame), which needs the frozen GPUDecal layout (02)
+  or the callers to change: not done, engine code untouched.
+- Corrected tolerance in the test (`geometricTolerance`): 5 u (|world| + |t|) / s_min. Sweep: max ratio 0.406 (libc++) / 0.392 (libstdc++), p99 0.375 / 0.376, 0 of
+  163.84 M samples above 1; per-term check `error_i <= 5 u S_i`: max 3.38. The owner tolerance CHECK stays for the pinned draw (deterministic), the new bound is
+  checked in the same test. Negative control (`36 item 4 (control)`): the same rows with their 4 low mantissa bits cleared exceed the geometric tolerance in 18844 of
+  160000 samples (ratio 3.63) and 5 u S_i. (Item 6's shrunk-rectangle control is a different function and is unchanged: 120618 tested, 4696 misses; item 5 0 misses,
+  272 FULL.) Default doctest set `36 *,*decal*,*Decal*`: 137 cases (136 + the control) pass, the sweep case is skipped.
