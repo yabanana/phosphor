@@ -50,6 +50,15 @@ def main():
         def run(name, flags, expected=0, required=(), validation=True):
             try:strict_run(name,flags,expected,required,validation)
             except RuntimeError:pass  # its result is already in results (passed false) and FAIL is printed
+    # F16 closure (F78): the bench-1 temporal cases whose scene has constant base-model materials must check at least one analytic
+    # guide sample, like history-1/2/3 (a case whose samples are all skipped would otherwise pass without comparing the guides).
+    # adaptive (the analytic comparison is off under adaptive shading) and alpha (every Sponza material is textured) have none by
+    # design.  Additive (gate 20B1-F7F8-ADDITIVE): a wrapper, the case lines stay as they are.
+    ANALYTIC_GUIDE_CASES=('apple9','tile-guides','exposure')
+    unchecked_run=run
+    def run(name, flags, expected=0, required=(), validation=True):
+        if name in ANALYTIC_GUIDE_CASES:required=(*required,'analytic guides [1-9]')
+        unchecked_run(name,flags,expected,required,validation)
     def compare(name,left,right,tolerance=0):
         result=subprocess.run([str(args.build/'image_diff'),str(left),str(right),'--tolerance',str(tolerance)],text=True,capture_output=True)
         (args.out/(name+'.txt')).write_text(result.stdout+result.stderr)
