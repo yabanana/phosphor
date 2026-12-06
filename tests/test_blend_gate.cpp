@@ -1419,11 +1419,14 @@ bool loadBaseHolds(const std::string& code) {
 }
 
 const char* const kUnacquiredBody22c = "if(transparency_)f16Gate_.sync(f16GateOpen_,f16HeldBefore_,store_->heldBlendMaterialCount());";
+// F16 closure (OIT5, third review item 1): the unacquired iteration's particle step is undone after 22c's count.
+const char* const kUnacquiredParticles = "if(particles_)particles_->dropUnsubmittedSync();";
 
 bool unacquiredHolds(const std::string& engine, const std::string& lane, const std::string& header) {
-    return bodyAfter(engine, "if(!acquired){") == "noteF16UnacquiredSync();pool->release();returnfalse;" &&
+    // F16 closure (OIT5, third review item 1): the block first requests the next sync's whole scene upload.
+    return bodyAfter(engine, "if(!acquired){") == "store_->requestFullUpload();noteF16UnacquiredSync();pool->release();returnfalse;" &&
            countOf(engine, "noteF16UnacquiredSync();") == 1 && countOf(header, "voidnoteF16UnacquiredSync();") == 1 &&
-           bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == kUnacquiredBody22c;
+           bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == std::string(kUnacquiredBody22c) + kUnacquiredParticles;
 }
 
 } // namespace
@@ -1561,6 +1564,9 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     std::string heldToo = "transparency_->noteHeldFrame(true);";
     heldToo += kUnacquiredBody22c;
     CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredBody22c, heldToo), header));
+    // F16 closure (OIT5, third review item 1) canaries: no whole upload requested; the particle step not undone.
+    CHECK_FALSE(unacquiredHolds(damage(engine, "store_->requestFullUpload();noteF16UnacquiredSync();", "noteF16UnacquiredSync();"), lane, header));
+    CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredParticles, ""), header));
 
     // Documentation of the counting rule (not a control): the real store and BlendGateCounters over frame A (held), frame B (not
     // acquired, its sync applies), frame C.
