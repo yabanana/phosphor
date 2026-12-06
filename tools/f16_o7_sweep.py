@@ -18,7 +18,7 @@ the lighting stack: engine-wide, not decal or capture specific), and the allocat
 rejected under shader validation) through tools/run_checked.py --record, then tools/f16_collect.py --only metal, and records the message counts.
 The sha256 of every capture file is recorded, so two sweeps (the phase binary and the closure binary) are compared with --compare.
 
-  f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed|twin] [--validate] [--ticket T ...] [--only SUBSTRING|@NAME ...] [--all-runs] [--warmup W] [--list]
+  f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed|twin] [--validate] [--ticket T ...] [--only SUBSTRING|@NAME ...] [--exclude SUBSTRING ...] [--all-runs] [--warmup W] [--list]
   f16_o7_sweep.sh --compare A/results.json B/results.json
 
 Tickets: 38b1 and 38b2 (tools/f16_decal_check.py rigs), 38c (overflow), 39 (texture), 40 (shade), 41 (attach), 42 (the clips).
@@ -328,6 +328,7 @@ def main(argv=None):
     parser.add_argument("--validate", action="store_true")
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--replay", type=pathlib.Path, help="add a sample of non-decal runs from this attempt-6 records.jsonl (select with --only replay.)")
+    parser.add_argument("--exclude", action="append", default=[], help="drop the configurations whose name contains SUBSTRING (after --only / --ticket)")
     parser.add_argument("--all-runs", action="store_true", help="every distinct run of a rig, not only its first (one run per runner key)")
     parser.add_argument("--ticket", choices=sorted(TICKETS), action="append", default=[], help="the rigs of these tickets' runner keys (42: the clips)")
     parser.add_argument("--list", action="store_true")
@@ -355,6 +356,8 @@ def main(argv=None):
             names = ticket_rigs(ticket)
             keep |= {c["name"] for c in configs if c["family"] == TICKETS[ticket] and (names is None or c["rig"] in names)}
         configs = [c for c in configs if c["name"] in keep]
+    if args.exclude:
+        configs = [c for c in configs if not any(token in c["name"] for token in args.exclude)]
     if args.list:
         for config in configs:
             print(config["name"])
