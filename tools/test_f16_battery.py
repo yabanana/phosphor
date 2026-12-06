@@ -24,6 +24,7 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 import f16_battery as fb  # noqa: E402
 import f16_check  # noqa: E402
+import f16_o7_shim  # noqa: E402
 import f16_user_presets  # noqa: E402
 import gpu_process_watch  # noqa: E402
 
@@ -430,14 +431,21 @@ class HashesResumeCodePaths(TmpCase):
     def test_code_path_rule(self):
         self.out.mkdir()
         (self.out / "head.txt").write_text(SHA + "\n")
-        code, _, err = run_main(self.plan_args(), query=FakeQuery(diff=".scratch/f16/x.md\n"))
+        head = "b" * 40   # HEAD moved past head.txt
+        code, _, err = run_main(self.plan_args(), query=FakeQuery(head=head, diff=".scratch/f16/x.md\n"))
         self.assertEqual(code, 0, err)
-        code, _, err = run_main(self.plan_args(), query=FakeQuery(diff="docs/x.md\ntools/f16_battery/a.json\n"))
+        code, _, err = run_main(self.plan_args(), query=FakeQuery(head=head, diff="docs/x.md\ntools/f16_battery/a.json\n"))
         self.assertEqual(code, 0, err)
-        code, _, err = run_main(self.plan_args(), query=FakeQuery(diff=".scratch/f16/x.md\nsrc/app/engine.cpp\n"))
-        self.assertEqual(code, 2)
-        self.assertIn("src/app/engine.cpp", err)
-        self.assertNotIn(".scratch/f16/x.md", err)
+        # closure round (binary identity): a Python / shell tool change is binary-neutral, the plan logs it as step 0.8
+        code, out, err = run_main(self.plan_args(), query=FakeQuery(head=head, diff="tools/f16_battery.py\ntools/f16_check.py\n"))
+        self.assertEqual(code, 0, err)
+        self.assertTrue(any(line.startswith("0.8 ") and "tree-delta" in line for line in out.splitlines()), out)
+        for relevant in ("src/app/engine.cpp", "tools/variant_gen/main.cpp", "tests/test_procedural.cpp", "tools/soc_model/CMakeLists.txt",
+                         "CMakeLists.txt", "shaders/forward.metal"):
+            code, _, err = run_main(self.plan_args(), query=FakeQuery(head=head, diff=f".scratch/f16/x.md\n{relevant}\n"))
+            self.assertEqual(code, 2, relevant)
+            self.assertIn(relevant, err)
+            self.assertNotIn(".scratch/f16/x.md", err)
 
 
 # --- T6 -----------------------------------------------------------------------------------------------------------------------------
@@ -881,7 +889,7 @@ IDS = """0.1 0.2 0.4 0.6 0.7
 19.1 19.pause
 20.1 20.2 20.3 20.pause
 21.1 21.2 21.3 21.4
-22.1 22.2
+22.1 22.2 22.3
 23.2 23.1 23.3
 25.pre1 25.1 25.2 25.3
 26.1 26.2""".split()
@@ -1003,6 +1011,8 @@ class SelectorsTests(TmpCase):
         self.assertEqual((row19[0].step_id, row19[0].family, row19[0].only), ("19.1", "apple9", ["x@rt", "capon", "plain", "sup"]))
         self.assertEqual((row22[0].step_id, row22[0].validate, row22[0].only), ("22.1", True, ["plain", "sup"]))
         self.assertEqual((row22[1].step_id, row22[1].api_only, row22[1].only), ("22.2", True, ["x@rt", "capon"]))
+        # decision D1 (closure round 2026-12-06): the RT capture keys again under API + shader validation
+        self.assertEqual((row22[2].step_id, row22[2].shader_rt, row22[2].validate, row22[2].only), ("22.3", True, True, ["x@rt", "capon"]))
 
     def test_same_suffix_invocations_must_be_disjoint(self):
         reg = selector_registry()
@@ -1261,6 +1271,83 @@ class Rows6And23(TmpCase):
         for option in fb.O7_OUTPUT_OPTIONS:
             self.assertNotIn(option, commands["plain"])
 
+    def o7_fixture(self):
+        """Attempt 6's 23.1 shapes: a script key with a control, a ras1-variant @overflow key under --variant overflow, an @apple9-named
+        capture key (every one O7-MISSING in attempt 6), and a capture_rest key of zero allocations."""
+        reg = synth_registry({"plain": spec(None, kind="oit-blend", scene="s1"),
+                              "scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r", controls=["c1"]),
+                              "ras@apple9": spec(None, kind="ras1-variant", scene="s2", extra=["--force-family", "apple9"]),
+                              "ras@overflow": spec(None, kind="ras1-variant", scene="s2")})
+        check = self.dir / "check"
+        for rel, alloc in (("plain/report.json", 0), ("scr/report.json", 20), ("scr/control-c1/report.json", 23),
+                           ("scr/sub/A-hdr-apple9.json", 19), ("ras@apple9/report.json", 19), ("ras@overflow@overflow/report.json", 5)):
+            (check / rel).parent.mkdir(parents=True, exist_ok=True)
+            (check / rel).write_text(json.dumps({"gpu_allocations": alloc}))
+        keys18 = [("plain", None), ("scr", None), ("ras@apple9", None), ("ras@overflow", "overflow")]
+        return reg, check, keys18
+
+    def test_row_23_2_covers_script_and_ras1_variant_keys(self):
+        # closure round (attempt 7): attempt 6's 23.2 re-ran capture_rest keys only and 23.1 classed 231 reports O7-MISSING
+        reg, check, keys18 = self.o7_fixture()
+        self.assertEqual(fb.o7_commands(reg, check, "/b/phosphor", self.dir / "step"), [])   # the capture_rest selection alone: nothing
+        jobs = fb.o7_jobs(reg, check, "/b/phosphor", self.dir / "step", keys18, shim="/s/phosphor")
+        self.assertEqual([(j.key, j.kind, j.folder) for j in jobs],
+                         [("scr", "script", "scr"), ("scr", "script", "scr"), ("ras@apple9", "capture", "ras@apple9"),
+                          ("ras@overflow", "capture", "ras@overflow@overflow")])
+        self.assertEqual(jobs[0].argv, ["zsh", "tools/a.sh", "/s/phosphor", str(self.dir / "step" / "scr"), "r"])
+        self.assertEqual(jobs[1].argv, ["zsh", "tools/a.sh", "/s/phosphor", str(self.dir / "step" / "scr" / "control-c1"), "r", "--control", "c1"])
+        apple9, overflow = jobs[2].argv, jobs[3].argv
+        self.assertEqual(apple9[apple9.index("--force-family") + 1], "apple9")
+        self.assertIn("--debug-meshlets-corrupt", overflow)                 # the --variant overflow command of 18.2
+        self.assertIn(str(self.dir / "step" / "ras@overflow@overflow" / "report.json"), overflow)
+        for argv in (apple9, overflow):
+            self.assertEqual(argv[argv.index("--warmup") + 1], fb.O7_WARMUP)
+
+    def test_row_23_1_classes_script_twins_per_report_and_variants_per_folder(self):
+        reg, check, keys18 = self.o7_fixture()
+        rerun = self.dir / "rerun"
+        for rel, alloc in (("scr/report.o7.json", 0), ("scr/control-c1/report.o7.json", 4), ("ras@apple9/report.json", 0),
+                           ("ras@overflow@overflow/report.json", 0)):
+            (rerun / rel).parent.mkdir(parents=True, exist_ok=True)
+            (rerun / rel).write_text(json.dumps({"gpu_allocations": alloc}))
+        folders, paths = fb.o7_classes(fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18), check, rerun)
+        self.assertEqual(folders, {"ras@apple9": 0, "ras@overflow@overflow": 0})
+        self.assertEqual(paths, {"scr/report.json": 0, "scr/control-c1/report.json": 4, "scr/sub/A-hdr-apple9.json": None})
+        reports = sorted(p for p in check.rglob("*.json"))
+        found = fb.allocations(reports, {"out": self.dir / "O", "check": check, "baseline": self.dir / "base"}, folders, paths)
+        classes = {str(Path(e["path"]).relative_to(check)): e["class"] for e in found.data["entries"]}
+        self.assertEqual(classes, {"plain/report.json": "PASS", "scr/report.json": "O7-ZERO", "scr/control-c1/report.json": "O7-NONZERO",
+                                   "scr/sub/A-hdr-apple9.json": "O7-MISSING", "ras@apple9/report.json": "O7-ZERO",
+                                   "ras@overflow@overflow/report.json": "O7-ZERO"})
+        # negative control: attempt 6's lookups (capture_rest scenes only) leave every one of them O7-MISSING
+        before = fb.allocations(reports, {"out": self.dir / "O", "check": check, "baseline": self.dir / "base"}, {})
+        self.assertEqual(sorted(e["class"] for e in before.data["entries"]), ["O7-MISSING"] * 5 + ["PASS"])
+
+    def test_o7_shim_twin_and_exec(self):
+        argv = ["--scene", "procedural", "--warmup", "0", "--frames", "8", "--capture-linear", "/o/a.pfm", "--capture-linear-frame", "7",
+                "--debug-particles-dump", "/o/d", "--report", "/o/x/report.json"]
+        twin = f16_o7_shim.twin_argv(argv)
+        self.assertEqual(twin, ["--scene", "procedural", "--frames", "8", "--warmup", "64", "--report", "/o/x/report.o7.json"])
+        self.assertIsNone(f16_o7_shim.twin_argv(["--scene", "procedural"]))   # no report: nothing to class
+        self.assertEqual(f16_o7_shim.twin_argv(["--warmup", "90", "--report", "r.json"])[-3:], ["90", "--report", "r.o7.json"])
+        fog = f16_o7_shim.twin_argv(["--fog-homogeneous", "--volume-oracle", "/o/v", "--export-fog", "/o/f", "--report", "r.json"])
+        self.assertEqual(fog[:3], ["--fog-homogeneous", "--volume-oracle", "/o/v"])
+        self.assertNotIn("--export-fog", fog)
+        calls, local = [], [*argv[:-1], str(self.dir / "x" / "report.json")]
+        f16_o7_shim.main("/real/phosphor", list(local), run=lambda cmd, **kw: calls.append(("run", cmd)), execv=lambda p, a: calls.append(("exec", a)))
+        self.assertEqual(calls, [("run", ["/real/phosphor", *f16_o7_shim.twin_argv(local)]), ("exec", ["/real/phosphor", *local])])
+        self.assertEqual(f16_o7_shim.twin_argv(local)[-1], str(self.dir / "x" / "report.o7.json"))
+        self.assertTrue((self.dir / "x").is_dir())   # the twin's log folder
+        build = self.dir / "build"
+        (build / "shaders").mkdir(parents=True)
+        (build / "phosphor").write_text("real")
+        (build / "particle_resim_cli").write_text("cli")
+        shim = f16_o7_shim.write_shim(self.dir / "o7-bin", build / "phosphor", build)
+        self.assertEqual(sorted(p.name for p in shim.parent.iterdir()), ["particle_resim_cli", "phosphor", "shaders"])
+        self.assertEqual(os.readlink(shim.parent / "particle_resim_cli"), str(build / "particle_resim_cli"))
+        self.assertTrue(os.access(shim, os.X_OK))
+        self.assertIn("f16_o7_shim.main('" + str(build / "phosphor") + "'", shim.read_text())
+
     def test_without_options_drops_each_option_with_its_values_only(self):
         argv = ["/b", "--frames", "8", "--export-fog", "/o/fog", "--no-ui", "--volume-oracle", "/o/v", "--report", "/o/r.json"]
         self.assertEqual(fb.without_options(argv, ("--export-fog", "--volume-oracle")), ["/b", "--frames", "8", "--no-ui", "--report", "/o/r.json"])
@@ -1290,7 +1377,7 @@ class Row24Tests(TmpCase):
     def test_row_24_plan_has_the_gate_and_costs_steps(self):
         lines = self.plan_lines("--row", "24")
         ids = [line.split()[0] for line in lines if re.match(r"^24\.", line)]
-        self.assertEqual(ids[0], "24.pre1")
+        self.assertEqual(ids[:2], ["24.pre0", "24.pre1"])   # closure round: the quiet-machine refusal comes first
         self.assertTrue(any("gate-direct" not in line and "f16_gates.py --ticket 01a --only 01a-QUIET" in line for line in lines))
         self.assertTrue(any("--control a-arm-clean --only 4" in line for line in lines))
         self.assertTrue(any("--known-cost 386" in line for line in lines))
@@ -1364,6 +1451,16 @@ class SponzaLinks(TmpCase):
         self.assertIn("expected " + str(main / "assets" / "sponza"), text)
         self.assertFalse(fb.b_marker_links(battery, None, None, None)[0])
         self.assertEqual(os.readlink(link), str(self.dir))
+
+
+# The closure round's new tools (attempt 7) are tested in their own files; importing their cases here makes the registered ctest
+# f16_battery_python run them without a new registration under tests/ (a binary-neutral delta, see check_code_paths).
+from test_f16_backend_validation import Commands as BackendValidationCommands, Main as BackendValidationMain  # noqa: E402,F401
+from test_f16_backend_validation import RealRunner as BackendValidationRunner, SharedAllowlist as BackendSharedAllowlist  # noqa: E402,F401
+from test_f16_closure_merge import Ids as ClosureMergeIds, Render as ClosureMergeRender, RealTree as ClosureMergeRealTree  # noqa: E402,F401
+from test_f16_battery_closure import (BinaryRelevant as ClosureBinaryRelevant, PatchTrees as ClosurePatchTrees,  # noqa: E402,F401
+                                      PatchRunPlan as ClosurePatchRunPlan, Prebuild as ClosurePrebuild, TreeDelta as ClosureTreeDelta,
+                                      QuietGate as ClosureQuietGate)
 
 
 if __name__ == "__main__":

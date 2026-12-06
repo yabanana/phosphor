@@ -258,7 +258,8 @@ class ManifestValidation(Base):
         self.assertIn(f"08: procedure sha256 {SHA_08}", lines)
         self.assertIn(f"09c: procedure sha256 {SHA_09C}", lines)
         self.assertIn(f"B0: procedure sha256 {EMPTY_SHA256}", lines)
-        self.assertFalse(any(line.startswith("46") for line in lines))
+        # ticket 46 is the battery itself; the closure round's generated brief 46c (CLOSURE_BRIEFS) is the one manifest brief among its ids
+        self.assertEqual({line.split(":")[0] for line in lines if line.startswith("46")}, {"46c"} if (real / "46c.md").is_file() else set())
         self.assertEqual(len(problems), 1)
 
     def test_absent_directory_prints_the_hash_line_of_every_merged_brief(self):
@@ -369,10 +370,21 @@ class ManifestValidation(Base):
         self.assertProblem(self.mutate(add(command("02.c", ["{LOCK}", "python3", "-I", "tools/f16_check.py", "--run"])))[0], "02.c", "f16_check")
         marker_debug = entry("02.c", "marker", row=4, marker="m1", required=True, cwd="root", type="command", argv=["echo", "{MDEBUG}"], expect_exit=0)
         self.assertProblem(self.mutate(add(marker_debug))[0], "02.c", "debug")
+        # decision D1 (closure round 2026-12-06): shader validation with --rt on is allowed, with both flags
         shader = command("02.c", ["{LOCK}", "{BIN}", "--rt", "on"], env={"MTL_SHADER_VALIDATION": "1"})
-        self.assertProblem(self.mutate(add(shader))[0], "02.c", "MTL_SHADER_VALIDATION")
+        self.assertProblem(self.mutate(add(shader))[0], "02.c", "MTL_SHADER_VALIDATION", "--no-pipeline-archive", "--pipeline-sync")
+        half = command("02.c", ["{LOCK}", "{BIN}", "--rt", "on", "--pipeline-sync"], env={"MTL_SHADER_VALIDATION": "1"})
+        self.assertProblem(self.mutate(add(half))[0], "02.c", "--no-pipeline-archive")
+        flagged = command("02.c", ["{LOCK}", "{BIN}", "--rt", "on", "--pipeline-sync", "--no-pipeline-archive"], env={"MTL_SHADER_VALIDATION": "1"})
+        self.assertEqual(self.mutate(add(flagged))[0], [])
+        in_shell = command("02.c", ["{LOCK}", "zsh", "-c", "MTL_SHADER_VALIDATION=1 {BIN} --rt on --pipeline-sync"], lock="gpu_lock")
+        self.assertProblem(self.mutate(add(in_shell))[0], "02.c", "--no-pipeline-archive")
         ok_shader = command("02.c", ["{LOCK}", "{BIN}", "--rt", "on"], env={"MTL_SHADER_VALIDATION": "0"})
         self.assertEqual(self.mutate(add(ok_shader))[0], [])
+        # closure round: timing tools run only in row 24 (the last, quiet invocation)
+        costs = ["python3", "-I", "tools/f16_costs.py", "run", "--only", "4"]
+        self.assertProblem(self.mutate(add(entry("02.c", row=22, type="command", argv=costs, expect_exit=0)))[0], "02.c", "f16_costs.py", "row 24")
+        self.assertEqual(self.mutate(add(entry("02.c", row=24, type="command", argv=costs, expect_exit=0)))[0], [])
 
     def test_a_gate_step_is_checked_against_the_brief_of_its_ticket(self):
         def add(step):
@@ -653,9 +665,16 @@ class Partitions(PlanCase):
         files = {"rows.json": {"schema": S_ROWS, "row22": [{"id": "22.1", "only": "capture-rest", "validate": True, "why": "every capture"}]},
                  "01a.json": brief_file("01a")}
         battery, lines = self.plan(files, (18, 22))
-        plain, api = battery.partition(22)
+        plain, api, shader = battery.partition(22)
         self.assertEqual((plain.step_id, plain.only, plain.validate, plain.api_only), ("22.1", ["A", "B", "C", "E"], True, False))
         self.assertEqual((api.step_id, api.only, api.validate, api.api_only), ("22.1.api", ["D"], False, True))
+        # decision D1 (closure round 2026-12-06): the RT key runs again under API + shader validation, into its own folder
+        self.assertEqual((shader.step_id, shader.only, shader.validate, shader.api_only, shader.shader_rt), ("22.1.sv", ["D"], True, False, True))
+        sv_line = next(line for line in lines if line.startswith("22.1.sv "))
+        self.assertIn(f"--out {self.out}/rows/22/22.1.sv/r1 --validate --only D", sv_line)
+        self.assertNotIn("MTL_DEBUG_LAYER=1", sv_line)   # f16_check --validate sets the four MTL_* variables in the child itself
+        sv_step = next(s for s in battery.planned if s.id == "22.1.sv")
+        self.assertEqual(sv_step.post, [("validation-count", {"keys": ["D"], "suffix": "@validate"}, True)])
         plain_line = next(line for line in lines if line.startswith("22.1 "))
         self.assertIn("--validate --only A --only B --only C --only E", plain_line)
         api_line = next(line for line in lines if line.startswith("22.1.api "))

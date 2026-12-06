@@ -29,6 +29,7 @@ Validation Enabled
 ^LIGHTING check frame [0-9]+ \| PASS$
 ^DECALS check frame [0-9]+ \| PASS missing 0 outside-band 0 band 0 counter [0-9]+ nonzero [0-9]+$
 ^DECALS check frame [0-9]+ \| absent$
+^DECALS rows frame [0-9]+ \| PASS attached [0-9]+ mismatched 0 rejected [0-9]+ counter [0-9]+$
 ^DEPTHCOPY frame [0-9]+ \| texels [0-9]+ x [0-9]+ \| mismatches 0 \| PASS$
 ^METALFX-LIFETIME .* \| PASS$
 ^\[WARN\].*: overflow skip not served \(--debug-transparency-corrupt overflow-opaque\); transparent instances are drawn opaque by this pass if the frame overflows$

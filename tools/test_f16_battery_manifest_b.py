@@ -58,11 +58,11 @@ RECIPES = {
     "17.d6": {"builder": "f16", "key": "lit-grid-alpha1", "folder": "{STEP}/lit-grid-alpha1", "variant": None,
               "extras": ["--no-pipeline-archive"], "remove": SIX_OUTPUTS, "append": []},
     "26.b1": {"builder": "f16", "key": "ras-thin-rough@load-raster", "folder": "{STEP}/ras-thin-rough@load-raster", "variant": None,
-              "extras": [], "remove": SIX_OUTPUTS, "append": []},
+              "extras": ["--no-pipeline-archive"], "remove": SIX_OUTPUTS, "append": []},
     "26.b2": {"builder": "f16", "key": "ras-thin-rough@load-raster", "folder": "{STEP}/ras-thin-rough@load-raster", "variant": None,
-              "extras": ["--debug-transparency-indexed"], "remove": SIX_OUTPUTS, "append": []},
+              "extras": ["--debug-transparency-indexed", "--no-pipeline-archive"], "remove": SIX_OUTPUTS, "append": []},
     "26.b3": {"builder": "f16", "key": "ras-thin-rough@load-raster", "folder": "{STEP}/ras-thin-rough@load-raster", "variant": "overflow",
-              "extras": [], "remove": SIX_OUTPUTS, "append": []}}
+              "extras": ["--no-pipeline-archive"], "remove": SIX_OUTPUTS, "append": []}}
 COVERED = tuple(sorted(RECIPES))
 
 _REGISTRY = []
@@ -313,11 +313,14 @@ class RangeCase(unittest.TestCase):
         for entry in commands(self.docs):
             self.assertEqual("lock" in entry, shell_string(entry["argv"]), entry["id"])
 
-    def test_m6_no_shader_validation_with_rt(self):
+    def test_m6_shader_validation_carries_both_flags(self):
+        # decision D1 (closure round 2026-12-06) replaced "no shader validation with --rt on": a shader-validated renderer run
+        # carries --no-pipeline-archive and --pipeline-sync.
         self.assertTrue(commands(self.docs))
         for entry in commands(self.docs):
             if entry.get("env", {}).get("MTL_SHADER_VALIDATION") == "1":
-                self.assertFalse(rt_on(entry["argv"]), entry["id"])
+                for flag in ("--no-pipeline-archive", "--pipeline-sync"):
+                    self.assertIn(flag, words_of(entry), entry["id"])
 
     def test_m6_placeholders_are_known(self):
         self.assertTrue(commands(self.docs))
