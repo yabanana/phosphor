@@ -332,9 +332,10 @@ class Base(unittest.TestCase):
 class Commands(Base):
     def test_the_rig_table_names_every_key_row(self):
         self.assertEqual(sorted(check.RIGS), sorted(["sun", "gi", "sun-apple9", "gi-apple9", "sun-rt-off", "sun-atmosphere", "sun-clouds",
-                                                     "sun-overflow", "sun-async", "sun-transients", "sun-late"]))
+                                                     "sun-overflow", "sun-async", "sun-transients", "sun-late", "sun-late-async"]))
         self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, check.CLI_TIMEOUT_SECONDS), (270, 120, 30))
         self.assertEqual((check.SUN_FRAMES, check.GI_FRAMES, check.LATE_FRAMES, check.LATE_WARMUP, check.LATE_CHECK_FRAME), (120, 256, 56, 64, 119))
+        self.assertEqual((check.LATE_ASYNC_FRAMES, check.LATE_ASYNC_WARMUP, check.late_check_frame("sun-late-async")), (472, 128, 599))
         self.assertEqual(check.OVERFLOW_TOKENS, ("--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"))
 
     def test_the_sun_command_and_its_background(self):
@@ -673,6 +674,67 @@ class LateRow(Base):
         self.assert_verdict(self.run_case("sun-late", canned), 3)
 
 
+class LateAsyncRow(Base):
+    """Closure round, coverage gap D9: the late run without --pipeline-sync holds frames; its control keeps the flag and must fail the gate."""
+
+    def setUp(self):
+        super().setUp()
+        # The canned dumps are those of the 56-frame late run (check frame 119): shrink the rig to that length for the verdict tests only.
+        saved = {key: check.RIGS["sun-late-async"][key] for key in ("frames", "warmup")}
+        self.addCleanup(check.RIGS["sun-late-async"].update, saved)
+
+    def shrink(self):
+        check.RIGS["sun-late-async"].update(frames=56, warmup=64)
+
+    def test_the_command_drops_pipeline_sync_and_the_control_keeps_it(self):
+        out = self.outdir
+        expected = lit_line("particles-lit-sun/late=1", SUN_LIGHTING, 472, out, warmup=128, debug=1, last=599).split()
+        self.assertIn("--pipeline-sync", expected)
+        asynchronous = check.late_command(self.renderer, out, "sun-late-async")
+        self.assertEqual(asynchronous, [str(self.renderer)] + [token for token in expected if token != "--pipeline-sync"])
+        self.assertNotIn("--pipeline-sync", asynchronous)
+        self.assertEqual(check.late_command(self.renderer, out, "sun-late-async", "pipeline-sync"), [str(self.renderer)] + expected)
+        # The synchronous rig is unchanged.
+        self.assertIn("--pipeline-sync", check.late_command(self.renderer, out, "sun-late"))
+        for option, value in (("--warmup", "128"), ("--frames", "472"), ("--capture-linear-frame", "599"), ("--export-reference-frame", "599")):
+            self.assertEqual(asynchronous[asynchronous.index(option) + 1], value, option)
+
+    def test_a_run_that_held_frames_meets_the_gate(self):
+        self.shrink()
+        scene = LitScene()
+        self.assert_verdict(self.run_case("sun-late-async", late_canned(scene)), 0)  # the canned report holds deferred_frames_total 2
+        self.assertEqual(self.summary()["facts"]["deferred_frames_total"], 2)
+        self.assertNotIn("--pipeline-sync", self.recorded_argv("main"))
+
+    def test_a_run_that_held_no_frame_fails_the_gate(self):
+        self.shrink()
+        scene = LitScene()
+        report = lit_report(particles={"checks": 3, "deferred_frames_total": 0})
+        self.assert_verdict(self.run_case("sun-late-async", late_canned(scene, report=report)), 1)
+        self.assertIn("held no frame", self.reason())
+
+    def test_the_control_with_pipeline_sync_fails_the_gate(self):
+        self.shrink()
+        scene = LitScene()
+        report = lit_report(particles={"checks": 3, "deferred_frames_total": 0})
+        self.assert_verdict(self.run_case("sun-late-async", late_canned(scene, report=report), control="pipeline-sync"), 1)
+        self.assertIn("held no frame", self.reason())
+        self.assertEqual(self.recorded_argv("main").count("--pipeline-sync"), 1)
+
+    def test_a_held_first_frame_with_unwritten_records_still_fails(self):
+        self.shrink()
+        scene = LitScene()
+        files = late_files(scene)
+        files["lit-62.bin"] = records_bytes((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        self.assert_verdict(self.run_case("sun-late-async", late_canned(scene, files=files)), 1)
+        self.assertIn("frame 62", self.reason())
+
+    def test_the_synchronous_rig_still_publishes_without_gating(self):
+        scene = LitScene()
+        report = lit_report(particles={"checks": 3, "deferred_frames_total": 0})
+        self.assert_verdict(self.run_case("sun-late", late_canned(scene, report=report)), 0)
+
+
 class Crashes(Base):
     def test_a_busy_gpu_is_an_invalid_run(self):
         self.assert_verdict(self.run_case("sun", lit_canned(LitScene()), busy=("phosphor",)), 3)
@@ -718,22 +780,23 @@ class Usage(Base):
     def test_the_controls_of_the_rows(self):
         self.assertEqual(check.RIGS["sun"]["controls"], ("lit-forced-unlit",))
         self.assertEqual(check.RIGS["gi"]["controls"], ("lit-forced-unlit",))
+        self.assertEqual(check.RIGS["sun-late-async"]["controls"], ("pipeline-sync",))
         for rig, spec in check.RIGS.items():
-            if rig not in ("sun", "gi"):
+            if rig not in ("sun", "gi", "sun-late-async"):
                 self.assertEqual(spec["controls"], (), rig)
 
 
 NAMES = ("particles-lit-sun", "particles-lit-gi", "particles-lit-sun@overflow", "particles-lit-sun@apple9", "particles-lit-gi@apple9",
          "particles-lit-sun@rt-off", "particles-lit-sun@atmosphere", "particles-lit-sun@clouds", "particles-lit-sun-late",
-         "particles-lit-sun@async", "particles-lit-sun@transients")
-RIG_OF = {"particles-lit-sun": "sun", "particles-lit-gi": "gi", "particles-lit-sun@overflow": "sun-overflow",
+         "particles-lit-sun@async", "particles-lit-sun@transients", "particles-lit-sun-late@async-compile")
+RIG_OF = {"particles-lit-sun-late@async-compile": "sun-late-async", "particles-lit-sun": "sun", "particles-lit-gi": "gi", "particles-lit-sun@overflow": "sun-overflow",
           "particles-lit-sun@apple9": "sun-apple9", "particles-lit-gi@apple9": "gi-apple9", "particles-lit-sun@rt-off": "sun-rt-off",
           "particles-lit-sun@atmosphere": "sun-atmosphere", "particles-lit-sun@clouds": "sun-clouds", "particles-lit-sun-late": "sun-late",
           "particles-lit-sun@async": "sun-async", "particles-lit-sun@transients": "sun-transients"}
 
 
 class Registry(unittest.TestCase):
-    def test_the_real_registry_lists_the_eleven_keys(self):
+    def test_the_real_registry_lists_the_twelve_keys(self):
         registry = f16_check.load_registry()
         for name in NAMES:
             with self.subTest(key=name):
@@ -751,7 +814,7 @@ class Registry(unittest.TestCase):
         self.assertEqual(f16_check.key_state(registry, "pending:PAR-5:35a"), "retired")
         self.assertTrue(f16_check.gate_table(registry)["PAR-5"]["active"])
 
-    def test_the_module_owns_exactly_the_eleven_keys(self):
+    def test_the_module_owns_exactly_the_twelve_keys(self):
         registry = f16_check.load_registry()
         owned = sorted(name for name, spec in registry.keys.items() if spec["owner"] == "35a" and not name.startswith("pending:"))
         self.assertEqual(owned, sorted(NAMES))

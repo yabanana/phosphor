@@ -16,6 +16,10 @@ fixture constants, never from the engine's dump, except on the atmosphere row (b
   sun-clouds                one run: valid evidence, finite lit records, particles.effective; the image is published, not judged.
   sun-overflow              the plain run and the forced-overflow run: lit, pool and order dumps byte-identical.
   sun-async | sun-transients  the plain run and the variant run: 0 px at 8 bit and a byte-identical lit dump.
+  sun-late-async            (closure round, coverage gap D9) the same late run WITHOUT --pipeline-sync, so the lit kernels compile in the
+                            background and the lit pass is held: particles.deferred_frames_total >= 1, no held frame draws unwritten lit
+                            records (the first lit frame equals the model), gpu_allocations == 0; control pipeline-sync keeps the flag and
+                            must fail the held-frame gate (deferred_frames_total 0)
   sun-late                  the lit emitter appears at run time (frame 60): activation lines, the held-frame count (published, decision D9), gpu_allocations == 0, the first lit
                             dump equal to the model, the CLI's pool at the run's step.
 Every run is invalid (3), not a failed gate, when the evidence is not of the declared configuration (a PARTICLES FAIL, a return code that is not
@@ -53,6 +57,9 @@ OVERFLOW_TOKENS = tuple(f16_check.OVERFLOW_ARGS)
 SUN_FRAMES, GI_FRAMES = 120, 256
 LATE_FRAMES, LATE_WARMUP = 56, 64
 LATE_CHECK_FRAME = LATE_WARMUP + LATE_FRAMES - 1  # frames are numbered from the first warm-up frame (the image backend's late row, same rule)
+# Closure round (coverage gap D9): the asynchronous late row.  The frame counts of tools/f16_particle_collision_check.py's late-async rig (the
+# kernels of a run-time activation need real time to compile, so the run is longer than the synchronous one).
+LATE_ASYNC_FRAMES, LATE_ASYNC_WARMUP = 472, 128
 USAGE = "usage: f16_particle_light_check.py BINARY OUTDIR RIG [--control NAME]"
 
 LIGHT_TOKENS = {
@@ -88,7 +95,22 @@ RIGS = {
                        "controls": ()},
     "sun-late": {"kind": "lit-late", "scene": "particles-lit-sun/late=1", "light": "sun", "tokens": LIGHT_TOKENS["sun"], "frames": LATE_FRAMES,
                  "rt": True, "gi": False, "inputs": "fixture", "controls": ()},
+    "sun-late-async": {"kind": "lit-late", "scene": "particles-lit-sun/late=1", "light": "sun", "tokens": LIGHT_TOKENS["sun"], "frames": LATE_ASYNC_FRAMES,
+                       "warmup": LATE_ASYNC_WARMUP, "async": True, "rt": True, "gi": False, "inputs": "fixture", "controls": ("pipeline-sync",)},
 }
+
+
+def late_warmup(rig):
+    return RIGS[rig].get("warmup", LATE_WARMUP)
+
+
+def late_frames(rig):
+    return RIGS[rig]["frames"] if RIGS[rig].get("async") else LATE_FRAMES
+
+
+def late_check_frame(rig):
+    """The frame of the capture, the export and the last check of a late rig (frames count from the first warm-up frame)."""
+    return late_warmup(rig) + late_frames(rig) - 1
 
 TOTALS = re.compile(r"^TOTALS steps (\d+) capacity (\d+) alive (\d+) spawned (\d+) dropped (\d+) died (\d+)$", re.M)  # tools/f16_particle_image_check.py
 ACTIVATION_LINE = re.compile(r"^TRANSPARENCY-ACTIVATION frame (\d+) \| allocations (\d+) \| measured ([01])$")  # blend_gate.h:78-86
@@ -142,17 +164,25 @@ def lit_background_command(binary, outdir, rig):
                       "--capture-linear-signal", "hdr", "--report", str(out / "report.json")]
 
 
-def late_command(binary, outdir, rig):
+def drop_option(command, option):
+    """`command` without `option` (a flag of no value: --pipeline-sync)."""
+    return [token for token in command if token != option]
+
+
+def late_command(binary, outdir, rig, control=None):
     """The late run: the frame count and warm-up of the ticket, a check at every frame, capture / export / last check at frame 119; keeps
-    --pipeline-sync (brief 35a1 R4)."""
-    return f16_check.replace_options(lit_command(binary, outdir, rig), [
-        "--frames", str(LATE_FRAMES), "--warmup", str(LATE_WARMUP), "--debug-particles", "1",
-        "--capture-linear-frame", str(LATE_CHECK_FRAME), "--export-reference-frame", str(LATE_CHECK_FRAME)])
+    --pipeline-sync (brief 35a1 R4).  The asynchronous rig drops --pipeline-sync (closure round, D9), unless its control puts it back."""
+    command = f16_check.replace_options(lit_command(binary, outdir, rig), [
+        "--frames", str(late_frames(rig)), "--warmup", str(late_warmup(rig)), "--debug-particles", "1",
+        "--capture-linear-frame", str(late_check_frame(rig)), "--export-reference-frame", str(late_check_frame(rig))])
+    if RIGS[rig].get("async") and control != "pipeline-sync":
+        command = drop_option(command, "--pipeline-sync")
+    return command
 
 
 def late_background_command(binary, outdir, rig):
     return f16_check.replace_options(lit_background_command(binary, outdir, rig), [
-        "--frames", str(LATE_FRAMES), "--warmup", str(LATE_WARMUP), "--capture-linear-frame", str(LATE_CHECK_FRAME)])
+        "--frames", str(late_frames(rig)), "--warmup", str(late_warmup(rig)), "--capture-linear-frame", str(late_check_frame(rig))])
 
 
 # --- the log (copied from tools/f16_particle_image_check.py) -------------------------------------------------------------------------
@@ -371,7 +401,7 @@ def lit_process(command, folder, rig, summary, deadline, label="", overflow=Fals
     """One lit run (the run, its repeat, the plain run, a variant, the late run): the Result, or InvalidRun."""
     folder = pathlib.Path(folder)
     spec = RIGS[rig]
-    frame = LATE_CHECK_FRAME if late else spec["frames"] - 1
+    frame = late_check_frame(rig) if late else spec["frames"] - 1
     result = launch(command, folder, deadline, ROW_PROCESS_SECONDS, summary)
     problems = overflow_run_problems(result, spec["frames"]) if overflow else process_problems(result)
     if result.returncode is not None and result.returncode >= 0:
@@ -622,8 +652,8 @@ def first_lit_frame(dump_dir):
 def run_late_rig(binary, outdir, rig, control, summary, deadline):
     spec = RIGS[rig]
     out = pathlib.Path(outdir)
-    frame = LATE_CHECK_FRAME
-    result = lit_process(late_command(binary, out, rig), out, rig, summary, deadline, late=True)
+    frame = late_check_frame(rig)
+    result = lit_process(late_command(binary, out, rig, control), out, rig, summary, deadline, late=True)
     note_main_run(summary, result)
     activations, gate = late_facts(result.text)
     summary["facts"].update({"activation": activations, "gate": gate, "graph_compiles": "not observable"})  # no engine counter (brief 35a1 R8)
@@ -676,6 +706,10 @@ def run_late_rig(binary, outdir, rig, control, summary, deadline):
     # tests/test_particle_light.cpp (particleLightReady, modulePinsOk).
     if allocations != 0:
         reasons.append(f"gpu_allocations {allocations}, expected 0")
+    if spec.get("async") and deferred_frames < 1:
+        # Closure round, coverage gap D9: the asynchronous row exists to exercise R14's hold; a run that held no frame proves nothing about
+        # it (the control, which keeps --pipeline-sync, ends here).
+        reasons.append("particles.deferred_frames_total is 0: the run held no frame (the asynchronous lit hold was not exercised)")
     if cli_pool.read_bytes() != (out / "dump" / f"pool-{frame}.bin").read_bytes():
         reasons.append(f"cli/pool-s{step}.bin differs from dump/pool-{frame}.bin (the CLI's pool at the run's step)")
     return (EXIT_FAILED, "; ".join(reasons)) if reasons else (EXIT_MET, "")
