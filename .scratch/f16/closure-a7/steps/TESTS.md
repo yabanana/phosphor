@@ -40,10 +40,39 @@ capture, with the `particles.drawn_last >= 1` evidence, and the soft fade of the
 
 (5a) `blend-ghost@csm-fog`: the open scenes `blend-ghost-open` and `blend-ghost-open-none` with F14 on (`--atmosphere on --atmo-freeze-clock --fog on`)
 in the CSM set, pane against none 0 ULP; the control `caster-opaque` (the pane in the CSM depth maps the froxel fog reads) must change more than 1 %
-of the pixels.  `--expect green`.
+of the pixels.  `--expect green`.  The pane of `blend-ghost-open` (center (0, 5.7, 0.5), y in [3.7, 7.7]) stands 30.9 degrees above the eye at its lower edge against a
+view top of 24 degrees (60 degree field of view, 6 degrees of pitch): no part of it is in direct view, so the froxel source is the only image path (review of D12).
+Measured: pane against none 0 of 921,600 pixels differ (max ulp 0); the control changes 921,600 of 921,600.
 
-## (6) The 20b lag target under bench switches (box: 20b W10-R10, presence gaps and switch resets)
+## (6) The 20b lag target: presence gaps, scene epochs and render regions (box: 20b W10-R10 and the review of the reset)
 
-(6a) lag switch run: `--debug-transparency-corrupt lag --temporal-views 1` with `--switch-every 20` on `oit-quads` under API and shader validation
-ends with `EXIT 0` and no validation message (the lag target is replaced at every presence gap and at every bench switch; the identity rule is
-pinned by doctests L6, L7 and L8, the refusal of several temporal views by G4).
+The lag switch (`--debug-transparency-corrupt lag --temporal-views 1`) reads the previous frame's accumulation; the engine resets it
+(`TransparencyPasses::updateLag`): the composite reads the identity in the first frame after a presence gap, a scene epoch change (`sceneEpoch_`) or a
+render-region change, and the target is reallocated only when its backing size really changes.  The report lists the frames of the resets
+(`transparency.lag_resets`).  `python3 -I tools/f16_lag_resets.py BINARY OUTDIR RIG` runs one rig under API and shader validation and judges the report.
+
+(6a) switch: `oit-quads`, `--switch-every 20`, 200 frames: the resets equal the frames at which the module's bench is current, [0, 160], and the run comes
+back to the oit bench (two `Switching to test bench: Transparency validation` lines).  Exit 0.
+
+(6b) control no-reset: the same run with `--debug-transparency-corrupt lag-no-reset` lists no reset after the first allocation; the check must fail (exit 1).
+
+(6c) presence toggle: `activation-toggle` with `--material-toggle-every 40` over 400 frames (warm-up 100): the transparency pass has a presence gap every
+other 40 frames at an unchanged size; the resets are identity reads and the measured frames allocate nothing (`gpu_allocations` 0, rule O7).  Exit 0.
+
+(6d) control no-reset on the toggle rig: the check must fail (exit 1).
+
+(6e) render-scale change: `--post --resolution-script 30` at a fixed 1280x720 output over 180 frames: the backing size of the target stays, the region
+changes at frames 30, 60, 90, 120 and 150; the resets are [0, 30, 60, 90, 120, 150].  Exit 0.
+
+(6f) control no-reset on the region rig: the check must fail (exit 1).
+
+## (7) The transformed twin of the lit texture transform (box: 14b decision D10)
+
+(7a) `lit-textured-xf`: the candidate `lit-textured-alpha1/xf-candidate=1` (a checker under scale 2, a quarter turn and an offset) against the twin
+`xf-twin=1` (the same sampled image from a pre-baked texture under an offset-only transform); mip selection depends on the transformed gradients, so a
+gradient defect in the transformed branch moves only the candidate.  The control `tt-gradient` (`--debug-transparency-corrupt tt-gradient`: record 0's
+bit 31, a runtime flag, no function constant) feeds the untransformed gradient and must leave the candidate outside the bound.  Under API and shader
+validation (the runner's `--validate`: `--no-pipeline-archive`, MTL_DEBUG_LAYER and MTL_SHADER_VALIDATION).  `--expect green`.  Measured (M5 Max, column 0, 35,996
+pixels): clean twin max abs 1.953e-3 (2^-9, one half-precision step, one pixel; p99.9 2.4e-4) against the bound 2^-8; control max abs 54.0, 38.8 % of the
+region over the bound (needs 25 %).  Without `--validate` the capture fails on the archive misses of these scenes ("Failed with error" INFO lines, the
+same for the existing `lit-textured-tt` on the baseline binary), so the step must use `--validate`.

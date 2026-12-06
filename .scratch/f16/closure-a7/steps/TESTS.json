@@ -1,160 +1,264 @@
 [
-  {
-    "id": "a7tests.limits-gate",
-    "anchor": "(1a) readout gate: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR`",
-    "class": "step",
-    "row": 18,
-    "type": "command",
-    "argv": [
-      "{LOCK}",
-      "zsh",
-      "-c",
-      "python3 -I tools/f16_threadgroup_limits.py {BIN} {STEP}/limits"
-    ],
-    "lock": "gpu_lock",
-    "expect_exit": 0,
-    "expect_regex": [
-      "^threadgroup limits: gate met$"
-    ],
-    "why": "direct maxTotalThreadsPerThreadgroup readout of the 1024-thread and collision kernels (PHOSPHOR_LOG_COMPUTE_LIMITS, src/platform/metal/pipeline_cache.cpp noteComputeLimits); group sizes read from the layout headers; tools/f16_threadgroup_limits.py"
-  },
-  {
-    "id": "a7tests.limits-no-collision",
-    "anchor": "(1b) control no-collision: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR --control no-collision`",
-    "class": "step",
-    "row": 18,
-    "type": "command",
-    "argv": [
-      "{LOCK}",
-      "zsh",
-      "-c",
-      "python3 -I tools/f16_threadgroup_limits.py {BIN} {STEP}/limits --control no-collision"
-    ],
-    "lock": "gpu_lock",
-    "expect_exit": 1,
-    "expect_regex": [
-      "^threadgroup limits control no-collision: gate failed: .*particle_update_depth"
-    ],
-    "why": "negative control: a particle rig without depth collision never logs the collision kernel; the gate must fail on exactly that kernel"
-  },
-  {
-    "id": "a7tests.limits-double-need",
-    "anchor": "(1c) control double-need: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR --control double-need`",
-    "class": "step",
-    "row": 18,
-    "type": "command",
-    "argv": [
-      "{LOCK}",
-      "zsh",
-      "-c",
-      "python3 -I tools/f16_threadgroup_limits.py {BIN} {STEP}/limits --control double-need"
-    ],
-    "lock": "gpu_lock",
-    "expect_exit": 1,
-    "expect_regex": [
-      "^threadgroup limits control double-need: gate failed: "
-    ],
-    "why": "negative control: every requirement doubled (2048): the correct 1024 limits must fail the comparison"
-  },
-  {
-    "id": "a7tests.forward-path",
-    "anchor": "(2a) forward path report: `python3 -I tools/f16_forward_path_check.py BINARY OUTDIR`",
-    "class": "step",
-    "row": 18,
-    "type": "command",
-    "argv": [
-      "{LOCK}",
-      "zsh",
-      "-c",
-      "python3 -I tools/f16_forward_path_check.py {BIN} {STEP}/forward"
-    ],
-    "lock": "gpu_lock",
-    "expect_exit": 0,
-    "expect_regex": [
-      "^forward path report: gate met$"
-    ],
-    "why": "closes the battery ledger step 28.j4 (class none: the legacy forward-path half of brief 28 row (6) was declared, not measured): ras-liquid-flat-bed on --render-path forward under API + shader validation, report transparency requested true / effective false / reason 'forward path' (src/diagnostics/f16_report_state.cpp:15-17); tools/f16_forward_path_check.py, doctests FP1-FP3"
-  },
-  {
-    "id": "a7tests.forward-path-control",
-    "anchor": "(2b) control visibility: `python3 -I tools/f16_forward_path_check.py BINARY OUTDIR --control visibility`",
-    "class": "step",
-    "row": 18,
-    "type": "command",
-    "argv": [
-      "{LOCK}",
-      "zsh",
-      "-c",
-      "python3 -I tools/f16_forward_path_check.py {BIN} {STEP}/forward-visibility --control visibility"
-    ],
-    "lock": "gpu_lock",
-    "expect_exit": 1,
-    "expect_regex": [
-      "^forward path report control visibility: gate failed: "
-    ],
-    "why": "negative control of a7t.28.j4: the same scenario on the visibility path reports effective true and an empty reason, so the forward-path expectation must fail"
-  },
-  {
-    "id": "a7tests.late-async",
-    "anchor": "(3a) `particles-lit-sun-late@async-compile`: the late-emitter run without `--pipeline-sync`",
-    "class": "step",
-    "row": 18,
-    "type": "f16-run",
-    "only": [
-      "particles-lit-sun-late@async-compile"
-    ],
-    "out": "row18",
-    "expect": "green",
-    "why": "decision D9 coverage gap: the asynchronous lit hold of late particles (tools/f16_particle_light_check.py rig sun-late-async); the runner runs the key's control pipeline-sync and exits 3 when it does not fail"
-  },
-  {
-    "id": "a7tests.soft-emitter",
-    "anchor": "(4a) `ras-foreground@emitter-soft`: RAS-1 on the slab of `ras-foreground/emitter=soft`",
-    "class": "step",
-    "row": 18,
-    "type": "f16-run",
-    "only": [
-      "ras-foreground@emitter-soft"
-    ],
-    "out": "row18",
-    "expect": "green",
-    "why": "closes 27c.h3 (class none: case (iv) uncovered): a routed volume beside a SOFT emitter in one frame (tools/f16_keys/27c.py, bench variant ras-foreground/emitter=soft); its needs (the soft opaque capture, the hard-emitter and plain-model keys) are captured by the runner; controls no-foreground-test and no-fade"
-  },
-  {
-    "id": "a7tests.csm-fog",
-    "anchor": "(5a) `blend-ghost@csm-fog`: the open scenes `blend-ghost-open` and `blend-ghost-open-none` with F14 on",
-    "class": "step",
-    "row": 18,
-    "type": "f16-run",
-    "only": [
-      "blend-ghost@csm-fog"
-    ],
-    "out": "row18",
-    "expect": "green",
-    "why": "decision D12 coverage gap: the CSM froxel source with a ghost pane (tools/f16_keys/18c.py, rig ghost-csm-fog of tools/f16_blend_ray.py); control caster-opaque must change more than 1 % of the pixels"
-  },
-  {
-    "id": "a7tests.lag-switch",
-    "anchor": "(6a) lag switch run: `--debug-transparency-corrupt lag --temporal-views 1` with `--switch-every 20`",
-    "class": "step",
-    "row": 22,
-    "type": "command",
-    "argv": [
-      "{LOCK}",
-      "zsh",
-      "-c",
-      "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 300 -- {BIN} --scene procedural --bench 2 --material-scenario oit-quads --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 200 --warmup 0 --switch-every 20 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --no-pipeline-archive --transparency on --debug-transparency-corrupt lag --temporal-views 1 --report {STEP}/report.json; test \"$(grep -c 'Switching to test bench: Transparency validation' {STEP}/log.txt)\" -ge 2; python3 -I tools/f16_collect.py {STEP} --only metal"
-    ],
-    "env": {
-      "MTL_DEBUG_LAYER": "1",
-      "MTL_SHADER_VALIDATION": "1"
-    },
-    "lock": "gpu_lock",
-    "expect_exit": 0,
-    "expect_regex": [
-      "^PASS: ",
-      "^collected: nothing$"
-    ],
-    "why": "20b W10-R10: the lag target is replaced at every presence gap and bench switch (src/platform/metal/transparency_passes.cpp invalidateLag / transparencyLagNeedsIdentity); a validation-clean run with bench switches; the identity rule itself is pinned by doctests L6-L8; 200 frames at a switch every 20 return to the first bench after 160 (the presence gap of the transparency pass ends), which the step checks in the log"
-  }
+ {
+  "id": "a7tests.limits-gate",
+  "anchor": "(1a) readout gate: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_threadgroup_limits.py {BIN} {STEP}/limits"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^threadgroup limits: gate met$"
+  ],
+  "why": "direct maxTotalThreadsPerThreadgroup readout of the 1024-thread and collision kernels (PHOSPHOR_LOG_COMPUTE_LIMITS, src/platform/metal/pipeline_cache.cpp noteComputeLimits); group sizes read from the layout headers; tools/f16_threadgroup_limits.py"
+ },
+ {
+  "id": "a7tests.limits-no-collision",
+  "anchor": "(1b) control no-collision: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR --control no-collision`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_threadgroup_limits.py {BIN} {STEP}/limits --control no-collision"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 1,
+  "expect_regex": [
+   "^threadgroup limits control no-collision: gate failed: .*particle_update_depth"
+  ],
+  "why": "negative control: a particle rig without depth collision never logs the collision kernel; the gate must fail on exactly that kernel"
+ },
+ {
+  "id": "a7tests.limits-double-need",
+  "anchor": "(1c) control double-need: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR --control double-need`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_threadgroup_limits.py {BIN} {STEP}/limits --control double-need"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 1,
+  "expect_regex": [
+   "^threadgroup limits control double-need: gate failed: "
+  ],
+  "why": "negative control: every requirement doubled (2048): the correct 1024 limits must fail the comparison"
+ },
+ {
+  "id": "a7tests.forward-path",
+  "anchor": "(2a) forward path report: `python3 -I tools/f16_forward_path_check.py BINARY OUTDIR`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_forward_path_check.py {BIN} {STEP}/forward"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^forward path report: gate met$"
+  ],
+  "why": "closes the battery ledger step 28.j4 (class none: the legacy forward-path half of brief 28 row (6) was declared, not measured): ras-liquid-flat-bed on --render-path forward under API + shader validation, report transparency requested true / effective false / reason 'forward path' (src/diagnostics/f16_report_state.cpp:15-17); tools/f16_forward_path_check.py, doctests FP1-FP3"
+ },
+ {
+  "id": "a7tests.forward-path-control",
+  "anchor": "(2b) control visibility: `python3 -I tools/f16_forward_path_check.py BINARY OUTDIR --control visibility`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_forward_path_check.py {BIN} {STEP}/forward-visibility --control visibility"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 1,
+  "expect_regex": [
+   "^forward path report control visibility: gate failed: "
+  ],
+  "why": "negative control of a7t.28.j4: the same scenario on the visibility path reports effective true and an empty reason, so the forward-path expectation must fail"
+ },
+ {
+  "id": "a7tests.late-async",
+  "anchor": "(3a) `particles-lit-sun-late@async-compile`: the late-emitter run without `--pipeline-sync`",
+  "class": "step",
+  "row": 18,
+  "type": "f16-run",
+  "only": [
+   "particles-lit-sun-late@async-compile"
+  ],
+  "out": "row18",
+  "expect": "green",
+  "why": "decision D9 coverage gap: the asynchronous lit hold of late particles (tools/f16_particle_light_check.py rig sun-late-async); the runner runs the key's control pipeline-sync and exits 3 when it does not fail"
+ },
+ {
+  "id": "a7tests.soft-emitter",
+  "anchor": "(4a) `ras-foreground@emitter-soft`: RAS-1 on the slab of `ras-foreground/emitter=soft`",
+  "class": "step",
+  "row": 18,
+  "type": "f16-run",
+  "only": [
+   "ras-foreground@emitter-soft"
+  ],
+  "out": "row18",
+  "expect": "green",
+  "why": "closes 27c.h3 (class none: case (iv) uncovered): a routed volume beside a SOFT emitter in one frame (tools/f16_keys/27c.py, bench variant ras-foreground/emitter=soft); its needs (the soft opaque capture, the hard-emitter and plain-model keys) are captured by the runner; controls no-foreground-test and no-fade"
+ },
+ {
+  "id": "a7tests.csm-fog",
+  "anchor": "(5a) `blend-ghost@csm-fog`: the open scenes `blend-ghost-open` and `blend-ghost-open-none` with F14 on",
+  "class": "step",
+  "row": 18,
+  "type": "f16-run",
+  "only": [
+   "blend-ghost@csm-fog"
+  ],
+  "out": "row18",
+  "expect": "green",
+  "why": "decision D12 coverage gap: the CSM froxel source with a ghost pane (tools/f16_keys/18c.py, rig ghost-csm-fog of tools/f16_blend_ray.py); control caster-opaque must change more than 1 % of the pixels"
+ },
+ {
+  "id": "a7tests.d10-transform-twin",
+  "anchor": "(7a) `lit-textured-xf`: the transformed twin of `lit-textured-tt` and its gradient control",
+  "class": "step",
+  "row": 18,
+  "type": "f16-run",
+  "only": [
+   "lit-textured-xf"
+  ],
+  "out": "row18",
+  "expect": "green",
+  "why": "decision D10: a candidate with a real texture transform (scale 2, quarter turn, offset) against a pre-baked twin under an offset-only transform; the control tt-gradient (--debug-transparency-corrupt tt-gradient: untransformed gradient in the transformed branch) must fail the gate; API + shader validation (--validate); measured clean max abs 1.953e-3 (bound 2^-8), control max abs 54.0 over 38.8 % of the region",
+  "validate": true
+ },
+ {
+  "id": "a7tests.lag-switch",
+  "anchor": "(6a) lag switch run: `python3 -I tools/f16_lag_resets.py BINARY OUTDIR switch`",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/switch switch"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^lag resets switch: gate met$"
+  ],
+  "why": "20b W10-R10 and the review of the reset: the report's transparency.lag_resets over a switch-every-20 run on oit-quads under API + shader validation equals the switch frames at which the module's bench is current ([0, 160]); the run comes back to the oit bench (the log)"
+ },
+ {
+  "id": "a7tests.lag-switch-control",
+  "anchor": "(6b) control no-reset: `python3 -I tools/f16_lag_resets.py BINARY OUTDIR switch --control no-reset`",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/switch-control switch --control no-reset"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 1,
+  "expect_regex": [
+   "^lag resets switch control no-reset: gate failed: "
+  ],
+  "why": "negative control: --debug-transparency-corrupt lag-no-reset disables the reset rule (the target is still created), so no reset is listed after the first allocation and the same predicate must fail"
+ },
+ {
+  "id": "a7tests.lag-toggle",
+  "anchor": "(6c) presence toggle: `python3 -I tools/f16_lag_resets.py BINARY OUTDIR toggle`",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/toggle toggle"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^lag resets toggle: gate met$"
+  ],
+  "why": "review item O7: activation-toggle flips the pane's blend flag every 40 updates (a presence gap every other 40 frames at an unchanged size); the reset after each gap is the identity read, never a reallocation: gpu_allocations over the measured frames is 0 and at least three resets are listed"
+ },
+ {
+  "id": "a7tests.lag-toggle-control",
+  "anchor": "(6d) control no-reset: `python3 -I tools/f16_lag_resets.py BINARY OUTDIR toggle --control no-reset`",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/toggle-control toggle --control no-reset"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 1,
+  "expect_regex": [
+   "^lag resets toggle control no-reset: gate failed: "
+  ],
+  "why": "negative control of the toggle rig: without the reset rule no reset is listed after the warm-up allocation and the gate must fail"
+ },
+ {
+  "id": "a7tests.lag-region",
+  "anchor": "(6e) render-scale change: `python3 -I tools/f16_lag_resets.py BINARY OUTDIR region`",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/region region"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^lag resets region: gate met$"
+  ],
+  "why": "review item 1: --post --resolution-script 30 cycles the render scale at a fixed 1280x720 output (the backing size stays, the region changes); the lag target is reset at every scale change ([0, 30, 60, 90, 120, 150])"
+ },
+ {
+  "id": "a7tests.lag-region-control",
+  "anchor": "(6f) control no-reset: `python3 -I tools/f16_lag_resets.py BINARY OUTDIR region --control no-reset`",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/region-control region --control no-reset"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 1,
+  "expect_regex": [
+   "^lag resets region control no-reset: gate failed: "
+  ],
+  "why": "negative control of the region rig: the disabled reset must fail the same predicate"
+ }
 ]
