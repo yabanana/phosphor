@@ -474,7 +474,7 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
     const float slope=sqrt(max(0.0f,1-dot(normal,light)*dot(normal,light)))/max(abs(dot(normal,light)),0.2f);
     const float bias=(c.biasWorld+c.texelWorld*slope*0.25f)/max(c.depthRange,1e-6f);
     // F16.46 (closure attempt 7, WP CSM, decision D11): every tap compares the receiver's depth carried to the tap's texel centre along the
-    // receiver's own plane (the geometric normal), with a depth bias that covers rounding only.  The F15 rule compared the depth at the receiver's
+    // receiver's own plane (the geometric normal), with a slope-scaled bias for non-planar receivers (below).  The F15 rule compared the depth at the receiver's
     // uv with a quarter-texel slope bias: a tilted receiver that is also a caster (the floor) lies up to 0.7071 texel * slope nearer the sun at
     // the texel centre than at its own uv, so about half of the nearest taps (the blocker search's too) read the floor as its own blocker and
     // the sun mask banded 0.52..1.0 along the texel grid.  SHADOW_FLAG_PLANE_IGNORED (--debug-csm-plane off) restores that rule (negative control).
@@ -482,7 +482,10 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
     const float nLight=dot(normal,light);
     const float dzdu=planar?shadowCascadePlaneDzDu(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;
     const float dzdv=planar?shadowCascadePlaneDzDv(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;
-    const float tapBias=planar?c.biasWorld/max(c.depthRange,1e-6f):bias;
+    // The carry is exact for a planar receiver; a curved or creased one (a cloth, a fillet, a sphere) leaves the carried plane by up to half a texel
+    // of lateral uncertainty of the stored depth times the surface slope, so every tap keeps kShadowPlaneSlopeBias texel * slope of bias (the F15
+    // rule kept a quarter on top of the uncarried compare): without it the ToyCar cloth read false umbra patches that neither the F15 rule nor RT show.
+    const float tapBias=planar?(c.biasWorld+c.texelWorld*slope*kShadowPlaneSlopeBias)/max(c.depthRange,1e-6f):bias;
     const float receiverDistance=(1-clip.z)*c.depthRange;
     const float searchWorld=receiverDistance*tan(p.lightDirection[3]);
     const float searchUv=min(searchWorld/(2*c.radius),0.25f);
@@ -735,7 +738,9 @@ kernel void shadow_filter(constant GPUShadowParams& p [[buffer(1)]],
     }
     // F16.46 (closure attempt 7, WP EXCL, D11): a weighted mean lies in [min, max] of its samples, but the fast-maths division
     // may leave that range by an ulp and the RGBA16Float write truncates, so an all-one neighbourhood read 1 - 2^-11.
-    output.write(float4(clamp(sum/weight,lo,hi),center.w),pixel);
+    // Only the CSM chain: the RT chain's lit pixels keep the fast-maths result they always had (the corpus C0 / C1 identity gates are byte exact).
+    const float3 mean=sum/weight;
+    output.write(float4((p.flags&SHADOW_FLAG_CSM)?clamp(mean,lo,hi):mean,center.w),pixel);
 }
 
 kernel void shadow_contact(constant GPUShadowParams& p [[buffer(1)]],
