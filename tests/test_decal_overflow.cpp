@@ -502,13 +502,19 @@ TEST_CASE("F16 38c O5: the specs of decal-footprint-vc and decal-toggle") {
     CHECK(DecalValidation::toggleTarget("unknown").empty());
 }
 
-TEST_CASE("F16 38c O5: decal-footprint-vc carries white vertex colours on the floor only, through the real store") {
+// W9-W11 residue (review of ticket 38c): the title said "on the floor only", which no assertion can tell: the store pads a mesh
+// without COLOR_0 with white once any mesh has one (src/renderer/gpu_scene.cpp:35-38), so the stream is white everywhere whichever
+// mesh carried the colours.  The case states what it proves: a white stream parallel to the vertices of both meshes (one entry per
+// vertex, the wall's 33 x 17 padded) in the rig, none in its plain twin.
+TEST_CASE("F16 38c O5: decal-footprint-vc carries a white COLOR_0 stream parallel to the vertices, its plain twin none, through the real store") {
     const Rig vc("decal-footprint-vc");
     const Rig plain("decal-footprint");
     CHECK(validInstances(vc.store) == 2u);
     CHECK(vc.store.vertexColorInUse());
     CHECK(vc.store.pipelineFeatureUnion() == FEATURE_UNION_VERTEX_COLOR);
     REQUIRE(vc.scene.vertexColors().size() == 1650u); // 33 x 33 floor + 33 x 17 wall
+    CHECK(vc.scene.vertexColors().size() == vc.scene.vertices().size());    // parallel to the vertices
+    CHECK(plain.scene.vertices().size() == vc.scene.vertices().size());     // the twin holds the same two meshes
     for (const glm::vec4& c : vc.scene.vertexColors()) CHECK(c == glm::vec4(1.0f));
     CHECK(sameRows(vc.table, plain.table));
     CHECK(vc.table.rows.size() == 3u);
