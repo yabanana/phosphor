@@ -59,7 +59,7 @@ print("|---|---|")
 for box in sorted(by_box, key=key):
     cells = []
     for sid, res in by_box[box]:
-        label = sid.replace("a7s.", "")
+        label = sid.replace("STEPS.", "")
         cells.append(f"{label} {res[0] if res else 'not run'}")
     print(f"| {box} | " + "; ".join(cells) + " |")
 print()
@@ -67,6 +67,6 @@ print("| step | verdict | exit | last log line |")
 print("|---|---|---|---|")
 for sid, boxes, res in rows:
     if res:
-        print(f"| {sid.replace('a7s.', '')} | {res[0]} | {res[1]} | {res[2][:100]} |")
+        print(f"| {sid.replace('STEPS.', '')} | {res[0]} | {res[1]} | {res[2][:100]} |")
     else:
-        print(f"| {sid.replace('a7s.', '')} | not run | | |")
+        print(f"| {sid.replace('STEPS.', '')} | not run | | |")

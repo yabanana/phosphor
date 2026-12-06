@@ -4,7 +4,7 @@
   python3 -I tools/heavy_lock.py run --weight 2 --holder gpu:steps -- \
       python3 -I .scratch/f16/closure-a7/steps/dry_run.py FRAGMENT.json FRAGMENT.md --out DIR [--only ID ...] [--skip ID ...] [--plan]
 
-The fragment's steps (ids `a7s.<label>`) are loaded exactly as check-manifest loads them, turned into the driver's Steps (entry_step) and run in the
+The fragment's steps (ids `STEPS.<label>`) are loaded exactly as check-manifest loads them, turned into the driver's Steps (entry_step) and run in the
 fragment's order through Battery.run_step: placeholder expansion, lock-class validation, the log, the verdict (judge) and the builtins
 (compare-files / log-check / report-check) are the driver's own.  The battery root `DIR/root` is a symlink to this worktree (whose `build/` holds
 the links of the phase inputs and `build/release` = the phase binary).  Differences from the battery proper (the dry run is already inside one
@@ -52,7 +52,7 @@ def main():
     ap.add_argument("--only", action="append", default=[])
     ap.add_argument("--skip", action="append", default=[])
     ap.add_argument("--plan", action="store_true", help="print the expanded commands only")
-    ap.add_argument("--stem", default="a7s")
+    ap.add_argument("--stem", default="STEPS")
     ap.add_argument("--seed", action="append", default=[], metavar="ID=PATH",
                     help="a finished step of an earlier battery: PATH is its run folder; recorded as a PASS run r1 of ID (ID is the executor id, e.g. 24.12.d)")
     ap.add_argument("--seed-check", metavar="PATH", help="a row-18 attempt folder (f16-check/aN) recorded with a PASS completeness line as a1")

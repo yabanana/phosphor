@@ -12,7 +12,7 @@ steps = {s["id"]: s for s in json.loads((pathlib.Path(REPO) / ".scratch/f16/clos
 CHK = A6 + "/f16-check/a1"
 MAP = {"CHECK": CHK, "ROOT": REPO, "STEP of 9.22b.c3": A5 + "/rows/09/9.22b.c3/r1",
        "STEP of 8.26b.f": A5 + "/rows/08/8.26b.f/r1", "STEP of 8.27.h": A5 + "/rows/08/8.27.h/r1"}
-REPLAY = ["a7s.23-174-absence", "a7s.23b-132-absence", "a7s.23-178-levels", "a7s.26b-106-table", "a7s.27-119-table", "a7s.31b-82-pause", "a7s.32-124-still", "a7s.34-148-rest"]
+REPLAY = ["STEPS.23-174-absence", "STEPS.23b-132-absence", "STEPS.23-178-levels", "STEPS.26b-106-table", "STEPS.27-119-table", "STEPS.31b-82-pause", "STEPS.32-124-still", "STEPS.34-148-rest"]
 
 
 def verdict(step, code, text):

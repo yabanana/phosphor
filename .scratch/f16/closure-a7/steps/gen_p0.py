@@ -27,7 +27,7 @@ def para(box, title, text):
 
 
 def add(sid, anchor, row, argv, why, expect_exit=0, **kw):
-    step = {"id": f"a7s.{sid}", "anchor": anchor, "class": "step", "row": row, "type": "command", "argv": argv, "expect_exit": expect_exit, "why": why}
+    step = {"id": f"STEPS.{sid}", "anchor": anchor, "class": "step", "row": row, "type": "command", "argv": argv, "expect_exit": expect_exit, "why": why}
     step.update(kw)
     STEPS.append(step)
     return step
@@ -143,7 +143,7 @@ add("09a-nodraw-mem", a, 24, zsh(
     "ma=$(jq '[.memory.categories[].bytes_max] | add' $d/r1-a.json); mb=$(jq '[.memory.categories[].bytes_max] | add' $d/r1-b.json); "
     "tri=$(jq '.transparency.triangles_last' $d/r1-b.json); present=$(jq '.transparency.pass_present' $d/r1-b.json); "
     "echo \"no draw: pass pair p50 median $m ms (budget 0.40), memory delta $(( mb - ma )) B (budget 20971520), triangles_last $tri, pass_present $present\"; "
-    "jq -n -e --argjson s $m '$s <= 0.40' > /dev/null; (( mb - ma <= 20971520 )); [[ $tri == 0 && $present == true ]]", "nodraw", "{STEP of 24.a7s.09a-nodraw}"),
+    "jq -n -e --argjson s $m '$s <= 0.40' > /dev/null; (( mb - ma <= 20971520 )); [[ $tri == 0 && $present == true ]]", "nodraw", "{STEP of 24.STEPS.09a-nodraw}"),
     "09a:136 the no-draw window's pass pair median <= 0.40 ms, memory delta <= 20 MiB, and the pass really present with zero triangles (read from the band's reports)",
     lock="none", expect_regex=[r"^no draw: pass pair p50 median \d\.\d+ ms \(budget 0\.40\), memory delta -?\d+ B \(budget 20971520\), triangles_last 0, pass_present true$"])
 
@@ -195,7 +195,7 @@ run = lambda binary, name, extra=(): ["{LOCK}", binary, *rig[:4], "--material-sc
 
 
 def marker_run(sid, marker, binary, extra, why):
-    STEPS.append({"id": f"a7s.{sid}", "anchor": a, "class": "marker", "row": 18, "marker": marker, "required": True, "cwd": "root", "type": "command",
+    STEPS.append({"id": f"STEPS.{sid}", "anchor": a, "class": "marker", "row": 18, "marker": marker, "required": True, "cwd": "root", "type": "command",
                   "argv": run(binary, "oit-planes-4", extra), "expect_exit": 0, "why": why})
 
 
@@ -222,8 +222,8 @@ add("13b-mem-cmp", a, 18, zsh(
     "else (\"at-13b differs from pre-13b beyond the declared indexed-draw shader: added \\($added) removed \\($removed) dram \\($d)\\n\" | halt_error(1)) end'; "
     "if cmp -s $6/at.json $6/at-switch.json; then echo 'control: the run with the switch is identical, the comparison cannot fail'; exit 1; fi; "
     "echo 'control: at-13b with the switch differs from at-13b without it'",
-    "cmp", "{STEP of 18.a7s.13b-mem-final}", "{STEP of 18.a7s.13b-mem-switch}", "{STEP of 18.a7s.13b-mem-at}", "{STEP of 18.a7s.13b-mem-at-switch}",
-    "{STEP of 18.a7s.13b-mem-pre}", "{STEP}"),
+    "cmp", "{STEP of 18.STEPS.13b-mem-final}", "{STEP of 18.STEPS.13b-mem-switch}", "{STEP of 18.STEPS.13b-mem-at}", "{STEP of 18.STEPS.13b-mem-at-switch}",
+    "{STEP of 18.STEPS.13b-mem-pre}", "{STEP}"),
     "13b:124 memory.categories and passes[] of oit-planes-4: at-13b without the switch equal pre-13b (path compiled out) except the Transparency pass's declared vertex shader transparency_vs (+dram_bytes, under 1 percent), at-13b with the switch differ (control); the final binary's switched run has 0 allocations and 0 fallback draws and differs only in Scene",
     lock="none", expect_regex=[r"^final binary with the switch: 0 GPU allocations in the measured frames, 0 fallback draws$",
                                r"^final binary: the switch changes only memory\.categories\.Scene; passes\[\] \(graph, shaders, dram\) are equal$",
@@ -240,7 +240,7 @@ ticket 13b, so the difference is 13b's own cost on this rig; the final binary ca
 (the lit fragment pair). Timing step: the orchestrator measures it; the printed medians and delta are the "measured, reported" figure for
 `docs/perf-log.md`.
 """)
-STEPS.append({"id": "a7s.13b-icb-empty", "anchor": a, "class": "marker", "row": 24, "marker": "at-13b", "required": True, "cwd": "root", "type": "command",
+STEPS.append({"id": "STEPS.13b-icb-empty", "anchor": a, "class": "marker", "row": 24, "marker": "at-13b", "required": True, "cwd": "root", "type": "command",
               "argv": ["python3", "-I", "tools/f16_band.py", "run", "--out", "{STEP}/band", "--scene-args", "tools/testdata/f16_oit_scene_args.txt", "--statistic", "p50",
                        "--timeout", "600", "--rest", "20", "--pass", "Transparency", "--budget-ms", "0.01",
                        "--arm", "pre13b={O}/markers/pre-13b/root/build/release/phosphor,--material-scenario,oit-planes-4",
@@ -272,7 +272,7 @@ add("14a-premeasure", a, 18, zsh(
     "jq -r '\"final binary base-grid-sun overflow vs normal: p99 \\(.p99) max \\(.max)\"' $5/final.json; "
     "jq -n -e --slurpfile b $5/base.json --slurpfile f $5/final.json '($f[0].p99 <= $b[0].p99) and ($f[0].max <= $b[0].max) and ($b[0].max > 0.18 and $b[0].max < 0.19)'; "
     "grep -q 'base-grid-sun' docs/opt-log.md",
-    "premeasure", "{STEP of 18.a7s.14a-base2}", "{STEP of 18.a7s.14a-base1}", "{STEP of 18.14a.c2}", "{STEP of 18.14a.c1}", "{STEP}"),
+    "premeasure", "{STEP of 18.STEPS.14a-base2}", "{STEP of 18.STEPS.14a-base1}", "{STEP of 18.14a.c2}", "{STEP of 18.14a.c1}", "{STEP}"),
     "14a:154 LIT-1 metric of the F15 base's overflow against its normal capture on base-grid-sun, printed with the final binary's; F16 must not exceed the F15 figure; the opt-log record exists",
     lock="none", expect_regex=[r"^F15 base base-grid-sun overflow vs normal: p99 \S+ max \S+$", r"^final binary base-grid-sun overflow vs normal: p99 \S+ max \S+$"])
 

@@ -222,7 +222,7 @@
   ],
   "expect_exit": 1,
   "expect_regex": "^RED \\(exit 1\\)$",
-  "why": "09a:121 the `--lighting-denoise metalfx` column as the box words it (the fragment STEPS runs the same command as a7s.09a-metalfx; repeated here so its report can be read inside this fragment): the rigs and their /bg=1 twins on the marker pre-09b-fix, RED by design"
+  "why": "09a:121 the `--lighting-denoise metalfx` column as the box words it (the fragment STEPS runs the same command as STEPS.09a-metalfx; repeated here so its report can be read inside this fragment): the rigs and their /bg=1 twins on the marker pre-09b-fix, RED by design"
  },
  {
   "id": "STEPS2.09a-fallback",

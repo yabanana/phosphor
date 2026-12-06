@@ -3,7 +3,7 @@
 
   python3 -I .scratch/f16/closure-a7/steps/validate_steps.py FRAGMENT.json FRAGMENT.md [--stem a7s] [--repo DIR]
 
-FRAGMENT.json: a JSON list of steps (the closure manifest `steps` of the brief `a7s`; ids `a7s.<label>`); FRAGMENT.md: the procedure text
+FRAGMENT.json: a JSON list of steps (the closure manifest `steps` of the brief `a7s`; ids `STEPS.<label>`); FRAGMENT.md: the procedure text
 the steps' `anchor` fields quote.  The script builds a throwaway briefs folder (`<stem>.md` + `<stem>-report.md`) and manifest folder
 (`<stem>.json`) under a temporary directory and calls f16_battery.check_manifest(only=[stem]).  Exit 0 = no problem.
 """
@@ -22,7 +22,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("json_file")
     ap.add_argument("md_file")
-    ap.add_argument("--stem", default="a7s")
+    ap.add_argument("--stem", default="STEPS")
     ap.add_argument("--repo", default=str(REPO))
     ap.add_argument("--extra-marker", action="append", default=[], metavar="NAME=SHA", help="a marker entry added to the temporary markers.json")
     args = ap.parse_args()

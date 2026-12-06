@@ -1,6 +1,6 @@
 [
   {
-    "id": "a7s.04-toggle",
+    "id": "STEPS.04-toggle",
     "anchor": "### 04:267 toggle event (GPU, seconds)",
     "class": "step",
     "row": 6,
@@ -38,7 +38,7 @@
     "why": "04:267 toggle event: the box's literal specular-grid-env command, SWITCH n > 0 and no hitch"
   },
   {
-    "id": "a7s.04-toggle-ctl",
+    "id": "STEPS.04-toggle-ctl",
     "anchor": "### 04:267 toggle event (GPU, seconds)",
     "class": "step",
     "row": 6,
@@ -71,7 +71,7 @@
     "why": "04:267 negative control: the same run without --material-toggle-every records no switch (exit 1, no switch record)"
   },
   {
-    "id": "a7s.04-refused",
+    "id": "STEPS.04-refused",
     "anchor": "### 04:267 toggle event (GPU, seconds)",
     "class": "step",
     "row": 6,
@@ -93,7 +93,7 @@
     "why": "04:267 doctest half on the product binary: --material-toggle-every 20 with oit-planes-4 is refused (no toggle target)"
   },
   {
-    "id": "a7s.04-oit23",
+    "id": "STEPS.04-oit23",
     "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
     "class": "step",
     "row": 18,
@@ -128,7 +128,7 @@
     "why": "04:272 the 23 OIT captures through the runner on the final binary: exit 0, every capture valid, 0 fallback draws"
   },
   {
-    "id": "a7s.04-oit23-val",
+    "id": "STEPS.04-oit23-val",
     "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
     "class": "step",
     "row": 22,
@@ -164,7 +164,7 @@
     "why": "04:272 the same 23 captures under API + shader validation: 0 messages"
   },
   {
-    "id": "a7s.04-red",
+    "id": "STEPS.04-red",
     "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
     "class": "marker",
     "row": 18,
@@ -195,20 +195,20 @@
     "why": "04:272 negative control on the pre-09b marker: oit-planes-4 and its --transparency off twin captured where the planes are not blended (RED by design)"
   },
   {
-    "id": "a7s.04-red-eq",
+    "id": "STEPS.04-red-eq",
     "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
     "class": "step",
     "row": 18,
     "type": "compare-files",
     "left": {
-      "out": "marker:pre-09b:a7s.04-red",
+      "out": "marker:pre-09b:STEPS.04-red",
       "key": "oit-planes-4",
       "files": [
         "engine.pfm"
       ]
     },
     "right": {
-      "out": "marker:pre-09b:a7s.04-red",
+      "out": "marker:pre-09b:STEPS.04-red",
       "key": "oit-planes-4@transparency-off",
       "files": [
         "engine.pfm"
@@ -217,21 +217,21 @@
     "why": "04:272 negative control: on the pre-09b marker oit-planes-4 equals its --transparency off capture byte for byte"
   },
   {
-    "id": "a7s.04-fin-neq",
+    "id": "STEPS.04-fin-neq",
     "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
     "class": "step",
     "row": 18,
     "type": "command",
     "argv": [
       "cmp",
-      "{STEP of 18.a7s.04-oit23}/oit-planes-4/engine.pfm",
-      "{STEP of 18.a7s.04-oit23}/oit-planes-4@transparency-off/engine.pfm"
+      "{STEP of 18.STEPS.04-oit23}/oit-planes-4/engine.pfm",
+      "{STEP of 18.STEPS.04-oit23}/oit-planes-4@transparency-off/engine.pfm"
     ],
     "expect_exit": 1,
     "why": "04:272 negative control mirror on the final binary: oit-planes-4 differs from its --transparency off capture (cmp exit 1 = they differ)"
   },
   {
-    "id": "a7s.06-off",
+    "id": "STEPS.06-off",
     "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
     "class": "step",
     "row": 17,
@@ -252,7 +252,7 @@
     "why": "06:143 (also 18a:119, 18b:72 a): the four blended corpus models captured with --transparency off on the final binary"
   },
   {
-    "id": "a7s.06-off-cmp",
+    "id": "STEPS.06-off-cmp",
     "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
     "class": "step",
     "row": 17,
@@ -260,7 +260,7 @@
     "argv": [
       "zsh",
       "-c",
-      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.a7s.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.STEPS.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
     ],
     "lock": "none",
     "expect_exit": 0,
@@ -273,7 +273,7 @@
     "why": "06:143 the four --transparency off captures are byte-identical to build/f16-baseline/corpus (0 px)"
   },
   {
-    "id": "a7s.06-off-report",
+    "id": "STEPS.06-off-report",
     "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
     "class": "step",
     "row": 17,
@@ -281,7 +281,7 @@
     "argv": [
       "zsh",
       "-c",
-      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do if ! jq -e '.transparency.blended_instances_last == 0 and .transparency.held_blend_materials_last > 0' {STEP of 17.a7s.06-off}/captures/$m/report.json > /dev/null; then echo BAD $m; exit 1; fi; echo held $m; done"
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do if ! jq -e '.transparency.blended_instances_last == 0 and .transparency.held_blend_materials_last > 0' {STEP of 17.STEPS.06-off}/captures/$m/report.json > /dev/null; then echo BAD $m; exit 1; fi; echo held $m; done"
     ],
     "lock": "none",
     "expect_exit": 0,
@@ -295,7 +295,7 @@
     "why": "06:143 with --transparency off blended_instances_last == 0 and held_blend_materials_last > 0 on the four models"
   },
   {
-    "id": "a7s.06-on",
+    "id": "STEPS.06-on",
     "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
     "class": "step",
     "row": 17,
@@ -311,7 +311,7 @@
     "why": "06:143 control capture: ClearCoatTest without the --transparency off arguments"
   },
   {
-    "id": "a7s.06-on-ctl",
+    "id": "STEPS.06-on-ctl",
     "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
     "class": "step",
     "row": 17,
@@ -319,7 +319,7 @@
     "argv": [
       "zsh",
       "-c",
-      "jq -e '.transparency.blended_instances_last > 0' {STEP of 17.a7s.06-on}/captures/ClearCoatTest/report.json && ! cmp -s {ROOT}/build/f16-baseline/corpus/captures/ClearCoatTest/engine.png {STEP of 17.a7s.06-on}/captures/ClearCoatTest/engine.png && echo control sees bit 4"
+      "jq -e '.transparency.blended_instances_last > 0' {STEP of 17.STEPS.06-on}/captures/ClearCoatTest/report.json && ! cmp -s {ROOT}/build/f16-baseline/corpus/captures/ClearCoatTest/engine.png {STEP of 17.STEPS.06-on}/captures/ClearCoatTest/engine.png && echo control sees bit 4"
     ],
     "lock": "none",
     "expect_exit": 0,
@@ -327,7 +327,7 @@
     "why": "06:143 control: with the gate open ClearCoatTest reports blended_instances_last > 0 and its image differs from the baseline"
   },
   {
-    "id": "a7s.06-warn-off",
+    "id": "STEPS.06-warn-off",
     "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
     "class": "step",
     "row": 17,
@@ -349,7 +349,7 @@
     "why": "06:155 (a) visibility path with --transparency off: the warning appears once (cause --transparency off)"
   },
   {
-    "id": "a7s.06-warn-on",
+    "id": "STEPS.06-warn-on",
     "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
     "class": "step",
     "row": 17,
@@ -371,7 +371,7 @@
     "why": "06:155 (b) visibility path with transparency on: no warning, blended_instances_last > 0"
   },
   {
-    "id": "a7s.06-warn-fwd",
+    "id": "STEPS.06-warn-fwd",
     "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
     "class": "step",
     "row": 17,
@@ -392,7 +392,7 @@
     "why": "06:155 (c) forward path: the warning appears once (cause legacy forward path)"
   },
   {
-    "id": "a7s.06-sponza",
+    "id": "STEPS.06-sponza",
     "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
     "class": "step",
     "row": 17,
@@ -414,7 +414,7 @@
     "why": "06:155 (d) Sponza on the visibility path with transparency on: blended_instances_last == 0, no warning"
   },
   {
-    "id": "a7s.18a-cmp",
+    "id": "STEPS.18a-cmp",
     "anchor": "### 18a:119 `--transparency off` identity of BLEND scenes, image half (RT rig)",
     "class": "step",
     "row": 17,
@@ -422,7 +422,7 @@
     "argv": [
       "zsh",
       "-c",
-      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.a7s.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.STEPS.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
     ],
     "lock": "none",
     "expect_exit": 0,
@@ -435,7 +435,7 @@
     "why": "18a:119 the four --transparency off corpus captures are 0 px against build/f16-baseline/corpus"
   },
   {
-    "id": "a7s.18a-ctl",
+    "id": "STEPS.18a-ctl",
     "anchor": "### 18a:119 `--transparency off` identity of BLEND scenes, image half (RT rig)",
     "class": "step",
     "row": 17,
@@ -443,13 +443,13 @@
     "argv": [
       "cmp",
       "{ROOT}/build/f16-baseline/corpus/captures/ClearCoatTest/engine.png",
-      "{STEP of 17.a7s.06-on}/captures/ClearCoatTest/engine.png"
+      "{STEP of 17.STEPS.06-on}/captures/ClearCoatTest/engine.png"
     ],
     "expect_exit": 1,
     "why": "18a:119 control: ClearCoatTest without the engine arguments differs from the baseline (the comparison sees bit 4)"
   },
   {
-    "id": "a7s.18b-cmp-a",
+    "id": "STEPS.18b-cmp-a",
     "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
     "class": "step",
     "row": 17,
@@ -457,7 +457,7 @@
     "argv": [
       "zsh",
       "-c",
-      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.a7s.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.STEPS.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
     ],
     "lock": "none",
     "expect_exit": 0,
@@ -470,7 +470,7 @@
     "why": "18b:72 (a) the four --transparency off corpus captures are 0 px against build/f16-baseline/corpus"
   },
   {
-    "id": "a7s.18b-csm-off",
+    "id": "STEPS.18b-csm-off",
     "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
     "class": "step",
     "row": 17,
@@ -491,7 +491,7 @@
     "why": "18b:72 (b) final binary, --shadows csm and --transparency off, the four blended corpus models"
   },
   {
-    "id": "a7s.18b-csm-base",
+    "id": "STEPS.18b-csm-base",
     "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
     "class": "step",
     "row": 17,
@@ -512,7 +512,7 @@
     "why": "18b:72 (b) F15 base binary, --shadows csm only, the four blended corpus models"
   },
   {
-    "id": "a7s.18b-csm-cmp",
+    "id": "STEPS.18b-csm-cmp",
     "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
     "class": "step",
     "row": 17,
@@ -520,7 +520,7 @@
     "argv": [
       "zsh",
       "-c",
-      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {STEP of 17.a7s.18b-csm-base}/captures/$m/engine.png {STEP of 17.a7s.18b-csm-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {STEP of 17.STEPS.18b-csm-base}/captures/$m/engine.png {STEP of 17.STEPS.18b-csm-off}/captures/$m/engine.png || exit 1; echo same $m; done"
     ],
     "lock": "none",
     "expect_exit": 0,
@@ -533,7 +533,7 @@
     "why": "18b:72 (b) final --transparency off with csm equals the base binary with csm, 0 px on the four models"
   },
   {
-    "id": "a7s.18b-csm-on",
+    "id": "STEPS.18b-csm-on",
     "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
     "class": "step",
     "row": 17,
@@ -549,21 +549,21 @@
     "why": "18b:72 control capture: ClearCoatTest with --shadows csm and transparency on, final binary"
   },
   {
-    "id": "a7s.18b-csm-ctl",
+    "id": "STEPS.18b-csm-ctl",
     "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
     "class": "step",
     "row": 17,
     "type": "command",
     "argv": [
       "cmp",
-      "{STEP of 17.a7s.18b-csm-base}/captures/ClearCoatTest/engine.png",
-      "{STEP of 17.a7s.18b-csm-on}/captures/ClearCoatTest/engine.png"
+      "{STEP of 17.STEPS.18b-csm-base}/captures/ClearCoatTest/engine.png",
+      "{STEP of 17.STEPS.18b-csm-on}/captures/ClearCoatTest/engine.png"
     ],
     "expect_exit": 1,
     "why": "18b:72 control: ClearCoatTest with csm and transparency on differs from the base binary's csm capture"
   },
   {
-    "id": "a7s.17-pre17-fog",
+    "id": "STEPS.17-pre17-fog",
     "anchor": "### 17:109 fog kernels after the move",
     "class": "marker",
     "row": 18,
@@ -582,7 +582,7 @@
     "why": "17:109 the three F14 fog cases (fog-slicing, fog-slicing-height, fog-homogeneous-oracle) on the pre-17 marker build"
   },
   {
-    "id": "a7s.17-fin-fog",
+    "id": "STEPS.17-fin-fog",
     "anchor": "### 17:109 fog kernels after the move",
     "class": "step",
     "row": 18,
@@ -598,7 +598,7 @@
     "why": "17:109 the same three F14 fog cases on the final binary"
   },
   {
-    "id": "a7s.17-fog-cmp",
+    "id": "STEPS.17-fog-cmp",
     "anchor": "### 17:109 fog kernels after the move",
     "class": "step",
     "row": 18,
@@ -606,7 +606,7 @@
     "argv": [
       "zsh",
       "-c",
-      "for c in fog-slicing fog-slicing-height fog-homogeneous-oracle; do diff -rq {STEP of 18.a7s.17-pre17-fog}/$c/linear {STEP of 18.a7s.17-fin-fog}/$c/linear || exit 1; echo pfm-identical $c; done; diff <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.a7s.17-pre17-fog}/summary.json) <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.a7s.17-fin-fog}/summary.json) && echo states-equal"
+      "for c in fog-slicing fog-slicing-height fog-homogeneous-oracle; do diff -rq {STEP of 18.STEPS.17-pre17-fog}/$c/linear {STEP of 18.STEPS.17-fin-fog}/$c/linear || exit 1; echo pfm-identical $c; done; diff <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.STEPS.17-pre17-fog}/summary.json) <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.STEPS.17-fin-fog}/summary.json) && echo states-equal"
     ],
     "lock": "none",
     "expect_exit": 0,
@@ -619,7 +619,7 @@
     "why": "17:109 the three fog cases: PFM sequences byte-identical between pre-17 and final, oracle states unchanged"
   },
   {
-    "id": "a7s.09a-temporal",
+    "id": "STEPS.09a-temporal",
     "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
     "class": "marker",
     "row": 18,
@@ -658,20 +658,20 @@
     "why": "09a:121 matrix column temporal on the marker pre-09b-fix: the rigs and their /bg=1 twins with --debug-meshlets 1 (RED by design)"
   },
   {
-    "id": "a7s.09a-temporal-planes",
+    "id": "STEPS.09a-temporal-planes",
     "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
     "class": "step",
     "row": 18,
     "type": "compare-files",
     "left": {
-      "out": "marker:pre-09b-fix:a7s.09a-temporal",
+      "out": "marker:pre-09b-fix:STEPS.09a-temporal",
       "key": "oit-planes-4",
       "files": [
         "engine.pfm"
       ]
     },
     "right": {
-      "out": "marker:pre-09b-fix:a7s.09a-temporal",
+      "out": "marker:pre-09b-fix:STEPS.09a-temporal",
       "key": "oit-planes-4/bg=1",
       "files": [
         "engine.pfm"
@@ -680,20 +680,20 @@
     "why": "09a:121 temporal column: oit-planes-4 equals its /bg=1 twin (0 ULP)"
   },
   {
-    "id": "a7s.09a-temporal-quads",
+    "id": "STEPS.09a-temporal-quads",
     "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
     "class": "step",
     "row": 18,
     "type": "compare-files",
     "left": {
-      "out": "marker:pre-09b-fix:a7s.09a-temporal",
+      "out": "marker:pre-09b-fix:STEPS.09a-temporal",
       "key": "oit-quads",
       "files": [
         "engine.pfm"
       ]
     },
     "right": {
-      "out": "marker:pre-09b-fix:a7s.09a-temporal",
+      "out": "marker:pre-09b-fix:STEPS.09a-temporal",
       "key": "oit-quads/bg=1",
       "files": [
         "engine.pfm"
@@ -702,7 +702,7 @@
     "why": "09a:121 temporal column: oit-quads equals its /bg=1 twin (0 ULP)"
   },
   {
-    "id": "a7s.09a-metalfx",
+    "id": "STEPS.09a-metalfx",
     "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
     "class": "marker",
     "row": 18,
@@ -741,20 +741,20 @@
     "why": "09a:121 matrix column metalfx on the marker pre-09b-fix: the rigs and their /bg=1 twins with --debug-meshlets 1 (RED by design)"
   },
   {
-    "id": "a7s.09a-metalfx-planes",
+    "id": "STEPS.09a-metalfx-planes",
     "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
     "class": "step",
     "row": 18,
     "type": "compare-files",
     "left": {
-      "out": "marker:pre-09b-fix:a7s.09a-metalfx",
+      "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
       "key": "oit-planes-4",
       "files": [
         "engine.pfm"
       ]
     },
     "right": {
-      "out": "marker:pre-09b-fix:a7s.09a-metalfx",
+      "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
       "key": "oit-planes-4/bg=1",
       "files": [
         "engine.pfm"
@@ -763,20 +763,20 @@
     "why": "09a:121 metalfx column: oit-planes-4 equals its /bg=1 twin (0 ULP)"
   },
   {
-    "id": "a7s.09a-metalfx-quads",
+    "id": "STEPS.09a-metalfx-quads",
     "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
     "class": "step",
     "row": 18,
     "type": "compare-files",
     "left": {
-      "out": "marker:pre-09b-fix:a7s.09a-metalfx",
+      "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
       "key": "oit-quads",
       "files": [
         "engine.pfm"
       ]
     },
     "right": {
-      "out": "marker:pre-09b-fix:a7s.09a-metalfx",
+      "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
       "key": "oit-quads/bg=1",
       "files": [
         "engine.pfm"
@@ -785,7 +785,7 @@
     "why": "09a:121 metalfx column: oit-quads equals its /bg=1 twin (0 ULP)"
   },
   {
-    "id": "a7s.09a-ready",
+    "id": "STEPS.09a-ready",
     "anchor": "### 09a:128 requests and readiness: the positive half on the final binary",
     "class": "step",
     "row": 18,
@@ -803,7 +803,7 @@
     "why": "09a:128 oit-planes-4 declared at load: pass present, rows 4, deferred_frames_total 0, fallbackDraws 0"
   },
   {
-    "id": "a7s.09a-absence",
+    "id": "STEPS.09a-absence",
     "anchor": "### 09a:128 requests and readiness: the positive half on the final binary",
     "class": "step",
     "row": 18,

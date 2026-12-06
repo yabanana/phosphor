@@ -5,7 +5,7 @@
 
 STEPS2 adds: the literal `--expect red` marker run of the 23 OIT keys (04:272, decision D4), the real 20a:80 gate on the DENOISED-FACTORY variant
 binary (patch-run of tools/f16_battery/patches/20a-denoised-factory.patch) and the native-denoise columns of 09a:121 on the same variant of the
-`pre-09b-fix` marker.  The steps are hand-written data below; the 23 keys are the ones of STEPS.json's `a7s.04-oit23`.
+`pre-09b-fix` marker.  The steps are hand-written data below; the 23 keys are the ones of STEPS.json's `STEPS.04-oit23`.
 """
 import hashlib
 import json
@@ -16,7 +16,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 PATCH = "tools/f16_battery/patches/20a-denoised-factory.patch"
 PATCH_SHA = hashlib.sha256((REPO / PATCH).read_bytes()).hexdigest()
-OIT23 = next(s for s in json.loads((HERE / "STEPS.json").read_text()) if s["id"] == "a7s.04-oit23")["only"]
+OIT23 = next(s for s in json.loads((HERE / "STEPS.json").read_text()) if s["id"] == "STEPS.04-oit23")["only"]
 assert len(OIT23) == 23
 
 A_04 = "### 04:272 the 23 OIT captures in red mode on the pre-09b marker (the literal `--expect red` run)"
@@ -112,7 +112,7 @@ add(id="STEPS2.09a-fallback-run", anchor=A_09, **{"class": "marker"}, row=18, ma
     argv=["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--extra=--debug-meshlets", "--extra=1",
           "--extra=--lighting-denoise", "--extra=metalfx", "--extra=--no-pipeline-archive", *only_args(KEYS09)],
     expect_exit=1, expect_regex="^RED \\(exit 1\\)$",
-    why="09a:121 the `--lighting-denoise metalfx` column as the box words it (the fragment STEPS runs the same command as a7s.09a-metalfx; repeated here so "
+    why="09a:121 the `--lighting-denoise metalfx` column as the box words it (the fragment STEPS runs the same command as STEPS.09a-metalfx; repeated here so "
         "its report can be read inside this fragment): the rigs and their /bg=1 twins on the marker pre-09b-fix, RED by design")
 add(id="STEPS2.09a-fallback", anchor=A_09, **{"class": "step"}, row=18, type="command",
     argv=["zsh", "-c", FALLBACK_SCRIPT, "fallback", "{STEP of 18.STEPS2.09a-fallback-run}"],

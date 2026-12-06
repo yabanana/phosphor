@@ -8,5 +8,5 @@ Final battery, attempt 6 (binary a2eb6287, sha256 6861463b): the row-18 evaluati
 - `cull-lit/normal-tex=1` (19): p99 0.0931 %, max 0.0954 %, mean 0.0377 %, mean L1 0.0327 %, mean L2 0.0339 %, L1/L2 symmetry 1.25e-05
   (ROI 103 416 px of a 105 656 px mask, floor 0.0372, kept 0.9788).
 
-The three keys carry no threshold (ticket 14b / 19: statistics published, not gated); step `a7s.14b-stats` / `a7s.19-stats` reprint them from the
-attempt's own evaluations, `a7s.lit1-opt-log` checks that this entry exists.
+The three keys carry no threshold (ticket 14b / 19: statistics published, not gated); step `STEPS.14b-stats` / `STEPS.19-stats` reprint them from the
+attempt's own evaluations, `STEPS.lit1-opt-log` checks that this entry exists.

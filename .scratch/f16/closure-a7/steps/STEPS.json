@@ -1,6 +1,6 @@
 [
  {
-  "id": "a7s.01a-lock",
+  "id": "STEPS.01a-lock",
   "anchor": "### 01a:126 live lock refusal of the band tool",
   "class": "step",
   "row": 24,
@@ -19,7 +19,7 @@
   "reject_regex": "r1-base"
  },
  {
-  "id": "a7s.01a-aa",
+  "id": "STEPS.01a-aa",
   "anchor": "### 01a:107 A/A of the band tool with the known-cost control",
   "class": "step",
   "row": 24,
@@ -56,7 +56,7 @@
   "timeout": 3600
  },
  {
-  "id": "a7s.01a-metrics-tests",
+  "id": "STEPS.01a-metrics-tests",
   "anchor": "### 01a:127 archive metrics against the record of 06750122",
   "class": "step",
   "row": 2,
@@ -80,7 +80,7 @@
   ]
  },
  {
-  "id": "a7s.01a-script",
+  "id": "STEPS.01a-script",
   "anchor": "### 01a:127 archive metrics against the record of 06750122",
   "class": "step",
   "row": 25,
@@ -105,7 +105,7 @@
   ]
  },
  {
-  "id": "a7s.01a-floor-cfg",
+  "id": "STEPS.01a-floor-cfg",
   "anchor": "### 01a:127 archive metrics against the record of 06750122",
   "class": "step",
   "row": 25,
@@ -125,7 +125,7 @@
   "disk_gib": 1
  },
  {
-  "id": "a7s.01a-floor-build",
+  "id": "STEPS.01a-floor-build",
   "anchor": "### 01a:127 archive metrics against the record of 06750122",
   "class": "step",
   "row": 25,
@@ -146,7 +146,7 @@
   "timeout": 3600
  },
  {
-  "id": "a7s.01a-floor-fat",
+  "id": "STEPS.01a-floor-fat",
   "anchor": "### 01a:127 archive metrics against the record of 06750122",
   "class": "step",
   "row": 25,
@@ -169,7 +169,7 @@
   ]
  },
  {
-  "id": "a7s.09a-nodraw",
+  "id": "STEPS.09a-nodraw",
   "anchor": "### 09a:136 cost of the Transparency pair present with no draw",
   "class": "step",
   "row": 24,
@@ -215,7 +215,7 @@
   "timeout": 3600
  },
  {
-  "id": "a7s.09a-nodraw-mem",
+  "id": "STEPS.09a-nodraw-mem",
   "anchor": "### 09a:136 cost of the Transparency pair present with no draw",
   "class": "step",
   "row": 24,
@@ -225,7 +225,7 @@
    "-c",
    "set -e; d=$1/band; m=$(for f in $d/r?-b.json; do jq '([.passes[] | select(.name == \"Transparency\" or .name == \"Transparency composite\") | .gpu_ms.p50] | add)' $f; done | sort -g | sed -n 3p); ma=$(jq '[.memory.categories[].bytes_max] | add' $d/r1-a.json); mb=$(jq '[.memory.categories[].bytes_max] | add' $d/r1-b.json); tri=$(jq '.transparency.triangles_last' $d/r1-b.json); present=$(jq '.transparency.pass_present' $d/r1-b.json); echo \"no draw: pass pair p50 median $m ms (budget 0.40), memory delta $(( mb - ma )) B (budget 20971520), triangles_last $tri, pass_present $present\"; jq -n -e --argjson s $m '$s <= 0.40' > /dev/null; (( mb - ma <= 20971520 )); [[ $tri == 0 && $present == true ]]",
    "nodraw",
-   "{STEP of 24.a7s.09a-nodraw}"
+   "{STEP of 24.STEPS.09a-nodraw}"
   ],
   "expect_exit": 0,
   "why": "09a:136 the no-draw window's pass pair median <= 0.40 ms, memory delta <= 20 MiB, and the pass really present with zero triangles (read from the band's reports)",
@@ -235,7 +235,7 @@
   ]
  },
  {
-  "id": "a7s.12-unit",
+  "id": "STEPS.12-unit",
   "anchor": "### 12:123 Transparency unit time at the cap",
   "class": "step",
   "row": 24,
@@ -254,7 +254,7 @@
   ]
  },
  {
-  "id": "a7s.13b-icb-cost",
+  "id": "STEPS.13b-icb-cost",
   "anchor": "### 13b:124 every-frame ICB cost and memory",
   "class": "step",
   "row": 24,
@@ -293,7 +293,7 @@
   "timeout": 3600
  },
  {
-  "id": "a7s.13b-mem-final",
+  "id": "STEPS.13b-mem-final",
   "anchor": "### 13b:124 every-frame ICB cost and memory",
   "class": "step",
   "row": 18,
@@ -348,7 +348,7 @@
   "why": "13b:124 oit-planes-4 on the final binary without the switch (memory.categories / passes[] of the normal frame)"
  },
  {
-  "id": "a7s.13b-mem-switch",
+  "id": "STEPS.13b-mem-switch",
   "anchor": "### 13b:124 every-frame ICB cost and memory",
   "class": "step",
   "row": 18,
@@ -404,7 +404,7 @@
   "why": "13b:124 the same run with --debug-transparency-indexed (0 allocations and fallback draws in the measured frames with the switch)"
  },
  {
-  "id": "a7s.13b-mem-at",
+  "id": "STEPS.13b-mem-at",
   "anchor": "### 13b:124 every-frame ICB cost and memory",
   "class": "marker",
   "row": 18,
@@ -462,7 +462,7 @@
   "why": "13b:124 oit-planes-4 on the marker at-13b (13b merged) without the switch (memory.categories / passes[] of the normal frame)"
  },
  {
-  "id": "a7s.13b-mem-at-switch",
+  "id": "STEPS.13b-mem-at-switch",
   "anchor": "### 13b:124 every-frame ICB cost and memory",
   "class": "marker",
   "row": 18,
@@ -521,7 +521,7 @@
   "why": "13b:124 the same run on at-13b with the switch (the comparison's control: it must differ)"
  },
  {
-  "id": "a7s.13b-mem-pre",
+  "id": "STEPS.13b-mem-pre",
   "anchor": "### 13b:124 every-frame ICB cost and memory",
   "class": "marker",
   "row": 18,
@@ -579,7 +579,7 @@
   "why": "13b:124 the same run on the marker pre-13b (the path compiled out: the reference of the box's memory.categories / passes[] equality)"
  },
  {
-  "id": "a7s.13b-mem-cmp",
+  "id": "STEPS.13b-mem-cmp",
   "anchor": "### 13b:124 every-frame ICB cost and memory",
   "class": "step",
   "row": 18,
@@ -589,11 +589,11 @@
    "-c",
    "set -e; k='[.memory.categories, [.passes[] | del(.gpu_ms, .frames)]]'; jq -e '.gpu_allocations == 0 and .pipelines.measured.fallbackDraws == 0' $2/report.json > /dev/null; echo 'final binary with the switch: 0 GPU allocations in the measured frames, 0 fallback draws'; jq -S -c \"$k\" $1/report.json > $6/final.json; jq -S -c \"$k\" $2/report.json > $6/final-switch.json; jq -S -c \"$k\" $3/report.json > $6/at.json; jq -S -c \"$k\" $4/report.json > $6/at-switch.json; jq -S -c \"$k\" $5/report.json > $6/pre.json; jq -n -e --slurpfile a $6/final.json --slurpfile b $6/final-switch.json '$a[0][1] == $b[0][1] and ([$a[0][0] | to_entries[] | select(.value != $b[0][0][.key]) | .key] == [\"Scene\"])' > /dev/null; echo 'final binary: the switch changes only memory.categories.Scene; passes[] (graph, shaders, dram) are equal'; jq -n -e --slurpfile a $6/at.json --slurpfile b $6/pre.json '($a[0][0] == $b[0][0]) and ([$a[0][1][] | .name] == [$b[0][1][] | .name]) and (([$a[0][1][] | select(.name == \"Draw build\")] | length) == 1) and (([$b[0][1][] | select(.name == \"Draw build\")] | length) == 1) and ([$a[0][1][] | select(.name != \"Transparency\")] == [$b[0][1][] | select(.name != \"Transparency\")]) and ([$a[0][1][] | select(.name == \"Transparency\") | del(.shaders, .dram_bytes)] == [$b[0][1][] | select(.name == \"Transparency\") | del(.shaders, .dram_bytes)])' > /dev/null; jq -n -r --slurpfile a $6/at.json --slurpfile b $6/pre.json '[$a[0][1][] | select(.name == \"Transparency\")][0] as $x | [$b[0][1][] | select(.name == \"Transparency\")][0] as $y | ($x.shaders - $y.shaders) as $added | ($y.shaders - $x.shaders) as $removed | ($x.dram_bytes - $y.dram_bytes) as $d | if $added == [\"transparency_vs\"] and $removed == [] and $d > 0 and $d * 100 < $y.dram_bytes then \"at-13b without the switch: memory.categories equal pre-13b, one Draw build pass in both, passes[] equal except the Transparency pass declaring transparency_vs (dram_bytes +\\($d), under 1 percent)\" else (\"at-13b differs from pre-13b beyond the declared indexed-draw shader: added \\($added) removed \\($removed) dram \\($d)\\n\" | halt_error(1)) end'; if cmp -s $6/at.json $6/at-switch.json; then echo 'control: the run with the switch is identical, the comparison cannot fail'; exit 1; fi; echo 'control: at-13b with the switch differs from at-13b without it'",
    "cmp",
-   "{STEP of 18.a7s.13b-mem-final}",
-   "{STEP of 18.a7s.13b-mem-switch}",
-   "{STEP of 18.a7s.13b-mem-at}",
-   "{STEP of 18.a7s.13b-mem-at-switch}",
-   "{STEP of 18.a7s.13b-mem-pre}",
+   "{STEP of 18.STEPS.13b-mem-final}",
+   "{STEP of 18.STEPS.13b-mem-switch}",
+   "{STEP of 18.STEPS.13b-mem-at}",
+   "{STEP of 18.STEPS.13b-mem-at-switch}",
+   "{STEP of 18.STEPS.13b-mem-pre}",
    "{STEP}"
   ],
   "expect_exit": 0,
@@ -607,7 +607,7 @@
   ]
  },
  {
-  "id": "a7s.13b-icb-empty",
+  "id": "STEPS.13b-icb-empty",
   "anchor": "### 13b:131 empty ICB execution cost on oit-planes-4",
   "class": "marker",
   "row": 24,
@@ -649,7 +649,7 @@
   "why": "13b:131 the empty ICB execution cost on oit-planes-4: Transparency unit p50 of the 13b merge (marker at-13b) minus its parent engine (marker pre-13b) <= 0.01 ms (measured, reported)"
  },
  {
-  "id": "a7s.14a-base1",
+  "id": "STEPS.14a-base1",
   "anchor": "### 14a:154 LIT-1 pre-measurement on the F15 base",
   "class": "step",
   "row": 18,
@@ -720,7 +720,7 @@
   "why": "14a:154 F15 base binary: base-grid-sun normal capture (the pre-measurement's reference, recipe of 14a.c1)"
  },
  {
-  "id": "a7s.14a-base2",
+  "id": "STEPS.14a-base2",
   "anchor": "### 14a:154 LIT-1 pre-measurement on the F15 base",
   "class": "step",
   "row": 18,
@@ -795,7 +795,7 @@
   "why": "14a:154 F15 base binary: base-grid-sun with the forced overflow (recipe of 14a.c2, exits 1 by design)"
  },
  {
-  "id": "a7s.14a-premeasure",
+  "id": "STEPS.14a-premeasure",
   "anchor": "### 14a:154 LIT-1 pre-measurement on the F15 base",
   "class": "step",
   "row": 18,
@@ -805,8 +805,8 @@
    "-c",
    "set -e; uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_lit_compare.py $1/engine.pfm $2/engine.pfm --rig grid > $5/base.json; uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_lit_compare.py $3/engine.pfm $4/engine.pfm --rig grid > $5/final.json; jq -r '\"F15 base base-grid-sun overflow vs normal: p99 \\(.p99) max \\(.max)\"' $5/base.json; jq -r '\"final binary base-grid-sun overflow vs normal: p99 \\(.p99) max \\(.max)\"' $5/final.json; jq -n -e --slurpfile b $5/base.json --slurpfile f $5/final.json '($f[0].p99 <= $b[0].p99) and ($f[0].max <= $b[0].max) and ($b[0].max > 0.18 and $b[0].max < 0.19)'; grep -q 'base-grid-sun' docs/opt-log.md",
    "premeasure",
-   "{STEP of 18.a7s.14a-base2}",
-   "{STEP of 18.a7s.14a-base1}",
+   "{STEP of 18.STEPS.14a-base2}",
+   "{STEP of 18.STEPS.14a-base1}",
    "{STEP of 18.14a.c2}",
    "{STEP of 18.14a.c1}",
    "{STEP}"
@@ -820,7 +820,7 @@
   ]
  },
  {
-  "id": "a7s.14b-stats",
+  "id": "STEPS.14b-stats",
   "anchor": "### 14b:82 LIT-1 statistics of lit-features and lit-textured",
   "class": "step",
   "row": 23,
@@ -841,7 +841,7 @@
   ]
  },
  {
-  "id": "a7s.19-stats",
+  "id": "STEPS.19-stats",
   "anchor": "### 19:142 LIT-1 statistics and symmetry of cull-lit normal-tex",
   "class": "step",
   "row": 23,
@@ -861,7 +861,7 @@
   ]
  },
  {
-  "id": "a7s.lit1-opt-log",
+  "id": "STEPS.lit1-opt-log",
   "anchor": "### 14b:82 published LIT-1 statistics (14b:82 and 19:142)",
   "class": "step",
   "row": 23,
@@ -883,7 +883,7 @@
   ]
  },
  {
-  "id": "a7s.45-rows",
+  "id": "STEPS.45-rows",
   "anchor": "### 45:138 rows 2-9 of the cost table",
   "class": "step",
   "row": 24,
@@ -902,7 +902,7 @@
   ]
  },
  {
-  "id": "a7s.perflog-entries",
+  "id": "STEPS.perflog-entries",
   "anchor": "### 12:123 perf-log entries of the measured costs (09a:136, 12:123, 13b:124, 13b:131)",
   "class": "step",
   "row": 24,
@@ -925,7 +925,7 @@
   ]
  },
  {
-  "id": "a7s.04-toggle",
+  "id": "STEPS.04-toggle",
   "anchor": "### 04:267 toggle event (GPU, seconds)",
   "class": "step",
   "row": 6,
@@ -963,7 +963,7 @@
   "why": "04:267 toggle event: the box's literal specular-grid-env command, SWITCH n > 0 and no hitch"
  },
  {
-  "id": "a7s.04-toggle-ctl",
+  "id": "STEPS.04-toggle-ctl",
   "anchor": "### 04:267 toggle event (GPU, seconds)",
   "class": "step",
   "row": 6,
@@ -996,7 +996,7 @@
   "why": "04:267 negative control: the same run without --material-toggle-every records no switch (exit 1, no switch record)"
  },
  {
-  "id": "a7s.04-refused",
+  "id": "STEPS.04-refused",
   "anchor": "### 04:267 toggle event (GPU, seconds)",
   "class": "step",
   "row": 6,
@@ -1018,7 +1018,7 @@
   "why": "04:267 doctest half on the product binary: --material-toggle-every 20 with oit-planes-4 is refused (no toggle target)"
  },
  {
-  "id": "a7s.04-oit23",
+  "id": "STEPS.04-oit23",
   "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
   "class": "step",
   "row": 18,
@@ -1053,7 +1053,7 @@
   "why": "04:272 the 23 OIT captures through the runner on the final binary: exit 0, every capture valid, 0 fallback draws"
  },
  {
-  "id": "a7s.04-oit23-val",
+  "id": "STEPS.04-oit23-val",
   "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
   "class": "step",
   "row": 22,
@@ -1089,7 +1089,7 @@
   "why": "04:272 the same 23 captures under API + shader validation: 0 messages"
  },
  {
-  "id": "a7s.04-red",
+  "id": "STEPS.04-red",
   "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
   "class": "marker",
   "row": 18,
@@ -1120,20 +1120,20 @@
   "why": "04:272 negative control on the pre-09b marker: oit-planes-4 and its --transparency off twin captured where the planes are not blended (RED by design)"
  },
  {
-  "id": "a7s.04-red-eq",
+  "id": "STEPS.04-red-eq",
   "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
   "class": "step",
   "row": 18,
   "type": "compare-files",
   "left": {
-   "out": "marker:pre-09b:a7s.04-red",
+   "out": "marker:pre-09b:STEPS.04-red",
    "key": "oit-planes-4",
    "files": [
     "engine.pfm"
    ]
   },
   "right": {
-   "out": "marker:pre-09b:a7s.04-red",
+   "out": "marker:pre-09b:STEPS.04-red",
    "key": "oit-planes-4@transparency-off",
    "files": [
     "engine.pfm"
@@ -1142,21 +1142,21 @@
   "why": "04:272 negative control: on the pre-09b marker oit-planes-4 equals its --transparency off capture byte for byte"
  },
  {
-  "id": "a7s.04-fin-neq",
+  "id": "STEPS.04-fin-neq",
   "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
   "class": "step",
   "row": 18,
   "type": "command",
   "argv": [
    "cmp",
-   "{STEP of 18.a7s.04-oit23}/oit-planes-4/engine.pfm",
-   "{STEP of 18.a7s.04-oit23}/oit-planes-4@transparency-off/engine.pfm"
+   "{STEP of 18.STEPS.04-oit23}/oit-planes-4/engine.pfm",
+   "{STEP of 18.STEPS.04-oit23}/oit-planes-4@transparency-off/engine.pfm"
   ],
   "expect_exit": 1,
   "why": "04:272 negative control mirror on the final binary: oit-planes-4 differs from its --transparency off capture (cmp exit 1 = they differ)"
  },
  {
-  "id": "a7s.06-off",
+  "id": "STEPS.06-off",
   "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
   "class": "step",
   "row": 17,
@@ -1177,7 +1177,7 @@
   "why": "06:143 (also 18a:119, 18b:72 a): the four blended corpus models captured with --transparency off on the final binary"
  },
  {
-  "id": "a7s.06-off-cmp",
+  "id": "STEPS.06-off-cmp",
   "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
   "class": "step",
   "row": 17,
@@ -1185,7 +1185,7 @@
   "argv": [
    "zsh",
    "-c",
-   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.a7s.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.STEPS.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -1198,7 +1198,7 @@
   "why": "06:143 the four --transparency off captures are byte-identical to build/f16-baseline/corpus (0 px)"
  },
  {
-  "id": "a7s.06-off-report",
+  "id": "STEPS.06-off-report",
   "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
   "class": "step",
   "row": 17,
@@ -1206,7 +1206,7 @@
   "argv": [
    "zsh",
    "-c",
-   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do if ! jq -e '.transparency.blended_instances_last == 0 and .transparency.held_blend_materials_last > 0' {STEP of 17.a7s.06-off}/captures/$m/report.json > /dev/null; then echo BAD $m; exit 1; fi; echo held $m; done"
+   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do if ! jq -e '.transparency.blended_instances_last == 0 and .transparency.held_blend_materials_last > 0' {STEP of 17.STEPS.06-off}/captures/$m/report.json > /dev/null; then echo BAD $m; exit 1; fi; echo held $m; done"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -1220,7 +1220,7 @@
   "why": "06:143 with --transparency off blended_instances_last == 0 and held_blend_materials_last > 0 on the four models"
  },
  {
-  "id": "a7s.06-on",
+  "id": "STEPS.06-on",
   "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
   "class": "step",
   "row": 17,
@@ -1236,7 +1236,7 @@
   "why": "06:143 control capture: ClearCoatTest without the --transparency off arguments"
  },
  {
-  "id": "a7s.06-on-ctl",
+  "id": "STEPS.06-on-ctl",
   "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
   "class": "step",
   "row": 17,
@@ -1244,7 +1244,7 @@
   "argv": [
    "zsh",
    "-c",
-   "jq -e '.transparency.blended_instances_last > 0' {STEP of 17.a7s.06-on}/captures/ClearCoatTest/report.json && ! cmp -s {ROOT}/build/f16-baseline/corpus/captures/ClearCoatTest/engine.png {STEP of 17.a7s.06-on}/captures/ClearCoatTest/engine.png && echo control sees bit 4"
+   "jq -e '.transparency.blended_instances_last > 0' {STEP of 17.STEPS.06-on}/captures/ClearCoatTest/report.json && ! cmp -s {ROOT}/build/f16-baseline/corpus/captures/ClearCoatTest/engine.png {STEP of 17.STEPS.06-on}/captures/ClearCoatTest/engine.png && echo control sees bit 4"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -1252,7 +1252,7 @@
   "why": "06:143 control: with the gate open ClearCoatTest reports blended_instances_last > 0 and its image differs from the baseline"
  },
  {
-  "id": "a7s.06-warn-off",
+  "id": "STEPS.06-warn-off",
   "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
   "class": "step",
   "row": 17,
@@ -1274,7 +1274,7 @@
   "why": "06:155 (a) visibility path with --transparency off: the warning appears once (cause --transparency off)"
  },
  {
-  "id": "a7s.06-warn-on",
+  "id": "STEPS.06-warn-on",
   "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
   "class": "step",
   "row": 17,
@@ -1296,7 +1296,7 @@
   "why": "06:155 (b) visibility path with transparency on: no warning, blended_instances_last > 0"
  },
  {
-  "id": "a7s.06-warn-fwd",
+  "id": "STEPS.06-warn-fwd",
   "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
   "class": "step",
   "row": 17,
@@ -1317,7 +1317,7 @@
   "why": "06:155 (c) forward path: the warning appears once (cause legacy forward path)"
  },
  {
-  "id": "a7s.06-sponza",
+  "id": "STEPS.06-sponza",
   "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
   "class": "step",
   "row": 17,
@@ -1339,7 +1339,7 @@
   "why": "06:155 (d) Sponza on the visibility path with transparency on: blended_instances_last == 0, no warning"
  },
  {
-  "id": "a7s.18a-cmp",
+  "id": "STEPS.18a-cmp",
   "anchor": "### 18a:119 `--transparency off` identity of BLEND scenes, image half (RT rig)",
   "class": "step",
   "row": 17,
@@ -1347,7 +1347,7 @@
   "argv": [
    "zsh",
    "-c",
-   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.a7s.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.STEPS.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -1360,7 +1360,7 @@
   "why": "18a:119 the four --transparency off corpus captures are 0 px against build/f16-baseline/corpus"
  },
  {
-  "id": "a7s.18a-ctl",
+  "id": "STEPS.18a-ctl",
   "anchor": "### 18a:119 `--transparency off` identity of BLEND scenes, image half (RT rig)",
   "class": "step",
   "row": 17,
@@ -1368,13 +1368,13 @@
   "argv": [
    "cmp",
    "{ROOT}/build/f16-baseline/corpus/captures/ClearCoatTest/engine.png",
-   "{STEP of 17.a7s.06-on}/captures/ClearCoatTest/engine.png"
+   "{STEP of 17.STEPS.06-on}/captures/ClearCoatTest/engine.png"
   ],
   "expect_exit": 1,
   "why": "18a:119 control: ClearCoatTest without the engine arguments differs from the baseline (the comparison sees bit 4)"
  },
  {
-  "id": "a7s.18b-cmp-a",
+  "id": "STEPS.18b-cmp-a",
   "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
   "class": "step",
   "row": 17,
@@ -1382,7 +1382,7 @@
   "argv": [
    "zsh",
    "-c",
-   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.a7s.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.STEPS.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -1395,7 +1395,7 @@
   "why": "18b:72 (a) the four --transparency off corpus captures are 0 px against build/f16-baseline/corpus"
  },
  {
-  "id": "a7s.18b-csm-off",
+  "id": "STEPS.18b-csm-off",
   "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
   "class": "step",
   "row": 17,
@@ -1416,7 +1416,7 @@
   "why": "18b:72 (b) final binary, --shadows csm and --transparency off, the four blended corpus models"
  },
  {
-  "id": "a7s.18b-csm-base",
+  "id": "STEPS.18b-csm-base",
   "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
   "class": "step",
   "row": 17,
@@ -1437,7 +1437,7 @@
   "why": "18b:72 (b) F15 base binary, --shadows csm only, the four blended corpus models"
  },
  {
-  "id": "a7s.18b-csm-cmp",
+  "id": "STEPS.18b-csm-cmp",
   "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
   "class": "step",
   "row": 17,
@@ -1445,7 +1445,7 @@
   "argv": [
    "zsh",
    "-c",
-   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {STEP of 17.a7s.18b-csm-base}/captures/$m/engine.png {STEP of 17.a7s.18b-csm-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+   "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {STEP of 17.STEPS.18b-csm-base}/captures/$m/engine.png {STEP of 17.STEPS.18b-csm-off}/captures/$m/engine.png || exit 1; echo same $m; done"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -1458,7 +1458,7 @@
   "why": "18b:72 (b) final --transparency off with csm equals the base binary with csm, 0 px on the four models"
  },
  {
-  "id": "a7s.18b-csm-on",
+  "id": "STEPS.18b-csm-on",
   "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
   "class": "step",
   "row": 17,
@@ -1474,21 +1474,21 @@
   "why": "18b:72 control capture: ClearCoatTest with --shadows csm and transparency on, final binary"
  },
  {
-  "id": "a7s.18b-csm-ctl",
+  "id": "STEPS.18b-csm-ctl",
   "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
   "class": "step",
   "row": 17,
   "type": "command",
   "argv": [
    "cmp",
-   "{STEP of 17.a7s.18b-csm-base}/captures/ClearCoatTest/engine.png",
-   "{STEP of 17.a7s.18b-csm-on}/captures/ClearCoatTest/engine.png"
+   "{STEP of 17.STEPS.18b-csm-base}/captures/ClearCoatTest/engine.png",
+   "{STEP of 17.STEPS.18b-csm-on}/captures/ClearCoatTest/engine.png"
   ],
   "expect_exit": 1,
   "why": "18b:72 control: ClearCoatTest with csm and transparency on differs from the base binary's csm capture"
  },
  {
-  "id": "a7s.17-pre17-fog",
+  "id": "STEPS.17-pre17-fog",
   "anchor": "### 17:109 fog kernels after the move",
   "class": "marker",
   "row": 18,
@@ -1507,7 +1507,7 @@
   "why": "17:109 the three F14 fog cases (fog-slicing, fog-slicing-height, fog-homogeneous-oracle) on the pre-17 marker build"
  },
  {
-  "id": "a7s.17-fin-fog",
+  "id": "STEPS.17-fin-fog",
   "anchor": "### 17:109 fog kernels after the move",
   "class": "step",
   "row": 18,
@@ -1523,7 +1523,7 @@
   "why": "17:109 the same three F14 fog cases on the final binary"
  },
  {
-  "id": "a7s.17-fog-cmp",
+  "id": "STEPS.17-fog-cmp",
   "anchor": "### 17:109 fog kernels after the move",
   "class": "step",
   "row": 18,
@@ -1531,7 +1531,7 @@
   "argv": [
    "zsh",
    "-c",
-   "for c in fog-slicing fog-slicing-height fog-homogeneous-oracle; do diff -rq {STEP of 18.a7s.17-pre17-fog}/$c/linear {STEP of 18.a7s.17-fin-fog}/$c/linear || exit 1; echo pfm-identical $c; done; diff <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.a7s.17-pre17-fog}/summary.json) <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.a7s.17-fin-fog}/summary.json) && echo states-equal"
+   "for c in fog-slicing fog-slicing-height fog-homogeneous-oracle; do diff -rq {STEP of 18.STEPS.17-pre17-fog}/$c/linear {STEP of 18.STEPS.17-fin-fog}/$c/linear || exit 1; echo pfm-identical $c; done; diff <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.STEPS.17-pre17-fog}/summary.json) <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.STEPS.17-fin-fog}/summary.json) && echo states-equal"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -1544,7 +1544,7 @@
   "why": "17:109 the three fog cases: PFM sequences byte-identical between pre-17 and final, oracle states unchanged"
  },
  {
-  "id": "a7s.09a-temporal",
+  "id": "STEPS.09a-temporal",
   "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
   "class": "marker",
   "row": 18,
@@ -1583,20 +1583,20 @@
   "why": "09a:121 matrix column temporal on the marker pre-09b-fix: the rigs and their /bg=1 twins with --debug-meshlets 1 (RED by design)"
  },
  {
-  "id": "a7s.09a-temporal-planes",
+  "id": "STEPS.09a-temporal-planes",
   "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
   "class": "step",
   "row": 18,
   "type": "compare-files",
   "left": {
-   "out": "marker:pre-09b-fix:a7s.09a-temporal",
+   "out": "marker:pre-09b-fix:STEPS.09a-temporal",
    "key": "oit-planes-4",
    "files": [
     "engine.pfm"
    ]
   },
   "right": {
-   "out": "marker:pre-09b-fix:a7s.09a-temporal",
+   "out": "marker:pre-09b-fix:STEPS.09a-temporal",
    "key": "oit-planes-4/bg=1",
    "files": [
     "engine.pfm"
@@ -1605,20 +1605,20 @@
   "why": "09a:121 temporal column: oit-planes-4 equals its /bg=1 twin (0 ULP)"
  },
  {
-  "id": "a7s.09a-temporal-quads",
+  "id": "STEPS.09a-temporal-quads",
   "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
   "class": "step",
   "row": 18,
   "type": "compare-files",
   "left": {
-   "out": "marker:pre-09b-fix:a7s.09a-temporal",
+   "out": "marker:pre-09b-fix:STEPS.09a-temporal",
    "key": "oit-quads",
    "files": [
     "engine.pfm"
    ]
   },
   "right": {
-   "out": "marker:pre-09b-fix:a7s.09a-temporal",
+   "out": "marker:pre-09b-fix:STEPS.09a-temporal",
    "key": "oit-quads/bg=1",
    "files": [
     "engine.pfm"
@@ -1627,7 +1627,7 @@
   "why": "09a:121 temporal column: oit-quads equals its /bg=1 twin (0 ULP)"
  },
  {
-  "id": "a7s.09a-metalfx",
+  "id": "STEPS.09a-metalfx",
   "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
   "class": "marker",
   "row": 18,
@@ -1666,20 +1666,20 @@
   "why": "09a:121 matrix column metalfx on the marker pre-09b-fix: the rigs and their /bg=1 twins with --debug-meshlets 1 (RED by design)"
  },
  {
-  "id": "a7s.09a-metalfx-planes",
+  "id": "STEPS.09a-metalfx-planes",
   "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
   "class": "step",
   "row": 18,
   "type": "compare-files",
   "left": {
-   "out": "marker:pre-09b-fix:a7s.09a-metalfx",
+   "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
    "key": "oit-planes-4",
    "files": [
     "engine.pfm"
    ]
   },
   "right": {
-   "out": "marker:pre-09b-fix:a7s.09a-metalfx",
+   "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
    "key": "oit-planes-4/bg=1",
    "files": [
     "engine.pfm"
@@ -1688,20 +1688,20 @@
   "why": "09a:121 metalfx column: oit-planes-4 equals its /bg=1 twin (0 ULP)"
  },
  {
-  "id": "a7s.09a-metalfx-quads",
+  "id": "STEPS.09a-metalfx-quads",
   "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
   "class": "step",
   "row": 18,
   "type": "compare-files",
   "left": {
-   "out": "marker:pre-09b-fix:a7s.09a-metalfx",
+   "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
    "key": "oit-quads",
    "files": [
     "engine.pfm"
    ]
   },
   "right": {
-   "out": "marker:pre-09b-fix:a7s.09a-metalfx",
+   "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
    "key": "oit-quads/bg=1",
    "files": [
     "engine.pfm"
@@ -1710,7 +1710,7 @@
   "why": "09a:121 metalfx column: oit-quads equals its /bg=1 twin (0 ULP)"
  },
  {
-  "id": "a7s.09a-ready",
+  "id": "STEPS.09a-ready",
   "anchor": "### 09a:128 requests and readiness: the positive half on the final binary",
   "class": "step",
   "row": 18,
@@ -1728,7 +1728,7 @@
   "why": "09a:128 oit-planes-4 declared at load: pass present, rows 4, deferred_frames_total 0, fallbackDraws 0"
  },
  {
-  "id": "a7s.09a-absence",
+  "id": "STEPS.09a-absence",
   "anchor": "### 09a:128 requests and readiness: the positive half on the final binary",
   "class": "step",
   "row": 18,
@@ -1751,7 +1751,7 @@
   "why": "09a:128 the absence keys of row 18 (requests and memory.categories equal the base binary's) hold"
  },
  {
-  "id": "a7s.23-169-run",
+  "id": "STEPS.23-169-run",
   "anchor": "### 23:169 pyramid presence run without --pipeline-sync",
   "class": "step",
   "row": 18,
@@ -1785,7 +1785,7 @@
   "why": "23:169 the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API + shader validation (the ticket: 60 frames)"
  },
  {
-  "id": "a7s.23-169-first",
+  "id": "STEPS.23-169-first",
   "anchor": "### 23:169 pyramid presence run without --pipeline-sync",
   "class": "step",
   "row": 18,
@@ -1805,7 +1805,7 @@
   "why": "23:169 the same fixture stopped after frame 0: the graph dump of the first frame (the pass is absent on the first frames)"
  },
  {
-  "id": "a7s.23-169-ctl",
+  "id": "STEPS.23-169-ctl",
   "anchor": "### 23:169 pyramid presence run without --pipeline-sync",
   "class": "step",
   "row": 18,
@@ -1825,7 +1825,7 @@
   "why": "23:169 negative control of the presence run: the same run with --pipeline-sync reports pyramid_deferred_frames_total 0 and no extra compile"
  },
  {
-  "id": "a7s.23-169-judge",
+  "id": "STEPS.23-169-judge",
   "anchor": "### 23:169 pyramid presence run without --pipeline-sync",
   "class": "step",
   "row": 18,
@@ -1833,7 +1833,7 @@
   "argv": [
    "zsh",
    "-c",
-   "R={STEP of 18.a7s.23-169-run}; F={STEP of 18.a7s.23-169-first}; K={STEP of 18.a7s.23-169-ctl}\nL='shape=box, label=\"Opaque colour pyramid\\n'\nbad=0\nD=$(jq -r '.transparency.pyramid_deferred_frames_total' $R/report.json)\nN=$(jq -r '.frames' $R/report.json)\nB=$(jq -r '.transparency.pyramid_bytes' $R/report.json)\nX=$(grep '^frame,' $R/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"run: frames $N deferred $D bytes $B compile rows after frame 0: [$X]\"\nif ! (( D > 0 && D < N )); then bad=1; print -r -- \"FAIL run: pyramid deferred frames not in 1..frames-1\"; fi\nif [[ $X != $D ]]; then bad=1; print -r -- \"FAIL run: expected exactly one FrameGraphCompile after frame 0, at frame $D\"; fi\nif ! (( B > 0 )); then bad=1; print -r -- \"FAIL run: pyramid_bytes is not positive\"; fi\nif ! grep -Fq -- $L $R/final.dot; then bad=1; print -r -- \"FAIL run: the final graph has no pyramid node\"; fi\nFD=$(jq -r '.transparency.pyramid_deferred_frames_total' $F/report.json)\nprint -r -- \"first frame: deferred $FD\"\nif grep -Fq -- $L $F/first.dot; then bad=1; print -r -- \"FAIL first: the graph of the first frame already has the pyramid node\"; fi\nif ! (( FD >= 1 )); then bad=1; print -r -- \"FAIL first: no deferred frame on a one-frame run\"; fi\nKD=$(jq -r '.transparency.pyramid_deferred_frames_total' $K/report.json)\nKX=$(grep '^frame,' $K/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"control (--pipeline-sync): deferred $KD compile rows after frame 0: [$KX]\"\nif [[ $KD != 0 ]]; then bad=1; print -r -- \"FAIL control: deferred frames are not 0 with --pipeline-sync\"; fi\nif [[ -n $KX ]]; then bad=1; print -r -- \"FAIL control: an extra FrameGraphCompile with --pipeline-sync\"; fi\nif ! grep -Fq -- $L $K/final.dot; then bad=1; print -r -- \"FAIL control: the final graph has no pyramid node\"; fi\nif (( bad )); then print -r -- \"PRESENCE-FAIL\"; exit 1; fi\nprint -r -- \"PRESENCE-OK pyramid: deferred $D of $N frames, one FrameGraphCompile at frame $X, none with --pipeline-sync\"\n"
+   "R={STEP of 18.STEPS.23-169-run}; F={STEP of 18.STEPS.23-169-first}; K={STEP of 18.STEPS.23-169-ctl}\nL='shape=box, label=\"Opaque colour pyramid\\n'\nbad=0\nD=$(jq -r '.transparency.pyramid_deferred_frames_total' $R/report.json)\nN=$(jq -r '.frames' $R/report.json)\nB=$(jq -r '.transparency.pyramid_bytes' $R/report.json)\nX=$(grep '^frame,' $R/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"run: frames $N deferred $D bytes $B compile rows after frame 0: [$X]\"\nif ! (( D > 0 && D < N )); then bad=1; print -r -- \"FAIL run: pyramid deferred frames not in 1..frames-1\"; fi\nif [[ $X != $D ]]; then bad=1; print -r -- \"FAIL run: expected exactly one FrameGraphCompile after frame 0, at frame $D\"; fi\nif ! (( B > 0 )); then bad=1; print -r -- \"FAIL run: pyramid_bytes is not positive\"; fi\nif ! grep -Fq -- $L $R/final.dot; then bad=1; print -r -- \"FAIL run: the final graph has no pyramid node\"; fi\nFD=$(jq -r '.transparency.pyramid_deferred_frames_total' $F/report.json)\nprint -r -- \"first frame: deferred $FD\"\nif grep -Fq -- $L $F/first.dot; then bad=1; print -r -- \"FAIL first: the graph of the first frame already has the pyramid node\"; fi\nif ! (( FD >= 1 )); then bad=1; print -r -- \"FAIL first: no deferred frame on a one-frame run\"; fi\nKD=$(jq -r '.transparency.pyramid_deferred_frames_total' $K/report.json)\nKX=$(grep '^frame,' $K/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"control (--pipeline-sync): deferred $KD compile rows after frame 0: [$KX]\"\nif [[ $KD != 0 ]]; then bad=1; print -r -- \"FAIL control: deferred frames are not 0 with --pipeline-sync\"; fi\nif [[ -n $KX ]]; then bad=1; print -r -- \"FAIL control: an extra FrameGraphCompile with --pipeline-sync\"; fi\nif ! grep -Fq -- $L $K/final.dot; then bad=1; print -r -- \"FAIL control: the final graph has no pyramid node\"; fi\nif (( bad )); then print -r -- \"PRESENCE-FAIL\"; exit 1; fi\nprint -r -- \"PRESENCE-OK pyramid: deferred $D of $N frames, one FrameGraphCompile at frame $X, none with --pipeline-sync\"\n"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -1844,7 +1844,7 @@
   "why": "23:169 judges the three runs: deferred > 0 and < frames, exactly one FrameGraphCompile after frame 0 at the deferred index, pass absent in the first graph and present in the final one, control deferred 0 without an extra compile"
  },
  {
-  "id": "a7s.23-174-absence",
+  "id": "STEPS.23-174-absence",
   "anchor": "### 23:174 pyramid absence on the visibility-path set",
   "class": "step",
   "row": 18,
@@ -1863,7 +1863,7 @@
   "why": "23:174 absence on the visibility-path set: 10 row-18 absence-rig cases (Sponza D2, the exact cases, the F15 sun and RT cases) and the 5 F13/F14 cases: pyramid_bytes 0, no pyramid pass node, PIPELINES requests equal to the base binary's"
  },
  {
-  "id": "a7s.23-174-ctl-run",
+  "id": "STEPS.23-174-ctl-run",
   "anchor": "### 23:174 pyramid absence on the visibility-path set",
   "class": "step",
   "row": 18,
@@ -1883,7 +1883,7 @@
   "why": "23:174 negative control run: the Sponza D2 command (1080p, 8 frames) with --debug-opaque-pyramid, report and graph dump"
  },
  {
-  "id": "a7s.23-174-ctl-neg",
+  "id": "STEPS.23-174-ctl-neg",
   "anchor": "### 23:174 pyramid absence on the visibility-path set",
   "class": "step",
   "row": 18,
@@ -1891,7 +1891,7 @@
   "argv": [
    "zsh",
    "-c",
-   "K={STEP of 18.a7s.23-174-ctl-run}\nj=$K/flagged.json; d=$K/flagged.dot\nx=$(jq -r '.transparency.pyramid_bytes' $j); k=0\nk=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque colour pyramid\\n' $d)))\nprint -r -- \"flagged Sponza D2: pyramid_bytes $x pass_nodes $k\"\nif [[ $x == null || -z $k ]]; then print -r -- \"INVALID flagged control\"; exit 2; fi\nif [[ $x != 0 || $k != 0 ]]; then print -r -- \"ABSENCE-FAIL pyramid (the check can fail): the flagged run has the pass\"; exit 1; fi\nprint -r -- \"ABSENCE-OK pyramid on the flagged run: the absence check cannot fail\"\n"
+   "K={STEP of 18.STEPS.23-174-ctl-run}\nj=$K/flagged.json; d=$K/flagged.dot\nx=$(jq -r '.transparency.pyramid_bytes' $j); k=0\nk=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque colour pyramid\\n' $d)))\nprint -r -- \"flagged Sponza D2: pyramid_bytes $x pass_nodes $k\"\nif [[ $x == null || -z $k ]]; then print -r -- \"INVALID flagged control\"; exit 2; fi\nif [[ $x != 0 || $k != 0 ]]; then print -r -- \"ABSENCE-FAIL pyramid (the check can fail): the flagged run has the pass\"; exit 1; fi\nprint -r -- \"ABSENCE-OK pyramid on the flagged run: the absence check cannot fail\"\n"
   ],
   "lock": "none",
   "expect_exit": 1,
@@ -1903,7 +1903,7 @@
   "why": "23:174 negative control: the absence predicate applied to the flagged Sponza D2 run must FAIL (exit 1) because the pass node and 22117240 pyramid bytes are present"
  },
  {
-  "id": "a7s.23-178-levels",
+  "id": "STEPS.23-178-levels",
   "anchor": "### 23:178 level capture path and hdr identity",
   "class": "step",
   "row": 18,
@@ -1922,7 +1922,7 @@
   "why": "23:178 pyr-checker@levels: every level 0..10 of 1280x720 and 1920x1080 captured at its own size (45 -> 22, 135 -> 67 included), no size exception, the box control fails"
  },
  {
-  "id": "a7s.23-178-hdr",
+  "id": "STEPS.23-178-hdr",
   "anchor": "### 23:178 level capture path and hdr identity",
   "class": "step",
   "row": 18,
@@ -1951,7 +1951,7 @@
   "why": "23:178 the five F15 exactness captures (hdr signal) with --debug-opaque-pyramid on: the pyramid must not touch the hdr capture (brief 23 R11: an existing scene against 01b)"
  },
  {
-  "id": "a7s.23-178-hdr-cmp",
+  "id": "STEPS.23-178-hdr-cmp",
   "anchor": "### 23:178 level capture path and hdr identity",
   "class": "step",
   "row": 18,
@@ -1959,7 +1959,7 @@
   "argv": [
    "zsh",
    "-c",
-   "K={STEP of 18.a7s.23-178-hdr}; Z={ROOT}/build/f16-baseline/exact\nbad=0\nfor c in cornell-clustered-ssr cornell-restir grid-sky manylights-restir sponza-d2; do\n  if cmp -s $K/$c.pfm $Z/$c.pfm; then print -r -- \"$c: byte-identical to the 01b baseline\"; else bad=1; print -r -- \"FAIL $c: differs from (or is missing next to) the 01b baseline\"; fi\ndone\nif (( bad )); then print -r -- \"HDR-FAIL\"; exit 1; fi\nprint -r -- \"HDR-OK 5 captures byte-identical with --debug-opaque-pyramid\"\n"
+   "K={STEP of 18.STEPS.23-178-hdr}; Z={ROOT}/build/f16-baseline/exact\nbad=0\nfor c in cornell-clustered-ssr cornell-restir grid-sky manylights-restir sponza-d2; do\n  if cmp -s $K/$c.pfm $Z/$c.pfm; then print -r -- \"$c: byte-identical to the 01b baseline\"; else bad=1; print -r -- \"FAIL $c: differs from (or is missing next to) the 01b baseline\"; fi\ndone\nif (( bad )); then print -r -- \"HDR-FAIL\"; exit 1; fi\nprint -r -- \"HDR-OK 5 captures byte-identical with --debug-opaque-pyramid\"\n"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -1970,14 +1970,14 @@
   "why": "23:178 the five flagged captures are byte-identical to 01b's build/f16-baseline/exact"
  },
  {
-  "id": "a7s.23-178-hdr-neg",
+  "id": "STEPS.23-178-hdr-neg",
   "anchor": "### 23:178 level capture path and hdr identity",
   "class": "step",
   "row": 18,
   "type": "command",
   "argv": [
    "cmp",
-   "{STEP of 18.a7s.23-178-hdr}/grid-sky.pfm",
+   "{STEP of 18.STEPS.23-178-hdr}/grid-sky.pfm",
    "{ROOT}/build/f16-baseline/exact/cornell-restir.pfm"
   ],
   "expect_exit": 1,
@@ -1987,7 +1987,7 @@
   "why": "23:178 negative control of the identity comparison: cmp must report two different scenes as different"
  },
  {
-  "id": "a7s.23b-132-absence",
+  "id": "STEPS.23b-132-absence",
   "anchor": "### 23b:132 depth copy absence on the visibility-path set",
   "class": "step",
   "row": 18,
@@ -2006,7 +2006,7 @@
   "why": "23b:132 absence on the visibility-path set: 10 row-18 absence-rig cases and the 5 F13/F14 cases: opaque_depth_bytes 0, no depth-copy pass node, PIPELINES requests equal to the base binary's"
  },
  {
-  "id": "a7s.23b-132-ctl-run",
+  "id": "STEPS.23b-132-ctl-run",
   "anchor": "### 23b:132 depth copy absence on the visibility-path set",
   "class": "step",
   "row": 18,
@@ -2026,7 +2026,7 @@
   "why": "23b:132 negative control run: the Sponza D2 command (1080p, 8 frames) with --debug-opaque-depth 1000, report and graph dump"
  },
  {
-  "id": "a7s.23b-132-ctl-neg",
+  "id": "STEPS.23b-132-ctl-neg",
   "anchor": "### 23b:132 depth copy absence on the visibility-path set",
   "class": "step",
   "row": 18,
@@ -2034,7 +2034,7 @@
   "argv": [
    "zsh",
    "-c",
-   "K={STEP of 18.a7s.23b-132-ctl-run}\nj=$K/flagged.json; d=$K/flagged.dot\nx=$(jq -r '.transparency.opaque_depth_bytes' $j); k=0\nk=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque depth copy\\n' $d)))\nk=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque depth copy check\\n' $d)))\nprint -r -- \"flagged Sponza D2: opaque_depth_bytes $x pass_nodes $k\"\nif [[ $x == null || -z $k ]]; then print -r -- \"INVALID flagged control\"; exit 2; fi\nif [[ $x != 0 || $k != 0 ]]; then print -r -- \"ABSENCE-FAIL depth copy (the check can fail): the flagged run has the pass\"; exit 1; fi\nprint -r -- \"ABSENCE-OK depth copy on the flagged run: the absence check cannot fail\"\n"
+   "K={STEP of 18.STEPS.23b-132-ctl-run}\nj=$K/flagged.json; d=$K/flagged.dot\nx=$(jq -r '.transparency.opaque_depth_bytes' $j); k=0\nk=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque depth copy\\n' $d)))\nk=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque depth copy check\\n' $d)))\nprint -r -- \"flagged Sponza D2: opaque_depth_bytes $x pass_nodes $k\"\nif [[ $x == null || -z $k ]]; then print -r -- \"INVALID flagged control\"; exit 2; fi\nif [[ $x != 0 || $k != 0 ]]; then print -r -- \"ABSENCE-FAIL depth copy (the check can fail): the flagged run has the pass\"; exit 1; fi\nprint -r -- \"ABSENCE-OK depth copy on the flagged run: the absence check cannot fail\"\n"
   ],
   "lock": "none",
   "expect_exit": 1,
@@ -2046,7 +2046,7 @@
   "why": "23b:132 negative control: the absence predicate applied to the flagged Sponza D2 run must FAIL (exit 1) because the depth-copy pass node and its 8294400 bytes are present"
  },
  {
-  "id": "a7s.23b-136-run",
+  "id": "STEPS.23b-136-run",
   "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
   "class": "step",
   "row": 18,
@@ -2080,7 +2080,7 @@
   "why": "23b:136 (a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API + shader validation (the ticket: 60 frames)"
  },
  {
-  "id": "a7s.23b-136-first",
+  "id": "STEPS.23b-136-first",
   "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
   "class": "step",
   "row": 18,
@@ -2100,7 +2100,7 @@
   "why": "23b:136 (a) the same fixture stopped after frame 0: the graph dump of the first frame (the pass is absent on the first frames)"
  },
  {
-  "id": "a7s.23b-136-ctl",
+  "id": "STEPS.23b-136-ctl",
   "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
   "class": "step",
   "row": 18,
@@ -2120,7 +2120,7 @@
   "why": "23b:136 negative control of (a): the same run with --pipeline-sync reports opaque_depth_deferred_frames_total 0 and no extra compile"
  },
  {
-  "id": "a7s.23b-136-check",
+  "id": "STEPS.23b-136-check",
   "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
   "class": "step",
   "row": 18,
@@ -2154,7 +2154,7 @@
   "why": "23b:136 (b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent"
  },
  {
-  "id": "a7s.23b-136-judge",
+  "id": "STEPS.23b-136-judge",
   "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
   "class": "step",
   "row": 18,
@@ -2162,7 +2162,7 @@
   "argv": [
    "zsh",
    "-c",
-   "R={STEP of 18.a7s.23b-136-run}; F={STEP of 18.a7s.23b-136-first}; K={STEP of 18.a7s.23b-136-ctl}\nL='shape=box, label=\"Opaque depth copy\\n'\nbad=0\nD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $R/report.json)\nN=$(jq -r '.frames' $R/report.json)\nB=$(jq -r '.transparency.opaque_depth_bytes' $R/report.json)\nX=$(grep '^frame,' $R/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"run: frames $N deferred $D bytes $B compile rows after frame 0: [$X]\"\nif ! (( D > 0 && D < N )); then bad=1; print -r -- \"FAIL run: depth copy deferred frames not in 1..frames-1\"; fi\nif [[ $X != $D ]]; then bad=1; print -r -- \"FAIL run: expected exactly one FrameGraphCompile after frame 0, at frame $D\"; fi\nif ! (( B > 0 )); then bad=1; print -r -- \"FAIL run: opaque_depth_bytes is not positive\"; fi\nif ! grep -Fq -- $L $R/final.dot; then bad=1; print -r -- \"FAIL run: the final graph has no depth copy node\"; fi\nFD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $F/report.json)\nprint -r -- \"first frame: deferred $FD\"\nif grep -Fq -- $L $F/first.dot; then bad=1; print -r -- \"FAIL first: the graph of the first frame already has the depth copy node\"; fi\nif ! (( FD >= 1 )); then bad=1; print -r -- \"FAIL first: no deferred frame on a one-frame run\"; fi\nKD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $K/report.json)\nKX=$(grep '^frame,' $K/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"control (--pipeline-sync): deferred $KD compile rows after frame 0: [$KX]\"\nif [[ $KD != 0 ]]; then bad=1; print -r -- \"FAIL control: deferred frames are not 0 with --pipeline-sync\"; fi\nif [[ -n $KX ]]; then bad=1; print -r -- \"FAIL control: an extra FrameGraphCompile with --pipeline-sync\"; fi\nif ! grep -Fq -- $L $K/final.dot; then bad=1; print -r -- \"FAIL control: the final graph has no depth copy node\"; fi\nRL=$(grep -c '^DEPTHCOPY' $R/engine.log)\nif (( RL != 0 )); then bad=1; print -r -- \"FAIL run: $RL DEPTHCOPY lines on a run whose first check frame is beyond its end\"; fi\nG={STEP of 18.a7s.23b-136-check}\nCD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $G/report.json)\nT=$(grep -c '^DEPTHCOPY frame ' $G/engine.log)\nP=$(grep -c '^DEPTHCOPY frame [0-9]* | texels [0-9]* x [0-9]* | mismatches 0 | PASS$' $G/engine.log)\nA=$(grep -c '^DEPTHCOPY frame [0-9]* | absent$' $G/engine.log)\nFAILS=$(grep -c '^DEPTHCOPY.*FAIL' $G/engine.log)\nCF=$(jq -r '.frames' $G/report.json)\nprint -r -- \"check frames: frames $CF deferred $CD DEPTHCOPY lines $T pass $P absent $A fail $FAILS\"\nif (( T != CF / 4 )); then bad=1; print -r -- \"FAIL check run: expected one DEPTHCOPY line per check frame (frames/4)\"; fi\nif (( T != P + A )); then bad=1; print -r -- \"FAIL check run: a DEPTHCOPY line is neither PASS nor absent\"; fi\nif (( FAILS != 0 || P < 1 )); then bad=1; print -r -- \"FAIL check run: a DEPTHCOPY FAIL or no PASS at all\"; fi\nif (( A != CD / 4 )); then bad=1; print -r -- \"FAIL check run: absent lines are not the check frames before the copy exists (deferred / 4)\"; fi\nNC=$(grep -c 'shape=box, label=\"Opaque depth copy check' $G/final.dot)\nprint -r -- \"check pass nodes in the last graph: $NC\"\nif (( bad )); then print -r -- \"PRESENCE-FAIL\"; exit 1; fi\nprint -r -- \"PRESENCE-OK depth copy: deferred $D of $N frames, one FrameGraphCompile at frame $X, none with --pipeline-sync\"\n"
+   "R={STEP of 18.STEPS.23b-136-run}; F={STEP of 18.STEPS.23b-136-first}; K={STEP of 18.STEPS.23b-136-ctl}\nL='shape=box, label=\"Opaque depth copy\\n'\nbad=0\nD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $R/report.json)\nN=$(jq -r '.frames' $R/report.json)\nB=$(jq -r '.transparency.opaque_depth_bytes' $R/report.json)\nX=$(grep '^frame,' $R/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"run: frames $N deferred $D bytes $B compile rows after frame 0: [$X]\"\nif ! (( D > 0 && D < N )); then bad=1; print -r -- \"FAIL run: depth copy deferred frames not in 1..frames-1\"; fi\nif [[ $X != $D ]]; then bad=1; print -r -- \"FAIL run: expected exactly one FrameGraphCompile after frame 0, at frame $D\"; fi\nif ! (( B > 0 )); then bad=1; print -r -- \"FAIL run: opaque_depth_bytes is not positive\"; fi\nif ! grep -Fq -- $L $R/final.dot; then bad=1; print -r -- \"FAIL run: the final graph has no depth copy node\"; fi\nFD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $F/report.json)\nprint -r -- \"first frame: deferred $FD\"\nif grep -Fq -- $L $F/first.dot; then bad=1; print -r -- \"FAIL first: the graph of the first frame already has the depth copy node\"; fi\nif ! (( FD >= 1 )); then bad=1; print -r -- \"FAIL first: no deferred frame on a one-frame run\"; fi\nKD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $K/report.json)\nKX=$(grep '^frame,' $K/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"control (--pipeline-sync): deferred $KD compile rows after frame 0: [$KX]\"\nif [[ $KD != 0 ]]; then bad=1; print -r -- \"FAIL control: deferred frames are not 0 with --pipeline-sync\"; fi\nif [[ -n $KX ]]; then bad=1; print -r -- \"FAIL control: an extra FrameGraphCompile with --pipeline-sync\"; fi\nif ! grep -Fq -- $L $K/final.dot; then bad=1; print -r -- \"FAIL control: the final graph has no depth copy node\"; fi\nRL=$(grep -c '^DEPTHCOPY' $R/engine.log)\nif (( RL != 0 )); then bad=1; print -r -- \"FAIL run: $RL DEPTHCOPY lines on a run whose first check frame is beyond its end\"; fi\nG={STEP of 18.STEPS.23b-136-check}\nCD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $G/report.json)\nT=$(grep -c '^DEPTHCOPY frame ' $G/engine.log)\nP=$(grep -c '^DEPTHCOPY frame [0-9]* | texels [0-9]* x [0-9]* | mismatches 0 | PASS$' $G/engine.log)\nA=$(grep -c '^DEPTHCOPY frame [0-9]* | absent$' $G/engine.log)\nFAILS=$(grep -c '^DEPTHCOPY.*FAIL' $G/engine.log)\nCF=$(jq -r '.frames' $G/report.json)\nprint -r -- \"check frames: frames $CF deferred $CD DEPTHCOPY lines $T pass $P absent $A fail $FAILS\"\nif (( T != CF / 4 )); then bad=1; print -r -- \"FAIL check run: expected one DEPTHCOPY line per check frame (frames/4)\"; fi\nif (( T != P + A )); then bad=1; print -r -- \"FAIL check run: a DEPTHCOPY line is neither PASS nor absent\"; fi\nif (( FAILS != 0 || P < 1 )); then bad=1; print -r -- \"FAIL check run: a DEPTHCOPY FAIL or no PASS at all\"; fi\nif (( A != CD / 4 )); then bad=1; print -r -- \"FAIL check run: absent lines are not the check frames before the copy exists (deferred / 4)\"; fi\nNC=$(grep -c 'shape=box, label=\"Opaque depth copy check' $G/final.dot)\nprint -r -- \"check pass nodes in the last graph: $NC\"\nif (( bad )); then print -r -- \"PRESENCE-FAIL\"; exit 1; fi\nprint -r -- \"PRESENCE-OK depth copy: deferred $D of $N frames, one FrameGraphCompile at frame $X, none with --pipeline-sync\"\n"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -2173,7 +2173,7 @@
   "why": "23b:136 judges (a) deferred > 0 and < frames with one compile at the deferred index, pass absent first and present last, no check lines; the control; (b) every DEPTHCOPY line PASS or absent, none FAIL, absent lines = check frames before the copy exists"
  },
  {
-  "id": "a7s.26b-106-table",
+  "id": "STEPS.26b-106-table",
   "anchor": "### 26b:106 published F15 raster table of ticket 26b",
   "class": "step",
   "row": 8,
@@ -2192,7 +2192,7 @@
   "why": "26b:106 prints and checks the published per-object mean and p95 of the four F15 keys run with --transmission raster (step 8.26b.f), for docs/F16_HANDOFF.md"
  },
  {
-  "id": "a7s.27-119-table",
+  "id": "STEPS.27-119-table",
   "anchor": "### 27:119 published F15 raster table and analytic slab gap of ticket 27",
   "class": "step",
   "row": 8,
@@ -2211,7 +2211,7 @@
   "why": "27:119 prints and checks the published per-object mean and p95 of the three F15 keys run with --transmission raster (step 8.27.h), for docs/F16_HANDOFF.md"
  },
  {
-  "id": "a7s.27-119-s3",
+  "id": "STEPS.27-119-s3",
   "anchor": "### 27:119 published F15 raster table and analytic slab gap of ticket 27",
   "class": "step",
   "row": 8,
@@ -2231,7 +2231,7 @@
   "why": "27:119 prints ticket 25's analytic slab gap (declared model against the exact two-refraction slab, S3 of tools/f16_raster_reference.py selftest)"
  },
  {
-  "id": "a7s.31a-150-late-async",
+  "id": "STEPS.31a-150-late-async",
   "anchor": "### 31a:150 counts of the late-async-compile run",
   "class": "step",
   "row": 18,
@@ -2244,7 +2244,7 @@
   "why": "31a:150 the late-async-compile run of the counts comparison (excluded from the row-18 partition; the tool-rule defect is fixed in tools/f16_check.py)"
  },
  {
-  "id": "a7s.31a-154-held",
+  "id": "STEPS.31a-154-held",
   "anchor": "### 31a:154 held frames of the late-async-compile run",
   "class": "step",
   "row": 18,
@@ -2252,7 +2252,7 @@
   "argv": [
    "zsh",
    "-c",
-   "R={STEP of 18.a7s.31a-150-late-async}/particles-pool-late@async-compile/report.json\njq -r '.particles | \"frames \\(.steps_total) steps, first step frame \\(.first_step_frame), deferred \\(.deferred_frames_total), alive \\(.alive_last), spawned \\(.spawned_total), dropped \\(.dropped_total)\"' $R\njq -e '.particles.effective == true and .particles.deferred_frames_total > 0 and .particles.first_step_frame == 120 + .particles.deferred_frames_total and .particles.steps_total == 600 - .particles.first_step_frame and .gpu_allocations == 0 and .pipelines.measured.fallbackDraws == 0' $R > /dev/null\ncode=$?\nif (( code != 0 )); then print -r -- \"HELD-FAIL\"; exit 1; fi\nprint -r -- \"HELD-OK every frame from the emitters' frame is either held (no step) or steps: first step frame = 120 + deferred, steps = 600 - first step frame\"\n"
+   "R={STEP of 18.STEPS.31a-150-late-async}/particles-pool-late@async-compile/report.json\njq -r '.particles | \"frames \\(.steps_total) steps, first step frame \\(.first_step_frame), deferred \\(.deferred_frames_total), alive \\(.alive_last), spawned \\(.spawned_total), dropped \\(.dropped_total)\"' $R\njq -e '.particles.effective == true and .particles.deferred_frames_total > 0 and .particles.first_step_frame == 120 + .particles.deferred_frames_total and .particles.steps_total == 600 - .particles.first_step_frame and .gpu_allocations == 0 and .pipelines.measured.fallbackDraws == 0' $R > /dev/null\ncode=$?\nif (( code != 0 )); then print -r -- \"HELD-FAIL\"; exit 1; fi\nprint -r -- \"HELD-OK every frame from the emitters' frame is either held (no step) or steps: first step frame = 120 + deferred, steps = 600 - first step frame\"\n"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -2263,7 +2263,7 @@
   "why": "31a:154 no frame steps before the pipelines are ready: first_step_frame = 120 + deferred_frames_total and steps_total = 600 - first_step_frame on the late-async-compile run"
  },
  {
-  "id": "a7s.31a-154-creation-run",
+  "id": "STEPS.31a-154-creation-run",
   "anchor": "### 31a:154 held frames of the late-async-compile run",
   "class": "step",
   "row": 18,
@@ -2283,7 +2283,7 @@
   "why": "31a:154 the late fixture without --pipeline-sync stopped on its creation frame (frame 120): the graph dump of the first creation frame"
  },
  {
-  "id": "a7s.31a-154-creation-judge",
+  "id": "STEPS.31a-154-creation-judge",
   "anchor": "### 31a:154 held frames of the late-async-compile run",
   "class": "step",
   "row": 18,
@@ -2291,7 +2291,7 @@
   "argv": [
    "zsh",
    "-c",
-   "K={STEP of 18.a7s.31a-154-creation-run}\nbad=0\nif grep -Fq -- 'shape=box, label=\"Particle step\\n' $K/creation.dot; then bad=1; print -r -- \"FAIL creation frame: the graph already has a Particle step node\"; fi\nif ! jq -e '.particles.deferred_frames_total >= 1 and .particles.steps_total == 0 and .particles.spawned_total == 0' $K/report.json > /dev/null; then bad=1; print -r -- \"FAIL creation frame: expected deferred >= 1, steps 0, spawned 0\"; fi\njq -c '[.frames, .particles.deferred_frames_total, .particles.steps_total, .particles.spawned_total]' $K/report.json\nif (( bad )); then print -r -- \"CREATION-FAIL\"; exit 1; fi\nprint -r -- \"CREATION-OK the creation frame (frame 120) is held: no Particle step node, no step, nothing spawned\"\n"
+   "K={STEP of 18.STEPS.31a-154-creation-run}\nbad=0\nif grep -Fq -- 'shape=box, label=\"Particle step\\n' $K/creation.dot; then bad=1; print -r -- \"FAIL creation frame: the graph already has a Particle step node\"; fi\nif ! jq -e '.particles.deferred_frames_total >= 1 and .particles.steps_total == 0 and .particles.spawned_total == 0' $K/report.json > /dev/null; then bad=1; print -r -- \"FAIL creation frame: expected deferred >= 1, steps 0, spawned 0\"; fi\njq -c '[.frames, .particles.deferred_frames_total, .particles.steps_total, .particles.spawned_total]' $K/report.json\nif (( bad )); then print -r -- \"CREATION-FAIL\"; exit 1; fi\nprint -r -- \"CREATION-OK the creation frame (frame 120) is held: no Particle step node, no step, nothing spawned\"\n"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -2302,7 +2302,7 @@
   "why": "31a:154 the graph of the creation frame has no Particle step pass node and the report shows a held frame, no step, nothing spawned"
  },
  {
-  "id": "a7s.31b-82-pause",
+  "id": "STEPS.31b-82-pause",
   "anchor": "### 31b:82 pause rig positive half",
   "class": "step",
   "row": 18,
@@ -2321,7 +2321,7 @@
   "why": "31b:82 particles-pool-pause: PASS on 630 frames, 31 dumps of frames 399-429 byte-identical at step 400, pool-629 equal to the un-paused pool-599"
  },
  {
-  "id": "a7s.32-124-still",
+  "id": "STEPS.32-124-still",
   "anchor": "### 32:124 histogram reset positive half",
   "class": "step",
   "row": 18,
@@ -2340,7 +2340,7 @@
   "why": "32:124 particles-pool-orbit@still: the order and pool lists of the check frames 409 / 419 / 429 (camera held) are byte-identical"
  },
  {
-  "id": "a7s.34-148-rest",
+  "id": "STEPS.34-148-rest",
   "anchor": "### 34:148 resting contact positive half",
   "class": "step",
   "row": 18,
@@ -2359,7 +2359,7 @@
   "why": "34:148 particles-bounce: no evaluated particle more than kRestTolerance (0.001 m) below y = 0 in any compared dump, collisions occurred"
  },
  {
-  "id": "a7s.38b2-archive-diff",
+  "id": "STEPS.38b2-archive-diff",
   "anchor": "### 38b2:128 archive diff and six product runs",
   "class": "step",
   "row": 25,
@@ -2379,7 +2379,7 @@
   "reject_regex": "^CHECK .* FAIL"
  },
  {
-  "id": "a7s.38b2-archive-diff-ctl",
+  "id": "STEPS.38b2-archive-diff-ctl",
   "anchor": "### 38b2:128 archive diff and six product runs",
   "class": "step",
   "row": 25,
@@ -2396,7 +2396,7 @@
   "reject_regex": "^CONTROL missed"
  },
  {
-  "id": "a7s.38b2-product-runs",
+  "id": "STEPS.38b2-product-runs",
   "anchor": "### 38b2:128 archive diff and six product runs",
   "class": "step",
   "row": 25,
@@ -2426,7 +2426,7 @@
   "timeout": 1800
  },
  {
-  "id": "a7s.38b2-product-runs-noarchive",
+  "id": "STEPS.38b2-product-runs-noarchive",
   "anchor": "### 38b2:128 archive diff and six product runs",
   "class": "step",
   "row": 25,
@@ -2456,7 +2456,7 @@
   "timeout": 1800
  },
  {
-  "id": "a7s.38c-archive-receivers",
+  "id": "STEPS.38c-archive-receivers",
   "anchor": "### 38c:210 receiver descriptors unchanged and the archive diff",
   "class": "step",
   "row": 25,
@@ -2476,7 +2476,7 @@
   "reject_regex": "^CHECK .* FAIL"
  },
  {
-  "id": "a7s.38c-archive-receivers-ctl",
+  "id": "STEPS.38c-archive-receivers-ctl",
   "anchor": "### 38c:210 receiver descriptors unchanged and the archive diff",
   "class": "step",
   "row": 25,
@@ -2493,7 +2493,7 @@
   "reject_regex": "^CONTROL missed"
  },
  {
-  "id": "a7s.38c-overflow-frames",
+  "id": "STEPS.38c-overflow-frames",
   "anchor": "### 38c:214 overflow frames equal frames",
   "class": "step",
   "row": 22,
@@ -2510,7 +2510,7 @@
   "reject_regex": "^BAD "
  },
  {
-  "id": "a7s.38c-overflow-frames-ctl",
+  "id": "STEPS.38c-overflow-frames-ctl",
   "anchor": "### 38c:214 overflow frames equal frames",
   "class": "step",
   "row": 22,
@@ -2526,7 +2526,7 @@
   "expect_regex": "^control: satisfied=0 of [1-9][0-9]+$"
  },
  {
-  "id": "a7s.40-doctests",
+  "id": "STEPS.40-doctests",
   "anchor": "### 40:152 doctests, exact identity and the earlier decal gates",
   "class": "step",
   "row": 2,
@@ -2545,7 +2545,7 @@
   ]
  },
  {
-  "id": "a7s.40-dec-gates",
+  "id": "STEPS.40-dec-gates",
   "anchor": "### 40:152 doctests, exact identity and the earlier decal gates",
   "class": "step",
   "row": 22,
@@ -2562,7 +2562,7 @@
   "reject_regex": "^BAD "
  },
  {
-  "id": "a7s.40-dec-gates-ctl",
+  "id": "STEPS.40-dec-gates-ctl",
   "anchor": "### 40:152 doctests, exact identity and the earlier decal gates",
   "class": "step",
   "row": 22,
@@ -2579,7 +2579,7 @@
   "reject_regex": "^CONTROL missed"
  },
  {
-  "id": "a7s.41-dec-gates",
+  "id": "STEPS.41-dec-gates",
   "anchor": "### 41:196 earlier decal gates unchanged",
   "class": "step",
   "row": 22,
@@ -2596,7 +2596,7 @@
   "reject_regex": "^BAD "
  },
  {
-  "id": "a7s.41-dec-gates-ctl",
+  "id": "STEPS.41-dec-gates-ctl",
   "anchor": "### 41:196 earlier decal gates unchanged",
   "class": "step",
   "row": 22,
@@ -2613,7 +2613,7 @@
   "reject_regex": "^CONTROL missed"
  },
  {
-  "id": "a7s.44c-sun-variant",
+  "id": "STEPS.44c-sun-variant",
   "anchor": "### 44c:76 the sun variant, before and after",
   "class": "step",
   "row": 16,
@@ -2636,7 +2636,7 @@
   "timeout": 900
  },
  {
-  "id": "a7s.44c-four-scripts",
+  "id": "STEPS.44c-four-scripts",
   "anchor": "### 44c:78 the four overflow scripts keep their verdict, means do not grow",
   "class": "step",
   "row": 16,
@@ -2664,7 +2664,7 @@
   "timeout": 2400
  },
  {
-  "id": "a7s.44c-four-scripts-ctl",
+  "id": "STEPS.44c-four-scripts-ctl",
   "anchor": "### 44c:78 the four overflow scripts keep their verdict, means do not grow",
   "class": "step",
   "row": 16,
@@ -2672,7 +2672,7 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e\nn=0; t=0\nwhile read s b a; do\n  t=$((t+1))\n  if jq -e -n --argjson a $a --argjson b $b '($a + 0.001) <= $b + 0.00001' > /dev/null; then print -r -- \"MISSED $s\"; else n=$((n+1)); print -r -- \"detected $s\"; fi\ndone < {STEP of 16.a7s.44c-four-scripts}/metrics.txt\nprint -r -- \"CONTROL detected $n/$t\"\nif (( n == t && t == 4 )); then exit 1; fi\nprint -r -- \"CONTROL missed\""
+   "set -e\nn=0; t=0\nwhile read s b a; do\n  t=$((t+1))\n  if jq -e -n --argjson a $a --argjson b $b '($a + 0.001) <= $b + 0.00001' > /dev/null; then print -r -- \"MISSED $s\"; else n=$((n+1)); print -r -- \"detected $s\"; fi\ndone < {STEP of 16.STEPS.44c-four-scripts}/metrics.txt\nprint -r -- \"CONTROL detected $n/$t\"\nif (( n == t && t == 4 )); then exit 1; fi\nprint -r -- \"CONTROL missed\""
   ],
   "lock": "none",
   "expect_exit": 1,
@@ -2681,7 +2681,7 @@
   "reject_regex": "^CONTROL missed"
  },
  {
-  "id": "a7s.46-rows-expected",
+  "id": "STEPS.46-rows-expected",
   "anchor": "### 46:133 rows 1-26 as expected on one set of hashes",
   "class": "step",
   "row": 26,
@@ -2689,7 +2689,7 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e -o pipefail\nmkdir -p {STEP}\nshasum -a 256 -c {O}/binary.sha256 > {STEP}/sha.txt 2>&1 || true\nok=$(grep -c ': OK$' {STEP}/sha.txt || true); failed=$(grep -c 'FAILED' {STEP}/sha.txt || true)\nprint -r -- \"HASHES ok=$ok failed=$failed\"\nif (( ok == 4 && failed == 0 )); then print -r -- 'HASHES PASS'; else print -r -- 'HASHES FAIL'; exit 1; fi\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"a7s.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt"
+   "set -e -o pipefail\nmkdir -p {STEP}\nshasum -a 256 -c {O}/binary.sha256 > {STEP}/sha.txt 2>&1 || true\nok=$(grep -c ': OK$' {STEP}/sha.txt || true); failed=$(grep -c 'FAILED' {STEP}/sha.txt || true)\nprint -r -- \"HASHES ok=$ok failed=$failed\"\nif (( ok == 4 && failed == 0 )); then print -r -- 'HASHES PASS'; else print -r -- 'HASHES FAIL'; exit 1; fi\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"STEPS.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -2705,7 +2705,7 @@
   ]
  },
  {
-  "id": "a7s.46-rows-expected-ctl",
+  "id": "STEPS.46-rows-expected-ctl",
   "anchor": "### 46:133 rows 1-26 as expected on one set of hashes",
   "class": "step",
   "row": 26,
@@ -2713,7 +2713,7 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(.*) row 4 step ([^ ]+) (r[0-9]+) exit ([0-9]+) PASS (.*)$/\\1 row 4 step \\2 \\3 exit 1 FAIL \\5/' {O}/steps.txt > {STEP}/steps-row4-failed.txt\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"a7s.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {STEP}/steps-row4-failed.txt"
+   "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(.*) row 4 step ([^ ]+) (r[0-9]+) exit ([0-9]+) PASS (.*)$/\\1 row 4 step \\2 \\3 exit 1 FAIL \\5/' {O}/steps.txt > {STEP}/steps-row4-failed.txt\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"STEPS.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {STEP}/steps-row4-failed.txt"
   ],
   "lock": "none",
   "expect_exit": 1,
@@ -2721,7 +2721,7 @@
   "expect_regex": "^ROW 4 FAIL UNEXPECTED$"
  },
  {
-  "id": "a7s.46-identity",
+  "id": "STEPS.46-identity",
   "anchor": "### 46:141 identity rows and the corpus C0 column",
   "class": "step",
   "row": 26,
@@ -2729,7 +2729,7 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e -o pipefail\nmkdir -p {STEP}\njq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"a7s.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | map(select(.row == \"4\" or .row == \"7\" or .row == \"8\" or .row == \"9\" or .row == \"11\")) | group_by(.row | tonumber)\n   | map([(.[0].row | tonumber), (if any(.[]; .v == \"FAIL\" or .v == \"BUSY\") then \"FAIL\" elif any(.[]; .v == \"OPEN-OWNER\") then \"OPEN-OWNER\" else \"PASS\" end)])) as $rows\n| ([4, 7, 8, 9, 11] | map(select(. as $n | ($rows | map(.[0]) | index($n)) == null))) as $missing\n| ($rows | map(select(.[1] != \"PASS\")) | length) as $bad\n| ($rows[] | \"IDROW \\(.[0]) \\(.[1])\"),\n  \"IDMISSING \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  (if ($bad == 0 and ($missing | length) == 0) then \"IDROWS PASS\" else (\"IDROWS FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt\nset -- $(jq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.row == \"17\" and .name == \"gate 43-RUN\")) | last | \"\\(.id) \\(.k)\"' {O}/steps.txt)\nlog={O}/rows/17/$1.r$2.log\nprint -r -- \"CORPUS-LOG $log\"\n[[ -f $log ]]\nbad=0\np=$(grep -c '^GATE C0-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C0-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C0-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-UNCHANGED PASS' $log || true); f=$(grep -c '^GATE C1-UNCHANGED FAIL' $log || true)\nprint -r -- \"GATE C1-UNCHANGED pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-BLEND PASS' $log || true); f=$(grep -c '^GATE C1-BLEND FAIL' $log || true)\nprint -r -- \"GATE C1-BLEND pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C3-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C3-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C3-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\nif (( bad == 0 )); then print -r -- 'IDENTITY PASS'; else print -r -- 'IDENTITY FAIL'; exit 1; fi"
+   "set -e -o pipefail\nmkdir -p {STEP}\njq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"STEPS.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | map(select(.row == \"4\" or .row == \"7\" or .row == \"8\" or .row == \"9\" or .row == \"11\")) | group_by(.row | tonumber)\n   | map([(.[0].row | tonumber), (if any(.[]; .v == \"FAIL\" or .v == \"BUSY\") then \"FAIL\" elif any(.[]; .v == \"OPEN-OWNER\") then \"OPEN-OWNER\" else \"PASS\" end)])) as $rows\n| ([4, 7, 8, 9, 11] | map(select(. as $n | ($rows | map(.[0]) | index($n)) == null))) as $missing\n| ($rows | map(select(.[1] != \"PASS\")) | length) as $bad\n| ($rows[] | \"IDROW \\(.[0]) \\(.[1])\"),\n  \"IDMISSING \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  (if ($bad == 0 and ($missing | length) == 0) then \"IDROWS PASS\" else (\"IDROWS FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt\nset -- $(jq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.row == \"17\" and .name == \"gate 43-RUN\")) | last | \"\\(.id) \\(.k)\"' {O}/steps.txt)\nlog={O}/rows/17/$1.r$2.log\nprint -r -- \"CORPUS-LOG $log\"\n[[ -f $log ]]\nbad=0\np=$(grep -c '^GATE C0-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C0-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C0-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-UNCHANGED PASS' $log || true); f=$(grep -c '^GATE C1-UNCHANGED FAIL' $log || true)\nprint -r -- \"GATE C1-UNCHANGED pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-BLEND PASS' $log || true); f=$(grep -c '^GATE C1-BLEND FAIL' $log || true)\nprint -r -- \"GATE C1-BLEND pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C3-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C3-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C3-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\nif (( bad == 0 )); then print -r -- 'IDENTITY PASS'; else print -r -- 'IDENTITY FAIL'; exit 1; fi"
   ],
   "lock": "none",
   "expect_exit": 0,
@@ -2748,7 +2748,7 @@
   ]
  },
  {
-  "id": "a7s.46-identity-ctl",
+  "id": "STEPS.46-identity-ctl",
   "anchor": "### 46:141 identity rows and the corpus C0 column",
   "class": "step",
   "row": 26,
@@ -2764,7 +2764,7 @@
   "expect_regex": "^GATE C1-BLEND fail=[1-9][0-9]*$"
  },
  {
-  "id": "a7s.14a-d12-hitch",
+  "id": "STEPS.14a-d12-hitch",
   "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
   "class": "step",
   "row": 6,
@@ -2790,7 +2790,7 @@
   "timeout": 1800
  },
  {
-  "id": "a7s.14a-d12-pairs-ctl",
+  "id": "STEPS.14a-d12-pairs-ctl",
   "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
   "class": "step",
   "row": 6,
@@ -2798,7 +2798,7 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(switch,[0-9]+,)3,/\\1x,/' {STEP of 6.a7s.14a-d12-hitch}/trace.csv > {STEP}/trace.csv\nt={STEP}/trace.csv\nup=$(awk -F, '$1==\"switch\" && $3==1 && $9==3' $t | wc -l); down=$(awk -F, '$1==\"switch\" && $3==3 && $9==1' $t | wc -l); other=$(awk -F, '$1==\"switch\" && !(($3==1 && $9==3) || ($3==3 && $9==1))' $t | wc -l)\nprint -r -- \"SWITCH-PAIRS up(1->3)=$((up)) down(3->1)=$((down)) other=$((other))\"\nif (( up >= 5 && down >= 5 && other == 0 )); then print -r -- 'SWITCH-PAIRS PASS'; else print -r -- 'SWITCH-PAIRS FAIL'; exit 1; fi"
+   "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(switch,[0-9]+,)3,/\\1x,/' {STEP of 6.STEPS.14a-d12-hitch}/trace.csv > {STEP}/trace.csv\nt={STEP}/trace.csv\nup=$(awk -F, '$1==\"switch\" && $3==1 && $9==3' $t | wc -l); down=$(awk -F, '$1==\"switch\" && $3==3 && $9==1' $t | wc -l); other=$(awk -F, '$1==\"switch\" && !(($3==1 && $9==3) || ($3==3 && $9==1))' $t | wc -l)\nprint -r -- \"SWITCH-PAIRS up(1->3)=$((up)) down(3->1)=$((down)) other=$((other))\"\nif (( up >= 5 && down >= 5 && other == 0 )); then print -r -- 'SWITCH-PAIRS PASS'; else print -r -- 'SWITCH-PAIRS FAIL'; exit 1; fi"
   ],
   "lock": "none",
   "expect_exit": 1,
@@ -2806,7 +2806,7 @@
   "expect_regex": "^SWITCH-PAIRS FAIL$"
  },
  {
-  "id": "a7s.14a-d12-measured",
+  "id": "STEPS.14a-d12-measured",
   "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
   "class": "step",
   "row": 6,
@@ -2832,7 +2832,7 @@
   "timeout": 1800
  },
  {
-  "id": "a7s.14a-d12-measured-ctl",
+  "id": "STEPS.14a-d12-measured-ctl",
   "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
   "class": "step",
   "row": 6,

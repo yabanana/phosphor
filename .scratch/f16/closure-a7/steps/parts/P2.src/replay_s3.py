@@ -8,7 +8,7 @@ sys.path.insert(0, str(HERE))
 from p2common import REPO, fresh, run  # noqa: E402
 
 steps = {s["id"]: s for s in json.loads((pathlib.Path(REPO) / ".scratch/f16/closure-a7/steps/parts/P2.json").read_text())}
-step = steps["a7s.27-119-s3"]
+step = steps["STEPS.27-119-s3"]
 folder = fresh("s3")
 code, text = run(step["argv"][2], {"STEP": str(folder)})
 print(text.strip()[-600:])
