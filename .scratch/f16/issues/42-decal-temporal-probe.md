@@ -127,7 +127,7 @@ Ticket acceptance:
       decal through RT reflections, so it is a stability check, not decal evidence).
 - [ ] `decal-after-guides` reported (information, review M7: a steady bias, which the error-change ghost cancels by design,
       `temporal_light_metrics.py:155-158`; not a control).
-- [ ] The decision is recorded in `docs/opt-log.md` (entry "F16 ticket 42: decal histories", ADOPTED or DISCARDED for the fallback) with
+- [x] The decision is recorded in `docs/opt-log.md` (entry "F16 ticket 42: decal histories", ADOPTED or DISCARDED for the fallback) with
       the table of metrics per case and ROI.
 - [ ] Outcome B only: the gates hold with the fallback; the no-decal identity above; DEC-1/2/3 of 38b1 unchanged; (after 38c)
       forced-overflow revision words equal.

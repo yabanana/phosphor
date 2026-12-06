@@ -2724,3 +2724,21 @@ same command, same evaluator, M5 Max:
   accepted on its own gates (LIT-1 keys of row 18, met in attempt 5); the 3.95 % residual of the overflow fallback against the meshlet
   path goes to the planner as a candidate (not F16 work). Evidence: scratchpad `r18/` captures (raw PFMs not kept), battery
   `build/f16-final-a5/rows/18/18.14a.c*`.
+
+## 2026-12-05 — F16 ticket 42: decal histories (DISCARDED for the fallback; outcome A)
+
+Device decision of ticket 42's "Timebox and decision", taken from the final battery (attempt 6, binary a2eb6287, sha256 6861463b;
+steps 18.42b.b1-b3 PASS, 18.42b.b4 "CLIPS_PASS = A met"; key `clip-decal` of `tools/f16_clip_check.py`, owner 42, in
+`build/f16-final-a6/rows/18/18.1/r1/results.json`).  Cases decal-custom, decal-stale, decal-custom-key, decal-stale-key, decal-raw,
+decal-after-guides; 8 + 8 converged control seeds (self-test passes on every ROI); 240 frames; controls `stale-clip` and
+`decal-stale` fail the gate as required.
+
+| ROI | linear RMSE p95 / max | residual flicker mean | support ghost max | error-change ghost | recovery appear / disappear (frames) |
+|---|---|---|---|---|---|
+| R_path | 0.0246 / 0.0264 | 0.0023 | 0.0709 | 0.00014 | 0 / 0 |
+| R_far | 0.0016 / 0.0025 | 0.0011 | 0.0098 | 0.00007 | 0 / 0 |
+| R_wall | 0.0012 / 0.0020 | 0.0010 | 0.0124 | 0.00074 | 0 / 0 |
+
+Decision: "decal-custom meets every F13.6 check on R_path, R_far and R_wall; the product needs no history key" -> the per-pixel
+decal-revision history fallback (outcome B) is DISCARDED; no code follows.  Recorded late (2026-12-06) by the 46b residue audit
+(row-26 manual step 26.42.b2).
