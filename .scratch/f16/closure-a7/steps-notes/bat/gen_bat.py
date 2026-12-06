@@ -18,8 +18,8 @@ TWINS = {
     "26c.c5": "D1 coverage (26c TransmissionTest, RT reflections)",
     "34b.f": "D1 coverage (34b RT rig)",
     "35b.f2": "box 35b:164 (0 validation messages on particles-fog)",
-    "37.c1": "D1 coverage (37 decal-mask-appear; the twin adds --pipeline-sync, the no-sync path keeps its API-only layer)",
-    "38b1.d1": "box 38b1:243 (decal-appear readiness rig with sync: the no-sync readiness path keeps its API-only layer)",
+    "37.c1": "D1 coverage (37 decal-mask-appear; the twin adds --pipeline-sync, the no-sync path is BAT.sv-async-37-c1)",
+    "38b1.d1": "box 38b1:243 (decal-appear readiness rig with sync: the no-sync readiness path is BAT.sv-async-38b1-d1)",
     "38b1.e": "box 38b1:243 (API + shader validation clean on decal-footprint)",
     "38b2.e": "box 38b2:134 (shader validation of the 38b2 RT rig)",
     "38c.e1": "D1 coverage (38c decal-footprint rig)",
@@ -27,7 +27,7 @@ TWINS = {
     "39.e1": "box 39:140 (shader validation of the 39 RT rig)",
     "40.e1": "box 40:152 (API + shader validation clean, first rig)",
     "40.e2": "box 40:152 (API + shader validation clean, second rig)",
-    "41.e": "box 41:196 (decal-attached with sync: the no-sync readiness path keeps its API-only layer)",
+    "41.e": "box 41:196 (decal-attached with sync: the no-sync readiness path is BAT.sv-async-41-e)",
     "41.f1": "box 41:196 (API + shader validation clean on decal-attached)",
     "42b.d": "box 42:134 (validation layers on decal-custom, now with shader validation)",
 }
@@ -37,6 +37,23 @@ SKIPPED = {
     "38b1.d2": "the same decal-appear rig as 38b1.d1 with another capture signal (the twin of 38b1.d1 covers its kernels)",
     "15a2.c3": "a marker step on pre-15a2 (the pre-fix binary): D1 validates the shipped binary",
     "15a2.c1": "the same renderer arguments as 15a.c2 (its twin covers them)",
+}
+# bat4: the no-sync readiness paths under API + shader validation (decision D1 refined: `async: true`, never an image comparison):
+# original step id -> (the boxes, the async_why, the rig's own non-image verdict: "decals" = its DECALS check lines, "pipelines" = its
+# PIPELINES line with 0 fallback draws, option values replaced in the original arguments)
+ASYNC_TWINS = {
+    "37.c1": ("box 37:194 (activation without --pipeline-sync, 0 validation lines)",
+              "box 37:194 asks for the activation run without --pipeline-sync with 0 validation lines; the judge reads the exit, the validation "
+              "lines and the DECALS check lines (an in-frame check), never an image; --frames 2048 instead of 64: under shader validation the "
+              "decal pipelines compile later than the 68 frames left after the decal appears (attempt-6 binary, bat4 dry run: 128 check frames "
+              "absent, deferred_frames_total 68), so the run lasts until the activation it checks", "decals", {"--frames": "2048"}),
+    "38b1.d1": ("boxes 38b1:240 (readiness without --pipeline-sync) and 38b1:243 (API + shader validation clean)",
+                "boxes 38b1:240 / 38b1:243: the decal-appear readiness run without --pipeline-sync under shader validation; the judge reads the "
+                "exit, the validation lines and the PIPELINES fallback draws; the guide-albedo sequence it writes is never compared", "pipelines",
+                {}),
+    "41.e": ("boxes 41:198 (readiness without --pipeline-sync) and 41:196 (API + shader validation clean)",
+             "boxes 41:198 / 41:196: the decal-attached readiness run without --pipeline-sync under shader validation; the judge reads the exit, "
+             "the validation lines and the DECALS check lines (an in-frame check), never an image", "decals", {}),
 }
 SV_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog", "MTL_SHADER_VALIDATION": "1", "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"}
 FLAGS = ("--no-pipeline-archive", "--pipeline-sync")
@@ -88,6 +105,43 @@ def twin(step, box):
     return entry, line, " ".join(words)
 
 
+def async_twin(step, box, why, verdict, values):
+    """The no-sync readiness path of `step` under API + shader validation: its renderer arguments with --no-pipeline-archive and WITHOUT
+    --pipeline-sync, `async: true`.  Judged: run_checked PASS (exit 0, no [ERROR] / FAIL / validation error line), `collected: nothing`, the
+    log's "Metal GPU Validation Enabled", 0 validation / [ERROR] lines and the rig's own non-image verdict.  `values`: option -> new value."""
+    words = [w for w in renderer_words(step) if w != "--pipeline-sync"]
+    for option, value in values.items():
+        if words.count(option) != 1:
+            raise SystemExit(f"{step['id']}: {option} must appear once to be replaced")
+        words[words.index(option) + 1] = value
+    words += [] if "--no-pipeline-archive" in words else ["--no-pipeline-archive"]
+    label = "sv-async-" + step["id"].replace(".", "-")
+    renderer = " ".join(shlex.quote(w) if not w.startswith("{") else w for w in words)
+    checks = {"decals": ("p=$(grep -c '^DECALS check frame [0-9]* | PASS' {STEP}/log.txt || true); "
+                         "a=$(grep -c '^DECALS check frame [0-9]* | absent' {STEP}/log.txt || true); "
+                         "echo \"DECALS check lines: PASS $p absent $a\"", "^DECALS check lines: PASS [1-9][0-9]* absent [0-9]+$"),
+              "pipelines": ("grep -E 'fallbacks [0-9]+ [(]draws 0[)]' {STEP}/log.txt", "fallbacks [0-9]+ \\(draws 0\\)")}
+    check, regex = checks[verdict]
+    shell = (f"set -e; python3 -I tools/run_checked.py --record {{STEP}} --timeout 900 -- {{BIN}} {renderer}; "
+             "python3 -I tools/f16_collect.py {STEP} --only metal; "
+             "grep -q 'Metal GPU Validation Enabled' {STEP}/log.txt; echo 'shader validation: enabled'; "
+             "n=$(grep -c -E '^\\[ERROR\\]|Validation Error|Invalid Metal usage' {STEP}/log.txt || true); echo \"validation/[ERROR] lines: $n\"; "
+             + check)
+    anchor = f"`BAT.{label}`: async twin of `{step['id']}`"
+    entry = {"id": f"BAT.{label}", "anchor": anchor, "class": "step", "row": 22, "type": "command",
+             "why": f"decision D1 refined: {step['id']}'s no-sync renderer arguments under API + shader validation with --no-pipeline-archive, "
+                    f"no --pipeline-sync (async); {box}",
+             "argv": ["{LOCK}", "zsh", "-c", shell], "lock": "gpu_lock", "env": dict(SV_ENV), "async": True, "async_why": why, "expect_exit": 0,
+             "expect_regex": ["^PASS: ", "^collected: nothing$", "^shader validation: enabled$", "^validation/\\[ERROR\\] lines: 0$", regex]}
+    changed = "".join(f", `{option} {value}`" for option, value in values.items())
+    line = (f"- {anchor} (row {step.get('row')}, {box}): `{step['id']}`'s renderer arguments with `--no-pipeline-archive`{changed} and without "
+            "`--pipeline-sync`, under `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`, `async: true`; PASS of `run_checked`, `collected: nothing`, "
+            "`Metal GPU Validation Enabled` in the log, 0 validation / [ERROR] lines and "
+            + ("at least one `DECALS check ... | PASS` line (a FAIL line fails `run_checked`)" if verdict == "decals"
+               else "the PIPELINES line with `(draws 0)`") + "; no image is compared.")
+    return entry, line
+
+
 def backend(name, box, regex_name):
     label = f"sv-{name}"
     anchor = f"`BAT.{label}`: every renderer process of the {name} backend"
@@ -113,6 +167,11 @@ def main():
         seen[key] = sid
         entries.append(entry)
         lines.append(line)
+    async_lines = []
+    for sid, (box, why, verdict, values) in ASYNC_TWINS.items():
+        entry, line = async_twin(found[sid], box, why, verdict, values)
+        entries.append(entry)
+        async_lines.append(line)
     pyr, pyr_line = backend("pyramid", "23:182", "pyramid")
     dc, dc_line = backend("depth-copy", "23b:149", "depth-copy")
     entries += [pyr, dc]
@@ -127,6 +186,8 @@ def main():
           "binary, was clean: PASS, `collected: nothing`).", "",
           "Twins (one per distinct renderer argument set):", "", *lines, "",
           "Not twinned: " + "; ".join(f"`{k}`: {v}" for k, v in SKIPPED.items()) + ".", "",
+          "Async twins (bat4): the no-sync readiness paths, shader-validated without `--pipeline-sync` (`async: true`, never an image "
+          "comparison):", "", *async_lines, "",
           "Script-key backends (their processes set no validation environment):", "", pyr_line, dc_line, ""]
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "BAT.json").write_text(json.dumps(entries, indent=2) + "\n")

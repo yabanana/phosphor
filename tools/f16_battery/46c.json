@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "b302961754ddbe1c9f2f97aa6cc6e458280a5ab950a6ba632eed7dd4949b8ba2",
+  "procedure_sha256": "6c728a27d353d03c9fd120726e51ec8f801983b06f3249c7d13db031502f414a",
   "gates": {},
   "steps": [
     {
@@ -218,7 +218,7 @@
       "class": "step",
       "row": 22,
       "type": "command",
-      "why": "decision D1: 37.c1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (37 decal-mask-appear; the twin adds --pipeline-sync, the no-sync path keeps its API-only layer)",
+      "why": "decision D1: 37.c1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (37 decal-mask-appear; the twin adds --pipeline-sync, the no-sync path is BAT.sv-async-37-c1)",
       "argv": [
         "{LOCK}",
         "zsh",
@@ -244,7 +244,7 @@
       "class": "step",
       "row": 22,
       "type": "command",
-      "why": "decision D1: 38b1.d1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 38b1:243 (decal-appear readiness rig with sync: the no-sync readiness path keeps its API-only layer)",
+      "why": "decision D1: 38b1.d1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 38b1:243 (decal-appear readiness rig with sync: the no-sync readiness path is BAT.sv-async-38b1-d1)",
       "argv": [
         "{LOCK}",
         "zsh",
@@ -426,7 +426,7 @@
       "class": "step",
       "row": 22,
       "type": "command",
-      "why": "decision D1: 41.e's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 41:196 (decal-attached with sync: the no-sync readiness path keeps its API-only layer)",
+      "why": "decision D1: 41.e's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 41:196 (decal-attached with sync: the no-sync readiness path is BAT.sv-async-41-e)",
       "argv": [
         "{LOCK}",
         "zsh",
@@ -496,6 +496,99 @@
       "expect_regex": [
         "^PASS: ",
         "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-async-37-c1",
+      "anchor": "`BAT.sv-async-37-c1`: async twin of `37.c1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1 refined: 37.c1's no-sync renderer arguments under API + shader validation with --no-pipeline-archive, no --pipeline-sync (async); box 37:194 (activation without --pipeline-sync, 0 validation lines)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario decal-mask-appear --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --warmup 64 --frames 2048 --fixed-timestep --no-ui --no-vsync --no-pipeline-archive --debug-decals 1 --offscreen --report {STEP}/report.json; python3 -I tools/f16_collect.py {STEP} --only metal; grep -q 'Metal GPU Validation Enabled' {STEP}/log.txt; echo 'shader validation: enabled'; n=$(grep -c -E '^\\[ERROR\\]|Validation Error|Invalid Metal usage' {STEP}/log.txt || true); echo \"validation/[ERROR] lines: $n\"; p=$(grep -c '^DECALS check frame [0-9]* | PASS' {STEP}/log.txt || true); a=$(grep -c '^DECALS check frame [0-9]* | absent' {STEP}/log.txt || true); echo \"DECALS check lines: PASS $p absent $a\""
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "async": true,
+      "async_why": "box 37:194 asks for the activation run without --pipeline-sync with 0 validation lines; the judge reads the exit, the validation lines and the DECALS check lines (an in-frame check), never an image; --frames 2048 instead of 64: under shader validation the decal pipelines compile later than the 68 frames left after the decal appears (attempt-6 binary, bat4 dry run: 128 check frames absent, deferred_frames_total 68), so the run lasts until the activation it checks",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$",
+        "^shader validation: enabled$",
+        "^validation/\\[ERROR\\] lines: 0$",
+        "^DECALS check lines: PASS [1-9][0-9]* absent [0-9]+$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-async-38b1-d1",
+      "anchor": "`BAT.sv-async-38b1-d1`: async twin of `38b1.d1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1 refined: 38b1.d1's no-sync renderer arguments under API + shader validation with --no-pipeline-archive, no --pipeline-sync (async); boxes 38b1:240 (readiness without --pipeline-sync) and 38b1:243 (API + shader validation clean)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario decal-appear --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 80 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-pipeline-archive --capture-linear-sequence {STEP}/decal-appear/appear-guide --capture-linear-signal guide-albedo --report {STEP}/decal-appear/report.json; python3 -I tools/f16_collect.py {STEP} --only metal; grep -q 'Metal GPU Validation Enabled' {STEP}/log.txt; echo 'shader validation: enabled'; n=$(grep -c -E '^\\[ERROR\\]|Validation Error|Invalid Metal usage' {STEP}/log.txt || true); echo \"validation/[ERROR] lines: $n\"; grep -E 'fallbacks [0-9]+ [(]draws 0[)]' {STEP}/log.txt"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "async": true,
+      "async_why": "boxes 38b1:240 / 38b1:243: the decal-appear readiness run without --pipeline-sync under shader validation; the judge reads the exit, the validation lines and the PIPELINES fallback draws; the guide-albedo sequence it writes is never compared",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$",
+        "^shader validation: enabled$",
+        "^validation/\\[ERROR\\] lines: 0$",
+        "fallbacks [0-9]+ \\(draws 0\\)"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-async-41-e",
+      "anchor": "`BAT.sv-async-41-e`: async twin of `41.e`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1 refined: 41.e's no-sync renderer arguments under API + shader validation with --no-pipeline-archive, no --pipeline-sync (async); boxes 41:198 (readiness without --pipeline-sync) and 41:196 (API + shader validation clean)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario decal-attached --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-pipeline-archive --debug-decals 1 --report {STEP}/attached-nosync.json; python3 -I tools/f16_collect.py {STEP} --only metal; grep -q 'Metal GPU Validation Enabled' {STEP}/log.txt; echo 'shader validation: enabled'; n=$(grep -c -E '^\\[ERROR\\]|Validation Error|Invalid Metal usage' {STEP}/log.txt || true); echo \"validation/[ERROR] lines: $n\"; p=$(grep -c '^DECALS check frame [0-9]* | PASS' {STEP}/log.txt || true); a=$(grep -c '^DECALS check frame [0-9]* | absent' {STEP}/log.txt || true); echo \"DECALS check lines: PASS $p absent $a\""
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "async": true,
+      "async_why": "boxes 41:198 / 41:196: the decal-attached readiness run without --pipeline-sync under shader validation; the judge reads the exit, the validation lines and the DECALS check lines (an in-frame check), never an image",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$",
+        "^shader validation: enabled$",
+        "^validation/\\[ERROR\\] lines: 0$",
+        "^DECALS check lines: PASS [1-9][0-9]* absent [0-9]+$"
       ]
     },
     {

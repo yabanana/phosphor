@@ -36,3 +36,5 @@ Tests (failing first): reader async x2 (fail on bdfc0ad0), merge patch-run selec
 negative control on the real 46c (an image cmp / `f16_lit_compare.py` added to 23-169-judge: refused).  Suites: battery 161, reader 67,
 manifest 21 / b 24 / c 9 / d 8, closure 19, backend 12, merge 18, band 61, quiet_gate 19, activation_alloc 21 and the other WPs' tools: OK
 (particles_reference needs the ctest binary, as before).  46c 180 steps; check-manifest 1404 steps, 0 problems; merge --check clean.
+bat4: async SV twins BAT.sv-async-{37-c1,38b1-d1,41-e} (no --pipeline-sync, `async: true`; judge: exit, SV enabled, 0 validation lines, DECALS PASS >= 1 /
+`(draws 0)`). Dry run on a6 binary with a7 tools: 3 PASS (37 with --frames 2048: a first run on a loaded machine stayed deferred 68 frames). 46c 202, check-manifest 1426, 0 problems.
