@@ -134,7 +134,7 @@ bool VisibilityRenderer::requestDecalResolve(const SceneStore &store) {
     if (adaptive_ || tileResolve_)
         throw std::logic_error("Decals: the DECALS resolve does not exist on the tile and adaptive resolves");
     DecalResolveFacts facts;
-    facts.featureUnion = store.visibilityFeatureUnion(); // F16 R7: the union prepareFrame specialises the resolve with
+    facts.featureUnion = store.featureUnion(); // F16 R7: the full union, as prepareFrame (see the resolve mask there)
     facts.markers = store.pipelineFeatureUnion() & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
     facts.lighting = lighting_;
     facts.binning = binning_;
@@ -235,12 +235,13 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
     // (its own cache slots: the same union without subsurface keeps its pipelines).
     {
         // --resolve-features all: the all-lobes pipeline resolves the whole scene (reference of the class pipelines).
-        // F16 R7 (cost row 7): the resolve shades only what the visibility buffer holds, so it takes the visibility-path union: the
-        // materials routed to the raster transport are drawn by the Transparency pass, never resolved here (an opaque glass routed by
-        // --transmission raster no longer specialises the resolve or turns on the feature bins).  Transitional caveat: on a frame whose
-        // routed instances still reach the visibility buffer (raster-transport kernels not ready yet, or an overflow frame without its skip
-        // twin) their pixels are resolved without their routed-only lobes, the same degraded-frame class as blended instances drawn opaque.
-        const u32 mask = forceAllLobes_ && store.visibilityFeatureUnion() != 0u ? MATERIAL_FEATURES_ALL : store.visibilityFeatureUnion();
+        // F16 R7 (cost row 7): the resolve keeps the FULL union, not SceneStore::visibilityFeatureUnion().  Measured on the first R7
+        // build (Khronos corpus, --transmission raster with RT reflections, where only the resolve took the visibility union): the
+        // union-0 resolve (legacy classes, base pipelines) is not bit-identical to the feature-bin resolve on featureless pixels (five
+        // models changed, up to 1495 px and 4 levels), and a non-zero subset requested specialisations the archive does not hold.  The
+        // full union also keeps every routed instance that still reaches the visibility buffer (raster-transport kernels not ready,
+        // overflow frame without its skip twin) resolved with all its lobes.
+        const u32 mask = forceAllLobes_ && store.featureUnion() != 0u ? MATERIAL_FEATURES_ALL : store.featureUnion();
         // F15.1 (ticket 22): per-slot texture transforms: the marker rides on the mask the shading pipelines are served with (the
         // lobe-only `mask` keeps deciding binning, subsurface and the tile path).
         textureTransform_ = store.textureTransformInUse();
@@ -317,7 +318,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
             throw std::logic_error("Decals: the DECALS overflow fallback is not final (ticket 38c's readiness rule)");
         servedFallback_ = serveOverflowSkip(overflowSkip_, pipelines_, servedFallback_); // F16 ticket 13a: the skip twin on a frame whose skip runs
     }
-    featureBins_ = binning_ && !forceAllLobes_ && store.visibilityFeatureUnion() != 0u; // F16 R7: the resolve's union (mask above)
+    featureBins_ = binning_ && !forceAllLobes_ && store.featureUnion() != 0u; // F16 R7: the resolve's full union (mask above)
     if (featureBins_) {
         // F15.2 (ticket 21): one pipeline per class of the scene's class table (the archived class pipelines of the
         // generator) plus the all-lobes overflow bin when the scene has more classes than the budget; while one is not

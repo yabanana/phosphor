@@ -43,10 +43,11 @@ struct DirectLightingPasses::Impl {
     bool decalsApplied=false;rg::BufferRef decalMasks{}; // F16 ticket 38b1
     rg::BufferRef decalRows{}; // F16 ticket 41
     // F16 R7 (cost row 7): the lobe guide, its two producers and the DI lobe kernels concern the primary pixels resolved from the visibility
-    // buffer, so they take SceneStore::lobeFeatureUnion: the materials routed to the raster transport never reach that buffer (a scene
-    // whose only feature material is routed glass allocates no guide).  With RT reflections and a transmissive material it stays the full
-    // union: the reflection transport shades its hits through glass with the lobe kernel only (reflection_passes.cpp), which serves only
-    // with a valid guide.  Shadows keep the full union (shadow_passes.cpp: routed glass still casts transmitted shadows).
+    // buffer, so they take SceneStore::lobeFeatureUnion: 0 when only materials routed to the raster transport carry features (they never
+    // reach that buffer: no guide, the base kernels), else the full union (all or nothing, no new specialisation).  With RT reflections and
+    // a transmissive material it stays the full union: the reflection transport shades its hits through glass with the lobe kernel only
+    // (reflection_passes.cpp), which serves only with a valid guide.  Shadows keep the full union (shadow_passes.cpp: routed glass still
+    // casts transmitted shadows).
     u32 guideUnion(const SceneStore& s) const{return s.lobeFeatureUnion(options.reflections==ReflectionMode::RT);}
     // The lobes with the markers, the mask prepare() serves the producers with (before DECALS).
     u32 guideShadeUnion(const SceneStore& s) const{

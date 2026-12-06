@@ -1,7 +1,8 @@
 // F16 R7 (closure round attempt 7, cost row 7): the visibility-path feature union of SceneStore -- the OR of the feature bits of the
 // live materials whose instances can reach the visibility buffer (featureUnion() without the materials routed to the raster transport),
 // with routing disabled, enabled (--transmission auto), routeAll (--transmission raster) and with a BLEND edit held by the closed gate;
-// the lobe union of the guide consumers (lobeFeatureUnion); and source scans pinning which consumer takes which union.  Every expected
+// the lobe union of the guide consumers (lobeFeatureUnion: all or nothing, the full union kept for RT reflections through glass); and
+// source scans pinning which consumer takes which union (the material resolve keeps the full union: R7's image identity).  Every expected
 // value is typed here from the routing rule of decision 07 (renderer/transmission_route.h) and the feature bits of the test's own
 // descriptions; none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
@@ -218,7 +219,8 @@ TEST_CASE("F16 R7: --transmission auto -- blended and liquid transmissive materi
     w.ecs.destroyEntity(e);
     step(w, "own material freed", FULL, COAT | TRANS, true, false);
 
-    CHECK(w.store.lobeFeatureUnion(false) == (COAT | TRANS));
+    // A non-zero visibility union keeps the full one for the guide consumers (all or nothing: no new specialisation).
+    CHECK(w.store.lobeFeatureUnion(false) == FULL);
     CHECK(w.store.lobeFeatureUnion(true) == FULL); // RT reflections in a scene with a transmissive material: the full union
 }
 
@@ -227,7 +229,7 @@ TEST_CASE("F16 R7: --transmission raster -- every transmissive material leaves; 
         Scene s;
         s.w.store.setTransmissionRouting(true, true);
         step(s.w, "build", FULL, COAT, true, true);
-        CHECK(s.w.store.lobeFeatureUnion(false) == COAT);
+        CHECK(s.w.store.lobeFeatureUnion(false) == FULL); // visibility union COAT: not 0, so the full union
         CHECK(s.w.store.lobeFeatureUnion(true) == FULL);
     }
     {
@@ -294,6 +296,27 @@ TEST_CASE("F16 R7: a BLEND edit held by the closed gate keeps counting until it 
     step(r, "routeAll: Blend edit held", COAT | TRANS | SHEEN, COAT, true, true);
     CHECK(r.store.heldBlendMaterialCount() == 1u);
     CHECK(r.store.pendingRasterTransportInstances() == 0u);
+
+    // The lobe union follows the held state: a featureless room and one transmissive sheen material (auto routing).  While the BLEND edit
+    // is held the material still reaches the visibility buffer (guide kept: full union); applied, nothing featured is left there (0).
+    World h;
+    const u32 hGlass = h.library({"glass-sheen", false, true, false, SHEEN});
+    h.instance(h.library({"room", false, false, false, 0u}));
+    h.instance(hGlass);
+    h.store.setTransmissionRouting(true, false);
+    step(h, "room build", TRANS | SHEEN, TRANS | SHEEN, true, false);
+    CHECK(h.store.lobeFeatureUnion(false) == (TRANS | SHEEN));
+    h.store.setBlendGate(false);
+    h.edit(hGlass, MaterialAlphaMode::Blend);
+    step(h, "room: Blend edit held", TRANS | SHEEN, TRANS | SHEEN, true, false);
+    CHECK(h.store.lobeFeatureUnion(false) == (TRANS | SHEEN));
+    h.store.setBlendGate(true);
+    step(h, "room: edit applied", TRANS | SHEEN, 0u, true, false);
+    CHECK(h.store.lobeFeatureUnion(false) == 0u);
+    CHECK(h.store.lobeFeatureUnion(true) == (TRANS | SHEEN)); // RT reflections through glass: the full union
+    h.edit(hGlass, MaterialAlphaMode::Opaque);
+    step(h, "room: back to Opaque", TRANS | SHEEN, TRANS | SHEEN, true, false);
+    CHECK(h.store.lobeFeatureUnion(false) == (TRANS | SHEEN));
 }
 
 TEST_CASE("F16 R7: the verify check of the visibility counters can fail (routing configured after the build)") {
@@ -327,10 +350,14 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(direct, "s.featureUnion()") == 0u);
     CHECK(countOf(direct, "s.pipelineFeatureUnion()") == 0u);
     CHECK(countOf(direct, "s.lobeFeatureUnion(options.reflections==ReflectionMode::RT)") == 1u);
-    // The material resolve: the visibility union (mask, bins, DECALS twins); the subsurface glass walk keeps the full union.
-    CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 4u);
+    // The material resolve keeps the full union (mask x2, bins, DECALS twins: the union-0 resolve is not bit-identical to the feature-bin
+    // resolve on featureless pixels), and so does the subsurface glass walk.
+    CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 0u);
+    CHECK(countOf(visibility, "store.lobeFeatureUnion(") == 0u);
     CHECK(countOf(visibility, "transmittedShadowCasters(store.featureUnion(),") == 1u);
-    CHECK(countOf(visibility, "store.featureUnion()") == 1u);
+    CHECK(countOf(visibility, "store.featureUnion()") == 5u);
+    CHECK(countOf(visibility, "facts.featureUnion=store.featureUnion();") == 1u);
+    CHECK(countOf(visibility, "featureBins_=binning_&&!forceAllLobes_&&store.featureUnion()!=0u;") == 1u);
     // The reflection transport / composite and the denoiser's lobe configuration: the lobe union.
     CHECK(countOf(reflection, "store.lobeFeatureUnion(options.reflections==ReflectionMode::RT)") == 1u);
     CHECK(countOf(reflection, "store.featureUnion()") == 0u);

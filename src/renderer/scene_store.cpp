@@ -1780,7 +1780,8 @@ u32 SceneStore::visibilityFeatureUnion() const {
 }
 u32 SceneStore::lobeFeatureUnion(bool rtReflections) const {
     const u32 all = featureUnion();
-    return rtReflections && (all & MATERIAL_FEATURE_TRANSMISSION) != 0u ? all : visibilityFeatureUnion();
+    if (rtReflections && (all & MATERIAL_FEATURE_TRANSMISSION) != 0u) return all;
+    return visibilityFeatureUnion() != 0u ? all : 0u; // all or nothing: no specialisation the full union does not already request
 }
 bool SceneStore::volumetricSubsurface() const {
     if ((featureUnion() & MATERIAL_FEATURE_SUBSURFACE) == 0u) return false;

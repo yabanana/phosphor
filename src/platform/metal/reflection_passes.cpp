@@ -199,8 +199,8 @@ struct ReflectionPasses::Impl {
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 frame extent or view");
         // F16 R7 (cost row 7): the lobe transports, the composite and the denoiser's lobe configuration read the lobe guide of the primary
-        // pixels: they take the guide's union (SceneStore::lobeFeatureUnion, as DirectLightingPasses), without the materials routed to the
-        // raster transport.  With RT reflections and a transmissive material it is the full union: the base reflection_rt traces the lite
+        // pixels: they take the guide's union (SceneStore::lobeFeatureUnion, as DirectLightingPasses: 0 when only materials routed to the
+        // raster transport carry features).  With RT reflections and a transmissive material it is the full union: the base reflection_rt traces the lite
         // payload (glass opaque to its secondary shadow rays) while reflection_rt_lobe carries the full payload through glass, routed or not,
         // and serves only with a valid guide.
         const u32 lobeMask=store.lobeFeatureUnion(options.reflections==ReflectionMode::RT);
