@@ -6,11 +6,15 @@ Boxes closed: 11:80 (OIT-5 overflow error, coherent submission, `oit-quads` gene
 Engine change (commits on `closure/a7-oit5`): on an overflow frame the Transparency pass no longer executes the F5 ICB in its
 (class, bucket, slot) order.  `transparent_order_write` (shaders/meshlet_transparent_order.metal) rewrites, every frame, the frame's
 commands of the frame slot's transparent order ICB: on an overflow frame command i draws ordered pair i (back to front; slot order
-above the sort limit or with `unsorted`) when the 4 M cap admitted it, every other command is reset.  Review R1: the frame's commands
-are a CPU bound of the ordered pairs (the valid instances whose applied material is blended or transmissive, min the slots), the ICB
-holds that bound plus the held BLEND edits; when the pairs exceed the commands every command is reset and the F5 ICB, executed after
-it with the cap's admission words, draws them (never truncated), the self-check fails `order icb`.  The indexed overflow draw executes
-commands [0, commands) of the order ICB (identity visible list, base instance = slot), then the F5 ICB (all reset unless short);
+above the sort limit or with `unsorted`) when the 4 M cap admitted it, every other command is reset.  Review R1 and the second
+review, owner choice (C) "guard = detection, bound proven": the frame's commands are min(B, slots), B the valid instances that
+can be candidates under the CURRENT routing (applied BLEND, or routing on and a transmissive feature with scene thickness or
+routeAll); the ICB holds that bound plus the held BLEND edits (never above the slot capacity) and grows only in the load or in the
+frame's listed activation.  pairs <= min(B, slots) on every route and gate state, so no command is ever missing; a short frame
+(only the `ocount` control) resets every command, draws no partial list and is detected: report
+`transparency.order_shortfall_frames` (+ first frame), a WARN, the self-checks fail (`order icb`, GPU-scene counter error), and
+tools/f16_check.py rejects any capture whose count is not 0.  The indexed overflow draw executes commands [0, commands) of the
+order ICB alone (identity visible list, base instance = slot; no F5 fallback draw);
 directive S7's every-frame ICB is unchanged.  The R9 control `oit-quads@generated` (tools/f16_keys/13b.py) now carries `--debug-transparency-corrupt unsorted`: without it
 the generated quads are sorted on the overflow path too and the control would equal the rig.
 
@@ -51,15 +55,28 @@ API + shader validation on the order ICB's draws: the unlit quads (generated and
 evaluation of `oit-quads` reads the `oit-backdrop` capture (selected).  The battery splits the RT capture into an API-only part
 (`OIT5.d.api`, as row 22.2); the device check also ran it under shader validation: valid.
 
-### OIT5.e: the order ICB guard's negative control
+### OIT5.e: the order ICB's detection control
 
-    {LOCK} {BIN} --scene procedural --bench 2 --material-scenario oit-quads --render-path visibility --geometry-path mesh --rt off
-      --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native
-      --resolution 1280x720 --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync
-      --transparency on --debug-meshlets 1 --debug-meshlets-corrupt ocount
+    {LOCK} zsh -c 'mkdir -p {STEP} || exit 2; {BIN} --scene procedural --bench 2 --material-scenario oit-quads --render-path visibility
+      --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post
+      --upscaler native --resolution 1280x720 --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync
+      --transparency on --debug-meshlets 1 --debug-meshlets-corrupt ocount --report {STEP}/report.json; c=$?;
+      jq -e ".transparency.order_shortfall_frames == 8 and .transparency.order_shortfall_first_frame == 0" {STEP}/report.json || exit 9; exit $c'
 
 `--debug-meshlets-corrupt ocount` gives the order ICB one command on a forced-overflow frame (capacity 0, as `count`): the 64 ordered
-pairs of `oit-quads` exceed it, the guard must fire on every checked frame (`order icb: pairs CPU 64 commands 1 GPU shortfall 63`
-before the overflow reasons, exit 1) and no GPU error may appear.  The fallback draws the unsorted F5 order (its image equals the
-phase binary's `oit-quads@overflow`); the overflow variant of tools/f16_check.py rejects any `order icb` reason, so OIT5.a also
-fails if the bound ever breaks on a real key.
+pairs of `oit-quads` exceed it and the detection must fire on every frame: `order icb: pairs CPU 64 commands 1 GPU shortfall 63`
+before the overflow reasons on all 8 checked frames (exit 1), one WARN naming frame 0, `transparency.order_shortfall_frames` 8 with
+first frame 0, no GPU error.  The image is not compared (a short frame draws no transparent instance by design).
+
+### OIT5.f: the order ICB's listed run-time growth (OIT5.g: the growth rig's control)
+
+    {LOCK} zsh -c 'zsh tools/f16_activation_gate.sh {BIN} {STEP}/order-grow order-grow'
+    {LOCK} zsh -c 'zsh tools/f16_activation_gate.sh {BIN} {STEP}/order-grow-nospawn order-grow --control no-spawn'
+
+`activation-toggle/grow=1` (src/testbench/transparency_validation.h): update N turns the pane BLEND (the first activation creates the
+order ICB), update 2N destroys 96 small opaque spheres, update 2N + 1 spawns them blended into the recycled ids, slots and material
+records: the 97 transparent instances outgrow the ICB, which must grow inside the frame's listed activation.  The rig (toggle 150)
+runs WARM(240) with every edit measured -- `gpu_allocations` equals the sum of the measured `TRANSPARENCY-ACTIVATION` lines, one is on
+the spawn frame 300, the grown ICB holds its bound within the slots, clean `TRANSPARENCY-GATE` line, `order_shortfall_frames` 0 -- and
+the same edits in a 360-frame warm-up (120 measured frames, `gpu_allocations` 0: O7 after the activation window).  The control
+no-spawn (toggle 200: the spawn after the run) must fail with `no run-time growth of the transparent order ICB`.

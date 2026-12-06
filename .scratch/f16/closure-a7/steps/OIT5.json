@@ -49,15 +49,42 @@
   },
   {
     "id": "OIT5.e",
-    "anchor": "OIT5.e: the order ICB guard's negative control",
+    "anchor": "OIT5.e: the order ICB's detection control",
     "class": "step",
     "row": 18,
     "type": "command",
-    "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-quads", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "ocount"],
+    "argv": ["{LOCK}", "zsh", "-c", "mkdir -p {STEP} || exit 2; {BIN} --scene procedural --bench 2 --material-scenario oit-quads --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --transparency on --debug-meshlets 1 --debug-meshlets-corrupt ocount --report {STEP}/report.json; c=$?; jq -e '.transparency.order_shortfall_frames == 8 and .transparency.order_shortfall_first_frame == 0' {STEP}/report.json || exit 9; exit $c"],
+    "lock": "gpu_lock",
     "expect_exit": 1,
-    "expect_regex": ["^MESHLETS frame 7 .*\\| FAIL \\| order icb: pairs CPU 64 commands 1 GPU shortfall 63; overflow: ", "^MESHLETS checks 8 \\| failures 8 \\| FAIL$", "^EXIT 1$"],
+    "expect_regex": ["^MESHLETS frame 7 .*\\| FAIL \\| order icb: pairs CPU 64 commands 1 GPU shortfall 63; overflow: ", "^MESHLETS checks 8 \\| failures 8 \\| FAIL$", "Transparent order ICB short by 63 ordered pairs on frame 0 \\(F16 closure: guard = detection", "^true$", "^EXIT 1$"],
     "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|GPU feedback failure|\\[ERROR\\]",
     "timeout": 300,
-    "why": "review R1 of 9cc079cd (OIT5.md): the transparent order ICB is sized and executed on a CPU bound of the ordered pairs; when the pairs exceed the frame's commands the guard resets every command, the F5 ICB draws the admitted instances (never truncated) and the self-check fails `order icb` on that frame.  --debug-meshlets-corrupt ocount forces one command on a forced-overflow frame of oit-quads (64 blended quads): every checked frame must report pairs CPU 64, commands 1, GPU shortfall 63 (device check bdae24f5: as expected, image == the phase binary's oit-quads@overflow, GPU allocations 0 in 30 warmed frames)"
+    "why": "second review of OIT5, owner choice (C) 'guard = detection, bound proven' (OIT5.md): the order ICB is sized and executed on a PROVEN bound of the ordered pairs (pairs <= min(B, slots) on every route and gate state); there is no fallback draw.  --debug-meshlets-corrupt ocount forces one command on a forced-overflow frame of oit-quads (64 blended quads): the detection must fire on every frame -- the self-check fails `order icb: pairs CPU 64 commands 1 GPU shortfall 63` on all 8 checked frames (exit 1), one WARN names the first frame, the report's transparency.order_shortfall_frames is 8 with order_shortfall_first_frame 0 (jq, exit 9 otherwise) and no GPU error appears.  The image is NOT compared any more: a short frame draws no transparent instance by design (the old step compared it with the phase binary's F5 order, which the fallback no longer draws).  Device check: see OIT5.md"
+  },
+  {
+    "id": "OIT5.f",
+    "anchor": "OIT5.f: the order ICB's listed run-time growth",
+    "class": "step",
+    "row": 18,
+    "type": "command",
+    "argv": ["{LOCK}", "zsh", "-c", "zsh tools/f16_activation_gate.sh {BIN} {STEP}/order-grow order-grow"],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "expect_regex": "^activation rig order-grow: gate met$",
+    "timeout": 300,
+    "why": "second review of OIT5, item 1(e) (OIT5.md): activation-toggle/grow=1 -- the pane turns BLEND at run time (first activation: the order ICB is created, 64 commands), then 96 blended spheres are spawned into the recycled slots of 96 destroyed opaque ones; the 97 transparent instances outgrow the ICB, which grows inside the frame's listed activation.  tools/f16_activation_gate.py rig order-grow: every edit measured (WARM 240) -- gpu_allocations equals the sum of the measured TRANSPARENCY-ACTIVATION lines, a listed line on the spawn frame 300, the grown ICB holds its bound within the slots, clean TRANSPARENCY-GATE line, order_shortfall_frames 0; the same edits in a 360-frame warm-up -- 120 measured frames with gpu_allocations 0 (O7 after the activation window)"
+  },
+  {
+    "id": "OIT5.g",
+    "anchor": "OIT5.g: the growth rig's control",
+    "class": "step",
+    "row": 18,
+    "type": "command",
+    "argv": ["{LOCK}", "zsh", "-c", "zsh tools/f16_activation_gate.sh {BIN} {STEP}/order-grow-nospawn order-grow --control no-spawn"],
+    "lock": "gpu_lock",
+    "expect_exit": 1,
+    "expect_regex": "^activation rig order-grow control no-spawn: gate failed: no run-time growth of the transparent order ICB$",
+    "timeout": 300,
+    "why": "negative control of OIT5.f: toggle 200 puts the spawn (update 401) after the run's 360 frames, so the order ICB never grows and the rig must fail on its growth rule (it would pass a rig that never exercises the growth otherwise)"
   }
 ]

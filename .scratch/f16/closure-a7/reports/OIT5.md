@@ -1,40 +1,40 @@
 # OIT5 report (closure attempt 7, branch closure/a7-oit5, base phase/f16 48201b7a)
-
-Commits: 9cc079cd (fix), 715f6f21 (fragments), a18fd197 (retired declarations), 2c94284c (report), review: 66de0176 (R2/R3/R6),
-9e66e0c5 (R1/R5), bdae24f5 (R4), then this update (report, fragment step OIT5.e).  Phase binary: attempt 6 (a2eb6287).
-Root cause: on an overflow frame the joint gate empties the meshlet lists and the indexed draw ran `SceneRenderer::encodeIcb` (F5 ICB,
-(class, bucket, slot) order); phase `oit-quads@overflow` p99 0.0766 FAIL, bytes == `oit-quads@unsorted`.  Fix: `transparent_order_write`
-rewrites the frame's commands of a per-frame-slot order ICB every frame (overflow frame: ordered pair i if the cap admitted it, else
-reset); the indexed draw executes them (identity visible list, base instance = slot); S7 unchanged; R9 control generated + unsorted.
-Review of 9cc079cd:
-- R1 (9e66e0c5): commands = min(B, slotCount), B = SceneStore::transparentCandidateInstances (valid slots whose applied material is
-  BLEND or transmissive).  candidateTransparent implies candidateTransparentAnyBits for every list-bits value, so B >= pairs on every
-  route (BLEND, held gate edits once applied, raster / pending transport, routeAll); doctests: flags x bits exhaustive, a real store
-  through gate / held edit / routing / removal / material edits, verifyAgainstEcs recounts B.  ICB capacity B + held BLEND instances,
-  grown x1.5 (min 64) only inside the activation accounting, never in a measured frame; fixed range [0, commands), unused ones reset.
-  Guard: pairs > commands -> every command reset, MB_T_FALLBACK_ADMITTED = the cap's words, the F5 ICB (executed after the order ICB,
-  all reset on normal frames) draws them, never truncated; counter `orderShortfall`, self-check reason `order icb` (the overflow variant
-  rejects it), WARN + short-frame counter.  Negative control `--debug-meshlets-corrupt ocount` (one command, forced overflow).
-- R2/R3 (66de0176): a new container per allocation (old one deferred-released); a null ICB throws with the command count.
-- R4 (bdae24f5): TransparencyDrawRefs::indexedDraw carries StageVertex on the scene-data / meshlet-list reads (was draw.sceneLists);
-  the new graph test fails on the old rule (3 checks, incl. the Dispatch -> Vertex barrier).  R5: behavioural tests as above + the
-  self-check (test_transparent_list_check.cpp).  R6: FNV-1a comment (66de0176); support id retired (a18fd197).
-Table (normal frames, 30 warm-up + 30, GpuMemory Scene bytes_last MiB; phase: no order ICB; before: 66de0176, one command per slot):
-  scene               slots  transparent  commands before alloc/exec  now alloc/exec  Scene MiB phase / before / now
-  oit-quads            1400      64          2100 / 1400               96 / 64       1.37 / 5.58 / 1.62
-  oit-quads/n=3000     5070    3000          7605 / 5070             4500 / 3000     4.48 / 19.67 / 13.58
-  tiny-quad             128       1          1024 / 128                64 / 1        0.87 / 2.93 / 1.02
-  Iridescence*Spheres 22144       3         33216 / 22144              64 / 3       77.39 / 143.58 / 77.95 (both spheres equal)
-  GPU allocations 0 in every run.  Normal-frame work: `commands` order resets + <= #buckets F5 resets (phase: the F5 resets only).
-Evidence (bdae24f5 build, sha256 c6453b91; verdicts in scratchpad oit5/runs/gpu4-verdicts.txt, captures deleted after):
+Commits: 9cc079cd (fix), 715f6f21, a18fd197, 2c94284c; review 1: 66de0176, 9e66e0c5, bdae24f5, 270ad331; review 2: 01b8b2d9 (rig 1(e)),
+41b9ab6f (items 1, 2 (C), 4), e2451d0a (item 3), 808c59a4 + 2d7f2327 (f16_check), eafb6eab (rig judge), then report + fragments.
+Fix (unchanged): the overflow draw ran the F5 ICB in (class, bucket, slot) order (phase p99 0.0766 FAIL); a per-frame-slot order ICB
+is rewritten every frame (command i = ordered pair i if admitted, else reset) and executed by the indexed overflow draw.
+Owner decision after review 2: **guard = detection, bound proven** (choice C).  The F5-ICB fallback draw, its admission words and
+`executeIcbClassRanges` are removed: overflow frames draw the order ICB alone.  Proof sketch: the kernels run with list bits
+transparencyListBits(wanted, rtInstances, routeAll()) -- RASTER_TRANSPORT only with routing on, ROUTE_TRANSMISSIVE only with routing
+and routeAll, gate bits the same set (prewarm only) -- so candidateTransparent(flags, bits) implies candidateTransparentRouted(flags,
+routing, routeAll) for every reachable bits (doctest, exhaustive); the ordered pairs are distinct valid slots passing it on APPLIED
+flags, hence pairs <= B = SceneStore::transparentCandidateInstances and pairs <= slots: commands = min(B, slots) >= pairs on every
+frame, route and gate state (a held edit has no applied BLEND; the capacity B + held instances covers its opening).  If it ever broke
+(today only `--debug-meshlets-corrupt ocount`): every command reset (no partial list), report `transparency.order_shortfall_frames` +
+`order_shortfall_first_frame`, one WARN with the frame, `--debug-meshlets` fails `order icb`, `--debug-gpu-scene` a counter error;
+f16_check rejects a nonzero count anywhere (also via the shared overflow rule) and requires the key in forced-overflow captures.
+Review 2: 1(a) the order ICBs grow only in requestTransparentKernels: the load, or the engine's request inside
+noteF16ActivationAllocations -- a run-time growth IS a listed activation (TRANSPARENCY-ACTIVATION line), like ticket 22's; the
+earlier claim "never in a measured frame" was wrong; prepareFrame throws instead of allocating.  1(b) B narrowed to the current
+routing; verifyAgainstEcs recounts it from flags.  1(c) capacity clamped to the store's slot capacity.  1(d) this text.  1(e)
+`activation-toggle/grow=1` + `tools/f16_activation_gate.py ... order-grow` (fragments OIT5.f, control OIT5.g).  3: an indexed draw
+without the F5 lists (or lists without it) is refused; the Vertex read is declared exactly with the draw.  4: per-slot ICB and
+container allocated all-or-nothing.  OIT5.e is now the detection control: no image comparison (a short frame draws nothing).
+Evidence (fix binary sha256 2ce991ae; scratchpad oit5/runs/gpu6-, gpu7-verdicts.txt; captures deleted):
+- Rig order-grow (gpu7): gate met -- gpu_allocations 43 == listed lines 36@149 + 1@151 + 6@300, ICB 64 (run-time creation) -> 145 on
+  frame 300 (bound 97, slots 209), warm-up run 0 allocations in 120 measured frames, no short frame; control no-spawn FAILS (gpu6
+  had it passing: the run-time creation counted as a growth; judge fixed in eafb6eab).
+- ocount (plain and API + shader validation): EXIT 1, MESHLETS 8/8 `order icb: pairs CPU 64 commands 1 GPU shortfall 63`, WARN
+  `short by 63 ... on frame 0`, report count 8 / first frame 0, 0 validation messages; with --debug-gpu-scene 8/8 FAIL `counters
+  WRONG: transparent order ICB short by 63`.  Brute-force verify (--debug-gpu-scene 1): grow rig 60/60, oit-quads 8/8,
+  route-glass / route-mixed / route-toggle under auto and raster 16/16 each (bounds 0, 1, 0 + 1 held / 3, 4, 3).
 - Identity vs attempt-6 a1: 133 identical, 2 differ by design (`oit-quads@overflow` == a1 meshlet `oit-quads`, `@generated` == a1
-  `@unsorted`, cmp 0); no failing capture, no `order icb` line; only `particles-pool@counts` (particle_resim_cli not built here).
-- `oit-planes-4@lists` GREEN (the same 7 sequences, control sorted-keys 1 sequence).  ocount: exit 1, every frame `order icb: pairs CPU
-  64 commands 1 GPU shortfall 63`, image == phase `oit-quads@overflow` (cmp 0), also under validation.
-- O7 (30 + 30): forced overflow 0, RT sun-ray forced overflow 0, normal 0, ocount 0.  API + shader validation: oit-quads@overflow,
-  /order=front@overflow, lit-shadow-half@rt@overflow, oit-quads, both list captures, ocount: 0 messages.
-- CPU: phosphor_tests 1950/1950; ctest 171 passed (particle_resim_cli_* not built); trap semgrep: the 2 pre-existing findings only;
-  fragments OIT5.{json,md} (+ OIT5.e ocount control) merged into a scratch manifest: check-manifest 0 problems, plan 18.11.oit5-a/b/c/e.
-Cost: not measured here (handoff: f16_costs.py rows 2-4).  build/release rebuilt at bdae24f5 after the 66de0176 detour: host e3a8d1bf.
-Files outside my ownership: scene_store, transparent_list, gpu_types (+ layouts test), launch_options, scene_renderer, transparency_
-pass_rules, meshlet_check, engine_f16_oit, tests overflow_indexed / partial_render / transparent_list_check / transparent_order / f16_options.
+  `@unsorted`), same rows as bdae24f5; only `particles-pool@counts` red (particle_resim_cli not built); 143/143 reports carry
+  `order_shortfall_frames` 0, no `order icb` line; `oit-planes-4@lists` GREEN.  Validation: 6 captures, 0 messages.
+- O7 (30 + 30): overflow, RT overflow, normal, ocount all 0.  CPU: phosphor_tests 1953/1953, ctest 171 (resim CLI not built), damages.
+Table (normal frames, commands alloc/exec, Scene MiB; phase / before 66de0176 / bdae24f5 / fix): oit-quads 0, 2100/1400, 96/64,
+  96/64 -- 1.37 / 5.58 / 1.62 / 1.60; n=3000 4500/3000 -- 4.48 / 19.67 / 13.58 / 13.48; tiny-quad 64/1 -- 0.87 / 2.93 / 1.02 / 1.01;
+  Iridescence*Spheres 64/3 -- 77.39 / 143.58 / 77.95 / 77.53 (fix: the fallback words, 12 B per slot, are gone); allocations 0.
+Cost command (rep-overflow: cost-four-panes, 64 forced-overflow frames, GPU p50/p95; rebuild bdae24f5, my build was e3a8d1bf):
+  for n b in phase <phase-f16>/build/f16-final-a6/root/build/release/phosphor bdae <bdae24f5 build>/phosphor fix <this>/build/release/phosphor
+  do python3 -I tools/f16_costs.py run --only rep-overflow --binary $b --binary-sha256 $(shasum -a 256 $b | cut -c1-64) --out build/oit5-ovf-$n; done
