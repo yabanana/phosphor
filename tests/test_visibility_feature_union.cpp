@@ -6,21 +6,33 @@
 // image identity; only the guide follows the lobe union).  Every expected
 // value is typed here from the routing rule of decision 07 (renderer/transmission_route.h) and the feature bits of the test's own
 // descriptions; none is produced by the code under test.  No GPU.
+// Review of 48201b7a..41abf538: the lobe guide latch (monotonic within a scene load), the overflow-skip hold key (a hold never crosses a
+// change of the guide's existence), the guide-absent bindings (source scan), the route-toggle fields of the flip rig, EntityID recycling,
+// a material gaining or losing TRANSMISSION or the liquid thickness, a full union without resolved lobes, clear()/rebuild after a
+// routing change.
 #include <doctest/doctest.h>
 
+#include "pipeline/pipeline_desc.h"
+#include "pipeline/pipeline_key.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include "renderer/material_support.h"
+#include "renderer/overflow_skip.h"
 #include "renderer/scene_store.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"
+#include "testbench/transparency_validation.h"
+
+#include "null_texture_manager.h"
 
 #include <fstream>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace phosphor;
@@ -349,15 +361,35 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     REQUIRE_FALSE(reflection.empty());
     REQUIRE_FALSE(shadows.empty());
     REQUIRE_FALSE(gi.empty());
-    // The lobe guide and its producers: the lobe union (one helper, used by the guide and the DECALS requests), the same call as the
-    // reflection passes; the DI lobe kernels keep the full union (three serves).
+    // The lobe guide and its producers: the lobe union (one helper) through the scene's LobeGuideLatch (review finding 2: updated at the
+    // load and by prepare(), the guide kept while latched); the reflection passes read the DI's decision (one source); the DI lobe
+    // kernels keep the full union (three serves).
     const std::string lobeCall = "lobeFeatureUnion(options.reflections!=ReflectionMode::Off,options.lightingDenoise!=LightingDenoiseMode::Off)";
-    CHECK(countOf(direct, "reserveGuide(guideUnion(s),") == 1u);
+    CHECK(countOf(direct, "reserveGuide(guideLatch.update(loadEpoch,lobeUnion(s),s.featureUnion()),") == 1u);
+    CHECK(countOf(direct, "guideLatch.update(++loadEpoch,lobeUnion(s),s.featureUnion());") == 1u);
+    CHECK(countOf(direct, "if(!mask&&guideLatch.keepsGuide())return;") == 1u);
+    CHECK(countOf(direct, "u32guideUnion(constSceneStore&s)const{returnguideLatch.peek(lobeUnion(s),s.featureUnion());}") == 1u);
+    CHECK(countOf(direct, "reserveGuide(guideUnion(s),") == 0u);
     CHECK(countOf(direct, "s.pipelineFeatureUnion()") == 0u);
     CHECK(countOf(direct, "s." + lobeCall) == 1u);
-    CHECK(countOf(direct, "s.featureUnion()") == 1u);
+    CHECK(countOf(direct, "lobeFeatureUnion(") == 1u);
     CHECK(countOf(direct, "constu32kernelUnion=s.featureUnion();") == 1u);
     CHECK(countOf(direct, "kernelUnion,[&]") == 3u);
+    // Review finding 1a: the forward receivers' guide slots are bound every frame, the stand-in and zeroed DI parameters without a guide.
+    CHECK(countOf(direct, "scene.setLobeGuideInputs(") == 2u);
+    CHECK(countOf(direct, "if(slot.lobeGuide)scene.setLobeGuideInputs(slot.lobeGuide->gpuAddress(),paramsAddress);"
+                          "elsescene.setLobeGuideInputs(guideDummy->gpuAddress(),lighting::upload(c,GPUDIParams{}));") == 1u);
+    CHECK(countOf(direct, "if(!guideDummy)guideDummy=lighting::buffer(c,GuideDummyRecords*sizeof(GPULobeGuide),") == 1u);
+    CHECK(countOf(direct, "staticconstexpru64GuideDummyRecords=16384;") == 1u);
+    // Review finding 1b: the receivers' skip key is the guide's existence, set right before the serve; the load re-adopts it.
+    const size_t keyAt   = direct.find("overflowSkip.setHoldKey(slot.lobeGuide?1u:0u);");
+    const size_t serveAt = direct.find("receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed);");
+    REQUIRE(keyAt != std::string::npos);
+    REQUIRE(serveAt != std::string::npos);
+    CHECK(keyAt < serveAt);
+    CHECK(direct.substr(keyAt, serveAt - keyAt).find(';', std::string("overflowSkip.setHoldKey(slot.lobeGuide?1u:0u);").size()) == std::string::npos);
+    CHECK(countOf(direct, "overflowSkip.setHoldKey(") == 1u);
+    CHECK(countOf(direct, "overflowSkip.resetHoldKey();") == 1u);
     // The material resolve keeps the full union (mask x2, bins, DECALS twins: the union-0 resolve is not bit-identical to the feature-bin
     // resolve on featureless pixels), and so does the subsurface glass walk.
     CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 0u);
@@ -368,7 +400,8 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(visibility, "featureBins_=binning_&&!forceAllLobes_&&store.featureUnion()!=0u;") == 1u);
     // The reflection transport / composite: lobe variants specialised by the full union; the guide bits and the denoiser's lobe
     // configuration follow the lobe union (lobe variants without the guide when it is 0).
-    CHECK(countOf(reflection, "store." + lobeCall) == 1u);
+    CHECK(countOf(reflection, "store.lobeFeatureUnion(") == 0u);
+    CHECK(countOf(reflection, "constu32lobeMask=direct.guideFeatureUnion();") == 1u);
     CHECK(countOf(reflection, "store.featureUnion()") == 1u);
     CHECK(countOf(reflection, "constu32kernelMask=store.featureUnion();") == 1u);
     CHECK(countOf(reflection, "constu32mask=kernelMask;") == 1u);
@@ -381,4 +414,340 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(shadows, "store.visibilityFeatureUnion()") == 0u);
     CHECK(countOf(shadows, "store.lobeFeatureUnion(") == 0u);
     CHECK(countOf(gi, "thinScene=(s.featureUnion()&MATERIAL_FEATURE_SUBSURFACE)!=0u;") == 1u);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Review of 48201b7a..41abf538.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// The overflow-skip cache of the hold-key tests: every request of a new descriptor is a new handle, final only once waited for (or
+// inserted by the test).
+class SkipCache final : public OverflowSkipCache {
+public:
+    std::vector<pipe::PipelineDesc> descs;
+    std::set<pipe::PipelineHandle> finals;
+    std::unordered_map<pipe::PipelineKey, pipe::PipelineHandle> byKey;
+    pipe::PipelineHandle lastRequested = pipe::INVALID_PIPELINE;
+    u32 waits = 0;
+
+    pipe::PipelineHandle addBase(const pipe::PipelineDesc& d) {
+        descs.push_back(d);
+        return static_cast<pipe::PipelineHandle>(descs.size() - 1);
+    }
+    [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const override { return descs.at(h); }
+    pipe::PipelineHandle request(const pipe::PipelineDesc& desc) override {
+        const pipe::PipelineKey key = pipe::pipelineKey(desc);
+        const auto known = byKey.find(key);
+        if (known != byKey.end()) return lastRequested = known->second;
+        const pipe::PipelineHandle h = addBase(desc);
+        byKey.emplace(key, h);
+        return lastRequested = h;
+    }
+    void waitReady(pipe::PipelineHandle h) override {
+        ++waits;
+        finals.insert(h);
+    }
+    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return finals.count(h) != 0; }
+};
+
+// The DI receivers' shape: a render pipeline specialised by constants (the feature union), base and full-union receiver.
+pipe::PipelineDesc receiverBase(u32 features) {
+    pipe::PipelineDesc d;
+    d.kind                   = pipe::PipelineKind::Render;
+    d.label                  = "DI receivers";
+    d.functions              = {"forward_surface_vs", "forward_di_receiver_guide_fs", ""};
+    d.indirectCommandBuffers = true;
+    d.output(0, rg::Format::RGBA16Float);
+    d.constant(22, pipe::ConstantType::UInt, features);
+    return d;
+}
+
+} // namespace
+
+TEST_CASE("F16 R7 review 1b: an overflow-skip hold never crosses a change of the hold key; the load's first key is adopted") {
+    SUBCASE("same key: the earlier final twin holds (18.09a.d1 behaviour kept)") {
+        SkipCache cache;
+        const pipe::PipelineHandle first  = cache.addBase(receiverBase(0u));
+        const pipe::PipelineHandle second = cache.addBase(receiverBase(TRANS | SHEEN));
+        OverflowSkipPipelines owner("Material lighting receivers");
+        owner.request(cache, first, true); // the load prewarm
+        const pipe::PipelineHandle firstTwin = cache.lastRequested;
+        REQUIRE(cache.isFinal(firstTwin));
+        owner.resetHoldKey();
+        owner.setHoldKey(1u); // adopted: the prewarm's hold survives
+        CHECK(owner.keyDrops() == 0u);
+        owner.setFrame(true, false, true);
+        CHECK(owner.serve(cache, first) == firstTwin);
+        owner.setHoldKey(1u);
+        CHECK(owner.serve(cache, second) == firstTwin);
+        CHECK(owner.holds() == 1u);
+        CHECK(owner.misses() == 0u);
+    }
+    SUBCASE("a key change drops the hold: the base is encoded (a miss) until its own twin is final") {
+        SkipCache cache;
+        const pipe::PipelineHandle first  = cache.addBase(receiverBase(TRANS | SHEEN));
+        const pipe::PipelineHandle second = cache.addBase(receiverBase(0u));
+        OverflowSkipPipelines owner("Material lighting receivers");
+        owner.request(cache, first, true);
+        const pipe::PipelineHandle firstTwin = cache.lastRequested;
+        owner.resetHoldKey();
+        owner.setHoldKey(1u); // the guide exists
+        owner.setFrame(true, false, true);
+        CHECK(owner.serve(cache, first) == firstTwin);
+        owner.setHoldKey(0u); // the guide is gone: the twin that writes it must not be encoded again
+        CHECK(owner.keyDrops() == 1u);
+        CHECK(owner.serve(cache, second) == second);
+        CHECK(owner.holds() == 0u);
+        CHECK(owner.misses() == 1u);
+        const pipe::PipelineHandle secondTwin = cache.lastRequested;
+        REQUIRE(secondTwin != firstTwin);
+        cache.finals.insert(secondTwin);
+        CHECK(owner.serve(cache, second) == secondTwin);
+        // Back to the first key: the hold recorded under key 0 (secondTwin) is dropped again; first's twin is final, so it serves.
+        owner.setHoldKey(1u);
+        CHECK(owner.keyDrops() == 2u);
+        CHECK(owner.serve(cache, first) == firstTwin);
+    }
+    SUBCASE("a different first key after resetHoldKey() is adopted, not a change") {
+        SkipCache cache;
+        const pipe::PipelineHandle first  = cache.addBase(receiverBase(0u));
+        const pipe::PipelineHandle second = cache.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines owner("Material lighting receivers");
+        owner.setHoldKey(0u); // an earlier scene
+        owner.request(cache, first, true);
+        const pipe::PipelineHandle firstTwin = cache.lastRequested;
+        owner.resetHoldKey();
+        owner.setHoldKey(1u);
+        CHECK(owner.keyDrops() == 0u);
+        owner.setFrame(true, false, true);
+        CHECK(owner.serve(cache, second) == firstTwin); // the prewarm's hold
+        CHECK(owner.holds() == 1u);
+    }
+    SUBCASE("prewarmTwin waits for the twin of a base a later frame may serve, only while armed and outside the control") {
+        SkipCache cache;
+        const pipe::PipelineHandle base = cache.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines owner("Material lighting receivers");
+        owner.prewarmTwin(cache, base); // not armed: nothing
+        CHECK(cache.waits == 0u);
+        owner.request(cache, base, false);
+        owner.prewarmTwin(cache, base);
+        CHECK(cache.waits == 1u);
+        CHECK(cache.isFinal(cache.lastRequested));
+        CHECK(cache.lastRequested != base);
+        owner.setFrame(true, false, true);
+        CHECK(owner.serve(cache, base) == cache.lastRequested); // served at once, no miss
+        CHECK(owner.misses() == 0u);
+        SkipCache control;
+        const pipe::PipelineHandle controlBase = control.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines negative("Material lighting receivers");
+        negative.request(control, controlBase, false);
+        negative.setFrame(true, true, true);
+        negative.prewarmTwin(control, controlBase);
+        CHECK(control.waits == 0u);
+    }
+}
+
+TEST_CASE("F16 R7 review 2: the lobe guide latch is monotonic within a scene load and reset by the next one") {
+    LobeGuideLatch latch;
+    CHECK(latch.update(1u, 0u, TRANS) == 0u); // a routed-only load: no guide
+    CHECK_FALSE(latch.keepsGuide());
+    CHECK(latch.update(1u, TRANS | SHEEN, TRANS | SHEEN) == (TRANS | SHEEN)); // 0 -> non-zero at run time: the guide appears
+    CHECK(latch.keepsGuide());
+    CHECK(latch.update(1u, 0u, TRANS | SHEEN) == (TRANS | SHEEN)); // routed again: kept, with the full union (pre-R7 configuration)
+    CHECK(latch.peek(0u, TRANS) == TRANS);
+    CHECK(latch.update(1u, 0u, 0u) == 0u); // every feature gone: union 0, the guide stays allocated
+    CHECK(latch.keepsGuide());
+    CHECK(latch.update(2u, 0u, TRANS) == 0u); // the next load: reset
+    CHECK_FALSE(latch.keepsGuide());
+    CHECK(latch.update(2u, COAT, COAT) == COAT);
+    CHECK(latch.update(3u, COAT, COAT) == COAT); // a load whose union is non-zero latches at once
+
+    // Through a real store: a featureless room and one transmissive sheen material (auto routing), BLEND applied and removed.
+    World h;
+    const u32 glass = h.library({"glass-sheen", false, true, false, SHEEN});
+    h.instance(h.library({"room", false, false, false, 0u}));
+    h.instance(glass);
+    h.store.setTransmissionRouting(true, false);
+    step(h, "build", TRANS | SHEEN, TRANS | SHEEN, true, false);
+    LobeGuideLatch guide;
+    const auto frame = [&](u64 epoch) { return guide.update(epoch, h.store.lobeFeatureUnion(false, false), h.store.featureUnion()); };
+    CHECK(frame(7u) == (TRANS | SHEEN));
+    h.edit(glass, MaterialAlphaMode::Blend);
+    step(h, "routed", TRANS | SHEEN, 0u, true, false);
+    CHECK(h.store.lobeFeatureUnion(false, false) == 0u);
+    CHECK(frame(7u) == (TRANS | SHEEN)); // review finding 2: never released at run time
+    h.store.clear(); // a rebuild of the scene (the engine's load) is a new epoch
+    step(h, "rebuilt while routed", TRANS | SHEEN, 0u, true, false);
+    CHECK(frame(8u) == 0u);
+    h.edit(glass, MaterialAlphaMode::Opaque);
+    step(h, "back to Opaque", TRANS | SHEEN, TRANS | SHEEN, true, false);
+    CHECK(frame(8u) == (TRANS | SHEEN)); // the counted run-time activation
+}
+
+TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
+    for (const char* name : {"route-toggle/routed=1", "route-toggle/blend=1", "route-toggle/thin=1", "route-toggle/routed=1/blend=1",
+                             "route-toggle/blend=1/routed=1/thin=1"}) {
+        const std::string rig = name;
+        CAPTURE(rig);
+        CHECK(TransparencyValidation::validScenario(rig));
+        CHECK_FALSE(TransparencyValidation::toggleTarget(rig).empty());
+    }
+    for (const char* name : {"route-toggle/blend=0", "route-toggle/blend=1/blend=1", "route-toggle/routed=1/routed=1", "route-toggle/thin=1/thin=1",
+                             "route-glass/blend=1", "route-glass/routed=1", "route-twin-blend/thin=1", "route-toggle/mirror=1", "route-toggle/"}) {
+        const std::string rig = name;
+        CAPTURE(rig);
+        CHECK_FALSE(TransparencyValidation::validScenario(rig));
+    }
+    // Through a real store under --transmission auto: plain route-toggle never empties the visibility union (the unlit cells, the slab and
+    // the sphere stay there); /routed=1 leaves the pane as the last featured material there, /blend=1 with it routes every featured material at the load
+    // and the first toggle brings the pane back; /thin=1 adds SUBSURFACE to the pane.
+    struct Expect {
+        const char* rig;
+        u32 load, flipped;
+    };
+    const u32 VOL = MATERIAL_FEATURE_VOLUME, SSS = MATERIAL_FEATURE_SUBSURFACE, SPEC = MATERIAL_FEATURE_SPECULAR_IOR; // SPEC: the unlit cells
+    for (const Expect& e : {Expect{"route-toggle", SPEC | TRANS | VOL, SPEC | TRANS | VOL}, Expect{"route-toggle/routed=1", TRANS, 0u},
+                            Expect{"route-toggle/routed=1/blend=1", 0u, TRANS}, Expect{"route-toggle/routed=1/blend=1/thin=1", 0u, TRANS | SSS}}) {
+        const std::string rig = e.rig;
+        CAPTURE(rig);
+        GpuScene scene;
+        ECS ecs;
+        SceneStore store;
+        test::NullTextureManager textures;
+        TransparencyValidation bench(rig, OitOrder{}, 2);
+        bench.setup(ecs, scene, textures);
+        store.setTransmissionRouting(true, false);
+        store.sync(ecs, scene);
+        REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
+        ecs.endFrame();
+        CHECK(store.visibilityFeatureUnion() == e.load);
+        CHECK(store.lobeFeatureUnion(false, false) == (e.load != 0u ? store.featureUnion() : 0u));
+        bench.update(0.0f, ecs);
+        bench.update(0.0f, ecs); // the 2nd update toggles the pane
+        CHECK(bench.takeToggleEvent());
+        store.sync(ecs, scene);
+        REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
+        ecs.endFrame();
+        CHECK(store.visibilityFeatureUnion() == e.flipped);
+        bench.teardown(ecs, scene);
+    }
+}
+
+TEST_CASE("F16 R7 review 5: EntityID recycling -- a destroyed entity material and its recycled id in one sync") {
+    World w;
+    w.instance(w.library({"coat", false, false, false, COAT}));
+    w.store.setTransmissionRouting(true, false);
+    const EntityID a = w.own(false, ANISO); // opaque transmissive anisotropic: counted
+    step(w, "own anisotropic", COAT | TRANS | ANISO, COAT | TRANS | ANISO, true, false);
+    w.ecs.destroyEntity(a);
+    const EntityID b = w.own(true, IRID); // blended transmissive iridescent: routed
+    REQUIRE(b == a); // LIFO recycling (ECS::createEntity): the same id, a different material, one sync
+    step(w, "destroyed + recycled as a routed material", COAT | TRANS | IRID, COAT, true, false);
+    CHECK(w.store.lobeFeatureUnion(false, false) == (COAT | TRANS | IRID));
+    w.ecs.destroyEntity(b);
+    const EntityID c = w.own(false, IRID);
+    REQUIRE(c == a);
+    step(w, "recycled again, opaque", COAT | TRANS | IRID, COAT | TRANS | IRID, true, false);
+    w.ecs.destroyEntity(c);
+    step(w, "destroyed", COAT, COAT, true, false);
+}
+
+TEST_CASE("F16 R7 review 5: a material gaining or losing TRANSMISSION or the liquid thickness at run time") {
+    World w;
+    const u32 room = w.library({"room", false, false, false, 0u});
+    const u32 coat = w.library({"liquid-coat", false, false, false, COAT}); // a volume but no transmission: not transmissive, not routed
+    w.instance(room);
+    w.instance(coat);
+    {
+        MaterialDescription d = w.scene.materialDescriptions()[coat];
+        d.volume = VolumeBlock{0.1f};
+        d.volume->thicknessSource = ThicknessSource::SceneDepth;
+        REQUIRE(w.scene.setMaterialDescription(coat, d));
+    }
+    const u32 VOL = MATERIAL_FEATURE_VOLUME;
+    w.store.setTransmissionRouting(true, false);
+    step(w, "liquid without transmission", COAT | VOL, COAT | VOL, true, false);
+    CHECK_FALSE(w.store.routedToRasterTransport(coat));
+    const auto set = [&](bool transmission, ThicknessSource source) {
+        MaterialDescription d = w.scene.materialDescriptions()[coat];
+        if (transmission) d.transmission = TransmissionBlock{1.0f};
+        else d.transmission.reset();
+        d.volume->thicknessSource = source;
+        REQUIRE(w.scene.setMaterialDescription(coat, d));
+    };
+    set(true, ThicknessSource::SceneDepth); // gains TRANSMISSION: a transmissive liquid, routed
+    step(w, "gains transmission", COAT | VOL | TRANS, 0u, true, false);
+    CHECK(w.store.routedToRasterTransport(coat));
+    CHECK(w.store.lobeFeatureUnion(false, false) == 0u);
+    set(true, ThicknessSource::Hint); // loses the liquid thickness: an opaque transmissive material, not routed
+    step(w, "loses the liquid thickness", COAT | VOL | TRANS, COAT | VOL | TRANS, true, false);
+    CHECK_FALSE(w.store.routedToRasterTransport(coat));
+    set(true, ThicknessSource::SceneDepth); // gains it back
+    step(w, "liquid again", COAT | VOL | TRANS, 0u, true, false);
+    set(false, ThicknessSource::SceneDepth); // loses TRANSMISSION: no longer routed
+    step(w, "loses transmission", COAT | VOL, COAT | VOL, true, false);
+    CHECK_FALSE(w.store.routedToRasterTransport(coat));
+    CHECK(w.store.lobeFeatureUnion(false, false) == (COAT | VOL));
+}
+
+TEST_CASE("F16 R7 review 5: a full union without resolved lobes under reflections and the denoiser") {
+    // A layer stack over two featureless library materials: LAYERS only (not a resolved lobe, gpu_types.h LOBE_GUIDE_RESOLVED_FEATURES).
+    World w;
+    const u32 a = w.library({"layer-a", false, false, false, 0u});
+    const u32 b = w.library({"layer-b", false, false, false, 0u});
+    const u32 stack = w.library({"stack", false, false, false, 0u});
+    MaterialDescription d = w.scene.materialDescriptions()[stack];
+    d.layers = LayerStack{};
+    for (const u32 index : {a, b}) {
+        MaterialLayer l;
+        l.materialName  = index == a ? "layer-a" : "layer-b";
+        l.materialIndex = index;
+        l.maskChannel   = index == a ? TextureChannel::R : TextureChannel::G;
+        d.layers->layers.push_back(l);
+    }
+    REQUIRE(w.scene.setMaterialDescription(stack, d));
+    w.instance(stack);
+    w.store.setTransmissionRouting(true, true);
+    const u32 LAYERS = MATERIAL_FEATURE_LAYERS;
+    REQUIRE((LAYERS & LOBE_GUIDE_RESOLVED_FEATURES) == 0u);
+    step(w, "layers only", LAYERS, LAYERS, true, true);
+    CHECK(w.store.lobeFeatureUnion(true, true) == LAYERS); // the first rule does not apply; the visibility union is not 0
+    CHECK(w.store.lobeFeatureUnion(false, false) == LAYERS);
+    // With a routed transmissive material the full union has a resolved lobe: the denoiser rule keeps the full union.
+    w.instance(w.library({"glass", false, true, false, 0u}));
+    step(w, "layers + routed glass", LAYERS | TRANS, LAYERS, true, true);
+    CHECK(w.store.lobeFeatureUnion(true, true) == (LAYERS | TRANS));
+    CHECK(w.store.lobeFeatureUnion(false, false) == (LAYERS | TRANS)); // all or nothing
+}
+
+TEST_CASE("F16 R7 review 5: clear() and a rebuild after a routing change") {
+    World w;
+    const u32 glass = w.library({"glass-sheen", false, true, false, SHEEN});
+    w.instance(w.library({"coat", false, false, false, COAT}));
+    w.instance(glass);
+    w.store.setTransmissionRouting(true, false);
+    step(w, "auto", COAT | TRANS | SHEEN, COAT | TRANS | SHEEN, true, false);
+    // routeAll configured after the build: the counters are stale until the rebuild (the verify reports them) ...
+    w.store.setTransmissionRouting(true, true);
+    CHECK_FALSE(w.store.verifyAgainstEcs(w.ecs, w.scene).empty());
+    w.store.clear(); // ... and a rebuild under the new routing counts afresh
+    step(w, "rebuilt under routeAll", COAT | TRANS | SHEEN, COAT, true, true);
+    CHECK(w.store.lobeFeatureUnion(false, false) == (COAT | TRANS | SHEEN));
+    w.store.setTransmissionRouting(false, false);
+    w.store.clear();
+    step(w, "rebuilt with routing disabled", COAT | TRANS | SHEEN, COAT | TRANS | SHEEN, false, false);
+    // A routed-only scene rebuilt: the union is 0 again after clear() (nothing stale from the previous build).
+    World r;
+    r.instance(r.library({"room", false, false, false, 0u}));
+    r.instance(r.library({"glass", false, true, false, 0u}));
+    r.store.setTransmissionRouting(true, true);
+    step(r, "routed-only", TRANS, 0u, true, true);
+    r.store.clear();
+    step(r, "routed-only rebuilt", TRANS, 0u, true, true);
+    r.store.setTransmissionRouting(true, false);
+    r.store.clear();
+    step(r, "rebuilt under auto: the glass is back", TRANS, TRANS, true, false);
+    CHECK(r.store.lobeFeatureUnion(false, false) == TRANS);
 }

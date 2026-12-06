@@ -200,14 +200,14 @@ struct ReflectionPasses::Impl {
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 frame extent or view");
         // F16 R7 (cost row 7): two masks.  The lobe variants of the transport and of the composite keep the specialisation they had before R7,
-        // the full union (kernelMask: the same pipelines).  The guide follows SceneStore::lobeFeatureUnion (lobeMask, the call of
-        // DirectLightingPasses): 0 when only materials routed to the raster transport carry features, and then the lobe variants serve WITHOUT
+        // the full union (kernelMask: the same pipelines).  The guide follows DirectLightingPasses' decision (lobeMask: SceneStore::lobeFeatureUnion
+        // through the scene's LobeGuideLatch): 0 when only materials routed to the raster transport carry features, and then the lobe variants serve WITHOUT
         // the guide (REFLECTION_LOBE_GUIDE_VALID / REFLECT_COMPOSE_LOBE_GUIDE_VALID clear: every lobe neutral, as the guide's featureless records
         // were): the base kernels are not bit-identical to them on featureless pixels (the lobe composite assembles the diffuse factor in its
         // own order; measured on the cost-row-7 fixture and the Khronos corpus under --transmission raster).  The denoiser's lobe kernels need
         // the guide: lobeFeatureUnion keeps it whenever they may serve.  reflection_rt_lobe (full payload through glass) serves either way.
         const u32 kernelMask=store.featureUnion();
-        const u32 lobeMask=store.lobeFeatureUnion(options.reflections!=ReflectionMode::Off,options.lightingDenoise!=LightingDenoiseMode::Off);
+        const u32 lobeMask=direct.guideFeatureUnion(); // F16 R7 (review finding 2): the guide's union of this frame, latched by DirectLightingPasses
         frame=f;if(!rawCube)throw std::logic_error("F13 loadScene must precede prepareFrame");
         if(custom!=useCustom){custom=useCustom;denoise.invalidateAll("F13 denoiser path change");++graphVersion;}reserve();
         const bool recordsChanged=staticStructure!=store.structureVersion()||store.stats().fullInstances||store.stats().fullNodes||store.materialsChanged()||

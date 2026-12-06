@@ -149,6 +149,9 @@ struct Parsed {
     bool dup = false, bg = false, light = false;
     u32 latticeQuads = 0; // F16 ticket 11: the N of /n=N (0 = the 64 generated quads)
     bool mirror = false;  // F16 ticket 24: /mirror=1 on route-glass and route-twin-blend
+    bool routeRouted = false; // F16 R7: /routed=1 on route-toggle
+    bool routeBlend = false;  // F16 R7: /blend=1 on route-toggle
+    bool routeThin = false;   // F16 R7: /thin=1 on route-toggle
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
     bool activationGrow = false; // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1
@@ -363,16 +366,32 @@ Parsed parse(std::string_view scenario) {
     }
     if (const std::string_view route = routeStable(base); !route.empty()) {
         // F16 ticket 24: the route rigs take `/mirror=1` (route-glass and route-twin-blend only, at most once) and nothing else.
+        // F16 R7: route-toggle takes `/routed=1`, `/blend=1` and `/thin=1` (each at most once, any order): the slab and the sphere
+        // blended and the cells lit (routed under --transmission auto; lit cells are featureless: the pane is the last featured material
+        // that can reach the visibility buffer),
+        // the pane blended at the load (with /routed=1 every featured material is routed, the first toggle brings the pane back to the
+        // visibility buffer) and a weight-1 thin subsurface lobe on the pane (a routed thin-subsurface material while it is blended).
         out.base = route;
-        bool seenMirror = false;
+        bool seenMirror = false, seenBlend = false, seenThin = false, seenRouted = false;
         std::string_view routeRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
         while (slash != std::string_view::npos) {
             const size_t routeNext = routeRest.find('/');
             const std::string_view field = routeRest.substr(0, routeNext);
-            if (field != "mirror=1" || seenMirror || (route != TransparencyValidation::RouteGlass && route != TransparencyValidation::RouteTwinBlend))
-                return out;
-            seenMirror = true;
-            out.mirror = true;
+            if (field == "blend=1" && route == TransparencyValidation::RouteToggle && !seenBlend) {
+                seenBlend      = true;
+                out.routeBlend = true;
+            } else if (field == "thin=1" && route == TransparencyValidation::RouteToggle && !seenThin) {
+                seenThin      = true;
+                out.routeThin = true;
+            } else if (field == "routed=1" && route == TransparencyValidation::RouteToggle && !seenRouted) {
+                seenRouted      = true;
+                out.routeRouted = true;
+            } else {
+                if (field != "mirror=1" || seenMirror || (route != TransparencyValidation::RouteGlass && route != TransparencyValidation::RouteTwinBlend))
+                    return out;
+                seenMirror = true;
+                out.mirror = true;
+            }
             if (routeNext == std::string_view::npos) break;
             routeRest = routeRest.substr(routeNext + 1);
         }
@@ -1252,6 +1271,9 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     if (const std::string_view route = routeStable(p.base); !route.empty()) { // F16 ticket 24
         s.route       = route;
         s.mirror      = p.mirror;
+        s.routeRouted = p.routeRouted; // F16 R7
+        s.routeBlend  = p.routeBlend;
+        s.routeThin   = p.routeThin;
         s.environment = RouteEnvironment;
         if (route == RouteToggle) s.toggleTarget = RouteToggleTarget;
     }
@@ -1754,8 +1776,10 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         // F16 ticket 24: the route rigs.  The backdrop is ticket 23's cells (its own two materials); then the pane (the unit quad, mesh_), the
         // slab (a cube scaled to RouteSlabDepth) and the sphere, each with its own library material (route-toggle: the pane is an entity
         // material), and for route-mixed a blended transmissive pane created last.
-        const u32 bright = addLibraryMaterial(scene, "route-checker-bright", glm::vec3(PyramidBright), 1.0f, false, false);
-        const u32 dim    = addLibraryMaterial(scene, "route-checker-dim", glm::vec3(PyramidDim), 1.0f, false, false);
+        // F16 R7: route-toggle/routed=1 lights the cells (the unlit lowering adds a specular block: SPECULAR_IOR on every cell), so the
+        // pane is the only featured material that can reach the visibility buffer.
+        const u32 bright = addLibraryMaterial(scene, "route-checker-bright", glm::vec3(PyramidBright), 1.0f, s.routeRouted, false);
+        const u32 dim    = addLibraryMaterial(scene, "route-checker-dim", glm::vec3(PyramidDim), 1.0f, s.routeRouted, false);
         for (int row = 0; row < PyramidRows; ++row)
             for (int column = 0; column < PyramidColumns; ++column)
                 backdrop_.push_back(instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
@@ -1792,8 +1816,9 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             sphereMaterial = addRouteMaterial(scene, "route-twin-sphere", false, true, 1.0f, false, 0.0f);
         } else {
             if (s.route != RouteToggle) paneMaterial = addRouteMaterial(scene, "route-glass-pane", true, false, 1.0f, true, 0.0f);
-            slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, false, 1.0f, true, RouteSlabThickness);
-            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, false, 1.0f, true, RouteSphereThickness);
+            // F16 R7: route-toggle/routed=1 blends the slab and the sphere (routed under --transmission auto).
+            slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, s.routeRouted, 1.0f, true, RouteSlabThickness);
+            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, s.routeRouted, 1.0f, true, RouteSphereThickness);
         }
         const EntityID pane = routeInstance(mesh_, {RoutePaneX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, paneMaterial);
         routeInstance(slab, {0.0f, RouteY, 0.0f}, glm::angleAxis(glm::radians(RouteSlabYawDegrees), glm::vec3(0, 1, 0)),
@@ -1810,8 +1835,15 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             material.metallicFactor  = 0.0f;
             material.roughnessFactor = 0.0f;
             material.doubleSided     = true;
-            material.blend           = false;
-            material.extension       = std::make_shared<MaterialDescription>(routeDescription(true, false, 1.0f, true, 0.0f));
+            material.blend           = s.routeBlend; // F16 R7: route-toggle/blend=1 starts blended
+            MaterialDescription paneDescription = routeDescription(true, false, 1.0f, true, 0.0f);
+            if (s.routeThin) { // F16 R7: route-toggle/thin=1
+                SubsurfaceBlock thin;
+                thin.mode   = SubsurfaceMode::Thin;
+                thin.weight = 1.0f;
+                paneDescription.subsurface = thin;
+            }
+            material.extension       = std::make_shared<MaterialDescription>(std::move(paneDescription));
             ecs.addComponent(pane, std::move(material));
         }
         return;

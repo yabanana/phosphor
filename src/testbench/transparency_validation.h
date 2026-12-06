@@ -79,6 +79,12 @@ struct TransparencyScenarioSpec {
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
+    // F16 R7 (review findings 2 and 4): route-toggle fields.  /routed=1: the slab and the sphere are blended (routed under --transmission
+    // auto) and the cells lit (featureless), so the pane is the only featured material that can reach the visibility buffer; /blend=1: the pane starts blended (with
+    // /routed=1 every featured material is routed at the load); /thin=1: the pane also carries a weight-1 thin subsurface lobe.
+    bool routeRouted = false;
+    bool routeBlend = false;
+    bool routeThin = false;
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
     bool grazing = false;        // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth (every pane yawed about its own Y axis by RasterGrazingYawDegrees)

@@ -129,6 +129,30 @@ struct SceneSyncStats {
     }
 };
 
+/// F16 R7 (review finding 2): the lobe guide's existence is monotonic within a scene load.  Once the guide's union has been non-zero in an
+/// epoch (DirectLightingPasses: the frame's scene epoch, which a scene load or rebuild changes) the guide stays allocated and its union is
+/// featureUnion() (the pre-R7 configuration) until the epoch changes: a material routed at run time never releases the guide and never
+/// switches its producers; a guide that appears at run time (0 -> non-zero) is the counted structure change of the host (allocation,
+/// graph rebuild).  Portable: tests/test_visibility_feature_union.cpp.
+struct LobeGuideLatch {
+    /// The guide's union this frame without changing the state (`lobeUnion` = SceneStore::lobeFeatureUnion, `fullUnion` = featureUnion).
+    [[nodiscard]] u32 peek(u32 lobeUnion, u32 fullUnion) const { return latched ? fullUnion : lobeUnion; }
+    /// The frame's update: a new epoch drops the latch first; a non-zero union latches it.
+    u32 update(u64 frameEpoch, u32 lobeUnion, u32 fullUnion) {
+        if (frameEpoch != epoch) {
+            epoch   = frameEpoch;
+            latched = false;
+        }
+        const u32 u = peek(lobeUnion, fullUnion);
+        if (u != 0u) latched = true;
+        return u;
+    }
+    /// The guide stays allocated (even while its union is 0: every material lost its features at run time).
+    [[nodiscard]] bool keepsGuide() const { return latched; }
+    u64 epoch = ~0ull;
+    bool latched = false;
+};
+
 class SceneStore {
 public:
     struct ClassRange {

@@ -111,6 +111,7 @@ public:
     [[nodiscard]] bool ready(const OverflowSkipCache& cache) const;
     [[nodiscard]] bool served() const { return served_; }
     [[nodiscard]] u64 misses() const { return misses_; }
+    [[nodiscard]] bool control() const { return control_; } // F16 R7: the negative control encodes the base by design
     [[nodiscard]] u64 warnings() const { return warnings_; }
     [[nodiscard]] u64 lookups() const { return twins_.size(); }
     /// Frames that served the held twin of an earlier base (see serve(); battery attempt 5, 18.09a.d1).
@@ -122,6 +123,26 @@ public:
         if (listBits != 0u) listBits_ = listBits;
     }
     [[nodiscard]] u32 listBits() const { return listBits_; }
+    /// F16 R7 (review finding 1b): an owner-defined key of the frame that a hold never crosses.  A key different from the previous
+    /// one drops the held twin (serve() then misses until the twin of its base is final); the first key after construction or
+    /// resetHoldKey() is adopted, with the hold of the load prewarm.  The DI receivers key it on the lobe guide's existence, so a twin
+    /// that writes the guide is never encoded after the guide is released, nor one that writes none after it is allocated.
+    void setHoldKey(u32 key) {
+        if (keyed_ && key != holdKey_) {
+            heldTwin_ = heldBase_ = pipe::INVALID_PIPELINE;
+            ++keyDrops_;
+        }
+        holdKey_ = key;
+        keyed_   = true;
+    }
+    /// F16 R7 (review finding 2): requests the twin of `base` with the current list bits and waits for it, without serving or holding
+    /// it: a base a later frame may serve (the full-union DI receiver of a scene whose featured materials are all routed at the load).
+    /// Nothing when the owner is not armed, under the control or for an invalid base.
+    void prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base);
+    /// F16 R7: the next setHoldKey() is adopted (a scene load, after its prewarm).
+    void resetHoldKey() { keyed_ = false; }
+    /// F16 R7: the holds dropped by a change of the hold key.
+    [[nodiscard]] u64 keyDrops() const { return keyDrops_; }
     /// F16 ticket 22: requests (never serves) the twin of the last base this pass was given to serve, with `listBits` (the gate bits
     /// of a held BLEND edit); the twin is cached, so serve() finds it once the bits are applied.  Nothing when the owner is not armed,
     /// under the control, before the first serve or load prewarm (ticket 22c), or for 0.
@@ -142,6 +163,7 @@ private:
     // The last final twin this owner encoded or waited for at the load, with its base and list bits (the hold of serve()).
     pipe::PipelineHandle heldTwin_ = pipe::INVALID_PIPELINE, heldBase_ = pipe::INVALID_PIPELINE;
     u32 heldBits_ = 0;
+    u32 holdKey_ = 0; bool keyed_ = false; u64 keyDrops_ = 0; // F16 R7: setHoldKey()
     u64 misses_ = 0, warnings_ = 0, holds_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
 };

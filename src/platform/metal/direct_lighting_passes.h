@@ -36,6 +36,15 @@ public:
     /// True when this frame's guide was written by the producers specialised for the scene's feature union (not by a
     /// base-pipeline fallback while they compile): mirrored by GPUDIParams::flags DI_LOBE_GUIDE_VALID.
     [[nodiscard]] bool lobeGuideValid() const;
+    /// F16 R7: the union of the lobe guide this frame (SceneStore::lobeFeatureUnion through the scene's LobeGuideLatch; 0 = no guide in use),
+    /// set by prepareFrame; ReflectionPasses reads it (one decision for the guide and every consumer).
+    [[nodiscard]] u32 guideFeatureUnion() const;
+    /// F16 R7 (review finding 2): lobe guide allocations after the first frame of the scene load (a run-time activation, the union going
+    /// 0 -> non-zero, or a growth of the backing size); the last one's kind and bytes (every frame slot).  The engine lists each one
+    /// (LOBE-GUIDE-ALLOCATION, tools/f16_guide_allocations.py) and counts it as a structure change.
+    [[nodiscard]] u64 guideAllocationEvents() const;
+    [[nodiscard]] bool lastGuideAllocationWasActivation() const;
+    [[nodiscard]] u64 lastGuideAllocationBytes() const;
     /// F15.1 (ticket 17, RT tier): before prepareFrame, whether the volumetric-subsurface walk is effective (DI then leaves the diffuse of the weight share of
     /// volumetric pixels, for the delta lights, to the walk: GPUDIParams::flags DI_SSS_WALK).
     void setSubsurfaceWalk(bool active);

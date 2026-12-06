@@ -1,0 +1,204 @@
+{
+ "schema": "phosphor-material-overrides",
+ "version": 2,
+ "overrides": [
+  {
+   "name": "Factor 0.0",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Factor 0.25",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Factor 0.5",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Factor 0.75",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Factor 1.0",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorFactor 0.0",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorFactor 0.25",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorFactor 0.5",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorFactor 0.75",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorFactor 1.0",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Texture 0.0",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Texture 0.25",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Texture 0.5",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Texture 0.75",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Texture 1.0",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorTexture 1.0",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorTexture 0.75",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorTexture 0.5",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorTexture 0.25",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "ColorTexture 0.0",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "TextureUnlit",
+   "transmission": {
+    "factor": 1.0
+   },
+   "base": {
+    "unlit": false
+   }
+  },
+  {
+   "name": "ColorFactorUnlit",
+   "transmission": {
+    "factor": 1.0
+   },
+   "base": {
+    "unlit": false
+   }
+  },
+  {
+   "name": "FactorUnlit",
+   "transmission": {
+    "factor": 1.0
+   },
+   "base": {
+    "unlit": false
+   }
+  },
+  {
+   "name": "baseColorTextureUnlit",
+   "transmission": {
+    "factor": 1.0
+   },
+   "base": {
+    "unlit": false
+   }
+  },
+  {
+   "name": "ColorTextureUnlit",
+   "transmission": {
+    "factor": 1.0
+   },
+   "base": {
+    "unlit": false
+   }
+  },
+  {
+   "name": "Behind",
+   "transmission": {
+    "factor": 1.0
+   }
+  },
+  {
+   "name": "Text",
+   "transmission": {
+    "factor": 1.0
+   },
+   "base": {
+    "unlit": false
+   }
+  },
+  {
+   "name": "baseColor",
+   "transmission": {
+    "factor": 1.0
+   },
+   "base": {
+    "unlit": false
+   }
+  },
+  {
+   "name": "textbehind",
+   "transmission": {
+    "factor": 1.0
+   },
+   "base": {
+    "unlit": false
+   }
+  }
+ ]
+}

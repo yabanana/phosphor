@@ -165,6 +165,12 @@ bool OverflowSkipPipelines::ready(const OverflowSkipCache& cache) const {
     return overflowSkipReady(control_, valid, valid && cache.isFinal(lastTwin_));
 }
 
+void OverflowSkipPipelines::prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base) {
+    if (!armed_ || control_ || base == pipe::INVALID_PIPELINE) return;
+    const pipe::PipelineHandle twin = twinOf(cache, base);
+    if (twin != pipe::INVALID_PIPELINE) cache.waitReady(twin);
+}
+
 void OverflowSkipPipelines::prewarm(OverflowSkipCache& cache, u32 listBits) {
     if (!armed_ || control_ || listBits == 0u || lastBase_ == pipe::INVALID_PIPELINE) return;
     twinFor(cache, lastBase_, listBits); // requested and cached in twins_, never served here
