@@ -14,11 +14,15 @@ the lighting stack: engine-wide, not decal or capture specific), and the allocat
            transient heap grows there (one allocation, frame 127 of a rig): that is the capture's own variant, see `twin`.
   twin     warmed without the capture's one-shot outputs (--capture-linear*, --export-reference, ...: row 23.2 of tools/f16_battery.py, the
            way every other capture key's rule O7 is evidenced); gpu_allocations must be 0.
+`--window N` (frozen only) judges a `--warmup 0` run the way rule O7 reads it for the engine's first-use window: frames 0..N-1 (N = 2: the first
+`prepareFrame` of every subsystem and the BLAS compaction of frame 1, whose size needs a GPU read-back) are listed with their labels and allowed,
+and the run FAILS when any allocation lands at a later frame, when the binary prints no frame index (it cannot show the window), or when the
+trace names fewer allocations than the report counts.  Exit 1, with the late labels printed (`LATE:` lines).
 `--validate` runs each command under MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 with --no-pipeline-archive --pipeline-sync (archive lookups are
 rejected under shader validation) through tools/run_checked.py --record, then tools/f16_collect.py --only metal, and records the message counts.
 The sha256 of every capture file is recorded, so two sweeps (the phase binary and the closure binary) are compared with --compare.
 
-  f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed|twin] [--validate] [--ticket T ...] [--only SUBSTRING|@NAME ...] [--exclude SUBSTRING ...] [--all-runs] [--warmup W] [--list]
+  f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed|twin] [--window N] [--validate] [--ticket T ...] [--only SUBSTRING|@NAME ...] [--exclude SUBSTRING ...] [--all-runs] [--warmup W] [--list]
   f16_o7_sweep.sh --compare A/results.json B/results.json
 
 Tickets: 38b1 and 38b2 (tools/f16_decal_check.py rigs), 38c (overflow), 39 (texture), 40 (shade), 41 (attach), 42 (the clips).
@@ -248,6 +252,42 @@ def first_frame_labels(log_text):
     return labels
 
 
+def window_report(log_text, window):
+    """The first-use window of a frozen run: {labels_window: {label: count} of the frames < window, late: {frame: {label: count}} of the
+    frames >= window, unknown_frame: allocations of a binary that prints no frame index}, from the allocation trace after 'Entering main loop'."""
+    lines = log_text.splitlines()
+    start = next((i for i, line in enumerate(lines) if "Entering main loop" in line), len(lines))
+    labels, late, unknown = {}, {}, 0
+    for line in lines[start:]:
+        m = TRACE.search(line)
+        if not m:
+            continue
+        label = re.sub(r" \d+ bytes$", "", m.group(3))
+        if m.group(2) is None:
+            unknown += 1
+        elif int(m.group(2)) < window:
+            labels[label] = labels.get(label, 0) + 1
+        else:
+            per_frame = late.setdefault(m.group(2), {})
+            per_frame[label] = per_frame.get(label, 0) + 1
+    return {"labels_window": labels, "late": late, "unknown_frame": unknown}
+
+
+def window_failures(result, window):
+    """Reasons why a frozen run breaks the first-use window rule (O7 for a `--warmup 0` run: frames 0 .. window-1 are the engine's first-use
+    window, the first `prepareFrame` and the BLAS compaction; every later frame allocates nothing).  Empty when the rule holds."""
+    reasons = []
+    for frame, labels in sorted(result["late"].items(), key=lambda kv: int(kv[0])):
+        reasons.append(f"{sum(labels.values())} allocation(s) in frame {frame}: " + ", ".join(f"{label} x{n}" for label, n in sorted(labels.items())))
+    if result["unknown_frame"]:
+        reasons.append(f"{result['unknown_frame']} allocation(s) without a frame index (a binary before the frame trace cannot evidence the window)")
+    if result["gpu_allocations"] is None:
+        reasons.append("the report has no gpu_allocations")
+    elif result["traced_after_main_loop"] < result["gpu_allocations"]:
+        reasons.append(f"the trace names {result['traced_after_main_loop']} allocations, the report counts {result['gpu_allocations']}")
+    return reasons
+
+
 def run_one(config, args, out_dir):
     folder = config["folder"]
     shutil.rmtree(folder, ignore_errors=True)
@@ -298,6 +338,10 @@ def run_one(config, args, out_dir):
               "labels_first_frame": first_frame_labels(text), "labels_after_first_frame": later, "captures": capture_hashes(folder, args.keep_captures)}
     if metal is not None:
         result["metal"] = metal
+    if args.window:
+        result.update(window=args.window, **window_report(text, args.window))
+        result["window_allocations"] = sum(result["labels_window"].values())
+        result["window_failures"] = window_failures(result, args.window)
     return result
 
 
@@ -326,6 +370,9 @@ def main(argv=None):
     parser.add_argument("--mode", choices=("frozen", "warmed", "twin"), default="frozen")
     parser.add_argument("--warmup", type=int, default=WARMUP)
     parser.add_argument("--validate", action="store_true")
+    parser.add_argument("--window", type=int, default=0, metavar="N",
+                        help="frozen only: frames 0..N-1 are the engine's first-use window (their allocations are listed with labels); the run FAILS when any "
+                             "allocation lands at a frame >= N, when the binary prints no frame index, or when the trace names fewer allocations than the report counts")
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--replay", type=pathlib.Path, help="add a sample of non-decal runs from this attempt-6 records.jsonl (select with --only replay.)")
     parser.add_argument("--exclude", action="append", default=[], help="drop the configurations whose name contains SUBSTRING (after --only / --ticket)")
@@ -341,6 +388,8 @@ def main(argv=None):
         return compare(*args.compare)
     if not args.binary or not args.out:
         parser.error("BINARY and OUTDIR are required")
+    if args.window < 0 or (args.window and args.mode != "frozen"):
+        parser.error("--window N (N >= 1) belongs to --mode frozen: warmed and twin runs have no first-use window to judge")
     out_dir = args.out.resolve()
     binary = args.binary.resolve()
     configs = rig_configs(binary, out_dir) + clip_configs(binary, out_dir)
@@ -373,11 +422,18 @@ def main(argv=None):
             bad = bad or result["gpu_allocations"] != 0
         if args.validate:
             bad = bad or (result.get("metal", {}).get("unmatched", 0) != 0)
+        if args.window:
+            bad = bad or bool(result["window_failures"])
         if bad:
             failed.append(config["name"])
         extra = f" metal {result['metal']['unmatched']}/{result['metal']['validation']}" if "metal" in result else ""
         print(f"{'FAIL' if bad else 'ok  '} {config['name']}: exit {result['exit']} gpu_allocations {result['gpu_allocations']} "
               f"first frame {result['first_frame']} after {result['after_first_frame']}{extra} ({result['seconds']} s)", flush=True)
+        if args.window:
+            print(f"     first-use window (frames 0-{args.window - 1}): {result['window_allocations']} allocations: "
+                  + "; ".join(f"{label} x{n}" for label, n in sorted(result["labels_window"].items(), key=lambda kv: (-kv[1], kv[0]))), flush=True)
+            for reason in result["window_failures"]:
+                print(f"     LATE: {reason}", flush=True)
         (out_dir / "results.json").write_text(json.dumps({"binary": str(binary), "mode": args.mode, "validate": args.validate,
                                                           "warmup": args.warmup, "results": results}, indent=1) + "\n")
     print(f"{'FAIL' if failed else 'PASS'}: {len(results)} runs, {len(failed)} failed" + (": " + ", ".join(failed) if failed else ""))

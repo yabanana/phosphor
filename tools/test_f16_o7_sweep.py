@@ -43,6 +43,53 @@ class ParseTrace(unittest.TestCase):
         self.assertEqual(sweep.parse_trace("GPU allocation 1 (frame 0): buffer 'x' 8 bytes\n"), (0, {}, {}))
 
 
+class Window(unittest.TestCase):
+    def result(self, log, **extra):
+        report = sweep.window_report(log, 2)
+        total, _, _ = sweep.parse_trace(log)
+        return dict(report, gpu_allocations=total, traced_after_main_loop=total, **extra)
+
+    def test_window_lists_the_labels_of_frames_0_and_1_and_the_late_frames_apart(self):
+        report = sweep.window_report(LOG, 2)
+        self.assertEqual(report["labels_window"], {"buffer 'Shadow tiles'": 1, "texture 'Transients'": 1, "placement heap": 1})
+        self.assertEqual(report["late"], {"60": {"buffer 'Decal tile rects'": 2}})
+        self.assertEqual(report["unknown_frame"], 0)
+
+    def test_an_allocation_after_the_window_fails_the_run_and_names_frame_and_label(self):
+        reasons = sweep.window_failures(self.result(LOG), 2)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("2 allocation(s) in frame 60", reasons[0])
+        self.assertIn("buffer 'Decal tile rects' x2", reasons[0])
+
+    def test_a_run_whose_allocations_all_sit_in_frames_0_and_1_passes(self):
+        log = "Entering main loop\nGPU allocation 1 (frame 0): buffer 'a' 8 bytes\nGPU allocation 2 (frame 1): buffer 'b' 8 bytes\n"
+        self.assertEqual(sweep.window_failures(self.result(log), 2), [])
+        self.assertEqual(sweep.window_failures(self.result("Entering main loop\n"), 2), [])
+
+    def test_the_window_edge_is_exclusive_frame_2_is_late(self):
+        log = "Entering main loop\nGPU allocation 1 (frame 1): buffer 'a' 8 bytes\nGPU allocation 2 (frame 2): buffer 'b' 8 bytes\n"
+        reasons = sweep.window_failures(self.result(log), 2)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("frame 2", reasons[0])
+
+    def test_a_binary_without_frame_indices_cannot_pass(self):
+        log = "Entering main loop\nGPU allocation 1: buffer 'a' 8 bytes\n"
+        reasons = sweep.window_failures(self.result(log), 2)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("without a frame index", reasons[0])
+
+    def test_a_trace_shorter_than_the_report_cannot_pass(self):
+        base = self.result("Entering main loop\nGPU allocation 1 (frame 0): buffer 'a' 8 bytes\n")
+        self.assertEqual(sweep.window_failures(base, 2), [])
+        short = dict(base, gpu_allocations=3)
+        self.assertIn("trace names 1 allocations, the report counts 3", sweep.window_failures(short, 2)[0])
+        self.assertIn("no gpu_allocations", sweep.window_failures(dict(base, gpu_allocations=None), 2)[0])
+
+    def test_window_belongs_to_frozen_mode(self):
+        with self.assertRaises(SystemExit):
+            sweep.main(["/bin/phosphor", "/tmp/o7-window-unused", "--mode", "warmed", "--window", "2"])
+
+
 class Adapt(unittest.TestCase):
     def config(self, name):
         binary = pathlib.Path("/bin/phosphor")
