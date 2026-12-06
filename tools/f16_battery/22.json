@@ -56,12 +56,9 @@
     {
       "id": "22.a8",
       "anchor": "Final battery (device, W5-R2):",
-      "class": "step",
-      "why": "row 24, 22.md:1544-1545 (the ticket's R24 rotation with 22b item 6's file, .scratch/f16/briefs/22b.md:358-362): tiny-quad against its bg=1 twin, p50, budget 0.40 ms; tools/f16_band.py locks itself (no {LOCK}); a row-24 post step of the --row 24 invocation",
-      "row": 24,
-      "type": "command",
-      "argv": ["python3", "-I", "tools/f16_band.py", "run", "--out", "{STEP}", "--scene-args", "tools/testdata/f16_tiny_quad_scene_args.txt", "--arm", "bg={BIN},--material-scenario,tiny-quad/bg=1", "--arm", "quad={BIN},--material-scenario,tiny-quad", "--statistic", "p50", "--budget-ms", "0.40"],
-      "expect_exit": 0
+      "class": "superseded",
+      "by": "46c.TINY-22-a8r",
+      "why": "row 24, 22.md:1544-1545 (the ticket's R24 rotation with 22b item 6's file, .scratch/f16/briefs/22b.md:358-362): tiny-quad against its bg=1 twin, p50, budget 0.40 ms; tools/f16_band.py locks itself (no {LOCK}); a row-24 post step of the --row 24 invocation || closure merge: superseded by 46c.TINY-22-a8r (closure fragment TINY, merged by tools/f16_closure_merge.py)"
     }
   ]
 }

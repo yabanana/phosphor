@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Generator of the step fragment parts/P0.{json,md} (the boxes of WP STEPS written by the parent agent).
 
-Run from the repo root:  python3 -I .scratch/f16/closure-a7/steps/gen_p0.py
+Run from the repo root:  python3 -I .scratch/f16/closure-a7/steps-notes/gen_p0.py
 """
 import json
 import pathlib
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[4]
-PARTS = REPO / ".scratch/f16/closure-a7/steps/parts"
+PARTS = REPO / ".scratch/f16/closure-a7/steps-notes/parts"
 sys.path.insert(0, str(REPO / "tools"))
 import f16_battery as fb  # noqa: E402
 

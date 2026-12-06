@@ -182,58 +182,6 @@
     ]
   },
   {
-    "id": "BAT.sv-35a-d1",
-    "anchor": "`BAT.sv-35a-d1`: twin of `35a.d1`",
-    "class": "step",
-    "row": 22,
-    "type": "command",
-    "why": "decision D1: 35a.d1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 35a:154 (0 validation messages on particles-lit-sun)",
-    "argv": [
-      "{LOCK}",
-      "zsh",
-      "-c",
-      "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario particles-lit-sun --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720 --frames 120 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive --transparency on --particle-capacity 4096 --particle-sort on --lighting-seed 1 --debug-particles 120 --debug-particles-dump {STEP}/particles-lit-sun/dump --capture-linear {STEP}/particles-lit-sun/engine.pfm --capture-linear-frame 119 --capture-linear-signal hdr --export-reference {STEP}/particles-lit-sun/snapshot --export-reference-frame 119 --report {STEP}/particles-lit-sun/report.json; python3 -I tools/f16_collect.py {STEP} --only metal"
-    ],
-    "lock": "gpu_lock",
-    "env": {
-      "MTL_DEBUG_LAYER": "1",
-      "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
-      "MTL_SHADER_VALIDATION": "1",
-      "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
-    },
-    "expect_exit": 0,
-    "expect_regex": [
-      "^PASS: ",
-      "^collected: nothing$"
-    ]
-  },
-  {
-    "id": "BAT.sv-35a-d2",
-    "anchor": "`BAT.sv-35a-d2`: twin of `35a.d2`",
-    "class": "step",
-    "row": 22,
-    "type": "command",
-    "why": "decision D1: 35a.d2's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 35a:154 (second PAR-5 rig)",
-    "argv": [
-      "{LOCK}",
-      "zsh",
-      "-c",
-      "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario particles-lit-gi --render-path visibility --geometry-path mesh --rt on --shadows off --lighting restir --gi ddgi --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720 --frames 256 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive --transparency on --gi-grid 8x4x8 --gi-rays 64 --gi-probe-anchor 0.3,2.1,0.3 --gi-spacing 0.6 --particle-capacity 4096 --particle-sort on --lighting-seed 1 --debug-particles 256 --debug-particles-dump {STEP}/particles-lit-gi/dump --capture-linear {STEP}/particles-lit-gi/engine.pfm --capture-linear-frame 255 --capture-linear-signal hdr --export-reference {STEP}/particles-lit-gi/snapshot --export-reference-frame 255 --report {STEP}/particles-lit-gi/report.json; python3 -I tools/f16_collect.py {STEP} --only metal"
-    ],
-    "lock": "gpu_lock",
-    "env": {
-      "MTL_DEBUG_LAYER": "1",
-      "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
-      "MTL_SHADER_VALIDATION": "1",
-      "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
-    },
-    "expect_exit": 0,
-    "expect_regex": [
-      "^PASS: ",
-      "^collected: nothing$"
-    ]
-  },
-  {
     "id": "BAT.sv-35b-f2",
     "anchor": "`BAT.sv-35b-f2`: twin of `35b.f2`",
     "class": "step",

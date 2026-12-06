@@ -3,6 +3,7 @@
     "id": "22.a8r",
     "anchor": "Orchestrator procedure of the quiet window",
     "class": "step",
+    "supersedes": ["22.a8"],
     "why": "row 24, box 22:179 (tiny-quad budget 0.40 ms / 20 MiB), TINY.md: replaces the literal 22.a8 argv, which was VOID three times (windowed rig, WindowServer 50-57 %); offscreen rig + known-cost filler + A/A noise rule + in-window control; tools/f16_band.py locks itself (no {LOCK}); a row-24 post step",
     "row": 24,
     "type": "command",

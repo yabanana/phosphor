@@ -1824,9 +1824,7 @@
   "timeout": 900,
   "env": {
    "MTL_DEBUG_LAYER": "1",
-   "MTL_SHADER_VALIDATION": "1",
-   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
-   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
   },
   "reject_regex": [
    "Validation Error",
@@ -1836,7 +1834,7 @@
    "command buffers failed",
    "^\\[ERROR\\]"
   ],
-  "why": "23:169 the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API + shader validation (the ticket: 60 frames)"
+  "why": "23:169 the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API validation (decision D1 as merged: a run without --pipeline-sync is never shader-validated; 46c.BAT-sv-pyramid shader-validates the fixture) (the ticket: 60 frames)"
  },
  {
   "id": "a7s.23-169-first",
@@ -2119,9 +2117,7 @@
   "timeout": 900,
   "env": {
    "MTL_DEBUG_LAYER": "1",
-   "MTL_SHADER_VALIDATION": "1",
-   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
-   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
   },
   "reject_regex": [
    "Validation Error",
@@ -2131,7 +2127,7 @@
    "command buffers failed",
    "^\\[ERROR\\]"
   ],
-  "why": "23b:136 (a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API + shader validation (the ticket: 60 frames)"
+  "why": "23b:136 (a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API validation (decision D1 as merged: a run without --pipeline-sync is never shader-validated; 46c.BAT-sv-depth-copy shader-validates the fixture) (the ticket: 60 frames)"
  },
  {
   "id": "a7s.23b-136-first",
@@ -2193,9 +2189,7 @@
   "timeout": 900,
   "env": {
    "MTL_DEBUG_LAYER": "1",
-   "MTL_SHADER_VALIDATION": "1",
-   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
-   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
   },
   "reject_regex": [
    "Validation Error",
@@ -2205,7 +2199,7 @@
    "command buffers failed",
    "^\\[ERROR\\]"
   ],
-  "why": "23b:136 (b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent"
+  "why": "23b:136 (b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent; API validation (decision D1 as merged)"
  },
  {
   "id": "a7s.23b-136-judge",
@@ -2821,6 +2815,9 @@
   "id": "a7s.14a-d12-hitch",
   "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
   "class": "step",
+  "supersedes": [
+   "14a.d12"
+  ],
   "row": 6,
   "type": "command",
   "argv": [
@@ -2847,6 +2844,9 @@
   "id": "a7s.14a-d12-pairs-ctl",
   "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
   "class": "step",
+  "supersedes": [
+   "14a.d12"
+  ],
   "row": 6,
   "type": "command",
   "argv": [
@@ -2863,6 +2863,9 @@
   "id": "a7s.14a-d12-measured",
   "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
   "class": "step",
+  "supersedes": [
+   "14a.d12"
+  ],
   "row": 6,
   "type": "command",
   "argv": [
@@ -2889,6 +2892,9 @@
   "id": "a7s.14a-d12-measured-ctl",
   "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
   "class": "step",
+  "supersedes": [
+   "14a.d12"
+  ],
   "row": 6,
   "type": "command",
   "argv": [

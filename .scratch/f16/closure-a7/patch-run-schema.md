@@ -14,17 +14,27 @@ Each WP writes two files in `.scratch/f16/closure-a7/steps/`:
   step closes (`ticket:line`, as in `open-boxes.txt`).  Do not start a line with `## ` (it would end the procedure text; the merge
   demotes such lines to `#### ` and says so) and do not write a ```` ```json f16-brief ```` fence.
 
-Ids: write `"<WP>.<label>"` (e.g. `"CTRL.09b1-d3"`) or directly `"46c.<WP>-<label>"`.  The merge rewrites every id to
-`46c.<WP>-<label>` (a `.` inside the label becomes `-`) and rewrites the references inside the same fragment: `out` values
-`step:<id>` / `marker:<m>:<id>` and `{STEP of <row>.<id>}` placeholders.  Executor ids are `<row>.46c.<WP>-<label>`.
+Ids: write `"<WP>.<label>"` (e.g. `"CTRL.09b1-d3"`), directly `"46c.<WP>-<label>"`, or `"<ticket>.<label>"` / `"<stem>.<label>"`
+(e.g. TINY's `22.a8r`, STEPS' `a7s.x`: the prefix stays, `46c.TINY-22-a8r`).  The merge rewrites every id to `46c.<WP>-<label>` (a
+`.` inside the label becomes `-`) and the references: `out` values `step:<id>` / `marker:<m>:<id>` and `{STEP of <row>.<id>}`
+placeholders, own ids first, then ids exactly one other fragment writes.  An id equal to an entry of another manifest file is
+refused.  Executor ids are `<row>.46c.<WP>-<label>`.  Files beside the fragments that are not `<WP>.json` + `<WP>.md` pairs (generators,
+parts, notes) belong in `.scratch/f16/closure-a7/steps-notes/`: in `steps/` the merge refuses a `.json` not named `<WP>.json` and a
+`.md` without its `.json`.
+
+Supersession (bat2): an entry that replaces an existing one names it in `"supersedes": [...]` (the merge applies it to the old files
+and drops the field from 46c.json): `"<brief>.<id>"` (an entry: it becomes class `superseded`, `by` = every claiming 46c id),
+`"gate:<brief>:<gate id>"` (a gates-map entry; row 17 skips a superseded 43 gate), `"selector:<row>:<key>"` (an f16-run of that row
+whose `only` names the key: rows.json gets a row exclusion naming the step, so the key has one judging entry).  Re-running the merge
+changes nothing once applied; `--check` reports a pending one; dropping a claim later does not restore the old entry.
 
 The closure brief is `.scratch/f16/briefs/46c.md` (generated: header, `## Orchestrator procedure` = the fragments' `.md` texts under
 `### <WP>` headings, then an empty-gates f16-brief fence) and the manifest is `tools/f16_battery/46c.json` (generated, with its
 `procedure_sha256`).  `46c` is the only `46*` id the driver accepts as a manifest brief (`CLOSURE_BRIEFS`).  Merge:
 
     python3 -I tools/f16_closure_merge.py            # reads .scratch/f16/closure-a7/steps/*.json + .md, writes 46c.md + 46c.json,
-                                                      # then runs check-manifest; exit 0 only when check-manifest is clean
-    python3 -I tools/f16_closure_merge.py --check     # writes nothing: fails when 46c.md / 46c.json are stale
+                                                      # applies every `supersedes`, then runs check-manifest; exit 0 only when clean
+    python3 -I tools/f16_closure_merge.py --check     # writes nothing: fails when 46c.md / 46c.json are stale or a supersession is pending
 
 ## 2. `patch-run`
 

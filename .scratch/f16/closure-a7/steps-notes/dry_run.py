@@ -2,7 +2,7 @@
 """Dry run of a closure step fragment through the real battery executor (tools/f16_battery.py), on the device.
 
   python3 -I tools/heavy_lock.py run --weight 2 --holder gpu:steps -- \
-      python3 -I .scratch/f16/closure-a7/steps/dry_run.py FRAGMENT.json FRAGMENT.md --out DIR [--only ID ...] [--skip ID ...] [--plan]
+      python3 -I .scratch/f16/closure-a7/steps-notes/dry_run.py FRAGMENT.json FRAGMENT.md --out DIR [--only ID ...] [--skip ID ...] [--plan]
 
 The fragment's steps (ids `a7s.<label>`) are loaded exactly as check-manifest loads them, turned into the driver's Steps (entry_step) and run in the
 fragment's order through Battery.run_step: placeholder expansion, lock-class validation, the log, the verdict (judge) and the builtins

@@ -53,7 +53,7 @@ GATES = {  # the 20 weight-2 gates: id -> (class, row)
     "27-VISUAL-IDENTITY": ("row", 4), "27-EXACT-IDENTITY": ("row", 7),
     "27A1-RAS": ("row", 18),
     "27B-VISUAL-IDENTITY": ("row", 4), "27B-EXACT-IDENTITY": ("row", 7),
-    "43-RUN": ("row", 17), "43-APPLE9": ("row", 17), "43-VALIDATE": ("row", 17),
+    "43-RUN": ("superseded", None), "43-APPLE9": ("superseded", None), "43-VALIDATE": ("row", 17),   # closure a7: WP G43's 46c steps
     "44A-FIXTURE": ("row", 21), "44A-VISUAL-IDENTITY": ("row", 4), "44A-EXACT-IDENTITY": ("row", 7),
     "44B-VISUAL-IDENTITY": ("row", 4), "44B-EXACT-IDENTITY": ("row", 7),
     "44c-FIXTURE": ("row", 16), "44c-VISUAL-IDENTITY": ("row", 4), "44c-EXACT-IDENTITY": ("row", 7),
@@ -211,6 +211,8 @@ class ManifestCTests(unittest.TestCase):
         for gate, (cls, row) in GATES.items():
             self.assertEqual(union[gate]["class"], cls, gate)
             self.assertEqual(union[gate].get("row"), row, gate)
+        # closure a7 (bat2, tools/f16_closure_merge.py): G43's attribution-column steps replace the literal gate runs 17.1 / 17.2
+        self.assertEqual((union["43-RUN"]["by"], union["43-APPLE9"]["by"]), ("46c.G43-43-run-a7", "46c.G43-43-apple9-a7"))
 
     def test_m4_controls_missing_file_and_stale_hash(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -281,7 +283,9 @@ class ManifestCTests(unittest.TestCase):
     def test_m8_command_forms(self):
         entries = load_entries()
         by_id = {e["id"]: e for e in entries}
-        self.assertEqual((by_id["43.g1"]["lock"], by_id["43.g2"]["lock"]), ("self", "self"))
+        # closure a7 (bat2): 43.g1 / 43.g2 (newest run-* folder, zsh -c, lock self) are superseded by G43's steps over 43.run-a7's folder
+        self.assertEqual([(by_id[i]["class"], by_id[i]["by"]) for i in ("43.g1", "43.g2", "43.g3")],
+                         [("superseded", "46c.G43-43-page-a7"), ("superseded", "46c.G43-43-addendum-a7"), ("superseded", "46c.G43-43-g3-a7")])
         for entry in commands(entries):
             words = shell_words(entry["argv"])
             self.assertEqual("lock" in entry, words is not None, entry["id"])

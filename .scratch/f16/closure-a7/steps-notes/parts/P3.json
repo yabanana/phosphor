@@ -408,6 +408,7 @@
     "id": "a7s.14a-d12-hitch",
     "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
     "class": "step",
+    "supersedes": ["14a.d12"],
     "row": 6,
     "type": "command",
     "argv": [
@@ -434,6 +435,7 @@
     "id": "a7s.14a-d12-pairs-ctl",
     "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
     "class": "step",
+    "supersedes": ["14a.d12"],
     "row": 6,
     "type": "command",
     "argv": [
@@ -450,6 +452,7 @@
     "id": "a7s.14a-d12-measured",
     "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
     "class": "step",
+    "supersedes": ["14a.d12"],
     "row": 6,
     "type": "command",
     "argv": [
@@ -476,6 +479,7 @@
     "id": "a7s.14a-d12-measured-ctl",
     "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
     "class": "step",
+    "supersedes": ["14a.d12"],
     "row": 6,
     "type": "command",
     "argv": [
