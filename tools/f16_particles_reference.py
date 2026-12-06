@@ -20,7 +20,10 @@ Usage:
   f16_particles_reference.py render DUMP --frame F --snapshot SNAP --background PFM --out DIR [--control pool-order] [--engine PFM]
   f16_particles_reference.py count DUMP --frame F [--snapshot SNAP] [--report-slices]
   f16_particles_reference.py selftest
-Exit codes: 0 ok, 1 a self-test failed, 2 usage or refusal (`f16_particles_reference: refused: <Type>: <message>` on stderr).
+  f16_particles_reference.py fixture-roi --cli PARTICLE_RESIM_CLI [--work DIR]    (F16 closure attempt 7: the PAR-5 fixtures' ROI precondition)
+  f16_particles_reference.py furnace-walls --snapshot SNAP --image PFM             (F16 closure attempt 7: the furnace walls next to L)
+Exit codes: 0 ok, 1 a self-test failed (fixture-roi: a judged PAR-5 variant is void or reads only one visibility), 2 usage or refusal
+(`f16_particles_reference: refused: <Type>: <message>` on stderr).
 """
 from __future__ import annotations
 
@@ -681,6 +684,18 @@ def par5_lit_judge(records, model, control=None, thresholds=None):  # ticket 35a
             "edge_excluded": int((~keep).sum()), "threshold": threshold, "met": bool(mean <= threshold)}
 
 
+def par5_lit_records(records, model, thresholds=None):  # F16 closure attempt 7: ticket 35a "furnace records reported per particle"
+    """Gate (a)'s per-particle terms: [{"index", "light" (3), "sunVisibility", "model" (3), "e", "edge"}] (e as par5_lit_judge computes it)."""
+    th = thresholds if thresholds is not None else json.loads(THRESHOLDS_PATH.read_text())
+    records = np.asarray(records, dtype=np.float64)
+    modelled = np.asarray(model["light"], dtype=np.float64)
+    ym, ye = luminance(modelled), luminance(records[:, :3])
+    floor = float(th["common"]["floor_fraction"] * ym.mean()) if len(ym) else 0.0
+    e = np.abs(ye - ym) / np.maximum(np.maximum(ym, floor), 1e-30)
+    return [{"index": i, "light": records[i, :3].tolist(), "sunVisibility": float(records[i, 3]), "model": modelled[i].tolist(),
+             "e": float(e[i]), "edge": bool(model["edge"][i])} for i in range(len(records))]
+
+
 def par5_composite_judge(engine, result, thresholds=None):  # ticket 35a (brief 35a1)
     """Gate (b): the mean of e over the region of interest of the reference `result` (the engine is the candidate)."""
     th = thresholds if thresholds is not None else json.loads(THRESHOLDS_PATH.read_text())
@@ -743,6 +758,154 @@ def furnace_precheck(dump):  # ticket 35a (brief 35a1)
     exact = bool(np.all(environment == float(np.float32(FURNACE_ENVIRONMENT))) and np.all(sun == 0.0))
     return {"environment": environment.tolist(), "sun_irradiance": sun.tolist(), "centres_inside": inside, "probes_outside_walls": outside,
             "ok": bool(exact and inside and outside)}
+
+
+# F16 closure attempt 7 (PAR-5 re-fixture, .scratch/f16/closure-a7/reports/PAR5.md): gate (b)'s region-of-interest precondition on the CPU.
+# Decision 12's common rule voids a gate whose ROI keeps less than `roi_min_fraction` of the covered pixels; the ticket's two sheets did so by
+# construction (sun: the 1-pixel rims of 24 overlapping discs and two shadow-edge particles, kept 0.7229; furnace: a coplanar sheet, one
+# depth slice, every overlap a depth tie, kept 0.4699), found only on the device.  `fixture_roi` renders the ROI masks of a fixture pool
+# (the positions from particle_resim_cli, the engine's CPU re-simulation of the rig) under the ticket's camera for every judged PAR-5
+# variant, with the same `render` and the same bands as the device judge, before any device run.
+FIXTURE_SCENES = {"sun": ("particles-lit-sun", 120), "gi": ("particles-lit-gi", 256)}  # rig and step count (the check frame is steps - 1)
+FIXTURE_CAMERAS = {"sun": ((0.0, 3.5, 5.0), (0.0, 1.0, 0.0)), "gi": ((0.0, 1.8, 3.0), (0.0, 1.8, 0.0))}  # ticket 35a "Fixtures": eye, target
+FIXTURE_TINT, FIXTURE_FOV_Y, FIXTURE_NEAR, FIXTURE_SIZE = (0.9, 0.9, 0.9, 0.8), math.pi / 3.0, 0.05, (1280, 720)
+# The atmosphere row's sun (towards the sun) is the engine's atmosphere clock, not a fixture constant: this is the dump's direction word of
+# the attempt-6 run build/f16-final-a6/f16-check/a1/particles-lit-sun@atmosphere (summary facts.inputs.direction, frame 119).  Only its edge
+# band enters the ROI here; the device key reads the direction from its own dump.
+ATMOSPHERE_SUN_RECORDED = (-0.010471784509718418, 0.7070680260658264, -0.7070680260658264)
+FIXTURE_VARIANTS = {"sun": ("rt", "rt-off", "atmosphere"), "gi": ("gi",)}
+
+
+def fixture_camera(light):
+    """The snapshot-form camera of a lit fixture: look-at from the ticket's eye to its target, world up +y, fovY 60 degrees, near 0.05."""
+    eye, target = (np.asarray(v, dtype=np.float64) for v in FIXTURE_CAMERAS[light])
+    forward = target - eye
+    forward /= np.linalg.norm(forward)
+    right = np.cross(forward, np.array([0.0, 1.0, 0.0]))
+    right /= np.linalg.norm(right)
+    width, height = FIXTURE_SIZE
+    return {"position": eye.tolist(), "direction": forward.tolist(), "up": np.cross(right, forward).tolist(), "fov_y_radians": FIXTURE_FOV_Y,
+            "near": FIXTURE_NEAR, "width": width, "height": height, "jitter_pixels": [0.0, 0.0]}
+
+
+def read_cli_pool(path):
+    """A particle_resim_cli `pool-s<N>.bin` (48-byte records, pool order) as a PARTICLE_DTYPE array."""
+    raw = pathlib.Path(path).read_bytes()
+    if len(raw) % PARTICLE_BYTES:
+        raise ReferenceRefused(f"{path}: {len(raw)} bytes, not a whole number of {PARTICLE_BYTES}-byte particles")
+    return np.frombuffer(raw, dtype=PARTICLE_DTYPE).copy()
+
+
+def fixture_dump(pool, camera):
+    """The dump dictionary of a fixture pool: one lit emitter of the fixtures' tint (slot and generation of the pool's words, radius = the
+    particles' size: sizeStart = sizeEnd), the camera's view row and near plane in the params, depth sorting on, the rule order."""
+    pool = np.asarray(pool, dtype=PARTICLE_DTYPE)
+    if len(pool) == 0:
+        raise ReferenceRefused("the fixture pool is empty")
+    slots = np.unique(pool["emitter"] & 0xFFFF)
+    generations = np.unique(pool["emitter"] >> 16)
+    if len(slots) != 1 or len(generations) != 1 or len(np.unique(pool["size"])) != 1:
+        raise ReferenceRefused("a lit fixture pool has one emitter (one slot, one generation, one size)")
+    words = np.zeros(EMITTER_WORDS, dtype=np.uint32)
+    floats = words.view(np.float32)
+    floats[E_COLOR_START:E_COLOR_START + 4] = FIXTURE_TINT
+    floats[E_COLOR_END:E_COLOR_END + 4] = FIXTURE_TINT
+    floats[E_SIZE_START] = floats[E_SIZE_END] = pool["size"][0]
+    words[E_GENERATION] = int(generations[0])
+    words[E_FLAGS] = EMITTER_FLAG_LIT | EMITTER_FLAG_VALID
+    params = np.zeros(PARAMS_WORDS, dtype=np.uint32)
+    pf = params.view(np.float32)
+    forward, position = np.asarray(camera["direction"], dtype=np.float64), np.asarray(camera["position"], dtype=np.float64)
+    pf[P_VIEW_ROW:P_VIEW_ROW + 4] = np.array([forward[0], forward[1], forward[2], -float(forward @ position)], dtype=np.float32)
+    pf[P_NEAR] = camera["near"]
+    params[P_FLAGS] = PARTICLE_PARAM_SORT
+    params[P_SLICES] = PARTICLE_SORT_SLICES
+    table = [np.zeros(EMITTER_WORDS, dtype=np.uint32) for _ in range(int(slots[0]))] + [words]
+    for filler in table[:-1]:
+        filler[E_FLAGS] = EMITTER_FLAG_VALID
+    dump = {"frame": 0, "step": 0, "alive": len(pool), "capacity": 4096, "pool": pool, "emitters": table, "params": params, "order": None}
+    dump["order"] = rule_order(dump, camera)
+    return dump
+
+
+def fixture_roi(pool, light, variant, thresholds=None):
+    """Gate (b)'s ROI of a fixture pool for one judged variant (`FIXTURE_VARIANTS`): the render summary's bands, `void` by the common rule,
+    and `problems` (void; for the sun variants with a ray, no judged shadowed or no judged lit particle: V = 0 and V = 1 must both be read)."""
+    if variant not in FIXTURE_VARIANTS.get(light, ()):
+        raise ReferenceRefused(f"unknown variant {variant!r} of the fixture {light!r} (one of {', '.join(FIXTURE_VARIANTS.get(light, ()))})")
+    th = thresholds if thresholds is not None else json.loads(THRESHOLDS_PATH.read_text())
+    camera = fixture_camera(light)
+    dump = fixture_dump(pool, camera)
+    if variant == "atmosphere":
+        inputs = dict(fixture_inputs("sun", True), direction=np.asarray(ATMOSPHERE_SUN_RECORDED, dtype=np.float64))
+    else:
+        inputs = fixture_inputs(light, variant != "rt-off")
+    model = light_model(dump, light, inputs)
+    width, height = FIXTURE_SIZE
+    result = render(dump, camera, np.zeros((height, width, 3)), light=model["light"], exclude=model["edge"])
+    s = result.summary
+    keep = ~np.asarray(model["edge"], dtype=bool)
+    shadowed = int((keep & (model["visibility"] == 0.0)).sum())
+    lit = int((keep & (model["visibility"] == 1.0)).sum())
+    void = bool(s["kept_fraction"] < th["common"]["roi_min_fraction"])
+    problems = [f"void: kept fraction {s['kept_fraction']:.4f} below {th['common']['roi_min_fraction']}"] if void else []
+    if light == "sun" and inputs["rt"] and (shadowed == 0 or lit == 0):
+        problems.append(f"{shadowed} judged shadowed and {lit} judged lit particles: the fixture must read both V = 0 and V = 1")
+    return {"fixture": light, "variant": variant, "alive": s["alive"], "kept_fraction": s["kept_fraction"], "void": void,
+            "covered_pixels": s["covered_pixels"], "rim_pixels": s["rim_pixels"], "tie_pixels": s["tie_pixels"],
+            "excluded_particles": s.get("excluded_particles", 0), "excluded_pixels": s.get("excluded_pixels", 0), "judged_shadowed": shadowed,
+            "judged_lit": lit, "slices": s["slices"], "same_slice_pairs": s["same_slice_pairs"], "max_fragments": s["max_fragments"],
+            "fraction_over_rows": s["fraction_over_rows"], "radius_px_min": s["radius_px_min"], "radius_px_max": s["radius_px_max"],
+            "problems": problems}
+
+
+FURNACE_WALL_MARGIN = 0.05  # m: the inner-face pixels kept away from the face edges (the faces' own silhouettes and the wall ends)
+
+
+def furnace_walls(camera, image, margin=FURNACE_WALL_MARGIN):
+    """Ticket 35a's furnace pre-check "the `hdr` capture of the two albedo-1 walls is published next to L" (reported, not a gate): the linear
+    luminance of the pixels whose centre ray meets a wall's inner face (x = -1.75 facing +x, x = +1.75 facing -x; y in [1.2, 2.4], z in
+    [-1.2, 1.2], shrunk by `margin`) in `image` (the `--particles off` capture, so no particle covers a wall).  A Lambertian albedo-1 wall in
+    the converged field shows L plus its small dielectric specular term."""
+    image = np.asarray(image, dtype=np.float64)
+    width, height = int(camera["width"]), int(camera["height"])
+    if image.shape != (height, width, 3):
+        raise ReferenceRefused(f"the image is {image.shape}, the camera is {(height, width, 3)}")
+    f, r, u, scale = _basis(camera)
+    jx, jy = (camera.get("jitter_pixels") or [0.0, 0.0])[:2]
+    xs = (np.arange(width) + 0.5 - width / 2.0 - float(jx)) / scale
+    ys = (np.arange(height) + 0.5 - height / 2.0 - float(jy)) / scale
+    rays = f[None, None, :] + xs[None, :, None] * r[None, None, :] - ys[:, None, None] * u[None, None, :]
+    eye = np.asarray(camera["position"], dtype=np.float64)
+    luma = luminance(image)
+    walls = []
+    for (low, high), face in zip(FURNACE_WALLS, (FURNACE_WALLS[0][1][0], FURNACE_WALLS[1][0][0])):
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (face - eye[0]) / rays[..., 0]
+        hit = eye[None, None, :] + t[..., None] * rays
+        inside = ((t > 0.0) & (hit[..., 1] >= low[1] + margin) & (hit[..., 1] <= high[1] - margin)
+                  & (hit[..., 2] >= low[2] + margin) & (hit[..., 2] <= high[2] - margin))
+        values = luma[inside]
+        walls.append({"face_x": float(face), "pixels": int(inside.sum()), "mean": float(values.mean()) if values.size else None,
+                      "min": float(values.min()) if values.size else None, "max": float(values.max()) if values.size else None,
+                      "mean_over_L": float(values.mean() / FURNACE_ENVIRONMENT) if values.size else None})
+    return {"L": FURNACE_ENVIRONMENT, "margin": margin, "walls": walls}
+
+
+def fixture_roi_cli(cli, work):
+    """Runs particle_resim_cli for both lit fixtures into `work` and returns every `fixture_roi` row (fixture order, then variant order)."""
+    import subprocess  # noqa: PLC0415 - only this command starts a process
+    rows = []
+    for light, (scene, steps) in FIXTURE_SCENES.items():
+        folder = pathlib.Path(work) / light
+        folder.mkdir(parents=True, exist_ok=True)
+        done = subprocess.run([str(cli), "--scenario", scene, "--steps", str(steps), "--dump", str(folder)], capture_output=True, text=True,
+                              timeout=120, check=False)
+        if done.returncode != 0:
+            raise ReferenceRefused(f"particle_resim_cli --scenario {scene} exited {done.returncode}: {done.stderr.strip()[:200]}")
+        pool = read_cli_pool(folder / f"pool-s{steps}.bin")
+        rows += [dict(fixture_roi(pool, light, variant), scene=scene, steps=steps) for variant in FIXTURE_VARIANTS[light]]
+    return rows
 
 
 # ticket 35b (brief 35b1)
@@ -1081,6 +1244,12 @@ def _parser():
     c.add_argument("--snapshot")
     c.add_argument("--report-slices", action="store_true")
     sub.add_parser("selftest", add_help=False)
+    fr = sub.add_parser("fixture-roi", add_help=False)  # F16 closure attempt 7 (PAR-5 re-fixture)
+    fr.add_argument("--cli", required=True)
+    fr.add_argument("--work")
+    fw = sub.add_parser("furnace-walls", add_help=False)  # F16 closure attempt 7 (ticket 35a furnace pre-check, the wall readout)
+    fw.add_argument("--snapshot", required=True)
+    fw.add_argument("--image", required=True)
     return parser
 
 
@@ -1092,6 +1261,18 @@ def main(argv=None):
             result = selftest()
             print(json.dumps(result))
             return 0 if all(v for k, v in result.items() if k != "values") else 1
+        if args.command == "furnace-walls":  # F16 closure attempt 7: the furnace pre-check's wall readout next to L (reported, exit 0)
+            print(json.dumps(furnace_walls(read_camera(args.snapshot), read_pfm(args.image))))
+            return 0
+        if args.command == "fixture-roi":  # F16 closure attempt 7 (PAR-5 re-fixture): exit 0 when no judged variant is void, else 1
+            import tempfile  # noqa: PLC0415
+            with tempfile.TemporaryDirectory(prefix="par5-fixture-roi-") as scratch:
+                rows = fixture_roi_cli(args.cli, args.work or scratch)
+            for item in rows:
+                print(json.dumps(item, sort_keys=True))
+            problems = [f"{item['scene']} {item['variant']}: {problem}" for item in rows for problem in item["problems"]]
+            print("FIXTURE-ROI " + ("PASS" if not problems else "FAIL: " + "; ".join(problems)))
+            return 1 if problems else 0
         dump = read_dump(args.dump, args.frame)
         if args.command == "lit-dump":  # ticket 35a (brief 35a1)
             inputs = dump_inputs(dump) if args.inputs == "dump" else fixture_inputs(args.light, args.rt == "on")
@@ -1099,7 +1280,8 @@ def main(argv=None):
             records = read_lit(args.dump, args.frame, dump["alive"])
             print(json.dumps({"judge": par5_lit_judge(records, model, control=args.control),
                               "acceptance": lit_acceptance(records, model, args.light), "inputs": input_problems(dump, inputs),
-                              "precheck": furnace_precheck(dump) if args.light == "gi" else None}))
+                              "precheck": furnace_precheck(dump) if args.light == "gi" else None,
+                              "records": par5_lit_records(records, model)}))  # F16 closure attempt 7: the per-particle terms
             return 0
         if args.command == "count":
             camera = read_camera(args.snapshot) if args.snapshot else None

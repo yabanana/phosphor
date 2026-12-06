@@ -60,13 +60,18 @@ namespace phosphor {
 // F16 ticket 35a (litScenarios(), a fourth name list of the same bench, run only by script keys): the lit rigs of PAR-5, one static lit
 // emitter each (33a's static rule: lifetime 60 s, no motion; colour 0.9, opacity 0.8, EMITTER_FLAG_LIT), capacity 4096, lit opaque
 // single-sided materials (metallic 0, roughness 1, no emission).
-//   particles-lit-sun  BOX centre (0, 1, 0), half extent (2, 0, 1), rate 12 /s, radius 0.4 m, seed 51 (24 particles at step 120); a floor
+//   particles-lit-sun  BOX centre (0, 1, 0), half extent (2, 0, 1), rate 6 /s, radius 0.4 m, seed 51 (12 particles at step 120); a floor
 //                      20 x 20 m at y = 0 and a blocker box 1.5 x 0.2 x 3 m at (-1, 2.5, 0), both of base colour 0.02; one directional
 //                      sun, direction normalize(0.2, -1, 0.1), colour 1, intensity 10; environment 0; camera (0, 3.5, 5) -> (0, 1, 0).
 //                      `late=1` (at most once): the emitter created at frame 60 (LitLateFrame), the fixture of particles-lit-sun-late.
-//   particles-lit-gi   the open DDGI furnace: BOX centre (0, 1.8, 0), half extent (0.9, 0.45, 0), rate 3 /s, radius 0.3 m, seed 52 (12 at
-//                      step 256); two walls 0.1 x 1.2 x 2.4 m of base colour 1 at (-1.8, 1.8, 0) and (1.8, 1.8, 0); no floor, no light;
+//   particles-lit-gi   the open DDGI furnace: BOX centre (0, 1.8, 0), half extent (0.9, 0.45, 0.3), rate 3 /s, radius 0.3 m, seed 52 (12
+//                      at step 256); two walls 0.1 x 1.2 x 2.4 m of base colour 1 at (-1.8, 1.8, 0) and (1.8, 1.8, 0); no floor, no light;
 //                      declared environment 0.5 (environmentRadiance); camera (0, 1.8, 3) -> (0, 1.8, 0).
+//   F16 closure attempt 7 (PAR-5 re-fixture, .scratch/f16/closure-a7/reports/PAR5.md): the ticket's sheet of 24 particles (rate 12 /s) made
+//   gate (b)'s region of interest void by construction (1-pixel rims of 24 overlapping discs 11.4 % of the covered pixels, plus the
+//   shadow-edge particles: kept 0.7229 < 0.9), and the furnace's coplanar sheet (half extent z 0) put every particle in one depth slice
+//   (every overlap a depth tie: kept 0.4699).  The sun sheet keeps the first 12 births of the same seed (rate 6 /s); the furnace sheet
+//   gets a depth extent of 0.3 m (x, y of every birth unchanged: BOX channels 3 and 4).  The clip below keeps the 12 /s sheet.
 // `particles-budget/lit=1` (at most once, not with bg=1): the budget emitter with EMITTER_FLAG_LIT (the lit cost arm of the band rotation).
 //
 // F16 ticket 35b (mediaScenarios(), a fifth name list of the same bench, run only by script keys): the fog and soft-fade rigs of PAR-6 /
@@ -75,7 +80,8 @@ namespace phosphor {
 //   particles-fog    the emitters and camera of particles-image-sparse; the backdrop at (0, 1.5, -30), 48 x 28 m (view depth 36 m).
 //   particles-soft   the emitters' box centre (0, 0.3, 0), half extent (2.5, 0.3, 1), softDistance 0.5 m; a floor 30 x 30 m at y = 0;
 //                    camera (0, 6, 2) -> (0, 0, 0).  `late=1` (at most once): the emitters created at frame 60 (SoftLateFrame).
-// `particles-lit-sun/clip=1` (at most once, not with late=1): the particle clip of decision 04 item 5 -- particles-lit-sun plus one unlit
+// `particles-lit-sun/clip=1` (at most once, not with late=1): the particle clip of decision 04 item 5 -- particles-lit-sun (its lit sheet
+// at the ticket's rate 12 /s: 24 lit births at step 120) plus one unlit
 // ADDITIVE emitter (BOX centre (1.2, 1.6, 0.5), half extent (0.4, 0.2, 0), rate 3 /s, radius 0.25 m, colour (0.6, 0.8, 1), opacity 0.5,
 // seed 53), capacity 30 (full at step 120), and the sun's travel direction clipLightDirection(n) at step n, set by update().
 //

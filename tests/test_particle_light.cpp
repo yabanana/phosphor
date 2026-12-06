@@ -828,7 +828,7 @@ TEST_CASE("F16 35a R2: the specs") {
     const ParticleEmitterComponent& c = e.component;
     CHECK(c.shape == EMITTER_SHAPE_BOX);
     CHECK(c.shapeExtent == glm::vec3(2.0f, 0.0f, 1.0f));
-    CHECK(c.rate == 12.0f);
+    CHECK(c.rate == 6.0f); // F16 closure attempt 7 (PAR-5 re-fixture): 12 particles at step 120 (the ticket's 12 /s voided gate (b)'s ROI)
     CHECK(c.lifetimeMin == 60.0f);
     CHECK(c.lifetimeMax == 60.0f);
     CHECK(c.velocity == glm::vec3(0.0f));
@@ -856,7 +856,7 @@ TEST_CASE("F16 35a R2: the specs") {
     REQUIRE(gi.emitters.size() == 1u);
     CHECK(gi.emitters[0].position == glm::vec3(0.0f, 1.8f, 0.0f));
     const ParticleEmitterComponent& g = gi.emitters[0].component;
-    CHECK(g.shapeExtent == glm::vec3(0.9f, 0.45f, 0.0f));
+    CHECK(g.shapeExtent == glm::vec3(0.9f, 0.45f, 0.3f)); // F16 closure attempt 7 (PAR-5 re-fixture): a depth extent, no coplanar sheet
     CHECK(g.rate == 3.0f);
     CHECK(g.sizeStart == 0.3f);
     CHECK(g.seed == 52u);
@@ -936,20 +936,36 @@ TEST_CASE("F16 35a R3: the setup") {
 }
 
 TEST_CASE("F16 35a R4: the CPU runs") {
+    // F16 closure attempt 7 (PAR-5 re-fixture): 12 sun particles (the first 12 births of seed 51), the furnace sheet with a depth extent.
     const ParticleRigRun sun = runParticleRig("particles-lit-sun", 120);
-    REQUIRE(sun.pool.size() == 24u);
+    REQUIRE(sun.pool.size() == 12u);
     for (const GPUParticle& q : sun.pool) {
         CHECK(std::fabs(static_cast<double>(q.position[0])) <= 2.0 + 1e-6);
         CHECK(std::fabs(static_cast<double>(q.position[1]) - 1.0) <= 1e-6);
         CHECK(std::fabs(static_cast<double>(q.position[2])) <= 1.0 + 1e-6);
     }
+    // The sun sheet is the 12 /s sheet of the clip cut to its first 12 births: positions bit-equal by birth index (BOX channels 3-5).
+    const ParticleRigRun sheet = runParticleRig("particles-lit-sun/clip=1", 120);
+    u32 matched = 0;
+    for (const GPUParticle& q : sun.pool)
+        for (const GPUParticle& r : sheet.pool)
+            if ((r.emitter & 0xffffu) == (q.emitter & 0xffffu) && r.birthIndex == q.birthIndex &&
+                std::memcmp(r.position, q.position, sizeof(q.position)) == 0)
+                ++matched;
+    CHECK(matched == 12u);
     const ParticleRigRun gi = runParticleRig("particles-lit-gi", 256);
     REQUIRE(gi.pool.size() == 12u);
+    std::vector<double> depths;
     for (const GPUParticle& q : gi.pool) {
         CHECK(std::fabs(static_cast<double>(q.position[0])) <= 0.9 + 1e-6);
         CHECK(std::fabs(static_cast<double>(q.position[1]) - 1.8) <= 0.45 + 1e-6);
-        CHECK(std::fabs(static_cast<double>(q.position[2])) <= 1e-6);
+        CHECK(std::fabs(static_cast<double>(q.position[2])) <= 0.3 + 1e-6);
+        depths.push_back(static_cast<double>(q.position[2]));
     }
+    // No two furnace particles at one view depth (the camera looks along -z): the closest pair is 6.57 mm apart (a depth slice of the
+    // 12-particle range is about 0.5 mm), so gate (b)'s depth-tie band is empty.
+    std::sort(depths.begin(), depths.end());
+    for (std::size_t i = 1; i < depths.size(); ++i) CHECK(depths[i] - depths[i - 1] >= 0.005);
     const ParticleRigRun late = runParticleRig("particles-lit-sun/late=1", 120);
     REQUIRE(late.pool.size() == sun.pool.size());
     CHECK(std::memcmp(late.pool.data(), sun.pool.data(), sun.pool.size() * sizeof(GPUParticle)) == 0);

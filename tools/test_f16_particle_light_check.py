@@ -479,6 +479,17 @@ class Rows(Base):
         self.assert_verdict(self.run_case("sun-apple9", lit_canned(scene)), 3)
         self.assertIn("effective_capabilities", self.reason())
 
+    def test_the_apple9_control_fails_the_gate_and_needs_the_effective_capabilities(self):  # F16 closure attempt 7
+        scene = LitScene()
+        canned = lit_canned(scene)
+        canned["main"]["report"] = lit_report(hardware={"effective_capabilities": "apple9"})
+        self.assert_verdict(self.run_case("sun-apple9", canned, control="lit-forced-unlit"), 1)
+        self.assertEqual(self.calls(), ["argv-background.txt", "argv-main.txt"])
+        self.assertFalse(self.summary()["judge_lit"]["met"])
+        self.assertIn("control", self.reason())
+        self.assert_verdict(self.run_case("sun-apple9", lit_canned(scene), control="lit-forced-unlit"), 3)
+        self.assertIn("effective_capabilities", self.reason())
+
     def test_a_dump_sun_word_off_the_fixture_fails_the_gate_naming_the_word(self):
         scene = LitScene(sun=(10.5, 10.0, 10.0))
         self.assert_verdict(self.run_case("sun", lit_canned(scene)), 1)
@@ -708,7 +719,7 @@ class Usage(Base):
         scene = LitScene()
         for arguments in ([], [str(self.renderer)], [str(self.renderer), str(self.outdir), "bogus"],
                           [str(self.renderer), str(self.outdir), "sun", "--control", "bogus"],
-                          [str(self.renderer), str(self.outdir), "sun-apple9", "--control", "lit-forced-unlit"],
+                          [str(self.renderer), str(self.outdir), "sun-rt-off", "--control", "lit-forced-unlit"],
                           [str(self.tmp / "missing"), str(self.outdir), "sun"], [str(self.renderer), str(self.outdir), "sun", "--control"]):
             with self.subTest(arguments=arguments):
                 code = self.run_case("sun", lit_canned(scene), arguments=arguments)
@@ -718,8 +729,10 @@ class Usage(Base):
     def test_the_controls_of_the_rows(self):
         self.assertEqual(check.RIGS["sun"]["controls"], ("lit-forced-unlit",))
         self.assertEqual(check.RIGS["gi"]["controls"], ("lit-forced-unlit",))
+        self.assertEqual(check.RIGS["sun-apple9"]["controls"], ("lit-forced-unlit",))   # F16 closure attempt 7
+        self.assertEqual(check.RIGS["gi-apple9"]["controls"], ("lit-forced-unlit",))
         for rig, spec in check.RIGS.items():
-            if rig not in ("sun", "gi"):
+            if rig not in ("sun", "gi", "sun-apple9", "gi-apple9"):
                 self.assertEqual(spec["controls"], (), rig)
 
 
