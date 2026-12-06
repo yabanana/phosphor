@@ -1824,8 +1824,12 @@
   "timeout": 900,
   "env": {
    "MTL_DEBUG_LAYER": "1",
-   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
+   "MTL_SHADER_VALIDATION": "1",
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
   },
+  "async": true,
+  "async_why": "box 23:169 wants this run without --pipeline-sync and with 0 validation messages; the judge reads deferred-frame counts, compile indices and graph dumps, never an image",
   "reject_regex": [
    "Validation Error",
    "Invalid Metal usage",
@@ -1834,7 +1838,7 @@
    "command buffers failed",
    "^\\[ERROR\\]"
   ],
-  "why": "23:169 the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API validation (decision D1 as merged: a run without --pipeline-sync is never shader-validated; 46c.BAT-sv-pyramid shader-validates the fixture) (the ticket: 60 frames)"
+  "why": "23:169 the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API + shader validation (async: decision D1 refined) (the ticket: 60 frames)"
  },
  {
   "id": "a7s.23-169-first",
@@ -2117,8 +2121,12 @@
   "timeout": 900,
   "env": {
    "MTL_DEBUG_LAYER": "1",
-   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
+   "MTL_SHADER_VALIDATION": "1",
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
   },
+  "async": true,
+  "async_why": "box 23b:136 wants this run without --pipeline-sync and with 0 validation messages; the judge reads deferred-frame counts, compile indices and graph dumps, never an image",
   "reject_regex": [
    "Validation Error",
    "Invalid Metal usage",
@@ -2127,7 +2135,7 @@
    "command buffers failed",
    "^\\[ERROR\\]"
   ],
-  "why": "23b:136 (a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API validation (decision D1 as merged: a run without --pipeline-sync is never shader-validated; 46c.BAT-sv-depth-copy shader-validates the fixture) (the ticket: 60 frames)"
+  "why": "23b:136 (a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API + shader validation (async: decision D1 refined) (the ticket: 60 frames)"
  },
  {
   "id": "a7s.23b-136-first",
@@ -2189,8 +2197,12 @@
   "timeout": 900,
   "env": {
    "MTL_DEBUG_LAYER": "1",
-   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
+   "MTL_SHADER_VALIDATION": "1",
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
   },
+  "async": true,
+  "async_why": "box 23b:136 (b) wants this run without --pipeline-sync; the judge reads the engine's own DEPTHCOPY lines (an in-frame depth comparison, PASS or absent), never an image",
   "reject_regex": [
    "Validation Error",
    "Invalid Metal usage",
@@ -2199,7 +2211,7 @@
    "command buffers failed",
    "^\\[ERROR\\]"
   ],
-  "why": "23b:136 (b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent; API validation (decision D1 as merged)"
+  "why": "23b:136 (b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent; API + shader validation (async: decision D1 refined)"
  },
  {
   "id": "a7s.23b-136-judge",

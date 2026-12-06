@@ -7,7 +7,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import p2lib as L  # noqa: E402
 
-PARTS = pathlib.Path("/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-a8c0c2f81221121a0/.scratch/f16/closure-a7/steps-notes/parts")
+PARTS = HERE.parent   # steps-notes/parts of this tree
 
 STEPS = []
 HEADINGS = {}   # "<ticket>:<line>" -> (title, paragraph)
@@ -25,10 +25,12 @@ def add(box, label, row, type_, why, **fields):
     return step["id"]
 
 
-def cmd_gpu(box, label, script, why, expect_regex=None, reject=True, env=None, timeout=900):
+def cmd_gpu(box, label, script, why, expect_regex=None, reject=True, env=None, timeout=900, async_why=None):
     fields = {"argv": ["{LOCK}", "zsh", "-c", script], "lock": "gpu_lock", "expect_exit": 0, "expect_regex": expect_regex or ["^EXIT 0$"], "timeout": timeout}
     if env:
         fields["env"] = env
+    if async_why:   # decision D1 refined: shader validation without --pipeline-sync on a run whose judge reads no image
+        fields.update({"async": True, "async_why": async_why})
     if reject:
         fields["reject_regex"] = L.REJECT_VALIDATION
     return add(box, label, 18, "command", why, **fields)
@@ -49,8 +51,9 @@ HEADINGS["23:169"] = ("pyramid presence run without --pipeline-sync", (
     "Run `a7s.23-169-run`, `a7s.23-169-first` and `a7s.23-169-ctl` (GPU, one process each under the gpu lock), then `a7s.23-169-judge` (CPU). "
     "The run is the `pyr-checker` fixture of tools/f16_pyramid_check.py (1280x720, visibility, mesh, legacy lighting) with `--debug-opaque-pyramid` and "
     "`--no-pipeline-archive`, WITHOUT `--pipeline-sync`, 120 frames (the ticket says 60: the claims are frame-count independent and the judge needs "
-    "deferred < frames, so the run is longer than the minimum), API validation (decision D1 as merged: a run without `--pipeline-sync` is never shader-validated; "
-    "`46c.BAT-sv-pyramid` shader-validates this fixture), with `--report`, `--frame-trace` and `--dump-graph`. "
+    "deferred < frames, so the run is longer than the minimum), API + shader validation (an `async: true` step under decision D1 as refined: shader "
+    "validation without `--pipeline-sync` is allowed because the judge reads counts, compile indices and graph dumps, never an image), with `--report`, "
+    "`--frame-trace` and `--dump-graph`. "
     "`a7s.23-169-first` is a one-frame run whose dump is the graph of frame 0; `a7s.23-169-ctl` is the same 120-frame run WITH `--pipeline-sync` (the "
     "ticket's negative control). The judge requires: 0 < `pyramid_deferred_frames_total` < frames; exactly ONE FrameGraphCompile row after frame 0 "
     "(frame-trace flag bit 2) and its frame index equal to the deferred count; positive `pyramid_bytes`; the pass node of the final dump present and "
@@ -85,9 +88,9 @@ HEADINGS["23b:132"] = ("depth copy absence on the visibility-path set", (
     "steps cover `visual_check` 8 benches 0 px (4.1) and 0 px against 01b (7.2). Expected verdict PASS."))
 HEADINGS["23b:136"] = ("depth copy presence runs without --pipeline-sync", (
     "Run `a7s.23b-136-run` (a: the Sponza fixture of tools/f16_depth_copy_check.py, 1280x720, `--debug-opaque-depth 1000 --no-pipeline-archive`, no "
-    "`--pipeline-sync`, 240 frames, API validation: decision D1 as merged never shader-validates a run without `--pipeline-sync`, and "
-    "`46c.BAT-sv-depth-copy` shader-validates this fixture), `a7s.23b-136-first` (one frame, the dump of frame 0), `a7s.23b-136-ctl` (a with "
-    "`--pipeline-sync`, the negative control) and `a7s.23b-136-check` (b: `--debug-opaque-depth 4`, no `--pipeline-sync`, 240 frames, API validation), then "
+    "`--pipeline-sync`, 240 frames, API + shader validation: an `async: true` step under decision D1 as refined, the judge reads no image), "
+    "`a7s.23b-136-first` (one frame, the dump of frame 0), `a7s.23b-136-ctl` (a with "
+    "`--pipeline-sync`, the negative control) and `a7s.23b-136-check` (b: `--debug-opaque-depth 4`, no `--pipeline-sync`, 240 frames, API + shader validation, `async: true`: the judge reads the engine's DEPTHCOPY lines, no image), then "
     "`a7s.23b-136-judge` (CPU). The ticket says 60 frames; 240 keeps the run long enough for the Sponza pipelines to finish compiling while the copy "
     "is pending (the judge needs deferred < frames). Judged: (a) 0 < `opaque_depth_deferred_frames_total` < frames, exactly one FrameGraphCompile "
     "after frame 0 at the deferred index, the pass node in the final dump and not in the first-frame dump, no DEPTHCOPY line at all; control: deferred "
@@ -143,8 +146,9 @@ HEADINGS["34:148"] = ("resting contact positive half", (
 # ---- 23:169
 PYR_RUN = L.gpu_run("{BIN} " + L.PYR_FIXTURE + " --frames 120 " + L.PYR_TAIL + " --no-pipeline-archive --debug-opaque-pyramid "
                     "--report {STEP}/report.json --frame-trace {STEP}/trace.csv --dump-graph {STEP}/final.dot")
-cmd_gpu("23:169", "23-169-run", PYR_RUN, "the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API validation (decision D1 as merged: a run without --pipeline-sync is never shader-validated; 46c.BAT-sv-pyramid shader-validates the fixture) (the ticket: 60 frames)",
-        env=L.API_ENV)
+cmd_gpu("23:169", "23-169-run", PYR_RUN, "the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API + shader validation (async: decision D1 refined) (the ticket: 60 frames)",
+        env=L.VALIDATE_ENV, async_why="box 23:169 wants this run without --pipeline-sync and with 0 validation messages; the judge reads deferred-frame counts, "
+                                    "compile indices and graph dumps, never an image")
 cmd_gpu("23:169", "23-169-first", L.gpu_run("{BIN} " + L.PYR_FIXTURE + " --frames 1 " + L.PYR_TAIL + " --no-pipeline-archive --debug-opaque-pyramid "
                                               "--report {STEP}/report.json --dump-graph {STEP}/first.dot"),
         "the same fixture stopped after frame 0: the graph dump of the first frame (the pass is absent on the first frames)", reject=False)
@@ -194,8 +198,9 @@ D_FRAMES = "--frames 240 "
 D_TAIL = " " + L.PYR_TAIL + " --no-pipeline-archive"
 cmd_gpu("23b:136", "23b-136-run", L.sponza_gpu_run("{BIN} " + L.DEPTH_FIXTURE + " " + D_FRAMES + L.PYR_TAIL + " --no-pipeline-archive --debug-opaque-depth 1000 "
                                                       "--report {STEP}/report.json --frame-trace {STEP}/trace.csv --dump-graph {STEP}/final.dot"),
-        "(a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API validation (decision D1 as merged: a run without --pipeline-sync is never shader-validated; 46c.BAT-sv-depth-copy shader-validates the fixture) (the ticket: 60 frames)",
-        env=L.API_ENV)
+        "(a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API + shader validation (async: decision D1 refined) (the ticket: 60 frames)",
+        env=L.VALIDATE_ENV, async_why="box 23b:136 wants this run without --pipeline-sync and with 0 validation messages; the judge reads deferred-frame counts, "
+                                    "compile indices and graph dumps, never an image")
 cmd_gpu("23b:136", "23b-136-first", L.sponza_gpu_run("{BIN} " + L.DEPTH_FIXTURE + " --frames 1 " + L.PYR_TAIL + " --no-pipeline-archive --debug-opaque-depth 1000 "
                                                         "--report {STEP}/report.json --dump-graph {STEP}/first.dot"),
         "(a) the same fixture stopped after frame 0: the graph dump of the first frame (the pass is absent on the first frames)", reject=False)
@@ -204,7 +209,9 @@ cmd_gpu("23b:136", "23b-136-ctl", L.sponza_gpu_run("{BIN} " + L.DEPTH_FIXTURE + 
         "negative control of (a): the same run with --pipeline-sync reports opaque_depth_deferred_frames_total 0 and no extra compile", reject=False)
 cmd_gpu("23b:136", "23b-136-check", L.sponza_gpu_run("{BIN} " + L.DEPTH_FIXTURE + " " + D_FRAMES + L.PYR_TAIL + " --no-pipeline-archive --debug-opaque-depth 4 "
                                                         "--report {STEP}/report.json --dump-graph {STEP}/final.dot"),
-        "(b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent; API validation (decision D1 as merged)", env=L.API_ENV)
+        "(b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent; API + shader validation (async: decision D1 refined)", env=L.VALIDATE_ENV,
+        async_why="box 23b:136 (b) wants this run without --pipeline-sync; the judge reads the engine's own DEPTHCOPY lines (an in-frame depth "
+                  "comparison, PASS or absent), never an image")
 judge = (L.presence_judge("a7s.23b-136-run", "a7s.23b-136-first", "a7s.23b-136-ctl", "opaque_depth", L.DEPTH_LABEL, "depth copy")
          + "RL=$(grep -c '^DEPTHCOPY' $R/engine.log)\n"
          + "if (( RL != 0 )); then bad=1; print -r -- \"FAIL run: $RL DEPTHCOPY lines on a run whose first check frame is beyond its end\"; fi\n"

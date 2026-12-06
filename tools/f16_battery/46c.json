@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "712317701cc474418d015ae56b689575f8faf1f7a88c3fa714f6fe42b1294771",
+  "procedure_sha256": "ff748f1421ef2ac1f0e634d743711eb015f8122f1f5af590dda51cb45e6a425f",
   "gates": {},
   "steps": [
     {
@@ -218,7 +218,7 @@
       "class": "step",
       "row": 22,
       "type": "command",
-      "why": "decision D1: 37.c1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (37 decal-mask-appear; the twin adds --pipeline-sync, the no-sync path stays API-only by D1)",
+      "why": "decision D1: 37.c1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (37 decal-mask-appear; the twin adds --pipeline-sync, the no-sync path keeps its API-only layer)",
       "argv": [
         "{LOCK}",
         "zsh",
@@ -244,7 +244,7 @@
       "class": "step",
       "row": 22,
       "type": "command",
-      "why": "decision D1: 38b1.d1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 38b1:243 (decal-appear readiness rig with sync: the no-sync readiness path cannot be shader-validated under D1)",
+      "why": "decision D1: 38b1.d1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 38b1:243 (decal-appear readiness rig with sync: the no-sync readiness path keeps its API-only layer)",
       "argv": [
         "{LOCK}",
         "zsh",
@@ -426,7 +426,7 @@
       "class": "step",
       "row": 22,
       "type": "command",
-      "why": "decision D1: 41.e's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 41:196 (decal-attached with sync: the no-sync readiness path stays API-only by D1)",
+      "why": "decision D1: 41.e's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 41:196 (decal-attached with sync: the no-sync readiness path keeps its API-only layer)",
       "argv": [
         "{LOCK}",
         "zsh",
@@ -2932,8 +2932,12 @@
       "timeout": 900,
       "env": {
         "MTL_DEBUG_LAYER": "1",
-        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
       },
+      "async": true,
+      "async_why": "box 23:169 wants this run without --pipeline-sync and with 0 validation messages; the judge reads deferred-frame counts, compile indices and graph dumps, never an image",
       "reject_regex": [
         "Validation Error",
         "Invalid Metal usage",
@@ -2942,7 +2946,7 @@
         "command buffers failed",
         "^\\[ERROR\\]"
       ],
-      "why": "23:169 the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API validation (decision D1 as merged: a run without --pipeline-sync is never shader-validated; 46c.BAT-sv-pyramid shader-validates the fixture) (the ticket: 60 frames)"
+      "why": "23:169 the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API + shader validation (async: decision D1 refined) (the ticket: 60 frames)"
     },
     {
       "id": "46c.STEPS-a7s-23-169-first",
@@ -3225,8 +3229,12 @@
       "timeout": 900,
       "env": {
         "MTL_DEBUG_LAYER": "1",
-        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
       },
+      "async": true,
+      "async_why": "box 23b:136 wants this run without --pipeline-sync and with 0 validation messages; the judge reads deferred-frame counts, compile indices and graph dumps, never an image",
       "reject_regex": [
         "Validation Error",
         "Invalid Metal usage",
@@ -3235,7 +3243,7 @@
         "command buffers failed",
         "^\\[ERROR\\]"
       ],
-      "why": "23b:136 (a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API validation (decision D1 as merged: a run without --pipeline-sync is never shader-validated; 46c.BAT-sv-depth-copy shader-validates the fixture) (the ticket: 60 frames)"
+      "why": "23b:136 (a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API + shader validation (async: decision D1 refined) (the ticket: 60 frames)"
     },
     {
       "id": "46c.STEPS-a7s-23b-136-first",
@@ -3297,8 +3305,12 @@
       "timeout": 900,
       "env": {
         "MTL_DEBUG_LAYER": "1",
-        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
       },
+      "async": true,
+      "async_why": "box 23b:136 (b) wants this run without --pipeline-sync; the judge reads the engine's own DEPTHCOPY lines (an in-frame depth comparison, PASS or absent), never an image",
       "reject_regex": [
         "Validation Error",
         "Invalid Metal usage",
@@ -3307,7 +3319,7 @@
         "command buffers failed",
         "^\\[ERROR\\]"
       ],
-      "why": "23b:136 (b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent; API validation (decision D1 as merged)"
+      "why": "23b:136 (b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent; API + shader validation (async: decision D1 refined)"
     },
     {
       "id": "46c.STEPS-a7s-23b-136-judge",
