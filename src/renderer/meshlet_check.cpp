@@ -384,4 +384,27 @@ std::string formatMeshletCheck(const MeshletCheckResult& r) {
     return s;
 }
 
+std::string formatTransparentListDump(const MeshletCheckInput& in, u32 limit) {
+    // F16 closure (ticket 11): only a frame whose list was written (no overflow: the joint gate skips every list write).
+    if (!in.transparentList || in.transparentRange == nullptr || in.gate != 0u || in.counters.overflow != 0u ||
+        in.transparentCounters.overflow != 0u)
+        return {};
+    const u64 entries = std::min<u64>(in.transparentRange->count, in.transparentCandidates.size());
+    std::string tokens;
+    u32 runs = 0;
+    u32 hash = 2166136261u; // FNV-1a (32 bits) over the material indices: the order-invariant identity of a rig's primitive
+    for (u64 i = 0; i < entries; ++i) {
+        const u32 slot = in.transparentCandidates[i].slot;
+        if (i != 0 && in.transparentCandidates[i - 1].slot == slot) continue;
+        const u32 material = slot < in.instances.size() ? in.instances[slot].materialIndex : ~0u;
+        for (u32 b = 0; b < 4; ++b) hash = (hash ^ ((material >> (8u * b)) & 0xFFu)) * 16777619u;
+        if (runs < limit) tokens += (runs ? "," : "") + std::to_string(slot) + ":" + std::to_string(material);
+        else if (runs == limit) tokens += ",...";
+        ++runs;
+    }
+    char head[96];
+    std::snprintf(head, sizeof head, "MESHLET transparent list | instances %u | materials fnv1a %08x | ", runs, hash);
+    return head + tokens;
+}
+
 } // namespace phosphor

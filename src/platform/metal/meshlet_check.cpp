@@ -8,7 +8,9 @@
 #include "renderer/scene_store.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace phosphor {
 
@@ -87,7 +89,15 @@ MeshletCheckResult MeshletChecker::check(const MeshRenderer& mesh, const SceneRe
     in.depth   = floats(rb.depth);
     in.width   = mesh.depthWidth();
     in.height  = mesh.depthHeight();
-    return checkMeshletFrame(in);
+    MeshletCheckResult r = checkMeshletFrame(in);
+    // F16 closure (ticket 11): the dump of the GPU transparent list the check just compared (stdout, like the MESHLETS lines,
+    // before the frame's MESHLETS line; nothing on a frame without a written list).
+    const std::string dump = formatTransparentListDump(in);
+    if (!dump.empty()) {
+        std::printf("%s\n", dump.c_str());
+        std::fflush(stdout);
+    }
+    return r;
 }
 
 } // namespace phosphor

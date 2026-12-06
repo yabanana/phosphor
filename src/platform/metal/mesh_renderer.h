@@ -179,6 +179,10 @@ public:
         MTL::Buffer* order = nullptr;      // F16 ticket 11: slot cap x 8 B, MB_T_ORDER ((key, slot) pairs); groupSums + 4 B (the slot total)
         MTL::Buffer* prefix = nullptr;     // F16 ticket 11: slot cap x 4 B, MB_T_PREFIX
         MTL::Buffer* admitted = nullptr;   // F16 ticket 12: slot cap x 4 B, MB_T_ADMITTED (1 = drawn, 0 = skipped by the cap)
+        // F16 closure (OIT-5 on the indexed overflow path): slot cap draw-indexed commands, rewritten every frame by
+        // transparent_order_write, and its argument buffer (MB_T_ORDER_ICB: the ICB's resource ID).
+        MTL::IndirectCommandBuffer* orderIcb = nullptr;
+        MTL::Buffer* orderIcbContainer = nullptr;
     };
     /// Requests the three kernels (constant 28) and allocates the lists; nothing unless the visibility path.  With `loading` the
     /// call waits for the final pipelines (the scene load); idempotent, also called at run time for a late blended material.
@@ -242,6 +246,21 @@ public:
     void consumeTransparentOrder(u32 slot);
     /// Frames whose transparent list exceeded the sort limit (transparency.unsorted_frames_total).
     [[nodiscard]] u64 transparentUnsortedFrames() const { return transparentUnsortedFrames_; }
+
+    // --- F16 closure: OIT-5 on the indexed overflow path (the transparent order ICB) -------------------------------------
+    /// The transparent order ICBs support ray tracing (13b's RT indexed pipeline runs inside them, ticket 15a2's rule); set
+    /// before the first scene load, read when the lists are allocated.
+    void setTransparentOrderIcbRayTracing(bool on) { tOrderIcbRayTracing_ = on; }
+    /// This frame's transparent order ICB was rewritten by transparent_order_write (transparentDrawReady()) and holds a command
+    /// per slot of the frame.
+    [[nodiscard]] bool transparentOrderIcbReady() const;
+    /// The indexed overflow draw of the Transparency pass in the transparent list's order: binds the scene's identity list as
+    /// `table`'s visible list (FORWARD_BIND_VISIBLE: each command's base instance is its scene-store slot), sets `pipeline`,
+    /// `depth` (when non-null) and `viewport` through the tracked helpers, binds `table` for Vertex | Fragment and executes the
+    /// frame's commands [0, slotCount) in one direct range (never an indirect range).  No winding and no cull mode (directive
+    /// R10: the caller's state, as SceneRenderer::encodeIcb).  std::logic_error unless transparentOrderIcbReady().
+    void encodeTransparentOrderIcb(MTL4::RenderCommandEncoder* encoder, MTL::RenderPipelineState* pipeline,
+                                   MTL::DepthStencilState* depth, MTL4::ArgumentTable* table, MTL::Viewport viewport) const;
 
     // --- F16 ticket 12: the counted 4 M triangle cap of the Transparency pass (decision 03) ---------------------------------
     /// The structure-time particle pool capacity whose 2 triangles per particle are reserved out of the cap (ticket 33b calls it at
@@ -355,6 +374,8 @@ private:
     std::array<bool, METAL_FRAMES_IN_FLIGHT> tOrderPending_{};
     u64 transparentUnsortedFrames_ = 0;
     bool tOrderThreadsWarned_ = false; // F16 ticket 11: the one-time warning of an order kernel below 1024 threads
+    bool tOrderIcbRayTracing_ = false; // F16 closure: supportRayTracing on the transparent order ICBs (run-constant)
+    u32 tOrderIcbCap_ = 0;             // F16 closure: commands of the allocated transparent order ICBs (= tSlotCap_)
     // F16 ticket 12: the particle reservation, the slots whose recorded frame ran the list (cap counters to read), the last counters.
     u32 particleCapacity_ = 0;
     std::array<bool, METAL_FRAMES_IN_FLIGHT> tCapPending_{};

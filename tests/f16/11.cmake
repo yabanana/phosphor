@@ -12,3 +12,6 @@ if(APPLE AND PHOSPHOR_XCRUN)
                      ${CMAKE_SOURCE_DIR}/shaders/meshlet_transparent_order.metal)
     set_tests_properties(f16_11_msl_transparent_order PROPERTIES LABELS "f16;11" TIMEOUT 300)
 endif()
+
+# F16 closure round (attempt 7, WP OIT5): the transparent order ICB of the indexed overflow draw and the transparent list dump.
+target_sources(phosphor_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../test_transparent_order_icb.cpp)

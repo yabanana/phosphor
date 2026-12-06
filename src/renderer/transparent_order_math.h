@@ -16,6 +16,13 @@
 //   limit   more than TRANSPARENT_SORT_MAX slots, or MESHLET_CULL_TRANSPARENT_UNSORTED: the list keeps slot order this frame;
 //           above the limit GPUTransparentCounters::unsortedRegions = 1 (never silent).
 //   words   MB_GROUP_SUMS gains one word after its five channels: [5g] = the transparent slot total (the scan writes it).
+//   ICB     F16 closure (OIT-5 on the indexed overflow path): transparent_order_write also rewrites the frame slot's transparent
+//           order ICB, one command per scene-store slot index i < slotCount, every frame: on an overflow frame command i draws
+//           the instance of ordered pair i (its whole mesh, one instance, base instance = its slot) when the cap admitted it,
+//           every other command is reset.  The Transparency pass executes the commands in index order in place of the F5 ICB
+//           (class, bucket, slot), so an overflow frame submits the transparent instances in the list's order: back to front,
+//           or slot order where the list keeps it (above the limit, `unsorted`).  The two slots below are read by that kernel
+//           only; they live here, not in meshlet_layout.h, so no base shader's include changes.
 // ---------------------------------------------------------------------------
 
 #include "renderer/cull_math.h"
@@ -41,6 +48,12 @@ namespace phosphor {
 
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_ORDER_THREADS = 1024;      // the sort and the prefix: one threadgroup
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENT_ORDER_PAD     = 0xFFFFFFFFu; // key and slot of the padding entries of the sort
+
+// F16 closure (OIT-5 on the indexed overflow path): the transparent order ICB's slots of transparent_order_write, after the
+// MB_T_BIND_COUNT slots of ticket 02; the transparent kernels' argument table is created with MB_T_ORDER_BIND_COUNT.
+PHOSPHOR_GPU_CONSTANT u32 MB_T_ORDER_ICB        = 21; // container of the frame slot's transparent order ICB (one resource ID)
+PHOSPHOR_GPU_CONSTANT u32 MB_T_INDICES          = 22; // u32[]: the scene index buffer (the commands' index data)
+PHOSPHOR_GPU_CONSTANT u32 MB_T_ORDER_BIND_COUNT = 23;
 
 /// The view depth of a world point from row 3 of the column-major viewProj: ((m3 x + m7 y) + m11 z) + m15.
 PHOSPHOR_TO_FN float transparentViewDepth(float m3, float m7, float m11, float m15, float x, float y, float z) {
@@ -101,6 +114,14 @@ PHOSPHOR_TO_FN u32 transparentSlotWeight(u32 meshletCount) {
 /// MB_GROUP_SUMS word of the transparent slot total: right after the five channels of `groupCount` slot groups.
 PHOSPHOR_TO_FN u32 transparentSlotTotalIndex(u32 groupCount) { return groupCount * TRANSPARENT_GROUP_SUM_CHANNELS; }
 
+/// F16 closure (OIT-5 on the indexed overflow path): command `entry` of the transparent order ICB draws ordered pair `entry`
+/// (the instance of its slot) iff the frame overflowed (`gate` nonzero: the meshlet lists were not written and the
+/// Transparency pass draws indexed), the entry is one of the `pairs` ordered pairs and the cap admitted its slot
+/// (`admitted`: its MB_T_ADMITTED word); otherwise the command is reset (normal frames execute empty commands).
+PHOSPHOR_TO_FN bool transparentOrderCommandDraws(u32 gate, u32 entry, u32 pairs, u32 admitted) {
+    return gate != 0u && entry < pairs && admitted != 0u;
+}
+
 #ifndef __METAL_VERSION__
 /// Words of the transparent MB_GROUP_SUMS buffer for `groups` slot groups: the five channels and the slot total.
 [[nodiscard]] inline u64 transparentGroupSumWords(u64 groups) { return groups * TRANSPARENT_GROUP_SUM_CHANNELS + 1u; }
@@ -108,6 +129,9 @@ PHOSPHOR_TO_FN u32 transparentSlotTotalIndex(u32 groupCount) { return groupCount
 
 PHOSPHOR_STATIC_ASSERT(TRANSPARENT_ORDER_THREADS == MESHLET_SCAN_GROUP, "the order kernels run one candidate-kernel group");
 PHOSPHOR_STATIC_ASSERT(TRANSPARENT_SORT_MAX == 2u * TRANSPARENT_ORDER_THREADS, "one compare-exchange per thread and step");
+PHOSPHOR_STATIC_ASSERT(MB_T_ORDER_ICB == MB_T_BIND_COUNT && MB_T_INDICES == MB_T_ORDER_ICB + 1u &&
+                           MB_T_ORDER_BIND_COUNT == MB_T_INDICES + 1u,
+                       "the order ICB's slots follow ticket 02's transparent slots");
 
 } // namespace phosphor
 

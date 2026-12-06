@@ -40,6 +40,13 @@ EIGHT = ["oit-quads@unsorted", "oit-quads@same-sequence", "oit-quads/n=2048@limi
 NINE = ["oit-quads"] + EIGHT
 MESHLET_KEYS = ["oit-quads@meshlets", "oit-planes-4@meshlets", "oit-quads@meshlets-apple9", "oit-quads@meshlets-temporal"]
 LIMITS = ["oit-quads/n=2048@limit", "oit-quads/n=3000@limit"]
+# F16 closure (attempt 7): box "OIT-2 still varies the submission" -- the seven OIT-2 orders of tools/f16_keys/04.py:45 and :61-66
+# (generated, reversed, shuffle:1..5) on oit-planes-4, then the control's two oit-quads orders.
+LISTS_KEY = "oit-planes-4@lists"
+LIST_ORDERS = [("generated", None), ("reversed", "reversed"), ("shuffle-1", "shuffle:1"), ("shuffle-2", "shuffle:2"),
+               ("shuffle-3", "shuffle:3"), ("shuffle-4", "shuffle:4"), ("shuffle-5", "shuffle:5")]
+LIST_KEYS = [f"oit-planes-4@list-{label}" for label, _ in LIST_ORDERS]
+LIST_CONTROL_KEYS = ["oit-quads@list-generated", "oit-quads@list-reversed"]
 
 
 def sanitize(name):
@@ -136,7 +143,28 @@ class Registry(Env):
         for name in MESHLET_KEYS:
             self.assertEqual(self.registry.keys[name]["kind"], "oit-order-self-check", name)
         owned = {n for n, s in self.registry.keys.items() if s["owner"] == "11"}
-        self.assertEqual(owned, set(NINE))
+        self.assertEqual(owned, set(NINE) | {LISTS_KEY, *LIST_KEYS, *LIST_CONTROL_KEYS})
+
+    def test_a_the_lists_key_and_its_support_captures(self):
+        spec = self.registry.keys[LISTS_KEY]
+        self.assertEqual((spec["gate"], spec["kind"], spec["controls"], spec["scene"], spec["gated"], spec["own_capture"]),
+                         (None, "oit-lists-differ", ["sorted-keys"], None, True, False))
+        self.assertEqual(spec["needs"], LIST_KEYS + LIST_CONTROL_KEYS)
+        self.assertIn("oit-lists-differ", self.registry.kinds)
+        self.assertEqual(f16_check.key_state(self.registry, LISTS_KEY), "active")
+        orders = dict(LIST_ORDERS)
+        for key in LIST_KEYS + LIST_CONTROL_KEYS:
+            entry = self.registry.keys[key]
+            self.assertEqual((entry["kind"], entry["owner"], entry["gated"], entry["controls"]), ("support", "11", False, []), key)
+            self.assertEqual(entry["scene"], "oit-planes-4" if key.startswith("oit-planes-4") else "oit-quads", key)
+            self.assertEqual(entry.get("order"), orders[key.split("@list-", 1)[1]], key)
+            self.assertEqual(entry["extra"], ["--debug-meshlets", "1"], key)
+            self.assertEqual(entry["omit"], ["--export-reference", "--export-reference-frame"], key)
+            self.assertEqual(f16_check._numbers(entry), [], key)
+            self.assertEqual(f16_check.key_state(self.registry, key), "support", key)
+        # The seven orders are those of OIT-2's key (tools/f16_keys/04.py:45 and its seven order captures).
+        orders_04 = [self.registry.keys[n].get("order") for n in self.registry.keys["oit-planes-4@orders"]["needs"][:7]]
+        self.assertEqual(orders_04, [order for _, order in LIST_ORDERS])
 
     def test_b_the_gate_table_shows_oit_5_active_with_three_keys(self):
         table = f16_check.gate_table(self.registry)
@@ -195,6 +223,19 @@ class PlanMode(Env):
             self.assertNotIn("--export-reference", plan[key]["capture"])
             self.assertNotIn("--export-reference-frame", plan[key]["capture"])
 
+    def test_e_the_list_captures_run_the_meshlet_check_with_their_order_without_the_snapshot(self):
+        code, lines, document, out = self.plan(LISTS_KEY)
+        self.assertEqual(code, 0, self.stderr)
+        self.assertIn(f"# {LISTS_KEY}: active (ticket 11, gate None)", lines)
+        plan = document["plan"]
+        self.assertNotIn("capture", plan[LISTS_KEY])
+        orders = dict(LIST_ORDERS)
+        for key in LIST_KEYS + LIST_CONTROL_KEYS:
+            order = orders[key.split("@list-", 1)[1]]
+            scene = key.split("@", 1)[0]
+            before = (("--debug-oit-order", order) if order else ()) + ("--debug-meshlets", "1")
+            self.assertEqual(plan[key]["capture"], literal(scene, out / sanitize(key), before_capture=before, export=False), key)
+
     def test_e_the_keys_without_a_capture_of_their_own(self):
         for key in ["oit-quads@same-sequence", *MESHLET_KEYS]:
             code, lines, document, out = self.plan(key)
@@ -208,7 +249,7 @@ class ModuleText(unittest.TestCase):
         text = (KEYS_DIR / "11.py").read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
-        self.assertEqual(len(lines), 8)
+        self.assertEqual(len(lines), 8 + 1 + len(LIST_KEYS) + len(LIST_CONTROL_KEYS))  # F16 closure: the lists key and its captures
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
         imported = set()
@@ -443,6 +484,60 @@ class Evaluators(Env):
             self.assertFalse(swapped[key]["controls"][control]["fails_gate"], key)
         self.assertTrue(self.limits(log_2048=False)["oit-quads/n=2048@limit"]["reason"].startswith("missing"))
         self.assertIn("integer", self.limits(u2048=8.0)["oit-quads/n=2048@limit"]["reason"])
+
+    # --- (k) the seven transparent lists of oit-planes-4 (F16 closure) ------------------------------------------------------------
+    # Permutations of the four planes typed from creationOrder (src/testbench/transparency_validation.cpp:1483, Fisher-Yates over the
+    # LCG s = s * 1664525 + 1013904223, r(n) = (s >> 16) % n): generated, reversed, shuffle:1..5.
+    PLANE_LISTS = [(0, 1, 2, 3), (3, 2, 1, 0), (1, 3, 2, 0), (2, 3, 0, 1), (1, 0, 2, 3), (2, 1, 3, 0), (2, 0, 3, 1)]
+    QUAD_LIST = (5, 1, 4, 0, 3, 2)
+
+    @staticmethod
+    def dump(materials, truncated=False):
+        tokens = ",".join(f"{slot + 1}:{material}" for slot, material in enumerate(materials)) + (",..." if truncated else "")
+        return f"MESHLET transparent list | instances {len(materials)} | materials fnv1a 0000abcd | {tokens}"
+
+    def lists(self, plane_lists=None, quad_lists=None, summary="MESHLETS checks 8 | failures 0 | PASS", second_dump=None, skip=None):
+        out = self.fresh()
+        plane_lists = self.PLANE_LISTS if plane_lists is None else plane_lists
+        quad_lists = [self.QUAD_LIST, self.QUAD_LIST] if quad_lists is None else quad_lists
+        for key, materials in zip(LIST_KEYS + LIST_CONTROL_KEYS, list(plane_lists) + list(quad_lists)):
+            folder = f16_check.key_dir(out, key)
+            folder.mkdir(parents=True)
+            if key == skip:
+                continue
+            lines = [self.dump(materials), "MESHLETS frame 0 | x | transparent 4 | PASS", self.dump(materials)]
+            if second_dump is not None and key == LIST_KEYS[0]:
+                lines.append(second_dump)
+            (folder / "engine.log").write_text("\n".join(lines + [summary, "EXIT 0"]) + "\n")
+        folder = f16_check.key_dir(out, LISTS_KEY)
+        return self.mod.evaluate_lists_differ(None, LISTS_KEY, self.registry.keys[LISTS_KEY], folder)
+
+    def test_k_seven_distinct_lists_pass_and_the_sorted_control_fails_its_gate(self):
+        result = self.lists()
+        self.assertTrue(result["pass"], result)
+        self.assertEqual((result["distinct"], result["expected"]), (7, 7))
+        self.assertEqual(result["lists"][LIST_KEYS[1]], [3, 2, 1, 0])
+        self.assertEqual(result["controls"]["sorted-keys"], {"fails_gate": True, "distinct": 1})
+
+    def test_k_each_defect_fails_the_key_or_its_control(self):
+        repeated = list(self.PLANE_LISTS)
+        repeated[6] = repeated[2]  # shuffle:5 submits the list of shuffle:1
+        result = self.lists(plane_lists=repeated)
+        self.assertFalse(result["pass"])
+        self.assertEqual(result["distinct"], 6)
+        self.assertFalse(self.lists(quad_lists=[self.QUAD_LIST, tuple(reversed(self.QUAD_LIST))])["controls"]["sorted-keys"]["fails_gate"])
+        self.assertIn("failures 0 | PASS", self.lists(summary="MESHLETS checks 8 | failures 1 | FAIL")["reason"])
+        self.assertIn("2 distinct transparent list dumps", self.lists(second_dump=self.dump((3, 2, 1, 0)))["reason"])
+        self.assertIn(f"select {LIST_KEYS[3]}", self.lists(skip=LIST_KEYS[3])["reason"])
+        single = self.lists(plane_lists=[(0,)] * 7)
+        self.assertIn("no order to vary", single["reason"])
+
+    def test_k_a_truncated_dump_compares_its_hash(self):
+        mod = self.mod
+        folder = self.fresh()
+        folder.mkdir(parents=True)
+        (folder / "engine.log").write_text(self.dump((0, 1), truncated=True) + "\nMESHLETS checks 8 | failures 0 | PASS\n")
+        self.assertEqual(mod._list_of(folder, "k"), (("hash", "0000abcd"), None))
 
     # --- (j) numpy ----------------------------------------------------------------------------------------------------------------
     def test_j_the_arm_names_the_uv_command_without_numpy(self):

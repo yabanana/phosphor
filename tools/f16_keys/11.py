@@ -20,8 +20,18 @@ Keys of this module:
   oit-quads@meshlets-apple9    the same self-check of `oit-quads` with `--force-family apple9` / `--upscaler temporal` in its
   oit-quads@meshlets-temporal  own arguments (the runner's self-check keys ignore `--family` and `--extra`): the path-matrix
                                rows "forced Apple9: same list" and "MetalFX temporal: same list".
+  oit-planes-4@lists       ticket acceptance "OIT-2 still varies the submission" (F16 closure, attempt 7): the seven
+                           `--debug-oit-order` values of OIT-2 (generated, reversed, shuffle:1..5) on `oit-planes-4` with
+                           `--debug-meshlets 1` (support keys `oit-planes-4@list-<order>`): every capture's self-check passes and
+                           its GPU transparent list (the dump `MESHLET transparent list | instances N | materials fnv1a H |
+                           slot:material,...` of src/renderer/meshlet_check.cpp, every checked frame the same list) is one
+                           sequence of material indices; the seven sequences are pairwise distinct (the planes' keys are
+                           bit-equal, the slot order of the creation order breaks the ties).  Control `sorted-keys`: the same rule
+                           on `oit-quads` under the generated and reversed orders (support keys `oit-quads@list-<order>`), whose
+                           distinct keys sort both to one back-to-front sequence, must fail it.
 Kinds: `oit-unsorted-arm`, `oit-same-sequence`, `oit-sort-limit`, `oit-order-self-check` (the four `@meshlets` keys carry
-`self_check`, so the runner runs them as self-check runs; their kind adds the transparent evidence to the runner's verdict).
+`self_check`, so the runner runs them as self-check runs; their kind adds the transparent evidence to the runner's verdict),
+`oit-lists-differ` (the key above).
 Module level is stdlib only (plan mode runs without numpy); 05's evaluators are loaded by file path inside a kind and need
 numpy, whose ImportError is a RuntimeError naming the command to use.  No number appears in KEYS.  The module is named after
 the ticket, not the brief: the runner lets a module activate only keys whose owner is its file stem.
@@ -50,6 +60,16 @@ KEYS = {
     "oit-planes-4@meshlets": {"gate": None, "kind": "oit-order-self-check", "owner": "11", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*CHECK_ARGS[:4], "--material-scenario", "oit-planes-4", *CHECK_ARGS[4:]], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
     "oit-quads@meshlets-apple9": {"gate": None, "kind": "oit-order-self-check", "owner": "11", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*CHECK_ARGS[:4], "--material-scenario", "oit-quads", *CHECK_ARGS[4:], "--force-family", "apple9"], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
     "oit-quads@meshlets-temporal": {"gate": None, "kind": "oit-order-self-check", "owner": "11", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*TEMPORAL_ARGS[:4], "--material-scenario", "oit-quads", *TEMPORAL_ARGS[4:]], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
+    "oit-planes-4@lists": {"gate": None, "kind": "oit-lists-differ", "owner": "11", "threshold": None, "controls": ["sorted-keys"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-planes-4@list-generated", "oit-planes-4@list-reversed", "oit-planes-4@list-shuffle-1", "oit-planes-4@list-shuffle-2", "oit-planes-4@list-shuffle-3", "oit-planes-4@list-shuffle-4", "oit-planes-4@list-shuffle-5", "oit-quads@list-generated", "oit-quads@list-reversed"]},
+    "oit-planes-4@list-generated": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-reversed": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "reversed", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-1": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:1", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-2": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:2", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-3": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:3", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-4": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:4", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-5": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:5", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-quads@list-generated": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-quads@list-reversed": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False, "order": "reversed", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
 }
 # f16-keys end
 
@@ -231,5 +251,56 @@ def evaluate_order_self_check(context, name, spec, folder):
     return _finish(folder, out)
 
 
+LIST_DUMP = re.compile(r"^MESHLET transparent list \| instances (\d+) \| materials fnv1a ([0-9a-f]{8}) \| (.*)$", re.M)
+LIST_CONTROL_KEYS = 2  # the trailing needs of an `oit-lists-differ` key: the control captures (sorted keys)
+
+
+def _list_of(folder, key):
+    """(material sequence, None) of one `@list-<order>` capture, or (None, problem).  The capture's self-check must pass and every
+    dump line (one per checked frame) must be the same list; the sequence is the materials of the `slot:material` pairs, or the
+    hash when the dump is truncated ("...")."""
+    log = pathlib.Path(folder) / "engine.log"
+    if not log.is_file():
+        return None, f"missing {log}: select {key}"
+    text = log.read_text(errors="replace")
+    found = MESHLET_SUMMARY.findall(text)
+    if not found or found[-1][1] != "0" or found[-1][2] != "PASS":
+        return None, f"{key}: no passing `MESHLETS checks N | failures 0 | PASS` line"
+    dumps = set(LIST_DUMP.findall(text))
+    if len(dumps) != 1:
+        return None, f"{key}: {len(dumps)} distinct transparent list dumps (expected one list on every checked frame)"
+    count, digest, tokens = next(iter(dumps))
+    if tokens.endswith("..."):
+        return ("hash", digest), None
+    pairs = [token.split(":") for token in tokens.split(",")] if tokens else []
+    if len(pairs) != int(count) or any(len(pair) != 2 or not all(part.isdigit() for part in pair) for pair in pairs):
+        return None, f"{key}: malformed transparent list dump {tokens!r}"
+    if int(count) < 2:
+        return None, f"{key}: {count} transparent instance(s), no order to vary"
+    return tuple(int(material) for _, material in pairs), None
+
+
+def evaluate_lists_differ(context, name, spec, folder):
+    """OIT-2 still varies the submission: the transparent lists of the `@list-<order>` captures are pairwise distinct material
+    sequences; the control applies the same rule to the trailing needs (sorted keys), which must fail it."""
+    folder = pathlib.Path(folder)
+    gate_keys, control_keys = spec["needs"][:-LIST_CONTROL_KEYS], spec["needs"][-LIST_CONTROL_KEYS:]
+    lists = {}
+    for key in spec["needs"]:
+        sequence, problem = _list_of(sibling(folder, name, key), key)
+        if problem:
+            return _finish(folder, {"pass": False, "reason": problem, "controls": {}})
+        lists[key] = sequence
+    distinct = len({lists[key] for key in gate_keys})
+    control_distinct = len({lists[key] for key in control_keys})
+    out = {"lists": {key: list(lists[key]) for key in spec["needs"]}, "distinct": distinct, "expected": len(gate_keys),
+           "controls": {spec["controls"][0]: {"fails_gate": control_distinct != len(control_keys), "distinct": control_distinct}}}
+    out["pass"] = distinct == len(gate_keys)
+    if not out["pass"]:
+        out["reason"] = f"{distinct} distinct transparent lists among the {len(gate_keys)} orders"
+    return _finish(folder, out)
+
+
 KINDS = {"oit-unsorted-arm": evaluate_unsorted_arm, "oit-same-sequence": evaluate_same_sequence,
-         "oit-sort-limit": evaluate_sort_limit, "oit-order-self-check": evaluate_order_self_check}
+         "oit-sort-limit": evaluate_sort_limit, "oit-order-self-check": evaluate_order_self_check,
+         "oit-lists-differ": evaluate_lists_differ}
