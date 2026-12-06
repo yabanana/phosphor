@@ -21,6 +21,9 @@ public:
                             rg::BufferRef surfaces,rg::BufferRef specularMetadata={},rg::BufferRef lobeGuide={});
     /// F15.1 (ticket 08): the scene's material feature union for the specular lobe kernels (0 = base kernels); the kernels are requested whenever it is nonzero and used when `enable` (the transport serves its lobe variants). Call before prepareFrame.
     void configureLobe(u32 featureMask,bool enable);
+    /// F16 R7 (third review): requests and waits for the five specular lobe kernels of `featureMask` (0: nothing), the kernels configureLobe
+    /// selects once the lobe guide of a scene whose featured materials are all routed at the load appears (a run-time activation).
+    void prewarmLobe(u32 featureMask);
     /// True when this frame's specular denoiser runs the lobe-contract kernels.
     [[nodiscard]] bool lobeKernelsActive() const;
     std::array<rg::TextureRef,3> addDiffuseSignals(rg::RenderGraph&,std::array<rg::TextureRef,3> raw,

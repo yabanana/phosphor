@@ -190,6 +190,10 @@ u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortContr
     return shortControl ? std::min(commands, 1u) : commands;
 }
 
+std::array<u32, 2> transparentGateBitSets(bool routeAll) {
+    return {transparencyListBits(true, 0u, routeAll), transparencyListBits(true, 1u, routeAll)};
+}
+
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
     const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;
     return (allocated || listRuns) && differs;

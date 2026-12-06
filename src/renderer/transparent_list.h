@@ -10,6 +10,7 @@
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_cull_reference.h"
 
+#include <array>
 #include <span>
 #include <vector>
 
@@ -155,6 +156,11 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 /// pairs never exceed them); with `shortControl` (--debug-meshlets-corrupt ocount) at most one, so the GPU detection must fire on a
 /// frame with two ordered pairs or more.
 [[nodiscard]] u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortControl);
+
+/// F16 R7 (third review, finding 1): every non-zero value transparentGateBits (and transparentListBits) can take in a run with this
+/// routeAll: TRANSPARENT_LIST_BITS without a routed instance and the routed form (with TRANSPARENCY_ROUTE_TRANSMISSIVE under routeAll).
+/// A run-time BLEND, thickness or instance edit moves a frame between the two; 0 (no list) binds no list pipeline.
+[[nodiscard]] std::array<u32, 2> transparentGateBitSets(bool routeAll);
 
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
 /// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /

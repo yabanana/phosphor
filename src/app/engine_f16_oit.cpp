@@ -129,6 +129,10 @@ void Engine::loadF16TransparentList() {
     if (transparency_) transparency_->setListBits(transparentListBits(facts)); // F16 ticket 24: before requestAll / requestLit (14a: the lit pair carries the bits)
     if (transparency_ && (transparentKernelsWanted(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) transparency_->requestAll(true); // F16 ticket 09a: prewarm, a declared scene never defers (decision 11, R7); ticket 22: the always-present control requests 09a's three
     if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->pipelineFeatureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7); ticket 14b: the pipeline union (COLOR_0 / KHR_texture_transform markers)
+    // F16 R7 (third review, finding 1): a routed load can lose its last routed instance through an edit the BLEND gate never holds (removing
+    // BLEND): with another blended material the same frame draws with TRANSPARENCY_BLEND, so that lit pair is waited for at the load too.
+    if (transparency_ && transparentKernelsWanted(facts) && (transparentListBits(facts) & TRANSPARENCY_RASTER_TRANSPORT) != 0u)
+        transparency_->prewarmLitLoading(store_->pipelineFeatureUnion(), TRANSPARENCY_BLEND);
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageSun(true); // F16 ticket 22: the full-payload RT sun kernel of blended casters, waited for (item 5a)
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageMap(true); // F16 ticket 22: 18b's transmittance-map pipelines, waited for (item 5b)
     // F16 ticket 26 (decision 11, R7): a declared routed scene waits for the opaque colour pyramid's two pipelines (its raster rows sample it).

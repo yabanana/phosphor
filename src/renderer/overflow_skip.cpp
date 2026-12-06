@@ -113,6 +113,13 @@ void OverflowSkipPipelines::request(OverflowSkipCache& cache, pipe::PipelineHand
         heldBits_  = listBits_;
         heldKeyed_ = false; // F16 R7 (second review, finding 2): made before the scene's first key; the first setHoldKey() adopts it
     }
+    // F16 R7 (third review, finding 1): a routed load (RASTER_TRANSPORT in its bits) can lose its last routed instance through an edit the
+    // BLEND gate never holds (removing BLEND, SceneStore::setMaterial): when another blended material keeps the list, the same frame
+    // carries TRANSPARENCY_BLEND, so that twin is waited for at the load too.
+    if ((listBits_ & TRANSPARENCY_RASTER_TRANSPORT) != 0u) {
+        const pipe::PipelineHandle blendTwin = twinFor(cache, base, TRANSPARENCY_BLEND);
+        if (blendTwin != pipe::INVALID_PIPELINE) cache.waitReady(blendTwin);
+    }
 }
 
 namespace {
@@ -168,9 +175,9 @@ bool OverflowSkipPipelines::ready(const OverflowSkipCache& cache) const {
     return overflowSkipReady(control_, valid, valid && cache.isFinal(lastTwin_));
 }
 
-void OverflowSkipPipelines::prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base) {
-    if (!armed_ || control_ || base == pipe::INVALID_PIPELINE) return;
-    const pipe::PipelineHandle twin = twinOf(cache, base);
+void OverflowSkipPipelines::prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base, u32 listBits) {
+    if (!armed_ || control_ || base == pipe::INVALID_PIPELINE || listBits == 0u) return;
+    const pipe::PipelineHandle twin = twinFor(cache, base, listBits);
     if (twin != pipe::INVALID_PIPELINE) cache.waitReady(twin);
 }
 

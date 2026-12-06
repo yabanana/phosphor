@@ -28,6 +28,7 @@
 
 #include "null_texture_manager.h"
 
+#include <array>
 #include <fstream>
 #include <memory>
 #include <set>
@@ -552,10 +553,10 @@ TEST_CASE("F16 R7 review 1b: an overflow-skip hold never crosses a change of the
         SkipCache cache;
         const pipe::PipelineHandle base = cache.addBase(receiverBase(TRANS));
         OverflowSkipPipelines owner("Material lighting receivers");
-        owner.prewarmTwin(cache, base); // not armed: nothing
+        owner.prewarmTwin(cache, base, TRANSPARENCY_BLEND); // not armed: nothing
         CHECK(cache.waits == 0u);
         owner.request(cache, base, false);
-        owner.prewarmTwin(cache, base);
+        owner.prewarmTwin(cache, base, TRANSPARENCY_BLEND);
         CHECK(cache.waits == 1u);
         CHECK(cache.isFinal(cache.lastRequested));
         CHECK(cache.lastRequested != base);
@@ -567,7 +568,7 @@ TEST_CASE("F16 R7 review 1b: an overflow-skip hold never crosses a change of the
         OverflowSkipPipelines negative("Material lighting receivers");
         negative.request(control, controlBase, false);
         negative.setFrame(true, true, true);
-        negative.prewarmTwin(control, controlBase);
+        negative.prewarmTwin(control, controlBase, TRANSPARENCY_BLEND);
         CHECK(control.waits == 0u);
     }
 }
@@ -916,4 +917,145 @@ TEST_CASE("F16 R7 second review: bindings, activation accounting, DECALS prewarm
     CHECK(callAt < syncAt);
     // Finding 6: newPlacementHeap traces its counted allocation like every resource (category, label, bytes).
     CHECK(countOf(memory, "LOG_INFO(\"GPUallocation%llu:%s'%s'%llubytes\"") == 2u);
+}
+
+TEST_CASE("F16 R7 third review 1: the activation's skip twins cover every list-bit value the gate can produce") {
+    // transparentGateBitSets is exactly the set of non-zero gate (and list) bits a run with this routeAll can produce.
+    for (const bool routeAll : {false, true}) {
+        CAPTURE(routeAll);
+        const std::array<u32, 2> sets = transparentGateBitSets(routeAll);
+        std::set<u32> produced;
+        for (u32 blend = 0; blend <= 2; ++blend)
+            for (u32 routed = 0; routed <= 2; ++routed)
+                for (u32 pending = 0; pending <= 2; ++pending) {
+                    TransparentListFacts f;
+                    f.visibility = f.transparency = true;
+                    f.blendMaterials = blend;
+                    f.blendedInstances = blend;
+                    f.rasterTransportInstances = routed;
+                    f.pendingRasterTransportInstances = pending;
+                    f.routeAll = routeAll;
+                    for (const u32 bits : {transparentGateBits(f), transparentListBits(f)})
+                        if (bits != 0u) produced.insert(bits);
+                }
+        CHECK(produced == std::set<u32>(sets.begin(), sets.end()));
+        CHECK(sets[0] == TRANSPARENCY_BLEND);
+        CHECK(sets[1] == (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT | (routeAll ? TRANSPARENCY_ROUTE_TRANSMISSIVE : 0u)));
+    }
+    // The owner shape of route-toggle/blend=1/solo=1: the load serves the union-0 receiver with BLEND | RASTER_TRANSPORT; the activation
+    // frame (the pane un-blended, the last routed instance) serves the full-union receiver with BLEND.
+    const u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    const auto loadOwner = [&](SkipCache& cache, OverflowSkipPipelines& owner, pipe::PipelineHandle unionZero) {
+        owner.setListBits(routedBits);
+        owner.request(cache, unionZero, true); // the engine's loadF16OverflowSkip
+        owner.setHoldKey(0u);                  // the first frame: no guide
+    };
+    SUBCASE("before the fix: only the load's bits prewarmed, the activation frame misses") {
+        SkipCache cache;
+        const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u)), full = cache.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines owner("Material lighting receivers");
+        loadOwner(cache, owner, unionZero);
+        owner.prewarmTwin(cache, full, owner.listBits()); // the second review's prewarm: the load-time bits only
+        owner.setListBits(TRANSPARENCY_BLEND);
+        owner.setFrame(true, false, true);
+        owner.setHoldKey(1u); // the guide exists
+        CHECK(owner.serve(cache, full) == full); // the base: transparent instances drawn opaque by this pass
+        CHECK(owner.misses() == 1u);
+    }
+    SUBCASE("the fix: every gate bit value prewarmed, both frames serve their twin at once") {
+        SkipCache cache;
+        const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u)), full = cache.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines owner("Material lighting receivers");
+        loadOwner(cache, owner, unionZero);
+        for (const u32 bits : transparentGateBitSets(false)) owner.prewarmTwin(cache, full, bits);
+        const u32 waits = cache.waits;
+        for (const u32 bits : {TRANSPARENCY_BLEND, routedBits, TRANSPARENCY_BLEND}) {
+            CAPTURE(bits);
+            owner.setListBits(bits);
+            owner.setFrame(true, false, true);
+            owner.setHoldKey(1u);
+            const pipe::PipelineHandle served = owner.serve(cache, full);
+            CHECK(served != full);
+            CHECK(cache.isFinal(served));
+            CHECK(cache.descriptor(served).functions[0] != cache.descriptor(full).functions[0]); // the skip stage
+        }
+        CHECK(owner.misses() == 0u);
+        CHECK(cache.waits == waits); // nothing compiled at run time
+        owner.prewarmTwin(cache, full, 0u); // no list: nothing
+        CHECK(cache.waits == waits);
+    }
+    // The DI load prewarms the full-union receiver's and the DECALS receiver's twins for every gate bit value of the run.
+    const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
+    const std::string adapter = withoutSpaces(readSource("src/platform/metal/overflow_skip_cache.h"));
+    REQUIRE_FALSE(direct.empty());
+    REQUIRE_FALSE(adapter.empty());
+    CHECK(countOf(direct, "prewarmOverflowSkipTwins(overflowSkip,p,fullReceiver,s.transmissionRouteAll());") == 1u);
+    CHECK(countOf(direct, "prewarmOverflowSkipTwins(overflowSkip,p,decalReceiver,s.transmissionRouteAll());") == 1u);
+    CHECK(countOf(direct, "prewarmOverflowSkipTwin(") == 0u);
+    CHECK(countOf(adapter, "for(constu32listBits:transparentGateBitSets(routeAll))state.prewarmTwin(adapter,base,listBits);") == 1u);
+}
+
+TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed load waits for the TRANSPARENCY_BLEND forms") {
+    // Every owner's load prewarm (OverflowSkipPipelines::request with loading): routed bits also wait for the BLEND twin of the base.
+    const u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    SUBCASE("routed load: both twins of the base are final before the first frame") {
+        SkipCache cache;
+        const pipe::PipelineHandle base = cache.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines owner("Visibility overflow fallback");
+        owner.setListBits(routedBits);
+        owner.request(cache, base, true);
+        CHECK(cache.waits == 2u);
+        const u32 waits = cache.waits;
+        for (const u32 bits : {routedBits, TRANSPARENCY_BLEND, routedBits}) {
+            CAPTURE(bits);
+            owner.setListBits(bits);
+            owner.setFrame(true, false, true);
+            const pipe::PipelineHandle served = owner.serve(cache, base);
+            CHECK(served != base);
+            CHECK(cache.isFinal(served));
+        }
+        CHECK(owner.misses() == 0u);
+        CHECK(cache.waits == waits);
+    }
+    SUBCASE("a load without a routed instance waits for its own twin only") {
+        SkipCache cache;
+        const pipe::PipelineHandle base = cache.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines owner("Visibility overflow fallback");
+        owner.setListBits(TRANSPARENCY_BLEND);
+        owner.request(cache, base, true);
+        CHECK(cache.waits == 1u);
+    }
+    SUBCASE("not loading: arms only") {
+        SkipCache cache;
+        const pipe::PipelineHandle base = cache.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines owner("Visibility overflow fallback");
+        owner.setListBits(routedBits);
+        owner.request(cache, base, false);
+        CHECK(cache.waits == 0u);
+    }
+    // SceneStore never holds an edit that removes BLEND (the premise): the gate never sees the un-routing edit.
+    const std::string store = withoutSpaces(readSource("src/renderer/scene_store.cpp"));
+    REQUIRE_FALSE(store.empty());
+    CHECK(countOf(store, "constboolhold=!blendGateOpen_&&(in.flags&MATERIAL_FLAG_BLEND)&&!(cur.flags&MATERIAL_FLAG_BLEND);") == 1u);
+    // The Transparency lit pair of TRANSPARENCY_BLEND is waited for at a routed load; the denoiser's lobe kernels of a run-time guide too.
+    const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
+    const std::string reflection = withoutSpaces(readSource("src/platform/metal/reflection_passes.cpp"));
+    const std::string denoise = withoutSpaces(readSource("src/platform/metal/denoise_passes.cpp"));
+    const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
+    const std::string skip = withoutSpaces(readSource("src/renderer/overflow_skip.cpp"));
+    REQUIRE_FALSE(oit.empty());
+    REQUIRE_FALSE(reflection.empty());
+    REQUIRE_FALSE(denoise.empty());
+    CHECK(countOf(oit, "if(transparency_&&transparentKernelsWanted(facts)&&(transparentListBits(facts)&TRANSPARENCY_RASTER_TRANSPORT)!=0u)"
+                       "transparency_->prewarmLitLoading(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
+    const std::string passes = withoutSpaces(readSource("src/platform/metal/transparency_passes.cpp"));
+    REQUIRE_FALSE(passes.empty());
+    CHECK(countOf(passes, "listBits_=listBits;requestLit(true,featureUnion);") == 1u);
+    CHECK(countOf(passes, "listBits_=drawn;requestLit(true,featureUnion);") == 1u);
+    CHECK(countOf(skip, "if((listBits_&TRANSPARENCY_RASTER_TRANSPORT)!=0u){constpipe::PipelineHandleblendTwin=twinFor(cache,base,TRANSPARENCY_BLEND);") == 1u);
+    CHECK(countOf(reflection, "if(options.lightingDenoise==LightingDenoiseMode::Custom){constu32activation=direct.activationFeatureUnion(store);"
+                              "if(activation&LOBE_GUIDE_RESOLVED_FEATURES)denoise.prewarmLobe(activation);}") == 1u);
+    CHECK(countOf(denoise, "pipelines.waitReady(features.request(pipelines,slot,mask,[&]{returnlobeKernelDesc(name);}));") == 1u);
+    CHECK(countOf(denoise, "returnfeatures.serve(pipelines,slot,handle,lobeMask,[&]{returnlobeKernelDesc(name);});") == 1u); // one descriptor
+    CHECK(countOf(direct, "u32activationUnion(constSceneStore&s)const{returns.featureUnion()!=0u&&lobeUnion(s)==0u?s.featureUnion():0u;}") == 1u);
 }

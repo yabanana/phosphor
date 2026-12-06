@@ -8,6 +8,7 @@
 
 #include "platform/metal/pipeline_cache.h"
 #include "renderer/overflow_skip.h"
+#include "renderer/transparent_list.h"
 
 namespace phosphor {
 
@@ -35,10 +36,11 @@ inline pipe::PipelineHandle serveOverflowSkip(OverflowSkipPipelines& state, Pipe
     return served;
 }
 
-/// F16 R7 (review finding 2): requests and waits for the skip twin of a base a later frame may serve (OverflowSkipPipelines::prewarmTwin).
-inline void prewarmOverflowSkipTwin(OverflowSkipPipelines& state, PipelineCache& cache, pipe::PipelineHandle base) {
+/// F16 R7 (review finding 2): requests and waits for the skip twins of a base a later frame may serve (OverflowSkipPipelines::prewarmTwin),
+/// one per list-bit value the frame may carry (third review, finding 1: transparentGateBitSets, the activation can change the bits).
+inline void prewarmOverflowSkipTwins(OverflowSkipPipelines& state, PipelineCache& cache, pipe::PipelineHandle base, bool routeAll) {
     OverflowSkipCacheAdapter adapter(cache);
-    state.prewarmTwin(adapter, base);
+    for (const u32 listBits : transparentGateBitSets(routeAll)) state.prewarmTwin(adapter, base, listBits);
 }
 
 /// Arms the pass; with `loading` also requests and waits for the twin of `base` (OverflowSkipPipelines::request).

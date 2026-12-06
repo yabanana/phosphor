@@ -98,7 +98,9 @@ public:
 class OverflowSkipPipelines {
 public:
     explicit OverflowSkipPipelines(const char* pass) : pass_(pass) {}
-    /// Arms the owner; with `loading` also requests the twin of `base` now and waits for it (the prewarm of a scene load).
+    /// Arms the owner; with `loading` also requests the twin of `base` now and waits for it (the prewarm of a scene load).  F16 R7 (third
+    /// review, finding 1): with RASTER_TRANSPORT in the list bits it also waits for the TRANSPARENCY_BLEND twin of `base` (never held):
+    /// un-routing the last routed instance is an edit the BLEND gate never holds and takes the frame's bits there at once.
     void request(OverflowSkipCache& cache, pipe::PipelineHandle base, bool loading);
     /// Before the owner's prepare: whether the skip runs, whether the control is active and whether the scene still wants
     /// twins (false disarms).
@@ -143,10 +145,11 @@ public:
         holdKey_ = key;
         keyed_   = true;
     }
-    /// F16 R7 (review finding 2): requests the twin of `base` with the current list bits and waits for it, without serving or holding
-    /// it: a base a later frame may serve (the full-union DI receiver of a scene whose featured materials are all routed at the load).
-    /// Nothing when the owner is not armed, under the control or for an invalid base.
-    void prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base);
+    /// F16 R7 (review finding 2): requests the twin of `base` with `listBits` and waits for it, without serving or holding it: a base a
+    /// later frame may serve (the full-union DI receiver of a scene whose featured materials are all routed at the load), with list bits
+    /// that frame may carry (third review, finding 1: the activation can also change the list bits; the DI load prewarms every value of
+    /// transparentGateBitSets).  Nothing when the owner is not armed, under the control, for an invalid base or for listBits 0.
+    void prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base, u32 listBits);
     /// F16 R7: a scene load.  The next setHoldKey() is adopted by the load prewarm's hold only; a hold an earlier frame recorded under
     /// another key is dropped by it (second review, finding 2).
     void resetHoldKey() { keyed_ = false; }

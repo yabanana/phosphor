@@ -168,7 +168,11 @@ struct ReflectionPasses::Impl {
             probe.boxMin[i]=minimum;probe.boxMax[i]=maximum;probe.capturePosition[i]=center[i];}
         probePlaced=true;probePlacementDirty=false;return changed;
     }
-    void load(const GpuScene& geometrySource,const SceneStore& store){c.waitIdle();releaseProbe();geometryBounds.assign(geometrySource.meshLocalBounds().begin(),geometrySource.meshLocalBounds().end());geometry.assign(geometrySource.meshInfos().begin(),geometrySource.meshInfos().end());buildStatic(store);
+    void load(const GpuScene& geometrySource,const SceneStore& store){c.waitIdle();releaseProbe();
+        // F16 R7 (third review): the custom denoiser selects its specular lobe kernels from the guide's union (configureLobe below); a scene
+        // whose guide appears at run time (featured materials all routed at the load) waits for them here, so that frame never falls back.
+        if(options.lightingDenoise==LightingDenoiseMode::Custom){const u32 activation=direct.activationFeatureUnion(store);
+            if(activation&LOBE_GUIDE_RESOLVED_FEATURES)denoise.prewarmLobe(activation);}geometryBounds.assign(geometrySource.meshLocalBounds().begin(),geometrySource.meshLocalBounds().end());geometry.assign(geometrySource.meshInfos().begin(),geometrySource.meshInfos().end());buildStatic(store);
         rawCube=cube(1,"Raw reflection probe cube array");filteredCube=cube(ProbeMips,"Filtered reflection probe mip array");
         rawArray=c.memory().newTextureView(rawCube,probeFormat,MTL::TextureType2DArray,NS::Range::Make(0,1),NS::Range::Make(0,6),MemoryCategory::RayTracing,"Raw probe array validation view");
         for(u32 face=0;face<6;++face)faceViews[face]=c.memory().newTextureView(rawCube,probeFormat,MTL::TextureType2D,NS::Range::Make(0,1),NS::Range::Make(face,1),MemoryCategory::RayTracing,"Probe capture face view");

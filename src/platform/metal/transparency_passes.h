@@ -58,6 +58,10 @@ public:
     /// non-final pair skips the draw, counted, R20).  0 is ignored (the module draws nothing that frame).
     void setListBits(u32 bits);
     [[nodiscard]] u32 listBits() const { return listBits_; }
+    /// F16 R7 (third review, finding 1): at a load, right after requestLit(true, featureUnion): the lit pair (and burst pipeline) of
+    /// (featureUnion, `listBits`) as requestLit's loading requests, waited for, then the drawn pair selected again (already final).  A routed
+    /// load's TRANSPARENCY_BLEND pair: un-routing the last routed instance is an edit the BLEND gate never holds.  Nothing for 0 or the drawn bits.
+    void prewarmLitLoading(u32 featureUnion, u32 listBits);
 
     /// The three base pipelines are final and have objects, and both tables exist.
     [[nodiscard]] bool passReady() const;

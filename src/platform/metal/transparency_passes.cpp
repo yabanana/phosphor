@@ -84,6 +84,15 @@ void TransparencyPasses::setListBits(u32 bits) {
     listBits_ = bits; // F16 ticket 14a: selects the drawn lit pair; requestLit, right after it, requests that pair with its loading flag
 }
 
+void TransparencyPasses::prewarmLitLoading(u32 featureUnion, u32 listBits) {
+    if (listBits == 0u || listBits == listBits_) return;
+    const u32 drawn = listBits_;
+    listBits_ = listBits;
+    requestLit(true, featureUnion); // F16 R7 (third review, finding 1): the pair of `listBits`, a loading request, waited for
+    listBits_ = drawn;
+    requestLit(true, featureUnion); // the drawn pair again (final: its burst handle and RT tables follow it)
+}
+
 bool TransparencyPasses::passReady() const {
     if (handles_.size() < TRANSPARENCY_BASE_PIPELINES || !rasterTable_ || !compositeTable_) return false;
     for (size_t i = 0; i < TRANSPARENCY_BASE_PIPELINES; ++i) {

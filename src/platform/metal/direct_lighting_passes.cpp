@@ -61,6 +61,9 @@ struct DirectLightingPasses::Impl {
     // flags 0), so a pipeline that writes the guide there (a held twin, kMaterialFeatures != 0) writes row 0 of this buffer, never a
     // released one.  One record per pixel of the widest render target (16384).
     static constexpr u64 GuideDummyRecords=16384;MTL::Buffer* guideDummy=nullptr;
+    // F16 R7 (third review): the guide's union once a run-time activation latches it, for a scene whose featured materials are all routed
+    // at the load (no guide then), else 0: the load prewarms what that frame serves (here, ReflectionPasses' denoiser lobe kernels).
+    u32 activationUnion(const SceneStore& s) const{return s.featureUnion()!=0u&&lobeUnion(s)==0u?s.featureUnion():0u;}
     // The lobes with the markers, the mask prepare() serves the producers with (before DECALS).
     u32 guideShadeUnion(const SceneStore& s) const{
         return guideUnion(s)|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
@@ -82,7 +85,7 @@ struct DirectLightingPasses::Impl {
         const u32 decalMask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u)|FEATURE_UNION_DECALS;
         p.waitReady(features.request(p,200,decalMask,[&]{return lighting::kernel("material_lighting_guides");}));
         const pipe::PipelineHandle decalReceiver=requestReceiver(decalMask);
-        p.waitReady(decalReceiver);prewarmOverflowSkipTwin(overflowSkip,p,decalReceiver);
+        p.waitReady(decalReceiver);prewarmOverflowSkipTwins(overflowSkip,p,decalReceiver,s.transmissionRouteAll()); // third review: every gate bit value
     }
     // The DI receiver pipeline of `mask` (slot 201), requested, never served (the DECALS lane, R7's load prewarm).
     pipe::PipelineHandle requestReceiver(u32 mask){return features.request(p,201,mask,[&]{return receiverDesc(receiverFragment(mask,options.debugLobeGuideNoRog));});}
@@ -166,7 +169,9 @@ struct DirectLightingPasses::Impl {
         if(s.featureUnion()!=0u&&lobeUnion(s)==0u){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
             p.waitReady(features.request(p,200,mask,[&]{return lighting::kernel("material_lighting_guides");}));
             const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
-            p.waitReady(fullReceiver);prewarmOverflowSkipTwin(overflowSkip,p,fullReceiver);} // and its skip twin (armed by the load's overflow prewarm)
+            // and its skip twins (armed by the load's overflow prewarm), for every list-bit value the activation frame may carry: un-routing
+            // the last routed instance also takes the bits from BLEND | RASTER_TRANSPORT to BLEND (F16 R7 third review, finding 1).
+            p.waitReady(fullReceiver);prewarmOverflowSkipTwins(overflowSkip,p,fullReceiver,s.transmissionRouteAll());}
         lightScene.rebuild(g,s,g.lights());for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
     void reserve(u64 lights,u64 pixels){
         if(lights>lightCapacity){lightCapacity=std::max<u64>(lights,lightCapacity+lightCapacity/2);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias})c.memory().release(b,MemoryCategory::RayTracing);f.source=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local source lights",true);f.lights=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local world lights");f.emitters=lighting::buffer(c,lightCapacity*sizeof(GPUEmissiveSurface),"Full scene emitter records",true);f.alias=lighting::buffer(c,lightCapacity*sizeof(GPUAliasEntry),"Light proposal aliases",true);}++graphVersion;}
@@ -422,6 +427,7 @@ bool DirectLightingPasses::emptyLocalLighting() const { return impl_->emptyLocal
 rg::BufferRef DirectLightingPasses::lobeGuideRef() const { return impl_->lobeGuideRef; }
 bool DirectLightingPasses::lobeGuideValid() const { return impl_->guideValid; }
 u32 DirectLightingPasses::guideFeatureUnion() const { return impl_->featureUnion; }
+u32 DirectLightingPasses::activationFeatureUnion(const SceneStore& store) const { return impl_->activationUnion(store); }
 u64 DirectLightingPasses::guideActivations() const { return impl_->guideActivationCount; }
 u64 DirectLightingPasses::lastGuideActivationBytes() const { return impl_->guideActivationBytes; }
 // F16 ticket 13a: the skip twin of the indexed overflow material receivers pipeline.

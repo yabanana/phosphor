@@ -39,6 +39,9 @@ public:
     /// F16 R7: the union of the lobe guide this frame (SceneStore::lobeFeatureUnion through the scene's LobeGuideLatch; 0 = no guide in use),
     /// set by prepareFrame; ReflectionPasses reads it (one decision for the guide and every consumer).
     [[nodiscard]] u32 guideFeatureUnion() const;
+    /// F16 R7 (third review): the union guideFeatureUnion() takes when the lobe guide of `store` appears at run time (its featured materials
+    /// are all routed at the load), else 0; read at the load to prewarm the consumers that frame serves.
+    [[nodiscard]] u32 activationFeatureUnion(const SceneStore& store) const;
     /// F16 R7 (review finding 2; second review, finding 3): run-time activations of the lobe guide (its first allocation after the first
     /// frame of the scene load: the latch's union going 0 -> non-zero) and the last one's bytes (allocatedSize of every frame slot's
     /// 'Lobe guide').  The engine lists each one (LOBE-GUIDE-ALLOCATION, tools/f16_guide_allocations.py) and counts it as a structure
