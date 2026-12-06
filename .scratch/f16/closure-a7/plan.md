@@ -66,3 +66,16 @@ ticket box each step closes). BAT merges them into the closure manifest.
 - If something cannot be fixed or measured, stop and report exactly why with evidence; never declare a limitation yourself.
 - Final report (<= 40 lines) into `.scratch/f16/closure-a7/reports/<WP>.md` in YOUR worktree, committed: what changed (commits), evidence
   (commands, numbers, paths), boxes closed, what remains and why, files touched outside your ownership.
+
+## Speed and quality strategy (2026-12-06, owner: "fallo bene e velocemente")
+
+Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 4.0 h, row 9 (F13/F14 corpus) 2.9 h, row 24 1.8 h.
+- Quality: every engine diff (R7, O7DEC, OIT5, G43, PAR5, F78) gets an independent review (a reviewer given the diff and the requirement,
+  not the writer's conclusion) before integration; every new battery step is dry-run before the battery, so the battery confirms and
+  does not discover.
+- Engine freeze first: the engine WPs are the critical path; tool-only WPs (BAT, STEPS, CTRL, MARK, TESTS keys) may land after the freeze.
+- Invocations by binary identity: (A) correctness rows on the frozen binary start as soon as it is built; (B) the closure manifest on the
+  SAME binary sha256 (tree delta tools/ only, recorded); (C) timing rows last, on a quiet machine, no build or agent active.
+- No compile inside the GPU lane: `prebuild` builds every patched / marker binary beforehand (APFS clones + incremental builds, two
+  slots), reusing attempt-6 markers whose commit is unchanged.
+- Device runs of non-critical WPs are batched into one weight-2 session each.
