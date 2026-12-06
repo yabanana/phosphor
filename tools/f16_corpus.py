@@ -88,6 +88,8 @@ OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 # dropped a == 0), and C1 equals the C0 capture with the BLEND materials alpha-masked at ALPHA_EDGE_CUTOFF (the opaque path's filtered alpha
 # is below one 8-bit code there).  It explains the pixels where the two paths' filtered alpha straddles 0 (ClearCoatTest, attempt 7: of
 # the 48 pixels the blend path cuts, the opaque path at ALPHA_ZERO_CUTOFF cuts 46 and keeps 2, whose opaque alpha lies in [2^-14, 2^-10)).
+# G43b (F16.43): those 2 came from the transparency fragments' raw derivatives (an implicit-equivalent sample) against the opaque path's
+# exp2(mipBias)-scaled ones; with the forms aligned the cause counts 0, and an alpha-edge pixel now FAILS its model (reason alpha-edge-Npx).
 CAUSES = ("shadows", "reflections", "alpha-zero", "alpha-edge", "joint")
 ALPHA_CAUSES = ("alpha-zero", "alpha-edge")
 TOGGLE_CAUSES = {"shadows": (("--shadows", "off"),), "reflections": (("--reflections", "off"),),
@@ -1025,9 +1027,14 @@ class Evaluation:
                     if record:
                         self.attribution.append({"model": model, "components": found})
                     lost = unattributed_pixels(found)
+                    # G43b (F16.43): alpha-edge must count 0 (the blend and opaque alpha tests share one sampling form); its
+                    # pixels stay named in the attribution lines and fail the model
+                    edge = sum(entry["by_cause"].get("alpha-edge", 0) for entry in found)
                     if lost:
                         reasons.append(f"unattributed-{lost}px")
-                    else:
+                    if edge:
+                        reasons.append(f"alpha-edge-{edge}px")
+                    if not (lost or edge):
                         attributed = True
                         if record:
                             self.attributed_models.append(model)

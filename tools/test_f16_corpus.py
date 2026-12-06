@@ -1073,15 +1073,16 @@ class EvaluateTest(unittest.TestCase):
         put(geometry, 6, 3, (64, 64, 64))
         return edge, geometry
 
-    def test_alpha_edge_attributes_a_pixel_the_blend_path_cut(self):
+    def test_alpha_edge_attributes_a_pixel_the_blend_path_cut_and_fails_the_gate(self):
+        # G43b (F16.43): with the transparency fragments' derivative footprint aligned to the opaque alpha test the two paths agree
+        # at those texels, so alpha-edge stays a cause that must count 0: its pixels are attributed (named) and the model fails.
         fx = self.attribution_fixture()
         edge, geometry = self.edge_images(fx)
         fx.images[("diag-c0-mask-edge", CC)], fx.images[("diag-c1-rows-notex", CC)] = edge, geometry
         fx.reports[("diag-c1-rows-notex", CC)] = make_report(pass_present=True, covered=18)
         fx.write()
-        got, out = self.check(fx, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
+        got, out = self.check(fx, "C1-BLEND", "FAIL", [f"{CC}:alpha-edge-1px"], code=1, columns=self.COLUMNS, only=[CC])
         self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause alpha-edge by-cause alpha-edge=1", out.splitlines())
-        self.assertTrue(line_of(out, f"CONTROL attribution-injected FAILS {CC} pixel 5,2: "), out)
         # outside the blended geometry the same image comparison explains nothing
         outside = self.attribution_fixture()
         outside.images[("diag-c0-mask-edge", CC)] = edge
