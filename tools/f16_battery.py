@@ -52,6 +52,7 @@ sys.path.insert(0, str(HERE))
 import f15_check  # noqa: E402
 import f16_brief  # noqa: E402
 import f16_check  # noqa: E402
+import f16_o7_shim  # noqa: E402
 import f16_user_presets  # noqa: E402
 import gpu_process_watch  # noqa: E402
 
@@ -2402,8 +2403,11 @@ def _o7_lookup(o7, folder):
         name = stripped
 
 
-def allocations(reports, base, o7):
-    """A8 (f): each report listed with its gpu_allocations and classed PASS / TWIN-* / CLIP / O7-* / NO-TWIN-F15; FAIL on TWIN-HIGHER, O7-NONZERO, O7-MISSING."""
+def allocations(reports, base, o7, o7_paths=None):
+    """A8 (f): each report listed with its gpu_allocations and classed PASS / TWIN-* / CLIP / O7-* / NO-TWIN-F15; FAIL on TWIN-HIGHER, O7-NONZERO, O7-MISSING.
+    `o7` maps a {CHECK} folder to its capture re-run's allocations; `o7_paths` (closure round) a report path relative to {CHECK} to the
+    allocations of its script-key twin (None: the twin wrote no report)."""
+    o7_paths = o7_paths or {}
     found = Findings()
     rows_dir = pathlib.Path(base["out"]) / "rows"
     check = pathlib.Path(base["check"]) if base.get("check") else None
@@ -2426,10 +2430,11 @@ def allocations(reports, base, o7):
                 klass = "TWIN-HIGHER" if alloc > twin_alloc else ("TWIN-EQUAL" if alloc == twin_alloc else "TWIN-LOWER")
             elif check is not None and check in path.parents:
                 folder = path.relative_to(check).parts[0]
+                relative = str(path.relative_to(check))
                 if folder.startswith("clip-"):
                     klass = "CLIP"
                 else:
-                    rerun = _o7_lookup(o7, folder)
+                    rerun = o7_paths[relative] if relative in o7_paths else _o7_lookup(o7, folder)
                     klass = "O7-MISSING" if rerun is None else ("O7-ZERO" if rerun == 0 else "O7-NONZERO")
         entries.append({"path": str(path), "allocations": alloc, "class": klass})
         counts[klass] = counts.get(klass, 0) + 1
@@ -2465,20 +2470,99 @@ def without_options(command, options):
     return out
 
 
-def o7_commands(registry, check, binary, step_dir):
-    """Row 23.2: one warmed-up re-run per distinct scene among the row-18 capture keys whose report has gpu_allocations > 0 (first key in registry order),
-    without the capture's one-shot outputs (O7_OUTPUT_OPTIONS), except an option the command's own flags require (O7_REQUIRED_BY)."""
-    seen, commands = set(), []
-    for name in capture_rest(registry):
-        spec = registry.keys[name]
-        alloc = _read_allocations(f16_check.key_dir(check, name) / "report.json")
-        if not alloc or alloc <= 0 or spec["scene"] in seen:
+REPORT_PATTERNS = ("report.json", "renderer.json", "*-native.json", "*-apple9.json")   # the reports 23.1 classes (b_allocations)
+
+
+@dataclass
+class O7Job:
+    """One 23.2 re-run: `capture` = a capture key's warmed-up command (one per identity: scene, variant, family of the key name), whose
+    allocation 23.1 gives to every folder of `covers`; `script` = a script key's backend run through the O7 shim (tools/f16_o7_shim.py), whose
+    twin reports 23.1 reads one by one."""
+    key: str
+    kind: str
+    folder: str                    # the key folder name, in {CHECK} and in the 23.2 run folder
+    argv: list
+    covers: list = field(default_factory=list)
+    suffix: str = ""               # the variant suffix of the key folder (`@overflow` under --variant overflow)
+
+
+def _reports_of(folder):
+    folder = pathlib.Path(folder)
+    found = set()
+    if folder.is_dir():
+        for pattern in REPORT_PATTERNS:
+            found.update(p for p in folder.rglob(pattern) if p.is_file() and not p.name.endswith(".o7.json"))
+    return sorted(found)
+
+
+def _o7_capture_argv(binary, spec, folder, variant):
+    command = f16_check.replace_options(f16_check.capture_command(binary, spec, folder, variant=variant), ["--warmup", O7_WARMUP])
+    drop = tuple(o for o in O7_OUTPUT_OPTIONS if O7_REQUIRED_BY.get(o) not in command)
+    return without_options(command, drop)
+
+
+def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}"):
+    """Row 23.2 (closure round, attempt 7: the selection covers every key of row 18, not only capture_rest): `keys18` = [(key, variant[, signal,
+    family])] of the invocations that write {CHECK}.  A capture key (capture_rest, a variant-only key under --variant overflow, an `@apple9`-named capture
+    key) with a report of gpu_allocations > 0 gets one warmed-up re-run per identity (scene, variant, `@apple9` in the name), without the
+    one-shot outputs; a script key (derived rig keys too) with any report > 0 is run again through its backend with `shim` as binary, its
+    controls included.  Attempt 6's 23.1 classed 231 reports O7-MISSING: 116 script-key folders and 3 ras1-variant folders."""
+    jobs, identities, eligible = [], {}, []
+    for item in keys18:
+        name, variant, signal, family = (*item, None, None)[:4]
+        spec = _spec_of(registry, name)
+        if spec is None:
             continue
-        seen.add(spec["scene"])
-        command = f16_check.replace_options(f16_check.capture_command(binary, spec, f16_check.key_dir(step_dir, name)), ["--warmup", O7_WARMUP])
-        drop = tuple(o for o in O7_OUTPUT_OPTIONS if O7_REQUIRED_BY.get(o) not in command)
-        commands.append((name, without_options(command, drop)))
-    return commands
+        suffix = f16_check.variant_suffix(variant, signal, family)
+        folder = f16_check.key_dir(check, name, suffix).name
+        if spec["kind"] == "script":
+            rig = f16_check.script_rig(name, spec)
+            reports = _reports_of(pathlib.Path(check) / folder)
+            if not spec.get("script") or not rig or not any((_read_allocations(p) or 0) > 0 for p in reports):
+                continue
+            out = pathlib.Path(step_dir) / folder
+            script = spec["script"]   # relative: 23.2 runs in {ROOT}
+            jobs.append(O7Job(name, "script", folder, ["zsh", script, str(shim), str(out), rig], suffix=suffix))
+            for control in spec.get("controls", []):
+                jobs.append(O7Job(name, "script", folder, ["zsh", script, str(shim), str(out / f"control-{control}"), rig, "--control", control],
+                                  suffix=suffix))
+            continue
+        if not (f16_check.has_capture(spec) and spec["kind"] not in ("self-check", "ctest") and "clip" not in spec["kind"]):
+            continue
+        identity = (spec["scene"], variant, signal, family, "@apple9" in name)
+        eligible.append((identity, folder))
+        alloc = _read_allocations(pathlib.Path(check) / folder / "report.json")
+        if identity in identities or not alloc or alloc <= 0:
+            continue
+        job = O7Job(name, "capture", folder, _o7_capture_argv(binary, spec, f16_check.key_dir(step_dir, name, suffix), variant), suffix=suffix)
+        identities[identity] = job
+        jobs.append(job)
+    for identity, folder in eligible:   # every folder of an identity takes its re-run (as 46a's scene map did for capture_rest)
+        if identity in identities:
+            identities[identity].covers.append(folder)
+    return jobs
+
+
+def o7_commands(registry, check, binary, step_dir):
+    """The capture-key re-runs of 23.2 over capture_rest alone (one per scene with a non-zero report): [(key, argv)]."""
+    return [(job.key, job.argv) for job in o7_jobs(registry, check, binary, step_dir, [(n, None) for n in capture_rest(registry)]) if job.kind == "capture"]
+
+
+def o7_classes(jobs, check, rerun):
+    """23.1's lookups from a 23.2 run: ({check folder: allocations} of the capture jobs, {report path relative to check: twin allocations or None}
+    of the script jobs)."""
+    folders, paths = {}, {}
+    for job in jobs:
+        if job.kind == "capture":
+            alloc = _read_allocations(f16_check.key_dir(rerun, job.key, job.suffix) / "report.json")
+            if alloc is not None:
+                for folder in job.covers:
+                    folders[folder] = alloc
+        else:
+            for report in _reports_of(pathlib.Path(check) / job.folder):
+                relative = report.relative_to(check)
+                paths[str(relative)] = _read_allocations(f16_o7_shim.twin_report(pathlib.Path(rerun) / relative))
+    return folders, paths
 
 
 # --- outputs (A10) --------------------------------------------------------------------------------------------------------------------
@@ -2824,6 +2908,12 @@ class Battery:
         for step in self.manifest.steps.get((row, phase), []):
             items += self.manifest_items(step)
         return items if items or quiet else [f"# {row}.{phase}: no manifest steps"]
+
+    def o7_keys(self):
+        """[(key, variant, signal, family)] of every invocation that writes {CHECK}: row 18's partition and the manifest's f16-runs with out row18."""
+        invocations = list(self.partition(18))
+        invocations += [s.args["inv"] for steps in self.manifest.steps.values() for s in steps if s.args.get("out") == "row18" and s.args.get("inv") is not None]
+        return [(name, inv.variant, inv.signal, inv.family) for inv in invocations for name in inv.only]
 
     def check_plan_partitions(self, rows, steps):
         """B4: every row-18 / 19 / 22 invocation and every f16-run with out row18 of the plan through check_partition together."""
@@ -3952,18 +4042,31 @@ def b_o7(battery, step, k, folder):
     check = battery.check_for(23, True)
     if check is None:
         raise UsageError("23.2 refuses: no completeness line in steps.txt (run row 18 first)")
-    commands = o7_commands(battery.registry, check, battery.ctx.bin, folder)
+    shim = folder / "o7-bin" / "phosphor"
+    jobs = o7_jobs(battery.registry, check, battery.ctx.bin, folder, battery.o7_keys(), shim=shim)
+    if any(job.kind == "script" for job in jobs):
+        f16_o7_shim.write_shim(shim.parent, battery.ctx.bin, battery.ctx.b)
     lines, ok = [], True
-    for key, argv in commands:
-        sub = f16_check.key_dir(folder, key)
+    for index, job in enumerate(jobs, start=1):
+        sub = pathlib.Path(job.argv[3]) if job.kind == "script" else f16_check.key_dir(folder, job.key, job.suffix)
         sub.mkdir(parents=True, exist_ok=True)
-        code = battery.runner([*_lock_words(battery.ctx), *argv], {}, str(battery.ctx.root), str(folder / f"{sub.name}.log"), step.timeout)
+        log = folder / f"{index:03d}-{sub.name}.log"
+        code = battery.runner([*_lock_words(battery.ctx), *job.argv], {}, str(battery.ctx.root), str(log), step.timeout)
+        if job.kind == "script":   # the backend's own verdict is not 23.2's: each twin report is classed by 23.1
+            twins = sorted(p for p in sub.rglob("*.o7.json") if p.is_file())
+            values = [_read_allocations(p) for p in twins]
+            met = bool(twins) and all(v == 0 for v in values)
+            ok = ok and met
+            lines.append(f"{job.key} (script{' ' + job.argv[-1] if '--control' in job.argv else ''}): backend exit {code}, {len(twins)} twin report(s), "
+                         f"gpu_allocations {values}: {'met' if met else 'not met'}")
+            continue
         report = _json(sub / "report.json") or {}
         alloc = report.get("gpu_allocations")
         draws = ((report.get("pipelines") or {}).get("measured") or {}).get("fallbackDraws")
         met = code == 0 and alloc == 0 and draws == 0
         ok = ok and met
-        lines.append(f"{key}: exit {code}, gpu_allocations {alloc}, fallbackDraws {draws}: {'met' if met else 'not met'}")
+        lines.append(f"{job.key}{job.suffix}: exit {code}, gpu_allocations {alloc}, fallbackDraws {draws}, covers {len(job.covers)} folder(s): "
+                     f"{'met' if met else 'not met'}")
     return ok, "\n".join(lines) if lines else f"no row-18 report of {check.name} has gpu_allocations > 0"
 
 
@@ -3977,16 +4080,11 @@ def b_allocations(battery, step, k, folder):
     for top in roots:
         for pattern in patterns:
             reports.update(p for p in top.rglob(pattern) if p.is_file())
-    o7 = {}
+    o7, o7_paths = {}, {}
     rerun = newest_pass_run(ctx.out, "23.2")
     if rerun is not None and check is not None:
-        scene_alloc = {battery.registry.keys[key]["scene"]: _read_allocations(f16_check.key_dir(rerun, key) / "report.json")
-                       for key, _ in o7_commands(battery.registry, check, ctx.bin, rerun)}
-        for name in capture_rest(battery.registry):
-            alloc = scene_alloc.get(battery.registry.keys[name]["scene"])
-            if alloc is not None:
-                o7[f16_check.key_dir(check, name).name] = alloc
-    found = allocations(sorted(reports), {"out": ctx.out, "check": check, "baseline": ctx.root / "build/f16-baseline"}, o7)
+        o7, o7_paths = o7_classes(o7_jobs(battery.registry, check, ctx.bin, rerun, battery.o7_keys()), check, rerun)
+    found = allocations(sorted(reports), {"out": ctx.out, "check": check, "baseline": ctx.root / "build/f16-baseline"}, o7, o7_paths)
     listing = [f"{e['class']:12s} {e['allocations']!s:>6s} {e['path']}" for e in found.data["entries"]]
     return _verdict(found, f"gpu_allocations of {len(reports)} report(s)\n" + "\n".join(listing))
 
