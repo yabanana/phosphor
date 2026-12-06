@@ -1,6 +1,7 @@
 #include "platform/metal/linear_capture.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/metal_graph_executor.h"
+#include "renderer/capture_slot_rules.h"
 #include "renderer/offline_reference.h"
 #include "renderer/opaque_pyramid_rules.h"
 #include "rendergraph/pass_context.h"
@@ -101,8 +102,14 @@ void LinearCapture::reserve(u32 width, u32 height) {
         width = levelExtent.width;
         height = levelExtent.height;
     }
-    for (auto& slot : slots_)
-        if (!slot.pending) growSlot(slot, u64(width) * height);
+    // Frame f records in slot f % N (MetalContext::beginFrame): only the slots of the capture's frames get a buffer.
+    const bool singleOpen = !config_.path.empty() && !singleWritten_;
+    const u32 n = static_cast<u32>(slots_.size());
+    for (u32 index = 0; index < n; ++index) {
+        const bool used = (singleOpen && captureWindowUsesSlot(index, n, config_.frame, config_.accumulate)) ||
+                          (!config_.sequence.empty() && captureSequenceUsesSlot(index, n, config_.every));
+        if (used && !slots_[index].pending) growSlot(slots_[index], u64(width) * height);
+    }
 }
 void LinearCapture::prepareFrame(u32 index, u64 frameIndex, u32 width, u32 height,const std::string& metadata) {
     auto& slot = slots_.at(index);
@@ -133,9 +140,8 @@ void LinearCapture::prepareFrame(u32 index, u64 frameIndex, u32 width, u32 heigh
         // and O7 command capturing at frame 127 / 119 reported one GPU allocation).  The slots the capture window will use (frame f
         // records in slot f % N, MetalContext::beginFrame) grow to the source extent on the frames before the window, so the capture
         // frames find their buffers; a later extent change still grows at the capture.
-        const u64 windowStart = config_.accumulate > 0 ? config_.frame + 1 - config_.accumulate : config_.frame;
-        const u64 windowLength = config_.frame + 1 - windowStart, n = slots_.size();
-        const bool windowSlot = windowLength >= n || (index + n - windowStart % n) % n < windowLength;
+        const u64 windowStart = captureWindowStart(config_.frame, config_.accumulate);
+        const bool windowSlot = captureWindowUsesSlot(index, static_cast<u32>(slots_.size()), config_.frame, config_.accumulate);
         if (!config_.path.empty() && !singleWritten_ && frameIndex < windowStart && windowSlot && width && height) {
             u32 aheadWidth = width, aheadHeight = height;
             if (config_.levelSource) {

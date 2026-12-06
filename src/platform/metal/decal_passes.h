@@ -28,7 +28,9 @@ class SceneStore;
 // only then) and both kernels of the pass are final, the compute pass writes one 64-bit mask per 16 x 16 tile of the render area
 // (shaders/decals.metal, contract renderer/decal_layout.h, portable side renderer/decal_mask.h).  Nothing is allocated, requested or
 // added to the graph until the table has a row: the activation (at scene load or at the first frame with a row) is a counted
-// structure change that creates the per-slot buffers and argument tables through GpuMemory and requests the two kernels.  Directive
+// structure change that creates the argument tables and the per-slot buffers through GpuMemory and requests the two kernels.  A scene
+// that creates its decals after setup (TestBench::createsDecalsLate) reserves the buffers at scene load instead (F16 closure, rule O7:
+// no GPU allocation inside the measured frames); its activation is still counted, without an allocation.  Directive
 // R20: a frame with a row and a kernel that is not final has no pass, frameAddress() is 0 (no consumer applies decals) and the frame
 // is counted as deferred.
 //
@@ -71,7 +73,9 @@ public:
     /// F16 closure (rule O7): a scene that creates its decals after setup (an appearance or a toggle script) takes the per-slot buffers of the
     /// module at scene load, before the first frame, instead of at the update that creates the first row.  Only buffers: no pipeline is
     /// requested, no argument table is created and the module stays inactive (absent from the graph) until the first row, so the readiness
-    /// and deferral rules are the ones of an unreserved scene.  Scene load, GPU idle; a second call (or an activation) finds them.
+    /// and deferral rules are the ones of an unreserved scene.  version() moves once here (the mask capacity goes from 0 to the allocation
+    /// size, before the first graph key) and allocationEvents() does not: the activation still counts.  Scene load, GPU idle; a second
+    /// call (or the activation) finds the buffers.
     void reserve(u32 allocationWidth, u32 allocationHeight);
     /// Every frame after the store sync: the table; activates at the first row (a counted structure change).
     void sync(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight);
@@ -100,7 +104,8 @@ public:
     [[nodiscard]] u64 frameAddress() const { return frameAddress_; }
     /// The graph key member.
     [[nodiscard]] u64 version() const { return state_.version(); }
-    /// Buffer allocations of the module (activation and growth): the engine counts a moved value as a structure change.
+    /// Structure events of the module (the activation, a growth of the mask capacity, the first attached row): the engine counts a moved
+    /// value as a structure change.  The activation counts even when a scene-load reservation already holds its buffers.
     [[nodiscard]] u64 allocationEvents() const { return allocationEvents_; }
     [[nodiscard]] Totals totals() const;
 

@@ -5,6 +5,7 @@
 #include "core/launch_options.h"
 #include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "renderer/capture_slot_rules.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_layout.h"
 #include "renderer/decal_mask.h"
@@ -416,10 +417,11 @@ struct Rig {
     DecalValidation          bench;
     DecalTable               table;
 
-    explicit Rig(const std::string& name) : bench(name) {
+    explicit Rig(const std::string& name, u32 toggleEvery = 0) : bench(name, toggleEvery) {
         bench.setup(ecs, scene, textures);
         resync();
     }
+    [[nodiscard]] size_t decalComponents() const { return ecs.getArray<DecalComponent>().entities().size(); }
     void resync() {
         store.sync(ecs, scene);
         extractDecals(ecs, store, table);
@@ -1538,15 +1540,72 @@ TEST_CASE("F16 42: decal_hook.h returns the key through the keyed call (C11 c)")
 }
 
 // F16 closure (rule O7): the benches that create their decals after setup take the decal module's buffers at scene load (the engine reads
-// TestBench::createsDecalsLate in loadF16Decals); every other rig, and every other bench, keeps the activation at its first row.
-TEST_CASE("F16 closure O7: createsDecalsLate is true exactly for the rigs whose decals appear or toggle after setup") {
-    const std::vector<std::string_view> late = {"decal-clip", "decal-appear", "decal-mask-appear", "decal-toggle"};
-    for (const std::string_view name : late) CHECK_MESSAGE(DecalValidation(std::string(name)).createsDecalsLate(), name);
-    int others = 0;
+// TestBench::createsDecalsLate in loadF16Decals); every other rig keeps the activation at its first row.  The flag is checked against what
+// the rig really does: it holds exactly when the rig has no DecalComponent after setup and gets one by updating.
+TEST_CASE("F16 closure O7: createsDecalsLate holds exactly for the rigs that have no decal after setup and create one later") {
+    int late = 0, immediate = 0;
     for (const std::string_view name : DecalValidation::scenarios()) {
-        if (std::find(late.begin(), late.end(), name) != late.end()) continue;
-        ++others;
-        CHECK_MESSAGE(!DecalValidation(std::string(name)).createsDecalsLate(), name);
+        const std::string scenario(name);
+        if (scenario == "decal-toggle") continue; // its period decides, below
+        Rig rig(scenario);
+        const bool noneAfterSetup = rig.decalComponents() == 0;
+        CHECK_MESSAGE(rig.bench.createsDecalsLate() == noneAfterSetup, scenario);
+        if (noneAfterSetup) {
+            ++late;
+            rig.update(DecalValidation::AppearUpdate + 1);
+            CHECK_MESSAGE(rig.decalComponents() > 0, scenario << ": a late rig creates its decals by the update " << DecalValidation::AppearUpdate);
+        } else {
+            ++immediate;
+        }
     }
-    CHECK(others > 50);
+    CHECK(late == 3); // decal-mask-appear, decal-appear, decal-clip
+    CHECK(immediate > 50);
+}
+
+TEST_CASE("F16 closure O7: decal-toggle creates its decals late only with a toggle period") {
+    Rig still("decal-toggle");
+    CHECK(still.decalComponents() == 0);
+    CHECK_FALSE(still.bench.createsDecalsLate());
+    still.update(2 * DecalValidation::AppearUpdate);
+    CHECK(still.decalComponents() == 0); // without --material-toggle-every the rig never has a decal: nothing to reserve for
+
+    Rig toggling("decal-toggle", 20);
+    CHECK(toggling.decalComponents() == 0);
+    CHECK(toggling.bench.createsDecalsLate());
+    toggling.update(19);
+    CHECK(toggling.decalComponents() == 0);
+    toggling.update(1); // the 20th update toggles the decals on
+    CHECK(toggling.decalComponents() > 0);
+}
+
+// F16 closure (rule O7): LinearCapture::reserve (scene load) sizes only the slots the capture records in, and prepareFrame's pre-window growth
+// asks the same functions.  Frame f records in slot f % N: the rules are compared with an enumeration of the frames.
+TEST_CASE("F16 closure O7: the capture slot rules name exactly the slots of the captured frames") {
+    for (const u32 slots : {1u, 2u, 3u, 4u}) {
+        for (const u64 frame : {0ull, 1ull, 2ull, 3ull, 5ull, 59ull, 119ull, 127ull}) {
+            for (const u32 accumulate : {0u, 1u, 2u, 3u, 4u, 8u}) {
+                if (accumulate > frame + 1) continue; // the options validate N <= frame + 1
+                std::vector<bool> expected(slots, false);
+                for (u64 f = captureWindowStart(frame, accumulate); f <= frame; ++f) expected[f % slots] = true;
+                for (u32 slot = 0; slot < slots; ++slot)
+                    CHECK_MESSAGE(captureWindowUsesSlot(slot, slots, frame, accumulate) == expected[slot],
+                                  "slots " << slots << " frame " << frame << " accumulate " << accumulate << " slot " << slot);
+            }
+        }
+        for (u32 every = 1; every <= 13; ++every) {
+            std::vector<bool> expected(slots, false);
+            for (u64 f = 0; f < 4ull * slots * every; f += every) expected[f % slots] = true;
+            for (u32 slot = 0; slot < slots; ++slot)
+                CHECK_MESSAGE(captureSequenceUsesSlot(slot, slots, every) == expected[slot], "slots " << slots << " every " << every << " slot " << slot);
+        }
+    }
+    // The cases the review named, with three frame slots: a single capture uses one slot, a sequence of every third frame only slot 0.
+    for (u32 slot = 0; slot < 3; ++slot) {
+        CHECK(captureWindowUsesSlot(slot, 3, 127, 0) == (slot == 127 % 3));
+        CHECK(captureSequenceUsesSlot(slot, 3, 3) == (slot == 0));
+        CHECK(captureSequenceUsesSlot(slot, 3, 6) == (slot == 0));
+        CHECK(captureSequenceUsesSlot(slot, 3, 1));
+        CHECK(captureSequenceUsesSlot(slot, 3, 2));
+    }
+    CHECK(captureSequenceUsesSlot(2, 3, 0)); // every 0 is read as 1
 }

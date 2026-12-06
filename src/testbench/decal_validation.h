@@ -148,8 +148,9 @@ public:
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     bool takeToggleEvent() override;
-    /// F16 closure (rule O7): decal-mask-appear, decal-appear and decal-clip create their decals by an update, decal-toggle by a toggle.
-    [[nodiscard]] bool createsDecalsLate() const override { return spec_.appearAtUpdate >= 0 || spec_.toggle; }
+    /// F16 closure (rule O7): decal-mask-appear, decal-appear and decal-clip create their decals by an update, decal-toggle by a toggle (only
+    /// with a toggle period: without `--material-toggle-every` the rig never has a decal).
+    [[nodiscard]] bool createsDecalsLate() const override { return spec_.appearAtUpdate >= 0 || (spec_.toggle && toggleEvery_ > 0u); }
     void update(float dt, ECS& ecs) override;
     void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }

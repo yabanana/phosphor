@@ -97,21 +97,24 @@ void DecalPasses::allocateBuffers(u32 allocationWidth, u32 allocationHeight) {
     buffersAllocated_ = true;
 }
 
-// F16 closure (rule O7): at scene load, for a scene whose decals appear later.  Allocation events are not counted: this is the load.
+// F16 closure (rule O7): at scene load, for a scene whose decals appear later.  The mask capacity moves from 0 to the allocation size here
+// (DecalPassState::setCapacity: version() +1, before the first frame builds a graph key); allocationEvents() does not move: the load is not
+// a run-time event, the activation at the first row is.
 void DecalPasses::reserve(u32 allocationWidth, u32 allocationHeight) { allocateBuffers(allocationWidth, allocationHeight); }
 
 // First row: the argument tables and the two pipeline requests (after PipelineCache::startupDone: waitAllReady never waits for them), and
-// the buffers unless a reservation already made them.  A counted structure change: version() moves.
+// the buffers unless a reservation already made them.  Always a counted structure change (allocationEvents() +1, the contract of ticket 37:
+// the first activation is counted), with or without an allocation: a reserved activation allocates no buffer.  version() does not move
+// here when the buffers were reserved (the capacity is already set); it moves when present() flips.
 void DecalPasses::activate(u32 allocationWidth, u32 allocationHeight) {
     if (active_) return;
     for (MTL4::ArgumentTable*& t : tables_) t = lighting::table(context_, DK_BUFFER_BIND_COUNT, 1);
     rectsPipeline_ = pipelines_.request(lighting::kernel("decal_rects"));
     maskPipeline_ = pipelines_.request(lighting::kernel("decal_tile_mask"));
     readiness_ = {rectsPipeline_, maskPipeline_};
-    const bool allocated = !buffersAllocated_;
     allocateBuffers(allocationWidth, allocationHeight);
     active_ = true;
-    if (allocated) ++allocationEvents_;
+    ++allocationEvents_;
 }
 
 // F16 ticket 41: the first attached row: the "Decal rows" kernel request (it joins the readiness list) and the per-slot resolved rows.  A counted

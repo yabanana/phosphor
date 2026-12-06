@@ -167,7 +167,23 @@ std::string formatSceneLine(const SceneReport& s) {
     return buf;
 }
 
+// The Hi-Z limit of the internal render extent, and the extent of a render scale: rounded up so odd output dimensions never exceed the declared
+// 2x reconstruction limit at a 0.5 render scale (frame() and the capture reservation at scene load share both).
+constexpr u32 MAX_RENDER_DIMENSION = 8192;
+u32 scaledRenderExtent(u32 base, float scale) { return std::max(32u, static_cast<u32>(std::ceil(float(base) * scale))); }
+
 } // namespace
+
+float Engine::renderScaleAt(u32 presented) const {
+    float scale = post_ ? options_.renderScale : 1.0f;
+    if (post_ && options_.dynamicResolution) scale = dynamicScale_;
+    if (post_ && options_.resolutionScript) {
+        constexpr float scales[] = {1.0f, 0.75f, 0.5f, 0.875f};
+        scale = scales[(presented / options_.resolutionScript) % 4];
+    }
+    if (options_.referenceScale > 1) scale = float(options_.referenceScale);
+    return scale;
+}
 
 Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     std::string error;
@@ -1352,16 +1368,13 @@ void Engine::switchTestBench(TestBenchType type) {
     loadF16Particles(); // F16 ticket 31a
     loadF16Decals(); // F16 ticket 37
     if (linearCapture_) {
-        // F16 closure (rule O7): the capture's readback buffers (one per frame slot) take the extent of the first frame here, before the main
-        // loop, instead of one slot at a time at frames 0-2 (a sequence) or at the frames before the capture window (a single capture).  The
-        // scale is the one frame() starts with (render scale on the post path, the reference scale, dynamic scale 1.0 at frame 0, resolution
-        // script entry 0); any other extent still grows at LinearCapture::prepareFrame.
-        float scale = post_ ? options_.renderScale : 1.0f;
-        if (post_ && options_.dynamicResolution) scale = dynamicScale_;
-        if (post_ && options_.resolutionScript) scale = 1.0f;
-        if (options_.referenceScale > 1) scale = float(options_.referenceScale);
-        linearCapture_->reserve(std::max(32u, static_cast<u32>(std::ceil(float(context_->width()) * scale))),
-                                std::max(32u, static_cast<u32>(std::ceil(float(context_->height()) * scale))));
+        // F16 closure (rule O7): the readback buffers of the slots the capture records in take the extent of the next frame here, before the
+        // main loop, instead of one slot at a time at frames 0-2 (a sequence) or at the frames before the capture window (a single capture).
+        // The extent is the one frame() computes for it (renderScaleAt); one over the Hi-Z limit is left to frame()'s error, and any other
+        // extent still grows at LinearCapture::prepareFrame.
+        const float scale = renderScaleAt(presentedFrames_);
+        const u32 reserveWidth = scaledRenderExtent(context_->width(), scale), reserveHeight = scaledRenderExtent(context_->height(), scale);
+        if (reserveWidth <= MAX_RENDER_DIMENSION && reserveHeight <= MAX_RENDER_DIMENSION) linearCapture_->reserve(reserveWidth, reserveHeight);
     }
     if (options_.debugRtDeform && gpuScene_->getMeshCount()) {
         const u32 first = gpuScene_->meshInfos()[0].vertexOffset;
@@ -1677,28 +1690,17 @@ bool Engine::frame(float dt) {
     const glm::mat4 view = camera_->getView() * glm::translate(glm::mat4(1), -offset);
     const glm::mat4 unjittered = camera_->getProjection() * view;
     const glm::vec3 camPos = camera_->getPosition() + offset;
-    float scale = post_ ? options_.renderScale : 1.0f;
-    if (post_ && options_.dynamicResolution) {
-        if (presentedFrames_ > 0 && presentedFrames_ % 30 == 0) {
-            const float gpu = context_->lastGpuMs();
-            if (gpu > options_.drsBudget * 1.1f)
-                dynamicScale_ = std::max(0.5f, dynamicScale_ - 0.0625f);
-            else if (gpu > 0 && gpu < options_.drsBudget * 0.8f)
-                dynamicScale_ = std::min(1.0f, dynamicScale_ + 0.0625f);
-        }
-        scale = dynamicScale_;
+    if (post_ && options_.dynamicResolution && presentedFrames_ > 0 && presentedFrames_ % 30 == 0) {
+        const float gpu = context_->lastGpuMs();
+        if (gpu > options_.drsBudget * 1.1f)
+            dynamicScale_ = std::max(0.5f, dynamicScale_ - 0.0625f);
+        else if (gpu > 0 && gpu < options_.drsBudget * 0.8f)
+            dynamicScale_ = std::min(1.0f, dynamicScale_ + 0.0625f);
     }
-    if (post_ && options_.resolutionScript) {
-        constexpr float scales[] = {1.0f, 0.75f, 0.5f, 0.875f};
-        scale = scales[(presentedFrames_ / options_.resolutionScript) % 4];
-    }
-    if (options_.referenceScale > 1)
-        scale = float(options_.referenceScale);
-    // Round up so odd output dimensions never exceed the declared 2x
-    // reconstruction limit at a 0.5 render scale.
-    const u32 renderWidth = std::max(32u, static_cast<u32>(std::ceil(float(width) * scale)));
-    const u32 renderHeight = std::max(32u, static_cast<u32>(std::ceil(float(height) * scale)));
-    if (renderWidth > 8192 || renderHeight > 8192)
+    const float scale = renderScaleAt(presentedFrames_);
+    const u32 renderWidth = scaledRenderExtent(width, scale);
+    const u32 renderHeight = scaledRenderExtent(height, scale);
+    if (renderWidth > MAX_RENDER_DIMENSION || renderHeight > MAX_RENDER_DIMENSION)
         throw std::runtime_error("Internal render dimensions exceed the 8192-pixel Hi-Z limit");
     float effectiveExposure = settings_.exposure;
     // Approximate clock metering is a display-only multiplier. Histogram auto
