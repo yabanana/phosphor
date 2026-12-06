@@ -24,6 +24,7 @@ Owner update 2026-10-08 (budget closure): close native MetalFX correctness/lifet
 Historical evidence: `docs/implementation/F13-F14-BUDGET-CLOSURE-2026-10-08.md` qualified native timing-record retirement on one MetalFX image; HDR admission and 60fps stayed open. Keep private-ABI limits and rejected timing pairs visible.
 Current-runtime follow-up: `docs/implementation/F13-F14-DYNAMIC-SPONZA-2026-11-05.md` records camera-space history correction, dynamic Sponza cost/equivalence tests and bounded retirement on the second verified MetalFX UUID. Native HDR, 16.67ms, independent dynamic references and reproduced current-runtime F9 failures remain open; do not treat the increment as F13/F14 closure or advance to F15.
 Owner update 2026-11-10: complete F13/F14 under the existing gates, merge and push, then proceed to F15 and F16. The current measurement and open gates are in `docs/implementation/F13-F14-DYNAMIC-SPONZA-2026-11-10.md`.
+F16 state 2026-12-05: all tickets merged on `phase/f16`; final battery attempt 6 (binary a2eb6287) and the residue audit are in `docs/F16_HANDOFF.md`. F16.1-F16.4 stay unticked until their audit lines close (cost row 7 missed, row 8 void, PAR-5, gate 43, R13); no F17 or later work is authorized; nothing is pushed without the owner's word.
 Owner work split: the `Sviluppo Phosphor` chat writes F10-F14 in a separate
 worktree, including tests and runners, without running builds or tests. The
 aggregating chat owns F9, review, CPU/GPU verification, measurements and merges.
@@ -213,6 +214,7 @@ measurements or introduce another routine owner-approval gate before coding.
   bench 8); spikes `f6_spike --only F6-S3|F6-S4` (`bench/f6_spike`), cook
   `meshlet_cook`.  The app prints `EXIT <code>` last: a shell status that
   differs means a signal.
+- F16 (macOS): `--transparency on|off` (on-tile OIT, 4-row imageblock), `--transmission auto|rt|probes|raster` (raster transport for BLEND glass and liquids; `raster` routes every transmissive material), `--particles on|off`, `--decals on|off`; all inert without the matching content.  Gates: `tools/f16_check.py` (registry keys with negative controls), clips `tools/f16_clip_check.py`, costs `tools/f16_costs.py` (decision 13, quiet gate, a schedule is never resumed: use a fresh folder), D2 band `tools/f16_band.py`, full battery `tools/f16_battery.py` (refuses when code paths changed since its head.txt; docs/.scratch never block).  Measured trap: `SceneStore::featureUnion()` counts raster-routed materials, so a routed glass keeps the F15.1 lobe guide (3 x 158 MiB at 1080p) and feature pipelines on for every opaque pixel (cost row 7).
 - Before calling a Metal API, check its exact signature in the fetched
   metal-cpp headers (`build/linux/_deps/metal_cpp-src/Metal/MTL4*.hpp`); Metal 4
   names differ from Metal 3 (e.g. no `setVertexBytes`, draws take GPU addresses,
