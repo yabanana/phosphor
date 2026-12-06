@@ -76,3 +76,11 @@ sweep on Linux aarch64 clang 18 + libstdc++, 64 seeds, gives identical numbers, 
   checked in the same test. Negative control (`36 item 4 (control)`): the same rows with their 4 low mantissa bits cleared exceed the geometric tolerance in 18844 of
   160000 samples (ratio 3.63) and 5 u S_i. (Item 6's shrunk-rectangle control is a different function and is unchanged: 120618 tested, 4696 misses; item 5 0 misses,
   272 FULL.) Default doctest set `36 *,*decal*,*Decal*`: 137 cases (136 + the control) pass, the sweep case is skipped.
+- Sequenced draws (coordinator request): every multi-draw expression of tests/test_decal_math.cpp now draws into named locals or through `uniform3` (x, y, z in order):
+  the camera eye/target, `randomScale`, the box centres of items 5 and 7 (forward/right/up offsets), the points of items 4 and 5, and `makeBox(centre, rot, scale)` no longer
+  shares an expression with `randomRotation`. The draw sequences are bit for bit those of clang's left-to-right order (before/after fingerprint: the final mt19937 state
+  of item 5 seeds 1 shrink 0/1 = 37124749, item 7 = 3041679524, behind/beside 200/200, all messages equal). macOS pinned numbers unchanged: item 4 ratio 0.992465
+  (2.43058e-05, 12 of 160000 above 2e-5), item 5 120618 tested / 0 misses / 272 FULL, item 6 4696 misses. Doctest set `36 *,*decal*,*Decal*`: 137 of 137 pass.
+  Sweep rerun, 64 seeds, both orders: identical to the unsequenced run (libc++ 12 seeds above 1, max 1.09484; libstdc++ 8 seeds, max 1.25566; geometric max 0.368 / 0.387;
+  seed 1 in libstdc++ order 1.05597), on macOS and on Linux (summary lines byte-identical).
+- The owner-tolerance CHECK on the pinned draw is commented as a regression pin of the recorded macOS evidence, not an accuracy bound (14 % of the seeds exceed it).

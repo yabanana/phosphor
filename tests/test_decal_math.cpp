@@ -44,6 +44,15 @@ double uniform01(std::mt19937& rng) {
 
 double uniform(std::mt19937& rng, double lo, double hi) { return (hi - lo) * uniform01(rng) + lo; }
 
+// Every fixture draw is sequenced: C++ leaves the evaluation order of function arguments and of the operands of + unspecified (clang goes
+// left to right, GCC often right to left), so a draw never shares a full expression with another one.  Three draws in the order x, y, z:
+dvec3 uniform3(std::mt19937& rng, double lo, double hi) {
+    const double x = uniform(rng, lo, hi);
+    const double y = uniform(rng, lo, hi);
+    const double z = uniform(rng, lo, hi);
+    return dvec3(x, y, z);
+}
+
 // Which variate of a polar pair std::normal_distribution returns first: libc++ (macOS, the default here) returns u * f then v * f,
 // libstdc++ (Linux) returns v * f then u * f.  Only the opt-in sweep of item 4 uses VFirst.
 enum class PairOrder { UFirst, VFirst };
@@ -108,8 +117,8 @@ Camera makeCamera(std::mt19937& rng, u32 width, u32 height) {
     cam.width = width;
     cam.height = height;
     for (;;) {
-        cam.eye = dvec3(uniform(rng, -6, 6), uniform(rng, -6, 6), uniform(rng, -6, 6));
-        const dvec3 target(uniform(rng, -6, 6), uniform(rng, -6, 6), uniform(rng, -6, 6));
+        cam.eye = uniform3(rng, -6, 6);
+        const dvec3 target = uniform3(rng, -6, 6);
         if (glm::length(target - cam.eye) < 1.0) continue;
         cam.forward = glm::normalize(target - cam.eye);
         if (std::abs(cam.forward.y) > 0.95) continue;
@@ -148,7 +157,7 @@ std::array<dvec4, 8> clipCorners(const Camera& cam, const dmat4& box) {
 }
 
 dvec3 randomScale(std::mt19937& rng, double lo, double hi) {
-    return dvec3(uniform(rng, lo, hi), uniform(rng, lo, hi), uniform(rng, lo, hi));
+    return uniform3(rng, lo, hi);
 }
 
 // Negative control of fixture item 7: a test-local copy of the SHIPPED float decalTileRect (same types, same arithmetic, same
@@ -241,15 +250,17 @@ TileSweep sweepTiles(u32 seed, u32 shrink, u32* nearCrossing, u32* eyeInside, u3
             const glm::dquat rot = randomRotation(rng);
             if (containsEye) {
                 const dvec3 scale = randomScale(rng, 0.5, 5.0);
-                const dvec3 l(uniform(rng, -0.4, 0.4), uniform(rng, -0.4, 0.4), uniform(rng, -0.4, 0.4));
+                const dvec3 l = uniform3(rng, -0.4, 0.4);
                 const dmat4 rs = trs(dvec3(0), rot, scale);
                 box = makeBox(cam.eye - dvec3(rs * dvec4(l, 1.0)), rot, scale);
                 break;
             }
             if (crossesNear) {
                 const dvec3 scale = randomScale(rng, 0.5, 4.0);
-                box = makeBox(cam.eye + cam.forward * uniform(rng, -0.5, 2.0) + cam.right * uniform(rng, -1, 1) + cam.up * uniform(rng, -1, 1),
-                              rot, scale);
+                const double along = uniform(rng, -0.5, 2.0);
+                const double sideways = uniform(rng, -1, 1);
+                const double upwards = uniform(rng, -1, 1);
+                box = makeBox(cam.eye + cam.forward * along + cam.right * sideways + cam.up * upwards, rot, scale);
                 const auto corners = clipCorners(cam, box.matrix);
                 double lo = 1e30, hi = -1e30;
                 for (const auto& v : corners) { lo = std::min(lo, v.w); hi = std::max(hi, v.w); }
@@ -257,7 +268,7 @@ TileSweep sweepTiles(u32 seed, u32 shrink, u32* nearCrossing, u32* eyeInside, u3
                 continue;
             }
             const dvec3 scale = randomScale(rng, 0.05, 5.0);
-            box = makeBox(dvec3(uniform(rng, -10, 10), uniform(rng, -10, 10), uniform(rng, -10, 10)), rot, scale);
+            box = makeBox(uniform3(rng, -10, 10), rot, scale);
             break;
         }
         if (crossesNear && nearCrossing) ++*nearCrossing;
@@ -274,7 +285,7 @@ TileSweep sweepTiles(u32 seed, u32 shrink, u32* nearCrossing, u32* eyeInside, u3
             rect.y1 = rect.y1 > shrink ? rect.y1 - shrink : 0;
         }
         for (u32 s = 0; s < 256; ++s) {
-            const dvec4 local(uniform(rng, -0.5, 0.5), uniform(rng, -0.5, 0.5), uniform(rng, -0.5, 0.5), 1.0);
+            const dvec4 local(uniform3(rng, -0.5, 0.5), 1.0);
             const dvec4 clip = cam.viewProj * (box.matrix * local);
             if (!(clip.w > 1e-4)) continue;
             const double px = (clip.x / clip.w * 0.5 + 0.5) * w;
@@ -440,7 +451,7 @@ Item4Result runItem4(u32 seed, PairOrder order, Item4Mode mode, u32 degradeBits)
     for (u32 b = 0; b < 10000; ++b) {
         dvec3 scale = randomScale(rng, 0.05, 5.0);
         if (b % 10 == 0) scale[int(b % 3)] = -scale[int(b % 3)]; // 10% mirrored
-        const dvec3 position(uniform(rng, -10, 10), uniform(rng, -10, 10), uniform(rng, -10, 10));
+        const dvec3 position = uniform3(rng, -10, 10);
         const glm::dquat rotation = randomRotation(rng, order);
         const DecalMat4 box = toDecalMat(trs(position, rotation, scale));
         const dmat4 boxD = fromDecalMat(box);
@@ -448,7 +459,7 @@ Item4Result runItem4(u32 seed, PairOrder order, Item4Mode mode, u32 degradeBits)
         GPUDecal row = rowOf(box);
         if (degradeBits > 0) degradeRows(row, degradeBits);
         for (u32 s = 0; s < 16; ++s) {
-            const dvec3 p(uniform(rng, -0.6, 0.6), uniform(rng, -0.6, 0.6), uniform(rng, -0.6, 0.6));
+            const dvec3 p = uniform3(rng, -0.6, 0.6);
             const dvec4 world = boxD * dvec4(p, 1.0);
             const DecalVec3 local = decalLocal(row, DecalVec3{static_cast<float>(world.x), static_cast<float>(world.y), static_cast<float>(world.z)});
             // Reference of the same rounded world position through the double inverse.
@@ -571,8 +582,9 @@ TEST_CASE("36 item 4: decalLocal inverts the box matrix, decalInside agrees with
     MESSAGE("largest error / tolerance = " << r.maxRatio << ", samples above their tolerance: " << r.aboveTolerance);
     MESSAGE("largest error / geometric tolerance 5 u (|world| + |t|) / s_min = " << r.maxGeometricRatio << ", samples above it: " << r.aboveGeometric
             << "; largest error / (u S_i) = " << r.maxPerTerm);
-    // The owner tolerance (W4-R5) holds on THIS draw only (0.8 % headroom: other draws of the same distribution exceed it, see the opt-in
-    // sweep below); the geometric tolerance is the bound the error model proves for any draw.
+    // Regression pin of the recorded macOS evidence (W4-R5, ratio 0.992465 on this draw), NOT an accuracy bound: 14 % of the seeds of the
+    // same distribution exceed the owner tolerance (opt-in sweep below: 72 of 512 seeds, the worst 1.29).  The accuracy bounds are the
+    // two checks that follow: error <= 5 u (|world| + |t|) / s_min and error_i <= 5 u S_i hold for any draw.
     CHECK(r.aboveTolerance == 0);
     CHECK(r.aboveGeometric == 0);
     CHECK(r.maxPerTerm < 5.0); // error_i <= 5 u S_i, the derivation above
@@ -696,8 +708,12 @@ TEST_CASE("36 item 7: EMPTY behind the eye and beyond a side plane, FULL around 
     while (behind < 200) {
         const Camera cam = makeCamera(rng, 1280, 720);
         const dvec3 scale = randomScale(rng, 0.05, 1.0);
-        const Box box = makeBox(cam.eye - cam.forward * uniform(rng, 1.0, 6.0) + cam.right * uniform(rng, -3, 3) + cam.up * uniform(rng, -3, 3),
-                                randomRotation(rng), scale);
+        const double back = uniform(rng, 1.0, 6.0);
+        const double sideways = uniform(rng, -3, 3);
+        const double upwards = uniform(rng, -3, 3);
+        const dvec3 centre = cam.eye - cam.forward * back + cam.right * sideways + cam.up * upwards;
+        const glm::dquat rot = randomRotation(rng);
+        const Box box = makeBox(centre, rot, scale);
         const auto corners = clipCorners(cam, box.matrix);
         bool all = true;
         for (const auto& v : corners) all = all && v.w < -1e-3;
@@ -719,9 +735,12 @@ TEST_CASE("36 item 7: EMPTY behind the eye and beyond a side plane, FULL around 
     while (beside < 200) {
         const Camera cam = makeCamera(rng, 1920, 1080);
         const dvec3 scale = randomScale(rng, 0.05, 1.0);
-        const Box box = makeBox(cam.eye + cam.forward * uniform(rng, 0.5, 10.0) + cam.right * uniform(rng, -12, 12) +
-                                    cam.up * uniform(rng, -12, 12),
-                                randomRotation(rng), scale);
+        const double ahead = uniform(rng, 0.5, 10.0);
+        const double sideways = uniform(rng, -12, 12);
+        const double upwards = uniform(rng, -12, 12);
+        const dvec3 centre = cam.eye + cam.forward * ahead + cam.right * sideways + cam.up * upwards;
+        const glm::dquat rot = randomRotation(rng);
+        const Box box = makeBox(centre, rot, scale);
         const auto corners = clipCorners(cam, box.matrix);
         auto allBeyond = [&](auto pred) {
             for (const auto& v : corners)
@@ -742,7 +761,7 @@ TEST_CASE("36 item 7: EMPTY behind the eye and beyond a side plane, FULL around 
         const Camera cam = makeCamera(rng, 1280, 720);
         const dvec3 scale = randomScale(rng, 0.5, 5.0);
         const glm::dquat rot = randomRotation(rng);
-        const dvec3 l(uniform(rng, -0.4, 0.4), uniform(rng, -0.4, 0.4), uniform(rng, -0.4, 0.4));
+        const dvec3 l = uniform3(rng, -0.4, 0.4);
         const Box box = makeBox(cam.eye - dvec3(trs(dvec3(0), rot, scale) * dvec4(l, 1.0)), rot, scale);
         const DecalTileRect rect = decalTileRect(toDecalMat(box.matrix), toDecalMat(cam.viewProj), 1280, 720);
         const DecalTileRect full = decalTileRectFull(1280, 720);
