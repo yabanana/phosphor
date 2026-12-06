@@ -108,9 +108,31 @@ void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const Transp
     regionWidth_  = params.regionWidth;
     regionHeight_ = params.regionHeight;
     reactive_      = params.reactive; // F16 ticket 20a: the composite's rule (the parameter word carries it through transparencyParams)
-    paramsAddress_ = present() ? lighting::upload(context_, prepareLights(params)) : 0; // F16 ticket 14a: light list and lit fields
+    updateLag(params); // F16 closure (20b): the reset rule, before the parameter word is built (it carries TRANSPARENCY_PARAM_LAG_RESET)
+    TransparencyFrameParams word = params;
+    word.lagReset = lagReset_;
+    paramsAddress_ = present() ? lighting::upload(context_, prepareLights(word)) : 0; // F16 ticket 14a: light list and lit fields
     shadowParams_  = params.shadowParamsAddress; // F16 ticket 15a: TF_SHADOW of the RT pair (bindSunRaySlots)
-    lagWanted_     = params.corrupt == TRANSPARENCY_CORRUPT_LAG; // F16 ticket 20b: a launch constant (ticket 03's value 10)
+}
+
+void TransparencyPasses::updateLag(const TransparencyFrameParams& params) {
+    lagWanted_        = params.corrupt == TRANSPARENCY_CORRUPT_LAG || params.corrupt == TRANSPARENCY_CORRUPT_LAG_NO_RESET; // a launch constant (values 10, 16)
+    lagResetDisabled_ = params.corrupt == TRANSPARENCY_CORRUPT_LAG_NO_RESET;
+    lagReset_         = false;
+    if (!lagWanted_ || !present()) {
+        lagLast_.carried = false; // this frame's graph has no lag import: a presence gap
+        return;
+    }
+    const TransparencyLagAction action =
+        transparencyLagAction(lag_ != nullptr, lag_ ? static_cast<u32>(lag_->width()) : 0u, lag_ ? static_cast<u32>(lag_->height()) : 0u, params.width,
+                              params.height, lagLast_, params.regionWidth, params.regionHeight, params.sceneEpoch);
+    // The control keeps the target physically valid (a missing or resized one is still created) and disables only the reset rule.
+    if (action == TransparencyLagAction::Reallocate || (action == TransparencyLagAction::Identity && !lagResetDisabled_)) {
+        lagReset_ = true;
+        ++lagResetCount_;
+        if (lagResetFrames_.size() < LagResetListMax) lagResetFrames_.push_back(params.frameIndex);
+    }
+    lagLast_ = {true, params.regionWidth, params.regionHeight, params.sceneEpoch}; // this frame's graph imports the target and writes it
 }
 
 rg::TextureRef TransparencyPasses::addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth,
@@ -324,7 +346,9 @@ void TransparencyPasses::declareLag(rg::RenderGraph& graph, rg::TextureRef depth
     lagRef_ = {};
     if (!lagWanted_ || !present()) return;
     const rg::TextureDesc d = graph.resources().at(depth.resource).texture; // the accumulation's size (addTransparencyPasses)
-    if (!lag_ || lag_->width() != d.width || lag_->height() != d.height) {
+    // Only a missing target or a real size change allocates (updateLag decided the same from this frame's parameters, and the composite reads the
+    // identity of the new target either way); a same-size target that holds a stale accumulation is not touched here: the composite does not read it.
+    if (!lag_ || static_cast<u32>(lag_->width()) != d.width || static_cast<u32>(lag_->height()) != d.height) {
         if (lag_) context_.memory().release(lag_, MemoryCategory::RenderTargets);
         MTL::TextureDescriptor* desc = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA16Float, d.width, d.height, false);
         desc->setStorageMode(MTL::StorageModeShared);

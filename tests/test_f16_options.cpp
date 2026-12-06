@@ -209,6 +209,7 @@ const std::vector<CorruptName>& transparencyCorrupt() {
         {"unsorted", 1}, {"overflow-opaque", 2}, {"sun", 3}, {"visibility", 4}, {"gi-normal", 5}, {"fog-opaque-depth", 6}, {"caster-opaque", 7},
         {"tlas-opaque", 8}, {"cull-mirrored", 9}, {"lag", 10}, {"reactive-off", 11}, {"reactive-limit-1", 12}, {"always-present", 13},
         {"blend-gate-off", 14},
+        {"tt-gradient", 15}, {"lag-no-reset", 16},
     };
     return table;
 }
@@ -445,7 +446,8 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
         TRANSPARENCY_CORRUPT_VISIBILITY,   TRANSPARENCY_CORRUPT_GI_NORMAL,       TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH,
         TRANSPARENCY_CORRUPT_CASTER_OPAQUE, TRANSPARENCY_CORRUPT_TLAS_OPAQUE,    TRANSPARENCY_CORRUPT_CULL_MIRRORED,
         TRANSPARENCY_CORRUPT_LAG,          TRANSPARENCY_CORRUPT_REACTIVE_OFF,    TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1,
-        TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF};
+        TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, TRANSPARENCY_CORRUPT_TT_GRADIENT,
+        TRANSPARENCY_CORRUPT_LAG_NO_RESET};
     REQUIRE(transparencyConstants.size() == transparencyCorrupt().size());
     for (size_t i = 0; i < transparencyCorrupt().size(); ++i) {
         const CorruptName& c = transparencyCorrupt()[i];

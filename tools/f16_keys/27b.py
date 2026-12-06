@@ -53,6 +53,7 @@ DEPTH_CONTROL_SCALE = 1.0001
 # variant's rig is `ras-foreground` (`_inputs` takes `spec["scene"].split("/")[0]`, as tools/f16_keys/25b.py:138).
 EXIT_RIGS = {"ras-foreground": ("narrow", 1), "ras-offscreen": ("wide", 1)}
 EMITTER_FIELD = "emitter=1"
+EMITTER_SOFT_FIELD = "emitter=soft"  # F16 closure round (ticket 27c case iv, tools/f16_keys/27c.py): the same emitter with a soft-fade distance
 
 # f16-keys begin
 KEYS = {
@@ -249,7 +250,7 @@ def ras1_exit(context, name, spec, folder):
             reasons.append(f"raster_transport_instances {routed}, expected {expected}")
         if m["mean"] > g["mean"] or m["p99"] > g["p99"]:
             reasons.append(f"RAS-1: mean {m['mean']:.6f} (gate {g['mean']}), p99 {m['p99']:.6f} (gate {g['p99']})")
-        if EMITTER_FIELD in spec["scene"].split("/")[1:]:
+        if any(field in spec["scene"].split("/")[1:] for field in (EMITTER_FIELD, EMITTER_SOFT_FIELD)):
             # particles.drawn_last: src/diagnostics/bench_report.cpp:248, set from the particle draw's counter (src/app/engine_f16_particles.cpp:123);
             # the `particles` object is emitted only while the particle module is present (bench_report.cpp:240).
             drawn = int(((data["report"].get("particles") or {}).get("drawn_last")) or 0)

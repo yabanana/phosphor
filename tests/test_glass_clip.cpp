@@ -230,6 +230,47 @@ TEST_CASE("F16 26b G4: the glass clip's command lines parse") {
         CHECK(o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_LAG);
     }
     {
+        // F16 closure (ticket 20b, residue W10-R10): one lag target serves one view, so several temporal views are refused with the
+        // switch; one view (spelled out) is accepted.
+        LaunchOptions o;
+        std::vector<std::string> args = glassClip("on");
+        const std::array<const char*, 5> viewTokens{"--debug-transparency-corrupt", "lag", "--temporal-views", "2", "--offscreen"};
+        for (const char* token : viewTokens) args.emplace_back(token);
+        error.clear();
+        CHECK_FALSE(parseGlass(args, o, error));
+        CHECK(error.find("--debug-transparency-corrupt lag requires --temporal-views 1") != std::string::npos);
+        LaunchOptions single;
+        std::vector<std::string> one = glassClip("on");
+        const std::array<const char*, 5> oneTokens{"--debug-transparency-corrupt", "lag", "--temporal-views", "1", "--offscreen"};
+        for (const char* token : oneTokens) one.emplace_back(token);
+        error.clear();
+        CHECK(parseGlass(one, single, error));
+        CHECK(single.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_LAG);
+        // F16 closure (20b review): the control with the reset rule disabled shares the rule, under its own name.
+        LaunchOptions noReset;
+        std::vector<std::string> bad = glassClip("on");
+        const std::array<const char*, 5> noResetTokens{"--debug-transparency-corrupt", "lag-no-reset", "--temporal-views", "2", "--offscreen"};
+        for (const char* token : noResetTokens) bad.emplace_back(token);
+        error.clear();
+        CHECK_FALSE(parseGlass(bad, noReset, error));
+        CHECK(error.find("--debug-transparency-corrupt lag-no-reset requires --temporal-views 1") != std::string::npos);
+        LaunchOptions noResetOne;
+        std::vector<std::string> okArgs = glassClip("on");
+        const std::array<const char*, 5> noResetOk{"--debug-transparency-corrupt", "lag-no-reset", "--temporal-views", "1", "--offscreen"};
+        for (const char* token : noResetOk) okArgs.emplace_back(token);
+        error.clear();
+        CHECK(parseGlass(okArgs, noResetOne, error));
+        CHECK(noResetOne.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_LAG_NO_RESET);
+        // Control: another switch is not refused by the view count.
+        LaunchOptions other;
+        std::vector<std::string> unsorted = glassClip("on");
+        const std::array<const char*, 5> otherTokens{"--debug-transparency-corrupt", "unsorted", "--temporal-views", "2", "--offscreen"};
+        for (const char* token : otherTokens) unsorted.emplace_back(token);
+        error.clear();
+        parseGlass(unsorted, other, error);
+        CHECK(error.find("requires --temporal-views 1") == std::string::npos);
+    }
+    {
         LaunchOptions o;
         std::vector<std::string> args = glassClip("on");
         const std::array<const char*, 8> fogTokens{"--atmosphere", "on", "--atmo-freeze-clock", "--fog", "on", "--clouds", "off",

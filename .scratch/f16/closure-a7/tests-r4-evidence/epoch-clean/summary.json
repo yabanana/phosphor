@@ -1,0 +1,14 @@
+{
+  "rig": "epoch",
+  "control": null,
+  "lag_resets": [
+    0,
+    6
+  ],
+  "lag_reset_count": 2,
+  "deferred_draws": 0,
+  "deferred_frames_total": 0,
+  "gpu_allocations": 21,
+  "exit": 0,
+  "reason": ""
+}

@@ -120,6 +120,12 @@ static half4 sampleSlot(const device TextureHandle *table, uint index, uint slot
     if (texXfHas(xf, slot)) {
         float2 uv2 = uv, dx2 = dx, dy2 = dy;
         texXfUvOn(xf, slot, uv2, dx2, dy2);
+        // Battery decision D10's negative control (--debug-transparency-corrupt tt-gradient; the bit is set by the SceneStore only for it): the
+        // shifted uv with the derivatives that did not go through the matrix.
+        if ((xf.mask & TT_DEBUG_GRADIENT_UNTRANSFORMED) != 0u) {
+            dx2 = dx;
+            dy2 = dy;
+        }
         return half4(table[index].tex.sample(kMaterialSampler, uv2, gradient2d(dx2, dy2)));
     }
     return half4(table[index].tex.sample(kMaterialSampler, uv, gradient2d(dx, dy)));

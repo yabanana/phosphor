@@ -175,6 +175,8 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     params.height = renderBackingHeight_;
     params.regionWidth = renderWidth;
     params.regionHeight = renderHeight;
+    params.sceneEpoch = sceneEpoch_;       // F16 closure (20b): the lag switch's reset rule (a new scene, a shader generation, a history cut)
+    params.frameIndex = presentedFrames_;  // F16 closure (20b): the report's lag_resets
     params.debugMode = static_cast<u32>(options_.oitDebug);
     params.corrupt = options_.debugTransparencyCorrupt;
     params.skewIterations = options_.debugOitSkew; // F16 ticket 09b (decision 02 answer 2)

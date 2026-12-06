@@ -296,7 +296,7 @@ bool compositeKernelOk(const std::string& code) {
     if (countOf(code, KERNEL_HEAD) != 1) return false;
     const std::string body = bodyAfter(code, KERNEL_HEAD);
     return inOrderOnce(body, {"constfloatt=float(c.a);", KERNEL_REACTIVE, KERNEL_IDENTITY, "hdr.write("}) &&
-           countOf(code, "reactiveOut.write(") == 1 && countOf(code, "reactiveIn.read(") == 1 && countOf(code, "params.") == 4 &&
+           countOf(code, "reactiveOut.write(") == 1 && countOf(code, "reactiveIn.read(") == 1 && countOf(code, "params.") == 5 &&
            countOf(code, "TF_COMPOSITE_REACTIVE_IN==3&&TF_COMPOSITE_REACTIVE_OUT==4") == 1;
 }
 

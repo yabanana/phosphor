@@ -27,6 +27,7 @@
 #include <fstream>
 #include <limits>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -362,24 +363,41 @@ TEST_CASE("F16 10 M1: oitRowDepth is |z| and keeps the sign of a zero") {
 }
 
 TEST_CASE("F16 10 M2: the mark comes with the fifth fragment, whatever the order") {
+    // Row 3 is checked after every prefix (the empty row bit for bit until the fourth fragment, no mark and no -0 before the fifth) and every
+    // arrival order must end on the bits of the first.  The number of orders visited is std::next_permutation's, not a property of the engine, so
+    // it is not asserted (review of the closure round: such a count cannot fail); that the every-order comparison CAN fail is shown by M2b.
     const std::array<OitRow, 4> four = {rowA(), rowB(), rowC(), rowD()};
     std::array<size_t, 4> i4         = {0, 1, 2, 3};
-    u32 orders4                      = 0;
+    OitRows first4{};
+    bool    haveFirst4 = false;
     do {
         OitRows rows = emptyRows();
-        for (const size_t i : i4) rows = oitInsert(rows, four[i]);
+        for (size_t k = 0; k < 4; ++k) {
+            rows = oitInsert(rows, four[i4[k]]);
+            if (k < 3) CHECK(sameBits(rows.r3, oitEmptyRow())); // fewer than four fragments: row 3 is still the empty row
+        }
         CHECK(rows.r3.z == 0.3f);
         CHECK_FALSE(std::signbit(rows.r3.z));
-        ++orders4;
+        if (!haveFirst4) {
+            first4     = rows;
+            haveFirst4 = true;
+        } else {
+            CHECK(std::memcmp(&rows, &first4, sizeof(OitRows)) == 0); // every order ends on the bits of the first
+        }
     } while (std::next_permutation(i4.begin(), i4.end()));
-    CHECK(orders4 == 24u);
 
     const std::array<OitRow, 5> all = {rowA(), rowB(), rowC(), rowD(), rowE()};
     std::array<size_t, 5> i5        = {0, 1, 2, 3, 4};
-    u32 orders5                     = 0;
+    OitRows first5{};
+    bool    haveFirst5 = false;
     do {
         OitRows rows = emptyRows();
-        for (const size_t i : i5) rows = oitInsert(rows, all[i]);
+        for (size_t k = 0; k < 5; ++k) {
+            rows = oitInsert(rows, all[i5[k]]);
+            // The mark is set by the fifth insertion and by no earlier one.
+            CHECK((rows.r3.z < 0.0f) == (k == 4));
+            CHECK((std::signbit(rows.r3.z) != 0) == (k == 4));
+        }
         checkRow(rows.r0, rowA());
         checkRow(rows.r1, rowB());
         checkRow(rows.r2, rowC());
@@ -388,9 +406,47 @@ TEST_CASE("F16 10 M2: the mark comes with the fifth fragment, whatever the order
         CHECK(rows.r3.b == 0.875f);
         CHECK(rows.r3.t == 0.1875f);
         CHECK(rows.r3.z == -0.3f);
-        ++orders5;
+        if (!haveFirst5) {
+            first5     = rows;
+            haveFirst5 = true;
+        } else {
+            CHECK(std::memcmp(&rows, &first5, sizeof(OitRows)) == 0);
+        }
     } while (std::next_permutation(i5.begin(), i5.end()));
-    CHECK(orders5 == 120u);
+}
+
+namespace {
+// The number of arrival orders of the four fragments whose final rows differ from the first order's, for an insertion `insert(rows, fragment, k)`.
+template <class Insert>
+u32 ordersEndingElsewhere(const std::array<OitRow, 4>& fragments, Insert insert) {
+    std::array<size_t, 4> idx = {0, 1, 2, 3};
+    OitRows               first{};
+    bool                  haveFirst  = false;
+    u32                   differing  = 0;
+    do {
+        OitRows rows = emptyRows();
+        for (size_t k = 0; k < 4; ++k) rows = insert(rows, fragments[idx[k]], k);
+        if (!haveFirst) {
+            first     = rows;
+            haveFirst = true;
+        } else if (std::memcmp(&rows, &first, sizeof(OitRows)) != 0) {
+            ++differing;
+        }
+    } while (std::next_permutation(idx.begin(), idx.end()));
+    return differing;
+}
+} // namespace
+
+TEST_CASE("F16 10 M2b: control: an insertion that keeps the arrival order is order-dependent, so the every-order comparison of M2 can fail") {
+    const std::array<OitRow, 4> four = {rowA(), rowB(), rowC(), rowD()};
+    // The engine's insertion ends every order on the same rows (that is M2) ...
+    CHECK(ordersEndingElsewhere(four, [](const OitRows& rows, const OitRow& f, size_t) { return oitInsert(rows, f); }) == 0u);
+    // ... and the stand-in that writes the k-th arrival into row k (no sorting, the defect M2 exists to catch) does not: the same predicate fails on it.
+    const u32 standIn = ordersEndingElsewhere(four, [](OitRows rows, const OitRow& f, size_t k) {
+        (k == 0 ? rows.r0 : k == 1 ? rows.r1 : k == 2 ? rows.r2 : rows.r3) = f;
+        return rows;
+    });
+    CHECK(standIn > 0u);
 }
 
 TEST_CASE("F16 10 M3: the mark is sticky through a shift and the comparisons read |z3|") {
@@ -470,14 +526,22 @@ TEST_CASE("F16 10 M4: the mark changes no colour, transmittance or |z| of any ro
                         << ", control (signed z3 comparison differs): " << wrongSets);
     MESSAGE("M4 mismatches: rows 0-2 " << badHigh << ", row 3 colour " << badLow << ", |z3| " << badDepth << ", sign " << badSign
                                       << ", resolve sums " << badSums << ", rows view " << badDebug);
+    // The streams must exercise what the equalities below compare: n is uniform in 1 ... 12, so about 2/3 of the sets overflow (n > 4)
+    // and about 7/12 carry n >= 6, and one set in four draws its depths from three equal values.  A generator that drifts (n capped,
+    // no ties) would pass every equality vacuously; the bounds are the 6-sigma envelope of those fractions over 20 000 sets.
     CHECK(sets == 20000u);
+    CHECK(markedSets >= 12900u);
+    CHECK(markedSets <= 13800u);
+    CHECK(tieSets >= 4630u);
+    CHECK(tieSets <= 5370u);
+    CHECK(multi >= 11240u);
+    CHECK(multi <= 12100u);
     CHECK(badHigh == 0u);
     CHECK(badLow == 0u);
     CHECK(badDepth == 0u);
     CHECK(badSign == 0u);
     CHECK(badSums == 0u);
     CHECK(badDebug == 0u);
-    CHECK(multi > 0u);
     CHECK(wrongSets * 2u >= multi);
 }
 
@@ -554,6 +618,19 @@ TEST_CASE("F16 10 D1: the overflow view through 09a's composite is the mask") {
     // Control: the normal resolve of four cleared rows is the identity, the composite would not write.
     const OitAccum cleared = sumsOf(emptyRows());
     CHECK(oitCompositeIdentity(cleared.r, cleared.g, cleared.b, cleared.t));
+    // W9-W11 residue: the view fixes the accumulated transmittance at 0 (the resolve writes (m, 0, m, 0)), so every case above is
+    // independent of the HDR term whatever the composite does with it.  The composite itself must still blend the HDR in: with the
+    // same mask values and a transmittance of one half the result is max(0.5 hdr + m, 0), typed here (a composite that dropped the
+    // term would give the mask for every transmittance).
+    struct Blend {
+        float hdr, mask, want;
+    };
+    for (const Blend b : {Blend{7.5f, 1.0f, 4.75f}, Blend{1.0e4f, 0.0f, 5000.0f}, Blend{0.3f, 1.0f, 1.15f}, Blend{-5.0f, 0.0f, 0.0f}, Blend{-1.0f, 1.0f, 0.5f}}) {
+        CAPTURE(b.hdr);
+        CAPTURE(b.mask);
+        CHECK(oitCompositeChannel(b.hdr, 0.5f, b.mask) == b.want);
+        CHECK(oitCompositeChannel(b.hdr, 0.0f, b.mask) == (b.mask > 0.0f ? b.mask : 0.0f));
+    }
 }
 
 TEST_CASE("F16 10 D2: the parameter word carries the debug mode") {
@@ -638,7 +715,13 @@ TEST_CASE("F16 10 H2: the counter import and the resolve's write in the graph") 
     const int imp = resourceNamed(g, "Transparency counters");
     REQUIRE(imp >= 0);
     const rg::ResourceNode& node = g.resources()[static_cast<size_t>(imp)];
-    CHECK(node.name == "Transparency counters");
+    // W9-W11 residue: node.name == "Transparency counters" after a lookup by that name was a tautology.  The name is reached here
+    // through the raster pass's own write access (the id the pass declares), and exactly one resource carries it (one import).
+    CHECK(g.resources().at(t.writes[1].resource).name == "Transparency counters");
+    size_t named = 0;
+    for (const rg::ResourceNode& other : g.resources())
+        if (other.name == "Transparency counters") ++named;
+    CHECK(named == 1u);
     CHECK(node.kind == rg::ResourceKind::Buffer);
     CHECK(node.imported);
     CHECK(node.importFlags == (rg::ImportPerFrame | rg::ImportOutput));
@@ -688,6 +771,9 @@ Percentile errorStats(const std::vector<double>& y, const std::vector<double>& y
 
 struct RigPreview {
     u64 covered = 0, marked = 0, rowsMinusOne = 0, roiPixels = 0;
+    // The same three counts from the geometry alone (W9-W11 residue): 256 pixels per 16 x 16 block times the blocks whose quads
+    // covering the block number n >= 1 (covered), n >= 4 (row 3 occupied) and n > 4 (overflow), no row insertion involved.
+    u64 coveredByCount = 0, markedByCount = 0, rowsMinusOneByCount = 0;
     Percentile engine;
     Percentile control; // the reference without the first listed quad (OIT-4 only)
 };
@@ -737,6 +823,9 @@ RigPreview previewRig(const char* name, u32 roiMin, u32 roiMax, bool withControl
             out.rowsMinusOne += u64{256} * oitRowOccupied(rows.r3.z);
 
             const u32 n = static_cast<u32>(covering.size());
+            if (n >= 1u) out.coveredByCount += 256u;
+            if (n >= 4u) out.rowsMinusOneByCount += 256u;
+            if (n > 4u) out.markedByCount += 256u;
             if (n < roiMin || n > roiMax) continue;
 
             const OitAccum sums = sumsOf(rows);
@@ -806,7 +895,11 @@ TEST_CASE("F16 10 O4: OIT-4 on the absorber rig in its three orders") {
         CHECK(p.covered == 744960u);
         CHECK(p.marked == 92928u);
         CHECK(p.rowsMinusOne == 182528u);
-        CHECK(p.rowsMinusOne != p.marked);
+        // The literals above are the ticket's counts; these equalities derive the same three numbers from the quad counts per block, so
+        // the mark (n > 4) and row 3's occupancy (n >= 4) are told apart by the geometry, not by comparing two literals.
+        CHECK(p.covered == p.coveredByCount);
+        CHECK(p.marked == p.markedByCount);
+        CHECK(p.rowsMinusOne == p.rowsMinusOneByCount);
         CHECK(p.engine.maxE <= 0.005);
         CHECK(p.control.maxE > 0.005);
     }
@@ -821,7 +914,9 @@ TEST_CASE("F16 10 O5: OIT-5 on the quad rig sorted and front, and the unsorted a
         CHECK(p.covered == 812544u);
         CHECK(p.marked == 401920u);
         CHECK(p.rowsMinusOne == 507648u);
-        CHECK(p.rowsMinusOne > p.marked);
+        CHECK(p.covered == p.coveredByCount);
+        CHECK(p.marked == p.markedByCount);
+        CHECK(p.rowsMinusOne == p.rowsMinusOneByCount);
         CHECK(p.engine.p99 <= 0.005);
     }
     // The declared unsorted arm: the generated order does not reach the bound.

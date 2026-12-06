@@ -116,7 +116,16 @@ RIG_TABLE["coverage-csm-transients"] = ("ulp", [A("coverage-transients", PANES, 
                                                            A("coverage", PANES, "f15csm")]})
 RIG_TABLE["ghost-csm"] = ("ulp", [A("pane", GHOST_PANE, "ghost-csm"), A("none", GHOST_NONE, "ghost-csm")],
                           {"caster-opaque": [A("pane-opaque", GHOST_PANE, "ghost-csm", CASTER_OPAQUE), A("none", GHOST_NONE, "ghost-csm")]})
-CSM_RIGS = ("coverage-csm", "coverage-csm-cache", "coverage-csm-apple9", "coverage-csm-async", "coverage-csm-transients", "ghost-csm")
+# Closure round (attempt 7), decision D12's coverage gap: the CSM froxel source with a ghost pane -- the open scenes (no room) under F14 ON: the
+# atmosphere's frozen clock sun and the froxel fog (which reads the CSM depth maps).  The command is the one of the original ghost CSM rig of
+# tests/test_csm_blend.cpp (before D12 switched F14 off), typed here.
+OPEN_PANE, OPEN_NONE = "blend-ghost-open", "blend-ghost-open-none"
+GHOST_CSM_FOG = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere on "
+                 "--atmo-freeze-clock --fog on --clouds off")
+RIG_TABLE["ghost-csm-fog"] = ("ulp", [A("pane", OPEN_PANE, "ghost-csm-fog"), A("none", OPEN_NONE, "ghost-csm-fog")],
+                              {"caster-opaque": [A("pane-opaque", OPEN_PANE, "ghost-csm-fog", CASTER_OPAQUE), A("none", OPEN_NONE, "ghost-csm-fog")]})
+CSM_RIGS = ("coverage-csm", "coverage-csm-cache", "coverage-csm-apple9", "coverage-csm-async", "coverage-csm-transients", "ghost-csm",
+            "ghost-csm-fog")
 
 
 def tokens(template, scene, mode=None):
@@ -881,6 +890,19 @@ class CsmCases(Harness):
         self.assertEqual(command_of("ghost-csm", "caster-opaque", "pane-opaque"),
                          [str(BINARY)] + captured(GHOST.format(scene=GHOST_PANE).split() + GHOST_CSM.split() + list(CASTER_OPAQUE),
                                                   "pane-opaque", 63))
+        # The open ghost rig: the F14-on CSM set on the room-less scenes (decision D12's coverage gap).
+        for name, scene in (("pane", OPEN_PANE), ("none", OPEN_NONE)):
+            command = command_of("ghost-csm-fog", None, name)
+            self.assertEqual(command, [str(BINARY)] + captured(GHOST.format(scene=scene).split() + GHOST_CSM_FOG.split(), name, 63))
+            text = " ".join(command)
+            for needle in ("--rt off", "--shadows csm", "--atmosphere on", "--atmo-freeze-clock", "--fog on", "--clouds off"):
+                self.assertIn(needle, text, (name, needle))
+            self.assertNotIn("--atmosphere off", text)  # the one difference to the room rig: F14 is ON here
+            self.assertNotIn("--fog off", text)
+        self.assertEqual(command_of("ghost-csm-fog", "caster-opaque", "pane-opaque"),
+                         [str(BINARY)] + captured(GHOST.format(scene=OPEN_PANE).split() + GHOST_CSM_FOG.split() + list(CASTER_OPAQUE),
+                                                  "pane-opaque", 63))
+        self.assertIn("--atmosphere off", " ".join(command_of("ghost-csm", None, "pane")))  # the room rig is unchanged
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
             renderer = tmp / "phosphor-fake"
@@ -912,6 +934,24 @@ class CsmCases(Harness):
         self.prepare("ghost-csm")
         self.canned("pane", image=np.full((self.HEIGHT + 2, self.WIDTH, 3), 0.25, dtype=np.float32))
         self.verdict(3)
+
+    def test_c2b_the_open_ghost_rig_is_the_same_judge_on_the_open_scenes(self):
+        self.prepare("ghost-csm-fog")
+        summary = self.verdict(0)  # pane == none bit for bit
+        self.assertEqual(summary["judge"]["max_ulp"], 0)
+        self.assertEqual(summary["judge"]["compared"], ["pane", "none"])
+        self.prepare("ghost-csm-fog")
+        image = self.image()
+        image[3, 3, 0] = np.nextafter(np.float32(0.25), np.float32(1.0))
+        self.canned("pane", image=image)
+        summary = self.verdict(1)  # one ULP in one pixel fails the gate
+        self.assertEqual((summary["judge"]["max_ulp"], summary["judge"]["differing_pixels"]), (1, 1))
+        self.prepare("ghost-csm-fog", "caster-opaque")
+        self.canned("pane-opaque", image=self.differing(4))  # the control must change more than 1 % of the pixels: 2 % does (fails the gate = effect seen)
+        self.verdict(1)
+        self.prepare("ghost-csm-fog", "caster-opaque")
+        self.canned("pane-opaque", image=self.differing(2))  # exactly 1 %: no effect seen
+        self.verdict(0)
 
     def test_c3_shd2_end_to_end(self):
         import f15_shadow_reference as sr

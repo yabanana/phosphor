@@ -250,6 +250,10 @@ struct TransparencyFrameParams {
     u32 debugMode = 0;                     // static_cast<u32>(LaunchOptions::oitDebug)
     u32 corrupt   = 0;                     // LaunchOptions::debugTransparencyCorrupt, carried unfiltered
     u32 skewIterations = 0; // LaunchOptions::debugOitSkew (ticket 09b), 0 = off
+    // F16 closure (ticket 20b, review of the lag reset): the engine's scene epoch (every new scene, shader generation or history cut bumps it) and the
+    // frame's index, for the lag switch's reset rule and its report; `lagReset` is the module's own decision of this frame (TransparencyPasses::prepareFrame).
+    u64 sceneEpoch = 0, frameIndex = 0;
+    bool lagReset = false;
     // F16 ticket 14a: the lit fragment's lighting, filled by the lane every frame (non-owning; valid during prepareFrame only).
     std::span<const GPULight> lights;          // the engine's list as SceneRenderer uploaded it (ECS order)
     std::array<float, 3> camera{};             // the camera position (FrameConstants::cameraPosition xyz)
@@ -288,6 +292,7 @@ struct TransparencyFrameParams {
     p.pyramidLevels  = f.pyramidLevels; // F16 ticket 26
     p.rows         = OIT_ROWS;
     p.sunIndex     = 0xFFFFFFFFu;
+    if (f.lagReset) p.flags |= TRANSPARENCY_PARAM_LAG_RESET; // F16 closure (20b)
     // F16 ticket 20a: the composite's reactive rule (TransparencyReactive).  Off leaves flags and reactiveLimit at the value-initialised 0;
     // ticket 03's reactive-limit-1 control raises the temporal limit to 1 (ticket 20b measures it).
     const bool temporal = f.reactive == TransparencyReactive::Temporal;
@@ -548,6 +553,31 @@ struct TransparencyDrawRefs {
 [[nodiscard]] inline rg::TextureRef importTransparencyLag(rg::RenderGraph& graph, u32 width, u32 height) {
     return graph.importTexture("Transparency lag", rg::TextureDesc{rg::Format::RGBA16Float, width, height},
                                rg::ImportContentsDefined | rg::ImportOutput);
+}
+
+/// F16 closure (ticket 20b's lag-reset hazards, residue W10-R10, and the review of the reset): what a frame that reads "Transparency lag" must do first.
+/// The target keeps the previous frame's accumulation, whose rows are laid out for ONE render region of ONE scene: it is only valid for a frame whose
+/// history it is.  Keep: the previous frame imported it (no presence gap), at this frame's region and scene epoch.  Identity: the same-size target holds
+/// something else (a presence gap, a bench switch or any other epoch change, a render region of another size inside the same backing: the backing is
+/// max(output, render), so a render-scale change at a fixed output size moves the region and not the texture), so the composite reads the identity
+/// composite in place of the target this frame (TRANSPARENCY_PARAM_LAG_RESET: no clear pass, no allocation, no GPU hazard; the frame's copy overwrites the
+/// stale target).  Reallocate: only when there is no target or the backing size really changed (the target is created cleared to the identity).
+/// A return after a presence gap at a CHANGED backing size is therefore a Reallocate, not an Identity: a graph rebuild with a new target on that frame
+/// (declareLag; debug only, the lag switch is a validation launch option and never runs in a product frame).
+enum class TransparencyLagAction : u8 { Keep, Identity, Reallocate };
+
+/// The frame that last wrote the lag target: `carried` is false after a frame whose graph did not import it.
+struct TransparencyLagLast {
+    bool carried = false;
+    u32  regionWidth = 0, regionHeight = 0;
+    u64  epoch = 0;
+};
+
+[[nodiscard]] inline TransparencyLagAction transparencyLagAction(bool haveTarget, u32 targetWidth, u32 targetHeight, u32 width, u32 height,
+                                                                 const TransparencyLagLast& last, u32 regionWidth, u32 regionHeight, u64 epoch) {
+    if (!haveTarget || targetWidth != width || targetHeight != height) return TransparencyLagAction::Reallocate;
+    if (!last.carried || last.regionWidth != regionWidth || last.regionHeight != regionHeight || last.epoch != epoch) return TransparencyLagAction::Identity;
+    return TransparencyLagAction::Keep;
 }
 
 /// F16 ticket 20b: one row of the lag target's initial contents, RGBA16Float texels (0, 0, 0, 1): the identity composite

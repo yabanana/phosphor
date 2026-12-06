@@ -560,7 +560,7 @@ bool cacheOk(const std::string& code, const std::string& raw) {
 // the bindings of both draws after 14a's (the mesh draw's right after it), the per-slot tables from bindFrame after the slot's buffers.
 bool moduleOk(const std::string& code) {
     if (countOf(bodyAfter(code, "voidTransparencyPasses::prepareFrame(TransparencyFrameFactsfacts,constTransparencyFrameParams&params){"),
-                "paramsAddress_=present()?lighting::upload(context_,prepareLights(params)):0;shadowParams_=params.shadowParamsAddress;") != 1)
+                "paramsAddress_=present()?lighting::upload(context_,prepareLights(word)):0;shadowParams_=params.shadowParamsAddress;") != 1)
         return false;
     if (!inOrderOnce(bodyAfter(code, "rg::TextureRefTransparencyPasses::addToGraph(rg::RenderGraph&graph,rg::TextureRefhdr,"
                                      "rg::TextureRefdepth,constTransparencyDrawRefs&draw){"),

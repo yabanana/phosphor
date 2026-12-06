@@ -27,6 +27,9 @@ Rigs (gate arms; judge) and controls (the arms the control runs; the same judge)
                          caster-opaque: the extra arm + caster-opaque, and coverage
   ghost-csm            pane and none in the CSM set (--rt off --shadows csm --lighting legacy, F14 off: D12) ulp
                          caster-opaque: pane-opaque (+ --debug-transparency-corrupt caster-opaque) and none
+  ghost-csm-fog        the same arms on the open scenes blend-ghost-open / -none with the F14 clock sun, atmosphere and froxel fog on (the CSM
+                       froxel source: D12 coverage gap, closure round attempt 7)                           ulp
+                         caster-opaque: as ghost-csm
 Judges: shd1 / shd2 = f15's own evaluator on the f15 capture folder OUTDIR/coverage (the reference, its reference-side controls and the
 model check are rendered in process; shd2 also requires the reference's coverage_ring_m to be the CSM ring 0.045); checks = every arm's RT check passed; twin = the floor pixels of the alpha-1 pane's shadow region must be
 0 ULP against the opaque twin; ulp = max ULP between the first two arms <= shd3.ulp (a control: more than 1 % of the pixels differ bit for
@@ -103,7 +106,14 @@ CONTROL_MIN_FRACTION = 0.01  # ticket SHD-3 control: more than 1 % of the pixels
 TWIN_PANE = (1.6, 0.8)  # world x, y of caster 3 (blendPane(1.6f, 1.0f, false) at CasterHeight, transmissive_shadow_validation.cpp:233, .h:98)
 TWIN_ULP = 0  # ticket acceptance: 0 ULP on the pane's floor pixels
 PANE_TWO = (0.0, 0.8)  # world x, y of the alpha-0.75 pane (the sanity region of the twin judge)
+# The CSM froxel source with a ghost pane (decision D12's coverage gap, closure round attempt 7): the same CSM set with F14 ON (atmosphere with its
+# frozen clock sun, froxel fog; the froxel fog reads the CSM depth maps, shaders/fog.metal:11-17) on the open scenes of the room-less ghost rig, whose
+# pane's sun-shadow volume cuts the camera's near field while its floor shadow falls behind the camera (src/testbench/transmissive_shadow_validation.cpp).
+GHOST_CSM_FOG = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere on "
+                 "--atmo-freeze-clock --fog on --clouds off")
+CSM_COMMANDS = {"ghost-csm": GHOST_CSM, "ghost-csm-fog": GHOST_CSM_FOG}
 PANES, TWIN, GHOST_PANE, GHOST_NONE = "coverage-shadow-panes-sun", "coverage-shadow-opaque-twin", "blend-ghost", "blend-ghost-none"
+OPEN_PANE, OPEN_NONE = "blend-ghost-open", "blend-ghost-open-none"
 # Engine forms: src/app/engine.cpp:1145 (`RT checks`), :2460-2467 (`RT check frame`), :2416 (`missing same-frame readback`).
 RT_SUMMARY = re.compile(r"^RT checks (\d+) failures (\d+) \| (PASS|FAIL) \|", re.M)
 RT_FRAME = re.compile(r"^RT check frame (\d+) \| checked (\d+) ambiguous (\d+) edge-excluded (\d+) skipped (\d+) unsupported (\d+) \| "
@@ -116,7 +126,7 @@ class Arm(typing.NamedTuple):
     the hdr signal and exports the reference snapshot, the contract of its exit status and the environment pairs it adds."""
     name: str
     scene: str
-    form: str  # "f15", "f15csm", "coverage", "ghost-A", "ghost-B", "ghost-C", "ghost-csm"
+    form: str  # "f15", "f15csm", "coverage", "ghost-A", "ghost-B", "ghost-C", "ghost-csm", "ghost-csm-fog"
     extras: tuple = ()
     capture: bool = True
     snap: bool = False
@@ -180,6 +190,8 @@ def _build_rigs():
                                                           _arm("coverage", PANES, "f15csm")]})
     rigs["ghost-csm"] = ("ulp", [_arm("pane", GHOST_PANE, "ghost-csm"), _arm("none", GHOST_NONE, "ghost-csm")],
                          {"caster-opaque": [_arm("pane-opaque", GHOST_PANE, "ghost-csm", CASTER_OPAQUE), _arm("none", GHOST_NONE, "ghost-csm")]})
+    rigs["ghost-csm-fog"] = ("ulp", [_arm("pane", OPEN_PANE, "ghost-csm-fog"), _arm("none", OPEN_NONE, "ghost-csm-fog")],
+                             {"caster-opaque": [_arm("pane-opaque", OPEN_PANE, "ghost-csm-fog", CASTER_OPAQUE), _arm("none", OPEN_NONE, "ghost-csm-fog")]})
     return {rig: {"judge": judge_name, "gate": gate, "controls": controls} for rig, (judge_name, gate, controls) in rigs.items()}
 
 
@@ -212,7 +224,7 @@ def build_command(binary, outdir, arm):
     outdir = pathlib.Path(outdir)
     if arm.form in F15_KEYS:  # the exact capture command of the f15 key (folder layout: engine.pfm, snapshot, report.json)
         return f16_check.replace_options(f15_check.capture_command(binary, F15_KEYS[arm.form], outdir / arm.name), list(arm.extras))
-    base = COVERAGE if arm.form == "coverage" else GHOST + " " + (GHOST_CSM if arm.form == "ghost-csm" else MODES[arm.form[-1]])
+    base = COVERAGE if arm.form == "coverage" else GHOST + " " + (CSM_COMMANDS[arm.form] if arm.form in CSM_COMMANDS else MODES[arm.form[-1]])
     command = [str(binary)] + f16_check.replace_options(base.format(scene=arm.scene).split(), list(arm.extras))
     last = str(f16_check.command_frames(command) - 1)
     if arm.capture:

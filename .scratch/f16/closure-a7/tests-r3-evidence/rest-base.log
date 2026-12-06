@@ -1,0 +1,106 @@
+# F16 gates: GREEN
+
+commit 1e59f0009e94b20c0b28826916b0b82eaccec0a9 (dirty True); variant None
+
+| key | gate | state | pass | expectation met |
+|---|---|---|---|---|
+| oit-backdrop | None | support | True | True |
+| oit-planes-6 | None | support | True | True |
+| oit-planes-8 | None | support | True | True |
+| oit-quads/order=front | None | support | True | True |
+| oit-occluded/bg=1 | None | support | True | True |
+| oit-planes-4@order-reversed | None | support | True | True |
+| oit-planes-4@order-shuffle-1 | None | support | True | True |
+| oit-planes-4@order-shuffle-2 | None | support | True | True |
+| oit-planes-4@order-shuffle-3 | None | support | True | True |
+| oit-planes-4@order-shuffle-4 | None | support | True | True |
+| oit-planes-4@order-shuffle-5 | None | support | True | True |
+| oit-planes-4/dup=1 | None | support | True | True |
+| oit-planes-4@transparency-off | None | support | True | True |
+| oit-quads@overflow-view | OIT-3 | active | True | True |
+| oit-planes-6@overflow-view | None | active | True | True |
+| oit-planes-8@overflow-view | None | active | True | True |
+| oit-quads@unsorted | OIT-5 | active | True | True |
+| oit-quads | OIT-5 | active | True | True |
+| oit-quads/n=2048@limit | None | active | True | True |
+| oit-quads/n=3000@limit | None | active | True | True |
+| oit-partial-render@cap | None | support | True | True |
+| oit-partial-render/bursts=0 | None | support | True | True |
+| oit-partial-render/bg=1 | None | support | True | True |
+| oit-partial-render/no-far=1 | None | support | True | True |
+| oit-partial-render/over=1 | None | support | True | True |
+| oit-partial-render/over=1@counts-apple9 | None | active | True | True |
+| oit-planes-1@overflow-opaque | None | support | True | True |
+| oit-planes-2@overflow-opaque | None | support | True | True |
+| oit-planes-3@overflow-opaque | None | support | True | True |
+| oit-planes-4@overflow-opaque | None | support | True | True |
+| oit-occluded@overflow-opaque | None | support | True | True |
+| oit-quads@generated | None | support | True | True |
+| oit-planes-4/bg=1 | None | support | True | True |
+| oit-quads/bg=1 | None | support | True | True |
+| oit-planes-4/light=1 | None | support | True | True |
+| oit-planes-4/light=1/bg=1 | None | support | True | True |
+| cull-classes/bg=1 | None | support | True | True |
+| cull-classes@cull-mirrored | None | support | True | True |
+| cull-mixed-overflow/bg=1 | None | support | True | True |
+| cull-mixed-overflow@cull-mirrored | None | support | True | True |
+| cull-mixed-overflow@unsorted | None | support | True | True |
+| cull-lit-opaque | None | support | True | True |
+| cull-lit-alpha1 | None | support | True | True |
+| cull-lit-alpha1@sun | None | support | True | True |
+| cull-lit-alpha1@cull-mirrored | None | support | True | True |
+| cull-lit-opaque@rt | None | support | True | True |
+| cull-lit-alpha1@rt | None | support | True | True |
+| cull-lit-alpha1@rt@sun | None | support | True | True |
+| cull-lit-opaque/normal-tex=1 | None | support | True | True |
+| cull-lit-alpha1/normal-tex=1 | None | support | True | True |
+| cull-classes/toggle=1 | None | support | True | True |
+| cull-classes/toggle=1@f100 | None | support | True | True |
+| cull-classes/q5-single=1@f100 | None | support | True | True |
+| cull-classes@overflow-opaque | None | support | True | True |
+
+| gate | active | keys |
+|---|---|---|
+| OIT-1 | True | 6 |
+| OIT-2 | True | 1 |
+| OIT-3 | True | 2 |
+| OIT-4 | True | 3 |
+| OIT-5 | True | 4 |
+| OVF-1 | True | 12 |
+| PR-1 | True | 1 |
+| LIT-1 | True | 3 |
+| LIT-2 | True | 2 |
+| LIT-3 | True | 2 |
+| SHD-1 | True | 1 |
+| SHD-2 | True | 2 |
+| SHD-3 | True | 3 |
+| FOG-1 | True | 2 |
+| FOG-2 | True | 1 |
+| RAS-1 | True | 16 |
+| RAS-2 | True | 2 |
+| RAS-3 | True | 1 |
+| RAS-4 | True | 3 |
+| RAS-5 | True | 1 |
+| RAS-6 | True | 4 |
+| PYR-1 | True | 8 |
+| PAR-1 | True | 6 |
+| PAR-2 | True | 1 |
+| PAR-3 | True | 9 |
+| PAR-4 | True | 2 |
+| PAR-4b | True | 2 |
+| PAR-5 | True | 6 |
+| PAR-6 | True | 3 |
+| PAR-7 | True | 3 |
+| DEC-1 | True | 17 |
+| DEC-2 | True | 6 |
+| DEC-3 | True | 13 |
+| DEC-4 | True | 4 |
+| DEC-5 | True | 3 |
+| DEC-6 | True | 3 |
+| DEC-7 | True | 4 |
+| DEC-8 | True | 1 |
+| DEC-9 | True | 1 |
+| temporal | True | 6 |
+
+partial selection: 37 of 39 gate ids not judged
+GREEN (exit 0)

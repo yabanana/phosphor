@@ -237,6 +237,8 @@ struct TransparencyReport {
     u64         pyramidLevels = 0, pyramidWidth = 0, pyramidHeight = 0, pyramidBytes = 0, pyramidDeferredFramesTotal = 0;
     u64         opaqueDepthBytes = 0, opaqueDepthDeferredFramesTotal = 0;
     u64         rasterTransportMaterials = 0, rasterTransportInstances = 0;
+    std::vector<u64> lagResetFrames; // F16 closure (20b): --debug-transparency-corrupt lag: the first frames whose composite read the identity or a fresh target (capped by the module)
+    u64              lagResetCount = 0; // F16 closure (20b): the total number of those frames (the list above stops at the module's cap)
 };
 struct ParticlesReport {
     bool        present = false;

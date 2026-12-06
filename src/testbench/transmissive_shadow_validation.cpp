@@ -23,6 +23,8 @@ constexpr std::array<std::string_view, 6> kIndirect{"transmissive-shadow-gi-pane
                                                     "transmissive-shadow-refl-open", "transmissive-shadow-sss-pane", "transmissive-shadow-sss-open"};
 // F16 ticket 18a: the rigs of the ray rules of blended instances (not in kAll: the planar keys keep their five names).
 constexpr std::array<std::string_view, 4> kBlended{"coverage-shadow-panes-sun", "coverage-shadow-opaque-twin", "blend-ghost", "blend-ghost-none"};
+// F16 closure round (decision D12, coverage gap): the ghost rig without a room, so the F14 clock sun reaches the froxels the pane could shadow.
+constexpr std::array<std::string_view, 2> kOpenGhost{"blend-ghost-open", "blend-ghost-open-none"};
 constexpr float pi = 3.14159265358979323846f;
 
 glm::quat orientLight(glm::vec3 towardLight) {
@@ -278,6 +280,39 @@ std::vector<ShadowScenarioSpec> specs() {
         s.cameraElevationDegrees = 6.0f;
         all.push_back(std::move(s));
     }
+    // 10. blend-ghost-open (F16 closure round, decision D12): the blend-ghost rig WITHOUT the room, on the 16 m floor, with the invisible emissive pane
+    //     high above it (world y in [3.7, 7.7], z = 0.5, facing +Z): under the F14 clock sun (the frozen noon lies towards -Z at 45 degrees elevation) its
+    //     sun-shadow volume cuts the line of sight of the near field (the points with y + z in [4.2, 8.2]; the camera at y + z = 5.6 sits inside it),
+    //     while its shadow on the floor falls at z in [4.2, 8.2], behind the camera (z = 3.98).  The camera (60 degrees vertical field of view, 6 degrees
+    //     above its target, so looking 6 degrees down) sees up to +24 degrees; the pane's lower edge stands at +30.9 degrees (3.478 m away, 2.082 m
+    //     above the eye), so NO part of the pane is in direct view (review of the closure round: the first placement, y in [3, 7], had its lower edge
+    //     at +21.7 degrees, about 2 % of the pane in view): the CSM froxel source is the only image path on which the pane could show.
+    //     blend-ghost-open-none is the same scene without the pane.
+    for (const bool withPane : {true, false}) {
+        ShadowScenarioSpec s;
+        s.name = withPane ? "blend-ghost-open" : "blend-ghost-open-none";
+        ShadowCaster sphere = opaqueSlab(0.0f, 0.0f, 1.0f, 1.0f);
+        sphere.glass.shape = GlassObject::Shape::Sphere;
+        sphere.glass.center = {0.8f, 0.5f, 0.0f};
+        sphere.glass.scale = glm::vec3(1.25f);
+        s.casters.push_back(sphere);
+        if (withPane) {
+            ShadowCaster pane = thinPane(0.0f, 4.0f, glm::vec3(0.8f));
+            pane.glass.center = {0.0f, 5.7f, 0.5f};
+            pane.blend = true;
+            pane.alpha = 0.0f;
+            pane.emissive = glm::vec3(2.0f);
+            pane.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0)); // local +Y -> world +Z, local Z -> world -Y: y in [3.7, 7.7]
+            s.casters.push_back(pane);
+        }
+        s.sun = true;
+        s.sunIrradiance = 3.0f;
+        s.towardSun = glm::normalize(glm::vec3(0.0f, 0.35f, 0.94f));
+        s.cameraTarget = {0.0f, 1.2f, 0.0f};
+        s.cameraDistance = 4.0f;
+        s.cameraElevationDegrees = 6.0f;
+        all.push_back(std::move(s));
+    }
     return all;
 }
 const std::vector<ShadowScenarioSpec>& table() {
@@ -292,11 +327,13 @@ TransmissiveShadowValidation::TransmissiveShadowValidation(std::string scenario)
 }
 bool TransmissiveShadowValidation::validScenario(std::string_view scenario) {
     return std::find(kAll.begin(), kAll.end(), scenario) != kAll.end() || std::find(kIndirect.begin(), kIndirect.end(), scenario) != kIndirect.end() ||
-           std::find(kBlended.begin(), kBlended.end(), scenario) != kBlended.end();
+           std::find(kBlended.begin(), kBlended.end(), scenario) != kBlended.end() ||
+           std::find(kOpenGhost.begin(), kOpenGhost.end(), scenario) != kOpenGhost.end();
 }
 std::span<const std::string_view> TransmissiveShadowValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransmissiveShadowValidation::indirectScenarios() { return kIndirect; }
 std::span<const std::string_view> TransmissiveShadowValidation::blendedScenarios() { return kBlended; }
+std::span<const std::string_view> TransmissiveShadowValidation::openGhostScenarios() { return kOpenGhost; }
 std::vector<ShadowCaster> TransmissiveShadowValidation::roomCasters() {
     // Interior x in [-2, 2], y in [0, 3], z in [-2, 2], walls 0.1 m, front open: floor, ceiling, back, left, right.
     return {roomBox({0.0f, -0.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}), roomBox({0.0f, 3.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}),

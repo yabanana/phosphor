@@ -279,14 +279,49 @@ const char* const MODULE_BIND      = "voidTransparencyPasses::bindFrame(MetalGra
 const char* const LAG_BIND_LINE = "if(lagRef_.valid())executor.bindTexture(lagRef_,lag_);";
 const char* const LAG_COMPOSITE = "ctx.texture(lagRef_.valid()?lagRef_:accumulation_)";
 
+// F16 closure (20b lag-reset hazards, residue W10-R10; review of the reset): the rule's lines.
+const char* const MODULE_DECLARE_LAG = "voidTransparencyPasses::declareLag(rg::RenderGraph&graph,rg::TextureRefdepth,TransparencyDrawRefs&reads){";
+const char* const MODULE_UPDATE_LAG  = "voidTransparencyPasses::updateLag(constTransparencyFrameParams&params){";
+const char* const LAG_RESET_RULE =
+    "if(action==TransparencyLagAction::Reallocate||(action==TransparencyLagAction::Identity&&!lagResetDisabled_)){lagReset_=true;"
+    "++lagResetCount_;if(lagResetFrames_.size()<LagResetListMax)lagResetFrames_.push_back(params.frameIndex);}";
+const char* const LAG_RESET_CAP = "staticconstexprsize_tLagResetListMax=64;";
+const char* const LAG_LAST = "lagLast_={true,params.regionWidth,params.regionHeight,params.sceneEpoch};";
+const char* const LAG_ALLOC = "if(!lag_||static_cast<u32>(lag_->width())!=d.width||static_cast<u32>(lag_->height())!=d.height){";
+
 bool lagModuleOk(const std::string& code) {
-    return inOrderOnce(bodyAfter(code, MODULE_PREPARE),
-                       {"shadowParams_=params.shadowParamsAddress;", "lagWanted_=params.corrupt==TRANSPARENCY_CORRUPT_LAG;"}) &&
+    const std::string declare = bodyAfter(code, MODULE_DECLARE_LAG);
+    const std::string update  = bodyAfter(code, MODULE_UPDATE_LAG);
+    return !declare.empty() && !update.empty() &&
+           // prepareFrame: the rule runs before the parameter word is built, and the word carries the module's own decision.
+           inOrderOnce(bodyAfter(code, MODULE_PREPARE), {"updateLag(params);", "TransparencyFrameParamsword=params;", "word.lagReset=lagReset_;", "prepareLights(word)"}) &&
+           // updateLag: both launch kinds want the target, a frame without the import breaks the chain, the decision is the portable function's
+           // with the frame's region and scene epoch, only a reallocation and (unless the control disables it) the identity reset are recorded,
+           // and the frame becomes the last writer.
+           inOrderOnce(update, {"lagWanted_=params.corrupt==TRANSPARENCY_CORRUPT_LAG||params.corrupt==TRANSPARENCY_CORRUPT_LAG_NO_RESET;",
+                                "lagResetDisabled_=params.corrupt==TRANSPARENCY_CORRUPT_LAG_NO_RESET;", "lagReset_=false;",
+                                "if(!lagWanted_||!present()){lagLast_.carried=false;return;}", "transparencyLagAction(lag_!=nullptr,",
+                                "params.regionWidth,params.regionHeight,params.sceneEpoch);", LAG_RESET_RULE, LAG_LAST}) &&
+           countOf(code, "transparencyLagAction(") == 1 && countOf(code, "lagLast_=") == 1 && countOf(code, "lagLast_.carried=") == 1 &&
+           countOf(code, "lagReset_=") == 2 && countOf(code, "lagCarried_") == 0 && countOf(code, "invalidateLag") == 0 &&
+           // declareLag: no allocation unless the target is missing or really resized (O7: a same-size reset allocates nothing), the import is
+           // declared after it.
+           inOrderOnce(declare, {"lagRef_={};", "if(!lagWanted_||!present())return;", LAG_ALLOC, "lagRef_=reads.lag;"}) &&
            inOrderOnce(bodyAfter(code, MODULE_ADD),
                        {"declareSunCsmReads(reads);", "declareLag(graph,depth,reads);", "[this](rg::PassContext&ctx){encodeComposite(ctx);},reads);"}) &&
            countOf(bodyAfter(code, MODULE_COMPOSITE), LAG_COMPOSITE) == 1 &&
            inOrderOnce(bodyAfter(code, MODULE_BIND), {"prepareSunCsm(executor);", LAG_BIND_LINE}) && countOf(code, "declareLag(") == 2 &&
            countOf(code, "copyFromTexture(acc,lag);") == 1 && countOf(code, "replaceRegion(") == 1 && countOf(code, "release(lag_,") == 2;
+}
+
+// Review of the reset: the engine's side (the epoch and the frame index reach the module, no hook is left), the composite's side (the flag selects
+// the identity) and the parameter word's side.
+bool lagEpochWiringOk(const std::string& engine, const std::string& oit, const std::string& rules, const std::string& shader) {
+    return countOf(engine, "++sceneEpoch_;") == 2 && countOf(engine, "invalidateLag") == 0 &&
+           countOf(oit, "params.sceneEpoch=sceneEpoch_;") == 1 && countOf(oit, "params.frameIndex=presentedFrames_;") == 1 &&
+           countOf(oit, "params.regionWidth=renderWidth;params.regionHeight=renderHeight;") == 1 &&
+           countOf(rules, "if(f.lagReset)p.flags|=TRANSPARENCY_PARAM_LAG_RESET;") == 1 &&
+           countOf(shader, "(params.flags&TRANSPARENCY_PARAM_LAG_RESET)!=0u?half4(0.0h,0.0h,0.0h,1.0h):acc.read(gid);") == 1;
 }
 
 } // namespace
@@ -544,4 +579,114 @@ TEST_CASE("F16 20b L6: the module wiring (source scan)") {
     CHECK_FALSE(lagModuleOk(movedBind));
     const std::string plainComposite = damage(code, LAG_COMPOSITE, "ctx.texture(accumulation_)");
     CHECK_FALSE(lagModuleOk(plainComposite));
+    // Closure canaries (residue W10-R10 and the review of the reset): each line of the rule is needed, the predicate fails on the damaged text.
+    CHECK_FALSE(lagModuleOk(damage(code, "updateLag(params);", "")));
+    CHECK_FALSE(lagModuleOk(damage(code, "word.lagReset=lagReset_;", "")));
+    CHECK_FALSE(lagModuleOk(damage(code, "if(!lagWanted_||!present()){lagLast_.carried=false;return;}", "if(!lagWanted_||!present())return;")));
+    CHECK_FALSE(lagModuleOk(damage(code, "params.regionWidth,params.regionHeight,params.sceneEpoch);", "params.width,params.height,params.sceneEpoch);"))); // the region dropped
+    CHECK_FALSE(lagModuleOk(damage(code, "params.regionWidth,params.regionHeight,params.sceneEpoch);", "params.regionWidth,params.regionHeight,0);")));      // the epoch dropped
+    CHECK_FALSE(lagModuleOk(damage(code, LAG_LAST, "lagLast_={true,0,0,0};")));
+    CHECK_FALSE(lagModuleOk(damage(code, LAG_RESET_RULE, "if(action==TransparencyLagAction::Reallocate){lagReset_=true;++lagResetCount_;if(lagResetFrames_.size()<LagResetListMax)lagResetFrames_.push_back(params.frameIndex);}")));
+    CHECK_FALSE(lagModuleOk(damage(code, LAG_RESET_RULE, "if(action!=TransparencyLagAction::Keep){lagReset_=true;++lagResetCount_;if(lagResetFrames_.size()<LagResetListMax)lagResetFrames_.push_back(params.frameIndex);}"))); // the control cannot disable it
+    CHECK_FALSE(lagModuleOk(damage(code, "lagResetFrames_.push_back(params.frameIndex);", "")));                                                                   // the report cannot show it
+    CHECK_FALSE(lagModuleOk(damage(code, "if(lagResetFrames_.size()<LagResetListMax)", "")));                                                                      // the list grows without bound
+    CHECK_FALSE(lagModuleOk(damage(code, "++lagResetCount_;", "")));                                                                                               // the total cannot be told
+    // The cap and the total's way into the report (the header): 64 frames listed, every reset counted.
+    const std::string header = codeOf("src/platform/metal/transparency_passes.h");
+    CHECK(countOf(header, LAG_RESET_CAP) == 1);
+    CHECK(countOf(header, "report.lagResetCount=lagResetCount_;") == 1);
+    CHECK(countOf(header, "report.lagResetFrames=lagResetFrames_;") == 1);
+    CHECK(countOf(damage(header, "LagResetListMax=64;", "LagResetListMax=0;"), LAG_RESET_CAP) == 0);
+    CHECK_FALSE(lagModuleOk(damage(code, LAG_ALLOC, "if(true){")));                                                                                                // an allocation at every reset (O7)
+    CHECK_FALSE(lagModuleOk(damage(code, "transparencyLagAction(lag_!=nullptr,", "transparencyLagAction(true,")));
+}
+
+TEST_CASE("F16 20b L7: the lag target is reset after any gap, a region or an epoch change, and reallocated only on a real size change") {
+    const TransparencyLagLast steady{true, 1280, 720, 5};
+    using A = TransparencyLagAction;
+    // (haveTarget, target w, target h, backing w, h, last frame, region w, h, epoch)
+    CHECK(transparencyLagAction(false, 0, 0, 1280, 720, steady, 1280, 720, 5) == A::Reallocate);       // first allocation
+    CHECK(transparencyLagAction(false, 0, 0, 1280, 720, TransparencyLagLast{}, 1280, 720, 5) == A::Reallocate);
+    CHECK(transparencyLagAction(true, 1280, 720, 1280, 720, steady, 1280, 720, 5) == A::Keep);         // steady state: the lag IS the previous frame
+    CHECK(transparencyLagAction(true, 1280, 720, 1920, 1080, steady, 1920, 1080, 5) == A::Reallocate);  // resize
+    CHECK(transparencyLagAction(true, 1280, 720, 1280, 1080, steady, 1280, 720, 5) == A::Reallocate);   // height alone
+    CHECK(transparencyLagAction(true, 1280, 720, 1920, 720, steady, 1280, 720, 5) == A::Reallocate);    // width alone
+    // The hazards at EQUAL backing size replay a stale accumulation and are reset by the identity, never by an allocation.
+    CHECK(transparencyLagAction(true, 1280, 720, 1280, 720, TransparencyLagLast{false, 1280, 720, 5}, 1280, 720, 5) == A::Identity); // a presence gap
+    CHECK(transparencyLagAction(true, 1280, 720, 1280, 720, steady, 1280, 720, 6) == A::Identity);     // a new scene epoch (bench switch, shader generation, cut)
+    // Review of the reset: the backing is max(output, render), so a render-scale change at a fixed output size moves the REGION, not the texture
+    // (--upscaler temporal --resolution-script 30, --dynamic-resolution at 1280x720: 1280x720 -> 960x540 inside the same 1280x720 backing).
+    CHECK(transparencyLagAction(true, 1280, 720, 1280, 720, steady, 960, 540, 5) == A::Identity);
+    CHECK(transparencyLagAction(true, 1280, 720, 1280, 720, steady, 1280, 540, 5) == A::Identity);      // height of the region alone
+    CHECK(transparencyLagAction(true, 1280, 720, 1280, 720, steady, 960, 720, 5) == A::Identity);       // width of the region alone
+    CHECK(transparencyLagAction(true, 1280, 720, 1280, 720, TransparencyLagLast{true, 960, 540, 5}, 1280, 720, 5) == A::Identity); // and back
+    CHECK(transparencyLagAction(true, 1280, 720, 1280, 720, TransparencyLagLast{true, 960, 540, 5}, 960, 540, 5) == A::Keep);      // the new region, steady
+}
+
+TEST_CASE("F16 20b L8: the scene epoch, the frame index and the region reach the lag rule, no bench-switch hook is left (source scan)") {
+    const std::string engine = codeOf("src/app/engine.cpp"), oit = codeOf("src/app/engine_f16_oit.cpp");
+    const std::string rules = codeOf("src/renderer/transparency_pass_rules.h"), shader = codeOf("shaders/transparency.metal");
+    CHECK(lagEpochWiringOk(engine, oit, rules, shader));
+    // Both epoch sites of the engine (a new scene at a bench switch, a shader generation swap) feed the rule through the frame parameters.
+    CHECK(countOf(bodyAfter(engine, "voidEngine::switchTestBench(TestBenchTypetype){"), "++sceneEpoch_;") == 1);
+    const std::string header = codeOf("src/platform/metal/transparency_passes.h");
+    CHECK(countOf(header, "invalidateLag") == 0);
+    CHECK(countOf(header, "lagCarried_") == 0);
+    CHECK(countOf(header, "TransparencyLagLastlagLast_;") == 1);
+    // Canaries applied to a mutated source: the predicate itself fails (review: the old canary only counted a text it had just removed).
+    CHECK_FALSE(lagEpochWiringOk(replaceOnce(engine, "++sceneEpoch_;", ""), oit, rules, shader));
+    CHECK_FALSE(lagEpochWiringOk(engine + "transparency_->invalidateLag();", oit, rules, shader));
+    CHECK_FALSE(lagEpochWiringOk(engine, damage(oit, "params.sceneEpoch=sceneEpoch_;", ""), rules, shader));
+    CHECK_FALSE(lagEpochWiringOk(engine, damage(oit, "params.frameIndex=presentedFrames_;", ""), rules, shader));
+    CHECK_FALSE(lagEpochWiringOk(engine, damage(oit, "params.regionWidth=renderWidth;params.regionHeight=renderHeight;", "params.regionWidth=0;params.regionHeight=0;"), rules, shader));
+    CHECK_FALSE(lagEpochWiringOk(engine, oit, damage(rules, "if(f.lagReset)p.flags|=TRANSPARENCY_PARAM_LAG_RESET;", ""), shader));
+    CHECK_FALSE(lagEpochWiringOk(engine, oit, rules,
+                                 damage(shader, "(params.flags&TRANSPARENCY_PARAM_LAG_RESET)!=0u?half4(0.0h,0.0h,0.0h,1.0h):acc.read(gid);", "acc.read(gid);")));
+    // The module of the bench-switch test: a switch bumps the epoch and nothing else is needed (the predicate above pins the single site).
+}
+
+// F16 closure round, decision D10 (coverage gap): `lit-textured-tt` compares two captures that are both sampled on the transformed branch, so an error of
+// that branch that does not depend on the offset (a derivative that is not carried through the matrix, a gradient that is dropped, an offset added to the
+// derivatives) cancels between candidate and twin and the key cannot see it; the rig's transform is the identity matrix, so even a plain capture could
+// not tell.  This is a source-level guard of the three statements that carry the gradients; the device half is the key `lit-textured-xf` (a scale of two
+// and a quarter turn on a fine checker against a pre-baked twin, tools/f16_keys/14b.py) with its control `--debug-transparency-corrupt tt-gradient`,
+// whose one injection point (the debug bit of the transform record, the guarded statements after texXfUvOn) this scan also pins.
+TEST_CASE("F16 14b D10: the transformed sample form carries its gradients through the matrix (source scan)") {
+    const std::string core = codeOf("shaders/texture_transform_core.h");
+    const std::string shading = codeOf("shaders/material_shading.h");
+    // 1. The derivative of a slot goes through the linear part only: no offset, both axes, the same function for dx and dy.
+    const std::string linear = "returnfloat2(t.m[0]*d.x+t.m[1]*d.y,t.m[2]*d.x+t.m[3]*d.y);";
+    CHECK(countOf(core, linear) == 1);
+    const std::string linearBody = bodyAfter(core, "staticfloat2texXfLinear(GPUTextureTransformt,float2d){");
+    CHECK(linearBody == linear);
+    CHECK(countOf(linearBody, "t.o") == 0);
+    // 2. texXfUvOn transforms the uv with the affine map and both derivatives with the linear one, in that statement order, once each.
+    const std::string uvOn = bodyAfter(core, "staticvoidtexXfUvOn(TexXfx,uintslot,threadfloat2&uv,threadfloat2&dx,threadfloat2&dy){");
+    REQUIRE_FALSE(uvOn.empty());
+    const std::string statements = "uv=texXfApply(t,uv);dx=texXfLinear(t,dx);dy=texXfLinear(t,dy);";
+    CHECK(countOf(uvOn, statements) == 1);
+    // 3. The transformed branch of sampleSlot samples with the transformed uv and the transformed gradients (the plain branch keeps its own).
+    const std::string slot = bodyAfter(shading, "statichalf4sampleSlot(constdeviceTextureHandle*table,uintindex,uintslot,TexXfxf,float2uv,half4fallback,float2dx,float2dy){");
+    REQUIRE_FALSE(slot.empty());
+    const std::string inject = "if((xf.mask&TT_DEBUG_GRADIENT_UNTRANSFORMED)!=0u){dx2=dx;dy2=dy;}";
+    const std::string branch = "float2uv2=uv,dx2=dx,dy2=dy;texXfUvOn(xf,slot,uv2,dx2,dy2);" + inject + "returnhalf4(table[index].tex.sample(kMaterialSampler,uv2,gradient2d(dx2,dy2)));";
+    CHECK(countOf(slot, branch) == 1);
+    // The control is injected in that branch alone: the debug bit is read nowhere else in the shaders, and the plain branch is untouched.
+    CHECK(countOf(shading, "TT_DEBUG_GRADIENT_UNTRANSFORMED") == 1);
+    CHECK(countOf(core, "TT_DEBUG_GRADIENT_UNTRANSFORMED") == 0);
+    CHECK(countOf(slot, "returnhalf4(table[index].tex.sample(kMaterialSampler,uv,gradient2d(dx,dy)));") == 1);
+    // Canaries: each defect leaves the scan failing (the injected defects of the D10 blind spot, one per statement).
+    CHECK(countOf(damage(uvOn, "dx=texXfLinear(t,dx);", "dx=texXfLinear(t,dx)+t.o;"), statements) == 0);     // an offset leaks into the derivative
+    CHECK(countOf(damage(uvOn, "dy=texXfLinear(t,dy);", "dy=dy;"), statements) == 0);                            // a derivative left untransformed
+    CHECK(countOf(damage(slot, "gradient2d(dx2,dy2)", "gradient2d(dx,dy)"), branch) == 0);                       // the untransformed gradients on the shifted uv
+    CHECK(countOf(damage(slot, "texXfUvOn(xf,slot,uv2,dx2,dy2);", ""), branch) == 0);                            // the transform dropped
+    CHECK(countOf(damage(slot, inject, ""), branch) == 0);                                                         // the control dropped: the key cannot fail
+    CHECK(countOf(damage(slot, "dx2=dx;dy2=dy;}", "dx2=dx;}"), branch) == 0);                                      // a control that breaks one derivative only
+    CHECK(countOf(damage(linearBody, "t.m[2]*d.x+t.m[3]*d.y", "t.m[2]*d.x+t.m[3]*d.y+t.o[1]"), linear) == 0);   // the offset on the second row
+    // 4. The debug bit has one writer, and it is the control: the engine sets it for `tt-gradient` and for nothing else.
+    const std::string engine = codeOf("src/app/engine.cpp");
+    const std::string setter = "store_->setTextureTransformDebug(options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_TT_GRADIENT?TT_DEBUG_GRADIENT_UNTRANSFORMED:0u);";
+    CHECK(countOf(engine, setter) == 1);
+    CHECK(countOf(engine, "setTextureTransformDebug(") == 1);
+    CHECK(countOf(damage(engine, "TRANSPARENCY_CORRUPT_TT_GRADIENT?TT_DEBUG_GRADIENT_UNTRANSFORMED:0u", "TRANSPARENCY_CORRUPT_TT_GRADIENT?TT_DEBUG_GRADIENT_UNTRANSFORMED:TT_DEBUG_GRADIENT_UNTRANSFORMED"), setter) == 0);
 }

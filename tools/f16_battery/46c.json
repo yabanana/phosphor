@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "a59f489b9bd35cd2f6d9a524d56d936694b60fe531bc537b01186745eef7879f",
+  "procedure_sha256": "9c1dd94124a2ca42ffa46f64ed048b5d527fa42d8ddab82ae1edf120a6c3860a",
   "gates": {},
   "steps": [
     {
@@ -7174,6 +7174,326 @@
       "expect_exit": 0,
       "expect_regex": "^native denoise: ",
       "why": "09a:121 the native column really ran the scaler: on all four rigs denoise_effective is metalfx, native encoded frames >= 1, no fallback text and 0 fallback draws"
+    },
+    {
+      "id": "46c.TESTS-a7tests-limits-gate",
+      "anchor": "(1a) readout gate: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_threadgroup_limits.py {BIN} {STEP}/limits"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^threadgroup limits: gate met$"
+      ],
+      "why": "direct maxTotalThreadsPerThreadgroup readout of the 1024-thread and collision kernels (PHOSPHOR_LOG_COMPUTE_LIMITS, src/platform/metal/pipeline_cache.cpp noteComputeLimits); group sizes read from the layout headers; tools/f16_threadgroup_limits.py"
+    },
+    {
+      "id": "46c.TESTS-a7tests-limits-no-collision",
+      "anchor": "(1b) control no-collision: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR --control no-collision`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_threadgroup_limits.py {BIN} {STEP}/limits --control no-collision"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 1,
+      "expect_regex": [
+        "^threadgroup limits control no-collision: gate failed: .*particle_update_depth"
+      ],
+      "why": "negative control: a particle rig without depth collision never logs the collision kernel; the gate must fail on exactly that kernel"
+    },
+    {
+      "id": "46c.TESTS-a7tests-limits-double-need",
+      "anchor": "(1c) control double-need: `python3 -I tools/f16_threadgroup_limits.py BINARY OUTDIR --control double-need`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_threadgroup_limits.py {BIN} {STEP}/limits --control double-need"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 1,
+      "expect_regex": [
+        "^threadgroup limits control double-need: gate failed: "
+      ],
+      "why": "negative control: every requirement doubled (2048): the correct 1024 limits must fail the comparison"
+    },
+    {
+      "id": "46c.TESTS-a7tests-forward-path",
+      "anchor": "(2a) forward path report: `python3 -I tools/f16_forward_path_check.py BINARY OUTDIR`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_forward_path_check.py {BIN} {STEP}/forward"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^forward path report: gate met$"
+      ],
+      "why": "closes the battery ledger step 28.j4 (class none: the legacy forward-path half of brief 28 row (6) was declared, not measured): ras-liquid-flat-bed on --render-path forward under API + shader validation, report transparency requested true / effective false / reason 'forward path' (src/diagnostics/f16_report_state.cpp:15-17); tools/f16_forward_path_check.py, doctests FP1-FP3"
+    },
+    {
+      "id": "46c.TESTS-a7tests-forward-path-control",
+      "anchor": "(2b) control visibility: `python3 -I tools/f16_forward_path_check.py BINARY OUTDIR --control visibility`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_forward_path_check.py {BIN} {STEP}/forward-visibility --control visibility"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 1,
+      "expect_regex": [
+        "^forward path report control visibility: gate failed: "
+      ],
+      "why": "negative control of a7t.28.j4: the same scenario on the visibility path reports effective true and an empty reason, so the forward-path expectation must fail"
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-switch",
+      "anchor": "(6a) switch:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/switch switch"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^lag resets switch: gate met$"
+      ],
+      "why": "20b W10-R10 and the review of the reset: the report's transparency.lag_resets over a switch-every-20 run on oit-quads under API + shader validation equals the switch frames at which the module's bench is current ([0, 160]); the run comes back to the oit bench (the log); the report's lag_reset_count equals the list's length (exact equality of both)"
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-switch-control",
+      "anchor": "(6b) control no-reset:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/switch-control switch --control no-reset"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 1,
+      "expect_regex": [
+        "^lag resets switch control no-reset: gate failed: "
+      ],
+      "why": "negative control: --debug-transparency-corrupt lag-no-reset disables the reset rule (the target is still created), so no reset is listed after the first allocation and the same predicate must fail"
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-toggle",
+      "anchor": "(6c) presence toggle:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/toggle toggle"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^lag resets toggle: gate met$"
+      ],
+      "why": "review item O7 and the exact-equality review: activation-toggle flips the pane's blend flag at the updates 40, 80, 120, ... (a presence gap every other 40 frames at an unchanged size); the report's lag_resets must EQUAL [40, 119, 199, 279, 359, 439] (the first activation held one frame: deferred_draws 1, so the first interval is 79 and the others 80) and lag_reset_count 6; the reset after each gap is the identity read, never a reallocation: gpu_allocations over the measured frames is 0"
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-toggle-control",
+      "anchor": "(6d) control no-reset on the toggle rig",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/toggle-control toggle --control no-reset"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 1,
+      "expect_regex": [
+        "^lag resets toggle control no-reset: gate failed: "
+      ],
+      "why": "negative control of the toggle rig: without the reset rule no reset is listed after the first allocation and the exact list comparison must fail"
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-region",
+      "anchor": "(6e) render-scale change:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/region region"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^lag resets region: gate met$"
+      ],
+      "why": "review item 1: --post --resolution-script 30 cycles the render scale at a fixed 1280x720 output (the backing size stays, the region changes); the lag target is reset at every scale change ([0, 30, 60, 90, 120, 150]); the report's lag_reset_count equals the list's length (exact equality of both)"
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-region-control",
+      "anchor": "(6f) control no-reset on the region rig",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/region-control region --control no-reset"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 1,
+      "expect_regex": [
+        "^lag resets region control no-reset: gate failed: "
+      ],
+      "why": "negative control of the region rig: the disabled reset must fail the same predicate"
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-cap",
+      "anchor": "(6j) list cap:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/cap cap"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^lag resets cap: gate met$"
+      ],
+      "why": "review round 3 (item 4): the switch rig with --switch-every 1 over 600 frames brings the first bench back every 8 frames, 75 resets; the report lists the first 64 (the module's cap) and counts all 75 (lag_reset_count)"
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-cap-control",
+      "anchor": "(6k) control no-reset on the cap rig",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/cap-control cap --control no-reset"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 1,
+      "expect_regex": [
+        "^lag resets cap control no-reset: gate failed: "
+      ],
+      "why": "negative control of the cap rig: without the reset rule the count is 1 and the list [0]: the exact comparison must fail"
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-epoch",
+      "anchor": "(6g) epoch only:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/epoch epoch"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^lag resets epoch: gate met$"
+      ],
+      "why": "review round 3 (item 1) and 4: ONE bench, no toggle, no resolution script, deferred_frames_total 0 (no presence gap, no region change), and the scene epoch changes once (--debug-hot-reload: a shader generation, Engine::frame ++sceneEpoch_): the resets are exactly the first allocation and one after the reload request, the log shows one committed reload; the app exits 0 and prints its own HOT-RELOAD PASS line (--capture), both required D1 is applied inside tools/f16_lag_resets.py (every rig runs under VALIDATE_ENV with --no-pipeline-archive; --pipeline-sync on every rig but this one): counts and log lines only, no image is compared (the one capture is read by the option's own self-test): --debug-hot-reload is refused under --pipeline-sync (PipelineCache::reload), so the reload and its epoch change land at a frame the compile timing chooses",
+      "timeout": 1800
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-epoch-control",
+      "anchor": "(6h) control no-reset on the epoch rig",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/epoch-control epoch --control no-reset"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 1,
+      "expect_regex": [
+        "^lag resets epoch control no-reset: gate failed: "
+      ],
+      "why": "negative control of the epoch rig: lag-no-reset lists no reset after the first allocation, so the one-reset predicate must fail; the app itself still exits 0 with its PASS line, so the failure is the lag list alone D1 is applied inside tools/f16_lag_resets.py (every rig runs under VALIDATE_ENV with --no-pipeline-archive; --pipeline-sync on every rig but this one): counts and log lines only, no image is compared (the one capture is read by the option's own self-test): --debug-hot-reload is refused under --pipeline-sync (PipelineCache::reload), so the reload and its epoch change land at a frame the compile timing chooses",
+      "timeout": 1800
+    },
+    {
+      "id": "46c.TESTS-a7tests-lag-epoch-patched",
+      "anchor": "(6i) patched control:",
+      "class": "step",
+      "row": 22,
+      "type": "patch-run",
+      "patch": "tools/f16_battery/patches/20b.epoch-term.patch",
+      "patch_sha256": "c221e34fd7a3cb8e23494f0ad1bb6810609ae89cc754ad571ca86b1da8739be0",
+      "base": "root",
+      "run": {
+        "type": "command",
+        "argv": [
+          "{LOCK}",
+          "zsh",
+          "-c",
+          "python3 -I tools/f16_lag_resets.py {BIN} {STEP}/epoch-patched epoch"
+        ],
+        "lock": "gpu_lock",
+        "expect_exit": 0,
+        "expect_regex": [
+          "^lag resets epoch: gate met$"
+        ],
+        "timeout": 1800
+      },
+      "expect": "red",
+      "red_exit": [
+        1
+      ],
+      "red_regex": [
+        "^lag resets epoch: gate failed: .*ONE reset at the scene epoch change"
+      ],
+      "why": "review round 3 (item 1): transparencyLagAction without its `last.epoch != epoch` term (src/renderer/transparency_pass_rules.h:579) still resets on a presence gap or a region change, so the switch, toggle and region rigs pass; the epoch rig lists [0] only and must fail with the one-reset message"
     },
     {
       "id": "46c.TINY-22-a8r",

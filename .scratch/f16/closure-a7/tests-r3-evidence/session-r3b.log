@@ -1,0 +1,32 @@
+=== batch r3b start Sun Dec  6 23:19:12 CET 2026
+new  57bb0f0147ef92be  base 56c0cf7522192ad7  ctrl d04ca9916f683726
+epoch-1 exit 0
+lag resets epoch: gate met
+epoch-1 lag_resets [0, 6] count 2 deferred 0
+epoch-2 exit 0
+lag resets epoch: gate met
+epoch-2 lag_resets [0, 6] count 2 deferred 0
+epoch-3 exit 0
+lag resets epoch: gate met
+epoch-3 lag_resets [0, 6] count 2 deferred 0
+epoch-control exit 1
+epoch-patched exit 1
+lag resets epoch control no-reset: gate failed: transparency.lag_resets is [0] (count 1), expected the first allocation and ONE reset at the scene epoch change
+lag resets epoch: gate failed: transparency.lag_resets is [0] (count 1), expected the first allocation and ONE reset at the scene epoch change
+rest keys: 53
+rest-base exit 0
+| temporal | True | 6 |
+
+partial selection: 37 of 39 gate ids not judged
+GREEN (exit 0)
+rest-new exit 0
+| temporal | True | 6 |
+
+partial selection: 37 of 39 gate ids not judged
+GREEN (exit 0)
+rest-compare exit 0
+  oit-quads_n_2048@limit@validate: identical 1 differing 0 missing 0
+  oit-quads_n_3000@limit@validate: identical 1 differing 0 missing 0
+  oit-quads_order_front@validate: identical 9 differing 0 missing 0
+=== batch r3b end Sun Dec  6 23:25:38 CET 2026
+BATCH-R3B-DONE

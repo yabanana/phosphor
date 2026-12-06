@@ -96,7 +96,7 @@ bool parseDirectory(std::string_view arg, F16ArgReader& reader, std::string& tar
 // --debug-transmission-route; the transparency-bench predicate.
 
 // 02's TRANSPARENCY_CORRUPT_* indices in the ticket's order (the parser-index doctest pins every name and number).
-constexpr std::array<NamedValue, 14> kTransparencyCorrupt{{
+constexpr std::array<NamedValue, 16> kTransparencyCorrupt{{
     {"unsorted", TRANSPARENCY_CORRUPT_UNSORTED},
     {"overflow-opaque", TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE},
     {"sun", TRANSPARENCY_CORRUPT_SUN},
@@ -111,6 +111,8 @@ constexpr std::array<NamedValue, 14> kTransparencyCorrupt{{
     {"reactive-limit-1", TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1},
     {"always-present", TRANSPARENCY_CORRUPT_ALWAYS_PRESENT},
     {"blend-gate-off", TRANSPARENCY_CORRUPT_BLEND_GATE_OFF},
+    {"tt-gradient", TRANSPARENCY_CORRUPT_TT_GRADIENT},
+    {"lag-no-reset", TRANSPARENCY_CORRUPT_LAG_NO_RESET},
 }};
 
 constexpr std::array<NamedValue, 4> kTransmission{{
@@ -241,6 +243,14 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
             break;
         case TRANSPARENCY_CORRUPT_TLAS_OPAQUE:
             if (!o.rtEnabled) return refuse(error, "--debug-transparency-corrupt tlas-opaque requires --rt on");
+            break;
+        case TRANSPARENCY_CORRUPT_LAG:
+        case TRANSPARENCY_CORRUPT_LAG_NO_RESET:
+            // F16 closure (ticket 20b, residue W10-R10): one lag target serves one view; with --temporal-views N > 1 the frames
+            // alternate between views, so the "previous frame" would belong to another view.
+            if (o.temporalViews != 1)
+                return refuse(error, std::string("--debug-transparency-corrupt ") + (o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_LAG ? "lag" : "lag-no-reset") +
+                                         " requires --temporal-views 1 (one lag target serves one view)");
             break;
         case TRANSPARENCY_CORRUPT_REACTIVE_OFF:
             // 20a's denoised gate runs --lighting-denoise metalfx (OIT review M2).

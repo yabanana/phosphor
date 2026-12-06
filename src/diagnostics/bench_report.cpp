@@ -216,6 +216,9 @@ static std::string jsonNum(u64 v) { return std::to_string(static_cast<unsigned l
 
 static std::string transparencyToJson(const TransparencyReport& t) {
     if (!t.present) return {};
+    std::string lagResets = "[";
+    for (size_t i = 0; i < t.lagResetFrames.size(); ++i) lagResets += (i ? ", " : "") + jsonNum(t.lagResetFrames[i]);
+    lagResets += "]";
     return ",\n  \"transparency\": {\"present\": true, \"requested\": " + jsonBool(t.requested) + ", \"effective\": " + jsonBool(t.effective) +
         ", \"reason\": " + jsonStr(t.reason) + ", \"transmission_requested\": " + jsonStr(t.transmissionRequested) +
         ", \"transmission_effective\": " + jsonStr(t.transmissionEffective) + ", \"pass_present\": " + jsonBool(t.passPresent) +
@@ -233,7 +236,7 @@ static std::string transparencyToJson(const TransparencyReport& t) {
         ", \"opaque_depth_bytes\": " + jsonNum(t.opaqueDepthBytes) +
         ", \"opaque_depth_deferred_frames_total\": " + jsonNum(t.opaqueDepthDeferredFramesTotal) +
         ", \"raster_transport_materials\": " + jsonNum(t.rasterTransportMaterials) +
-        ", \"raster_transport_instances\": " + jsonNum(t.rasterTransportInstances) + "}";
+        ", \"raster_transport_instances\": " + jsonNum(t.rasterTransportInstances) + ", \"lag_resets\": " + lagResets + ", \"lag_reset_count\": " + jsonNum(t.lagResetCount) + "}";
 }
 
 static std::string particlesToJson(const ParticlesReport& p) {

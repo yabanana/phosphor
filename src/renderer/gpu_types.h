@@ -251,6 +251,10 @@ PHOSPHOR_GPU_CONSTANT u32 TT_SLOT_SUBSURFACE_RADIUS = 19;
 PHOSPHOR_GPU_CONSTANT u32 TT_SLOT_LAYER_MASK       = 20;
 PHOSPHOR_GPU_CONSTANT u32 TT_SLOT_LAYER_HEIGHT0    = 21; // + layer index (0..3)
 PHOSPHOR_GPU_CONSTANT u32 TT_SLOT_COUNT            = 25;
+// Debug-only (--debug-transparency-corrupt tt-gradient, battery decision D10): bit 31 of a transform block's slotMask (record 0; the slots use bits
+// 0..24) makes the transformed branch of sampleSlot sample the shifted uv with the UNtransformed derivatives.  Only the SceneStore sets it, only for
+// that control; no pipeline descriptor or function constant carries it.
+PHOSPHOR_GPU_CONSTANT u32 TT_DEBUG_GRADIENT_UNTRANSFORMED = 1u << 31;
 
 struct GPUTextureTransform {
     float m[4];                // m00, m01, m10, m11
@@ -258,7 +262,7 @@ struct GPUTextureTransform {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUTextureTransform) == 24, "GPUTextureTransform layout");
 
-/// One record of a transform block (three transforms and two spare words; `slotMask` is only meaningful in record 0).  slotMask has 25 bits.
+/// One record of a transform block (three transforms and two spare words; `slotMask` is only meaningful in record 0).  slotMask has 25 slot bits plus the debug bit TT_DEBUG_GRADIENT_UNTRANSFORMED.
 struct GPUTextureTransformRecord {
     GPUTextureTransform t[3];
     u32 slotMask;
@@ -1583,6 +1587,8 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_REACTIVE_OFF = 11;
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1 = 12;
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_ALWAYS_PRESENT = 13;
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_BLEND_GATE_OFF = 14;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_TT_GRADIENT = 15; // D10: the transformed texture branch keeps the untransformed derivatives
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_LAG_NO_RESET = 16; // 20b: the lag switch with its reset rule disabled (the negative control of the reset step)
 // GPUParticleParams::corrupt.
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_NONE = 0;
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_ORDER = 1;
@@ -1650,6 +1656,10 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_PHYSICAL_GI = 128;
 /// F16 ticket 20a: with TRANSPARENCY_PARAM_REACTIVE, the coverage rule of the MetalFX temporal denoised scaler (owner item B3): the
 /// composite raises the reactive mask to 1 wherever 1 - prod T > 0 instead of min(1 - prod T, reactiveLimit).
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_REACTIVE_COVERAGE = 256;
+/// F16 closure (ticket 20b, review of the lag reset): this frame's composite reads the identity composite (0, 0, 0, 1) instead of the lag target,
+/// because the target holds an accumulation that does not belong to this frame's history (a presence gap, a bench switch, a new scene epoch or a
+/// render region of another size).  Set only by the lag switch (--debug-transparency-corrupt lag); the frame's copy then overwrites the target.
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_LAG_RESET = 512;
 
 /// One particle (ticket 30).  Dead when age >= lifetime.
 struct GPUParticle {

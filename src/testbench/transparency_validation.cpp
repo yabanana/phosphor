@@ -154,6 +154,7 @@ struct Parsed {
     bool costEnv0 = false, costVolume = false, costBigPool = false; // F16 ticket 45
     bool fogOpaque = false; // F16 ticket 17 (brief 17b): /opaque=1 on fog-pane-400
     bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
+    bool xfCandidate = false, xfTwin = false; // D10: /xf-candidate=1, /xf-twin=1 on lit-textured-alpha1
     bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
     bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
     bool grazing = false;  // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth
@@ -161,6 +162,7 @@ struct Parsed {
     bool volumeDoubleSided = false, absorptionClear = false, budgetThickness = false; // F16 ticket 27
     std::string_view toggleState; // F16 ticket 27b: ras-volume-toggle /state=opaque|blend|absent
     bool emitter = false;         // F16 ticket 27b: ras-foreground/emitter=1
+    bool emitterSoft = false;     // F16 closure (27c case iv): ras-foreground/emitter=soft (sets `emitter` too)
     bool liquidHintZero = false, budgetLiquid = false; // F16 ticket 28
     bool dispersionZero = false, budgetDispersion = false, liquidDispersion = false; // F16 ticket 29
 };
@@ -378,7 +380,7 @@ Parsed parse(std::string_view scenario) {
     }
     if (const std::string_view litBase = litStable(base); !litBase.empty()) {
         // F16 ticket 14a: the lit rigs take `/bg=1` (lit-grid-half only) and nothing else; ticket 14b: lit-textured-alpha1 takes
-        // `/tt-twin=1` or `/tt-plain=1` (one field, once).
+        // `/tt-twin=1`, `/tt-plain=1`, `/xf-candidate=1` or `/xf-twin=1` (one field, once).
         out.base = litBase;
         if (slash != std::string_view::npos) {
             const std::string_view field = scenario.substr(slash + 1);
@@ -386,6 +388,8 @@ Parsed parse(std::string_view scenario) {
             if (field == "bg=1" && litBase == "lit-grid-half") out.bg = true;
             else if (field == "tt-twin=1" && textured) out.ttTwin = true;
             else if (field == "tt-plain=1" && textured) out.ttPlain = true;
+            else if (field == "xf-candidate=1" && textured) out.xfCandidate = true;
+            else if (field == "xf-twin=1" && textured) out.xfTwin = true;
             else return out;
         }
         out.ok = true;
@@ -512,6 +516,7 @@ Parsed parse(std::string_view scenario) {
             const std::string_view state      = toggle ? stableState(field.substr(6)) : std::string_view{};
             if (foreground && field == "mirror=1") out.mirror = true;
             else if (foreground && field == "emitter=1") out.emitter = true;
+            else if (foreground && field == "emitter=soft") out.emitter = out.emitterSoft = true;
             else if (!state.empty()) out.toggleState = state;
             else return out;
         }
@@ -856,10 +861,10 @@ u32 addLitFeatureMaterial(GpuScene& scene, const std::string& name, float alpha,
 }
 
 // F16 ticket 14b: the lit-textured sphere: base colour factor (1, 1, 1, alpha) times `baseTexture`, the constant normal `normalTexture`,
-// lit-grid's metallic per row and roughness per column; `uOffset` != 0 puts KHR_texture_transform offset (uOffset, 0) on the base colour slot
+// lit-grid's metallic per row and roughness per column; a `transform` puts that KHR_texture_transform on the base colour slot
 // only (the normal slot stays plain: a per-slot transform, analyzeTextureTransforms == PerSlot, applied on the GPU).
 u32 addLitTexturedMaterial(GpuScene& scene, const std::string& name, float alpha, u32 row, u32 column, bool blend, u32 baseTexture,
-                           u32 normalTexture, float uOffset) {
+                           u32 normalTexture, const std::optional<UvTransform>& transform) {
     MaterialDescription d;
     d.base.baseColor = {1.0f, 1.0f, 1.0f, alpha};
     d.base.metallic = kLitMetallic[row];
@@ -869,7 +874,7 @@ u32 addLitTexturedMaterial(GpuScene& scene, const std::string& name, float alpha
     d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
     d.base.baseColorTexture.index = baseTexture;
     d.base.normalTexture.index = normalTexture;
-    if (uOffset != 0.0f) d.base.baseColorTexture.transform = UvTransform{{uOffset, 0.0f}, 0.0f, {1.0f, 1.0f}};
+    if (transform) d.base.baseColorTexture.transform = *transform;
     GPUMaterial placeholder{};
     placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
     const u32 index = scene.addMaterial(placeholder, MaterialDescription{}, name, MaterialSupportReport{});
@@ -1160,6 +1165,25 @@ std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
     return rgba;
 }
 
+std::vector<u8> TransparencyValidation::litXfTwinChecker() { // D10
+    // T'(z) = T(M z), M = [[0, -2], [2, 0]]: texel (x, y) of T' covers u' in [-(2y + 2), -2y) and v' in [2x, 2x + 2) texels of T (repeat), a 2 x 2 block that lies
+    // inside one cell of 32 texels, so its value is the cell's.
+    std::vector<u8> rgba(static_cast<size_t>(LitCheckerSide) * LitCheckerSide * 4u);
+    for (u32 y = 0; y < LitCheckerSide; ++y)
+        for (u32 x = 0; x < LitCheckerSide; ++x) {
+            const u32    tx   = (LitCheckerSide - ((2u * y + 2u) % LitCheckerSide)) % LitCheckerSide;
+            const u32    ty   = (2u * x) % LitCheckerSide;
+            const bool   dark = ((tx / LitCheckerCell + ty / LitCheckerCell) % 2u) == 0u;
+            const u8     v    = dark ? LitCheckerDark : LitCheckerBright;
+            const size_t at   = (static_cast<size_t>(y) * LitCheckerSide + x) * 4u;
+            rgba[at] = v;
+            rgba[at + 1] = v;
+            rgba[at + 2] = v;
+            rgba[at + 3] = 255;
+        }
+    return rgba;
+}
+
 std::span<const std::string_view> TransparencyValidation::rasterVolumeScenarios() { return kRasterVolume; } // F16 ticket 27
 std::span<const std::string_view> TransparencyValidation::rasterExitScenarios() { return kRasterExit; } // F16 ticket 27b
 std::span<const std::string_view> TransparencyValidation::rasterLiquidScenarios() { return kRasterLiquid; } // F16 ticket 28
@@ -1271,6 +1295,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.mirror        = p.mirror;
         s.toggleState   = p.toggleState;
         s.rasterEmitter = p.emitter;
+        s.rasterEmitterSoft = p.emitterSoft;
         s.environment   = RasterEnvironment;
         if (exitRig == RasterVolumeToggle && p.toggleState.empty()) s.toggleTarget = RasterVolumeToggleTarget;
     }
@@ -1315,6 +1340,8 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
                                                                 : TransparencyScenarioSpec::LitMaterials::Textured;
         s.litTtTwin    = p.ttTwin;
         s.litTtPlain   = p.ttPlain;
+        s.litXfCandidate = p.xfCandidate;
+        s.litXfTwin    = p.xfTwin;
     }
     if (const std::string_view cull = cullStable(p.base); !cull.empty()) { // F16 ticket 19
         s.cull          = cull == CullClasses         ? TransparencyScenarioSpec::Cull::Classes
@@ -1962,6 +1989,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 emitter.component.rate        = ForegroundEmitterRate;
                 emitter.component.sizeStart   = ForegroundEmitterRadius;
                 emitter.component.sizeEnd     = ForegroundEmitterRadius;
+                if (s.rasterEmitterSoft) emitter.component.softDistance = ForegroundEmitterSoftDistance; // F16 closure (27c case iv)
                 const EntityID e = ecs.createEntity();
                 TransformComponent transform;
                 transform.position = emitter.position;
@@ -2174,13 +2202,17 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 // Column 0: offset LitTtOffset (one check), the inverted checker through a whole period for /tt-twin=1 (D10), plain for /tt-plain=1.
                 const bool features = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Features;
                 const bool textured = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Textured;
-                u32 checker = INVALID_TEXTURE_INDEX, inverted = INVALID_TEXTURE_INDEX;
+                u32 checker = INVALID_TEXTURE_INDEX, inverted = INVALID_TEXTURE_INDEX, baked = INVALID_TEXTURE_INDEX;
                 if (textured) {
                     const std::vector<u8> plain = litChecker(false);
                     checker = textures.loadTextureFromMemory(plain.data(), LitCheckerSide, LitCheckerSide, 4, false);
                     if (s.litTtTwin) {
                         const std::vector<u8> swapped = litChecker(true);
                         inverted = textures.loadTextureFromMemory(swapped.data(), LitCheckerSide, LitCheckerSide, 4, false);
+                    }
+                    if (s.litXfTwin) { // D10: the checker pre-baked through the candidate's matrix
+                        const std::vector<u8> bakedTexels = litXfTwinChecker();
+                        baked = textures.loadTextureFromMemory(bakedTexels.data(), LitCheckerSide, LitCheckerSide, 4, false);
                     }
                 }
                 for (u32 row = 0; row < 5; ++row)
@@ -2193,11 +2225,16 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                         const bool twinColumn = column == 0 && s.litTtTwin;
                         const float offset    = column != 0 || s.litTtPlain ? 0.0f
                                                 : (s.litTtTwin ? TransparencyValidation::LitTtTwinPeriod : TransparencyValidation::LitTtOffset);
+                        std::optional<UvTransform> transform;
+                        if (column == 0 && s.litXfCandidate) transform = UvTransform{{LitXfCandidateOffset, 0.0f}, LitXfRotation, {LitXfScale, LitXfScale}};
+                        else if (column == 0 && s.litXfTwin) transform = UvTransform{{0.0f, LitXfTwinOffsetV}, 0.0f, {1.0f, 1.0f}};
+                        else if (offset != 0.0f) transform = UvTransform{{offset, 0.0f}, 0.0f, {1.0f, 1.0f}};
                         u32 material = 0;
                         if (features) material = addLitFeatureMaterial(scene, name, s.litAlpha, row, column - 1, s.litBlend);
                         else if (textured)
-                            material = addLitTexturedMaterial(scene, name, s.litAlpha, row, column, s.litBlend, twinColumn ? inverted : checker,
-                                                              textures.getDefaultNormal(), offset);
+                            material = addLitTexturedMaterial(scene, name, s.litAlpha, row, column, s.litBlend,
+                                                              twinColumn ? inverted : (column == 0 && s.litXfTwin ? baked : checker),
+                                                              textures.getDefaultNormal(), transform);
                         else
                             material = addLitMaterial(scene, name, glm::vec3(0.8f, 0.35f, 0.15f), s.litAlpha, kLitMetallic[row],
                                                       kLitRoughness[column], s.litBlend);
