@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""F16 closure (rule O7): GPU allocations of the decal capture rigs and the temporal decal clips, per frame, before and after the engine fix.
+
+Every run of a rig of tools/f16_decal_check.py, f16_decal_texture.py, f16_decal_shade.py, f16_decal_attach.py and f16_decal_overflow.py (by default
+the first run of each rig: one run per runner key; --all-runs for every distinct one) and every case of the decal clip group of
+tools/f16_clip_check.py (plus its unlit-temporal and attached cases) goes through the renderer once, on the binary under test, with
+PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 (src/platform/metal/gpu_memory.cpp: every counted allocation, with the frame it happens in).  The report's
+`gpu_allocations` and the trace give, per run: the total, the allocations of the first frame (the lazily created per-resolution resources of
+the lighting stack: engine-wide, not decal or capture specific), and the allocations after it.  Modes:
+  frozen   the rig's own command (`--warmup 0`): every allocation of frame 0 counts (rule O7 counts measured frames, and the first frame of a
+           `--warmup 0` run is also its load frame);
+  warmed   the same command with `--warmup W --frames N-W` (W = 8, the total of frames and the capture frame unchanged): rule O7 as the
+           project states it, measured frames after the warm-up; gpu_allocations must be 0.
+`--validate` runs each command under MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 with --no-pipeline-archive --pipeline-sync (archive lookups are
+rejected under shader validation) through tools/run_checked.py --record, then tools/f16_collect.py --only metal, and records the message counts.
+The sha256 of every capture file is recorded, so two sweeps (the phase binary and the closure binary) are compared with --compare.
+
+  f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed] [--validate] [--ticket T ...] [--only SUBSTRING ...] [--all-runs] [--warmup W] [--list]
+  f16_o7_sweep.sh --compare A/results.json B/results.json
+
+Tickets: 38b1 and 38b2 (tools/f16_decal_check.py rigs), 38c (overflow), 39 (texture), 40 (shade), 41 (attach), 42 (the clips).
+Exit 0 when every run exited 0 and the checks of the mode hold (warmed: gpu_allocations == 0; validate: 0 unmatched messages), 1 when one fails.
+Run through tools/f16_o7_sweep.sh (numpy comes from the offline uv cache: f16_decal_check imports it).  One renderer process at a time, inside
+the caller's GPU lock.
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import f16_check  # noqa: E402
+import f16_clip_check  # noqa: E402
+import f16_decal_check  # noqa: E402
+
+WARMUP = 8
+TRACE = re.compile(r"GPU allocation (\d+) \(frame (\d+)\): (.*)$")
+VALIDATION_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog", "MTL_SHADER_VALIDATION": "1",
+                  "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"}
+
+
+def slug(text):
+    return re.sub(r"[^A-Za-z0-9._@-]+", "_", text)
+
+
+def _rig_runs(spec):
+    """(Run, mode) of every run of a rig spec: a run is a Run (the rig's `mode`) or a (Run, mode) pair (the texture, shade and attach modules)."""
+    for entry in spec["runs"]:
+        if isinstance(entry, f16_decal_check.Run):
+            yield entry, spec.get("modes", {}).get(entry.name, spec["mode"])
+        else:
+            yield entry
+
+
+def _overflow_rigs():
+    """tools/f16_decal_overflow.py: every valid scene x form plan as {name: {"runs": [(Run, mode)]}}."""
+    import f16_decal_overflow
+
+    rigs = {}
+    for scene in f16_decal_overflow.SCENES:
+        for form in (None, *f16_decal_overflow.FORMS):
+            name = scene if form is None else f"{scene}+{form}"
+            try:
+                plan = f16_decal_overflow.plan(name)
+            except ValueError:
+                continue
+            rigs[name] = {"runs": [(run, plan["mode"]) for run in plan["runs"]]}
+    return rigs
+
+
+def rig_configs(binary, folder):
+    """One entry per distinct run (scene, mode, signal, frame, extras, env) of every rig of tools/f16_decal_check.py, f16_decal_texture.py,
+    f16_decal_shade.py, f16_decal_attach.py and f16_decal_overflow.py: {name, command, env, folder, family, rig, first}; `first` marks the
+    first run of its rig (the default selection: one run per runner key)."""
+    import f16_decal_attach
+    import f16_decal_shade
+    import f16_decal_texture
+
+    families = (("dc", f16_decal_check.RIGS), ("tex", f16_decal_texture.RIGS), ("shade", f16_decal_shade.RIGS),
+                ("attach", f16_decal_attach.RIGS), ("ovf", _overflow_rigs()))
+    out = []
+    for family, rigs in families:
+        for rig, spec in rigs.items():
+            seen = set()
+            for run, mode in _rig_runs(spec):
+                key = (run.scene, mode, run.signal, run.frame, run.extras, run.env)
+                if key in seen:
+                    continue
+                seen.add(key)
+                name = slug(f"rig.{family}.{rig}.{run.name}")
+                run_folder = pathlib.Path(folder) / name
+                command = f16_decal_check.build_command(binary, run_folder, run, mode, False)
+                out.append({"name": name, "command": command, "env": dict(run.env), "folder": run_folder, "family": family, "rig": rig,
+                            "first": len(seen) == 1})
+    return out
+
+
+def clip_configs(binary, folder):
+    """The decal clip group's cases (one control seed), without the 240-file sequence (the identity run keeps it)."""
+    out = []
+    for case, denoise, seed, extras, env in f16_clip_check.DECAL_CASES:
+        run_folder = pathlib.Path(folder) / slug(f"clip.{case}")
+        command = f16_clip_check.decal_clip_command(binary, run_folder, denoise, seed, extras)
+        out.append({"name": f"clip.{case}", "command": command, "env": dict(env), "folder": run_folder, "family": "clip", "rig": case, "first": True})
+    for case, make in (("decal-clip-unlit-temporal", f16_clip_check.decal_unlit_temporal_command),
+                       ("decal-attached", f16_clip_check.decal_attached_clip_command)):
+        run_folder = pathlib.Path(folder) / slug(f"clip.{case}")
+        out.append({"name": f"clip.{case}", "command": make(binary, run_folder), "env": {}, "folder": run_folder, "family": "clip", "rig": case,
+                    "first": True})
+    return out
+
+
+# ticket -> family of the rig tables its runner keys use (the rigs are the `"rig": "..."` values of tools/f16_keys/<ticket>.py)
+TICKETS = {"38b1": "dc", "38b2": "dc", "38c": "ovf", "39": "tex", "40": "shade", "41": "attach", "42": "clip"}
+
+
+def ticket_rigs(ticket):
+    """The rig names of `ticket`'s keys; None for ticket 42 (every clip case)."""
+    if ticket == "42":
+        return None
+    text = (HERE / "f16_keys" / f"{ticket}.py").read_text()
+    return set(re.findall(r'"rig": "([^"]+)"', text))
+
+
+def strip_option(command, option):
+    out, skipping = [], False
+    for token in command:
+        if token.startswith("--"):
+            skipping = token == option
+        if not skipping:
+            out.append(token)
+    return out
+
+
+def adapt(config, mode, warmup, strip_sequence, validate):
+    """The command of `config` for the mode: frozen as built, warmed with the warm-up moved out of the frame count; validated adds
+    --no-pipeline-archive (the clip commands carry --pipeline-sync already, the rig ones too)."""
+    command = list(config["command"])
+    if "--capture-linear-sequence" in command and strip_sequence:
+        command = strip_option(strip_option(command, "--capture-linear-sequence"), "--capture-linear-signal")
+    if mode == "warmed":
+        total = int(command[command.index("--frames") + 1]) + int(command[command.index("--warmup") + 1])  # frames rendered in all: unchanged
+        command = f16_check.replace_options(command, ["--warmup", str(warmup), "--frames", str(total - warmup)])
+    if validate:
+        at = command.index("--report") if "--report" in command else len(command)
+        command[at:at] = ["--no-pipeline-archive"]
+        if "--pipeline-sync" not in command:
+            command[at:at] = ["--pipeline-sync"]
+    return command
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def capture_hashes(folder, keep):
+    """{relative path: sha256} of the PFM captures under `folder`; a sequence is also folded into one digest; files go unless `keep`."""
+    out, sequence = {}, []
+    for path in sorted(pathlib.Path(folder).rglob("*.pfm")):
+        digest = sha(path)
+        out[str(path.relative_to(folder))] = digest
+        if path.parent.name == "linear":
+            sequence.append(digest)
+    if sequence:
+        out["linear/*"] = hashlib.sha256("".join(sequence).encode()).hexdigest() + f" ({len(sequence)} frames)"
+        out = {k: v for k, v in out.items() if not (k.startswith("linear/") and k != "linear/*")}
+    if not keep:
+        for path in pathlib.Path(folder).rglob("*.pfm"):
+            path.unlink()
+        shutil.rmtree(pathlib.Path(folder) / "linear", ignore_errors=True)
+        for snap in pathlib.Path(folder).glob("*-snap"):
+            shutil.rmtree(snap, ignore_errors=True)
+    return out
+
+
+def parse_trace(log_text):
+    """(total after 'Entering main loop', {frame: count}, {label: count in frames >= 1}) from the allocation trace."""
+    lines = log_text.splitlines()
+    start = next((i for i, line in enumerate(lines) if "Entering main loop" in line), None)
+    frames, later = {}, {}
+    if start is None:
+        return 0, frames, later
+    for line in lines[start:]:
+        m = TRACE.search(line)
+        if not m:
+            continue
+        frame = int(m.group(2))
+        frames[frame] = frames.get(frame, 0) + 1
+        if frame >= 1:
+            label = re.sub(r" \d+ bytes$", "", m.group(3))
+            later[label] = later.get(label, 0) + 1
+    return sum(frames.values()), frames, later
+
+
+def run_one(config, args, out_dir):
+    folder = config["folder"]
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    command = adapt(config, args.mode, args.warmup, args.strip_sequence, args.validate)
+    env = dict(os.environ, PHOSPHOR_TRACE_GPU_ALLOCATIONS="1", **config["env"])
+    if args.validate:
+        env.update(VALIDATION_ENV)
+    started = time.time()
+    log = folder / "log.txt"
+    metal = None
+    if args.validate:
+        status = subprocess.run([sys.executable, "-I", str(HERE / "run_checked.py"), "--record", str(folder), "--timeout", str(args.timeout), "--"] + command,
+                                env=env, capture_output=True, text=True)
+        exit_code = status.returncode
+        collect = subprocess.run([sys.executable, "-I", str(HERE / "f16_collect.py"), str(folder), "--only", "metal"], capture_output=True, text=True)
+        metal = {"collected": collect.stdout.strip()}
+        metal_json = folder / "metal.json"
+        if metal_json.is_file():
+            data = json.loads(metal_json.read_text())
+            metal.update(unmatched=data.get("unmatched_count"), validation=len(data.get("validation", [])), gpu_feedback=len(data.get("gpu_feedback_failures", [])))
+        else:
+            metal.update(unmatched=0, validation=0, gpu_feedback=0)
+        text = log.read_text(errors="replace") if log.is_file() else ""
+    else:
+        with open(log, "w") as handle:
+            try:
+                exit_code = subprocess.run(command, env=env, stdout=handle, stderr=subprocess.STDOUT, timeout=args.timeout).returncode
+            except subprocess.TimeoutExpired:
+                exit_code = 124
+        text = log.read_text(errors="replace")
+    report = {}
+    for candidate in (folder / "report.json", *folder.glob("*.json")):
+        if candidate.name in ("metal.json", "record.json"):
+            continue
+        try:
+            report = json.loads(candidate.read_text())
+            if "gpu_allocations" in report:
+                break
+        except (OSError, ValueError):
+            continue
+    total, frames, later = parse_trace(text)
+    result = {"name": config["name"], "mode": args.mode, "validate": args.validate, "exit": exit_code, "seconds": round(time.time() - started, 1),
+              "gpu_allocations": report.get("gpu_allocations"), "traced_after_main_loop": total, "first_frame": frames.get(0, 0),
+              "after_first_frame": total - frames.get(0, 0), "by_frame": {str(k): v for k, v in sorted(frames.items())},
+              "labels_after_first_frame": later, "captures": capture_hashes(folder, args.keep_captures)}
+    if metal is not None:
+        result["metal"] = metal
+    return result
+
+
+def compare(a_path, b_path):
+    a = {r["name"]: r for r in json.loads(pathlib.Path(a_path).read_text())["results"]}
+    b = {r["name"]: r for r in json.loads(pathlib.Path(b_path).read_text())["results"]}
+    bad, same = [], 0
+    for name in sorted(set(a) & set(b)):
+        if a[name]["captures"] != b[name]["captures"]:
+            bad.append(name)
+        else:
+            same += 1
+    only = sorted(set(a) ^ set(b))
+    print(f"compared {same + len(bad)} runs: {same} capture-identical, {len(bad)} different, {len(only)} in one sweep only")
+    for name in bad:
+        print(f"DIFFERENT: {name}")
+    for name in only:
+        print(f"ONLY IN ONE: {name}")
+    return 0 if not bad and not only else 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("binary", nargs="?", type=pathlib.Path)
+    parser.add_argument("out", nargs="?", type=pathlib.Path)
+    parser.add_argument("--mode", choices=("frozen", "warmed"), default="frozen")
+    parser.add_argument("--warmup", type=int, default=WARMUP)
+    parser.add_argument("--validate", action="store_true")
+    parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--all-runs", action="store_true", help="every distinct run of a rig, not only its first (one run per runner key)")
+    parser.add_argument("--ticket", choices=sorted(TICKETS), action="append", default=[], help="the rigs of these tickets' runner keys (42: the clips)")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--timeout", type=float, default=900)
+    parser.add_argument("--keep-captures", action="store_true")
+    parser.add_argument("--strip-sequence", action="store_true", help="drop the 240-frame sequence capture of the clips (2.6 GB each, hashed then deleted)")
+    parser.add_argument("--compare", nargs=2, metavar=("A", "B"))
+    args = parser.parse_args(argv)
+    if args.compare:
+        return compare(*args.compare)
+    if not args.binary or not args.out:
+        parser.error("BINARY and OUTDIR are required")
+    out_dir = args.out.resolve()
+    binary = args.binary.resolve()
+    configs = rig_configs(binary, out_dir) + clip_configs(binary, out_dir)
+    if not args.all_runs and not args.only:
+        configs = [c for c in configs if c["first"]]
+    if args.only:
+        configs = [c for c in configs if any(token in c["name"] for token in args.only)]
+    if args.ticket:
+        keep = set()
+        for ticket in args.ticket:
+            names = ticket_rigs(ticket)
+            keep |= {c["name"] for c in configs if c["family"] == TICKETS[ticket] and (names is None or c["rig"] in names)}
+        configs = [c for c in configs if c["name"] in keep]
+    if args.list:
+        for config in configs:
+            print(config["name"])
+        print(f"{len(configs)} configurations")
+        return 0
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results, failed = [], []
+    for config in configs:
+        result = run_one(config, args, out_dir)
+        results.append(result)
+        bad = result["exit"] != 0
+        if args.mode == "warmed" and not args.validate:
+            bad = bad or result["gpu_allocations"] != 0
+        if args.validate:
+            bad = bad or (result.get("metal", {}).get("unmatched", 0) != 0)
+        if bad:
+            failed.append(config["name"])
+        extra = f" metal {result['metal']['unmatched']}/{result['metal']['validation']}" if "metal" in result else ""
+        print(f"{'FAIL' if bad else 'ok  '} {config['name']}: exit {result['exit']} gpu_allocations {result['gpu_allocations']} "
+              f"first frame {result['first_frame']} after {result['after_first_frame']}{extra} ({result['seconds']} s)", flush=True)
+        (out_dir / "results.json").write_text(json.dumps({"binary": str(binary), "mode": args.mode, "validate": args.validate,
+                                                          "warmup": args.warmup, "results": results}, indent=1) + "\n")
+    print(f"{'FAIL' if failed else 'PASS'}: {len(results)} runs, {len(failed)} failed" + (": " + ", ".join(failed) if failed else ""))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
