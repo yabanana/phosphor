@@ -1,7 +1,9 @@
 #include "platform/metal/visibility_renderer.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/mesh_renderer.h"
+#include "platform/metal/pipeline_cache.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/guide_expectation.h"
 #include "renderer/visibility_math.h"
 #include "rendergraph/pass_context.h"
 #include <glm/glm.hpp>
@@ -85,7 +87,7 @@ bool VisibilityRenderer::check(const GpuScene &geometry) {
                 ++poseHistoryErrors;
     }
     float worstMotion = 0;
-    u32 analyticGuideSamples = 0;
+    u32 analyticGuideSamples = 0, analyticGuideSkipped = 0;
     for (u32 y = 0; y < params_.height; ++y)
         for (u32 x = 0; x < params_.width; ++x) {
             const auto *row = static_cast<const u8 *>(readbacks_[0]->contents()) + pitches_[0] * y;
@@ -173,7 +175,15 @@ bool VisibilityRenderer::check(const GpuScene &geometry) {
                 material.baseColorTex == INVALID_TEXTURE_INDEX || material.baseColorTex == defaultTextures_[0];
             const bool constantMR = material.metallicRoughnessTex == INVALID_TEXTURE_INDEX ||
                                     material.metallicRoughnessTex == defaultTextures_[2];
-            if (constantColor && constantMR && !adaptive_) {
+            // The analytic guides below are those of the base model (renderer/guide_expectation.h).  Excluded, and counted
+            // as skipped: materials with F15 feature bits (KHR extensions, layers, subsurface change the guide further), a
+            // scene with a vertex colour stream (COLOR_0 multiplies the base colour per vertex, kVertexColor) and a frame
+            // with applied decals (applyDecalParameters changes base colour / roughness / metallic per pixel); both are
+            // scene-wide state here, the per-vertex colours and per-pixel decal masks are not read back.
+            const bool baseModel = (material.flags >> MATERIAL_FEATURE_SHIFT) == 0u && !vertexColor_ && !decalsApplied_;
+            if (constantColor && constantMR && !adaptive_ && !baseModel)
+                ++analyticGuideSkipped;
+            if (constantColor && constantMR && baseModel && !adaptive_) {
                 const glm::vec3 position = glm::vec3(world[0]) * weights.value[0] +
                                            glm::vec3(world[1]) * weights.value[1] +
                                            glm::vec3(world[2]) * weights.value[2];
@@ -181,15 +191,19 @@ bool VisibilityRenderer::check(const GpuScene &geometry) {
                                     constants_.cameraPosition[2]);
                 const float facing = std::max(glm::dot(n, glm::normalize(eye - position)), 0.0001f);
                 const float metal = glm::clamp(material.metallic, 0.0f, 1.0f);
+                const float rough = glm::clamp(material.roughness, 0.04f, 1.0f);
                 const glm::vec3 base(material.baseColor[0], material.baseColor[1], material.baseColor[2]);
-                const glm::vec3 diffuse = base * (1.0f - metal);
+                // F15 ADR-0006 (aa58b66b) / ADR-0007 (--specular-ms): the diffuse guide carries the environment / GI
+                // diffuse weight (shadeSurface envDiffuse).  The readback cannot tell --specular-ms on from off for F0 0.04
+                // (the lobe is below the 0.002 tolerance): tests/test_guide_expectation.cpp pins that branch.
+                const glm::vec3 diffuse = base * (1.0f - metal) * guideEnvDiffuseWeight(facing, rough, pipelines_.specularMs());
                 const glm::vec3 f0 = glm::mix(glm::vec3(0.04f), base, metal);
                 const glm::vec3 specular = f0 + (1.0f - f0) * std::pow(1.0f - facing, 5.0f);
                 for (u32 c = 0; c < 3; ++c)
                     if (std::abs(channelAt(4, 4, c) - diffuse[c]) > 0.002f ||
                         std::abs(channelAt(5, 4, c) - specular[c]) > 0.002f)
                         ++guideErrors;
-                if (std::abs(roughness - glm::clamp(material.roughness, 0.04f, 1.0f)) > 0.001f)
+                if (std::abs(roughness - rough) > 0.001f)
                     ++guideErrors;
                 ++analyticGuideSamples;
             }
@@ -217,9 +231,9 @@ bool VisibilityRenderer::check(const GpuScene &geometry) {
     if (!pass)
         ++checkFailures_;
     std::printf("VISIBILITY view %u | pixels %u | ids %u guides %u motion %u (%u samples, max %.6f px) | pose history "
-                "%u | analytic guides %u | %s\n",
+                "%u | analytic guides %u (skipped %u) | %s\n",
                 view_, covered, idErrors, guideErrors, motionErrors, motionSamples, double(worstMotion),
-                poseHistoryErrors, analyticGuideSamples, pass ? "PASS" : "FAIL");
+                poseHistoryErrors, analyticGuideSamples, analyticGuideSkipped, pass ? "PASS" : "FAIL");
     std::fflush(stdout);
     return pass;
 }

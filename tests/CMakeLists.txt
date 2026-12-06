@@ -61,6 +61,7 @@ add_executable(phosphor_tests
     test_gi.cpp
     test_gi_lighting_epoch.cpp
     test_specular_ms.cpp
+    test_guide_expectation.cpp
     test_aniso_table.cpp
     test_lighting_validation.cpp
     test_reflection_validation.cpp

@@ -160,6 +160,8 @@ public:
     [[nodiscard]] bool reloadPending() const { return registry_.reloadPending(); }
     /// Library of the generation being served.
     [[nodiscard]] MTL::Library* library() const { return library_; }
+    /// --specular-ms: the shading pipelines run with SPECULAR_MS = 1 (CPU references of their outputs need it).
+    [[nodiscard]] bool specularMs() const { return options_.specularMs; }
 
 private:
     struct Job; // resolution of one entry for one generation
