@@ -692,7 +692,7 @@ RandomScene randomScene(std::mt19937& rng) {
     for (u32 first = 0; first < n;) {
         GPUDrawBucket b{};
         b.firstSlot = first;
-        b.capacity  = std::min(1u + rng() % 8u, n - first);
+        b.capacity  = std::min(static_cast<u32>(1u + rng() % 8u), n - first); // mt19937::result_type is unsigned long in libstdc++
         b.cullClass = rng() % 3u;
         b.command   = static_cast<u32>(buckets.size());
         buckets.push_back(b);
