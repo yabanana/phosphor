@@ -360,6 +360,37 @@ TEST_CASE("F16 26 S2: the parameter word carries pyramidLevels at offset 112") {
     CHECK(std::memcmp(&q, &e, sizeof e) != 0);
 }
 
+TEST_CASE("F16.43: the parameter word carries the frame's mipBias at offset 140") {
+    TransparencyFrameParams f;
+    f.width        = 1920;
+    f.height       = 1080;
+    f.regionWidth  = 1280;
+    f.regionHeight = 720;
+    f.mipBias      = -0.5849625f; // log2(1280 / 1920)
+    GPUTransparencyParams e{};
+    e.width        = 1920;
+    e.height       = 1080;
+    e.regionWidth  = 1280;
+    e.regionHeight = 720;
+    e.rows         = 4;
+    e.sunIndex     = 0xFFFFFFFFu;
+    e.mipBias      = -0.5849625f;
+    const GPUTransparencyParams p = transparencyParams(f);
+    CHECK(std::memcmp(&p, &e, sizeof p) == 0);
+    float word = 0.0f;
+    std::memcpy(&word, reinterpret_cast<const unsigned char*>(&p) + 140, sizeof word);
+    CHECK(word == -0.5849625f);
+    // The lit word keeps it (transparencyLitParams starts from transparencyParams' word).
+    CHECK(transparencyLitParams(p, f, 0u).mipBias == -0.5849625f);
+    // Control (code under test): without the copy the word carries 0 at 140 and differs from the expected word.
+    f.mipBias = 0.0f;
+    const GPUTransparencyParams q = transparencyParams(f);
+    float zeroWord                = 1.0f;
+    std::memcpy(&zeroWord, reinterpret_cast<const unsigned char*>(&q) + 140, sizeof zeroWord);
+    CHECK(zeroWord == 0.0f);
+    CHECK(std::memcmp(&q, &e, sizeof e) != 0);
+}
+
 // ===== G: the graph ===============================================================================================================
 
 namespace {

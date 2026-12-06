@@ -138,9 +138,11 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
                                       const device GPUMaterial* materials [[buffer(3)]],
                                       const device TransparencyTextureHandle* textures [[buffer(5)]],
                                       constant GPUTransparencyParams& p [[buffer(17)]]) {
-    // Raster derivatives first, in uniform control flow: both samples below use them.
-    const float2 uvDx = dfdx(in.uv);
-    const float2 uvDy = dfdy(in.uv);
+    // Raster derivatives first, in uniform control flow: both samples below use them, scaled by the opaque passes' footprint
+    // exp2(mipBias) (F16.43: the transparency_lit_fs rule).
+    const float footprint = exp2(p.mipBias);
+    const float2 uvDx = dfdx(in.uv) * footprint;
+    const float2 uvDy = dfdy(in.uv) * footprint;
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
     const device GPUMaterial& m = materials[in.materialIndex];

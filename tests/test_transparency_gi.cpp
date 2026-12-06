@@ -331,7 +331,7 @@ const char* const GI_LOOKUP_HEAD =
 bool fragmentGiOk(const std::string& module, const char* head) {
     const std::string body = bodyAfter(module, head);
     return countOf(module, head) == 1 &&
-           inOrderOnce(body, {"constfloat2uvDy=dfdy(in.uv);", GI_GEOMETRY, "&&!front)discard_fragment();", GI_BLOCK,
+           inOrderOnce(body, {"constfloat2uvDy=dfdy(in.uv)*footprint;", GI_GEOMETRY, "&&!front)discard_fragment();", GI_BLOCK,
                               "constShadingResultvalue=", GI_SHADE});
 }
 

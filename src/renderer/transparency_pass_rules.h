@@ -277,9 +277,13 @@ struct TransparencyFrameParams {
     u32   pyramidLevels = 0;
     // F16 ticket 17: the lit fragments' froxel fog (TransparencyPasses::fogRows(): --fog on).
     bool  fog = false;                         // TRANSPARENCY_PARAM_FOG in transparencyLitParams (fog-opaque-depth clears it)
+    // F16.43: GPUTransparencyParams::mipBias, the frame's GPUTemporalParams::mipBias (0 without post, min(0, log2(input / output))
+    // with it): the surface fragments scale their raster derivatives by exp2 of it, as the opaque passes do.
+    float mipBias = 0.0f;
 };
 
-/// The 144-byte parameter word: value-initialised, then the six fields, rows = OIT_ROWS and sunIndex = 0xFFFFFFFF (none).
+/// The 144-byte parameter word: value-initialised, then the six fields, pyramidLevels and mipBias (F16.43), rows = OIT_ROWS and
+/// sunIndex = 0xFFFFFFFF (none).
 [[nodiscard]] inline GPUTransparencyParams transparencyParams(const TransparencyFrameParams& f) {
     GPUTransparencyParams p{};
     p.width        = f.width;
@@ -290,6 +294,7 @@ struct TransparencyFrameParams {
     p.corrupt      = f.corrupt;
     p.skewIterations = f.skewIterations;
     p.pyramidLevels  = f.pyramidLevels; // F16 ticket 26
+    p.mipBias        = f.mipBias;       // F16.43
     p.rows         = OIT_ROWS;
     p.sunIndex     = 0xFFFFFFFFu;
     if (f.lagReset) p.flags |= TRANSPARENCY_PARAM_LAG_RESET; // F16 closure (20b)

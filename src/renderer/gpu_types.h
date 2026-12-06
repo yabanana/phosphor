@@ -1825,7 +1825,7 @@ struct GPUTransparencyParams {
     float sunAngularRadius;  // rad, the value the resolve passes (14a, 15a)
     u32   corrupt;           // TRANSPARENCY_CORRUPT_*, 0 = none
     u32   skewIterations;    // --debug-oit-skew N (09b), 0 otherwise
-    u32   reserved;
+    float mipBias;           // F16.43 (the former reserved word): GPUTemporalParams::mipBias; the surface fragments scale dfdx/dfdy by exp2
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUTransparencyParams) == 144, "GPUTransparencyParams layout");
 

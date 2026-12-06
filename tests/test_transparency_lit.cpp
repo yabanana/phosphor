@@ -370,7 +370,8 @@ const char* const EXPECTED_TEXTURES =
 // The body of transparency_lit_fs, whitespace-free (the brief's item S2).
 const char* const EXPECTED_BODY =
     "TRANSPARENCY_FRAGMENT_TEXTURES;" // battery fix F3: the handle table's textures under the signature's names
-    "constfloat2uvDx=dfdx(in.uv);constfloat2uvDy=dfdy(in.uv);constfloat3giGeometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
+    "constfloatfootprint=exp2(p.mipBias);constfloat2uvDx=dfdx(in.uv)*footprint;constfloat2uvDy=dfdy(in.uv)*footprint;" // F16.43
+    "constfloat3giGeometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
     "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
     "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||"
     "transparencyVolumeBoundary(materials[in.materialIndex].flags))&&!front)discard_fragment();" // F16 ticket 27: the volume boundary

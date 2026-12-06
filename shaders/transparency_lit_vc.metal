@@ -141,9 +141,12 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId                 
 
 fragment OitOut transparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)) {
     TRANSPARENCY_FRAGMENT_TEXTURES; // F16 battery fix F3: the TF_TEXTURES handles under the frozen signature's names
-    // Raster derivatives first, in uniform control flow (09b's order): shadeSurface samples with them.  No mip bias (brief 14a, R6).
-    const float2 uvDx = dfdx(in.uv);
-    const float2 uvDy = dfdy(in.uv);
+    // Raster derivatives first, in uniform control flow (09b's order): shadeSurface samples with them, scaled by the opaque passes'
+    // footprint exp2(mipBias) (F16.43, brief 14a R6's residue; forward_surface.inc, visibility_alpha_lit_fs): the raw derivatives
+    // were not equivalent at native, the backend lowered a gradient sample of raw dfdx/dfdy like the implicit-LOD sample.
+    const float footprint = exp2(p.mipBias);
+    const float2 uvDx = dfdx(in.uv) * footprint;
+    const float2 uvDy = dfdy(in.uv) * footprint;
     // F16 ticket 16: the geometric normal of the DDGI lookup, from the world-position derivatives (uniform control flow too).
     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.

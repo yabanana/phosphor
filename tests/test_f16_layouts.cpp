@@ -202,7 +202,7 @@ TEST_CASE("f16 02: GPUOpaquePyramidParams, GPUTransparencyParams, GPUTransparent
     CHECK(offsetof(GPUTransparencyParams, sunAngularRadius) == 128);
     CHECK(offsetof(GPUTransparencyParams, corrupt) == 132);
     CHECK(offsetof(GPUTransparencyParams, skewIterations) == 136);
-    CHECK(offsetof(GPUTransparencyParams, reserved) == 140);
+    CHECK(offsetof(GPUTransparencyParams, mipBias) == 140); // F16.43: the former reserved word
 
     CHECK(offsetof(GPUTransparentCounters, candidates) == 0);
     CHECK(offsetof(GPUTransparentCounters, overflow) == 4);

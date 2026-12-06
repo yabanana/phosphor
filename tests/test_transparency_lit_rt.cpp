@@ -459,8 +459,9 @@ const char* const RAY_BODY =
     "constGPURtHithit=rtTrace(ray,tlas,ift,instances,shadow.slotCount,payload);returnhit.hit!=0u?0.0f:1.0f;";
 // The three edits that turn transparency_lit_fs's body into transparency_lit_rt_fs's, and 14b's transparency_lit_fs_vc's into
 // transparency_lit_rt_fs_vc's (the brief's item S1): the visibility right after the facing discard.
-const char* const EDIT_DPDX_FROM = "constfloat2uvDy=dfdy(in.uv);";
-const char* const EDIT_DPDX_TO   = "constfloat2uvDy=dfdy(in.uv);constfloat3dpdx=dfdx(in.worldPos);constfloat3dpdy=dfdy(in.worldPos);";
+const char* const EDIT_DPDX_FROM = "constfloat2uvDy=dfdy(in.uv)*footprint;"; // F16.43: the footprint-scaled derivatives
+const char* const EDIT_DPDX_TO   =
+    "constfloat2uvDy=dfdy(in.uv)*footprint;constfloat3dpdx=dfdx(in.worldPos);constfloat3dpdy=dfdy(in.worldPos);";
 const char* const EDIT_VIS_FROM  = "&&!front)discard_fragment();";
 const char* const EDIT_VIS_TO =
     "&&!front)discard_fragment();constfloatsunVisibility=(p.flags&TRANSPARENCY_PARAM_SUN_RT)!=0u?transparencySunVisibility(in.worldPos,"
