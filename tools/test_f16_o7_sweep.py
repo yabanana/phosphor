@@ -32,6 +32,9 @@ class ParseTrace(unittest.TestCase):
         self.assertEqual(later["buffer 'Decal tile rects'"], 2)
         self.assertEqual(later["placement heap"], 1)
 
+    def test_first_frame_labels_are_the_frame_0_allocations_after_the_main_loop(self):
+        self.assertEqual(sweep.first_frame_labels(LOG), {"buffer 'Shadow tiles'": 1, "texture 'Transients'": 1})
+
     def test_a_binary_without_the_frame_index_counts_under_minus_one(self):
         total, frames, _ = sweep.parse_trace("Entering main loop\nGPU allocation 1: buffer 'x' 8 bytes\n")
         self.assertEqual((total, frames), (1, {-1: 1}))

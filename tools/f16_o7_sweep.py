@@ -226,6 +226,19 @@ def parse_trace(log_text):
     return sum(frames.values()), frames, later
 
 
+def first_frame_labels(log_text):
+    """{label: count} of the allocations traced in frame 0 after 'Entering main loop' (what a `--warmup 0` run counts besides the later ones)."""
+    lines = log_text.splitlines()
+    start = next((i for i, line in enumerate(lines) if "Entering main loop" in line), len(lines))
+    labels = {}
+    for line in lines[start:]:
+        m = TRACE.search(line)
+        if m and m.group(2) == "0":
+            label = re.sub(r" \d+ bytes$", "", m.group(3))
+            labels[label] = labels.get(label, 0) + 1
+    return labels
+
+
 def run_one(config, args, out_dir):
     folder = config["folder"]
     shutil.rmtree(folder, ignore_errors=True)
@@ -271,7 +284,7 @@ def run_one(config, args, out_dir):
     result = {"name": config["name"], "mode": args.mode, "validate": args.validate, "exit": exit_code, "seconds": round(time.time() - started, 1),
               "gpu_allocations": report.get("gpu_allocations"), "traced_after_main_loop": total, "first_frame": None if -1 in frames else frames.get(0, 0),
               "after_first_frame": None if -1 in frames else total - frames.get(0, 0), "by_frame": {str(k): v for k, v in sorted(frames.items())},
-              "labels_after_first_frame": later, "captures": capture_hashes(folder, args.keep_captures)}
+              "labels_first_frame": first_frame_labels(text), "labels_after_first_frame": later, "captures": capture_hashes(folder, args.keep_captures)}
     if metal is not None:
         result["metal"] = metal
     return result
