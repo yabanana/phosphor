@@ -312,6 +312,11 @@ class TablesTest(CostsBase):
         self.assertIn("Opaque depth copy", scanned)
         self.assertEqual(f16_costs.F16_PASSES, scanned)
 
+    def test_common_scene_args_file_equals_the_cost_scene(self):
+        # F16 closure a7 (box 09a:136): the committed copy of the `common` scene that the no-draw band step reads must not drift from COMMON.
+        text = (REPO / "tools" / "testdata" / "f16_cost_scene_args.txt").read_text()
+        self.assertEqual(text, "\n".join(f16_costs.COMMON) + "\n")
+
     def test_rig_bases_follow_the_bench_header(self):
         text = (REPO / "src" / "testbench" / "transparency_validation.h").read_text()
         statement = re.search(r"static constexpr std::string_view CostQuad64 = [^;]*;", text).group(0)
