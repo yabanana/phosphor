@@ -42,6 +42,8 @@ import signal
 import statistics
 import subprocess
 import sys
+import threading
+import time
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -53,6 +55,7 @@ import f15_check  # noqa: E402
 import f16_brief  # noqa: E402
 import f16_check  # noqa: E402
 import f16_o7_shim  # noqa: E402
+import f16_patch_build  # noqa: E402
 import f16_user_presets  # noqa: E402
 import gpu_process_watch  # noqa: E402
 
@@ -74,6 +77,8 @@ DESCRIPTOR_LIMIT = 2876         # decision 13 (row 25.1)
 O7_WARMUP = "64"                # tools/f15_chess_check.py:12 (`--o7` runs with --warmup 64)
 CODE_PATHS = ("shaders", "src", "cmake", "CMakeLists.txt", "CMakePresets.json", "tests", "tools")  # review F20, R26
 CODE_PATHS_EXCLUDED = ("tools/f16_battery/",)
+# closure round (attempt 7): row 24 refuses while one of these runs (tools/f16_battery.py check_quiet)
+BUILD_PROCESS = re.compile(r"^\s*\d+\s+(\S*/)?(ninja|clang(\+\+)?|clang-\d+|metal|metallib|metal-tt|ld)\s|\bcmake\s+--build\b")
 TERRAIN_MATERIALS_DIR = "/Users/danielsan/Documents/phosphor/.claude/worktrees/f15-plan-c38b51/build/terrain-materials"  # residue W3-R2
 # Battery attempt 4 (2026-12-04): worktrees have no assets/sponza (gitignored, .gitignore:34), and tools that run from a tree's root
 # name the scene relatively (tools/f7_f8_check.py:73, :89, :100, :119; 14a.e6), so 20a.c4 / 20a.c5 / gate 20B1-F7F8 failed with 'Required
@@ -186,7 +191,14 @@ TYPE_FIELDS = {  # B2 step types: type -> (required fields, optional fields)
     "log-check": (("out", "keys"), ("suffix", "require", "forbid")),
     "report-check": (("out", "keys", "fields"), ("suffix",)),
     "gate": (("ticket", "gates"), ()),
-    "clip": (("group", "subdir", "timeout", "min_free_gib", "continue_exits"), ("disk_gib",))}
+    "clip": (("group", "subdir", "timeout", "min_free_gib", "continue_exits"), ("disk_gib",)),
+    # closure round (attempt 7): a recorded patch on the root's or a marker's commit, built, then one embedded run judged red or green
+    "patch-run": (("patch", "patch_sha256", "base", "run", "expect"), ("red_exit", "red_regex"))}
+PATCH_RUN_TYPES = ("command", "f16-run")                      # the types a patch-run embeds
+PATCH_DIR = "tools/f16_battery/patches/"                       # where a patch-run's patch lives
+PATCH_CACHE = "build/f16-patch-cache"                          # under {PHASE}: patch trees and build slots (tools/f16_patch_build.py)
+NEVER_RED_EXITS = (2, 4, 124, 126, 127)                        # usage, internal, timeout, not executable, not found: never a red
+PATCH_REFUSED = ("DEBUG", "MB", "MBIN", "MROOT", "MDEBUG")      # placeholders a patch-run's run may not name
 CLASS_FIELDS = {  # B2: class -> (required, optional) beyond id / anchor / class / why; the typed classes also take the fields of their type
     "row": (("row",), ()), "step": (("row", "type"), ("phase", "owner")),
     "marker": (("row", "type", "marker", "required", "cwd"), ("phase", "owner", "debug")),
@@ -549,7 +561,7 @@ def check_resume(out):
 class Context:
     """The paths of one battery (brief 46a A2): OUT = {O}, the phase worktree {PHASE}, the battery root {ROOT} and its builds."""
 
-    def __init__(self, out, phase, manifest_dir=None, marker=None):
+    def __init__(self, out, phase, manifest_dir=None, marker=None, patch_root=None, base_root=None):
         self.out = pathlib.Path(os.path.abspath(out))
         self.phase = pathlib.Path(os.path.abspath(phase))
         self.root = self.out / "root"
@@ -558,6 +570,13 @@ class Context:
         self.debug = self.root / "build" / "debug"
         self.manifest_dir = pathlib.Path(os.path.abspath(manifest_dir)) if manifest_dir else None
         self.marker = marker
+        # closure round: a patch-run's run expands {ROOT} {B} {BIN} to the PATCH tree and {BASE_ROOT} {BASE_BIN} to its unpatched base
+        self.base_root = pathlib.Path(base_root) if base_root else None
+        if patch_root:
+            self.root = pathlib.Path(patch_root)
+            self.b = self.root / "build" / "release"
+            self.bin = self.b / "phosphor"
+            self.debug = None
 
     def marker_root(self):
         if not self.marker:
@@ -581,6 +600,12 @@ def expand_text(text, ctx, step_id=None, k=None, strict=False, check=None):
     def one(found):
         name = found.group(1)
         simple = {"O": ctx.out, "PHASE": ctx.phase, "ROOT": ctx.root, "B": ctx.b, "BIN": ctx.bin, "DEBUG": ctx.debug}
+        if name in ("BASE_ROOT", "BASE_BIN"):
+            if ctx.base_root is None:
+                raise UsageError(f"{{{name}}} outside a patch-run")
+            return str(ctx.base_root if name == "BASE_ROOT" else ctx.base_root / "build" / "release" / "phosphor")
+        if name == "DEBUG" and ctx.debug is None:
+            raise UsageError("{DEBUG} in a patch-run (a patch tree has no Debug build)")
         if name in simple:
             return str(simple[name])
         if name == "STEP":
@@ -1336,6 +1361,63 @@ def _parse_type(etype, raw, fail):
             fail("continue_exits must be a non-empty list of ints")
         else:
             spec["continue_exits"] = tuple(codes)
+    elif etype == "patch-run":
+        spec.update(_parse_patch_run(raw, fail))
+    return spec
+
+
+def _parse_patch_run(raw, fail):
+    """The fields of a patch-run (contract .scratch/f16/closure-a7/patch-run-schema.md); the embedded `run` is parsed as its own type."""
+    spec = {}
+    patch = raw.get("patch")
+    if not (_is_str(patch) and patch.startswith(PATCH_DIR) and patch.endswith(".patch") and _relative_path(patch) and ".." not in patch.split("/")):
+        fail(f"patch must be a path {PATCH_DIR}<name>.patch")
+    else:
+        spec["patch"] = patch
+    if not (isinstance(raw.get("patch_sha256"), str) and HEX64.match(raw["patch_sha256"])):
+        fail("patch_sha256 must be 64 hex digits")
+    else:
+        spec["patch_sha256"] = raw["patch_sha256"]
+    base = raw.get("base")
+    if not (isinstance(base, str) and (base == "root" or MARKER_NAME.match(base))):
+        fail("base must be 'root' or a marker name")
+    else:
+        spec["base"] = base
+    if raw.get("expect") not in ("red", "green"):
+        fail("expect must be 'red' or 'green'")
+    else:
+        spec["expect"] = raw["expect"]
+    run = raw.get("run")
+    if not (isinstance(run, dict) and run.get("type") in PATCH_RUN_TYPES):
+        fail(f"run must be an object with type {' or '.join(PATCH_RUN_TYPES)}")
+    else:
+        required, optional = TYPE_FIELDS[run["type"]]
+        for key in run:
+            if key != "type" and key not in (*required, *optional):
+                fail(f"run: unknown key {key!r} for type {run['type']}")
+        for key in required:
+            if key not in run:
+                fail(f"run: missing key {key!r}")
+        inner = _parse_type(run["type"], run, lambda text: fail(f"run: {text}"))
+        if run["type"] == "f16-run" and run.get("out") != "own":
+            fail("run: a patch-run's f16-run uses out 'own' only")
+        if run["type"] == "f16-run" and run.get("validate"):
+            fail("run: validate is not supported in a patch-run (run the validated keys on the root binary)")
+        words = [*inner.get("argv", []), *inner.get("env", {}).values(), *inner.get("extra", [])]
+        refused = sorted({name for word in words for name in TOKEN.findall(word)} & set(PATCH_REFUSED))
+        if refused:
+            fail(f"run: {', '.join('{' + n + '}' for n in refused)} refused in a patch-run (no Debug build or marker tree of a patch tree)")
+        spec["run"] = dict(inner, type=run["type"])
+    if "red_exit" in raw:
+        codes = [raw["red_exit"]] if _is_int(raw["red_exit"]) else raw["red_exit"]
+        if not (isinstance(codes, list) and codes and all(_is_int(c) and c not in NEVER_RED_EXITS and 0 < c < 128 for c in codes)):
+            fail(f"red_exit must be an int or a list of ints in 1-127 other than {', '.join(map(str, NEVER_RED_EXITS))}")
+        else:
+            spec["red_exit"] = tuple(codes)
+    if "red_regex" in raw and (value := _regex_values(raw, "red_regex", fail)) is not None:
+        spec["red_regex"] = value
+    if spec.get("expect") == "green" and ("red_exit" in raw or "red_regex" in raw):
+        fail("red_exit / red_regex belong to expect 'red'")
     return spec
 
 
@@ -1401,6 +1483,8 @@ def _parse_entry(data, name, stem, index, raw):
         fail("an owner entry with a type needs a row")
     if cls == "marker" and etype == "clip":
         fail("a clip is never a marker step")
+    if etype == "patch-run" and cls not in ("step", "owner"):
+        fail("a patch-run is a step (its base names the marker; it is never a marker step)")
     if "owner" in raw and not (isinstance(raw["owner"], str) and OWNER_ID.match(raw["owner"])):
         fail("owner must be an owner item id")
     if "marker" in raw and not (isinstance(raw["marker"], str) and MARKER_NAME.match(raw["marker"])):
@@ -1546,6 +1630,8 @@ def _cross_check(data, lenient):
         for entry in doc.entries:
             if entry.marker:
                 _reference(data, name, entry.id, "marker", entry.marker, marker_names, "markers.json", lenient)
+            if entry.type == "patch-run" and entry.spec.get("base", "root") != "root":
+                _reference(data, name, entry.id, "marker", entry.spec["base"], marker_names, "markers.json", lenient)
             if entry.owner:
                 _reference(data, name, entry.id, "owner id", entry.owner, owner_ids, "owner.json", lenient)
             for field_name, out in _outs(entry):
@@ -1570,7 +1656,7 @@ def read_manifest_folder(path, only=None):
     for name in sorted(os.listdir(data.path)):
         found = BRIEF_FILE.match(name)
         if (data.path / name).is_dir():
-            if not lenient:
+            if not lenient and name != "patches":   # closure round: tools/f16_battery/patches/ holds the patch-run patches
                 data.add(name, "unexpected folder in the manifest folder")
         elif name in SUPPORT_SCHEMAS:
             support.append(name)
@@ -1706,6 +1792,9 @@ def entry_step(entry):
         return command_step(eid, name, argv, cwd=cwd, args=dict(flags, type="gate"), **common)
     if etype == "clip":
         return Step(id=eid, row=entry.row, name=name, kind="composite", args=dict(spec, composite="clip", type="clip"), timeout=TIMEOUT_ROW18, cwd=cwd, **common)
+    if etype == "patch-run":
+        return Step(id=eid, row=entry.row, name=name, kind="composite", args=dict(spec, composite="patch-run", type="patch-run"),
+                    timeout=spec["run"].get("timeout", DEFAULT_TIMEOUT), **common)
     uses_check = any(out["kind"] == "row18" for _, out in _outs(entry))
     return builtin_step(eid, name, etype, args={**flags, **spec, "type": etype, "uses_check": uses_check}, **common)
 
@@ -1740,6 +1829,8 @@ def build_manifest(data):
             if entry.cls == "marker" and entry.marker in flags:
                 flags[entry.marker]["required"] |= entry.required
                 flags[entry.marker]["debug"] |= entry.debug
+            if entry.type == "patch-run" and entry.spec["base"] in flags:   # {BASE_BIN} names the built marker
+                flags[entry.spec["base"]]["required"] = True
         for gid, item in doc.gates.items():
             if item["class"] in ("gate", "marker"):
                 steps.setdefault((item["row"], "post"), []).append(gate_map_step(stem, gid, item))
@@ -1896,6 +1987,57 @@ def clip_run_steps(step):
     return [pause, run]
 
 
+def patch_folder(phase, commit, patch_sha):
+    return pathlib.Path(phase) / PATCH_CACHE / f"{commit[:12]}-{patch_sha[:12]}"
+
+
+def patch_run_steps(step, ctx, commit):
+    """A patch-run entry (closure round): `<id>.build` (builtin patch-tree: the cached tree, else built now in a slot) and `<id>` (the embedded
+    run, {ROOT} {B} {BIN} = the patch tree, {BASE_ROOT} {BASE_BIN} = the unpatched base, cwd the patch tree; judged red or green)."""
+    a = step.args
+    tree = patch_folder(ctx.phase, commit, a["patch_sha256"]) / "root"
+    base_root = ctx.root if a["base"] == "root" else ctx.out / "markers" / a["base"] / "root"
+    common = {"owner": step.owner, "source": step.source}
+    build = builtin_step(f"{step.id}.build", f"{step.name}: patch tree", "patch-tree",
+                         args={"patch": a["patch"], "patch_sha256": a["patch_sha256"], "commit": commit, "base": a["base"],
+                               "base_marker": None if a["base"] == "root" else a["base"]}, **common)
+    run = a["run"]
+    flags = {"type": "patch-run", "patch_root": str(tree), "base_root": str(base_root), "commit": commit, "patch_sha256": a["patch_sha256"],
+             "expect": a["expect"], "run_type": run["type"], "red_exit": a.get("red_exit"), "red_regex": a.get("red_regex"),
+             "base_marker": None if a["base"] == "root" else a["base"]}
+    ready = [("patch-tree-ready", {"tree": str(tree), "commit": commit, "patch_sha256": a["patch_sha256"]}, False)]
+    if run["type"] == "command":
+        item = command_step(step.id, step.name, run["argv"], env=dict(run.get("env", {})), cwd="{ROOT}", expect_exit=run["expect_exit"],
+                            expect_regex=run.get("expect_regex"), reject_regex=run.get("reject_regex"), timeout=run.get("timeout", DEFAULT_TIMEOUT),
+                            declared_lock=run.get("lock"), disk_gib=run.get("disk_gib"), min_free_gib=run.get("min_free_gib"), args=flags, pre=ready,
+                            **common)
+    else:
+        inv = Invocation(step_id=step.id, only=list(run["only"]), variant=run.get("variant"), family=run.get("family"), signal=run.get("signal"),
+                         timeout=run.get("timeout"), extras=list(run.get("extra", [])))
+        item = command_step(step.id, step.name, _check_step(None, inv, step.row, "{STEP}", run["expect"]), cwd="{ROOT}", timeout=DEFAULT_TIMEOUT,
+                            args=dict(flags, inv=inv, out="own"), pre=ready, **common)
+    return [build, item]
+
+
+def judge_red(step, argv, code, text, owner_answers):
+    """A patch-run with expect red: PASS when the run does NOT meet its own criterion for the stated reason -- the exit is in red_exit (default:
+    f16-run 1, f16_check's unexpected result; command: any exit outside expect_exit, never 2 4 124 126 127, a signal or >= 128) and every
+    red_regex matches.  BUSY stays BUSY; a crash, a timeout or a usage error is never a red."""
+    if is_busy(argv, code, text):
+        return "BUSY"
+    a = step.args
+    if a.get("red_exit"):
+        ok = code in tuple(a["red_exit"])
+    elif a.get("run_type") == "f16-run":
+        ok = code == 1
+    else:
+        ok = code not in tuple(step.expect_exit) and code not in NEVER_RED_EXITS and 0 < code < 128
+    ok = ok and all(re.search(r, text, re.M) for r in _regexes(a.get("red_regex")))
+    if not ok:
+        return "FAIL"
+    return "OPEN-OWNER" if step.owner and owner_answers.get(step.owner) is None else "PASS"
+
+
 # --- the manifest layer: check-manifest ---------------------------------------------------------------------------------------------------
 class _Report:
     def __init__(self):
@@ -1950,8 +2092,9 @@ def _entry_keys(entry):
 class _ManifestCheck:
     """The rules of B3 that need a brief text, the registry or the other files."""
 
-    def __init__(self, repo, briefs_dir, registry, report):
+    def __init__(self, repo, briefs_dir, registry, report, manifest_dir=None):
         self.repo, self.briefs_dir, self.registry, self.report = repo, briefs_dir, registry, report
+        self.manifest_dir = pathlib.Path(manifest_dir) if manifest_dir is not None else repo / "tools" / "f16_battery"
         self.scratch = copy.deepcopy(registry)           # f16_check.select registers derived rig keys: it mutates
         self.context_out = repo / CHECK_MANIFEST_SCRATCH  # never created: {SHA}, {CHECK} and {STEP of X} stay literal
         self.step_ids = {}
@@ -1975,6 +2118,8 @@ class _ManifestCheck:
             return [step]
         if step.args["composite"] == "f16-run":
             return [item for item in f16_run_parts(step, self.registry) if isinstance(item, Step)]
+        if step.args["composite"] == "patch-run":
+            return patch_run_steps(step, Context(self.context_out, self.repo), "0" * 40)
         return clip_run_steps(step)
 
     def validate(self, where, step):
@@ -2004,7 +2149,7 @@ class _ManifestCheck:
                     self.report.problem(f"{where}: {problem}")
             if not clean:
                 continue
-            context = Context(self.context_out, self.repo, None, item.marker)
+            context = Context(self.context_out, self.repo, None, item.marker, patch_root=item.args.get("patch_root"), base_root=item.args.get("base_root"))
             try:
                 argv = expand_argv(item.argv, context, item.id, None, False, None)
                 for value in (*item.env.values(), item.cwd):
@@ -2042,6 +2187,8 @@ class _ManifestCheck:
             if entry.type is not None:
                 for key in _entry_keys(entry):
                     self.key_ok(where, key)
+            if entry.type == "patch-run":
+                self.check_patch(where, entry)
             if entry.cls == "prep":
                 continue
             if entry.cls in ("step", "marker", "manual") or (entry.cls == "owner" and entry.type is not None):
@@ -2049,6 +2196,14 @@ class _ManifestCheck:
         for gid, item in doc.gates.items():
             if item["class"] in ("gate", "marker"):
                 self.validate(f"{name}: gates[{gid!r}]", gate_map_step(stem, gid, item))
+
+    def check_patch(self, where, entry):
+        """A patch-run's patch exists in the manifest folder's patches/ and hashes to patch_sha256."""
+        path = self.manifest_dir / "patches" / entry.spec["patch"][len(PATCH_DIR):]
+        if not path.is_file():
+            self.report.problem(f"{where}: patch {path} does not exist")
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != entry.spec["patch_sha256"]:
+            self.report.problem(f"{where}: patch {path} sha256 {hashlib.sha256(path.read_bytes()).hexdigest()} differs from patch_sha256")
 
     def check_rows(self, data):
         """rows.json (when present): its keys and its `automatic` lists; then the partitions (rows.json or 46a's defaults) with the f16-run steps."""
@@ -2114,7 +2269,7 @@ def check_manifest(repo, manifest_dir=None, briefs_dir=None, only=None, registry
     data = read_manifest_folder(manifest_dir, only=set(ids) if ids is not None else None)
     for text in data.problems:
         report.problem(text)
-    check = _ManifestCheck(repo, briefs_dir, registry, report)
+    check = _ManifestCheck(repo, briefs_dir, registry, report, manifest_dir)
     if ids is None:
         for name in data.files:
             found = BRIEF_FILE.match(name)
@@ -2133,6 +2288,7 @@ def check_manifest(repo, manifest_dir=None, briefs_dir=None, only=None, registry
     if ids is None:
         used = {e.marker for doc in data.briefs.values() for e in doc.entries if e.cls == "marker"}
         used |= {g["marker"] for doc in data.briefs.values() for g in doc.gates.values() if g["class"] == "marker"}
+        used |= {e.spec["base"] for doc in data.briefs.values() for e in doc.entries if e.type == "patch-run" and e.spec["base"] != "root"}
         for marker in (data.markers or {}):
             if marker not in used:
                 report.problem(f"markers.json: marker {marker} is used by no step or gates-map entry")
@@ -2705,6 +2861,7 @@ class Battery:
         self._partition = None
         self.building = []        # brief 46a2: the markers this plan builds in row 1.8
         self.watch_set = None     # brief 46a2: the gpu_process_watch set the 0.3 process_set checks use (None = the driver's own copy, load_set())
+        self.delta = None         # closure round: (base, head, paths) of a binary-neutral tree delta since the root's commit (step 0.8)
 
     def partition(self, row):
         """The invocations of row 18 / 19 / 22: the manifest's (selectors resolved) when set, else A6a's defaults; computed once, before any select
@@ -2755,27 +2912,101 @@ class Battery:
         return self._registry
 
     def root_state(self):
-        """The recorded HEAD of an existing battery root (A2), None when the root does not exist yet."""
+        """The recorded HEAD of an existing battery root (A2; the last binary-neutral advance of heads.jsonl), None when the root does not exist yet."""
         if not self.ctx.root.exists():
             return None
-        recorded = (self.ctx.out / "head.txt").read_text().strip() if (self.ctx.out / "head.txt").is_file() else ""
+        recorded = self.latest_head() if (self.ctx.out / "head.txt").is_file() else ""
         code, text = self.git("rev-parse", "HEAD", cwd=self.ctx.root)
         if code != 0 or not recorded or text.strip() != recorded:
             raise UsageError(f"battery root {self.ctx.root} exists but is not a worktree at the recorded head ({recorded or 'no head.txt'})")
         return recorded
 
+    def latest_head(self):
+        """The commit the battery root is at: the last line of {O}/heads.jsonl (a binary-neutral advance), else head.txt, else HEAD."""
+        heads = self.ctx.out / "heads.jsonl"
+        if heads.is_file():
+            lines = [line for line in heads.read_text().splitlines() if line.strip()]
+            if lines:
+                return json.loads(lines[-1])["head"]
+        return self.head_sha()
+
+    def root_commit(self):
+        return self.latest_head()
+
+    def patch_cache(self):
+        return f16_patch_build.PatchCache(self.ctx.phase, self.ctx.phase / PATCH_CACHE, self.main_checkout(), INPUT_LINKS, SPONZA_DIR,
+                                          holder="battery")
+
+    def patch_file(self, rel):
+        """A patch-run's patch in the manifest folder the battery reads (tools/f16_battery/patches/<name>.patch)."""
+        return pathlib.Path(self.ctx.manifest_dir or self.ctx.phase / "tools" / "f16_battery") / "patches" / rel[len(PATCH_DIR):]
+
     def check_code_paths(self):
-        """A later invocation refuses only when a code path changed since head.txt (review F20): .scratch / docs / the manifest never block."""
-        recorded = self.ctx.out / "head.txt"
-        if not recorded.is_file():
-            return
-        code, text = self.git("diff", "--name-only", recorded.read_text().strip(), "HEAD", "--", *CODE_PATHS, ":(exclude)tools/f16_battery")
+        """A later invocation runs on the SAME binary (review F20; closure round, attempt 7: the binary sha256 is the identity criterion): it
+        refuses when a binary-relevant path (tools/f16_patch_build.py binary_relevant: src, shaders, CMake, tests, bench, assets, the C/C++
+        build inputs under tools/) changed between the root's commit (heads.jsonl, else head.txt) and HEAD.  A binary-neutral delta is returned
+        as (base, head, paths); `run` moves the root to HEAD (advance_root) and step 0.8 logs it."""
+        self.delta = None
+        if not (self.ctx.out / "head.txt").is_file():
+            return None
+        base = self.latest_head()
+        code, text = self.git("rev-parse", "HEAD")
+        head = text.strip()
+        if code != 0 or not HEX40.match(head):
+            raise UsageError(f"git rev-parse HEAD failed in {self.ctx.phase}")
+        if head == base:
+            return None
+        code, text = self.git("diff", "--name-only", base, head)
         if code != 0:
-            raise UsageError(f"git diff against head.txt failed: {text.strip()[:200]}")
-        changed = [p for p in text.splitlines() if p and any(p == c or p.startswith(c + "/") for c in CODE_PATHS)
-                   and not any(p.startswith(e) for e in CODE_PATHS_EXCLUDED)]
-        if changed:
-            raise UsageError("code changed since head.txt (the battery stays on its recorded commit): " + ", ".join(changed))
+            raise UsageError(f"git diff {base[:12]} {head[:12]} failed: {text.strip()[:200]}")
+        paths = [p for p in text.splitlines() if p.strip()]
+        relevant = [p for p in paths if f16_patch_build.binary_relevant(p)]
+        if relevant:
+            raise UsageError(f"binary-relevant paths changed since the battery root's commit {base[:12]} (the battery stays on its binary): "
+                             + ", ".join(relevant[:20]) + (f" and {len(relevant) - 20} more" if len(relevant) > 20 else ""))
+        self.delta = (base, head, paths)
+        return self.delta
+
+    def advance_root(self):
+        """`run` with a binary-neutral delta: the battery root moves to HEAD (`git checkout --detach`: only binary-neutral files change, the
+        builds stay), {O}/heads.jsonl records it with the binary identity, and step 0.8 logs it.  Returns the delta or None."""
+        delta = self.check_code_paths()
+        if delta is None or not self.ctx.root.exists():
+            return None
+        base, head, paths = delta
+        code, text = self.git("rev-parse", "HEAD", cwd=self.ctx.root)
+        if code != 0 or text.strip() != base:
+            raise UsageError(f"battery root {self.ctx.root} is at {text.strip() or 'nothing'}, its recorded commit is {base}")
+        code, text = self.git("checkout", "-q", "--detach", head, cwd=self.ctx.root)
+        if code != 0:
+            raise UsageError(f"git checkout --detach {head} in {self.ctx.root} failed: {text.strip()[:300]}")
+        entry = {"head": head, "from": base, "paths": paths, "binary_sha256": read_sha(self.ctx.out),
+                 "utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        with open(self.ctx.out / "heads.jsonl", "a") as handle:
+            handle.write(json.dumps(entry) + "\n")
+        self.delta = delta
+        return delta
+
+    def check_quiet(self):
+        """Row 24 (timing) runs LAST and alone: no heavy_lock holder or waiter (a build holds weight 1, a GPU run weight 2) and no build
+        process (ninja, cmake --build, clang, metal) on the machine.  Raises UsageError naming what is active; an unreadable status refuses too."""
+        code, text = self.query(["python3", "-I", str(self.ctx.phase / "tools" / "heavy_lock.py"), "status"], str(self.ctx.phase), QUERY_TIMEOUT)
+        try:
+            status = json.loads(text)
+        except ValueError:
+            status = None
+        if code != 0 or not isinstance(status, dict):
+            raise UsageError(f"row 24 refused: heavy_lock.py status is unreadable (exit {code}): {text.strip()[:200]}")
+        busy = [f"{h.get('holder')} (weight {h.get('weight')})" for h in status.get("holders") or []]
+        busy += [f"waiting {w.get('holder')} (pid {w.get('pid')})" for w in status.get("pending") or []]
+        if busy:
+            raise UsageError("row 24 refused: heavy_lock is in use (timing runs alone, after every build and GPU row): " + ", ".join(busy))
+        code, text = self.query(["ps", "-axo", "pid=,comm=,args="], str(self.ctx.phase), QUERY_TIMEOUT)
+        if code != 0:
+            raise UsageError(f"row 24 refused: ps failed (exit {code})")
+        builds = [line.strip()[:160] for line in text.splitlines() if BUILD_PROCESS.search(line)]
+        if builds:
+            raise UsageError("row 24 refused: build processes are running: " + "; ".join(builds[:5]))
 
     def check_row24(self):
         if not any(r.id == "25.2" and r.verdict == "PASS" for r in read_steps(self.ctx.out)):
@@ -2790,7 +3021,9 @@ class Battery:
         return resolve_check(self.ctx.out, row, strict, self.current_attempt, 18 in selected_rows(self.options))
 
     def ctx_for(self, step):
-        """The Context a step expands with: a marker step names its marker's tree (R13), every other step the battery's."""
+        """The Context a step expands with: a marker step names its marker's tree (R13), a patch-run's run its patch tree, every other step the battery's."""
+        if step.args.get("patch_root"):
+            return Context(self.ctx.out, self.ctx.phase, self.ctx.manifest_dir, None, patch_root=step.args["patch_root"], base_root=step.args["base_root"])
         if step.marker:
             return Context(self.ctx.out, self.ctx.phase, self.ctx.manifest_dir, step.marker)
         return self.ctx
@@ -2816,6 +3049,23 @@ class Battery:
     def marker_built(self, name):
         """A marker counts as built when this invocation plans its 1.8 build or its binary.sha256 exists."""
         return name in self.building or (self.ctx.out / "markers" / name / "binary.sha256").is_file()
+
+    def marker_verified(self, name):
+        """The marker's binary.sha256 exists, names its Release binaries (and its Debug binary when a step needs it) and every line still hashes."""
+        record = self.ctx.out / "markers" / name / "binary.sha256"
+        if not record.is_file():
+            return False
+        lines = [line for line in record.read_text().splitlines() if line.strip()]
+        paths = [line[66:] for line in lines]
+        if not any(p.endswith("/phosphor-archive.metallib") for p in paths):
+            return False
+        if self.manifest.marker_specs[name]["debug"] and not any(p.endswith("/build/debug/phosphor") for p in paths):
+            return False
+        try:
+            check_resume(record.parent)
+        except UsageError:
+            return False
+        return True
 
     def marker_root_state(self, name, commit):
         """The commit of an existing marker root (it must equal the marker's commit, else a usage error as 46a's root_state), None when absent."""
@@ -2847,6 +3097,8 @@ class Battery:
             return builtin_step(f"{prefix}.{number}", f"marker {name}: {label}", builtin_name, fatal=True, marker=name)
 
         existing = self.marker_root_state(name, spec["commit"])
+        if existing and self.marker_verified(name):   # closure round: prebuilt (or reused from attempt 6) and still hashing to its record
+            return [f"# {prefix} skipped: marker root at {existing}, binary.sha256 verifies (prebuild)"]
         items = [f"# {prefix}.1 skipped: marker root exists at {existing}" if existing else
                  make(1, "worktree", ["git", "-C", "{PHASE}", "worktree", "add", "--detach", "{MROOT}", spec["commit"]], cwd="{PHASE}")]
         items += [make(2, "user presets", ["python3", "-I", "{MROOT}/tools/f16_user_presets.py", "--worktree", "{MROOT}"], cwd="{MROOT}"),
@@ -2869,6 +3121,8 @@ class Battery:
         for item in plan:
             if isinstance(item, Step) and item.marker and not item.id.startswith("1.8.") and item.marker not in names:
                 names.append(item.marker)
+            if isinstance(item, Step) and item.args.get("base_marker") and item.args["base_marker"] not in names:   # a patch-run's base
+                names.append(item.args["base_marker"])
         return names
 
     # -- the plan --------------------------------------------------------------------------------------------------------------------
@@ -2900,6 +3154,12 @@ class Battery:
             return [dataclasses.replace(step)]
         if step.args["composite"] == "f16-run":
             return f16_run_parts(step, self.registry)
+        if step.args["composite"] == "patch-run":
+            base = step.args["base"]
+            if base != "root" and not self.marker_built(base):
+                return [f"# {step.id} skipped: base marker {base} not built (--markers all)"]
+            commit = self.root_commit() if base == "root" else self.manifest.marker_specs[base]["commit"]
+            return patch_run_steps(step, self.ctx, commit)
         return self.clip_items(step)
 
     def hook(self, row, phase, quiet=False):
@@ -2964,6 +3224,9 @@ class Battery:
             markers = set(self.used_markers(plan))   # the 1.8 builds of markers no named step uses are dropped
             plan = [item for item in plan if not (isinstance(item, Step) and item.id.startswith("1.8.") and item.marker not in markers)]
             self.building = [name for name in self.building if name in markers]
+        if getattr(self, "delta", None):   # closure round: the binary-neutral tree delta of this invocation, logged first
+            plan.insert(1, builtin_step("0.8", "tree delta (binary-neutral, same binary)", "tree-delta", fatal=True,
+                                        args={"base": self.delta[0], "head": self.delta[1], "paths": list(self.delta[2])}))
         used = self.used_markers(plan)
         if used:   # B4 0.5: planned ONLY when a planned step uses a marker, between 0.4 and 0.6
             at = next(i for i, item in enumerate(plan) if isinstance(item, Step) and item.id == "0.4")
@@ -3145,6 +3408,8 @@ class Battery:
         code = self.runner(argv, env, cwd, str(log), step.timeout)
         text = log.read_text(errors="replace") if log.exists() else ""
         verdict = judge(step, argv, code, text, self.manifest.owner_answers)
+        if step.args.get("type") == "patch-run" and step.args.get("expect") == "red":
+            verdict = judge_red(step, argv, code, text, self.manifest.owner_answers)
         problems = self.run_post_actions(step, k, folder, text, verdict_ok=verdict in ("PASS", "OPEN-OWNER"))
         if problems:
             with open(log, "a") as handle:
@@ -3154,7 +3419,7 @@ class Battery:
         return verdict, code
 
     def run_gate_direct(self, step, k, folder, log):
-        head = self.head_sha()
+        head = self.latest_head()
         brief = self.read_brief(step.args["ticket"], branch=head)
         gate = next((g for g in brief["gates"] if g["id"] == step.args["gate"]), None)
         if gate is None:
@@ -3311,7 +3576,8 @@ def row_24(battery):
              for n, (ticket, gid) in enumerate((("01a", "01a-QUIET"), ("45", "45-SMOKE-A"), ("45", "45-SMOKE-B")), start=1)]
     costs = ["python3", "-I", "tools/f16_costs.py"]
     common = ["--out", "{O}/costs", "--binary", "{BIN}", "--binary-sha256", "{SHA}"]
-    plan = [command_step("24.pre1", "battery status", ["python3", "-I", "{PHASE}/tools/battery_pause.py", "--status"]), *gates,
+    plan = [builtin_step("24.pre0", "quiet machine: no heavy_lock holder, no build", "quiet", fatal=True),
+            command_step("24.pre1", "battery status", ["python3", "-I", "{PHASE}/tools/battery_pause.py", "--status"]), *gates,
             command_step("24.4", "costs row 1 known cost", [*costs, "run", "--only", "1", *common, "--base-binary", "build/f16-base/phosphor", "--known-cost", "386"]),
             command_step("24.5", "costs all rows", [*costs, "run", *common]),  # P3 fired: no pending row, exit 8 (INCOMPLETE) no longer expected
             command_step("24.6", "costs control a-arm-clean", [*costs, "run", "--control", "a-arm-clean", "--only", "4", *common], expect_exit=(6,)),
@@ -3324,6 +3590,31 @@ def row_24(battery):
 
 
 # --- builtins of rows 0 and 1 (A5, A6) ------------------------------------------------------------------------------------------------------
+@builtin("quiet")
+def b_quiet(battery, step, k, folder):
+    """24.pre0 (closure round): row 24 starts only after every build and GPU row (Battery.check_quiet, also run before the invocation)."""
+    try:
+        battery.check_quiet()
+    except UsageError as error:
+        return False, str(error)
+    return True, "quiet: heavy_lock has no holder and no waiter; no ninja / cmake --build / clang / metal process"
+
+
+@builtin("tree-delta")
+def b_tree_delta(battery, step, k, folder):
+    """0.8 (closure round): this invocation runs on the SAME binary after a binary-neutral delta: the root moved base -> head, every changed
+    path is binary-neutral, and binary.sha256 still verifies (the identity criterion)."""
+    a = step.args
+    relevant = [p for p in a["paths"] if f16_patch_build.binary_relevant(p)]
+    lines = [f"tree delta {a['base']} -> {a['head']}: {len(a['paths'])} path(s), binary-relevant: {len(relevant)}", *(f"  {p}" for p in a["paths"])]
+    try:
+        check_resume(battery.ctx.out)
+        lines.append(f"binary identity: {read_sha(battery.ctx.out)} (every line of binary.sha256 verifies)")
+    except UsageError as error:
+        return False, "\n".join([*lines, str(error)])
+    return not relevant, "\n".join(lines)
+
+
 @builtin("clean")
 def b_clean(battery, step, k, folder):
     code, tracked = battery.git("status", "--porcelain", "--untracked-files=no")
@@ -3461,6 +3752,22 @@ def b_markers(battery, step, k, folder):
         else:
             lines.append(f"marker {name}: {spec['source']} = {spec['commit']}")
     return not problems, "\n".join([*problems, *lines])
+
+
+@builtin("patch-tree")
+def b_patch_tree(battery, step, k, folder):
+    """<id>.build of a patch-run: the verified patch tree from the cache (prebuild), else built now in slot s0 (incremental Release build).
+    A patch that does not apply or a failed build is a FAIL of this step: the run step is never reached, so it is never a red."""
+    a, log = step.args, []
+    patch = battery.patch_file(a["patch"])
+    try:
+        tree, how = battery.patch_cache().ensure(a["commit"], patch, a["patch_sha256"], 0, log=log)
+    except (RuntimeError, OSError) as error:
+        return False, "\n".join([*log, f"patch tree refused: {error}"])
+    record = f16_patch_build.PatchCache.record(tree)
+    lines = [how, f"tree {tree / 'root'} at {a['commit']}", *(f"patched: {line}" for line in record.get("status", []))]
+    lines += [f"{sha}  {name}" for name, sha in record["binaries"].items()]
+    return True, "\n".join([*lines, *log])
 
 
 @builtin("marker-links")
@@ -4220,6 +4527,14 @@ def a_validation_count(battery, step, k, folder, args, text):
     return problems
 
 
+@action("patch-tree-ready")
+def a_patch_tree_ready(battery, step, k, folder, args, text):
+    """Pre of a patch-run's run: its patch tree verifies (build.json names the commit and patch, the binaries hash to it)."""
+    tree = pathlib.Path(args["tree"])
+    ok, why = f16_patch_build.PatchCache(battery.ctx.phase, tree.parent.parent, None, (), SPONZA_DIR).verify(tree.parent, args["commit"], args["patch_sha256"])
+    return [] if ok else [f"patch-tree-ready: {why}"]
+
+
 @action("write-git-show")
 def a_write_git_show(battery, step, k, folder, args, text):
     dst = _path(battery, args["dst"], step, k, folder)
@@ -4344,6 +4659,16 @@ def _parser():
         p.add_argument("--step", dest="steps", action="append", default=[])           # battery triage 2026-12-03: targeted rerun
         p.add_argument("--markers", choices=["required", "all"], default="required")  # which markers row 1.8 builds (brief 46a2 B4)
         p.add_argument("--allow-open-prep", action="store_true")                       # an unmet prep check is not fatal (brief 46a2 B4 0.3)
+    p = sub.add_parser("prebuild")       # closure round (attempt 7): markers and patch trees before the GPU rows
+    p.add_argument("out")
+    p.add_argument("--repo")
+    p.add_argument("--manifest")
+    p.add_argument("--markers", choices=["required", "all"], default="required")
+    p.add_argument("--reuse-markers")    # an earlier battery OUT (attempt 6): its markers/<name>/root at the same commit are cloned, not rebuilt
+    p.add_argument("--from", dest="from_row", type=int)
+    p.add_argument("--row", dest="rows", type=int, action="append", default=[])
+    p.add_argument("--step", dest="steps", action="append", default=[])
+    p.add_argument("--allow-open-prep", action="store_true")
     p = sub.add_parser("self-test")
     p.add_argument("--out", required=True)
     p.add_argument("--inputs", required=True)
@@ -4357,12 +4682,117 @@ def _parser():
     return parser
 
 
+# --- prebuild (closure round, attempt 7): every marker and patch tree built before the GPU rows ----------------------------------------------
+PREBUILD_WORKERS = 2                                   # heavy_lock has two weight-1 slots: two builds in parallel, never more
+
+
+def prebuild_jobs(battery):
+    """[(kind, name, payload)]: the markers of the selection (`--markers`), then the patch trees ((commit, patch file, sha256, label)) of every
+    patch-run whose base is the root or one of those markers.  A patch tree of a marker base is built from that marker's commit."""
+    markers = battery.marker_selection()
+    jobs = [("marker", name, battery.manifest.marker_specs[name]["commit"]) for name in markers]
+    seen = set()
+    for step in [s for steps in battery.manifest.steps.values() for s in steps if s.args.get("type") == "patch-run"]:
+        base = step.args["base"]
+        if base != "root" and base not in battery.manifest.marker_specs:
+            continue
+        commit = battery.root_commit() if base == "root" else battery.manifest.marker_specs[base]["commit"]
+        key = (commit, step.args["patch_sha256"])
+        if key not in seen:
+            seen.add(key)
+            jobs.append(("patch", step.id, (commit, battery.patch_file(step.args["patch"]), step.args["patch_sha256"])))
+    return jobs
+
+
+def prebuild_marker(battery, name, commit, reuse_dir, run, lock, log):
+    """One marker: verified -> nothing; an attempt-6 tree at the same commit -> cloned and hash-verified; else built (-j 4, heavy weight 1)."""
+    ctx = battery.ctx
+    if battery.marker_verified(name):
+        return f"marker {name}: verified ({ctx.out / 'markers' / name / 'binary.sha256'})"
+    tree = f16_patch_build.Tree(ctx.phase, run, log, lock)
+    root = Context(ctx.out, ctx.phase, ctx.manifest_dir, name).marker_root()
+    record_dir = ctx.out / "markers" / name
+    if reuse_dir is not None and not root.exists():
+        try:
+            return f16_patch_build.reuse_marker(tree, name, commit, reuse_dir, root, record_dir)
+        except RuntimeError as error:
+            log.append(f"reuse refused: {error}")
+            if root.exists():
+                raise
+    if not root.exists():
+        tree.git("worktree", "add", "--detach", root, commit)
+    elif battery.marker_root_state(name, commit) != commit:
+        raise RuntimeError(f"{root} is not at {commit}")
+    tree.cmd(["python3", "-I", root / "tools" / "f16_user_presets.py", "--worktree", root], cwd=root)
+    tree.cmd(["cmake", "--preset", "f16-reference"], cwd=root, timeout=f16_patch_build.BUILD_TIMEOUT)
+    tree.cmd(f16_patch_build.build_argv(ctx.phase, f"battery:prebuild-{name}", root), cwd=root, timeout=f16_patch_build.BUILD_TIMEOUT)
+    f16_patch_build.ensure_links(root, ctx.phase, battery.main_checkout(), (), SPONZA_DIR)
+    release = root / "build" / "release"
+    paths = [release / "phosphor", release / "shaders" / "phosphor.metallib", release / "shaders" / "phosphor-archive.metallib"]
+    if battery.manifest.marker_specs[name]["debug"]:
+        debug = root / "build" / "debug"
+        tree.cmd([str(root) if word == "{ROOT}" else word for word in _configure_argv(str(debug), "Debug")], cwd=root,
+                 timeout=f16_patch_build.BUILD_TIMEOUT)
+        tree.cmd(["python3", "-I", ctx.phase / "tools" / "heavy_lock.py", "run", "--weight", "1", "--holder", f"battery:prebuild-{name}-debug", "--",
+                  "cmake", "--build", debug, "-j", f16_patch_build.BUILD_JOBS], cwd=root, timeout=f16_patch_build.BUILD_TIMEOUT)
+        paths.append(debug / "phosphor")
+    write_binary_sha256(record_dir, paths)
+    return f"marker {name}: built at {commit} ({len(paths)} binaries hashed)"
+
+
+def prebuild(battery, reuse_dir=None, run=f16_patch_build.default_run, workers=PREBUILD_WORKERS):
+    """`prebuild OUT`: every marker of the selection and every patch tree, PREBUILD_WORKERS at a time (each build takes one heavy_lock
+    weight-1 slot; git commands on the shared repository are serialized).  One line per job in {O}/prebuild.jsonl, its commands and output
+    in {O}/prebuild/<name>.log.  Returns (ok, lines)."""
+    import concurrent.futures
+    ctx = battery.ctx
+    jobs = prebuild_jobs(battery)
+    (ctx.out / "prebuild").mkdir(parents=True, exist_ok=True)
+    lock, cache = threading.Lock(), battery.patch_cache()
+    cache.run, cache.lock = run, lock
+    slots = list(range(workers))
+    slot_lock = threading.Lock()
+
+    def one(job):
+        kind, name, payload = job
+        log, started = [], time.monotonic()
+        with slot_lock:
+            slot = slots.pop(0)
+        try:
+            if kind == "marker":
+                text = prebuild_marker(battery, name, payload, reuse_dir, run, lock, log)
+            else:
+                commit, patch, sha = payload
+                folder, how = cache.ensure(commit, patch, sha, slot, log=log)
+                record = f16_patch_build.PatchCache.record(folder)
+                text = f"patch {name}: {how}: {folder / 'root'} (phosphor {record['binaries']['phosphor'][:16]}...)"
+            ok = True
+        except (RuntimeError, OSError, UsageError) as error:
+            text, ok = f"{kind} {name}: FAILED: {error}", False
+        finally:
+            with slot_lock:
+                slots.append(slot)
+        (ctx.out / "prebuild" / f"{name}.log").write_text("\n".join([*log, text]) + "\n")
+        entry = {"kind": kind, "name": name, "ok": ok, "text": text, "seconds": round(time.monotonic() - started, 1),
+                 "utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        with lock, open(ctx.out / "prebuild.jsonl", "a") as handle:
+            handle.write(json.dumps(entry) + "\n")
+        return ok, text
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(one, jobs))
+    lines = [text for _, text in results] or ["prebuild: no marker and no patch-run in the plan"]
+    return all(ok for ok, _ in results), lines
+
+
 def run_invocation(battery, argv_text):
     ctx, options = battery.ctx, battery.options
     rows = selected_rows(options)
     if options.rows == (24,):
         battery.check_row24()
-    battery.check_code_paths()
+        battery.check_quiet()
+    if battery.delta is None:
+        battery.check_code_paths()
     if 1 not in rows:
         check_resume(ctx.out)
     if {19, 22, 23} & set(rows) and 18 not in rows and choose_attempt(ctx.out) is None:
@@ -4399,6 +4829,14 @@ def _dispatch(args, runner, query, read_brief, clock, argv_text):
     manifest_dir = args.manifest or manifest_folder(args.command, repo, out)   # B4 (R9): `run` before row 1 reads the phase copy of the manifest
     ctx = Context(out, repo, manifest_dir)
     battery = Battery(ctx, runner, query, read_brief, clock, manifest=load_manifest(ctx.manifest_dir), options=options)
+    if args.command == "run" and battery.advance_root() is not None and not args.manifest:   # the root's manifest copy moved with it
+        delta = battery.delta
+        battery = Battery(ctx, runner, query, read_brief, clock, manifest=load_manifest(ctx.manifest_dir), options=options)
+        battery.delta = delta
+    if args.command == "prebuild":
+        ok, lines = prebuild(battery, pathlib.Path(args.reuse_markers) if args.reuse_markers else None)
+        print("\n".join(lines))
+        return EXIT_OK if ok else EXIT_FAILED
     if args.command == "plan":
         battery.check_code_paths()
         print("\n".join(battery.render_plan(battery.build_plan())))

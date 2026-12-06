@@ -431,14 +431,21 @@ class HashesResumeCodePaths(TmpCase):
     def test_code_path_rule(self):
         self.out.mkdir()
         (self.out / "head.txt").write_text(SHA + "\n")
-        code, _, err = run_main(self.plan_args(), query=FakeQuery(diff=".scratch/f16/x.md\n"))
+        head = "b" * 40   # HEAD moved past head.txt
+        code, _, err = run_main(self.plan_args(), query=FakeQuery(head=head, diff=".scratch/f16/x.md\n"))
         self.assertEqual(code, 0, err)
-        code, _, err = run_main(self.plan_args(), query=FakeQuery(diff="docs/x.md\ntools/f16_battery/a.json\n"))
+        code, _, err = run_main(self.plan_args(), query=FakeQuery(head=head, diff="docs/x.md\ntools/f16_battery/a.json\n"))
         self.assertEqual(code, 0, err)
-        code, _, err = run_main(self.plan_args(), query=FakeQuery(diff=".scratch/f16/x.md\nsrc/app/engine.cpp\n"))
-        self.assertEqual(code, 2)
-        self.assertIn("src/app/engine.cpp", err)
-        self.assertNotIn(".scratch/f16/x.md", err)
+        # closure round (binary identity): a Python / shell tool change is binary-neutral, the plan logs it as step 0.8
+        code, out, err = run_main(self.plan_args(), query=FakeQuery(head=head, diff="tools/f16_battery.py\ntools/f16_check.py\n"))
+        self.assertEqual(code, 0, err)
+        self.assertTrue(any(line.startswith("0.8 ") and "tree-delta" in line for line in out.splitlines()), out)
+        for relevant in ("src/app/engine.cpp", "tools/variant_gen/main.cpp", "tests/test_procedural.cpp", "tools/soc_model/CMakeLists.txt",
+                         "CMakeLists.txt", "shaders/forward.metal"):
+            code, _, err = run_main(self.plan_args(), query=FakeQuery(head=head, diff=f".scratch/f16/x.md\n{relevant}\n"))
+            self.assertEqual(code, 2, relevant)
+            self.assertIn(relevant, err)
+            self.assertNotIn(".scratch/f16/x.md", err)
 
 
 # --- T6 -----------------------------------------------------------------------------------------------------------------------------
@@ -1370,7 +1377,7 @@ class Row24Tests(TmpCase):
     def test_row_24_plan_has_the_gate_and_costs_steps(self):
         lines = self.plan_lines("--row", "24")
         ids = [line.split()[0] for line in lines if re.match(r"^24\.", line)]
-        self.assertEqual(ids[0], "24.pre1")
+        self.assertEqual(ids[:2], ["24.pre0", "24.pre1"])   # closure round: the quiet-machine refusal comes first
         self.assertTrue(any("gate-direct" not in line and "f16_gates.py --ticket 01a --only 01a-QUIET" in line for line in lines))
         self.assertTrue(any("--control a-arm-clean --only 4" in line for line in lines))
         self.assertTrue(any("--known-cost 386" in line for line in lines))
@@ -1449,8 +1456,11 @@ class SponzaLinks(TmpCase):
 # The closure round's new tools (attempt 7) are tested in their own files; importing their cases here makes the registered ctest
 # f16_battery_python run them without a new registration under tests/ (a binary-neutral delta, see check_code_paths).
 from test_f16_backend_validation import Commands as BackendValidationCommands, Main as BackendValidationMain  # noqa: E402,F401
-from test_f16_backend_validation import RealRunner as BackendValidationRunner  # noqa: E402,F401
+from test_f16_backend_validation import RealRunner as BackendValidationRunner, SharedAllowlist as BackendSharedAllowlist  # noqa: E402,F401
 from test_f16_closure_merge import Ids as ClosureMergeIds, Render as ClosureMergeRender, RealTree as ClosureMergeRealTree  # noqa: E402,F401
+from test_f16_battery_closure import (BinaryRelevant as ClosureBinaryRelevant, PatchTrees as ClosurePatchTrees,  # noqa: E402,F401
+                                      PatchRunPlan as ClosurePatchRunPlan, Prebuild as ClosurePrebuild, TreeDelta as ClosureTreeDelta,
+                                      QuietGate as ClosureQuietGate)
 
 
 if __name__ == "__main__":
