@@ -392,8 +392,9 @@ class TinyQuadMemory(Env):
 
     def test_the_band_scene_arguments_file(self):
         path = REPO / "tools" / "testdata" / "f16_tiny_quad_scene_args.txt"
+        # --offscreen (closure round, directive R27): a windowed band run is paced by the display and loads WindowServer (24.22.a8 VOID x3)
         expected = ("--scene procedural --bench 2 --render-path visibility --geometry-path mesh --resolution 1920x1080 --fixed-timestep "
-                    "--lighting-seed 1 --no-ui --no-vsync --frames 256 --warmup 128 --gpu-timing-serial").split()
+                    "--lighting-seed 1 --offscreen --no-ui --no-vsync --frames 256 --warmup 128 --gpu-timing-serial").split()
         self.assertEqual(path.read_text().split("\n")[:-1], expected)
 
 

@@ -36,6 +36,95 @@ class BusyProcsTest(unittest.TestCase):
         self.assertIn("python3:60", hits)
 
 
+class AttributionTest(unittest.TestCase):
+    """24.22.a8: a window that knows when its renderer runs tells a self-inflicted load from an external one; `disturbed` never relaxes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ps = Path(self.tmp.name) / "ps.txt"
+        self.old = os.environ.get("F16_QUIET_GATE_PS_FILE")
+        os.environ["F16_QUIET_GATE_PS_FILE"] = str(self.ps)
+
+    def tearDown(self):
+        if self.old is None:
+            os.environ.pop("F16_QUIET_GATE_PS_FILE", None)
+        else:
+            os.environ["F16_QUIET_GATE_PS_FILE"] = self.old
+        self.tmp.cleanup()
+
+    def sample(self, window, text):
+        self.ps.write_text(text)
+        window._sample()
+
+    def test_a_load_seen_only_while_the_renderer_runs_is_attributed_to_it(self):
+        window = quiet_gate.Window(max_load=1000, interval=3600)
+        self.sample(window, "")  # idle, quiet
+        window.run_started()
+        self.sample(window, "55.0 /System/WindowServer\n")
+        window.run_finished()
+        record = {"busy_seen": sorted(window.seen), "busy_during_runs": sorted(window.seen_during),
+                  "busy_between_runs": sorted(window.seen_between)}
+        self.assertEqual(record["busy_during_runs"], ["WindowServer:55"])
+        self.assertEqual(record["busy_between_runs"], [])
+        text = quiet_gate.attribution(record)
+        self.assertIn("WindowServer busy only while a renderer of this window ran", text)
+        self.assertIn("--offscreen", text)
+
+    def test_a_load_between_the_runs_is_external_and_the_grace_covers_the_decaying_average(self):
+        window = quiet_gate.Window(max_load=1000, interval=3600)
+        window.run_started()
+        window.run_finished()
+        for _ in range(quiet_gate.GRACE_SAMPLES):
+            self.sample(window, "60.0 /usr/bin/spinner\n")  # ps still shows the run's decaying average: counted as during
+        self.assertEqual(sorted(window.seen_during), ["spinner:60"])
+        self.sample(window, "61.0 /usr/bin/spinner\n")  # one sample later it is not the run any more
+        self.assertEqual(sorted(window.seen_between), ["spinner:61"])
+        record = {"busy_seen": sorted(window.seen), "busy_during_runs": sorted(window.seen_during),
+                  "busy_between_runs": sorted(window.seen_between)}
+        text = quiet_gate.attribution(record)
+        self.assertIn("spinner busy between the runs (external load)", text)
+        self.assertNotIn("busy only while", text)
+
+    def test_stop_keeps_disturbed_whoever_caused_the_load(self):
+        self.ps.write_text("55.0 /System/WindowServer\n")
+        window = quiet_gate.Window(max_load=1000, interval=0.05)
+        window.run_started()
+        window.start()
+        time.sleep(0.2)
+        window.run_finished()
+        record = window.stop()
+        self.assertTrue(record["disturbed"], "the attribution never relaxes a disturbed window")
+        self.assertIn("WindowServer:55", record["busy_during_runs"])
+
+    def test_only_the_compositor_is_blamed_on_a_presenting_rig(self):
+        record = {"busy_seen": ["python3:61"], "busy_during_runs": ["python3:61"], "busy_between_runs": []}
+        text = quiet_gate.attribution(record)
+        self.assertIn("python3 busy only while a renderer of this window ran", text)
+        self.assertIn("external job that coincided with the runs", text)
+        self.assertNotIn("--offscreen", text, "a foreign python3 is not the compositor: no claim about presents")
+        record = {"busy_seen": ["WindowServer:55", "python3:61"], "busy_during_runs": ["WindowServer:55", "python3:61"],
+                  "busy_between_runs": []}
+        text = quiet_gate.attribution(record)
+        self.assertIn("WindowServer busy only while a renderer of this window ran (load caused by the measured process", text)
+        self.assertIn("python3 busy only while a renderer of this window ran (the renderer's own side effect or an external", text)
+
+    def test_no_busy_process_or_no_fields_means_no_attribution(self):
+        self.assertIsNone(quiet_gate.attribution({"busy_seen": [], "busy_during_runs": [], "busy_between_runs": []}))
+        self.assertIsNone(quiet_gate.attribution({"busy_seen": ["x:99"]}), "a record of an older tool has no attribution fields")
+
+    def test_the_command_form_writes_the_attribution_fields(self):
+        tag = Path(self.tmp.name) / "rec.json"
+        self.ps.write_text("90.0 /bin/spinner\n")
+        done = subprocess.run([sys.executable, "-I", str(TOOL), "--tag", str(tag), "--max-load", "1000", "--settle", "0",
+                               "--interval", "0.05", "--allow", "spinner", "--", "sleep", "0.3"],
+                              capture_output=True, text=True, timeout=60, env=dict(os.environ))
+        self.assertEqual(done.returncode, 0)
+        record = json.loads(tag.read_text())
+        self.assertTrue(record["disturbed"])
+        self.assertIn("spinner:90", record["busy_during_runs"])
+        self.assertIn("busy_between_runs", record)
+
+
 class WaitQuietTest(unittest.TestCase):
     def test_quiet_machine_returns_a_record(self):
         rec = quiet_gate.wait_quiet(max_load=4, settle=0, timeout=2, interval=0.01,

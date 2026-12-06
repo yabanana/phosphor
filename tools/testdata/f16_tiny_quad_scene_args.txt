@@ -11,6 +11,7 @@ mesh
 --fixed-timestep
 --lighting-seed
 1
+--offscreen
 --no-ui
 --no-vsync
 --frames

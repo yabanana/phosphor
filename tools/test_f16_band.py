@@ -138,10 +138,10 @@ class PlanTest(BandBase):
 
     def test_scene_args_file_replaces_the_d2_command(self):
         scene = self.dir / "scene.txt"
-        scene.write_text("--fixture-flag\n--bench\n9\n--frames\n300\n--warmup\n84\n")
+        scene.write_text("--fixture-flag\n--bench\n9\n--frames\n300\n--warmup\n84\n--offscreen\n")
         rc, out, _ = self.band(["plan", "--commands", "--scene-args", scene, "--arm", "a=x", "--arm", "b=y"])
         self.assertEqual(rc, 0)
-        self.assertIn("--fixture-flag --bench 9 --frames 300 --warmup 84", out)
+        self.assertIn("--fixture-flag --bench 9 --frames 300 --warmup 84 --offscreen", out)
         self.assertNotIn("--bench 4", out)
         self.assertNotIn("--gi-grid", out)
 
@@ -179,7 +179,7 @@ class R18Test(BandBase):
         self.assertEqual(self.refused("--debug-opaque-depth", "300"), 2)
 
     def test_opaque_depth_uses_the_frames_of_the_scene_args(self):
-        lines = ["--frames", "100", "--warmup", "20"]
+        lines = ["--frames", "100", "--warmup", "20", "--offscreen"]
         self.assertEqual(self.refused("--debug-opaque-depth", "120", scene_lines=lines), 2)
         self.assertEqual(self.refused("--debug-opaque-depth", "121", scene_lines=lines), 0)
 
@@ -335,6 +335,208 @@ class SummarizeTest(BandBase):
         self.assertEqual(rc, 7)
         self.assertIn("VOID", text)
 
+    def test_void_names_who_caused_the_load_without_relaxing_the_verdict(self):
+        out = self.pair([10.0] * 5, [10.0] * 5)
+        (out / "quiet.json").write_text(json.dumps({
+            "ran": True, "disturbed": True, "busy_seen": ["WindowServer:55"], "busy_during_runs": ["WindowServer:55"],
+            "busy_between_runs": [], "exit": 0}))
+        rc, text, _ = self.summarize(out)
+        self.assertEqual(rc, 7)
+        self.assertIn("attribution: WindowServer busy only while a renderer of this window ran", text)
+        self.assertIn("--offscreen", text)
+        (out / "quiet.json").write_text(json.dumps({
+            "ran": True, "disturbed": True, "busy_seen": ["WindowServer:55"], "busy_during_runs": ["WindowServer:55"],
+            "busy_between_runs": ["WindowServer:52"], "exit": 0}))
+        rc, text, _ = self.summarize(out)
+        self.assertEqual(rc, 7, "an external load is a void window as well")
+        self.assertIn("WindowServer busy between the runs (external load)", text)
+        self.assertNotIn("busy only while", text)
+
+
+class OffscreenRuleTest(BandBase):
+    """Directive R27: a timing window never presents (24.22.a8 was VOID three times on WindowServer 50-57 %)."""
+
+    def scene(self, *tokens):
+        path = self.dir / "scene.txt"
+        path.write_text("\n".join(tokens) + "\n")
+        return path
+
+    def plan(self, scene, *arm_b_tail, extra=()):
+        arms = ["--arm", "a=x", "--arm", "b=y" + "".join("," + t for t in arm_b_tail)]
+        return self.band(["plan", "--scene-args", scene, *arms, *extra])
+
+    def test_a_windowed_scene_is_refused_with_exit_2_and_names_the_reason(self):
+        rc, _, err = self.plan(self.scene("--bench", "2", "--frames", "256", "--warmup", "128", "--no-vsync"))
+        self.assertEqual(rc, 2)
+        self.assertIn("--offscreen", err)
+        self.assertIn("R27", err)
+
+    def test_offscreen_in_the_scene_or_in_every_arm_is_accepted(self):
+        self.assertEqual(self.plan(self.scene("--offscreen", "--frames", "256", "--warmup", "128"))[0], 0)
+        windowed = self.scene("--frames", "256", "--warmup", "128")
+        arms = ["--arm", "a=x,--offscreen", "--arm", "b=y,--offscreen"]
+        self.assertEqual(self.band(["plan", "--scene-args", windowed, *arms])[0], 0)
+        self.assertEqual(self.band(["plan", "--scene-args", windowed, "--arm", "a=x,--offscreen", "--arm", "b=y"])[0], 2,
+                         "one windowed arm is enough to bias the pair")
+
+    def test_the_equals_form_is_recognised_and_a_lookalike_is_not(self):
+        self.assertEqual(self.plan(self.scene("--offscreen=1", "--frames", "1", "--warmup", "1"))[0], 0)
+        self.assertEqual(self.plan(self.scene("--offscreen-x", "--frames", "1", "--warmup", "1"))[0], 2)
+
+    def test_allow_windowed_lifts_the_rule(self):
+        rc, _, _ = self.plan(self.scene("--frames", "256", "--warmup", "128"), extra=["--allow-windowed"])
+        self.assertEqual(rc, 0)
+
+    def test_the_d2_default_scene_is_offscreen(self):
+        self.assertIn("--offscreen", f16_band.D2_SCENE_ARGS)
+
+    def test_the_tiny_quad_file_is_offscreen(self):
+        text = (HERE / "testdata" / "f16_tiny_quad_scene_args.txt").read_text().split()
+        self.assertIn("--offscreen", text)
+
+
+def tiny_arm(frame, transparency=None, composite=None, known=None, memory=None):
+    """One report of the tiny-quad rig: the frame GPU p50, the F16 units when the arm lists them, the known-cost sentinel."""
+    passes = {"Material resolve": (0.05, 0.06)}
+    if transparency is not None:
+        passes["Transparency"] = (transparency, transparency + 0.01)
+    if composite is not None:
+        passes["Transparency composite"] = (composite, composite + 0.01)
+    if known is not None:
+        passes["Known cost"] = (known, known + 0.01)
+    return report(p50=frame, p95=frame + 0.05, passes=passes, memory=memory)
+
+
+class TinyRigJudgingTest(BandBase):
+    """The judging of the tiny-quad window (24.22.a8): frame row + unit sum + memory + A/A noise + a control, one window."""
+    ARGS = ["--statistic", "p50", "--budget-ms", "0.40", "--pass", "Transparency", "--pass", "Transparency composite", "--sum-passes",
+            "--with-frame", "--memory-budget-mib", "20", "--aa", "aa", "--control", "ctl", "--controls-apart",
+            "--forbid-pass", "bg=Transparency", "--forbid-pass", "bg=Transparency composite",
+            "--forbid-pass", "aa=Transparency", "--forbid-pass", "aa=Transparency composite",
+            "--forbid-pass", "ctl=Transparency", "--forbid-pass", "ctl=Transparency composite"]
+    MIB = 1048576
+
+    def window(self, quad_shift=0.15, quad_units=(0.066, 0.026), aa_shift=0.002, ctl_shift=0.72, quad_memory=6 * 1048576, name="w"):
+        out = self.out_dir(name)
+        base = 1.31
+        write_arm(out, "bg", [tiny_arm(base, known=1.05, memory={"Scene": 100 * self.MIB}) for _ in range(5)])
+        write_arm(out, "aa", [tiny_arm(base + aa_shift, known=1.05, memory={"Scene": 100 * self.MIB}) for _ in range(5)])
+        write_arm(out, "quad", [tiny_arm(base + quad_shift, *quad_units, known=1.05, memory={"Scene": 100 * self.MIB + quad_memory})
+                                for _ in range(5)])
+        write_arm(out, "ctl", [tiny_arm(base + ctl_shift, known=1.77, memory={"Scene": 100 * self.MIB}) for _ in range(5)])
+        (out / "meta.json").write_text(json.dumps({"order": ["bg", "aa", "quad", "ctl"], "scene_args": True}))
+        return out
+
+    def test_met_window_exits_0_with_the_control_detected_and_prints_every_row(self):
+        rc, text, _ = self.summarize(self.window(), *self.ARGS)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("frame GPU time (p50)", text)
+        self.assertIn("pass sum 'Transparency' + 'Transparency composite' (p50)", text)
+        self.assertIn("verdict quad: met", text)
+        self.assertIn("verdict ctl (control): outside the budget (detected, as it must be)", text)
+        self.assertRegex(text, r"control ctl: \+0\.000 ms on this row \(printed, not judged")
+        self.assertIn("A/A aa - bg: +0.002 ms against the noise limit 0.133 ms (limit / 3): within", text)
+        self.assertRegex(text, r"memory total delta \(quad - bg\): median \+6\.00 MiB over the categories; budget 20 MiB: met")
+        self.assertIn("known p50 1.05", text)
+        self.assertIn("result: met", text)
+
+    def test_a_frame_delta_over_the_budget_exits_1_even_when_the_units_are_small(self):
+        rc, text, _ = self.summarize(self.window(quad_shift=0.45), *self.ARGS)
+        self.assertEqual(rc, 1, text)
+        self.assertIn("verdict quad: exceeded (+0.450 against 0.400 ms)", text)
+
+    def test_a_unit_sum_over_the_budget_exits_1_with_a_small_frame_delta(self):
+        rc, text, _ = self.summarize(self.window(quad_shift=0.30, quad_units=(0.36, 0.08)), *self.ARGS)
+        self.assertEqual(rc, 1, text)
+        self.assertRegex(text, r"verdict quad: exceeded \(\+0\.440 against 0\.400 ms\)")
+
+    def test_the_unit_sum_is_the_sum_not_each_pass_alone(self):
+        # 0.30 + 0.15 = 0.45 > 0.40 although neither pass alone exceeds it
+        rc, text, _ = self.summarize(self.window(quad_shift=0.1, quad_units=(0.30, 0.15)), *self.ARGS)
+        self.assertEqual(rc, 1, text)
+        rc, text, _ = self.summarize(self.window(quad_shift=0.1, quad_units=(0.30, 0.09), name="w2"), *self.ARGS)
+        self.assertEqual(rc, 0, text)
+
+    def test_memory_over_the_budget_exits_1_and_missing_memory_is_invalid(self):
+        rc, text, _ = self.summarize(self.window(quad_memory=25 * self.MIB), *self.ARGS)
+        self.assertEqual(rc, 1, text)
+        self.assertIn("budget 20 MiB: exceeded", text)
+        out = self.window(name="nomem")
+        for path in out.glob("r*-*.json"):
+            data = json.loads(path.read_text())
+            data.pop("memory", None)
+            path.write_text(json.dumps(data))
+        rc, text, _ = self.summarize(out, *self.ARGS)
+        self.assertEqual(rc, 6, text)
+        self.assertIn("--memory-budget-mib needs memory.categories", text)
+
+    def test_an_ab_noise_at_the_limit_over_three_makes_the_window_void(self):
+        rc, text, _ = self.summarize(self.window(aa_shift=0.14), *self.ARGS)
+        self.assertEqual(rc, 7, text)
+        self.assertIn("NOISY", text)
+        self.assertIn("VOID (A/A noise)", text)
+        rc, text, _ = self.summarize(self.window(aa_shift=0.13, name="w2"), *self.ARGS)
+        self.assertEqual(rc, 0, text)
+        rc, text, _ = self.summarize(self.window(aa_shift=-0.14, name="w3"), *self.ARGS)
+        self.assertEqual(rc, 7, "the A/A rule is two-sided")
+
+    def test_a_control_that_did_not_shift_the_frame_exits_3(self):
+        rc, text, _ = self.summarize(self.window(ctl_shift=0.02), *self.ARGS)
+        self.assertEqual(rc, 3, text)
+        self.assertIn("verdict ctl (control): inside the budget (the control did not shift the statistic)", text)
+
+    def test_noise_wins_over_a_control_inside(self):
+        rc, _, _ = self.summarize(self.window(ctl_shift=0.02, aa_shift=0.2), *self.ARGS)
+        self.assertEqual(rc, 7)
+
+    def test_without_controls_apart_a_control_is_judged_on_every_row(self):
+        # the classic semantics: the known cost does not move the unit sum, so the control is inside on that row (exit 3)
+        args = [a for a in self.ARGS if a != "--controls-apart"]
+        rc, text, _ = self.summarize(self.window(), *args)
+        self.assertEqual(rc, 3, text)
+        # frame row only: a detected control is outside the budget, which is exit 1 ("the tool reports the shift")
+        args = [a for a in args if a not in ("--pass", "Transparency", "Transparency composite", "--sum-passes", "--with-frame")]
+        args = [a for a in args if not a.startswith(("bg=", "aa=", "ctl="))]
+        args = [a for a in args if a != "--forbid-pass"]
+        rc, text, _ = self.summarize(self.window(name="frame-only"), *args)
+        self.assertEqual(rc, 1, text)
+
+    def test_a_listed_unit_in_the_arm_that_must_not_have_it_is_invalid(self):
+        out = self.window()
+        write_arm(out, "bg", [tiny_arm(1.31, 0.07, 0.03, known=1.05, memory={"Scene": 100 * self.MIB}) for _ in range(5)])
+        self.assertEqual(self.summarize(out, *self.ARGS)[0], 6)
+
+    def test_the_options_are_stored_with_the_window_and_repeated_by_summarize(self):
+        out = self.window()
+        stored = {"statistic": "p50", "passes": ["Transparency", "Transparency composite"], "budget_ms": 0.4, "sum_passes": True,
+                  "with_frame": True, "memory_budget_mib": 20, "aa": ["aa"], "control": ["ctl"], "controls_apart": True,
+                  "forbid_pass": [f"{arm}={name}" for arm in ("bg", "aa", "ctl") for name in ("Transparency", "Transparency composite")]}
+        (out / "meta.json").write_text(json.dumps({"order": ["bg", "aa", "quad", "ctl"], "scene_args": True, "judge": stored}))
+        rc, text, _ = self.summarize(out)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("A/A aa - bg", text)
+
+    def test_sum_passes_and_with_frame_need_a_pass(self):
+        out = self.window()
+        self.assertEqual(self.summarize(out, "--statistic", "p50", "--sum-passes")[0], 2)
+        self.assertEqual(self.summarize(out, "--statistic", "p50", "--with-frame")[0], 2)
+
+    def test_an_aa_arm_must_be_neither_the_first_nor_a_control(self):
+        out = self.window()
+        self.assertEqual(self.summarize(out, "--aa", "bg")[0], 2)
+        self.assertEqual(self.summarize(out, "--aa", "ctl", "--control", "ctl")[0], 2)
+        self.assertEqual(self.summarize(out, "--aa", "nope")[0], 2)
+
+    def test_the_old_single_row_modes_are_unchanged(self):
+        out = self.out_dir("old")
+        write_arm(out, "a", [report(passes={"Transparency": (0.0, 0.0), "Other": (2.0, 2.5)}) for _ in range(5)])
+        write_arm(out, "b", [report(passes={"Transparency": (0.35, 0.40), "Other": (2.0, 2.5)}) for _ in range(5)])
+        rc, text, _ = self.summarize(out, "--statistic", "p50", "--pass", "Transparency", "--pass", "Other", "--budget-ms", "0.50")
+        self.assertEqual(rc, 0, text)
+        self.assertIn("pass 'Transparency' (p50)", text)
+        self.assertIn("pass 'Other' (p50)", text)
+        self.assertNotIn("pass sum", text)
+
 
 class FakeBinaries:
     """Small Python 'binaries' that write a prepared report (one per invocation) and print the EXIT marker."""
@@ -439,6 +641,34 @@ class RunTest(BandBase):
     def test_run_refuses_a_missing_binary(self):
         b = self.fakes.make("fake_b", series([10.0] * 5))
         self.assertEqual(self.band(self.run_args(self.dir / "o", self.dir / "absent", b))[0], 2)
+
+    def test_run_refuses_a_windowed_scene_before_starting_anything(self):
+        a = self.fakes.make("fake_a", series([10.0] * 5))
+        b = self.fakes.make("fake_b", series([10.0] * 5))
+        scene = self.dir / "windowed.txt"
+        scene.write_text("--frames\n256\n--warmup\n128\n")
+        out = self.dir / "outw"
+        args = ["run", "--out", out, "--arm", f"a={a}", "--arm", f"b={b}", "--scene-args", scene, "--rest", "0", "--settle", "0",
+                "--max-load", "1000", "--interval", "0.05"]
+        rc, _, err = self.band(args)
+        self.assertEqual(rc, 2)
+        self.assertIn("R27", err)
+        self.assertFalse(out.exists())
+        self.assertFalse((self.dir / "fake_a.count").exists(), "no renderer was started")
+        scene.write_text("--frames\n256\n--warmup\n128\n--offscreen\n")
+        rc, text, err = self.band(args)
+        self.assertEqual(rc, 0, text + err)
+
+    def test_run_records_who_was_busy_while_a_renderer_ran(self):
+        a = self.fakes.make("fake_a", series([10.0] * 5))
+        b = self.fakes.make("fake_b", series([10.0] * 5))
+        self.ps.write_text("90.0 /bin/spinner\n")
+        out = self.dir / "outq"
+        rc, text, _ = self.band(self.run_args(out, a, b) + ["--allow", "spinner"], env=child_env(self.lock, self.empty, self.ps))
+        self.assertEqual(rc, 7, text)
+        quiet = json.loads((out / "quiet.json").read_text())
+        self.assertIn("spinner:90", quiet["busy_during_runs"])
+        self.assertIn("attribution:", text)
 
     def test_run_refuses_a_self_check_arm(self):
         a = self.fakes.make("fake_a", series([10.0] * 5))
