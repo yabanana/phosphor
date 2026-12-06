@@ -57,7 +57,8 @@ ticket box each step closes). BAT merges them into the closure manifest.
 - Builds: `python3 -I tools/f16_user_presets.py --worktree <W>`, `cmake -S <W> --preset f16-reference -B <W>/build/release`, then
   `python3 -I tools/heavy_lock.py run --weight 1 --holder build:<wp> -- cmake --build <W>/build/release --target phosphor -j 4`
   (unit tests: the same with the test targets, `ctest --test-dir ...`).
-- GPU runs only through `python3 -I tools/heavy_lock.py run --weight 2 --holder gpu:<wp> -- <cmd>` (one GPU process at a time).
+- GPU correctness runs only through `python3 -I tools/gpu_lock.py <cmd>` (one GPU process at a time; changed 2026-12-06 16:10: weight 2
+  has strict priority over builds and starved every weight-1 build for over an hour; weight 2 is reserved for the orchestrator's timing windows).
   Correctness runs only: NO timing / cost measurement (the orchestrator measures on a quiet machine). `tools/f16_gates.py` only with
   `--only` CPU gates.
 - Never sudo, never change macOS settings, never edit CLAUDE.md / permission settings / config, never kill processes you did not start.
