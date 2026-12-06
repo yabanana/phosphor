@@ -29,6 +29,42 @@ SHADOW_FN float shadowPenumbraWorld(float receiverDistance, float blockerDistanc
 SHADOW_FN bool shadowDepthVisible(float receiverDepth, float storedDepth, float biasDepth) {
     return receiverDepth + biasDepth >= storedDepth;
 }
+// ---------------------------------------------------------------------------
+// F16.46 (closure attempt 7, WP CSM): the receiver-plane depth of a CSM tap.
+// The cascade map is orthographic: with the light basis (right, up, light) of makeShadowCascades, uv = (x, -y) * 0.5 / radius + 0.5 and the
+// reverse-Z depth is (dot(light, p) - zMin) / depthRange, larger = nearer the sun.  A receiver on the plane with unit normal n (turned
+// towards the sun, nLight = dot(n, light) > 0) changes its depth by -(nRight dx + nUp dy) / nLight per world distance (dx, dy) in the light
+// plane, i.e. by (dzdu, dzdv) per unit of uv.  The depth map stores the depth of the SAME plane at the centre of the texel a nearest tap
+// reads, so the depth to compare against that texel is the receiver's depth carried to the texel centre; comparing the receiver's depth at its
+// own uv (and covering the difference with a texel-scaled bias) self-shadows a tilted receiver in bands along the texel grid: the centre
+// texel is up to 0.7071 texel * slope nearer the sun than the receiver, the F15 bias covers 0.25 texel * slope, and every filter tap adds its
+// radius * slope (docs/F16_HANDOFF.md, decision D11).  The cosine is clamped below `kShadowPlaneMinCosine`: a receiver edge-on to the sun
+// (nLight -> 0) has an unbounded gradient and no light to shadow.
+// ---------------------------------------------------------------------------
+PHOSPHOR_GPU_CONSTANT float kShadowPlaneMinCosine = 0.05f;
+/// Depth change per unit of uv along u: dz/du = -2 radius nRight / (nLight depthRange).
+SHADOW_FN float shadowPlaneDzDu(float nRight, float nLight, float radius, float depthRange) {
+    return -2.0f * radius * nRight / (SHADOW_MAX(nLight, kShadowPlaneMinCosine) * SHADOW_MAX(depthRange, 1e-6f));
+}
+/// Depth change per unit of uv along v (v grows towards -y of the light plane): dz/dv = +2 radius nUp / (nLight depthRange).
+SHADOW_FN float shadowPlaneDzDv(float nUp, float nLight, float radius, float depthRange) {
+    return 2.0f * radius * nUp / (SHADOW_MAX(nLight, kShadowPlaneMinCosine) * SHADOW_MAX(depthRange, 1e-6f));
+}
+/// The same two gradients of a receiver with unit normal (nx, ny, nz) (already turned towards the sun, nLight = its dot with the sun direction) in the
+/// cascade `c`: right = (m[0], m[4], m[8]) * radius and up = (m[1], m[5], m[9]) * radius are the rows of its orthographic matrix (the unit light basis).
+SHADOW_FN float shadowCascadePlaneDzDu(const SHADOW_AS GPUShadowCascade& c, float nx, float ny, float nz, float nLight) {
+    const float nRight = (nx * c.viewProjection[0] + ny * c.viewProjection[4] + nz * c.viewProjection[8]) * c.radius;
+    return shadowPlaneDzDu(nRight, nLight, c.radius, c.depthRange);
+}
+SHADOW_FN float shadowCascadePlaneDzDv(const SHADOW_AS GPUShadowCascade& c, float nx, float ny, float nz, float nLight) {
+    const float nUp = (nx * c.viewProjection[1] + ny * c.viewProjection[5] + nz * c.viewProjection[9]) * c.radius;
+    return shadowPlaneDzDv(nUp, nLight, c.radius, c.depthRange);
+}
+/// The receiver-plane test of one nearest tap: the receiver's depth carried by (du, dv) (the offset in uv from the receiver to the centre of
+/// the texel read) against that texel's stored depth, with a depth bias that only covers rounding.
+SHADOW_FN bool shadowPlaneTapVisible(float receiverDepth, float dzdu, float dzdv, float du, float dv, float storedDepth, float biasDepth) {
+    return shadowDepthVisible(receiverDepth + dzdu * du + dzdv * dv, storedDepth, biasDepth);
+}
 // A raw solar sample is Bernoulli, so an all-zero/all-one neighborhood is
 // legitimate Monte Carlo noise, not a bound on the expected visibility.
 // Geometry/revision checks reject stale history before this bounded mean.

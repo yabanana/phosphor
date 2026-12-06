@@ -438,6 +438,29 @@ static float shadowMapRead(depth2d<float,access::sample> map0,depth2d<float,acce
         default: return map3.sample(smp,uv);
     }
 }
+// F16.46 (closure attempt 7, WP CSM): one nearest tap with the receiver-plane depth.  `at` (inside [0,1]) falls in one texel; it is read by integer
+// coordinates (a sampler's rounding of a coordinate on a texel border must not decide which texel the plane is carried to) and the receiver's
+// depth is carried to that texel's centre, where the map stored the depth of the receiver's own plane (shadowPlaneTapVisible,
+// renderer/shadow_math.h).  `stored` returns the texel's depth.  Without `planar` (--debug-csm-plane off, the negative control) it is the F15 tap:
+// the sampler's nearest texel against the receiver's depth at its own uv.
+static bool shadowPlaneTap(depth2d<float,access::sample> map0,depth2d<float,access::sample> map1,
+                           depth2d<float,access::sample> map2,depth2d<float,access::sample> map3,uint cascade,bool planar,
+                           float2 at,float2 uv,float receiverDepth,float dzdu,float dzdv,float bias,thread float& stored) {
+    if(!planar) {
+        stored=shadowMapRead(map0,map1,map2,map3,at,cascade);
+        return shadowDepthVisible(receiverDepth,stored,bias);
+    }
+    const float size=float(map0.get_width());
+    const float2 texel=clamp(floor(at*size),float2(0),float2(size-1));
+    const float2 centre=(texel+0.5f)/size;
+    switch(cascade) {
+        case 0: stored=map0.read(uint2(texel)); break;
+        case 1: stored=map1.read(uint2(texel)); break;
+        case 2: stored=map2.read(uint2(texel)); break;
+        default: stored=map3.read(uint2(texel)); break;
+    }
+    return shadowPlaneTapVisible(receiverDepth,dzdu,dzdv,centre.x-uv.x,centre.y-uv.y,stored,bias);
+}
 static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShadowParams& p,
                          depth2d<float,access::sample> map0,depth2d<float,access::sample> map1,
                          depth2d<float,access::sample> map2,depth2d<float,access::sample> map3,uint seed) {
@@ -450,6 +473,16 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
     if(any(uv<0)||any(uv>1)||clip.z<0||clip.z>1) return 1;
     const float slope=sqrt(max(0.0f,1-dot(normal,light)*dot(normal,light)))/max(abs(dot(normal,light)),0.2f);
     const float bias=(c.biasWorld+c.texelWorld*slope*0.25f)/max(c.depthRange,1e-6f);
+    // F16.46 (closure attempt 7, WP CSM, decision D11): every tap compares the receiver's depth carried to the tap's texel centre along the
+    // receiver's own plane (the geometric normal), with a depth bias that covers rounding only.  The F15 rule compared the depth at the receiver's
+    // uv with a quarter-texel slope bias: a tilted receiver that is also a caster (the floor) lies up to 0.7071 texel * slope nearer the sun at
+    // the texel centre than at its own uv, so about half of the nearest taps (the blocker search's too) read the floor as its own blocker and
+    // the sun mask banded 0.52..1.0 along the texel grid.  SHADOW_FLAG_PLANE_IGNORED (--debug-csm-plane off) restores that rule (negative control).
+    const bool planar=(p.flags&SHADOW_FLAG_PLANE_IGNORED)==0u;
+    const float nLight=dot(normal,light);
+    const float dzdu=planar?shadowCascadePlaneDzDu(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;
+    const float dzdv=planar?shadowCascadePlaneDzDv(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;
+    const float tapBias=planar?c.biasWorld/max(c.depthRange,1e-6f):bias;
     const float receiverDistance=(1-clip.z)*c.depthRange;
     const float searchWorld=receiverDistance*tan(p.lightDirection[3]);
     const float searchUv=min(searchWorld/(2*c.radius),0.25f);
@@ -459,22 +492,17 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
     for(uint s=0;s<searchCount;++s) {
         const float2 at=uv+shadowDisk(s,searchCount,rotation)*searchUv;
         if(any(at<0)||any(at>1)) continue;
-        const float d=shadowMapRead(map0,map1,map2,map3,at,cascade);
-        if(!shadowDepthVisible(clip.z,d,bias)) { blockerDistance+=(1-d)*c.depthRange; blockers+=1; }
+        float d;
+        if(!shadowPlaneTap(map0,map1,map2,map3,cascade,planar,at,uv,clip.z,dzdu,dzdv,tapBias,d)) { blockerDistance+=(1-d)*c.depthRange; blockers+=1; }
     }
     if(blockers==0) return 1;
     const float penumbra=shadowPenumbraWorld(receiverDistance,blockerDistance/blockers,p.lightDirection[3]);
     const float radiusUv=min(max(penumbra,c.texelWorld*0.5f)/(2*c.radius),0.25f);
-    // F15.1 (ticket 15): with a transmittance map the filter taps use a receiver-plane bias: a tilted receiver that is also a caster (a large floor)
-    // has a stored depth that differs from the receiver's by the filter radius times the slope (plus the nearest-texel quantisation), which the
-    // fixed slope term (a quarter texel) does not cover: the taps then self-shadow in bands along the texel grid (measured 0.82-0.95 of the lit
-    // floor on the pane fixtures).  Without the map the bias stays as before (every CSM scene without transmissive casters is unchanged).
-    float filterBias=bias;
-    if(p.flags&(SHADOW_FLAG_TRANSMITTANCE_MAP|SHADOW_FLAG_RECEIVER_PLANE_BIAS)) filterBias=bias+(max(penumbra,c.texelWorld*0.5f)+c.texelWorld*0.25f)*slope/max(c.depthRange,1e-6f);
     float visible=0;
     for(uint s=0;s<filterCount;++s) {
         const float2 at=uv+shadowDisk(s,filterCount,rotation)*radiusUv;
-        visible+=any(at<0)||any(at>1)?1.0f:float(shadowDepthVisible(clip.z,shadowMapRead(map0,map1,map2,map3,at,cascade),filterBias));
+        float d;
+        visible+=any(at<0)||any(at>1)?1.0f:float(shadowPlaneTap(map0,map1,map2,map3,cascade,planar,at,uv,clip.z,dzdu,dzdv,tapBias,d));
     }
     return visible/float(filterCount);
 }
@@ -692,7 +720,7 @@ kernel void shadow_filter(constant GPUShadowParams& p [[buffer(1)]],
     if(pixel.x>=p.width || pixel.y>=p.height) return;
     const GPUShadowSurface s=surfaces[pixel.y*p.width+pixel.x];
     const float4 center=input.read(pixel);
-    float3 sum=center.xyz;float weight=1;
+    float3 sum=center.xyz,lo=center.xyz,hi=center.xyz;float weight=1;
     if(s.valid) for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x) {
         if(x==0&&y==0) continue;
         const int2 n=int2(pixel)+int2(x,y);
@@ -702,9 +730,12 @@ kernel void shadow_filter(constant GPUShadowParams& p [[buffer(1)]],
         const float distance=length(shadowPoint(q)-shadowPoint(s));
         const float varianceStrength=saturate(max(center.w,0.0f)*16.0f);
         const float w=exp(-distance/max(p.temporalPositionThreshold*4,1e-5f))*mix(0.125f,0.5f,varianceStrength);
-        sum+=input.read(uint2(n)).xyz*w; weight+=w;
+        const float3 v=input.read(uint2(n)).xyz;
+        sum+=v*w; weight+=w; lo=min(lo,v); hi=max(hi,v);
     }
-    output.write(float4(sum/weight,center.w),pixel);
+    // F16.46 (closure attempt 7, WP EXCL, D11): a weighted mean lies in [min, max] of its samples, but the fast-maths division
+    // may leave that range by an ulp and the RGBA16Float write truncates, so an all-one neighbourhood read 1 - 2^-11.
+    output.write(float4(clamp(sum/weight,lo,hi),center.w),pixel);
 }
 
 kernel void shadow_contact(constant GPUShadowParams& p [[buffer(1)]],

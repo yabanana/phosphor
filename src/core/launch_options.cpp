@@ -824,6 +824,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (*v == "on") out.debugReceiverOwn = true;
             else if (*v == "off") out.debugReceiverOwn = false;
             else { error = "--debug-receiver-own: expected on or off"; return false; }
+        } else if (arg == "--debug-csm-plane") { // F16.46 (WP CSM, D11): off = the F15 CSM tap rule (negative control)
+            auto v = needValue(); if (!v) return false;
+            if (*v == "on") out.debugCsmPlane = true;
+            else if (*v == "off") out.debugCsmPlane = false;
+            else { error = "--debug-csm-plane: expected on or off"; return false; }
         } else if (arg == "--debug-gi-corrupt") {
             auto v=needValue();if(!v)return false;
             if(*v=="cache")out.debugGiCorrupt=1;else if(*v=="probe")out.debugGiCorrupt=2;else if(*v=="pdf")out.debugGiCorrupt=3;
@@ -1431,6 +1436,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if((out.giProbeAnchor||out.giSpacing||out.giGrid[0])&&out.gi==GiMode::Off){error="GI volume controls require --gi";return false;}
     if(!out.debugTransmittanceMap && out.shadows!=ShadowMode::CSM){error="--debug-transmittance-map off requires --shadows csm";return false;}
     if(!out.debugReceiverOwn && out.shadows!=ShadowMode::CSM){error="--debug-receiver-own off requires --shadows csm";return false;}
+    if(!out.debugCsmPlane && out.shadows!=ShadowMode::CSM){error="--debug-csm-plane off requires --shadows csm";return false;}
     if((!out.debugTransmittanceDedup || out.debugTransmittanceInject) && !out.rtEnabled){error="--debug-transmittance-dedup off / --debug-transmittance-inject require --rt on";return false;}
     if(out.debugGiNoVisibility && (!out.debugLighting || out.gi==GiMode::Off || out.debugGiCorrupt)) {
         error="--debug-gi-no-visibility requires GI, --debug-lighting N>0 and no GI state corruption";return false;

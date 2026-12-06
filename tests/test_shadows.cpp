@@ -419,3 +419,128 @@ TEST_CASE("CSM transmittance map: the divisor is 1, 2 or 4 and keeps a usable ma
     settings.transmittanceDivisor = 0; CHECK_THROWS(validateShadowSettings(settings));
     settings.transmittanceDivisor = 4; settings.mapResolution = 32; CHECK_THROWS(validateShadowSettings(settings)); // 8 texels
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// F16.46 (closure attempt 7, WP CSM, decision D11): the CSM receiver-plane tap (shadowPlaneTapVisible).  The fixture rasterises a receiver plane
+// into a cascade map the way the GPU does (the depth of the plane at every texel centre), then applies the kernel's tap arithmetic.
+namespace {
+struct PlaneFixture {
+    GPUShadowCascade c{};
+    glm::vec3 light{0, 1, 0}, normal{0, 1, 0}, origin{0, 0, 0};
+    glm::dmat4 matrix{1.0}, inverse{1.0};
+    u32 resolution = 1024;
+    float biasWorld = 0.0005f, normalBias = 0.002f;
+    glm::vec3 t1{1, 0, 0}, t2{0, 0, 1};
+
+    PlaneFixture(glm::vec3 towardLight, glm::vec3 planeNormal, u32 cascade = 0, u32 mapResolution = 1024) : light(glm::normalize(towardLight)), normal(glm::normalize(planeNormal)), resolution(mapResolution) {
+        ShadowSettings s;
+        s.mode = ShadowTechnique::Cascaded; s.mapResolution = mapResolution; s.distance = 40.0f; s.depthBiasWorld = biasWorld; s.normalBiasWorld = normalBias;
+        const std::array<ShadowBounds, 1> bounds{{{{-60, -60, -60}, {60, 60, 60}}}};
+        c = makeShadowCascades(cameraAt({0, 2, 5}), light, s, bounds)[cascade];
+        glm::mat4 m; std::memcpy(glm::value_ptr(m), c.viewProjection, 64);
+        matrix = glm::dmat4(m); inverse = glm::inverse(matrix);
+        origin = glm::vec3(c.center[0], c.center[1], c.center[2]);
+        const glm::vec3 helper = std::abs(normal.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+        t1 = glm::normalize(glm::cross(helper, normal)); t2 = glm::cross(normal, t1);
+    }
+    // Depth the rasteriser stores at the centre of texel (tx, ty): the plane through `origin` along the light ray of that texel.
+    float storedAt(u32 tx, u32 ty, float lift = 0.0f) const {
+        const double nx = 2.0 * (double(tx) + 0.5) / resolution - 1.0, ny = 1.0 - 2.0 * (double(ty) + 0.5) / resolution;
+        const glm::dvec4 a = inverse * glm::dvec4(nx, ny, 0.0, 1.0), b = inverse * glm::dvec4(nx, ny, 1.0, 1.0);
+        const glm::dvec3 p0 = glm::dvec3(a) / a.w, p1 = glm::dvec3(b) / b.w, dir = p1 - p0;
+        const double t = glm::dot(glm::dvec3(normal), glm::dvec3(origin) - p0) / glm::dot(glm::dvec3(normal), dir);
+        const glm::dvec4 clip = matrix * glm::dvec4(p0 + dir * t, 1.0);
+        return float(clip.z + double(lift) / double(c.depthRange));
+    }
+    // The kernel's receiver (shadowPcss): the point moved along the normal by the normal bias, its uv and depth.
+    glm::vec4 receiver(float a, float b) const {
+        const glm::vec3 point = origin + t1 * a + t2 * b + normal * normalBias;
+        glm::mat4 m; std::memcpy(glm::value_ptr(m), c.viewProjection, 64);
+        return m * glm::vec4(point, 1);
+    }
+    float dzdu() const { return shadowCascadePlaneDzDu(c, normal.x, normal.y, normal.z, glm::dot(normal, light)); }
+    float dzdv() const { return shadowCascadePlaneDzDv(c, normal.x, normal.y, normal.z, glm::dot(normal, light)); }
+    float slope() const { const float d = glm::dot(normal, light); return std::sqrt(std::max(0.0f, 1 - d * d)) / std::max(std::abs(d), 0.2f); }
+    // One tap at uv offset (ou, ov): the plane rule and the F15 rule (constant receiver depth, quarter-texel slope bias, sampler's nearest texel).
+    struct Tap { bool plane, old; };
+    Tap tap(float a, float b, float ou, float ov, float lift = 0.0f) const {
+        const glm::vec4 clip = receiver(a, b);
+        const float u = clip.x * 0.5f + 0.5f, v = clip.y * -0.5f + 0.5f;
+        const float n = float(resolution);
+        const float tu = std::clamp(std::floor((u + ou) * n), 0.0f, n - 1), tv = std::clamp(std::floor((v + ov) * n), 0.0f, n - 1);
+        const float stored = storedAt(u32(tu), u32(tv), lift);
+        const float cu = (tu + 0.5f) / n, cv = (tv + 0.5f) / n;
+        Tap r;
+        r.plane = shadowPlaneTapVisible(clip.z, dzdu(), dzdv(), cu - u, cv - v, stored, c.biasWorld / c.depthRange);
+        r.old = shadowDepthVisible(clip.z, stored, (c.biasWorld + c.texelWorld * slope() * 0.25f) / c.depthRange);
+        return r;
+    }
+};
+float planeHash(u32 x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return float(x >> 8) * (1.0f / 16777216.0f); }
+}
+
+TEST_CASE("F16.46 CSM receiver plane: the gradient is the finite difference of the projected depth, for every sun and receiver tilt") {
+    for (const glm::vec3 light : {glm::vec3(0.3f, 0.34f, 0.9f), glm::vec3(-0.8f, 0.5f, 0.1f), glm::vec3(0.0f, 1.0f, 0.001f), glm::vec3(0.6f, 0.2f, -0.7f)})
+    for (const glm::vec3 normal : {glm::vec3(0, 1, 0), glm::vec3(0.4f, 1, 0.2f), glm::vec3(-0.7f, 0.5f, 0.3f), glm::vec3(0, 0.1f, 1)}) {
+        const PlaneFixture f(light, normal);
+        if (glm::dot(f.normal, f.light) < 0.3f) continue; // keep the cosine above the clamp: the gradient is then exact
+        const glm::vec4 p = f.receiver(0.0f, 0.0f), q = f.receiver(0.7f, -0.4f);
+        const float du = (q.x * 0.5f + 0.5f) - (p.x * 0.5f + 0.5f), dv = (q.y * -0.5f + 0.5f) - (p.y * -0.5f + 0.5f);
+        CHECK(q.z - p.z == doctest::Approx(f.dzdu() * du + f.dzdv() * dv).epsilon(1e-3).scale(1e-3));
+    }
+}
+
+TEST_CASE("F16.46 CSM receiver plane: a lit tilted plane never self-shadows; the F15 constant-depth rule does, in bands") {
+    // Sun 20 degrees above a floor (the ghost room: slope 2.75) and two more tilts.  Each receiver reads its centre texel and 16 taps of a
+    // disk of 6 texels (the PCSS filter / blocker search shapes): the plane rule must call every tap visible.
+    struct Case { glm::vec3 light, normal; bool centreLeaks; }; // centreLeaks: the F15 rule already fails at the centre tap (a tilt that outgrows its slope bias)
+    const std::array<Case, 4> cases{{{{0.9f, 0.342f, 0.3f}, {0, 1, 0}, true}, {{0.5f, 0.7f, 0.2f}, {0.2f, 1, 0}, true},
+                                     {{0.1f, 1.0f, 0.1f}, {0, 1, 0}, false}, {{-0.4f, 0.9f, 0.5f}, {0.3f, 0.8f, -0.2f}, true}}};
+    for (const auto& k : cases) {
+        const PlaneFixture f(k.light, k.normal, 2); // cascade 2: texel ~1.5 cm, above the 2 mm normal bias (cascade 0's 7 mm texel hides the centre tap)
+        u32 taps = 0, planeShadowed = 0, oldShadowed = 0, centreOld = 0;
+        for (u32 i = 0; i < 400; ++i) {
+            const float a = (planeHash(i * 7 + 1) - 0.5f) * 8.0f, b = (planeHash(i * 7 + 2) - 0.5f) * 8.0f;
+            for (u32 s = 0; s < 17; ++s) {
+                float ou = 0, ov = 0;
+                if (s) { const float r = 6.0f / float(f.resolution) * std::sqrt((float(s - 1) + 0.5f) / 16.0f), th = 2.399963229728653f * float(s - 1) + 6.2831853f * planeHash(i);
+                         ou = r * std::cos(th); ov = r * std::sin(th); }
+                const auto t = f.tap(a, b, ou, ov);
+                ++taps; planeShadowed += t.plane ? 0u : 1u; oldShadowed += t.old ? 0u : 1u;
+                if (s == 0 && !t.old) ++centreOld;
+            }
+        }
+        CHECK(planeShadowed == 0);
+        CHECK(oldShadowed > taps / 20); // the filter taps leak at every tilt (their radius times the slope), the centre tap from a grazing sun
+        if (k.centreLeaks) CHECK(centreOld > 400u / 20u);
+    }
+}
+
+TEST_CASE("F16.46 CSM receiver plane: an occluder blocks from the depth bias plus the normal bias up, with no texel-scaled dead band") {
+    // Cascade 3 (texel ~6 cm): the F15 quarter-texel slope bias is a dead band of 0.25 * texel * slope metres on top of the two real biases
+    // (20 mm at a sun 20 degrees above the floor, 2 mm at a vertical sun).
+    for (const glm::vec3 light : {glm::vec3(0.9f, 0.342f, 0.3f), glm::vec3(0.1f, 1.0f, 0.1f)}) {
+        const PlaneFixture f(light, {0, 1, 0}, 3);
+        const float threshold = f.biasWorld + f.normalBias / glm::dot(f.normal, f.light); // the receiver sits normalBias above its plane
+        const bool grazing = glm::dot(f.normal, f.light) < 0.5f;
+        if (grazing) CHECK(f.c.texelWorld * f.slope() * 0.25f > 2.0f * threshold);
+        u32 blocked = 0, kept = 0, oldBlocked = 0, total = 0;
+        for (u32 i = 0; i < 300; ++i) {
+            const float a = (planeHash(i * 3 + 1) - 0.5f) * 16.0f, b = (planeHash(i * 3 + 2) - 0.5f) * 16.0f;
+            const auto above = f.tap(a, b, 0, 0, 1.5f * threshold), below = f.tap(a, b, 0, 0, 0.5f * threshold);
+            ++total; blocked += above.plane ? 0u : 1u; kept += below.plane ? 1u : 0u; oldBlocked += above.old ? 0u : 1u;
+        }
+        CHECK(blocked == total);
+        CHECK(kept == total);
+        if (grazing) CHECK(oldBlocked < total / 2); // the F15 rule leaves most of these occluders unseen
+    }
+}
+
+TEST_CASE("F16.46 CSM receiver plane: the cosine clamp bounds the gradient of a receiver edge-on to the sun") {
+    const PlaneFixture f({1, 0.0001f, 0}, {0, 1, 0});
+    const float bound = 2.0f * f.c.radius / (kShadowPlaneMinCosine * f.c.depthRange);
+    CHECK(std::abs(f.dzdu()) <= bound * 1.0001f);
+    CHECK(std::abs(f.dzdv()) <= bound * 1.0001f);
+    CHECK(std::isfinite(f.dzdu()));
+    CHECK(shadowCascadePlaneDzDu(f.c, 0, 1, 0, 0.0f) == shadowCascadePlaneDzDu(f.c, 0, 1, 0, kShadowPlaneMinCosine * 0.5f)); // nLight <= 0 clamps too
+}
