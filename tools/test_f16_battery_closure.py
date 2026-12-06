@@ -415,15 +415,20 @@ class QuietGate(ClosureBattery):
         battery.check_quiet()
 
     def test_quiet_and_busy(self):
-        self.check(QUIET, "  101 /usr/sbin/sshd sshd\n  102 /usr/bin/clangd clangd --background-index\n")
+        self.check(QUIET, "  101 1 /usr/sbin/sshd sshd\n  102 1 /usr/bin/clangd clangd --background-index\n")
+        # the battery's own ancestor may hold a lock for it; another heavy_lock.py run process (a weight-1 waiter shows no pending marker) blocks
+        self.check(QUIET, f"  {os.getppid()} 1 python3 python3 -I tools/heavy_lock.py run --weight 2 --holder gpu:orchestrator -- zsh x\n"
+                          f"  {os.getpid()} {os.getppid()} python3 python3 -I tools/test.py\n")
+        with self.assertRaisesRegex(fb.UsageError, "build:mark"):
+            self.check(QUIET, "  15811 1 python3 python3 -I tools/heavy_lock.py run --weight 1 --holder build:mark -- docker run x\n")
         with self.assertRaisesRegex(fb.UsageError, "build:bat"):
             self.check(dict(QUIET, holders=[{"holder": "build:bat", "weight": 1}]))
         with self.assertRaisesRegex(fb.UsageError, "waiting gpu:r7"):
             self.check(dict(QUIET, pending=[{"holder": "gpu:r7", "pid": 5}]))
         with self.assertRaisesRegex(fb.UsageError, "unreadable"):
             self.check(None)
-        for line in ("  77 /opt/homebrew/bin/ninja ninja -C build", "  78 /usr/bin/clang++ clang++ -c a.cpp",
-                     "  79 zsh zsh -c cmake --build build/x -j 4", "  80 /Applications/Xcode.app/Contents/Developer/usr/bin/metal metal -c a.metal"):
+        for line in ("  77 1 /opt/homebrew/bin/ninja ninja -C build", "  78 1 /usr/bin/clang++ clang++ -c a.cpp",
+                     "  79 1 zsh zsh -c cmake --build build/x -j 4", "  80 1 /Applications/Xcode.app/Contents/Developer/usr/bin/metal metal -c a.metal"):
             with self.assertRaisesRegex(fb.UsageError, "build processes"):
                 self.check(QUIET, line + "\n")
 

@@ -78,7 +78,8 @@ O7_WARMUP = "64"                # tools/f15_chess_check.py:12 (`--o7` runs with 
 CODE_PATHS = ("shaders", "src", "cmake", "CMakeLists.txt", "CMakePresets.json", "tests", "tools")  # review F20, R26
 CODE_PATHS_EXCLUDED = ("tools/f16_battery/",)
 # closure round (attempt 7): row 24 refuses while one of these runs (tools/f16_battery.py check_quiet)
-BUILD_PROCESS = re.compile(r"^\s*\d+\s+(\S*/)?(ninja|clang(\+\+)?|clang-\d+|metal|metallib|metal-tt|ld)\s|\bcmake\s+--build\b")
+# `ps -axo pid=,ppid=,comm=,args=` lines; a heavy_lock.py run process is a holder or a waiter (weight-1 waiters publish no pending marker)
+BUILD_PROCESS = re.compile(r"^\s*\d+\s+\d+\s+(\S*/)?(ninja|clang(\+\+)?|clang-\d+|metal|metallib|metal-tt|ld)\s|\bcmake\s+--build\b|heavy_lock\.py\s+run\b")
 TERRAIN_MATERIALS_DIR = "/Users/danielsan/Documents/phosphor/.claude/worktrees/f15-plan-c38b51/build/terrain-materials"  # residue W3-R2
 # Battery attempt 4 (2026-12-04): worktrees have no assets/sponza (gitignored, .gitignore:34), and tools that run from a tree's root
 # name the scene relatively (tools/f7_f8_check.py:73, :89, :100, :119; 14a.e6), so 20a.c4 / 20a.c5 / gate 20B1-F7F8 failed with 'Required
@@ -3001,10 +3002,20 @@ class Battery:
         busy += [f"waiting {w.get('holder')} (pid {w.get('pid')})" for w in status.get("pending") or []]
         if busy:
             raise UsageError("row 24 refused: heavy_lock is in use (timing runs alone, after every build and GPU row): " + ", ".join(busy))
-        code, text = self.query(["ps", "-axo", "pid=,comm=,args="], str(self.ctx.phase), QUERY_TIMEOUT)
+        code, text = self.query(["ps", "-axo", "pid=,ppid=,comm=,args="], str(self.ctx.phase), QUERY_TIMEOUT)
         if code != 0:
             raise UsageError(f"row 24 refused: ps failed (exit {code})")
-        builds = [line.strip()[:160] for line in text.splitlines() if BUILD_PROCESS.search(line)]
+        parent = {}
+        for line in text.splitlines():
+            words = line.split()
+            if len(words) >= 2 and words[0].isdigit() and words[1].isdigit():
+                parent[int(words[0])] = int(words[1])
+        mine, pid = set(), os.getpid()
+        while pid and pid not in mine:   # the battery's own ancestors (a wrapper that holds a lock for it) never block it
+            mine.add(pid)
+            pid = parent.get(pid, 0)
+        builds = [line.strip()[:160] for line in text.splitlines() if BUILD_PROCESS.search(line)
+                  and not (line.split() and line.split()[0].isdigit() and int(line.split()[0]) in mine)]
         if builds:
             raise UsageError("row 24 refused: build processes are running: " + "; ".join(builds[:5]))
 
