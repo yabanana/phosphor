@@ -40,7 +40,7 @@ Blender OCIO or a complete ACES color-management pipeline.
 | Visibility | R32Uint | `(cluster << 7 | triangle) + 1`; zero is background. Cluster names an instance/meshlet candidate in A or B, not just shared geometry. Last cluster is reserved to prevent overflow. |
 | HDR | RGBA16Float | Linear scene radiance, opaque alpha 1, pre-exposure 1. Reference captures average this radiance before the display curve. |
 | Normal/roughness | RGBA16Float | Signed world-space unit normal in xyz; perceptual roughness in w, clamped to [0.04,1]. |
-| Diffuse albedo | RGBA16Float | Base RGB × (1 − metallic). |
+| Diffuse albedo | RGBA16Float | Base RGB × (1 − metallic) × the environment diffuse weight: since F15 (ADR-0006, `aa58b66b`) 1 − E of the dielectric specular layer (DFG table), with `--specular-ms on` (ADR-0007, default) also minus its multiple-scattering lobe F_ms L(N·V); F15 material features scale it further. |
 | Specular albedo | RGBA16Float | Schlick Fresnel from F0 and N·V, including metal base color. |
 | Motion | RG16Float | Current → previous, in input pixels, +X right/+Y down, without raster jitter. Includes camera and object motion. Invalid/new instances produce zero. |
 | Depth | Depth32Float | Reverse Z: zero background/far, one near. |

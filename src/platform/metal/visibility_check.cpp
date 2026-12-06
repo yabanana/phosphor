@@ -1,7 +1,10 @@
 #include "platform/metal/visibility_renderer.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/mesh_renderer.h"
+#include "platform/metal/pipeline_cache.h"
+#include "renderer/dfg_table.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/specular_ms.h"
 #include "renderer/visibility_math.h"
 #include "rendergraph/pass_context.h"
 #include <glm/glm.hpp>
@@ -173,7 +176,10 @@ bool VisibilityRenderer::check(const GpuScene &geometry) {
                 material.baseColorTex == INVALID_TEXTURE_INDEX || material.baseColorTex == defaultTextures_[0];
             const bool constantMR = material.metallicRoughnessTex == INVALID_TEXTURE_INDEX ||
                                     material.metallicRoughnessTex == defaultTextures_[2];
-            if (constantColor && constantMR && !adaptive_) {
+            // The analytic guides below are those of the base model; a material with F15 feature bits (KHR extensions,
+            // layers, subsurface) scales them further and is checked by the F15 tools instead.
+            const bool baseModel = (material.flags >> MATERIAL_FEATURE_SHIFT) == 0u;
+            if (constantColor && constantMR && baseModel && !adaptive_) {
                 const glm::vec3 position = glm::vec3(world[0]) * weights.value[0] +
                                            glm::vec3(world[1]) * weights.value[1] +
                                            glm::vec3(world[2]) * weights.value[2];
@@ -181,15 +187,27 @@ bool VisibilityRenderer::check(const GpuScene &geometry) {
                                     constants_.cameraPosition[2]);
                 const float facing = std::max(glm::dot(n, glm::normalize(eye - position)), 0.0001f);
                 const float metal = glm::clamp(material.metallic, 0.0f, 1.0f);
+                const float rough = glm::clamp(material.roughness, 0.04f, 1.0f);
                 const glm::vec3 base(material.baseColor[0], material.baseColor[1], material.baseColor[2]);
-                const glm::vec3 diffuse = base * (1.0f - metal);
+                // F15 ADR-0006 (aa58b66b): the diffuse guide is the albedo of the environment / GI diffuse, weighted by
+                // 1 - E of the dielectric specular layer (DFG table); ADR-0007 (--specular-ms, default on) also takes the
+                // dielectric multiple-scattering lobe F_ms L(N.V) from it.  Mirrors envDiffuse in shadeSurface
+                // (shaders/material_shading.h) for a base-model material.
+                const float envDielectric =
+                    std::clamp(0.04f * dfgTableLookup(facing, rough, 0u) + dfgTableLookup(facing, rough, 1u), 0.0f, 1.0f);
+                float envDiffuse = 1.0f - envDielectric;
+                if (pipelines_.specularMs())
+                    envDiffuse = std::max(1.0f - (envDielectric + msFms(msFavg(0.04f, 1.0f), msLossAvgLookup(MsLogLossAvgTable, rough)) *
+                                                                      msLostLookup(MsLogLostTable, facing, rough)),
+                                          0.0f);
+                const glm::vec3 diffuse = base * (1.0f - metal) * envDiffuse;
                 const glm::vec3 f0 = glm::mix(glm::vec3(0.04f), base, metal);
                 const glm::vec3 specular = f0 + (1.0f - f0) * std::pow(1.0f - facing, 5.0f);
                 for (u32 c = 0; c < 3; ++c)
                     if (std::abs(channelAt(4, 4, c) - diffuse[c]) > 0.002f ||
                         std::abs(channelAt(5, 4, c) - specular[c]) > 0.002f)
                         ++guideErrors;
-                if (std::abs(roughness - glm::clamp(material.roughness, 0.04f, 1.0f)) > 0.001f)
+                if (std::abs(roughness - rough) > 0.001f)
                     ++guideErrors;
                 ++analyticGuideSamples;
             }
