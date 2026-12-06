@@ -545,7 +545,9 @@ Chrome quit and Ghostty hidden on the owner's word; colima containers were left 
 and 2-3 each needed a second attempt after one VOID: corespotlightd 165; analyticsd 77, mds_stores 57); row 8 VOID 3 / 3 and rep3-linearity VOID 2 / 2 on macOS daemons.
 The binary differs from attempt 5's: the held-twin fix `c064b50a` changed `src` (D15) and the archive script gained 7 descriptors (`172c9fde`); the metallib is
 byte-identical. Re-verification: rerun on the final binary: rows 0-6, 18-23, 25, and 6.2, 24, 26 in the quiet window; carried from attempt 5, not rerun: rows 7-17
-(no fix after 475d7393 touched them; the held twin acts only without `--pipeline-sync`, which the f16_check keys and the corpus capture use). Identity across the rerun
+(no fix after 475d7393 touched them; the held-twin branch of `c064b50a` acts only when the scene declares or holds a blended material
+(`armed_`, `src/renderer/overflow_skip.cpp:98-105`, `:141`) AND a twin is not final yet, which never happens under `--pipeline-sync` (the f16_check keys and
+the corpus capture): opaque scenes such as row 16's four overflow scripts, which run without `--pipeline-sync`, never arm it; second reader, 2026-12-06). Identity across the rerun
 rows: 23 step verdicts changed, all FAIL -> PASS; 49 979 / 49 980 raw files sha256-equal (the difference is 18.09a.d1, the fixed step).
 Checked in git: `git log --no-merges 475d7393..a2eb6287 -- src shaders` lists only `c064b50a` and `172c9fde`; `git diff --stat` over `src` and `shaders`
 touches `src/renderer/overflow_skip.cpp`, `src/renderer/overflow_skip.h` and `shaders/pipelines.mtl4-json` (+330 lines) only.

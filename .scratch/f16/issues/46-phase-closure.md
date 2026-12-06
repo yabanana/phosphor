@@ -147,9 +147,12 @@ feature tickets; this ticket adds none.
       allocations, window not disturbed — negative control: the known-cost arm of 01 in the same window must be reported outside.
       Final battery (attempt 6, window 3, `build/f16-final-a6/costs/row1`): +0.008 ms (replicas -0.036 / +0.046 / +0.008 / +0.008 / +0.053),
       absolute 14.951 ms base / 14.963 ms final, 0 allocations, not disturbed (load max 1.57); known cost +0.298 ms, outside the band.
-- [ ] Residue audit items 1–9 written in the handoff with evidence per line; no roadmap box ticked for an ID that has a partial line —
+- [x] Residue audit items 1–9 written in the handoff with evidence per line; no roadmap box ticked for an ID that has a partial line —
       negative control: a second reader (a read-only review agent) is given the audit and one randomly chosen ticket and must find its
       status line consistent with the audit; a mismatch reopens the audit.
+      Final battery (2026-12-06): no F16 roadmap box ticked; second reader (read-only agent) given the handoff and the randomly drawn ticket 44c
+      (`secrets.choice` over 67 tickets): CONSISTENT (every cited number, step id and box checked against steps.txt / logs); its one rationale
+      remark (the carry argument for scripts without `--pipeline-sync`) was folded into the handoff.
 
 ## Feasibility
 Every row is an existing tool or a tool delivered by a ticket (01a, 04, 38a, 38c, 43, 44c, 45); the F15 part took about 6 h of GPU
