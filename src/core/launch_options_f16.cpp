@@ -245,9 +245,12 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
             if (!o.rtEnabled) return refuse(error, "--debug-transparency-corrupt tlas-opaque requires --rt on");
             break;
         case TRANSPARENCY_CORRUPT_LAG:
+        case TRANSPARENCY_CORRUPT_LAG_NO_RESET:
             // F16 closure (ticket 20b, residue W10-R10): one lag target serves one view; with --temporal-views N > 1 the frames
             // alternate between views, so the "previous frame" would belong to another view.
-            if (o.temporalViews != 1) return refuse(error, "--debug-transparency-corrupt lag requires --temporal-views 1 (one lag target serves one view)");
+            if (o.temporalViews != 1)
+                return refuse(error, std::string("--debug-transparency-corrupt ") + (o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_LAG ? "lag" : "lag-no-reset") +
+                                         " requires --temporal-views 1 (one lag target serves one view)");
             break;
         case TRANSPARENCY_CORRUPT_REACTIVE_OFF:
             // 20a's denoised gate runs --lighting-denoise metalfx (OIT review M2).

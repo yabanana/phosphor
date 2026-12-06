@@ -1656,6 +1656,10 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_PHYSICAL_GI = 128;
 /// F16 ticket 20a: with TRANSPARENCY_PARAM_REACTIVE, the coverage rule of the MetalFX temporal denoised scaler (owner item B3): the
 /// composite raises the reactive mask to 1 wherever 1 - prod T > 0 instead of min(1 - prod T, reactiveLimit).
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_REACTIVE_COVERAGE = 256;
+/// F16 closure (ticket 20b, review of the lag reset): this frame's composite reads the identity composite (0, 0, 0, 1) instead of the lag target,
+/// because the target holds an accumulation that does not belong to this frame's history (a presence gap, a bench switch, a new scene epoch or a
+/// render region of another size).  Set only by the lag switch (--debug-transparency-corrupt lag); the frame's copy then overwrites the target.
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_LAG_RESET = 512;
 
 /// One particle (ticket 30).  Dead when age >= lifetime.
 struct GPUParticle {

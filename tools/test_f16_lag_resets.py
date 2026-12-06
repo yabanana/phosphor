@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Tests of tools/f16_lag_resets.py (F16 closure round, attempt 7, writer TESTS: the device check of the lag switch's reset rule).  No GPU: a fake
+renderer writes the report it is told to and prints the EXIT marker.
+
+  python3 -I tools/test_f16_lag_resets.py [Class ...]
+"""
+import contextlib
+import io
+import json
+import pathlib
+import shutil
+import stat
+import sys
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import f16_lag_resets as tool  # noqa: E402
+
+FAKE = """#!/bin/sh
+# copies the canned report to --report, records the argv and the validation variables, prints the log the case asks for
+here="$(dirname "$0")"
+printf '%s\\n' "$@" > "$here/argv.txt"
+env | grep '^MTL_' | sort > "$here/env.txt"
+report=""
+previous=""
+for argument in "$@"; do
+    if [ "$previous" = "--report" ]; then report="$argument"; fi
+    previous="$argument"
+done
+if [ -f "$here/report.json" ] && [ -n "$report" ]; then cp "$here/report.json" "$report"; fi
+cat "$here/log.txt"
+code="$(cat "$here/exit.txt")"
+echo "EXIT $code"
+exit "$code"
+"""
+
+RETURNS = "Switching to test bench: Transparency validation\n"
+SWITCH_LOG = RETURNS + "Switching to test bench: Other\n" + RETURNS
+
+
+def report(resets, allocations=0):
+    return {"gpu_allocations": allocations, "transparency": {"present": True, "lag_resets": resets}}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-lag-resets-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.renderer = self.tmp / "fake-renderer"
+        self.renderer.write_text(FAKE)
+        self.renderer.chmod(self.renderer.stat().st_mode | stat.S_IXUSR)
+        self.out = self.tmp / "out"
+
+    def run_case(self, rig="switch", rep=None, log=SWITCH_LOG, exit_code=0, control=None):
+        (self.tmp / "log.txt").write_text(log)
+        (self.tmp / "exit.txt").write_text(str(exit_code))
+        if rep is None:
+            (self.tmp / "report.json").unlink(missing_ok=True)
+        else:
+            (self.tmp / "report.json").write_text(rep if isinstance(rep, str) else json.dumps(rep))
+        out, err = io.StringIO(), io.StringIO()
+        arguments = [str(self.renderer), str(self.out), rig] + (["--control", control] if control else [])
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = tool.main(arguments)
+        self.stdout, self.stderr = out.getvalue(), err.getvalue()
+        return code
+
+    def summary(self):
+        return json.loads((self.out / "summary.json").read_text())
+
+
+class Expectation(unittest.TestCase):
+    def test_the_switch_frames_are_the_returns_to_the_first_bench(self):
+        self.assertEqual(tool.expected_switch_frames(), [0, 160])
+        self.assertEqual(tool.expected_switch_frames(frames=400), [0, 160, 320])
+        self.assertEqual(tool.expected_switch_frames(frames=100, every=20, benches=2), [0, 40, 80])
+
+
+    def test_the_region_frames_are_the_scale_changes(self):
+        self.assertEqual(tool.expected_region_frames(), [0, 30, 60, 90, 120, 150])
+        self.assertEqual(tool.expected_region_frames(frames=100, every=25), [0, 25, 50, 75])
+
+
+class Command(unittest.TestCase):
+    def test_the_switch_command(self):
+        c = tool.command("BIN", "OUT", "switch")
+        self.assertEqual(c[c.index("--material-scenario") + 1], "oit-quads")
+        self.assertEqual(c[c.index("--switch-every") + 1], "20")
+        self.assertEqual(c[c.index("--frames") + 1], "200")
+        self.assertEqual(c[c.index("--warmup") + 1], "0")
+        self.assertEqual(c[c.index("--debug-transparency-corrupt") + 1], "lag")
+        self.assertEqual(c[c.index("--temporal-views") + 1], "1")  # the lag switch needs one view (the launcher refuses otherwise)
+        self.assertEqual(c[-2:], ["--report", "OUT/report.json"])
+
+    def test_the_toggle_command(self):
+        c = tool.command("BIN", "OUT", "toggle")
+        self.assertEqual(c[c.index("--material-scenario") + 1], "activation-toggle")
+        self.assertEqual(c[c.index("--material-toggle-every") + 1], "40")
+        self.assertEqual(c[c.index("--warmup") + 1], "100")
+        self.assertNotIn("--switch-every", c)
+
+    def test_the_region_command_changes_the_render_scale_at_a_fixed_output_size(self):
+        c = tool.command("BIN", "OUT", "region")
+        self.assertEqual(c[c.index("--resolution-script") + 1], "30")
+        self.assertIn("--post", c)
+        self.assertEqual(c[c.index("--resolution") + 1], "1280x720")  # the output size is fixed: only the render region changes
+        self.assertEqual(c[c.index("--frames") + 1], "180")
+        self.assertNotIn("--switch-every", c)
+
+    def test_the_control_only_changes_the_corrupt_kind(self):
+        for rig in tool.RIGS:
+            clean = tool.command("BIN", "OUT", rig)
+            control = tool.command("BIN", "OUT", rig, "no-reset")
+            self.assertEqual([t for t in clean if t != "lag"], [t for t in control if t != "lag-no-reset"])
+            self.assertEqual(control[control.index("--debug-transparency-corrupt") + 1], "lag-no-reset")
+
+
+class Judging(unittest.TestCase):
+    def test_the_switch_passes_with_exactly_the_switch_frames(self):
+        self.assertEqual(tool.judge("switch", report([0, 160]), SWITCH_LOG), [])
+
+    def test_the_switch_fails_on_every_deviation(self):
+        for resets in ([0], [0, 159], [0, 160, 161], [160], [], [0, 160, 160]):
+            with self.subTest(resets=resets):
+                problems = tool.judge("switch", report(resets), SWITCH_LOG)
+                self.assertEqual(len(problems), 1)
+                self.assertIn("lag_resets", problems[0])
+
+    def test_the_switch_needs_the_return_to_the_oit_bench(self):
+        problems = tool.judge("switch", report([0, 160]), RETURNS)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("did not come back", problems[0])
+
+    def test_the_region_passes_with_every_scale_change(self):
+        self.assertEqual(tool.judge("region", report([0, 30, 60, 90, 120, 150])), [])
+
+    def test_the_region_fails_on_a_missing_or_extra_reset(self):
+        for resets in ([0], [0, 30, 60, 90, 120], [0, 30, 60, 90, 120, 150, 151], [30, 60, 90, 120, 150], []):
+            with self.subTest(resets=resets):
+                problems = tool.judge("region", report(resets))
+                self.assertEqual(len(problems), 1)
+                self.assertIn("render-scale change", problems[0])
+
+    def test_the_toggle_passes(self):
+        self.assertEqual(tool.judge("toggle", report([60, 120, 200, 280, 360])), [])
+        self.assertEqual(tool.judge("toggle", report([60, 120, 200, 280])), [])
+
+    def test_the_toggle_fails_on_allocations(self):
+        problems = tool.judge("toggle", report([60, 120, 200, 280, 360], allocations=2))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("gpu_allocations", problems[0])
+        self.assertTrue(tool.judge("toggle", {"transparency": {"lag_resets": [60, 120, 200, 280]}}))  # an absent counter is not zero
+
+    def test_the_toggle_control_shape_fails(self):
+        # the lag-no-reset control: the first allocation only, no reset after the presence gaps
+        problems = tool.judge("toggle", report([60]))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("reset(s) after the warm-up", problems[0])
+
+    def test_the_toggle_first_allocation_must_be_in_the_warmup(self):
+        self.assertTrue(tool.judge("toggle", report([110, 200, 280, 360])))
+        self.assertTrue(tool.judge("toggle", report([])))
+
+    def test_the_toggle_resets_are_strictly_increasing(self):
+        self.assertTrue(tool.judge("toggle", report([60, 120, 120, 200, 280])))
+
+    def test_a_malformed_counter_fails(self):
+        for resets in (None, "x", [1.5], [True], {"a": 1}):
+            with self.subTest(resets=resets):
+                self.assertEqual(len(tool.judge("switch", report(resets), SWITCH_LOG)), 1)
+        for rep in ({}, {"transparency": None}, [], {"transparency": {}}):
+            with self.subTest(rep=rep):
+                self.assertTrue(tool.judge("toggle", rep))
+
+
+class Runs(Base):
+    def test_a_switch_run_meets_the_gate(self):
+        self.assertEqual(self.run_case(rep=report([0, 160])), 0, self.stdout)
+        self.assertEqual(self.summary()["lag_resets"], [0, 160])
+        argv = (self.tmp / "argv.txt").read_text().splitlines()
+        self.assertEqual(argv[argv.index("--debug-transparency-corrupt") + 1], "lag")
+        env = dict(line.split("=", 1) for line in (self.tmp / "env.txt").read_text().splitlines())
+        self.assertEqual((env["MTL_DEBUG_LAYER"], env["MTL_SHADER_VALIDATION"]), ("1", "1"))
+        self.assertIn("--no-pipeline-archive", argv)  # Metal rejects archive lookups under shader validation
+
+    def test_the_control_on_a_run_without_resets_fails_the_gate(self):
+        self.assertEqual(self.run_case(rep=report([0]), control="no-reset"), 1, self.stdout)
+        argv = (self.tmp / "argv.txt").read_text().splitlines()
+        self.assertEqual(argv[argv.index("--debug-transparency-corrupt") + 1], "lag-no-reset")
+        self.assertIn("gate failed", self.stdout)
+
+    def test_a_region_run_meets_the_gate_and_its_control_fails(self):
+        self.assertEqual(self.run_case(rig="region", rep=report([0, 30, 60, 90, 120, 150]), log="frame\n"), 0, self.stdout)
+        self.assertEqual(self.run_case(rig="region", rep=report([0]), log="frame\n", control="no-reset"), 1, self.stdout)
+
+    def test_a_toggle_run_meets_the_gate(self):
+        self.assertEqual(self.run_case(rig="toggle", rep=report([60, 120, 200, 280, 360]), log="frame\n"), 0, self.stdout)
+
+    def test_a_toggle_control_fails_the_gate(self):
+        self.assertEqual(self.run_case(rig="toggle", rep=report([60]), log="frame\n", control="no-reset"), 1, self.stdout)
+
+    def test_a_validation_message_is_an_invalid_run(self):
+        for bad in ("[ERROR] something\n", "Metal Validation Error: x\n", "failed assertion `x'\n", "Shader Validation Error\n"):
+            with self.subTest(log=bad):
+                self.assertEqual(self.run_case(rep=report([0, 160]), log=SWITCH_LOG + bad), 3)
+                self.assertIn("error/validation failure in log", self.summary()["reason"])
+
+    def test_a_failing_renderer_is_an_invalid_run(self):
+        self.assertEqual(self.run_case(rep=report([0, 160]), exit_code=7), 3)
+        self.assertIn("process exit 7, expected 0", self.summary()["reason"])
+
+    def test_a_missing_or_broken_report_is_an_invalid_run(self):
+        self.assertEqual(self.run_case(rep=None), 3)
+        self.assertIn("report.json is missing", self.summary()["reason"])
+        self.assertEqual(self.run_case(rep="{not json"), 3)
+
+
+class Usage(Base):
+    def test_bad_arguments_exit_two(self):
+        for arguments in ([], [str(self.renderer), str(self.out)], [str(self.renderer), str(self.out), "bogus"],
+                          [str(self.renderer), str(self.out), "switch", "--control", "bogus"], [str(self.renderer), str(self.out), "switch", "--control"],
+                          [str(self.tmp / "missing"), str(self.out), "switch"]):
+            with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(tool.main(arguments), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

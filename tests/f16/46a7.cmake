@@ -11,8 +11,12 @@ if(PYTHON3_EXECUTABLE)
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f16_forward_path_check.py
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     set_tests_properties(f16_forward_path_check_python PROPERTIES LABELS "f16;46a7;python" TIMEOUT 120)
+    add_test(NAME f16_lag_resets_python
+        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f16_lag_resets.py
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    set_tests_properties(f16_lag_resets_python PROPERTIES LABELS "f16;46a7;python" TIMEOUT 120)
 else()
-    message(STATUS "F16 closure Python tests (f16_threadgroup_limits_python, f16_forward_path_check_python) skipped: python3 not found")
+    message(STATUS "F16 closure Python tests (f16_threadgroup_limits_python, f16_forward_path_check_python, f16_lag_resets_python) skipped: python3 not found")
 endif()
 
 # Ticket 27c case (iv) (tools/f16_keys/27c.py): the key module of the routed volume beside a soft emitter; numpy, exactly the command line of

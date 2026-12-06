@@ -102,7 +102,9 @@ kernel void transparency_composite(texture2d<float, access::read_write> hdr [[te
     // F16 ticket 17 (FOG-1's negative control, --debug-transparency-corrupt fog-opaque-depth: decision 12's wrong order): the rows carry
     // no fog (TRANSPARENCY_PARAM_FOG clear) and the transparent colour is fogged here at the OPAQUE depth (fogOpaqueRow,
     // shaders/fog_lookup.h).  Without the switch the depth and fog slots are bound (R10) and not read.
-    const half4 accumulated = acc.read(gid);
+    // F16 closure (ticket 20b): in a reset frame of the lag switch the target holds an accumulation of another history (a presence gap, another scene
+    // epoch, another render region): the composite reads the identity instead (0, 0, 0, 1: no row), and the frame's copy overwrites the target.
+    const half4 accumulated = (params.flags & TRANSPARENCY_PARAM_LAG_RESET) != 0u ? half4(0.0h, 0.0h, 0.0h, 1.0h) : acc.read(gid);
     const half4 c = params.corrupt == TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH
                         ? fogOpaqueRow(accumulated, gid, depth, fog, fogIntegrated, fogCells)
                         : accumulated;

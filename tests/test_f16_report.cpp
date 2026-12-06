@@ -49,7 +49,7 @@ const std::vector<std::string>& transparencyKeys() {
         "tile_height", "blended_instances_last", "held_blend_materials_last", "deferred_frames_total", "covered_pixels_last", "overflow_pixels_last",
         "overflow_pixels_max", "triangles_last", "capped_triangles", "capped_instances", "capped_frames_total", "unsorted_frames_total",
         "deferred_draws", "pyramid_levels", "pyramid_width", "pyramid_height", "pyramid_bytes", "pyramid_deferred_frames_total", "opaque_depth_bytes",
-        "opaque_depth_deferred_frames_total", "raster_transport_materials", "raster_transport_instances"};
+        "opaque_depth_deferred_frames_total", "raster_transport_materials", "raster_transport_instances", "lag_resets"};
     return keys;
 }
 const std::vector<std::string>& particlesKeys() {

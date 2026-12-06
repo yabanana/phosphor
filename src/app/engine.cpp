@@ -1322,8 +1322,7 @@ void Engine::switchTestBench(TestBenchType type) {
     renderer_->syncGeometry(*gpuScene_);
     if (mesh_) mesh_->syncGeometry(*gpuScene_);
     // F6.5: a new scene has no history.
-    ++sceneEpoch_;
-    if (transparency_) transparency_->invalidateLag(); // F16 closure (20b): the lag target holds the previous scene's accumulation
+    ++sceneEpoch_; // F16 closure (20b): the epoch also resets the lag switch's target (TransparencyFrameParams::sceneEpoch)
     for (u32 view=0;view<HistoryRegistry::MaxViews;++view)
         hizRegistry_.invalidate(view,"bench switch");
     histories_ = {};
@@ -1333,8 +1332,8 @@ void Engine::switchTestBench(TestBenchType type) {
     // reaches the GPU there); otherwise open for the build (ticket 22: build-time materials are applied and prewarmed, a declared scene never
     // defers) and set before every later sync from the readiness of what a held edit needs (beginF16BlendSync).
     store_->setBlendGate(options_.visibility && options_.transparency);
-    store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
     store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
+    store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
     store_->sync(*ecs_, *gpuScene_);
     warnF16OpaqueBlend();
     gpuScene_->sealMaterialLibrary(); // later description edits reach the GPU through SceneStore deltas (F15.1)

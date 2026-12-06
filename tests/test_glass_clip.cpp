@@ -246,6 +246,21 @@ TEST_CASE("F16 26b G4: the glass clip's command lines parse") {
         error.clear();
         CHECK(parseGlass(one, single, error));
         CHECK(single.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_LAG);
+        // F16 closure (20b review): the control with the reset rule disabled shares the rule, under its own name.
+        LaunchOptions noReset;
+        std::vector<std::string> bad = glassClip("on");
+        const std::array<const char*, 5> noResetTokens{"--debug-transparency-corrupt", "lag-no-reset", "--temporal-views", "2", "--offscreen"};
+        for (const char* token : noResetTokens) bad.emplace_back(token);
+        error.clear();
+        CHECK_FALSE(parseGlass(bad, noReset, error));
+        CHECK(error.find("--debug-transparency-corrupt lag-no-reset requires --temporal-views 1") != std::string::npos);
+        LaunchOptions noResetOne;
+        std::vector<std::string> okArgs = glassClip("on");
+        const std::array<const char*, 5> noResetOk{"--debug-transparency-corrupt", "lag-no-reset", "--temporal-views", "1", "--offscreen"};
+        for (const char* token : noResetOk) okArgs.emplace_back(token);
+        error.clear();
+        CHECK(parseGlass(okArgs, noResetOne, error));
+        CHECK(noResetOne.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_LAG_NO_RESET);
         // Control: another switch is not refused by the view count.
         LaunchOptions other;
         std::vector<std::string> unsorted = glassClip("on");

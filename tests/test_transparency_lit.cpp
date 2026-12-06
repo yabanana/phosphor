@@ -493,7 +493,7 @@ bool drawCodeOk(const std::string& code) {
         return false;
     const std::string prepare =
         bodyAfter(code, "voidTransparencyPasses::prepareFrame(TransparencyFrameFactsfacts,constTransparencyFrameParams&params){");
-    if (countOf(prepare, "paramsAddress_=present()?lighting::upload(context_,prepareLights(params)):0;") != 1) return false;
+    if (countOf(prepare, "paramsAddress_=present()?lighting::upload(context_,prepareLights(word)):0;") != 1) return false;
     if (countOf(bodyAfter(code, "TransparencyPasses::~TransparencyPasses(){"), "releaseLit();") != 1) return false;
     return countOf(code, "TRANSPARENCY_UNLIT_PIPELINE") == 0 && countOf(code, "TRANSPARENCY_INDEXED_PIPELINE") == 0 &&
            countOf(code, "bindLitSlots(") == 2 && countOf(code, "prepareLights(") == 1;
@@ -645,7 +645,7 @@ TEST_CASE("F16 14a P6: the transparent draw uses the lit pipeline and binds the 
     CHECK_FALSE(drawCodeOk(damage(code, "mesh_->bindTransparentDraw(rasterTable_);bindLitSlots(rasterTable_);",
                                   "bindLitSlots(rasterTable_);mesh_->bindTransparentDraw(rasterTable_);")));
     CHECK_FALSE(drawCodeOk(damage(code, "returnlitReady()&&indexedReady();", "returnindexedReady();")));
-    CHECK_FALSE(drawCodeOk(damage(code, "prepareLights(params)", "transparencyParams(params)")));
+    CHECK_FALSE(drawCodeOk(damage(code, "prepareLights(word)", "transparencyParams(word)")));
     // Canaries: the indexed table without the lit slots (slot 4 unbound, the scene's lightCount); the indexed draw on the mesh
     // pipeline; a request in setListBits (the form the 24 review found requesting with loading = false on a reload).
     CHECK_FALSE(drawCodeOk(damage(code, "bindLitSlots(indexedTable_);", "")));

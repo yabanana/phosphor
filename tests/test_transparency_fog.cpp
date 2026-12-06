@@ -458,7 +458,7 @@ const char* const COMPOSITE_HEAD =
     "constantGPUFogParams&fog[[buffer(23)]],constdeviceGPUFogIntegrated*fogIntegrated[[buffer(24)]],"
     "constdeviceGPUFogCell*fogCells[[buffer(25)]],uint2gid[[thread_position_in_grid]]){";
 const char* const COMPOSITE_READ =
-    "consthalf4accumulated=acc.read(gid);"
+    "consthalf4accumulated=(params.flags&TRANSPARENCY_PARAM_LAG_RESET)!=0u?half4(0.0h,0.0h,0.0h,1.0h):acc.read(gid);"
     "consthalf4c=params.corrupt==TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH?fogOpaqueRow(accumulated,gid,depth,fog,fogIntegrated,fogCells):accumulated;";
 
 bool compositeOk(const std::string& code, const std::string& raw) {
