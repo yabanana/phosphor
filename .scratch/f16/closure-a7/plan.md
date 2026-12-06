@@ -17,6 +17,9 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
   a rule inherited from F15 a9_sync, not a Metal limit: F15 corpus / chess / reactive checks and F9-K1 run RT under
   `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1`. Lift it: every RT rig gets an API + shader validation run with
   `--no-pipeline-archive --pipeline-sync` (archive lookups are rejected under shader validation).
+  Refined (bat3): `--no-pipeline-archive` is always required under shader validation; `--pipeline-sync` is required
+  unless the step declares `"async": true` with a one-line `"async_why"` (boxes that literally demand asynchronous
+  compilation, e.g. 23:169, 23b:136). check-manifest rejects any image comparison of an async step's output.
 - D2. Gate 43 C3 Thinwall 299 px (1 LSB, backend code generation of the `// 44A-BRANCH` line): the gate gets a hash-pinned attributed
   exception (model, exact pixel count, max delta, attribution evidence); the gate passes only on that exact signature.
 - D3. Ticket 45's A/A noise rule and every "proposed addition, owner-unconfirmed" listed in the handoff are confirmed as implemented.
