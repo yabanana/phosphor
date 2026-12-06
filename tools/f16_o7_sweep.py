@@ -41,7 +41,7 @@ import f16_clip_check  # noqa: E402
 import f16_decal_check  # noqa: E402
 
 WARMUP = 8
-TRACE = re.compile(r"GPU allocation (\d+) \(frame (\d+)\): (.*)$")
+TRACE = re.compile(r"GPU allocation (\d+)(?: \(frame (\d+)\))?: (.*)$")  # binaries before the frame index print no frame: -1
 VALIDATION_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog", "MTL_SHADER_VALIDATION": "1",
                   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"}
 
@@ -102,6 +102,27 @@ def rig_configs(binary, folder):
     return out
 
 
+def replay_configs(binary, folder, records):
+    """A sample of NON-decal capture runs: the first run per material scenario of the attempt-6 O7 records (JSON lines: argv without the
+    binary, exit, alloc) that exited 0 with gpu_allocations > 0, its output paths (anything under the recorded `f16-o7-a6` tree) redirected
+    into `folder`."""
+    out, seen = [], set()
+    for line in pathlib.Path(records).read_text().splitlines():
+        record = json.loads(line)
+        if not isinstance(record, dict) or record.get("exit") != 0 or not record.get("alloc"):
+            continue
+        argv = record["argv"]
+        scenario = argv[argv.index("--material-scenario") + 1] if "--material-scenario" in argv else "none"
+        if scenario.startswith("decal") or scenario in seen:
+            continue
+        seen.add(scenario)
+        name = slug(f"replay.{scenario}")
+        run_folder = pathlib.Path(folder) / name
+        command = [str(binary)] + [str(run_folder / pathlib.Path(t).name) if t.startswith("/") and "/f16-o7-a6/" in t else t for t in argv]
+        out.append({"name": name, "command": command, "env": {}, "folder": run_folder, "family": "replay", "rig": scenario, "first": True})
+    return out
+
+
 def clip_configs(binary, folder):
     """The decal clip group's cases (one control seed), without the 240-file sequence (the identity run keeps it)."""
     out = []
@@ -145,9 +166,11 @@ def adapt(config, mode, warmup, strip_sequence, validate):
     command = list(config["command"])
     if "--capture-linear-sequence" in command and strip_sequence:
         command = strip_option(strip_option(command, "--capture-linear-sequence"), "--capture-linear-signal")
-    if mode == "warmed":
-        total = int(command[command.index("--frames") + 1]) + int(command[command.index("--warmup") + 1])  # frames rendered in all: unchanged
-        command = f16_check.replace_options(command, ["--warmup", str(warmup), "--frames", str(total - warmup)])
+    if mode == "warmed" and "--frames" in command:
+        current = int(command[command.index("--warmup") + 1]) if "--warmup" in command else 0
+        if current < warmup:  # a command that already warms up longer is left as it is
+            total = int(command[command.index("--frames") + 1]) + current  # frames rendered in all: unchanged
+            command = f16_check.replace_options(command, ["--warmup", str(warmup), "--frames", str(total - warmup)])
     if validate:
         at = command.index("--report") if "--report" in command else len(command)
         command[at:at] = ["--no-pipeline-archive"]
@@ -195,9 +218,9 @@ def parse_trace(log_text):
         m = TRACE.search(line)
         if not m:
             continue
-        frame = int(m.group(2))
+        frame = int(m.group(2)) if m.group(2) is not None else -1
         frames[frame] = frames.get(frame, 0) + 1
-        if frame >= 1:
+        if frame != 0:
             label = re.sub(r" \d+ bytes$", "", m.group(3))
             later[label] = later.get(label, 0) + 1
     return sum(frames.values()), frames, later
@@ -246,8 +269,8 @@ def run_one(config, args, out_dir):
             continue
     total, frames, later = parse_trace(text)
     result = {"name": config["name"], "mode": args.mode, "validate": args.validate, "exit": exit_code, "seconds": round(time.time() - started, 1),
-              "gpu_allocations": report.get("gpu_allocations"), "traced_after_main_loop": total, "first_frame": frames.get(0, 0),
-              "after_first_frame": total - frames.get(0, 0), "by_frame": {str(k): v for k, v in sorted(frames.items())},
+              "gpu_allocations": report.get("gpu_allocations"), "traced_after_main_loop": total, "first_frame": None if -1 in frames else frames.get(0, 0),
+              "after_first_frame": None if -1 in frames else total - frames.get(0, 0), "by_frame": {str(k): v for k, v in sorted(frames.items())},
               "labels_after_first_frame": later, "captures": capture_hashes(folder, args.keep_captures)}
     if metal is not None:
         result["metal"] = metal
@@ -280,6 +303,7 @@ def main(argv=None):
     parser.add_argument("--warmup", type=int, default=WARMUP)
     parser.add_argument("--validate", action="store_true")
     parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--replay", type=pathlib.Path, help="add a sample of non-decal runs from this attempt-6 records.jsonl (select with --only replay.)")
     parser.add_argument("--all-runs", action="store_true", help="every distinct run of a rig, not only its first (one run per runner key)")
     parser.add_argument("--ticket", choices=sorted(TICKETS), action="append", default=[], help="the rigs of these tickets' runner keys (42: the clips)")
     parser.add_argument("--list", action="store_true")
@@ -295,6 +319,8 @@ def main(argv=None):
     out_dir = args.out.resolve()
     binary = args.binary.resolve()
     configs = rig_configs(binary, out_dir) + clip_configs(binary, out_dir)
+    if args.replay:
+        configs += replay_configs(binary, out_dir, args.replay)
     if not args.all_runs and not args.only:
         configs = [c for c in configs if c["first"]]
     if args.only:
