@@ -80,7 +80,9 @@ TERRAIN_MATERIALS_DIR = "/Users/danielsan/Documents/phosphor/.claude/worktrees/f
 SPONZA_DIR = "assets/sponza"
 # Battery attempt 5 (2026-12-05): f16-base-41 = the F15 base plus only ee95ed08's MetalFX 41.1 listing (build/f16-base-41/PROVENANCE.txt):
 # build/f16-base fails every temporal case on macOS 27.3 (METALFX-LIFETIME, framework 41.1 release off), so 20a.c5 compares against it.
-INPUT_LINKS = ("f16-base", "f16-base-41", "f16-baseline", "reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control", "khronos-corpus")
+# Closure attempt 7 (F78, 2026-12-06): f16-base-41-f78 = f16-base-41's tree plus only the F78 --debug-visibility check (PROVENANCE.txt), the
+# F15 base of steps F78.c5 / F78.c6; f16-base-41 itself stays the red proof F78.r1 / r2.
+INPUT_LINKS = ("f16-base", "f16-base-41", "f16-base-41-f78", "f16-baseline", "reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control", "khronos-corpus")
 REFERENCE_FOLDERS = ("reference-f16-base", "reference-f16-base-apple9", "reference-f16-base-control")
 CLIP_SCENARIOS = ("mirror", "roughness", "moving-light", "disocclusion", "rough-emitter", "probe-box")  # tools/f16_corpus_freeze.sh:33-41
 EXACT_SCENES = ("sponza-d2", "cornell-restir", "cornell-clustered-ssr", "manylights-restir", "grid-sky")  # ticket 01b

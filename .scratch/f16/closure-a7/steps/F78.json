@@ -1,0 +1,59 @@
+[
+  {
+    "id": "F78.c4",
+    "anchor": "1. F78.c4 (row 20): the F7/F8 quality suite on the final build is green",
+    "class": "step",
+    "why": "F78 (handoff 'Open and partial', last bullet): with the F15 diffuse-guide expectation (aa58b66b, ADR-0006 / ADR-0007) the suite is green on the final build; supersedes 20a.c4, which accepted exit 1",
+    "row": 20,
+    "type": "command",
+    "argv": ["{LOCK}", "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--build", "{B}", "--quality", "--keep-going", "--no-pane", "--out", "{STEP}"],
+    "expect_exit": [0],
+    "expect_regex": "^PASS: quality-b4-tile$",
+    "reject_regex": ["^FAIL: ", "^Traceback"]
+  },
+  {
+    "id": "F78.c5",
+    "anchor": "2. F78.c5 (row 20): the same suite on build/f16-base-41-f78",
+    "class": "step",
+    "why": "F78: the F15 base with only the F78 check ported (build/f16-base-41-f78/PROVENANCE.txt) is green too; supersedes 20a.c5",
+    "row": 20,
+    "type": "command",
+    "argv": ["{LOCK}", "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--build", "build/f16-base-41-f78", "--quality", "--keep-going", "--no-pane", "--out", "{STEP}"],
+    "expect_exit": [0],
+    "expect_regex": "^PASS: quality-b4-tile$",
+    "reject_regex": ["^FAIL: ", "^Traceback"]
+  },
+  {
+    "id": "F78.c6",
+    "anchor": "3. F78.c6 (row 20): states unchanged",
+    "class": "step",
+    "why": "F78: the name / passed pairs of F78.c4 and F78.c5 are equal (supersedes 20a.c6); braces written as [.name, .passed] (46a4 R11)",
+    "row": 20,
+    "type": "command",
+    "argv": ["zsh", "-c", "diff <(jq -c 'map([.name, .passed])' {STEP of 20.F78.c4}/summary.json) <(jq -c 'map([.name, .passed])' {STEP of 20.F78.c5}/summary.json)"],
+    "lock": "none",
+    "expect_exit": 0
+  },
+  {
+    "id": "F78.r1",
+    "anchor": "4. F78.r1 (row 20, red proof): the functional suite on build/f16-base-41",
+    "class": "step",
+    "why": "F78 red proof: the F15 base renderer with the pre-F78 check (build/f16-base-41) fails the functional suite",
+    "row": 20,
+    "type": "command",
+    "argv": ["{LOCK}", "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--build", "build/f16-base-41", "--keep-going", "--no-pane", "--out", "{STEP}"],
+    "expect_exit": [1],
+    "expect_regex": "^PASS: negative-post-curves$",
+    "reject_regex": ["^Traceback"]
+  },
+  {
+    "id": "F78.r2",
+    "anchor": "5. F78.r2 (row 20, red proof): F78.r1's failing set is exactly",
+    "class": "step",
+    "why": "F78 red proof: exactly the six cases fail without the F78 check (F78.c5 = the same renderer with it: all green)",
+    "row": 20,
+    "type": "command",
+    "argv": ["jq", "-e", "[.[] | select(.passed | not) | .name] == [\"history-1\", \"history-2\", \"history-3\", \"apple9\", \"tile-guides\", \"exposure\"]", "{STEP of 20.F78.r1}/summary.json"],
+    "expect_exit": 0
+  }
+]
