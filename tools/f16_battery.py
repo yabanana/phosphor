@@ -485,6 +485,15 @@ def newest_pass_run(out, step_id):
     return step_folder(out, step_id, runs[-1].k) if runs else None
 
 
+def o7_rerun(out):
+    """The 23.2 run 23.1 classes against: the newest PASS run, else the newest run of any verdict (WP EXCL: a 23.2 that FAILS on an O7-LATE
+    twin still holds every twin, and 23.1 then lists each report's own class and labels instead of O7-MISSING for all of them)."""
+    runs = [r for r in read_steps(out) if r.id == "23.2"]
+    passed = [r for r in runs if r.verdict == "PASS"]
+    chosen = passed or runs
+    return step_folder(out, "23.2", chosen[-1].k) if chosen else None
+
+
 def next_attempt(out):
     base = pathlib.Path(out) / "f16-check"
     highest = 0
@@ -4405,7 +4414,7 @@ def row_23(battery):
     o7.lock = "gpu_lock"
     leaks = [*_LOCKED, "leaks", "--atExit", "--", *f16_check.capture_command("{BIN}", battery.registry.keys["oit-planes-4"], pathlib.PurePosixPath("{STEP}"))]
     # Battery attempt 4 (2026-12-04): 23.1 classes each non-zero row-18 report by 23.2's warmed-up re-run of its scene
-    # (newest_pass_run(out, "23.2") in b_allocations), so 23.2 runs first; in id order 23.1 found no re-run and classed 571 reports O7-MISSING.
+    # (o7_rerun(out) in b_allocations), so 23.2 runs first; in id order 23.1 found no re-run and classed 571 reports O7-MISSING.
     return [o7, builtin_step("23.1", "allocations", "allocations", args={"uses_check": True}),
             command_step("23.3", "leaks of an OIT rig", leaks, expect_regex=r": 0 leaks for 0 total leaked bytes")]
 
@@ -4626,11 +4635,11 @@ def b_allocations(battery, step, k, folder):
         for pattern in patterns:
             reports.update(p for p in top.rglob(pattern) if p.is_file())
     o7, o7_paths = {}, {}
-    rerun = newest_pass_run(ctx.out, "23.2")
+    rerun = o7_rerun(ctx.out)
     if rerun is not None and check is not None:
         o7, o7_paths = o7_classes(o7_jobs(battery.registry, check, ctx.bin, rerun, battery.o7_keys()), check, rerun)
     found = allocations(sorted(reports), {"out": ctx.out, "check": check, "baseline": ctx.root / "build/f16-baseline"}, o7, o7_paths)
-    listing = [f"{e['class']:12s} {e['allocations']!s:>6s} {e['path']}" for e in found.data["entries"]]
+    listing = [f"{e['class']:12s} {e['allocations']!s:>6s} {e['path']}" + (f"  {e['detail']}" if e.get("detail") else "") for e in found.data["entries"]]
     return _verdict(found, f"gpu_allocations of {len(reports)} report(s)\n" + "\n".join(listing))
 
 

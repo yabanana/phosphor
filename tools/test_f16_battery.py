@@ -1521,6 +1521,16 @@ class Rows6And23(TmpCase):
         found = fb.allocations(reports, {"out": self.dir / "O", "check": check, "baseline": self.dir / "base"}, {}, before)
         self.assertEqual([e["class"] for e in found.data["entries"]], ["O7-MISSING"] * 3)
 
+    def test_23_1_reads_the_newest_23_2_run_even_when_it_failed(self):
+        out = self.dir / "o7-out"
+        out.mkdir()
+        self.assertIsNone(fb.o7_rerun(out))
+        (out / "steps.txt").write_text("10:00:00 row 23 step 23.2 r1 exit 1 FAIL warmed-up O7 sub-runs\n")
+        self.assertEqual(fb.o7_rerun(out), fb.step_folder(out, "23.2", 1))   # an O7-LATE twin: 23.1 lists the classes, not O7-MISSING
+        (out / "steps.txt").write_text("10:00:00 row 23 step 23.2 r1 exit 0 PASS warmed-up O7 sub-runs\n"
+                                       "10:30:00 row 23 step 23.2 r2 exit 1 FAIL warmed-up O7 sub-runs\n")
+        self.assertEqual(fb.o7_rerun(out), fb.step_folder(out, "23.2", 1))   # a PASS run is preferred
+
     def test_o7_keys_adds_the_script_keys_of_rows_19_and_22(self):
         reg = synth_registry({"cap": spec(None, kind="oit-blend", scene="s1"),
                               "scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
