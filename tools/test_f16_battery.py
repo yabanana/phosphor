@@ -1316,28 +1316,45 @@ class Rows6And23(TmpCase):
         argv = self.argv_of("6.7")
         self.assertLess(int(argv[len(argv) - 1 - argv[::-1].index("--warmup") + 1]), 60)
 
-    def test_row_23_2_picks_one_key_per_scene_with_a_non_zero_report(self):
+    def record_captures(self, reg, check, keys):
+        """run_checked status files of f16_check captures ({key: variant}) and the command index 23.2 reads from them."""
+        for name, variant in keys.items():
+            folder = f16_check.key_dir(check, name, f16_check.variant_suffix(variant, None, None, False))
+            folder.mkdir(parents=True, exist_ok=True)
+            command = f16_check.capture_command("/b/phosphor", reg.keys[name], folder, variant=variant)
+            (folder / "engine.log.status.json").write_text(json.dumps({"command": command}))
+        return fb.o7_command_index([check])
+
+    def test_row_23_2_twins_each_capture_report_by_its_own_recorded_command(self):
+        # WP EXCL (owner O7 ruling): a capture report takes the --warmup 0 twin of its own command; the warmed re-run of one key per scene
+        # (--warmup 64) hid frames 2-63 and judged k2 by k1's command
         reg = synth_registry({"k1": spec(None, kind="oit-blend", scene="s1"), "k2": spec(None, kind="oit-blend", scene="s1"),
-                              "k3": spec(None, kind="oit-blend", scene="s2"), "k4": spec(None, kind="oit-blend", scene="s3")})
+                              "k3": spec(None, kind="oit-blend", scene="s2"), "k4": spec(None, kind="oit-blend", scene="s3"),
+                              "k5": spec(None, kind="oit-blend", scene="s1", order="reverse")})
         check = self.dir / "check"
-        for key, alloc in (("k1", 10), ("k2", 20), ("k3", 0), ("k4", 5)):
+        for key, alloc in (("k1", 10), ("k2", 20), ("k3", 0), ("k4", 5), ("k5", 7)):
             (check / key).mkdir(parents=True)
             (check / key / "report.json").write_text(json.dumps({"gpu_allocations": alloc}))
-        commands = fb.o7_commands(reg, check, "/b/phosphor", self.dir / "step")
-        self.assertEqual([k for k, _ in commands], ["k1", "k4"])
-        for key, argv in commands:
-            self.assertEqual(argv[argv.index("--warmup") + 1], "64")
+        commands = self.record_captures(reg, check, {k: None for k in ("k1", "k2", "k3", "k4", "k5")})
+        step = self.dir / "step"
+        jobs = fb.o7_jobs(reg, check, "/b/phosphor", step, [(k, None) for k in ("k1", "k2", "k3", "k4", "k5")],
+                          reports=sorted(check.rglob("report.json")), commands=commands)
+        self.assertTrue(all(j.kind == "command" for j in jobs))
+        # k1 and k2 differ only in their outputs: one twin for both; k5 adds --debug-oit-order: its own; k3 allocates nothing
+        self.assertEqual(sorted(sorted(Path(c).parent.name for c in j.covers) for j in jobs), [["k1", "k2"], ["k4"], ["k5"]])
+        for job in jobs:
+            argv = job.argv
             self.assertEqual(argv[0], "/b/phosphor")
-            self.assertIn(str(self.dir / "step" / key / "report.json"), argv)
-            # battery attempt 4: no one-shot output (an export in the measured frames allocated 1-3 GPU resources), the rest kept
-            for option in fb.O7_OUTPUT_OPTIONS:
+            self.assertEqual(argv[argv.index("--warmup") + 1], "0")
+            self.assertEqual(argv[-2:], ["--report", str(step / job.folder / "report.o7.json")])
+            for option in fb.O7_OUTPUT_OPTIONS:   # battery attempt 4: an export in the measured frames allocated 1-3 GPU resources
                 self.assertNotIn(option, argv)
-            self.assertFalse(any(token.endswith(("engine.pfm", "snapshot")) for token in argv))
-            self.assertEqual(argv[argv.index("--material-scenario") + 1], reg.keys[key]["scene"])
+            self.assertFalse(any(str(check) in token for token in argv))   # nothing of the twin is written into the original's folder
             self.assertIn("--pipeline-sync", argv)
 
-    def test_row_23_2_keeps_the_volume_oracle_a_homogeneous_fog_scene_requires(self):
-        # battery attempt 5 (2026-12-05): without it the app refuses --fog-homogeneous (fog-pane@fog / -bg / -black exited 1)
+    def test_row_23_2_redirects_the_volume_oracle_a_homogeneous_fog_scene_requires(self):
+        # battery attempt 5 (2026-12-05): without it the app refuses --fog-homogeneous (fog-pane@fog / -bg / -black exited 1); WP EXCL: it
+        # goes into the twin's own folder (the original's holds immutable snapshots, volume_diagnostics.cpp:143)
         fog = ["--fog", "on", "--fog-homogeneous", "--debug-lighting", "1"]
         folder = ["--volume-oracle", "oracle", "--export-fog", "fog"]
         reg = synth_registry({"fog": spec(None, kind="support", scene="f1", extra=fog, folder_extra=folder),
@@ -1346,14 +1363,17 @@ class Rows6And23(TmpCase):
         for key in ("fog", "plain"):
             (check / key).mkdir(parents=True)
             (check / key / "report.json").write_text(json.dumps({"gpu_allocations": 3}))
-        commands = dict(fb.o7_commands(reg, check, "/b/phosphor", self.dir / "step"))
-        argv = commands["fog"]
-        self.assertEqual(argv[argv.index("--volume-oracle") + 1], str(self.dir / "step" / "fog" / "oracle"))
+        commands = self.record_captures(reg, check, {"fog": None, "plain": None})
+        step = self.dir / "step"
+        jobs = fb.o7_jobs(reg, check, "/b/phosphor", step, [], reports=sorted(check.rglob("report.json")), commands=commands)
+        by = {Path(j.covers[0]).parent.name: j for j in jobs}
+        argv = by["fog"].argv
+        self.assertEqual(argv[argv.index("--volume-oracle") + 1], str(step / by["fog"].folder / "report.o7-volume-oracle"))
         for option in set(fb.O7_OUTPUT_OPTIONS) - {"--volume-oracle"}:
             self.assertNotIn(option, argv)
         # negative control: the same folder tokens without --fog-homogeneous lose the oracle like every other one-shot output
         for option in fb.O7_OUTPUT_OPTIONS:
-            self.assertNotIn(option, commands["plain"])
+            self.assertNotIn(option, by["plain"].argv)
 
     def o7_fixture(self):
         """Attempt 6's 23.1 shapes: a script key with a control, a ras1-variant @overflow key under --variant overflow, an @apple9-named
@@ -1373,19 +1393,21 @@ class Rows6And23(TmpCase):
     def test_row_23_2_covers_script_and_ras1_variant_keys(self):
         # closure round (attempt 7): attempt 6's 23.2 re-ran capture_rest keys only and 23.1 classed 231 reports O7-MISSING
         reg, check, keys18 = self.o7_fixture()
-        self.assertEqual(fb.o7_commands(reg, check, "/b/phosphor", self.dir / "step"), [])   # the capture_rest selection alone: nothing
         jobs = fb.o7_jobs(reg, check, "/b/phosphor", self.dir / "step", keys18, shim="/s/phosphor")
-        self.assertEqual([(j.key, j.kind, j.folder) for j in jobs],
-                         [("scr", "script", "scr"), ("scr", "script", "scr"), ("ras@apple9", "capture", "ras@apple9"),
-                          ("ras@overflow", "capture", "ras@overflow@overflow")])
+        self.assertEqual([(j.key, j.kind, j.folder) for j in jobs], [("scr", "script", "scr"), ("scr", "script", "scr")])
         self.assertEqual(jobs[0].argv, ["zsh", "tools/a.sh", "/s/phosphor", str(self.dir / "step" / "scr"), "r"])
         self.assertEqual(jobs[1].argv, ["zsh", "tools/a.sh", "/s/phosphor", str(self.dir / "step" / "scr" / "control-c1"), "r", "--control", "c1"])
-        apple9, overflow = jobs[2].argv, jobs[3].argv
+        # WP EXCL: the ras1-variant folders take the twins of their recorded capture commands (their own variant and family)
+        commands = self.record_captures(reg, check, {"ras@apple9": None, "ras@overflow": "overflow"})
+        jobs = fb.o7_jobs(reg, check, "/b/phosphor", self.dir / "step", keys18, shim="/s/phosphor", reports=sorted(check.rglob("*.json")),
+                          commands=commands)
+        twins = {Path(j.covers[0]).parent.name: j.argv for j in jobs if j.kind == "command"}
+        self.assertEqual(sorted(twins), ["ras@apple9", "ras@overflow@overflow"])
+        apple9, overflow = twins["ras@apple9"], twins["ras@overflow@overflow"]
         self.assertEqual(apple9[apple9.index("--force-family") + 1], "apple9")
         self.assertIn("--debug-meshlets-corrupt", overflow)                 # the --variant overflow command of 18.2
-        self.assertIn(str(self.dir / "step" / "ras@overflow@overflow" / "report.json"), overflow)
         for argv in (apple9, overflow):
-            self.assertEqual(argv[argv.index("--warmup") + 1], fb.O7_WARMUP)
+            self.assertEqual(argv[argv.index("--warmup") + 1], "0")
 
     def write_twin(self, report, alloc, trace=(), extra_lines=()):
         """A 23.2 twin: `<stem>.o7.json` with `alloc` and its `<stem>.o7.log` holding one trace line per (frame, label) of `trace`
@@ -1403,18 +1425,21 @@ class Rows6And23(TmpCase):
         self.write_twin(rerun / "scr/report.o7.json", 3, [(0, "Lighting reservoirs"), (0, "Lighting reservoirs"), (1, "RT compacted BLAS")])
         # the negative control of the rule: a doctored twin with one allocation at frame 10 (after the first-use window) must FAIL
         self.write_twin(rerun / "scr/control-c1/report.o7.json", 4, [(0, "Hi-Z"), (0, "Hi-Z"), (1, "RT compacted BLAS"), (10, "Transient heap")])
-        for rel in ("ras@apple9/report.json", "ras@overflow@overflow/report.json"):
-            (rerun / rel).parent.mkdir(parents=True, exist_ok=True)
-            (rerun / rel).write_text(json.dumps({"gpu_allocations": 0}))
-        folders, paths = fb.o7_classes(fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18), check, rerun)
-        paths = {str(Path(k).relative_to(check)): v for k, v in paths.items()}
-        self.assertEqual(folders, {"ras@apple9": 0, "ras@overflow@overflow": 0})
+        commands = self.record_captures(reg, check, {"ras@apple9": None, "ras@overflow": "overflow"})
+        jobs = fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18, reports=sorted(check.rglob("*.json")), commands=commands)
+        for job in jobs:
+            if job.kind == "command":
+                self.write_twin(rerun / job.folder / "report.o7.json", 0)
+        folders, every = fb.o7_classes(jobs, check, rerun)
+        paths = {str(Path(k).relative_to(check)): v for k, v in every.items()}
+        self.assertEqual(folders, {})
+        self.assertEqual((paths.pop("ras@apple9/report.json")[0], paths.pop("ras@overflow@overflow/report.json")[0]), ("O7-ZERO", "O7-ZERO"))
         self.assertEqual({k: v[0] for k, v in paths.items()},
                          {"scr/report.json": "O7-WINDOW", "scr/control-c1/report.json": "O7-LATE", "scr/sub/A-hdr-apple9.json": "O7-MISSING"})
         self.assertEqual(paths["scr/report.json"][1], "first-use window frames 0-1: 3 (Lighting reservoirs x2, RT compacted BLAS)")
         self.assertIn("LATE: frame 10: Transient heap", paths["scr/control-c1/report.json"][1])
-        reports = sorted(p for p in check.rglob("*.json"))
-        found = fb.allocations(reports, {"out": self.dir / "O", "check": check, "baseline": self.dir / "base"}, folders, paths)
+        reports = sorted(p for p in check.rglob("*.json") if not p.name.endswith(".status.json"))
+        found = fb.allocations(reports, {"out": self.dir / "O", "check": check, "baseline": self.dir / "base"}, folders, every)
         classes = {str(Path(e["path"]).relative_to(check)): e["class"] for e in found.data["entries"]}
         self.assertEqual(classes, {"plain/report.json": "PASS", "scr/report.json": "O7-WINDOW", "scr/control-c1/report.json": "O7-LATE",
                                    "scr/sub/A-hdr-apple9.json": "O7-MISSING", "ras@apple9/report.json": "O7-ZERO",
@@ -1637,6 +1662,46 @@ class Rows6And23(TmpCase):
         classes = {e["path"]: e["class"] for e in found.data["entries"]}
         self.assertEqual((classes[str(r["e"])], classes[str(r["d"])]), ("O7-LISTED", "O7-MISSING"))
 
+    def test_a_command_of_another_binary_is_listed_by_rows_json_o7_binaries_not_twinned(self):
+        """WP EXCL: a marker worktree's pre-ticket build (a negative control that must fail) and an F15 base build are not the HEAD binary:
+        rows.json o7_binaries names them, their reports are O7-LISTED with the reason; an unnamed other binary still gets its twin."""
+        out = self.dir / "out"
+        rows = {}
+        for name, program in (("m", out / "markers/pre-09b/root/build/f16-reference/phosphor"), ("b", "build/f16-base-41/phosphor"),
+                              ("h", out / "root/build/release/phosphor"), ("x", out / "elsewhere/phosphor")):
+            folder = out / "rows/18" / f"18.{name}" / "r1" / "k"
+            folder.mkdir(parents=True)
+            (folder / "report.json").write_text(json.dumps({"gpu_allocations": 9}))
+            (folder / "engine.log.status.json").write_text(json.dumps({"command": [str(program), "--frames", "8", "--report", str(folder / "report.json")]}))
+            rows[name] = folder / "report.json"
+        (out / "root").mkdir(exist_ok=True)
+        roots = [out / "rows" / "18"]
+        commands = fb.o7_command_index(roots, cwds=(out / "root",))
+        binaries = {"markers/*/phosphor": "a marker's pre-ticket build (test)", "build/f16-base*/phosphor": "an F15 base build (test)"}
+        base = {"out": out, "root": out / "root"}
+        rerun = self.dir / "rerun"
+        jobs = fb.o7_jobs(synth_registry({}), None, "/b/phosphor", rerun, [], reports=sorted(rows.values()), commands=commands, binaries=binaries,
+                          base=base)
+        listed = {j.key: (j.covers, j.why) for j in jobs if j.kind == "listed"}
+        self.assertEqual(listed, {"markers/pre-09b/root/build/f16-reference/phosphor": ([str(rows["m"])], "a marker's pre-ticket build (test)"),
+                                  "build/f16-base-41/phosphor": ([str(rows["b"])], "an F15 base build (test)")})
+        self.assertEqual(sorted(c for j in jobs if j.kind == "command" for c in j.covers), sorted([str(rows["h"]), str(rows["x"])]))
+        _, paths = fb.o7_classes(jobs, None, rerun)
+        found = fb.allocations(sorted(rows.values()), {**base, "check": None, "baseline": self.dir / "base"}, {}, paths)
+        classes = {Path(e["path"]).parent.parent.parent.name: e["class"] for e in found.data["entries"]}
+        self.assertEqual(classes, {"18.m": "O7-LISTED", "18.b": "O7-LISTED", "18.h": "O7-MISSING", "18.x": "O7-MISSING"})   # h, x: no twin ran
+        self.assertIn("an F15 base build (test)", next(e["detail"] for e in found.data["entries"] if e["path"] == str(rows["b"])))
+        # negative control: without o7_binaries the marker's and the base build's commands are twinned like any other
+        jobs = fb.o7_jobs(synth_registry({}), None, "/b/phosphor", rerun, [], reports=sorted(rows.values()), commands=commands, base=base)
+        self.assertEqual([j.kind for j in jobs], ["command"] * 4)
+        data = fb.ManifestData()
+        self.assertEqual(fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_binaries": binaries})["o7_binaries"], binaries)
+        self.assertEqual(data.problems, [])
+        for bad in ({"markers/*": "why"}, {"/abs/phosphor": "why"}, {"build/x/phosphor": ""}):
+            data = fb.ManifestData()
+            fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_binaries": bad})
+            self.assertTrue(any("o7_binaries" in problem for problem in data.problems), (bad, data.problems))
+
     def test_rows_json_o7_listed_is_read_and_checked(self):
         data = fb.ManifestData()
         rows = fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_listed": {"rows/18/18.x/r*/report.json": "why"}})
@@ -1667,7 +1732,7 @@ class Rows6And23(TmpCase):
 
     def test_row_23_2_plan_line(self):
         lines = self.plan_lines()
-        self.assertIn("23.2 gpu_lock o7: a warmed-up run per capture identity, a first-use window twin per script key and forward (every f16_check output) and per distinct recorded renderer command, for every non-zero report, chosen after row 18", lines)
+        self.assertIn("23.2 gpu_lock o7: a first-use window twin (--warmup 0, allocation trace) per distinct recorded renderer command and per script key and forward (every f16_check output), for every non-zero report, chosen after row 18", lines)
 
 
 # --- T22 ----------------------------------------------------------------------------------------------------------------------------

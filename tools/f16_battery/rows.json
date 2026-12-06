@@ -115,5 +115,9 @@
   "o7_listed": {
     "build/f16-gates-44a/masked-base/*": "gate 44A-FIXTURE's control runs tools/f15_transport_check.py with --binary build/f16-base/phosphor, the pre-F16 base binary (.scratch/f16/briefs/44a.md:790-792): rule O7 judges runs of the F16 binary; that gate's F16 runs (masked/fixed) are judged",
     "build/f16-gates-44a/masked/control/*": "gate 44A-FIXTURE's --control-binary captures (build/f16-base/phosphor, the pre-F16 base binary; tools/f15_transport_check.py writes them to <out>/control, use_control): rule O7 judges runs of the F16 binary; that gate's F16 runs (masked/fixed) are judged"
+  },
+  "o7_binaries": {
+    "markers/*/phosphor": "a marker worktree's build ({OUT}/markers/<marker>/root: the tree at a pre-ticket commit, built for a negative control that must fail): not the HEAD binary under test; rule O7 judges the HEAD builds ({ROOT}/build/release, {ROOT}/build/f16-reference)",
+    "build/f16-base*/phosphor": "an F15 base build (build/f16-base*: the pre-F16 reference of a gate's control, e.g. 20a.c5's build/f16-base-41): not an F16 binary"
   }
 }
