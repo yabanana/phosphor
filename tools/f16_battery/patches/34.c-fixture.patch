@@ -1,0 +1,17 @@
+diff --git a/src/testbench/particle_validation.cpp b/src/testbench/particle_validation.cpp
+--- a/src/testbench/particle_validation.cpp
++++ b/src/testbench/particle_validation.cpp
+@@ -639,6 +639,13 @@
+ 
+ void ParticleValidation::update(float, ECS& ecs) {
+     ++updates_;
++    // F16 closure fixture (34.c): the bounce floor alternates between y = 0 and y = -4e-4 m at every step (R15's resting-contact case on the device:
++    // a particle resting on the lower plane is 4e-4 m below the plane when it rises, inside PARTICLE_REST_TOLERANCE).
++    if (script_.spec().bounceFloor > 0.0f && !geometry_.empty()) {
++        TransformComponent& floorTransform = ecs.getComponent<TransformComponent>(geometry_.front());
++        floorTransform.position.y = (step_ & 1u) != 0u ? -4.0e-4f : 0.0f;
++        floorTransform.updateMatrix();
++    }
+     // The late rig creates its emitters at its 121st call (frame 120, frame-keyed: no step precedes it).
+     if (script_.spec().late && !script_.created() && updates_ == LateCreationFrame + 1) script_.createEmitters(ecs);
+     if (script_.spec().createFrame != 0 && !script_.created() && updates_ == script_.spec().createFrame + 1)

@@ -1,0 +1,8 @@
+diff --git a/src/platform/metal/transparency_passes.cpp b/src/platform/metal/transparency_passes.cpp
+index 08a186ac..118945ce 100644
+--- a/src/platform/metal/transparency_passes.cpp
++++ b/src/platform/metal/transparency_passes.cpp
+@@ -201,2 +201,3 @@ bool TransparencyPasses::drawReady() const {
+ void TransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder* enc) const {
++    enc->setCullMode(MTL::CullModeNone);
+     // drawEncoded() implies drawReady() at prepareFrame and present(), hence this frame's transparent list (directive R20).

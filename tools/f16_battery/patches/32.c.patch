@@ -1,0 +1,8 @@
+diff --git a/src/platform/metal/particle_passes.cpp b/src/platform/metal/particle_passes.cpp
+index b0ebb071..a8080572 100644
+--- a/src/platform/metal/particle_passes.cpp
++++ b/src/platform/metal/particle_passes.cpp
+@@ -716,3 +716,2 @@ struct ParticlePasses::Impl {
+         encoder->setComputePipelineState(clearState);
+-        encoder->dispatchThreadgroups(groups, group);
+         dispatchBarrier(encoder);

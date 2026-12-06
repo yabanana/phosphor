@@ -1,0 +1,352 @@
+diff --git a/shaders/raster_transport.h b/shaders/raster_transport.h
+index bb3e27bd..dd0c52cd 100644
+--- a/shaders/raster_transport.h
++++ b/shaders/raster_transport.h
+@@ -43,98 +43,14 @@ static __attribute__((unused)) float2 rasterTransportExitUv(float3 P, float3 N,
+     return float2(uv.u, uv.v);
+ }
+ 
+-// F16 ticket 27b: the radiance inputs of the off-screen fallback (decision 07 item 5) -- GPUTransparencyParams::environment and the
+-// TRANSPARENCY_PARAM_PHYSICAL_GI bit, the two values every lit body hands shadeSurface -- by value, as RasterTransportView.
+-struct RasterTransportFallback {
+-    float3 environment;
+-    bool   physicalGI;
+-};
+-
+-static __attribute__((unused)) RasterTransportFallback rasterTransportFallback(constant GPUTransparencyParams& p) {
+-    return RasterTransportFallback{float3(p.environment[0], p.environment[1], p.environment[2]),
+-                                   (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u};
+-}
+-
+-// F16 ticket 27b (decision 07 items 4 and 5, ticket 25 steps 5 and 7): bgR of a volume fragment with a thickness.  On screen, the
+-// opaque depth copy at the exit point's texel makes the foreground test: an opaque surface in front of the fragment (relative margin
+-// 1e-3 of its view depth) gives the unrefracted sample, the fragment's own pixel exactly as a thin-walled fragment (rasterTransportThin),
+-// weight 1.  Otherwise w = rasterTransportEdgeWeight blends the clamped pyramid sample with `fallback`, the declared environment along
+-// the refracted direction (transparencyFallbackRadiance): w = 0 off screen and at or behind the camera plane (`fallback` exactly: no
+-// texel read, no sample; F16 ticket 27c: a NaN w too, NaN-safe form), w = 1 deeper than the 0.05 band (the sample exactly), a linear blend inside the band.
+-static __attribute__((unused)) float3 rasterTransportVolume(texture2d<float> pyramid, texture2d<float> opaqueDepth, float3 worldPos,
+-                                                           float3 normal, float ior, float thickness, float lod, RasterTransportView view,
+-                                                           uint2 pixel, uint width, uint height, float fragmentDepth, float3 fallback) {
++// F16 ticket 27: bgR of a volume fragment with a thickness -- one trilinear sample of the pyramid at the exit point's uv, clamped to the
++// region, at the roughness level of detail.  Declared interim state until ticket 27b: no depth is consulted (foreground test) and there
++// is no edge fade (off-screen fallback); an exit point at or behind the camera plane (clipW <= 1e-6) samples the fragment's own pixel
++// centre (R8).
++static __attribute__((unused)) float3 rasterTransportVolume(texture2d<float> pyramid, float3 worldPos, float3 normal, float ior, float thickness,
++                                                           float lod, RasterTransportView view, uint2 pixel, uint width, uint height) {
+     float clipW = 0.0f;
+     const float2 uv = rasterTransportExitUv(worldPos, normal, normalize(view.eye - worldPos), ior, thickness, view.viewProjection, clipW);
+-    if (rasterTransportOnScreen(uv.x, uv.y, clipW)) {
+-        const RasterTransportTexel texel = rasterTransportTexel(uv.x, uv.y, width, height);
+-        if (rasterTransportInFront(opaqueDepth.read(uint2(texel.x, texel.y), 0u).x, fragmentDepth))
+-            return rasterTransportThin(pyramid, pixel, lod, width, height);
+-    }
+-    const float w = rasterTransportEdgeWeight(uv.x, uv.y, clipW);
+-    if (!(w > 0.0f)) return fallback;
+-    const float3 sampled = pyramid.sample(kRasterTransportSampler, clamp(uv, 0.0f, 1.0f), level(lod)).rgb;
+-    return w >= 1.0f ? sampled : w * sampled + (1.0f - w) * fallback;
+-}
+-
+-// F16 ticket 28 (decision 07 "Liquids", directive R17): the path length of a liquid fragment for one index of refraction, from the raw
+-// depths of the fragment and of the opaque depth copy at the fragment's own pixel (support id
+-// liquid_depth_lookup_at_own_pixel_not_refracted_texel: the refracted texel depends on the length being computed; the caller reads the copy
+-// once), the view distance, and the cosines of the view and refracted directions (rasterTransportDirection: refract(-V, N, 1 / max(ior, 1))
+-// with the shading normal N) against the plane of the surface (the interpolated vertex normal; magnitudes only).
+-static __attribute__((unused)) float rasterTransportLiquidThickness(float fragmentDepth, float depthOpaque, float3 worldPos, float3 vertexNormal,
+-                                                                   float3 normal, float ior, RasterTransportView view) {
+-    const float3 toEye = view.eye - worldPos;
+-    const float viewDistance = length(toEye);
+-    const float3 v = toEye / viewDistance;
+-    const float3 plane = normalize(vertexNormal);
+-    const RasterTransportVec r = rasterTransportDirection(rasterTransportVecOf(v), rasterTransportVecOf(normal), ior);
+-    return rasterTransportLiquidPath(viewDistance, fragmentDepth, depthOpaque, abs(dot(plane, v)), abs(dot(plane, float3(r.x, r.y, r.z))));
+-}
+-
+-// F16 ticket 29: the KHR_materials_dispersion value of a lit fragment's material -- GPUMaterialExt1::dispersion (ticket 02, offset 68)
+-// read straight from record 1 as shadeSurface reads it (frame.materialExtensions + extensionIndex + 1), only for a volume boundary
+-// (TRANSMISSION and VOLUME in the feature bits, rasterTransportVolumeBoundary: the record exists); 0 for every other material.
+-static __attribute__((unused)) float rasterTransportDispersion(constant FrameConstants& frame, const device GPUMaterial& m) {
+-    if (!rasterTransportVolumeBoundary(m.flags) || m.extensionIndex == MATERIAL_EXTENSION_INVALID) return 0.0f;
+-    return reinterpret_cast<const device GPUMaterialExt1*>(frame.materialExtensions + m.extensionIndex + 1u)->dispersion;
+-}
+-
+-// F16 ticket 29 (support ids three_pyramid_taps_per_channel_ior, green_channel_decides_path_foreground_and_fade): bgR of a dispersive
+-// volume fragment.  The green channel (the material's ior) decides as rasterTransportVolume does: its exit point's texel makes the
+-// foreground test (an opaque surface in front gives the fragment's own pixel, rasterTransportThin at the green level of detail,
+-// weight 1) and its uv gives the edge weight w (not above 0: `fallback` exactly; NaN-safe).  Otherwise each colour channel samples the
+-// pyramid once at its own exit point and level of detail (rasterTransportDispersionIor) and keeps its own channel; a red or blue exit
+-// point at or behind the camera plane samples at the green uv.  Channel c travels thickness[c] (r, g, b): the volume's hint for all three,
+-// a liquid's scene path for the channel's ior (ticket 28: three paths, three exit points; one depth sample).
+-static __attribute__((unused)) float3 rasterTransportDispersive(texture2d<float> pyramid, texture2d<float> opaqueDepth, float3 worldPos,
+-                                                               float3 normal, float ior, float dispersion, float3 thickness,
+-                                                               float roughness, uint levels, RasterTransportView view, uint2 pixel,
+-                                                               uint width, uint height, float fragmentDepth, float3 fallback) {
+-    const float3 eyeOffset = view.eye - worldPos;
+-    const float3 V = eyeOffset * rsqrt(dot(eyeOffset, eyeOffset));
+-    const float lodG = rasterTransportLod(roughness, ior, width, levels);
+-    float clipW = 0.0f;
+-    const float2 uv = rasterTransportExitUv(worldPos, normal, V, ior, thickness.y, view.viewProjection, clipW);
+-    if (rasterTransportOnScreen(uv.x, uv.y, clipW)) {
+-        const RasterTransportTexel texel = rasterTransportTexel(uv.x, uv.y, width, height);
+-        if (rasterTransportInFront(opaqueDepth.read(uint2(texel.x, texel.y), 0u).x, fragmentDepth))
+-            return rasterTransportThin(pyramid, pixel, lodG, width, height);
+-    }
+-    const float w = rasterTransportEdgeWeight(uv.x, uv.y, clipW);
+-    if (!(w > 0.0f)) return fallback;
+-    const float iorR = rasterTransportDispersionIor(ior, dispersion, 0u);
+-    const float iorB = rasterTransportDispersionIor(ior, dispersion, 2u);
+-    float clipR = 0.0f;
+-    float clipB = 0.0f;
+-    const float2 uvR = rasterTransportExitUv(worldPos, normal, V, iorR, thickness.x, view.viewProjection, clipR);
+-    const float2 uvB = rasterTransportExitUv(worldPos, normal, V, iorB, thickness.z, view.viewProjection, clipB);
+-    const float2 uvG = clamp(uv, 0.0f, 1.0f);
+-    const float red = pyramid.sample(kRasterTransportSampler, clipR > 1e-6f ? clamp(uvR, 0.0f, 1.0f) : uvG,
+-                                     level(rasterTransportLod(roughness, iorR, width, levels))).r;
+-    const float green = pyramid.sample(kRasterTransportSampler, uvG, level(lodG)).g;
+-    const float blue = pyramid.sample(kRasterTransportSampler, clipB > 1e-6f ? clamp(uvB, 0.0f, 1.0f) : uvG,
+-                                      level(rasterTransportLod(roughness, iorB, width, levels))).b;
+-    const float3 sampled = float3(red, green, blue);
+-    return w < 1.0f ? w * sampled + (1.0f - w) * fallback : sampled;
++    const float2 own = (float2(pixel) + 0.5f) / float2(float(width), float(height));
++    return pyramid.sample(kRasterTransportSampler, clipW > 1e-6f ? clamp(uv, 0.0f, 1.0f) : own, level(lod)).rgb;
+ }
+diff --git a/shaders/transparency_lit.metal b/shaders/transparency_lit.metal
+index f6ce8e3c..9dc88a5e 100644
+--- a/shaders/transparency_lit.metal
++++ b/shaders/transparency_lit.metal
+@@ -59,10 +59,7 @@ fragment OitOut transparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVerte
+         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
+               : float4(0.0f, 0.0f, 0.0f, 1.0f);
+     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
+-                                                  materials[in.materialIndex].flags, fogOn, fogLT,
+-                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
+-                                                  in.normal, opaqueDepth, in.position.z,
+-                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
++                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+     float skew = in.position.x;
+diff --git a/shaders/transparency_lit_csm.metal b/shaders/transparency_lit_csm.metal
+index a1cc27b5..32ff0f58 100644
+--- a/shaders/transparency_lit_csm.metal
++++ b/shaders/transparency_lit_csm.metal
+@@ -75,10 +75,7 @@ fragment OitOut transparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyV
+         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
+               : float4(0.0f, 0.0f, 0.0f, 1.0f);
+     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
+-                                                  materials[in.materialIndex].flags, fogOn, fogLT,
+-                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
+-                                                  in.normal, opaqueDepth, in.position.z,
+-                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
++                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+     float skew = in.position.x;
+@@ -169,10 +166,7 @@ fragment OitOut transparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparen
+         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
+               : float4(0.0f, 0.0f, 0.0f, 1.0f);
+     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
+-                                                  materials[in.materialIndex].flags, fogOn, fogLT,
+-                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
+-                                                  in.normal, opaqueDepth, in.position.z,
+-                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
++                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+     float skew = in.position.x;
+diff --git a/shaders/transparency_lit_rt.metal b/shaders/transparency_lit_rt.metal
+index 065fd75f..6522be14 100644
+--- a/shaders/transparency_lit_rt.metal
++++ b/shaders/transparency_lit_rt.metal
+@@ -89,10 +89,7 @@ fragment OitOut transparency_lit_rt_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVe
+         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
+               : float4(0.0f, 0.0f, 0.0f, 1.0f);
+     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
+-                                                  materials[in.materialIndex].flags, fogOn, fogLT,
+-                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
+-                                                  in.normal, opaqueDepth, in.position.z,
+-                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
++                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+     float skew = in.position.x;
+@@ -185,10 +182,7 @@ fragment OitOut transparency_lit_rt_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparenc
+         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
+               : float4(0.0f, 0.0f, 0.0f, 1.0f);
+     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
+-                                                  materials[in.materialIndex].flags, fogOn, fogLT,
+-                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
+-                                                  in.normal, opaqueDepth, in.position.z,
+-                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
++                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+     float skew = in.position.x;
+diff --git a/shaders/transparency_lit_vc.metal b/shaders/transparency_lit_vc.metal
+index 6e43bbc5..450c52d0 100644
+--- a/shaders/transparency_lit_vc.metal
++++ b/shaders/transparency_lit_vc.metal
+@@ -114,10 +114,7 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId
+     const float4 world = model * float4(v.px, v.py, v.pz, 1.0);
+ 
+     TransparencyVertexOutVC out;
+-    // F16 battery triage 2026-12-03 (OVF-1, 18.16.b3: 21 px differed by one half-float step between this path and the meshlet path
+-    // on gi-room-alpha1@gi): the clip position is the meshlet twin's expression, (viewProjection * model) * vertex, not
+-    // viewProjection * world; both round differently, so the rasteriser's interpolants differed.  worldPos stays model * vertex.
+-    out.position      = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);
++    out.position      = loadMatrix(frame.viewProjection) * world;
+     out.worldPos      = world.xyz;
+     // Inverse-transpose direction, normalized after interpolation in the FS.
+     out.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));
+@@ -180,10 +177,7 @@ fragment OitOut transparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVe
+         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
+               : float4(0.0f, 0.0f, 0.0f, 1.0f);
+     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
+-                                                  materials[in.materialIndex].flags, fogOn, fogLT,
+-                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
+-                                                  in.normal, opaqueDepth, in.position.z,
+-                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
++                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+     float skew = in.position.x;
+diff --git a/shaders/transparency_shading.h b/shaders/transparency_shading.h
+index 3dd1135a..93b2011e 100644
+--- a/shaders/transparency_shading.h
++++ b/shaders/transparency_shading.h
+@@ -10,7 +10,6 @@
+ //                               dummies' slots to real resources and change bodies, never this list.  The stage-in type is
+ //                               the parameter (14b's COLOR_0 twin passes its own).
+ //                               F16 ticket 26 appended texture 7 (TF_TEX_PYRAMID, the opaque colour pyramid).
+-//                               F16 ticket 27b appended texture 8 (TF_TEX_OPAQUE_DEPTH, the opaque depth copy of ticket 23b).
+ //                               F16 battery fix F3: the textures moved into the TF_TEXTURES handle table (an ICB-capable
+ //                               pipeline refuses a fragment that reads an argument-table texture); every body opens with
+ //                               TRANSPARENCY_FRAGMENT_TEXTURES, which declares the same names, so the bodies are unchanged.
+@@ -20,9 +19,6 @@
+ //                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
+ //                               F16 ticket 27: its two trailing parameters, worldPos and a RasterTransportView (shaders/
+ //                               raster_transport.h), let a volume fragment with a thickness sample the pyramid at its exit point.
+-//                               F16 ticket 27b: opaqueDepth, fragmentDepth and a RasterTransportFallback go before them (foreground, fallback).
+-//                               F16 ticket 28: a liquid fragment (rasterTransportLiquid) takes its path from the opaque depth
+-//                               copy at its own pixel; parameter vertexNormal (the plane of the surface) goes before opaqueDepth.
+ //   transparencyFog             F16 ticket 17: the premultiplied colour of a fogged row, a (C T + (1 - transmittedWeight) I)
+ //                               (decision 05); transparencyRowFog is transparencyRow with it, and transparencyRowAt takes the
+ //                               body's fog switch and (I, T) (shaders/fog_lookup.h, included below).
+@@ -30,10 +26,6 @@
+ //                               TRANSPARENCY_RASTER_TRANSPORT, the glTF alpha mode (renderer/raster_transport_math.h) with it.
+ //   transparencyVolumeBoundary  F16 ticket 27: the back face of a volume boundary is discarded on a raster-transport pipeline whatever
+ //                               its doubleSided flag (decision 07 item 5b); every lit body ORs it into its facing discard.
+-//   transparencyFallbackRadiance  F16 ticket 27b: L_env of the off-screen fallback (the environment term shadeSurface gives).
+-//   transparencyLiquidBackground  F16 ticket 28: bgR of a liquid -- 27b's volume sample at the liquid path's exit point.
+-//   transparencyDispersiveBackground  F16 ticket 29: bgR of a dispersive volume -- one pyramid tap per colour channel at its own exit
+-//                               point (KHR_materials_dispersion); transparencyRowAt's parameter `dispersion` (rasterTransportDispersion).
+ #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
+ #error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
+ #endif
+@@ -97,8 +89,7 @@ struct TransparencySurfaceTextures {
+     __attribute__((unused)) depth2d<float>   cascade1    = surfaceTextures.cascade1;                                          \
+     __attribute__((unused)) depth2d<float>   cascade2    = surfaceTextures.cascade2;                                          \
+     __attribute__((unused)) depth2d<float>   cascade3    = surfaceTextures.cascade3;                                          \
+-    __attribute__((unused)) texture2d<float> pyramid     = surfaceTextures.pyramid;                                           \
+-    __attribute__((unused)) texture2d<float> opaqueDepth = surfaceTextures.opaqueDepth
++    __attribute__((unused)) texture2d<float> pyramid     = surfaceTextures.pyramid
+ 
+ struct TransparencyRow {
+     half3 premul;        // a * C, each channel clamped to the half range (oitHalfRange) before the rounding
+@@ -129,38 +120,6 @@ static __attribute__((unused)) TransparencyRow transparencyRowFog(ShadingResult
+                            transparencyRow(value).transmittance};
+ }
+ 
+-// F16 ticket 27b: L_env of the raster transport's off-screen fallback (decision 07 item 5) -- the radiance shadeSurface gives the
+-// transmitted environment term (material_shading.h: physicalGI ? environment : hemisphere(transDirection)), along the refracted
+-// direction of rasterTransportExitUv (refract(-V, N, 1 / max(ior, 1)), -V when zero), normalised as transDirection is.
+-static __attribute__((unused)) float3 transparencyFallbackRadiance(float3 worldPos, float3 normal, float ior, RasterTransportView view,
+-                                                                  RasterTransportFallback fallback) {
+-    const RasterTransportVec d =
+-        rasterTransportDirection(rasterTransportVecOf(normalize(view.eye - worldPos)), rasterTransportVecOf(normal), ior);
+-    return fallback.physicalGI ? fallback.environment : hemisphere(normalize(float3(d.x, d.y, d.z)));
+-}
+-
+-// F16 ticket 28: bgR of a liquid fragment -- 27b's volume sample (foreground test, edge fade, fallback radiance) at the exit point of the
+-// liquid's scene path `path` (rasterTransportLiquidThickness) instead of the thickness hint; level of detail and fallback as a volume's.
+-static __attribute__((unused)) float3 transparencyLiquidBackground(texture2d<float> pyramid, texture2d<float> opaqueDepth, float3 worldPos,
+-                                                                   float3 normal, float ior, float roughness, float path,
+-                                                                   RasterTransportView view, uint2 pixel, uint width, uint height,
+-                                                                   uint levels, float fragmentDepth, RasterTransportFallback fallback) {
+-    return rasterTransportVolume(pyramid, opaqueDepth, worldPos, normal, ior, path, rasterTransportLod(roughness, ior, width, levels), view,
+-                                 pixel, width, height, fragmentDepth, transparencyFallbackRadiance(worldPos, normal, ior, view, fallback));
+-}
+-
+-// F16 ticket 29: bgR of a dispersive volume fragment (a liquid's too, ticket 28) -- rasterTransportDispersive with the off-screen
+-// fallback radiance of the green channel (transparencyFallbackRadiance at the material's ior).
+-static __attribute__((unused)) float3 transparencyDispersiveBackground(texture2d<float> pyramid, texture2d<float> opaqueDepth,
+-                                                                      float3 worldPos, float3 normal, float greenIor, float dispersion,
+-                                                                      float3 thickness, float roughness, RasterTransportView view,
+-                                                                      uint2 pixel, uint width, uint height, uint levels,
+-                                                                      float fragmentDepth, RasterTransportFallback fallback) {
+-    return rasterTransportDispersive(pyramid, opaqueDepth, worldPos, normal, greenIor, dispersion, thickness, roughness, levels, view,
+-                                     pixel, width, height, fragmentDepth,
+-                                     transparencyFallbackRadiance(worldPos, normal, greenIor, view, fallback));
+-}
+-
+ // F16 ticket 26: the row of a lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
+ // whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
+ // bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
+@@ -172,10 +131,6 @@ static __attribute__((unused)) float3 transparencyDispersiveBackground(texture2d
+ // metallic surface) takes transparencyRow at the coverage above: a routed material that is not blended keeps coverage 1.
+ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult value, texture2d<float> pyramid, uint2 pixel, uint width,
+                                                                 uint height, uint levels, uint materialFlags, bool fogOn, float4 fog,
+-                                                                float dispersion,
+-                                                                float3 vertexNormal,
+-                                                                texture2d<float> opaqueDepth, float fragmentDepth,
+-                                                                RasterTransportFallback fallback,
+                                                                 float3 worldPos, RasterTransportView view) {
+     if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) {
+         if (fogOn) return transparencyRowFog(value, fog); // F16 ticket 17: the fogged blended row
+@@ -189,45 +144,12 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
+         return transparencyRow(covered);
+     }
+     const float3 bg0 = levels != 0u ? pyramid.read(pixel, 0u).rgb : float3(0.0f);
+-    // F16 ticket 28 (decision 07 "Liquids"): a liquid fragment takes its path length from ONE read of the opaque depth copy at its own
+-    // pixel and its absorption over that path (shadeSurface handed the weight over without the hint's, material_shading.h); tested before
+-    // 27's thick predicate, so a thickness hint of 0 never makes a liquid's bgR thin-walled (bgR only: shadeSurface's analytic lights
+-    // keep the hint's thin-walled rule, transThin in material_shading.h, brief 28 R14).  No read without the pyramid (review F4 (i)).
+-    const bool liquid = levels != 0u && rasterTransportLiquid(materialFlags);
+-    const float liquidDepth = liquid ? opaqueDepth.read(pixel, 0u).x : 0.0f;
+-    const float liquidPath =
+-        liquid ? rasterTransportLiquidThickness(fragmentDepth, liquidDepth, worldPos, vertexNormal, value.normal, value.lobes.ior, view) : 0.0f;
+-    if (liquid)
+-        value.transmittedWeight *= bsdfVolumeAbsorption(
+-            float3(value.lobes.attenuationColor[0], value.lobes.attenuationColor[1], value.lobes.attenuationColor[2]),
+-            value.lobes.attenuationDistance, liquidPath);
+     const bool thick = lobeHas(value.lobes.features, MATERIAL_FEATURE_VOLUME) && value.lobes.volumeThickness > 0.0f;
+-    // F16 ticket 29 (KHR_materials_dispersion; ticket 28's "three x, three exit points"): a volume or liquid fragment with dispersion > 0
+-    // takes one pyramid tap per colour channel; channel c travels dispersiveThickness[c] -- the volume's hint, or the liquid's scene path
+-    // for the channel's ior from the ONE depth sample ticket 28 read (green: liquidPath).  Dispersion 0 keeps the arms below (brief 29 R4).
+-    const bool dispersive = (thick || liquid) && dispersion > 0.0f;
+-    const float3 dispersiveThickness =
+-        dispersive && liquid
+-            ? float3(rasterTransportLiquidThickness(fragmentDepth, liquidDepth, worldPos, vertexNormal, value.normal,
+-                                                    rasterTransportDispersionIor(value.lobes.ior, dispersion, 0u), view),
+-                     liquidPath,
+-                     rasterTransportLiquidThickness(fragmentDepth, liquidDepth, worldPos, vertexNormal, value.normal,
+-                                                    rasterTransportDispersionIor(value.lobes.ior, dispersion, 2u), view))
+-            : float3(value.lobes.volumeThickness);
+     const float3 bgR = levels == 0u ? float3(0.0f)
+-                       : dispersive
+-                           ? transparencyDispersiveBackground(pyramid, opaqueDepth, worldPos, value.normal, value.lobes.ior, dispersion,
+-                                                              dispersiveThickness, value.roughness, view, pixel, width, height, levels,
+-                                                              fragmentDepth, fallback)
+-                       : liquid
+-                           ? transparencyLiquidBackground(pyramid, opaqueDepth, worldPos, value.normal, value.lobes.ior, value.roughness,
+-                                                          liquidPath, view, pixel, width, height, levels, fragmentDepth, fallback)
+                        : thick
+-                           ? rasterTransportVolume(pyramid, opaqueDepth, worldPos, value.normal, value.lobes.ior,
+-                                                   value.lobes.volumeThickness,
++                           ? rasterTransportVolume(pyramid, worldPos, value.normal, value.lobes.ior, value.lobes.volumeThickness,
+                                                    rasterTransportLod(value.roughness, value.lobes.ior, width, levels), view, pixel,
+-                                                   width, height, fragmentDepth,
+-                                                   transparencyFallbackRadiance(worldPos, value.normal, value.lobes.ior, view, fallback))
++                                                   width, height)
+                            : rasterTransportThin(pyramid, pixel, rasterTransportLod(value.roughness, value.lobes.ior, width, levels),
+                                                  width, height);
+     const RasterTransportRow row =
