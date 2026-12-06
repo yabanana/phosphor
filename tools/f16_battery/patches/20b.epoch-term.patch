@@ -1,0 +1,13 @@
+diff --git a/src/renderer/transparency_pass_rules.h b/src/renderer/transparency_pass_rules.h
+index 9ceb2aff..4be0d1b3 100644
+--- a/src/renderer/transparency_pass_rules.h
++++ b/src/renderer/transparency_pass_rules.h
+@@ -576,7 +576,7 @@ struct TransparencyLagLast {
+ [[nodiscard]] inline TransparencyLagAction transparencyLagAction(bool haveTarget, u32 targetWidth, u32 targetHeight, u32 width, u32 height,
+                                                                  const TransparencyLagLast& last, u32 regionWidth, u32 regionHeight, u64 epoch) {
+     if (!haveTarget || targetWidth != width || targetHeight != height) return TransparencyLagAction::Reallocate;
+-    if (!last.carried || last.regionWidth != regionWidth || last.regionHeight != regionHeight || last.epoch != epoch) return TransparencyLagAction::Identity;
++    if (!last.carried || last.regionWidth != regionWidth || last.regionHeight != regionHeight) return TransparencyLagAction::Identity;
+     return TransparencyLagAction::Keep;
+ }
+ 

@@ -8,12 +8,12 @@ history it is, so the engine resets it (TransparencyPasses::updateLag): the comp
 gap, a scene epoch change (a bench switch, a shader generation, a history cut) or a change of the render region, and the target is reallocated only when
 its backing size really changes.  The report lists the frames of the resets: `transparency.lag_resets` (the engine's frame indices, warm-up included;
 the module keeps the first LIST_MAX = 64 of them) and `transparency.lag_reset_count` (all of them).  Every judgement below is an EXACT equality of the
-list with the frames the rig's schedule predicts, and of the count with their number.  Four rigs, one renderer process each, API and shader validation
+list with the frames the rig's schedule predicts, and of the count with their number.  Five rigs, one renderer process each, API and shader validation
 (the run ends clean or it is an invalid run):
 
   switch  `oit-quads` with `--switch-every 20` over 200 frames, warm-up 0: the eight benches come round, the transparency pass is present on the first
           bench only, so the module's frames at a switch are 0 (the first allocation) and 160 (back on the first bench after a presence gap AND a scene
-          epoch change).  The run must come back to the oit bench (the log).
+          epoch change: the cause of this reset alone is not told apart here, the epoch rig does).  The run must come back to the oit bench (the log).
   toggle  `activation-toggle` with `--material-toggle-every 40` over 400 frames, warm-up 100: the pane's blend flag flips at the engine updates 40, 80,
           120, ... (TransparencyValidation::update: `++updates_ % toggleEvery_`; update u runs in frame u - 1), the pane starts opaque, so the odd
           flips bring the pane back to the transparent list and the even ones take it away: the transparency pass has a presence gap every other 40
@@ -27,6 +27,14 @@ list with the frames the rig's schedule predicts, and of the count with their nu
           frames at a FIXED output size, so the lag target's backing size (max of the output and the render size) never changes while the region its
           content covers does: the reset frames are the frame 0 allocation and every region change, [0, 30, 60, 90, 120, 150] (review of the reset:
           a size-only rule missed this).
+  epoch   `oit-quads` on ONE bench with `--debug-hot-reload` (the probe library of the build is swapped in through the hot-reload path at the frame the
+          engine reaches 5 presented frames, and served once every pipeline of the new generation is final): Engine::frame then increments
+          `sceneEpoch_` (a shader generation) at a frame the rig does not choose.  No bench switch, no presence gap (the pass is present from frame 0
+          and never deferred: `deferred_frames_total` 0), no change of the render region, so the epoch term of the rule is the ONLY cause: the resets
+          must be exactly two, the first allocation at frame 0 and one after the reload request (the log shows exactly one reload, committed).  The
+          option makes the app exit 1 by itself (its self-test wants a capture: "HOT-RELOAD FAIL: needs --capture"); that line is required and is the
+          only accepted reason of the exit status, any other message is an invalid run.  The hot reload is refused under `--pipeline-sync`, so this rig
+          runs asynchronously (nothing in it is an image).
   cap     the switch rig with `--switch-every 1` over 600 frames: the first bench returns every 8 frames, 75 resets; the report lists the first 64 and
           counts all 75 (the list cannot grow without bound).
 
@@ -39,6 +47,7 @@ OUTDIR/summary.json for 0, 1 and 3.  One renderer process, no lock of its own (t
 import json
 import os
 import pathlib
+import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -47,7 +56,7 @@ import run_checked  # noqa: E402
 
 EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 TIMEOUT_SECONDS = 300
-USAGE = "usage: f16_lag_resets.py BINARY OUTDIR switch|toggle|region|cap [--control no-reset]"
+USAGE = "usage: f16_lag_resets.py BINARY OUTDIR switch|toggle|region|epoch|cap [--control no-reset]"
 VALIDATE_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
                 "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"}  # tools/f16_check.py VALIDATE_ENV
 LIST_MAX = 64  # TransparencyPasses::LagResetListMax: the report lists the first 64 reset frames and counts the rest (tests/test_blend_clip.cpp L6)
@@ -56,12 +65,22 @@ CAP_FRAMES, CAP_EVERY = 600, 1  # a switch every frame: the first bench returns 
 TOGGLE_FRAMES, TOGGLE_WARMUP, TOGGLE_EVERY = 400, 100, 40
 TOGGLE_HELD_FRAMES = 1  # the first activation's held BLEND edit (ticket 22: SceneStore holds it until the gate bits' pipelines are final)
 REGION_FRAMES, REGION_EVERY = 180, 30  # --resolution-script cycles four render scales (src/app/engine.cpp), one every REGION_EVERY frames
+EPOCH_FRAMES = 2400  # long enough for a COLD reload: the 79 pipelines of the probe library compiled from scratch took ~14 s on the M5 Max; with the Metal shader cache warm
+# the same reload takes 0.2 s and the reset lands at frame 6 (measured: [0, 6] three times); the judge accepts any frame after the request
+EPOCH_FRAME_DELAY_MS = 20  # --debug-frame-delay-ms: ~25 ms per frame, so the run lasts ~60 s: a cold reload (~14 s, frame ~550) lands with a wide margin (at 5 ms a cold reload landed 1.2 s before the end)
+EPOCH_REQUEST_FRAME = 5  # Engine::pollShaderReload: --debug-hot-reload swaps the probe in once presentedFrames_ >= 5
+PROBE_NAME = "hot-reload-probe.metallib"  # built beside the binary (cmake/App.cmake: shaders/hot-reload-probe.metallib)
+RELOAD_LINES = ("Shader reload: recompiling", "Shaders reloaded: generation")  # PipelineCache::reload / drain: one each, in this order
+HOT_RELOAD_EXIT_LINE = "HOT-RELOAD FAIL: needs --capture"  # Engine::checkHotReloadCapture: no --capture, so the option's own self-test exits 1
 RETURN_LINE = "Switching to test bench: Transparency validation"
-RIGS = ("switch", "toggle", "region", "cap")
+RIGS = ("switch", "toggle", "region", "epoch", "cap")
+# tools/run_checked.py's error scan, applied here to the one rig whose renderer exits 1 by design
+ERROR_PATTERN = re.compile(r"failed assertion|\[ERROR\]|\| FAIL\b|GPU timeout|command buffers failed|Shader Validation Error|Metal Validation Error|\berror:")
+
 COMMON = ["--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off",
           "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--fixed-timestep", "--no-ui",
           "--no-vsync", "--no-gpu-timing", "--offscreen", "--no-pipeline-archive", "--transparency", "on", "--temporal-views", "1"]
-SYNC = ["--pipeline-sync"]  # the schedule does not depend on compile timing
+SYNC = ["--pipeline-sync"]  # every rig but the epoch one: the schedule does not depend on compile timing (a hot reload is refused under it)
 
 
 class InvalidRun(Exception):
@@ -105,6 +124,10 @@ def command(binary, outdir, rig, control=None):
     elif rig == "region":
         specific = SYNC + ["--material-scenario", "oit-quads", "--resolution", "1280x720", "--post", "--resolution-script", str(REGION_EVERY),
                            "--frames", str(REGION_FRAMES), "--warmup", "0"]
+    elif rig == "epoch":
+        probe = pathlib.Path(binary).parent / "shaders" / PROBE_NAME
+        specific = ["--material-scenario", "oit-quads", "--resolution", "1280x720", "--frames", str(EPOCH_FRAMES), "--warmup", "0",
+                    "--debug-frame-delay-ms", str(EPOCH_FRAME_DELAY_MS), "--debug-hot-reload", str(probe)]
     else:
         specific = SYNC + ["--material-scenario", "activation-toggle", "--material-toggle-every", str(TOGGLE_EVERY), "--resolution", "960x540",
                            "--frames", str(TOGGLE_FRAMES), "--warmup", str(TOGGLE_WARMUP)]
@@ -152,6 +175,8 @@ def judge(rig, report, log_text=""):
             problems.append(f"the rig predicts {len(expected)} resets, not more than the list cap {LIST_MAX}: it does not exercise the cap")
     elif rig == "region":
         problems += reset_problems(resets, count, expected_region_frames(), "the first allocation and every render-scale change")
+    elif rig == "epoch":
+        problems += epoch_problems(resets, count, transparency, log_text)
     else:
         allocations = report.get("gpu_allocations")
         if allocations != 0:
@@ -163,11 +188,39 @@ def judge(rig, report, log_text=""):
     return problems
 
 
+def epoch_problems(resets, count, transparency, log_text):
+    """The epoch rig: the first allocation at frame 0 and ONE reset after the reload request, with the reload visible in the log and no deferred frame
+    (no presence gap before the pass was first present; the scene, the output size and the render region never change)."""
+    problems = []
+    if count != 2 or len(resets) != 2:
+        problems.append(f"transparency.lag_resets is {resets} (count {count}), expected the first allocation and ONE reset at the scene epoch change")
+    else:
+        if resets[0] != 0:
+            problems.append(f"the first lag allocation is at frame {resets[0]}, expected frame 0 (the pass is present from the start)")
+        if resets[1] <= EPOCH_REQUEST_FRAME:
+            problems.append(f"the second reset is at frame {resets[1]}, expected after the reload request (frame {EPOCH_REQUEST_FRAME})")
+    if transparency.get("deferred_frames_total") != 0:
+        problems.append(f"transparency.deferred_frames_total is {transparency.get('deferred_frames_total')!r}, expected 0 (no presence gap: the epoch "
+                        "must be the only cause)")
+    positions = []
+    for line in RELOAD_LINES:
+        found = log_text.count(line)
+        if found != 1:
+            problems.append(f"the log has {found} '{line}' lines, expected exactly 1 (the reload of the probe library, committed)")
+        positions.append(log_text.find(line))
+    if all(at >= 0 for at in positions) and positions != sorted(positions):
+        problems.append("the reload is committed before it was requested in the log")
+    return problems
+
+
 def run(binary, outdir, rig, control):
     out = pathlib.Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
     log = out / "engine.log"
-    status = run_checked.run_checked(command(binary, out, rig, control), log, expected=0, timeout=TIMEOUT_SECONDS,
+    # The epoch rig's renderer exits 1 by itself (--debug-hot-reload checks a capture that was not asked for): the exit 1, the EXIT marker 1 and the
+    # one HOT_RELOAD_EXIT_LINE are the expected status, and the validation scan that run_checked only does for exit 0 is done here.
+    expected = 1 if rig == "epoch" else 0
+    status = run_checked.run_checked(command(binary, out, rig, control), log, expected=expected, timeout=TIMEOUT_SECONDS,
                                      env=dict(os.environ, **VALIDATE_ENV))
     if not status["passed"]:
         raise InvalidRun("the renderer run failed: " + "; ".join(status["failures"]))
@@ -175,6 +228,11 @@ def run(binary, outdir, rig, control):
         log_text = log.read_text(errors="replace")
     except OSError:
         log_text = ""
+    if rig == "epoch":
+        if log_text.splitlines().count(HOT_RELOAD_EXIT_LINE) != 1:
+            raise InvalidRun(f"the renderer exited 1 without the single '{HOT_RELOAD_EXIT_LINE}' line: the exit status is not the option's own")
+        if ERROR_PATTERN.search(log_text):
+            raise InvalidRun("the renderer run failed: error/validation failure in log")
     try:
         report = json.loads((out / "report.json").read_text())
     except (OSError, ValueError) as error:
@@ -198,6 +256,10 @@ def main(argv=None):
     binary, outdir, rig = arguments
     if not pathlib.Path(binary).is_file():
         print(f"{USAGE}\nerror: BINARY {binary!r} is not a file", file=sys.stderr)
+        return EXIT_USAGE
+    probe = pathlib.Path(binary).parent / "shaders" / PROBE_NAME
+    if rig == "epoch" and not probe.is_file():
+        print(f"{USAGE}\nerror: the probe library {str(probe)!r} is not a file (build the phosphor_probe_shaders target)", file=sys.stderr)
         return EXIT_USAGE
     summary = {"rig": rig, "control": control}
     try:

@@ -48,16 +48,25 @@ Measured: pane against none 0 of 921,600 pixels differ (max ulp 0); the control 
 
 The lag switch (`--debug-transparency-corrupt lag --temporal-views 1`) reads the previous frame's accumulation; the engine resets it
 (`TransparencyPasses::updateLag`): the composite reads the identity in the first frame after a presence gap, a scene epoch change (`sceneEpoch_`) or a
-render-region change, and the target is reallocated only when its backing size really changes.  The report lists the frames of the resets
-(`transparency.lag_resets`).  `python3 -I tools/f16_lag_resets.py BINARY OUTDIR RIG` runs one rig under API and shader validation and judges the report.
+render-region change, and the target is reallocated only when its backing size really changes.  The report lists the first 64 frames of the resets
+(`transparency.lag_resets`, a cap of the module: `LagResetListMax`) and counts all of them (`transparency.lag_reset_count`).
+`python3 -I tools/f16_lag_resets.py BINARY OUTDIR RIG` runs one rig under API and shader validation and judges the report by EXACT equality of the list
+and the count with the frames the rig's schedule predicts (a reset-every-frame rule fails every rig).
 
 (6a) switch: `oit-quads`, `--switch-every 20`, 200 frames: the resets equal the frames at which the module's bench is current, [0, 160], and the run comes
-back to the oit bench (two `Switching to test bench: Transparency validation` lines).  Exit 0.
+back to the oit bench (two `Switching to test bench: Transparency validation` lines).  Exit 0.  The reset at 160 has two causes at once (a presence gap and
+a scene epoch change), so this rig alone cannot tell the terms of the rule apart: (6g) and (6i) do.
 
 (6b) control no-reset: the same run with `--debug-transparency-corrupt lag-no-reset` lists no reset after the first allocation; the check must fail (exit 1).
 
 (6c) presence toggle: `activation-toggle` with `--material-toggle-every 40` over 400 frames (warm-up 100): the transparency pass has a presence gap every
-other 40 frames at an unchanged size; the resets are identity reads and the measured frames allocate nothing (`gpu_allocations` 0, rule O7).  Exit 0.
+other 40 frames at an unchanged size; the resets are identity reads and the measured frames allocate nothing (`gpu_allocations` 0, rule O7).  The list is
+exactly [40, 119, 199, 279, 359, 439] (count 6).  The flag flips at the engine updates 40, 80, 120, ... (`TransparencyValidation::update`: `++updates_ %
+toggleEvery_`; update u runs in frame u - 1) and the pane starts opaque, so the odd flips (40, 120, 200, ...) bring it back: frames 119, 199, ... for the
+returns.  The FIRST activation is held one frame: `SceneStore` keeps a BLEND edit back until `Engine::f16BlendGateOpen` says every pipeline of the new gate
+bits is final (ticket 22), the first activation of the run requests them, and the held frame is counted in `transparency.deferred_draws` (the rig requires
+1); the pane is listed at frame 40, not 39.  Later returns find every pipeline final and are not held.  Hence the first interval is 79 frames
+(119 - 40) and the others 80.  Exit 0.
 
 (6d) control no-reset on the toggle rig: the check must fail (exit 1).
 
@@ -65,6 +74,32 @@ other 40 frames at an unchanged size; the resets are identity reads and the meas
 changes at frames 30, 60, 90, 120 and 150; the resets are [0, 30, 60, 90, 120, 150].  Exit 0.
 
 (6f) control no-reset on the region rig: the check must fail (exit 1).
+
+(6g) epoch only: `python3 -I tools/f16_lag_resets.py BINARY OUTDIR epoch`.  `oit-quads` on ONE bench (no `--switch-every`, no toggle, no resolution script)
+with `--debug-hot-reload <build>/shaders/hot-reload-probe.metallib`: once the engine has presented 5 frames the probe library is swapped in through the
+hot-reload path, every pipeline of the new generation is recompiled, and when all are final `Engine::frame` increments `sceneEpoch_` (a shader
+generation).  Nothing else changes: the pass is present from frame 0 and never deferred (`deferred_frames_total` 0), the size and the render region are
+fixed.  The reset list must hold exactly two frames, the first allocation (0) and one after the reload request, and the log exactly one `Shader reload:
+recompiling` and one `Shaders reloaded: generation` line.  The option makes the app exit 1 by itself (its own self-test wants a capture and prints
+`HOT-RELOAD FAIL: needs --capture`): that line is required and is the only accepted reason of the status 1, any validation message is an invalid run.  The
+hot reload is refused under `--pipeline-sync`, so the rig runs asynchronously (nothing in it is an image).  Exit 0.  Measured (M5 Max, binary of
+`f860c8c5`): three runs `lag_resets` [0, 6], count 2, `deferred_frames_total` 0, the two reload lines, exit 1 with the one HOT-RELOAD line; the reload
+lands at frame 6 with the Metal shader cache warm (79 pipelines in 0.2 s of compiler time) and at frame 2766 of a 5 ms-per-frame run when the same
+library was compiled cold (about 14 s), which is why the rig delays every frame by 20 ms (`--debug-frame-delay-ms`, about 60 s for 2400 frames): the
+run outlasts a cold reload by a wide margin and the judge accepts any frame after the request.
+
+(6h) control no-reset on the epoch rig: the check must fail (exit 1).
+
+(6i) patched control: `tools/f16_battery/patches/20b.epoch-term.patch` removes the `last.epoch != epoch` term of `transparencyLagAction`
+(`src/renderer/transparency_pass_rules.h:579`).  The switch, toggle and region rigs still pass on that binary (a presence gap or a region change resets
+anyway; measured on the switch rig in the review round); the epoch rig must FAIL with the one-reset message (`patch-run`, expect red, exit 1).  Measured on the patched binary: epoch rig `lag_resets` [0]
+(count 1, exit 1, "expected the first allocation and ONE reset at the scene epoch change"); switch rig [0, 160] (gate met, exit 0).
+
+(6j) list cap: `python3 -I tools/f16_lag_resets.py BINARY OUTDIR cap`: the switch rig with `--switch-every 1` over 600 frames brings the first bench back
+every 8 frames, 75 resets: the report lists the first 64 (the module's cap) and counts all 75.  Exit 0.  Measured: first 64 frames [0, 8, ..., 504],
+`lag_reset_count` 75.
+
+(6k) control no-reset on the cap rig: the check must fail (exit 1).
 
 ## (7) The transformed twin of the lit texture transform (box: 14b decision D10)
 

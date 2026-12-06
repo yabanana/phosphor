@@ -41,6 +41,8 @@ SWITCH_LOG = RETURNS + "Switching to test bench: Other\n" + RETURNS
 TOGGLE = [40, 119, 199, 279, 359, 439]  # the first return is held one frame, the others are not (ticket 22)
 REGION = [0, 30, 60, 90, 120, 150]
 CAP = list(range(0, 600, 8))  # 75 frames: the report lists the first 64 and counts all of them
+RELOAD_LOG = ("[INFO] Shader reload: recompiling 312 pipelines (generation 2)\n[INFO] Shaders reloaded: generation 2, 312 pipelines swapped\n"
+              + tool.HOT_RELOAD_EXIT_LINE + "\n")
 
 
 def report(resets, allocations=0, count=None, held=None, deferred_frames=0):
@@ -61,6 +63,7 @@ def toggle_report(resets=TOGGLE, **extra):
 def cap_report(resets=CAP):
     return report(resets[:64], count=len(resets))
 
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-lag-resets-"))
@@ -68,6 +71,8 @@ class Base(unittest.TestCase):
         self.renderer = self.tmp / "fake-renderer"
         self.renderer.write_text(FAKE)
         self.renderer.chmod(self.renderer.stat().st_mode | stat.S_IXUSR)
+        (self.tmp / "shaders").mkdir()
+        (self.tmp / "shaders" / tool.PROBE_NAME).write_text("probe")
         self.out = self.tmp / "out"
 
     def run_case(self, rig="switch", rep=None, log=SWITCH_LOG, exit_code=0, control=None):
@@ -86,6 +91,7 @@ class Base(unittest.TestCase):
 
     def summary(self):
         return json.loads((self.out / "summary.json").read_text())
+
 
 class Expectation(unittest.TestCase):
     def test_the_switch_frames_are_the_returns_to_the_first_bench(self):
@@ -109,6 +115,7 @@ class Expectation(unittest.TestCase):
         self.assertEqual(tool.expected_toggle_frames(held=0), [39, 119, 199, 279, 359, 439])
         self.assertEqual(tool.expected_toggle_frames(frames=300), [40, 119, 199, 279])
         self.assertEqual(tool.expected_toggle_frames(frames=40), [], "the flip at update 40 lists the pane at frame 40, past a 40-frame run")
+
 
 class Command(unittest.TestCase):
     def test_the_switch_command(self):
@@ -143,12 +150,26 @@ class Command(unittest.TestCase):
         self.assertEqual(c[c.index("--frames") + 1], "600")
         self.assertIn("--pipeline-sync", c)
 
+    def test_the_epoch_command_reloads_the_probe_library_and_never_switches(self):
+        c = tool.command("/b/phosphor", "OUT", "epoch")
+        self.assertEqual(c[c.index("--debug-hot-reload") + 1], "/b/shaders/" + tool.PROBE_NAME)
+        self.assertEqual(c[c.index("--material-scenario") + 1], "oit-quads")
+        self.assertEqual(c[c.index("--warmup") + 1], "0")
+        self.assertEqual(c[c.index("--debug-frame-delay-ms") + 1], "20")  # the run must outlast the reload by far (a 5 ms frame ended it 1 s after the swap)
+        self.assertGreater(int(c[c.index("--frames") + 1]) * (20 + 5), 14000 * 3)  # at least three times the measured compile time of the reload
+        self.assertNotIn("--switch-every", c)  # no bench switch: the epoch must be the only cause
+        self.assertNotIn("--resolution-script", c)  # no region change
+        self.assertNotIn("--material-toggle-every", c)  # no presence gap
+        self.assertNotIn("--pipeline-sync", c)  # a hot reload is refused under it (PipelineCache::reload)
+        self.assertIn("--no-pipeline-archive", c)  # shader validation rejects archive lookups
+
     def test_the_control_only_changes_the_corrupt_kind(self):
         for rig in tool.RIGS:
             clean = tool.command("BIN", "OUT", rig)
             control = tool.command("BIN", "OUT", rig, "no-reset")
             self.assertEqual([t for t in clean if t != "lag"], [t for t in control if t != "lag-no-reset"])
             self.assertEqual(control[control.index("--debug-transparency-corrupt") + 1], "lag-no-reset")
+
 
 class Judging(unittest.TestCase):
     def test_the_switch_passes_with_exactly_the_switch_frames(self):
@@ -229,6 +250,38 @@ class Judging(unittest.TestCase):
         self.assertTrue(problems)
         self.assertIn("lag_resets", problems[0])
 
+    def test_the_epoch_rig_passes_with_the_allocation_and_one_reset_after_the_request(self):
+        self.assertEqual(tool.judge("epoch", report([0, 412]), RELOAD_LOG), [])
+        self.assertEqual(tool.judge("epoch", report([0, 6]), RELOAD_LOG), [])
+
+    def test_the_epoch_rig_fails_without_the_epoch_reset(self):
+        # the shape of the rule without its epoch term and of the lag-no-reset control
+        problems = tool.judge("epoch", report([0]), RELOAD_LOG)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("ONE reset at the scene epoch change", problems[0])
+
+    def test_the_epoch_rig_fails_on_every_other_shape(self):
+        for resets in ([0, 412, 413], [0, 3], [0, 5], [7, 412], [412], [], [0, 412, 800]):
+            with self.subTest(resets=resets):
+                self.assertTrue(tool.judge("epoch", report(resets), RELOAD_LOG))
+        self.assertTrue(tool.judge("epoch", report([0, 412], count=3), RELOAD_LOG))
+
+    def test_the_epoch_rig_needs_no_presence_gap(self):
+        problems = tool.judge("epoch", report([0, 412], deferred_frames=1), RELOAD_LOG)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("deferred_frames_total", problems[0])
+        absent = report([0, 412])
+        del absent["transparency"]["deferred_frames_total"]
+        self.assertTrue(tool.judge("epoch", absent, RELOAD_LOG))
+
+    def test_the_epoch_rig_needs_one_committed_reload_in_the_log(self):
+        for log in ("", tool.HOT_RELOAD_EXIT_LINE + "\n", RELOAD_LOG.replace("Shaders reloaded", "Shaders reload"), RELOAD_LOG + RELOAD_LOG,
+                    RELOAD_LOG.replace("Shader reload: recompiling", "Shader reload recompiling")):
+            with self.subTest(log=log[:40]):
+                self.assertTrue(tool.judge("epoch", report([0, 412]), log))
+        reversed_log = "\n".join(reversed(RELOAD_LOG.splitlines())) + "\n"
+        self.assertIn("before it was requested", "; ".join(tool.judge("epoch", report([0, 412]), reversed_log)))
+
     def test_a_malformed_counter_fails(self):
         for resets in (None, "x", [1.5], [True], {"a": 1}):
             with self.subTest(resets=resets):
@@ -241,6 +294,7 @@ class Judging(unittest.TestCase):
                 rep = report([0, 160])
                 rep["transparency"]["lag_reset_count"] = count
                 self.assertEqual(len(tool.judge("switch", rep, SWITCH_LOG)), 1)
+
 
 class Runs(Base):
     def test_a_switch_run_meets_the_gate(self):
@@ -274,6 +328,34 @@ class Runs(Base):
         self.assertEqual(self.summary()["lag_reset_count"], 75)
         self.assertEqual(self.run_case(rig="cap", rep=report([0], count=1), log="frame\n", control="no-reset"), 1, self.stdout)
 
+    def test_an_epoch_run_meets_the_gate_with_the_options_own_exit_one(self):
+        self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG, exit_code=1), 0, self.stdout)
+        argv = (self.tmp / "argv.txt").read_text().splitlines()
+        self.assertEqual(argv[argv.index("--debug-hot-reload") + 1], str(self.tmp / "shaders" / tool.PROBE_NAME))
+        self.assertEqual(self.summary()["lag_resets"], [0, 412])
+
+    def test_an_epoch_control_fails_the_gate(self):
+        self.assertEqual(self.run_case(rig="epoch", rep=report([0]), log=RELOAD_LOG, exit_code=1, control="no-reset"), 1, self.stdout)
+        self.assertIn("gate failed", self.stdout)
+
+    def test_an_epoch_run_that_exits_one_for_another_reason_is_invalid(self):
+        # exit 1 without the option's own line: a GPU failure count, a failed check of the renderer itself
+        self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG.replace(tool.HOT_RELOAD_EXIT_LINE, "something\n"), exit_code=1), 3)
+        self.assertIn("exit status is not the option's own", self.summary()["reason"])
+        # a clean exit 0 is not the epoch rig's status either (the option's self-test always wants a capture)
+        self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG, exit_code=0), 3)
+
+    def test_an_epoch_run_with_a_validation_message_is_invalid(self):
+        for bad in ("[ERROR] something\n", "Metal Validation Error: x\n", "failed assertion `x'\n", "Shader Validation Error\n"):
+            with self.subTest(log=bad):
+                self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG + bad, exit_code=1), 3)
+                self.assertIn("error/validation failure in log", self.summary()["reason"])
+
+    def test_the_epoch_rig_needs_the_probe_library(self):
+        (self.tmp / "shaders" / tool.PROBE_NAME).unlink()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(tool.main([str(self.renderer), str(self.out), "epoch"]), 2)
+
     def test_a_validation_message_is_an_invalid_run(self):
         for bad in ("[ERROR] something\n", "Metal Validation Error: x\n", "failed assertion `x'\n", "Shader Validation Error\n"):
             with self.subTest(log=bad):
@@ -288,6 +370,7 @@ class Runs(Base):
         self.assertEqual(self.run_case(rep=None), 3)
         self.assertIn("report.json is missing", self.summary()["reason"])
         self.assertEqual(self.run_case(rep="{not json"), 3)
+
 
 class Usage(Base):
     def test_bad_arguments_exit_two(self):
