@@ -6,6 +6,8 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 
+#include <cstring>
+
 using namespace phosphor;
 
 namespace {
