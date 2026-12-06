@@ -4,7 +4,7 @@
   python3 -I tools/heavy_lock.py run --weight 2 --holder gpu:steps -- \
       python3 -I .scratch/f16/closure-a7/steps-notes/dry_run.py FRAGMENT.json FRAGMENT.md --out DIR [--only ID ...] [--skip ID ...] [--plan]
 
-The fragment's steps (ids `a7s.<label>`) are loaded exactly as check-manifest loads them, turned into the driver's Steps (entry_step) and run in the
+The fragment's steps (ids `STEPS.<label>`) are loaded exactly as check-manifest loads them, turned into the driver's Steps (entry_step) and run in the
 fragment's order through Battery.run_step: placeholder expansion, lock-class validation, the log, the verdict (judge) and the builtins
 (compare-files / log-check / report-check) are the driver's own.  The battery root `DIR/root` is a symlink to this worktree (whose `build/` holds
 the links of the phase inputs and `build/release` = the phase binary).  Differences from the battery proper (the dry run is already inside one
@@ -28,15 +28,31 @@ import f16_battery as fb  # noqa: E402
 RAW_FLOCK = ("f15_check.py", "f15_corpus.py", "f13_f14_check.py", "f15_chess_check.py")
 
 
+def convert_patch_run(entry, binaries):
+    """Dry run only: this worktree's driver has no `patch-run` (WP BAT's closure branch adds it).  The patch tree of a patch-run is replaced by a binary
+    built beforehand with the same patch (--variant-bin BASE=PATH, BASE = root or a marker name): the embedded `run` becomes an ordinary step of the
+    same id whose `{BIN}` is that binary.  The patch application and the slot build themselves are exercised by WP BAT's tests and its prebuild."""
+    if entry.get("type") != "patch-run":
+        return entry
+    path = binaries.get(entry["base"])
+    if path is None:
+        raise SystemExit(f"no --variant-bin for the base {entry['base']!r} of {entry['id']}")
+    plain = {key: entry[key] for key in ("id", "anchor", "class", "row", "why") if key in entry}
+    plain.update(entry["run"])
+    return json.loads(json.dumps(plain).replace("{BIN}", path).replace("{BASE_BIN}", path))
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--variant-bin", action="append", default=[], metavar="BASE=PATH",
+                    help="dry run only: the binary built with a patch-run's patch for the base `root` or a marker name; patch-run steps then run as plain steps")
     ap.add_argument("json_file")
     ap.add_argument("md_file")
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", action="append", default=[])
     ap.add_argument("--skip", action="append", default=[])
     ap.add_argument("--plan", action="store_true", help="print the expanded commands only")
-    ap.add_argument("--stem", default="a7s")
+    ap.add_argument("--stem", default="STEPS")
     ap.add_argument("--seed", action="append", default=[], metavar="ID=PATH",
                     help="a finished step of an earlier battery: PATH is its run folder; recorded as a PASS run r1 of ID (ID is the executor id, e.g. 24.12.d)")
     ap.add_argument("--seed-check", metavar="PATH", help="a row-18 attempt folder (f16-check/aN) recorded with a PASS completeness line as a1")
@@ -85,6 +101,8 @@ def main():
             target.symlink_to(path)
 
     steps = json.loads(pathlib.Path(args.json_file).read_text())
+    if args.variant_bin:
+        steps = [convert_patch_run(entry, dict(item.partition("=")[::2] for item in args.variant_bin)) for entry in steps]
     md = pathlib.Path(args.md_file).read_text()
     stem = args.stem
     with tempfile.TemporaryDirectory() as tmp:

@@ -25,7 +25,9 @@ parts, notes) belong in `.scratch/f16/closure-a7/steps-notes/`: in `steps/` the 
 Supersession (bat2): an entry that replaces an existing one names it in `"supersedes": [...]` (the merge applies it to the old files
 and drops the field from 46c.json): `"<brief>.<id>"` (an entry: it becomes class `superseded`, `by` = every claiming 46c id),
 `"gate:<brief>:<gate id>"` (a gates-map entry; row 17 skips a superseded 43 gate), `"selector:<row>:<key>"` (an f16-run of that row
-whose `only` names the key: rows.json gets a row exclusion naming the step, so the key has one judging entry).  Re-running the merge
+whose `only` names the key, or a patch-run whose embedded `run` is one: rows.json gets a row exclusion naming the step, so the key has
+one judging entry; an exclusion that already existed keeps its reason after ` || `).  A patch never forces a CMake `CACHE` entry
+(`tools/f16_patch_build.py` refuses it: the reused slot's CMakeCache.txt would keep it for later patches); set a normal variable.  Re-running the merge
 changes nothing once applied; `--check` reports a pending one; dropping a claim later does not restore the old entry.
 
 Shader validation (decision D1, refined 2026-12-06): a `command` that runs the renderer under `MTL_SHADER_VALIDATION=1` always passes

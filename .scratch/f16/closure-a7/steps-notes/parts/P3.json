@@ -1,6 +1,6 @@
 [
   {
-    "id": "a7s.38b2-archive-diff",
+    "id": "STEPS.38b2-archive-diff",
     "anchor": "### 38b2:128 archive diff and six product runs",
     "class": "step",
     "row": 25,
@@ -20,7 +20,7 @@
     "reject_regex": "^CHECK .* FAIL"
   },
   {
-    "id": "a7s.38b2-archive-diff-ctl",
+    "id": "STEPS.38b2-archive-diff-ctl",
     "anchor": "### 38b2:128 archive diff and six product runs",
     "class": "step",
     "row": 25,
@@ -37,7 +37,7 @@
     "reject_regex": "^CONTROL missed"
   },
   {
-    "id": "a7s.38b2-product-runs",
+    "id": "STEPS.38b2-product-runs",
     "anchor": "### 38b2:128 archive diff and six product runs",
     "class": "step",
     "row": 25,
@@ -67,7 +67,7 @@
     "timeout": 1800
   },
   {
-    "id": "a7s.38b2-product-runs-noarchive",
+    "id": "STEPS.38b2-product-runs-noarchive",
     "anchor": "### 38b2:128 archive diff and six product runs",
     "class": "step",
     "row": 25,
@@ -97,7 +97,7 @@
     "timeout": 1800
   },
   {
-    "id": "a7s.38c-archive-receivers",
+    "id": "STEPS.38c-archive-receivers",
     "anchor": "### 38c:210 receiver descriptors unchanged and the archive diff",
     "class": "step",
     "row": 25,
@@ -117,7 +117,7 @@
     "reject_regex": "^CHECK .* FAIL"
   },
   {
-    "id": "a7s.38c-archive-receivers-ctl",
+    "id": "STEPS.38c-archive-receivers-ctl",
     "anchor": "### 38c:210 receiver descriptors unchanged and the archive diff",
     "class": "step",
     "row": 25,
@@ -134,7 +134,7 @@
     "reject_regex": "^CONTROL missed"
   },
   {
-    "id": "a7s.38c-overflow-frames",
+    "id": "STEPS.38c-overflow-frames",
     "anchor": "### 38c:214 overflow frames equal frames",
     "class": "step",
     "row": 22,
@@ -151,7 +151,7 @@
     "reject_regex": "^BAD "
   },
   {
-    "id": "a7s.38c-overflow-frames-ctl",
+    "id": "STEPS.38c-overflow-frames-ctl",
     "anchor": "### 38c:214 overflow frames equal frames",
     "class": "step",
     "row": 22,
@@ -167,7 +167,7 @@
     "expect_regex": "^control: satisfied=0 of [1-9][0-9]+$"
   },
   {
-    "id": "a7s.40-doctests",
+    "id": "STEPS.40-doctests",
     "anchor": "### 40:152 doctests, exact identity and the earlier decal gates",
     "class": "step",
     "row": 2,
@@ -186,7 +186,7 @@
     ]
   },
   {
-    "id": "a7s.40-dec-gates",
+    "id": "STEPS.40-dec-gates",
     "anchor": "### 40:152 doctests, exact identity and the earlier decal gates",
     "class": "step",
     "row": 22,
@@ -203,7 +203,7 @@
     "reject_regex": "^BAD "
   },
   {
-    "id": "a7s.40-dec-gates-ctl",
+    "id": "STEPS.40-dec-gates-ctl",
     "anchor": "### 40:152 doctests, exact identity and the earlier decal gates",
     "class": "step",
     "row": 22,
@@ -220,7 +220,7 @@
     "reject_regex": "^CONTROL missed"
   },
   {
-    "id": "a7s.41-dec-gates",
+    "id": "STEPS.41-dec-gates",
     "anchor": "### 41:196 earlier decal gates unchanged",
     "class": "step",
     "row": 22,
@@ -237,7 +237,7 @@
     "reject_regex": "^BAD "
   },
   {
-    "id": "a7s.41-dec-gates-ctl",
+    "id": "STEPS.41-dec-gates-ctl",
     "anchor": "### 41:196 earlier decal gates unchanged",
     "class": "step",
     "row": 22,
@@ -254,7 +254,7 @@
     "reject_regex": "^CONTROL missed"
   },
   {
-    "id": "a7s.44c-sun-variant",
+    "id": "STEPS.44c-sun-variant",
     "anchor": "### 44c:76 the sun variant, before and after",
     "class": "step",
     "row": 16,
@@ -277,7 +277,7 @@
     "timeout": 900
   },
   {
-    "id": "a7s.44c-four-scripts",
+    "id": "STEPS.44c-four-scripts",
     "anchor": "### 44c:78 the four overflow scripts keep their verdict, means do not grow",
     "class": "step",
     "row": 16,
@@ -305,7 +305,7 @@
     "timeout": 2400
   },
   {
-    "id": "a7s.44c-four-scripts-ctl",
+    "id": "STEPS.44c-four-scripts-ctl",
     "anchor": "### 44c:78 the four overflow scripts keep their verdict, means do not grow",
     "class": "step",
     "row": 16,
@@ -313,7 +313,7 @@
     "argv": [
       "zsh",
       "-c",
-      "set -e\nn=0; t=0\nwhile read s b a; do\n  t=$((t+1))\n  if jq -e -n --argjson a $a --argjson b $b '($a + 0.001) <= $b + 0.00001' > /dev/null; then print -r -- \"MISSED $s\"; else n=$((n+1)); print -r -- \"detected $s\"; fi\ndone < {STEP of 16.a7s.44c-four-scripts}/metrics.txt\nprint -r -- \"CONTROL detected $n/$t\"\nif (( n == t && t == 4 )); then exit 1; fi\nprint -r -- \"CONTROL missed\""
+      "set -e\nn=0; t=0\nwhile read s b a; do\n  t=$((t+1))\n  if jq -e -n --argjson a $a --argjson b $b '($a + 0.001) <= $b + 0.00001' > /dev/null; then print -r -- \"MISSED $s\"; else n=$((n+1)); print -r -- \"detected $s\"; fi\ndone < {STEP of 16.STEPS.44c-four-scripts}/metrics.txt\nprint -r -- \"CONTROL detected $n/$t\"\nif (( n == t && t == 4 )); then exit 1; fi\nprint -r -- \"CONTROL missed\""
     ],
     "lock": "none",
     "expect_exit": 1,
@@ -322,7 +322,7 @@
     "reject_regex": "^CONTROL missed"
   },
   {
-    "id": "a7s.46-rows-expected",
+    "id": "STEPS.46-rows-expected",
     "anchor": "### 46:133 rows 1-26 as expected on one set of hashes",
     "class": "step",
     "row": 26,
@@ -330,7 +330,7 @@
     "argv": [
       "zsh",
       "-c",
-      "set -e -o pipefail\nmkdir -p {STEP}\nshasum -a 256 -c {O}/binary.sha256 > {STEP}/sha.txt 2>&1 || true\nok=$(grep -c ': OK$' {STEP}/sha.txt || true); failed=$(grep -c 'FAILED' {STEP}/sha.txt || true)\nprint -r -- \"HASHES ok=$ok failed=$failed\"\nif (( ok == 4 && failed == 0 )); then print -r -- 'HASHES PASS'; else print -r -- 'HASHES FAIL'; exit 1; fi\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"a7s.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt"
+      "set -e -o pipefail\nmkdir -p {STEP}\nshasum -a 256 -c {O}/binary.sha256 > {STEP}/sha.txt 2>&1 || true\nok=$(grep -c ': OK$' {STEP}/sha.txt || true); failed=$(grep -c 'FAILED' {STEP}/sha.txt || true)\nprint -r -- \"HASHES ok=$ok failed=$failed\"\nif (( ok == 4 && failed == 0 )); then print -r -- 'HASHES PASS'; else print -r -- 'HASHES FAIL'; exit 1; fi\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"STEPS.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt"
     ],
     "lock": "none",
     "expect_exit": 0,
@@ -346,7 +346,7 @@
     ]
   },
   {
-    "id": "a7s.46-rows-expected-ctl",
+    "id": "STEPS.46-rows-expected-ctl",
     "anchor": "### 46:133 rows 1-26 as expected on one set of hashes",
     "class": "step",
     "row": 26,
@@ -354,7 +354,7 @@
     "argv": [
       "zsh",
       "-c",
-      "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(.*) row 4 step ([^ ]+) (r[0-9]+) exit ([0-9]+) PASS (.*)$/\\1 row 4 step \\2 \\3 exit 1 FAIL \\5/' {O}/steps.txt > {STEP}/steps-row4-failed.txt\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"a7s.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {STEP}/steps-row4-failed.txt"
+      "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(.*) row 4 step ([^ ]+) (r[0-9]+) exit ([0-9]+) PASS (.*)$/\\1 row 4 step \\2 \\3 exit 1 FAIL \\5/' {O}/steps.txt > {STEP}/steps-row4-failed.txt\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"STEPS.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {STEP}/steps-row4-failed.txt"
     ],
     "lock": "none",
     "expect_exit": 1,
@@ -362,7 +362,7 @@
     "expect_regex": "^ROW 4 FAIL UNEXPECTED$"
   },
   {
-    "id": "a7s.46-identity",
+    "id": "STEPS.46-identity",
     "anchor": "### 46:141 identity rows and the corpus C0 column",
     "class": "step",
     "row": 26,
@@ -370,7 +370,7 @@
     "argv": [
       "zsh",
       "-c",
-      "set -e -o pipefail\nmkdir -p {STEP}\njq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"a7s.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | map(select(.row == \"4\" or .row == \"7\" or .row == \"8\" or .row == \"9\" or .row == \"11\")) | group_by(.row | tonumber)\n   | map([(.[0].row | tonumber), (if any(.[]; .v == \"FAIL\" or .v == \"BUSY\") then \"FAIL\" elif any(.[]; .v == \"OPEN-OWNER\") then \"OPEN-OWNER\" else \"PASS\" end)])) as $rows\n| ([4, 7, 8, 9, 11] | map(select(. as $n | ($rows | map(.[0]) | index($n)) == null))) as $missing\n| ($rows | map(select(.[1] != \"PASS\")) | length) as $bad\n| ($rows[] | \"IDROW \\(.[0]) \\(.[1])\"),\n  \"IDMISSING \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  (if ($bad == 0 and ($missing | length) == 0) then \"IDROWS PASS\" else (\"IDROWS FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt\nset -- $(jq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.row == \"17\" and .name == \"gate 43-RUN\")) | last | \"\\(.id) \\(.k)\"' {O}/steps.txt)\nlog={O}/rows/17/$1.r$2.log\nprint -r -- \"CORPUS-LOG $log\"\n[[ -f $log ]]\nbad=0\np=$(grep -c '^GATE C0-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C0-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C0-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-UNCHANGED PASS' $log || true); f=$(grep -c '^GATE C1-UNCHANGED FAIL' $log || true)\nprint -r -- \"GATE C1-UNCHANGED pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-BLEND PASS' $log || true); f=$(grep -c '^GATE C1-BLEND FAIL' $log || true)\nprint -r -- \"GATE C1-BLEND pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C3-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C3-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C3-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\nif (( bad == 0 )); then print -r -- 'IDENTITY PASS'; else print -r -- 'IDENTITY FAIL'; exit 1; fi"
+      "set -e -o pipefail\nmkdir -p {STEP}\njq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"STEPS.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | map(select(.row == \"4\" or .row == \"7\" or .row == \"8\" or .row == \"9\" or .row == \"11\")) | group_by(.row | tonumber)\n   | map([(.[0].row | tonumber), (if any(.[]; .v == \"FAIL\" or .v == \"BUSY\") then \"FAIL\" elif any(.[]; .v == \"OPEN-OWNER\") then \"OPEN-OWNER\" else \"PASS\" end)])) as $rows\n| ([4, 7, 8, 9, 11] | map(select(. as $n | ($rows | map(.[0]) | index($n)) == null))) as $missing\n| ($rows | map(select(.[1] != \"PASS\")) | length) as $bad\n| ($rows[] | \"IDROW \\(.[0]) \\(.[1])\"),\n  \"IDMISSING \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  (if ($bad == 0 and ($missing | length) == 0) then \"IDROWS PASS\" else (\"IDROWS FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt\nset -- $(jq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.row == \"17\" and .name == \"gate 43-RUN\")) | last | \"\\(.id) \\(.k)\"' {O}/steps.txt)\nlog={O}/rows/17/$1.r$2.log\nprint -r -- \"CORPUS-LOG $log\"\n[[ -f $log ]]\nbad=0\np=$(grep -c '^GATE C0-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C0-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C0-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-UNCHANGED PASS' $log || true); f=$(grep -c '^GATE C1-UNCHANGED FAIL' $log || true)\nprint -r -- \"GATE C1-UNCHANGED pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-BLEND PASS' $log || true); f=$(grep -c '^GATE C1-BLEND FAIL' $log || true)\nprint -r -- \"GATE C1-BLEND pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C3-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C3-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C3-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\nif (( bad == 0 )); then print -r -- 'IDENTITY PASS'; else print -r -- 'IDENTITY FAIL'; exit 1; fi"
     ],
     "lock": "none",
     "expect_exit": 0,
@@ -389,7 +389,7 @@
     ]
   },
   {
-    "id": "a7s.46-identity-ctl",
+    "id": "STEPS.46-identity-ctl",
     "anchor": "### 46:141 identity rows and the corpus C0 column",
     "class": "step",
     "row": 26,
@@ -405,7 +405,7 @@
     "expect_regex": "^GATE C1-BLEND fail=[1-9][0-9]*$"
   },
   {
-    "id": "a7s.14a-d12-hitch",
+    "id": "STEPS.14a-d12-hitch",
     "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
     "class": "step",
     "supersedes": ["14a.d12"],
@@ -432,7 +432,7 @@
     "timeout": 1800
   },
   {
-    "id": "a7s.14a-d12-pairs-ctl",
+    "id": "STEPS.14a-d12-pairs-ctl",
     "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
     "class": "step",
     "supersedes": ["14a.d12"],
@@ -441,7 +441,7 @@
     "argv": [
       "zsh",
       "-c",
-      "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(switch,[0-9]+,)3,/\\1x,/' {STEP of 6.a7s.14a-d12-hitch}/trace.csv > {STEP}/trace.csv\nt={STEP}/trace.csv\nup=$(awk -F, '$1==\"switch\" && $3==1 && $9==3' $t | wc -l); down=$(awk -F, '$1==\"switch\" && $3==3 && $9==1' $t | wc -l); other=$(awk -F, '$1==\"switch\" && !(($3==1 && $9==3) || ($3==3 && $9==1))' $t | wc -l)\nprint -r -- \"SWITCH-PAIRS up(1->3)=$((up)) down(3->1)=$((down)) other=$((other))\"\nif (( up >= 5 && down >= 5 && other == 0 )); then print -r -- 'SWITCH-PAIRS PASS'; else print -r -- 'SWITCH-PAIRS FAIL'; exit 1; fi"
+      "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(switch,[0-9]+,)3,/\\1x,/' {STEP of 6.STEPS.14a-d12-hitch}/trace.csv > {STEP}/trace.csv\nt={STEP}/trace.csv\nup=$(awk -F, '$1==\"switch\" && $3==1 && $9==3' $t | wc -l); down=$(awk -F, '$1==\"switch\" && $3==3 && $9==1' $t | wc -l); other=$(awk -F, '$1==\"switch\" && !(($3==1 && $9==3) || ($3==3 && $9==1))' $t | wc -l)\nprint -r -- \"SWITCH-PAIRS up(1->3)=$((up)) down(3->1)=$((down)) other=$((other))\"\nif (( up >= 5 && down >= 5 && other == 0 )); then print -r -- 'SWITCH-PAIRS PASS'; else print -r -- 'SWITCH-PAIRS FAIL'; exit 1; fi"
     ],
     "lock": "none",
     "expect_exit": 1,
@@ -449,7 +449,7 @@
     "expect_regex": "^SWITCH-PAIRS FAIL$"
   },
   {
-    "id": "a7s.14a-d12-measured",
+    "id": "STEPS.14a-d12-measured",
     "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
     "class": "step",
     "supersedes": ["14a.d12"],
@@ -476,7 +476,7 @@
     "timeout": 1800
   },
   {
-    "id": "a7s.14a-d12-measured-ctl",
+    "id": "STEPS.14a-d12-measured-ctl",
     "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
     "class": "step",
     "supersedes": ["14a.d12"],
