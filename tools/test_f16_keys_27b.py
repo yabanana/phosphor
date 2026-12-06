@@ -443,6 +443,17 @@ class Kinds(Env):
         _, key, spec, folder = self.model_fixture(key=MODEL, particles={"drawn_last": 3})  # control: key 2 has no evidence field
         self.assertNotIn("evidence", self.kind(self.mod.ras1_exit, key, spec, folder))
 
+    def test_d_the_soft_emitter_scene_is_judged_for_its_particle_draw_too(self):
+        # F16 closure round (27c case iv): `ras-foreground/emitter=soft` takes the same evidence as `ras-foreground/emitter=1`
+        for particles, ok in (({"drawn_last": 3}, True), ({"drawn_last": 0}, False), (None, False)):
+            _, key, spec, folder = self.model_fixture(key=EMITTER, scene="ras-foreground/emitter=soft", particles=particles)
+            result = self.kind(self.mod.ras1_exit, key, spec, folder)
+            self.assertEqual(result["evidence"]["ok"], ok, particles)
+            self.assertEqual(result["pass"], ok, particles)
+        # control: a scene without an emitter field carries no evidence
+        _, key, spec, folder = self.model_fixture(key=MODEL, scene="ras-foreground", particles={"drawn_last": 3})
+        self.assertNotIn("evidence", self.kind(self.mod.ras1_exit, key, spec, folder))
+
     def test_d_the_emitter_key_fails_without_a_particle_draw(self):
         for particles in ({"drawn_last": 0}, None):  # a zero count, and no `particles` object at all
             _, key, spec, folder = self.model_fixture(key=EMITTER, particles=particles)

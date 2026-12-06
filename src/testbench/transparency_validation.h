@@ -90,6 +90,7 @@ struct TransparencyScenarioSpec {
     std::string_view rasterExit;    // F16 ticket 27b: ras-foreground | ras-offscreen | ras-volume-toggle, empty otherwise
     std::string_view toggleState;   // F16 ticket 27b: /state= of ras-volume-toggle (empty: it toggles)
     bool rasterEmitter = false;     // F16 ticket 27b: ras-foreground/emitter=1 (one 33a unlit hard emitter beside the slab, brief 27b R16)
+    bool rasterEmitterSoft = false; // F16 closure (27c case iv): ras-foreground/emitter=soft (the same emitter with a soft-fade distance)
     std::string_view rasterLiquid;  // F16 ticket 28: ras-liquid-flat-bed, empty otherwise
     bool liquidHintZero = false;    // F16 ticket 28: /hint=0 (the closed box of thickness 0)
     bool budgetLiquid = false;      // F16 ticket 28: ras-budget-pane/liquid=1
@@ -180,7 +181,7 @@ public:
     /// ras-absorption /clear=1 (tools/f16_keys/27.py).
     [[nodiscard]] static std::span<const std::string_view> rasterVolumeScenarios();
     /// F16 ticket 27b: the two capture rigs of ticket 27b (ras-foreground, ras-offscreen), bases like the volume rigs (valid scenarios, not
-    /// among the ten, not in the other lists).  ras-foreground takes `/mirror=1` or `/emitter=1` (one field, once); ras-offscreen takes none.
+    /// among the ten, not in the other lists).  ras-foreground takes `/mirror=1`, `/emitter=1` or `/emitter=soft` (one field, once); ras-offscreen takes none.
     /// `ras-volume-toggle` (and its static references `/state=opaque|blend|absent`) is a script rig and is NOT listed: ticket 04's doctest
     /// compares the listed bases with the runner's scene bases (tools/f16_keys/27b.py).
     [[nodiscard]] static std::span<const std::string_view> rasterExitScenarios();
@@ -383,6 +384,10 @@ public:
     static constexpr float OffscreenSlabWidth = 2.0f, OffscreenSlabHeight = 1.6f, OffscreenSlabDepth = 0.05f, OffscreenSlabX = 3.2f;
     static constexpr float OffscreenSlabZ = -0.3f, OffscreenSlabYaw = -105.0f, OffscreenThickness = 40.0f, OffscreenIor = 1.5f;
     static constexpr float ForegroundEmitterX = -2.0f, ForegroundEmitterHalf = 0.3f, ForegroundEmitterRadius = 0.2f, ForegroundEmitterRate = 120.0f;
+    // F16 closure round (ticket 27c case (iv): a routed volume beside a SOFT emitter in one frame): ras-foreground/emitter=soft gives the same emitter
+    // a soft-fade distance.  The emitter plane (z = 0) is 3 m in front of the checker (BackdropZ), so 6 m fades the particles to half their opacity
+    // against it: the fade is observable, and the particle draw reads the full-size depth copy the routed volume's fragments read too.
+    static constexpr float ForegroundEmitterSoftDistance = 6.0f;
     // F16 ticket 28 (ticket 28's Fixture; tools/f16_keys/28.py, tools/f16_raster_reference.py `liquid`): ras-liquid-flat-bed = a water plane
     // (unit plane scaled LiquidWaterWidth x LiquidWaterDepth at y = 0, z = LiquidWaterZ; ior LiquidIor, scene-depth thickness source, hint
     // LiquidHint, attenuation LiquidAttenuation* over LiquidAttenuationDistance) over an unlit bed (a LiquidBedSide m plane at y = LiquidBedY,

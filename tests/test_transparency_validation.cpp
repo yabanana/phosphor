@@ -802,7 +802,7 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
         runnerBases.insert(key.scene.substr(0, key.scene.find('/')));
         ++withScene;
     }
-    CHECK(withScene == 266); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own) and seventeen exit keys of ticket 27b (each with a capture of its own) and ten liquid keys of ticket 28 (each with a capture of its own) and seventeen dispersion keys of ticket 29 (the sixteen keys of tools/f16_keys/29.py and the dispersive liquid row of tools/f16_keys/28.py, each with a capture of its own; the two RAS-6 rows of tools/f16_keys/04.py keep no scene) and eight keys of ticket 19 (brief 19c: tools/f16_keys/19c.py, the three ovf-lit reruns and their five support captures; the rigs and fog-pane-bg@fog stay 15b's, 16's and 17's keys) and two keys of ticket 27 (grazing: ras-thin-smooth/grazing=1@opaque and the report-only ras-thin-smooth/grazing=1@report, each with a capture of its own)
+    CHECK(withScene == 268); // twelve gate keys (ten with a capture of their own, OIT-2 and OIT-3 over them) and thirteen support captures, nine of 31a (six count keys, three particles-budget captures), three overflow-view captures of ticket 10 and three captures of ticket 11 (the unsorted arm, two sort-limit rigs) and sixteen keys of 13b (six ovf-pair keys, ten support captures) and nine lit keys of ticket 14a (seven captures, lit-grid / lit-limit over them) and nine keys of ticket 14b (six bench captures, lit-features / lit-textured / lit-textured-tt over them) and six lit-shadow keys of ticket 15a (five captures, lit-shadow@rt over four of them) and six keys of ticket 12 (five fixture captures and the forced-Apple9 over-cap capture) and twenty-eight raster-transport keys of ticket 25b (each with a capture of its own) and seven lit-shadow keys of ticket 15b (six captures, lit-shadow@csm over five of them) and eleven gi-room keys of ticket 16 (nine captures, gi-room@gi and gi-room@gi@rt over four each) and twenty keys of ticket 26 (brief 26a1: nine support captures, ten keys with a capture of their own and route-mixed@m1-roi over two of them) and sixteen fog keys of ticket 17 (twelve captures; fog-pane, fog-pane@fog2, fog-pane-csm and fog-pane-400 over them) and one report-only fogged raster-glass key of ticket 26b (ras-thin-smooth@fog) and thirty keys of ticket 19 (brief 19b: the keys of tools/f16_keys/19.py with a bench scene; its three vc-asset keys name the glTF plane, not a bench scene) and thirteen raster-volume keys of ticket 27 (each with a capture of its own) and seventeen exit keys of ticket 27b (each with a capture of its own) and ten liquid keys of ticket 28 (each with a capture of its own) and seventeen dispersion keys of ticket 29 (the sixteen keys of tools/f16_keys/29.py and the dispersive liquid row of tools/f16_keys/28.py, each with a capture of its own; the two RAS-6 rows of tools/f16_keys/04.py keep no scene) and eight keys of ticket 19 (brief 19c: tools/f16_keys/19c.py, the three ovf-lit reruns and their five support captures; the rigs and fog-pane-bg@fog stay 15b's, 16's and 17's keys) and two keys of ticket 27 (grazing: ras-thin-smooth/grazing=1@opaque and the report-only ras-thin-smooth/grazing=1@report, each with a capture of its own) and two keys of the closure round (27c case iv: the soft emitter's support capture ras-foreground/emitter=soft@opaque and ras-foreground@emitter-soft, each with a capture of its own)
     CHECK(runnerBases == benchBases);
     // Negative control: a runner scene the bench does not know is not valid.
     CHECK_FALSE(TransparencyValidation::validScenario("oit-planes-5"));
@@ -2922,7 +2922,8 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
     CHECK(exits[0] == "ras-foreground");
     CHECK(exits[1] == "ras-offscreen");
     for (const char* valid : {"ras-foreground", "ras-offscreen", "ras-foreground/mirror=1", "ras-foreground/emitter=1", "ras-volume-toggle",
-                              "ras-volume-toggle/state=opaque", "ras-volume-toggle/state=blend", "ras-volume-toggle/state=absent"}) {
+                              "ras-volume-toggle/state=opaque", "ras-volume-toggle/state=blend", "ras-volume-toggle/state=absent",
+                              "ras-foreground/emitter=soft"}) {
         CAPTURE(valid);
         CHECK(TransparencyValidation::validScenario(valid));
         CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
@@ -2931,7 +2932,10 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
     for (const char* refused : {"ras-offscreen/mirror=1", "ras-foreground/mirror=1/mirror=1", "ras-foreground/mirror=0", "ras-volume-toggle/state=half",
                                 "ras-volume-toggle/state=blend/state=opaque", "ras-volume-toggle/mirror=1", "ras-fore",
                                 "ras-foreground/emitter=1/emitter=1", "ras-foreground/emitter=1/mirror=1", "ras-foreground/mirror=1/emitter=1",
-                                "ras-foreground/emitter=0", "ras-offscreen/emitter=1", "ras-volume-toggle/emitter=1"}) {
+                                "ras-foreground/emitter=0", "ras-offscreen/emitter=1", "ras-volume-toggle/emitter=1",
+                                "ras-foreground/emitter=soft/emitter=soft", "ras-foreground/emitter=soft/emitter=1", "ras-foreground/emitter=1/emitter=soft",
+                                "ras-foreground/emitter=soft/mirror=1", "ras-foreground/mirror=1/emitter=soft", "ras-foreground/emitter=hard",
+                                "ras-offscreen/emitter=soft", "ras-volume-toggle/emitter=soft"}) {
         CAPTURE(refused);
         CHECK_FALSE(TransparencyValidation::validScenario(refused));
     }
@@ -2980,6 +2984,16 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
         CHECK(s.raster.empty());       // the exit rigs take no branch of the thin raster rigs
         CHECK(s.rasterVolume.empty()); // nor of the volume rigs
     }
+    // F16 closure (27c case iv): the soft variant is the emitter variant plus the soft flag; the others never carry it.
+    for (const char* scenario : {"ras-foreground", "ras-foreground/mirror=1", "ras-foreground/emitter=1", "ras-offscreen"})
+        CHECK_FALSE(TransparencyValidation::spec(scenario).rasterEmitterSoft);
+    const TransparencyScenarioSpec soft = TransparencyValidation::spec("ras-foreground/emitter=soft");
+    CHECK(soft.base == "ras-foreground");
+    CHECK(soft.rasterExit == "ras-foreground");
+    CHECK(soft.rasterEmitter);
+    CHECK(soft.rasterEmitterSoft);
+    CHECK_FALSE(soft.mirror);
+    CHECK(TransparencyValidation::toggleTarget("ras-foreground/emitter=soft").empty());
     // Controls: the earlier lists and fields are untouched.
     CHECK(TransparencyValidation::rasterScenarios().size() == 4);
     CHECK(TransparencyValidation::rasterVolumeScenarios().size() == 2);
@@ -3208,7 +3222,7 @@ TEST_CASE("F16 27b R5: the argument sets of the keys and the toggle command pars
     };
     std::string error;
     CAPTURE(error);
-    for (const char* scenario : {"ras-foreground", "ras-foreground/mirror=1", "ras-foreground/emitter=1", "ras-offscreen"}) {
+    for (const char* scenario : {"ras-foreground", "ras-foreground/mirror=1", "ras-foreground/emitter=1", "ras-foreground/emitter=soft", "ras-offscreen"}) {
         CAPTURE(scenario);
         error.clear();
         CHECK(parse(rasBase(scenario), error));
@@ -3337,6 +3351,42 @@ TEST_CASE("F16 27b R6: ras-foreground/emitter=1 adds one 33a unlit hard emitter 
     const ECS& cecs = control.ecs;
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     plain.teardown(control.ecs, control.scene);
+}
+
+TEST_CASE("F16 27c iv S1: ras-foreground/emitter=soft is the emitter rig with a soft-fade distance of 6 m, nothing else changed") {
+    // The hard emitter's component, field by field (the R6 case above), against the soft variant's: only softDistance differs.
+    auto emitterOf = [](const char* scenario, size_t& instances) {
+        World w;
+        TransparencyValidation bench(scenario);
+        bench.setup(w.ecs, w.scene, w.textures);
+        w.store.sync(w.ecs, w.scene);
+        instances = instanceCount(w);
+        const ECS& cecs = w.ecs;
+        const ComponentArray<ParticleEmitterComponent>& emitters = cecs.getArray<ParticleEmitterComponent>();
+        REQUIRE(emitters.size() == 1u);
+        const EntityID entity = emitters.entities()[0];
+        ParticleEmitterComponent component = emitters.get(entity);
+        const glm::vec3 position = cecs.getComponent<TransformComponent>(entity).position;
+        bench.teardown(w.ecs, w.scene);
+        return std::pair<ParticleEmitterComponent, glm::vec3>{component, position};
+    };
+    size_t hardInstances = 0, softInstances = 0;
+    const auto hard = emitterOf("ras-foreground/emitter=1", hardInstances);
+    const auto soft = emitterOf("ras-foreground/emitter=soft", softInstances);
+    CHECK(hardInstances == 386);
+    CHECK(softInstances == hardInstances); // the emitter takes no SceneStore slot
+    CHECK(hard.first.softDistance == 0.0f);
+    CHECK(soft.first.softDistance == 6.0f);
+    CHECK(soft.first.softDistance == TransparencyValidation::ForegroundEmitterSoftDistance);
+    // The control of the comparison: with the soft distance copied across, every other field is equal (a stray change of the soft variant shows).
+    ParticleEmitterComponent equalised = soft.first;
+    equalised.softDistance = hard.first.softDistance;
+    CHECK(std::memcmp(&equalised, &hard.first, sizeof(ParticleEmitterComponent)) == 0);
+    CHECK(soft.second == hard.second);
+    CHECK(soft.first.flags == 0u); // alpha, unlit, soft by distance only: neither additive nor lit nor depth-colliding
+    // The fade reaches the footprint: the emitter plane sits less than the soft distance in front of the checker.
+    CHECK(soft.second.z - TransparencyValidation::BackdropZ < soft.first.softDistance);
+    CHECK(soft.second.z - TransparencyValidation::BackdropZ > 0.0f);
 }
 
 // --- F16 28 (brief 28a1): the liquid rig and the budget liquid of ticket 28 (numbers typed from the brief and the ticket) --------------------

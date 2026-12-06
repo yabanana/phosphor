@@ -161,6 +161,7 @@ struct Parsed {
     bool volumeDoubleSided = false, absorptionClear = false, budgetThickness = false; // F16 ticket 27
     std::string_view toggleState; // F16 ticket 27b: ras-volume-toggle /state=opaque|blend|absent
     bool emitter = false;         // F16 ticket 27b: ras-foreground/emitter=1
+    bool emitterSoft = false;     // F16 closure (27c case iv): ras-foreground/emitter=soft (sets `emitter` too)
     bool liquidHintZero = false, budgetLiquid = false; // F16 ticket 28
     bool dispersionZero = false, budgetDispersion = false, liquidDispersion = false; // F16 ticket 29
 };
@@ -512,6 +513,7 @@ Parsed parse(std::string_view scenario) {
             const std::string_view state      = toggle ? stableState(field.substr(6)) : std::string_view{};
             if (foreground && field == "mirror=1") out.mirror = true;
             else if (foreground && field == "emitter=1") out.emitter = true;
+            else if (foreground && field == "emitter=soft") out.emitter = out.emitterSoft = true;
             else if (!state.empty()) out.toggleState = state;
             else return out;
         }
@@ -1271,6 +1273,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.mirror        = p.mirror;
         s.toggleState   = p.toggleState;
         s.rasterEmitter = p.emitter;
+        s.rasterEmitterSoft = p.emitterSoft;
         s.environment   = RasterEnvironment;
         if (exitRig == RasterVolumeToggle && p.toggleState.empty()) s.toggleTarget = RasterVolumeToggleTarget;
     }
@@ -1962,6 +1965,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 emitter.component.rate        = ForegroundEmitterRate;
                 emitter.component.sizeStart   = ForegroundEmitterRadius;
                 emitter.component.sizeEnd     = ForegroundEmitterRadius;
+                if (s.rasterEmitterSoft) emitter.component.softDistance = ForegroundEmitterSoftDistance; // F16 closure (27c case iv)
                 const EntityID e = ecs.createEntity();
                 TransformComponent transform;
                 transform.position = emitter.position;
