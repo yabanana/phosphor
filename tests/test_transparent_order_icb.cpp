@@ -351,6 +351,40 @@ TEST_CASE("F16 closure OIT5: MeshRenderer sizes, binds and executes the transpar
     CHECK(countOf(prepare, "ensureTransparentOrderIcbs") == 0u); // second review item 1(a): prepareFrame never allocates them
 }
 
+TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order ICB is a measured structure change, as F5's") {
+    // The growth (ensureTransparentOrderIcbs true) bumps transparentAllocations_ inside requestTransparentKernels; the engine's only
+    // run-time request is bracketed by that counter and adds a measured structure change (sceneSamples_.structureChanges, the
+    // report's scene.structure_changes) exactly when it moved -- also for spawns of an already active blended material, which reach
+    // the same request every frame the lane wants its kernels.  The load's request is not a measured frame.
+    const std::string mesh = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
+    const std::string request = bodyAfter(mesh, "voidMeshRenderer::requestTransparentKernels(boolloading){");
+    CHECK(countOf(request, "if(ensureTransparentOrderIcbs(loading))++transparentAllocations_;") == 1u);
+    const std::string header = codeOf("src/platform/metal/mesh_renderer.h");
+    CHECK(countOf(header, "[[nodiscard]]u64transparentAllocations()const{returntransparentAllocations_;}") == 1u);
+
+    const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
+    const std::string prepare = bodyAfter(lane, "boolEngine::prepareF16TransparentList(){");
+    REQUIRE_FALSE(prepare.empty());
+    const std::string counted = "if(mesh_->transparentAllocations()!=before&&measuring())++sceneSamples_.structureChanges;";
+    const std::vector<std::string> needles = {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));",
+                                              "if(transparentKernelsWanted(facts)){",
+                                              "constu64before=mesh_->transparentAllocations();",
+                                              "mesh_->requestTransparentKernels(false);",
+                                              counted,
+                                              "noteF16ActivationAllocations(allocationsBefore,false);"};
+    CHECK(inOrderOnce(prepare, needles));
+    // The one run-time request of the engine and the one load request (whose growth is the load's, before any measured frame).
+    std::string engine = lane + codeOf("src/app/engine.cpp");
+    CHECK(countOf(engine, "requestTransparentKernels(false)") == 1u);
+    CHECK(countOf(engine, "requestTransparentKernels(true)") == 1u);
+    CHECK(countOf(bodyAfter(lane, "voidEngine::loadF16TransparentList(){"), "mesh_->requestTransparentKernels(true);") == 1u);
+    // Canaries: the count removed, or taken before the request.
+    CHECK_FALSE(inOrderOnce(damage(prepare, counted, ""), needles));
+    CHECK_FALSE(inOrderOnce(damage(damage(prepare, counted, ""), "constu64before=mesh_->transparentAllocations();",
+                                   "constu64before=mesh_->transparentAllocations();" + counted),
+                            needles));
+}
+
 TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB alone on overflow frames, S7's ICB every frame") {
     const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
     const std::string draw = bodyAfter(code, "voidTransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder*enc)const{");

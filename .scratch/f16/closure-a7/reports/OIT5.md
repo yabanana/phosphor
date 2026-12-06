@@ -15,7 +15,10 @@ frame, route and gate state (a held edit has no applied BLEND; the capacity B + 
 f16_check rejects a nonzero count anywhere (also via the shared overflow rule) and requires the key in forced-overflow captures.
 Review 2: 1(a) the order ICBs grow only in requestTransparentKernels: the load, or the engine's request inside
 noteF16ActivationAllocations -- a run-time growth IS a listed activation (TRANSPARENCY-ACTIVATION line), like ticket 22's; the
-earlier claim "never in a measured frame" was wrong; prepareFrame throws instead of allocating.  1(b) B narrowed to the current
+earlier claim "never in a measured frame" was wrong; prepareFrame throws instead of allocating.  Review 3 item 5: that growth (also
+for spawns of an already active blended material: the same per-frame request) counts a measured structure change (sceneSamples_
+.structureChanges, as F5's capacity growth; source test).  "The growth is listed" rests on the prepareFrame throw plus the source
+tests: there is no device negative control of it.  1(b) B narrowed to the current
 routing; verifyAgainstEcs recounts it from flags.  1(c) capacity clamped to the store's slot capacity.  1(d) this text.  1(e)
 `activation-toggle/grow=1` + `tools/f16_activation_gate.py ... order-grow` (fragments OIT5.f, control OIT5.g).  3: an indexed draw
 without the F5 lists (or lists without it) is refused; the Vertex read is declared with the pass (engine_f16_oit.cpp:233 sets
