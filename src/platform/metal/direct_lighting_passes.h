@@ -76,6 +76,10 @@ public:
     /// F16 ticket 38c: requests (never serves) the DI receiver pipeline with DECALS (slot 201) for store's markers and lobes and returns its
     /// handle; the lane asks isFinal on it.
     [[nodiscard]] pipe::PipelineHandle requestDecalReceiver(const SceneStore& store);
+    /// F16 R7 (second review, finding 4): at the load of a scene with decals (the decal lane, after loadScene), waits for the DECALS guides
+    /// kernel and DI receiver (and its skip twin) with the full union when the lobe guide does not exist at the load, the pipelines a
+    /// run-time activation serves.
+    void prewarmDecalActivation(const SceneStore& store);
     /// Before prepareFrame: the guides kernel takes DECALS (the lane passes DecalPasses::present() of the frame, false for the after-guides control).
     void setDecalsApplied(bool applied);
     /// While the graph is built: the written tile masks of "Decal tile mask", invalid when decals are absent.

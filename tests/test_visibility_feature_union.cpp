@@ -860,10 +860,23 @@ TEST_CASE("F16 R7 second review: bindings, activation accounting, DECALS prewarm
     CHECK(countOf(engine, "directLighting_->guideActivations()") == 2u);
     CHECK(countOf(engine, "lastGuideAllocationWasActivation") == 0u);
     CHECK(countOf(engine, "LOBE-GUIDE-ALLOCATIONframe%llu|causeactivation|allocations") == 1u);
-    // Finding 4: the load prewarm of a routed-only scene also prewarms the DECALS producers with the full mask (with --decals on).
-    CHECK(countOf(direct, "if(options.decals){constu32decalMask=mask|FEATURE_UNION_DECALS;") == 1u);
-    CHECK(countOf(direct, "p.waitReady(features.request(p,200,decalMask,") == 1u);
+    // Finding 4: the decal lane's load prewarm (scenes with decals only) also prewarms the DECALS producers with the full mask when the
+    // guide does not exist at the load; scenes without decals request nothing more (no archive lookup).
+    const std::string decals = withoutSpaces(readSource("src/app/engine_f16_decals.cpp"));
+    REQUIRE_FALSE(decals.empty());
+    CHECK(countOf(direct, "voidprewarmDecalActivation(constSceneStore&s){if(s.featureUnion()==0u||lobeUnion(s)!=0u)return;") == 1u);
+    CHECK(countOf(direct, "|FEATURE_UNION_DECALS;p.waitReady(features.request(p,200,decalMask,") == 1u);
     CHECK(countOf(direct, "constpipe::PipelineHandledecalReceiver=requestReceiver(decalMask);") == 1u);
+    CHECK(countOf(direct, "options.decals") == 0u);
+    CHECK(countOf(decals, "if(directLighting_)directLighting_->prewarmDecalActivation(*store_);") == 1u);
+    const size_t loadAt = decals.find("voidEngine::loadF16Decals(){"), callAt = decals.find("directLighting_->prewarmDecalActivation(");
+    const size_t syncAt = decals.find("voidEngine::syncF16Decals(){"), rowsAt = decals.find("if(decals_->hasRows()&&visibility_){", loadAt);
+    REQUIRE(loadAt != std::string::npos);
+    REQUIRE(callAt != std::string::npos);
+    REQUIRE(syncAt != std::string::npos);
+    CHECK(loadAt < rowsAt); // inside loadF16Decals, under its "the scene has decals" branch
+    CHECK(rowsAt < callAt);
+    CHECK(callAt < syncAt);
     // Finding 6: newPlacementHeap traces its counted allocation like every resource (category, label, bytes).
     CHECK(countOf(memory, "LOG_INFO(\"GPUallocation%llu:%s'%s'%llubytes\"") == 2u);
 }

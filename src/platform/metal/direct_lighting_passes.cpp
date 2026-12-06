@@ -73,6 +73,17 @@ struct DirectLightingPasses::Impl {
     // F16 ticket 38c: requests (never serves) the DI receiver pipeline with DECALS (slot 201) for the markers and lobes of `s`; the lane
     // asks isFinal on it (all or nothing with the guides kernel).  F16 R7: the guide's union, as prepare().
     pipe::PipelineHandle requestDecalReceiver(const SceneStore& s){return requestReceiver(guideShadeUnion(s)|FEATURE_UNION_DECALS);}
+    // F16 R7 (second review, finding 4): the decal lane's load prewarm of a scene with decals (Engine::loadF16Decals, after load()) also
+    // prewarms the DECALS producers with the full union when the guide does not exist at the load (featured materials, all routed): the
+    // activation frame serves them (the lane's requestDecalGuides / requestDecalReceiver with the latched full union), so decals never
+    // vanish on it.  Nothing for a scene without decals (no request, no archive lookup).
+    void prewarmDecalActivation(const SceneStore& s){
+        if(s.featureUnion()==0u||lobeUnion(s)!=0u)return;
+        const u32 decalMask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u)|FEATURE_UNION_DECALS;
+        p.waitReady(features.request(p,200,decalMask,[&]{return lighting::kernel("material_lighting_guides");}));
+        const pipe::PipelineHandle decalReceiver=requestReceiver(decalMask);
+        p.waitReady(decalReceiver);prewarmOverflowSkipTwin(overflowSkip,p,decalReceiver);
+    }
     // The DI receiver pipeline of `mask` (slot 201), requested, never served (the DECALS lane, R7's load prewarm).
     pipe::PipelineHandle requestReceiver(u32 mask){return features.request(p,201,mask,[&]{return receiverDesc(receiverFragment(mask,options.debugLobeGuideNoRog));});}
     // F15.1 (ticket 07): the DI kernels that evaluate the BRDF, "<name>_lobe" entry points (restir_common.h) specialised like
@@ -155,13 +166,7 @@ struct DirectLightingPasses::Impl {
         if(s.featureUnion()!=0u&&lobeUnion(s)==0u){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
             p.waitReady(features.request(p,200,mask,[&]{return lighting::kernel("material_lighting_guides");}));
             const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
-            p.waitReady(fullReceiver);prewarmOverflowSkipTwin(overflowSkip,p,fullReceiver); // and its skip twin (armed by the load's overflow prewarm)
-            // F16 R7 (second review, finding 4): with decals the activation frame serves the DECALS producers (the decal lane's
-            // requestDecalGuides / requestDecalReceiver with the latched full union), prewarmed here so decals never vanish on it.
-            if(options.decals){const u32 decalMask=mask|FEATURE_UNION_DECALS;
-                p.waitReady(features.request(p,200,decalMask,[&]{return lighting::kernel("material_lighting_guides");}));
-                const pipe::PipelineHandle decalReceiver=requestReceiver(decalMask);
-                p.waitReady(decalReceiver);prewarmOverflowSkipTwin(overflowSkip,p,decalReceiver);}}
+            p.waitReady(fullReceiver);prewarmOverflowSkipTwin(overflowSkip,p,fullReceiver);} // and its skip twin (armed by the load's overflow prewarm)
         lightScene.rebuild(g,s,g.lights());for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
     void reserve(u64 lights,u64 pixels){
         if(lights>lightCapacity){lightCapacity=std::max<u64>(lights,lightCapacity+lightCapacity/2);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias})c.memory().release(b,MemoryCategory::RayTracing);f.source=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local source lights",true);f.lights=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local world lights");f.emitters=lighting::buffer(c,lightCapacity*sizeof(GPUEmissiveSurface),"Full scene emitter records",true);f.alias=lighting::buffer(c,lightCapacity*sizeof(GPUAliasEntry),"Light proposal aliases",true);}++graphVersion;}
@@ -430,6 +435,7 @@ rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideC
 void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }
 pipe::PipelineHandle DirectLightingPasses::requestDecalGuides(const SceneStore& store) { return impl_->requestDecalGuides(store); }
 pipe::PipelineHandle DirectLightingPasses::requestDecalReceiver(const SceneStore& store) { return impl_->requestDecalReceiver(store); }
+void DirectLightingPasses::prewarmDecalActivation(const SceneStore& store) { impl_->prewarmDecalActivation(store); }
 void DirectLightingPasses::setDecalsApplied(bool applied) { impl_->decalsApplied = applied; }
 void DirectLightingPasses::setDecalMasks(rg::BufferRef masks) { impl_->decalMasks = masks; }
 void DirectLightingPasses::setDecalRows(rg::BufferRef rows) { impl_->decalRows = rows; }

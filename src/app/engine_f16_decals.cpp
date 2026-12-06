@@ -92,9 +92,12 @@ void Engine::loadF16Decals() {
     // inside the measured frames).  The module stays inactive: its first row still activates it, as a counted structure change (syncF16Decals).
     if (activeBench_ && activeBench_->createsDecalsLate()) decals_->reserve(width, height);
     // F16 ticket 38b1: prewarm the DECALS site handles (requested, never waited for); prepareF16Decals asks isFinal every frame.
-    if (decals_->hasRows() && visibility_)
+    if (decals_->hasRows() && visibility_) {
         (void)requestDecalSites(decalSitePlan(decalSiteFacts(true, *store_, options_, directLighting_ != nullptr)), *visibility_, directLighting_.get(),
                                 *pipelines_, *store_);
+        // F16 R7 (second review, finding 4): a routed-only scene whose guide appears at run time serves the full-union DECALS producers.
+        if (directLighting_) directLighting_->prewarmDecalActivation(*store_);
+    }
 }
 
 void Engine::syncF16Decals() {
