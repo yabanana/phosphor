@@ -1,6 +1,7 @@
 # a7m.16c2 (16 R13): the 34 pixels where pre-16-f3 (sha256 ddea69b1, byte-identical to the LOCAL compile-time-gi variant of at-16-f3)
-# differs from at-16-f3 = row 18 (sha256 5c7ba98c); lit-grid-alpha1 engine.pfm 1280x720, y from the top, one channel per pixel
-# (0 R, 1 G, 2 B), every difference exactly 1 fp16 ULP; max abs 2^-9, max rel 9.6e-4.  Columns: x y channel pre16 at16
+# differs from at-16-f3 (sha256 5c7ba98c); lit-grid-alpha1 engine.pfm 1280x720, y from the top, one channel per pixel (0 R, 1 G, 2 B),
+# every difference exactly 1 fp16 ULP; max abs 2^-9, max rel 9.6e-4.  The step pins sha256 of the sorted "x,y,channel" triples joined by ";"
+# = 25141412ffed499729fde8c7686d7fb86450e4446c6313837cd5e3d41bf0b6fd.  Columns: x y channel pre16 at16
 623 98 0 0.40771484375 0.407470703125
 867 99 1 0.219482421875 0.2196044921875
 389 104 1 0.11187744140625 0.1119384765625

@@ -19,6 +19,25 @@
   "why": "supersedes 16.c1 (16.md:1556-1558, R13, GI off identity): the same key on the F3 hand-port of pre-16. decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
  },
  {
+  "id": "a7m.16at",
+  "anchor": "16 R13: `lit-grid-alpha1` on `pre-16-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "at-16-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "lit-grid-alpha1"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "16 R13's second arm (16.md:1556-1558 procedure (2): the same key on the 16-merge build): lit-grid-alpha1 on at-16-f3 (16's merge edb2499a + F3), the fixed marker binary a7m.16c2 compares with pre-16-f3. decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
   "id": "a7m.16c2",
   "anchor": "16 R13: `lit-grid-alpha1` on `pre-16-f3`",
   "class": "step",
@@ -27,13 +46,13 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e; uv run --offline --no-project --python 3.13 --with numpy --with pillow python -I -c 'import sys, hashlib, numpy as np\ndef r(p):\n    l = open(p, \"rb\").read().split(b\"\\n\", 3); w, h = map(int, l[1].split()); return np.frombuffer(l[3], \"<f4\").reshape(h, w, 3)\na = r(sys.argv[1]); c = r(sys.argv[2]); d = a != c\nn = int(d.any(axis=2).sum()); k = int(d.sum()); m = float(np.abs(a.astype(np.float64) - c.astype(np.float64)).max())\nu = int((np.abs(a[d].astype(np.float16).view(np.int16).astype(np.int32) - c[d].astype(np.float16).view(np.int16).astype(np.int32)) == 1).sum())\nhs = [hashlib.sha256(open(q, \"rb\").read()).hexdigest() for q in sys.argv[1:3]]\nprint(\"r13 base\", hs[0], \"final\", hs[1], \"differing_pixels\", n, \"differing_channels\", k, \"max_abs\", m, \"one_half_ulp\", u)\n' {STEP of 18.a7m.16c1}/lit-grid-alpha1/engine.pfm {CHECK}/lit-grid-alpha1/engine.pfm",
+   "set -e; uv run --offline --no-project --python 3.13 --with numpy --with pillow python -I -c 'import sys, hashlib, numpy as np\ndef r(p):\n    l = open(p, \"rb\").read().split(b\"\\n\", 3); w, h = map(int, l[1].split()); return np.frombuffer(l[3], \"<f4\").reshape(h, w, 3)\na = r(sys.argv[1]); c = r(sys.argv[2]); d = a != c\nn = int(d.any(axis=2).sum()); k = int(d.sum()); m = float(np.abs(a.astype(np.float64) - c.astype(np.float64)).max())\nu = int((np.abs(a[d].astype(np.float16).view(np.int16).astype(np.int32) - c[d].astype(np.float16).view(np.int16).astype(np.int32)) == 1).sum())\nrr, cc, ch = np.nonzero(d); pl = \";\".join(sorted(\"%d,%d,%d\" % (x, a.shape[0] - 1 - y, z) for y, x, z in zip(rr, cc, ch)))\nhs = [hashlib.sha256(open(q, \"rb\").read()).hexdigest() for q in sys.argv[1:3]]\nprint(\"r13 pre16\", hs[0], \"at16\", hs[1], \"differing_pixels\", n, \"differing_channels\", k, \"max_abs\", m, \"one_half_ulp\", u,\n      \"pixels_sha256\", hashlib.sha256(pl.encode()).hexdigest())\n' {STEP of 18.a7m.16c1}/lit-grid-alpha1/engine.pfm {STEP of 18.a7m.16at}/lit-grid-alpha1/engine.pfm",
    "r13-signature"
   ],
   "lock": "none",
   "expect_exit": 0,
-  "expect_regex": "^r13 base ddea69b13e430a0031bbc60cd78236af629441a27c83f37febf3c3d32431f87e final 5c7ba98c404d46076773f610bad8cad4a36410fcbfa3c696566c6abf89eba101 differing_pixels 34 differing_channels 34 max_abs 0\\.001953125 one_half_ulp 34$",
-  "why": "supersedes 16.c2 as an ATTRIBUTED, HASH-PINNED EXCEPTION (orchestrator decision 4, D2 precedent; 16.md:1346-1351 R13): GI-off lit-grid-alpha1 is NOT 0 ULP between pre-16 and 16: 34 pixels, one channel each, every one exactly 1 fp16 ULP (max abs 2^-9 = 0.001953125, max rel 9.6e-4). Attribution (device 2026-12-06): the at-16-f3 capture is byte-identical to row 18 (sha256 5c7ba98c); a LOCAL, never-committed variant of at-16-f3 with gi compile-time false and shadeSurface(..., false, float3(0.0f), ...) in the four lit modules (exactly pre-16's arguments; host, bindings and include unchanged) renders sha256 ddea69b1 = the pre-16-f3 capture, and its 34-pixel set against at-16-f3 equals pre-16-f3's: the difference is fast-maths code generation around the runtime select, not a value change (F3-independent: attempt 6's plain pre-16 capture is byte-identical to pre-16-f3's). The pixel list is MARK-r13-pixels.txt. Passes only on this exact signature (both hashes, 34 / 34 / 2^-9 / 34); a changed row-18 capture fails it and must be re-attributed."
+  "expect_regex": "^r13 pre16 ddea69b13e430a0031bbc60cd78236af629441a27c83f37febf3c3d32431f87e at16 5c7ba98c404d46076773f610bad8cad4a36410fcbfa3c696566c6abf89eba101 differing_pixels 34 differing_channels 34 max_abs 0\\.001953125 one_half_ulp 34 pixels_sha256 25141412ffed499729fde8c7686d7fb86450e4446c6313837cd5e3d41bf0b6fd$",
+  "why": "supersedes 16.c2 as an ATTRIBUTED, HASH-PINNED EXCEPTION (orchestrator decision 4, D2 precedent; 16.md:1346-1351 R13), judged on the two fixed marker binaries only (row 18 may legitimately change in attempt 7: G43b touches the lit transparency entry points): GI-off lit-grid-alpha1 is NOT 0 ULP between pre-16-f3 (a7m.16c1) and at-16-f3 (a7m.16at): 34 pixels, one channel each, every one exactly 1 fp16 ULP (max abs 2^-9 = 0.001953125, max rel 9.6e-4); pinned: both capture hashes, the counts, max abs, the one-ULP count and the sha256 of the pixel list (sorted x,y,channel triples, y from the top, joined by ;), which is MARK-r13-pixels.txt. Attribution (device 2026-12-06): a LOCAL, never-committed variant of at-16-f3 with gi compile-time false and shadeSurface(..., false, float3(0.0f), ...) in the four lit modules (exactly pre-16's arguments; host, bindings and include unchanged) renders sha256 ddea69b1, byte-identical to the pre-16-f3 capture, and its 34-pixel set against at-16-f3 is the same set: fast-maths code generation around the runtime select, not a value change (F3-independent: attempt 6's plain pre-16 capture is byte-identical to pre-16-f3's). Any other signature fails the step (negative controls: at-16-f3 against itself, and an altered pin)."
  },
  {
   "id": "a7m.17d1",

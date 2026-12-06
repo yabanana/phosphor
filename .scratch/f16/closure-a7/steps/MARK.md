@@ -20,14 +20,16 @@ pipelines: the runs failed (exit 6 / 2, "Transparency lit rt indexed failed") or
 below is the plain marker plus F3 hand-ported (`git cherry-pick -x ed4654e8`, conflicts resolved minimally; the engine delta against the
 marker is F3's change, reduced only by code absent at that commit: textures 7 / 8 and the files of later tickets).
 
-16 R13: `lit-grid-alpha1` on `pre-16-f3` (16.md:1556-1558, :1346-1351). Step a7m.16c2 is an attributed, hash-pinned EXCEPTION
-(orchestrator decision 4, D2 precedent), not an identity. GI-off lit-grid-alpha1 differs between pre-16 and 16 on 34 pixels, one
-channel each, every difference exactly 1 fp16 ULP (max abs 2^-9, max rel 9.6e-4). The pixel list is `MARK-r13-pixels.txt`.
-Attribution on the device: the at-16-f3 capture is byte-identical to row 18's (sha256 5c7ba98c). A LOCAL, never-committed at-16-f3
-variant with `gi` compile-time false and pre-16's `shadeSurface(..., false, float3(0.0f), ...)` arguments in the four lit modules
-renders the pre-16-f3 capture byte for byte (sha256 ddea69b1), and its 34-pixel set against at-16-f3 is the same set. The cause is
-therefore fast-maths code generation around the runtime select, and F3 plays no part (attempt 6's plain pre-16 capture is
-byte-identical to pre-16-f3's). The step passes only on that exact signature.
+16 R13: `lit-grid-alpha1` on `pre-16-f3` (16.md:1556-1558, :1346-1351). The key runs on `pre-16-f3` (a7m.16c1) and on `at-16-f3` (a7m.16at,
+16's merge edb2499a + F3), the build pair of procedure (2). Step a7m.16c2 judges R13 on these two fixed marker binaries, not on row 18,
+because attempt 7's transparency fixes may legitimately change the final capture. It is an attributed, hash-pinned EXCEPTION
+(orchestrator decision 4, D2 precedent), not an identity. GI-off lit-grid-alpha1 differs on 34 pixels, one channel each, every
+difference exactly 1 fp16 ULP (max abs 2^-9, max rel 9.6e-4). The step pins both capture hashes (ddea69b1, 5c7ba98c), the counts,
+max abs, the one-ULP count and the sha256 of the pixel list `MARK-r13-pixels.txt`. Attribution on the device: a LOCAL, never-committed
+at-16-f3 variant with `gi` compile-time false and pre-16's `shadeSurface(..., false, float3(0.0f), ...)` arguments in the four lit
+modules renders the pre-16-f3 capture byte for byte, with the same 34-pixel set against at-16-f3. The cause is therefore fast-maths
+code generation around the runtime select. F3 plays no part (attempt 6's plain pre-16 capture is byte-identical to pre-16-f3's).
+Negative controls: at-16-f3 against itself, the swapped arms and an altered pin all fail the step.
 
 17 (3): `lit-grid`, `oit-planes-4`, `oit-quads`, `oit-backdrop` on `pre-17-f3`; `lit-grid-alpha1`, `oit-planes-4` and `oit-quads`
 cmp-identical to row 18's (17.md:1606-1608; boxes 17.d2 and the attempt-6 steps 18.17.d1-d4).
