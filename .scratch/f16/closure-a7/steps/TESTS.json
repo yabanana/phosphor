@@ -143,7 +143,7 @@
       "{LOCK}",
       "zsh",
       "-c",
-      "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 300 -- {BIN} --scene procedural --bench 2 --material-scenario oit-quads --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 120 --warmup 0 --switch-every 20 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --no-pipeline-archive --transparency on --debug-transparency-corrupt lag --temporal-views 1 --report {STEP}/report.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 300 -- {BIN} --scene procedural --bench 2 --material-scenario oit-quads --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 200 --warmup 0 --switch-every 20 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --no-pipeline-archive --transparency on --debug-transparency-corrupt lag --temporal-views 1 --report {STEP}/report.json; test \"$(grep -c 'Switching to test bench: Transparency validation' {STEP}/log.txt)\" -ge 2; python3 -I tools/f16_collect.py {STEP} --only metal"
     ],
     "env": {
       "MTL_DEBUG_LAYER": "1",
@@ -155,6 +155,6 @@
       "^PASS: ",
       "^collected: nothing$"
     ],
-    "why": "20b W10-R10: the lag target is replaced at every presence gap and bench switch (src/platform/metal/transparency_passes.cpp invalidateLag / transparencyLagNeedsIdentity); a validation-clean run with bench switches; the identity rule itself is pinned by doctests L6-L8"
+    "why": "20b W10-R10: the lag target is replaced at every presence gap and bench switch (src/platform/metal/transparency_passes.cpp invalidateLag / transparencyLagNeedsIdentity); a validation-clean run with bench switches; the identity rule itself is pinned by doctests L6-L8; 200 frames at a switch every 20 return to the first bench after 160 (the presence gap of the transparency pass ends), which the step checks in the log"
   }
 ]

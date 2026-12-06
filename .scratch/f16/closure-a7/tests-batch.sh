@@ -27,6 +27,25 @@ run() {  # run NAME EXPECTED_EXIT COMMAND...
     tail -3 "$OUT/$name.log"
 }
 
+run_key() {  # run_key NAME EXPECTED_EXIT OUTDIR COMMAND...: tools/f16_check.py takes the GPU lock itself and without waiting (exit 4 = busy), so poll
+    local name=$1 expect=$2 dir=$3 tries=0 rc
+    shift 3
+    NAMES+=("$name")
+    EXPECT[$name]=$expect
+    echo "=== $name: $*" | tee "$OUT/$name.cmd"
+    while true; do
+        rm -rf "$dir"
+        "$@" > "$OUT/$name.log" 2>&1
+        rc=$?
+        tries=$((tries + 1))
+        [[ $rc == 4 && $tries -lt 900 ]] || break
+        sleep 3
+    done
+    ACTUAL[$name]=$rc
+    echo "$name: $tries attempt(s)" | tee -a "$OUT/$name.cmd"
+    tail -3 "$OUT/$name.log"
+}
+
 # 1. The direct maxTotalThreadsPerThreadgroup readout (and its two controls, which must fail).
 run limits            0 $GL $PY tools/f16_threadgroup_limits.py "$BIN" "$OUT/limits"
 run limits-c-nocoll   1 $GL $PY tools/f16_threadgroup_limits.py "$BIN" "$OUT/limits-no-collision" --control no-collision
@@ -37,14 +56,14 @@ run forward           0 $GL $PY tools/f16_forward_path_check.py "$BIN" "$OUT/for
 run forward-c-vis     1 $GL $PY tools/f16_forward_path_check.py "$BIN" "$OUT/forward-visibility" --control visibility
 
 # 3. The keys (the runner runs each key's controls itself and exits 3 when one does not fail its gate).
-run key-d9-async      0 $UV tools/f16_check.py --run --expect green --only particles-lit-sun-late@async-compile --out "$OUT/keys-d9" --binary "$BIN" --timeout 600
-run key-27c-iv        0 $UV tools/f16_check.py --run --expect green --only ras-foreground@emitter-soft --out "$OUT/keys-27c" --binary "$BIN" --timeout 600
-run key-d12-fog       0 $UV tools/f16_check.py --run --expect green --only blend-ghost@csm-fog --out "$OUT/keys-d12" --binary "$BIN" --timeout 900
+run_key key-d9-async      0 "$OUT/keys-d9" $UV tools/f16_check.py --run --expect green --only particles-lit-sun-late@async-compile --out "$OUT/keys-d9" --binary "$BIN" --timeout 600
+run_key key-27c-iv        0 "$OUT/keys-27c" $UV tools/f16_check.py --run --expect green --only ras-foreground@emitter-soft --out "$OUT/keys-27c" --binary "$BIN" --timeout 600
+run_key key-d12-fog       0 "$OUT/keys-d12" $UV tools/f16_check.py --run --expect green --only blend-ghost@csm-fog --out "$OUT/keys-d12" --binary "$BIN" --timeout 900
 
 # 4. Report-only repros of the F15 CSM observations of decision D11 (no fix here): the lit-shadow@csm reference's `shadow` signal below 1
 #    (the key's own published below_one / max_deficit) and the ghost room's CSM capture with F14 off for the horizontal acne bands, beside the
 #    same room under RT shadows (the control: no acne).
-run key-d11-lit       0 $UV tools/f16_check.py --run --expect green --only lit-shadow@csm --out "$OUT/keys-d11" --binary "$BIN" --timeout 600
+run_key key-d11-lit       0 "$OUT/keys-d11" $UV tools/f16_check.py --run --expect green --only lit-shadow@csm --out "$OUT/keys-d11" --binary "$BIN" --timeout 600
 GHOST=(--scene procedural --bench 2 --material-scenario blend-ghost-none --render-path visibility --geometry-path mesh --resolution 1280x720
        --frames 64 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen
        --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere off --fog off --clouds off)
@@ -58,10 +77,12 @@ run d11-rt            0 $GL $PY tools/run_checked.py --record "$OUT/d11/rt" --ti
 export MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1
 run lag-switch        0 $GL $PY tools/run_checked.py --record "$OUT/lag-switch" --timeout 300 -- "$BIN" --scene procedural --bench 2 \
     --material-scenario oit-quads --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off \
-    --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 120 --warmup 0 --switch-every 20 --fixed-timestep \
+    --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 200 --warmup 0 --switch-every 20 --fixed-timestep \
     --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --no-pipeline-archive --transparency on \
     --debug-transparency-corrupt lag --temporal-views 1 --report "$OUT/lag-switch.json"
 unset MTL_DEBUG_LAYER MTL_SHADER_VALIDATION
+# The run must come back to the oit bench (8 benches, a switch every 20 frames: the presence gap of the transparency pass ends at frame 160).
+NAMES+=("lag-return"); EXPECT[lag-return]=2; ACTUAL[lag-return]=$(grep -c 'Switching to test bench: Transparency validation' "$OUT/lag-switch/log.txt")
 
 {
     printf '%-20s %-9s %-7s %s\n' run expected actual verdict
