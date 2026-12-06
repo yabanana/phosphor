@@ -10,7 +10,8 @@ fixture constants, never from the engine's dump, except on the atmosphere row (b
                             `--particles off` background, gate (a) on the lit records, gate (b) on the composite, the ticket's lit-dump
                             acceptance, the furnace pre-check (reported).  Control `lit-forced-unlit`: one run and the background, the records'
                             light replaced by 1 and the reference rendered with light 1: both judges must fail (exit 1).
-  sun-apple9 | gi-apple9    the same under --force-family apple9 (hardware.effective_capabilities must say apple9), no repeat, no control.
+  sun-apple9 | gi-apple9    the same under --force-family apple9 (hardware.effective_capabilities must say apple9), no repeat; control
+                            `lit-forced-unlit` as above (F16 closure attempt 7: the control also fails on the forced Apple9 path).
   sun-rt-off                the same against the declared V = 1 model.
   sun-atmosphere            the same with the sun irradiance and the environment read from the dump.
   sun-clouds                one run: valid evidence, finite lit records, particles.effective; the image is published, not judged.
@@ -69,9 +70,11 @@ RIGS = {
     "gi": {"kind": "lit", "scene": "particles-lit-gi", "light": "gi", "tokens": LIGHT_TOKENS["gi"], "frames": GI_FRAMES, "repeat": True,
            "rt": True, "gi": True, "inputs": "fixture", "controls": ("lit-forced-unlit",)},
     "sun-apple9": {"kind": "lit", "scene": "particles-lit-sun", "light": "sun", "tokens": LIGHT_TOKENS["sun"] + ("--force-family", "apple9"),
-                   "frames": SUN_FRAMES, "apple9": True, "rt": True, "gi": False, "inputs": "fixture", "controls": ()},
+                   "frames": SUN_FRAMES, "apple9": True, "rt": True, "gi": False, "inputs": "fixture",
+                   "controls": ("lit-forced-unlit",)},  # F16 closure attempt 7: the control on the forced Apple9 path
     "gi-apple9": {"kind": "lit", "scene": "particles-lit-gi", "light": "gi", "tokens": LIGHT_TOKENS["gi"] + ("--force-family", "apple9"),
-                  "frames": GI_FRAMES, "apple9": True, "rt": True, "gi": True, "inputs": "fixture", "controls": ()},
+                  "frames": GI_FRAMES, "apple9": True, "rt": True, "gi": True, "inputs": "fixture",
+                  "controls": ("lit-forced-unlit",)},  # F16 closure attempt 7: the control on the forced Apple9 path
     "sun-rt-off": {"kind": "lit", "scene": "particles-lit-sun", "light": "sun", "tokens": LIGHT_TOKENS["rt-off"], "frames": SUN_FRAMES,
                    "rt": False, "gi": False, "inputs": "fixture", "controls": ()},
     "sun-atmosphere": {"kind": "lit", "scene": "particles-lit-sun", "light": "sun", "tokens": LIGHT_TOKENS["sun"] + ("--atmosphere", "on"),
