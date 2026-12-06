@@ -61,6 +61,7 @@ MillionInstances::MillionInstances(const TestBenchParams& params) {
     if (params.meshes > 0) meshes_ = std::min(params.meshes, MAX_MESHES);
     if (params.dynamicCpuPercent >= 0.0f) dynamicPercent_ = std::min(params.dynamicCpuPercent, 100.0f);
     churn_ = params.churn;
+    blendEvery_ = params.blendEvery;
     // The slab keeps the instance density of the 1M default whatever N is.
     extent_ = std::max(20.0f, 300.0f * std::cbrt(static_cast<float>(instances_) / static_cast<float>(DEFAULT_INSTANCES)));
 }
@@ -167,6 +168,12 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
         gm.emissiveTex          = INVALID_TEXTURE_INDEX;
         gm.alphaCutoff = 0.0f;
         gm.flags                = (i % 20 == 7) ? MATERIAL_FLAG_DOUBLE_SIDED : 0u;
+        // F16 closure (OIT5, third review item 1): --scene-blend N makes every N-th material BLEND (alpha 0.5), so the churn destroys
+        // and creates blended instances.  No random draw: the scene is the same as without the switch except these records.
+        if (blendEvery_ > 0 && i % blendEvery_ == blendEvery_ - 1) {
+            gm.flags |= MATERIAL_FLAG_BLEND;
+            gm.baseColor[3] = 0.5f;
+        }
         const u32 idx = gpuScene.addMaterial(gm);
         if (i == 0) libraryBase_ = idx;
     }

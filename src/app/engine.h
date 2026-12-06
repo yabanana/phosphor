@@ -148,6 +148,9 @@ private:
     /// F16 ticket 22c: Engine::frame returns after the sync without its drawable (prepareF16Transparency does not run): counts that
     /// sync's apply; the iteration produces no frame, so it is neither a held frame nor marked.
     void noteF16UnacquiredSync();
+    /// F16 closure (OIT5, third review item 1): --debug-drop-drawable N: true for one loop iteration before every N-th produced frame
+    /// (that iteration's beginFrame is treated as unacquired, as with a hidden or occluded window).
+    bool debugDropDrawable();
     /// F16 ticket 22: after the lane's run-time requests: when they allocated since `before`, the frame is marked (its whole-frame
     /// allocations are listed); `structureChange` also counts a measured structure change.
     void noteF16ActivationAllocations(u64 before, bool structureChange);
@@ -380,6 +383,7 @@ private:
     // Benchmark mode (--frames): presented frames so far and measured samples.
     u32                      presentedFrames_ = 0;
     u32                      framesOnBench_   = 0; // for --switch-every
+    u32                      droppedBefore_   = ~0u; // --debug-drop-drawable: the produced frame whose drop iteration ran
     u32                      simulatedFrames_ = 0; // for --simulate-pressure
     u32                      ignoredInputEvents_ = 0; // benchmark mode ignores input
     std::vector<FrameSample> samples_;

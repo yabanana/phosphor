@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <set>
 #include <utility>
@@ -106,6 +107,37 @@ TEST_CASE("bench 8: factory and name table") {
     CHECK(dynamic_cast<MillionInstances&>(*bench).instances() == 1000000);
     CHECK(dynamic_cast<MillionInstances&>(*bench).meshes() == 8);
     CHECK(dynamic_cast<MillionInstances&>(*bench).dynamicCpuPercent() == doctest::Approx(1.0f));
+}
+
+TEST_CASE("bench 8: --scene-blend makes every N-th library material BLEND, nothing else changes (F16 closure OIT5)") {
+    Bench8 plain(smallParams(2000));
+    TestBenchParams p = smallParams(2000);
+    p.blendEvery = 16;
+    Bench8 blend(p);
+    CHECK(dynamic_cast<MillionInstances&>(*blend.bench).blendEvery() == 16u);
+    REQUIRE(plain.scene.materials().size() == 256);
+    REQUIRE(blend.scene.materials().size() == 256);
+    u32 blended = 0;
+    for (u32 i = 0; i < 256; ++i) {
+        GPUMaterial a = plain.scene.materials()[i];
+        const GPUMaterial& b = blend.scene.materials()[i];
+        const bool want = i % 16 == 15;
+        CHECK((a.flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(((b.flags & MATERIAL_FLAG_BLEND) != 0u) == want);
+        blended += want ? 1u : 0u;
+        if (want) {
+            CHECK(b.baseColor[3] == 0.5f);
+            a.flags |= MATERIAL_FLAG_BLEND;
+            a.baseColor[3] = 0.5f;
+        }
+        CHECK(std::memcmp(&a, &b, sizeof(GPUMaterial)) == 0); // the same random draws: only the BLEND records differ
+    }
+    CHECK(blended == 16u);
+    // The same instances (the material switch draws no random number).
+    const auto& ia = plain.ecs.getArray<MeshInstanceComponent>();
+    const auto& ib = blend.ecs.getArray<MeshInstanceComponent>();
+    REQUIRE(ia.size() == ib.size());
+    for (u32 i = 0; i < ia.size(); ++i) CHECK(ia.data()[i].materialIndex == ib.data()[i].materialIndex);
 }
 
 TEST_CASE("bench 8: setup creates the requested population") {

@@ -107,6 +107,7 @@ struct SceneSyncStats {
     bool structure       = false; // bucket table / CSR / motion list / capacity changed
     bool csrRebuilt      = false; // hierarchy-related slots moved: the CSR was recomputed (O(slots))
     bool motionParentsChanged = false; // motionParentSlots() differs from the previous sync
+    bool forcedFull      = false; // F16 closure (OIT5, third review item 1): the whole mirror, requested by requestFullUpload()
     u64  uploadBytes     = 0;     // bytes the CPU must write this frame (records + full copies + structure)
 };
 
@@ -129,6 +130,13 @@ public:
     /// lists with ECS::endFrame()).  `scene` gives the mesh infos and the
     /// material library.
     void sync(ECS& ecs, const GpuScene& scene);
+
+    /// F16 closure (OIT5, third review item 1): the next sync() sends the whole mirror -- every full* flag, structure (bucket
+    /// tables, CSR, motion list), the motion-parent queue and the dirty roots of every hierarchy -- as the first sync after a
+    /// build does.  For a sync whose deltas never reached the GPU (Engine::frame without a drawable): the next sync clears
+    /// them, so only a whole upload makes the GPU mirror equal to this one again.  One-off: the request is consumed by the next
+    /// sync (stats().forcedFull), counted like any full upload (stats().structure, uploadBytes).
+    void requestFullUpload();
 
     /// F16 (ticket 06, directive R7): the BLEND gate, open by default.  While it is closed an edit that would newly set
     /// MATERIAL_FLAG_BLEND on a material is held: the mirror record (and so the GPU record) stays without the bit and

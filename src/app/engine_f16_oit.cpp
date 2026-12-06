@@ -320,6 +320,19 @@ void Engine::noteF16UnacquiredSync() {
     // noteF16BlendSync) did not run: the apply of that sync is counted here.  The iteration produces no frame (no trace row, its flags
     // dropped, presentedFrames_ unchanged): it is neither a held frame (deferred_draws, FrameHeldBlend) nor marked.
     if (transparency_) f16Gate_.sync(f16GateOpen_, f16HeldBefore_, store_->heldBlendMaterialCount());
+    // F16 closure (OIT5, third review item 1): the particle step of this sync never reached the GPU (the emitter table itself is rebuilt
+    // and uploaded whole every frame, the decal table and the lights too): it is undone, the iteration is a dt = 0 frame for the pool.
+    if (particles_) particles_->dropUnsubmittedSync();
+}
+
+bool Engine::debugDropDrawable() {
+    // F16 closure (OIT5, third review item 1): one iteration before every N-th produced frame (presentedFrames_ does not advance on an
+    // unacquired iteration, so the next iteration acquires).  Debug only: the product never sets the option.
+    const u32 n = options_.debugDropDrawable;
+    if (n == 0u || presentedFrames_ % n != n - 1u || droppedBefore_ == presentedFrames_) return false;
+    droppedBefore_ = presentedFrames_;
+    LOG_INFO("DROP-DRAWABLE before frame %u: beginFrame treated as unacquired (--debug-drop-drawable %u)", presentedFrames_, n);
+    return true;
 }
 
 void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {

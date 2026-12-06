@@ -1311,6 +1311,7 @@ void Engine::switchTestBench(TestBenchType type) {
     benchParams.meshes            = options_.sceneMeshes;
     benchParams.dynamicCpuPercent = options_.dynamicCpuPercent;
     benchParams.churn             = options_.churn;
+    benchParams.blendEvery        = options_.sceneBlendEvery; // F16 closure (OIT5, third review item 1)
     benchParams.cullingScript     = options_.cullingScript;
     activeBench_ = createTestBench(type, benchParams);
     LOG_INFO("Switching to test bench: %s", activeBench_->getName());
@@ -1647,15 +1648,21 @@ bool Engine::frame(float dt) {
     // --- Render ------------------------------------------------------------
     MetalContext::Frame frame;
     const Clock::time_point waitStart = Clock::now();
-    const bool acquired = context_->beginFrame(frame);
+    const bool acquired = !debugDropDrawable() && context_->beginFrame(frame);
     frameWait_ = Clock::now() - waitStart;
     if (!acquired) {
+        // F16 closure (OIT5, third review item 1): this iteration's scene sync never reaches the GPU and the next sync clears its
+        // deltas, so the next sync sends the whole mirror (one-off, counted like any full upload: a structure change, its bytes).
+        store_->requestFullUpload();
         noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
         pool->release();
         return false;
     }
     // F5: the slot's previous frame has completed: its scene counters.
     onSceneCounters(frame.slot);
+    if (store_->stats().forcedFull)
+        LOG_INFO("Scene sync: whole scene mirror uploaded on frame %u after an unacquired iteration (%llu bytes; F16 closure, OIT5)",
+                 presentedFrames_, static_cast<unsigned long long>(store_->stats().uploadBytes));
 
     MTL::Texture *target = frame.target;
     const u32 width = static_cast<u32>(target->width()), height = static_cast<u32>(target->height());

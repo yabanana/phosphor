@@ -158,6 +158,7 @@ struct Sim {
     std::vector<GPUMotion> motion;
     std::vector<GPUDrawBucket> buckets;
     std::vector<u32> cmds, csrOff, csrSlots, motionSlots;
+    std::vector<u32> motionParents; // F16 closure (OIT5): the GPU's copy, re-sent only when stats().motionParentsChanged
     bool dropRecord = false; // negative control: lose one instance record per frame
     bool skipDirty  = false; // negative control: ignore dirtyRoots()
 
@@ -209,8 +210,10 @@ struct Sim {
             csrSlots.assign(s.childSlots().begin(), s.childSlots().end());
             motionSlots.assign(s.motionSlots().begin(), s.motionSlots().end());
         }
+        if (st.motionParentsChanged) motionParents.assign(s.motionParentSlots().begin(), s.motionParentSlots().end());
         r.bytesOk &= same(buckets, s.gpuBuckets()) && same(cmds, s.commandBuckets()) && same(csrOff, s.childOffsets()) &&
-                     same(csrSlots, s.childSlots()) && same(motionSlots, s.motionSlots());
+                     same(csrSlots, s.childSlots()) && same(motionSlots, s.motionSlots()) &&
+                     same(motionParents, s.motionParentSlots());
 
         // GPU: motion, then hierarchy from the dirty roots.
         for (u32 slot : motionSlots) {
@@ -231,8 +234,8 @@ struct Sim {
                 if (root >= inst.size()) { r.worldOk = false; continue; }
                 visit(root);
             }
-            // The motion roots with children: their own persistent GPU queue.
-            for (u32 root : s.motionParentSlots()) {
+            // The motion roots with children: their own persistent GPU queue (the GPU's copy).
+            for (u32 root : motionParents) {
                 if (root >= inst.size()) { r.worldOk = false; continue; }
                 visit(root);
             }
@@ -252,6 +255,7 @@ struct Sim {
 // ---------------------------------------------------------------------------
 struct ChurnResult {
     u32 bytesBad = 0, worldBad = 0, verifyBad = 0;
+    u32 droppedFrames = 0, forcedFrames = 0, forcedAfterAcquired = 0; // F16 closure (OIT5): unacquired iterations
     u32 relocations = 0, deltaFrames = 0, fullFrames = 0, csrFrames = 0, dirtyFrames = 0, motionFrames = 0;
     std::string firstVerify;
 };
@@ -372,7 +376,9 @@ struct Churn {
     }
 };
 
-ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty) {
+// `dropEvery` (F16 closure, OIT5 third review item 1): every dropEvery-th frame is an unacquired iteration -- the store syncs, the
+// simulated GPU never sees it; `requestFull` is the engine's fix (SceneStore::requestFullUpload), false = the negative control.
+ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty, u32 dropEvery = 0, bool requestFull = true) {
     World w;
     Churn churn(w, seed);
     Sim sim;
@@ -381,6 +387,7 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty) {
     ChurnResult res;
     for (u32 i = 0; i < 300; ++i) churn.spawn();
     u64 lastVersion = 0;
+    bool previousDropped = false;
     for (u32 f = 0; f < frames; ++f) {
         const u32 bias = f < 150 ? 55 : (f < 300 ? 25 : 8);
         const u32 n = 1 + churn.rnd(f % 100 == 99 ? 40 : 6);
@@ -397,6 +404,15 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty) {
         const std::string v = w.verify();
         if (!v.empty()) {
             if (res.verifyBad++ == 0) res.firstVerify = "frame " + std::to_string(f) + ": " + v;
+        }
+        if (st.forcedFull) ++res.forcedFrames;
+        if (st.forcedFull && !previousDropped) ++res.forcedAfterAcquired; // a one-off: only right after an unacquired iteration
+        previousDropped = dropEvery > 0 && f % dropEvery == dropEvery - 1;
+        if (previousDropped) { // the iteration never reaches the GPU
+            if (requestFull) w.store.requestFullUpload();
+            ++res.droppedFrames;
+            w.ecs.endFrame();
+            continue;
         }
         const Sim::Result r = sim.step(w.store, w.ecs, w.all);
         if (!r.bytesOk) ++res.bytesBad;
@@ -431,6 +447,60 @@ TEST_CASE("scene store: random churn, deltas applied to a simulated GPU equal th
 TEST_CASE("scene store: negative control, a dropped delta record is detected by the byte comparison") {
     const ChurnResult r = runChurn(200, 1, /*dropRecord*/ true, false);
     CHECK(r.bytesBad > 10);
+}
+
+TEST_CASE("scene store: F16 closure OIT5 -- after unacquired iterations the next sync's whole upload restores the GPU mirror") {
+    for (u32 seed : {1u, 7u}) {
+        const ChurnResult r = runChurn(450, seed, false, false, /*dropEvery*/ 7, /*requestFull*/ true);
+        INFO("seed " << seed << " " << r.firstVerify);
+        CHECK(r.verifyBad == 0);
+        CHECK(r.bytesBad == 0);
+        CHECK(r.worldBad == 0);
+        CHECK(r.droppedFrames == 450u / 7u);
+        CHECK(r.forcedFrames == r.droppedFrames); // every drop is followed by exactly one forced sync ...
+        CHECK(r.forcedAfterAcquired == 0u);      // ... and none elsewhere (a one-off)
+        CHECK(r.deltaFrames > 100);              // the other frames stay incremental
+    }
+    // Negative control: the same drops without the request leave the simulated GPU behind the mirror.
+    const ChurnResult control = runChurn(200, 1, false, false, 7, /*requestFull*/ false);
+    CHECK(control.forcedFrames == 0u);
+    CHECK(control.bytesBad > 10);
+}
+
+TEST_CASE("scene store: F16 closure OIT5 -- requestFullUpload sends the whole mirror once, counted like a full upload") {
+    World w;
+    for (u32 i = 0; i < 150; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0), glm::vec3(1.0f), i % 2, i % 5 == 0);
+    const EntityID root = w.add(0, glm::vec3(0), glm::vec3(1.0f), 0, true);
+    w.child(root, 1, glm::vec3(1, 1, 1));
+    const EntityID mover = w.add(2);
+    w.addMotion(mover);
+    w.child(mover, 0, glm::vec3(0, 2, 0));
+    w.frame();
+    w.frame();
+    CHECK(w.store.stats().uploadBytes == 0); // static
+    const u64 version = w.store.structureVersion();
+    w.store.requestFullUpload();
+    w.sync();
+    const SceneSyncStats& st = w.store.stats();
+    CHECK(st.forcedFull);
+    CHECK(st.fullInstances);
+    CHECK(st.fullMaterials);
+    CHECK(st.fullNodes);
+    CHECK(st.fullMotions);
+    CHECK(st.structure);            // bucket tables, CSR, motion list: a counted structure change (engine sceneSamples_)
+    CHECK(st.motionParentsChanged); // the motion-parent queue re-sent
+    CHECK(st.uploadBytes > 0);
+    CHECK(w.store.structureVersion() == version + 1u);
+    CHECK(w.store.dirtyRoots().size() == 1u); // the plain root with a child (the motion root has its own queue)
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    w.sync(); // consumed: the next sync is the static one again
+    CHECK_FALSE(w.store.stats().forcedFull);
+    CHECK_FALSE(w.store.stats().fullInstances);
+    CHECK_FALSE(w.store.stats().structure);
+    CHECK_FALSE(w.store.stats().motionParentsChanged);
+    CHECK(w.store.stats().uploadBytes == 0);
+    w.ecs.endFrame();
 }
 
 TEST_CASE("scene store: negative control, ignoring dirtyRoots() leaves stale child matrices") {

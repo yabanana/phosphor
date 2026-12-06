@@ -115,6 +115,7 @@ struct TestBenchParams {
     u32   meshes            = 0;     // --scene-meshes
     float dynamicCpuPercent = -1.0f; // --dynamic-cpu (0..100)
     u32   churn             = 0;     // --churn: instances destroyed + created per frame
+    u32   blendEvery        = 0;     // --scene-blend: every N-th library material BLEND (F16 closure, OIT5; 0 = none)
     bool  cullingScript     = false; // --culling-script: bench 7's scripted F6 scenario
 };
 

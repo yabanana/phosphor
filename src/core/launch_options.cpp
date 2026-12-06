@@ -398,6 +398,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.dynamicCpuPercent = pct;
         } else if (arg == "--churn") {
             if (!needCount(out.churn)) return false;
+        } else if (arg == "--scene-blend") {
+            if (!needCount(out.sceneBlendEvery)) return false;
         } else if (arg == "--cull-distance") {
             if (!needFloat(out.cullDistance)) return false;
             if (out.cullDistance < 0.0f) {
@@ -412,6 +414,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             }
         } else if (arg == "--debug-gpu-scene") {
             if (!needCount(out.debugGpuScene)) return false;
+        } else if (arg == "--debug-drop-drawable") {
+            if (!needCount(out.debugDropDrawable)) return false;
         } else if (arg == "--debug-gpu-scene-corrupt") {
             const auto value = needValue();
             if (!value) return false;

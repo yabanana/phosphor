@@ -478,6 +478,19 @@ TEST_CASE("launch options: F5 scene switch errors") {
     CHECK(err.find("--debug-gpu-scene-corrupt") != std::string::npos);
 }
 
+TEST_CASE("launch options: F16 closure OIT5 --debug-drop-drawable and --scene-blend") {
+    LaunchOptions o;
+    std::string err;
+    CHECK(o.debugDropDrawable == 0u); // off by default: every iteration acquires
+    CHECK(o.sceneBlendEvery == 0u);   // bench 8's library stays opaque
+    REQUIRE(parse({"--bench", "8", "--debug-drop-drawable", "5", "--scene-blend", "16"}, o, err));
+    CHECK(o.debugDropDrawable == 5u);
+    CHECK(o.sceneBlendEvery == 16u);
+    CHECK_FALSE(parse({"--debug-drop-drawable", "-1"}, o, err));
+    CHECK_FALSE(parse({"--debug-drop-drawable"}, o, err));
+    CHECK_FALSE(parse({"--scene-blend", "x"}, o, err));
+}
+
 TEST_CASE("bench report: schema v5 scene and cpu_phases objects") {
     BenchReport base = timedReport();
     const std::string v4 = reportToJson(base);

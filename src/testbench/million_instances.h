@@ -55,6 +55,8 @@ public:
     [[nodiscard]] u32   meshes() const { return meshes_; }
     [[nodiscard]] float dynamicCpuPercent() const { return dynamicPercent_; }
     [[nodiscard]] u32   churn() const { return churn_; }
+    /// F16 closure (OIT5, third review item 1): every blendEvery()-th library material is BLEND (0 = none).
+    [[nodiscard]] u32   blendEvery() const { return blendEvery_; }
     /// Half extent of the scene slab in x and z.
     [[nodiscard]] float extent() const { return extent_; }
     /// Entities of the instances currently alive (roots and satellites).
@@ -74,6 +76,7 @@ private:
     u32   meshes_          = DEFAULT_MESHES;
     float dynamicPercent_  = DEFAULT_DYNAMIC_PERCENT;
     u32   churn_           = 0;
+    u32   blendEvery_      = 0;
     float extent_          = 300.0f;
 
     u32 meshBase_ = 0;                // handle of the first mesh

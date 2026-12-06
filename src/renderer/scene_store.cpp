@@ -216,6 +216,7 @@ struct SceneStore::Impl {
 
     bool structure_ = false, capacityChanged_ = false, matCapChanged_ = false;
     bool csrDirty_ = false, bucketsDirty_ = false, fullAll_ = false;
+    bool fullRequested_ = false; // F16 closure (OIT5, third review item 1): requestFullUpload, consumed by the next sync
     SceneSyncStats stats_;
 
     // ========================================================================
@@ -1165,6 +1166,7 @@ struct SceneStore::Impl {
             stats_.motionParentsChanged = motionParentScratch_ != motionParentSlots_;
             if (stats_.motionParentsChanged) motionParentSlots_.swap(motionParentScratch_);
         }
+        if (stats_.forcedFull) stats_.motionParentsChanged = true; // F16 closure (OIT5): the queue of the last sync may never have arrived
 
         if (stats_.structure) ++structureVersion_;
 
@@ -1243,6 +1245,11 @@ struct SceneStore::Impl {
             }
             gather();
             processWork();
+        }
+        if (fullRequested_) { // F16 closure (OIT5, third review item 1): the previous sync's deltas never reached the GPU
+            fullRequested_ = false;
+            fullAll_ = true;
+            stats_.forcedFull = true;
         }
         finish();
         scene_ = nullptr;
@@ -1668,6 +1675,7 @@ u32 SceneStore::heldBlendInstanceCount() const {
         if (impl_->heldBlend_[i]) n += impl_->materialUses_[i];
     return n;
 }
+void SceneStore::requestFullUpload() { impl_->fullRequested_ = true; } // F16 closure (OIT5, third review item 1)
 void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
     impl_->routingEnabled_ = enabled;
     impl_->routeAll_       = routeAll;
