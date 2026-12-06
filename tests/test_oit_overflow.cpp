@@ -1096,7 +1096,7 @@ namespace {
 bool hooksCodeOk(const std::string& engine, const std::string& lane) {
     if (countOf(engine, "bindF16Decals();bindF16Transparency(frame.slot);") != 1) return false;
     if (countOf(engine, "consumeF16Decals(slot);consumeF16Transparency(slot);") != 1) return false;
-    if (!inOrderOnce(engine, {"prepareF16Transparency(renderWidth,renderHeight);", "bindF16Transparency(frame.slot);",
+    if (!inOrderOnce(engine, {"prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);", "bindF16Transparency(frame.slot);",
                               "graphExecutor_->execute(frame);"}))
         return false;
     return eachOnce(lane, {"voidEngine::bindF16Transparency(u32slot){if(transparency_)transparency_->bindFrame(*graphExecutor_,slot);}",
@@ -1110,8 +1110,8 @@ TEST_CASE("F16 10 P5: the hooks and the lane") {
     const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
     CHECK(hooksCodeOk(engine, lane));
     const std::string earlier = damage(damage(engine, "bindF16Decals();bindF16Transparency(frame.slot);", "bindF16Decals();"),
-                                       "prepareF16Transparency(renderWidth,renderHeight);",
-                                       "bindF16Transparency(frame.slot);prepareF16Transparency(renderWidth,renderHeight);");
+                                       "prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);",
+                                       "bindF16Transparency(frame.slot);prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);");
     CHECK_FALSE(hooksCodeOk(earlier, lane));
     CHECK_FALSE(hooksCodeOk(damage(engine, "consumeF16Decals(slot);consumeF16Transparency(slot);", "consumeF16Decals(slot);"), lane));
 }

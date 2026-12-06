@@ -124,7 +124,8 @@ private:
     /// F16 ticket 08: per frame before MeshRenderer::prepareFrame: requests the kernels for a late blended material; returns whether the transparent list runs (staging, Q20).
     [[nodiscard]] bool prepareF16TransparentList();
     /// F16 ticket 09a: per frame before the graph key: requests the pipelines of a declared scene and updates the Transparency module's presence and parameters.
-    void prepareF16Transparency(u32 renderWidth, u32 renderHeight);
+    /// F16.43: `mipBias` is the frame's GPUTemporalParams::mipBias (the value prepareF16Decals takes), the lit fragments' derivative footprint.
+    void prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mipBias);
     /// F16 ticket 09a: from declareFrameGraph, after the particle passes: adds the Transparency passes while present and replaces the visibility colour.
     void addF16TransparencyPasses();
     /// F16 ticket 09a: when the report is filled: the Transparency module's pass_present, deferred_frames_total, rows and tile size.

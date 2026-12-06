@@ -426,6 +426,17 @@ TEST_CASE("F16.43: every visibility alpha test samples the base colour with the 
     CHECK_FALSE(explicitFootprint(damage(lit, "gradient2d(uvDx,uvDy)", "bias(temporal.mipBias)")));
 }
 
+TEST_CASE("F16.43: Engine::frame hands the frame's temporal.mipBias to prepareF16Transparency, as to prepareF16Decals") {
+    const std::string frame = codeOf("src/app/engine.cpp");
+    const std::string body  = bodyAfter(codeOf("src/app/engine_f16_oit.cpp"),
+                                        "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
+    CHECK(countOf(frame, "prepareF16Decals(constants,frame.slot,renderWidth,renderHeight,temporal.mipBias);") == 1);
+    CHECK(countOf(frame, "prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);") == 1);
+    CHECK_FALSE(body.empty());
+    CHECK(countOf(body, "params.mipBias=mipBias;") == 1);
+    CHECK(countOf(body, "mipBias()") == 0); // no read of PostProcessor::mipBias: no dependence on the call order
+}
+
 // ===== G: the graph ===============================================================================================================
 
 namespace {
@@ -695,7 +706,7 @@ bool lanesOk(const LaneCode& l) {
     const std::string initGlass    = bodyAfter(l.glass, "voidEngine::initF16Glass(){");
     const std::string prepareGlass = bodyAfter(l.glass, "voidEngine::prepareF16Glass(u32renderWidth,u32renderHeight){");
     const std::string load         = bodyAfter(l.oit, "voidEngine::loadF16TransparentList(){");
-    const std::string prepareOit   = bodyAfter(l.oit, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){");
+    const std::string prepareOit   = bodyAfter(l.oit, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
     const std::string prepareFrame = bodyAfter(l.pyramid, "voidOpaquePyramid::prepareFrame(u32width,u32height,u32corrupt){");
     const std::string startOfFrame = "constboolfinal=pipelinesFinal();update(requested_,final,width,height);";
     return inOrderOnce(initGlass, {"opaquePyramid_=std::make_unique<OpaquePyramid>(*context_,*pipelines_);",

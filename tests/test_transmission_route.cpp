@@ -1032,7 +1032,7 @@ TEST_CASE("F16 24 R11: the lane statements of engine_f16_oit.cpp") {
     CHECK(inOrderOnce(prepare, prepareNeedles));
     CHECK_FALSE(inOrderOnce(damage(prepare, prepareNeedles[1], ""), prepareNeedles));
 
-    const std::string pass = bodyAfter(code, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){");
+    const std::string pass = bodyAfter(code, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
     REQUIRE_FALSE(pass.empty());
     const std::vector<std::string> passNeedles{"transparency_->setListBits(transparentListBits(list));",
                                                "if(transparentKernelsWanted(list))transparency_->requestAll(false);",

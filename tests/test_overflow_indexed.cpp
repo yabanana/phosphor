@@ -398,7 +398,7 @@ bool laneListsOk(const std::string& code) {
 }
 
 bool lanePrepareOk(const std::string& code) {
-    const std::string body = bodyAfter(code, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){");
+    const std::string body = bodyAfter(code, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
     if (body.empty()) return false;
     if (body.find("shadows_->transparentOverflowServed()") != std::string::npos ||
         body.find("directLighting_->transparentOverflowServed()") != std::string::npos)
@@ -745,7 +745,7 @@ TEST_CASE("F16 13b P3: the lane hands the scene, the lists and R16's flag over a
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
     REQUIRE(lane.find("voidEngine::initF16Oit(){") != std::string::npos);
     REQUIRE(lane.find("voidEngine::addF16TransparencyPasses(){") != std::string::npos);
-    REQUIRE(lane.find("voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){") != std::string::npos);
+    REQUIRE(lane.find("voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){") != std::string::npos);
     CHECK(laneInitOk(lane));
     CHECK(laneListsOk(lane));
     CHECK(lanePrepareOk(lane));

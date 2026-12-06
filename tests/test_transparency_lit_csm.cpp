@@ -630,7 +630,7 @@ bool hostOk(const std::string& lit, const std::string& header, const std::string
                      {"transparency_->setSunRaySource(rt_.get());",
                       "if(transparency_&&!rt_&&options_.shadows==ShadowMode::CSM)transparency_->setSunCsm(true);"}))
         return false;
-    if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){"),
+    if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){"),
                      {"params.sunRay=transparency_->sunRay();", "params.sunCsm=transparency_->sunCsm();",
                       "transparency_->prepareFrame(facts,params);"}))
         return false;

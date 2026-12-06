@@ -1230,7 +1230,7 @@ TEST_CASE("F16 33b P4: the particle draw's encoding") {
 
 namespace {
 bool lanesOk(const std::string& oit, const std::string& particles) {
-    const std::string prepare = bodyAfter(oit, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){");
+    const std::string prepare = bodyAfter(oit, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
     if (!inOrderOnce(prepare, {"shadows_->prewarmCoverageMap(false);", "if(particles_&&particles_->capacity()!=0u)transparency_->requestParticles(false);",
                                "noteF16ActivationAllocations(allocationsBefore,true);", "facts.forcePresent=",
                                "facts.particleEmitters=particles_&&particles_->present();", "transparency_->prepareFrame(facts,params);"}))

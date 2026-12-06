@@ -2003,7 +2003,7 @@ bool Engine::frame(float dt) {
         settings_.overlay = static_cast<int>(overlayMode_);
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
-    prepareF16Transparency(renderWidth, renderHeight); // F16 ticket 09a: presence and parameters of the Transparency passes
+    prepareF16Transparency(renderWidth, renderHeight, temporal.mipBias); // F16 ticket 09a: presence and parameters of the Transparency passes (F16.43: mipBias)
     const GraphKey key{width,
                        height,
                        options_.ui,

@@ -683,7 +683,7 @@ bool traceAndLaneOk(const std::string& rtCode, const std::string& rtHeader, cons
                      {"if(transparency_)transparency_->setIndexedSource(renderer_.get());",
                       "if(transparency_&&options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());"}))
         return false;
-    return inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){"),
+    return inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){"),
                        {"if(shadows_&&visibility_){", "params.shadowParamsAddress=shadows_->readResources().params;}",
                         "params.sunRay=transparency_->sunRay();", "transparency_->prepareFrame(facts,params);"});
 }
@@ -888,7 +888,7 @@ bool prepareRemakesOk(const std::string& rt, const std::string& engine, const st
     if (body.rfind("if(rt_==nullptr||!drawEncoded())return;createSunRayTables();", 0) != 0) return false;
     if (!inOrderOnce(body, {"createSunRayTables();", "rtMesh_->prepare(slot,pair->mesh);", "rtIndexed_->prepare(slot,pair->indexed);"}))
         return false;
-    if (!inOrderOnce(engine, {"prepareF16Transparency(renderWidth,renderHeight);", CAPTURE_WAIT, "bindF16Transparency(frame.slot);"}))
+    if (!inOrderOnce(engine, {"prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);", CAPTURE_WAIT, "bindF16Transparency(frame.slot);"}))
         return false;
     return bodyAfter(cache, "voidPipelineCache::waitAllFinal(){").find("if(queue_)queue_->waitIdle();drain();") != std::string::npos;
 }
@@ -954,8 +954,8 @@ TEST_CASE("F16 15a2 C3: prepareSunRay remakes the RT pair's tables before prepar
     CHECK_FALSE(prepareRemakesOk(damage(damage(rt, "return;createSunRayTables();", "return;"), "rtIndexed_->prepare(slot,pair->indexed);",
                                         "rtIndexed_->prepare(slot,pair->indexed);createSunRayTables();"),
                                  engine, cache));
-    CHECK_FALSE(prepareRemakesOk(rt, damage(damage(engine, CAPTURE_WAIT, ""), "prepareF16Transparency(renderWidth,renderHeight);",
-                                            std::string(CAPTURE_WAIT) + "prepareF16Transparency(renderWidth,renderHeight);"),
+    CHECK_FALSE(prepareRemakesOk(rt, damage(damage(engine, CAPTURE_WAIT, ""), "prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);",
+                                            std::string(CAPTURE_WAIT) + "prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);"),
                                  cache));
     const std::vector<const char*> rawFiles = {"src/platform/metal/transparency_passes_rt.cpp", "src/platform/metal/gpu_scene_buffers.h",
                                                "src/platform/metal/scene_renderer.h"};

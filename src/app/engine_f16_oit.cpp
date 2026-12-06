@@ -12,7 +12,6 @@
 #include "platform/metal/metalfx_denoise.h"
 #include "platform/metal/particle_passes.h" // F16 ticket 33b
 #include "platform/metal/pipeline_cache.h"
-#include "platform/metal/post_processor.h" // F16.43: PostProcessor::mipBias
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/shadow_passes.h"
 #include "platform/metal/temporal_worker.h"
@@ -149,7 +148,7 @@ bool Engine::prepareF16TransparentList() {
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
 }
 
-void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
+void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mipBias) {
     if (!transparency_) return;
     noteF16BlendSync(); // F16 ticket 22: the held frame and the apply of this frame's sync
     const TransparentListFacts list = transparentListFacts(options_.visibility, options_.transparency, *store_);
@@ -203,9 +202,9 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight) {
     params.gi = transparency_->giLookup(); // F16 ticket 16: TRANSPARENCY_PARAM_GI (transparencyLitParams)
     params.pyramidLevels = opaquePyramid_ ? opaquePyramid_->levels() : 0u; // F16 ticket 26: GPUTransparencyParams::pyramidLevels (0 while absent)
     params.fog = transparency_->fogRows(); // F16 ticket 17: TRANSPARENCY_PARAM_FOG (transparencyLitParams)
-    // F16.43: the opaque passes' derivative footprint, the frame's GPUTemporalParams::mipBias (Engine::frame takes it from
-    // PostProcessor::prepareFrame, which mipBias() returns; 0 without post).
-    params.mipBias = post_ ? post_->mipBias() : 0.0f;
+    // F16.43: the opaque passes' derivative footprint, the frame's GPUTemporalParams::mipBias handed over by Engine::frame (as to
+    // prepareF16Decals): PostProcessor::prepareFrame's value, 0 without post.
+    params.mipBias = mipBias;
     transparency_->prepareFrame(facts, params);
     // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
     // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes
