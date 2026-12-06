@@ -509,6 +509,27 @@ class Runs(Env):
         self.assertEqual(f16_check.captured_fallback_draws(log, report, True), 0)
         self.assertEqual(f16_check.captured_fallback_draws(log, report, False), 8)  # control: outside the window the log total
 
+    def test_a_late_key_without_pipeline_sync_is_judged_on_the_measured_window(self):
+        """Closure round (attempt 7), box 31a:150 / 31a:154: `particles-pool-late@async-compile` captures frame 7 inside a warm-up of 128 and omits
+        --pipeline-sync, so the start-up total (8 generic-pipeline draws of the first frame, F3 design) condemned it although every frame of the measured
+        window drew none and the engine waits for the final pipelines before a capture frame (src/app/engine.cpp, waitAllFinal)."""
+        window = f16_check.capture_window_measured
+        late = ["x", "--warmup", "128", "--capture-linear-frame", "7"]
+        self.assertTrue(window(late))
+        self.assertFalse(window(late + ["--pipeline-sync"]))  # control: a synchronised key keeps the start-up total
+        self.assertFalse(window(["x", "--warmup", "128"]))    # no capture frame, nothing to judge
+        self.assertTrue(window(["x", "--warmup", "120", "--capture-linear-frame", "120"]))  # the earlier rule still holds
+        report = {"pipelines": {"fallbackDraws": 8, "measured": {"fallbackDraws": 0}}}
+        log = "PIPELINES requests 3 | fallbacks 0 (draws 8)\n"
+        spec = {"scene": "particles-pool-late"}
+        folder = self.tmp / "late-window"
+        folder.mkdir()
+        (folder / "engine.log").write_text(log)
+        (folder / "report.json").write_text(json.dumps(report))
+        status = {"passed": True}
+        self.assertEqual(f16_check.capture_problems("k", spec, folder, status, measured_capture=window(late)), [])
+        self.assertEqual(len(f16_check.capture_problems("k", spec, folder, status, measured_capture=window(late + ["--pipeline-sync"]))), 1)
+
     def test_a_capture_without_a_pipeline_summary_exits_6(self):
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(log="nothing\n")), 6)
 

@@ -443,6 +443,17 @@ def capture_frame_measured(command):
     return capture is not None and capture >= (_command_count(command, "--warmup") or 0)
 
 
+def capture_window_measured(command):
+    """True when the report's measured window judges the fallback draws of a capture: the capture frame is not before the warm-up
+    (capture_frame_measured), or the command omits --pipeline-sync and has a warm-up (closure round, attempt 7: a late / async-compile key
+    captures frame 7 inside its warm-up, and its first frame draws with the generic pipeline by design, F3; the engine waits for the final
+    pipelines before every capture frame, so the frames after the warm-up are the evidence)."""
+    if capture_frame_measured(command):
+        return True
+    return (_command_count(command, "--capture-linear-frame") is not None and "--pipeline-sync" not in command
+            and (_command_count(command, "--warmup") or 0) > 0)
+
+
 def captured_fallback_draws(log_text, report, measured_capture):
     """Fallback draws that can reach the captured image (battery attempt 4, 2026-12-04).  The PIPELINES summary line counts from
     start-up: a key that omits --pipeline-sync draws its first frame with the generic forward pipeline while the specialised variants
@@ -593,7 +604,7 @@ def run_captures(registry, names, args, out, binary, suffix):
             command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
             status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
             problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command),
-                                        measured_capture=capture_frame_measured(command))
+                                        measured_capture=capture_window_measured(command))
             if problems:
                 raise CaptureFailed(f"{n}: {'; '.join(problems)}")
 
