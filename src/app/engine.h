@@ -101,6 +101,10 @@ private:
     void injectSyntheticInput();
     void handleShortcuts();
     void switchTestBench(TestBenchType type);
+    /// The render scale of the frame numbered `presented`: the post path's render scale, the dynamic scale or an entry of the resolution
+    /// script; the reference scale overrides them all and a path without post renders at 1.0.  The one rule behind frame()'s internal extent
+    /// and the capture reservation at scene load.  The dynamic scale starts at the render scale (dynamicScale_, set with the post path).
+    [[nodiscard]] float renderScaleAt(u32 presented) const;
     void aimCamera(const CameraSetup& setup);
     void logMemory() const;
     void fillMemoryInfo();
