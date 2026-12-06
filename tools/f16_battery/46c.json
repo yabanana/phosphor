@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "46bb9cc48e818f68db8ad7d4a8386efa7b829f7af70b76f50fc0a6b35c4b6435",
+  "procedure_sha256": "0b0ecf22c2799349371b63e43b3523d5925ae7ef8dc6cacfbee69a26395b7384",
   "gates": {},
   "steps": [
     {
@@ -664,7 +664,50 @@
         "timeout": 1800
       },
       "expect": "green",
-      "why": "closes 09b1.d3 (observation record: the control is NOT OBSERVABLE on this OS): OBSERVATION RECORD, not a negative control: oit_layout.h's eight members moved into a nested struct that carries the raster order group and holds ARRAYS (half4 c[4], float z[4]: the shape of the F16-S1 control, struct NestedWords { uint w[2]; }), with the strengthened fixture (the delay after the imageblock read, 09b1.md:543-545): the capture at --debug-oit-skew 100000 (= OIT_SKEW_MAX) still equals the plain capture, on the mesh route and on the forced-overflow indexed vertex route (the vertex pipelines are where the F16-S1 spike measures the failure on this OS: 0.81 of the resolve colours wrong at tile_32x32). The nested layout does not break the engine's Transparency pass here; the step turns red the day it does. The manual entry 09b1.d3 stays OPEN (not superseded): owner decision, either accept this record or add a CPU source pin on oit_layout.h. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): NOT_OBSERVABLE: nested layout (arrays, the S1 shape) + the strengthened fixture (delay after the imageblock read): the captures at --debug-oit-skew 2000 / 20000 / 100000 (= OIT_SKEW_MAX) are byte-identical to the plain capture on the mesh route (0 of 921600 px) and, at 2000 / 100000, on the forced-overflow indexed vertex route (0 of 921600 px); the earlier scalar nested layout and the production fixture (delay before the read) were identical too; the correct layout + fixture is identical (green arm). The F16-S1 spike on the same O"
+      "why": "closes 09b1.d3 (observation record: the control is NOT OBSERVABLE on this OS): OBSERVATION RECORD, not a negative control: oit_layout.h's eight members moved into a nested struct that carries the raster order group and holds ARRAYS (half4 c[4], float z[4]: the shape of the F16-S1 control, struct NestedWords { uint w[2]; }), with the strengthened fixture (the delay after the imageblock read, 09b1.md:543-545): the capture at --debug-oit-skew 100000 (= OIT_SKEW_MAX) still equals the plain capture, on the mesh route and on the forced-overflow indexed vertex route (the vertex pipelines are where the F16-S1 spike measures the failure on this OS: 0.81 of the resolve colours wrong at tile_32x32). The nested layout does not break the engine's Transparency pass here; the step turns red the day it does. Owner decision 2026-12-06: keep this record AND guard the rule independently of OS behaviour by the CPU source pin of oit_layout.h and its MSL mirrors (CTRL.09b1-d3-pin, tests/test_oit_layout_pin.cpp; CTRL.09b1-d3-pin-canary applies this very patch to a clone and must turn the pin red, and supersedes the manual entry 09b1.d3). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): NOT_OBSERVABLE: nested layout (arrays, the S1 shape) + the strengthened fixture (delay after the imageblock read): the captures at --debug-oit-skew 2000 / 20000 / 100000 (= OIT_SKEW_MAX) are byte-identical to the plain capture on the mesh route (0 of 921600 px) and, at 2000 / 100000, on the forced-overflow indexed vertex route (0 of 921600 px); the earlier scalar nested layout and the production fixture (delay before the read) were identical too; the correct layout + fixture is identical (green arm). The F16-S1 spike on the same O"
+    },
+    {
+      "id": "46c.CTRL-09b1-d3-pin",
+      "anchor": "**CTRL.09b1-d3-pin**",
+      "class": "step",
+      "row": 2,
+      "type": "command",
+      "argv": [
+        "zsh",
+        "-c",
+        "set -e -o pipefail\nt={B}/tests/phosphor_tests\n[[ -x $t ]]\nall=$($t -sf='*test_oit_layout_pin.cpp' 2>&1 | sed -nE 's/^\\[doctest\\] test cases: +([0-9]+) \\| +([0-9]+) passed \\| +0 failed.*$/\\1 \\2/p')\nread c p <<< \"$all\"\nprint -r -- \"OIT-PIN cases=$c passed=$p\"\n[[ -n $c && $c == $p && $c -eq 4 ]]\nctl=$($t -sf='*test_oit_layout_pin.cpp' -tc='*negative controls*' 2>&1 | sed -nE 's/^\\[doctest\\] test cases: +([0-9]+) \\| +([0-9]+) passed \\| +0 failed.*$/\\1 \\2/p')\nread c p <<< \"$ctl\"\nprint -r -- \"OIT-PIN-CONTROLS cases=$c passed=$p\"\n[[ -n $c && $c == $p && $c -eq 2 ]]"
+      ],
+      "lock": "none",
+      "expect_exit": 0,
+      "why": "09b1.d3, CPU source pin (owner decision 2026-12-06: the F16-S1 failing form is not observable through the engine on this OS, so the rule 'no nested struct and no array in the OIT imageblock layout' is guarded by the sources): tests/test_oit_layout_pin.cpp, 4 doctest cases of phosphor_tests. (A) the MSL branch of src/renderer/oit_layout.h defines exactly one struct, OitBlendingArray, of eight scalar members half4 c0..c3 and float z0..z3 in this order, each `[[raster_order_group(0)]]`, with no array declarator and no member of struct type; (B) no shader under shaders/ declares a second explicit imageblock layout (raster_order_group only as a buffer argument, every `imageblock<T, imageblock_layout_explicit>` and every `[[imageblock_data]]` parameter has the type OitBlendingArray, no `.c[i]` / `.z[i]` access in a file that uses it). The two negative-control cases apply the same predicates to mutated copies of the real texts (half4 c[4] / float z[4] members, a nested struct carrying the group, a struct defined inside the layout struct, a member without the group or in group 1, a dropped or a ninth member, a second layout / another imageblock type / an indexed row in a shader) and to the real tools/f16_battery/patches/09b1.d3.patch applied in memory: each must fail for its own reason (every mutation is REQUIRE-checked to take effect). The step passes when the 4 cases pass and the 2 negative-control cases pass on their own. Measured 2026-12-06: ctest -R ^phosphor_tests$ 21.6 s green, whole doctest run 1949 cases / 19321469 assertions green, the pin file 4 cases / 65 assertions.",
+      "expect_regex": [
+        "^OIT-PIN cases=4 passed=4$",
+        "^OIT-PIN-CONTROLS cases=2 passed=2$"
+      ]
+    },
+    {
+      "id": "46c.CTRL-09b1-d3-pin-canary",
+      "anchor": "**CTRL.09b1-d3-pin-canary**",
+      "class": "step",
+      "row": 2,
+      "type": "command",
+      "argv": [
+        "zsh",
+        "-c",
+        "python3 -I tools/heavy_lock.py run --weight 1 --holder build:ctrl2-pin -- bash tools/f16_battery/patches/oit_pin_canary.sh {STEP}/oit-pin"
+      ],
+      "lock": "none",
+      "expect_exit": [
+        0
+      ],
+      "expect_regex": [
+        "^PIN CONTROL \\(unpatched tree\\): exit 0: ",
+        "^PIN PATCHED \\(09b1\\.d3 applied\\): exit 1: ",
+        "^  logged: violations: extra struct OitBlendingInner",
+        "^PIN CANARY MET$"
+      ],
+      "timeout": 1200,
+      "why": "closes 09b1.d3 (the CPU control of the nested layout; supersedes the manual entry, the observation record CTRL.09b1-d3 stays): the REAL control patch 09b1.d3.patch (oit_layout.h's eight members moved into a nested struct with arrays, the F16-S1 failing form, plus the 8 shader accesses) is applied to an APFS clone of shaders/ and src/renderer/ and the pin is compiled twice against a doctest main: against the unpatched tree (must be green, 4 cases) and against the clone (PHOSPHOR_SOURCE_DIR points there; must be red, 4 of 4 cases failing). The canary is met when the script exits 0 and prints `PIN CANARY MET`. oit_pin_canary.sh needs no build of the engine and does not touch the worktree. Measured 2026-12-06: control exit 0 (4 cases passed); patched exit 1 (4 cases failed) with `extra struct OitBlendingInner in the MSL layout branch (a nested group struct)` and `imageblock_probe.metal: an indexed row access (.c[i] / .z[i]) in a file that uses OitBlendingArray`; script exit 0."
     },
     {
       "id": "46c.CTRL-09b1-e2",
