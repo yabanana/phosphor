@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
-"""F16 battery row 23.2 (closure round, attempt 7): the warmed-up O7 twin of every renderer process of a script key.
+"""F16 battery row 23.2 (closure round, attempt 7): the O7 twin of every renderer process of a script key, in the first-use window form.
 
 A script key's backend (tools/f16_*_check.sh, started as `zsh <script> <binary> <outdir> <rig>`) builds its renderer commands itself, so
 23.2 cannot rebuild them.  23.2 instead gives the backend a shim folder (write_shim): `<folder>/phosphor` is this module's entry point and
 every other entry of the real build folder is linked beside it (the backends find `particle_resim_cli` and the ctest folder next to the
-binary).  For each renderer process the shim first runs the O7 TWIN -- the same arguments with `--warmup` raised to at least O7_WARMUP, the
-one-shot outputs dropped (TWIN_DROP, except an option the command's own flags require, REQUIRED_BY) and `--report` moved to
-`<report stem>.o7.json` -- then execs the original command unchanged, so the backend sees exactly its row-18 process (its verdict is not
+binary).  For each renderer process the shim first runs the O7 TWIN -- the same arguments with `--warmup 0` (TWIN_WARMUP), the one-shot
+outputs dropped (TWIN_DROP, except an option the command's own flags require, REQUIRED_BY), `--report` moved to `<report stem>.o7.json` and
+PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 in its environment (TRACE_ENV: src/platform/metal/gpu_memory.cpp logs every counted allocation with the
+frame it happens in) -- then execs the original command, so the backend sees exactly its row-18 / 19 / 22 process (its verdict is not
 23.2's concern).  A process without `--report` has nothing to classify: it is exec'd alone.  The twin's output goes to `<stem>.o7.log`.
+`tokens` (write_shim) end both command lines: the --family / --extra forward of the row the key ran in (f16_check.forwarded_tokens), so a
+key of row 19's `family-apple9/` folder gets its forced-Apple9 twin.
 
-23.1 classes each script-key report `{CHECK}/<key folder>/<rel>/<name>.json` by its twin `<23.2 folder>/<key folder>/<rel>/<name>.o7.json`.
+Rule O7 (WP EXCL, closure round; the owner ruling of 2026-12-06 that WP O7DEC applies in tools/f16_o7_sweep.py --window 2): under
+`--warmup 0` frames 0 and 1 are the engine's first-use window (the first prepareFrame of every subsystem, the BLAS compaction of frame 1),
+listed with their labels, and every later frame allocates nothing.  The earlier warmed twin (--warmup >= 64) hid every allocation of the
+first 64 frames.  23.1 classes each script-key report `{CHECK}/<key folder>/<rel>/<name>.json` by its twin `<23.2 folder>/<key
+folder>/<rel>/<name>.o7.json` and the trace in `<name>.o7.log` (tools/f16_battery.py o7_twin_verdict).
 """
 from __future__ import annotations
 
@@ -18,7 +25,8 @@ import pathlib
 import subprocess
 import sys
 
-O7_WARMUP = 64                     # tools/f15_chess_check.py:12 (`--o7` runs with --warmup 64); tools/f16_battery.py O7_WARMUP
+TWIN_WARMUP = 0                    # rule O7's first-use window form (module docstring)
+TRACE_ENV = {"PHOSPHOR_TRACE_GPU_ALLOCATIONS": "1"}
 # tools/f16_battery.py O7_OUTPUT_OPTIONS (a readback created at a capture frame inside the measured frames allocates), plus the outputs the
 # script backends add: a PNG capture, a capture sequence and the particle dumps.
 TWIN_DROP = ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--capture-linear-accumulate", "--export-reference",
@@ -31,6 +39,11 @@ def twin_report(path):
     """`a/b/report.json` -> `a/b/report.o7.json`."""
     path = pathlib.PurePath(path)
     return str(path.with_name(f"{path.stem}.o7.json"))
+
+
+def twin_log(report):
+    """The twin's output beside its report: `a/b/report.o7.json` -> `a/b/report.o7.log`."""
+    return str(pathlib.PurePath(report).with_suffix(".log"))
 
 
 def _without(argv, options):
@@ -53,28 +66,28 @@ def twin_argv(argv):
     report = _value(argv, "--report")
     if report is None:
         return None
-    warm = _value(argv, "--warmup")
-    warmup = max(O7_WARMUP, int(warm)) if warm is not None and warm.isdigit() else O7_WARMUP
     drop = {o for o in TWIN_DROP if REQUIRED_BY.get(o) not in argv} | {"--report", "--warmup"}
-    return [*_without(argv, drop), "--warmup", str(warmup), "--report", twin_report(report)]
+    return [*_without(argv, drop), "--warmup", str(TWIN_WARMUP), "--report", twin_report(report)]
 
 
-def main(real, argv, run=subprocess.run, execv=os.execv):
+def main(real, argv, run=subprocess.run, execv=os.execv, tokens=()):
+    argv = [*argv, *tokens]
     twin = twin_argv(argv)
     if twin is not None:
-        log = pathlib.Path(twin[-1]).with_suffix(".log")
+        log = pathlib.Path(twin_log(twin[-1]))
         log.parent.mkdir(parents=True, exist_ok=True)
         with open(log, "wb") as output:
             try:
-                run([real, *twin], stdout=output, stderr=subprocess.STDOUT, timeout=TWIN_TIMEOUT, check=False)
+                run([real, *twin], stdout=output, stderr=subprocess.STDOUT, timeout=TWIN_TIMEOUT, check=False, env={**os.environ, **TRACE_ENV})
             except subprocess.TimeoutExpired:
                 pass   # no twin report: 23.1 classes the original O7-MISSING
     execv(real, [real, *argv])
     return 127
 
 
-def write_shim(folder, real, build_dir):
-    """The shim folder: `<folder>/phosphor` (this module's entry point for `real`) and a link to every other entry of `build_dir`."""
+def write_shim(folder, real, build_dir, tokens=()):
+    """The shim folder: `<folder>/phosphor` (this module's entry point for `real`, `tokens` appended to every renderer command line) and a
+    link to every other entry of `build_dir`."""
     folder, real, build_dir = pathlib.Path(folder), pathlib.Path(real), pathlib.Path(build_dir)
     folder.mkdir(parents=True, exist_ok=False)
     for entry in sorted(build_dir.iterdir()):
@@ -85,6 +98,6 @@ def write_shim(folder, real, build_dir):
                     "import sys\n"
                     f"sys.path.insert(0, {str(pathlib.Path(__file__).resolve().parent)!r})\n"
                     "import f16_o7_shim\n"
-                    f"sys.exit(f16_o7_shim.main({str(real)!r}, sys.argv[1:]))\n")
+                    f"sys.exit(f16_o7_shim.main({str(real)!r}, sys.argv[1:], tokens={list(tokens)!r}))\n")
     shim.chmod(0o755)
     return shim

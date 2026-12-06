@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import unittest.mock
 from datetime import datetime
@@ -1378,39 +1379,67 @@ class Rows6And23(TmpCase):
         for argv in (apple9, overflow):
             self.assertEqual(argv[argv.index("--warmup") + 1], fb.O7_WARMUP)
 
+    def write_twin(self, report, alloc, trace=(), extra_lines=()):
+        """A 23.2 twin: `<stem>.o7.json` with `alloc` and its `<stem>.o7.log` holding one trace line per (frame, label) of `trace`
+        (src/platform/metal/gpu_memory.cpp's format; frame None = a binary without the frame index) and `extra_lines`."""
+        report = Path(report)
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(json.dumps({"gpu_allocations": alloc}))
+        lines = [f"[INFO] [t] gpu_memory.cpp:170: GPU allocation {i}{'' if frame is None else f' (frame {frame})'}: Buffers '{label}' 64 bytes"
+                 for i, (frame, label) in enumerate(trace, 1)]
+        Path(f16_o7_shim.twin_log(report)).write_text("\n".join([*lines, *extra_lines, "EXIT 0"]) + "\n")
+
     def test_row_23_1_classes_script_twins_per_report_and_variants_per_folder(self):
         reg, check, keys18 = self.o7_fixture()
         rerun = self.dir / "rerun"
-        for rel, alloc in (("scr/report.o7.json", 0), ("scr/control-c1/report.o7.json", 4), ("ras@apple9/report.json", 0),
-                           ("ras@overflow@overflow/report.json", 0)):
+        self.write_twin(rerun / "scr/report.o7.json", 3, [(0, "Lighting reservoirs"), (0, "Lighting reservoirs"), (1, "RT compacted BLAS")])
+        # the negative control of the rule: a doctored twin with one allocation at frame 10 (after the first-use window) must FAIL
+        self.write_twin(rerun / "scr/control-c1/report.o7.json", 4, [(0, "Hi-Z"), (0, "Hi-Z"), (1, "RT compacted BLAS"), (10, "Transient heap")])
+        for rel in ("ras@apple9/report.json", "ras@overflow@overflow/report.json"):
             (rerun / rel).parent.mkdir(parents=True, exist_ok=True)
-            (rerun / rel).write_text(json.dumps({"gpu_allocations": alloc}))
+            (rerun / rel).write_text(json.dumps({"gpu_allocations": 0}))
         folders, paths = fb.o7_classes(fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18), check, rerun)
         self.assertEqual(folders, {"ras@apple9": 0, "ras@overflow@overflow": 0})
-        self.assertEqual(paths, {"scr/report.json": 0, "scr/control-c1/report.json": 4, "scr/sub/A-hdr-apple9.json": None})
+        self.assertEqual({k: v[0] for k, v in paths.items()},
+                         {"scr/report.json": "O7-WINDOW", "scr/control-c1/report.json": "O7-LATE", "scr/sub/A-hdr-apple9.json": "O7-MISSING"})
+        self.assertEqual(paths["scr/report.json"][1], "first-use window frames 0-1: 3 (Lighting reservoirs x2, RT compacted BLAS)")
+        self.assertIn("LATE: frame 10: Transient heap", paths["scr/control-c1/report.json"][1])
         reports = sorted(p for p in check.rglob("*.json"))
         found = fb.allocations(reports, {"out": self.dir / "O", "check": check, "baseline": self.dir / "base"}, folders, paths)
         classes = {str(Path(e["path"]).relative_to(check)): e["class"] for e in found.data["entries"]}
-        self.assertEqual(classes, {"plain/report.json": "PASS", "scr/report.json": "O7-ZERO", "scr/control-c1/report.json": "O7-NONZERO",
+        self.assertEqual(classes, {"plain/report.json": "PASS", "scr/report.json": "O7-WINDOW", "scr/control-c1/report.json": "O7-LATE",
                                    "scr/sub/A-hdr-apple9.json": "O7-MISSING", "ras@apple9/report.json": "O7-ZERO",
                                    "ras@overflow@overflow/report.json": "O7-ZERO"})
+        self.assertEqual(sorted(str(Path(p).relative_to(check)) for p in found.names()),
+                         ["scr/control-c1/report.json", "scr/sub/A-hdr-apple9.json"])
+        listed = {str(Path(e["path"]).relative_to(check)): e.get("detail") for e in found.data["entries"]}
+        self.assertIn("Lighting reservoirs x2", listed["scr/report.json"])
         # negative control: attempt 6's lookups (capture_rest scenes only) leave every one of them O7-MISSING
         before = fb.allocations(reports, {"out": self.dir / "O", "check": check, "baseline": self.dir / "base"}, {})
         self.assertEqual(sorted(e["class"] for e in before.data["entries"]), ["O7-MISSING"] * 5 + ["PASS"])
 
     def test_o7_shim_twin_and_exec(self):
-        argv = ["--scene", "procedural", "--warmup", "0", "--frames", "8", "--capture-linear", "/o/a.pfm", "--capture-linear-frame", "7",
+        # WP EXCL (row 23): the twin is the first-use window form, --warmup 0 under the allocation trace (it was --warmup >= 64)
+        argv = ["--scene", "procedural", "--warmup", "8", "--frames", "8", "--capture-linear", "/o/a.pfm", "--capture-linear-frame", "7",
                 "--debug-particles-dump", "/o/d", "--report", "/o/x/report.json"]
         twin = f16_o7_shim.twin_argv(argv)
-        self.assertEqual(twin, ["--scene", "procedural", "--frames", "8", "--warmup", "64", "--report", "/o/x/report.o7.json"])
+        self.assertEqual(twin, ["--scene", "procedural", "--frames", "8", "--warmup", "0", "--report", "/o/x/report.o7.json"])
         self.assertIsNone(f16_o7_shim.twin_argv(["--scene", "procedural"]))   # no report: nothing to class
-        self.assertEqual(f16_o7_shim.twin_argv(["--warmup", "90", "--report", "r.json"])[-3:], ["90", "--report", "r.o7.json"])
+        self.assertEqual(f16_o7_shim.twin_argv(["--warmup", "90", "--report", "r.json"])[-3:], ["0", "--report", "r.o7.json"])
+        self.assertEqual(f16_o7_shim.twin_log("/o/x/report.o7.json"), "/o/x/report.o7.log")
         fog = f16_o7_shim.twin_argv(["--fog-homogeneous", "--volume-oracle", "/o/v", "--export-fog", "/o/f", "--report", "r.json"])
         self.assertEqual(fog[:3], ["--fog-homogeneous", "--volume-oracle", "/o/v"])
         self.assertNotIn("--export-fog", fog)
         calls, local = [], [*argv[:-1], str(self.dir / "x" / "report.json")]
-        f16_o7_shim.main("/real/phosphor", list(local), run=lambda cmd, **kw: calls.append(("run", cmd)), execv=lambda p, a: calls.append(("exec", a)))
-        self.assertEqual(calls, [("run", ["/real/phosphor", *f16_o7_shim.twin_argv(local)]), ("exec", ["/real/phosphor", *local])])
+        f16_o7_shim.main("/real/phosphor", list(local), run=lambda cmd, **kw: calls.append(("run", cmd, kw["env"].get("PHOSPHOR_TRACE_GPU_ALLOCATIONS"))),
+                         execv=lambda p, a: calls.append(("exec", a)))
+        self.assertEqual(calls, [("run", ["/real/phosphor", *f16_o7_shim.twin_argv(local)], "1"), ("exec", ["/real/phosphor", *local])])
+        calls.clear()   # the row's forward ends both command lines (a family-apple9 key's twin runs forced Apple9)
+        tokens = ["--no-pipeline-archive", "--force-family", "apple9"]
+        f16_o7_shim.main("/real/phosphor", list(local), run=lambda cmd, **kw: calls.append(("run", cmd)), execv=lambda p, a: calls.append(("exec", a)),
+                         tokens=tokens)
+        self.assertEqual(calls[0][1][-6:-4], ["--force-family", "apple9"])
+        self.assertEqual(calls[1], ("exec", ["/real/phosphor", *local, *tokens]))
         self.assertEqual(f16_o7_shim.twin_argv(local)[-1], str(self.dir / "x" / "report.o7.json"))
         self.assertTrue((self.dir / "x").is_dir())   # the twin's log folder
         build = self.dir / "build"
@@ -1421,7 +1450,87 @@ class Rows6And23(TmpCase):
         self.assertEqual(sorted(p.name for p in shim.parent.iterdir()), ["particle_resim_cli", "phosphor", "shaders"])
         self.assertEqual(os.readlink(shim.parent / "particle_resim_cli"), str(build / "particle_resim_cli"))
         self.assertTrue(os.access(shim, os.X_OK))
-        self.assertIn("f16_o7_shim.main('" + str(build / "phosphor") + "'", shim.read_text())
+        self.assertIn("f16_o7_shim.main('" + str(build / "phosphor") + "', sys.argv[1:], tokens=[])", shim.read_text())
+        forced = f16_o7_shim.write_shim(self.dir / "o7-bin1", build / "phosphor", build, ("--force-family", "apple9"))
+        self.assertIn("tokens=['--force-family', 'apple9']", forced.read_text())
+
+    def test_o7_twin_verdict_window_activation_and_controls(self):
+        """WP EXCL (row 23): rule O7 on a script key's twin (owner ruling 2026-12-06: frames 0-1 are the first-use window, listed; later
+        frames allocate nothing), ticket 22's activation listing for a rig that toggles on purpose, and the invalid forms."""
+        d = self.dir / "v"
+        cases = {
+            "zero": (0, [], []),
+            "window": (2, [(0, "A"), (1, "B")], []),
+            "late": (3, [(0, "A"), (1, "B"), (10, "Transient heap")], []),                       # negative control: frame 10 fails
+            "noframe": (2, [(None, "A"), (None, "B")], []),                                       # a binary without the frame trace
+            "short": (3, [(0, "A"), (1, "B")], []),                                               # fewer traced than counted
+            "activation": (4, [(0, "A"), (1, "B"), (150, "OIT nodes"), (151, "OIT heads")],
+                           ["TRANSPARENCY-ACTIVATION frame 150 | allocations 1 | measured 1",
+                            "TRANSPARENCY-ACTIVATION frame 151 | allocations 1 | measured 1",
+                            "TRANSPARENCY-GATE held-frames 1 | applies 3 | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations 2"]),
+            "second-activation": (5, [(0, "A"), (1, "B"), (150, "OIT nodes"), (151, "OIT heads"), (450, "OIT nodes")],   # control: a later toggle
+                                  ["TRANSPARENCY-ACTIVATION frame 150 | allocations 1 | measured 1",
+                                   "TRANSPARENCY-ACTIVATION frame 151 | allocations 1 | measured 1",
+                                   "TRANSPARENCY-GATE held-frames 1 | applies 3 | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations 2"]),
+        }
+        got = {}
+        for name, (alloc, trace, lines) in cases.items():
+            self.write_twin(d / name / "report.o7.json", alloc, trace, lines)
+            got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log")
+        got["missing"] = fb.o7_twin_verdict(d / "none" / "report.o7.json", d / "none" / "report.o7.log")
+        self.assertEqual({k: v[0] for k, v in got.items()},
+                         {"zero": "O7-ZERO", "window": "O7-WINDOW", "late": "O7-LATE", "noframe": "O7-NOTRACE", "short": "O7-NOTRACE",
+                          "activation": "O7-ACTIVATION", "second-activation": "O7-LATE", "missing": "O7-MISSING"})
+        self.assertEqual(got["window"][1], "first-use window frames 0-1: 2 (A, B)")
+        self.assertIn("first activation frames [150, 151] (ticket 22 listing): frame 150: OIT nodes; frame 151: OIT heads", got["activation"][1])
+        self.assertIn("frame 450: OIT nodes", got["second-activation"][1])
+        self.assertIn("no frame index", got["noframe"][1])
+        for name in ("late", "noframe", "short", "second-activation", "missing"):
+            self.assertIn(got[name][0], fb.FAIL_CLASSES, name)
+        for name in ("zero", "window", "activation"):
+            self.assertNotIn(got[name][0], fb.FAIL_CLASSES, name)
+
+    def test_row_23_covers_family_apple9_and_validate_script_folders(self):
+        """WP EXCL (row 23): row 19's backend keys write `{CHECK}/family-apple9/<key>@apple9`, row 22's `<key>@validate`; each folder with a
+        non-zero report gets its own twin job, the family one through a forced-Apple9 shim, and every report there is classed (none
+        O7-MISSING once the twins exist).  Without the rows 19 / 22 items (attempt 6's selection) they stay O7-MISSING."""
+        reg, check, keys18 = self.o7_fixture()
+        for rel, alloc in (("family-apple9/scr@apple9/report.json", 21), ("family-apple9/scr@apple9/control-c1/report.json", 22),
+                           ("scr@validate/report.json", 18)):
+            (check / rel).parent.mkdir(parents=True, exist_ok=True)
+            (check / rel).write_text(json.dumps({"gpu_allocations": alloc}))
+        items = [*keys18, ("scr", None, None, "apple9", ("--no-pipeline-archive",), False), ("scr", None, None, None, (), True)]
+        asked = []
+        rerun = self.dir / "rerun"
+        jobs = fb.o7_jobs(reg, check, "/b/phosphor", rerun, items, shim=lambda tokens: asked.append(tokens) or f"/s{len(tokens)}/phosphor")
+        script = [(j.folder, j.tokens, j.argv[2]) for j in jobs if j.kind == "script"]
+        self.assertEqual(script, [("scr", (), "/s0/phosphor"), ("scr", (), "/s0/phosphor"),
+                                  ("family-apple9/scr@apple9", ("--no-pipeline-archive", "--force-family", "apple9"), "/s3/phosphor"),
+                                  ("family-apple9/scr@apple9", ("--no-pipeline-archive", "--force-family", "apple9"), "/s3/phosphor"),
+                                  ("scr@validate", ("--no-pipeline-archive",), "/s1/phosphor"), ("scr@validate", ("--no-pipeline-archive",), "/s1/phosphor")])
+        self.assertEqual([j for j in jobs if j.kind == "script"][2].argv[3], str(rerun / "family-apple9" / "scr@apple9"))
+        for rel in ("family-apple9/scr@apple9/report.o7.json", "family-apple9/scr@apple9/control-c1/report.o7.json", "scr@validate/report.o7.json"):
+            self.write_twin(rerun / rel, 2, [(0, "A"), (1, "B")])
+        _, paths = fb.o7_classes(jobs, check, rerun)
+        reports = sorted(p for p in check.rglob("*.json") if "family-apple9" in p.parts or "scr@validate" in p.parts)
+        found = fb.allocations(reports, {"out": self.dir / "O", "check": check, "baseline": self.dir / "base"}, {}, paths)
+        self.assertEqual([e["class"] for e in found.data["entries"]], ["O7-WINDOW"] * 3)
+        _, before = fb.o7_classes(fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18), check, rerun)   # the row-18 items alone
+        found = fb.allocations(reports, {"out": self.dir / "O", "check": check, "baseline": self.dir / "base"}, {}, before)
+        self.assertEqual([e["class"] for e in found.data["entries"]], ["O7-MISSING"] * 3)
+
+    def test_o7_keys_adds_the_script_keys_of_rows_19_and_22(self):
+        reg = synth_registry({"cap": spec(None, kind="oit-blend", scene="s1"),
+                              "scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
+        parts = {18: [fb.Invocation(step_id="18.1", only=["cap", "scr"], extras=["--no-pipeline-archive"])],
+                 19: [fb.Invocation(step_id="19.1", only=["cap", "scr"], family="apple9", extras=["--no-pipeline-archive"])],
+                 22: [fb.Invocation(step_id="22.1", only=["cap", "scr"], validate=True),
+                      fb.Invocation(step_id="22.1.api", only=["scr"], api_only=True),
+                      fb.Invocation(step_id="22.1.sv", only=["scr"], validate=True, shader_rt=True)]}
+        stub = types.SimpleNamespace(partition=lambda row: parts[row], manifest=types.SimpleNamespace(steps={}), registry=reg)
+        self.assertEqual(fb.Battery.o7_keys(stub),
+                         [("cap", None, None, None, ("--no-pipeline-archive",), False), ("scr", None, None, None, ("--no-pipeline-archive",), False),
+                          ("scr", None, None, "apple9", ("--no-pipeline-archive",), False), ("scr", None, None, None, (), True)])
 
     def test_without_options_drops_each_option_with_its_values_only(self):
         argv = ["/b", "--frames", "8", "--export-fog", "/o/fog", "--no-ui", "--volume-oracle", "/o/v", "--report", "/o/r.json"]
@@ -1430,7 +1539,7 @@ class Rows6And23(TmpCase):
 
     def test_row_23_2_plan_line(self):
         lines = self.plan_lines()
-        self.assertIn("23.2 gpu_lock o7: one run per scene with a non-zero row-18 report, chosen after row 18", lines)
+        self.assertIn("23.2 gpu_lock o7: a warmed-up run per capture identity and a first-use window twin per script-key folder (rows 18 / 19 / 22) with a non-zero report, chosen after row 18", lines)
 
 
 # --- T22 ----------------------------------------------------------------------------------------------------------------------------
