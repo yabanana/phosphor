@@ -11,11 +11,13 @@ these columns; every comparison is an identity, a subset rule, a count or a name
   c2  --transmission raster, nine models         transports and routing counts (C2-C4-TRANSPORT)
   c3  RT-off rig (+ the same rig on the frozen base binary: c3-base)    identity (C3-IDENTITY)
   c4  RT-off rig + --transmission raster
-  diag  the attribution captures of a BLEND model whose subset test has outside pixels (shadows, reflections, alpha-zero)
+  diag  the attribution captures of a BLEND model whose subset test has outside pixels (shadows, reflections, alpha-zero, joint): every
+        outside pixel is attributed to the first cause whose diff is 0 at that pixel, or the gate fails (closure a7, WP G43)
   a9  forced Apple9 pairs (apple9 family); validate  API + shader validation of c1, c2, c4 (validate family)
 
 Modes (exactly one): --static (CPU: glTF facts), --plan (prints the captures, writes nothing), --run, --apple9, --validate (renderer captures
-under the GPU guard of tools/f15_corpus.py), --evaluate (CPU: judge the folders already in --out), --page DIR and --report-md FILE (CPU).
+under the GPU guard of tools/f15_corpus.py), --evaluate (CPU: judge the folders already in --out), --page DIR and --report-md FILE (CPU),
+--freeze DIR (G1: two more C1 captures per BLEND model, byte identity, then the four images and their hashes into DIR).
 
 Exit codes: 0 pass, 1 a gate failed, 2 usage / refused input, 3 non-discriminating (a control did not fail, a control did not run, a gate is
 INVALID), 4 GPU busy, 5 internal error, 6 capture problem, 7 differences attributed (never a pass).
@@ -75,7 +77,27 @@ ALPHA_ZERO_MODELS = ("ClearCoatTest", "IridescenceDielectricSpheres", "Iridescen
 ALPHA_ZERO_CUTOFF = 2.0 ** -24
 OVERRIDES_SCHEMA = "phosphor-material-overrides"  # src/renderer/material_description_io.cpp:21
 OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
-CAUSES = ("shadows", "reflections", "alpha-zero")
+# Attribution causes, in the order a pixel is attributed (closure round a7, WP G43: per pixel, so one component can mix causes).  `joint` is the
+# pair with every declared toggle off together (shadows, reflections and the custom DI denoiser, whose spatial footprint mixes the DI of the
+# surface behind a blended pixel into its neighbours: transparents write no depth or normal, support id no_depth_or_motion_written): it explains
+# a pixel that changes through several declared causes at once (measured on ClearCoatTest, attempt 5: 10 px change through shadows AND
+# reflections, 2 px through reflections AND the denoiser).
+CAUSES = ("shadows", "reflections", "alpha-zero", "joint")
+TOGGLE_CAUSES = {"shadows": (("--shadows", "off"),), "reflections": (("--reflections", "off"),),
+                 "joint": (("--shadows", "off"), ("--reflections", "off"), ("--lighting-denoise", "off"))}
+# Decision D2 (closure plan, 2026-12-06; analysis D13 of 2026-12-05): C3-IDENTITY's TransmissionThinwallTestGrid differs from the frozen base
+# binary on 299 px by one 8-bit step, attributed by a strip experiment to the backend code generation of the single `// 44A-BRANCH` line of
+# shaders/shadows.metal (the tip's shaders rebuilt unchanged 299 px, without that line 0 px, without 18b's lines 299 px, archive and JIT
+# identical; Thinwall has no alpha-masked material, so the branch is never taken).  The exception is pinned to that exact signature: both
+# images' sha256, the pixel count, the largest channel delta and the sha256 of the differing pixel indices (comma-joined, row-major); any
+# other difference fails the gate.
+C3_EXCEPTIONS = {
+    "TransmissionThinwallTestGrid": {
+        "pixels": 299, "max_delta": 1,
+        "c3_sha256": "09d746295df7e99f2c4a93457b483a30c7ff4b2a349cc71966deb8f72b3c33e8",
+        "c3_base_sha256": "a263848236eefd545435b6f8e1fe03d014a0b122386cf90291acf34370d133fa",
+        "indices_sha256": "df5a251cc9b8df5a0231166453b739cbe0d955719ae05f0902698d1cf61b5388",
+        "evidence": "D2 / D13: 1-LSB backend code generation of the `// 44A-BRANCH` line of shaders/shadows.metal (strip experiment)"}}
 DATED_REPORT = "docs/research/2026-11-14-f15-khronos-corpus-report.md"
 COLUMN_LABELS = {"c0": "C0 --transparency off", "c1": "C1 default", "c2": "C2 raster, RT", "c3": "C3 probes, no RT", "c4": "C4 raster, no RT",
                  "a9-c0": "A9 C0", "a9-c1": "A9 C1", "a9-c2": "A9 C2"}
@@ -118,10 +140,13 @@ _folder("c3", "native", "c3", "transmission", edits=RT_OFF_FLAGS)
 _folder("c3-base", "native", "c3", "transmission", binary="base", edits=RT_OFF_FLAGS)
 _folder("c4", "native", "c4", "transmission", engine_args=("--transmission", "raster"), edits=RT_OFF_FLAGS)
 for _prefix, _family, _extra, _env in (("diag-", "native", (), {}), ("a9-diag-", "apple9", _A9, APPLE9_ENV)):
-    for _cause, _flag in (("shadows", "--shadows"), ("reflections", "--reflections")):
-        _folder(f"{_prefix}c0-{_cause}-off", _family, "diag", "diag", engine_args=_OFF + _extra, edits=((_flag, "off"),), env=_env)
-        _folder(f"{_prefix}c1-{_cause}-off", _family, "diag", "diag", engine_args=_extra, edits=((_flag, "off"),), env=_env)
+    for _cause in ("shadows", "reflections"):
+        _folder(f"{_prefix}c0-{_cause}-off", _family, "diag", "diag", engine_args=_OFF + _extra, edits=TOGGLE_CAUSES[_cause], env=_env)
+        _folder(f"{_prefix}c1-{_cause}-off", _family, "diag", "diag", engine_args=_extra, edits=TOGGLE_CAUSES[_cause], env=_env)
     _folder(f"{_prefix}c0-mask", _family, "diag", "diag-mask", engine_args=_OFF + _OVERRIDE + _extra, env=_env)
+    # G43 (closure a7): the joint pair, every declared toggle off together (after the five original folders: their plan order is unchanged)
+    _folder(f"{_prefix}c0-joint-off", _family, "diag", "diag", engine_args=_OFF + _extra, edits=TOGGLE_CAUSES["joint"], env=_env)
+    _folder(f"{_prefix}c1-joint-off", _family, "diag", "diag", engine_args=_extra, edits=TOGGLE_CAUSES["joint"], env=_env)
 _folder("a9-c0", "apple9", "a9", "apple9", engine_args=_OFF + _A9, env=APPLE9_ENV)
 _folder("a9-c1", "apple9", "a9", "blend", engine_args=_A9, env=APPLE9_ENV)
 _folder("a9-c1-rows", "apple9", "a9", "blend", engine_args=("--oit-debug", "rows") + _A9, env=APPLE9_ENV)
@@ -131,6 +156,9 @@ _folder("validate-c1", "validate", "c1", "blend", env=corpus.VALIDATION_ENV, val
 _folder("validate-c2", "validate", "c2", "transmission", engine_args=("--transmission", "raster"), env=corpus.VALIDATION_ENV, validation=True)
 _folder("validate-c4", "validate", "c4", "transmission", engine_args=("--transmission", "raster"), edits=RT_OFF_FLAGS, env=corpus.VALIDATION_ENV,
         validation=True)
+# G1 freeze (closure a7, WP G43): two more C1 captures of the four BLEND models, made by --freeze only (family "freeze": never evaluated)
+_folder("freeze-1", "freeze", "freeze", "blend")
+_folder("freeze-2", "freeze", "freeze", "blend")
 
 COLUMN_NAMES = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag"), "apple9": ("a9", "diag"), "validate": ("c1", "c2", "c4")}
 DEFAULT_COLUMNS = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4"), "apple9": ("a9",), "validate": ("c1", "c2", "c4")}
@@ -462,17 +490,45 @@ def same_bytes(a, b):
 
 
 def attribute(diff, mask, width, height, causes):
-    """Split the outside pixels (diff and not mask) into components; each goes to the first cause whose diff is 0 on all its pixels."""
+    """Attribute every outside pixel (diff and not mask) to the first cause, in the dict's order, whose diff is 0 at that pixel, else
+    `unattributed` (closure a7, WP G43: per pixel, so a component may mix causes; the per-component rule could not express a component whose
+    pixels change through different declared causes).  The outside pixels are reported by 8-connected component: `by_cause` counts its pixels
+    per cause (CAUSES order, then unattributed, only the non-zero ones) and `cause` is the one cause of all its pixels, else `mixed`."""
     outside = bytearray(1 if d and not m else 0 for d, m in zip(diff, mask))
+    order = list(causes) + ["unattributed"]
     result = []
     for component in components(outside, width, height):
-        cause = "unattributed"
-        for name, cause_diff in causes.items():
-            if not any(cause_diff[i] for i in component["indices"]):
-                cause = name
-                break
-        result.append({"pixels": component["pixels"], "bbox": component["bbox"], "cause": cause})
+        counts = dict.fromkeys(order, 0)
+        for index in component["indices"]:
+            counts[next((name for name, cause_diff in causes.items() if not cause_diff[index]), "unattributed")] += 1
+        by_cause = {name: n for name, n in counts.items() if n}
+        cause = next(iter(by_cause)) if len(by_cause) == 1 else "mixed"
+        result.append({"pixels": component["pixels"], "bbox": component["bbox"], "cause": cause, "by_cause": by_cause})
     return result
+
+
+def c3_signature(c3_path, base_path):
+    """The signature decision D2 pins: both files' sha256, the differing pixel count, the largest R/G/B delta, the sha256 of the indices."""
+    a, b = decode_png(c3_path), decode_png(base_path)
+    diff = pixel_diff(a, b)
+    indices = [i for i, v in enumerate(diff) if v]
+    delta = max((abs(a.pixels[i * a.channels + c] - b.pixels[i * b.channels + c]) for i in indices for c in range(3)), default=0)
+    return {"pixels": len(indices), "max_delta": delta, "c3_sha256": sha256_file(c3_path), "c3_base_sha256": sha256_file(base_path),
+            "indices_sha256": hashlib.sha256(",".join(map(str, indices)).encode()).hexdigest()}
+
+
+def exception_signature(model):
+    return {key: value for key, value in C3_EXCEPTIONS[model].items() if key != "evidence"}
+
+
+def unattributed_pixels(found):
+    return sum(entry["by_cause"].get("unattributed", 0) for entry in found)
+
+
+def attribution_line(model, number, entry):
+    box = ",".join(str(v) for v in entry["bbox"])
+    split = ",".join(f"{name}={n}" for name, n in entry["by_cause"].items())
+    return f"ATTRIBUTION {model} component {number} pixels {entry['pixels']} bbox {box} cause {entry['cause']} by-cause {split}"
 
 
 # --- captures ----------------------------------------------------------------------------------------------------------------------
@@ -650,7 +706,8 @@ def blend_names(family):
 def diag_folder_names(family, model):
     prefix = blend_names(family)["diag"]
     names = [f"{prefix}c0-shadows-off", f"{prefix}c1-shadows-off", f"{prefix}c0-reflections-off", f"{prefix}c1-reflections-off"]
-    return names + ([f"{prefix}c0-mask"] if model in ALPHA_ZERO_MODELS else [])
+    names += [f"{prefix}c0-mask"] if model in ALPHA_ZERO_MODELS else []
+    return names + [f"{prefix}c0-joint-off", f"{prefix}c1-joint-off"]
 
 
 def failing_models(run, family, selected):
@@ -762,6 +819,8 @@ class Evaluation:
         self.judged = set(judged)
         self.compared = {}
         self.attribution = []
+        self.attributed_models = []
+        self.exceptions = []
         self.freeze = None
         self._failing = None
 
@@ -846,28 +905,43 @@ class Evaluation:
         reasons, per = self.each(models, check)
         return self.finish(models, reasons, per)
 
-    def diag_discrimination(self, model, names, rows_covered, rows_mask, width):
+    def diag_discrimination(self, model, names, rows_covered, rows_mask, width, image=None):
         run, prefix, bad = self.run, names["diag"], []
-        for cause in ("shadows", "reflections"):
+        image = image or run.image
+        for cause in TOGGLE_CAUSES:
             m0, m1 = run.record(f"{prefix}c0-{cause}-off", model), run.record(f"{prefix}c1-{cause}-off", model)
             t1 = m1["transparency"] or {}
             toggled = (t1.get("pass_present") is True and t1.get("covered_pixels_last") == rows_covered
                        and not (m0["transparency"] or {}).get("pass_present"))
             if toggled:
-                pair = pixel_diff(run.image(f"{prefix}c0-{cause}-off", model), run.image(f"{prefix}c1-{cause}-off", model))
+                pair = pixel_diff(image(f"{prefix}c0-{cause}-off", model), image(f"{prefix}c1-{cause}-off", model))
                 toggled = subset_test(pair, rows_mask, width)["inside"] > 0
             if not toggled:
                 bad.append(cause)
         if model in ALPHA_ZERO_MODELS:
             masked = run.record(f"{prefix}c0-mask", model)
             changed = (not (masked["transparency"] or {}).get("pass_present")
-                       and sum(pixel_diff(run.image(f"{prefix}c0-mask", model), run.image(names["c0"], model))) >= 1)
+                       and sum(pixel_diff(image(f"{prefix}c0-mask", model), image(names["c0"], model))) >= 1)
             if not changed:
                 bad.append("alpha-zero")
-        return bad
+        return sorted(bad, key=CAUSES.index)
 
-    def blend_model(self, model, fallback_check):
+    def cause_diffs(self, model, names, c1, image):
+        """The diff of every cause of the model, in CAUSES order: a toggle pair (c0 and c1 member with the cause off), or alpha-zero (the C0
+        capture with the BLEND material alpha-masked at ALPHA_ZERO_CUTOFF against C1 itself)."""
+        prefix, causes = names["diag"], {}
+        for cause in CAUSES:
+            if cause in TOGGLE_CAUSES:
+                causes[cause] = pixel_diff(image(f"{prefix}c0-{cause}-off", model), image(f"{prefix}c1-{cause}-off", model))
+            elif model in ALPHA_ZERO_MODELS:
+                causes[cause] = pixel_diff(image(f"{prefix}c0-mask", model), c1)
+        return causes
+
+    def blend_model(self, model, fallback_check, image=None, record=True):
+        """One BLEND model of C1-BLEND / A9-C1-BLEND.  `image` replaces the image reader (the attribution-injected control); `record` False
+        keeps the attribution out of the run's attribution file."""
         names, run = blend_names(self.family), self.run
+        image = image or run.image
         r1, rr = run.record(names["c1"], model), run.record(names["rows"], model)
         t1, tr = r1["transparency"] or {}, rr["transparency"] or {}
         reasons, invalid, lines, attributed = [], [], [], False
@@ -878,8 +952,8 @@ class Evaluation:
             reasons.append("no-covered-pixels")
         if fallback_check and (r1["pipelines"] or {}).get("fallback_draws") != 0:
             reasons.append("fallback-draws")
-        c0, c1 = run.image(names["c0"], model), run.image(names["c1"], model)
-        mask = coverage_mask(run.image(names["rows"], model))
+        c0, c1 = image(names["c0"], model), image(names["c1"], model)
+        mask = coverage_mask(image(names["rows"], model))
         outcome = subset_test(pixel_diff(c0, c1), mask, c0.width)
         if outcome["mask_pixels"] != tr.get("covered_pixels_last"):
             invalid.append("mask-not-coverage")
@@ -888,26 +962,21 @@ class Evaluation:
         if outcome["outside"] > 0:
             folders = diag_folder_names(self.family, model)
             if all(run.ok(f, model) for f in folders):
-                bad = self.diag_discrimination(model, names, tr.get("covered_pixels_last"), mask, c0.width)
+                bad = self.diag_discrimination(model, names, tr.get("covered_pixels_last"), mask, c0.width, image)
                 if bad:
                     invalid += [f"diag-{cause}-not-discriminating" for cause in bad]
                 else:
-                    prefix = names["diag"]
-                    causes = {"shadows": pixel_diff(run.image(f"{prefix}c0-shadows-off", model), run.image(f"{prefix}c1-shadows-off", model)),
-                              "reflections": pixel_diff(run.image(f"{prefix}c0-reflections-off", model),
-                                                        run.image(f"{prefix}c1-reflections-off", model))}
-                    if model in ALPHA_ZERO_MODELS:
-                        causes["alpha-zero"] = pixel_diff(run.image(f"{prefix}c0-mask", model), c1)
-                    found = attribute(pixel_diff(c0, c1), mask, c0.width, c0.height, causes)
-                    for number, entry in enumerate(found):
-                        box = ",".join(str(v) for v in entry["bbox"])
-                        lines.append(f"ATTRIBUTION {model} component {number} pixels {entry['pixels']} bbox {box} cause {entry['cause']}")
-                    self.attribution.append({"model": model, "components": found})
-                    lost = sum(entry["pixels"] for entry in found if entry["cause"] == "unattributed")
+                    found = attribute(pixel_diff(c0, c1), mask, c0.width, c0.height, self.cause_diffs(model, names, c1, image))
+                    lines += [attribution_line(model, number, entry) for number, entry in enumerate(found)]
+                    if record:
+                        self.attribution.append({"model": model, "components": found})
+                    lost = unattributed_pixels(found)
                     if lost:
                         reasons.append(f"unattributed-{lost}px")
                     else:
                         attributed = True
+                        if record:
+                            self.attributed_models.append(model)
             else:
                 reasons.append(f"outside-{outcome['outside']}px")
         status = "INVALID" if invalid else "FAIL" if reasons else "ATTRIBUTED" if attributed else "PASS"
@@ -988,9 +1057,21 @@ class Evaluation:
                 reference = pathlib.Path(self.args.c3_overrides[TT])
             else:
                 reference = self.png("c3-base", model)
-            return [r for r in [self.differs(self.png("c3", model), reference)] if r]
+            found = [r for r in [self.differs(self.png("c3", model), reference)] if r]
+            if found and model in C3_EXCEPTIONS:
+                signature = c3_signature(self.png("c3", model), reference)
+                if signature == exception_signature(model):
+                    self.exceptions.append(model)
+                    lines.append(f"EXCEPTION C3-IDENTITY {model} pixels {signature['pixels']} max-delta {signature['max_delta']} "
+                                 f"c3 {signature['c3_sha256'][:16]} c3-base {signature['c3_base_sha256'][:16]} ({C3_EXCEPTIONS[model]['evidence']})")
+                    return []
+                found.append("exception-signature-differs")
+            return found
         reasons, per = self.each(models, check)
-        return self.finish(models, reasons, per, lines)
+        result = self.finish(models, reasons, per, lines)
+        if result.status == "PASS" and self.exceptions:
+            result.detail = f"{len(models)} models, pinned exception {', '.join(self.exceptions)} (decision D2)"
+        return result
 
     def folder_checks(self, folder, model, family_check):
         record = self.run.record(folder, model)
@@ -1067,6 +1148,44 @@ class Evaluation:
         return self.finish(models, reasons, per)
 
     # controls
+    def attribution_injected(self):
+        """Negative control of the attribution (closure a7, WP G43): one difference no declared cause explains is injected into the first
+        ATTRIBUTED model's C1 side (c1 and the c1 member of every toggle pair, in memory) at a pixel outside the mask where c0 and c1 agree and
+        every cause diff is 0 (8-adjacent to an outside difference when one exists, so it joins an attributed component); the same blend_model
+        code must then FAIL the model with exactly one unattributed pixel."""
+        if not self.attributed_models:
+            return "NOT_RUN", "no attributed BLEND model"
+        model, names, run = self.attributed_models[0], blend_names(self.family), self.run
+        c0, c1 = run.image(names["c0"], model), run.image(names["c1"], model)
+        width, height = c0.width, c0.height
+        mask = coverage_mask(run.image(names["rows"], model))
+        diff = pixel_diff(c0, c1)
+        causes = self.cause_diffs(model, names, c1, run.image)
+        def free(index):
+            return not diff[index] and not mask[index] and not any(d[index] for d in causes.values())
+        adjacent = set()
+        for index in (i for i in range(width * height) if diff[i] and not mask[i]):
+            x, y = index % width, index // width
+            adjacent.update(n for n in (ny * width + nx for ny in range(max(0, y - 1), min(height, y + 2))
+                                        for nx in range(max(0, x - 1), min(width, x + 2))) if free(n))
+        target = min(adjacent) if adjacent else next((i for i in range(width * height) if free(i)), None)
+        if target is None:
+            return "NOT_RUN", f"{model}: no pixel outside the mask without a difference"
+        c1_side = {names["c1"]} | {f"{names['diag']}c1-{cause}-off" for cause in TOGGLE_CAUSES}
+
+        def image(folder, m):
+            found = run.image(folder, m)
+            if m != model or folder not in c1_side:
+                return found
+            pixels = bytearray(found.pixels)
+            pixels[target * found.channels] ^= 0x80
+            return Image(found.width, found.height, found.channels, bytes(pixels))
+        status, reasons, _ = self.blend_model(model, self.family == "apple9", image=image, record=False)
+        where = f"{model} pixel {target % width},{target // width}"
+        if status == "FAIL" and "unattributed-1px" in reasons:
+            return "FAILS", f"{where}: C1 side changed, the gate fails with unattributed-1px"
+        return "DOES_NOT_FAIL", f"{where}: status {status} {', '.join(reasons)}".rstrip()
+
     def control_ready(self, model, columns, folders):
         return (model in self.selected and set(columns) <= self.judged and all(self.run.ok(f, model) for f in folders))
 
@@ -1085,6 +1204,8 @@ class Evaluation:
             mask = shift_mask(coverage_mask(self.run.image("c1-rows", CC)), c0.width, c0.height, MASK_SHIFT, 0)
             outside = subset_test(pixel_diff(c0, self.run.image("c1", CC)), mask, c0.width)["outside"]
             return ("FAILS", f"{outside} pixels outside the shifted mask") if outside > 0 else ("DOES_NOT_FAIL", "the shifted mask still holds the diff")
+        if name in ("attribution-injected", "a9-attribution-injected"):
+            return self.attribution_injected()
         if name in ("c2-differs-c1", "c4-differs-c3"):
             pair = ("c1", "c2") if name == "c2-differs-c1" else ("c3", "c4")
             if not self.control_ready(TT, pair, pair):
@@ -1151,7 +1272,8 @@ class Evaluation:
             lines.append(f"GATE {gate} {entry['status']} {entry['detail']}".rstrip())
             lines += entry.pop("lines", [])
         controls = []
-        names = {"native": ("c1-differs", "mask-shifted", "c2-differs-c1", "c4-differs-c3"), "apple9": ("a9-c1-differs",), "validate": ()}[self.family]
+        names = {"native": ("c1-differs", "mask-shifted", "c2-differs-c1", "c4-differs-c3", "attribution-injected"),
+                 "apple9": ("a9-c1-differs", "a9-attribution-injected"), "validate": ()}[self.family]
         for name in names:
             status, detail = self.control(name)
             controls.append({"name": name, "status": status, "detail": detail})
@@ -1159,6 +1281,9 @@ class Evaluation:
         statuses = {entry["id"]: entry["status"] for entry in gates}
         cstatus = {entry["name"]: entry["status"] for entry in controls}
         unrun = any(statuses[g] in ("PASS", "ATTRIBUTED") and cstatus.get(c) == "NOT_RUN" for g, c in controls_of.items())
+        # G43: an ATTRIBUTED blend gate also needs the attribution control to have run and failed
+        for gate, control in (("C1-BLEND", "attribution-injected"), ("A9-C1-BLEND", "a9-attribution-injected")):
+            unrun = unrun or (statuses.get(gate) == "ATTRIBUTED" and cstatus.get(control) == "NOT_RUN")
         if capture_problem:
             code = EXIT_CAPTURE
         elif "FAIL" in statuses.values():
@@ -1174,7 +1299,8 @@ class Evaluation:
             (self.run.out / FREEZE_LIST).write_text(json.dumps(self.freeze, indent=2) + "\n")
         if self.attribution:
             (self.run.out / f"attribution-{self.family}.json").write_text(json.dumps(self.attribution, indent=2) + "\n")
-        return {"gates": gates, "controls": controls, "lines": lines, "verdict": VERDICT_NAMES[code], "exit": code, "baseline_sha256": self.compared}
+        return {"gates": gates, "controls": controls, "lines": lines, "verdict": VERDICT_NAMES[code], "exit": code, "baseline_sha256": self.compared,
+                "exceptions": {m: exception_signature(m) for m in self.exceptions}}
 
 
 def evaluate(args, family, judged=None):
@@ -1202,7 +1328,7 @@ def write_summary(args, family, columns, result, summary_path, started):
                 "baseline_sha256": result["baseline_sha256"],
                 "f16_baseline_list": {"path": str(listing), "sha256": sha256_file(listing)} if listing and listing.is_file() else None,
                 "invocation_seconds": round(time.monotonic() - started, 1), "captures": captures, "gates": result["gates"],
-                "controls": result["controls"], "verdict": result["verdict"], "exit": result["exit"]}
+                "controls": result["controls"], "exceptions": result["exceptions"], "verdict": result["verdict"], "exit": result["exit"]}
     summary_path.parent.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(json.dumps(document, indent=2) + "\n")
 
@@ -1241,7 +1367,7 @@ def prepare(args):
 
 
 def check_targets(args, family, mode):
-    if mode in ("static", "run", "apple9", "validate", "evaluate"):
+    if mode in ("static", "run", "apple9", "validate", "evaluate", "freeze"):
         refuse_protected(args.out, "--out", args)
     summary = None
     if mode in ("run", "apple9", "validate", "evaluate"):
@@ -1363,10 +1489,18 @@ def run_mode(args, family, started, summary_path):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(overrides_text(model))
     timeout = args.timeout if args.timeout is not None else (VALIDATE_TIMEOUT_SECONDS if family == "validate" else TIMEOUT_SECONDS)
+    if capture_plan(args, plan, timeout) is None:
+        return EXIT_CAPTURE
+    return finish(args, family, columns, judged, summary_path, started)
+
+
+def capture_plan(args, plan, timeout):
+    """The captures of a plan one by one under the guard of tools/f15_corpus.py run_models; their records, or None when free space ran out."""
+    records = {}
     for position, (folder, model) in enumerate(plan):
         if shutil.disk_usage(args.out).free < MIN_FREE_BYTES:
             print(f"free space {shutil.disk_usage(args.out).free} bytes below {MIN_FREE_BYTES}", file=sys.stderr)
-            return EXIT_CAPTURE
+            return None
         command, env = folder_command(folder, model, args.out, args.binary, args.base_binary, args.corpus)
         deadline = time.monotonic() + 60 * args.wait_busy_minutes
         while True:  # the guard of tools/f15_corpus.py run_models: other cooperating GPU jobs are waited for, never killed
@@ -1383,10 +1517,115 @@ def run_mode(args, family, started, summary_path):
                 time.sleep(15)
         if not isinstance(record, dict):
             record = capture_record(args.out / folder / model)
+        records[(folder, model)] = record
         print(f"{folder:24} {model:32} {record['process']:8} {record['reason'] or ''}", flush=True)
         if position + 1 < len(plan):
             time.sleep(PAUSE_SECONDS)
-    return finish(args, family, columns, judged, summary_path, started)
+    return records
+
+
+FREEZE_RECORD = "FREEZE.json"
+FREEZE_GATES = {"C0-IDENTITY": ("PASS",), "C1-UNCHANGED": ("PASS",), "C1-BLEND": ("PASS", "ATTRIBUTED"), "C1-REPEAT": ("PASS",),
+                "C1-GRAPH-FLAGS": ("PASS",)}
+
+
+def freeze_target_allowed(target, args):
+    """The freeze writes the owner baseline folder of G1, `<manifest folder>/corpus-f16` (build/f16-baseline/corpus-f16), or any folder
+    outside the protected roots (a dry run); never anything else under build/f16-baseline or build/f16-defects."""
+    resolved = pathlib.Path(target).resolve()
+    if resolved == (pathlib.Path(args.manifest).resolve().parent / "corpus-f16"):
+        return
+    refuse_protected(target, "--freeze", args)
+
+
+def freeze_mode(args):
+    """G1 (ticket 43 box 43:108; closure a7, WP G43): freeze the four C1 images of a judged 43-RUN folder (--out).
+
+    Refusals first (nothing is created): DIR exists (a freeze happens once; a re-baseline needs the owner); the run's summary (--summary,
+    default <out>/summary-native.json) is absent, was judged on another binary than --binary, has a verdict other than PASS / ATTRIBUTED or a
+    gate of FREEZE_GATES with another status; a c1 image or freeze-candidates.json entry of the four is missing or differs; a freeze capture
+    folder exists.  Then each C1 image is captured twice more (freeze-1, freeze-2, the c1 command) and both captures must be byte-identical to
+    each other and to the judged c1 image.  Only then DIR/<model>/engine.png, DIR/freeze-candidates.json ({model: sha256}, the list the
+    --f16-baseline gate verifies) and DIR/FREEZE.json (provenance) are written, through a temporary sibling folder renamed into place.  The
+    01b MANIFEST is never touched (N5)."""
+    target = absolute(args.freeze)
+    freeze_target_allowed(target, args)
+    if target.exists():
+        raise CorpusError(f"--freeze {target} exists: the G1 baselines are frozen once (a re-baseline needs the owner)")
+    summary_path = absolute(args.summary) if args.summary else args.out / "summary-native.json"
+    if not summary_path.is_file():
+        raise CorpusError(f"the judged run summary {summary_path} is absent: run gate 43-RUN (with its diag column) first")
+    summary = json.loads(summary_path.read_text())
+    if not args.binary.is_file():
+        raise CorpusError(f"--binary {args.binary} is not a file")
+    binary_sha = sha256_file(args.binary)
+    if summary.get("binary_sha256") != binary_sha:
+        raise CorpusError(f"{summary_path} judged binary {summary.get('binary_sha256')}, not --binary {binary_sha}: freeze on the judged binary")
+    if summary.get("verdict") not in ("PASS", "ATTRIBUTED"):
+        raise CorpusError(f"{summary_path} verdict {summary.get('verdict')}: the freeze needs PASS or ATTRIBUTED (decision D4)")
+    statuses = {entry["id"]: entry["status"] for entry in summary.get("gates", [])}
+    for gate, allowed in FREEZE_GATES.items():
+        if statuses.get(gate) not in allowed:
+            raise CorpusError(f"{summary_path} gate {gate} is {statuses.get(gate)}, the freeze needs {' or '.join(allowed)}")
+    listing_path = args.out / FREEZE_LIST
+    listing = json.loads(listing_path.read_text()) if listing_path.is_file() else None
+    if not isinstance(listing, dict):
+        raise CorpusError(f"{listing_path} is absent or not a JSON object (C1-REPEAT writes it)")
+    judged = {}
+    for model in BLEND_MODELS:
+        image = args.out / "c1" / model / "engine.png"
+        if not image.is_file():
+            raise CorpusError(f"{image} is missing")
+        judged[model] = sha256_file(image)
+        if listing.get(model) != judged[model]:
+            raise CorpusError(f"{image} does not match the {FREEZE_LIST} entry of {model}")
+    plan = [(folder, model) for folder in ("freeze-1", "freeze-2") for model in BLEND_MODELS]
+    for folder, model in plan:
+        if (args.out / folder / model).exists():
+            raise CorpusError(f"{args.out / folder / model} exists: the freeze captures are made once per run folder")
+    if not args.corpus.is_dir():
+        raise CorpusError(f"corpus folder {args.corpus} is absent")
+    records = capture_plan(args, plan, args.timeout if args.timeout is not None else TIMEOUT_SECONDS)
+    if records is None:
+        return EXIT_CAPTURE
+    problems, captured = [], {}
+    for model in BLEND_MODELS:
+        shas = []
+        for folder in ("freeze-1", "freeze-2"):
+            record = records[(folder, model)]
+            if record["process"] != "ok":
+                problems.append((model, f"{folder}-{record['process']}"))
+                continue
+            shas.append(sha256_file(args.out / folder / model / "engine.png"))
+        captured[model] = {"c1": judged[model], "freeze-1": shas[0] if shas else None, "freeze-2": shas[1] if len(shas) > 1 else None}
+        if len(shas) == 2 and shas[0] != shas[1]:
+            problems.append((model, "freeze-captures-differ"))
+        elif len(shas) == 2 and shas[0] != judged[model]:
+            problems.append((model, "freeze-differs-from-judged-c1"))
+    if problems:
+        for model, reason in problems:
+            print(f"FREEZE_REFUSED {model} {reason}")
+        code = EXIT_CAPTURE if any(reason.endswith(("-failed", "-refused")) for _, reason in problems) else EXIT_FAIL
+        print(f"VERDICT {VERDICT_NAMES[code]} (exit {code})")
+        return code
+    staging = target.parent / f".{target.name}.staging-{os.getpid()}"
+    staging.mkdir(parents=True)
+    for model in BLEND_MODELS:
+        (staging / model).mkdir()
+        shutil.copyfile(args.out / "c1" / model / "engine.png", staging / model / "engine.png")
+        if sha256_file(staging / model / "engine.png") != judged[model]:
+            raise CorpusError(f"the copy of {model} differs from its source")
+    (staging / FREEZE_LIST).write_text(json.dumps(judged, indent=2) + "\n")
+    provenance = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "binary": str(args.binary), "binary_sha256": binary_sha,
+                  "run": str(args.out), "summary": str(summary_path), "summary_sha256": sha256_file(summary_path), "verdict": summary.get("verdict"),
+                  "gates": {gate: statuses.get(gate) for gate in FREEZE_GATES}, "captures": captured,
+                  "rule": "G1 / N5 / decision D4: frozen once; the 01b MANIFEST is unchanged; later runs pass --f16-baseline (C1-F16-BASELINE)"}
+    (staging / FREEZE_RECORD).write_text(json.dumps(provenance, indent=2) + "\n")
+    staging.rename(target)
+    for model in BLEND_MODELS:
+        print(f"FROZEN {model} {judged[model]}")
+    print(f"VERDICT PASS (exit {EXIT_PASS})")
+    return EXIT_PASS
 
 
 PAGE_COLUMNS = ("c0", "c1", "c2", "c3", "c4", "a9-c0", "a9-c1", "a9-c2")
@@ -1504,11 +1743,31 @@ def report_mode(args):
     lines += ["", "### Approximations of the four BLEND models", ""]
     for model in BLEND_MODELS:
         lines += [f"- {model}: {text}" for text in notes.get(model, {}).get("approximations", [])]
-    attribution = pathlib.Path(args.out) / "attribution-native.json"
-    if attribution.is_file():
-        lines += ["", "### Attributed regions", ""]
+    for family, summary in summaries.items():
+        for model, signature in (summary.get("exceptions") or {}).items():
+            lines += ["", f"### Pinned exception ({family}, decision D2)", "",
+                      f"- C3-IDENTITY {model}: {signature['pixels']} px, max delta {signature['max_delta']}, c3 `{signature['c3_sha256']}`, "
+                      f"c3-base `{signature['c3_base_sha256']}`, indices `{signature['indices_sha256']}`: {C3_EXCEPTIONS.get(model, {}).get('evidence', '')}"]
+    for family in ("native", "apple9"):
+        attribution = pathlib.Path(args.out) / f"attribution-{family}.json"
+        if not attribution.is_file():
+            continue
+        lines += ["", f"### Attributed outside pixels ({family}; per pixel, the first declared cause whose diagnostic diff is 0 there)", "",
+                  "| Model | Components | Outside px | " + " | ".join(CAUSES) + " | unattributed | mixed components |",
+                  "|---|---|---|" + "---|" * (len(CAUSES) + 2)]
         for entry in json.loads(attribution.read_text()):
-            lines += [f"- {entry['model']} component {n}: {c['pixels']} pixels, bbox {c['bbox']}, cause {c['cause']}" for n, c in enumerate(entry["components"])]
+            found = entry["components"]
+            totals = {name: sum(c.get("by_cause", {c["cause"]: c["pixels"]}).get(name, 0) for c in found) for name in CAUSES + ("unattributed",)}
+            lines.append(f"| {entry['model']} | {len(found)} | {sum(c['pixels'] for c in found)} | "
+                         + " | ".join(str(totals[name]) for name in CAUSES + ("unattributed",))
+                         + f" | {sum(1 for c in found if c['cause'] == 'mixed')} |")
+        lines.append(f"\nEvery component with its bbox and per-cause split: `{attribution.name}` in the run folder.")
+    if args.f16_baseline and (pathlib.Path(args.f16_baseline) / FREEZE_RECORD).is_file():
+        record = json.loads((pathlib.Path(args.f16_baseline) / FREEZE_RECORD).read_text())
+        lines += ["", "### Frozen F16 baselines (G1)", "",
+                  f"Frozen {record['generated_utc']} from `{record['run']}` (verdict {record['verdict']}), binary sha256 `{record['binary_sha256']}`; "
+                  "each image captured twice more and byte-identical to the judged C1 image; the 01b MANIFEST is unchanged.", ""]
+        lines += [f"- {model}: `{shas['c1']}`" for model, shas in record["captures"].items()]
     if "validate" in summaries:
         lines += ["", "### Validation", ""]
         lines += [f"- {entry['id']}: {entry['status']} {entry['detail']}".rstrip() for entry in summaries["validate"].get("gates", [])]
@@ -1525,6 +1784,7 @@ def build_parser():
         mode.add_argument(f"--{flag}", action="store_true")
     mode.add_argument("--page", type=pathlib.Path, metavar="DIR")
     mode.add_argument("--report-md", type=pathlib.Path, metavar="FILE")
+    mode.add_argument("--freeze", type=pathlib.Path, metavar="DIR", help="G1: freeze the four C1 images of the judged run --out into DIR")
     parser.add_argument("--corpus", type=pathlib.Path, default=REPO / "build/khronos-corpus")
     parser.add_argument("--binary", type=pathlib.Path, default=REPO / "build/release/phosphor")
     parser.add_argument("--base-binary", type=pathlib.Path, default=REPO / "build/f16-base/phosphor")
@@ -1554,7 +1814,7 @@ def build_parser():
 
 def dispatch(args, started):
     flags = [name for name in ("static", "plan", "run", "apple9", "validate", "evaluate") if getattr(args, name)]
-    mode = flags[0] if flags else ("page" if args.page else "report")
+    mode = flags[0] if flags else ("page" if args.page else "freeze" if args.freeze else "report")
     family = {"run": "native", "apple9": "apple9", "validate": "validate"}.get(mode, args.family)
     if mode == "plan":
         return plan_mode(args_prepared(args), family)
@@ -1568,6 +1828,8 @@ def dispatch(args, started):
         return page_mode(args)
     if mode == "report":
         return report_mode(args)
+    if mode == "freeze":
+        return freeze_mode(args)
     return run_mode(args, family, started, summary_path)
 
 

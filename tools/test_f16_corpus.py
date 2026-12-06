@@ -263,7 +263,7 @@ class Fixture:
                 self.reports.setdefault((folder, CC), copy.deepcopy(self.reports[("c1", CC)]))
         if self.diag and CC in self.models:
             c0, c1 = self.images[("c0", CC)], self.images[("c1", CC)]
-            for cause in ("shadows", "reflections"):
+            for cause in ("shadows", "reflections", "joint"):
                 self.images.setdefault((f"diag-c0-{cause}-off", CC), c0)
                 self.images.setdefault((f"diag-c1-{cause}-off", CC), c1)
                 self.reports.setdefault((f"diag-c0-{cause}-off", CC), make_report())
@@ -525,10 +525,16 @@ class ColumnCommandTest(unittest.TestCase):
         lines = self.plan("--columns", "diag", "--only", CC, "--only", DT, "--out", out, "--corpus", self.corpus)
         cc = [line for line in lines if f" {CC} " in line and line.startswith("PLAN diag-")]
         dt = [line for line in lines if f" {DT} " in line and line.startswith("PLAN diag-")]
-        self.assertEqual(len(cc), 5)
-        self.assertEqual(len(dt), 4)
-        self.assertIn(f" --material-overrides {out}/diag-overrides/{CC}.json ", cc[-1])
-        self.assertTrue(cc[-1].startswith(f"PLAN diag-c0-mask {CC} "))
+        self.assertEqual(len(cc), 7)
+        self.assertEqual(len(dt), 6)
+        self.assertIn(f" --material-overrides {out}/diag-overrides/{CC}.json ", cc[4])
+        self.assertTrue(cc[4].startswith(f"PLAN diag-c0-mask {CC} "))
+        self.assertTrue(cc[-1].startswith(f"PLAN diag-c1-joint-off {CC} "))
+        for flag in ("--shadows off", "--reflections off", "--lighting-denoise off"):
+            self.assertIn(f" {flag} ", cc[-1] + " ")
+            self.assertIn(f" {flag} ", cc[-2] + " ")
+        self.assertIn(" --transparency off ", cc[-2])
+        self.assertNotIn("--transparency off", cc[-1])
         self.assertFalse((out / "diag-overrides").exists())
         self.assertFalse(out.exists())
 
@@ -736,6 +742,31 @@ class AttributionTest(unittest.TestCase):
     def test_causes_are_tried_in_order(self):
         self.assertEqual(self.attribute(shadows=[self.BLOB2], reflections=[self.BLOB2], **{"alpha-zero": [self.BLOB2]}), ["shadows", "unattributed"])
         self.assertEqual(self.attribute(shadows=[], reflections=[], **{"alpha-zero": []}), ["shadows", "shadows"])
+
+    def found(self, **diffs):
+        return fc.attribute(self.map_of(self.BLOB1, self.BLOB2), bytearray(self.W * self.H), self.W, self.H, self.causes(**diffs))
+
+    def test_each_pixel_goes_to_its_own_first_cause(self):
+        # G43: BLOB1's top row changes under shadows, its bottom row under reflections: one component, two causes, nothing unattributed
+        found = self.found(shadows=[(2, 1, 3, 1)], reflections=[(2, 2, 3, 2)])
+        self.assertEqual([(entry["cause"], entry["by_cause"]) for entry in found],
+                         [("mixed", {"shadows": 2, "reflections": 2}), ("shadows", {"shadows": 2})])
+        self.assertEqual(fc.unattributed_pixels(found), 0)
+
+    def test_a_component_can_be_partly_unattributed(self):
+        found = self.found(shadows=[(2, 1, 3, 1)], reflections=[(2, 1, 3, 1)])
+        self.assertEqual(found[0]["by_cause"], {"shadows": 2, "unattributed": 2})
+        self.assertEqual(found[0]["cause"], "mixed")
+        self.assertEqual(fc.unattributed_pixels(found), 2)
+
+    def test_the_joint_cause_is_tried_last(self):
+        found = self.found(shadows=[self.BLOB1], reflections=[self.BLOB1], **{"alpha-zero": [self.BLOB1], "joint": [(2, 1, 2, 1)]})
+        self.assertEqual(found[0]["by_cause"], {"joint": 3, "unattributed": 1})
+        self.assertEqual(list(fc.CAUSES), ["shadows", "reflections", "alpha-zero", "joint"])
+
+    def test_the_attribution_line(self):
+        entry = {"pixels": 4, "bbox": [2, 1, 3, 2], "cause": "mixed", "by_cause": {"shadows": 3, "unattributed": 1}}
+        self.assertEqual(fc.attribution_line(CC, 2, entry), f"ATTRIBUTION {CC} component 2 pixels 4 bbox 2,1,3,2 cause mixed by-cause shadows=3,unattributed=1")
 
     def test_pixels_inside_the_mask_are_not_components(self):
         diff = self.map_of(self.BLOB1, self.BLOB2)
@@ -973,7 +1004,7 @@ class EvaluateTest(unittest.TestCase):
         fx.images[("diag-c0-shadows-off", CC)] = shadows
         fx.write()
         got, out = self.check(fx, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
-        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause shadows", out.splitlines())
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause shadows by-cause shadows=1", out.splitlines())
         self.assertTrue((fx.out / "attribution-native.json").is_file())
 
     def test_reflections_and_alpha_zero_attribute_the_outside_pixel(self):
@@ -983,20 +1014,80 @@ class EvaluateTest(unittest.TestCase):
         fx.images[("diag-c0-reflections-off", CC)] = reflections
         fx.write()
         got, out = self.check(fx, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
-        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause reflections", out.splitlines())
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause reflections by-cause reflections=1", out.splitlines())
         zero = self.attribution_fixture()
         mask = copy.copy(zero.images[("c0", CC)])
         put(mask, 6, 3, (200, 10, 10))
         zero.images[("diag-c0-mask", CC)] = mask
         zero.write()
         got, out = self.check(zero, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
-        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause alpha-zero", out.splitlines())
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause alpha-zero by-cause alpha-zero=1", out.splitlines())
+
+    def test_the_joint_pair_attributes_what_no_single_cause_does(self):
+        fx = self.attribution_fixture()
+        joint = copy.copy(fx.images[("c0", CC)])
+        put(joint, 6, 3, (200, 10, 10))
+        fx.images[("diag-c0-joint-off", CC)] = joint
+        fx.write()
+        got, out = self.check(fx, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause joint by-cause joint=1", out.splitlines())
+        self.assertTrue(line_of(out, f"CONTROL attribution-injected FAILS {CC} pixel "), out)
+
+    def test_one_component_with_two_causes_is_attributed_per_pixel(self):
+        fx = self.attribution_fixture()
+        put(fx.images[("c1", CC)], 7, 3, (200, 10, 10))
+        shadows, joint = copy.copy(fx.images[("c0", CC)]), copy.copy(fx.images[("c0", CC)])
+        put(shadows, 6, 3, (200, 10, 10))
+        put(joint, 7, 3, (200, 10, 10))
+        fx.images[("diag-c0-shadows-off", CC)], fx.images[("diag-c0-joint-off", CC)] = shadows, joint
+        fx.write()
+        got, out = self.check(fx, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 2 bbox 6,3,7,3 cause mixed by-cause shadows=1,joint=1", out.splitlines())
+        saved = json.loads((fx.out / "attribution-native.json").read_text())
+        self.assertEqual(saved[0]["components"][0]["by_cause"], {"shadows": 1, "joint": 1})
+        # the same component with one pixel no cause explains fails, counted per pixel
+        partial = self.attribution_fixture()
+        put(partial.images[("c1", CC)], 7, 3, (200, 10, 10))
+        partial.images[("diag-c0-shadows-off", CC)] = shadows
+        partial.write()
+        got, out = self.check(partial, "C1-BLEND", "FAIL", [f"{CC}:unattributed-1px"], code=1, columns=self.COLUMNS, only=[CC])
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 2 bbox 6,3,7,3 cause mixed by-cause shadows=1,unattributed=1", out.splitlines())
+        self.assertTrue(line_of(out, "CONTROL attribution-injected NOT_RUN"), out)
+
+    def test_the_injected_difference_control(self):
+        fx = self.attribution_fixture()
+        shadows = copy.copy(fx.images[("c0", CC)])
+        put(shadows, 6, 3, (200, 10, 10))
+        fx.images[("diag-c0-shadows-off", CC)] = shadows
+        fx.write()
+        before = sha_of(fx.out / "c1" / CC / "engine.png")
+        got, out = self.check(fx, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
+        # the first free pixel 8-adjacent to the outside difference (6,3), row-major: (5,2); the injection stays in memory
+        self.assertIn(f"CONTROL attribution-injected FAILS {CC} pixel 5,2: C1 side changed, the gate fails with unattributed-1px", out.splitlines())
+        self.assertEqual(sha_of(fx.out / "c1" / CC / "engine.png"), before)
+        self.assertEqual(len(json.loads((fx.out / "attribution-native.json").read_text())), 1)
+        # a gate that no longer counts unattributed pixels attributes the injected one: the control does not fail, the run is non-discriminating
+        with mock.patch.object(fc, "unattributed_pixels", lambda found: 0):
+            code, out, err = fx.evaluate(columns=self.COLUMNS, only=[CC])
+        self.assertEqual(code, 3, out + err)
+        self.assertTrue(line_of(out, f"CONTROL attribution-injected DOES_NOT_FAIL {CC} pixel 5,2: status ATTRIBUTED"), out)
+
+    def test_an_attributed_gate_without_its_control_is_non_discriminating(self):
+        fx = self.attribution_fixture()
+        shadows = copy.copy(fx.images[("c0", CC)])
+        put(shadows, 6, 3, (200, 10, 10))
+        fx.images[("diag-c0-shadows-off", CC)] = shadows
+        fx.write()
+        with mock.patch.object(fc.Evaluation, "attribution_injected", lambda self: ("NOT_RUN", "forced")):
+            code, out, err = fx.evaluate(columns=self.COLUMNS, only=[CC])
+        self.assertEqual(code, 3, out + err)
+        self.assertTrue(line_of(out, "GATE C1-BLEND ATTRIBUTED"), out)
 
     def test_every_cause_changing_the_pixel_stays_unattributed(self):
         fx = self.attribution_fixture()
         fx.write()
         got, out = self.check(fx, "C1-BLEND", "FAIL", [f"{CC}:unattributed-1px"], code=1, columns=self.COLUMNS, only=[CC])
-        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause unattributed", out.splitlines())
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause unattributed by-cause unattributed=1", out.splitlines())
 
     def test_diagnostic_folders_are_judged_by_process_and_fallback_draws_only(self):
         fx = self.attribution_fixture()
@@ -1026,6 +1117,70 @@ class EvaluateTest(unittest.TestCase):
         masked.images[("diag-c0-mask", CC)] = masked.images[("c0", CC)]
         masked.write()
         self.check(masked, "C1-BLEND", "INVALID", [f"{CC}:diag-alpha-zero-not-discriminating"], code=3, columns=self.COLUMNS, only=[CC])
+        joint = self.attribution_fixture()
+        joint.reports[("diag-c1-joint-off", CC)] = make_report(pass_present=True, covered=15)
+        joint.write()
+        self.check(joint, "C1-BLEND", "INVALID", [f"{CC}:diag-joint-not-discriminating"], code=3, columns=self.COLUMNS, only=[CC])
+        missing = self.attribution_fixture()
+        missing.skip.add(("diag-c1-joint-off", CC))
+        missing.write()
+        self.check(missing, "C1-BLEND", "FAIL", [f"{CC}:outside-1px"], columns=self.COLUMNS, only=[CC])
+
+    # decision D2: the pinned C3-IDENTITY exception
+    def exception_fixture(self):
+        fx = self.fixture((CC, TT, SP, TOY))
+        changed = copy.copy(fx.images[("c3", TOY)])
+        put(changed, 1, 1, (61, 60, 60))
+        put(changed, 5, 2, (60, 61, 60))
+        fx.images[("c3", TOY)] = changed
+        fx.images[("c4", TOY)] = copy.copy(changed)
+        fx.write()
+        return fx
+
+    def pin(self, fx, **change):
+        signature = fc.c3_signature(fx.out / "c3" / TOY / "engine.png", fx.out / "c3-base" / TOY / "engine.png")
+        signature.update(change)
+        return mock.patch.object(fc, "C3_EXCEPTIONS", {TOY: dict(signature, evidence="test")})
+
+    def test_the_pinned_c3_exception_passes_only_its_signature(self):
+        fx = self.exception_fixture()
+        self.check(fx, "C3-IDENTITY", "FAIL", [f"{TOY}:differs-2px"], code=1, only=[CC, TT, SP, TOY])
+        signature = fc.c3_signature(fx.out / "c3" / TOY / "engine.png", fx.out / "c3-base" / TOY / "engine.png")
+        self.assertEqual((signature["pixels"], signature["max_delta"]), (2, 1))
+        self.assertEqual(signature["indices_sha256"], hashlib.sha256(b"9,21").hexdigest())
+        with self.pin(fx):
+            got, out = self.check(fx, "C3-IDENTITY", "PASS", [f"pinned exception {TOY} (decision D2)"], only=[CC, TT, SP, TOY])
+        self.assertTrue(line_of(out, f"EXCEPTION C3-IDENTITY {TOY} pixels 2 max-delta 1 "), out)
+        summary = json.loads((fx.out / "summary-native.json").read_text())
+        self.assertEqual(summary["exceptions"][TOY]["pixels"], 2)
+        for change in ({"pixels": 3}, {"max_delta": 2}, {"indices_sha256": "0" * 64}, {"c3_sha256": "0" * 64}, {"c3_base_sha256": "0" * 64}):
+            with self.pin(fx, **change):
+                got, out = self.check(fx, "C3-IDENTITY", "FAIL", [f"{TOY}:differs-2px", f"{TOY}:exception-signature-differs"], code=1,
+                                      only=[CC, TT, SP, TOY])
+            self.assertIsNone(line_of(out, "EXCEPTION "), change)
+
+    def test_another_difference_of_an_excepted_model_fails(self):
+        fx = self.exception_fixture()
+        with self.pin(fx):
+            put(fx.images[("c3", TOY)], 6, 3, (61, 60, 60))
+            fx.images[("c4", TOY)] = copy.copy(fx.images[("c3", TOY)])
+            fx.write()
+            self.check(fx, "C3-IDENTITY", "FAIL", [f"{TOY}:differs-3px", f"{TOY}:exception-signature-differs"], code=1, only=[CC, TT, SP, TOY])
+
+    def test_the_exception_is_not_needed_when_the_images_agree(self):
+        fx = self.fixture((CC, TT, SP, TOY))
+        fx.write()
+        with mock.patch.object(fc, "C3_EXCEPTIONS", {TOY: {"pixels": 1, "max_delta": 1, "c3_sha256": "", "c3_base_sha256": "", "indices_sha256": "",
+                                                          "evidence": "test"}}):
+            got, out = self.check(fx, "C3-IDENTITY", "PASS", code=0, only=[CC, TT, SP, TOY])
+        self.assertIsNone(line_of(out, "EXCEPTION "))
+
+    def test_the_d2_signature_is_pinned(self):
+        pinned = fc.C3_EXCEPTIONS["TransmissionThinwallTestGrid"]
+        self.assertEqual(list(fc.C3_EXCEPTIONS), ["TransmissionThinwallTestGrid"])
+        self.assertEqual((pinned["pixels"], pinned["max_delta"]), (299, 1))
+        self.assertEqual(sorted(fc.exception_signature("TransmissionThinwallTestGrid")),
+                         ["c3_base_sha256", "c3_sha256", "indices_sha256", "max_delta", "pixels"])
 
     # frozen inputs
     def f16_baseline(self, fx, digest=None, write_list=True):
@@ -1213,11 +1368,120 @@ class RunOrchestrationTest(unittest.TestCase):
         self.fx.write_captures(folders=("c0", "c1", "c1-repeat", "c1-rows", "c1-async", "c1-transients"), models=(CC,))
         call_main(self.argv("--run", "diag", only=(CC,)))
         self.assertEqual([f for f, _ in self.folders()], ["diag-c0-shadows-off", "diag-c1-shadows-off", "diag-c0-reflections-off",
-                                                          "diag-c1-reflections-off", "diag-c0-mask"])
+                                                          "diag-c1-reflections-off", "diag-c0-mask", "diag-c0-joint-off", "diag-c1-joint-off"])
         path = self.fx.out / "diag-overrides" / f"{CC}.json"
         self.assertEqual(path.read_text(), fc.overrides_text(CC))
         self.assertEqual(json.loads(path.read_text()), {"schema": "phosphor-material-overrides", "version": 2, "overrides": [
             {"name": "Partial_Coating", "base": {"alphaMode": "mask", "alphaCutoff": 5.960464477539063e-08}}]})
+
+    # G1 freeze (closure a7, WP G43)
+    def judged_run(self, verdict="ATTRIBUTED", blend="ATTRIBUTED", repeat="PASS", binary=None):
+        self.fx.write_inputs()
+        listing = {}
+        for model in fc.BLEND_MODELS:
+            write_folder(self.fx.out / "c1" / model, solid((1, 2, 3)), make_report(pass_present=True, covered=16))
+            listing[model] = sha_of(self.fx.out / "c1" / model / "engine.png")
+        (self.fx.out / "freeze-candidates.json").write_text(json.dumps(listing))
+        gates = [{"id": gate, "status": "PASS", "detail": ""} for gate in ("C0-IDENTITY", "C1-UNCHANGED", "C1-GRAPH-FLAGS", "C3-IDENTITY")]
+        gates += [{"id": "C1-BLEND", "status": blend, "detail": ""}, {"id": "C1-REPEAT", "status": repeat, "detail": ""}]
+        summary = {"family": "native", "binary_sha256": binary or sha_of(self.fx.binary), "verdict": verdict, "gates": gates}
+        (self.fx.out / "summary-native.json").write_text(json.dumps(summary))
+        return listing
+
+    def freeze_argv(self, target, extra=()):
+        return ["--freeze", target, "--corpus", self.fx.corpus, "--binary", self.fx.binary, "--out", self.fx.out, "--manifest", self.fx.manifest,
+                "--gpu-lock", self.fx.lock] + list(extra)
+
+    def test_freeze_captures_twice_and_writes_the_baseline(self):
+        listing = self.judged_run()
+        manifest = self.fx.manifest.read_bytes()
+        target = self.fx.manifest.parent / "corpus-f16"
+        code, out, err = call_main(self.freeze_argv(target))
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.folders(), [(folder, model) for folder in ("freeze-1", "freeze-2") for model in fc.BLEND_MODELS])
+        for folder, model, command, env, _ in self.calls:
+            self.assertEqual(command[command.index("--capture") + 1], str(self.fx.out / folder / model / "engine.png"))
+            self.assertEqual(command[:command.index("--capture")],
+                             fc.folder_command("c1", model, self.fx.out, self.fx.binary, self.fx.binary, self.fx.corpus)[0][:command.index("--capture")])
+            self.assertEqual(env, {})
+        for model in fc.BLEND_MODELS:
+            self.assertEqual(sha_of(target / model / "engine.png"), listing[model])
+            self.assertIn(f"FROZEN {model} {listing[model]}", out.splitlines())
+        self.assertEqual(json.loads((target / "freeze-candidates.json").read_text()), listing)
+        record = json.loads((target / "FREEZE.json").read_text())
+        self.assertEqual((record["verdict"], record["binary_sha256"]), ("ATTRIBUTED", sha_of(self.fx.binary)))
+        self.assertEqual(record["captures"][CC], {"c1": listing[CC], "freeze-1": listing[CC], "freeze-2": listing[CC]})
+        self.assertEqual(self.fx.manifest.read_bytes(), manifest)
+        self.assertEqual(sorted(p.name for p in self.fx.manifest.parent.iterdir()), ["MANIFEST.json", "corpus-f16"])
+        self.assertEqual(out.rstrip().splitlines()[-1], "VERDICT PASS (exit 0)")
+        # the frozen folder is what C1-F16-BASELINE reads; a second freeze is refused (frozen once)
+        self.calls.clear()
+        shutil.rmtree(self.fx.out / "freeze-1")
+        shutil.rmtree(self.fx.out / "freeze-2")
+        self.refuses(self.freeze_argv(target), created=True)
+
+    def test_a_dry_run_freeze_target_outside_the_protected_roots(self):
+        self.judged_run(verdict="PASS", blend="PASS")
+        target = self.fx.root / "dry" / "corpus-f16"
+        code, out, err = call_main(self.freeze_argv(target))
+        self.assertEqual(code, 0, out + err)
+        self.assertTrue((target / "FREEZE.json").is_file())
+
+    def test_freeze_captures_that_differ_are_refused(self):
+        self.judged_run()
+        original = fc.run_capture
+
+        def flaky(command, folder, timeout, env_extra=None):
+            record = original(command, folder, timeout, env_extra)
+            if folder.parent.name == "freeze-2" and folder.name == DT:
+                write_folder(folder, solid((1, 2, 4)), make_report())
+            return fc.capture_record(folder)
+        target = self.fx.root / "dry" / "corpus-f16"
+        with mock.patch.object(fc, "run_capture", flaky):
+            code, out, err = call_main(self.freeze_argv(target))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn(f"FREEZE_REFUSED {DT} freeze-captures-differ", out.splitlines())
+        self.assertFalse(target.exists())
+        self.assertEqual(list(target.parent.iterdir()) if target.parent.exists() else [], [])
+
+    def test_freeze_captures_that_differ_from_the_judged_image_are_refused(self):
+        self.judged_run()
+        write_folder(self.fx.out / "c1" / CC, solid((9, 9, 9)), make_report(pass_present=True, covered=16))
+        listing = json.loads((self.fx.out / "freeze-candidates.json").read_text())
+        listing[CC] = sha_of(self.fx.out / "c1" / CC / "engine.png")
+        (self.fx.out / "freeze-candidates.json").write_text(json.dumps(listing))
+        target = self.fx.root / "dry" / "corpus-f16"
+        code, out, err = call_main(self.freeze_argv(target))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn(f"FREEZE_REFUSED {CC} freeze-differs-from-judged-c1", out.splitlines())
+        self.assertFalse(target.exists())
+
+    def test_freeze_refusals(self):
+        target = self.fx.root / "dry" / "corpus-f16"
+        for kwargs in ({"verdict": "FAIL"}, {"verdict": "NON_DISCRIMINATING"}, {"blend": "FAIL"}, {"repeat": "FAIL"}, {"binary": "0" * 64}):
+            with self.subTest(**kwargs):
+                shutil.rmtree(self.fx.out, ignore_errors=True)
+                self.judged_run(**kwargs)
+                self.refuses(self.freeze_argv(target), created=True)
+                self.assertFalse(target.exists())
+        shutil.rmtree(self.fx.out)
+        self.judged_run()
+        (self.fx.out / "freeze-candidates.json").write_text(json.dumps({CC: "0" * 64}))
+        self.refuses(self.freeze_argv(target), created=True)
+        shutil.rmtree(self.fx.out)
+        self.judged_run()
+        (self.fx.out / "summary-native.json").unlink()
+        self.refuses(self.freeze_argv(target), created=True)
+        shutil.rmtree(self.fx.out)
+        self.judged_run()
+        (self.fx.out / "freeze-1" / CC).mkdir(parents=True)
+        self.refuses(self.freeze_argv(target), created=True)
+        # protected roots other than the G1 folder itself
+        shutil.rmtree(self.fx.out)
+        self.judged_run()
+        for protected in (self.fx.manifest.parent / "corpus", self.fx.manifest.parent / "corpus-f16" / "x", self.fx.manifest.parent):
+            self.refuses(self.freeze_argv(protected), created=True)
+        self.assertEqual(self.calls, [])
 
     # refusals
     def refuses(self, argv, created=False):
@@ -1404,6 +1668,30 @@ class PageReportTest(unittest.TestCase):
         self.assertEqual(text.splitlines()[0], "## F16 addendum (ticket 43): transparency and the transport matrix")
         self.assertTrue(any(line.startswith("| ClearCoatTest |") for line in text.splitlines()))
         self.assertIn("| Model | C0 | C1 | C2 | C3 | C4 | A9 |", text)
+
+    def test_the_addendum_records_attribution_exception_and_freeze(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder = pathlib.Path(tmp.name).resolve()
+        components = [{"pixels": 3, "bbox": [1, 1, 2, 2], "cause": "mixed", "by_cause": {"shadows": 2, "joint": 1}},
+                      {"pixels": 1, "bbox": [6, 3, 6, 3], "cause": "alpha-zero", "by_cause": {"alpha-zero": 1}}]
+        (self.fx.out / "attribution-native.json").write_text(json.dumps([{"model": CC, "components": components}]))
+        summary_path = self.fx.out / "summary-native.json"
+        summary = json.loads(summary_path.read_text())
+        summary["exceptions"] = {"TransmissionThinwallTestGrid": fc.exception_signature("TransmissionThinwallTestGrid")}
+        summary_path.write_text(json.dumps(summary))
+        frozen = folder / "corpus-f16"
+        frozen.mkdir()
+        (frozen / "FREEZE.json").write_text(json.dumps({"generated_utc": "2026-12-06T00:00:00Z", "run": "/r", "verdict": "ATTRIBUTED",
+                                                        "binary_sha256": "b" * 64, "captures": {CC: {"c1": "c" * 64}}}))
+        report = folder / "a.md"
+        code, out, err = call_main(["--report-md", report, "--out", self.fx.out, "--manifest", self.fx.manifest, "--f16-baseline", frozen])
+        self.assertEqual(code, 0, out + err)
+        text = report.read_text().splitlines()
+        self.assertIn("| Model | Components | Outside px | shadows | reflections | alpha-zero | joint | unattributed | mixed components |", text)
+        self.assertIn(f"| {CC} | 2 | 4 | 2 | 0 | 1 | 1 | 0 | 1 |", text)
+        self.assertTrue(any(line.startswith("- C3-IDENTITY TransmissionThinwallTestGrid: 299 px, max delta 1, c3 `09d74629") for line in text), text)
+        self.assertIn(f"- {CC}: `{'c' * 64}`", text)
 
     def test_tracked_folders_and_the_dated_report_are_refused(self):
         page = REPO / "docs" / "f16-page"
