@@ -451,8 +451,9 @@
     {
       "id": "13b.d16",
       "anchor": "the control (local patch, recorded, not committed: the second dispatch bound to",
-      "class": "manual",
-      "why": ".scratch/f16/briefs/13b.md:1025-1026 control by local patch (P4's canary): the second dispatch bound to drawGate_ makes the switched oit-planes-4 capture equal oit-planes-4/bg=1; recorded, not committed"
+      "class": "superseded",
+      "by": "46c.CTRL-13b-d16",
+      "why": ".scratch/f16/briefs/13b.md:1025-1026 control by local patch (P4's canary): the second dispatch bound to drawGate_ makes the switched oit-planes-4 capture equal oit-planes-4/bg=1; recorded, not committed || closure merge: superseded by 46c.CTRL-13b-d16 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "13b.d17",
@@ -506,14 +507,16 @@
     {
       "id": "13b.e3",
       "anchor": "(local patch): the `rasterTable_` rebind removed",
-      "class": "manual",
-      "why": ".scratch/f16/briefs/13b.md:1031-1032 control by local patch, recorded: the rasterTable_ rebind removed, the resolve reads an unbound slot 16 (validation message or counters 0)"
+      "class": "superseded",
+      "by": "46c.CTRL-13b-e3",
+      "why": ".scratch/f16/briefs/13b.md:1031-1032 control by local patch, recorded: the rasterTable_ rebind removed, the resolve reads an unbound slot 16 (validation message or counters 0) || closure merge: superseded by 46c.CTRL-13b-e3 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "13b.e4",
       "anchor": "R16 (local patch, recorded, not committed: `transparencyIndexedOverflowAllowed`",
-      "class": "manual",
-      "why": ".scratch/f16/briefs/13b.md:1032-1038 R16 control by local patch, recorded, not committed: transparencyIndexedOverflowAllowed without its control || term; oit-planes-4 --variant overflow with --debug-transparency-corrupt overflow-opaque equals the same command on build/f16-pre13b and differs from the unpatched 13b build's capture on the plane pixels"
+      "class": "superseded",
+      "by": "46c.CTRL-13b-e4",
+      "why": ".scratch/f16/briefs/13b.md:1032-1038 R16 control by local patch, recorded, not committed: transparencyIndexedOverflowAllowed without its control || term; oit-planes-4 --variant overflow with --debug-transparency-corrupt overflow-opaque equals the same command on build/f16-pre13b and differs from the unpatched 13b build's capture on the plane pixels || closure merge: superseded by 46c.CTRL-13b-e4 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "13b.f1",

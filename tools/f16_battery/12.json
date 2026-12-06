@@ -50,8 +50,9 @@
     {
       "id": "12.c2",
       "anchor": "(2) The indexed pair (`--variant overflow` on the at-cap rig",
-      "class": "manual",
-      "why": ".scratch/f16/briefs/12.md:1528-1530 control by local patch, recorded, not committed: the mesh_->bindTransparentAdmission(indexedTable_) line removed (slot 8 unbound); expected P_far and burst 0 drawn on /over=1 --variant overflow, or a validation message (the same control is 12b.c)"
+      "class": "superseded",
+      "by": "46c.CTRL-12-c2",
+      "why": ".scratch/f16/briefs/12.md:1528-1530 control by local patch, recorded, not committed: the mesh_->bindTransparentAdmission(indexedTable_) line removed (slot 8 unbound); expected P_far and burst 0 drawn on /over=1 --variant overflow, or a validation message (the same control is 12b.c) || closure merge: superseded by 46c.CTRL-12-c2 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "12.c3",

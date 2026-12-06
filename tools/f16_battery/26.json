@@ -83,8 +83,9 @@
     {
       "id": "26.d2",
       "anchor": "(3) M1: `route-mixed@overflow` vs",
-      "class": "manual",
-      "why": "26.md:1194-1195: R19's local patch control (the comparison must fail) needs a patched scratch build, the battery runs one binary and never patches code (46a4 R5): printed for the orchestrator"
+      "class": "superseded",
+      "by": "46c.CTRL-26-d2",
+      "why": "26.md:1194-1195: R19's local patch control (the comparison must fail) needs a patched scratch build, the battery runs one binary and never patches code (46a4 R5): printed for the orchestrator || closure merge: superseded by 46c.CTRL-26-d2 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "26.e1",

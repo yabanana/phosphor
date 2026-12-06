@@ -43,17 +43,9 @@
     {
       "id": "15a2.c3",
       "anchor": "**(a) Defect 1, RT inside the ICBs.**",
-      "class": "marker",
-      "why": "row 22, 15a2.md:608-610: control = the same validation command on the pre-15a2 build (expected a Metal message about RT in the ICB or a GPU error); its exit is not stated, so it runs as zsh -c with a printed control-exit that the orchestrator reads by hand (46a4 R20); API layer only, no MTL_SHADER_VALIDATION",
-      "row": 22,
-      "marker": "pre-15a2",
-      "required": true,
-      "cwd": "root",
-      "type": "command",
-      "argv": ["{LOCK}", "zsh", "-c", "{MBIN} --scene procedural --bench 2 --material-scenario lit-shadow-alpha1 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive --debug-transparency-indexed; print -r -- control-exit $?"],
-      "lock": "gpu_lock",
-      "env": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"},
-      "expect_exit": 0
+      "class": "superseded",
+      "by": "46c.CTRL-15a2-c3",
+      "why": "row 22, 15a2.md:608-610: control = the same validation command on the pre-15a2 build (expected a Metal message about RT in the ICB or a GPU error); its exit is not stated, so it runs as zsh -c with a printed control-exit that the orchestrator reads by hand (46a4 R20); API layer only, no MTL_SHADER_VALIDATION || closure merge: superseded by 46c.CTRL-15a2-c3 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "15a2.d1",

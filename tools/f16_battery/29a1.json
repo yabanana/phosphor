@@ -8,7 +8,7 @@
   "steps": [
     {"id": "29a1.a", "anchor": "Before the launch: confirm RB11", "class": "merge-time", "why": "merge-time: launch re-typing (29a1.md:847-848)"},
     {"id": "29a1.a2", "anchor": "CPU gates (weight 1, `--only`): 29A1-KEY-MODULES", "class": "merge-time", "why": "weight-1 CPU gates of the merge (29a1.md:848-849)"},
-    {"id": "29a1.b", "anchor": "control: the CONTROL binary of brief 29's", "class": "manual", "why": "CONTROL binary of 29.e1 + 29A1-RAS6's control with its jq (29a1.md:850-851)"},
+    {"id": "29a1.b", "anchor": "control: the CONTROL binary of brief 29's", "class": "superseded", "by": "46c.CTRL-29-e1", "why": "CONTROL binary of 29.e1 + 29A1-RAS6's control with its jq (29a1.md:850-851) || closure merge: superseded by 46c.CTRL-29-e1 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
     {"id": "29a1.c1", "anchor": "Final battery: 29A1-RAS6 (green: RAS-6 on `@model`", "class": "row", "why": "18.1 rest: ras-dispersion@model and its captures, ras-dispersion@rt-transport, @probes (29a1.md:849-850)", "row": 18},
     {"id": "29a1.c2", "anchor": "then `--variant overflow` with `--only ras-dispersion --only", "class": "row", "why": "46a3 rows.json 18.2 runs ras-dispersion, ras-dispersion@opaque, ras-dispersion@overflow under --variant overflow (29a1.md:851-852)", "row": 18},
     {"id": "29a1.c3", "anchor": "`--family apple9`, `@rt`,", "class": "row", "why": "18.1 rest: ras-dispersion@apple9 carries --force-family apple9 (tools/f16_keys/29.py:77), ras-dispersion@rt (29a1.md:852)", "row": 18},

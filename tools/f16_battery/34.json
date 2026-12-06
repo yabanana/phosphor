@@ -6,7 +6,7 @@
   "steps": [
     {"id": "34.a", "anchor": "Then brief 34b on the merged tree", "class": "none", "why": "a launch order, no battery step (.scratch/f16/briefs/34.md:639)"},
     {"id": "34.b", "anchor": "battery: 34b's keys", "class": "row", "row": 18, "why": "34b's particles-bounce keys (tools/f16_keys/34.py) run in 18.1 (.scratch/f16/briefs/34.md:640)"},
-    {"id": "34.c", "anchor": "the `rest-strict` local patch", "class": "manual", "why": "rule 4 with d0 >= 0, no lift, no clamp, a local patch on particles-bounce (an evaluated particle falls below y = -0.1 m): the battery never patches code (.scratch/f16/briefs/34.md:640-641)"},
+    {"id": "34.c", "anchor": "the `rest-strict` local patch", "class": "superseded", "by": "46c.CTRL-34-c", "why": "rule 4 with d0 >= 0, no lift, no clamp, a local patch on particles-bounce (an evaluated particle falls below y = -0.1 m): the battery never patches code (.scratch/f16/briefs/34.md:640-641) || closure merge: superseded by 46c.CTRL-34-c (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
     {"id": "34.d", "anchor": "31c's `particles-pool` keys again", "class": "row", "row": 18, "why": "31c's particles-pool keys (PAR-1) run in 18.1 (.scratch/f16/briefs/34.md:641)"},
     {"id": "34.e", "anchor": "`--dump-graph` of Sponza D2 before /", "class": "row", "row": 18, "why": "the Sponza D2 graph absence is the registry key absence in 18.1 (.scratch/f16/briefs/34.md:641-642)"},
     {"id": "34.f", "anchor": "after; `visual_check`", "class": "row", "row": 4, "why": "visual_check in its modes is 46a's row 4 (.scratch/f16/briefs/34.md:642)"},

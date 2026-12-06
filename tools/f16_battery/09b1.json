@@ -173,8 +173,9 @@
     {
       "id": "09b1.d3",
       "anchor": "(3) Mesh-path raster order: `oit-planes-4` with",
-      "class": "manual",
-      "why": ".scratch/f16/briefs/09b1.md:543-545 control by local patch, recorded and reverted: oit_layout.h's eight members moved into a nested struct carrying the raster order group; the skewed capture must then differ from the plain one (F16-S1: 75-100 % of pixels), else strengthen the fixture"
+      "class": "superseded",
+      "by": "46c.CTRL-09b1-d3-pin-canary",
+      "why": ".scratch/f16/briefs/09b1.md:543-545 control by local patch, recorded and reverted: oit_layout.h's eight members moved into a nested struct carrying the raster order group; the skewed capture must then differ from the plain one (F16-S1: 75-100 % of pixels), else strengthen the fixture || closure merge: superseded by 46c.CTRL-09b1-d3-pin-canary (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "09b1.e1",
@@ -186,8 +187,9 @@
     {
       "id": "09b1.e2",
       "anchor": "(4) Validation and render state: `--validate`",
-      "class": "manual",
-      "why": ".scratch/f16/briefs/09b1.md:548-549 R10 control by local patch: enc->setCullMode(MTL::CullModeNone); at the start of encodeTransparentDraws gives the validation layer's redundant-state message"
+      "class": "superseded",
+      "by": "46c.CTRL-09b1-e2",
+      "why": ".scratch/f16/briefs/09b1.md:548-549 R10 control by local patch: enc->setCullMode(MTL::CullModeNone); at the start of encodeTransparentDraws gives the validation layer's redundant-state message || closure merge: superseded by 46c.CTRL-09b1-e2 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "09b1.e3",
@@ -223,8 +225,9 @@
     {
       "id": "09b1.f3",
       "anchor": "(5) Readiness: `oit-planes-4` without",
-      "class": "manual",
-      "why": ".scratch/f16/briefs/09b1.md:551-552 control by local patch: requestAll(true) becomes requestAll(false) in loadF16TransparentList, then deferred_draws > 0 or deferred_frames_total > 0, the RB2 warning exactly once, 0 validation messages"
+      "class": "superseded",
+      "by": "46c.CTRL-09b1-f3",
+      "why": ".scratch/f16/briefs/09b1.md:551-552 control by local patch: requestAll(true) becomes requestAll(false) in loadF16TransparentList, then deferred_draws > 0 or deferred_frames_total > 0, the RB2 warning exactly once, 0 validation messages || closure merge: superseded by 46c.CTRL-09b1-f3 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "09b1.g1",

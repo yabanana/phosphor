@@ -21,8 +21,9 @@
     {
       "id": "12b.c",
       "anchor": "(3) The slot-8 control (local patch, recorded, never committed)",
-      "class": "manual",
-      "why": ".scratch/f16/briefs/12b.md:901-905 control by local patch in a scratch worktree: the line mesh_->bindTransparentAdmission(indexedTable_); (src/platform/metal/transparency_passes.cpp:230) removed, Release build, --variant overflow on oit-partial-render/over=1; expected its engine.pfm differs from the unpatched one or a validation message (record which)"
+      "class": "superseded",
+      "by": "46c.CTRL-12-c2",
+      "why": ".scratch/f16/briefs/12b.md:901-905 control by local patch in a scratch worktree: the line mesh_->bindTransparentAdmission(indexedTable_); (src/platform/metal/transparency_passes.cpp:230) removed, Release build, --variant overflow on oit-partial-render/over=1; expected its engine.pfm differs from the unpatched one or a validation message (record which) || closure merge: superseded by 46c.CTRL-12-c2 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "12b.d1",

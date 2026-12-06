@@ -29,6 +29,10 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
   identical to row 18, so ticket 16's runtime `useGI` select changed the code generation. The owner's "no new pipeline descriptor"
   stands; following D2, the step becomes a hash-pinned attributed exception only if a local compile-time-false variant reproduces
   pre-16 bytes (mechanism proven). If it does not, it is a defect and gets fixed.
+- D7. OIT5 order-ICB guard = detection only. Frame commands = min(B, slotCount) with B >= pairs proven on every route (exhaustive
+  test + brute-force verify) and pairs <= slotCount, so no product frame can fall short. The F5-ICB fallback draw is removed (F5 buckets
+  are keyed by cull class + mesh, so there are no transparent-only ranges, and the fallback cost the whole visible scene on every
+  overflow frame); a shortfall is reported (counter, WARN, self-check failure) and every overflow key requires 0.
 - D5. 6.14a.d12: O7 / fallback criteria are judged on measured frames (load frames of each switch excluded, as O7 defines them),
   with `--pipeline-sync`; the literal 1 -> 3 switch is made reachable.
 

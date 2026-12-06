@@ -344,8 +344,9 @@
     {
       "id": "09a.d3",
       "anchor": "(4) readiness: `oit-planes-4 --debug-meshlets 1` without",
-      "class": "manual",
-      "why": ".scratch/f16/briefs/09a.md:791-792 control by local patch, recorded and reverted: requestAll(true) becomes requestAll(false) in Engine::loadF16TransparentList, same run: deferred_frames_total > 0 and 0 validation messages"
+      "class": "superseded",
+      "by": "46c.CTRL-09a-d3",
+      "why": ".scratch/f16/briefs/09a.md:791-792 control by local patch, recorded and reverted: requestAll(true) becomes requestAll(false) in Engine::loadF16TransparentList, same run: deferred_frames_total > 0 and 0 validation messages || closure merge: superseded by 46c.CTRL-09a-d3 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "09a.e",

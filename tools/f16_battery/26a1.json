@@ -57,8 +57,9 @@
     {
       "id": "26a1.d",
       "anchor": "(3) gate 26A1-OVERFLOW-M1",
-      "class": "manual",
-      "why": "26a1.md:793-797: 26's R19 patch control (must end RED (exit 1)) needs a patched scratch build, the battery runs one binary and never patches code (46a4 R5): printed for the orchestrator; the gate itself is in the gates map"
+      "class": "superseded",
+      "by": "46c.CTRL-26-d2",
+      "why": "26a1.md:793-797: 26's R19 patch control (must end RED (exit 1)) needs a patched scratch build, the battery runs one binary and never patches code (46a4 R5): printed for the orchestrator; the gate itself is in the gates map || closure merge: superseded by 46c.CTRL-26-d2 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "26a1.e",
