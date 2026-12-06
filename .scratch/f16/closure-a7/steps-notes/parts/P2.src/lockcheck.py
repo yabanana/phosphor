@@ -8,7 +8,7 @@ REPO = pathlib.Path("/Users/danielsan/Documents/phosphor/.claude/worktrees/agent
 sys.path.insert(0, str(REPO / "tools"))
 import f16_battery as fb  # noqa: E402
 
-steps = json.loads((REPO / ".scratch/f16/closure-a7/steps/parts/P2.json").read_text())
+steps = json.loads((REPO / ".scratch/f16/closure-a7/steps-notes/parts/P2.json").read_text())
 ctx = types.SimpleNamespace(phase=str(REPO), out=pathlib.Path("/tmp/p2-lockcheck-out"), root=str(REPO), b="/b", bin="/b/phosphor", debug="/d",
                             marker_root=lambda: pathlib.Path("/m"))
 problems = 0

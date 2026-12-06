@@ -25,6 +25,7 @@
     "id": "35a.p5k1",
     "anchor": "PAR-5 on the re-fixtured sheets: the six gated keys",
     "class": "step",
+    "supersedes": ["selector:18:particles-lit-sun", "selector:18:particles-lit-gi", "selector:18:particles-lit-sun@apple9", "selector:18:particles-lit-gi@apple9", "selector:18:particles-lit-sun@rt-off", "selector:18:particles-lit-sun@atmosphere"],
     "row": 18,
     "type": "f16-run",
     "only": [
@@ -40,7 +41,7 @@
     "extra": [
       "--no-pipeline-archive"
     ],
-    "why": "box 35a:130 (PAR-5, (a) and (b), lit-forced-unlit failing natively and on the forced Apple9 path), PAR5.md: the base keys and the four judged variants in their own invocation (an invalid run cannot hide them); the @apple9 keys are the forced Apple9 path (rigs sun-apple9 / gi-apple9 append --force-family apple9 and refuse effective_capabilities != apple9) and now run the control too; f16_check --family apple9 does not reach script backends (run_script ignores family and extra), so no --family step; 18.1 runs the same keys again now that rows.json no longer excludes the base keys (BAT keeps one of the two)"
+    "why": "box 35a:130 (PAR-5, (a) and (b), lit-forced-unlit failing natively and on the forced Apple9 path), PAR5.md: the base keys and the four judged variants in their own invocation (an invalid run cannot hide them); the @apple9 keys are the forced Apple9 path (rigs sun-apple9 / gi-apple9 append --force-family apple9 and refuse effective_capabilities != apple9) and now run the control too; f16_check --family apple9 does not reach script backends (run_script ignores family and extra), so no --family step; the one judging entry of the six keys: `supersedes` takes them out of 18.1's selector (rows.json row-18 exclusions)"
   },
   {
     "id": "35a.p5l1",

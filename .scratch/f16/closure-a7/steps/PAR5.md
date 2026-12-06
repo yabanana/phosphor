@@ -3,7 +3,8 @@
 Boxes closed: 35a:130 (PAR-5 lighting gate), 35a:147 (lit dump), 35a:149 (furnace pre-check), 35a:154 (two runs, fallbackDraws,
 validation), 35b:164 (two runs of `particles-fog` / `particles-soft`).  Box 35a:146 (0 ULP against 33b's captures) is MARK's
 (earlier-capture marker), not here.  The rows.json exclusions of `particles-lit-sun` / `particles-lit-gi` (row 18, "the owner's
-calibration item") are removed on `closure/a7-par5`: 18.1 judges both base keys again.
+calibration item") are removed on `closure/a7-par5`; the merge (bat2) gives the six gated keys one judging entry, 35a.p5k1: its
+`supersedes` items exclude them from 18.1's selector (rows.json row 18, the reason names the step).
 
 Why PAR-5 was void (attempts 4-6) and what changed: gate (b) of decision 12 voids a gate whose region of interest keeps less than 90 % of
 the covered pixels.  The ticket's sun sheet (24 discs of 0.4 m, radii 39-53 px, on a 4 x 2 m sheet seen obliquely) loses 11.4 % to the
@@ -27,8 +28,8 @@ it exits 1 with exactly the device's kept fractions (0.7229 / 0.8861 / 0.8861 / 
 Step 35a.p5k1: PAR-5 on the re-fixtured sheets: the six gated keys `particles-lit-sun`, `particles-lit-gi`, `particles-lit-sun@apple9`,
 `particles-lit-gi@apple9`, `particles-lit-sun@rt-off`, `particles-lit-sun@atmosphere` in their own `f16_check --run --expect green`
 invocation (gate (a) on the lit records, gate (b) on the composite, both must pass; the base keys run their control `lit-forced-unlit`,
-which must fail both judges: f16_check exits 3 otherwise).  Expected exit 0.  18.1 judges the same keys once more (rows.json no longer
-excludes the base keys); BAT keeps one of the two.
+which must fail both judges: f16_check exits 3 otherwise).  Expected exit 0.  18.1 does not judge these six keys (rows.json row-18
+exclusions written by the merge from this step's `supersedes`): this step is their one judging entry.
 
 PAR-5 under forced Apple9: the `@apple9` keys of 35a.p5k1 are that path (rigs `sun-apple9` / `gi-apple9` append `--force-family apple9`
 and refuse a report whose `hardware.effective_capabilities` is not `apple9`); since closure/a7-par5 they also run the control

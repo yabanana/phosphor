@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate a closure step fragment against the manifest schema of tools/f16_battery.py (check-manifest, per-brief mode), CPU only.
 
-  python3 -I .scratch/f16/closure-a7/steps/validate_steps.py FRAGMENT.json FRAGMENT.md [--stem a7s] [--repo DIR]
+  python3 -I .scratch/f16/closure-a7/steps-notes/validate_steps.py FRAGMENT.json FRAGMENT.md [--stem a7s] [--repo DIR]
 
 FRAGMENT.json: a JSON list of steps (the closure manifest `steps` of the brief `a7s`; ids `a7s.<label>`); FRAGMENT.md: the procedure text
 the steps' `anchor` fields quote.  The script builds a throwaway briefs folder (`<stem>.md` + `<stem>-report.md`) and manifest folder
@@ -29,7 +29,9 @@ def main():
     import f16_battery  # noqa: E402
 
     steps = json.loads(pathlib.Path(args.json_file).read_text())
-    md = pathlib.Path(args.md_file).read_text()
+    # `supersedes` is a merge-time field: tools/f16_closure_merge.py applies it to the old manifests and drops it from 46c.json
+    steps = [{k: v for k, v in step.items() if k != "supersedes"} if isinstance(step, dict) else step for step in steps]
+    md =pathlib.Path(args.md_file).read_text()
     stem = args.stem
     brief = {"ticket": "46", "wave": 17, "base": "0" * 40, "allow": ["tools/f16_battery/x.json"], "red": {"kind": "gpu", "reason": "closure steps"},
              "tests": [], "gates": []}

@@ -164,9 +164,9 @@
     {
       "id": "14a.d12",
       "anchor": "(1) LIT-1 and the acceptance through 14a1's keys",
-      "class": "manual",
-      "why": "bench-switch run (--switch-every) between a declared and a routed scene, 14a.md:2281-2282: the text gives no command and R23 (14a.md:2057-2072) none: printed for the orchestrator, no invented command (46a4 R17)",
-      "row": 6
+      "class": "superseded",
+      "by": "46c.STEPS-a7s-14a-d12-hitch, 46c.STEPS-a7s-14a-d12-pairs-ctl, 46c.STEPS-a7s-14a-d12-measured, 46c.STEPS-a7s-14a-d12-measured-ctl",
+      "why": "bench-switch run (--switch-every) between a declared and a routed scene, 14a.md:2281-2282: the text gives no command and R23 (14a.md:2057-2072) none: printed for the orchestrator, no invented command (46a4 R17) || closure merge: superseded by 46c.STEPS-a7s-14a-d12-hitch, 46c.STEPS-a7s-14a-d12-pairs-ctl, 46c.STEPS-a7s-14a-d12-measured, 46c.STEPS-a7s-14a-d12-measured-ctl (closure fragment STEPS, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "14a.d13",

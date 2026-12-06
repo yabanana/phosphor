@@ -7,6 +7,7 @@ snippets contain no brace except real placeholders: no ${var}, no awk actions, n
 
 VALIDATE_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
                 "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"}
+API_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"}   # a run without --pipeline-sync: API layer only (decision D1 as merged)
 REJECT_VALIDATION = ["Validation Error", "Invalid Metal usage", "GPU feedback failure", "GPU timeout", "command buffers failed", "^\\[ERROR\\]"]
 
 SPONZA = "S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; "

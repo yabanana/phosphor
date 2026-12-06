@@ -100,6 +100,16 @@
       "commit": "aec1051f04879ff3ba8f92313d44ebefc6c81c9d",
       "source": "commit aec1051f04879ff3ba8f92313d44ebefc6c81c9d",
       "why": "27c's procedure (3) and the 27b1 part of (5) (.scratch/f16/briefs/27c.md:528-531, :534-535): the plain build without 27c that holds 27b1's rigs, 27b1's branch tip (= 686e5d27^2, 9d3ca522 not an ancestor); pre-27c (c8844988) has none of them (brief 46a6 R5)"
+    },
+    "at-13b": {
+      "commit": "599bcffd9ff8f0d31ded81b7a2a9fe0aed5faac2",
+      "source": "commit 599bcffd9ff8f0d31ded81b7a2a9fe0aed5faac2",
+      "why": "closure a7 (WP STEPS, added at the bat2 merge; MARK owns markers): the 13b engine merge (first parent c0fc8c9c = pre-13b's engine), the build in which the indexed transparent overflow path exists; used by 46c.STEPS-a7s-13b-mem-at, -13b-mem-at-switch and -13b-icb-empty (boxes 13b:124 / 13b:131, .scratch/f16/closure-a7/steps/STEPS.md)"
+    },
+    "pre-09b-fix": {
+      "commit": "67d649d433da35cc8ed7c02d60e96213c2331f71",
+      "source": "branch f16-battery/pre-09b-fix",
+      "why": "closure a7 (WP STEPS, added at the bat2 merge; MARK owns markers): pre-09b (efc35ad8) + cherry-picks of ee95ed08 (MetalFX 41.1 in the self-reference lifetime table) and 948abeb1 (probe box extent of a flat scene), patch-identical (git range-diff); used by 46c.STEPS-a7s-09a-temporal and -09a-metalfx (box 09a:121)"
     }
   }
 }

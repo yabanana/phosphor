@@ -8,7 +8,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from p2common import A5, A6, REPO, run  # noqa: E402
 
-steps = {s["id"]: s for s in json.loads((pathlib.Path(REPO) / ".scratch/f16/closure-a7/steps/parts/P2.json").read_text())}
+steps = {s["id"]: s for s in json.loads((pathlib.Path(REPO) / ".scratch/f16/closure-a7/steps-notes/parts/P2.json").read_text())}
 CHK = A6 + "/f16-check/a1"
 MAP = {"CHECK": CHK, "ROOT": REPO, "STEP of 9.22b.c3": A5 + "/rows/09/9.22b.c3/r1",
        "STEP of 8.26b.f": A5 + "/rows/08/8.26b.f/r1", "STEP of 8.27.h": A5 + "/rows/08/8.27.h/r1"}
