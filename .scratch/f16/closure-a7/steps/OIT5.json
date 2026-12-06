@@ -1,0 +1,50 @@
+[
+  {
+    "id": "OIT5.a",
+    "anchor": "The forced-overflow run of the generated quads",
+    "class": "step",
+    "row": 18,
+    "type": "f16-run",
+    "only": ["oit-quads", "oit-backdrop", "oit-quads@unsorted", "oit-quads@same-sequence"],
+    "out": "own",
+    "variant": "overflow",
+    "expect": "green",
+    "extra": ["--no-pipeline-archive"],
+    "why": "box 11:80 (OIT-5 overflow error, coherent submission, p99 <= 0.5 %), OIT5.md: oit-quads@overflow passes OIT-5 on the indexed overflow path (transparent order ICB), its control oit-quads@unsorted@overflow fails the gate, and the generated / sorted / front overflow captures are one byte sequence; phase binary a2eb6287: p99 0.0766 FAIL"
+  },
+  {
+    "id": "OIT5.b",
+    "anchor": "OIT5.b: the indexed overflow capture of the generated quads equals row 18's meshlet capture",
+    "class": "step",
+    "row": 18,
+    "type": "compare-files",
+    "left": {"out": "step:OIT5.a", "key": "oit-quads", "suffix": "@overflow", "files": ["engine.pfm"]},
+    "right": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
+    "why": "box 11:80, OIT5.md: the overflow path is exact for the sorted stream -- the forced-overflow capture of oit-quads is byte-identical to its meshlet capture (directive R9 extended from /order=sorted to the generated order)"
+  },
+  {
+    "id": "OIT5.c",
+    "anchor": "Key `oit-planes-4@lists` (tools/f16_keys/11.py)",
+    "class": "step",
+    "row": 18,
+    "type": "f16-run",
+    "only": ["oit-planes-4@lists"],
+    "out": "own",
+    "expect": "green",
+    "extra": ["--no-pipeline-archive"],
+    "why": "box 11:92 (OIT-2 still varies the submission: the 7 transparent lists of oit-planes-4 differ, self-check dump), OIT5.md: seven --debug-oit-order captures with --debug-meshlets 1, pairwise distinct dumped material sequences, control sorted-keys (oit-quads generated / reversed: one sequence) fails; phase binary: no dump, the key fails"
+  },
+  {
+    "id": "OIT5.d",
+    "anchor": "API + shader validation on the order ICB's draws",
+    "class": "step",
+    "row": 22,
+    "type": "f16-run",
+    "only": ["oit-quads", "oit-backdrop", "oit-quads/order=front", "lit-shadow-half@rt"],
+    "out": "own",
+    "variant": "overflow",
+    "validate": true,
+    "expect": "green",
+    "why": "box 11:80 / closure plan rule (API + shader validation clean), OIT5.md: the transparent order ICB executed by the indexed overflow draw under MTL_DEBUG_LAYER + MTL_SHADER_VALIDATION (--no-pipeline-archive by the runner): unlit quads (generated, front; oit-backdrop is read by oit-quads' OIT-5) and the RT sun-ray rig lit-shadow-half@rt (order ICB with ray tracing support), every capture valid"
+  }
+]
