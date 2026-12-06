@@ -258,6 +258,10 @@ void Engine::fillF16OitReport(BenchReport& report) const {
         report.transparency.cappedInstances   = cap.instancesCapped;
         report.transparency.cappedFramesTotal = mesh_->transparentCappedFrames();
     }
+    if (mesh_) { // F16 closure (OIT5, second review: guard = detection): frames short of the order ICB's commands, and the first one
+        report.transparency.orderShortfallFrames     = mesh_->transparentOrderShortFrames();
+        report.transparency.orderShortfallFirstFrame = mesh_->transparentOrderShortFirstFrame();
+    }
 }
 
 void Engine::bindF16Transparency(u32 slot) {

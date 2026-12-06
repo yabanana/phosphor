@@ -90,6 +90,7 @@ public:
         MeshletCorruption    corrupt = MeshletCorruption::None; // this frame only (self-check)
         bool transparentList = false; // F16 ticket 08: the enable rule of the engine (transparentListWanted); the list runs only when transparentKernelsReady() too (directive R20)
         bool transparentUnsorted = false; // F16 ticket 11: --debug-transparency-corrupt unsorted (OIT-5's control): the list keeps slot order on the frames that run it
+        u64 frameIndex = 0; // F16 closure (OIT5, second review): the produced frame index (transparency.order_shortfall_first_frame)
     };
 
     MeshRenderer(MetalContext& context, PipelineCache& pipelines, SceneRenderer& scene, const Options& options);
@@ -185,9 +186,6 @@ public:
         // buffer (MB_T_ORDER_ICB: the ICB's resource ID).
         MTL::IndirectCommandBuffer* orderIcb = nullptr;
         MTL::Buffer* orderIcbContainer = nullptr;
-        // F16 closure (OIT5, review R1): slot cap x 4 B, MB_T_FALLBACK_ADMITTED -- the guard's fallback admission words (read by
-        // the F5 ICB the Transparency pass executes after the order ICB: the cap's words when the order ICB is short, else 0).
-        MTL::Buffer* fallbackAdmitted = nullptr;
     };
     /// Requests the three kernels (constant 28) and allocates the lists; nothing unless the visibility path.  With `loading` the
     /// call waits for the final pipelines (the scene load); idempotent, also called at run time for a late blended material.
@@ -256,25 +254,30 @@ public:
     /// The transparent order ICBs support ray tracing (13b's RT indexed pipeline runs inside them, ticket 15a2's rule); set
     /// before the first scene load, read when the lists are allocated.
     void setTransparentOrderIcbRayTracing(bool on) { tOrderIcbRayTracing_ = on; }
-    /// F16 closure (OIT5, review R1): the frame's bound of the ordered pairs and the order ICBs' allocation need (the engine sets it
-    /// every frame from SceneStore, transparentOrderBound, before requestTransparentKernels: a growth allocates inside the lane's
-    /// activation accounting, never in a measured frame for an unchanged structure).
+    /// F16 closure (OIT5, review R1; second review item 1(a)): the frame's bound of the ordered pairs and the order ICBs' allocation
+    /// need (the engine sets it every frame from SceneStore, transparentOrderBound, before requestTransparentKernels).  The order ICBs
+    /// are (re)allocated ONLY inside requestTransparentKernels -- the scene load or the engine's run-time request in the lane's
+    /// activation accounting (Engine::prepareF16TransparentList, noteF16ActivationAllocations: the frame is listed) -- never by
+    /// prepareFrame; a frame whose commands exceed them throws (std::logic_error), it never allocates unlisted.
     void setTransparentOrderBound(const TransparentOrderBound& bound) { tOrderBound_ = bound; }
     /// F16 closure (OIT5, review R1): the commands this frame's transparent_order_write writes and the indexed draw executes
     /// (transparentOrderFrameCommands; 0 on a frame without the list).
     [[nodiscard]] u32 transparentOrderCommands() const { return tOrderCommands_; }
     /// F16 closure (OIT5, review R1): commands of the allocated order ICBs (0 when none is).
     [[nodiscard]] u32 transparentOrderIcbCapacity() const { return tOrderIcbCap_; }
-    /// F16 closure (OIT5, review R1): completed frames whose ordered pairs exceeded the order ICB's commands
-    /// (GPUTransparentCounters::orderShortfall: the guard drew them through the F5 ICB; warned once per episode).
+    /// F16 closure (OIT5, review R1; second review: guard = detection, bound proven): completed frames whose ordered pairs exceeded the
+    /// order ICB's commands (GPUTransparentCounters::orderShortfall; transparency.order_shortfall_frames; no command drew on them, a WARN
+    /// on the first of each episode).  0 outside the ocount control: the bound is proven >= the pairs.
     [[nodiscard]] u64 transparentOrderShortFrames() const { return transparentOrderShortFrames_; }
-    /// This frame's transparent order ICB was rewritten by transparent_order_write (transparentDrawReady()), holds the frame's
-    /// transparentOrderCommands() commands and the guard's fallback admission words exist.
+    /// F16 closure (OIT5, second review): the produced frame index of the first such frame (~0 when none;
+    /// transparency.order_shortfall_first_frame).
+    [[nodiscard]] u64 transparentOrderShortFirstFrame() const { return tOrderShortFirstFrame_; }
+    /// F16 closure (OIT5, second review): the order shortfall of the slot's frame when it ran the list and has not been consumed yet
+    /// (GPUTransparentCounters::orderShortfall, read after the frame completed; 0 otherwise) -- the --debug-gpu-scene check fails on it.
+    [[nodiscard]] u32 transparentOrderShortfall(u32 slot) const;
+    /// This frame's transparent order ICB was rewritten by transparent_order_write (transparentDrawReady()) and holds the frame's
+    /// transparentOrderCommands() commands.
     [[nodiscard]] bool transparentOrderIcbReady() const;
-    /// F16 closure (OIT5, review R1): sets TF_INDEXED_ADMITTED on `table` to this frame's fallback admission words
-    /// (MB_T_FALLBACK_ADMITTED), for the F5 ICB the Transparency pass executes after the order ICB.  std::logic_error unless
-    /// transparentOrderIcbReady().
-    void bindTransparentFallbackAdmission(MTL4::ArgumentTable* table) const;
     /// The indexed overflow draw of the Transparency pass in the transparent list's order: binds the scene's identity list as
     /// `table`'s visible list (FORWARD_BIND_VISIBLE: each command's base instance is its scene-store slot), sets `pipeline`,
     /// `depth` (when non-null) and `viewport` through the tracked helpers, binds `table` for Vertex | Fragment and executes the
@@ -372,9 +375,11 @@ private:
     // F16 ticket 08: the transparent candidate list.
     void prepareTransparentList(const FrameParams& params);
     void ensureTransparentFrames();
-    // F16 closure (OIT5, review R1): (re)allocates the order ICBs when tOrderBound_ (clamped to the slot cap) exceeds their commands;
-    // true when it allocated.  `episode`: called inside ensureTransparentFrames' allocation episode (counted there).
-    bool ensureTransparentOrderIcbs(bool episode);
+    // F16 closure (OIT5, review R1; second review items 1(a)/1(c)/4): (re)allocates the order ICBs when tOrderBound_ (clamped to the
+    // slot capacity) exceeds their commands; true when it allocated.  Called only by requestTransparentKernels (`loading`: the scene
+    // load, else the engine's request inside the activation accounting).  All or nothing: every frame slot's new ICB and container
+    // exist before the old ones are released (a throw leaves the previous state intact).
+    bool ensureTransparentOrderIcbs(bool loading);
     void releaseTransparentFrames();
     void encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc) const;
     pipe::PipelineHandle kTCandCount_ = pipe::INVALID_PIPELINE, kTCandScan_ = pipe::INVALID_PIPELINE,
@@ -403,6 +408,8 @@ private:
     TransparentOrderBound tOrderBound_{}; // F16 closure (OIT5, review R1): set by the engine every frame
     u32 tOrderCommands_ = 0;              // F16 closure (OIT5, review R1): this frame's commands (GPUMeshletCullParams::transparentOrderCommands)
     u64 transparentOrderShortFrames_ = 0; // F16 closure (OIT5, review R1)
+    u64 tOrderShortFirstFrame_ = ~0ull;   // F16 closure (OIT5, second review): the first short frame (produced index)
+    std::array<u64, METAL_FRAMES_IN_FLIGHT> tOrderFrame_{}; // F16 closure (OIT5, second review): the produced index of each slot's frame
     bool tOrderShortWarned_ = false;      // F16 closure (OIT5, review R1): the episode's one warning
     // F16 ticket 12: the particle reservation, the slots whose recorded frame ran the list (cap counters to read), the last counters.
     u32 particleCapacity_ = 0;

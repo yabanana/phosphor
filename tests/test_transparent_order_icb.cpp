@@ -178,8 +178,7 @@ TEST_CASE("F16 closure OIT5: the order ICB command rule draws an admitted ordere
 TEST_CASE("F16 closure OIT5: the order ICB's two slots follow ticket 02's transparent slots, inside Metal's 31 buffer bindings") {
     CHECK(MB_T_ORDER_ICB == 21u);
     CHECK(MB_T_INDICES == 22u);
-    CHECK(MB_T_FALLBACK_ADMITTED == 23u); // review R1: the guard's fallback admission words
-    CHECK(MB_T_ORDER_BIND_COUNT == 24u);
+    CHECK(MB_T_ORDER_BIND_COUNT == 23u); // second review: guard = detection, no fallback admission words
     CHECK(MB_T_BIND_COUNT == 21u); // ticket 02's count is unchanged (08's tables and the layout tests)
     CHECK(MB_T_ORDER_BIND_COUNT <= 31u);
     CHECK(FORWARD_BIND_VISIBLE == 6u); // the visible list transparency_vs reads (identity: base instance = slot)
@@ -216,7 +215,7 @@ TEST_CASE("F16 closure OIT5: the transparent list dump names each instance's slo
     CHECK(formatTransparentListDump(in).empty());
 }
 
-TEST_CASE("F16 closure OIT5: transparent_order_write rewrites the frame's commands before its early returns, with the guard") {
+TEST_CASE("F16 closure OIT5: transparent_order_write rewrites the frame's commands before its early returns, with the detection") {
     const std::string code = codeOf("shaders/meshlet_transparent_order.metal");
     const std::string body = kernelBody(code, "transparent_order_write");
     REQUIRE_FALSE(body.empty());
@@ -233,31 +232,29 @@ TEST_CASE("F16 closure OIT5: transparent_order_write rewrites the frame's comman
         "if(transparentOrderCommandDraws(gate[0],tid,pairs,tid<pairs?admitted[slot]:0u,commands)){"
         "constdeviceGPUMeshInfo&mesh=meshes[instances[slot].meshIndex];" + draw,
         "}else{cmd.reset();}}",
-        "if(tid<p.slotCount)fallbackAdmitted[tid]=transparentOrderFallbackAdmission(pairs,commands,admitted[tid]);",
         "if(tid==0u)tCounters->orderShortfall=transparentOrderShortfall(pairs,commands);",
         "if(tid>=pairs||gate[0]!=0u)return;"};
     CHECK(inOrderOnce(body, needles));
     CHECK(countOf(code, "constantGPUOrderIcbContainer&orderIcb[[buffer(21)]]") == 1u);
     CHECK(countOf(code, "constdeviceuint*indices[[buffer(22)]]") == 1u);
-    CHECK(countOf(code, "deviceuint*fallbackAdmitted[[buffer(23)]]") == 1u);
+    CHECK(countOf(code, "fallbackAdmitted") == 0u); // second review: no fallback words (guard = detection, bound proven)
+    CHECK(countOf(code, "[[buffer(23)]]") == 0u);
     CHECK(countOf(code, "deviceGPUTransparentCounters*tCounters[[buffer(17)]]") >= 1u);
     CHECK(countOf(code, "structGPUOrderIcbContainer{command_buffericb[[id(0)]];};") == 1u);
-    // Canaries: a dropped reset, the commands back to every slot, an instance count other than one, the fallback words dropped.
+    // Canaries: a dropped reset, the commands back to every slot, an instance count other than one, the shortfall counter dropped.
     CHECK_FALSE(inOrderOnce(damage(body, "}else{cmd.reset();}}", "}}"), needles));
     CHECK_FALSE(inOrderOnce(damage(body, "if(tid<commands){", "if(tid<p.slotCount){"), needles));
     CHECK_FALSE(inOrderOnce(damage(body, draw, damage(draw, ",1u,", ",2u,")), needles));
-    CHECK_FALSE(inOrderOnce(damage(body, "if(tid<p.slotCount)fallbackAdmitted[tid]=transparentOrderFallbackAdmission(pairs,commands,admitted[tid]);", ""),
-                            needles));
+    CHECK_FALSE(inOrderOnce(damage(body, "if(tid==0u)tCounters->orderShortfall=transparentOrderShortfall(pairs,commands);", ""), needles));
 }
 
 TEST_CASE("F16 closure OIT5: MeshRenderer sizes, binds and executes the transparent order ICB on the frame's commands") {
     const std::string code = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
-    const std::string ensure = bodyAfter(code, "boolMeshRenderer::ensureTransparentOrderIcbs(boolepisode){");
+    const std::string ensure = bodyAfter(code, "boolMeshRenderer::ensureTransparentOrderIcbs(boolloading){");
     REQUIRE_FALSE(ensure.empty());
     const std::vector<std::string> ensureNeedles = {
-        "if(!tFrames_[0].candidates)returnfalse;",
-        "constu32need=std::min(std::max(tOrderBound_.capacity,tOrderBound_.frame),std::max(slotCap_,1u));",
-        "constu32orderCommands=transparentOrderIcbCommands(tOrderIcbCap_,need);",
+        // Second review item 1(c): the need and the growth clamped to the bound's slot capacity (transparentOrderIcbCommands).
+        "constu32orderCommands=transparentOrderIcbCommands(tOrderIcbCap_,std::max(tOrderBound_.capacity,tOrderBound_.frame),tOrderBound_.slots);",
         "if(orderCommands==tOrderIcbCap_&&tFrames_[0].orderIcb)returnfalse;",
         "orderIcbDesc->setCommandTypes(MTL::IndirectCommandTypeDrawIndexed);",
         "orderIcbDesc->setInheritPipelineState(true);",
@@ -265,42 +262,60 @@ TEST_CASE("F16 closure OIT5: MeshRenderer sizes, binds and executes the transpar
         "orderIcbDesc->setMaxVertexBufferBindCount(0);",
         "orderIcbDesc->setMaxFragmentBufferBindCount(0);",
         "if(tOrderIcbRayTracing_)orderIcbDesc->setSupportRayTracing(true);",
-        "if(f.orderIcb)m.release(f.orderIcb,MemoryCategory::Scene);",
-        "f.orderIcb=m.newIndirectCommandBuffer(orderIcbDesc,orderCommands,MTL::ResourceStorageModePrivate,MemoryCategory::Scene,);",
-        // Review R3: a failed allocation throws with the command count (never a null ICB dereferenced).
-        "if(!f.orderIcb){orderIcbDesc->release();throwstd::runtime_error(+std::to_string(orderCommands)+);}",
-        // Review R2: a new container per allocation, the old one released after the frames in flight (never rewritten in place).
-        "if(f.orderIcbContainer)m.release(f.orderIcbContainer,MemoryCategory::Scene);"
-        "f.orderIcbContainer=sharedBuffer(sizeof(MTL::ResourceID),);",
-        "constMTL::ResourceIDorderIcbId=f.orderIcb->gpuResourceID();",
-        "std::memcpy(f.orderIcbContainer->contents(),&orderIcbId,sizeof(orderIcbId));}orderIcbDesc->release();tOrderIcbCap_=orderCommands;"};
+        // Review R3 / second review item 4: every new ICB and container first; a failure releases the new ones and throws.
+        "icbs[i]=m.newIndirectCommandBuffer(orderIcbDesc,orderCommands,MTL::ResourceStorageModePrivate,MemoryCategory::Scene,);",
+        "if(icbs[i])containers[i]=m.newBuffer(std::max<u64>(sizeof(MTL::ResourceID),16),MTL::ResourceStorageModeShared,MemoryCategory::Scene,);",
+        "if(!icbs[i]||!containers[i]){for(size_tk=0;k<=i;++k){if(icbs[k])m.release(icbs[k],MemoryCategory::Scene);"
+        "if(containers[k])m.release(containers[k],MemoryCategory::Scene);}orderIcbDesc->release();"
+        "throwstd::runtime_error(+std::to_string(orderCommands)+);}",
+        "constMTL::ResourceIDorderIcbId=icbs[i]->gpuResourceID();",
+        "std::memcpy(containers[i]->contents(),&orderIcbId,sizeof(orderIcbId));}orderIcbDesc->release();",
+        // ... then the swap: the old ones released after the frames in flight (review R2: never rewritten in place).
+        "if(f.orderIcb)m.release(f.orderIcb,MemoryCategory::Scene);if(f.orderIcbContainer)m.release(f.orderIcbContainer,MemoryCategory::Scene);"
+        "f.orderIcb=icbs[i];f.orderIcbContainer=containers[i];}tOrderIcbCap_=orderCommands;"};
     CHECK(inOrderOnce(ensure, ensureNeedles));
-    CHECK(countOf(ensure, "if(!f.orderIcbContainer)") == 0u); // canary of R2: the container reused and rewritten in place
-    CHECK(countOf(ensure, "slotCap_") == 1u);                 // canary of R1: no command per scene-store slot (only the clamp)
+    CHECK(countOf(ensure, "f.orderIcb=m.") == 0u);   // canary of R3: no slot's ICB replaced before every new one exists
+    CHECK(countOf(ensure, "slotCap_") == 0u);         // canary of R1/1(c): no command per scene-store slot, the clamp is the bound's
+    CHECK(countOf(ensure, "sharedBuffer(") == 0u);    // a failed container allocation is checked, never dereferenced
+    // Canary of the all-or-nothing rule: the swap moved into the allocation loop is caught.
+    CHECK_FALSE(inOrderOnce(damage(ensure, "std::memcpy(containers[i]->contents(),&orderIcbId,sizeof(orderIcbId));}orderIcbDesc->release();",
+                                   "std::memcpy(containers[i]->contents(),&orderIcbId,sizeof(orderIcbId));tFrames_[i].orderIcb=icbs[i];}"
+                                   "orderIcbDesc->release();"),
+                            ensureNeedles));
+    // Second review item 1(a): requestTransparentKernels is the only caller (the load, or the engine's request inside the activation
+    // accounting); neither ensureTransparentFrames (08's structure episode) nor prepareTransparentList grows the order ICBs.
+    CHECK(countOf(code, "ensureTransparentOrderIcbs(") == 2u); // the definition and the one call
+    const std::string request = bodyAfter(code, "voidMeshRenderer::requestTransparentKernels(boolloading){");
+    CHECK(inOrderOnce(request, {"ensureTransparentFrames();", "if(ensureTransparentOrderIcbs(loading))++transparentAllocations_;"}));
     const std::string frames = bodyAfter(code, "voidMeshRenderer::ensureTransparentFrames(){");
-    CHECK(inOrderOnce(frames, {"if(ensureTransparentOrderIcbs(false))++transparentAllocations_;",
-                               "swap(f.fallbackAdmitted,u64{slotCap_}*sizeof(u32),);",
-                               "ensureTransparentOrderIcbs(true);"}));
+    CHECK(countOf(frames, "ensureTransparentOrderIcbs") == 0u);
+    CHECK(countOf(frames, "fallbackAdmitted") == 0u);
+    const std::string list = bodyAfter(code, "voidMeshRenderer::prepareTransparentList(constFrameParams&params){");
+    CHECK(countOf(list, "ensureTransparentOrderIcbs") == 0u);
+    CHECK(countOf(list, "tOrderFrame_[params.slot]=params.frameIndex;") == 1u);
     const std::string release = bodyAfter(code, "voidMeshRenderer::releaseTransparentFrames(){");
     CHECK(inOrderOnce(release, {"if(f.orderIcb)m.release(f.orderIcb,MemoryCategory::Scene);f.orderIcb=nullptr;",
                                 "if(f.orderIcbContainer)m.release(f.orderIcbContainer,MemoryCategory::Scene);f.orderIcbContainer=nullptr;",
-                                "if(f.fallbackAdmitted)m.release(f.fallbackAdmitted,MemoryCategory::Scene);f.fallbackAdmitted=nullptr;",
-                                "tOrderIcbCap_=0;", "tOrderCommands_=0;"}));
+                                "tOrderIcbCap_=0;", "tOrderCommands_=0;",
+                                "if(!tFrames_[0].candidates)return;"}));
     const std::string encode = bodyAfter(code, "voidMeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder*enc)const{");
-    CHECK(inOrderOnce(encode, {"if(!tf.orderIcb||!tf.orderIcbContainer||!tf.fallbackAdmitted||tOrderCommands_>tOrderIcbCap_||"
-                               "tOrderCommands_>slotCount_||!scene_.indexBuffer())throwstd::logic_error();",
+    CHECK(inOrderOnce(encode, {"if(!tf.orderIcb||!tf.orderIcbContainer||tOrderCommands_>tOrderIcbCap_||tOrderCommands_>slotCount_||"
+                               "!scene_.indexBuffer())throwstd::logic_error();",
                                "t->setAddress(tf.orderIcbContainer->gpuAddress(),MB_T_ORDER_ICB);",
                                "t->setAddress(scene_.indexBuffer()->gpuAddress(),MB_T_INDICES);",
-                               "t->setAddress(tf.fallbackAdmitted->gpuAddress(),MB_T_FALLBACK_ADMITTED);",
                                "enc->setComputePipelineState(kernel(kTOrderWrite_));"}));
+    CHECK(countOf(code, "fallbackAdmitted") == 0u);
     CHECK(countOf(code, "tCandTable_=lighting::table(context_,MB_T_ORDER_BIND_COUNT,1);") == 1u);
 
     const std::string ready = bodyAfter(code, "boolMeshRenderer::transparentOrderIcbReady()const{");
     CHECK(ready == "constTransparentFrameSet&t=tFrames_[frame_.slot];returntransparentDrawReady()&&t.orderIcb!=nullptr&&"
-                   "t.fallbackAdmitted!=nullptr&&tOrderCommands_<=tOrderIcbCap_;");
-    const std::string fallback = bodyAfter(code, "voidMeshRenderer::bindTransparentFallbackAdmission(MTL4::ArgumentTable*table)const{");
-    CHECK(inOrderOnce(fallback, {"if(!table||!transparentOrderIcbReady())throwstd::logic_error();",
-                                 "table->setAddress(tFrames_[frame_.slot].fallbackAdmitted->gpuAddress(),TF_INDEXED_ADMITTED);"}));
+                   "tOrderCommands_<=tOrderIcbCap_;");
+    CHECK(countOf(code, "bindTransparentFallbackAdmission") == 0u);
+    // Detection (second review): the counted short frames, the first one's produced index, and the unconsumed slot's shortfall.
+    const std::string consume = bodyAfter(code, "voidMeshRenderer::consumeTransparentOrder(u32slot){");
+    CHECK(countOf(consume, "if(transparentOrderShortFrames_++==0u)tOrderShortFirstFrame_=tOrderFrame_[slot];") == 1u);
+    const std::string shortfall = bodyAfter(code, "u32MeshRenderer::transparentOrderShortfall(u32slot)const{");
+    CHECK(shortfall == "if(slot>=tOrderPending_.size()||!tOrderPending_[slot])return0u;returntransparentCounters(slot).orderShortfall;");
     const std::string draw = bodyAfter(code, "voidMeshRenderer::encodeTransparentOrderIcb(MTL4::RenderCommandEncoder*enc,MTL::RenderPipelineState*"
                                              "pipeline,MTL::DepthStencilState*depth,MTL4::ArgumentTable*table,MTL::Viewportviewport)const{");
     REQUIRE_FALSE(draw.empty());
@@ -333,39 +348,37 @@ TEST_CASE("F16 closure OIT5: MeshRenderer sizes, binds and executes the transpar
                                 "if(tOrderCommands_>tOrderIcbCap_)throwstd::logic_error();",
                                 "p.transparentOrderCommands=tOrderCommands_;",
                                 "if(params.corrupt==MeshletCorruption::OCount)p.candidateCapacity=0;"}));
+    CHECK(countOf(prepare, "ensureTransparentOrderIcbs") == 0u); // second review item 1(a): prepareFrame never allocates them
 }
 
-TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB then the guard's fallback on overflow frames, S7's ICB every frame") {
+TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB alone on overflow frames, S7's ICB every frame") {
     const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
     const std::string draw = bodyAfter(code, "voidTransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder*enc)const{");
     REQUIRE_FALSE(draw.empty());
-    const std::string branch = "if(indexedEveryFrame_){scene_->encodeIcb(enc,indexed,depthTest_,indexedTable_,region,true);}"
-                               "else{mesh_->encodeTransparentOrderIcb(enc,indexed,depthTest_,indexedTable_,region);"
-                               "mesh_->bindTransparentFallbackAdmission(indexedTable_);"
-                               "scene_->executeIcbClassRanges(enc,indexedTable_);}";
-    CHECK(countOf(draw, branch) == 1u);
-    CHECK(countOf(draw, "scene_->bindIcbInputs(indexedTable_);") == 1u); // the fallback's visible list comes from executeIcbClassRanges
-    CHECK(countOf(draw, "if(!indexedOverflowAllowed_&&!indexedEveryFrame_)return;") == 1u);
-    CHECK(draw.find("mesh_->bindTransparentAdmission(indexedTable_);") < draw.find(branch));
-    CHECK(draw.find(branch) < draw.find("enc->setArgumentTable(rasterTable_,MTL::RenderStageFragment);"));
+    const std::string branch = "if(indexedEveryFrame_)scene_->encodeIcb(enc,indexed,depthTest_,indexedTable_,region,true);"
+                               "elsemesh_->encodeTransparentOrderIcb(enc,indexed,depthTest_,indexedTable_,region);";
+    const std::vector<std::string> needles = {"if(!indexedOverflowAllowed_&&!indexedEveryFrame_)return;",
+                                              "scene_->bindIcbInputs(indexedTable_);",
+                                              "mesh_->bindTransparentAdmission(indexedTable_);",
+                                              "constMTL::Viewportregion{0.0,0.0,double(regionWidth_),double(regionHeight_),0.0,1.0};",
+                                              branch,
+                                              "enc->setArgumentTable(rasterTable_,MTL::RenderStageFragment);"};
+    CHECK(inOrderOnce(draw, needles));
     const std::string ready = bodyAfter(code, "boolTransparencyPasses::indexedReady()const{");
     CHECK(inOrderOnce(ready, {"if(!indexedTable_||!scene_||!scene_->icbReady(indexedEveryFrame_))returnfalse;",
                               "if(!indexedEveryFrame_&&(!mesh_||!mesh_->transparentOrderIcbReady()))returnfalse;",
                               "returnpipelines_.isFinal(h)&&pipelines_.render(h)!=nullptr;"}));
-    // Canary: the fallback dropped (a short order ICB would truncate the list).
-    CHECK(countOf(damage(draw, "scene_->executeIcbClassRanges(enc,indexedTable_);", ""), branch) == 0u);
-
-    // SceneRenderer::executeIcbClassRanges: the F5 ICB's class ranges in the caller's state (no pipeline, depth, viewport, winding, cull).
-    const std::string scene = codeOf("src/platform/metal/scene_renderer.cpp");
-    const std::string ranges = bodyAfter(scene, "voidSceneRenderer::executeIcbClassRanges(MTL4::RenderCommandEncoder*enc,MTL4::ArgumentTable*table)const{");
-    REQUIRE_FALSE(ranges.empty());
-    CHECK(inOrderOnce(ranges, {"if(!enc||!table||!icbReady(false))throwstd::logic_error();",
-                               "table->setAddress(fs.visible->gpuAddress(),BindVisible);",
-                               "enc->setArgumentTable(table,MTL::RenderStageVertex|MTL::RenderStageFragment);",
-                               "enc->executeCommandsInBuffer(fs.icb,NS::Range::Make(r.firstCommand,r.commandCount));",
-                               "count(0,n);"}));
-    for (const char* forbidden : {"setRenderPipelineState", "setDepthStencil", "setViewport", "setFrontFacingWinding", "setCullMode"})
-        CHECK(ranges.find(forbidden) == std::string::npos);
+    // Second review item 2 (guard = detection, bound proven): no F5-ICB fallback draw on overflow frames -- the whole visible scene
+    // would go through transparency_vs again (13b's cost).
+    CHECK(countOf(code, "executeIcbClassRanges") == 0u);
+    CHECK(countOf(code, "bindTransparentFallbackAdmission") == 0u);
+    CHECK(countOf(codeOf("src/platform/metal/scene_renderer.cpp"), "executeIcbClassRanges") == 0u);
+    CHECK(countOf(codeOf("src/platform/metal/scene_renderer.h"), "executeIcbClassRanges") == 0u);
+    // Canaries: the F5 ICB on overflow frames again, or the fallback appended after the order ICB.
+    CHECK_FALSE(inOrderOnce(damage(draw, branch, "scene_->encodeIcb(enc,indexed,depthTest_,indexedTable_,region,indexedEveryFrame_);"), needles));
+    const std::string appended = damage(draw, branch, branch + "scene_->executeIcbClassRanges(enc,indexedTable_);");
+    const bool appendedAccepted = inOrderOnce(appended, needles) && countOf(appended, "executeIcbClassRanges") == 0u;
+    CHECK_FALSE(appendedAccepted);
 
     const std::string engine = codeOf("src/app/engine_f16_oit.cpp");
     const std::string init   = bodyAfter(engine, "voidEngine::initF16Oit(){");
@@ -378,5 +391,6 @@ TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB then t
     CHECK(inOrderOnce(load, {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));", "mesh_->requestTransparentKernels(true);"}));
     const std::string header = codeOf("src/platform/metal/mesh_renderer.h");
     CHECK(countOf(header, "voidsetTransparentOrderIcbRayTracing(boolon){tOrderIcbRayTracing_=on;}") == 1u);
-    CHECK(countOf(header, "MTL::IndirectCommandBuffer*orderIcb=nullptr;MTL::Buffer*orderIcbContainer=nullptr;MTL::Buffer*fallbackAdmitted=nullptr;") == 1u);
+    CHECK(countOf(header, "MTL::IndirectCommandBuffer*orderIcb=nullptr;MTL::Buffer*orderIcbContainer=nullptr;};") == 1u);
+    CHECK(countOf(header, "fallbackAdmitted") == 0u);
 }

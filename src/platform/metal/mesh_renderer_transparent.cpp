@@ -45,6 +45,9 @@ void MeshRenderer::requestTransparentKernels(bool loading) {
         for (pipe::PipelineHandle h : {kTOrderSort_, kTOrderPrefix_, kTOrderWrite_}) pipelines_.waitReady(h); // F16 ticket 11
     }
     ensureTransparentFrames();
+    // F16 closure (OIT5, second review item 1(a)): the order ICBs follow the engine's bound here and nowhere else -- the scene load or
+    // the run-time request inside the lane's activation accounting (the frame is listed); a growth is a counted allocation episode.
+    if (ensureTransparentOrderIcbs(loading)) ++transparentAllocations_;
 }
 
 void MeshRenderer::retargetTransparentKernels(u32 listBits, bool loading) {
@@ -110,12 +113,7 @@ bool MeshRenderer::transparentKernelsReadyFor(u32 listBits) const {
 
 void MeshRenderer::ensureTransparentFrames() {
     if (capacity_ == 0 || !frames_[0].candidates) return; // the base lists define the sizes: nothing to size before them
-    if (tCapacity_ == capacity_ && tSlotCap_ == slotCap_ && tFrames_[0].candidates) {
-        // F16 closure (OIT5, review R1): the order ICBs follow the bound of the transparent instances on their own (the engine's
-        // request in the lane's activation accounting); a growth is a counted allocation episode.
-        if (ensureTransparentOrderIcbs(false)) ++transparentAllocations_;
-        return;
-    }
+    if (tCapacity_ == capacity_ && tSlotCap_ == slotCap_ && tFrames_[0].candidates) return;
     // Structure change (never expected in measured frames): new lists, the old ones are released once the frames in flight
     // are done.
     GpuMemory& m = context_.memory();
@@ -130,8 +128,6 @@ void MeshRenderer::ensureTransparentFrames() {
         swap(f.order, u64{slotCap_} * 2u * sizeof(u32), "Meshlet transparent order"); // F16 ticket 11: (key, slot) pairs
         swap(f.prefix, u64{slotCap_} * sizeof(u32), "Meshlet transparent prefix");    // F16 ticket 11
         swap(f.admitted, u64{slotCap_} * sizeof(u32), "Meshlet transparent admission"); // F16 ticket 12: MB_T_ADMITTED
-        // F16 closure (OIT5, review R1): MB_T_FALLBACK_ADMITTED, by scene-store slot (written every frame by transparent_order_write).
-        swap(f.fallbackAdmitted, u64{slotCap_} * sizeof(u32), "Meshlet transparent fallback admission");
         if (!f.range) {
             f.range    = sharedBuffer(sizeof(GPUMeshletDrawRange), "Meshlet transparent range");
             f.args     = sharedBuffer(TRANSPARENT_ARGS_WORDS * sizeof(u32), "Meshlet transparent arguments");
@@ -140,7 +136,6 @@ void MeshRenderer::ensureTransparentFrames() {
     }
     tCapacity_ = capacity_;
     tSlotCap_  = slotCap_;
-    ensureTransparentOrderIcbs(true); // F16 closure: the order ICBs of this episode (kept when their size still holds)
     ++transparentAllocations_;
     ++transparentListVersion_;
     LOG_INFO("Meshlet transparent lists: capacity %llu candidates, %u slots (%.2f MiB per frame slot)",
@@ -148,13 +143,12 @@ void MeshRenderer::ensureTransparentFrames() {
              static_cast<double>(tCapacity_ * sizeof(GPUMeshletCandidate)) / (1 << 20));
 }
 
-bool MeshRenderer::ensureTransparentOrderIcbs(bool episode) {
-    // F16 closure (OIT5, review R1): one command per transparent instance of the bound (its capacity: the frame bound plus the held
-    // BLEND edits, clamped to the slot cap), not per scene-store slot.  Grow only; never in a measured frame of an unchanged structure
-    // (the engine raises the bound in its activation accounting before the frame's requests).
-    if (!tFrames_[0].candidates) return false; // no transparent lists: no order ICB
-    const u32 need = std::min(std::max(tOrderBound_.capacity, tOrderBound_.frame), std::max(slotCap_, 1u));
-    const u32 orderCommands = transparentOrderIcbCommands(tOrderIcbCap_, need);
+bool MeshRenderer::ensureTransparentOrderIcbs(bool loading) {
+    // F16 closure (OIT5, review R1; second review items 1(a)/1(c)/4): one command per transparent instance of the bound (its capacity:
+    // the frame bound plus the held BLEND edits), never above the slot capacity, not per scene-store slot.  Grow only; called only by
+    // requestTransparentKernels (the load, or the engine's request inside the activation accounting: a run-time growth is listed).
+    const u32 orderCommands =
+        transparentOrderIcbCommands(tOrderIcbCap_, std::max(tOrderBound_.capacity, tOrderBound_.frame), tOrderBound_.slots);
     if (orderCommands == tOrderIcbCap_ && tFrames_[0].orderIcb) return false;
     GpuMemory& m = context_.memory();
     // The transparent order ICB's descriptor -- the Scene ICB's (gpu_scene_buffers.cpp): everything comes from the Transparency
@@ -172,33 +166,58 @@ bool MeshRenderer::ensureTransparentOrderIcbs(bool episode) {
     orderIcbDesc->setMaxVertexBufferBindCount(0);
     orderIcbDesc->setMaxFragmentBufferBindCount(0);
     if (tOrderIcbRayTracing_) orderIcbDesc->setSupportRayTracing(true); // 15a's RT indexed pipeline runs inside it (15a2's rule)
-    for (TransparentFrameSet& f : tFrames_) {
+    // Review R3 (second review item 4): every frame slot's new ICB and container are allocated first; a failure releases the new ones
+    // and throws with the previous ICBs, containers and tOrderIcbCap_ untouched.  Only then are the old ones released and swapped.
+    std::array<MTL::IndirectCommandBuffer*, METAL_FRAMES_IN_FLIGHT> icbs{};
+    std::array<MTL::Buffer*, METAL_FRAMES_IN_FLIGHT> containers{};
+    for (size_t i = 0; i < tFrames_.size(); ++i) {
         // Rewritten every frame by transparent_order_write (MB_T_ORDER_ICB), commands [0, transparentOrderCommands).
-        if (f.orderIcb) m.release(f.orderIcb, MemoryCategory::Scene);
-        f.orderIcb = m.newIndirectCommandBuffer(orderIcbDesc, orderCommands, MTL::ResourceStorageModePrivate, MemoryCategory::Scene,
-                                                "Meshlet transparent order ICB");
-        if (!f.orderIcb) {
+        icbs[i] = m.newIndirectCommandBuffer(orderIcbDesc, orderCommands, MTL::ResourceStorageModePrivate, MemoryCategory::Scene,
+                                             "Meshlet transparent order ICB");
+        // A new container per allocation: a frame still in flight reads the old one (its ICB's resource ID) until the deferred
+        // release, so it is never rewritten in place.
+        // (GpuMemory::newBuffer directly: sharedBuffer would dereference a failed allocation.)
+        if (icbs[i])
+            containers[i] = m.newBuffer(std::max<u64>(sizeof(MTL::ResourceID), 16), MTL::ResourceStorageModeShared, MemoryCategory::Scene,
+                                        "Meshlet transparent order ICB container");
+        if (!icbs[i] || !containers[i]) {
+            for (size_t k = 0; k <= i; ++k) {
+                if (icbs[k]) m.release(icbs[k], MemoryCategory::Scene);
+                if (containers[k]) m.release(containers[k], MemoryCategory::Scene);
+            }
             orderIcbDesc->release();
             throw std::runtime_error("Meshlet transparent order ICB of " + std::to_string(orderCommands) +
                                      " commands: allocation failed (F16 closure)");
         }
-        // A new container per allocation: a frame still in flight reads the old one (its ICB's resource ID) until the deferred
-        // release, so it is never rewritten in place.
-        if (f.orderIcbContainer) m.release(f.orderIcbContainer, MemoryCategory::Scene);
-        f.orderIcbContainer = sharedBuffer(sizeof(MTL::ResourceID), "Meshlet transparent order ICB container");
-        const MTL::ResourceID orderIcbId = f.orderIcb->gpuResourceID();
-        std::memcpy(f.orderIcbContainer->contents(), &orderIcbId, sizeof(orderIcbId));
+        const MTL::ResourceID orderIcbId = icbs[i]->gpuResourceID();
+        std::memcpy(containers[i]->contents(), &orderIcbId, sizeof(orderIcbId));
     }
     orderIcbDesc->release();
+    for (size_t i = 0; i < tFrames_.size(); ++i) {
+        TransparentFrameSet& f = tFrames_[i];
+        if (f.orderIcb) m.release(f.orderIcb, MemoryCategory::Scene);
+        if (f.orderIcbContainer) m.release(f.orderIcbContainer, MemoryCategory::Scene);
+        f.orderIcb          = icbs[i];
+        f.orderIcbContainer = containers[i];
+    }
     tOrderIcbCap_ = orderCommands;
-    LOG_INFO("Meshlet transparent order ICBs: %u commands per frame slot (bound: %u transparent instances, %u with held edits)%s",
-             tOrderIcbCap_, tOrderBound_.frame, tOrderBound_.capacity, episode ? "" : " -- grown at run time");
+    LOG_INFO("Meshlet transparent order ICBs: %u commands per frame slot (bound: %u transparent instances, %u with held edits, %u slots)%s",
+             tOrderIcbCap_, tOrderBound_.frame, tOrderBound_.capacity, tOrderBound_.slots, loading ? "" : " -- grown at run time (listed)");
     return true;
 }
 
 void MeshRenderer::releaseTransparentFrames() {
-    if (!tFrames_[0].candidates) return; // never allocated: no version bump, identity
     GpuMemory& m = context_.memory();
+    // F16 closure (OIT5, second review): requestTransparentKernels sizes the order ICBs, possibly before the lists exist.
+    for (TransparentFrameSet& f : tFrames_) {
+        if (f.orderIcb) m.release(f.orderIcb, MemoryCategory::Scene); // F16 closure: the transparent order ICB
+        f.orderIcb = nullptr;
+        if (f.orderIcbContainer) m.release(f.orderIcbContainer, MemoryCategory::Scene);
+        f.orderIcbContainer = nullptr;
+    }
+    tOrderIcbCap_ = 0; // F16 closure
+    tOrderCommands_ = 0;
+    if (!tFrames_[0].candidates) return; // never allocated: no version bump, identity
     for (TransparentFrameSet& f : tFrames_) {
         for (MTL::Buffer** b : {&f.candidates, &f.range, &f.args, &f.counters, &f.groupSums}) {
             if (*b) m.release(*b, MemoryCategory::Scene);
@@ -210,15 +229,7 @@ void MeshRenderer::releaseTransparentFrames() {
         }
         if (f.admitted) m.release(f.admitted, MemoryCategory::Scene); // F16 ticket 12
         f.admitted = nullptr;
-        if (f.orderIcb) m.release(f.orderIcb, MemoryCategory::Scene); // F16 closure: the transparent order ICB
-        f.orderIcb = nullptr;
-        if (f.orderIcbContainer) m.release(f.orderIcbContainer, MemoryCategory::Scene);
-        f.orderIcbContainer = nullptr;
-        if (f.fallbackAdmitted) m.release(f.fallbackAdmitted, MemoryCategory::Scene); // F16 closure (OIT5, review R1)
-        f.fallbackAdmitted = nullptr;
     }
-    tOrderIcbCap_ = 0; // F16 closure
-    tOrderCommands_ = 0;
     tCapacity_ = 0;
     tSlotCap_  = 0;
     tSlotEnabled_ = {};
@@ -237,8 +248,7 @@ void MeshRenderer::prepareTransparentList(const FrameParams& params) {
     if (transparentFramesRegrow(tFrames_[0].candidates != nullptr, tCapacity_, tSlotCap_, capacity_, slotCap_,
                                 frame_.transparentList))
         ensureTransparentFrames();
-    else if (tFrames_[0].candidates && ensureTransparentOrderIcbs(false))
-        ++transparentAllocations_; // F16 closure (OIT5, review R1): the bound outgrew the order ICBs outside the engine's request
+    tOrderFrame_[params.slot] = params.frameIndex; // F16 closure (OIT5, second review): transparency.order_shortfall_first_frame
     if (frame_.transparentList) {
         // Directive R20: the list runs only with final kernels and its lists.
         assert(tCandTable_ && tFrames_[params.slot].candidates);
@@ -295,10 +305,8 @@ void MeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc)
     if (!tf.order || !tf.prefix || !kernel(kTOrderSort_) || !kernel(kTOrderPrefix_) || !kernel(kTOrderWrite_))
         throw std::logic_error("Transparent order enabled without its kernels or lists (F16 ticket 11)");
     if (!tf.admitted) throw std::logic_error("Transparent cap enabled without its admission words (F16 ticket 12)");
-    if (!tf.orderIcb || !tf.orderIcbContainer || !tf.fallbackAdmitted || tOrderCommands_ > tOrderIcbCap_ || tOrderCommands_ > slotCount_ ||
-        !scene_.indexBuffer())
-        throw std::logic_error("Transparent order enabled without an order ICB of the frame's commands, its fallback words or the index "
-                               "buffer (F16 closure)");
+    if (!tf.orderIcb || !tf.orderIcbContainer || tOrderCommands_ > tOrderIcbCap_ || tOrderCommands_ > slotCount_ || !scene_.indexBuffer())
+        throw std::logic_error("Transparent order enabled without an order ICB of the frame's commands or the index buffer (F16 closure)");
     MTL4::ArgumentTable* t = tCandTable_;
     const FrameSet& f      = frames_[frame_.slot];
     const auto& sf         = scene_.buffers().frame(frame_.slot);
@@ -322,7 +330,6 @@ void MeshRenderer::encodeTransparentCandidates(MTL4::ComputeCommandEncoder* enc)
     t->setAddress(tf.admitted->gpuAddress(), MB_T_ADMITTED); // F16 ticket 12
     t->setAddress(tf.orderIcbContainer->gpuAddress(), MB_T_ORDER_ICB); // F16 closure: transparent_order_write's ICB commands
     t->setAddress(scene_.indexBuffer()->gpuAddress(), MB_T_INDICES);  // F16 closure: their index data
-    t->setAddress(tf.fallbackAdmitted->gpuAddress(), MB_T_FALLBACK_ADMITTED); // F16 closure (OIT5, review R1): the guard's fallback words
     const MTL::Size group = MTL::Size::Make(MESHLET_SCAN_GROUP, 1, 1);
     // Both counters are cleared here (the frame's first meshlet pass): fills in the same encoder, ordered before the kernels
     // by one Blit -> Dispatch barrier.
@@ -359,6 +366,11 @@ GPUTransparentCounters MeshRenderer::transparentCounters(u32 slot) const {
     GPUTransparentCounters c{};
     if (tFrames_[slot].counters) std::memcpy(&c, tFrames_[slot].counters->contents(), sizeof(c));
     return c;
+}
+
+u32 MeshRenderer::transparentOrderShortfall(u32 slot) const {
+    if (slot >= tOrderPending_.size() || !tOrderPending_[slot]) return 0u; // the slot's frame did not run the list (or was consumed)
+    return transparentCounters(slot).orderShortfall;
 }
 
 // --- F16 ticket 09b (part B): the transparent draw of TransparencyPasses ------------------------------------------------
@@ -406,13 +418,7 @@ void MeshRenderer::bindTransparentAdmission(MTL4::ArgumentTable* table) const {
 
 bool MeshRenderer::transparentOrderIcbReady() const {
     const TransparentFrameSet& t = tFrames_[frame_.slot];
-    return transparentDrawReady() && t.orderIcb != nullptr && t.fallbackAdmitted != nullptr && tOrderCommands_ <= tOrderIcbCap_;
-}
-
-void MeshRenderer::bindTransparentFallbackAdmission(MTL4::ArgumentTable* table) const {
-    if (!table || !transparentOrderIcbReady())
-        throw std::logic_error("Transparent fallback admission bound without this frame's order ICB (F16 closure, review R1)");
-    table->setAddress(tFrames_[frame_.slot].fallbackAdmitted->gpuAddress(), TF_INDEXED_ADMITTED);
+    return transparentDrawReady() && t.orderIcb != nullptr && tOrderCommands_ <= tOrderIcbCap_;
 }
 
 void MeshRenderer::encodeTransparentOrderIcb(MTL4::RenderCommandEncoder* enc, MTL::RenderPipelineState* pipeline,
@@ -447,13 +453,15 @@ void MeshRenderer::consumeTransparentOrder(u32 slot) {
     tOrderPending_[slot] = false;
     const GPUTransparentCounters c = transparentCounters(slot);
     if (c.unsortedRegions != 0u) ++transparentUnsortedFrames_;
-    // F16 closure (OIT5, review R1): the frame's ordered pairs exceeded the order ICB's commands -- the bound is broken (or the ocount
-    // control); the guard drew the frame through the F5 ICB (never truncated) and it is never silent.
+    // F16 closure (OIT5, review R1; second review: guard = detection, bound proven): the frame's ordered pairs exceeded the order ICB's
+    // commands -- the bound is broken (or the ocount control); no command drew on that frame and it is never silent: counted (the
+    // report's transparency.order_shortfall_frames, with the first frame), warned, and the self-checks fail.
     if (c.orderShortfall != 0u) {
-        ++transparentOrderShortFrames_;
+        if (transparentOrderShortFrames_++ == 0u) tOrderShortFirstFrame_ = tOrderFrame_[slot];
         if (!tOrderShortWarned_) {
-            LOG_WARN("Transparent order ICB short by %u ordered pairs (F16 closure guard): the frame drew its transparent instances "
-                     "through the F5 ICB (unsorted on an overflow frame)", c.orderShortfall);
+            LOG_WARN("Transparent order ICB short by %u ordered pairs on frame %llu (F16 closure: guard = detection, the bound is broken): "
+                     "no transparent instance was drawn by the order ICB on that frame", c.orderShortfall,
+                     static_cast<unsigned long long>(tOrderFrame_[slot]));
             tOrderShortWarned_ = true;
         }
     } else {

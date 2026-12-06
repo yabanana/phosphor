@@ -303,8 +303,8 @@ enum class GeometryPath : u8 { Indexed, Mesh };
 enum class MeshletCull : u8 { Off, Frustum, TwoPhase };
 enum class HiZPath : u8 { Auto, Compute, Sampler };
 enum class MeshletCorruption : u8 { None, Id, Depth, Count, TCount, OCount }; // TCount (F16 ticket 03): the transparent list capacity forced to 0
-// OCount (F16 closure, OIT5 review R1): the transparent order ICB executes at most one command on a forced-overflow frame (the guard's
-// negative control: GPUTransparentCounters::orderShortfall > 0, the F5 ICB draws the frame)
+// OCount (F16 closure, OIT5 review R1): the transparent order ICB executes at most one command on a forced-overflow frame (the detection
+// control, guard = detection: GPUTransparentCounters::orderShortfall > 0 on every frame, no transparent instance drawn, the self-check fails)
 enum class MeshletDebugView : u8 { None, Meshlets, Cull, HiZ, RT };
 
 /// F16 (ticket 03): requested transport of transmissive materials (--transmission) and the OIT debug view (--oit-debug).

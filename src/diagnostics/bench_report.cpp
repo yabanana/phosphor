@@ -233,7 +233,9 @@ static std::string transparencyToJson(const TransparencyReport& t) {
         ", \"opaque_depth_bytes\": " + jsonNum(t.opaqueDepthBytes) +
         ", \"opaque_depth_deferred_frames_total\": " + jsonNum(t.opaqueDepthDeferredFramesTotal) +
         ", \"raster_transport_materials\": " + jsonNum(t.rasterTransportMaterials) +
-        ", \"raster_transport_instances\": " + jsonNum(t.rasterTransportInstances) + "}";
+        ", \"raster_transport_instances\": " + jsonNum(t.rasterTransportInstances) +
+        ", \"order_shortfall_frames\": " + jsonNum(t.orderShortfallFrames) + ", \"order_shortfall_first_frame\": " +
+        (t.orderShortfallFirstFrame == ~0ull ? std::string("null") : jsonNum(t.orderShortfallFirstFrame)) + "}";
 }
 
 static std::string particlesToJson(const ParticlesReport& p) {

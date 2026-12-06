@@ -1231,10 +1231,12 @@ TEST_CASE("F16 11 P3: MeshRenderer requests, readiness, buffers, encoding and th
     CHECK(eachOnce(encodeBody, encodeNeedles));
 
     const std::string consumeBody = bodyAfter(code, "voidMeshRenderer::consumeTransparentOrder(u32slot){");
-    // F16 closure (OIT5, review R1): the same counters also count the order ICB guard's short frames (warned once per episode).
+    // F16 closure (OIT5, review R1; second review: guard = detection): the same counters also count the order ICB's short frames, keep
+    // the first one's produced index (transparency.order_shortfall_first_frame) and warn once per episode.
     const std::string consumeWant = "if(slot>=tOrderPending_.size()||!tOrderPending_[slot])return;tOrderPending_[slot]=false;"
                                     "constGPUTransparentCountersc=transparentCounters(slot);if(c.unsortedRegions!=0u)++transparentUnsortedFrames_;"
-                                    "if(c.orderShortfall!=0u){++transparentOrderShortFrames_;if(!tOrderShortWarned_){LOG_WARN(,c.orderShortfall);"
+                                    "if(c.orderShortfall!=0u){if(transparentOrderShortFrames_++==0u)tOrderShortFirstFrame_=tOrderFrame_[slot];"
+                                    "if(!tOrderShortWarned_){LOG_WARN(,c.orderShortfall,static_cast<unsignedlonglong>(tOrderFrame_[slot]));"
                                     "tOrderShortWarned_=true;}}else{tOrderShortWarned_=false;}";
     CHECK(consumeBody == consumeWant);
 

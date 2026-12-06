@@ -747,7 +747,10 @@ bool meshRendererSourceOk(const std::string& code) {
 const char* const kFillReportBody =
     "if(transparency_)transparency_->fillReport(report.transparency);if(mesh_){constMeshRenderer::TransparentCapcap=mesh_->transparentCapLast();"
     "report.transparency.trianglesLast=cap.trianglesDrawn;report.transparency.cappedTriangles=cap.trianglesCapped;"
-    "report.transparency.cappedInstances=cap.instancesCapped;report.transparency.cappedFramesTotal=mesh_->transparentCappedFrames();}";
+    "report.transparency.cappedInstances=cap.instancesCapped;report.transparency.cappedFramesTotal=mesh_->transparentCappedFrames();}"
+    // F16 closure (OIT5, second review: guard = detection): the order ICB's short frames after ticket 12's block.
+    "if(mesh_){report.transparency.orderShortfallFrames=mesh_->transparentOrderShortFrames();"
+    "report.transparency.orderShortfallFirstFrame=mesh_->transparentOrderShortFirstFrame();}";
 
 bool engineHookOk(const std::string& code) {
     return countOf(code, "mesh_->consumeTransparentOrder(slot);mesh_->consumeTransparentCap(slot);") == 1u;

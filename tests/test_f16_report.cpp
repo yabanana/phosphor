@@ -49,7 +49,9 @@ const std::vector<std::string>& transparencyKeys() {
         "tile_height", "blended_instances_last", "held_blend_materials_last", "deferred_frames_total", "covered_pixels_last", "overflow_pixels_last",
         "overflow_pixels_max", "triangles_last", "capped_triangles", "capped_instances", "capped_frames_total", "unsorted_frames_total",
         "deferred_draws", "pyramid_levels", "pyramid_width", "pyramid_height", "pyramid_bytes", "pyramid_deferred_frames_total", "opaque_depth_bytes",
-        "opaque_depth_deferred_frames_total", "raster_transport_materials", "raster_transport_instances"};
+        "opaque_depth_deferred_frames_total", "raster_transport_materials", "raster_transport_instances",
+        // F16 closure (OIT5, second review: guard = detection, bound proven): additive keys of schema 13 (readers use .get()).
+        "order_shortfall_frames", "order_shortfall_first_frame"};
     return keys;
 }
 const std::vector<std::string>& particlesKeys() {
@@ -113,6 +115,21 @@ TEST_CASE("F16 03 report: the objects are absent unless present, memory is in ev
     const Json cleared = Json::parse(reportToJson(report));
     CHECK_FALSE(cleared.contains("particles"));
     CHECK_FALSE(cleared.contains("decals"));
+}
+
+TEST_CASE("F16 closure OIT5 report: the order ICB's short frames and the first one (null when none) are in every transparency object") {
+    BenchReport report = reportFor({"--render-path", "visibility"});
+    Json t = Json::parse(reportToJson(report)).at("transparency");
+    CHECK(t.at("order_shortfall_frames") == 0);
+    CHECK(t.at("order_shortfall_first_frame").is_null());
+    report.transparency.orderShortfallFrames     = 3;
+    report.transparency.orderShortfallFirstFrame = 17;
+    t = Json::parse(reportToJson(report)).at("transparency");
+    CHECK(t.at("order_shortfall_frames") == 3);
+    CHECK(t.at("order_shortfall_first_frame") == 17);
+    // Control: frame 0 is a real first frame, not "none".
+    report.transparency.orderShortfallFirstFrame = 0;
+    CHECK(Json::parse(reportToJson(report)).at("transparency").at("order_shortfall_first_frame") == 0);
 }
 
 TEST_CASE("F16 03 report: every key of schema 12 is still there") {

@@ -1785,6 +1785,7 @@ bool Engine::frame(float dt) {
     if (mesh_) {
         MeshRenderer::FrameParams mp;
         mp.slot   = frame.slot;
+        mp.frameIndex = frame.index; // F16 closure (OIT5, second review): transparency.order_shortfall_first_frame
         mp.width = renderWidth;
         mp.height = renderHeight;
         mp.allocationWidth = renderBackingWidth_;
@@ -2481,9 +2482,16 @@ bool Engine::checkGpuScene(u32 slot) {
     if (!sceneChecker_) sceneChecker_ = std::make_unique<GpuSceneChecker>(*context_);
     // F6: in the mesh path Draw build writes draws only on an overflow frame.
     const bool gateOpen = !mesh_ || *static_cast<const u32*>(mesh_->frame(slot).gate->contents()) != 0u;
-    const SceneCheckResult r = sceneChecker_->check(*renderer_, *store_, *gpuScene_, *ecs_, cullParams_,
-                                                    motionSinCos_.data(), slot, mesh_ ? GpuDrivenMode::On : options_.gpuDriven,
-                                                    gateOpen);
+    SceneCheckResult r = sceneChecker_->check(*renderer_, *store_, *gpuScene_, *ecs_, cullParams_,
+                                              motionSinCos_.data(), slot, mesh_ ? GpuDrivenMode::On : options_.gpuDriven,
+                                              gateOpen);
+    // F16 closure (OIT5, second review: guard = detection, bound proven): the frame's transparent ordered pairs exceeded the order
+    // ICB's commands (the CPU bound verifyAgainstEcs re-counts above) -- a GPU counter error of this frame, never a silent pass.
+    if (const u32 shortfall = mesh_ ? mesh_->transparentOrderShortfall(slot) : 0u; shortfall != 0u) {
+        ++r.counterErrors;
+        if (r.pass) r.first = "transparent order ICB short by " + std::to_string(shortfall) + " ordered pairs (F16 closure, OIT5)";
+        r.pass = false;
+    }
     if (!r.pass) ++gpuSceneFailures_;
     // stdout: scripts and the negative controls read these lines.
     std::printf("GPU-SCENE frame %u | %s\n", presentedFrames_, formatSceneCheck(r).c_str());

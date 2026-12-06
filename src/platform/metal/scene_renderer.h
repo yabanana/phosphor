@@ -126,13 +126,6 @@ public:
     /// for the forward pass: frame constants (0), vertices (1), instances (2), materials (3), the texture table (5) and the
     /// frame's visible list (6).  Lights (4), 7 and 8 are not set.  std::logic_error without the scene buffers.
     void bindIcbInputs(MTL4::ArgumentTable* table) const;
-    /// F16 closure (OIT5, review R1): the F5 ICB's class ranges inside the state the caller already set (the transparent order ICB's
-    /// pipeline, depth state and viewport): sets `table`'s visible list (6) back to the frame's (bindIcbInputs' address), binds `table`
-    /// for Vertex | Fragment and executes the three class ranges of the frame's F5 ICB
-    /// in class order (one direct range per non-empty class, never an indirect execution range); no pipeline, depth, viewport, winding
-    /// or cull change (directive R10).  The Transparency pass's guard fallback after the order ICB.  std::logic_error unless
-    /// icbReady(false).
-    void executeIcbClassRanges(MTL4::RenderCommandEncoder* encoder, MTL4::ArgumentTable* table) const;
     /// F16 ticket 13b: this frame's ICB can be executed: the scene is prepared in gpu-driven mode with its geometry, its
     /// kernels are final (Draw build rewrote every command this frame) and the ICB (`transparentIcb`: directive S7's)
     /// exists for the frame's slot.

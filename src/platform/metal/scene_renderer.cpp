@@ -691,26 +691,6 @@ void SceneRenderer::bindIcbInputs(MTL4::ArgumentTable* table) const {
                       BindVisible);
 }
 
-void SceneRenderer::executeIcbClassRanges(MTL4::RenderCommandEncoder* enc, MTL4::ArgumentTable* table) const {
-    if (!enc || !table || !icbReady(false))
-        throw std::logic_error("F5 ICB class ranges executed without this frame's ICB or a table (F16 closure, review R1)");
-    const GpuSceneBuffers::FrameSet& fs = buffers_.frame(frame_.slot);
-    // The F5 commands index the frame's visible list (bindIcbInputs' slot 6; the order ICB bound the identity list there).
-    table->setAddress(fs.visible->gpuAddress(), BindVisible);
-    enc->setArgumentTable(table, MTL::RenderStageVertex | MTL::RenderStageFragment);
-    u32 n = 1;
-    const auto ranges = store_->classRanges();
-    for (u32 c = 0; c < SCENE_CULL_CLASSES; ++c) {
-        const SceneStore::ClassRange& r = ranges[c];
-        if (r.commandCount == 0) continue;
-        // F16-EXCEPTION(11): the Transparency pass is a standalone render pass, never split or resumed in another command buffer; a direct range.
-        // nosemgrep: execute-commands-in-buffer
-        enc->executeCommandsInBuffer(fs.icb, NS::Range::Make(r.firstCommand, r.commandCount));
-        ++n;
-    }
-    count(0, n);
-}
-
 bool SceneRenderer::icbReady(bool transparentIcb) const {
     if (!store_ || buffers_.empty() || !vertexBuffer_ || !indexBuffer_ || frame_.mode != GpuDrivenMode::On || !kernelsReady())
         return false;

@@ -293,18 +293,13 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
     // list's order (back to front; slot order where the list keeps it) through the transparent order ICB that
     // transparent_order_write rewrote this frame, not in the F5 ICB's (class, bucket, slot) order, so a coherent stream merges
     // its rows beyond four fragments exactly as on the meshlet path.  Directive S7's every-frame ICB keeps 13b's execution.
-    if (indexedEveryFrame_) {
+    // F16 closure (OIT5, second review: guard = detection, bound proven): the order ICB alone -- its commands are a CPU bound proven
+    // >= the frame's ordered pairs (renderer/transparent_list.h transparentOrderBound); a frame short of it (only the ocount control)
+    // draws no transparent instance here and fails loudly (transparency.order_shortfall_frames, WARN, self-checks): no F5-ICB fallback.
+    if (indexedEveryFrame_)
         scene_->encodeIcb(enc, indexed, depthTest_, indexedTable_, region, true);
-    } else {
+    else
         mesh_->encodeTransparentOrderIcb(enc, indexed, depthTest_, indexedTable_, region);
-        // F16 closure (OIT5, review R1): the guard's fallback, never a truncated list -- the F5 ICB of the frame (13b's order) in the
-        // order ICB's state, through the fallback admission words: transparent_order_write set them to the cap's words only when the
-        // frame's ordered pairs exceed the order ICB's commands (its commands are then all reset), else to 0 (every instance of these
-        // commands lands outside the clip volume; on a normal frame the F5 ICB's commands are reset anyway).  The visible list goes
-        // back to the F5 one (executeIcbClassRanges) and slot 8 to the fallback words.
-        mesh_->bindTransparentFallbackAdmission(indexedTable_);
-        scene_->executeIcbClassRanges(enc, indexedTable_);
-    }
     // Ticket 10: the resolve reads TF_COUNTERS from the table bound at the Fragment stage and the indexed table leaves slot
     // 16 unbound, so the Transparency arguments go back to the Fragment stage before the resolve's pipeline state.
     enc->setArgumentTable(rasterTable_, MTL::RenderStageFragment);

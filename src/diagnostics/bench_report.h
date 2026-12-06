@@ -237,6 +237,9 @@ struct TransparencyReport {
     u64         pyramidLevels = 0, pyramidWidth = 0, pyramidHeight = 0, pyramidBytes = 0, pyramidDeferredFramesTotal = 0;
     u64         opaqueDepthBytes = 0, opaqueDepthDeferredFramesTotal = 0;
     u64         rasterTransportMaterials = 0, rasterTransportInstances = 0;
+    // F16 closure (OIT5, second review: guard = detection, bound proven): completed frames whose ordered pairs exceeded the transparent
+    // order ICB's commands (0 outside --debug-meshlets-corrupt ocount) and the produced index of the first one (~0 = none: null).
+    u64         orderShortfallFrames = 0, orderShortfallFirstFrame = ~0ull;
 };
 struct ParticlesReport {
     bool        present = false;
