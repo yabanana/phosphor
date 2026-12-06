@@ -122,6 +122,21 @@ class Main(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
 
+class SharedAllowlist(unittest.TestCase):
+    """The D1 twins run tools/f16_collect.py --only metal over renderer self-checks: their PASS lines are not Metal messages.  The SV batch of
+    2026-12-06 (22.46c.BAT-sv-41-e) collected 128 `DECALS rows frame N | PASS ...` lines of --debug-decals 1 (src/renderer/decal_mask.cpp:273)."""
+
+    def test_decal_rows_pass_lines_are_allowed_and_fail_lines_stay(self):
+        import f16_collect
+        patterns = f16_collect.load_allowlist()
+        allowed = lambda line: any(p.search(line) for p in patterns)  # noqa: E731
+        self.assertTrue(allowed("DECALS rows frame 3 | PASS attached 1 mismatched 0 rejected 0 counter 0"))
+        self.assertTrue(allowed("DECALS rows frame 127 | PASS attached 4 mismatched 0 rejected 2 counter 2"))
+        self.assertFalse(allowed("DECALS rows frame 3 | FAIL attached 1 mismatched 1 rejected 0 counter 0"))
+        self.assertFalse(allowed("DECALS rows frame 3 | PASS attached 1 mismatched 1 rejected 0 counter 0"))
+        self.assertFalse(allowed(SHADER_MESSAGE.strip()))
+
+
 class RealRunner(unittest.TestCase):
     def test_the_child_gets_the_validation_environment(self):
         with tempfile.TemporaryDirectory() as tmp:
