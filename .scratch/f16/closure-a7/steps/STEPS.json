@@ -1544,60 +1544,6 @@
   "why": "17:109 the three fog cases: PFM sequences byte-identical between pre-17 and final, oracle states unchanged"
  },
  {
-  "id": "a7s.20a-void",
-  "anchor": "### 20a:80 `reactive-pane-denoised`: void unless the MetalFX denoised scaler is ready",
-  "class": "step",
-  "row": 18,
-  "type": "command",
-  "argv": [
-   "{LOCK}",
-   "zsh",
-   "tools/f16_reactive_check.sh",
-   "{BIN}",
-   "{STEP}/denoised",
-   "pane-denoised"
-  ],
-  "expect_exit": 3,
-  "expect_regex": "invalid run: void: the MetalFX denoised scaler is not ready \\(lighting\\.denoise_effective custom, denoise_native_encoded_frames 0\\)",
-  "why": "20a:80 reactive-pane-denoised on the final binary is reported void (exit 3), not a pass"
- },
- {
-  "id": "a7s.20a-void-ctl",
-  "anchor": "### 20a:80 `reactive-pane-denoised`: void unless the MetalFX denoised scaler is ready",
-  "class": "step",
-  "row": 18,
-  "type": "command",
-  "argv": [
-   "{LOCK}",
-   "zsh",
-   "tools/f16_reactive_check.sh",
-   "{BIN}",
-   "{STEP}/denoised-control",
-   "pane-denoised",
-   "--control",
-   "reactive-off"
-  ],
-  "expect_exit": 3,
-  "expect_regex": "control reactive-off: invalid run: void: the MetalFX denoised scaler is not ready",
-  "why": "20a:80 control reactive-off of the same rig is void as well (the control cannot discriminate while the scaler is off)"
- },
- {
-  "id": "a7s.20a-void-report",
-  "anchor": "### 20a:80 `reactive-pane-denoised`: void unless the MetalFX denoised scaler is ready",
-  "class": "step",
-  "row": 18,
-  "type": "command",
-  "argv": [
-   "zsh",
-   "-c",
-   "jq -e '.lighting.denoise_requested == \"metalfx\" and .lighting.denoise_effective == \"custom\" and .lighting.denoise_native_factory_requests == 0 and .lighting.denoise_native_encoded_frames == 0 and .lighting.denoise_native_production_qualified == false and (.lighting.denoise_fallback | test(\"denoised gateway is not installed\"))' {STEP of 18.a7s.20a-void}/denoised/report.json > /dev/null && echo void-reported"
-  ],
-  "lock": "none",
-  "expect_exit": 0,
-  "expect_regex": "^void-reported$",
-  "why": "20a:80 the engine's own report of the void run: denoise requested metalfx, effective custom, no factory request, 0 native frames, gateway not installed"
- },
- {
   "id": "a7s.09a-temporal",
   "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
   "class": "marker",

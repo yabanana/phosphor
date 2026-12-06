@@ -1,0 +1,11 @@
+--- a/cmake/App.cmake
++++ b/cmake/App.cmake
+@@ -516,7 +516,7 @@
+ 
+ # The F9 owner applies the separately reviewed typed gateway patch first. This
+ # writer does not alter PipelineCache or enable a speculative SDK/lifetime path.
+-option(PHOSPHOR_METALFX_DENOISED_FACTORY "Enable the reviewed denoised PipelineCache gateway" OFF)
++set(PHOSPHOR_METALFX_DENOISED_FACTORY ON CACHE BOOL "Enable the reviewed denoised PipelineCache gateway" FORCE)
+ if(PHOSPHOR_METALFX_DENOISED_FACTORY)
+     target_compile_definitions(phosphor PRIVATE PHOSPHOR_METALFX_DENOISED_FACTORY=1)
+ endif()

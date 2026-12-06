@@ -28,8 +28,24 @@ import f16_battery as fb  # noqa: E402
 RAW_FLOCK = ("f15_check.py", "f15_corpus.py", "f13_f14_check.py", "f15_chess_check.py")
 
 
+def convert_patch_run(entry, binaries):
+    """Dry run only: this worktree's driver has no `patch-run` (WP BAT's closure branch adds it).  The patch tree of a patch-run is replaced by a binary
+    built beforehand with the same patch (--variant-bin BASE=PATH, BASE = root or a marker name): the embedded `run` becomes an ordinary step of the
+    same id whose `{BIN}` is that binary.  The patch application and the slot build themselves are exercised by WP BAT's tests and its prebuild."""
+    if entry.get("type") != "patch-run":
+        return entry
+    path = binaries.get(entry["base"])
+    if path is None:
+        raise SystemExit(f"no --variant-bin for the base {entry['base']!r} of {entry['id']}")
+    plain = {key: entry[key] for key in ("id", "anchor", "class", "row", "why") if key in entry}
+    plain.update(entry["run"])
+    return json.loads(json.dumps(plain).replace("{BIN}", path).replace("{BASE_BIN}", path))
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--variant-bin", action="append", default=[], metavar="BASE=PATH",
+                    help="dry run only: the binary built with a patch-run's patch for the base `root` or a marker name; patch-run steps then run as plain steps")
     ap.add_argument("json_file")
     ap.add_argument("md_file")
     ap.add_argument("--out", required=True)
@@ -85,6 +101,8 @@ def main():
             target.symlink_to(path)
 
     steps = json.loads(pathlib.Path(args.json_file).read_text())
+    if args.variant_bin:
+        steps = [convert_patch_run(entry, dict(item.partition("=")[::2] for item in args.variant_bin)) for entry in steps]
     md = pathlib.Path(args.md_file).read_text()
     stem = args.stem
     with tempfile.TemporaryDirectory() as tmp:

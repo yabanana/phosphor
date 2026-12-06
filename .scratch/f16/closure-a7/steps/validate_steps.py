@@ -10,6 +10,7 @@ the steps' `anchor` fields quote.  The script builds a throwaway briefs folder (
 import argparse
 import json
 import pathlib
+import shutil
 import sys
 import tempfile
 
@@ -23,6 +24,7 @@ def main():
     ap.add_argument("md_file")
     ap.add_argument("--stem", default="a7s")
     ap.add_argument("--repo", default=str(REPO))
+    ap.add_argument("--extra-marker", action="append", default=[], metavar="NAME=SHA", help="a marker entry added to the temporary markers.json")
     args = ap.parse_args()
     repo = pathlib.Path(args.repo).resolve()
     sys.path.insert(0, str(repo / "tools"))
@@ -42,6 +44,17 @@ def main():
         (tmp / "briefs" / f"{stem}.md").write_text(text)
         (tmp / "briefs" / f"{stem}-report.md").write_text("report\n")
         sha = f16_battery._procedure_sha256(tmp / "briefs" / f"{stem}.md")
+        # the committed markers (plus --extra-marker) and the recorded patches of tools/f16_battery/patches (a patch-run's patch must exist there)
+        markers_path = repo / "tools" / "f16_battery" / "markers.json"
+        if markers_path.is_file():
+            markers_doc = json.loads(markers_path.read_text())
+            for item in args.extra_marker:
+                name, _, sha_ = item.partition("=")
+                markers_doc["markers"][name] = {"commit": sha_, "source": f"commit {sha_}", "why": "validation only"}
+            (tmp / "manifest" / "markers.json").write_text(json.dumps(markers_doc))
+        patches = repo / "tools" / "f16_battery" / "patches"
+        if patches.is_dir():
+            shutil.copytree(patches, tmp / "manifest" / "patches")
         doc = {"schema": "phos.f16-battery-brief.v1", "brief": stem, "procedure_sha256": sha, "gates": {}, "steps": steps}
         (tmp / "manifest" / f"{stem}.json").write_text(json.dumps(doc))
         problems, lines = f16_battery.check_manifest(repo, tmp / "manifest", tmp / "briefs", only=[stem])

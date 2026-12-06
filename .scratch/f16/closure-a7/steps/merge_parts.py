@@ -32,7 +32,9 @@ def main():
     (HERE / "STEPS.json").write_text(json.dumps(steps, indent=1) + "\n")
     (HERE / "STEPS.md").write_text(HEADER + "\n\n" + "\n\n".join(bodies) + "\n")
     print(f"merged {len(steps)} steps from {len(bodies)} parts")
-    return subprocess.run([sys.executable, "-I", str(HERE / "validate_steps.py"), str(HERE / "STEPS.json"), str(HERE / "STEPS.md")]).returncode
+    # the two markers the closure asks WP MARK for (not yet in markers.json of this branch)
+    extra = ["--extra-marker", "at-13b=599bcffd9ff8f0d31ded81b7a2a9fe0aed5faac2", "--extra-marker", "pre-09b-fix=62714c267d0eb24d1e07ed518fff828e46a97de0"]
+    return subprocess.run([sys.executable, "-I", str(HERE / "validate_steps.py"), str(HERE / "STEPS.json"), str(HERE / "STEPS.md"), *extra]).returncode
 
 
 if __name__ == "__main__":
