@@ -213,7 +213,8 @@ GATE_FIELDS = {  # B2 gates map: class -> (required, optional) beyond class / wh
 PREP_CHECKS = ("allowlist", "process_set", "script_functions")   # B4 0.3
 ROWS_KEYS = ("18", "19", "22")                       # B2 rows.json: the rows with a partition
 INVOCATION_FIELDS = (("id", "only", "why"), ("variant", "signal", "extra", "validate", "timeout"))   # B2 rows.json invocation
-SELECTORS = ("rest", "capture-rest")
+BACKEND_SELECTOR = "capture-and-backend-rest"  # WP EXCL decision 2 (backend_rest); under validate: VALIDATION_STRIPPED_SCRIPTS left out
+SELECTORS = ("rest", "capture-rest", BACKEND_SELECTOR)
 FILE_ID = re.compile(r"^([0-9A-Za-z]+)\.([A-Za-z0-9_-]+)$")          # B2: `<brief>.<label>` (the label has no dot: executor parts follow it)
 BRIEF_FILE = re.compile(r"^([0-9A-Za-z]+)\.json$")
 MARKER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -860,6 +861,30 @@ def capture_rest(registry):
         spec = registry.keys[name]
         if f16_check.has_capture(spec) and spec["kind"] not in ("script", "self-check", "ctest") and "clip" not in spec["kind"] and "@apple9" not in name:
             out.append(name)
+    return out
+
+
+# Closure attempt 7 (WP EXCL, decision 2): the backend keys capture_rest leaves out never ran under --family apple9 or --validate.
+# A backend whose every renderer process runs without the validation layers on purpose cannot be a --validate run
+# (f16_check backend_validation_problems): f16_absence.py environment() strips MTL_DEBUG_LAYER / MTL_SHADER_VALIDATION from all its
+# runs (tools/f16_absence.py:167-168, a timing comparison).  f16_activation_gate.sh and f16_raster_toggle_check.sh strip them from the
+# hitch runs but keep the API layer on their overflow / sequence runs (tools/f16_activation_gate.py:123-131), so they stay.
+VALIDATION_STRIPPED_SCRIPTS = ("tools/f16_absence.sh",)
+
+
+def backend_rest(registry, validate=False):
+    """The active script and self-check keys of the rest selector whose shape applies to row 19 (--family apple9) or, with `validate`,
+    row 22: not a key that forces the family itself (`apple9` in its name), and under `validate` not a key of
+    VALIDATION_STRIPPED_SCRIPTS."""
+    out = []
+    for name in rest(registry):
+        spec = registry.keys[name]
+        backend = spec["kind"] == "script" or bool(spec.get("self_check"))
+        if not backend or f16_check.key_state(registry, name) != "active" or "apple9" in name:
+            continue
+        if validate and spec.get("script") in VALIDATION_STRIPPED_SCRIPTS:
+            continue
+        out.append(name)
     return out
 
 
@@ -1979,6 +2004,9 @@ def resolve_partitions(registry, partition=None, exclusions=None):
     partition, exclusions = partition or {}, exclusions or {}
     # a derived rig key (`<script key>/rig=NAME`, registered by an earlier select) is never part of a selector: the manifest names them (46a3's 18.3)
     selectors = {"rest": [n for n in rest(registry) if "/rig=" not in n], "capture-rest": capture_rest(registry)}
+    for validate in (False, True):  # WP EXCL decision 2: the capture keys and the backend keys of rows 19 / 22 (backend_rest)
+        selectors[BACKEND_SELECTOR + ("@validate" if validate else "")] = [
+            *selectors["capture-rest"], *(n for n in backend_rest(registry, validate) if "/rig=" not in n)]
     defaults = default_partition(registry)
     scratch = None
     resolved = {}
@@ -2001,7 +2029,7 @@ def resolve_partitions(registry, partition=None, exclusions=None):
         for inv in invocations:
             if inv.selector is not None:
                 suffix = f16_check.variant_suffix(inv.variant, inv.signal, inv.family, inv.validate)
-                inv = dataclasses.replace(inv, only=[n for n in selectors[inv.selector] if n not in taken.get(suffix, ()) and n not in excluded])
+                inv = dataclasses.replace(inv, only=[n for n in selectors[inv.selector + ("@validate" if inv.validate and inv.selector == BACKEND_SELECTOR else "")] if n not in taken.get(suffix, ()) and n not in excluded])
             out.append(inv)
         resolved[row] = [part for inv in out for part in split_validate(registry, inv)] if row == "22" else out
     return resolved

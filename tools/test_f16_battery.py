@@ -1007,6 +1007,26 @@ class SelectorsTests(TmpCase):
         self.assertEqual(fb.rest(reg), ["withrig", "x@rt", "capon", "plain", "clipk", "sup"])
         self.assertEqual(fb.capture_rest(reg), ["x@rt", "capon", "plain", "sup"])
 
+    def test_backend_rest_and_its_selector(self):
+        """WP EXCL decision 2: rows 19 / 22 never selected a script or self-check key.  The new selector adds them to capture_rest
+        (minus the keys that force the family, and under validate minus VALIDATION_STRIPPED_SCRIPTS); capture-rest is unchanged."""
+        reg = selector_registry()
+        reg.keys.update({"strip": spec(None, kind="script", scene=None, script="tools/f16_absence.sh", rig="r"),
+                         "s@apple9": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r"),
+                         "sc": spec(None, kind="self-check", scene=None, self_check={"args": ["--x"], "line": "X"}),
+                         "dead": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
+        reg.activated = set(reg.keys) - {"dead"}
+        self.assertEqual(fb.backend_rest(reg), ["withrig", "strip", "sc"])
+        self.assertEqual(fb.backend_rest(reg, validate=True), ["withrig", "sc"])
+        self.assertEqual(fb.capture_rest(reg), ["x@rt", "capon", "plain", "sup"])
+        partition = {"19": [fb.Invocation(step_id="19.1", only=[], family="apple9", selector=fb.BACKEND_SELECTOR)],
+                     "22": [fb.Invocation(step_id="22.1", only=[], validate=True, selector=fb.BACKEND_SELECTOR)]}
+        resolved = fb.resolve_partitions(reg, partition, {"22": {"plain": "excluded"}})
+        self.assertEqual(resolved["19"][0].only, ["x@rt", "capon", "plain", "sup", "withrig", "strip", "sc"])
+        plain, api = resolved["22"]
+        self.assertEqual((plain.only, plain.validate), (["sup", "withrig", "sc"], True))  # backend keys run --validate (no scene)
+        self.assertEqual((api.only, api.api_only), (["x@rt", "capon"], True))
+
     def test_predicates(self):
         reg = selector_registry()
         self.assertTrue(fb.variant_only(reg.keys["ovf-pair-key"], "ovf-pair-key"))
