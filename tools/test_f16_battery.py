@@ -881,7 +881,7 @@ IDS = """0.1 0.2 0.4 0.6 0.7
 19.1 19.pause
 20.1 20.2 20.3 20.pause
 21.1 21.2 21.3 21.4
-22.1 22.2
+22.1 22.2 22.3
 23.2 23.1 23.3
 25.pre1 25.1 25.2 25.3
 26.1 26.2""".split()
@@ -1003,6 +1003,8 @@ class SelectorsTests(TmpCase):
         self.assertEqual((row19[0].step_id, row19[0].family, row19[0].only), ("19.1", "apple9", ["x@rt", "capon", "plain", "sup"]))
         self.assertEqual((row22[0].step_id, row22[0].validate, row22[0].only), ("22.1", True, ["plain", "sup"]))
         self.assertEqual((row22[1].step_id, row22[1].api_only, row22[1].only), ("22.2", True, ["x@rt", "capon"]))
+        # decision D1 (closure round 2026-12-06): the RT capture keys again under API + shader validation
+        self.assertEqual((row22[2].step_id, row22[2].shader_rt, row22[2].validate, row22[2].only), ("22.3", True, True, ["x@rt", "capon"]))
 
     def test_same_suffix_invocations_must_be_disjoint(self):
         reg = selector_registry()
@@ -1364,6 +1366,12 @@ class SponzaLinks(TmpCase):
         self.assertIn("expected " + str(main / "assets" / "sponza"), text)
         self.assertFalse(fb.b_marker_links(battery, None, None, None)[0])
         self.assertEqual(os.readlink(link), str(self.dir))
+
+
+# The closure round's new tools (attempt 7) are tested in their own files; importing their cases here makes the registered ctest
+# f16_battery_python run them without a new registration under tests/ (a binary-neutral delta, see check_code_paths).
+from test_f16_backend_validation import Commands as BackendValidationCommands, Main as BackendValidationMain  # noqa: E402,F401
+from test_f16_backend_validation import RealRunner as BackendValidationRunner  # noqa: E402,F401
 
 
 if __name__ == "__main__":

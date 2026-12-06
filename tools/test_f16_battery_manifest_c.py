@@ -285,8 +285,9 @@ class ManifestCTests(unittest.TestCase):
         for entry in commands(entries):
             words = shell_words(entry["argv"])
             self.assertEqual("lock" in entry, words is not None, entry["id"])
-            if entry.get("env", {}).get("MTL_SHADER_VALIDATION") == "1":
-                self.assertIsNone(RT_ON.search(" ".join(entry["argv"])), entry["id"])
+            if entry.get("env", {}).get("MTL_SHADER_VALIDATION") == "1":   # decision D1: both flags, RT allowed
+                for flag in ("--no-pipeline-archive", "--pipeline-sync"):
+                    self.assertRegex(" ".join(entry["argv"]), rf"(^|\s){flag}(\s|$)", entry["id"])
             if words is None:
                 continue
             text = words[2]

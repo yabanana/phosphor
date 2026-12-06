@@ -144,13 +144,15 @@ GPU_LOCK_TOOLS = ("tools/visual_check.sh", "tools/variant_check.sh", "tools/arch
                   "tools/f15_texture_transform_check.py", "tools/f15_texture_transform_secondary.py", "tools/f15_texture_transform_layers.py",
                   "tools/f15_vertex_color_check.py", "tools/f15_vertex_color_secondary.py", "tools/f15_gi_glass_shadow_check.py",
                   "tools/f15_unlit_gi_check.py", "tools/f15_unlit_lights_check.py", "tools/f15_aniso_lobe_check.py", "tools/f15_chess_validate.py",
-                  "tools/f15_spot_falloff_check.py", "tools/f7_f8_check.py")
+                  "tools/f15_spot_falloff_check.py", "tools/f7_f8_check.py",
+                  "tools/f16_backend_validation.py")   # closure round (decision D1): validation of the pyramid / depth-copy backend processes
 GPU_LOCK_COMMANDS = ("phosphor", "leaks")
 HEAVY2_TOOLS = ("tools/archive_build_time.py",)
 NONE_TOOLS = ("tools/f16_user_presets.py", "tools/syntax_check_macos.sh", "tools/f16_archive_metrics.py", "tools/battery_pause.py",
               "tools/f16_reference.py", "tools/f16_lit_compare.py", "tools/f16_vc_assets.py", "tools/f16_absence.py", "tools/f16_collect.py")
 NONE_COMMANDS = ("ctest", "git", "stat", "jq", "diff", "cmp", "test", "shasum", "ls", "true", "echo")
 DECLARABLE_LOCKS = ("none", "self", "gpu_lock")
+SHADER_VALIDATION_FLAGS = ("--no-pipeline-archive", "--pipeline-sync")   # decision D1 (2026-12-06): what every shader-validated renderer run carries
 # BUSY_RULES: the busy exit code of each tool (module docstrings / lines of brief 46a "Code at the base"; NOT all 4).
 BUSY_RULES = {"f16_check.py": 4, "f16_clip_check.py": 4, "f16_costs.py": 4, "f16_band.py": 4, "f16_corpus.py": 4, "f15_check.py": 4,
               "f15_chess_check.py": 4, "f15_transport_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_shadowed_hit_check.py": 4,
@@ -336,6 +338,7 @@ class Invocation:
     validate: bool = False
     api_only: bool = False
     signal: str = None
+    shader_rt: bool = False            # decision D1 (2026-12-06): the RT keys of a validate invocation under API + shader validation, own folder
     timeout: int = None
     extras: list = field(default_factory=list)
     selector: str = None               # brief 46a2 (R13): "rest" | "capture-rest" for a rows.json selector invocation (resolved by Battery.partition)
@@ -838,17 +841,17 @@ def rt_capture(spec):
 def default_partition(registry, derived=DEFAULT_DERIVED_RIG_KEYS):
     capture = capture_rest(registry)
     variants = [n for n, s in registry.keys.items() if n not in registry.retired and variant_only(s, n)]
+    plain, api, shader = split_validate(registry, Invocation(step_id="22.1", only=capture, validate=True))
     return {"18": [Invocation(step_id="18.1", only=[*rest(registry), *derived]), Invocation(step_id="18.2", only=variants, variant="overflow")],
             "19": [Invocation(step_id="19.1", only=capture, family="apple9")],
-            "22": [Invocation(step_id="22.1", only=[n for n in capture if not rt_capture(registry.keys[n])], validate=True),
-                   Invocation(step_id="22.2", only=[n for n in capture if rt_capture(registry.keys[n])], api_only=True)]}
+            "22": [plain, dataclasses.replace(api, step_id="22.2"), dataclasses.replace(shader, step_id="22.3")]}
 
 
 def check_partition(registry, invocations):
     """Within one row the invocations with the same variant_suffix must have disjoint selections AFTER f16_check.expand."""
     seen = {}
     for inv in invocations:
-        if inv.api_only:
+        if inv.api_only or inv.shader_rt:   # both write their own {STEP} folder, never {CHECK}
             continue
         suffix = f16_check.variant_suffix(inv.variant, inv.signal, inv.family, inv.validate)
         try:
@@ -1781,11 +1784,42 @@ def _runs_rt(registry, name):
 
 
 def split_validate(registry, inv):
-    """A `validate` invocation split by rt_capture (review F20): the non-RT part with --validate, the RT part API-layer only (`<id>.api`)."""
-    non_rt = [n for n in inv.only if not _runs_rt(registry, n)]
-    rt = [n for n in inv.only if _runs_rt(registry, n)]
-    return (dataclasses.replace(inv, only=non_rt, validate=True, api_only=False),
-            dataclasses.replace(inv, step_id=f"{inv.step_id}.api", only=rt, validate=False, api_only=True))
+    """A `validate` invocation split by rt_capture (review F20): the non-RT part with --validate, the RT part API-layer only (`<id>.api`)
+    and, since decision D1 (2026-12-06: the F15 rule "shader validation only where no RT kernel runs" is lifted; F15's corpus, chess and
+    reactive checks and F9-K1 run RT under shader validation), the same RT part under API + shader validation (`<id>.sv`, --validate, its
+    own {STEP} folder).  The `.api` part stays: its folders are what earlier steps read (19b.c12).  A key whose validated capture would
+    lack --pipeline-sync (a key that omits it by design, ticket 31a's held frames) is never shader-validated: it runs in the `.api` part."""
+    flagless = {n for n in inv.only if validate_flag_problems(registry, dataclasses.replace(inv, only=[n], validate=True))}
+    non_rt = [n for n in inv.only if not _runs_rt(registry, n) and n not in flagless]
+    rt = [n for n in inv.only if _runs_rt(registry, n) and n not in flagless]
+    api = [n for n in inv.only if _runs_rt(registry, n) or n in flagless]
+    return (dataclasses.replace(inv, only=non_rt, validate=True, api_only=False, shader_rt=False),
+            dataclasses.replace(inv, step_id=f"{inv.step_id}.api", only=api, validate=False, api_only=True, shader_rt=False),
+            dataclasses.replace(inv, step_id=f"{inv.step_id}.sv", only=rt, validate=True, api_only=False, shader_rt=True))
+
+
+def _validate_suffix(inv):
+    """The folder suffix f16_check gives the keys of a --validate invocation (variant_suffix, tools/f16_check.py)."""
+    return f16_check.variant_suffix(inv.variant, inv.signal, inv.family, True)
+
+
+def validate_flag_problems(registry, inv):
+    """Decision D1: a shader-validated renderer run needs --no-pipeline-archive (Metal rejects archive lookups under shader validation)
+    AND --pipeline-sync.  The keys of a `--validate` invocation whose capture command (with f16_check's VALIDATE_ARGS and the invocation's
+    extras) lacks one of them; keys without a capture of their own (scripts, self-checks, ctest) are not judged here."""
+    if not inv.validate:
+        return []
+    problems = []
+    for name in inv.only:
+        spec = _spec_of(registry, name)
+        if spec is None or not f16_check.has_capture(spec):
+            continue
+        command = f16_check.capture_command("<bin>", spec, "<dir>", inv.variant, inv.signal, inv.family,
+                                            [*inv.extras, *f16_check.VALIDATE_ARGS])
+        missing = [flag for flag in SHADER_VALIDATION_FLAGS if flag not in command]
+        if missing:
+            problems.append(f"{name}: shader-validated capture without {' and '.join(missing)} (decision D1)")
+    return problems
 
 
 def resolve_partitions(registry, partition=None, exclusions=None):
@@ -1831,13 +1865,16 @@ def f16_run_parts(step, registry):
         if not part.only:
             items.append(f"# {part.step_id} skipped: no selected keys")
             continue
-        argv = _check_step(None, part, step.row, "{STEP}" if part.api_only else args["out_token"], args["expect"], args["binary"])
+        own = part.api_only or part.shader_rt
+        argv = _check_step(None, part, step.row, "{STEP}" if own else args["out_token"], args["expect"], args["binary"])
         post = []
         if part.api_only:
             argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *argv]
             post = [("api-validation", {"keys": list(part.only)}, False)]
+        elif part.shader_rt:
+            post = [("validation-count", {"keys": list(part.only), "suffix": _validate_suffix(part)}, True)]
         items.append(dataclasses.replace(step, id=part.step_id, kind="command", argv=argv, post=post,
-                                         args=dict(args, composite=None, inv=part, out="own" if part.api_only else args["out"])))
+                                         args=dict(args, composite=None, inv=part, out="own" if own else args["out"])))
     return items
 
 
@@ -1877,6 +1914,23 @@ def _hash_line(stem, text):
 
 def _rt_on(argv):
     return any(word == "--rt=on" or (word == "--rt" and index + 1 < len(argv) and argv[index + 1] == "on") for index, word in enumerate(argv))
+
+
+_RENDERER_WORD = re.compile(r"(?:^|\s)(?:\{BIN\}|\{MBIN\}|\{BASE_BIN\}|\S*/phosphor)(?:\s|$)")
+
+
+def shader_validation_problems(step):
+    """Decision D1 (2026-12-06): shader validation is allowed with RT kernels, but a command that runs the renderer under
+    MTL_SHADER_VALIDATION=1 (the step's env, an `env NAME=value` word or an assignment inside a zsh -c string) must pass both
+    --no-pipeline-archive (Metal rejects archive lookups under shader validation) and --pipeline-sync."""
+    words = [*step.argv]
+    text = " ".join(words)
+    validated = step.env.get("MTL_SHADER_VALIDATION") == "1" or re.search(r"(?:^|[\s;&|(])MTL_SHADER_VALIDATION=1(?:\s|$)", text) is not None
+    if not validated or not _RENDERER_WORD.search(text):
+        return []
+    missing = [flag for flag in SHADER_VALIDATION_FLAGS if flag not in words and not re.search(rf"(?:^|\s){re.escape(flag)}(?:\s|$|;)", text)]
+    return [f"MTL_SHADER_VALIDATION=1 renderer run without {' and '.join(missing)} (decision D1: archive lookups are rejected under shader "
+            f"validation, and a validated run compiles synchronously)"] if missing else []
 
 
 def _entry_keys(entry):
@@ -1935,8 +1989,11 @@ class _ManifestCheck:
                     clean = False
                 elif name == "MDEBUG" and not item.args.get("debug"):
                     self.report.problem(f"{where}: {{MDEBUG}} needs `debug: true` on the step")
-            if item.env.get("MTL_SHADER_VALIDATION") == "1" and _rt_on(item.argv):
-                self.report.problem(f"{where}: MTL_SHADER_VALIDATION=1 with --rt on (shader validation only where no RT kernel runs, ticket 46 row 22)")
+            for problem in shader_validation_problems(item):   # decision D1 replaces "no MTL_SHADER_VALIDATION with --rt on"
+                self.report.problem(f"{where}: {problem}")
+            if item.args.get("inv") is not None:
+                for problem in validate_flag_problems(self.registry, item.args["inv"]):
+                    self.report.problem(f"{where}: {problem}")
             if not clean:
                 continue
             context = Context(self.context_out, self.repo, None, item.marker)
@@ -2767,6 +2824,11 @@ class Battery:
         invocations += [s.args["inv"] for s in steps if s.args.get("out") == "row18" and s.args.get("inv") is not None]
         if invocations:
             check_partition(self.registry, invocations)
+        problems = []   # decision D1: every shader-validated capture carries --no-pipeline-archive and --pipeline-sync
+        for inv in [*invocations, *(s.args["inv"] for s in steps if s.args.get("inv") is not None)]:
+            problems += [f"{inv.step_id}: {p}" for p in validate_flag_problems(self.registry, inv)]
+        if problems:
+            raise PlanError("; ".join(dict.fromkeys(problems)))
 
     def build_plan(self):
         rows = selected_rows(self.options)
@@ -3110,6 +3172,9 @@ def _partition_steps(battery, row):
         if inv.api_only:
             argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *_check_step(battery, inv, row, "{STEP}")]
             post = [("api-validation", {"keys": list(inv.only)}, False)]
+        elif inv.shader_rt:   # decision D1: the RT keys under API + shader validation, own folder
+            argv = _check_step(battery, inv, row, "{STEP}")
+            post = [("validation-count", {"keys": list(inv.only), "suffix": _validate_suffix(inv)}, True)]
         else:
             argv = _check_step(battery, inv, row, "{CHECK}")
             post = [("copy-file", {"src": "{CHECK}/results.json", "dst": "{STEP}/results.json"}, True)]
@@ -4026,6 +4091,27 @@ def a_api_validation(battery, step, k, folder, args, text):
         target = f16_check.key_dir(folder, key)
         if target.is_dir():
             problems += [f"api-validation: {key}: {p}" for p in f16_check.validation_problems(target, None)]
+    return problems
+
+
+@action("validation-count")
+def a_validation_count(battery, step, k, folder, args, text):
+    """Decision D1: the Metal message count of every key folder of a shader-validated part (f16_check writes `validate-log.txt` there and
+    already ends the run with exit 6 on any message): one `validation: <key>: <n> messages` line per key in the step log, so the count is
+    evidence of its own.  A problem only when a key folder has no validate-log.txt after a run that met its exit."""
+    import f16_collect
+    lines, problems = [], []
+    for key in args["keys"]:
+        target = f16_check.key_dir(folder, key, args.get("suffix", ""))
+        log = target / "validate-log.txt"
+        if not log.is_file():
+            if target.is_dir():
+                problems.append(f"validation-count: {key}: no {log.name} in {target}")
+            continue
+        found = f16_collect.collect_metal(target, {"log_path": str(log)})
+        lines.append(f"validation: {key}: {found['unmatched_count'] if found else 0} messages")
+    with open(step_log(battery.ctx.out, step.id, k), "a") as handle:
+        handle.write("\n" + "\n".join(lines) + "\n")
     return problems
 
 
