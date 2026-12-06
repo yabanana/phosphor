@@ -9,17 +9,20 @@ PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 (src/platform/metal/gpu_memory.cpp: every count
 the lighting stack: engine-wide, not decal or capture specific), and the allocations after it.  Modes:
   frozen   the rig's own command (`--warmup 0`): every allocation of frame 0 counts (rule O7 counts measured frames, and the first frame of a
            `--warmup 0` run is also its load frame);
-  warmed   the same command with `--warmup W --frames N-W` (W = 8, the total of frames and the capture frame unchanged): rule O7 as the
-           project states it, measured frames after the warm-up; gpu_allocations must be 0.
+  warmed   the same command with `--warmup W --frames N-W` (W = 8, the total of frames and the capture frame unchanged): measured frames
+           after the warm-up; gpu_allocations must be 0.  A capture of a guide signal adds passes to its capture frame's graph and the
+           transient heap grows there (one allocation, frame 127 of a rig): that is the capture's own variant, see `twin`.
+  twin     warmed without the capture's one-shot outputs (--capture-linear*, --export-reference, ...: row 23.2 of tools/f16_battery.py, the
+           way every other capture key's rule O7 is evidenced); gpu_allocations must be 0.
 `--validate` runs each command under MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 with --no-pipeline-archive --pipeline-sync (archive lookups are
 rejected under shader validation) through tools/run_checked.py --record, then tools/f16_collect.py --only metal, and records the message counts.
 The sha256 of every capture file is recorded, so two sweeps (the phase binary and the closure binary) are compared with --compare.
 
-  f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed] [--validate] [--ticket T ...] [--only SUBSTRING|@NAME ...] [--all-runs] [--warmup W] [--list]
+  f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed|twin] [--validate] [--ticket T ...] [--only SUBSTRING|@NAME ...] [--all-runs] [--warmup W] [--list]
   f16_o7_sweep.sh --compare A/results.json B/results.json
 
 Tickets: 38b1 and 38b2 (tools/f16_decal_check.py rigs), 38c (overflow), 39 (texture), 40 (shade), 41 (attach), 42 (the clips).
-Exit 0 when every run exited 0 and the checks of the mode hold (warmed: gpu_allocations == 0; validate: 0 unmatched messages), 1 when one fails.
+Exit 0 when every run exited 0 and the checks of the mode hold (warmed and twin: gpu_allocations == 0; validate: 0 unmatched messages), 1 when one fails.
 Run through tools/f16_o7_sweep.sh (numpy comes from the offline uv cache: f16_decal_check imports it).  One renderer process at a time, inside
 the caller's GPU lock.
 """
@@ -166,11 +169,16 @@ def adapt(config, mode, warmup, strip_sequence, validate):
     command = list(config["command"])
     if "--capture-linear-sequence" in command and strip_sequence:
         command = strip_option(strip_option(command, "--capture-linear-sequence"), "--capture-linear-signal")
-    if mode == "warmed" and "--frames" in command:
+    if mode in ("warmed", "twin") and "--frames" in command:
         current = int(command[command.index("--warmup") + 1]) if "--warmup" in command else 0
         if current < warmup:  # a command that already warms up longer is left as it is
             total = int(command[command.index("--frames") + 1]) + current  # frames rendered in all: unchanged
             command = f16_check.replace_options(command, ["--warmup", str(warmup), "--frames", str(total - warmup)])
+    if mode == "twin":  # row 23.2's warmed twin: the capture's one-shot outputs go (tools/f16_battery.py O7_OUTPUT_OPTIONS)
+        import f16_battery
+
+        drop = tuple(o for o in (*f16_battery.O7_OUTPUT_OPTIONS, "--capture-linear-sequence") if f16_battery.O7_REQUIRED_BY.get(o) not in command)
+        command = f16_battery.without_options(command, drop)
     if validate:
         at = command.index("--report") if "--report" in command else len(command)
         command[at:at] = ["--no-pipeline-archive"]
@@ -312,7 +320,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("binary", nargs="?", type=pathlib.Path)
     parser.add_argument("out", nargs="?", type=pathlib.Path)
-    parser.add_argument("--mode", choices=("frozen", "warmed"), default="frozen")
+    parser.add_argument("--mode", choices=("frozen", "warmed", "twin"), default="frozen")
     parser.add_argument("--warmup", type=int, default=WARMUP)
     parser.add_argument("--validate", action="store_true")
     parser.add_argument("--only", action="append", default=[])
@@ -355,7 +363,7 @@ def main(argv=None):
         result = run_one(config, args, out_dir)
         results.append(result)
         bad = result["exit"] != 0
-        if args.mode == "warmed" and not args.validate:
+        if args.mode in ("warmed", "twin") and not args.validate:
             bad = bad or result["gpu_allocations"] != 0
         if args.validate:
             bad = bad or (result.get("metal", {}).get("unmatched", 0) != 0)

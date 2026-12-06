@@ -57,6 +57,20 @@ class Adapt(unittest.TestCase):
         self.assertEqual(warmed[warmed.index("--frames") + 1], "232")
         self.assertIn("--capture-linear-sequence", warmed)
 
+    def test_twin_is_warmed_without_the_capture_outputs(self):
+        for name, dropped in (("clip.decal-custom", ("--capture-linear-sequence", "--capture-linear-signal")),
+                              ("rig.dc.footprint.FP-guide-albedo", ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal",
+                                                                    "--export-reference", "--export-reference-frame"))):
+            config = self.config(name)
+            twin = sweep.adapt(config, "twin", 8, False, False)
+            warmed = sweep.adapt(config, "warmed", 8, False, False)
+            for option in dropped:
+                self.assertIn(option, config["command"], (name, option))
+                self.assertNotIn(option, twin, (name, option))
+            self.assertEqual(twin[twin.index("--warmup") + 1], "8")
+            self.assertEqual(twin[twin.index("--frames") + 1], warmed[warmed.index("--frames") + 1])
+            self.assertIn("--report", twin)
+
     def test_strip_sequence_drops_both_capture_options_and_their_values(self):
         stripped = sweep.adapt(self.config("clip.decal-custom"), "frozen", 8, True, False)
         self.assertNotIn("--capture-linear-sequence", stripped)
