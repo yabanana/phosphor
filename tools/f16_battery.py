@@ -148,7 +148,8 @@ GPU_LOCK_TOOLS = ("tools/visual_check.sh", "tools/variant_check.sh", "tools/arch
 GPU_LOCK_COMMANDS = ("phosphor", "leaks")
 HEAVY2_TOOLS = ("tools/archive_build_time.py",)
 NONE_TOOLS = ("tools/f16_user_presets.py", "tools/syntax_check_macos.sh", "tools/f16_archive_metrics.py", "tools/battery_pause.py",
-              "tools/f16_reference.py", "tools/f16_lit_compare.py", "tools/f16_vc_assets.py", "tools/f16_absence.py", "tools/f16_collect.py")
+              "tools/f16_reference.py", "tools/f16_lit_compare.py", "tools/f16_vc_assets.py", "tools/f16_absence.py", "tools/f16_collect.py",
+              "tools/f16_activation_allocations.py")
 NONE_COMMANDS = ("ctest", "git", "stat", "jq", "diff", "cmp", "test", "shasum", "ls", "true", "echo")
 DECLARABLE_LOCKS = ("none", "self", "gpu_lock")
 # BUSY_RULES: the busy exit code of each tool (module docstrings / lines of brief 46a "Code at the base"; NOT all 4).
