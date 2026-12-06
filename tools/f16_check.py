@@ -466,11 +466,12 @@ def read_report(folder):
 def order_shortfall_problems(report, required=False):
     """F16 closure (OIT5, second review: guard = detection, bound proven): the frames whose transparent ordered pairs exceeded the order
     ICB's commands (`transparency.order_shortfall_frames`, src/diagnostics/bench_report.cpp) must be 0 -- the CPU bound is proven >= the
-    pairs, so a nonzero count is a broken proof (or the ocount control) and the image is not the engine's.  `required`: a report with a
-    `transparency` object must carry the key (f16_check's own forced-overflow captures; older fixtures of other tools lack it)."""
+    pairs, so a nonzero count is a broken proof (or the ocount control) and the image is not the engine's.  `required`: the report must
+    carry the key -- a report without a `transparency` object fails too (third review item 4; the engine writes the object in every
+    report, src/diagnostics/f16_report_state.cpp).  Not required: older fixtures of other tools may lack it."""
     transparency = (report or {}).get("transparency")
     if not isinstance(transparency, dict):
-        return []
+        return ["transparency.order_shortfall_frames is missing (the report has no transparency object)"] if required else []
     if "order_shortfall_frames" not in transparency:
         return ["transparency.order_shortfall_frames is missing"] if required else []
     count = transparency["order_shortfall_frames"]
@@ -478,6 +479,12 @@ def order_shortfall_problems(report, required=False):
         return [f"transparency.order_shortfall_frames is {count!r} (first frame {transparency.get('order_shortfall_first_frame')!r}), "
                 f"expected 0: the transparent order ICB was short of the ordered pairs (guard = detection, bound proven)"]
     return []
+
+
+def reported_overflow_frames(report):
+    """`meshlets.overflow_frames` of a report as a count (0 when absent or not an integer)."""
+    count = ((report or {}).get("meshlets") or {}).get("overflow_frames")
+    return count if type(count) is int else 0
 
 
 def overflow_problems(returncode, log_text, report, frames=FRAMES):
@@ -547,11 +554,14 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
     text = log.read_text(errors="replace") if log.is_file() else ""
     problems = []
     report = read_report(folder)
+    # F16 closure (OIT5, third review item 4): the shortfall key is required in every capture whose report shows an overflow frame
+    # (the order ICB ran), not only in --variant overflow.
+    required = variant == "overflow" or reported_overflow_frames(report) > 0
     if variant == "overflow":
         problems += overflow_problems(status.get("returncode"), text, report, frames=frames)
-        problems += [p for p in order_shortfall_problems(report, required=True) if p.endswith("is missing")]
+        problems += [p for p in order_shortfall_problems(report, required=True) if p not in problems]
     else:
-        problems += order_shortfall_problems(report)
+        problems += order_shortfall_problems(report, required=required)
         if not status.get("passed"):
             problems.append(f"capture failed: {status.get('failures')}")
     draws = captured_fallback_draws(text, report, measured_capture)

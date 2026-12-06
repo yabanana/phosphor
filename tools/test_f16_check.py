@@ -447,7 +447,7 @@ class Runs(Env):
             pipelines = {"fallbackDraws": 8}
             if measured is not None:
                 pipelines["measured"] = {"fallbackDraws": measured}
-            return {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}, "pipelines": pipelines}
+            return {"transparency": {"pass_present": False, "order_shortfall_frames": 0}, "meshlets": {"overflow_frames": 8}, "pipelines": pipelines}
         run = lambda r: self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=8, report=r))
         self.assertEqual(run(report(0)), 0)
         self.assertEqual(run(report(2)), 6)     # a draw in the measured window still invalidates the capture
@@ -572,11 +572,18 @@ class Overflow(Env):
         bad_type = {"transparency": {"pass_present": False, "order_shortfall_frames": "0"}, "meshlets": {"overflow_frames": 8}}
         self.assertEqual(self.run_overflow(report=bad_type), 6)
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(report=short)), 6)
-        # Controls: the count 0 is accepted in both, and a plain capture of an older report without the key is still accepted.
+        # Third review item 4: a forced-overflow report without the transparency object, and a PLAIN capture whose report shows overflow
+        # frames but lacks the key (or the object), are rejected.
+        self.assertEqual(self.run_overflow(report={"meshlets": {"overflow_frames": 8}}), 6)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(report=missing)), 6)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop",
+                                   capture=self.fake_capture(report={"meshlets": {"overflow_frames": 3}})), 6)
+        # Controls: the count 0 is accepted in both, and a plain capture without overflow frames needs no key (an older report).
         self.assertEqual(self.run_overflow(), 0, self.stderr)
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture()), 0, self.stderr)
-        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(report=missing)), 0,
-                         self.stderr)
+        no_overflow = {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 0}}
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(report=no_overflow)),
+                         0, self.stderr)
 
     def test_order_shortfall_problems_rule(self):
         rule = f16_check.order_shortfall_problems
@@ -585,6 +592,14 @@ class Overflow(Env):
         self.assertEqual(rule({}), [])
         self.assertEqual(rule(None), [])
         self.assertEqual(len(rule({"transparency": {}}, required=True)), 1)
+        # Third review item 4: required and no transparency object at all is a problem too (it used to pass).
+        self.assertEqual(rule({}, required=True), ["transparency.order_shortfall_frames is missing (the report has no transparency object)"])
+        self.assertEqual(len(rule(None, required=True)), 1)
+        self.assertEqual(len(rule({"transparency": None}, required=True)), 1)
+        self.assertEqual(rule({"transparency": {"order_shortfall_frames": 0}}, required=True), [])  # control
+        self.assertEqual(f16_check.reported_overflow_frames({"meshlets": {"overflow_frames": 5}}), 5)
+        self.assertEqual(f16_check.reported_overflow_frames({"meshlets": {"overflow_frames": True}}), 0)
+        self.assertEqual(f16_check.reported_overflow_frames(None), 0)
         self.assertIn("order_shortfall_frames is 1", rule({"transparency": {"order_shortfall_frames": 1, "order_shortfall_first_frame": 7}})[0])
         self.assertIn("first frame 7", rule({"transparency": {"order_shortfall_frames": 1, "order_shortfall_first_frame": 7}})[0])
         self.assertEqual(len(rule({"transparency": {"order_shortfall_frames": True}})), 1)  # a bool is not a count

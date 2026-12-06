@@ -31,7 +31,7 @@ MEM_B = {"Transient": 100 * MIB + MIB // 2, "Textures": 50 * MIB}
 
 
 def rep(frame=10.0, p95=None, passes=None, memory=None, pass_present=False, depth_bytes=0, pyramid_bytes=0, alive=0, decals=0, alloc=0,
-        fallback=0, overflow=None):
+        fallback=0, overflow=None, shortfall=0):
     """An f16_band-shaped report: `passes` = {name: p50 or {p50, min, p95}}."""
     entries = []
     for name, value in (passes or {}).items():
@@ -44,6 +44,8 @@ def rep(frame=10.0, p95=None, passes=None, memory=None, pass_present=False, dept
               "pipelines": {"measured": {"fallbackDraws": fallback, "archiveMisses": 0}}}
     if overflow is not None:
         report["meshlets"] = {"overflow_frames": overflow}
+    if shortfall is not None:  # F16 closure (OIT5): the engine writes the key in every report
+        report["transparency"]["order_shortfall_frames"] = shortfall
     return report
 
 
@@ -846,3 +848,43 @@ class SummarizeTest(CostsBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepOverflowReport(unittest.TestCase):
+    """F16 closure (OIT5, third review item 4): rep-overflow's measured report must show overflow frames > 0 and a zero
+    transparency.order_shortfall_frames (the key required)."""
+
+    LOG = "MESHLETS checks 64 | failures 64 | FAIL\nEXIT 1\n"
+
+    def evaluate(self, report):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            (run / "log.txt").write_text(self.LOG)
+            if report is not None:
+                (run / "report.json").write_text(json.dumps(report))
+            return f16_costs.evaluate_overflow(run, 1)[1]
+
+    def test_the_valid_report_is_accepted(self):
+        self.assertEqual(self.evaluate(rep(frame=12.0, overflow=64)), [])
+
+    def test_no_overflow_frames_is_rejected_by_the_explicit_assertion(self):
+        for overflow in (0, None, True):
+            report = rep(frame=12.0, overflow=64)
+            if overflow is None:
+                del report["meshlets"]
+            else:
+                report["meshlets"]["overflow_frames"] = overflow
+            problems = self.evaluate(report)
+            self.assertTrue(any("expected > 0" in p for p in problems), (overflow, problems))
+
+    def test_a_short_frame_a_missing_key_or_a_missing_transparency_object_is_rejected(self):
+        short = self.evaluate(rep(frame=12.0, overflow=64, shortfall=2))
+        self.assertTrue(any("order_shortfall_frames is 2" in p for p in short), short)
+        self.assertEqual(sum("order_shortfall_frames is 2" in p for p in short), 1)  # reported once
+        missing = self.evaluate(rep(frame=12.0, overflow=64, shortfall=None))
+        self.assertIn("transparency.order_shortfall_frames is missing", missing)
+        no_object = rep(frame=12.0, overflow=64)
+        del no_object["transparency"]
+        self.assertIn("transparency.order_shortfall_frames is missing (the report has no transparency object)", self.evaluate(no_object))
+        self.assertTrue(self.evaluate(None))  # no report at all
+
