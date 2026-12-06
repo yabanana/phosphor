@@ -25,6 +25,10 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
 - D3. Ticket 45's A/A noise rule and every "proposed addition, owner-unconfirmed" listed in the handoff are confirmed as implemented.
 - D4. Pre-F3 marker gaps (16 R13, 17.d2, 17.26c.c4, the 21 pre-F3 identity steps of row 18) are closed by marker builds with F3
   (`ed4654e8`) hand-ported, not declared.
+- D6. 16 R13 (GI-off `lit-grid-alpha1` 0 ULP): the pre-16-f3 marker differs from row 18 on 34 px (max abs 2^-9); at-16-f3 is
+  identical to row 18, so ticket 16's runtime `useGI` select changed the code generation. The owner's "no new pipeline descriptor"
+  stands; following D2, the step becomes a hash-pinned attributed exception only if a local compile-time-false variant reproduces
+  pre-16 bytes (mechanism proven). If it does not, it is a defect and gets fixed.
 - D5. 6.14a.d12: O7 / fallback criteria are judged on measured frames (load frames of each switch excluded, as O7 defines them),
   with `--pipeline-sync`; the literal 1 -> 3 switch is made reachable.
 
