@@ -196,6 +196,11 @@ GPUDecal randomRow(std::mt19937& rng) {
     d.roughness = unit(rng);
     d.metallic = unit(rng);
     d.occlusion = unit(rng);
+    // W9-W11 residue (review of ticket 40, T5 vii): the rows left normalScale and the emissive factor 0, so a row with the normal
+    // channel could never produce a gradient whatever its texel was and "gradient 0" could not fail.  A nonzero scale makes the
+    // gradient of a wrong default texel (white instead of the flat normal) non-zero.
+    d.normalScale = 0.5f + 1.5f * unit(rng);
+    for (float& e : d.emissive) e = 2.0f * unit(rng);
     d.flags = flags(rng);
     d.baseColorTex = INVALID_TEXTURE_INDEX;
     d.normalTex = INVALID_TEXTURE_INDEX;
@@ -556,7 +561,7 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
     std::uniform_int_distribution<int> coin(0, 1);
     std::size_t calls = 0;
     const CountingFetch counting{&calls};
-    u32 differing = 0, gradientNonZero = 0;
+    u32 differing = 0, gradientNonZero = 0, normalRowsVisited = 0, emissionRowsVisited = 0;
     for (u32 i = 0; i < 10000u; ++i) {
         std::vector<GPUDecal> rows;
         rows.reserve(DECAL_MAX);
@@ -580,10 +585,23 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         const DecalApplyResult constant = decalApplyConstant(rows.data(), n, mask, p, s, keyed);
         if (!sameSurfaceBits(looped.surface, constant.surface) || looped.applied != constant.applied || looped.key != constant.key) ++differing;
         if (looped.shade.gradient.x != 0.0f || looped.shade.gradient.y != 0.0f || looped.shade.gradient.z != 0.0f) ++gradientNonZero;
+        // Coverage of the random set: the rows the loop visits (mask bit, index below n, inside the box) with the normal / emission
+        // channel, counted here from the row geometry alone.
+        for (u32 k = 0; k < n && k < DECAL_MAX; ++k) {
+            const bool inMask = ((k < 32u ? mask.lo >> k : mask.hi >> (k - 32u)) & 1u) != 0u;
+            if (!inMask || !decalInside(decalLocal(rows[k], p))) continue;
+            if ((rows[k].flags & kNormal) != 0u) ++normalRowsVisited;
+            if ((rows[k].flags & kEmission) != 0u) ++emissionRowsVisited;
+        }
     }
     CHECK(differing == 0u);
     CHECK(calls == 0u);
     CHECK(gradientNonZero == 0u);
+    // The zero gradient is only evidence when rows with the normal channel were visited (and, with the nonzero scale above, would
+    // have produced a gradient from any texel but the flat one).
+    MESSAGE("T5 (vii): normal rows visited " << normalRowsVisited << ", emission rows visited " << emissionRowsVisited);
+    CHECK(normalRowsVisited >= 500u);
+    CHECK(emissionRowsVisited >= 500u);
 }
 
 // ---- T6 (red part): the rigs ---------------------------------------------------------------------------------------------------------------
@@ -908,6 +926,21 @@ TEST_CASE("F16 40 T7: the launcher accepts every command of the runner side and 
     expectAccepted(frozenCommand("decal-emission-unlit", 'U', "hdr", {}), "U emission");
     expectAccepted(frozenCommand("decal-emission-away-unlit", 'U', "hdr", {}), "U emission away");
     expectAccepted(frozenCommand("decal-emission-unlit", 'U', "hdr", {"--post", "--upscaler", "temporal"}), "U temporal");
+    // W9-W11 residue (review of ticket 40, T7): the unlit mode was exercised with hdr only.  Its other capture signals follow the
+    // launcher's capture rules: resolve-normal exists in the unlit visibility mode too, the opaque copies belong to the transparency
+    // module of the visibility path, and the four guide signals need the direct-lighting module that legacy lighting does not create
+    // (src/core/launch_options_f16.cpp validateCaptureLane): refused, with the guide-capture message.
+    for (const char* signal : {"resolve-normal", "opaque", "opaque-depth"})
+        expectAccepted(frozenCommand("decal-emission-unlit", 'U', signal, {}), std::string("U ") + signal);
+    for (const char* signal : {"guide-albedo", "guide-normal", "guide-material", "guide-emission"}) {
+        LaunchOptions refused;
+        std::string refusedError;
+        CAPTURE(signal);
+        CHECK_FALSE(parseArgs(frozenCommand("decal-emission-unlit", 'U', signal, {}), refused, refusedError));
+        CHECK(refusedError.find("Guide capture requires the direct-lighting module") != std::string::npos);
+        // Control: the same signal in the restir mode (a direct-lighting module) is accepted.
+        expectAccepted(frozenCommand("decal-emission", 'R', signal, {}), std::string("R ") + signal);
+    }
 
     const std::vector<std::vector<std::string>> extras = {{"--debug-decals-corrupt", "normal-lerp"},
                                                           {"--debug-decals-corrupt", "emission-guide"},
