@@ -153,6 +153,19 @@ struct LobeGuideLatch {
     bool latched = false;
 };
 
+/// F16 R7 (second review, finding 1): what DirectLightingPasses::reserveGuide does with the guide's backing this frame, from the latch's
+/// union `mask`, LobeGuideLatch::keepsGuide(), the records the guide has (`capacity`, 0 = none) and the frame's backing `pixels`.
+/// A latched guide whose union became 0 (every material lost its features at run time) is kept AND still grows with the backing: it stays
+/// bound (DI_LOBE_GUIDE_BOUND, the forward receivers' slots 11/12 with the frame's width), so the receiver pack and a held full-union
+/// overflow-skip twin index it with the new size (lobeGuide[y * width + x]).  Allocate (no backing yet) is the only case that can be a
+/// run-time activation (the latch's 0 -> non-zero); Grow is a resize reallocation.  Portable: tests/test_visibility_feature_union.cpp.
+enum class LobeGuideAction : u8 { Keep, Release, Allocate, Grow };
+[[nodiscard]] inline LobeGuideAction lobeGuideAction(u32 mask, bool keepsGuide, u64 capacity, u64 pixels) {
+    if (mask == 0u && !keepsGuide) return capacity != 0u ? LobeGuideAction::Release : LobeGuideAction::Keep;
+    if (capacity == 0u) return mask != 0u ? LobeGuideAction::Allocate : LobeGuideAction::Keep; // latched, union gone before the first allocation
+    return pixels > capacity ? LobeGuideAction::Grow : LobeGuideAction::Keep;
+}
+
 class SceneStore {
 public:
     struct ClassRange {

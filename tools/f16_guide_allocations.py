@@ -4,18 +4,24 @@
   python3 -I tools/f16_guide_allocations.py LOG [--expect-activations N] [--allow-measured]
 
 LOG is the combined output (stdout and stderr) of ONE `phosphor` run made with PHOSPHOR_TRACE_GPU_ALLOCATIONS=1.  The engine prints
-`LOBE-GUIDE-ALLOCATION frame F | cause activation|growth | allocations A-B | bytes N | measured M` (src/app/engine.cpp, after the DI's
-prepareFrame) for every lobe guide allocated after the first frame of the scene load: the union going 0 -> non-zero at run time
-(`activation`) or a growth of the backing size (`growth`).  A-B is the range of GpuMemory's allocation counter that frame's DI prepare
-used; the traced lines `GPU allocation K: CATEGORY 'LABEL' BYTES bytes` (src/platform/metal/gpu_memory.cpp; CATEGORY may hold spaces,
-e.g. `Ray tracing`) name each allocation K.  A resource larger than the free space of the placement heaps first creates a new heap, traced
-as `GPU allocation K: placement heap BYTES bytes` (no label of its own): it is accepted only when allocation K+1 of the same event is a
-labelled resource (the one placed in it), and listed as backing that resource.
+`LOBE-GUIDE-ALLOCATION frame F | cause activation | allocations A-B | bytes N | measured M` (src/app/engine.cpp, after the DI's
+prepareFrame) for every lobe guide that appears after the first frame of the scene load: the latch's union going 0 -> non-zero at run
+time.  A growth of an existing guide (a resize) is a resize reallocation and is not listed (second review, finding 3); a `cause growth`
+line from an older binary is still parsed.  A-B is the range of GpuMemory's allocation counter that frame's DI prepare used; N is the
+allocatedSize sum of the frame slots' 'Lobe guide' buffers.  The traced lines name each allocation K (since F16.42 4ccf292a the
+engine writes `GPU allocation K (frame F): ...` and an explicit heap as `CATEGORY heap 'LABEL'`; both forms are read):
+  `GPU allocation K: CATEGORY 'LABEL' BYTES bytes`  every resource (GpuMemory::account) and every heap of newPlacementHeap (the
+                                                    transient heap); CATEGORY may hold spaces (`Ray tracing`), LABEL apostrophes;
+  `GPU allocation K: placement heap BYTES bytes`    a page heap of the placement sub-allocator (no label of its own), created for the
+                                                    resource allocated right after it: accepted only when allocation K+1 of the same
+                                                    event is labelled, and listed as backing it.
 The engine also marks the frame as an activation frame (TRANSPARENCY-ACTIVATION, src/renderer/blend_gate.h) and counts a structure
 change when it is measured; those lines are listed too.
 
-The listing: one block per LOBE-GUIDE-ALLOCATION line with every traced allocation of its range.  Verdict:
-  exit 0  every event's range is traced, every allocation in it is labelled, none is in a measured frame (unless --allow-measured) and,
+The listing: one block per LOBE-GUIDE-ALLOCATION line with its 'Lobe guide' allocations (and the heaps backing them), then the other
+labelled allocations of the same range, listed separately (e.g. a 'Lobe guide readback' under --debug-lobe-guide).  Verdict:
+  exit 0  for every event: each allocation of its range is traced and labelled (a page heap: backs a labelled allocation), at least
+          one is a 'Lobe guide' and their bytes add up to the event's bytes, none is in a measured frame (unless --allow-measured);
           with --expect-activations N, exactly N `activation` events;
   exit 1  one of those conditions fails (each reason printed);
   exit 2  usage, an unreadable LOG, or a LOG without any traced allocation (the run was not made with PHOSPHOR_TRACE_GPU_ALLOCATIONS=1).
@@ -27,16 +33,18 @@ import argparse
 import re
 import sys
 
+GUIDE_LABEL = "Lobe guide"  # src/platform/metal/direct_lighting_passes.cpp reserveGuide
 EVENT = re.compile(r"^LOBE-GUIDE-ALLOCATION frame (?P<frame>\d+) \| cause (?P<cause>activation|growth) \| allocations (?P<first>\d+)-(?P<last>\d+) "
                    r"\| bytes (?P<bytes>\d+) \| measured (?P<measured>[01])\s*$")
-TRACE = re.compile(r"GPU allocation (?P<index>\d+): (?P<category>[^':]+?) '(?P<label>[^']*)' (?P<bytes>\d+) bytes")
-HEAP = re.compile(r"GPU allocation (?P<index>\d+): placement heap (?P<bytes>\d+) bytes")
+# The label is everything between the first quote after the category and the last `' BYTES bytes` (labels may hold apostrophes).
+TRACE = re.compile(r"GPU allocation (?P<index>\d+)(?: \(frame \d+\))?: (?P<category>[^':]+?) '(?P<label>.*)' (?P<bytes>\d+) bytes\s*$")
+HEAP = re.compile(r"GPU allocation (?P<index>\d+)(?: \(frame \d+\))?: placement heap (?P<bytes>\d+) bytes\s*$")
 ACTIVATION = re.compile(r"^TRANSPARENCY-ACTIVATION frame (?P<frame>\d+) \| allocations (?P<count>\d+) \| measured (?P<measured>[01])\s*$")
 
 
 def parse(text):
-    """(events, traced, activations): the LOBE-GUIDE-ALLOCATION events in order, {index: (category, label, bytes)} (a placement
-    heap: category "placement heap", label None), the TRANSPARENCY-ACTIVATION lines in order."""
+    """(events, traced, activations): the LOBE-GUIDE-ALLOCATION events in order, {index: (category, label, bytes)} (a page heap:
+    category "placement heap", label None), the TRANSPARENCY-ACTIVATION lines in order."""
     events, traced, activations = [], {}, []
     for line in text.splitlines():
         m = EVENT.match(line)
@@ -57,31 +65,54 @@ def parse(text):
     return events, traced, activations
 
 
+def labelled(entry):
+    return entry is not None and entry[1] is not None and entry[1] not in ("", "(no label)")
+
+
 def judge(events, traced, activations, expect_activations=None, allow_measured=False):
     """(listing lines, reasons): the listing and every failed condition (empty: the gate is met)."""
     lines, reasons = [], []
     for e in events:
-        lines.append(f"frame {e['frame']}: {e['cause']}, {e['bytes']} bytes, measured {e['measured']}, allocations {e['first']}-{e['last']}")
+        where = f"frame {e['frame']}"
+        lines.append(f"{where}: {e['cause']}, {e['bytes']} bytes, measured {e['measured']}, allocations {e['first']}-{e['last']}")
         if e["last"] < e["first"]:
-            reasons.append(f"frame {e['frame']}: an empty allocation range {e['first']}-{e['last']} (the event allocated nothing)")
+            reasons.append(f"{where}: an empty allocation range {e['first']}-{e['last']} (the event allocated nothing)")
+        guide_bytes, guides, others = 0, 0, []
         for k in range(e["first"], e["last"] + 1):
             if k not in traced:
-                reasons.append(f"frame {e['frame']}: allocation {k} is not traced")
+                reasons.append(f"{where}: allocation {k} is not traced")
                 continue
             category, label, size = traced[k]
-            if label is None:  # a placement heap: must back the labelled resource allocated right after it in the same event
+            if label is None:  # a page heap: must back the labelled resource allocated right after it in the same event
                 backed = traced.get(k + 1) if k + 1 <= e["last"] else None
-                if backed is None or backed[1] is None or backed[1] in ("", "(no label)"):
-                    reasons.append(f"frame {e['frame']}: placement heap {k} backs no labelled allocation of the event")
+                if not labelled(backed):
+                    reasons.append(f"{where}: placement heap {k} backs no labelled allocation of the event")
                     lines.append(f"  allocation {k}: placement heap {size} bytes")
-                else:
+                elif backed[1] == GUIDE_LABEL:
                     lines.append(f"  allocation {k}: placement heap {size} bytes (backs allocation {k + 1} '{backed[1]}')")
+                else:
+                    others.append(f"  allocation {k}: placement heap {size} bytes (backs allocation {k + 1} '{backed[1]}')")
                 continue
-            lines.append(f"  allocation {k}: {category} '{label}' {size} bytes")
-            if not label or label == "(no label)":
-                reasons.append(f"frame {e['frame']}: allocation {k} has no label")
+            if not labelled(traced[k]):
+                reasons.append(f"{where}: allocation {k} has no label")
+                others.append(f"  allocation {k}: {category} '{label}' {size} bytes")
+                continue
+            if label == GUIDE_LABEL:
+                guides += 1
+                guide_bytes += size
+                lines.append(f"  allocation {k}: {category} '{label}' {size} bytes")
+            else:
+                others.append(f"  allocation {k}: {category} '{label}' {size} bytes")
+        if others:
+            lines.append(f"  other allocations in the range ({len(others)}):")
+            lines.extend("  " + o for o in others)
+        if e["last"] >= e["first"]:
+            if guides == 0:
+                reasons.append(f"{where}: no '{GUIDE_LABEL}' allocation in the event's range")
+            elif guide_bytes != e["bytes"]:
+                reasons.append(f"{where}: the '{GUIDE_LABEL}' allocations add up to {guide_bytes} bytes, the event reports {e['bytes']}")
         if e["measured"] and not allow_measured:
-            reasons.append(f"frame {e['frame']}: a lobe guide {e['cause']} in a measured frame")
+            reasons.append(f"{where}: a lobe guide {e['cause']} in a measured frame")
     for a in activations:
         lines.append(f"TRANSPARENCY-ACTIVATION frame {a['frame']}: {a['count']} allocations, measured {a['measured']}")
     count = sum(1 for e in events if e["cause"] == "activation")

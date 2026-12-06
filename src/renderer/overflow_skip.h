@@ -123,14 +123,22 @@ public:
         if (listBits != 0u) listBits_ = listBits;
     }
     [[nodiscard]] u32 listBits() const { return listBits_; }
-    /// F16 R7 (review finding 1b): an owner-defined key of the frame that a hold never crosses.  A key different from the previous
-    /// one drops the held twin (serve() then misses until the twin of its base is final); the first key after construction or
-    /// resetHoldKey() is adopted, with the hold of the load prewarm.  The DI receivers key it on the lobe guide's existence, so a twin
-    /// that writes the guide is never encoded after the guide is released, nor one that writes none after it is allocated.
+    /// F16 R7 (review finding 1b): an owner-defined key of the frame that a hold never crosses.  The key is stored WITH the hold (second
+    /// review, finding 2): a twin held by serve() records the key of its frame, and a key different from it drops the hold (serve() then
+    /// misses until the twin of its base is final), also when it is the first key after resetHoldKey() (the first frame of the next scene:
+    /// the last guide-release point).  Only the hold of the load prewarm (request with loading), made before any key of the scene is known,
+    /// adopts the next key.  The DI receivers key it on the lobe guide's existence, so a twin that writes the guide is never encoded after
+    /// the guide is released, nor one that writes none after it is allocated.
     void setHoldKey(u32 key) {
-        if (keyed_ && key != holdKey_) {
-            heldTwin_ = heldBase_ = pipe::INVALID_PIPELINE;
-            ++keyDrops_;
+        if (heldTwin_ != pipe::INVALID_PIPELINE) {
+            if (heldKeyed_ && heldKey_ != key) {
+                heldTwin_ = heldBase_ = pipe::INVALID_PIPELINE;
+                heldKeyed_            = false;
+                ++keyDrops_;
+            } else if (!heldKeyed_) { // the load prewarm's hold
+                heldKey_   = key;
+                heldKeyed_ = true;
+            }
         }
         holdKey_ = key;
         keyed_   = true;
@@ -139,7 +147,8 @@ public:
     /// it: a base a later frame may serve (the full-union DI receiver of a scene whose featured materials are all routed at the load).
     /// Nothing when the owner is not armed, under the control or for an invalid base.
     void prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base);
-    /// F16 R7: the next setHoldKey() is adopted (a scene load, after its prewarm).
+    /// F16 R7: a scene load.  The next setHoldKey() is adopted by the load prewarm's hold only; a hold an earlier frame recorded under
+    /// another key is dropped by it (second review, finding 2).
     void resetHoldKey() { keyed_ = false; }
     /// F16 R7: the holds dropped by a change of the hold key.
     [[nodiscard]] u64 keyDrops() const { return keyDrops_; }
@@ -164,6 +173,7 @@ private:
     pipe::PipelineHandle heldTwin_ = pipe::INVALID_PIPELINE, heldBase_ = pipe::INVALID_PIPELINE;
     u32 heldBits_ = 0;
     u32 holdKey_ = 0; bool keyed_ = false; u64 keyDrops_ = 0; // F16 R7: setHoldKey()
+    u32 heldKey_ = 0; bool heldKeyed_ = false;                 // F16 R7 (second review, finding 2): the key stored with the hold
     u64 misses_ = 0, warnings_ = 0, holds_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
 };

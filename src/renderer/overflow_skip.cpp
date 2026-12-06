@@ -108,9 +108,10 @@ void OverflowSkipPipelines::request(OverflowSkipCache& cache, pipe::PipelineHand
     lastTwin_ = twinOf(cache, base); // prewarm: the twin of the pass's base pipeline, waited for at the scene load
     if (lastTwin_ != pipe::INVALID_PIPELINE) {
         cache.waitReady(lastTwin_);
-        heldTwin_ = lastTwin_;
-        heldBase_ = base;
-        heldBits_ = listBits_;
+        heldTwin_  = lastTwin_;
+        heldBase_  = base;
+        heldBits_  = listBits_;
+        heldKeyed_ = false; // F16 R7 (second review, finding 2): made before the scene's first key; the first setHoldKey() adopts it
     }
 }
 
@@ -130,9 +131,11 @@ pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe
     case OverflowSkipServe::Twin:
         served_   = true;
         warned_   = false;
-        heldTwin_ = lastTwin_;
-        heldBase_ = base;
-        heldBits_ = listBits_;
+        heldTwin_  = lastTwin_;
+        heldBase_  = base;
+        heldBits_  = listBits_;
+        heldKey_   = holdKey_; // F16 R7 (second review, finding 2): the key of the frame that encoded it
+        heldKeyed_ = keyed_;
         return lastTwin_;
     case OverflowSkipServe::Miss:
         // F16 battery attempt 5 (18.09a.d1): the feature-specialised base became final one frame before its twin; the last final

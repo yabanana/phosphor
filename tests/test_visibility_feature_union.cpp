@@ -367,7 +367,8 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     const std::string lobeCall = "lobeFeatureUnion(options.reflections!=ReflectionMode::Off,options.lightingDenoise!=LightingDenoiseMode::Off)";
     CHECK(countOf(direct, "reserveGuide(guideLatch.update(loadEpoch,lobeUnion(s),s.featureUnion()),") == 1u);
     CHECK(countOf(direct, "guideLatch.update(++loadEpoch,lobeUnion(s),s.featureUnion());") == 1u);
-    CHECK(countOf(direct, "if(!mask&&guideLatch.keepsGuide())return;") == 1u);
+    CHECK(countOf(direct, "if(!mask&&guideLatch.keepsGuide())return;") == 0u); // second review, finding 1: lobeGuideAction decides
+    CHECK(countOf(direct, "constLobeGuideActionaction=lobeGuideAction(mask,guideLatch.keepsGuide(),guideCapacity,pixels);") == 1u);
     CHECK(countOf(direct, "u32guideUnion(constSceneStore&s)const{returnguideLatch.peek(lobeUnion(s),s.featureUnion());}") == 1u);
     CHECK(countOf(direct, "reserveGuide(guideUnion(s),") == 0u);
     CHECK(countOf(direct, "s.pipelineFeatureUnion()") == 0u);
@@ -525,6 +526,27 @@ TEST_CASE("F16 R7 review 1b: an overflow-skip hold never crosses a change of the
         CHECK(owner.serve(cache, second) == firstTwin); // the prewarm's hold
         CHECK(owner.holds() == 1u);
     }
+    SUBCASE("second review, finding 2: a hold recorded under a key is dropped by a different first key after resetHoldKey()") {
+        // The last guide-release point: a frame of the previous scene held the guide-writing twin under key 1; the load re-arms the owner
+        // without a prewarm hold (no declared blended material), so the first frame of a union-0 scene (key 0) must not encode it.
+        SkipCache cache;
+        const pipe::PipelineHandle guide = cache.addBase(receiverBase(TRANS | SHEEN));
+        const pipe::PipelineHandle plain = cache.addBase(receiverBase(0u));
+        OverflowSkipPipelines owner("Material lighting receivers");
+        owner.request(cache, guide, false); // armed, no load prewarm
+        owner.setHoldKey(1u);
+        owner.setFrame(true, false, true);
+        CHECK(owner.serve(cache, guide) == guide); // its twin is not final yet: a miss
+        const pipe::PipelineHandle guideTwin = cache.lastRequested;
+        REQUIRE(guideTwin != guide);
+        cache.finals.insert(guideTwin);
+        CHECK(owner.serve(cache, guide) == guideTwin); // held under key 1
+        owner.resetHoldKey(); // the next scene's load
+        owner.setHoldKey(0u); // its first frame: no guide
+        CHECK(owner.keyDrops() == 1u);
+        CHECK(owner.serve(cache, plain) == plain); // the guide writer is not held across the release
+        CHECK(owner.holds() == 0u);
+    }
     SUBCASE("prewarmTwin waits for the twin of a base a later frame may serve, only while armed and outside the control") {
         SkipCache cache;
         const pipe::PipelineHandle base = cache.addBase(receiverBase(TRANS));
@@ -588,14 +610,16 @@ TEST_CASE("F16 R7 review 2: the lobe guide latch is monotonic within a scene loa
 
 TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
     for (const char* name : {"route-toggle/routed=1", "route-toggle/blend=1", "route-toggle/thin=1", "route-toggle/routed=1/blend=1",
-                             "route-toggle/blend=1/routed=1/thin=1"}) {
+                             "route-toggle/blend=1/routed=1/thin=1", "route-toggle/strip=1"}) {
         const std::string rig = name;
         CAPTURE(rig);
         CHECK(TransparencyValidation::validScenario(rig));
         CHECK_FALSE(TransparencyValidation::toggleTarget(rig).empty());
     }
     for (const char* name : {"route-toggle/blend=0", "route-toggle/blend=1/blend=1", "route-toggle/routed=1/routed=1", "route-toggle/thin=1/thin=1",
-                             "route-glass/blend=1", "route-glass/routed=1", "route-twin-blend/thin=1", "route-toggle/mirror=1", "route-toggle/"}) {
+                             "route-glass/blend=1", "route-glass/routed=1", "route-twin-blend/thin=1", "route-toggle/mirror=1", "route-toggle/",
+                             "route-toggle/strip=0", "route-toggle/strip=1/strip=1", "route-glass/strip=1", "route-toggle/strip=1/routed=1",
+                             "route-toggle/blend=1/strip=1", "route-toggle/thin=1/strip=1"}) {
         const std::string rig = name;
         CAPTURE(rig);
         CHECK_FALSE(TransparencyValidation::validScenario(rig));
@@ -631,6 +655,40 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
         ecs.endFrame();
         CHECK(store.visibilityFeatureUnion() == e.flipped);
+        bench.teardown(ecs, scene);
+    }
+    // Second review, finding 1: /strip=1 makes the pane the only featured material and its toggle removes and restores the pane's
+    // extension, so the FULL union goes TRANS -> 0 -> TRANS (the latch-with-union-0 shape of the resize + overflow device run).
+    {
+        GpuScene scene;
+        ECS ecs;
+        SceneStore store;
+        test::NullTextureManager textures;
+        TransparencyValidation bench("route-toggle/strip=1", OitOrder{}, 2);
+        bench.setup(ecs, scene, textures);
+        store.setTransmissionRouting(true, false);
+        const auto sync = [&] {
+            store.sync(ecs, scene);
+            REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
+            ecs.endFrame();
+        };
+        sync();
+        CHECK(store.featureUnion() == TRANS);
+        CHECK(store.visibilityFeatureUnion() == TRANS);
+        LobeGuideLatch latch;
+        CHECK(latch.update(1u, store.lobeFeatureUnion(false, false), store.featureUnion()) == TRANS);
+        for (int toggle = 1; toggle <= 4; ++toggle) {
+            bench.update(0.0f, ecs);
+            bench.update(0.0f, ecs);
+            CHECK(bench.takeToggleEvent());
+            sync();
+            const u32 want = toggle % 2 == 1 ? 0u : TRANS;
+            CAPTURE(toggle);
+            CHECK(store.featureUnion() == want);
+            CHECK(store.visibilityFeatureUnion() == want);
+            CHECK(latch.update(1u, store.lobeFeatureUnion(false, false), store.featureUnion()) == want);
+            CHECK(latch.keepsGuide()); // the guide is kept (and must still grow with the backing: lobeGuideAction)
+        }
         bench.teardown(ecs, scene);
     }
 }
@@ -750,4 +808,62 @@ TEST_CASE("F16 R7 review 5: clear() and a rebuild after a routing change") {
     r.store.clear();
     step(r, "rebuilt under auto: the glass is back", TRANS, TRANS, true, false);
     CHECK(r.store.lobeFeatureUnion(false, false) == TRANS);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Second review (b34d85e6).
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 R7 second review 1: a latched guide grows with the backing, also with an empty union") {
+    using A = LobeGuideAction;
+    CHECK(lobeGuideAction(0u, false, 0u, 100u) == A::Keep);      // no guide and nothing latched
+    CHECK(lobeGuideAction(0u, false, 100u, 100u) == A::Release); // a load epoch without a latch releases the old scene's guide
+    CHECK(lobeGuideAction(TRANS, false, 0u, 100u) == A::Allocate);
+    CHECK(lobeGuideAction(TRANS, true, 100u, 100u) == A::Keep);
+    CHECK(lobeGuideAction(TRANS, true, 100u, 200u) == A::Grow);
+    CHECK(lobeGuideAction(TRANS, true, 200u, 100u) == A::Keep); // never shrinks
+    CHECK(lobeGuideAction(0u, true, 100u, 100u) == A::Keep);    // latched, every feature gone: kept
+    CHECK(lobeGuideAction(0u, true, 100u, 200u) == A::Grow);    // ... and grown with the backing: it stays bound with the frame's width
+    CHECK(lobeGuideAction(0u, true, 0u, 200u) == A::Keep);      // latched at the load, the union gone before the first allocation: none
+    // The sequence of the finding through the latch: the guide is latched, a toggle removes the last feature bit, the backing grows
+    // (a resize), the frame has meshlet overflow (the receiver pack and a held full-union twin index lobeGuide[y * width + x]).
+    LobeGuideLatch latch;
+    u64 capacity = 0;
+    const auto frame = [&](u64 epoch, u32 lobe, u32 full, u64 pixels) {
+        const A a = lobeGuideAction(latch.update(epoch, lobe, full), latch.keepsGuide(), capacity, pixels);
+        if (a == A::Release) capacity = 0;
+        if (a == A::Allocate || a == A::Grow) capacity = pixels;
+        return a;
+    };
+    const u64 small = 1280u * 720u, large = 2560u * 1440u;
+    CHECK(frame(1u, TRANS, TRANS, small) == A::Allocate);
+    CHECK(frame(1u, 0u, 0u, small) == A::Keep);
+    CHECK(frame(1u, 0u, 0u, large) == A::Grow);
+    CHECK(capacity >= large); // every index the bound guide is written at, y * width + x < width * height <= backing pixels
+    CHECK(frame(1u, TRANS, TRANS, large) == A::Keep);
+    CHECK(frame(2u, 0u, 0u, large) == A::Release); // the next load
+    CHECK(capacity == 0u);
+}
+
+TEST_CASE("F16 R7 second review: bindings, activation accounting, DECALS prewarm and allocation tracing (source scan)") {
+    const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
+    const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    const std::string memory = withoutSpaces(readSource("src/platform/metal/gpu_memory.cpp"));
+    REQUIRE_FALSE(direct.empty());
+    REQUIRE_FALSE(engine.empty());
+    REQUIRE_FALSE(memory.empty());
+    // Finding 1: a bound guide always covers the frame's backing (a regression throws instead of writing out of bounds).
+    CHECK(countOf(direct, "if(slot.lobeGuide&&guideCapacity<u64(f.backingWidth)*f.backingHeight)throwstd::logic_error(") == 1u);
+    // Finding 3: only a first allocation after the load's first frame (the latch's 0 -> non-zero) is an activation; growth is not.
+    CHECK(countOf(direct, "if(action==LobeGuideAction::Allocate&&preparedSinceLoad){++guideActivationCount;") == 1u);
+    CHECK(countOf(direct, "guideEventActivation") == 0u);
+    CHECK(countOf(engine, "directLighting_->guideActivations()") == 2u);
+    CHECK(countOf(engine, "lastGuideAllocationWasActivation") == 0u);
+    CHECK(countOf(engine, "LOBE-GUIDE-ALLOCATIONframe%llu|causeactivation|allocations") == 1u);
+    // Finding 4: the load prewarm of a routed-only scene also prewarms the DECALS producers with the full mask (with --decals on).
+    CHECK(countOf(direct, "if(options.decals){constu32decalMask=mask|FEATURE_UNION_DECALS;") == 1u);
+    CHECK(countOf(direct, "p.waitReady(features.request(p,200,decalMask,") == 1u);
+    CHECK(countOf(direct, "constpipe::PipelineHandledecalReceiver=requestReceiver(decalMask);") == 1u);
+    // Finding 6: newPlacementHeap traces its counted allocation like every resource (category, label, bytes).
+    CHECK(countOf(memory, "LOG_INFO(\"GPUallocation%llu:%s'%s'%llubytes\"") == 2u);
 }

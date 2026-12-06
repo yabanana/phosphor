@@ -85,6 +85,10 @@ struct TransparencyScenarioSpec {
     bool routeRouted = false;
     bool routeBlend = false;
     bool routeThin = false;
+    // F16 R7 (second review, finding 1): /strip=1 (alone): the cells lit and the slab and the sphere without transmission (featureless),
+    // so the pane is the only featured material, and the toggle removes and restores the pane's extension instead of flipping BLEND: the
+    // FULL feature union goes TRANS -> 0 -> TRANS (a latched lobe guide with an empty union, then a resize).
+    bool routeStrip = false;
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
     bool grazing = false;        // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth (every pane yawed about its own Y axis by RasterGrazingYawDegrees)
@@ -604,6 +608,7 @@ private:
     EntityID spawnGrowSphere(ECS& ecs, u32 index, bool blend);
     EntityID pane_ = INVALID_ENTITY, quad_ = INVALID_ENTITY, sun_ = INVALID_ENTITY; // F16 ticket 22
     EntityID toggleSlab_ = INVALID_ENTITY; // F16 ticket 27b
+    MaterialDescriptionPtr routeStripped_;  // F16 R7 (second review): route-toggle/strip=1, the pane's extension while it is removed
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
     std::vector<u32> listing_;

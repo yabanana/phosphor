@@ -1981,16 +1981,17 @@ bool Engine::frame(float dt) {
         sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
         shadows_->prepareFrame(*store_,lights_,sf);
         if(directLighting_){directLighting_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive()&&!options_.debugSubsurfaceDiDiffuse);
-            const u64 guideEvents=directLighting_->guideAllocationEvents(),allocationsBefore=context_->memory().allocationCount();
+            const u64 guideActivations=directLighting_->guideActivations(),allocationsBefore=context_->memory().allocationCount();
             directLighting_->prepareFrame(*gpuScene_,*store_,lights_,sf);
-            // F16 R7 (review finding 2): a lobe guide allocated after the load's first frame (the union going 0 -> non-zero at run time, or a
-            // growth) is listed with its allocation range (tools/f16_guide_allocations.py), marked as an activation frame and counted
-            // as a structure change when measured.  The DI's graphVersion bump recompiles the graph.
-            if(directLighting_->guideAllocationEvents()!=guideEvents){
+            // F16 R7 (review finding 2): a lobe guide that appears after the load's first frame (the latch's union going 0 -> non-zero at
+            // run time) is listed with its allocation range (tools/f16_guide_allocations.py), marked as an activation frame and counted
+            // as a structure change when measured.  The DI's graphVersion bump recompiles the graph.  Second review, finding 3: a growth of
+            // an existing guide (a resize) is a resize reallocation, never listed or counted here.
+            if(directLighting_->guideActivations()!=guideActivations){
                 const u64 allocationsAfter=context_->memory().allocationCount();
-                std::printf("LOBE-GUIDE-ALLOCATION frame %llu | cause %s | allocations %llu-%llu | bytes %llu | measured %u\n",static_cast<unsigned long long>(presentedFrames_),
-                            directLighting_->lastGuideAllocationWasActivation()?"activation":"growth",static_cast<unsigned long long>(allocationsBefore+1),
-                            static_cast<unsigned long long>(allocationsAfter),static_cast<unsigned long long>(directLighting_->lastGuideAllocationBytes()),measuring()?1u:0u);
+                std::printf("LOBE-GUIDE-ALLOCATION frame %llu | cause activation | allocations %llu-%llu | bytes %llu | measured %u\n",static_cast<unsigned long long>(presentedFrames_),
+                            static_cast<unsigned long long>(allocationsBefore+1),
+                            static_cast<unsigned long long>(allocationsAfter),static_cast<unsigned long long>(directLighting_->lastGuideActivationBytes()),measuring()?1u:0u);
                 std::fflush(stdout);
                 noteF16ActivationAllocations(allocationsBefore,true);
             }}

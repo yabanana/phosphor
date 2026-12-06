@@ -52,9 +52,11 @@ struct DirectLightingPasses::Impl {
     u32 lobeUnion(const SceneStore& s) const{return s.lobeFeatureUnion(options.reflections!=ReflectionMode::Off,options.lightingDenoise!=LightingDenoiseMode::Off);}
     u32 guideUnion(const SceneStore& s) const{return guideLatch.peek(lobeUnion(s),s.featureUnion());}
     LobeGuideLatch guideLatch;u64 loadEpoch=0;bool preparedSinceLoad=false;
-    // F16 R7 (review finding 2): guide allocations after the load's first frame (a run-time activation 0 -> non-zero, or a growth),
-    // read by the engine (DirectLightingPasses::guideAllocationEvents: the LOBE-GUIDE-ALLOCATION line, a counted structure change).
-    u64 guideEvents=0,guideEventBytes=0;bool guideEventActivation=false;
+    // F16 R7 (review finding 2; second review, finding 3): first guide allocations after the load's first frame (a run-time activation,
+    // the latch's 0 -> non-zero) and the bytes of the last one (allocatedSize of every frame slot's 'Lobe guide'), read by the engine
+    // (DirectLightingPasses::guideActivations: the LOBE-GUIDE-ALLOCATION line, a counted structure change).  A growth of an existing guide
+    // (a resize) is not an activation: it is a resize reallocation like the DI surfaces'.
+    u64 guideActivationCount=0,guideActivationBytes=0;
     // F16 R7 (review finding 1a): bound to the forward receivers' guide slot while no guide exists (with a zeroed GPUDIParams: width 0,
     // flags 0), so a pipeline that writes the guide there (a held twin, kMaterialFeatures != 0) writes row 0 of this buffer, never a
     // released one.  One record per pixel of the widest render target (16384).
@@ -153,7 +155,13 @@ struct DirectLightingPasses::Impl {
         if(s.featureUnion()!=0u&&lobeUnion(s)==0u){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
             p.waitReady(features.request(p,200,mask,[&]{return lighting::kernel("material_lighting_guides");}));
             const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
-            p.waitReady(fullReceiver);prewarmOverflowSkipTwin(overflowSkip,p,fullReceiver);} // and its skip twin (armed by the load's overflow prewarm)
+            p.waitReady(fullReceiver);prewarmOverflowSkipTwin(overflowSkip,p,fullReceiver); // and its skip twin (armed by the load's overflow prewarm)
+            // F16 R7 (second review, finding 4): with decals the activation frame serves the DECALS producers (the decal lane's
+            // requestDecalGuides / requestDecalReceiver with the latched full union), prewarmed here so decals never vanish on it.
+            if(options.decals){const u32 decalMask=mask|FEATURE_UNION_DECALS;
+                p.waitReady(features.request(p,200,decalMask,[&]{return lighting::kernel("material_lighting_guides");}));
+                const pipe::PipelineHandle decalReceiver=requestReceiver(decalMask);
+                p.waitReady(decalReceiver);prewarmOverflowSkipTwin(overflowSkip,p,decalReceiver);}}
         lightScene.rebuild(g,s,g.lights());for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
     void reserve(u64 lights,u64 pixels){
         if(lights>lightCapacity){lightCapacity=std::max<u64>(lights,lightCapacity+lightCapacity/2);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias})c.memory().release(b,MemoryCategory::RayTracing);f.source=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local source lights",true);f.lights=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local world lights");f.emitters=lighting::buffer(c,lightCapacity*sizeof(GPUEmissiveSurface),"Full scene emitter records",true);f.alias=lighting::buffer(c,lightCapacity*sizeof(GPUAliasEntry),"Light proposal aliases",true);}++graphVersion;}
@@ -166,17 +174,20 @@ struct DirectLightingPasses::Impl {
     // per DI surface (same indexing), sized like the surfaces; allocation changes rebuild the graph.
     void reserveGuide(u32 mask,u64 pixels){
         featureUnion=mask;
-        if(!mask&&guideLatch.keepsGuide())return; // F16 R7 (review finding 2): kept until the scene's epoch changes
-        if(!mask){
-            if(guideCapacity){for(auto& f:slots){c.memory().release(f.lobeGuide,MemoryCategory::RayTracing);c.memory().release(f.lobeReadback,MemoryCategory::RayTracing);f.lobeGuide=f.lobeReadback=nullptr;}guideCapacity=0;++graphVersion;
-                LOG_INFO("Lobe guide released (empty feature union)");}
+        // F16 R7 (review finding 2): kept until the scene's epoch changes; second review, finding 1: a kept guide still grows with the
+        // backing even when its union became 0 (it stays bound with the frame's width), scene_store.h lobeGuideAction.
+        const LobeGuideAction action=lobeGuideAction(mask,guideLatch.keepsGuide(),guideCapacity,pixels);
+        if(action==LobeGuideAction::Release){
+            for(auto& f:slots){c.memory().release(f.lobeGuide,MemoryCategory::RayTracing);c.memory().release(f.lobeReadback,MemoryCategory::RayTracing);f.lobeGuide=f.lobeReadback=nullptr;}guideCapacity=0;++graphVersion;
+            LOG_INFO("Lobe guide released (empty feature union)");
             return;
         }
-        if(pixels>guideCapacity){
-            if(preparedSinceLoad){++guideEvents;guideEventBytes=pixels*sizeof(GPULobeGuide)*slots.size();guideEventActivation=guideCapacity==0;} // F16 R7 (review finding 2)
+        if(action==LobeGuideAction::Allocate||action==LobeGuideAction::Grow){
             for(auto& f:slots){c.memory().release(f.lobeGuide,MemoryCategory::RayTracing);c.memory().release(f.lobeReadback,MemoryCategory::RayTracing);
                 f.lobeGuide=lighting::buffer(c,pixels*sizeof(GPULobeGuide),"Lobe guide");
                 f.lobeReadback=options.debugLobeGuide?lighting::buffer(c,pixels*(sizeof(GPUDISurface)+sizeof(GPULobeGuide)),"Lobe guide readback",true):nullptr;}
+            // F16 R7 (review finding 2; second review, finding 3): only a first allocation after the load's first frame is an activation.
+            if(action==LobeGuideAction::Allocate&&preparedSinceLoad){++guideActivationCount;guideActivationBytes=0;for(auto& f:slots)guideActivationBytes+=f.lobeGuide->allocatedSize();}
             guideCapacity=pixels;++graphVersion;
             // F15 ticket 06 (criterion 3): the guide exists only for a non-empty feature union; quote its memory per category.
             LOG_INFO("Lobe guide: %zu frame slots x %.1f MiB (%llu pixels x %zu B), category RayTracing, feature union 0x%x",slots.size(),
@@ -191,6 +202,9 @@ struct DirectLightingPasses::Impl {
         // the guide is valid for consumers only when both producers are final and none is the base pipeline).
         // F16 R7: the lobe union (guideUnion above), not featureUnion(): routed materials never write the visibility buffer.
         reserveGuide(guideLatch.update(loadEpoch,lobeUnion(s),s.featureUnion()),u64(f.backingWidth)*f.backingHeight);preparedSinceLoad=true;
+        // F16 R7 (second review, finding 1): a bound guide (DI_LOBE_GUIDE_BOUND, slots 11/12 with the frame's width) always covers the
+        // frame's backing; a regression throws here instead of letting the receiver pack or a held twin write past its end.
+        if(slot.lobeGuide&&guideCapacity<u64(f.backingWidth)*f.backingHeight)throw std::logic_error("Lobe guide: bound below the frame's backing (F16 R7)");
         // F15.1 (ticket 22): both producers sample material textures: a scene with per-slot texture transforms compiles them in
         // (the marker rides on the mask; featureUnion stays the lobe union that decides the guide).
         const u32 shadeUnion=featureUnion|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
@@ -403,9 +417,8 @@ bool DirectLightingPasses::emptyLocalLighting() const { return impl_->emptyLocal
 rg::BufferRef DirectLightingPasses::lobeGuideRef() const { return impl_->lobeGuideRef; }
 bool DirectLightingPasses::lobeGuideValid() const { return impl_->guideValid; }
 u32 DirectLightingPasses::guideFeatureUnion() const { return impl_->featureUnion; }
-u64 DirectLightingPasses::guideAllocationEvents() const { return impl_->guideEvents; }
-bool DirectLightingPasses::lastGuideAllocationWasActivation() const { return impl_->guideEventActivation; }
-u64 DirectLightingPasses::lastGuideAllocationBytes() const { return impl_->guideEventBytes; }
+u64 DirectLightingPasses::guideActivations() const { return impl_->guideActivationCount; }
+u64 DirectLightingPasses::lastGuideActivationBytes() const { return impl_->guideActivationBytes; }
 // F16 ticket 13a: the skip twin of the indexed overflow material receivers pipeline.
 void DirectLightingPasses::requestTransparentOverflow(bool loading, u32 listBits) { impl_->overflowSkip.setListBits(listBits); requestOverflowSkip(impl_->overflowSkip, impl_->p, impl_->receiver, loading); }
 bool DirectLightingPasses::transparentOverflowReady() const { return overflowSkipReadyIn(impl_->overflowSkip, impl_->p); }
