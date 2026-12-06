@@ -18,8 +18,9 @@ noteF16ActivationAllocations -- a run-time growth IS a listed activation (TRANSP
 earlier claim "never in a measured frame" was wrong; prepareFrame throws instead of allocating.  1(b) B narrowed to the current
 routing; verifyAgainstEcs recounts it from flags.  1(c) capacity clamped to the store's slot capacity.  1(d) this text.  1(e)
 `activation-toggle/grow=1` + `tools/f16_activation_gate.py ... order-grow` (fragments OIT5.f, control OIT5.g).  3: an indexed draw
-without the F5 lists (or lists without it) is refused; the Vertex read is declared exactly with the draw.  4: per-slot ICB and
-container allocated all-or-nothing.  OIT5.e is now the detection control: no image comparison (a short frame draws nothing).
+without the F5 lists (or lists without it) is refused; the Vertex read is declared with the pass (engine_f16_oit.cpp:233 sets
+indexedDraw on every Transparency pass) -- on the order-ICB path only S7's ICB needs it; the extra sync is kept, barriers unchanged.
+4: per-slot ICB and container allocated all-or-nothing.  OIT5.e is the detection control: no image comparison (a short frame draws nothing).
 Evidence (fix binary sha256 2ce991ae; scratchpad oit5/runs/gpu6-, gpu7-verdicts.txt; captures deleted):
 - Rig order-grow (gpu7): gate met -- gpu_allocations 43 == listed lines 36@149 + 1@151 + 6@300, ICB 64 (run-time creation) -> 145 on
   frame 300 (bound 97, slots 209), warm-up run 0 allocations in 120 measured frames, no short frame; control no-spawn FAILS (gpu6
