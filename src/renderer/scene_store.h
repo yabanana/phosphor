@@ -147,8 +147,9 @@ public:
 
     /// F16 (ticket 24): transmission routing.  `enabled` (visibility path and --transparency on) makes the store count raster-transport
     /// instances (renderer/transmission_route.h rasterTransportMaterial on the APPLIED mirror record); `routeAll` is --transmission raster
-    /// with the route on (the effective Raster transport).  A setting like the BLEND gate: kept across clear() and rebuilds; set it before
-    /// the build (the counts follow every later instance and material write).  Default: disabled (every count 0).
+    /// with the route on (the effective Raster transport).  A setting like the BLEND gate: kept across clear() and rebuilds; the counts
+    /// follow every later instance and material write, and a change of the setting recounts them (transparentCandidateInstances
+    /// included: F16 closure, OIT5 third review item 2).  Default: disabled (every count 0).
     void setTransmissionRouting(bool enabled, bool routeAll);
 
     // --- Mirror (slot space; what the GPU buffers must hold) -------------------

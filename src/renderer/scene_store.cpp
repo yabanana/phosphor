@@ -384,6 +384,20 @@ struct SceneStore::Impl {
         if (routedVolume(materials_[m])) ++rvInstances_; // F16 (ticket 27b)
         if (routedLiquid(materials_[m])) ++lqInstances_; // F16 (ticket 28)
     }
+    // F16 closure (OIT5, third review item 2): every count that depends on the routing settings, from the applied records and the
+    // valid uses (setTransmissionRouting after a build).
+    void recountRouting() {
+        tcInstances_ = rtInstances_ = rtMaterials_ = rvInstances_ = lqInstances_ = 0;
+        for (u32 m = 0; m < materials_.size() && m < materialUses_.size(); ++m) {
+            const u32 uses = materialUses_[m];
+            if (uses == 0u) continue;
+            const GPUMaterial& g = materials_[m];
+            if (transparentCandidate(g)) tcInstances_ += uses;
+            if (routed(g)) { rtInstances_ += uses; ++rtMaterials_; }
+            if (routedVolume(g)) rvInstances_ += uses;
+            if (routedLiquid(g)) lqInstances_ += uses;
+        }
+    }
     void removeUse(u32 m) {
         --materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) --blendedInstances_;
@@ -1677,8 +1691,10 @@ u32 SceneStore::heldBlendInstanceCount() const {
 }
 void SceneStore::requestFullUpload() { impl_->fullRequested_ = true; } // F16 closure (OIT5, third review item 1)
 void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
+    if (impl_->routingEnabled_ == enabled && impl_->routeAll_ == routeAll) return;
     impl_->routingEnabled_ = enabled;
     impl_->routeAll_       = routeAll;
+    impl_->recountRouting(); // F16 closure (OIT5, third review item 2): a change after a build recounts B and the routed counts
 }
 u32 SceneStore::rasterTransportInstances() const { return impl_->rtInstances_; }
 u32 SceneStore::transparentCandidateInstances() const { return impl_->tcInstances_; } // F16 closure (OIT5, review R1)

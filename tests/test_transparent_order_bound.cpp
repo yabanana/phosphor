@@ -297,6 +297,51 @@ TEST_CASE("F16 closure OIT5 second review: unrouted transmissive instances never
     }
 }
 
+TEST_CASE("F16 closure OIT5 third review item 2: a routing change after a build recounts B and every routed count") {
+    // The seven-instance scene of the case above, built with routing off, then toggled through every setting with no other edit:
+    // each setting's counts must equal a store built with that setting from the start (and verifyAgainstEcs' brute force).
+    struct Case {
+        bool enabled, routeAll;
+        u32  expected;
+    };
+    World w;
+    const u32 opaque     = w.library("opaque", false, false, false);
+    const u32 blend      = w.library("blend", true, false, false);
+    const u32 glass      = w.library("glass", false, true, false);
+    const u32 blendGlass = w.library("blend-glass", true, true, false);
+    const u32 liquid     = w.library("liquid", false, true, true);
+    for (u32 m : {opaque, blend, glass, blendGlass, liquid}) (void)w.instance(m);
+    (void)w.instance(glass);
+    (void)w.instance(blend);
+    w.store.setTransmissionRouting(false, false);
+    w.sync();
+    CHECK(w.store.transparentCandidateInstances() == 3u); // blend x2, blend-glass
+    for (const Case c : {Case{true, true, 6u}, Case{true, false, 4u}, Case{false, true, 3u}, Case{true, true, 6u}, Case{false, false, 3u}}) {
+        CAPTURE(c.enabled);
+        CAPTURE(c.routeAll);
+        w.store.setTransmissionRouting(c.enabled, c.routeAll); // after the build: no instance or material write follows
+        CHECK(w.store.transparentCandidateInstances() == c.expected);
+        CHECK(transparentOrderBound(w.store).frame == std::min(c.expected, w.store.slotCapacity()));
+        CHECK(maxPairs(w.store, c.enabled, c.routeAll) == c.expected);
+        // The reference: a store built with this setting from the start.
+        World fresh;
+        const u32 o2 = fresh.library("opaque", false, false, false), b2 = fresh.library("blend", true, false, false);
+        const u32 g2 = fresh.library("glass", false, true, false), bg2 = fresh.library("blend-glass", true, true, false);
+        const u32 l2 = fresh.library("liquid", false, true, true);
+        for (u32 m : {o2, b2, g2, bg2, l2}) (void)fresh.instance(m);
+        (void)fresh.instance(g2);
+        (void)fresh.instance(b2);
+        fresh.store.setTransmissionRouting(c.enabled, c.routeAll);
+        fresh.sync();
+        CHECK(w.store.transparentCandidateInstances() == fresh.store.transparentCandidateInstances());
+        CHECK(w.store.rasterTransportInstances() == fresh.store.rasterTransportInstances());
+        CHECK(w.store.rasterTransportMaterials() == fresh.store.rasterTransportMaterials());
+        CHECK(w.store.rasterVolumeInstances() == fresh.store.rasterVolumeInstances());
+        CHECK(w.store.liquidInstances() == fresh.store.liquidInstances());
+        w.sync(); // a sync with no change: verifyAgainstEcs' brute-force count agrees
+    }
+}
+
 TEST_CASE("F16 closure OIT5 R1 / second review 1(c): the order ICB's sizing, clamped to the slot capacity, and the frame's commands") {
     CHECK(TRANSPARENT_ORDER_MIN_COMMANDS == 64u);
     CHECK(transparentOrderIcbCommands(0u, 0u, 22144u) == 64u);
