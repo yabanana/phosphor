@@ -26,7 +26,8 @@ u64 alignUp(u64 v, u64 alignment) { return (v + alignment - 1) & ~(alignment - 1
 constexpr MTL::ResourceOptions kStorageModeMask = 0xF0;
 
 // F16 battery attempt 4 (O7 re-runs with 1-3 allocations after the warm-up): PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 logs every counted GPU
-// allocation (INFO: no check reads it) with its ordinal, category, label and size, so a measured-frame allocation can be named.
+// allocation (INFO: no check reads it) with its ordinal, the frame index it happens in (F16 closure a7: the MetalContext frame being
+// recorded; 0 before the first frame), category, label and size, so a measured-frame allocation can be named.
 bool traceGpuAllocations() {
     static const bool on = [] { const char* v = std::getenv("PHOSPHOR_TRACE_GPU_ALLOCATIONS"); return v && v[0] == '1' && v[1] == '\0'; }();
     return on;
@@ -94,8 +95,8 @@ bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
     context_.makeResident(heap, cls); // one residency entry for everything placed in it
     ++allocationCount_;
     if (traceGpuAllocations())
-        LOG_INFO("GPU allocation %llu: placement heap %llu bytes", static_cast<unsigned long long>(allocationCount_),
-                 static_cast<unsigned long long>(heap->size()));
+        LOG_INFO("GPU allocation %llu (frame %llu): placement heap %llu bytes", static_cast<unsigned long long>(allocationCount_),
+                 static_cast<unsigned long long>(context_.frameIndex()), static_cast<unsigned long long>(heap->size()));
     PH_ALLOC(heap, heap->size(), "GPU heap pages");
 
     // Reuse a slot left by a trimmed heap so indices stay small.
@@ -166,7 +167,8 @@ void GpuMemory::account(MTL::Resource* resource, MemoryCategory category) {
     ++allocationCount_;
     if (traceGpuAllocations()) {
         const NS::String* label = resource->label();
-        LOG_INFO("GPU allocation %llu: %s '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_), memoryCategoryName(category),
+        LOG_INFO("GPU allocation %llu (frame %llu): %s '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_),
+                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryName(category),
                  label ? label->utf8String() : "(no label)", static_cast<unsigned long long>(bytes));
     }
     PH_ALLOC(resource, bytes, tracyPool(category));
@@ -368,6 +370,10 @@ MTL::Heap* GpuMemory::newPlacementHeap(u64 size, MemoryCategory category, const 
     s.bytes += heap->size();
     ++s.count;
     ++allocationCount_;
+    if (traceGpuAllocations())
+        LOG_INFO("GPU allocation %llu (frame %llu): %s heap '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_),
+                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryName(category), label,
+                 static_cast<unsigned long long>(heap->size()));
     PH_ALLOC(heap, heap->size(), tracyHeapPool(category));
     return heap;
 }
