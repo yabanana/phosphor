@@ -369,6 +369,16 @@ class Prebuild(ClosureBattery):
         self.assertIn(f"# 1.8.m1 skipped: marker root at {COMMIT_M1}, binary.sha256 verifies (prebuild)", plan)
         self.assertFalse(any(line.startswith("1.8.m1.") for line in plan))
 
+    def test_the_cli(self):
+        import contextlib
+        import io
+        mdir = self.write_manifest(self.files(), self.fresh_folder())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = fb.main(["prebuild", str(self.out), "--repo", str(self.root), "--manifest", str(mdir), "--reuse-markers", str(self.dir)],
+                           query=Query())
+        self.assertEqual((code, out.getvalue().strip()), (0, "prebuild: no marker and no patch-run in the plan"))
+
     def test_a_failed_job_fails_prebuild(self):
         battery = self.battery(self.files(patch_run()), (4,), Query(), patch=b"not the recorded patch\n")
         ok, lines = fb.prebuild(battery, run=lambda argv, cwd=None, timeout=None, env=None: (1, "no"))
