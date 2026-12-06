@@ -137,6 +137,15 @@ class Judging(unittest.TestCase):
             tool.judge(["Pipeline archive miss: x\nframe 1\n"], ALL, CONSTANTS)
         self.assertIn("was not honoured", str(raised.exception))
 
+    def test_a_namespaced_function_is_judged_by_its_last_component(self):
+        # Measured on the device (closure round): the exact-math variants log `fn=phx_exact::<function>`.
+        text = healthy_text() + line("phx_exact::transparent_order_sort", 640, label="variant") + "\n"
+        verdicts, problems = self.verdicts(text)
+        self.assertEqual(verdicts["transparent_order_sort"], "FAIL")
+        self.assertIn("640", problems[0])
+        self.assertEqual(tool.parse_limits(line("phx_exact::visibility_resolve", 1024)), [("visibility_resolve", 1024)])
+        self.assertEqual(tool.parse_limits(line("a::b::c", 7)), [("c", 7)])
+
     def test_a_malformed_limit_line_is_an_invalid_run(self):
         for bad in ("COMPUTE_LIMITS label fn=particle_update maxThreads=abc staticTG=0", "COMPUTE_LIMITS label",
                     "COMPUTE_LIMITS label fn=particle_update staticTG=0"):

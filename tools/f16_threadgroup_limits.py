@@ -35,7 +35,7 @@ USAGE = ("usage: f16_threadgroup_limits.py BINARY OUTDIR [--control no-collision
 HEADERS = ("src/renderer/gpu_types.h", "src/renderer/gpu_scene_layout.h", "src/renderer/meshlet_layout.h", "src/renderer/transparent_order_math.h",
            "src/renderer/particle_layout.h", "src/renderer/particle_light_layout.h", "src/renderer/decal_layout.h")
 CONSTANT = re.compile(r"^\s*PHOSPHOR_GPU_CONSTANT\s+u32\s+(\w+)\s*=\s*([^;]+);", re.M)
-LIMITS = re.compile(r"COMPUTE_LIMITS (?P<label>.*?) fn=(?P<fn>[A-Za-z0-9_]+) maxThreads=(?P<max>\d+) staticTG=(?P<static>\d+)")
+LIMITS = re.compile(r"COMPUTE_LIMITS (?P<label>.*?) fn=(?P<fn>[A-Za-z0-9_:]+) maxThreads=(?P<max>\d+) staticTG=(?P<static>\d+)")
 
 # profile -> [(function, group-size expression over the header constants)]; the expression is the number of threads one threadgroup of the
 # dispatch holds (the guard of the dispatch site: kernelState / transparentKernelsReady refuse a pipeline below it).
@@ -116,7 +116,7 @@ def parse_limits(text):
         match = LIMITS.search(line)
         if match is None:
             raise InvalidRun(f"malformed COMPUTE_LIMITS line: {line.strip()[:160]}")
-        seen.append((match.group("fn"), int(match.group("max"))))
+        seen.append((match.group("fn").rsplit("::", 1)[-1], int(match.group("max"))))  # an exact-math variant is `phx_exact::<function>`
     return seen
 
 
