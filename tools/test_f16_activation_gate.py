@@ -829,6 +829,12 @@ class OrderGrow(Env):
     def test_no_growth_fails(self):
         code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1, grown=False)]))
         self.assert_verdict(code, summary, 1, "no run-time growth of the transparent order ICB")
+        # The run-time CREATION of the first ICB is marked like a growth by the engine; it is not one (device control, 2026-12-06).
+        code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1)]))
+        self.assert_verdict(code, summary, 1, "no run-time growth of the transparent order ICB")
+        # Nor is a later run-time line that does not raise the commands.
+        code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1), order_icb_line(64, 1, 1)]))
+        self.assert_verdict(code, summary, 1, "no run-time growth of the transparent order ICB")
 
     def test_a_grown_icb_below_its_bound_or_above_the_slots_fails(self):
         code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1), order_icb_line(90, 1, 97)]))
@@ -858,7 +864,8 @@ class OrderGrow(Env):
         self.assert_verdict(code, summary, 1, "applied-absent-frames")
 
     def test_the_no_spawn_control_fails_and_a_growing_control_run_passes(self):
-        nospawn = {"log": [switch_line(n=1), PIPELINES, gate_line(allocations=6), activation_line(199, 6), order_icb_line(64, 0, 1, grown=False)]}
+        nospawn = {"log": [switch_line(n=1), PIPELINES, gate_line(allocations=37), activation_line(199, 36), activation_line(201, 1),
+                           order_icb_line(64, 0, 1)]}  # the device control's log: the run-time creation only
         code, summary = self.run_grow(control="no-spawn", nospawn=nospawn)
         self.assert_verdict(code, summary, 1, "no run-time growth")
         out = str(self.out)

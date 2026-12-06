@@ -616,6 +616,13 @@ def parse_order_icb(text):
     return lines
 
 
+def growths(sizes):
+    """The run-time growths of a run's sizing lines: a line marked run-time whose commands exceed the previous line's.  The engine marks
+    every run-time sizing `grown at run time (listed)`, also the CREATION of the first ICB at a run-time activation (device run of
+    2026-12-06: the no-spawn control's single 64-command line), which is not a growth."""
+    return [current for previous, current in zip(sizes, sizes[1:]) if current["grown"] and current["commands"] > previous["commands"]]
+
+
 def shortfall_reasons(report):
     """No short order-ICB frame (tools/f16_check.py order_shortfall_problems); this rig's reports must carry the transparency object."""
     if not isinstance(report.get("transparency"), dict):
@@ -641,7 +648,7 @@ def judge_order_grow(ctx, rig, control):
         data = warm_row(ctx, "order-grow-nospawn", GROW, 200, ["--frames", str(GROW_FRAMES)], read_files=False)
         sizes = parse_order_icb(data["text"])
         ctx.state["published"].update({"order_icb_lines": sizes, "activation_lines": data["lines"]})
-        return [] if any(size["grown"] for size in sizes) else ["no run-time growth of the transparent order ICB"]
+        return [] if growths(sizes) else ["no run-time growth of the transparent order ICB"]
     reasons = []
     blend, destroy, spawn = grow_edits(GROW_EVERY)
     data = warm_row(ctx, "order-grow", GROW, GROW_EVERY, ["--frames", str(GROW_FRAMES)])
@@ -656,7 +663,7 @@ def judge_order_grow(ctx, rig, control):
         reasons.append(f"no measured activation line on the blend frame {blend} (lines on {sorted(frames)})")
     if spawn not in frames:
         reasons.append(f"no measured activation line on the spawn frame {spawn}: the order ICB's growth is not listed (lines on {sorted(frames)})")
-    grown = [size for size in sizes if size["grown"]]
+    grown = growths(sizes)
     if not grown:
         reasons.append("no run-time growth of the transparent order ICB")
     elif grown[-1]["commands"] < max(grown[-1]["frame_bound"], grown[-1]["capacity_bound"]) and grown[-1]["commands"] < grown[-1]["slots"]:
@@ -677,7 +684,7 @@ def judge_order_grow(ctx, rig, control):
         reasons.append(f"warm: gpu_allocations {warm_allocations} after the activation window, expected 0 (O7)")
     if any(line["measured"] == 1 for line in warm_lines):
         reasons.append("warm: a measured TRANSPARENCY-ACTIVATION line after the activation window")
-    if not any(size["grown"] for size in published["warm"]["order_icb_lines"]):
+    if not growths(published["warm"]["order_icb_lines"]):
         reasons.append("warm: no run-time growth of the transparent order ICB in the warm-up")
     reasons += ["warm: " + problem for problem in shortfall_reasons(report)]
     return reasons
