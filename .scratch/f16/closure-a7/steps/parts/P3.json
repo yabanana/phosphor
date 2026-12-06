@@ -1,0 +1,493 @@
+[
+  {
+    "id": "a7s.38b2-archive-diff",
+    "anchor": "### 38b2:128 archive diff and six product runs",
+    "class": "step",
+    "row": 25,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\ngit show 067501229cba08ea9c08a4c234613ff8e1ea6996:shaders/pipelines.mtl4-json > {STEP}/base.json\njq -n -r --slurpfile b {STEP}/base.json --slurpfile f shaders/pipelines.mtl4-json 'def sem($c):\n  ($c.function_descriptors.library_function_descriptors | INDEX(.label) | map_values(.name)) as $lib\n  | ($c.function_descriptors.specialized_function_descriptors | INDEX(.label)\n     | map_values([$lib[.function_descriptor[4:]], ((.constant_values // []) | sort_by(.id.data) | map([.id.data, .value.data]))])) as $spec\n  | $c.pipeline_descriptors | to_entries\n  | map(.key as $k | .value[]\n    | [$k, ([$k, (walk(if type == \"string\" and startswith(\"fnd:\") then ($spec[.[4:]] // $lib[.[4:]] // .) else . end) | tojson)] | tojson),\n       ([.. | strings | select(startswith(\"fnd:\")) | .[4:] | ($spec[.] // [$lib[.], []])] | unique)]);\ndef hasc($id): any(.[2][]; any(.[1][]; .[0] == $id));\ndef cval($id; $v): any(.[2][]; any(.[1][]; .[0] == $id and .[1] == $v));\ndef cnot($id; $v): any(.[2][]; any(.[1][]; .[0] == $id and .[1] != $v));\ndef named($re): any(.[2][]; (.[0] // \"\") | test($re));\n[\"phx_decal::visibility_resolve\", \"phx_decal::visibility_lit_resolve\", \"phx_decal::material_lighting_guides\", \"phx_exact_decal::visibility_resolve\", \"phx_exact_decal::visibility_lit_resolve\"] as $five\n| sem($b[0]) as $B | sem($f[0]) as $F\n| (INDEX($B[]; .[1])) as $bk\n| (INDEX($F[]; .[1])) as $fk\n| ($B | map(select(.[1] as $k | $fk | has($k) | not)) | length) as $removed\n| ($F | map(select(.[1] as $k | $bk | has($k) | not))) as $added\n| ($added | map(select(hasc(29)))) as $a29\n| ($F | map(select(hasc(29)))) as $all29\n| ($F | map(select(named(\"^phx_(exact_)?decal::\")))) as $decalnamed\n| ($a29 | map(select(cval(22; 511))) | length) as $bad22\n| ($a29 | map(select(hasc(24))) | length) as $bad24\n| ($a29 | map(select(named(\"visibility_adaptive|visibility_tile\"))) | length) as $badfn\n| ($a29 | map(select(cnot(29; 1))) | length) as $bad29\n| ($a29 | map(select(.[0] == \"compute_pipeline_descriptors\"))) as $comp\n| ($comp | map(select(any(.[2][]; ([.[0]] | inside($five) | not)))) | length) as $badfamily\n| ($a29 | map(select(.[0] == \"render_pipeline_descriptors\")) | length) as $nrender\n| (INDEX($decalnamed[]; .[1])) as $dk\n| (INDEX($all29[]; .[1])) as $ak\n| ($all29 | map(select(.[1] as $k | $dk | has($k) | not)) | length) as $c29_not_decal\n| ($decalnamed | map(select(.[1] as $k | $ak | has($k) | not)) | length) as $decal_not_29\n\n| [\n    [\"base-subset\", ($removed == 0), \"removed=\\($removed)\"],\n    [\"added-nonzero\", ($a29 | length) > 0, \"added29=\\($a29 | length) compute=\\($comp | length) render=\\($nrender)\"],\n    [\"no-29-in-base\", (($all29 | length) == ($a29 | length)), \"all29=\\($all29 | length) added29=\\($a29 | length)\"],\n    [\"constant-22-511\", ($bad22 == 0), \"bad22=\\($bad22)\"],\n    [\"constant-24\", ($bad24 == 0), \"bad24=\\($bad24)\"],\n    [\"adaptive-or-tile\", ($badfn == 0), \"badfn=\\($badfn)\"],\n    [\"constant-29-is-1\", ($bad29 == 0), \"bad29=\\($bad29)\"],\n    [\"family-five-names\", ($badfamily == 0 and ($comp | length) > 0), \"badfamily=\\($badfamily)\"],\n    [\"29-iff-decal-module\", ($c29_not_decal == 0 and $decal_not_29 == 0), \"c29_not_decal=\\($c29_not_decal) decal_not_29=\\($decal_not_29) decalnamed=\\($decalnamed | length)\"]\n  ] as $checks\n| \"ARCHIVE base=\\($B | length) final=\\($F | length) added=\\($added | length) added29=\\($a29 | length)\",\n  ($checks[] | \"CHECK \\(.[0]) \\(if .[1] then \"PASS\" else \"FAIL\" end) \\(.[2])\"),\n  (if ($checks | all(.[1])) then \"VERDICT PASS\" else (\"VERDICT FAIL\\n\" | halt_error(1)) end)\n'"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "why": "38b2:128 harvest-filter-merge diff (directive S4): every added decal descriptor carries constant 29 = 1, belongs to the five resolve families, none carries 22 = 511, 24 or visibility_adaptive / tile; the F15 base script is a subset (jq on the committed script, .scratch/f16/briefs/38b2.md:760-771)",
+    "expect_regex": [
+      "^VERDICT PASS$",
+      "^ARCHIVE base=[1-9][0-9]* final=[1-9][0-9]* added=[0-9]+ added29=[1-9][0-9]*$"
+    ],
+    "reject_regex": "^CHECK .* FAIL"
+  },
+  {
+    "id": "a7s.38b2-archive-diff-ctl",
+    "anchor": "### 38b2:128 archive diff and six product runs",
+    "class": "step",
+    "row": 25,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\ngit show 067501229cba08ea9c08a4c234613ff8e1ea6996:shaders/pipelines.mtl4-json > {STEP}/base.json\nprint -r -- 'def sem($c):\n  ($c.function_descriptors.library_function_descriptors | INDEX(.label) | map_values(.name)) as $lib\n  | ($c.function_descriptors.specialized_function_descriptors | INDEX(.label)\n     | map_values([$lib[.function_descriptor[4:]], ((.constant_values // []) | sort_by(.id.data) | map([.id.data, .value.data]))])) as $spec\n  | $c.pipeline_descriptors | to_entries\n  | map(.key as $k | .value[]\n    | [$k, ([$k, (walk(if type == \"string\" and startswith(\"fnd:\") then ($spec[.[4:]] // $lib[.[4:]] // .) else . end) | tojson)] | tojson),\n       ([.. | strings | select(startswith(\"fnd:\")) | .[4:] | ($spec[.] // [$lib[.], []])] | unique)]);\ndef hasc($id): any(.[2][]; any(.[1][]; .[0] == $id));\ndef cval($id; $v): any(.[2][]; any(.[1][]; .[0] == $id and .[1] == $v));\ndef cnot($id; $v): any(.[2][]; any(.[1][]; .[0] == $id and .[1] != $v));\ndef named($re): any(.[2][]; (.[0] // \"\") | test($re));\n[\"phx_decal::visibility_resolve\", \"phx_decal::visibility_lit_resolve\", \"phx_decal::material_lighting_guides\", \"phx_exact_decal::visibility_resolve\", \"phx_exact_decal::visibility_lit_resolve\"] as $five\n| sem($b[0]) as $B | sem($f[0]) as $F\n| (INDEX($B[]; .[1])) as $bk\n| (INDEX($F[]; .[1])) as $fk\n| ($B | map(select(.[1] as $k | $fk | has($k) | not)) | length) as $removed\n| ($F | map(select(.[1] as $k | $bk | has($k) | not))) as $added\n| ($added | map(select(hasc(29)))) as $a29\n| ($F | map(select(hasc(29)))) as $all29\n| ($F | map(select(named(\"^phx_(exact_)?decal::\")))) as $decalnamed\n| ($a29 | map(select(cval(22; 511))) | length) as $bad22\n| ($a29 | map(select(hasc(24))) | length) as $bad24\n| ($a29 | map(select(named(\"visibility_adaptive|visibility_tile\"))) | length) as $badfn\n| ($a29 | map(select(cnot(29; 1))) | length) as $bad29\n| ($a29 | map(select(.[0] == \"compute_pipeline_descriptors\"))) as $comp\n| ($comp | map(select(any(.[2][]; ([.[0]] | inside($five) | not)))) | length) as $badfamily\n| ($a29 | map(select(.[0] == \"render_pipeline_descriptors\")) | length) as $nrender\n| (INDEX($decalnamed[]; .[1])) as $dk\n| (INDEX($all29[]; .[1])) as $ak\n| ($all29 | map(select(.[1] as $k | $dk | has($k) | not)) | length) as $c29_not_decal\n| ($decalnamed | map(select(.[1] as $k | $ak | has($k) | not)) | length) as $decal_not_29\n\n| [\n    [\"base-subset\", ($removed == 0), \"removed=\\($removed)\"],\n    [\"added-nonzero\", ($a29 | length) > 0, \"added29=\\($a29 | length) compute=\\($comp | length) render=\\($nrender)\"],\n    [\"no-29-in-base\", (($all29 | length) == ($a29 | length)), \"all29=\\($all29 | length) added29=\\($a29 | length)\"],\n    [\"constant-22-511\", ($bad22 == 0), \"bad22=\\($bad22)\"],\n    [\"constant-24\", ($bad24 == 0), \"bad24=\\($bad24)\"],\n    [\"adaptive-or-tile\", ($badfn == 0), \"badfn=\\($badfn)\"],\n    [\"constant-29-is-1\", ($bad29 == 0), \"bad29=\\($bad29)\"],\n    [\"family-five-names\", ($badfamily == 0 and ($comp | length) > 0), \"badfamily=\\($badfamily)\"],\n    [\"29-iff-decal-module\", ($c29_not_decal == 0 and $decal_not_29 == 0), \"c29_not_decal=\\($c29_not_decal) decal_not_29=\\($decal_not_29) decalnamed=\\($decalnamed | length)\"]\n  ] as $checks\n| \"ARCHIVE base=\\($B | length) final=\\($F | length) added=\\($added | length) added29=\\($a29 | length)\",\n  ($checks[] | \"CHECK \\(.[0]) \\(if .[1] then \"PASS\" else \"FAIL\" end) \\(.[2])\"),\n  (if ($checks | all(.[1])) then \"VERDICT PASS\" else (\"VERDICT FAIL\\n\" | halt_error(1)) end)\n' > {STEP}/diff.jq\nprogs=('.function_descriptors.specialized_function_descriptors |= map(if ((.constant_values // []) | any(.id.data == 29)) then .constant_values |= map(if .id.data == 25 then .id.data = 22 | .value.data = 511 else . end) else . end)' '.function_descriptors.specialized_function_descriptors |= map(if ((.constant_values // []) | any(.id.data == 29)) then .constant_values |= map(if .id.data == 25 then .id.data = 24 | .value.data = 3 else . end) else . end)' '.function_descriptors.library_function_descriptors |= map(if .name == \"phx_decal::visibility_resolve\" then .name = \"visibility_adaptive\" else . end)' '.pipeline_descriptors.render_pipeline_descriptors |= []' '.function_descriptors.specialized_function_descriptors |= map(if ((.constant_values // []) | any(.id.data == 29)) then .constant_values |= map(if .id.data == 29 then .value.data = 2 else . end) else . end)' '.function_descriptors.specialized_function_descriptors |= map(if ((.constant_values // []) | any(.id.data == 29)) then .constant_values |= map(select(.id.data != 29)) else . end)')\nwants=('constant-22-511' 'constant-24' 'adaptive-or-tile' 'base-subset' 'constant-29-is-1' '29-iff-decal-module')\nn=0\nfor i in 1 2 3 4 5 6; do\n  out=$(jq -n -r --slurpfile b {STEP}/base.json --slurpfile f <(jq -c $progs[$i] shaders/pipelines.mtl4-json) -f {STEP}/diff.jq 2>&1 || true)\n  if [[ $out == *\"CHECK $wants[$i] FAIL\"* ]]; then n=$((n+1)); print -r -- \"detected $wants[$i]\"; else print -r -- \"MISSED $wants[$i]\"; fi\ndone\nprint -r -- \"CONTROL detected $n/6\"\nif (( n == 6 )); then exit 1; fi\nprint -r -- \"CONTROL missed\""
+    ],
+    "lock": "none",
+    "expect_exit": 1,
+    "why": "38b2:128 negative control of the diff check: six edited copies of the script (22 = 511, constant 24, visibility_adaptive, a base pipeline removed, 29 = 2, 29 stripped) must each make the named CHECK fail",
+    "expect_regex": "^CONTROL detected 6/6$",
+    "reject_regex": "^CONTROL missed"
+  },
+  {
+    "id": "a7s.38b2-product-runs",
+    "anchor": "### 38b2:128 archive diff and six product runs",
+    "class": "step",
+    "row": 25,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\nB=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh --resolution 1280x720 --frames 32 --warmup 32 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing)\nU=(--rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off)\nR=(--rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off)\nmkdir -p {STEP}/u\n{BIN} $B --material-scenario decal-footprint-unlit $U --report {STEP}/u/report.json > {STEP}/u/log.txt 2>&1\nmkdir -p {STEP}/r\n{BIN} $B --material-scenario decal-footprint $R --report {STEP}/r/report.json > {STEP}/r/log.txt 2>&1\nmkdir -p {STEP}/bin\n{BIN} $B --material-scenario decal-footprint $R --material-binning on --report {STEP}/bin/report.json > {STEP}/bin/log.txt 2>&1\nmkdir -p {STEP}/bin-u\n{BIN} $B --material-scenario decal-footprint-unlit $U --material-binning on --report {STEP}/bin-u/report.json > {STEP}/bin-u/log.txt 2>&1\nmkdir -p {STEP}/feat\n{BIN} $B --material-scenario decal-features-restir $R --report {STEP}/feat/report.json > {STEP}/feat/log.txt 2>&1\nmkdir -p {STEP}/feat-u\n{BIN} $B --material-scenario decal-features-unlit $U --report {STEP}/feat-u/report.json > {STEP}/feat-u/log.txt 2>&1\nbad=0\nfor n in u r bin bin-u feat feat-u; do\n  if jq -e '.frames == 32 and .pipelines.requests > 0 and .pipelines.archiveHits > 0 and .pipelines.archiveMisses == 0 and .pipelines.measured.archiveMisses == 0' {STEP}/$n/report.json > /dev/null; then r=PASS; else r=FAIL; bad=1; fi\n  jq -r --arg n $n --arg r $r '\"RUN \\($n) \\($r) requests=\\(.pipelines.requests) hits=\\(.pipelines.archiveHits) misses=\\(.pipelines.archiveMisses) unavailable=\\(.pipelines.archiveUnavailable) measured_misses=\\(.pipelines.measured.archiveMisses) compiler=\\(.pipelines.compilerCalls) frames=\\(.frames)\"' {STEP}/$n/report.json\ndone\nif (( bad == 0 )); then print -r -- \"SIXRUNS PASS\"; else print -r -- \"SIXRUNS FAIL\"; exit 1; fi"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "why": "38b2:128 each of the six product runs of the harvest table, without --pipeline-sync, reports archiveMisses == 0 (total and measured, 32 measured frames after a 32 frame warm-up) with archive hits > 0 (.scratch/f16/issues/38b2-decal-application-exact-module-classes-archive.md:128-133)",
+    "expect_regex": [
+      "^RUN u PASS ",
+      "^RUN r PASS ",
+      "^RUN bin PASS ",
+      "^RUN bin-u PASS ",
+      "^RUN feat PASS ",
+      "^RUN feat-u PASS ",
+      "^SIXRUNS PASS$"
+    ],
+    "reject_regex": [
+      "^RUN .* FAIL ",
+      "^SIXRUNS FAIL"
+    ],
+    "timeout": 1800
+  },
+  {
+    "id": "a7s.38b2-product-runs-noarchive",
+    "anchor": "### 38b2:128 archive diff and six product runs",
+    "class": "step",
+    "row": 25,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\nB=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh --resolution 1280x720 --frames 32 --warmup 32 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing)\nU=(--rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off)\nR=(--rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off)\nmkdir -p {STEP}/u\npython3 -I tools/run_checked.py --record {STEP}/u --timeout 300 -- {BIN} $B --material-scenario decal-footprint-unlit $U --no-pipeline-archive --report {STEP}/u/report.json\nmkdir -p {STEP}/r\npython3 -I tools/run_checked.py --record {STEP}/r --timeout 300 -- {BIN} $B --material-scenario decal-footprint $R --no-pipeline-archive --report {STEP}/r/report.json\nmkdir -p {STEP}/bin\npython3 -I tools/run_checked.py --record {STEP}/bin --timeout 300 -- {BIN} $B --material-scenario decal-footprint $R --material-binning on --no-pipeline-archive --report {STEP}/bin/report.json\nmkdir -p {STEP}/bin-u\npython3 -I tools/run_checked.py --record {STEP}/bin-u --timeout 300 -- {BIN} $B --material-scenario decal-footprint-unlit $U --material-binning on --no-pipeline-archive --report {STEP}/bin-u/report.json\nmkdir -p {STEP}/feat\npython3 -I tools/run_checked.py --record {STEP}/feat --timeout 300 -- {BIN} $B --material-scenario decal-features-restir $R --no-pipeline-archive --report {STEP}/feat/report.json\nmkdir -p {STEP}/feat-u\npython3 -I tools/run_checked.py --record {STEP}/feat-u --timeout 300 -- {BIN} $B --material-scenario decal-features-unlit $U --no-pipeline-archive --report {STEP}/feat-u/report.json\nbad=0\nfor n in u r bin bin-u feat feat-u; do\n  if jq -e '.frames == 32 and .pipelines.requests > 0 and .pipelines.archiveHits == 0 and .pipelines.archiveUnavailable > 0 and .pipelines.compilerCalls > 0' {STEP}/$n/report.json > /dev/null; then r=PASS; else r=FAIL; bad=1; fi\n  jq -r --arg n $n --arg r $r '\"RUN \\($n) \\($r) requests=\\(.pipelines.requests) hits=\\(.pipelines.archiveHits) misses=\\(.pipelines.archiveMisses) unavailable=\\(.pipelines.archiveUnavailable) measured_misses=\\(.pipelines.measured.archiveMisses) compiler=\\(.pipelines.compilerCalls) frames=\\(.frames)\"' {STEP}/$n/report.json\ndone\nif (( bad == 0 )); then print -r -- \"NOARCHIVE PASS\"; else print -r -- \"NOARCHIVE FAIL\"; exit 1; fi"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "why": "38b2:128 negative control of the six runs: the same runs with --no-pipeline-archive report no hit, the archive lookups unavailable and compiler calls above zero (the misses as compiles)",
+    "expect_regex": [
+      "^RUN u PASS ",
+      "^RUN r PASS ",
+      "^RUN bin PASS ",
+      "^RUN bin-u PASS ",
+      "^RUN feat PASS ",
+      "^RUN feat-u PASS ",
+      "^NOARCHIVE PASS$"
+    ],
+    "reject_regex": [
+      "^RUN .* FAIL ",
+      "^NOARCHIVE FAIL"
+    ],
+    "timeout": 1800
+  },
+  {
+    "id": "a7s.38c-archive-receivers",
+    "anchor": "### 38c:210 receiver descriptors unchanged and the archive diff",
+    "class": "step",
+    "row": 25,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\ngit show 067501229cba08ea9c08a4c234613ff8e1ea6996:shaders/pipelines.mtl4-json > {STEP}/base.json\njq -n -r --slurpfile b {STEP}/base.json --slurpfile f shaders/pipelines.mtl4-json 'def sem($c):\n  ($c.function_descriptors.library_function_descriptors | INDEX(.label) | map_values(.name)) as $lib\n  | ($c.function_descriptors.specialized_function_descriptors | INDEX(.label)\n     | map_values([$lib[.function_descriptor[4:]], ((.constant_values // []) | sort_by(.id.data) | map([.id.data, .value.data]))])) as $spec\n  | $c.pipeline_descriptors | to_entries\n  | map(.key as $k | .value[]\n    | [$k, ([$k, (walk(if type == \"string\" and startswith(\"fnd:\") then ($spec[.[4:]] // $lib[.[4:]] // .) else . end) | tojson)] | tojson),\n       ([.. | strings | select(startswith(\"fnd:\")) | .[4:] | ($spec[.] // [$lib[.], []])] | unique)]);\ndef hasc($id): any(.[2][]; any(.[1][]; .[0] == $id));\ndef cval($id; $v): any(.[2][]; any(.[1][]; .[0] == $id and .[1] == $v));\ndef cnot($id; $v): any(.[2][]; any(.[1][]; .[0] == $id and .[1] != $v));\ndef named($re): any(.[2][]; (.[0] // \"\") | test($re));\n[\"phx_decal::visibility_resolve\", \"phx_decal::visibility_lit_resolve\", \"phx_decal::material_lighting_guides\", \"phx_exact_decal::visibility_resolve\", \"phx_exact_decal::visibility_lit_resolve\"] as $five\n| sem($b[0]) as $B | sem($f[0]) as $F\n| (INDEX($B[]; .[1])) as $bk\n| (INDEX($F[]; .[1])) as $fk\n| ($B | map(select(.[1] as $k | $fk | has($k) | not)) | length) as $removed\n| ($F | map(select(.[1] as $k | $bk | has($k) | not))) as $added\n| ($added | map(select(hasc(29)))) as $a29\n| ($F | map(select(hasc(29)))) as $all29\n| ($F | map(select(named(\"^phx_(exact_)?decal::\")))) as $decalnamed\n| ($a29 | map(select(cval(22; 511))) | length) as $bad22\n| ($a29 | map(select(hasc(24))) | length) as $bad24\n| ($a29 | map(select(named(\"visibility_adaptive|visibility_tile\"))) | length) as $badfn\n| ($a29 | map(select(cnot(29; 1))) | length) as $bad29\n| ($a29 | map(select(.[0] == \"compute_pipeline_descriptors\"))) as $comp\n| ($comp | map(select(any(.[2][]; ([.[0]] | inside($five) | not)))) | length) as $badfamily\n| ($a29 | map(select(.[0] == \"render_pipeline_descriptors\")) | length) as $nrender\n| (INDEX($decalnamed[]; .[1])) as $dk\n| (INDEX($all29[]; .[1])) as $ak\n| ($all29 | map(select(.[1] as $k | $dk | has($k) | not)) | length) as $c29_not_decal\n| ($decalnamed | map(select(.[1] as $k | $ak | has($k) | not)) | length) as $decal_not_29\n\n| ($a29 | map(select(.[0] == \"render_pipeline_descriptors\"))) as $rend\n| ($rend | map(select(any(.[2][]; (.[0] // \"\") | test(\"^phx_decal::forward_\") | not))) | length) as $badforward\n| ($a29 | map(select(hasc(28))) | length) as $with28\n| ($added | map(select(hasc(29) | not))) as $other\n| [\n    [\"receivers-unchanged\", ($removed == 0), \"removed=\\($removed)\"],\n    [\"no-29-in-base\", (($all29 | length) == ($a29 | length)), \"all29=\\($all29 | length) added29=\\($a29 | length)\"],\n    [\"29-iff-decal-module\", ($c29_not_decal == 0 and $decal_not_29 == 0), \"c29_not_decal=\\($c29_not_decal) decal_not_29=\\($decal_not_29) decalnamed=\\($decalnamed | length)\"],\n    [\"forward-family\", ($badforward == 0 and ($rend | length) > 0), \"render29=\\($rend | length) badforward=\\($badforward)\"],\n    [\"no-28-in-29-set\", ($with28 == 0), \"with28=\\($with28)\"],\n    [\"constant-29-is-1\", ($bad29 == 0), \"bad29=\\($bad29)\"]\n  ] as $checks\n| \"ARCHIVE base=\\($B | length) final=\\($F | length) added=\\($added | length) added29=\\($a29 | length) other_added=\\($other | length)\",\n  ($checks[] | \"CHECK \\(.[0]) \\(if .[1] then \"PASS\" else \"FAIL\" end) \\(.[2])\"),\n  (if ($checks | all(.[1])) then \"VERDICT PASS\" else (\"VERDICT FAIL\\n\" | halt_error(1)) end)\n'"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "why": "38c:210 receiver descriptors of scenes without decals unchanged (R27): no base descriptor removed or changed, constant 29 is exactly the decal module (24 additions, forward family 8 render), no 28 in the decal set (jq on the committed script)",
+    "expect_regex": [
+      "^VERDICT PASS$",
+      "^ARCHIVE base=[1-9][0-9]* final=[1-9][0-9]* added=[0-9]+ added29=[1-9][0-9]* other_added=[0-9]+$"
+    ],
+    "reject_regex": "^CHECK .* FAIL"
+  },
+  {
+    "id": "a7s.38c-archive-receivers-ctl",
+    "anchor": "### 38c:210 receiver descriptors unchanged and the archive diff",
+    "class": "step",
+    "row": 25,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\ngit show 067501229cba08ea9c08a4c234613ff8e1ea6996:shaders/pipelines.mtl4-json > {STEP}/base.json\nprint -r -- 'def sem($c):\n  ($c.function_descriptors.library_function_descriptors | INDEX(.label) | map_values(.name)) as $lib\n  | ($c.function_descriptors.specialized_function_descriptors | INDEX(.label)\n     | map_values([$lib[.function_descriptor[4:]], ((.constant_values // []) | sort_by(.id.data) | map([.id.data, .value.data]))])) as $spec\n  | $c.pipeline_descriptors | to_entries\n  | map(.key as $k | .value[]\n    | [$k, ([$k, (walk(if type == \"string\" and startswith(\"fnd:\") then ($spec[.[4:]] // $lib[.[4:]] // .) else . end) | tojson)] | tojson),\n       ([.. | strings | select(startswith(\"fnd:\")) | .[4:] | ($spec[.] // [$lib[.], []])] | unique)]);\ndef hasc($id): any(.[2][]; any(.[1][]; .[0] == $id));\ndef cval($id; $v): any(.[2][]; any(.[1][]; .[0] == $id and .[1] == $v));\ndef cnot($id; $v): any(.[2][]; any(.[1][]; .[0] == $id and .[1] != $v));\ndef named($re): any(.[2][]; (.[0] // \"\") | test($re));\n[\"phx_decal::visibility_resolve\", \"phx_decal::visibility_lit_resolve\", \"phx_decal::material_lighting_guides\", \"phx_exact_decal::visibility_resolve\", \"phx_exact_decal::visibility_lit_resolve\"] as $five\n| sem($b[0]) as $B | sem($f[0]) as $F\n| (INDEX($B[]; .[1])) as $bk\n| (INDEX($F[]; .[1])) as $fk\n| ($B | map(select(.[1] as $k | $fk | has($k) | not)) | length) as $removed\n| ($F | map(select(.[1] as $k | $bk | has($k) | not))) as $added\n| ($added | map(select(hasc(29)))) as $a29\n| ($F | map(select(hasc(29)))) as $all29\n| ($F | map(select(named(\"^phx_(exact_)?decal::\")))) as $decalnamed\n| ($a29 | map(select(cval(22; 511))) | length) as $bad22\n| ($a29 | map(select(hasc(24))) | length) as $bad24\n| ($a29 | map(select(named(\"visibility_adaptive|visibility_tile\"))) | length) as $badfn\n| ($a29 | map(select(cnot(29; 1))) | length) as $bad29\n| ($a29 | map(select(.[0] == \"compute_pipeline_descriptors\"))) as $comp\n| ($comp | map(select(any(.[2][]; ([.[0]] | inside($five) | not)))) | length) as $badfamily\n| ($a29 | map(select(.[0] == \"render_pipeline_descriptors\")) | length) as $nrender\n| (INDEX($decalnamed[]; .[1])) as $dk\n| (INDEX($all29[]; .[1])) as $ak\n| ($all29 | map(select(.[1] as $k | $dk | has($k) | not)) | length) as $c29_not_decal\n| ($decalnamed | map(select(.[1] as $k | $ak | has($k) | not)) | length) as $decal_not_29\n\n| ($a29 | map(select(.[0] == \"render_pipeline_descriptors\"))) as $rend\n| ($rend | map(select(any(.[2][]; (.[0] // \"\") | test(\"^phx_decal::forward_\") | not))) | length) as $badforward\n| ($a29 | map(select(hasc(28))) | length) as $with28\n| ($added | map(select(hasc(29) | not))) as $other\n| [\n    [\"receivers-unchanged\", ($removed == 0), \"removed=\\($removed)\"],\n    [\"no-29-in-base\", (($all29 | length) == ($a29 | length)), \"all29=\\($all29 | length) added29=\\($a29 | length)\"],\n    [\"29-iff-decal-module\", ($c29_not_decal == 0 and $decal_not_29 == 0), \"c29_not_decal=\\($c29_not_decal) decal_not_29=\\($decal_not_29) decalnamed=\\($decalnamed | length)\"],\n    [\"forward-family\", ($badforward == 0 and ($rend | length) > 0), \"render29=\\($rend | length) badforward=\\($badforward)\"],\n    [\"no-28-in-29-set\", ($with28 == 0), \"with28=\\($with28)\"],\n    [\"constant-29-is-1\", ($bad29 == 0), \"bad29=\\($bad29)\"]\n  ] as $checks\n| \"ARCHIVE base=\\($B | length) final=\\($F | length) added=\\($added | length) added29=\\($a29 | length) other_added=\\($other | length)\",\n  ($checks[] | \"CHECK \\(.[0]) \\(if .[1] then \"PASS\" else \"FAIL\" end) \\(.[2])\"),\n  (if ($checks | all(.[1])) then \"VERDICT PASS\" else (\"VERDICT FAIL\\n\" | halt_error(1)) end)\n' > {STEP}/diff.jq\nprogs=('.pipeline_descriptors.render_pipeline_descriptors |= []' '.function_descriptors.specialized_function_descriptors |= map(if ((.constant_values // []) | any(.id.data == 29)) then .constant_values |= map(select(.id.data != 29)) else . end)' '.function_descriptors.specialized_function_descriptors |= map(if ((.constant_values // []) | any(.id.data == 29)) then .constant_values |= map(if .id.data == 25 then .id.data = 28 | .value.data = 1 else . end) else . end)' '.function_descriptors.library_function_descriptors |= map(if .name == \"phx_decal::forward_surface_fs\" then .name = \"phx_decal::visibility_resolve\" else . end)')\nwants=('receivers-unchanged' '29-iff-decal-module' 'no-28-in-29-set' 'forward-family')\nn=0\nfor i in 1 2 3 4; do\n  out=$(jq -n -r --slurpfile b {STEP}/base.json --slurpfile f <(jq -c $progs[$i] shaders/pipelines.mtl4-json) -f {STEP}/diff.jq 2>&1 || true)\n  if [[ $out == *\"CHECK $wants[$i] FAIL\"* ]]; then n=$((n+1)); print -r -- \"detected $wants[$i]\"; else print -r -- \"MISSED $wants[$i]\"; fi\ndone\nprint -r -- \"CONTROL detected $n/4\"\nif (( n == 4 )); then exit 1; fi\nprint -r -- \"CONTROL missed\""
+    ],
+    "lock": "none",
+    "expect_exit": 1,
+    "why": "38c:210 negative control of the receiver check: four edited copies (render pipelines removed, 29 stripped, 25 -> 28, a forward function renamed) must each make the named CHECK fail",
+    "expect_regex": "^CONTROL detected 4/4$",
+    "reject_regex": "^CONTROL missed"
+  },
+  {
+    "id": "a7s.38c-overflow-frames",
+    "anchor": "### 38c:214 overflow frames equal frames",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nn=0; bad=0\nfor f in {CHECK}/dec-overflow_rig_*/O-hdr.json {CHECK}/decal-overflow-*/O-hdr.json; do\n  n=$((n+1))\n  if jq -e '.meshlets.overflow_frames == .frames and .frames > 0' $f > /dev/null; then :; else bad=$((bad+1)); print -r -- \"BAD $f\"; fi\ndone\nprint -r -- \"overflow frames == frames: checked=$n bad=$bad\"\nif (( bad > 0 )); then exit 1; fi"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "why": "38c:214 the overflow runs of the 38c keys (dec-overflow rigs, decal-overflow-*) report overflow frames == frames in the O-hdr.json of row 18's attempt folder {CHECK}",
+    "expect_regex": "^overflow frames == frames: checked=[1-9][0-9]+ bad=0$",
+    "reject_regex": "^BAD "
+  },
+  {
+    "id": "a7s.38c-overflow-frames-ctl",
+    "anchor": "### 38c:214 overflow frames equal frames",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nn=0; good=0\nfor f in {CHECK}/dec-overflow_rig_*/M-hdr.json {CHECK}/decal-overflow-*/M-hdr.json; do\n  n=$((n+1))\n  if jq -e '.meshlets.overflow_frames == .frames and .frames > 0' $f > /dev/null; then good=$((good+1)); fi\ndone\nprint -r -- \"control: satisfied=$good of $n\"\nif (( good == 0 && n > 0 )); then exit 1; fi"
+    ],
+    "lock": "none",
+    "expect_exit": 1,
+    "why": "38c:214 negative control: the same predicate on the normal runs (M-hdr.json) of the same keys must hold for none of them",
+    "expect_regex": "^control: satisfied=0 of [1-9][0-9]+$"
+  },
+  {
+    "id": "a7s.40-doctests",
+    "anchor": "### 40:152 doctests, exact identity and the earlier decal gates",
+    "class": "step",
+    "row": 2,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nt={B}/tests/phosphor_tests\n[[ -x $t ]]\nall=$($t -sf='*test_decal_*.cpp' 2>&1 | sed -nE 's/^\\[doctest\\] test cases: +([0-9]+) \\| +([0-9]+) passed \\| +0 failed.*$/\\1 \\2/p')\nread c p <<< \"$all\"\nprint -r -- \"DECAL-DOCTESTS cases=$c passed=$p\"\n[[ -n $c && $c == $p && $c -ge 100 ]]\nctl=$($t -sf='*test_decal_*.cpp' -tc='*control*' 2>&1 | sed -nE 's/^\\[doctest\\] test cases: +([0-9]+) \\| +([0-9]+) passed \\| +0 failed.*$/\\1 \\2/p')\nread c p <<< \"$ctl\"\nprint -r -- \"DECAL-DOCTEST-CONTROLS cases=$c passed=$p\"\n[[ -n $c && $c == $p && $c -ge 1 ]]"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "why": "40:152 doctests of decal_math.h and every decal test file (-sf=*test_decal_*.cpp), all pass, with the in-suite control cases (tests named control) run on their own",
+    "expect_regex": [
+      "^DECAL-DOCTESTS cases=[1-9][0-9]{2,} passed=[1-9][0-9]{2,}$",
+      "^DECAL-DOCTEST-CONTROLS cases=[1-9][0-9]* passed=[1-9][0-9]*$"
+    ]
+  },
+  {
+    "id": "a7s.40-dec-gates",
+    "anchor": "### 40:152 doctests, exact identity and the earlier decal gates",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nc={CHECK}\n[[ -f $c/results.json ]]\nn=0; bad=0; ctl=0\nfor g in DEC-1 DEC-2 DEC-3 DEC-5; do\n  for k in $(jq -r --arg g $g '.gates[$g].keys[]' $c/results.json); do\n    d=$c/$(print -r -- $k | tr '/:=' '___')\n    n=$((n+1))\n    if jq -e '.exit == 0 and ((.controls // {}) | all(. == 1))' $d/script-result.json > /dev/null 2>&1; then\n      if jq -e '(.controls // {}) | length > 0' $d/script-result.json > /dev/null; then ctl=$((ctl+1)); fi\n    else bad=$((bad+1)); print -r -- \"BAD $g $k\"; fi\n  done\ndone\nprint -r -- \"dec-gates keys=$n bad=$bad with_controls=$ctl\"\nif (( bad > 0 || ctl == 0 )); then exit 1; fi"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "why": "40:152 DEC-1/2/3 of 38b1 and DEC-5 of 39 still hold: every key of the four gates in row 18's results.json has script-result.json exit 0 and every recorded control failing (1)",
+    "expect_regex": "^dec-gates keys=[1-9][0-9]+ bad=0 with_controls=[1-9][0-9]*$",
+    "reject_regex": "^BAD "
+  },
+  {
+    "id": "a7s.40-dec-gates-ctl",
+    "anchor": "### 40:152 doctests, exact identity and the earlier decal gates",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nmkdir -p {STEP}\njq -n 'null | setpath([\"exit\"]; 0) | setpath([\"controls\", \"x\"]; 1)' > {STEP}/good.json\njq -n 'null | setpath([\"exit\"]; 1) | setpath([\"controls\", \"x\"]; 1)' > {STEP}/gate-failed.json\njq -n 'null | setpath([\"exit\"]; 0) | setpath([\"controls\", \"x\"]; 0)' > {STEP}/control-passed.json\nn=0\njq -e '.exit == 0 and ((.controls // {}) | all(. == 1))' {STEP}/good.json > /dev/null\nif jq -e '.exit == 0 and ((.controls // {}) | all(. == 1))' {STEP}/gate-failed.json > /dev/null; then print -r -- 'MISSED gate-failed'; else n=$((n+1)); print -r -- 'detected gate-failed'; fi\nif jq -e '.exit == 0 and ((.controls // {}) | all(. == 1))' {STEP}/control-passed.json > /dev/null; then print -r -- 'MISSED control-passed'; else n=$((n+1)); print -r -- 'detected control-passed'; fi\nprint -r -- \"CONTROL detected $n/2\"\nif (( n == 2 )); then exit 1; fi\nprint -r -- \"CONTROL missed\""
+    ],
+    "lock": "none",
+    "expect_exit": 1,
+    "why": "40:152 negative control of the DEC judgement: a gate run that exits 1 and a control that does not fail must both be rejected by the predicate",
+    "expect_regex": "^CONTROL detected 2/2$",
+    "reject_regex": "^CONTROL missed"
+  },
+  {
+    "id": "a7s.41-dec-gates",
+    "anchor": "### 41:196 earlier decal gates unchanged",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nc={CHECK}\n[[ -f $c/results.json ]]\nn=0; bad=0; ctl=0\nfor g in DEC-1 DEC-2 DEC-3 DEC-5; do\n  for k in $(jq -r --arg g $g '.gates[$g].keys[]' $c/results.json); do\n    d=$c/$(print -r -- $k | tr '/:=' '___')\n    n=$((n+1))\n    if jq -e '.exit == 0 and ((.controls // {}) | all(. == 1))' $d/script-result.json > /dev/null 2>&1; then\n      if jq -e '(.controls // {}) | length > 0' $d/script-result.json > /dev/null; then ctl=$((ctl+1)); fi\n    else bad=$((bad+1)); print -r -- \"BAD $g $k\"; fi\n  done\ndone\nprint -r -- \"dec-gates keys=$n bad=$bad with_controls=$ctl\"\nif (( bad > 0 || ctl == 0 )); then exit 1; fi"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "why": "41:196 earlier decal gates unchanged (DEC-1/2/3 of 38b1 re-run, DEC-5 of 39): every key of the four gates judged on its script-result.json in row 18's attempt folder",
+    "expect_regex": "^dec-gates keys=[1-9][0-9]+ bad=0 with_controls=[1-9][0-9]*$",
+    "reject_regex": "^BAD "
+  },
+  {
+    "id": "a7s.41-dec-gates-ctl",
+    "anchor": "### 41:196 earlier decal gates unchanged",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nmkdir -p {STEP}\njq -n 'null | setpath([\"exit\"]; 0) | setpath([\"controls\", \"x\"]; 1)' > {STEP}/good.json\njq -n 'null | setpath([\"exit\"]; 1) | setpath([\"controls\", \"x\"]; 1)' > {STEP}/gate-failed.json\njq -n 'null | setpath([\"exit\"]; 0) | setpath([\"controls\", \"x\"]; 0)' > {STEP}/control-passed.json\nn=0\njq -e '.exit == 0 and ((.controls // {}) | all(. == 1))' {STEP}/good.json > /dev/null\nif jq -e '.exit == 0 and ((.controls // {}) | all(. == 1))' {STEP}/gate-failed.json > /dev/null; then print -r -- 'MISSED gate-failed'; else n=$((n+1)); print -r -- 'detected gate-failed'; fi\nif jq -e '.exit == 0 and ((.controls // {}) | all(. == 1))' {STEP}/control-passed.json > /dev/null; then print -r -- 'MISSED control-passed'; else n=$((n+1)); print -r -- 'detected control-passed'; fi\nprint -r -- \"CONTROL detected $n/2\"\nif (( n == 2 )); then exit 1; fi\nprint -r -- \"CONTROL missed\""
+    ],
+    "lock": "none",
+    "expect_exit": 1,
+    "why": "41:196 negative control of the DEC judgement: a gate run that exits 1 and a control that does not fail must both be rejected by the predicate",
+    "expect_regex": "^CONTROL detected 2/2$",
+    "reject_regex": "^CONTROL missed"
+  },
+  {
+    "id": "a7s.44c-sun-variant",
+    "anchor": "### 44c:76 the sun variant, before and after",
+    "class": "step",
+    "row": 16,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "mkdir -p {STEP}\nbad=0\nfor v in before after; do\n  if [[ $v == before ]]; then bin={ROOT}/build/f16-base/phosphor; else bin={BIN}; fi\n  zsh tools/f16_overflow_environment_check.sh $bin {STEP}/$v roughness-extremes-sun > {STEP}/$v.txt 2>&1; code=$?\n  r=$(sed -nE 's/^f16_overflow_environment_check: (PASS|FAIL) frame_mean=([0-9.]+) covered_mean=([0-9.]+) draws=([0-9]+),([0-9]+)$/\\2 \\3 \\4 \\5/p' {STEP}/$v.txt | tail -n 1)\n  if [[ -z $r || $code -gt 1 ]]; then bad=1; print -r -- \"SUN $v NO-RESULT exit=$code\"; else read fm cm d1 d2 <<< \"$r\"; print -r -- \"SUN $v exit=$code frame_mean=$fm covered_mean=$cm draws=$d1,$d2\"; print -r -- \"$fm $cm\" > {STEP}/$v.means; fi\ndone\nif (( bad == 0 )); then\n  read bf bc < {STEP}/before.means; read af ac < {STEP}/after.means\n  jq -n -r --argjson bf $bf --argjson bc $bc --argjson af $af --argjson ac $ac '\"SUN-DELTA frame=\\($af - $bf) covered=\\($ac - $bc) before_covered=\\($bc) after_covered=\\($ac)\"'\n  print -r -- 'SUN-REPORT ok'\nelse print -r -- 'SUN-REPORT missing'; exit 1; fi"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "why": "44c:76 roughness-extremes-sun is reported (difference before and after, not gated): tools/f16_overflow_environment_check.sh on the F15 base binary and on the final binary, both results printed",
+    "expect_regex": [
+      "^SUN before exit=[01] ",
+      "^SUN after exit=[01] ",
+      "^SUN-DELTA frame=",
+      "^SUN-REPORT ok$"
+    ],
+    "timeout": 900
+  },
+  {
+    "id": "a7s.44c-four-scripts",
+    "anchor": "### 44c:78 the four overflow scripts keep their verdict, means do not grow",
+    "class": "step",
+    "row": 16,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "mkdir -p {STEP}\nbad=0\n: > {STEP}/metrics.txt\nfor s in f13_overflow_emission_check.sh f15_lobe_guide_overflow_check.sh f15_subsurface_overflow_check.sh f15_transport_overflow_check.sh; do\n  for v in before after; do\n    if [[ $v == before ]]; then bin={ROOT}/build/f16-base/phosphor; else bin={BIN}; fi\n    zsh tools/$s $bin {STEP}/$v/$s > {STEP}/$v-$s.txt 2>&1; echo $? > {STEP}/$v-$s.exit\n  done\ndone\ns=f13_overflow_emission_check.sh\nf={STEP}/before-$s.txt; before=$(sed -nE 's/.*mean\\(overflow-normal\\) (-?[0-9.]+).*/\\1/p' $f | tr -d '-' | sort -g | tail -n 1); beforex=$(cat {STEP}/before-$s.exit); beforev=$(tail -n 1 $f)\nf={STEP}/after-$s.txt; after=$(sed -nE 's/.*mean\\(overflow-normal\\) (-?[0-9.]+).*/\\1/p' $f | tr -d '-' | sort -g | tail -n 1); afterx=$(cat {STEP}/after-$s.exit); afterv=$(tail -n 1 $f)\nif [[ -n $before && -n $after && $beforex == 0 && $afterx == 0 && $beforev == PASS && $afterv == PASS ]]; then\n  if jq -e -n --argjson a $after --argjson b $before '$a <= $b + 0.00001' > /dev/null; then r=PASS; else r=GREW; bad=1; fi\nelse r=NO-RESULT; bad=1; fi\nprint -r -- \"FOUR $s before=$before after=$after verdicts=$beforev,$afterv $r\"\nprint -r -- \"$s $before $after\" >> {STEP}/metrics.txt\ns=f15_lobe_guide_overflow_check.sh\nf={STEP}/before-$s.txt; before=$(if grep -q '^guide dumps identical' $f; then print 0; else print 1; fi); beforex=$(cat {STEP}/before-$s.exit); beforev=$(tail -n 1 $f)\nf={STEP}/after-$s.txt; after=$(if grep -q '^guide dumps identical' $f; then print 0; else print 1; fi); afterx=$(cat {STEP}/after-$s.exit); afterv=$(tail -n 1 $f)\nif [[ -n $before && -n $after && $beforex == 0 && $afterx == 0 && $beforev == PASS && $afterv == PASS ]]; then\n  if jq -e -n --argjson a $after --argjson b $before '$a <= $b + 0.00001' > /dev/null; then r=PASS; else r=GREW; bad=1; fi\nelse r=NO-RESULT; bad=1; fi\nprint -r -- \"FOUR $s before=$before after=$after verdicts=$beforev,$afterv $r\"\nprint -r -- \"$s $before $after\" >> {STEP}/metrics.txt\ns=f15_subsurface_overflow_check.sh\nf={STEP}/before-$s.txt; before=$(sed -nE 's/^worst ([0-9.]+) .*/\\1/p' $f | tail -n 1); beforex=$(cat {STEP}/before-$s.exit); beforev=$(tail -n 1 $f)\nf={STEP}/after-$s.txt; after=$(sed -nE 's/^worst ([0-9.]+) .*/\\1/p' $f | tail -n 1); afterx=$(cat {STEP}/after-$s.exit); afterv=$(tail -n 1 $f)\nif [[ -n $before && -n $after && $beforex == 0 && $afterx == 0 && $beforev == PASS && $afterv == PASS ]]; then\n  if jq -e -n --argjson a $after --argjson b $before '$a <= $b + 0.00001' > /dev/null; then r=PASS; else r=GREW; bad=1; fi\nelse r=NO-RESULT; bad=1; fi\nprint -r -- \"FOUR $s before=$before after=$after verdicts=$beforev,$afterv $r\"\nprint -r -- \"$s $before $after\" >> {STEP}/metrics.txt\ns=f15_transport_overflow_check.sh\nf={STEP}/before-$s.txt; before=$(sed -nE 's/^worst mean \\|d\\| ([0-9.]+) .*/\\1/p' $f | tail -n 1); beforex=$(cat {STEP}/before-$s.exit); beforev=$(tail -n 1 $f)\nf={STEP}/after-$s.txt; after=$(sed -nE 's/^worst mean \\|d\\| ([0-9.]+) .*/\\1/p' $f | tail -n 1); afterx=$(cat {STEP}/after-$s.exit); afterv=$(tail -n 1 $f)\nif [[ -n $before && -n $after && $beforex == 0 && $afterx == 0 && $beforev == PASS && $afterv == PASS ]]; then\n  if jq -e -n --argjson a $after --argjson b $before '$a <= $b + 0.00001' > /dev/null; then r=PASS; else r=GREW; bad=1; fi\nelse r=NO-RESULT; bad=1; fi\nprint -r -- \"FOUR $s before=$before after=$after verdicts=$beforev,$afterv $r\"\nprint -r -- \"$s $before $after\" >> {STEP}/metrics.txt\nif (( bad == 0 )); then print -r -- 'FOUR PASS'; else print -r -- 'FOUR FAIL'; exit 1; fi"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "why": "44c:78 the four F13 / F15 overflow scripts keep their verdict (PASS) and their worst mean differences do not grow: each script on the F15 base binary and on the final binary, after <= before + 1e-5",
+    "expect_regex": [
+      "^FOUR f13_overflow_emission_check.sh before=",
+      "^FOUR f15_lobe_guide_overflow_check.sh before=",
+      "^FOUR f15_subsurface_overflow_check.sh before=",
+      "^FOUR f15_transport_overflow_check.sh before=",
+      "^FOUR PASS$"
+    ],
+    "reject_regex": [
+      "^FOUR .* (GREW|NO-RESULT)$",
+      "^FOUR FAIL"
+    ],
+    "timeout": 2400
+  },
+  {
+    "id": "a7s.44c-four-scripts-ctl",
+    "anchor": "### 44c:78 the four overflow scripts keep their verdict, means do not grow",
+    "class": "step",
+    "row": 16,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nn=0; t=0\nwhile read s b a; do\n  t=$((t+1))\n  if jq -e -n --argjson a $a --argjson b $b '($a + 0.001) <= $b + 0.00001' > /dev/null; then print -r -- \"MISSED $s\"; else n=$((n+1)); print -r -- \"detected $s\"; fi\ndone < {STEP of 16.a7s.44c-four-scripts}/metrics.txt\nprint -r -- \"CONTROL detected $n/$t\"\nif (( n == t && t == 4 )); then exit 1; fi\nprint -r -- \"CONTROL missed\""
+    ],
+    "lock": "none",
+    "expect_exit": 1,
+    "why": "44c:78 negative control of the growth comparator: every recorded after-metric raised by 1e-3 must be rejected for all four scripts",
+    "expect_regex": "^CONTROL detected 4/4$",
+    "reject_regex": "^CONTROL missed"
+  },
+  {
+    "id": "a7s.46-rows-expected",
+    "anchor": "### 46:133 rows 1-26 as expected on one set of hashes",
+    "class": "step",
+    "row": 26,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\nshasum -a 256 -c {O}/binary.sha256 > {STEP}/sha.txt 2>&1 || true\nok=$(grep -c ': OK$' {STEP}/sha.txt || true); failed=$(grep -c 'FAILED' {STEP}/sha.txt || true)\nprint -r -- \"HASHES ok=$ok failed=$failed\"\nif (( ok == 4 && failed == 0 )); then print -r -- 'HASHES PASS'; else print -r -- 'HASHES FAIL'; exit 1; fi\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"a7s.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "why": "46:133 rows 1-26 as expected on one set of hashes: newest line per step of steps.txt, rows 1-25 PASS (MANUAL allowed in rows 6 and 26), no row missing, battery-self-test 1.7 PASS, binary.sha256 still matches (shasum -c, 4 files)",
+    "expect_regex": [
+      "^ROWS-EXPECTED PASS$",
+      "^SELFTEST 1\\.7 PASS$",
+      "^HASHES PASS$"
+    ],
+    "reject_regex": [
+      "UNEXPECTED$",
+      "^ROWS-EXPECTED FAIL"
+    ]
+  },
+  {
+    "id": "a7s.46-rows-expected-ctl",
+    "anchor": "### 46:133 rows 1-26 as expected on one set of hashes",
+    "class": "step",
+    "row": 26,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(.*) row 4 step ([^ ]+) (r[0-9]+) exit ([0-9]+) PASS (.*)$/\\1 row 4 step \\2 \\3 exit 1 FAIL \\5/' {O}/steps.txt > {STEP}/steps-row4-failed.txt\njq -R -r -n --arg manual_ok '6 26' 'def rv($v): if ($v | any(. == \"FAIL\" or . == \"BUSY\")) then \"FAIL\" elif ($v | index(\"OPEN-OWNER\")) != null then \"OPEN-OWNER\" elif ($v | index(\"MANUAL\")) != null then \"MANUAL\" else \"PASS\" end;\n[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"a7s.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | group_by(.row | tonumber) | map([(.[0].row | tonumber), rv([.[].v])])) as $rows\n| ($manual_ok | split(\" \") | map(tonumber)) as $mok\n| ($rows | map(select(.[0] >= 1 and .[0] <= 26))) as $r26\n| ([range(1; 27)] | map(select(. as $n | ($r26 | map(.[0]) | index($n)) == null))) as $missing\n| ($r26 | map(. as $x | [$x[0], $x[1], ($x[1] == \"PASS\" or ($x[1] == \"MANUAL\" and ($mok | index($x[0]) != null)))])) as $judged\n| ($all | map(select(.id == \"1.7\" and .v == \"PASS\")) | length) as $selftest\n| ($judged | map(select(.[2] | not)) | length) as $unexpected\n| ($judged[] | \"ROW \\(.[0]) \\(.[1]) \\(if .[2] then \"expected\" else \"UNEXPECTED\" end)\"),\n  \"MISSING rows \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  \"SELFTEST 1.7 \\(if $selftest == 1 then \"PASS\" else \"FAIL\" end)\",\n  (if ($unexpected == 0 and ($missing | length) == 0 and $selftest == 1) then \"ROWS-EXPECTED PASS\" else (\"ROWS-EXPECTED FAIL\\n\" | halt_error(1)) end)\n' {STEP}/steps-row4-failed.txt"
+    ],
+    "lock": "none",
+    "expect_exit": 1,
+    "why": "46:133 negative control: the same judgement on a copy of steps.txt whose row 4 lines read FAIL must reject row 4",
+    "expect_regex": "^ROW 4 FAIL UNEXPECTED$"
+  },
+  {
+    "id": "a7s.46-identity",
+    "anchor": "### 46:141 identity rows and the corpus C0 column",
+    "class": "step",
+    "row": 26,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\njq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.id | contains(\"a7s.46-\") | not))\n| group_by(.id) | map(last) as $all\n| ($all | map(select(.row == \"4\" or .row == \"7\" or .row == \"8\" or .row == \"9\" or .row == \"11\")) | group_by(.row | tonumber)\n   | map([(.[0].row | tonumber), (if any(.[]; .v == \"FAIL\" or .v == \"BUSY\") then \"FAIL\" elif any(.[]; .v == \"OPEN-OWNER\") then \"OPEN-OWNER\" else \"PASS\" end)])) as $rows\n| ([4, 7, 8, 9, 11] | map(select(. as $n | ($rows | map(.[0]) | index($n)) == null))) as $missing\n| ($rows | map(select(.[1] != \"PASS\")) | length) as $bad\n| ($rows[] | \"IDROW \\(.[0]) \\(.[1])\"),\n  \"IDMISSING \\($missing | length) \\($missing | map(tostring) | join(\",\"))\",\n  (if ($bad == 0 and ($missing | length) == 0) then \"IDROWS PASS\" else (\"IDROWS FAIL\\n\" | halt_error(1)) end)\n' {O}/steps.txt\nset -- $(jq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.row == \"17\" and .name == \"gate 43-RUN\")) | last | \"\\(.id) \\(.k)\"' {O}/steps.txt)\nlog={O}/rows/17/$1.r$2.log\nprint -r -- \"CORPUS-LOG $log\"\n[[ -f $log ]]\nbad=0\np=$(grep -c '^GATE C0-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C0-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C0-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-UNCHANGED PASS' $log || true); f=$(grep -c '^GATE C1-UNCHANGED FAIL' $log || true)\nprint -r -- \"GATE C1-UNCHANGED pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C1-BLEND PASS' $log || true); f=$(grep -c '^GATE C1-BLEND FAIL' $log || true)\nprint -r -- \"GATE C1-BLEND pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\np=$(grep -c '^GATE C3-IDENTITY PASS' $log || true); f=$(grep -c '^GATE C3-IDENTITY FAIL' $log || true)\nprint -r -- \"GATE C3-IDENTITY pass=$p fail=$f\"\nif (( p < 1 || f > 0 )); then bad=1; fi\nif (( bad == 0 )); then print -r -- 'IDENTITY PASS'; else print -r -- 'IDENTITY FAIL'; exit 1; fi"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "why": "46:141 identity: rows 4, 7, 8, 9, 11 PASS and the corpus gates C0-IDENTITY, C1-UNCHANGED, C1-BLEND, C3-IDENTITY pass (no FAIL line) in the newest gate 43-RUN log of row 17",
+    "expect_regex": [
+      "^IDROWS PASS$",
+      "^IDENTITY PASS$",
+      "^GATE C0-IDENTITY pass=[1-9][0-9]* fail=0$",
+      "^GATE C1-UNCHANGED pass=[1-9][0-9]* fail=0$",
+      "^GATE C1-BLEND pass=[1-9][0-9]* fail=0$",
+      "^GATE C3-IDENTITY pass=[1-9][0-9]* fail=0$"
+    ],
+    "reject_regex": [
+      "^IDROWS FAIL",
+      "^IDENTITY FAIL"
+    ]
+  },
+  {
+    "id": "a7s.46-identity-ctl",
+    "anchor": "### 46:141 identity rows and the corpus C0 column",
+    "class": "step",
+    "row": 26,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\nset -- $(jq -R -r -n '[inputs | capture(\"^(?<t>[0-9:]+) row (?<row>[0-9]+) step (?<id>[^ ]+) r(?<k>[0-9]+) exit (?<code>-?[0-9]+) (?<v>PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) (?<name>.*)$\")] | map(select(.row == \"17\" and .name == \"gate 43-RUN\")) | last | \"\\(.id) \\(.k)\"' {O}/steps.txt)\nlog={O}/rows/17/$1.r$2.log\n[[ -f $log ]]\ncp $log {STEP}/corpus.log\nprint -r -- 'GATE C1-BLEND FAIL injected:outside-1px' >> {STEP}/corpus.log\nf=$(grep -c '^GATE C1-BLEND FAIL' {STEP}/corpus.log || true)\nprint -r -- \"GATE C1-BLEND fail=$f\"\nif (( f > 0 )); then exit 1; fi"
+    ],
+    "lock": "none",
+    "expect_exit": 1,
+    "why": "46:141 negative control: the same gate scan on a copy of the corpus log with one injected `GATE C1-BLEND FAIL` line must report a failure",
+    "expect_regex": "^GATE C1-BLEND fail=[1-9][0-9]*$"
+  },
+  {
+    "id": "a7s.14a-d12-hitch",
+    "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
+    "class": "step",
+    "row": 6,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nbash tools/hitch_check.sh {B} 600 --bench 2 --scene {ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf --material-scenario oit-planes-4 --render-path visibility --geometry-path mesh --transparency on --transmission raster --switch-sequence 2,4\nmkdir -p {STEP}\ncp {B}/hitch-trace.csv {STEP}/trace.csv\nt={STEP}/trace.csv\nup=$(awk -F, '$1==\"switch\" && $3==1 && $9==3' $t | wc -l); down=$(awk -F, '$1==\"switch\" && $3==3 && $9==1' $t | wc -l); other=$(awk -F, '$1==\"switch\" && !(($3==1 && $9==3) || ($3==3 && $9==1))' $t | wc -l)\nprint -r -- \"SWITCH-PAIRS up(1->3)=$((up)) down(3->1)=$((down)) other=$((other))\"\nif (( up >= 5 && down >= 5 && other == 0 )); then print -r -- 'SWITCH-PAIRS PASS'; else print -r -- 'SWITCH-PAIRS FAIL'; exit 1; fi"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "why": "14a.d12 bench-switch run (--switch-every 20 over --switch-sequence 2,4, the literal list bits 1 -> 3 and 3 -> 1) under tools/hitch_check.sh: hitches 0, every switch row of the trace is 1 <-> 3 (14a.md:2281-2282, R23)",
+    "expect_regex": [
+      "^SWITCH n=[1-9][0-9]* hitches 0 ",
+      "^OK: no hitches",
+      "^SWITCH-PAIRS PASS$"
+    ],
+    "reject_regex": [
+      "^SWITCH-PAIRS FAIL",
+      "^FAIL"
+    ],
+    "timeout": 1800
+  },
+  {
+    "id": "a7s.14a-d12-pairs-ctl",
+    "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
+    "class": "step",
+    "row": 6,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}\nsed -E 's/^(switch,[0-9]+,)3,/\\1x,/' {STEP of 6.a7s.14a-d12-hitch}/trace.csv > {STEP}/trace.csv\nt={STEP}/trace.csv\nup=$(awk -F, '$1==\"switch\" && $3==1 && $9==3' $t | wc -l); down=$(awk -F, '$1==\"switch\" && $3==3 && $9==1' $t | wc -l); other=$(awk -F, '$1==\"switch\" && !(($3==1 && $9==3) || ($3==3 && $9==1))' $t | wc -l)\nprint -r -- \"SWITCH-PAIRS up(1->3)=$((up)) down(3->1)=$((down)) other=$((other))\"\nif (( up >= 5 && down >= 5 && other == 0 )); then print -r -- 'SWITCH-PAIRS PASS'; else print -r -- 'SWITCH-PAIRS FAIL'; exit 1; fi"
+    ],
+    "lock": "none",
+    "expect_exit": 1,
+    "why": "14a.d12 negative control of the pair check: a copy of the trace of 14a-d12-hitch with every 3 -> x switch rewritten to 2 -> x must fail the 1 <-> 3 judgement",
+    "expect_regex": "^SWITCH-PAIRS FAIL$"
+  },
+  {
+    "id": "a7s.14a-d12-measured",
+    "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
+    "class": "step",
+    "row": 6,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}/a {STEP}/b\nbad=0\n{BIN} --bench 2 --scene {ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf --material-scenario oit-planes-4 --render-path visibility --geometry-path mesh --transparency on --transmission raster --switch-sequence 2,4 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --pipeline-sync --switch-every 64 --warmup 140 --frames 40 --frame-trace {STEP}/a/trace.csv --report {STEP}/a/report.json > {STEP}/a/log.txt 2>&1\n{BIN} --bench 2 --scene {ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf --material-scenario oit-planes-4 --render-path visibility --geometry-path mesh --transparency on --transmission raster --switch-sequence 2,4 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --pipeline-sync --switch-every 64 --warmup 80 --frames 40 --frame-trace {STEP}/b/trace.csv --report {STEP}/b/report.json > {STEP}/b/log.txt 2>&1\nif jq -e '.frames == 40 and .gpu_allocations == 0 and .pipelines.measured.fallbackDraws == 0 and ((.transparency.deferred_draws // 0) == 0) and ((.transparency.deferred_frames_total // 0) == 0) and ((.transparency.raster_transport_instances // 0) == 0)' {STEP}/a/report.json > /dev/null; then r=PASS; else r=FAIL; bad=1; fi\nn=a; jq -r --arg n $n --arg r $r '\"D12-MEASURED \\($n) frames=\\(.frames) gpu_allocations=\\(.gpu_allocations) measured_fallback_draws=\\(.pipelines.measured.fallbackDraws) deferred_draws=\\(.transparency.deferred_draws) deferred_frames=\\(.transparency.deferred_frames_total) raster_instances=\\(.transparency.raster_transport_instances) \\($r)\"' {STEP}/a/report.json\nt={STEP}/a/trace.csv; up=$(awk -F, '$1==\"switch\" && $3==1 && $9==3' $t | wc -l); down=$(awk -F, '$1==\"switch\" && $3==3 && $9==1' $t | wc -l); other=$(awk -F, '$1==\"switch\" && !(($3==1 && $9==3) || ($3==3 && $9==1))' $t | wc -l)\nprint -r -- \"D12-SWITCHES run=a up=$((up)) down=$((down)) other=$((other))\"\nif (( other > 0 )); then bad=1; fi\nif jq -e '.frames == 40 and .gpu_allocations == 0 and .pipelines.measured.fallbackDraws == 0 and ((.transparency.deferred_draws // 0) == 0) and ((.transparency.deferred_frames_total // 0) == 0) and ((.transparency.raster_transport_instances // 0) > 0)' {STEP}/b/report.json > /dev/null; then r=PASS; else r=FAIL; bad=1; fi\nn=b; jq -r --arg n $n --arg r $r '\"D12-MEASURED \\($n) frames=\\(.frames) gpu_allocations=\\(.gpu_allocations) measured_fallback_draws=\\(.pipelines.measured.fallbackDraws) deferred_draws=\\(.transparency.deferred_draws) deferred_frames=\\(.transparency.deferred_frames_total) raster_instances=\\(.transparency.raster_transport_instances) \\($r)\"' {STEP}/b/report.json\nt={STEP}/b/trace.csv; up=$(awk -F, '$1==\"switch\" && $3==1 && $9==3' $t | wc -l); down=$(awk -F, '$1==\"switch\" && $3==3 && $9==1' $t | wc -l); other=$(awk -F, '$1==\"switch\" && !(($3==1 && $9==3) || ($3==3 && $9==1))' $t | wc -l)\nprint -r -- \"D12-SWITCHES run=b up=$((up)) down=$((down)) other=$((other))\"\nif (( other > 0 )); then bad=1; fi\nif (( bad == 0 )); then print -r -- 'D12-MEASURED PASS'; else print -r -- 'D12-MEASURED FAIL'; exit 1; fi"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "why": "14a.d12 (decision D5) fallback and allocation criteria on measured frames with --pipeline-sync, load frames of every switch in the warm-up: run a ends on the declared scene (switch 3 -> 1), run b on the routed one (switch 1 -> 3): 0 GPU allocations, 0 measured fallback draws, no deferred transparent draw",
+    "expect_regex": [
+      "^D12-MEASURED a frames=40 .* PASS$",
+      "^D12-MEASURED b frames=40 .* PASS$",
+      "^D12-MEASURED PASS$"
+    ],
+    "reject_regex": [
+      "^D12-MEASURED [ab] frames=.* FAIL$",
+      "^D12-MEASURED FAIL"
+    ],
+    "timeout": 1800
+  },
+  {
+    "id": "a7s.14a-d12-measured-ctl",
+    "anchor": "### 14a.d12 bench switch from a declared to a routed scene, 1 to 3",
+    "class": "step",
+    "row": 6,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "set -e -o pipefail\nmkdir -p {STEP}/c\n{BIN} --bench 2 --scene {ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf --material-scenario oit-planes-4 --render-path visibility --geometry-path mesh --transparency on --transmission raster --switch-sequence 2,4 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --pipeline-sync --switch-every 16 --warmup 16 --frames 40 --frame-trace {STEP}/c/trace.csv --report {STEP}/c/report.json > {STEP}/c/log.txt 2>&1\nn=c; r=control; jq -r --arg n $n --arg r $r '\"D12-MEASURED \\($n) frames=\\(.frames) gpu_allocations=\\(.gpu_allocations) measured_fallback_draws=\\(.pipelines.measured.fallbackDraws) deferred_draws=\\(.transparency.deferred_draws) deferred_frames=\\(.transparency.deferred_frames_total) raster_instances=\\(.transparency.raster_transport_instances) \\($r)\"' {STEP}/c/report.json\njq -e '.frames == 40 and .gpu_allocations == 0 and .pipelines.measured.fallbackDraws == 0 and ((.transparency.deferred_draws // 0) == 0) and ((.transparency.deferred_frames_total // 0) == 0) and ((.transparency.raster_transport_instances // 0) == 0)' {STEP}/c/report.json > /dev/null"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 1,
+    "why": "14a.d12 negative control of the measured judgement: the same run with the loads inside the measured window (switch every 16 frames, warm-up 16) must break the predicate on gpu_allocations",
+    "expect_regex": "^D12-MEASURED c frames=40 gpu_allocations=[1-9][0-9]* .* control$",
+    "timeout": 900
+  }
+]

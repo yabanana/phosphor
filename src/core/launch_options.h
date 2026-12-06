@@ -23,6 +23,9 @@ namespace phosphor {
 //                      of real time (deterministic captures)
 //   --switch-every N   switch to the next test bench every N frames, through
 //                      the same path as the 1-8 hotkeys (switching tests)
+//   --switch-sequence A,B,..  with --switch-every: visit these benches (1-based, like
+//                      --bench) in order and cyclically instead of the next bench; the first
+//                      must be --bench (F16 6.14a.d12: 2,4 = declared <-> routed scene)
 //   --resize-every N   resize the window every N frames, alternating between
 //                      two sizes (tests the render graph recompilation)
 //   --simulate-pressure  inject a memory-pressure warning at frame 10 and a
@@ -348,6 +351,7 @@ struct LaunchOptions {
     bool        ui     = true;
     bool        fixedTimestep = false;
     u32         switchEvery   = 0; // 0 = never
+    std::vector<u32> switchSequence; // --switch-sequence: 0-based benches --switch-every visits in order (cyclic); empty = the next bench
     u32         resizeEvery   = 0; // 0 = never
     bool        simulatePressure = false;
     u32         memoryStress  = 0; // cycles; 0 = off

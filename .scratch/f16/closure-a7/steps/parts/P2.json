@@ -1,0 +1,610 @@
+[
+ {
+  "id": "a7s.23-169-run",
+  "anchor": "### 23:169 pyramid presence run without --pipeline-sync",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "setopt pipefail; {BIN} --scene procedural --bench 2 --material-scenario pyr-checker --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 120 --warmup 0 --fixed-timestep --no-ui --no-vsync --offscreen --no-pipeline-archive --debug-opaque-pyramid --report {STEP}/report.json --frame-trace {STEP}/trace.csv --dump-graph {STEP}/final.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "env": {
+   "MTL_DEBUG_LAYER": "1",
+   "MTL_SHADER_VALIDATION": "1",
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+  },
+  "reject_regex": [
+   "Validation Error",
+   "Invalid Metal usage",
+   "GPU feedback failure",
+   "GPU timeout",
+   "command buffers failed",
+   "^\\[ERROR\\]"
+  ],
+  "why": "23:169 the pyr-checker fixture with --debug-opaque-pyramid and --no-pipeline-archive, WITHOUT --pipeline-sync, 120 frames, API + shader validation (the ticket: 60 frames)"
+ },
+ {
+  "id": "a7s.23-169-first",
+  "anchor": "### 23:169 pyramid presence run without --pipeline-sync",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "setopt pipefail; {BIN} --scene procedural --bench 2 --material-scenario pyr-checker --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 1 --warmup 0 --fixed-timestep --no-ui --no-vsync --offscreen --no-pipeline-archive --debug-opaque-pyramid --report {STEP}/report.json --dump-graph {STEP}/first.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "why": "23:169 the same fixture stopped after frame 0: the graph dump of the first frame (the pass is absent on the first frames)"
+ },
+ {
+  "id": "a7s.23-169-ctl",
+  "anchor": "### 23:169 pyramid presence run without --pipeline-sync",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "setopt pipefail; {BIN} --scene procedural --bench 2 --material-scenario pyr-checker --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 120 --warmup 0 --fixed-timestep --no-ui --no-vsync --offscreen --no-pipeline-archive --pipeline-sync --debug-opaque-pyramid --report {STEP}/report.json --frame-trace {STEP}/trace.csv --dump-graph {STEP}/final.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "why": "23:169 negative control of the presence run: the same run with --pipeline-sync reports pyramid_deferred_frames_total 0 and no extra compile"
+ },
+ {
+  "id": "a7s.23-169-judge",
+  "anchor": "### 23:169 pyramid presence run without --pipeline-sync",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "R={STEP of 18.a7s.23-169-run}; F={STEP of 18.a7s.23-169-first}; K={STEP of 18.a7s.23-169-ctl}\nL='shape=box, label=\"Opaque colour pyramid\\n'\nbad=0\nD=$(jq -r '.transparency.pyramid_deferred_frames_total' $R/report.json)\nN=$(jq -r '.frames' $R/report.json)\nB=$(jq -r '.transparency.pyramid_bytes' $R/report.json)\nX=$(grep '^frame,' $R/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"run: frames $N deferred $D bytes $B compile rows after frame 0: [$X]\"\nif ! (( D > 0 && D < N )); then bad=1; print -r -- \"FAIL run: pyramid deferred frames not in 1..frames-1\"; fi\nif [[ $X != $D ]]; then bad=1; print -r -- \"FAIL run: expected exactly one FrameGraphCompile after frame 0, at frame $D\"; fi\nif ! (( B > 0 )); then bad=1; print -r -- \"FAIL run: pyramid_bytes is not positive\"; fi\nif ! grep -Fq -- $L $R/final.dot; then bad=1; print -r -- \"FAIL run: the final graph has no pyramid node\"; fi\nFD=$(jq -r '.transparency.pyramid_deferred_frames_total' $F/report.json)\nprint -r -- \"first frame: deferred $FD\"\nif grep -Fq -- $L $F/first.dot; then bad=1; print -r -- \"FAIL first: the graph of the first frame already has the pyramid node\"; fi\nif ! (( FD >= 1 )); then bad=1; print -r -- \"FAIL first: no deferred frame on a one-frame run\"; fi\nKD=$(jq -r '.transparency.pyramid_deferred_frames_total' $K/report.json)\nKX=$(grep '^frame,' $K/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"control (--pipeline-sync): deferred $KD compile rows after frame 0: [$KX]\"\nif [[ $KD != 0 ]]; then bad=1; print -r -- \"FAIL control: deferred frames are not 0 with --pipeline-sync\"; fi\nif [[ -n $KX ]]; then bad=1; print -r -- \"FAIL control: an extra FrameGraphCompile with --pipeline-sync\"; fi\nif ! grep -Fq -- $L $K/final.dot; then bad=1; print -r -- \"FAIL control: the final graph has no pyramid node\"; fi\nif (( bad )); then print -r -- \"PRESENCE-FAIL\"; exit 1; fi\nprint -r -- \"PRESENCE-OK pyramid: deferred $D of $N frames, one FrameGraphCompile at frame $X, none with --pipeline-sync\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^PRESENCE-OK pyramid: "
+  ],
+  "timeout": 300,
+  "why": "23:169 judges the three runs: deferred > 0 and < frames, exactly one FrameGraphCompile after frame 0 at the deferred index, pass absent in the first graph and present in the final one, control deferred 0 without an extra compile"
+ },
+ {
+  "id": "a7s.23-174-absence",
+  "anchor": "### 23:174 pyramid absence on the visibility-path set",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "C={CHECK}; S={STEP of 9.22b.c3}\nbad=0; n=0\nfor j in $C/absence/*-new.json(N) $C/absence@exact/*-new.json(N) $C/absence@f15-sun/*-new.json(N) $C/absence@f15-rt/*-new.json(N); do\n  d=$j:r.dot; b=$(print -r -- $j | sed 's/-new[.]json$/-base.json/')\n  if [[ ! -f $d || ! -f $b ]]; then print -r -- \"MISSING $d or $b\"; exit 2; fi\n  n=$((n + 1)); x=$(jq -r '.transparency.pyramid_bytes' $j); k=0\n  k=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque colour pyramid\\n' $d)))\n  r1=$(jq -r '.pipelines.requests' $j); r0=$(jq -r '.pipelines.requests' $b)\n  print -r -- \"$j:h:t/$j:t pyramid_bytes $x pass_nodes $k requests $r1/$r0\"\n  if [[ $x != 0 || $k != 0 || $r1 != $r0 ]]; then bad=1; fi\ndone\nm=0\nfor j in $S/*/renderer.json(N); do\n  m=$((m + 1)); x=$(jq -r '.transparency.pyramid_bytes' $j)\n  print -r -- \"f13-f14 $j:h:t pyramid_bytes $x\"\n  if [[ $x != 0 ]]; then bad=1; fi\ndone\nif (( n != 10 || m != 5 || bad )); then print -r -- \"ABSENCE-FAIL pyramid rig cases $n of 10, f13-f14 cases $m of 5, violations $bad\"; exit 1; fi\nprint -r -- \"ABSENCE-OK pyramid: $n rig cases and $m F13/F14 cases, bytes 0, no pass node, equal PIPELINES requests\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^ABSENCE-OK pyramid: 10 rig cases and 5 F13/F14 cases"
+  ],
+  "timeout": 300,
+  "why": "23:174 absence on the visibility-path set: 10 row-18 absence-rig cases (Sponza D2, the exact cases, the F15 sun and RT cases) and the 5 F13/F14 cases: pyramid_bytes 0, no pyramid pass node, PIPELINES requests equal to the base binary's"
+ },
+ {
+  "id": "a7s.23-174-ctl-run",
+  "anchor": "### 23:174 pyramid absence on the visibility-path set",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; setopt pipefail; {BIN} --scene \"$S\" --bench 4 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi --gi-grid 16x8x16 --gi-rays 64 --reflections rt --ao rtao --lighting-denoise custom --atmosphere on --fog on --clouds on --post --upscaler native --temporal-script --fixed-timestep --offscreen --no-ui --no-vsync --resolution 1920x1080 --frames 8 --warmup 0 --gpu-timing-serial --day-length 64 --debug-opaque-pyramid --report {STEP}/flagged.json --dump-graph {STEP}/flagged.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "why": "23:174 negative control run: the Sponza D2 command (1080p, 8 frames) with --debug-opaque-pyramid, report and graph dump"
+ },
+ {
+  "id": "a7s.23-174-ctl-neg",
+  "anchor": "### 23:174 pyramid absence on the visibility-path set",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "K={STEP of 18.a7s.23-174-ctl-run}\nj=$K/flagged.json; d=$K/flagged.dot\nx=$(jq -r '.transparency.pyramid_bytes' $j); k=0\nk=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque colour pyramid\\n' $d)))\nprint -r -- \"flagged Sponza D2: pyramid_bytes $x pass_nodes $k\"\nif [[ $x == null || -z $k ]]; then print -r -- \"INVALID flagged control\"; exit 2; fi\nif [[ $x != 0 || $k != 0 ]]; then print -r -- \"ABSENCE-FAIL pyramid (the check can fail): the flagged run has the pass\"; exit 1; fi\nprint -r -- \"ABSENCE-OK pyramid on the flagged run: the absence check cannot fail\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 1,
+  "expect_regex": [
+   "^ABSENCE-FAIL pyramid \\(the check can fail\\)",
+   "pyramid_bytes [1-9][0-9]* pass_nodes [1-9]"
+  ],
+  "timeout": 300,
+  "why": "23:174 negative control: the absence predicate applied to the flagged Sponza D2 run must FAIL (exit 1) because the pass node and 22117240 pyramid bytes are present"
+ },
+ {
+  "id": "a7s.23-178-levels",
+  "anchor": "### 23:178 level capture path and hdr identity",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "C={CHECK}/pyr-checker@levels\nbad=0\nif ! jq -e '.exit == 0 and .reason == \"\" and ([.arms[].runs[].returncode] | all(. == 0)) and (.identity | to_entries | all(.value.equal))' $C/summary.json > /dev/null; then\n  bad=1; print -r -- \"FAIL summary.json: exit, reason, run return codes or the repeat identity\"\nfi\nif ! jq -e '.controls.box == 1 and .exit == 0' $C/script-result.json > /dev/null; then bad=1; print -r -- \"FAIL script-result.json: the box control must fail (1)\"; fi\nfor a in 1280x720 1920x1080; do\n  W=$(print -r -- $a | cut -dx -f1); H=$(print -r -- $a | cut -dx -f2); sizes=''\n  for l in 0 1 2 3 4 5 6 7 8 9 10; do\n    ew=$((W >> l)); eh=$((H >> l))\n    if (( ew < 1 )); then ew=1; fi\n    if (( eh < 1 )); then eh=1; fi\n    got=$(head -n 2 $C/$a/level$l.pfm | tail -n 1)\n    sizes=\"$sizes $got\"\n    if [[ $got != \"$ew $eh\" ]]; then bad=1; print -r -- \"FAIL $a level$l: header '$got', expected '$ew $eh'\"; fi\n  done\n  print -r -- \"$a levels:$sizes\"\n  if [[ -f $C/$a/level11.pfm ]]; then bad=1; print -r -- \"FAIL $a: a level 11 exists\"; fi\ndone\nif (( bad )); then print -r -- \"LEVELS-FAIL\"; exit 1; fi\nprint -r -- \"LEVELS-OK 11 levels at their own size on both arms\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^LEVELS-OK 11 levels at their own size on both arms"
+  ],
+  "timeout": 300,
+  "why": "23:178 pyr-checker@levels: every level 0..10 of 1280x720 and 1920x1080 captured at its own size (45 -> 22, 135 -> 67 included), no size exception, the box control fails"
+ },
+ {
+  "id": "a7s.23-178-hdr",
+  "anchor": "### 23:178 level capture path and hdr identity",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "env",
+   "EXTRA=--debug-opaque-pyramid",
+   "zsh",
+   "tools/f16_exact.sh",
+   "{B}",
+   "{STEP}"
+  ],
+  "expect_exit": 0,
+  "timeout": 1800,
+  "expect_regex": [
+   "^sponza-d2 ok ",
+   "^cornell-restir ok ",
+   "^cornell-clustered-ssr ok ",
+   "^manylights-restir ok ",
+   "^grid-sky ok "
+  ],
+  "reject_regex": [
+   "FAILED \\(exit"
+  ],
+  "why": "23:178 the five F15 exactness captures (hdr signal) with --debug-opaque-pyramid on: the pyramid must not touch the hdr capture (brief 23 R11: an existing scene against 01b)"
+ },
+ {
+  "id": "a7s.23-178-hdr-cmp",
+  "anchor": "### 23:178 level capture path and hdr identity",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "K={STEP of 18.a7s.23-178-hdr}; Z={ROOT}/build/f16-baseline/exact\nbad=0\nfor c in cornell-clustered-ssr cornell-restir grid-sky manylights-restir sponza-d2; do\n  if cmp -s $K/$c.pfm $Z/$c.pfm; then print -r -- \"$c: byte-identical to the 01b baseline\"; else bad=1; print -r -- \"FAIL $c: differs from (or is missing next to) the 01b baseline\"; fi\ndone\nif (( bad )); then print -r -- \"HDR-FAIL\"; exit 1; fi\nprint -r -- \"HDR-OK 5 captures byte-identical with --debug-opaque-pyramid\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^HDR-OK 5 captures byte-identical"
+  ],
+  "timeout": 300,
+  "why": "23:178 the five flagged captures are byte-identical to 01b's build/f16-baseline/exact"
+ },
+ {
+  "id": "a7s.23-178-hdr-neg",
+  "anchor": "### 23:178 level capture path and hdr identity",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "cmp",
+   "{STEP of 18.a7s.23-178-hdr}/grid-sky.pfm",
+   "{ROOT}/build/f16-baseline/exact/cornell-restir.pfm"
+  ],
+  "expect_exit": 1,
+  "expect_regex": [
+   "differ"
+  ],
+  "why": "23:178 negative control of the identity comparison: cmp must report two different scenes as different"
+ },
+ {
+  "id": "a7s.23b-132-absence",
+  "anchor": "### 23b:132 depth copy absence on the visibility-path set",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "C={CHECK}; S={STEP of 9.22b.c3}\nbad=0; n=0\nfor j in $C/absence/*-new.json(N) $C/absence@exact/*-new.json(N) $C/absence@f15-sun/*-new.json(N) $C/absence@f15-rt/*-new.json(N); do\n  d=$j:r.dot; b=$(print -r -- $j | sed 's/-new[.]json$/-base.json/')\n  if [[ ! -f $d || ! -f $b ]]; then print -r -- \"MISSING $d or $b\"; exit 2; fi\n  n=$((n + 1)); x=$(jq -r '.transparency.opaque_depth_bytes' $j); k=0\n  k=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque depth copy\\n' $d)))\n  k=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque depth copy check\\n' $d)))\n  r1=$(jq -r '.pipelines.requests' $j); r0=$(jq -r '.pipelines.requests' $b)\n  print -r -- \"$j:h:t/$j:t opaque_depth_bytes $x pass_nodes $k requests $r1/$r0\"\n  if [[ $x != 0 || $k != 0 || $r1 != $r0 ]]; then bad=1; fi\ndone\nm=0\nfor j in $S/*/renderer.json(N); do\n  m=$((m + 1)); x=$(jq -r '.transparency.opaque_depth_bytes' $j)\n  print -r -- \"f13-f14 $j:h:t opaque_depth_bytes $x\"\n  if [[ $x != 0 ]]; then bad=1; fi\ndone\nif (( n != 10 || m != 5 || bad )); then print -r -- \"ABSENCE-FAIL depth copy rig cases $n of 10, f13-f14 cases $m of 5, violations $bad\"; exit 1; fi\nprint -r -- \"ABSENCE-OK depth copy: $n rig cases and $m F13/F14 cases, bytes 0, no pass node, equal PIPELINES requests\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^ABSENCE-OK depth copy: 10 rig cases and 5 F13/F14 cases"
+  ],
+  "timeout": 300,
+  "why": "23b:132 absence on the visibility-path set: 10 row-18 absence-rig cases and the 5 F13/F14 cases: opaque_depth_bytes 0, no depth-copy pass node, PIPELINES requests equal to the base binary's"
+ },
+ {
+  "id": "a7s.23b-132-ctl-run",
+  "anchor": "### 23b:132 depth copy absence on the visibility-path set",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; setopt pipefail; {BIN} --scene \"$S\" --bench 4 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi --gi-grid 16x8x16 --gi-rays 64 --reflections rt --ao rtao --lighting-denoise custom --atmosphere on --fog on --clouds on --post --upscaler native --temporal-script --fixed-timestep --offscreen --no-ui --no-vsync --resolution 1920x1080 --frames 8 --warmup 0 --gpu-timing-serial --day-length 64 --debug-opaque-depth 1000 --report {STEP}/flagged.json --dump-graph {STEP}/flagged.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "why": "23b:132 negative control run: the Sponza D2 command (1080p, 8 frames) with --debug-opaque-depth 1000, report and graph dump"
+ },
+ {
+  "id": "a7s.23b-132-ctl-neg",
+  "anchor": "### 23b:132 depth copy absence on the visibility-path set",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "K={STEP of 18.a7s.23b-132-ctl-run}\nj=$K/flagged.json; d=$K/flagged.dot\nx=$(jq -r '.transparency.opaque_depth_bytes' $j); k=0\nk=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque depth copy\\n' $d)))\nk=$((k + $(grep -Fc -- 'shape=box, label=\"Opaque depth copy check\\n' $d)))\nprint -r -- \"flagged Sponza D2: opaque_depth_bytes $x pass_nodes $k\"\nif [[ $x == null || -z $k ]]; then print -r -- \"INVALID flagged control\"; exit 2; fi\nif [[ $x != 0 || $k != 0 ]]; then print -r -- \"ABSENCE-FAIL depth copy (the check can fail): the flagged run has the pass\"; exit 1; fi\nprint -r -- \"ABSENCE-OK depth copy on the flagged run: the absence check cannot fail\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 1,
+  "expect_regex": [
+   "^ABSENCE-FAIL depth copy \\(the check can fail\\)",
+   "opaque_depth_bytes [1-9][0-9]* pass_nodes [1-9]"
+  ],
+  "timeout": 300,
+  "why": "23b:132 negative control: the absence predicate applied to the flagged Sponza D2 run must FAIL (exit 1) because the depth-copy pass node and its 8294400 bytes are present"
+ },
+ {
+  "id": "a7s.23b-136-run",
+  "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; setopt pipefail; {BIN} --scene \"$S\" --bench 4 --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 240 --warmup 0 --fixed-timestep --no-ui --no-vsync --offscreen --no-pipeline-archive --debug-opaque-depth 1000 --report {STEP}/report.json --frame-trace {STEP}/trace.csv --dump-graph {STEP}/final.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "env": {
+   "MTL_DEBUG_LAYER": "1",
+   "MTL_SHADER_VALIDATION": "1",
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+  },
+  "reject_regex": [
+   "Validation Error",
+   "Invalid Metal usage",
+   "GPU feedback failure",
+   "GPU timeout",
+   "command buffers failed",
+   "^\\[ERROR\\]"
+  ],
+  "why": "23b:136 (a) the depth-copy fixture (Sponza 1280x720) with --debug-opaque-depth 1000 --no-pipeline-archive, no --pipeline-sync, 240 frames, API + shader validation (the ticket: 60 frames)"
+ },
+ {
+  "id": "a7s.23b-136-first",
+  "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; setopt pipefail; {BIN} --scene \"$S\" --bench 4 --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 1 --warmup 0 --fixed-timestep --no-ui --no-vsync --offscreen --no-pipeline-archive --debug-opaque-depth 1000 --report {STEP}/report.json --dump-graph {STEP}/first.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "why": "23b:136 (a) the same fixture stopped after frame 0: the graph dump of the first frame (the pass is absent on the first frames)"
+ },
+ {
+  "id": "a7s.23b-136-ctl",
+  "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; setopt pipefail; {BIN} --scene \"$S\" --bench 4 --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 240 --warmup 0 --fixed-timestep --no-ui --no-vsync --offscreen --no-pipeline-archive --pipeline-sync --debug-opaque-depth 1000 --report {STEP}/report.json --frame-trace {STEP}/trace.csv --dump-graph {STEP}/final.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "why": "23b:136 negative control of (a): the same run with --pipeline-sync reports opaque_depth_deferred_frames_total 0 and no extra compile"
+ },
+ {
+  "id": "a7s.23b-136-check",
+  "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; setopt pipefail; {BIN} --scene \"$S\" --bench 4 --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 240 --warmup 0 --fixed-timestep --no-ui --no-vsync --offscreen --no-pipeline-archive --debug-opaque-depth 4 --report {STEP}/report.json --dump-graph {STEP}/final.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "env": {
+   "MTL_DEBUG_LAYER": "1",
+   "MTL_SHADER_VALIDATION": "1",
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+   "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+  },
+  "reject_regex": [
+   "Validation Error",
+   "Invalid Metal usage",
+   "GPU feedback failure",
+   "GPU timeout",
+   "command buffers failed",
+   "^\\[ERROR\\]"
+  ],
+  "why": "23b:136 (b) the same run with --debug-opaque-depth 4 (check frames 3, 7, ...), no --pipeline-sync: every check frame prints PASS or absent"
+ },
+ {
+  "id": "a7s.23b-136-judge",
+  "anchor": "### 23b:136 depth copy presence runs without --pipeline-sync",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "R={STEP of 18.a7s.23b-136-run}; F={STEP of 18.a7s.23b-136-first}; K={STEP of 18.a7s.23b-136-ctl}\nL='shape=box, label=\"Opaque depth copy\\n'\nbad=0\nD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $R/report.json)\nN=$(jq -r '.frames' $R/report.json)\nB=$(jq -r '.transparency.opaque_depth_bytes' $R/report.json)\nX=$(grep '^frame,' $R/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"run: frames $N deferred $D bytes $B compile rows after frame 0: [$X]\"\nif ! (( D > 0 && D < N )); then bad=1; print -r -- \"FAIL run: depth copy deferred frames not in 1..frames-1\"; fi\nif [[ $X != $D ]]; then bad=1; print -r -- \"FAIL run: expected exactly one FrameGraphCompile after frame 0, at frame $D\"; fi\nif ! (( B > 0 )); then bad=1; print -r -- \"FAIL run: opaque_depth_bytes is not positive\"; fi\nif ! grep -Fq -- $L $R/final.dot; then bad=1; print -r -- \"FAIL run: the final graph has no depth copy node\"; fi\nFD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $F/report.json)\nprint -r -- \"first frame: deferred $FD\"\nif grep -Fq -- $L $F/first.dot; then bad=1; print -r -- \"FAIL first: the graph of the first frame already has the depth copy node\"; fi\nif ! (( FD >= 1 )); then bad=1; print -r -- \"FAIL first: no deferred frame on a one-frame run\"; fi\nKD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $K/report.json)\nKX=$(grep '^frame,' $K/trace.csv | cut -d, -f2,4 | while IFS=, read -r i f; do if (( i > 0 && (f & 4) )); then print -r -- $i; fi; done | tr '\\n' ' ' | sed 's/ *$//')\nprint -r -- \"control (--pipeline-sync): deferred $KD compile rows after frame 0: [$KX]\"\nif [[ $KD != 0 ]]; then bad=1; print -r -- \"FAIL control: deferred frames are not 0 with --pipeline-sync\"; fi\nif [[ -n $KX ]]; then bad=1; print -r -- \"FAIL control: an extra FrameGraphCompile with --pipeline-sync\"; fi\nif ! grep -Fq -- $L $K/final.dot; then bad=1; print -r -- \"FAIL control: the final graph has no depth copy node\"; fi\nRL=$(grep -c '^DEPTHCOPY' $R/engine.log)\nif (( RL != 0 )); then bad=1; print -r -- \"FAIL run: $RL DEPTHCOPY lines on a run whose first check frame is beyond its end\"; fi\nG={STEP of 18.a7s.23b-136-check}\nCD=$(jq -r '.transparency.opaque_depth_deferred_frames_total' $G/report.json)\nT=$(grep -c '^DEPTHCOPY frame ' $G/engine.log)\nP=$(grep -c '^DEPTHCOPY frame [0-9]* | texels [0-9]* x [0-9]* | mismatches 0 | PASS$' $G/engine.log)\nA=$(grep -c '^DEPTHCOPY frame [0-9]* | absent$' $G/engine.log)\nFAILS=$(grep -c '^DEPTHCOPY.*FAIL' $G/engine.log)\nCF=$(jq -r '.frames' $G/report.json)\nprint -r -- \"check frames: frames $CF deferred $CD DEPTHCOPY lines $T pass $P absent $A fail $FAILS\"\nif (( T != CF / 4 )); then bad=1; print -r -- \"FAIL check run: expected one DEPTHCOPY line per check frame (frames/4)\"; fi\nif (( T != P + A )); then bad=1; print -r -- \"FAIL check run: a DEPTHCOPY line is neither PASS nor absent\"; fi\nif (( FAILS != 0 || P < 1 )); then bad=1; print -r -- \"FAIL check run: a DEPTHCOPY FAIL or no PASS at all\"; fi\nif (( A != CD / 4 )); then bad=1; print -r -- \"FAIL check run: absent lines are not the check frames before the copy exists (deferred / 4)\"; fi\nNC=$(grep -c 'shape=box, label=\"Opaque depth copy check' $G/final.dot)\nprint -r -- \"check pass nodes in the last graph: $NC\"\nif (( bad )); then print -r -- \"PRESENCE-FAIL\"; exit 1; fi\nprint -r -- \"PRESENCE-OK depth copy: deferred $D of $N frames, one FrameGraphCompile at frame $X, none with --pipeline-sync\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^PRESENCE-OK depth copy: "
+  ],
+  "timeout": 300,
+  "why": "23b:136 judges (a) deferred > 0 and < frames with one compile at the deferred index, pass absent first and present last, no check lines; the control; (b) every DEPTHCOPY line PASS or absent, none FAIL, absent lines = check frames before the copy exists"
+ },
+ {
+  "id": "a7s.26b-106-table",
+  "anchor": "### 26b:106 published F15 raster table of ticket 26b",
+  "class": "step",
+  "row": 8,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "S={STEP of 8.26b.f}\nbad=0\nif ! grep -q '^## transmission-thin-volume ' $S/summary.md; then bad=1; print -r -- \"FAIL no section transmission-thin-volume\"; fi\nif ! grep -q '^## transmission-thin-rough ' $S/summary.md; then bad=1; print -r -- \"FAIL no section transmission-thin-rough\"; fi\nif ! grep -q '^## transmission-roughness-ior ' $S/summary.md; then bad=1; print -r -- \"FAIL no section transmission-roughness-ior\"; fi\nif ! grep -q '^## transmission-glass-behind-glass ' $S/summary.md; then bad=1; print -r -- \"FAIL no section transmission-glass-behind-glass\"; fi\nn=$(grep -c '^worst object mean' $S/summary.md)\np=$(grep -c '^pooled glass mask' $S/summary.md)\no=$(grep -Ec '^[|] (thin|volume) ' $S/summary.md)\ngrep -E '^## |^pooled glass mask|^worst object mean|^[|] (thin|volume) ' $S/summary.md\nif (( n != 4 || p != 4 || o < 4 )); then bad=1; print -r -- \"FAIL worst lines $n, pooled lines $p, object rows $o\"; fi\nprint -r -- \"summary heading: $(head -n 1 $S/summary.md)\"\nif (( bad )); then print -r -- \"TABLE-FAIL 26b\"; exit 1; fi\nprint -r -- \"TABLE-OK 26b: $n scenarios, $o per-object rows (mean and p95 above)\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^TABLE-OK 26b: 4 scenarios"
+  ],
+  "timeout": 300,
+  "why": "26b:106 prints and checks the published per-object mean and p95 of the four F15 keys run with --transmission raster (step 8.26b.f), for docs/F16_HANDOFF.md"
+ },
+ {
+  "id": "a7s.27-119-table",
+  "anchor": "### 27:119 published F15 raster table and analytic slab gap of ticket 27",
+  "class": "step",
+  "row": 8,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "S={STEP of 8.27.h}\nbad=0\nif ! grep -q '^## transmission-roughness-ior ' $S/summary.md; then bad=1; print -r -- \"FAIL no section transmission-roughness-ior\"; fi\nif ! grep -q '^## transmission-attenuation ' $S/summary.md; then bad=1; print -r -- \"FAIL no section transmission-attenuation\"; fi\nif ! grep -q '^## transmission-single-sided ' $S/summary.md; then bad=1; print -r -- \"FAIL no section transmission-single-sided\"; fi\nn=$(grep -c '^worst object mean' $S/summary.md)\np=$(grep -c '^pooled glass mask' $S/summary.md)\no=$(grep -Ec '^[|] (thin|volume) ' $S/summary.md)\ngrep -E '^## |^pooled glass mask|^worst object mean|^[|] (thin|volume) ' $S/summary.md\nif (( n != 3 || p != 3 || o < 3 )); then bad=1; print -r -- \"FAIL worst lines $n, pooled lines $p, object rows $o\"; fi\nprint -r -- \"summary heading: $(head -n 1 $S/summary.md)\"\nif (( bad )); then print -r -- \"TABLE-FAIL 27\"; exit 1; fi\nprint -r -- \"TABLE-OK 27: $n scenarios, $o per-object rows (mean and p95 above)\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^TABLE-OK 27: 3 scenarios"
+  ],
+  "timeout": 300,
+  "why": "27:119 prints and checks the published per-object mean and p95 of the three F15 keys run with --transmission raster (step 8.27.h), for docs/F16_HANDOFF.md"
+ },
+ {
+  "id": "a7s.27-119-s3",
+  "anchor": "### 27:119 published F15 raster table and analytic slab gap of ticket 27",
+  "class": "step",
+  "row": 8,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "setopt pipefail; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_raster_reference.py selftest --only S3 | tee {STEP}/s3.txt\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^S3 PASS .*declared vs exact two-refraction slab \\(30 deg, 0[.]3 m, ior 1[.]5\\): mean [0-9.e+-]+ max [0-9.e+-]+ \\(published, not asserted\\)",
+   "^selftest: PASS$"
+  ],
+  "timeout": 900,
+  "why": "27:119 prints ticket 25's analytic slab gap (declared model against the exact two-refraction slab, S3 of tools/f16_raster_reference.py selftest)"
+ },
+ {
+  "id": "a7s.31a-150-late-async",
+  "anchor": "### 31a:150 counts of the late-async-compile run",
+  "class": "step",
+  "row": 18,
+  "type": "f16-run",
+  "only": [
+   "particles-pool-late@async-compile"
+  ],
+  "out": "own",
+  "expect": "green",
+  "why": "31a:150 the late-async-compile run of the counts comparison (excluded from the row-18 partition; the tool-rule defect is fixed in tools/f16_check.py)"
+ },
+ {
+  "id": "a7s.31a-154-held",
+  "anchor": "### 31a:154 held frames of the late-async-compile run",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "R={STEP of 18.a7s.31a-150-late-async}/particles-pool-late@async-compile/report.json\njq -r '.particles | \"frames \\(.steps_total) steps, first step frame \\(.first_step_frame), deferred \\(.deferred_frames_total), alive \\(.alive_last), spawned \\(.spawned_total), dropped \\(.dropped_total)\"' $R\njq -e '.particles.effective == true and .particles.deferred_frames_total > 0 and .particles.first_step_frame == 120 + .particles.deferred_frames_total and .particles.steps_total == 600 - .particles.first_step_frame and .gpu_allocations == 0 and .pipelines.measured.fallbackDraws == 0' $R > /dev/null\ncode=$?\nif (( code != 0 )); then print -r -- \"HELD-FAIL\"; exit 1; fi\nprint -r -- \"HELD-OK every frame from the emitters' frame is either held (no step) or steps: first step frame = 120 + deferred, steps = 600 - first step frame\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^HELD-OK "
+  ],
+  "timeout": 300,
+  "why": "31a:154 no frame steps before the pipelines are ready: first_step_frame = 120 + deferred_frames_total and steps_total = 600 - first_step_frame on the late-async-compile run"
+ },
+ {
+  "id": "a7s.31a-154-creation-run",
+  "anchor": "### 31a:154 held frames of the late-async-compile run",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "setopt pipefail; {BIN} --scene procedural --bench 2 --material-scenario particles-pool-late --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 121 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --transparency on --particle-capacity 4096 --report {STEP}/report.json --dump-graph {STEP}/creation.dot 2>&1 | tee {STEP}/engine.log"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^EXIT 0$"
+  ],
+  "timeout": 900,
+  "why": "31a:154 the late fixture without --pipeline-sync stopped on its creation frame (frame 120): the graph dump of the first creation frame"
+ },
+ {
+  "id": "a7s.31a-154-creation-judge",
+  "anchor": "### 31a:154 held frames of the late-async-compile run",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "K={STEP of 18.a7s.31a-154-creation-run}\nbad=0\nif grep -Fq -- 'shape=box, label=\"Particle step\\n' $K/creation.dot; then bad=1; print -r -- \"FAIL creation frame: the graph already has a Particle step node\"; fi\nif ! jq -e '.particles.deferred_frames_total >= 1 and .particles.steps_total == 0 and .particles.spawned_total == 0' $K/report.json > /dev/null; then bad=1; print -r -- \"FAIL creation frame: expected deferred >= 1, steps 0, spawned 0\"; fi\njq -c '[.frames, .particles.deferred_frames_total, .particles.steps_total, .particles.spawned_total]' $K/report.json\nif (( bad )); then print -r -- \"CREATION-FAIL\"; exit 1; fi\nprint -r -- \"CREATION-OK the creation frame (frame 120) is held: no Particle step node, no step, nothing spawned\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^CREATION-OK "
+  ],
+  "timeout": 300,
+  "why": "31a:154 the graph of the creation frame has no Particle step pass node and the report shows a held frame, no step, nothing spawned"
+ },
+ {
+  "id": "a7s.31b-82-pause",
+  "anchor": "### 31b:82 pause rig positive half",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "C={CHECK}; D=$C/particles-pool-pause/dump; P=$C/particles-pool/dump; J=$C/particles-pool-pause/summary.json\nbad=0\nif ! jq -e '.exit == 0 and .reason == \"\" and .summary_line == true and .steps_total == 600 and .threshold_ulp == 0 and (.check_frames | length) == 630 and (.failed_fields | length) == 630 and (.failed_fields | all(length == 0)) and (.dumps_compared | length) == 32 and (.dumps_compared | index(\"pool-629.bin\")) != null' $J > /dev/null; then\n  bad=1; print -r -- \"FAIL summary.json: PASS on every one of the 630 frames, 32 dumps compared\"\nfi\nfor n in $(seq 400 429); do\n  if ! cmp -s $D/pool-399.bin $D/pool-$n.bin; then bad=1; print -r -- \"FAIL pool-$n.bin differs from pool-399.bin\"; fi\ndone\nfor n in $(seq 399 429); do\n  if ! grep -q '\"step\": 400,' $D/pool-$n.json; then bad=1; print -r -- \"FAIL pool-$n.json is not step 400\"; fi\ndone\nif ! cmp -s $D/pool-629.bin $P/pool-599.bin; then bad=1; print -r -- \"FAIL pool-629.bin differs from the un-paused particles-pool pool-599.bin\"; fi\nif (( bad )); then print -r -- \"PAUSE-FAIL\"; exit 1; fi\nprint -r -- \"PAUSE-OK 630 check frames PASS, pool-399..429 byte-identical at step 400 (31 files), pool-629 = un-paused pool-599\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^PAUSE-OK "
+  ],
+  "timeout": 300,
+  "why": "31b:82 particles-pool-pause: PASS on 630 frames, 31 dumps of frames 399-429 byte-identical at step 400, pool-629 equal to the un-paused pool-599"
+ },
+ {
+  "id": "a7s.32-124-still",
+  "anchor": "### 32:124 histogram reset positive half",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "C={CHECK}; D=$C/particles-pool-orbit@still/dump; J=$C/particles-pool-orbit@still/summary.json\nbad=0\nif ! jq -e '.exit == 0 and .reason == \"\" and .summary_line == true and (.failed_fields | length) == 0 and (.check_frames | length) == 63' $J > /dev/null; then\n  bad=1; print -r -- \"FAIL summary.json: exit 0, no failed field, 63 check frames\"\nfi\nfor s in order pool; do\n  for f in 419 429; do\n    if ! cmp -s $D/$s-409.bin $D/$s-$f.bin; then bad=1; print -r -- \"FAIL $s-$f.bin differs from $s-409.bin\"; fi\n  done\ndone\nif [[ ! -s $D/order-409.bin ]]; then bad=1; print -r -- \"FAIL order-409.bin is missing or empty\"; fi\nif (( bad )); then print -r -- \"STILL-FAIL\"; exit 1; fi\nprint -r -- \"STILL-OK three consecutive check frames 409 / 419 / 429 of the held camera: order and pool lists byte-identical\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^STILL-OK "
+  ],
+  "timeout": 300,
+  "why": "32:124 particles-pool-orbit@still: the order and pool lists of the check frames 409 / 419 / 429 (camera held) are byte-identical"
+ },
+ {
+  "id": "a7s.34-148-rest",
+  "anchor": "### 34:148 resting contact positive half",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "C={CHECK}/particles-bounce; H={ROOT}/src/renderer/gpu_types.h\nT=$(sed -n 's/^.*PARTICLE_REST_TOLERANCE = \\([0-9.eE+-]*\\)f;.*$/\\1/p' $H)\nprint -r -- \"kRestTolerance (PARTICLE_REST_TOLERANCE) $T m\"\nif [[ -z $T ]]; then print -r -- \"REST-FAIL no PARTICLE_REST_TOLERANCE in gpu_types.h\"; exit 2; fi\njq -c '[.min_y_m, .max_error_m, .bound_m, .collided_total, (.files_compared | length)]' $C/summary.json\nif ! jq -e --argjson t $T '.exit == 0 and .reason == \"\" and .min_y_m >= -$t and .collided_total > 0 and (.files_compared | length) > 0 and .steps.count > 0' $C/summary.json > /dev/null; then\n  print -r -- \"REST-FAIL a particle fell more than kRestTolerance below y = 0, or nothing collided\"; exit 1\nfi\nprint -r -- \"REST-OK no evaluated particle below -kRestTolerance in any compared dump (min y above)\"\n"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^REST-OK "
+  ],
+  "timeout": 300,
+  "why": "34:148 particles-bounce: no evaluated particle more than kRestTolerance (0.001 m) below y = 0 in any compared dump, collisions occurred"
+ }
+]

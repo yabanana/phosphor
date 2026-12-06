@@ -688,7 +688,13 @@ void Engine::run() {
         if (presented) ++framesOnBench_;
         if (presented && options_.switchEvery > 0 && framesOnBench_ >= options_.switchEvery && !pendingBench_) {
             // Same path as the 1-7 hotkeys.
-            pendingBench_ = static_cast<TestBenchType>((static_cast<int>(currentBench_) + 1) % testBenchCount());
+            if (!options_.switchSequence.empty()) {
+                // --switch-sequence: the listed benches in order (cyclic), not the next bench (F16 6.14a.d12: 2,4 = list bits 1 <-> 3).
+                switchSequenceIndex_ = (switchSequenceIndex_ + 1) % options_.switchSequence.size();
+                pendingBench_ = static_cast<TestBenchType>(options_.switchSequence[switchSequenceIndex_]);
+            } else {
+                pendingBench_ = static_cast<TestBenchType>((static_cast<int>(currentBench_) + 1) % testBenchCount());
+            }
         }
         if (presented && options_.benchmark()) {
             recordBenchmarkFrame(measuredDt, toMs(Clock::now() - start - frameWait_ - fixtureStartupThisFrame_), toMs(frameWait_));
