@@ -33,6 +33,13 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
   test + brute-force verify) and pairs <= slotCount, so no product frame can fall short. The F5-ICB fallback draw is removed (F5 buckets
   are keyed by cull class + mesh, so there are no transparent-only ranges, and the fallback cost the whole visible scene on every
   overflow frame); a shortfall is reported (counter, WARN, self-check failure) and every overflow key requires 0.
+- D8. CSM (D11) changes CSM shadow output by design, so C3-IDENTITY keeps byte-exact F15 identity for every non-CSM capture
+  (shadows off/rt, RT chains, C0/C1; the shadow_filter clamp is CSM-scoped) and judges CSM captures by attribution between the pre-csm
+  and at-csm markers, CSM-to-RT distance <= F15 on every corpus model, and the D11 gates with a failing control; their v2 outputs are
+  hash-pinned as a named exception list (any other difference fails).
+- D9. G43 footprint: the transparency footprint follows the lighting configuration (legacy: implicit derivatives + bias like
+  visibility_alpha_fs, preserving the F7/F8 forward-reference contract; lit: explicit, as gate 43 needs), one shared helper for all
+  entry points, and a gate-43 legacy variant with a failing control so the legacy case is measured.
 - D5. 6.14a.d12: O7 / fallback criteria are judged on measured frames (load frames of each switch excluded, as O7 defines them),
   with `--pipeline-sync`; the literal 1 -> 3 switch is made reachable.
 
