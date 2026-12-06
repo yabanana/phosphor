@@ -42,13 +42,13 @@ struct DirectLightingPasses::Impl {
     FeaturePipelines features;pipe::PipelineHandle guideServed{},receiverServed{};
     bool decalsApplied=false;rg::BufferRef decalMasks{}; // F16 ticket 38b1
     rg::BufferRef decalRows{}; // F16 ticket 41
-    // F16 R7 (cost row 7): the lobe guide, its two producers and the DI lobe kernels concern the primary pixels resolved from the visibility
-    // buffer, so they take SceneStore::lobeFeatureUnion: 0 when only materials routed to the raster transport carry features (they never
-    // reach that buffer: no guide, the base kernels), else the full union (all or nothing, no new specialisation).  With RT reflections and
-    // a transmissive material it stays the full union: the reflection transport shades its hits through glass with the lobe kernel only
-    // (reflection_passes.cpp), which serves only with a valid guide.  Shadows keep the full union (shadow_passes.cpp: routed glass still
-    // casts transmitted shadows).
-    u32 guideUnion(const SceneStore& s) const{return s.lobeFeatureUnion(options.reflections==ReflectionMode::RT);}
+    // F16 R7 (cost row 7): the lobe guide and its two producers concern the primary pixels resolved from the visibility buffer, so they take
+    // SceneStore::lobeFeatureUnion: 0 when only materials routed to the raster transport carry features (they never reach that buffer: no
+    // guide, the base producers), else the full union (all or nothing, no new specialisation); the full union too while the specular denoiser
+    // may run (its lobe kernels need the guide).  reflection_passes.cpp makes the same call.  The DI lobe kernels keep the full union (prepare):
+    // without the guide they serve with DI_LOBE_GUIDE_VALID clear, every lobe neutral as the guide's featureless records were.  Shadows keep
+    // the full union (shadow_passes.cpp: routed glass still casts transmitted shadows).
+    u32 guideUnion(const SceneStore& s) const{return s.lobeFeatureUnion(options.reflections!=ReflectionMode::Off,options.lightingDenoise!=LightingDenoiseMode::Off);}
     // The lobes with the markers, the mask prepare() serves the producers with (before DECALS).
     u32 guideShadeUnion(const SceneStore& s) const{
         return guideUnion(s)|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
@@ -182,10 +182,13 @@ struct DirectLightingPasses::Impl {
         {static const char* diNames[]={"restir_di_candidates_lobe","restir_di_temporal_lobe","restir_di_spatial_lobe"};
             // Only the active estimator's kernels are requested (RT shade pipelines are compiled, never archived).
             const bool ris=options.directLighting==DirectLightingMode::ReSTIR;
-            for(u32 k:{u32(Candidate),u32(Temporal),u32(Spatial)})diServed[k]=ris?features.serve(p,202+(k-Candidate),kernels[k],featureUnion,[&]{return lighting::kernel(diNames[k-Candidate]);}):kernels[k];
+            // F16 R7: the DI lobe kernels keep the full union, the specialisation they had before R7 (same pipelines), also when the guide
+            // does not exist (guideUnion 0: only routed materials carry features); they then serve with DI_LOBE_GUIDE_VALID clear.
+            const u32 kernelUnion=s.featureUnion();
+            for(u32 k:{u32(Candidate),u32(Temporal),u32(Spatial)})diServed[k]=ris?features.serve(p,202+(k-Candidate),kernels[k],kernelUnion,[&]{return lighting::kernel(diNames[k-Candidate]);}):kernels[k];
             const char* shadeName=rt?"restir_di_shade_rt_lobe":"restir_di_shade_lobe";
-            diServed[Shade]=ris?features.serve(p,205,kernels[Shade],featureUnion,[&]{return lighting::kernel(shadeName,rt!=nullptr);}):kernels[Shade];
-            clusterServed=ris?clusterShade:features.serve(p,206,clusterShade,featureUnion,[&]{return lighting::kernel(rt?"light_cluster_shade_rt_lobe":"light_cluster_shade_lobe",rt!=nullptr);});
+            diServed[Shade]=ris?features.serve(p,205,kernels[Shade],kernelUnion,[&]{return lighting::kernel(shadeName,rt!=nullptr);}):kernels[Shade];
+            clusterServed=ris?clusterShade:features.serve(p,206,clusterShade,kernelUnion,[&]{return lighting::kernel(rt?"light_cluster_shade_rt_lobe":"light_cluster_shade_lobe",rt!=nullptr);});
             // One BSDF per frame: the RIS target (candidates, temporal, spatial) and the shading must agree, so while any
             // ReSTIR kernel still serves its base pipeline (compiling) every ReSTIR pass uses the base kernels.
             const bool restirLobes=diServed[Candidate]!=kernels[Candidate]&&diServed[Temporal]!=kernels[Temporal]&&

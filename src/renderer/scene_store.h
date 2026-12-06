@@ -265,16 +265,18 @@ public:
     /// counting until the edit is applied; an edit that removes the BLEND bit counts again in the same sync.  Equal to featureUnion()
     /// while routing is disabled (--transparency off, forward path).  Like the routed counts it follows setTransmissionRouting only for
     /// writes after the call (set it before the build; verifyAgainstEcs reports a stale counter).  The renderer reads it through
-    /// lobeFeatureUnion(); the material resolve, RT hit shading, shadows and load-time decisions keep featureUnion().
+    /// lobeFeatureUnion(); the material resolve, RT hit shading, shadows, the specialisation of every lobe kernel and load-time decisions
+    /// keep featureUnion().
     [[nodiscard]] u32 visibilityFeatureUnion() const;
-    /// F16 R7: the union of the lobe guide and of everything that reads it (the DI guide producers and lobe kernels, the reflection
-    /// transport and composite, the denoiser's lobe configuration), all or nothing: 0 when visibilityFeatureUnion() is 0 (no primary
-    /// pixel needs a lobe: no guide, the base kernels), else featureUnion() (the pre-R7 configuration: a subset would only request
-    /// specialisations the pipeline archive does not hold).  Except with `rtReflections` (--reflections rt) in a scene that holds a
-    /// transmissive material: featureUnion() always -- the RT reflection transport traces its secondary shadow rays through glass with the
-    /// full payload only in its lobe form (shaders/reflections.metal: the base reflection_rt links rt_alpha_lite, glass opaque), which
-    /// serves only with a valid guide.
-    [[nodiscard]] u32 lobeFeatureUnion(bool rtReflections) const;
+    /// F16 R7: the union of the lobe guide (DirectLightingPasses reserves it; its guides kernel and DI receivers write it; the DI, reflection
+    /// and denoiser lobe kernels read it), all or nothing: 0 when visibilityFeatureUnion() is 0 (no primary pixel needs a lobe: no guide),
+    /// else featureUnion() (the pre-R7 configuration: a subset would only request specialisations the pipeline archive does not hold).
+    /// The DI and reflection lobe kernels keep featureUnion() and serve WITHOUT the guide when this is 0 (every lobe neutral, exactly what
+    /// the guide's featureless records gave them): the base kernels are not bit-identical to them on featureless pixels.  Except when the
+    /// specular denoiser may run (`reflections`: --reflections not off, `denoiser`: --lighting-denoise not off) in a scene whose union
+    /// resolves a lobe (LOBE_GUIDE_RESOLVED_FEATURES): featureUnion() always -- the denoiser's lobe-contract kernels read the guide for
+    /// transmission whatever the pixel (shaders/denoise.metal) and cannot serve without it (DenoisePasses throws).
+    [[nodiscard]] u32 lobeFeatureUnion(bool reflections, bool denoiser) const;
     /// F15.1 (ticket 22): a live material carries per-slot KHR_texture_transform data (MATERIAL_FLAG_TEXTURE_TRANSFORM): the scene's
     /// shading pipelines compile the transform (reserved constant TEXTURE_TRANSFORM); false for Sponza and every featureless scene.
     [[nodiscard]] bool textureTransformInUse() const;

@@ -1778,9 +1778,9 @@ u32 SceneStore::visibilityFeatureUnion() const {
         if (impl_->visFeatureCount_[f] > 0) u |= 1u << f;
     return u;
 }
-u32 SceneStore::lobeFeatureUnion(bool rtReflections) const {
+u32 SceneStore::lobeFeatureUnion(bool reflections, bool denoiser) const {
     const u32 all = featureUnion();
-    if (rtReflections && (all & MATERIAL_FEATURE_TRANSMISSION) != 0u) return all;
+    if (reflections && denoiser && (all & LOBE_GUIDE_RESOLVED_FEATURES) != 0u) return all; // the specular denoiser's lobe kernels need the guide
     return visibilityFeatureUnion() != 0u ? all : 0u; // all or nothing: no specialisation the full union does not already request
 }
 bool SceneStore::volumetricSubsurface() const {
