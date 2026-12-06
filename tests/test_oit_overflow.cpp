@@ -363,39 +363,37 @@ TEST_CASE("F16 10 M1: oitRowDepth is |z| and keeps the sign of a zero") {
 }
 
 TEST_CASE("F16 10 M2: the mark comes with the fifth fragment, whatever the order") {
-    // W9-W11 residue (review of ticket 10): the permutation counters could not fail on the engine.  The orders are now collected as
-    // distinct strings (the count is the number of orders seen, not a loop counter), row 3 is checked after every prefix (the empty row
-    // bit for bit until the fourth fragment, no mark and no -0 before the fifth) and every order must end on the bits of the first.
+    // Row 3 is checked after every prefix (the empty row bit for bit until the fourth fragment, no mark and no -0 before the fifth) and every
+    // arrival order must end on the bits of the first.  The number of orders visited is std::next_permutation's, not a property of the engine, so
+    // it is not asserted (review of the closure round: such a count cannot fail); that the every-order comparison CAN fail is shown by M2b.
     const std::array<OitRow, 4> four = {rowA(), rowB(), rowC(), rowD()};
     std::array<size_t, 4> i4         = {0, 1, 2, 3};
-    std::set<std::string> orders4;
     OitRows first4{};
+    bool    haveFirst4 = false;
     do {
         OitRows rows = emptyRows();
-        std::string order;
         for (size_t k = 0; k < 4; ++k) {
             rows = oitInsert(rows, four[i4[k]]);
-            order += static_cast<char>('0' + i4[k]);
             if (k < 3) CHECK(sameBits(rows.r3, oitEmptyRow())); // fewer than four fragments: row 3 is still the empty row
         }
         CHECK(rows.r3.z == 0.3f);
         CHECK_FALSE(std::signbit(rows.r3.z));
-        if (orders4.empty()) first4 = rows;
-        else CHECK(std::memcmp(&rows, &first4, sizeof(OitRows)) == 0); // every order ends on the bits of the first
-        orders4.insert(order);
+        if (!haveFirst4) {
+            first4     = rows;
+            haveFirst4 = true;
+        } else {
+            CHECK(std::memcmp(&rows, &first4, sizeof(OitRows)) == 0); // every order ends on the bits of the first
+        }
     } while (std::next_permutation(i4.begin(), i4.end()));
-    CHECK(orders4.size() == 24u); // 4! distinct arrival orders were actually run
 
     const std::array<OitRow, 5> all = {rowA(), rowB(), rowC(), rowD(), rowE()};
     std::array<size_t, 5> i5        = {0, 1, 2, 3, 4};
-    std::set<std::string> orders5;
     OitRows first5{};
+    bool    haveFirst5 = false;
     do {
         OitRows rows = emptyRows();
-        std::string order;
         for (size_t k = 0; k < 5; ++k) {
             rows = oitInsert(rows, all[i5[k]]);
-            order += static_cast<char>('0' + i5[k]);
             // The mark is set by the fifth insertion and by no earlier one.
             CHECK((rows.r3.z < 0.0f) == (k == 4));
             CHECK((std::signbit(rows.r3.z) != 0) == (k == 4));
@@ -408,11 +406,47 @@ TEST_CASE("F16 10 M2: the mark comes with the fifth fragment, whatever the order
         CHECK(rows.r3.b == 0.875f);
         CHECK(rows.r3.t == 0.1875f);
         CHECK(rows.r3.z == -0.3f);
-        if (orders5.empty()) first5 = rows;
-        else CHECK(std::memcmp(&rows, &first5, sizeof(OitRows)) == 0);
-        orders5.insert(order);
+        if (!haveFirst5) {
+            first5     = rows;
+            haveFirst5 = true;
+        } else {
+            CHECK(std::memcmp(&rows, &first5, sizeof(OitRows)) == 0);
+        }
     } while (std::next_permutation(i5.begin(), i5.end()));
-    CHECK(orders5.size() == 120u); // 5! distinct arrival orders were actually run
+}
+
+namespace {
+// The number of arrival orders of the four fragments whose final rows differ from the first order's, for an insertion `insert(rows, fragment, k)`.
+template <class Insert>
+u32 ordersEndingElsewhere(const std::array<OitRow, 4>& fragments, Insert insert) {
+    std::array<size_t, 4> idx = {0, 1, 2, 3};
+    OitRows               first{};
+    bool                  haveFirst  = false;
+    u32                   differing  = 0;
+    do {
+        OitRows rows = emptyRows();
+        for (size_t k = 0; k < 4; ++k) rows = insert(rows, fragments[idx[k]], k);
+        if (!haveFirst) {
+            first     = rows;
+            haveFirst = true;
+        } else if (std::memcmp(&rows, &first, sizeof(OitRows)) != 0) {
+            ++differing;
+        }
+    } while (std::next_permutation(idx.begin(), idx.end()));
+    return differing;
+}
+} // namespace
+
+TEST_CASE("F16 10 M2b: control: an insertion that keeps the arrival order is order-dependent, so the every-order comparison of M2 can fail") {
+    const std::array<OitRow, 4> four = {rowA(), rowB(), rowC(), rowD()};
+    // The engine's insertion ends every order on the same rows (that is M2) ...
+    CHECK(ordersEndingElsewhere(four, [](const OitRows& rows, const OitRow& f, size_t) { return oitInsert(rows, f); }) == 0u);
+    // ... and the stand-in that writes the k-th arrival into row k (no sorting, the defect M2 exists to catch) does not: the same predicate fails on it.
+    const u32 standIn = ordersEndingElsewhere(four, [](OitRows rows, const OitRow& f, size_t k) {
+        (k == 0 ? rows.r0 : k == 1 ? rows.r1 : k == 2 ? rows.r2 : rows.r3) = f;
+        return rows;
+    });
+    CHECK(standIn > 0u);
 }
 
 TEST_CASE("F16 10 M3: the mark is sticky through a shift and the comparisons read |z3|") {

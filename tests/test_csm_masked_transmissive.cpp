@@ -228,6 +228,7 @@ TEST_CASE("F16 44a: the F15 transmissive-shadow and glass-receiver rigs have no 
     expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::scenarios());
     expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::indirectScenarios());
     expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::blendedScenarios());
+    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::openGhostScenarios()); // F16 closure (D12): the open-ghost pair
     expectIdentityClass<GlassReceiverValidation>(GlassReceiverValidation::scenarios());
 }
 

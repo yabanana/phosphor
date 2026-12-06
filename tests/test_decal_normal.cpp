@@ -562,6 +562,7 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
     std::size_t calls = 0;
     const CountingFetch counting{&calls};
     u32 differing = 0, gradientNonZero = 0, normalRowsVisited = 0, emissionRowsVisited = 0;
+    u32 emissionDiffering = 0, emissionWrong = 0, emissionNonZero = 0; // review of the closure round: the emission sum is compared, not only the surface
     for (u32 i = 0; i < 10000u; ++i) {
         std::vector<GPUDecal> rows;
         rows.reserve(DECAL_MAX);
@@ -585,21 +586,42 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         const DecalApplyResult constant = decalApplyConstant(rows.data(), n, mask, p, s, keyed);
         if (!sameSurfaceBits(looped.surface, constant.surface) || looped.applied != constant.applied || looped.key != constant.key) ++differing;
         if (looped.shade.gradient.x != 0.0f || looped.shade.gradient.y != 0.0f || looped.shade.gradient.z != 0.0f) ++gradientNonZero;
+        if (!sameVecBits(looped.shade.emission, constant.shade.emission)) ++emissionDiffering;
+        std::array<double, 3> expectedEmission{0.0, 0.0, 0.0};
         // Coverage of the random set: the rows the loop visits (mask bit, index below n, inside the box) with the normal / emission
         // channel, counted here from the row geometry alone.
         for (u32 k = 0; k < n && k < DECAL_MAX; ++k) {
             const bool inMask = ((k < 32u ? mask.lo >> k : mask.hi >> (k - 32u)) & 1u) != 0u;
             if (!inMask || !decalInside(decalLocal(rows[k], p))) continue;
             if ((rows[k].flags & kNormal) != 0u) ++normalRowsVisited;
-            if ((rows[k].flags & kEmission) != 0u) ++emissionRowsVisited;
+            if ((rows[k].flags & kEmission) != 0u) {
+                ++emissionRowsVisited;
+                // The emission rows carry a nonzero factor (randomRow) and no texture: emission += (emissive x 1) x w, w = opacity x baseColor.a x 1.
+                const double w = double(rows[k].opacity) * double(rows[k].baseColor[3]);
+                for (u32 c = 0; c < 3u; ++c) expectedEmission[c] += double(rows[k].emissive[c]) * w;
+            }
         }
+        const std::array<double, 3> gotEmission{looped.shade.emission.x, looped.shade.emission.y, looped.shade.emission.z};
+        bool wrong = false, nonZero = false;
+        for (u32 c = 0; c < 3u; ++c) {
+            if (std::abs(gotEmission[c] - expectedEmission[c]) > 1.0e-4 + 1.0e-5 * std::abs(expectedEmission[c])) wrong = true;
+            if (expectedEmission[c] > 1.0e-3) nonZero = true;
+        }
+        if (wrong) ++emissionWrong;
+        if (nonZero && (looped.shade.emission.x > 0.0f || looped.shade.emission.y > 0.0f || looped.shade.emission.z > 0.0f)) ++emissionNonZero;
     }
     CHECK(differing == 0u);
     CHECK(calls == 0u);
     CHECK(gradientNonZero == 0u);
+    // The emission sum of the textured loop equals the white-texel wrapper's bit for bit and the sum typed from the rows (a double), and it is
+    // nonzero where the rows' factors are: a default emission texel of 0 (or a dropped factor) would make every comparison above vacuous.
+    CHECK(emissionDiffering == 0u);
+    CHECK(emissionWrong == 0u);
+    CHECK(emissionNonZero >= 100u);
     // The zero gradient is only evidence when rows with the normal channel were visited (and, with the nonzero scale above, would
     // have produced a gradient from any texel but the flat one).
-    MESSAGE("T5 (vii): normal rows visited " << normalRowsVisited << ", emission rows visited " << emissionRowsVisited);
+    MESSAGE("T5 (vii): normal rows visited " << normalRowsVisited << ", emission rows visited " << emissionRowsVisited << ", cases with a nonzero emission sum "
+                                                                  << emissionNonZero);
     CHECK(normalRowsVisited >= 500u);
     CHECK(emissionRowsVisited >= 500u);
 }
