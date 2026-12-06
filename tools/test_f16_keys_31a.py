@@ -214,9 +214,9 @@ class Frames(Env):
         self.assertEqual(f16_check.command_frames(["phosphor", "--bench", "2"]), f16_check.FRAMES)
 
     def test_a_600_frame_overflow_capture_is_valid_and_one_reporting_8_is_not(self):
-        valid = {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 600}}
+        valid = {"transparency": {"pass_present": False, "order_shortfall_frames": 0}, "meshlets": {"overflow_frames": 600}}
         self.assertEqual(self.check(valid, 600), [])
-        short = {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}}
+        short = {"transparency": {"pass_present": False, "order_shortfall_frames": 0}, "meshlets": {"overflow_frames": 8}}
         problems = self.check(short, 600)
         self.assertTrue(any("overflow_frames is 8, expected 600" in p for p in problems), problems)
         # the default keeps the 8-frame rule of 04
@@ -311,7 +311,7 @@ class Run(Env):
             folder.mkdir(parents=True, exist_ok=True)
             pathlib.Path(log_path).write_text(OVERFLOW_LOG)
             payload = report()
-            payload["transparency"] = {"pass_present": False}
+            payload["transparency"] = {"pass_present": False, "order_shortfall_frames": 0}  # F16 closure (OIT5): the count of the engine's reports
             payload["meshlets"] = {"overflow_frames": overflow_frames}
             (folder / "report.json").write_text(json.dumps(payload))
             (folder / "engine.pfm").write_bytes(b"x")
