@@ -31,6 +31,9 @@ constexpr std::array<std::string_view, 2> kMedia{"particles-fog", "particles-sof
 
 constexpr u32 kPoolCapacity = 4096, kBudgetCapacity = 65536, kBigCapacity = 1048576;
 constexpr u32 kClipCapacity = 30; // F16 ticket 35b: particles-lit-sun/clip=1 (24 lit + 6 additive births fill it at step 120)
+// F16 closure attempt 7 (PAR-5 re-fixture): the sun sheet's rate (12 births at step 120, gate (b)'s region of interest keeps 0.938 of the
+// covered pixels instead of 0.7229), the clip's unchanged lit rate, and the furnace sheet's depth half extent (one depth slice per particle).
+constexpr float kLitSunRate = 6.0f, kClipLitRate = 12.0f, kLitGiDepthExtent = 0.3f;
 constexpr float kBudgetRate = 32768.0f, kBigRate = 524288.0f;
 constexpr float kSurfaceColour = 0.25f; // floor and backdrop (a brief choice of ticket 31a: the ticket gives the backdrop only)
 
@@ -440,12 +443,14 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
         s.cameraTarget = {0.0f, 1.5f, 0.0f};
         s.backdrop = true;
     } else if (std::find(kLit.begin(), kLit.end(), p.base) != kLit.end()) {
-        // F16 ticket 35a "Fixtures": particles-lit-sun (24 particles at step 120) and the open DDGI furnace particles-lit-gi (12 at step 256).
+        // F16 ticket 35a "Fixtures", re-fixtured in the F16 closure (attempt 7, PAR-5 void ROI; particle_validation.h): particles-lit-sun
+        // (12 particles at step 120: the first 12 births of seed 51) and the open DDGI furnace particles-lit-gi (12 at step 256, depth
+        // extent 0.3 m).  The clip keeps the ticket's 12 /s sheet (35b's capacity 30 = 24 lit + 6 additive births at step 120).
         s.capacity = kPoolCapacity;
         s.litSun = p.base == "particles-lit-sun";
         s.litGi = !s.litSun;
         if (s.litSun) {
-            s.emitters.push_back(litEmitter({0.0f, 1.0f, 0.0f}, {2.0f, 0.0f, 1.0f}, 12.0f, 0.4f, 51u));
+            s.emitters.push_back(litEmitter({0.0f, 1.0f, 0.0f}, {2.0f, 0.0f, 1.0f}, p.litClip ? kClipLitRate : kLitSunRate, 0.4f, 51u));
             if (p.litLate) s.createFrame = LitLateFrame;
             if (p.litClip) { // F16 ticket 35b: the particle clip (decision 04 item 5)
                 s.capacity = kClipCapacity;
@@ -455,7 +460,7 @@ ParticleRigSpec ParticleValidation::spec(std::string_view scenario) {
             s.cameraPosition = {0.0f, 3.5f, 5.0f};
             s.cameraTarget = {0.0f, 1.0f, 0.0f};
         } else {
-            s.emitters.push_back(litEmitter({0.0f, 1.8f, 0.0f}, {0.9f, 0.45f, 0.0f}, 3.0f, 0.3f, 52u));
+            s.emitters.push_back(litEmitter({0.0f, 1.8f, 0.0f}, {0.9f, 0.45f, kLitGiDepthExtent}, 3.0f, 0.3f, 52u));
             s.environment = 0.5f;
             s.cameraPosition = {0.0f, 1.8f, 3.0f};
             s.cameraTarget = {0.0f, 1.8f, 0.0f};

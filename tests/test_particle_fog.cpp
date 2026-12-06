@@ -756,7 +756,11 @@ TEST_CASE("F16 35b R3: the specs") {
     CHECK_FALSE(sun.clipLight);
     REQUIRE(sun.emitters.size() == 1u);
     REQUIRE(clip.emitters.size() == 2u);
-    CHECK(sameEmitter(clip.emitters[0], sun.emitters[0]));
+    // F16 closure attempt 7 (PAR-5 re-fixture of particles-lit-sun to 6 /s): the clip's lit sheet is the sun sheet at the ticket's 12 /s.
+    ParticleRigEmitter clipSheet = sun.emitters[0];
+    clipSheet.component.rate     = 12.0f;
+    CHECK(sun.emitters[0].component.rate == 6.0f);
+    CHECK(sameEmitter(clip.emitters[0], clipSheet));
     const ParticleRigEmitter&       added = clip.emitters[1];
     const ParticleEmitterComponent& a     = added.component;
     CHECK(added.position == glm::vec3(1.2f, 1.6f, 0.5f));

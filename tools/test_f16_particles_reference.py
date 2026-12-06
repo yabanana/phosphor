@@ -1720,5 +1720,154 @@ class MediaSelftest(unittest.TestCase):
             self.assertIs(selftest[key], True, key)
 
 
+# --- F16 closure attempt 7 (PAR-5 re-fixture): the fixtures' gate (b) ROI precondition ------------------------------------------------------
+def fixture_pool(positions, size):
+    """A lit-fixture pool: one emitter (slot 0, generation 1), static particles of one size."""
+    pool = np.zeros(len(positions), dtype=ref.PARTICLE_DTYPE)
+    pool["position"] = np.asarray(positions, dtype=np.float32).reshape(-1, 3)
+    pool["age"], pool["lifetime"], pool["size"] = 1.0, 60.0, size
+    pool["birth"] = np.arange(len(positions))
+    pool["emitter"] = 0 | (1 << 16)
+    return pool
+
+
+class FixtureRoi(unittest.TestCase):
+    def test_the_fixture_cameras_are_the_tickets_look_at(self):
+        sun, gi = ref.fixture_camera("sun"), ref.fixture_camera("gi")
+        # (0, 3.5, 5) -> (0, 1, 0): forward (0, -2.5, -5) / sqrt(31.25); the attempt-6 snapshot has (0, -0.44721362, -0.89442718).
+        for got, want in zip(sun["direction"], (0.0, -0.4472135954999579, -0.8944271909999159)):
+            self.assertAlmostEqual(got, want, delta=1e-12)
+        for got, want in zip(sun["up"], (0.0, 0.8944271909999159, -0.4472135954999579)):
+            self.assertAlmostEqual(got, want, delta=1e-12)
+        self.assertEqual(gi["direction"], [0.0, 0.0, -1.0])
+        self.assertEqual((sun["width"], sun["height"], sun["near"]), (1280, 720, 0.05))
+        self.assertAlmostEqual(sun["fov_y_radians"], 1.04719758, delta=1e-7)   # the snapshot writes float32(pi / 3)
+
+    def test_a_coplanar_furnace_sheet_is_void_by_its_depth_ties_and_a_depth_extent_clears_them(self):
+        flat = fixture_pool([(-0.25, 1.8, 0.0), (0.0, 1.8, 0.0), (0.25, 1.8, 0.0)], 0.3)
+        row = ref.fixture_roi(flat, "gi", "gi")
+        self.assertEqual(row["slices"], 1)
+        self.assertGreater(row["tie_pixels"], 0)
+        self.assertTrue(row["void"])
+        self.assertIn("void", row["problems"][0])
+        deep = fixture_pool([(-0.25, 1.8, -0.1), (0.0, 1.8, 0.0), (0.25, 1.8, 0.1)], 0.3)
+        row = ref.fixture_roi(deep, "gi", "gi")
+        self.assertEqual((row["slices"], row["tie_pixels"]), (3, 0))
+        self.assertFalse(row["void"])
+        self.assertEqual(row["problems"], [])
+
+    def test_a_sparse_sun_sheet_reads_both_visibilities_and_is_not_void(self):
+        # (-0.7, 1, 0) and (-1.0, 1, 0.6) lie under the blocker's shadow (x in [-1.47, 0.07] on the sheet), (1.0, 1, 0) and (1.6, 1, -0.6)
+        # in the sun; discs of 0.4 m about 1 m apart do not overlap on the screen.
+        pool = fixture_pool([(-0.7, 1.0, 0.0), (-1.0, 1.0, 0.6), (1.0, 1.0, 0.0), (1.6, 1.0, -0.6)], 0.4)
+        rt = ref.fixture_roi(pool, "sun", "rt")
+        self.assertEqual((rt["judged_shadowed"], rt["judged_lit"], rt["excluded_particles"]), (2, 2, 0))
+        self.assertFalse(rt["void"])
+        self.assertEqual(rt["problems"], [])
+        off = ref.fixture_roi(pool, "sun", "rt-off")
+        self.assertEqual((off["judged_shadowed"], off["judged_lit"]), (0, 4))   # V = 1 without a ray: no visibility problem
+        self.assertEqual(off["problems"], [])
+
+    def test_a_sun_sheet_without_a_shadowed_particle_is_a_problem_with_a_ray(self):
+        pool = fixture_pool([(1.0, 1.0, 0.0), (1.6, 1.0, -0.6)], 0.4)
+        self.assertIn("V = 0 and V = 1", " ".join(ref.fixture_roi(pool, "sun", "rt")["problems"]))
+        self.assertEqual(ref.fixture_roi(pool, "sun", "rt-off")["problems"], [])
+
+    def test_an_edge_particle_leaves_the_roi(self):
+        # (0.05, 1, 0) is within 0.05 m of the shadow edge (the brief 35a1 LightModel case): its pixels leave the ROI.
+        pool = fixture_pool([(0.05, 1.0, 0.0), (1.6, 1.0, -0.6)], 0.4)
+        row = ref.fixture_roi(pool, "sun", "rt")
+        self.assertEqual(row["excluded_particles"], 1)
+        self.assertGreater(row["excluded_pixels"], 0)
+        self.assertTrue(row["void"])
+
+    def test_unknown_variants_and_mixed_pools_are_refused(self):
+        pool = fixture_pool([(1.0, 1.0, 0.0)], 0.4)
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.fixture_roi(pool, "sun", "gi")
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.fixture_roi(pool, "gi", "rt")
+        mixed = fixture_pool([(1.0, 1.0, 0.0), (1.6, 1.0, -0.6)], 0.4)
+        mixed["size"][1] = 0.3
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.fixture_roi(mixed, "sun", "rt")
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.fixture_dump(fixture_pool([], 0.4), ref.fixture_camera("sun"))
+
+    def fake_cli(self, folder, sun, gi):
+        """A /bin/sh particle_resim_cli: `--scenario S --steps N --dump D` copies the canned pool of S into D/pool-s<N>.bin."""
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "sun.bin").write_bytes(sun.tobytes())
+        (folder / "gi.bin").write_bytes(gi.tobytes())
+        script = folder / "particle_resim_cli"
+        script.write_text("#!/bin/sh\n"
+                          f'case "$2" in particles-lit-sun) src="{folder}/sun.bin";; particles-lit-gi) src="{folder}/gi.bin";; *) exit 2;; esac\n'
+                          'mkdir -p "$6" && cp "$src" "$6/pool-s$4.bin"\n')
+        script.chmod(0o755)
+        return script
+
+    def run_main(self, arguments):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ref.main(arguments)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_command_passes_good_fixtures_and_fails_a_void_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            sun = fixture_pool([(-0.7, 1.0, 0.0), (-1.0, 1.0, 0.6), (1.0, 1.0, 0.0), (1.6, 1.0, -0.6)], 0.4)
+            good = self.fake_cli(tmp / "good", sun, fixture_pool([(-0.25, 1.8, -0.1), (0.0, 1.8, 0.0), (0.25, 1.8, 0.1)], 0.3))
+            code, text, _ = self.run_main(["fixture-roi", "--cli", str(good), "--work", str(tmp / "w1")])
+            self.assertEqual(code, 0, text)
+            rows = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
+            self.assertEqual([(r["scene"], r["variant"]) for r in rows], [("particles-lit-sun", "rt"), ("particles-lit-sun", "rt-off"),
+                                                                       ("particles-lit-sun", "atmosphere"), ("particles-lit-gi", "gi")])
+            self.assertEqual(text.splitlines()[-1], "FIXTURE-ROI PASS")
+            bad = self.fake_cli(tmp / "bad", sun, fixture_pool([(-0.25, 1.8, 0.0), (0.0, 1.8, 0.0), (0.25, 1.8, 0.0)], 0.3))
+            code, text, _ = self.run_main(["fixture-roi", "--cli", str(bad), "--work", str(tmp / "w2")])
+            self.assertEqual(code, 1)
+            self.assertTrue(text.splitlines()[-1].startswith("FIXTURE-ROI FAIL: particles-lit-gi gi: void: kept fraction"))
+
+
+class FurnaceWalls(unittest.TestCase):
+    """Ticket 35a's furnace pre-check wall readout (F16 closure attempt 7): the inner faces x = -1.75 / +1.75 seen from (0, 1.8, 3)."""
+
+    def test_a_constant_field_reads_L_on_both_symmetric_walls(self):
+        cam = ref.fixture_camera("gi")
+        result = ref.furnace_walls(cam, np.full((720, 1280, 3), 0.5))
+        self.assertEqual(result["L"], 0.5)
+        left, right = result["walls"]
+        self.assertEqual((left["face_x"], right["face_x"]), (-1.75, 1.75))
+        self.assertGreater(left["pixels"], 1000)
+        self.assertEqual(left["pixels"], right["pixels"])   # the camera sits on the corridor's mirror plane x = 0
+        for wall in (left, right):
+            self.assertAlmostEqual(wall["mean"], 0.5, delta=1e-12)
+            self.assertAlmostEqual(wall["mean_over_L"], 1.0, delta=1e-12)
+
+    def test_each_wall_reads_its_own_half_of_the_image(self):
+        image = np.full((720, 1280, 3), 0.5)
+        image[:, :640] = 1.0   # the left wall's inner face projects left of the centre column, the right one right of it
+        left, right = ref.furnace_walls(ref.fixture_camera("gi"), image)["walls"]
+        self.assertAlmostEqual(left["mean"], 1.0, delta=1e-12)
+        self.assertAlmostEqual(right["mean"], 0.5, delta=1e-12)
+
+    def test_a_wrong_image_shape_is_refused(self):
+        with self.assertRaises(ref.ReferenceRefused):
+            ref.furnace_walls(ref.fixture_camera("gi"), np.zeros((10, 10, 3)))
+
+
+class LitRecords(unittest.TestCase):
+    def test_the_per_particle_terms_follow_gate_a(self):
+        model = {"light": np.array([[0.5, 0.5, 0.5], [0.5, 0.5, 0.5]]), "edge": np.array([False, True])}
+        records = np.array([[0.5, 0.5, 0.5, 1.0], [0.55, 0.55, 0.55, 1.0]])
+        rows = ref.par5_lit_records(records, model)
+        self.assertEqual([r["index"] for r in rows], [0, 1])
+        self.assertEqual(rows[0]["e"], 0.0)
+        self.assertAlmostEqual(rows[1]["e"], 0.1, delta=1e-12)   # |0.55 - 0.5| / 0.5
+        self.assertEqual((rows[0]["edge"], rows[1]["edge"]), (False, True))
+        self.assertEqual(rows[1]["sunVisibility"], 1.0)
+        self.assertEqual(rows[1]["light"], [0.55, 0.55, 0.55])
+
+
 if __name__ == "__main__":
     unittest.main()
