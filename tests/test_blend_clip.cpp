@@ -587,3 +587,36 @@ TEST_CASE("F16 20b L8: a bench switch invalidates the lag target (source scan)")
     CHECK(countOf(header, "voidinvalidateLag(){lagCarried_=false;}") == 1);
     CHECK(countOf(header, "boollagCarried_=false;") == 1);
 }
+
+// F16 closure round, decision D10 (coverage gap): `lit-textured-tt` compares two captures that are both sampled on the transformed branch, so an error of
+// that branch that does not depend on the offset (a derivative that is not carried through the matrix, a gradient that is dropped, an offset added to the
+// derivatives) cancels between candidate and twin and the key cannot see it; the rig's transform is the identity matrix, so even a plain capture could
+// not tell.  This is a source-level guard of the three statements that carry the gradients, NOT a device check: the device half (a non-identity matrix
+// on a fine checker against a plain-branch twin, with an engine-side control) is recorded as open in the TESTS report.
+TEST_CASE("F16 14b D10: the transformed sample form carries its gradients through the matrix (source scan)") {
+    const std::string core = codeOf("shaders/texture_transform_core.h");
+    const std::string shading = codeOf("shaders/material_shading.h");
+    // 1. The derivative of a slot goes through the linear part only: no offset, both axes, the same function for dx and dy.
+    const std::string linear = "returnfloat2(t.m[0]*d.x+t.m[1]*d.y,t.m[2]*d.x+t.m[3]*d.y);";
+    CHECK(countOf(core, linear) == 1);
+    const std::string linearBody = bodyAfter(core, "staticfloat2texXfLinear(GPUTextureTransformt,float2d){");
+    CHECK(linearBody == linear);
+    CHECK(countOf(linearBody, "t.o") == 0);
+    // 2. texXfUvOn transforms the uv with the affine map and both derivatives with the linear one, in that statement order, once each.
+    const std::string uvOn = bodyAfter(core, "staticvoidtexXfUvOn(TexXfx,uintslot,threadfloat2&uv,threadfloat2&dx,threadfloat2&dy){");
+    REQUIRE_FALSE(uvOn.empty());
+    const std::string statements = "uv=texXfApply(t,uv);dx=texXfLinear(t,dx);dy=texXfLinear(t,dy);";
+    CHECK(countOf(uvOn, statements) == 1);
+    // 3. The transformed branch of sampleSlot samples with the transformed uv and the transformed gradients (the plain branch keeps its own).
+    const std::string slot = bodyAfter(shading, "statichalf4sampleSlot(constdeviceTextureHandle*table,uintindex,uintslot,TexXfxf,float2uv,half4fallback,float2dx,float2dy){");
+    REQUIRE_FALSE(slot.empty());
+    const std::string branch = "float2uv2=uv,dx2=dx,dy2=dy;texXfUvOn(xf,slot,uv2,dx2,dy2);returnhalf4(table[index].tex.sample(kMaterialSampler,uv2,gradient2d(dx2,dy2)));";
+    CHECK(countOf(slot, branch) == 1);
+    CHECK(countOf(slot, "returnhalf4(table[index].tex.sample(kMaterialSampler,uv,gradient2d(dx,dy)));") == 1);
+    // Canaries: each defect leaves the scan failing (the injected defects of the D10 blind spot, one per statement).
+    CHECK(countOf(damage(uvOn, "dx=texXfLinear(t,dx);", "dx=texXfLinear(t,dx)+t.o;"), statements) == 0);     // an offset leaks into the derivative
+    CHECK(countOf(damage(uvOn, "dy=texXfLinear(t,dy);", "dy=dy;"), statements) == 0);                            // a derivative left untransformed
+    CHECK(countOf(damage(slot, "gradient2d(dx2,dy2)", "gradient2d(dx,dy)"), branch) == 0);                       // the untransformed gradients on the shifted uv
+    CHECK(countOf(damage(slot, "texXfUvOn(xf,slot,uv2,dx2,dy2);", ""), branch) == 0);                            // the transform dropped
+    CHECK(countOf(damage(linearBody, "t.m[2]*d.x+t.m[3]*d.y", "t.m[2]*d.x+t.m[3]*d.y+t.o[1]"), linear) == 0);   // the offset on the second row
+}
