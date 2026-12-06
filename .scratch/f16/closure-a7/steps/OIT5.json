@@ -46,5 +46,18 @@
     "validate": true,
     "expect": "green",
     "why": "box 11:80 / closure plan rule (API + shader validation clean), OIT5.md: the transparent order ICB executed by the indexed overflow draw under MTL_DEBUG_LAYER + MTL_SHADER_VALIDATION (--no-pipeline-archive by the runner): unlit quads (generated, front; oit-backdrop is read by oit-quads' OIT-5) and the RT sun-ray rig lit-shadow-half@rt (order ICB with ray tracing support), every capture valid"
+  },
+  {
+    "id": "OIT5.e",
+    "anchor": "OIT5.e: the order ICB guard's negative control",
+    "class": "step",
+    "row": 18,
+    "type": "command",
+    "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-quads", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "ocount"],
+    "expect_exit": 1,
+    "expect_regex": ["^MESHLETS frame 7 .*\\| FAIL \\| order icb: pairs CPU 64 commands 1 GPU shortfall 63; overflow: ", "^MESHLETS checks 8 \\| failures 8 \\| FAIL$", "^EXIT 1$"],
+    "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|GPU feedback failure|\\[ERROR\\]",
+    "timeout": 300,
+    "why": "review R1 of 9cc079cd (OIT5.md): the transparent order ICB is sized and executed on a CPU bound of the ordered pairs; when the pairs exceed the frame's commands the guard resets every command, the F5 ICB draws the admitted instances (never truncated) and the self-check fails `order icb` on that frame.  --debug-meshlets-corrupt ocount forces one command on a forced-overflow frame of oit-quads (64 blended quads): every checked frame must report pairs CPU 64, commands 1, GPU shortfall 63 (device check bdae24f5: as expected, image == the phase binary's oit-quads@overflow, GPU allocations 0 in 30 warmed frames)"
   }
 ]
