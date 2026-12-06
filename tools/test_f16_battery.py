@@ -861,6 +861,7 @@ class AllocationsTests(TmpCase):
             "nz": self.report("O/f16-check/a1/key-b/report.json", 20),
             "miss": self.report("O/f16-check/a1/key-c/report.json", 20),
             "f15": self.report("O/rows/12/12.1/r1/foo/report.json", 30),
+            "f15b": self.report("O/rows/12/12.1/r1/bar/report.json", 30),
             # closure attempt 7 (WP EXCL): a --family apple9 key folder lives in family-apple9/ and keeps its O7 lookup
             "fam": self.report("O/f16-check/a1/family-apple9/key-a@apple9/report.json", 20),
         }
@@ -868,13 +869,20 @@ class AllocationsTests(TmpCase):
         self.report("base/f15-check/s2/report.json", 12)
         self.report("base/f13-f14/c1/renderer.json", 61)
         self.report("base/apple9-f15/x-apple9.json", 90)
-        found = fb.allocations(list(reports.values()), {"out": out, "check": check, "baseline": base}, {"key-a": 0, "key-b": 5})
+        # WP EXCL (owner method 1): every non-zero report takes an O7 verdict (its twin's, by absolute path) or is O7-MISSING unless
+        # rows.json o7_listed names it; NO-TWIN-F15, CLIP, TWIN-EQUAL and TWIN-LOWER no longer pass unjudged
+        window = ("O7-WINDOW", "first-use window frames 0-1: 2 (A, B)")
+        paths = {str(reports["eq"]): window, str(reports["hi"]): window, str(reports["r9"]): ("O7-ZERO", ""), str(reports["clip"]): window}
+        listed = {"rows/12/12.1/r*/foo/report.json": "a fixture with no renderer command (test)"}
+        found = fb.allocations(list(reports.values()), {"out": out, "check": check, "baseline": base}, {"key-a": 0, "key-b": 5}, paths, listed)
         classes = {e["path"]: e["class"] for e in found.data["entries"]}
-        expected = {"pass": "PASS", "eq": "TWIN-EQUAL", "hi": "TWIN-HIGHER", "r9": "TWIN-HIGHER", "r11": "TWIN-EQUAL", "clip": "CLIP",
-                    "z": "O7-ZERO", "nz": "O7-NONZERO", "miss": "O7-MISSING", "f15": "NO-TWIN-F15", "fam": "O7-ZERO"}
+        expected = {"pass": "PASS", "eq": "O7-WINDOW", "hi": "TWIN-HIGHER", "r9": "TWIN-HIGHER", "r11": "O7-MISSING", "clip": "O7-WINDOW",
+                    "z": "O7-ZERO", "nz": "O7-NONZERO", "miss": "O7-MISSING", "f15": "O7-LISTED", "f15b": "O7-MISSING", "fam": "O7-ZERO"}
         self.assertEqual({k: classes[str(reports[k])] for k in expected}, expected)
-        self.assertEqual(sorted(found.names()), sorted(str(reports[k]) for k in ("hi", "r9", "nz", "miss")))
+        self.assertEqual(sorted(found.names()), sorted(str(reports[k]) for k in ("hi", "r9", "r11", "nz", "miss", "f15b")))
         self.assertEqual(found.data["counts"]["TWIN-HIGHER"], 2)
+        self.assertNotIn("NO-TWIN-F15", found.data["counts"])
+        self.assertIn("a fixture with no renderer command", next(e["detail"] for e in found.data["entries"] if e["path"] == str(reports["f15"])))
 
 
 # --- T13 / T16 ------------------------------------------------------------------------------------------------------------------------
@@ -1399,6 +1407,7 @@ class Rows6And23(TmpCase):
             (rerun / rel).parent.mkdir(parents=True, exist_ok=True)
             (rerun / rel).write_text(json.dumps({"gpu_allocations": 0}))
         folders, paths = fb.o7_classes(fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18), check, rerun)
+        paths = {str(Path(k).relative_to(check)): v for k, v in paths.items()}
         self.assertEqual(folders, {"ras@apple9": 0, "ras@overflow@overflow": 0})
         self.assertEqual({k: v[0] for k, v in paths.items()},
                          {"scr/report.json": "O7-WINDOW", "scr/control-c1/report.json": "O7-LATE", "scr/sub/A-hdr-apple9.json": "O7-MISSING"})
@@ -1429,9 +1438,17 @@ class Rows6And23(TmpCase):
         self.assertIsNone(f16_o7_shim.twin_argv(["--scene", "procedural"]))   # no report: nothing to class
         self.assertEqual(f16_o7_shim.twin_argv(["--warmup", "90", "--report", "r.json"])[-3:], ["0", "--report", "r.o7.json"])
         self.assertEqual(f16_o7_shim.twin_log("/o/x/report.o7.json"), "/o/x/report.o7.log")
-        fog = f16_o7_shim.twin_argv(["--fog-homogeneous", "--volume-oracle", "/o/v", "--export-fog", "/o/f", "--report", "r.json"])
-        self.assertEqual(fog[:3], ["--fog-homogeneous", "--volume-oracle", "/o/v"])
+        # WP EXCL: a required output goes beside the twin report, never into the original's folder (whose immutable snapshots the twin
+        # would write first: "Volume oracle output directory failed or immutable snapshot already exists", volume_diagnostics.cpp:143)
+        fog = f16_o7_shim.twin_argv(["--fog-homogeneous", "--volume-oracle", "/o/v", "--export-fog", "/o/f", "--report", "/o/r.json"])
+        self.assertEqual(fog[:3], ["--fog-homogeneous", "--volume-oracle", "/o/r.o7-volume-oracle"])
         self.assertNotIn("--export-fog", fog)
+        height = f16_o7_shim.twin_argv(["--fog-height-fixture", "0.5", "--volume-oracle", "/o/v", "--report", "/o/r.json"], "/t/report.o7.json")
+        self.assertEqual(height, ["--fog-height-fixture", "0.5", "--volume-oracle", "/t/report.o7-volume-oracle", "--warmup", "0", "--report",
+                                  "/t/report.o7.json"])
+        self.assertEqual(f16_o7_shim.twin_argv(["--volume-oracle", "/o/v", "--report", "/o/r.json"]), ["--warmup", "0", "--report", "/o/r.o7.json"])
+        clip = f16_o7_shim.twin_argv(["--capture-sequence", "/o/clip", "--capture-every", "2", "--frames", "8", "--report", "/o/r.json"])
+        self.assertEqual(clip, ["--frames", "8", "--warmup", "0", "--report", "/o/r.o7.json"])   # the F15 clip PNG sequence is an output
         calls, local = [], [*argv[:-1], str(self.dir / "x" / "report.json")]
         f16_o7_shim.main("/real/phosphor", list(local), run=lambda cmd, **kw: calls.append(("run", cmd, kw["env"].get("PHOSPHOR_TRACE_GPU_ALLOCATIONS"))),
                          execv=lambda p, a: calls.append(("exec", a)))
@@ -1531,6 +1548,105 @@ class Rows6And23(TmpCase):
                                        "10:30:00 row 23 step 23.2 r2 exit 1 FAIL warmed-up O7 sub-runs\n")
         self.assertEqual(fb.o7_rerun(out), fb.step_folder(out, "23.2", 1))   # a PASS run is preferred
 
+    def test_renderer_commands_and_run_number_folding(self):
+        line = ("18.08.a4 gpu_lock python3 -I /r/tools/gpu_lock.py /o/root/build/x/phosphor --scene procedural --frames 8 "
+                "--report /o/rows/18/18.08.a4/r1/q/report.json")
+        words = fb._shell_words(line)
+        self.assertEqual(fb.renderer_commands(words), [["/o/root/build/x/phosphor", "--scene", "procedural", "--frames", "8", "--report",
+                                                         "/o/rows/18/18.08.a4/r1/q/report.json"]])
+        script = ["python3", "-I", "/r/tools/gpu_lock.py", "zsh", "-c",
+                  "setopt pipefail; /b/phosphor --a 1 --report /o/s/report.json 2>&1 | tee /o/s/log; /b/phosphor --b 2 > /o/x.txt"]
+        self.assertEqual(fb.renderer_commands(script), [["/b/phosphor", "--a", "1", "--report", "/o/s/report.json"], ["/b/phosphor", "--b", "2"]])
+        self.assertEqual(fb.renderer_commands(["phosphor", "--x"]), [])   # a bare word is not a binary path
+        self.assertEqual(fb.o7_path_key("/o/rows/18/18.08.a4/r2/q/report.json"), "/o/rows/18/18.08.a4/r*/q/report.json")
+        self.assertEqual(fb.o7_path_key("/o/f16-check/a3/k/report.json"), "/o/f16-check/a*/k/report.json")
+
+    def o7_scope_fixture(self):
+        """A battery out folder with an own-folder f16_check run (a script key, a capture with its run_checked status), a direct step in
+        plan.txt and a report no command names."""
+        out = self.dir / "out"
+        reg, check, keys18 = self.o7_fixture()
+
+        def report(rel, alloc, command=None, status=None):
+            path = out / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"gpu_allocations": alloc}))
+            if command is not None:
+                (status or path.parent / "engine.log.status.json").write_text(json.dumps({"command": command}))
+            return path
+
+        own = out / "rows/18/18.24b1.c1/r1"
+        a = report("rows/18/18.24b1.c1/r1/cap/report.json", 40, ["/b/phosphor", "--scene", "s3", "--frames", "8", "--warmup", "0",
+                                                               "--capture-linear", str(own / "cap/engine.pfm"), "--report", str(own / "cap/report.json")])
+        b = report("rows/20/20.1/r1/clip/x/report.json", 41, ["/b/phosphor", "--scene", "s3", "--frames", "8", "--warmup", "0",
+                                                            "--capture-linear", str(out / "rows/20/20.1/r1/clip/x/engine.pfm"),
+                                                            "--report", str(out / "rows/20/20.1/r1/clip/x/report.json")])
+        c = report("rows/20/20.1/r1/clip/y/report.json", 42, ["/b/phosphor", "--scene", "s4", "--frames", "8",
+                                                            "--report", str(out / "rows/20/20.1/r1/clip/y/report.json")])
+        d = report("rows/18/18.08.a4/r2/q/report.json", 43)   # the step's second run: plan.txt names r1
+        (out / "plan.txt").write_text("18.08.a4 gpu_lock python3 -I /r/tools/gpu_lock.py /o/b/phosphor --scene s5 --frames 8 "
+                                      f"--report {out}/rows/18/18.08.a4/r1/q/report.json\n")
+        e = report("rows/18/18.08.b1/r1/q/report.json", 44)   # nothing records its command
+        z = report("rows/20/20.1/r1/clip/z/report.json", 0, ["/b/phosphor", "--scene", "s6", "--report", str(out / "rows/20/20.1/r1/clip/z/report.json")])
+        s = report("rows/18/18.24b1.c1/r1/scr/report.json", 21)
+        report("rows/18/18.24b1.c1/r1/scr/control-c1/report.json", 22)
+        (own / "results.json").write_text(json.dumps({"family": None, "extra": [], "variant": None, "signal": None, "keys": ["scr", "cap"]}))
+        (own / "manifest.json").write_text("{}")
+        return reg, check, keys18, out, dict(a=a, b=b, c=c, d=d, e=e, z=z, s=s)
+
+    def test_row_23_twins_every_report_with_a_recorded_command_once_per_distinct_command(self):
+        """WP EXCL (owner method 1): the 564 NO-TWIN-F15 reports of attempt 6 (rows/20, build/f16-gate*, row-18 own-folder runs) were never
+        judged.  Every non-zero report now takes a twin: of its recorded command (run_checked status, plan.txt), one per distinct twin
+        command line, or of its script key's backend (any f16_check output), shared with {CHECK}'s job for the same key and forward."""
+        reg, check, keys18, out, r = self.o7_scope_fixture()
+        roots = [out / "rows" / "18", out / "rows" / "20", check]
+        reports = sorted({*check.rglob("*.json"), *(out / "rows").rglob("*.json")} - {p for p in (out / "rows").rglob("*.json")
+                                                                                     if p.name in ("results.json", "manifest.json") or "status" in p.name})
+        commands = fb.o7_command_index(roots, out / "plan.txt")
+        self.assertEqual(sorted(commands), sorted(fb.o7_path_key(r[k]) for k in "abcdz"))
+        rerun = self.dir / "rerun"
+        jobs = fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18, shim="/s/phosphor", roots=roots, reports=reports, commands=commands)
+        script = [j for j in jobs if j.kind == "script" and "--control" not in j.argv]
+        self.assertEqual([(j.folder, j.covers) for j in script], [("scr", [str(check / "scr"), str(out / "rows/18/18.24b1.c1/r1/scr")])])
+        command = {tuple(sorted(Path(c).name if False else str(c) for c in j.covers)) for j in jobs if j.kind == "command"}
+        # a and b differ only in their outputs: one twin; c and d are distinct commands; e has none; z allocates nothing
+        self.assertEqual(command, {tuple(sorted([str(r["a"]), str(r["b"])])), (str(r["c"]),), (str(r["d"]),)})
+        twin_ab = next(j for j in jobs if j.kind == "command" and str(r["a"]) in j.covers)
+        self.assertEqual(twin_ab.argv, ["/b/phosphor", "--scene", "s3", "--frames", "8", "--warmup", "0", "--report",
+                                        str(rerun / twin_ab.folder / "report.o7.json")])
+        self.assertTrue(all(j.cwd is None for j in jobs if j.kind == "command"))   # absolute recorded paths: the twin runs in {ROOT}
+        fog = [["/b/phosphor", "--fog-homogeneous", "--volume-oracle", f"/o/{n}/oracle", "--report", f"/o/{n}/report.json"] for n in "xy"]
+        self.assertEqual(fb.o7_twin_identity(fog[0]), fb.o7_twin_identity(fog[1]))
+        self.assertEqual(fb.o7_twin_identity(fog[0]), ("--fog-homogeneous", "--volume-oracle", f"{fb.O7_TWIN_FOLDER}/report.o7-volume-oracle",
+                                                        "--warmup", "0"))
+        # 23.1: the twins' verdicts reach every covered report; a late allocation at frame 10 fails (negative control); e is O7-MISSING
+        self.write_twin(rerun / twin_ab.folder / "report.o7.json", 2, [(0, "A"), (1, "B")])
+        twin_c = next(j for j in jobs if j.kind == "command" and str(r["c"]) in j.covers)
+        self.write_twin(rerun / twin_c.folder / "report.o7.json", 3, [(0, "A"), (1, "B"), (10, "Transient heap")])
+        self.write_twin(rerun / "scr" / "report.o7.json", 2, [(0, "A"), (1, "B")])
+        self.write_twin(rerun / "scr" / "control-c1" / "report.o7.json", 2, [(0, "A"), (1, "B")])
+        folders, paths = fb.o7_classes(jobs, check, rerun)
+        found = fb.allocations(reports, {"out": out, "root": self.dir / "root", "check": check, "baseline": self.dir / "base"}, folders, paths)
+        classes = {e["path"]: e["class"] for e in found.data["entries"]}
+        self.assertEqual({k: classes[str(r[k])] for k in "abcdesz"},
+                         {"a": "O7-WINDOW", "b": "O7-WINDOW", "c": "O7-LATE", "d": "O7-MISSING", "e": "O7-MISSING", "s": "O7-WINDOW", "z": "PASS"})
+        self.assertEqual(classes[str(out / "rows/18/18.24b1.c1/r1/scr/control-c1/report.json")], "O7-WINDOW")
+        # rows.json o7_listed names e (with its reason): O7-LISTED, a pass; d's twin did not run (no twin report): O7-MISSING
+        listed = {"rows/18/18.08.b1/r*/q/report.json": "the step records no renderer command (test)"}
+        found = fb.allocations(reports, {"out": out, "root": self.dir / "root", "check": check, "baseline": self.dir / "base"}, folders, paths, listed)
+        classes = {e["path"]: e["class"] for e in found.data["entries"]}
+        self.assertEqual((classes[str(r["e"])], classes[str(r["d"])]), ("O7-LISTED", "O7-MISSING"))
+
+    def test_rows_json_o7_listed_is_read_and_checked(self):
+        data = fb.ManifestData()
+        rows = fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_listed": {"rows/18/18.x/r*/report.json": "why"}})
+        self.assertEqual(rows["o7_listed"], {"rows/18/18.x/r*/report.json": "why"})
+        self.assertEqual(data.problems, [])
+        for bad in ({"rows/18/x": ""}, {"elsewhere/report.json": "why"}, {"rows/18/x": "a\nb"}, ["rows/18/x"]):
+            data = fb.ManifestData()
+            fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_listed": bad})
+            self.assertTrue(any("o7_listed" in problem for problem in data.problems), (bad, data.problems))
+
     def test_o7_keys_adds_the_script_keys_of_rows_19_and_22(self):
         reg = synth_registry({"cap": spec(None, kind="oit-blend", scene="s1"),
                               "scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
@@ -1551,7 +1667,7 @@ class Rows6And23(TmpCase):
 
     def test_row_23_2_plan_line(self):
         lines = self.plan_lines()
-        self.assertIn("23.2 gpu_lock o7: a warmed-up run per capture identity and a first-use window twin per script-key folder (rows 18 / 19 / 22) with a non-zero report, chosen after row 18", lines)
+        self.assertIn("23.2 gpu_lock o7: a warmed-up run per capture identity, a first-use window twin per script key and forward (every f16_check output) and per distinct recorded renderer command, for every non-zero report, chosen after row 18", lines)
 
 
 # --- T22 ----------------------------------------------------------------------------------------------------------------------------

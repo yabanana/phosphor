@@ -6,7 +6,9 @@ A script key's backend (tools/f16_*_check.sh, started as `zsh <script> <binary> 
 every other entry of the real build folder is linked beside it (the backends find `particle_resim_cli` and the ctest folder next to the
 binary).  For each renderer process the shim first runs the O7 TWIN -- the same arguments with `--warmup 0` (TWIN_WARMUP; a command
 that warms up for W frames runs W more frames, so its timeline is unchanged), the one-shot
-outputs dropped (TWIN_DROP, except an option the command's own flags require, REQUIRED_BY), `--report` moved to `<report stem>.o7.json` and
+outputs dropped (TWIN_DROP; an output the command's own flags require, REQUIRED_BY, is redirected beside the twin report:
+`<stem>.o7-volume-oracle`, never the original's folder, whose immutable snapshots would make the original fail), `--report` moved to
+`<report stem>.o7.json` and
 PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 in its environment (TRACE_ENV: src/platform/metal/gpu_memory.cpp logs every counted allocation with the
 frame it happens in) -- then execs the original command, so the backend sees exactly its row-18 / 19 / 22 process (its verdict is not
 23.2's concern).  A process without `--report` has nothing to classify: it is exec'd alone.  The twin's output goes to `<stem>.o7.log`.
@@ -31,8 +33,10 @@ TRACE_ENV = {"PHOSPHOR_TRACE_GPU_ALLOCATIONS": "1"}
 # tools/f16_battery.py O7_OUTPUT_OPTIONS (a readback created at a capture frame inside the measured frames allocates), plus the outputs the
 # script backends add: a PNG capture, a capture sequence and the particle dumps.
 TWIN_DROP = ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--capture-linear-accumulate", "--export-reference",
-             "--export-reference-frame", "--volume-oracle", "--export-fog", "--capture", "--capture-linear-sequence", "--debug-particles-dump")
-REQUIRED_BY = {"--volume-oracle": "--fog-homogeneous"}   # tools/f16_battery.py O7_REQUIRED_BY
+             "--export-reference-frame", "--volume-oracle", "--export-fog", "--capture", "--capture-linear-sequence", "--debug-particles-dump",
+             "--capture-sequence", "--capture-every")   # WP EXCL: the PNG sequence of the F15 clip commands (src/app/engine.cpp:491)
+# tools/f16_battery.py O7_REQUIRED_BY: the volume oracle directory that the fog fixtures require (src/core/launch_options.cpp:1373, 1381)
+REQUIRED_BY = {"--volume-oracle": ("--fog-homogeneous", "--fog-height-fixture")}
 TWIN_TIMEOUT = 900
 
 
@@ -62,18 +66,31 @@ def _value(argv, option):
     return argv[indexes[-1] + 1] if indexes and indexes[-1] + 1 < len(argv) else None
 
 
-def twin_argv(argv):
-    """The O7 twin of one renderer argv (without the binary), or None when the process writes no report."""
+def required(option, argv):
+    """An output option the command's own flags require (REQUIRED_BY)."""
+    return any(flag in argv for flag in REQUIRED_BY.get(option, ()))
+
+
+def twin_argv(argv, twin=None):
+    """The O7 twin of one renderer argv (without the binary), or None when the process writes no report.  `twin` is the twin report
+    (default: twin_report of the original's); a required output goes beside it."""
     report = _value(argv, "--report")
     if report is None:
         return None
-    drop = {o for o in TWIN_DROP if REQUIRED_BY.get(o) not in argv} | {"--report", "--warmup"}
+    twin = twin or twin_report(report)
+    keep = {o for o in TWIN_DROP if required(o, argv)}
+    drop = (set(TWIN_DROP) - keep) | {"--report", "--warmup"}
     warmup, frames = _value(argv, "--warmup"), _value(argv, "--frames")
     total = []   # a command that warms up keeps its timeline: its warm-up frames join the frame count (a toggle at frame T stays at frame T)
     if warmup not in (None, "0") and frames is not None and warmup.isdigit() and frames.isdigit():
         drop.add("--frames")
         total = ["--frames", str(int(frames) + int(warmup))]
-    return [*_without(argv, drop), *total, "--warmup", str(TWIN_WARMUP), "--report", twin_report(report)]
+    out = _without(argv, drop)
+    for option in sorted(keep):   # the twin's own folder: the original's would hold the twin's snapshots first
+        for i, token in enumerate(out[:-1]):
+            if token == option:
+                out[i + 1] = f"{str(pathlib.PurePath(twin).with_suffix(''))}-{option[2:]}"
+    return [*out, *total, "--warmup", str(TWIN_WARMUP), "--report", twin]
 
 
 def main(real, argv, run=subprocess.run, execv=os.execv, tokens=()):
