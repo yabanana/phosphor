@@ -229,6 +229,8 @@ void Engine::addF16TransparencyPasses() {
     draw.hiz        = mesh_ ? mesh_->hizFinalRef() : rg::TextureRef{};
     // F16 ticket 13b: the indexed overflow draw executes the F5 ICB written by "Draw build" (IndirectArgs at Vertex).
     draw.sceneLists = renderer_->frameListsRef();
+    // F16 closure (OIT5, review R4): every Transparency pass encodes the indexed draw (the Vertex reads of the order ICB follow it).
+    draw.indexedDraw = true;
     // F16 ticket 33b: while the particle draw is part of the pass, it reads the pool and the order lists the particle passes of this graph
     // wrote (TransparencyPasses imports the frame slot's drawn counter).
     if (particles_ && transparency_->particlesPresent()) {

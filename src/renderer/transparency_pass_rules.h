@@ -490,6 +490,11 @@ struct TransparencyDrawRefs {
     /// written by "Draw build"), read by the indexed draw as IndirectArgs at StageVertex (the F5 rule, spike S5); with it the
     /// scene data is also read at StageVertex.  Invalid declares nothing.
     rg::BufferRef sceneLists;
+    /// F16 closure (OIT5, review R4): the pass encodes the indexed draw (TransparencyPasses::encodeIndexedDraw: transparency_vs through
+    /// the transparent order ICB and the guard's F5 fallback).  Its vertex stage reads the scene data and the meshlet frame lists (the
+    /// order ICB's commands, the cap's admission words, the guard's fallback words, all written by "Meshlet transparent order" at
+    /// Dispatch), so both reads carry StageVertex with it -- tied to the draw itself, not to sceneLists.  False declares nothing.
+    bool indexedDraw = false;
     /// F16 ticket 33b: the particle draw -- ParticlePasses::drawRefs() ("Particle pool current" and "Particle order lists", which hold the
     /// draw-order list and "Particle draw arguments"; written by "Particle step" / "Particle order" this frame, read at Object|Mesh) and the
     /// frame slot's drawn counter (importParticleDrawn, written at StageMesh).  Invalid declares nothing.
@@ -581,13 +586,16 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             refs.accumulation = b.writeColor(acc, 0, rg::LoadIntent::Clear, clear);
             b.readDepth(depth);
             // F16 ticket 09b: the transparent draw's reads (mesh arguments and object-stage reads of compute data at
-            // Object|Mesh, never Vertex: CLAUDE.md F6); every producer is a compute pass earlier in the frame.
+            // Object|Mesh, never Vertex: CLAUDE.md F6); every producer is a compute pass earlier in the frame.  F16 closure (OIT5,
+            // review R4): the indexed draw adds StageVertex to both -- transparency_vs reads the scene data, and the order ICB it
+            // executes plus the admission and fallback words it reads (MB_T_ADMITTED, MB_T_FALLBACK_ADMITTED) are compute-written
+            // parts of the meshlet frame lists: a draw consuming compute-written commands waits at Vertex (CLAUDE.md F5, spike S5).
             if (draw.sceneData.valid())
                 b.read(draw.sceneData, rg::Usage::ShaderRead, rg::StageObject | rg::StageMesh | rg::StageFragment |
-                       (draw.sceneLists.valid() ? rg::StageVertex : rg::StageNone)); // F16 ticket 13b: transparency_vs
+                       (draw.indexedDraw ? rg::StageVertex : rg::StageNone));
             if (draw.frameLists.valid())
                 b.read(draw.frameLists, rg::Usage::IndirectArgs, rg::StageObject | rg::StageMesh |
-                       (draw.sceneLists.valid() ? rg::StageVertex : rg::StageNone)); // F16 ticket 12: transparency_vs reads MB_T_ADMITTED
+                       (draw.indexedDraw ? rg::StageVertex : rg::StageNone));
             if (draw.hiz.valid()) b.read(draw.hiz, rg::Usage::ShaderRead, rg::StageObject);
             // F16 ticket 13b: the indexed draw executes the F5 ICB written by "Draw build" (compute): a draw consuming
             // compute-written indirect arguments waits at the Vertex stage (CLAUDE.md F5; never Object | Mesh for an ICB).

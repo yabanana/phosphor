@@ -654,7 +654,10 @@ ListsGraph buildListsGraph(rg::RenderGraph& g, const TransparencyPassState& stat
     draw.sceneData  = s.data;
     draw.frameLists = s.lists;
     draw.hiz        = s.hiz;
-    if (withLists) draw.sceneLists = s.sceneLists;
+    if (withLists) {
+        draw.sceneLists  = s.sceneLists;
+        draw.indexedDraw = true; // F16 closure (OIT5, review R4): the engine's pass holds the indexed draw with the F5 lists
+    }
     s.refs = addTransparencyPasses(g, state, s.hdr, s.depth, {}, {}, draw);
     const rg::TextureRef finalHdr = s.refs.hdr.valid() ? s.refs.hdr : s.hdr;
     g.addPass("post", rg::PassType::Compute, [&](rg::PassBuilder& b) {
