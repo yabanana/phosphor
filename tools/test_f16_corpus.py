@@ -272,6 +272,15 @@ class Fixture:
             put(mask, 0, 0, (11, 10, 10))
             self.images.setdefault(("diag-c0-mask", CC), mask)
             self.reports.setdefault(("diag-c0-mask", CC), make_report())
+            # alpha-edge: C0 masked at one 8-bit code (differs from c0 at 0,0) and the blended geometry = the rows plus the pixel 0,0
+            edge = copy.copy(c0)
+            put(edge, 0, 0, (12, 10, 10))
+            self.images.setdefault(("diag-c0-mask-edge", CC), edge)
+            self.reports.setdefault(("diag-c0-mask-edge", CC), make_report())
+            geometry = copy.copy(self.images[("c1-rows", CC)])
+            put(geometry, 0, 0, (64, 64, 64))
+            self.images.setdefault(("diag-c1-rows-notex", CC), geometry)
+            self.reports.setdefault(("diag-c1-rows-notex", CC), make_report(pass_present=True, covered=17))
         for (folder, m), image in self.images.items():
             if (folder, m) in self.skip or (folders is not None and folder not in folders) or (models is not None and m not in models):
                 continue
@@ -463,6 +472,12 @@ class ColumnCommandTest(unittest.TestCase):
         mask = ["--transparency", "off", "--material-overrides", "/o/diag-overrides/ClearCoatTest.json"]
         self.assertEqual(self.command("diag-c0-mask")[0], before_capture(self.expected("diag-c0-mask"), mask))
         self.assertEqual(self.command("a9-diag-c0-mask")[0], before_capture(self.expected("a9-diag-c0-mask"), mask + ["--force-family", "apple9"]))
+        edge = ["--transparency", "off", "--material-overrides", "/o/diag-overrides/ClearCoatTest-edge.json"]
+        self.assertEqual(self.command("diag-c0-mask-edge")[0], before_capture(self.expected("diag-c0-mask-edge"), edge))
+        notex = ["--oit-debug", "rows", "--material-overrides", "/o/diag-overrides/ClearCoatTest-notex.json"]
+        self.assertEqual(self.command("diag-c1-rows-notex")[0], before_capture(self.expected("diag-c1-rows-notex"), notex))
+        self.assertEqual(self.command("a9-diag-c1-rows-notex")[0],
+                         before_capture(self.expected("a9-diag-c1-rows-notex"), notex + ["--force-family", "apple9"]))
 
     def test_apple9_columns(self):
         self.assertEqual(self.command("a9-c0")[0], before_capture(self.expected("a9-c0"), ["--transparency", "off", "--force-family", "apple9"]))
@@ -525,16 +540,24 @@ class ColumnCommandTest(unittest.TestCase):
         lines = self.plan("--columns", "diag", "--only", CC, "--only", DT, "--out", out, "--corpus", self.corpus)
         cc = [line for line in lines if f" {CC} " in line and line.startswith("PLAN diag-")]
         dt = [line for line in lines if f" {DT} " in line and line.startswith("PLAN diag-")]
-        self.assertEqual(len(cc), 7)
+        self.assertEqual(len(cc), 9)
         self.assertEqual(len(dt), 6)
         self.assertIn(f" --material-overrides {out}/diag-overrides/{CC}.json ", cc[4])
         self.assertTrue(cc[4].startswith(f"PLAN diag-c0-mask {CC} "))
-        self.assertTrue(cc[-1].startswith(f"PLAN diag-c1-joint-off {CC} "))
+        self.assertTrue(cc[6].startswith(f"PLAN diag-c1-joint-off {CC} "))
         for flag in ("--shadows off", "--reflections off", "--lighting-denoise off"):
-            self.assertIn(f" {flag} ", cc[-1] + " ")
-            self.assertIn(f" {flag} ", cc[-2] + " ")
-        self.assertIn(" --transparency off ", cc[-2])
-        self.assertNotIn("--transparency off", cc[-1])
+            self.assertIn(f" {flag} ", cc[6] + " ")
+            self.assertIn(f" {flag} ", cc[5] + " ")
+        self.assertIn(" --transparency off ", cc[5])
+        self.assertNotIn("--transparency off", cc[6])
+        self.assertTrue(cc[7].startswith(f"PLAN diag-c0-mask-edge {CC} "))
+        self.assertIn(f" --material-overrides {out}/diag-overrides/{CC}-edge.json ", cc[7])
+        self.assertIn(" --transparency off ", cc[7])
+        self.assertTrue(cc[8].startswith(f"PLAN diag-c1-rows-notex {CC} "))
+        self.assertIn(f" --material-overrides {out}/diag-overrides/{CC}-notex.json ", cc[8])
+        self.assertIn(" --oit-debug rows ", cc[8])
+        self.assertNotIn("--transparency off", cc[8])
+        self.assertFalse(any("-edge.json" in line or "-notex.json" in line for line in dt))
         self.assertFalse((out / "diag-overrides").exists())
         self.assertFalse(out.exists())
 
@@ -555,6 +578,18 @@ class AlphaZeroOverrideTest(unittest.TestCase):
         self.assertEqual(json.loads(text), fc.overrides_document(CC))
         self.assertTrue(text.endswith("\n"))
         self.assertEqual(fc.ALPHA_ZERO_CUTOFF, struct.unpack("<e", b"\x01\x00")[0])
+
+    def test_the_alpha_edge_documents(self):
+        self.assertEqual(fc.overrides_document(CC, "edge")["overrides"], [{"name": "Partial_Coating", "base": {"alphaMode": "mask", "alphaCutoff": 0.00390625}}])
+        self.assertEqual(fc.overrides_document(CC, "notex")["overrides"], [{"name": "Partial_Coating", "base": {"baseColorTexture": None}}])
+        self.assertIn('"baseColorTexture": null', fc.overrides_text(CC, "notex"))
+        self.assertEqual(fc.ALPHA_EDGE_CUTOFF, 1.0 / 256.0)
+        self.assertEqual(fc.override_path("/o", CC, "edge"), pathlib.Path(f"/o/diag-overrides/{CC}-edge.json"))
+        self.assertEqual([fc.override_kind(f) for f in ("diag-c0-mask", "a9-diag-c0-mask-edge", "diag-c1-rows-notex", "c1-rows")],
+                         ["mask", "edge", "notex", None])
+        # a null texture field clears the slot (the reader the notex document relies on)
+        reader = (REPO / "src/renderer/material_description_io.cpp").read_text()
+        self.assertIn("if (j->is_null()) {\n            ref.index = INVALID_TEXTURE_INDEX;", reader)
 
     def source_lines(self, relative):
         return (REPO / relative).read_text().splitlines()
@@ -762,7 +797,7 @@ class AttributionTest(unittest.TestCase):
     def test_the_joint_cause_is_tried_last(self):
         found = self.found(shadows=[self.BLOB1], reflections=[self.BLOB1], **{"alpha-zero": [self.BLOB1], "joint": [(2, 1, 2, 1)]})
         self.assertEqual(found[0]["by_cause"], {"joint": 3, "unattributed": 1})
-        self.assertEqual(list(fc.CAUSES), ["shadows", "reflections", "alpha-zero", "joint"])
+        self.assertEqual(list(fc.CAUSES), ["shadows", "reflections", "alpha-zero", "alpha-edge", "joint"])
 
     def test_the_attribution_line(self):
         entry = {"pixels": 4, "bbox": [2, 1, 3, 2], "cause": "mixed", "by_cause": {"shadows": 3, "unattributed": 1}}
@@ -1023,6 +1058,47 @@ class EvaluateTest(unittest.TestCase):
         got, out = self.check(zero, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
         self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause alpha-zero by-cause alpha-zero=1", out.splitlines())
 
+    def edge_images(self, fx):
+        """The alpha-edge pair explaining the outside pixel 6,3: C0 masked at one code equals C1 there, and 6,3 is blended geometry."""
+        edge, geometry = copy.copy(fx.images[("c0", CC)]), copy.copy(fx.images[("c1-rows", CC)])
+        put(edge, 0, 0, (12, 10, 10))
+        put(edge, 6, 3, (200, 10, 10))
+        put(geometry, 0, 0, (64, 64, 64))
+        put(geometry, 6, 3, (64, 64, 64))
+        return edge, geometry
+
+    def test_alpha_edge_attributes_a_pixel_the_blend_path_cut(self):
+        fx = self.attribution_fixture()
+        edge, geometry = self.edge_images(fx)
+        fx.images[("diag-c0-mask-edge", CC)], fx.images[("diag-c1-rows-notex", CC)] = edge, geometry
+        fx.reports[("diag-c1-rows-notex", CC)] = make_report(pass_present=True, covered=18)
+        fx.write()
+        got, out = self.check(fx, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause alpha-edge by-cause alpha-edge=1", out.splitlines())
+        self.assertTrue(line_of(out, f"CONTROL attribution-injected FAILS {CC} pixel 5,2: "), out)
+        # outside the blended geometry the same image comparison explains nothing
+        outside = self.attribution_fixture()
+        outside.images[("diag-c0-mask-edge", CC)] = edge
+        outside.write()
+        got, out = self.check(outside, "C1-BLEND", "FAIL", [f"{CC}:unattributed-1px"], code=1, columns=self.COLUMNS, only=[CC])
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause unattributed by-cause unattributed=1", out.splitlines())
+        # under the blended geometry, but the opaque path keeps the surface at one code (its alpha is not below 2^-8): unattributed
+        kept = self.attribution_fixture()
+        kept.images[("diag-c1-rows-notex", CC)] = geometry
+        kept.reports[("diag-c1-rows-notex", CC)] = make_report(pass_present=True, covered=18)
+        kept.write()
+        self.check(kept, "C1-BLEND", "FAIL", [f"{CC}:unattributed-1px"], code=1, columns=self.COLUMNS, only=[CC])
+        # alpha-zero is tried before alpha-edge
+        both = self.attribution_fixture()
+        mask = copy.copy(both.images[("c0", CC)])
+        put(mask, 0, 0, (11, 10, 10))
+        put(mask, 6, 3, (200, 10, 10))
+        both.images[("diag-c0-mask", CC)], both.images[("diag-c0-mask-edge", CC)], both.images[("diag-c1-rows-notex", CC)] = mask, edge, geometry
+        both.reports[("diag-c1-rows-notex", CC)] = make_report(pass_present=True, covered=18)
+        both.write()
+        got, out = self.check(both, "C1-BLEND", "ATTRIBUTED", code=7, columns=self.COLUMNS, only=[CC])
+        self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 6,3,6,3 cause alpha-zero by-cause alpha-zero=1", out.splitlines())
+
     def test_the_joint_pair_attributes_what_no_single_cause_does(self):
         fx = self.attribution_fixture()
         joint = copy.copy(fx.images[("c0", CC)])
@@ -1117,6 +1193,23 @@ class EvaluateTest(unittest.TestCase):
         masked.images[("diag-c0-mask", CC)] = masked.images[("c0", CC)]
         masked.write()
         self.check(masked, "C1-BLEND", "INVALID", [f"{CC}:diag-alpha-zero-not-discriminating"], code=3, columns=self.COLUMNS, only=[CC])
+        # alpha-edge: the masked capture equals c0; the geometry rows: a count that is not the image's, no pixel beyond the real rows, a real
+        # row missing, no pass
+        rows = masked.images[("c1-rows", CC)]
+        lacking = copy.copy(rows)
+        put(lacking, 1, 0, (0, 0, 0))
+        put(lacking, 0, 0, (64, 64, 64))
+        put(lacking, 7, 0, (64, 64, 64))
+        for change in ({"images": {"diag-c0-mask-edge": None}}, {"reports": {"diag-c1-rows-notex": make_report(pass_present=True, covered=16)}},
+                       {"images": {"diag-c1-rows-notex": rows}, "reports": {"diag-c1-rows-notex": make_report(pass_present=True, covered=16)}},
+                       {"images": {"diag-c1-rows-notex": lacking}}, {"reports": {"diag-c1-rows-notex": make_report(covered=17)}}):
+            edge = self.attribution_fixture()
+            for folder, image in change.get("images", {}).items():
+                edge.images[(folder, CC)] = image if image is not None else edge.images[("c0", CC)]
+            for folder, report in change.get("reports", {}).items():
+                edge.reports[(folder, CC)] = report
+            edge.write()
+            self.check(edge, "C1-BLEND", "INVALID", [f"{CC}:diag-alpha-edge-not-discriminating"], code=3, columns=self.COLUMNS, only=[CC])
         joint = self.attribution_fixture()
         joint.reports[("diag-c1-joint-off", CC)] = make_report(pass_present=True, covered=15)
         joint.write()
@@ -1368,11 +1461,15 @@ class RunOrchestrationTest(unittest.TestCase):
         self.fx.write_captures(folders=("c0", "c1", "c1-repeat", "c1-rows", "c1-async", "c1-transients"), models=(CC,))
         call_main(self.argv("--run", "diag", only=(CC,)))
         self.assertEqual([f for f, _ in self.folders()], ["diag-c0-shadows-off", "diag-c1-shadows-off", "diag-c0-reflections-off",
-                                                          "diag-c1-reflections-off", "diag-c0-mask", "diag-c0-joint-off", "diag-c1-joint-off"])
+                                                          "diag-c1-reflections-off", "diag-c0-mask", "diag-c0-joint-off", "diag-c1-joint-off",
+                                                          "diag-c0-mask-edge", "diag-c1-rows-notex"])
         path = self.fx.out / "diag-overrides" / f"{CC}.json"
         self.assertEqual(path.read_text(), fc.overrides_text(CC))
         self.assertEqual(json.loads(path.read_text()), {"schema": "phosphor-material-overrides", "version": 2, "overrides": [
             {"name": "Partial_Coating", "base": {"alphaMode": "mask", "alphaCutoff": 5.960464477539063e-08}}]})
+        for kind in ("edge", "notex"):
+            self.assertEqual((self.fx.out / "diag-overrides" / f"{CC}-{kind}.json").read_text(), fc.overrides_text(CC, kind))
+        self.assertEqual(sorted(p.name for p in (self.fx.out / "diag-overrides").iterdir()), [f"{CC}-edge.json", f"{CC}-notex.json", f"{CC}.json"])
 
     # G1 freeze (closure a7, WP G43)
     def judged_run(self, verdict="ATTRIBUTED", blend="ATTRIBUTED", repeat="PASS", binary=None):
@@ -1529,6 +1626,12 @@ class RunOrchestrationTest(unittest.TestCase):
         before = sha_of(path)
         self.refuses(self.argv("--run", "diag", only=(CC,)), created=True)
         self.assertEqual(sha_of(path), before)
+        # a foreign alpha-edge override is refused the same way
+        path.unlink()
+        edge = self.fx.out / "diag-overrides" / f"{CC}-edge.json"
+        edge.write_text(fc.overrides_text(CC))
+        self.refuses(self.argv("--run", "diag", only=(CC,)), created=True)
+        self.assertEqual(edge.read_text(), fc.overrides_text(CC))
 
     def test_low_disk_space_stops_with_6(self):
         self.fx.write_inputs()
@@ -1688,8 +1791,9 @@ class PageReportTest(unittest.TestCase):
         code, out, err = call_main(["--report-md", report, "--out", self.fx.out, "--manifest", self.fx.manifest, "--f16-baseline", frozen])
         self.assertEqual(code, 0, out + err)
         text = report.read_text().splitlines()
-        self.assertIn("| Model | Components | Outside px | shadows | reflections | alpha-zero | joint | unattributed | mixed components |", text)
-        self.assertIn(f"| {CC} | 2 | 4 | 2 | 0 | 1 | 1 | 0 | 1 |", text)
+        self.assertIn("| Model | Components | Outside px | shadows | reflections | alpha-zero | alpha-edge | joint | unattributed | mixed components |",
+                      text)
+        self.assertIn(f"| {CC} | 2 | 4 | 2 | 0 | 1 | 0 | 1 | 0 | 1 |", text)
         self.assertTrue(any(line.startswith("- C3-IDENTITY TransmissionThinwallTestGrid: 299 px, max delta 1, c3 `09d74629") for line in text), text)
         self.assertIn(f"- {CC}: `{'c' * 64}`", text)
 

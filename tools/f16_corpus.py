@@ -11,7 +11,7 @@ these columns; every comparison is an identity, a subset rule, a count or a name
   c2  --transmission raster, nine models         transports and routing counts (C2-C4-TRANSPORT)
   c3  RT-off rig (+ the same rig on the frozen base binary: c3-base)    identity (C3-IDENTITY)
   c4  RT-off rig + --transmission raster
-  diag  the attribution captures of a BLEND model whose subset test has outside pixels (shadows, reflections, alpha-zero, joint): every
+  diag  the attribution captures of a BLEND model whose subset test has outside pixels (shadows, reflections, alpha-zero, alpha-edge, joint): every
         outside pixel is attributed to the first cause whose diff is 0 at that pixel, or the gate fails (closure a7, WP G43)
   a9  forced Apple9 pairs (apple9 family); validate  API + shader validation of c1, c2, c4 (validate family)
 
@@ -75,14 +75,21 @@ ALPHA_ZERO_MODELS = ("ClearCoatTest", "IridescenceDielectricSpheres", "Iridescen
 # The smallest positive half: the opaque alpha test is `if (alpha < material.alphaCutoff) discard_fragment();`
 # (shaders/forward_surface.inc:88) and the transparent draw drops `a == 0.0f` (shaders/transparency_draw.metal:228).
 ALPHA_ZERO_CUTOFF = 2.0 ** -24
+# One 8-bit code (closure a7, WP G43): the bound of the `alpha-edge` cause on the opaque path's filtered alpha.
+ALPHA_EDGE_CUTOFF = 2.0 ** -8
 OVERRIDES_SCHEMA = "phosphor-material-overrides"  # src/renderer/material_description_io.cpp:21
 OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 # Attribution causes, in the order a pixel is attributed (closure round a7, WP G43: per pixel, so one component can mix causes).  `joint` is the
 # pair with every declared toggle off together (shadows, reflections and the custom DI denoiser, whose spatial footprint mixes the DI of the
 # surface behind a blended pixel into its neighbours: transparents write no depth or normal, support id no_depth_or_motion_written): it explains
 # a pixel that changes through several declared causes at once (measured on ClearCoatTest, attempt 5: 10 px change through shadows AND
-# reflections, 2 px through reflections AND the denoiser).
-CAUSES = ("shadows", "reflections", "alpha-zero", "joint")
+# reflections, 2 px through reflections AND the denoiser).  `alpha-edge` measures the blend path's own cut-out: the pixel lies under the
+# blended geometry (a row with the BLEND materials' base-colour texture removed), the real rows have none there (the transparent draw
+# dropped a == 0), and C1 equals the C0 capture with the BLEND materials alpha-masked at ALPHA_EDGE_CUTOFF (the opaque path's filtered alpha
+# is below one 8-bit code there).  It explains the pixels where the two paths' filtered alpha straddles 0 (ClearCoatTest, attempt 7: of
+# the 48 pixels the blend path cuts, the opaque path at ALPHA_ZERO_CUTOFF cuts 46 and keeps 2, whose opaque alpha lies in [2^-14, 2^-10)).
+CAUSES = ("shadows", "reflections", "alpha-zero", "alpha-edge", "joint")
+ALPHA_CAUSES = ("alpha-zero", "alpha-edge")
 TOGGLE_CAUSES = {"shadows": (("--shadows", "off"),), "reflections": (("--reflections", "off"),),
                  "joint": (("--shadows", "off"), ("--reflections", "off"), ("--lighting-denoise", "off"))}
 # Decision D2 (closure plan, 2026-12-06; analysis D13 of 2026-12-05): C3-IDENTITY's TransmissionThinwallTestGrid differs from the frozen base
@@ -128,6 +135,9 @@ def _folder(name, family, column, models, binary="binary", engine_args=(), edits
 
 _OFF = ("--transparency", "off")
 _OVERRIDE = ("--material-overrides", "{overrides}")
+_OVERRIDE_EDGE = ("--material-overrides", "{overrides-edge}")
+_OVERRIDE_NOTEX = ("--material-overrides", "{overrides-notex}")
+_ROWS = ("--oit-debug", "rows")
 _A9 = ("--force-family", "apple9")
 _folder("c0", "native", "c0", "all", engine_args=_OFF)
 _folder("c1", "native", "c1", "all")
@@ -147,6 +157,9 @@ for _prefix, _family, _extra, _env in (("diag-", "native", (), {}), ("a9-diag-",
     # G43 (closure a7): the joint pair, every declared toggle off together (after the five original folders: their plan order is unchanged)
     _folder(f"{_prefix}c0-joint-off", _family, "diag", "diag", engine_args=_OFF + _extra, edits=TOGGLE_CAUSES["joint"], env=_env)
     _folder(f"{_prefix}c1-joint-off", _family, "diag", "diag", engine_args=_extra, edits=TOGGLE_CAUSES["joint"], env=_env)
+    # G43 (closure a7): the alpha-edge pair, C0 alpha-masked at ALPHA_EDGE_CUTOFF and the rows of the blended geometry without its texture
+    _folder(f"{_prefix}c0-mask-edge", _family, "diag", "diag-mask", engine_args=_OFF + _OVERRIDE_EDGE + _extra, env=_env)
+    _folder(f"{_prefix}c1-rows-notex", _family, "diag", "diag-mask", engine_args=_ROWS + _OVERRIDE_NOTEX + _extra, env=_env)
 _folder("a9-c0", "apple9", "a9", "apple9", engine_args=_OFF + _A9, env=APPLE9_ENV)
 _folder("a9-c1", "apple9", "a9", "blend", engine_args=_A9, env=APPLE9_ENV)
 _folder("a9-c1-rows", "apple9", "a9", "blend", engine_args=("--oit-debug", "rows") + _A9, env=APPLE9_ENV)
@@ -211,8 +224,9 @@ def folder_command(folder, model, out, binary, base_binary, corpus_dir):
     """(argv, env) of one capture: capture_command with the folder's engine arguments (ticket 06), the in-place edits, the appended tokens."""
     spec = FOLDERS[folder]
     out = pathlib.Path(out)
-    overrides = out / "diag-overrides" / f"{model}.json"
-    engine_args = [str(token).replace("{overrides}", str(overrides)) for token in spec["engine_args"]]
+    engine_args = [str(token) for token in spec["engine_args"]]
+    for kind in OVERRIDE_KINDS:
+        engine_args = [token.replace(override_token(kind), str(override_path(out, model, kind))) for token in engine_args]
     exe = base_binary if spec["binary"] == "base" else binary
     command = corpus.capture_command(pathlib.Path(exe), pathlib.Path(corpus_dir), model, out / folder / model, spec["validation"], None, engine_args)
     for flag, value in spec["edits"]:
@@ -221,17 +235,38 @@ def folder_command(folder, model, out, binary, base_binary, corpus_dir):
     return command, dict(spec["env"])
 
 
-# --- the alpha-zero override file --------------------------------------------------------------------------------------------------
+# --- the override files of the alpha causes ----------------------------------------------------------------------------------------
 
-def overrides_document(model):
+# kind -> (file suffix, the base block of every BLEND material): "mask" is alpha-zero's C0 capture, "edge" alpha-edge's C0 capture, "notex"
+# alpha-edge's rows of the blended geometry (a null texture field clears the base-colour texture, material_description_io.cpp Reader::tex;
+# the material stays BLEND, so its alpha is the factor's).
+OVERRIDE_KINDS = {"mask": ("", {"alphaMode": "mask", "alphaCutoff": ALPHA_ZERO_CUTOFF}),
+                  "edge": ("-edge", {"alphaMode": "mask", "alphaCutoff": ALPHA_EDGE_CUTOFF}),
+                  "notex": ("-notex", {"baseColorTexture": None})}
+
+
+def override_token(kind):
+    return "{overrides}" if kind == "mask" else f"{{overrides-{kind}}}"
+
+
+def override_path(out, model, kind="mask"):
+    return pathlib.Path(out) / "diag-overrides" / f"{model}{OVERRIDE_KINDS[kind][0]}.json"
+
+
+def override_kind(folder):
+    """The override kind a folder's engine arguments name, or None."""
+    return next((kind for kind in OVERRIDE_KINDS if override_token(kind) in FOLDERS[folder]["engine_args"]), None)
+
+
+def overrides_document(model, kind="mask"):
     """Formats: src/renderer/material_description_io.cpp (schema :21, parseDocument :379-392, the base block :207-208); a BLEND material
     needs `alphaMode` (a cutoff-only override is refused, tests/test_blend_mode.cpp:392-398) and MASK needs a cutoff > 0."""
     return {"schema": OVERRIDES_SCHEMA, "version": OVERRIDES_VERSION,
-            "overrides": [{"name": entry[0], "base": {"alphaMode": "mask", "alphaCutoff": ALPHA_ZERO_CUTOFF}} for entry in EXPECTED_BLEND[model]]}
+            "overrides": [{"name": entry[0], "base": dict(OVERRIDE_KINDS[kind][1])} for entry in EXPECTED_BLEND[model]]}
 
 
-def overrides_text(model):
-    return json.dumps(overrides_document(model), indent=2) + "\n"
+def overrides_text(model, kind="mask"):
+    return json.dumps(overrides_document(model, kind), indent=2) + "\n"
 
 
 # --- static facts ------------------------------------------------------------------------------------------------------------------
@@ -707,7 +742,8 @@ def diag_folder_names(family, model):
     prefix = blend_names(family)["diag"]
     names = [f"{prefix}c0-shadows-off", f"{prefix}c1-shadows-off", f"{prefix}c0-reflections-off", f"{prefix}c1-reflections-off"]
     names += [f"{prefix}c0-mask"] if model in ALPHA_ZERO_MODELS else []
-    return names + [f"{prefix}c0-joint-off", f"{prefix}c1-joint-off"]
+    names += [f"{prefix}c0-joint-off", f"{prefix}c1-joint-off"]
+    return names + ([f"{prefix}c0-mask-edge", f"{prefix}c1-rows-notex"] if model in ALPHA_ZERO_MODELS else [])
 
 
 def failing_models(run, family, selected):
@@ -919,22 +955,40 @@ class Evaluation:
             if not toggled:
                 bad.append(cause)
         if model in ALPHA_ZERO_MODELS:
-            masked = run.record(f"{prefix}c0-mask", model)
-            changed = (not (masked["transparency"] or {}).get("pass_present")
-                       and sum(pixel_diff(image(f"{prefix}c0-mask", model), image(names["c0"], model))) >= 1)
-            if not changed:
-                bad.append("alpha-zero")
+            for cause, folder in (("alpha-zero", f"{prefix}c0-mask"), ("alpha-edge", f"{prefix}c0-mask-edge")):
+                masked = run.record(folder, model)
+                changed = (not (masked["transparency"] or {}).get("pass_present")
+                           and sum(pixel_diff(image(folder, model), image(names["c0"], model))) >= 1)
+                if cause == "alpha-edge" and changed:
+                    # the rows of the blended geometry: the pass present, every real row inside, at least one pixel the cut-out removed
+                    tg = run.record(f"{prefix}c1-rows-notex", model)["transparency"] or {}
+                    geometry = coverage_mask(image(f"{prefix}c1-rows-notex", model))
+                    changed = (tg.get("pass_present") is True and tg.get("covered_pixels_last") == sum(geometry)
+                               and all(geometry[i] for i, row in enumerate(rows_mask) if row) and sum(geometry) > sum(rows_mask))
+                if not changed:
+                    bad.append(cause)
         return sorted(bad, key=CAUSES.index)
 
-    def cause_diffs(self, model, names, c1, image):
-        """The diff of every cause of the model, in CAUSES order: a toggle pair (c0 and c1 member with the cause off), or alpha-zero (the C0
-        capture with the BLEND material alpha-masked at ALPHA_ZERO_CUTOFF against C1 itself)."""
+    def cause_diffs(self, model, names, c1, image, raw=False):
+        """The diff of every cause of the model, in CAUSES order: a toggle pair (c0 and c1 member with the cause off), alpha-zero (the C0
+        capture with the BLEND material alpha-masked at ALPHA_ZERO_CUTOFF against C1 itself) or alpha-edge (the C0 capture masked at
+        ALPHA_EDGE_CUTOFF against C1, 0 only under the blended geometry where the real rows have no row).  `raw` drops alpha-edge's
+        geometry condition: the plain image comparison (the attribution-injected control picks a pixel where every pair agrees)."""
         prefix, causes = names["diag"], {}
         for cause in CAUSES:
             if cause in TOGGLE_CAUSES:
                 causes[cause] = pixel_diff(image(f"{prefix}c0-{cause}-off", model), image(f"{prefix}c1-{cause}-off", model))
-            elif model in ALPHA_ZERO_MODELS:
+            elif model not in ALPHA_ZERO_MODELS:
+                continue
+            elif cause == "alpha-zero":
                 causes[cause] = pixel_diff(image(f"{prefix}c0-mask", model), c1)
+            else:
+                edge = pixel_diff(image(f"{prefix}c0-mask-edge", model), c1)
+                if not raw:
+                    rows = coverage_mask(image(names["rows"], model))
+                    geometry = coverage_mask(image(f"{prefix}c1-rows-notex", model))
+                    edge = bytearray(0 if not d and g and not r else 1 for d, g, r in zip(edge, geometry, rows))
+                causes[cause] = edge
         return causes
 
     def blend_model(self, model, fallback_check, image=None, record=True):
@@ -1151,8 +1205,8 @@ class Evaluation:
     def attribution_injected(self):
         """Negative control of the attribution (closure a7, WP G43): one difference no declared cause explains is injected into the first
         ATTRIBUTED model's C1 side (c1 and the c1 member of every toggle pair, in memory) at a pixel outside the mask where c0 and c1 agree and
-        every cause diff is 0 (8-adjacent to an outside difference when one exists, so it joins an attributed component); the same blend_model
-        code must then FAIL the model with exactly one unattributed pixel."""
+        every cause's images agree (alpha-edge without its geometry condition; 8-adjacent to an outside difference when one exists, so it joins
+        an attributed component); the same blend_model code must then FAIL the model with exactly one unattributed pixel."""
         if not self.attributed_models:
             return "NOT_RUN", "no attributed BLEND model"
         model, names, run = self.attributed_models[0], blend_names(self.family), self.run
@@ -1160,7 +1214,7 @@ class Evaluation:
         width, height = c0.width, c0.height
         mask = coverage_mask(run.image(names["rows"], model))
         diff = pixel_diff(c0, c1)
-        causes = self.cause_diffs(model, names, c1, run.image)
+        causes = self.cause_diffs(model, names, c1, run.image, raw=True)
         def free(index):
             return not diff[index] and not mask[index] and not any(d[index] for d in causes.values())
         adjacent = set()
@@ -1474,20 +1528,21 @@ def run_mode(args, family, started, summary_path):
             raise CorpusError(f"{args.out / folder / model} exists: choose a new --out")
     overrides = {}
     for folder, model in plan:
-        if folder.endswith("diag-c0-mask") or folder == "a9-diag-c0-mask":
-            overrides[model] = args.out / "diag-overrides" / f"{model}.json"
-    for model, path in overrides.items():
-        if path.is_file() and path.read_text() != overrides_text(model):
-            raise CorpusError(f"{path} differs from the alpha-zero override: choose a new --out")
+        kind = override_kind(folder)
+        if kind:
+            overrides[override_path(args.out, model, kind)] = overrides_text(model, kind)
+    for path, text in overrides.items():
+        if path.is_file() and path.read_text() != text:
+            raise CorpusError(f"{path} differs from the alpha-cause override: choose a new --out")
     if any(FOLDERS[folder]["binary"] == "base" for folder, _ in plan):
         check_base_binary(args)
     judged = set(columns) | complete_columns(run, family, selected, args)
     check_baselines(args, family, judged, selected)
     args.out.mkdir(parents=True, exist_ok=True)
-    for model, path in overrides.items():
+    for path, text in overrides.items():
         if not path.is_file():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(overrides_text(model))
+            path.write_text(text)
     timeout = args.timeout if args.timeout is not None else (VALIDATE_TIMEOUT_SECONDS if family == "validate" else TIMEOUT_SECONDS)
     if capture_plan(args, plan, timeout) is None:
         return EXIT_CAPTURE
