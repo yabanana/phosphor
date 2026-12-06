@@ -75,6 +75,9 @@ public:
     /// blend-ghost, blend-ghost-none): valid scenarios, NOT in scenarios() (the planar keys of tools/f15_check.py and the class export keep the
     /// five names).
     [[nodiscard]] static std::span<const std::string_view> blendedScenarios();
+    /// F16 closure round (decision D12): blend-ghost-open and blend-ghost-open-none, the ghost rig without a room (for the F14 clock sun and the CSM
+    /// froxel source): valid scenarios, in neither scenarios() nor blendedScenarios().
+    [[nodiscard]] static std::span<const std::string_view> openGhostScenarios();
     /// F16 ticket 18a: the five opaque boxes of the room shared with ticket 16 (interior x in [-2, 2], y in [0, 3], z in [-2, 2], walls 0.1 m,
     /// front open): floor, ceiling, back, left, right.
     [[nodiscard]] static std::vector<ShadowCaster> roomCasters();
