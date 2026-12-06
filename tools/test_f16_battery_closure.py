@@ -160,6 +160,20 @@ class PatchTrees(GitCase):
         self.assertEqual(fake_build.builds, [])                                                   # a patch that does not apply is never built
         self.assertTrue(any("apply --check" in line for line in log))
 
+    def test_a_failed_build_leaves_no_key_folder(self):
+        def failing(argv, cwd=None, timeout=None, env=None):
+            if any(str(a).endswith("heavy_lock.py") for a in argv):
+                return 1, "error: compile failed\n"
+            return fake_build(argv, cwd, timeout, env)
+
+        cache = pb.PatchCache(self.phase, self.phase / "build" / "f16-patch-cache", self.main, (), "assets/sponza", run=failing)
+        with self.assertRaisesRegex(RuntimeError, "exit 1"):
+            cache.ensure(self.commit, self.patch, PATCH_SHA, 0)
+        self.assertFalse(cache.folder(self.commit, PATCH_SHA).exists())
+        folder, how = self.cache().ensure(self.commit, self.patch, PATCH_SHA, 0)   # the re-run (e.g. after a lock timeout) builds
+        self.assertIn("built in slot s0", how)
+        self.assertEqual((folder / "root" / "src" / "x.cpp").read_text(), "int x = 2;\n")
+
     def test_reuse_marker(self):
         reuse = self.dir / "a6"
         src_root = reuse / "markers" / "m1" / "root"

@@ -215,8 +215,9 @@ class PatchCache:
         sibling = next((f for f in sorted(self.cache.glob(f"*-{patch_sha[:12]}")) if f != folder and (r := self.record(f))
                         and r.get("source_key") == key and self.verify(f, r.get("commit"), patch_sha)[0]), None)
         started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        tree.worktree_no_checkout(folder / "root", commit)
+        # the key folder is created only once its contents exist (a failed apply or build leaves no folder that blocks a re-run)
         if sibling is not None:   # a binary-neutral delta: the same sources, the same binaries
+            tree.worktree_no_checkout(folder / "root", commit)
             tree.clone_entries(sibling / "root", folder / "root")
             tree.git("reset", "-q", "--hard", cwd=folder / "root")
             tree.git("clean", "-q", "-fd", cwd=folder / "root")   # files the sibling's patch added
@@ -230,6 +231,7 @@ class PatchCache:
             self._apply(tree, slot, patch)
             tree.cmd(build_argv(self.phase, f"{self.holder}:patch-{patch_sha[:8]}", slot), cwd=slot, timeout=BUILD_TIMEOUT)
             hashes = binary_hashes(slot / "build" / "release")
+            tree.worktree_no_checkout(folder / "root", commit)
             tree.clone_entries(slot, folder / "root")
             tree.git("reset", "-q", cwd=folder / "root")
             if binary_hashes(folder / "root" / "build" / "release") != hashes:
