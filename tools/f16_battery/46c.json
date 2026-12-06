@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "b302961754ddbe1c9f2f97aa6cc6e458280a5ab950a6ba632eed7dd4949b8ba2",
+  "procedure_sha256": "9aa9d6355046d64cceca83e0c6ad5ca8710c3dd7e0b47cde5f876822c5da8be7",
   "gates": {},
   "steps": [
     {
@@ -761,6 +761,84 @@
       "lock": "none",
       "expect_exit": 0,
       "expect_regex": "^ADDENDUM APPENDED [0-9a-f]+ "
+    },
+    {
+      "id": "46c.LINUX-30-lx1",
+      "anchor": "`bash tools/linux_container_check.sh --src {ROOT} --log {STEP} --jobs 2 --memory 700m --heavy-lock battery:linux` runs",
+      "class": "step",
+      "row": 2,
+      "type": "command",
+      "argv": [
+        "zsh",
+        "-c",
+        "bash tools/linux_container_check.sh --src {ROOT} --log {STEP} --jobs 2 --memory 700m --heavy-lock battery:linux"
+      ],
+      "lock": "self",
+      "timeout": 10800,
+      "expect_exit": 0,
+      "expect_regex": [
+        "^configure=PASS$",
+        "^build=PASS$",
+        "^ctest=PASS$",
+        "^metal_syntax_check=PASS$",
+        "^decal_doctests=PASS$",
+        "^decal_mutation=PASS$",
+        "^core_headers=PASS$",
+        "^VERDICT=PASS$"
+      ],
+      "reject_regex": [
+        "=FAIL$",
+        "=NOT RUN$",
+        "^VERDICT=(FAIL|ERROR)$"
+      ],
+      "why": "boxes 30:141 (Linux half; the macOS half is rows 2.1 and 3.1), 36:100 (Linux half) and 36:103: the CLAUDE.md Linux commands in a colima container (clang 18, ubuntu 24.04), ctest, metal_syntax_check, decal doctests, decal mutation controls and the phosphor_core header check; exit code and last lines are the verdict (.scratch/f16/closure-a7/reports/LINUX.md)"
+    },
+    {
+      "id": "46c.LINUX-36-lx2",
+      "anchor": "`grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 30.lx1}/container.log` reads the ticket 36 evidence",
+      "class": "step",
+      "row": 2,
+      "type": "command",
+      "argv": [
+        "zsh",
+        "-c",
+        "grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 30.lx1}/container.log"
+      ],
+      "lock": "none",
+      "expect_exit": 0,
+      "expect_regex": [
+        "MESSAGE: tested [0-9]+ points, misses 0, FULL rectangles [0-9]+",
+        "MESSAGE: shrunk rectangles: tested [0-9]+, misses [1-9][0-9]*",
+        "^unmutated: exit 0",
+        "^M1-rules-swapped: exit [1-9][0-9]*; failing test cases: \\[.*36 item 7",
+        "^M2-rectangle-shrunk: exit [1-9][0-9]*; failing test cases: \\[.*36 item 5"
+      ],
+      "why": "box 36:100: item 5 passes with 0 misses on Linux, the item 6 control reports misses greater than 0 (the sweep can fail), and the shipped decal_math.h with rules 1 and 2 swapped (item 7 order check) or the rectangle shrunk (item 5) makes exactly the stated doctest fail on Linux while the unmutated header passes"
+    },
+    {
+      "id": "46c.LINUX-30-lx3",
+      "anchor": "`bash tools/linux_container_check.sh --src {ROOT} --log {STEP} --jobs 2 --memory 700m --heavy-lock battery:linux --control` is the negative",
+      "class": "step",
+      "row": 2,
+      "type": "command",
+      "argv": [
+        "zsh",
+        "-c",
+        "bash tools/linux_container_check.sh --src {ROOT} --log {STEP} --jobs 2 --memory 700m --heavy-lock battery:linux --control"
+      ],
+      "lock": "self",
+      "timeout": 10800,
+      "expect_exit": 0,
+      "expect_regex": [
+        "^ctest=FAIL$",
+        "^decal_doctests=FAIL$",
+        "^VERDICT=FAIL$",
+        "^CONTROL=PASS "
+      ],
+      "reject_regex": [
+        "^CONTROL=FAIL"
+      ],
+      "why": "box 30:141 / 36:100: negative control of the Linux verdict (a throwaway copy with one decal doctest broken must turn ctest and decal_doctests red and the verdict FAIL with every other check PASS; exit 0 = the control behaved)"
     },
     {
       "id": "46c.O7DEC-38b1-o7a",
