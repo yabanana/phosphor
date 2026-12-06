@@ -153,6 +153,7 @@ struct Parsed {
     bool routeBlend = false;  // F16 R7: /blend=1 on route-toggle
     bool routeThin = false;   // F16 R7: /thin=1 on route-toggle
     bool routeStrip = false;  // F16 R7 (second review): /strip=1 on route-toggle (alone)
+    bool routeSolo = false;   // F16 R7 (third review): /solo=1 on route-toggle (with /blend=1)
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
     bool activationGrow = false; // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1
@@ -389,6 +390,8 @@ Parsed parse(std::string_view scenario) {
                 out.routeRouted = true;
             } else if (field == "strip=1" && route == TransparencyValidation::RouteToggle && !out.routeStrip) {
                 out.routeStrip = true; // F16 R7 (second review, finding 1): alone (checked after the loop)
+            } else if (field == "solo=1" && route == TransparencyValidation::RouteToggle && !out.routeSolo) {
+                out.routeSolo = true; // F16 R7 (third review, finding 1): with /blend=1, without /routed=1 (checked after the loop)
             } else {
                 if (field != "mirror=1" || seenMirror || (route != TransparencyValidation::RouteGlass && route != TransparencyValidation::RouteTwinBlend))
                     return out;
@@ -399,6 +402,7 @@ Parsed parse(std::string_view scenario) {
             routeRest = routeRest.substr(routeNext + 1);
         }
         if (out.routeStrip && (out.routeRouted || out.routeBlend || out.routeThin)) return out; // /strip=1 changes the toggle: alone
+        if (out.routeSolo && (!out.routeBlend || out.routeRouted || out.routeStrip)) return out; // /solo=1: the pane routed at the load, alone
         out.ok = true;
         return out;
     }
@@ -1279,6 +1283,7 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.routeBlend  = p.routeBlend;
         s.routeThin   = p.routeThin;
         s.routeStrip  = p.routeStrip; // F16 R7 (second review)
+        s.routeSolo   = p.routeSolo;  // F16 R7 (third review)
         s.environment = RouteEnvironment;
         if (route == RouteToggle) s.toggleTarget = RouteToggleTarget;
     }
@@ -1783,8 +1788,8 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         // material), and for route-mixed a blended transmissive pane created last.
         // F16 R7: route-toggle/routed=1 lights the cells (the unlit lowering adds a specular block: SPECULAR_IOR on every cell), so the
         // pane is the only featured material that can reach the visibility buffer.
-        // F16 R7 (second review): /strip=1 lights them too (the pane is then the only featured material of the scene).
-        const bool litCells = s.routeRouted || s.routeStrip;
+        // F16 R7 (second review): /strip=1 lights them too (the pane is then the only featured material of the scene); so does /solo=1.
+        const bool litCells = s.routeRouted || s.routeStrip || s.routeSolo;
         const u32 bright = addLibraryMaterial(scene, "route-checker-bright", glm::vec3(PyramidBright), 1.0f, litCells, false);
         const u32 dim    = addLibraryMaterial(scene, "route-checker-dim", glm::vec3(PyramidDim), 1.0f, litCells, false);
         for (int row = 0; row < PyramidRows; ++row)
@@ -1825,8 +1830,11 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             if (s.route != RouteToggle) paneMaterial = addRouteMaterial(scene, "route-glass-pane", true, false, 1.0f, true, 0.0f);
             // F16 R7: route-toggle/routed=1 blends the slab and the sphere (routed under --transmission auto).
             // F16 R7 (second review): /strip=1 leaves them without transmission (featureless).
-            slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, s.routeRouted, 1.0f, !s.routeStrip, RouteSlabThickness);
-            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, s.routeRouted, 1.0f, !s.routeStrip, RouteSphereThickness);
+            // F16 R7 (third review): /solo=1 blends them without transmission (featureless, in the BLEND list, never routed): the pane is
+            // the only routed instance, so un-blending it takes the list bits from BLEND | RASTER_TRANSPORT to BLEND.
+            const bool slabBlend = s.routeRouted || s.routeSolo, slabTransmission = !s.routeStrip && !s.routeSolo;
+            slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, slabBlend, 1.0f, slabTransmission, RouteSlabThickness);
+            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, slabBlend, 1.0f, slabTransmission, RouteSphereThickness);
         }
         const EntityID pane = routeInstance(mesh_, {RoutePaneX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, paneMaterial);
         routeInstance(slab, {0.0f, RouteY, 0.0f}, glm::angleAxis(glm::radians(RouteSlabYawDegrees), glm::vec3(0, 1, 0)),

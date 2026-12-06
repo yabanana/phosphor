@@ -20,6 +20,7 @@
 #include "renderer/material_support.h"
 #include "renderer/overflow_skip.h"
 #include "renderer/scene_store.h"
+#include "renderer/transparent_list.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"
@@ -610,7 +611,8 @@ TEST_CASE("F16 R7 review 2: the lobe guide latch is monotonic within a scene loa
 
 TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
     for (const char* name : {"route-toggle/routed=1", "route-toggle/blend=1", "route-toggle/thin=1", "route-toggle/routed=1/blend=1",
-                             "route-toggle/blend=1/routed=1/thin=1", "route-toggle/strip=1"}) {
+                             "route-toggle/blend=1/routed=1/thin=1", "route-toggle/strip=1", "route-toggle/blend=1/solo=1",
+                             "route-toggle/solo=1/blend=1/thin=1"}) {
         const std::string rig = name;
         CAPTURE(rig);
         CHECK(TransparencyValidation::validScenario(rig));
@@ -619,7 +621,9 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
     for (const char* name : {"route-toggle/blend=0", "route-toggle/blend=1/blend=1", "route-toggle/routed=1/routed=1", "route-toggle/thin=1/thin=1",
                              "route-glass/blend=1", "route-glass/routed=1", "route-twin-blend/thin=1", "route-toggle/mirror=1", "route-toggle/",
                              "route-toggle/strip=0", "route-toggle/strip=1/strip=1", "route-glass/strip=1", "route-toggle/strip=1/routed=1",
-                             "route-toggle/blend=1/strip=1", "route-toggle/thin=1/strip=1"}) {
+                             "route-toggle/blend=1/strip=1", "route-toggle/thin=1/strip=1", "route-toggle/solo=1", "route-toggle/solo=0/blend=1",
+                             "route-toggle/blend=1/solo=1/solo=1", "route-toggle/blend=1/solo=1/routed=1", "route-toggle/strip=1/solo=1",
+                             "route-glass/blend=1/solo=1"}) {
         const std::string rig = name;
         CAPTURE(rig);
         CHECK_FALSE(TransparencyValidation::validScenario(rig));
@@ -633,7 +637,8 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
     };
     const u32 VOL = MATERIAL_FEATURE_VOLUME, SSS = MATERIAL_FEATURE_SUBSURFACE, SPEC = MATERIAL_FEATURE_SPECULAR_IOR; // SPEC: the unlit cells
     for (const Expect& e : {Expect{"route-toggle", SPEC | TRANS | VOL, SPEC | TRANS | VOL}, Expect{"route-toggle/routed=1", TRANS, 0u},
-                            Expect{"route-toggle/routed=1/blend=1", 0u, TRANS}, Expect{"route-toggle/routed=1/blend=1/thin=1", 0u, TRANS | SSS}}) {
+                            Expect{"route-toggle/routed=1/blend=1", 0u, TRANS}, Expect{"route-toggle/routed=1/blend=1/thin=1", 0u, TRANS | SSS},
+                            Expect{"route-toggle/blend=1/solo=1", 0u, TRANS}}) {
         const std::string rig = e.rig;
         CAPTURE(rig);
         GpuScene scene;
@@ -655,6 +660,38 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
         ecs.endFrame();
         CHECK(store.visibilityFeatureUnion() == e.flipped);
+        bench.teardown(ecs, scene);
+    }
+    // Third review, finding 1: /solo=1 makes the blended pane the only routed instance (the slab and the sphere blended, featureless), so
+    // the toggle that activates the lobe guide also takes the list bits from BLEND | RASTER_TRANSPORT to BLEND, and the next one back.
+    {
+        GpuScene scene;
+        ECS ecs;
+        SceneStore store;
+        test::NullTextureManager textures;
+        TransparencyValidation bench("route-toggle/blend=1/solo=1", OitOrder{}, 2);
+        bench.setup(ecs, scene, textures);
+        store.setTransmissionRouting(true, false);
+        const auto sync = [&] {
+            store.sync(ecs, scene);
+            REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
+            ecs.endFrame();
+        };
+        const auto bits = [&] { return transparentListBits(transparentListFacts(true, true, store)); };
+        sync();
+        CHECK(store.featureUnion() == TRANS);
+        CHECK(store.visibilityFeatureUnion() == 0u);
+        CHECK(bits() == (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT));
+        for (int toggle = 1; toggle <= 4; ++toggle) {
+            bench.update(0.0f, ecs);
+            bench.update(0.0f, ecs);
+            CHECK(bench.takeToggleEvent());
+            sync();
+            CAPTURE(toggle);
+            const bool unblended = toggle % 2 == 1;
+            CHECK(store.visibilityFeatureUnion() == (unblended ? TRANS : 0u));
+            CHECK(bits() == (unblended ? TRANSPARENCY_BLEND : (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT)));
+        }
         bench.teardown(ecs, scene);
     }
     // Second review, finding 1: /strip=1 makes the pane the only featured material and its toggle removes and restores the pane's

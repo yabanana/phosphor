@@ -89,6 +89,11 @@ struct TransparencyScenarioSpec {
     // so the pane is the only featured material, and the toggle removes and restores the pane's extension instead of flipping BLEND: the
     // FULL feature union goes TRANS -> 0 -> TRANS (a latched lobe guide with an empty union, then a resize).
     bool routeStrip = false;
+    // F16 R7 (third review, finding 1): /solo=1 (with /blend=1, without /routed=1 or /strip=1): the cells lit and the slab and the sphere
+    // blended WITHOUT transmission (featureless, in the BLEND list, never routed), so the blended pane is the only routed instance and the
+    // only featured material: the first toggle un-blends it, which activates the lobe guide (full union) and takes the list bits from
+    // BLEND | RASTER_TRANSPORT to BLEND in the same frame.
+    bool routeSolo = false;
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
     bool grazing = false;        // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth (every pane yawed about its own Y axis by RasterGrazingYawDegrees)
